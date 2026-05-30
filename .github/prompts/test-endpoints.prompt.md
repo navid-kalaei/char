@@ -13,9 +13,14 @@ are functional (PASS / FAIL / NEEDS-KEY), and validate request/response shapes.
 
 **Scope to test:** `${input:scope:Which endpoints? A handler file (tokenizers.js), a mount prefix (/api/characters), or "all"}`
 
-Full design rationale, dependency analysis, and safety model live in
-[docs/test-endpoints-skill.md](../../docs/test-endpoints-skill.md). The endpoint catalogue is
-[docs/endpoints.md](../../docs/endpoints.md). Read both before generating tests.
+**The authoritative execution plan is [docs/endpoint-test-plan.md](../../docs/endpoint-test-plan.md)** —
+read it first and follow it verbatim: its coverage map (LOCAL / NEEDS-KEY / DESTRUCTIVE tags),
+parallel waves, and sequential clusters are the source of truth. Do NOT re-cluster or re-classify.
+Its resolved facts win where they differ from the notes below: `$base` is `http://localhost:9779`,
+**CSRF is ON (Posture B)**, and `allowKeysExposure:false` (so `secrets/view` / `secrets/find` are
+expected to 403). Full design rationale and safety model live in
+[docs/test-endpoints-skill.md](../../docs/test-endpoints-skill.md); the endpoint catalogue is
+[docs/endpoints.md](../../docs/endpoints.md).
 
 ## Server facts (verified from source)
 
@@ -61,11 +66,13 @@ Full design rationale, dependency analysis, and safety model live in
 
 ### 2. Cluster by dependency
 
-Endpoints that share a fixture or thread a token/handle through each other go in **one** ordered
-`.hurl` file (Hurl runs entries top-to-bottom, so create→use→delete is safe). Only independent
-clusters may run in parallel. Known clusters: `characters_and_chats`, `groups_and_groupchats`,
-`secrets`, `data-maid`, `vector` (see the design doc for why). When unsure whether B depends on
-A, read both handlers in `src/endpoints/` and co-locate if B uses a resource A creates.
+Use the clusters and waves defined in [docs/endpoint-test-plan.md](../../docs/endpoint-test-plan.md)
+§2 (parallel units) and §3 (sequential clusters) exactly. Endpoints that share a fixture or thread
+a token/handle through each other go in **one** ordered `.hurl` file (Hurl runs entries
+top-to-bottom, so create→use→delete is safe). Only independent clusters may run in parallel. The
+plan's sequential clusters are `characters_and_chats`, `groups_and_groupchats`, `secrets`,
+`data-maid`, `vector`, and `users_lifecycle`. When unsure whether B depends on A, read both
+handlers in `src/endpoints/` and co-locate if B uses a resource A creates.
 
 ### 3. Classify each group
 
