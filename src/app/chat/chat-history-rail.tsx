@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
+import { ZoomableAvatar } from "@/components/ui/zoomable-avatar";
 import { ChatHistoryRailActions } from "./chat-history-rail-actions";
 
 export interface RailChatRef {
@@ -48,12 +48,12 @@ export function ChatHistoryRail(props: Props) {
     <aside className="flex flex-col gap-4">
       <section className="rounded-xl border bg-card p-4">
         <div className="flex items-start gap-3">
-          <Avatar className="h-12 w-12">
-            <AvatarImage src={characterAvatar} alt={characterName} />
-            <AvatarFallback>
-              {characterName.slice(0, 2).toUpperCase()}
-            </AvatarFallback>
-          </Avatar>
+          <ZoomableAvatar
+            src={characterAvatar}
+            name={characterName}
+            fallback={characterName.slice(0, 2).toUpperCase()}
+            className="h-12 w-12"
+          />
           <div className="min-w-0">
             <div className="truncate text-base font-semibold">{characterName}</div>
             <div className="text-xs text-muted-foreground">

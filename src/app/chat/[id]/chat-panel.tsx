@@ -3,7 +3,9 @@
 import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
+import { ZoomableAvatar } from "@/components/ui/zoomable-avatar";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { MessageContent } from "@/components/message-content";
 import { applyTemplating } from "@/lib/templating";
@@ -59,6 +61,7 @@ export function ChatPanel({
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const scrollRef = useRef<HTMLDivElement | null>(null);
+  const inputRef = useRef<HTMLTextAreaElement | null>(null);
   const hasScrolledOnce = useRef(false);
 
   // When the parent re-renders with a different chat session — e.g. after the
@@ -76,6 +79,7 @@ export function ChatPanel({
     setError(null);
     setPending(false);
     hasScrolledOnce.current = false;
+    inputRef.current?.focus();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [chatId]);
 
@@ -97,6 +101,10 @@ export function ChatPanel({
     const nextHistory = [...messages, userMsg];
     setMessages([...nextHistory, { role: "character", content: "" }]);
     setDraft("");
+    // Keep the composer focused so the user can fire off the next message
+    // without reaching for the mouse. The textarea stays enabled while the
+    // reply streams, so focus is never torn away by a disabled state.
+    inputRef.current?.focus();
     setPending(true);
     try {
       const res = await fetch("/api/chat", {
@@ -170,12 +178,12 @@ export function ChatPanel({
   return (
     <section className="flex min-h-[60vh] flex-col rounded-xl border bg-card">
       <header className="flex items-center gap-3 border-b px-4 py-3">
-        <Avatar className="h-9 w-9">
-          <AvatarImage src={avatarPath} alt={characterName} />
-          <AvatarFallback>
-            {characterName.slice(0, 2).toUpperCase()}
-          </AvatarFallback>
-        </Avatar>
+        <ZoomableAvatar
+          src={avatarPath}
+          name={characterName}
+          fallback={characterName.slice(0, 2).toUpperCase()}
+          className="h-9 w-9"
+        />
         <div className="flex flex-col">
           <span className="text-sm font-semibold leading-none">
             {characterName}
@@ -262,13 +270,14 @@ export function ChatPanel({
       <div className="border-t p-3">
         <div className="flex items-end gap-2">
           <Textarea
+            ref={inputRef}
             value={draft}
             onChange={(e) => setDraft(e.target.value)}
             onKeyDown={onKeyDown}
             placeholder={`Message ${characterName}…`}
             rows={2}
             className="resize-none"
-            disabled={pending}
+            autoFocus
           />
           <Button onClick={send} disabled={!draft.trim() || pending}>
             {pending ? "…" : "Send"}
@@ -290,6 +299,7 @@ export function ChatPanel({
 function ChatMenu({
   characterId,
   chatId,
+  siblings,
   onChanged,
 }: {
   characterId: string;
@@ -300,10 +310,25 @@ function ChatMenu({
   const router = useRouter();
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [renaming, setRenaming] = useState(false);
+  const currentTitle = siblings.find((s) => s.id === chatId)?.title ?? "";
+  const [titleDraft, setTitleDraft] = useState(currentTitle);
+  const renameInputRef = useRef<HTMLInputElement | null>(null);
 
-  async function rename() {
-    const title = window.prompt("Rename this chat");
-    if (title === null) return;
+  function startRename() {
+    setTitleDraft(currentTitle);
+    setRenaming(true);
+    // Focus + select on the next tick, once the input is mounted, so the
+    // user can immediately overwrite or edit the existing title.
+    requestAnimationFrame(() => renameInputRef.current?.select());
+  }
+
+  async function commitRename() {
+    const title = titleDraft.trim();
+    if (!title || title === currentTitle) {
+      setRenaming(false);
+      return;
+    }
     setBusy(true);
     try {
       await fetch(`/api/chat-sessions/${encodeURIComponent(chatId)}`, {
@@ -311,11 +336,17 @@ function ChatMenu({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ title }),
       });
+      setRenaming(false);
       setOpen(false);
       onChanged();
     } finally {
       setBusy(false);
     }
+  }
+
+  function closeMenu() {
+    setOpen(false);
+    setRenaming(false);
   }
 
   async function clearCurrent() {
@@ -356,7 +387,7 @@ function ChatMenu({
       <Button
         variant="ghost"
         size="sm"
-        onClick={() => setOpen((o) => !o)}
+        onClick={() => (open ? closeMenu() : setOpen(true))}
         disabled={busy}
       >
         ⋯
@@ -365,32 +396,80 @@ function ChatMenu({
         <>
           <div
             className="fixed inset-0 z-10"
-            onClick={() => setOpen(false)}
+            onClick={closeMenu}
             aria-hidden
           />
-          <div className="absolute right-0 z-20 mt-1 w-56 overflow-hidden rounded-md border bg-card text-card-foreground shadow-lg">
-            <button
-              className="block w-full px-3 py-2 text-left text-sm hover:bg-accent"
-              onClick={rename}
-              disabled={busy}
-            >
-              Rename
-            </button>
-            <button
-              className="block w-full px-3 py-2 text-left text-sm hover:bg-accent"
-              onClick={clearCurrent}
-              disabled={busy}
-            >
-              Clear messages
-            </button>
-            <div className="border-t" />
-            <button
-              className="block w-full px-3 py-2 text-left text-sm text-destructive hover:bg-destructive/10"
-              onClick={deleteCurrent}
-              disabled={busy}
-            >
-              Delete chat
-            </button>
+          <div className="absolute right-0 z-20 mt-1 w-64 overflow-hidden rounded-md border bg-card text-card-foreground shadow-lg">
+            {renaming ? (
+              <form
+                className="flex flex-col gap-2 p-3"
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  commitRename();
+                }}
+              >
+                <label className="text-xs font-medium text-muted-foreground">
+                  Rename chat
+                </label>
+                <Input
+                  ref={renameInputRef}
+                  value={titleDraft}
+                  onChange={(e) => setTitleDraft(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Escape") {
+                      e.preventDefault();
+                      setRenaming(false);
+                    }
+                  }}
+                  placeholder="Chat title"
+                  className="h-9"
+                  disabled={busy}
+                />
+                <div className="flex justify-end gap-2">
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    onClick={() => setRenaming(false)}
+                    disabled={busy}
+                  >
+                    Cancel
+                  </Button>
+                  <Button
+                    type="submit"
+                    size="sm"
+                    disabled={busy || !titleDraft.trim()}
+                  >
+                    {busy ? "…" : "Save"}
+                  </Button>
+                </div>
+              </form>
+            ) : (
+              <>
+                <button
+                  className="block w-full px-3 py-2 text-left text-sm hover:bg-accent"
+                  onClick={startRename}
+                  disabled={busy}
+                >
+                  Rename
+                </button>
+                <button
+                  className="block w-full px-3 py-2 text-left text-sm hover:bg-accent"
+                  onClick={clearCurrent}
+                  disabled={busy}
+                >
+                  Clear messages
+                </button>
+                <div className="border-t" />
+                <button
+                  className="block w-full px-3 py-2 text-left text-sm text-destructive hover:bg-destructive/10"
+                  onClick={deleteCurrent}
+                  disabled={busy}
+                >
+                  Delete chat
+                </button>
+              </>
+            )}
           </div>
         </>
       ) : null}
