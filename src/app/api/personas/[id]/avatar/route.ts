@@ -1,0 +1,42 @@
+import { NextResponse } from "next/server";
+import { PersonaError, saveAvatar } from "@/lib/personas";
+
+export const runtime = "nodejs";
+export const dynamic = "force-dynamic";
+
+const MAX_BYTES = 5 * 1024 * 1024;
+
+export async function POST(
+  req: Request,
+  { params }: { params: { id: string } }
+) {
+  let form: FormData;
+  try {
+    form = await req.formData();
+  } catch (err) {
+    return NextResponse.json(
+      { error: err instanceof Error ? err.message : "invalid form data" },
+      { status: 400 }
+    );
+  }
+  const file = form.get("avatar");
+  if (!(file instanceof File)) {
+    return NextResponse.json({ error: "Missing avatar field" }, { status: 400 });
+  }
+  if (file.size === 0) {
+    return NextResponse.json({ error: "File is empty" }, { status: 400 });
+  }
+  if (file.size > MAX_BYTES) {
+    return NextResponse.json({ error: "Avatar exceeds 5 MB" }, { status: 413 });
+  }
+  const bytes = new Uint8Array(await file.arrayBuffer());
+  try {
+    const persona = await saveAvatar(params.id, bytes);
+    return NextResponse.json({ persona });
+  } catch (err) {
+    if (err instanceof PersonaError) {
+      return NextResponse.json({ error: err.message }, { status: err.status });
+    }
+    throw err;
+  }
+}

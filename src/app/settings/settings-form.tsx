@@ -1,0 +1,258 @@
+"use client";
+
+import { useState } from "react";
+import { useRouter } from "next/navigation";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Select } from "@/components/ui/select";
+import { Textarea } from "@/components/ui/textarea";
+import {
+  PERSONA_POSITION,
+  PERSONA_ROLE,
+  type PersonaPosition,
+  type PersonaRole,
+} from "@/lib/persona-types";
+import type { AppSettings } from "@/lib/settings";
+
+export function SettingsForm({ initial }: { initial: AppSettings }) {
+  const router = useRouter();
+  const [form, setForm] = useState<AppSettings>(initial);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [saved, setSaved] = useState(false);
+
+  function update<K extends keyof AppSettings>(key: K, value: AppSettings[K]) {
+    setSaved(false);
+    setForm((prev) => ({ ...prev, [key]: value }));
+  }
+
+  async function save() {
+    setBusy(true);
+    setError(null);
+    try {
+      const res = await fetch("/api/settings", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(form),
+      });
+      if (!res.ok) {
+        const data = (await res.json().catch(() => ({}))) as { error?: string };
+        throw new Error(data.error ?? `Save failed (${res.status})`);
+      }
+      const data = (await res.json()) as { settings: AppSettings };
+      setForm(data.settings);
+      setSaved(true);
+      router.refresh();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Network error");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div className="space-y-8">
+      <Section title="System prompt" description="The very first message the model sees. Sets the rules of the roleplay.">
+        <Textarea
+          value={form.systemPrompt}
+          onChange={(e) => update("systemPrompt", e.target.value)}
+          rows={8}
+        />
+      </Section>
+
+      <Section title="NSFW prompt" description="Appended to the system prompt when enabled.">
+        <Toggle
+          label="Enable NSFW addendum"
+          checked={form.nsfwEnabled}
+          onChange={(v) => update("nsfwEnabled", v)}
+        />
+        <Textarea
+          value={form.nsfwPrompt}
+          onChange={(e) => update("nsfwPrompt", e.target.value)}
+          rows={4}
+          disabled={!form.nsfwEnabled}
+        />
+      </Section>
+
+      <Section
+        title="Jailbreak"
+        description="Re-injected at the END of the conversation (as a user-role nudge) to keep the model on-rails."
+      >
+        <Toggle
+          label="Enable jailbreak"
+          checked={form.jailbreakEnabled}
+          onChange={(v) => update("jailbreakEnabled", v)}
+        />
+        <Textarea
+          value={form.jailbreakPrompt}
+          onChange={(e) => update("jailbreakPrompt", e.target.value)}
+          rows={4}
+          disabled={!form.jailbreakEnabled}
+        />
+      </Section>
+
+      <Section
+        title="Author's note"
+        description="Extra steering inserted at a configurable depth, just like SillyTavern."
+      >
+        <Textarea
+          value={form.authorsNote}
+          onChange={(e) => update("authorsNote", e.target.value)}
+          rows={4}
+        />
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+          <Field label="Position">
+            <Select
+              value={String(form.authorsNotePosition)}
+              onChange={(e) =>
+                update("authorsNotePosition", Number(e.target.value) as PersonaPosition)
+              }
+            >
+              <option value={PERSONA_POSITION.IN_PROMPT}>In system prompt</option>
+              <option value={PERSONA_POSITION.TOP_AN}>Top of system</option>
+              <option value={PERSONA_POSITION.BOTTOM_AN}>Bottom of system</option>
+              <option value={PERSONA_POSITION.AT_DEPTH}>At depth in chat</option>
+              <option value={PERSONA_POSITION.NONE}>Disabled</option>
+            </Select>
+          </Field>
+          <Field label="Depth">
+            <Input
+              type="number"
+              min={0}
+              value={form.authorsNoteDepth}
+              onChange={(e) => update("authorsNoteDepth", Number(e.target.value))}
+              disabled={form.authorsNotePosition !== PERSONA_POSITION.AT_DEPTH}
+            />
+          </Field>
+          <Field label="Role (at depth)">
+            <Select
+              value={String(form.authorsNoteRole)}
+              onChange={(e) =>
+                update("authorsNoteRole", Number(e.target.value) as PersonaRole)
+              }
+              disabled={form.authorsNotePosition !== PERSONA_POSITION.AT_DEPTH}
+            >
+              <option value={PERSONA_ROLE.SYSTEM}>system</option>
+              <option value={PERSONA_ROLE.USER}>user</option>
+              <option value={PERSONA_ROLE.ASSISTANT}>assistant</option>
+            </Select>
+          </Field>
+        </div>
+      </Section>
+
+      <Section
+        title="Chat summarisation"
+        description="When the conversation grows past the threshold, older messages get folded into a running summary; the most-recent ones stay verbatim."
+      >
+        <Toggle
+          label="Auto-summarise long chats"
+          checked={form.summaryEnabled}
+          onChange={(v) => update("summaryEnabled", v)}
+        />
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+          <Field label="Threshold (messages)">
+            <Input
+              type="number"
+              min={4}
+              value={form.summaryThreshold}
+              onChange={(e) => update("summaryThreshold", Number(e.target.value))}
+              disabled={!form.summaryEnabled}
+            />
+          </Field>
+          <Field label="Keep recent (verbatim)">
+            <Input
+              type="number"
+              min={2}
+              value={form.summaryKeepRecent}
+              onChange={(e) => update("summaryKeepRecent", Number(e.target.value))}
+              disabled={!form.summaryEnabled}
+            />
+          </Field>
+        </div>
+        <Field label="Summariser instructions">
+          <Textarea
+            value={form.summaryPrompt}
+            onChange={(e) => update("summaryPrompt", e.target.value)}
+            rows={4}
+            disabled={!form.summaryEnabled}
+          />
+        </Field>
+        <Field label="Summary model override (optional)">
+          <Input
+            value={form.summaryModel}
+            onChange={(e) => update("summaryModel", e.target.value)}
+            placeholder="Leave blank to use the chat model"
+            disabled={!form.summaryEnabled}
+          />
+        </Field>
+      </Section>
+
+      {error ? (
+        <div className="rounded-md border border-destructive/40 bg-destructive/10 px-4 py-3 text-sm text-destructive">
+          {error}
+        </div>
+      ) : null}
+
+      <div className="flex items-center justify-end gap-3">
+        {saved ? (
+          <span className="text-sm text-muted-foreground">Saved.</span>
+        ) : null}
+        <Button onClick={save} disabled={busy}>
+          {busy ? "Saving…" : "Save settings"}
+        </Button>
+      </div>
+    </div>
+  );
+}
+
+function Section({
+  title,
+  description,
+  children,
+}: {
+  title: string;
+  description: string;
+  children: React.ReactNode;
+}) {
+  return (
+    <section className="space-y-3 rounded-xl border bg-card p-6">
+      <header className="space-y-1">
+        <h2 className="text-lg font-semibold">{title}</h2>
+        <p className="text-sm text-muted-foreground">{description}</p>
+      </header>
+      <div className="space-y-3">{children}</div>
+    </section>
+  );
+}
+
+function Field({ label, children }: { label: string; children: React.ReactNode }) {
+  return (
+    <label className="flex flex-col gap-1.5 text-sm">
+      <Label>{label}</Label>
+      {children}
+    </label>
+  );
+}
+
+function Toggle({
+  label,
+  checked,
+  onChange,
+}: {
+  label: string;
+  checked: boolean;
+  onChange: (v: boolean) => void;
+}) {
+  return (
+    <label className="flex items-center gap-2 text-sm">
+      <input
+        type="checkbox"
+        checked={checked}
+        onChange={(e) => onChange(e.target.checked)}
+        className="h-4 w-4 rounded border-input bg-background accent-primary"
+      />
+      <span>{label}</span>
+    </label>
+  );
+}

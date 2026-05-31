@@ -1,0 +1,81 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  :root {
+    --background: 220 14% 96%;
+    --foreground: 222 47% 11%;
+    --card: 0 0% 100%;
+    --card-foreground: 222 47% 11%;
+    --primary: 217 91% 55%;
+    --primary-foreground: 0 0% 100%;
+    --secondary: 220 14% 92%;
+    --secondary-foreground: 222 47% 11%;
+    --muted: 220 14% 92%;
+    --muted-foreground: 220 9% 46%;
+    --accent: 220 14% 90%;
+    --accent-foreground: 222 47% 11%;
+    --destructive: 0 72% 51%;
+    --destructive-foreground: 0 0% 100%;
+    --border: 220 13% 88%;
+    --input: 220 13% 88%;
+    --ring: 217 91% 55%;
+    --radius: 0.75rem;
+
+    /* Chat surface colours (match ST's mes_text convention). */
+    --chat-user-bg: 220 14% 96%;
+    --chat-user-fg: 222 47% 11%;
+    --chat-user-border: 220 13% 86%;
+    --chat-char-bg: 0 0% 100%;
+    --chat-char-fg: 222 47% 11%;
+    --chat-char-border: 220 13% 88%;
+    --chat-body: 222 47% 11%;       /* default narration */
+    --chat-em: 220 9% 46%;          /* italic actions — gray */
+    --chat-quote: 28 90% 42%;       /* dialogue — amber */
+    --chat-strong: 222 47% 11%;
+    --chat-code-bg: 220 14% 92%;
+    --chat-code-fg: 222 47% 11%;
+  }
+
+  .dark {
+    --background: 222 24% 7%;
+    --foreground: 220 14% 92%;
+    --card: 222 22% 10%;
+    --card-foreground: 220 14% 92%;
+    --primary: 217 91% 60%;
+    --primary-foreground: 0 0% 100%;
+    --secondary: 222 18% 14%;
+    --secondary-foreground: 220 14% 92%;
+    --muted: 222 18% 14%;
+    --muted-foreground: 220 9% 64%;
+    --accent: 222 18% 18%;
+    --accent-foreground: 220 14% 92%;
+    --destructive: 0 70% 60%;
+    --destructive-foreground: 0 0% 100%;
+    --border: 222 18% 18%;
+    --input: 222 18% 18%;
+    --ring: 217 91% 60%;
+
+    /* Chat surface colours, dark variant — same intent as light. */
+    --chat-user-bg: 222 18% 16%;        /* lifted neutral, no hue cast */
+    --chat-user-fg: 220 14% 95%;
+    --chat-user-border: 222 18% 22%;
+    --chat-char-bg: 222 22% 10%;        /* matches --card */
+    --chat-char-fg: 220 14% 92%;
+    --chat-char-border: 222 18% 18%;
+    --chat-body: 220 14% 92%;
+    --chat-em: 220 9% 60%;          /* lighter gray on dark */
+    --chat-quote: 34 92% 62%;       /* warm amber, slightly brighter */
+    --chat-strong: 0 0% 100%;
+    --chat-code-bg: 222 24% 5%;
+    --chat-code-fg: 220 14% 92%;
+  }
+
+  * {
+    @apply border-border;
+  }
+  body {
+    @apply bg-background text-foreground;
+  }
+}

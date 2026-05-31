@@ -1,0 +1,142 @@
+import Link from "next/link";
+import { notFound } from "next/navigation";
+import { getCharacter } from "@/lib/characters";
+import { listPersonas } from "@/lib/personas";
+import {
+  getOrCreateActiveChat,
+  getResumeChatId,
+  lastActivityAt,
+  listChatsForCharacter,
+  readChatById,
+  setActiveChat,
+  type ChatSession,
+} from "@/lib/chats";
+import { applyTemplating } from "@/lib/templating";
+import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
+import { Button } from "@/components/ui/button";
+import { ChatPanel } from "../chat/[id]/chat-panel";
+import { PersonaPicker } from "../chat/[id]/persona-picker";
+import { ChatHistoryRail } from "./chat-history-rail";
+
+interface ChatRoomProps {
+  characterId: string;
+  /** When given, that exact chat session is loaded and marked active. */
+  requestedChatId?: string;
+}
+
+export async function ChatRoom({ characterId, requestedChatId }: ChatRoomProps) {
+  const character = await getCharacter(characterId);
+  if (!character) notFound();
+
+  let chat: ChatSession | null = null;
+  if (requestedChatId) {
+    chat = await readChatById(requestedChatId);
+    if (!chat || chat.characterId !== characterId) notFound();
+    // Promote the explicitly-opened chat to be the active one so the
+    // bare /chat/[id] URL also lands here next time.
+    try {
+      await setActiveChat(characterId, chat.id);
+    } catch {
+      // race-safe: ignore if chat was deleted between read and activate
+    }
+  } else {
+    // Bare /chat/[id]: resume the latest conversation by activity rather than
+    // the "active" pointer, which tracks last-opened and goes stale the moment
+    // you view an older chat. Falls back to get-or-create (seeds the opener)
+    // only when the character has no chats yet.
+    const resumeId = await getResumeChatId(characterId);
+    const resumed = resumeId ? await readChatById(resumeId) : null;
+    if (resumed) {
+      chat = resumed;
+      // Keep the pointer in sync so the "active" badge on /chats agrees.
+      await setActiveChat(characterId, resumed.id).catch(() => {});
+    } else {
+      chat = await getOrCreateActiveChat(characterId, {
+        seedFirstMessage: character.firstMessage ?? null,
+      });
+    }
+  }
+
+  const [{ personas, activeId }, siblingChats] = await Promise.all([
+    listPersonas(),
+    listChatsForCharacter(characterId),
+  ]);
+  const activePersona = personas.find((p) => p.id === activeId) ?? null;
+  const userName = activePersona?.name ?? "User";
+  const tmpl = (s: string | null | undefined) =>
+    applyTemplating(s, character.name, userName);
+
+  const initialMessages = chat.messages.map((m) => ({
+    role: m.role,
+    content: tmpl(m.content),
+  }));
+
+  const firstMessageRendered = tmpl(character.firstMessage);
+  const renderedShortDescription = tmpl(character.shortDescription);
+  const renderedPersonality = tmpl(character.personality);
+  const renderedScenario = tmpl(character.scenario);
+
+  return (
+    <main className="container mx-auto flex min-h-screen flex-col gap-6 py-6">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <Link href="/">
+          <Button variant="ghost" size="sm">
+            ← All characters
+          </Button>
+        </Link>
+        <PersonaPicker personas={personas} activeId={activeId} />
+      </div>
+
+      <div className="grid flex-1 grid-cols-1 gap-6 lg:grid-cols-[260px_1fr]">
+        <ChatHistoryRail
+          characterId={character.id}
+          characterName={character.name}
+          characterAvatar={character.avatarPath}
+          chats={siblingChats.map((c) => {
+            return {
+              id: c.id,
+              title: c.title || "New chat",
+              updatedAt: lastActivityAt(c),
+              messageCount: c.messages.length,
+              lastPreview: previewOf(c, tmpl),
+              isEmpty: !c.messages.some((m) => m.role === "user"),
+            };
+          })}
+          activeChatId={chat.id}
+          shortDescription={renderedShortDescription}
+          personality={renderedPersonality}
+          scenario={renderedScenario}
+        />
+
+        <ChatPanel
+          characterId={character.id}
+          chatId={chat.id}
+          characterName={character.name}
+          avatarPath={character.avatarPath}
+          firstMessage={firstMessageRendered || null}
+          personaName={activePersona?.name ?? null}
+          personaAvatarPath={activePersona?.avatarPath ?? null}
+          initialMessages={initialMessages}
+          summary={chat.summary}
+          siblingChats={siblingChats.map((c) => ({
+            id: c.id,
+            title: c.title || "New chat",
+            messageCount: c.messages.length,
+            updatedAt: c.updatedAt,
+            isActive: c.id === chat.id,
+          }))}
+        />
+      </div>
+    </main>
+  );
+}
+
+function previewOf(
+  chat: ChatSession,
+  tmpl: (s: string | null | undefined) => string
+): string {
+  const last = chat.messages[chat.messages.length - 1];
+  if (!last) return "";
+  const prefix = last.role === "user" ? "You: " : "";
+  return `${prefix}${tmpl(last.content)}`;
+}

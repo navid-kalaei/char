@@ -1,0 +1,30 @@
+import Link from "next/link";
+import { notFound } from "next/navigation";
+import { getLorebook } from "@/lib/lorebooks";
+import { listCharacters } from "@/lib/characters";
+import { Button } from "@/components/ui/button";
+import { LorebookEditor } from "./editor";
+
+export const dynamic = "force-dynamic";
+
+export default async function LorebookDetail({ params }: { params: { id: string } }) {
+  const book = await getLorebook(params.id);
+  if (!book) notFound();
+  const characters = await listCharacters();
+
+  return (
+    <main className="container mx-auto max-w-4xl py-10">
+      <div className="mb-6">
+        <Link href="/lorebooks">
+          <Button variant="ghost" size="sm">
+            ← Lorebooks
+          </Button>
+        </Link>
+      </div>
+      <LorebookEditor
+        book={book}
+        characters={characters.map((c) => ({ id: c.id, name: c.name }))}
+      />
+    </main>
+  );
+}
