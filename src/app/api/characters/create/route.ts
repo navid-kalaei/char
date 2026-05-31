@@ -1,0 +1,67 @@
+import { NextResponse } from "next/server";
+import { createCharacterCard } from "@/lib/characters";
+import { normalizeCharacterCard, type CharacterCardInput } from "@/lib/character-card";
+
+export const runtime = "nodejs";
+export const dynamic = "force-dynamic";
+export const maxDuration = 60;
+
+const MAX_AVATAR_BYTES = 10 * 1024 * 1024;
+
+/**
+ * Create a custom character. Accepts multipart form data:
+ *   - `payload`: JSON-encoded CharacterCardInput (all the card fields)
+ *   - `avatar`:  optional image File (PNG / JPG / WebP)
+ *
+ * The card is forwarded to SillyTavern, which embeds it in a PNG and returns
+ * the saved filename. We hand the derived character id back to the client.
+ */
+export async function POST(req: Request) {
+  let form: FormData;
+  try {
+    form = await req.formData();
+  } catch (err) {
+    const message = err instanceof Error ? err.message : "invalid form data";
+    return NextResponse.json({ error: message }, { status: 400 });
+  }
+
+  const rawPayload = form.get("payload");
+  if (typeof rawPayload !== "string") {
+    return NextResponse.json(
+      { error: "Missing 'payload' field (JSON character data)" },
+      { status: 400 }
+    );
+  }
+
+  let parsed: Partial<CharacterCardInput>;
+  try {
+    parsed = JSON.parse(rawPayload) as Partial<CharacterCardInput>;
+  } catch {
+    return NextResponse.json({ error: "Invalid JSON in 'payload'" }, { status: 400 });
+  }
+
+  const input = normalizeCharacterCard(parsed);
+  if (!input.name) {
+    return NextResponse.json({ error: "Name is required." }, { status: 400 });
+  }
+
+  const avatarField = form.get("avatar");
+  let avatar: File | null = null;
+  if (avatarField instanceof File && avatarField.size > 0) {
+    if (avatarField.size > MAX_AVATAR_BYTES) {
+      return NextResponse.json(
+        { error: `Avatar exceeds ${Math.round(MAX_AVATAR_BYTES / 1024 / 1024)} MB limit` },
+        { status: 413 }
+      );
+    }
+    avatar = avatarField;
+  }
+
+  try {
+    const { characterId, avatarFile } = await createCharacterCard(input, avatar);
+    return NextResponse.json({ characterId, avatarFile });
+  } catch (err) {
+    const message = err instanceof Error ? err.message : "Failed to create character";
+    return NextResponse.json({ error: message }, { status: 502 });
+  }
+}
