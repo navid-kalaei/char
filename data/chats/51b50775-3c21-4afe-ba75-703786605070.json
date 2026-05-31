@@ -1,7 +1,7 @@
 {
   "id": "51b50775-3c21-4afe-ba75-703786605070",
   "characterId": "default_Seraphina",
-  "title": "",
+  "title": "some chat",
   "messages": [
     {
       "role": "character",
@@ -12,5 +12,5 @@
   "summary": "",
   "summarisedThrough": 0,
   "createdAt": 1780204155742,
-  "updatedAt": 1780204155742
+  "updatedAt": 1780208650316
 }

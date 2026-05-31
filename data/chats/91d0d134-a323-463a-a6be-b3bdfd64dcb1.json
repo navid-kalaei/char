@@ -47,10 +47,30 @@
       "role": "character",
       "content": "*Mrs. Graves's expression hardened at the continued disrespect, her ice-blue eyes narrowing in disapproval. She straightened her posture, the authority in her demeanor amplifying as she took a step closer to Mira. The air around her crackled with tension, and her voice remained calm yet unwavering, like the steady hand of a clock.* \n\n“Mira,” *she said, her tone clipped and precise,* “I will not engage in a dialogue that includes such vile language. You are on the brink of crossing a line that could have serious repercussions.”\n\n*She regarded him with a scrutinizing gaze, her demeanor unyielding.* “You are here to learn and grow, not to launch insults. I suggest you take a moment to think carefully about your next words.”",
       "at": 1780206097405
+    },
+    {
+      "role": "user",
+      "content": "Hello there",
+      "at": 1780208526668
+    },
+    {
+      "role": "character",
+      "content": "*Mrs. Graves regarded the interruption with a cool, steely gaze, not allowing herself to be distracted from the earlier confrontation. She straightened her posture, arms crossed, and allowed a moment of silence to linger in the air, as if to convey that she was waiting for the appropriate level of respect to return to the conversation.*\n\n“Is there something you wish to discuss, or are we simply exchanging pleasantries in an inappropriate setting?” *Her voice remained formal and authoritative, clearly delineating the boundaries of the classroom. The expectation of decorum was palpable, and her sharp blue eyes scanned for any hint of mischief or insincerity.*",
+      "at": 1780208529730
+    },
+    {
+      "role": "user",
+      "content": "\"why you are still there?\"",
+      "at": 1780208677355
+    },
+    {
+      "role": "character",
+      "content": "*Mrs. Graves's expression remained steadfast, her brow slightly arched as she contemplated the audacity of Mira's words. She took a deliberate step toward him, her heels clicking with purpose against the floor, intensifying the gravity of the moment. The air was thick with tension, and her gaze was unwavering, a clear indication that she would not back down.*\n\n“Because,” *she replied sharply, her tone clipped and authoritative,* “I am the one in control here, and I intend to ensure that order is maintained. You may not appreciate my methods, but my presence serves a purpose, and I will not leave until my expectations are met.”\n\n*She paused, the weight of her words hanging in the air, making it clear that she expected him to recalibrate his demeanor in her presence.* “I suggest you reconsider how you address me, or you may find yourself facing further consequences.”",
+      "at": 1780208679457
     }
   ],
   "summary": "",
   "summarisedThrough": 0,
   "createdAt": 1780205047356,
-  "updatedAt": 1780206097406
+  "updatedAt": 1780208679457
 }
