@@ -79,6 +79,9 @@ export default async function Home() {
             const href = resumeChatId
               ? `/chat/${encodeURIComponent(c.id)}/${encodeURIComponent(resumeChatId)}`
               : `/chat/${encodeURIComponent(c.id)}`;
+            const blurb = applyTemplating(c.summary.blurb, c.name, userName);
+            const traits = c.summary.traits;
+            const hasSummary = Boolean(blurb) || traits.length > 0;
             return (
               <li key={c.id}>
                 <Link
@@ -102,10 +105,29 @@ export default async function Home() {
                         </CardDescription>
                       </div>
                     </CardHeader>
-                    <CardContent className="pt-0">
-                      <p className="line-clamp-3 text-sm leading-relaxed text-muted-foreground">
-                        {applyTemplating(c.shortDescription, c.name, userName)}
-                      </p>
+                    <CardContent className="space-y-3 pt-0">
+                      {blurb ? (
+                        <p className="line-clamp-3 text-sm leading-relaxed text-muted-foreground">
+                          {blurb}
+                        </p>
+                      ) : null}
+                      {traits.length ? (
+                        <div className="flex flex-wrap gap-1.5">
+                          {traits.map((t) => (
+                            <span
+                              key={t}
+                              className="rounded-full border border-primary/20 bg-primary/10 px-2.5 py-0.5 text-[11px] font-medium leading-5 text-primary"
+                            >
+                              {t}
+                            </span>
+                          ))}
+                        </div>
+                      ) : null}
+                      {!hasSummary ? (
+                        <p className="line-clamp-3 text-sm leading-relaxed text-muted-foreground">
+                          {applyTemplating(c.shortDescription, c.name, userName)}
+                        </p>
+                      ) : null}
                     </CardContent>
                   </Card>
                 </Link>
