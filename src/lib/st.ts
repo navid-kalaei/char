@@ -93,7 +93,10 @@ async function stFetch(path: string, init: StRequestInit = {}): Promise<Response
         body = JSON.stringify(b);
       }
     }
-    return fetch(`${ST_BASE_URL}${path}`, { ...init, headers, body });
+    // Never let Next.js cache ST responses — character/chat data is live and
+    // mutates out from under us (create, edit, archive, delete). A cached
+    // /api/characters/all would keep showing a character after it's deleted.
+    return fetch(`${ST_BASE_URL}${path}`, { ...init, headers, body, cache: "no-store" });
   };
 
   let session = await getSession();

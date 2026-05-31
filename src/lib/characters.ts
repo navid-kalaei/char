@@ -1,4 +1,7 @@
 import { st } from "./st";
+import type { CharacterCardInput } from "./character-card";
+import { readArchivedIds, removeFromArchive } from "./character-archive";
+import { deleteChatsForCharacter } from "./chats";
 
 export interface CardSummary {
   /** Clean prose preview with card syntax stripped. May be "". */
@@ -20,6 +23,8 @@ export interface Character {
   firstMessage?: string;
   messageExample?: string;
   avatarPath: string;
+  /** Hidden from the main library grid (loob-side only). See character-archive. */
+  archived: boolean;
 }
 
 interface StCharacterEntry {
@@ -145,7 +150,7 @@ function idFromAvatar(avatar: string): string {
   return avatar.replace(/\.png$/i, "");
 }
 
-function toCharacter(entry: StCharacterEntry): Character {
+function toCharacter(entry: StCharacterEntry, archived = false): Character {
   const d = entry.data ?? {};
   const description = d.description ?? entry.description ?? "";
   const id = idFromAvatar(entry.avatar);
@@ -169,28 +174,125 @@ function toCharacter(entry: StCharacterEntry): Character {
     firstMessage: d.first_mes ?? entry.first_mes,
     messageExample: d.mes_example ?? entry.mes_example,
     avatarPath: `/api/avatar/${encodeURIComponent(id)}`,
+    archived,
   };
 }
 
+/**
+ * Every character from ST, each annotated with its archived flag. Callers
+ * decide what to show: the library grid hides archived ones, the archived
+ * view shows only those, and the chats list keeps all so history resolves.
+ */
 export async function listCharacters(): Promise<Character[]> {
-  const entries = await st.postJson<StCharacterEntry[]>("/api/characters/all", {});
+  const [entries, archivedIds] = await Promise.all([
+    st.postJson<StCharacterEntry[]>("/api/characters/all", {}),
+    readArchivedIds(),
+  ]);
   return entries
     .filter((c) => c?.avatar && c?.name)
-    .map(toCharacter)
+    .map((entry) => toCharacter(entry, archivedIds.has(idFromAvatar(entry.avatar))))
     .sort((a, b) => a.name.localeCompare(b.name));
 }
 
 export async function getCharacter(id: string): Promise<Character | null> {
   const avatarFile = `${id}.png`;
   try {
-    const entry = await st.postJson<StCharacterEntry>("/api/characters/get", {
-      avatar_url: avatarFile,
-    });
+    const [entry, archivedIds] = await Promise.all([
+      st.postJson<StCharacterEntry>("/api/characters/get", { avatar_url: avatarFile }),
+      readArchivedIds(),
+    ]);
     if (!entry?.name) return null;
-    return toCharacter(entry);
+    return toCharacter(entry, archivedIds.has(id));
   } catch {
     return null;
   }
+}
+
+/**
+ * Permanently delete a character from SillyTavern. This unlinks the card PNG
+ * (irreversible) and, by default, also clears its loob-side chat sessions and
+ * archive entry so nothing dangles. Pass deleteChats=false to keep ST-side
+ * chat files.
+ */
+export async function deleteCharacterCard(
+  id: string,
+  { deleteChats = true }: { deleteChats?: boolean } = {}
+): Promise<void> {
+  if (id.includes("/") || id.includes("\\") || id.includes("..")) {
+    throw new Error("Invalid character id");
+  }
+  const res = await st.fetch("/api/characters/delete", {
+    method: "POST",
+    body: { avatar_url: `${id}.png`, delete_chats: deleteChats },
+  });
+  if (!res.ok) {
+    const text = await res.text().catch(() => "");
+    throw new Error(`ST delete failed (${res.status}): ${text.slice(0, 200)}`);
+  }
+  // Best-effort local cleanup — a failure here shouldn't fail the delete.
+  await Promise.all([
+    removeFromArchive(id).catch(() => {}),
+    deleteChats ? deleteChatsForCharacter(id).catch(() => {}) : Promise.resolve(),
+  ]);
+}
+
+/**
+ * Create a brand-new character card on the SillyTavern server.
+ *
+ * Posts multipart form data to ST's `/api/characters/create`. The avatar file
+ * (if any) must live under the `avatar` field — that's the single field ST's
+ * global multer middleware listens on. Every other field is a plain text body
+ * field consumed by `charaFormatData`. ST replies with the saved avatar
+ * filename (e.g. "Seraphina.png") as plain text, which doubles as the id.
+ */
+export async function createCharacterCard(
+  input: CharacterCardInput,
+  avatar: File | null
+): Promise<{ characterId: string; avatarFile: string }> {
+  const form = new FormData();
+
+  if (avatar) {
+    form.append("avatar", avatar, avatar.name || "avatar.png");
+  }
+
+  form.append("ch_name", input.name);
+  form.append("description", input.description);
+  form.append("personality", input.personality);
+  form.append("scenario", input.scenario);
+  form.append("first_mes", input.firstMessage);
+  form.append("mes_example", input.messageExample);
+  form.append("creator_notes", input.creatorNotes);
+  form.append("system_prompt", input.systemPrompt);
+  form.append("post_history_instructions", input.postHistoryInstructions);
+  form.append("creator", input.creator);
+  form.append("character_version", input.characterVersion);
+  // ST splits a comma-separated string back into a tags array.
+  form.append("tags", input.tags.join(", "));
+  // Repeated fields arrive at multer as an array — exactly what ST expects.
+  for (const greeting of input.alternateGreetings) {
+    form.append("alternate_greetings", greeting);
+  }
+  form.append("talkativeness", String(input.talkativeness));
+  form.append("fav", input.fav ? "true" : "false");
+  form.append("world", input.world);
+  form.append("depth_prompt_prompt", input.depthPrompt.prompt);
+  form.append("depth_prompt_depth", String(input.depthPrompt.depth));
+  form.append("depth_prompt_role", input.depthPrompt.role);
+
+  const res = await st.fetch("/api/characters/create", {
+    method: "POST",
+    body: form,
+  });
+  const text = (await res.text()).trim();
+  if (!res.ok) {
+    throw new Error(`ST create failed (${res.status}): ${text.slice(0, 200)}`);
+  }
+  // ST sends the avatar filename as a bare string; strip any stray quotes.
+  const avatarFile = text.replace(/^"|"$/g, "");
+  if (!avatarFile) {
+    throw new Error("ST returned an empty filename for the new character.");
+  }
+  return { characterId: idFromAvatar(avatarFile), avatarFile };
 }
 
 export async function fetchAvatarFromSt(id: string): Promise<Response | null> {

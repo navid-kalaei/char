@@ -1,0 +1,124 @@
+/**
+ * Shared character-card model for the creation/edit form and the server route.
+ *
+ * This mirrors the SillyTavern Character Card V2 spec (`chara_card_v2`) — the
+ * same fields ST's own character editor exposes. We keep it free of any server
+ * imports so both the client form and the API route can share it.
+ *
+ * Field ↔ ST mapping (see st/src/endpoints/characters.js `charaFormatData`):
+ *   name                    -> ch_name
+ *   description             -> description        (Character Description / main definition)
+ *   personality             -> personality        (Personality summary)
+ *   scenario                -> scenario
+ *   firstMessage            -> first_mes          (First message / greeting)
+ *   messageExample          -> mes_example        (Examples of dialogue)
+ *   alternateGreetings[]    -> alternate_greetings (repeated field -> array)
+ *   systemPrompt            -> system_prompt       (Main Prompt override)
+ *   postHistoryInstructions -> post_history_instructions (Post-History / jailbreak)
+ *   creatorNotes            -> creator_notes
+ *   creator                 -> creator
+ *   characterVersion        -> character_version
+ *   tags[]                  -> tags (comma-joined)
+ *   talkativeness           -> talkativeness (0–1)
+ *   fav                     -> fav ("true"/"false")
+ *   world                   -> world (linked lorebook / character book)
+ *   depthPrompt.*           -> depth_prompt_prompt / _depth / _role (Character's Note)
+ */
+
+export const DEPTH_PROMPT_ROLES = ["system", "user", "assistant"] as const;
+export type DepthPromptRole = (typeof DEPTH_PROMPT_ROLES)[number];
+
+export interface DepthPrompt {
+  /** Text injected at a fixed depth in the chat (a.k.a. "Character's Note"). */
+  prompt: string;
+  /** How many messages from the end to inject at. ST default is 4. */
+  depth: number;
+  /** Which role the injected note speaks as. */
+  role: DepthPromptRole;
+}
+
+export interface CharacterCardInput {
+  name: string;
+  description: string;
+  personality: string;
+  scenario: string;
+  firstMessage: string;
+  messageExample: string;
+  alternateGreetings: string[];
+  systemPrompt: string;
+  postHistoryInstructions: string;
+  creatorNotes: string;
+  creator: string;
+  characterVersion: string;
+  tags: string[];
+  /** 0–1; how eager the character is to speak in group chats. ST default 0.5. */
+  talkativeness: number;
+  fav: boolean;
+  /** Name of a linked world info / lorebook (character book). Optional. */
+  world: string;
+  depthPrompt: DepthPrompt;
+}
+
+export const DEPTH_PROMPT_DEPTH_DEFAULT = 4;
+export const TALKATIVENESS_DEFAULT = 0.5;
+
+export function emptyDepthPrompt(): DepthPrompt {
+  return { prompt: "", depth: DEPTH_PROMPT_DEPTH_DEFAULT, role: "system" };
+}
+
+export function emptyCharacterCard(): CharacterCardInput {
+  return {
+    name: "",
+    description: "",
+    personality: "",
+    scenario: "",
+    firstMessage: "",
+    messageExample: "",
+    alternateGreetings: [],
+    systemPrompt: "",
+    postHistoryInstructions: "",
+    creatorNotes: "",
+    creator: "",
+    characterVersion: "",
+    tags: [],
+    talkativeness: TALKATIVENESS_DEFAULT,
+    fav: false,
+    world: "",
+    depthPrompt: emptyDepthPrompt(),
+  };
+}
+
+/** Normalise/clamp a raw form object into a clean, ST-ready card input. */
+export function normalizeCharacterCard(
+  raw: Partial<CharacterCardInput>
+): CharacterCardInput {
+  const base = emptyCharacterCard();
+  const talk = Number(raw.talkativeness);
+  const depthRaw = raw.depthPrompt ?? base.depthPrompt;
+  const depthN = Number(depthRaw.depth);
+  return {
+    name: (raw.name ?? "").trim(),
+    description: raw.description ?? "",
+    personality: raw.personality ?? "",
+    scenario: raw.scenario ?? "",
+    firstMessage: raw.firstMessage ?? "",
+    messageExample: raw.messageExample ?? "",
+    alternateGreetings: (raw.alternateGreetings ?? []).filter((g) => g.trim()),
+    systemPrompt: raw.systemPrompt ?? "",
+    postHistoryInstructions: raw.postHistoryInstructions ?? "",
+    creatorNotes: raw.creatorNotes ?? "",
+    creator: (raw.creator ?? "").trim(),
+    characterVersion: (raw.characterVersion ?? "").trim(),
+    tags: (raw.tags ?? []).map((t) => t.trim()).filter(Boolean),
+    talkativeness: Number.isFinite(talk) ? Math.min(1, Math.max(0, talk)) : base.talkativeness,
+    fav: Boolean(raw.fav),
+    world: (raw.world ?? "").trim(),
+    depthPrompt: {
+      prompt: depthRaw.prompt ?? "",
+      depth: Number.isFinite(depthN) ? Math.max(0, Math.floor(depthN)) : DEPTH_PROMPT_DEPTH_DEFAULT,
+      role: DEPTH_PROMPT_ROLES.includes(depthRaw.role as DepthPromptRole)
+        ? (depthRaw.role as DepthPromptRole)
+        : "system",
+    },
+  };
+}

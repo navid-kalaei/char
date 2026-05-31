@@ -436,3 +436,26 @@ export async function getActiveChatMap(): Promise<Record<string, string>> {
   const pointers = await readPointers();
   return { ...pointers.active };
 }
+
+/**
+ * Remove every loob-side chat session belonging to a character and drop its
+ * active pointer. Used when a character is permanently deleted so we don't
+ * leave orphaned chats that resolve to a bare id in the history list.
+ */
+export async function deleteChatsForCharacter(characterId: string): Promise<void> {
+  const chats = await listChatsForCharacter(characterId);
+  await Promise.all(
+    chats.map((chat) =>
+      fs.unlink(pathFor(chat.id)).catch((err: NodeJS.ErrnoException) => {
+        if (err.code !== "ENOENT") throw err;
+      })
+    )
+  );
+  await withLock(POINTERS_KEY, async () => {
+    const pointers = await readPointers();
+    if (pointers.active[characterId] !== undefined) {
+      delete pointers.active[characterId];
+      await writePointers(pointers);
+    }
+  });
+}
