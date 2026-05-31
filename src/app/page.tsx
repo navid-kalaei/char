@@ -4,7 +4,8 @@ import { listPersonas } from "@/lib/personas";
 import { getResumeChatMap, listChats } from "@/lib/chats";
 import { applyTemplating } from "@/lib/templating";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
+import { CharacterPortrait } from "@/components/character-portrait";
+import { CharacterActions } from "@/components/character-actions";
 import { Button } from "@/components/ui/button";
 
 export const dynamic = "force-dynamic";
@@ -19,6 +20,10 @@ export default async function Home() {
   const activePersona =
     personaStore.personas.find((p) => p.id === personaStore.activeId) ?? null;
   const userName = activePersona?.name ?? "User";
+
+  // The library grid shows active characters; archived ones live behind a link.
+  const visibleCharacters = characters.filter((c) => !c.archived);
+  const archivedCount = characters.length - visibleCharacters.length;
 
   // Count REAL chats per character (those with at least one user message).
   const realChatCounts = new Map<string, number>();
@@ -53,27 +58,47 @@ export default async function Home() {
           <Link href="/lorebooks">
             <Button variant="ghost" size="sm">Lorebooks</Button>
           </Link>
+          {archivedCount > 0 ? (
+            <Link href="/characters/archived">
+              <Button variant="ghost" size="sm">Archived ({archivedCount})</Button>
+            </Link>
+          ) : null}
           <Link href="/settings">
             <Button variant="ghost" size="sm">Settings</Button>
           </Link>
           <Link href="/import" className="ml-2">
-            <Button size="sm">+ Import character</Button>
+            <Button variant="outline" size="sm">Import</Button>
+          </Link>
+          <Link href="/characters/new">
+            <Button size="sm">+ Create character</Button>
           </Link>
         </nav>
       </header>
 
-      {characters.length === 0 ? (
+      {visibleCharacters.length === 0 ? (
         <div className="rounded-xl border border-dashed bg-card/40 p-10 text-center">
           <p className="mb-4 text-muted-foreground">
-            No characters yet — upload a card or import one by URL.
+            {archivedCount > 0
+              ? "No active characters — they're all archived. Create one, or restore from the archive."
+              : "No characters yet — create one from scratch, or import a card."}
           </p>
-          <Link href="/import">
-            <Button>+ Import a character</Button>
-          </Link>
+          <div className="flex items-center justify-center gap-3">
+            <Link href="/characters/new">
+              <Button>+ Create a character</Button>
+            </Link>
+            <Link href="/import">
+              <Button variant="outline">Import a card</Button>
+            </Link>
+            {archivedCount > 0 ? (
+              <Link href="/characters/archived">
+                <Button variant="ghost">View archived ({archivedCount})</Button>
+              </Link>
+            ) : null}
+          </div>
         </div>
       ) : (
         <ul className="grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
-          {characters.map((c) => {
+          {visibleCharacters.map((c) => {
             const resumeChatId = resumeChatMap[c.id] ?? null;
             const realCount = realChatCounts.get(c.id) ?? 0;
             const href = resumeChatId
@@ -83,29 +108,33 @@ export default async function Home() {
             const traits = c.summary.traits;
             const hasSummary = Boolean(blurb) || traits.length > 0;
             return (
-              <li key={c.id}>
+              <li key={c.id} className="relative">
+                <CharacterActions
+                  characterId={c.id}
+                  name={c.name}
+                  archived={false}
+                />
                 <Link
                   href={href}
                   className="group block h-full focus-visible:outline-none"
                 >
-                  <Card className="h-full transition-all group-hover:-translate-y-0.5 group-hover:border-ring group-hover:shadow-lg group-focus-visible:ring-2 group-focus-visible:ring-ring group-focus-visible:ring-offset-2 group-focus-visible:ring-offset-background">
-                    <CardHeader className="flex flex-row items-center gap-4 pb-3">
-                      <Avatar className="h-16 w-16 ring-2 ring-border">
-                        <AvatarImage src={c.avatarPath} alt={c.name} />
-                        <AvatarFallback>
-                          {c.name.slice(0, 2).toUpperCase()}
-                        </AvatarFallback>
-                      </Avatar>
-                      <div className="min-w-0 flex-1">
-                        <CardTitle className="truncate text-lg">{c.name}</CardTitle>
-                        <CardDescription className="text-xs">
-                          {realCount === 0
-                            ? "No chats yet"
-                            : `${realCount} chat${realCount === 1 ? "" : "s"}`}
-                        </CardDescription>
-                      </div>
+                  <Card className="flex h-full flex-col overflow-hidden transition-all group-hover:-translate-y-0.5 group-hover:border-ring group-hover:shadow-lg group-focus-visible:ring-2 group-focus-visible:ring-ring group-focus-visible:ring-offset-2 group-focus-visible:ring-offset-background">
+                    <CharacterPortrait
+                      src={c.avatarPath}
+                      name={c.name}
+                      fallback={c.name.slice(0, 2).toUpperCase()}
+                      className="aspect-[3/4] w-full"
+                      reserveActionSlot
+                    />
+                    <CardHeader className="gap-0.5 pb-2 pt-4">
+                      <CardTitle className="truncate text-lg">{c.name}</CardTitle>
+                      <CardDescription className="text-xs">
+                        {realCount === 0
+                          ? "No chats yet"
+                          : `${realCount} chat${realCount === 1 ? "" : "s"}`}
+                      </CardDescription>
                     </CardHeader>
-                    <CardContent className="space-y-3 pt-0">
+                    <CardContent className="flex-1 space-y-3 pt-0">
                       {blurb ? (
                         <p className="line-clamp-3 text-sm leading-relaxed text-muted-foreground">
                           {blurb}

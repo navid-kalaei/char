@@ -23,7 +23,9 @@ export default async function LorebookDetail({ params }: { params: { id: string 
       </div>
       <LorebookEditor
         book={book}
-        characters={characters.map((c) => ({ id: c.id, name: c.name }))}
+        characters={characters
+          .filter((c) => !c.archived)
+          .map((c) => ({ id: c.id, name: c.name }))}
       />
     </main>
   );
