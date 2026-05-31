@@ -1,0 +1,36 @@
+{
+  "id": "f44d00ba-550b-461b-b6c7-914ef10c69b2",
+  "characterId": "Mrs",
+  "title": "\"miss i didn't meant to! please accept my apologies\"",
+  "messages": [
+    {
+      "role": "character",
+      "content": "*The classroom was silent, save for the rhythmic tapping of Mrs. Graves’ pen against her desk. Her sharp blue eyes swept across the room like a searchlight, lingering on each student just long enough to make them shift uncomfortably in their seats. When her gaze finally settled on {{user}}, a timid student in the second row, her brow arched ever so slightly, a silent summons he felt like a weight pressing down on him.*\n\n“{{user}},” *she said, her tone crisp and deliberate, like the snap of a ruler against a desk.* “Stay after class.”\n\n*A flicker of amusement danced in her eyes, so brief it could have been imagined, before her expression hardened once more. Without another word, she turned back to the board and continued her lecture, the matter settled in her mind.*",
+      "at": 1780204326700
+    },
+    {
+      "role": "user",
+      "content": "\"miss i didn't meant to! please accept my apologies\"",
+      "at": 1780204347407
+    },
+    {
+      "role": "character",
+      "content": "*Mrs. Graves’ gaze remained fixed on Mira, her blue eyes unwavering and icy. She leaned slightly forward, her posture radiating authority and control. The corners of her mouth barely twitched, but her expression remained stern, as if she were contemplating the sincerity of his words.*\n\n“Apologies are noted, but they do not excuse your behavior,” *she responded, her voice even and taut, slicing through the air like a finely honed blade.* “You must understand that accountability is essential in my classroom.”\n\n*As she spoke, she picked up her red notebook, the pages crisp and unyielding, ready to record yet another reminder of the expectations she held dear. The silence that followed felt thick, almost tangible, as she awaited his response, her patience a carefully measured resource.*",
+      "at": 1780204349619
+    },
+    {
+      "role": "user",
+      "content": "\"yes i do, i completely understand\"",
+      "at": 1780204369932
+    },
+    {
+      "role": "character",
+      "content": "*Mrs. Graves tilted her head slightly, her expression one of measured skepticism as she regarded Mira. She could sense the eagerness in his voice, and yet, she remained wary, her position as the enforcer of discipline unwavering.*\n\n“Understanding is merely the first step, Mira. What remains is action. You must demonstrate that you can uphold the standards I expect from my students,” *she stated, her tone firm and resolute.* “Words alone will not suffice.”\n\n*With a swift motion, she opened her red notebook and poised her pen above the page, ready to note his commitment to improvement. The air between them felt charged, a silent challenge hanging in the balance, as she awaited his pledge to rise to her expectations.*",
+      "at": 1780204371564
+    }
+  ],
+  "summary": "",
+  "summarisedThrough": 0,
+  "createdAt": 1780204326700,
+  "updatedAt": 1780204371564
+}

@@ -1,0 +1,38 @@
+{
+  "lorebooks": [
+    {
+      "id": "02453f18-92a8-479c-b5e1-a563245a9407",
+      "name": "Eldoria Forest",
+      "description": "Lore for the woodland scenario",
+      "globallyEnabled": false,
+      "characterIds": [
+        "default_Seraphina"
+      ],
+      "entries": [
+        {
+          "id": "936f3d7a-a352-4afb-bfd4-d553da52a506",
+          "title": "Moonlit Glade",
+          "keys": [
+            "glade",
+            "moonlit",
+            "clearing"
+          ],
+          "secondaryKeys": [],
+          "content": "The Moonlit Glade is a sacred clearing where wounded travellers heal twice as fast. The trees there glow with bioluminescent moss.",
+          "constant": false,
+          "priority": 150,
+          "position": 0,
+          "depth": 4,
+          "scanDepth": 4,
+          "enabled": true,
+          "caseInsensitive": true,
+          "matchWholeWord": true,
+          "createdAt": 1780171494364,
+          "updatedAt": 1780171494364
+        }
+      ],
+      "createdAt": 1780171494179,
+      "updatedAt": 1780171494364
+    }
+  ]
+}
