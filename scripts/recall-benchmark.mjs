@@ -19,11 +19,11 @@
 
 import { promises as fs } from "fs";
 import path from "path";
+import { bootstrapTestSession } from "./test-auth.mjs";
 
-const LOOB = process.env.LOOB_BASE ?? "http://localhost:3000";
-const ST = process.env.ST_BASE ?? "http://127.0.0.1:9779";
 const CHAR = process.env.TEST_CHARACTER ?? "Mrs";
-const CHATS_DIR = path.join(process.cwd(), "data", "chats");
+// Set by bootstrap() in main(): an authenticated test session + per-user paths.
+let loobFetch, stFetch, CHATS_DIR;
 
 // Mirrors src/lib/tokens.ts: ~4 chars/token + 4 tokens/message framing.
 const estTokens = (s) => Math.ceil((s ?? "").length / 4);
@@ -35,21 +35,18 @@ const estMsg = (s) => estTokens(s) + 4;
 const EMBED_SOURCE = process.env.BENCH_EMBED_SOURCE ?? "transformers";
 const EMBED_MODEL = process.env.BENCH_EMBED_MODEL ?? "";
 async function stVectorInsert(collectionId, items) {
-  const tok = await fetch(`${ST}/csrf-token`);
-  const cookie = (tok.headers.getSetCookie?.() ?? []).map((c) => c.split(";")[0]).join("; ");
-  const { token } = await tok.json();
   const body = { collectionId, source: EMBED_SOURCE, items };
   if (EMBED_MODEL) body.model = EMBED_MODEL;
-  const res = await fetch(`${ST}/api/vector/insert`, {
+  const res = await stFetch(`/api/vector/insert`, {
     method: "POST",
-    headers: { "Content-Type": "application/json", Cookie: cookie, "x-csrf-token": token },
+    headers: { "Content-Type": "application/json" },
     body: JSON.stringify(body),
   });
   if (!res.ok) throw new Error(`ST insert -> ${res.status} ${await res.text()}`);
 }
 
 async function dryRun(chatId) {
-  const res = await fetch(`${LOOB}/api/chat`, {
+  const res = await loobFetch(`/api/chat`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ characterId: CHAR, chatId, dryRun: true }),
@@ -73,7 +70,7 @@ async function writeChat(id, messages, { summary = "", summarisedThrough = 0, ve
   );
 }
 async function deleteChat(id) {
-  await fetch(`${LOOB}/api/chat-sessions/${id}`, { method: "DELETE" }).catch(() => {});
+  await loobFetch(`/api/chat-sessions/${id}`, { method: "DELETE" }).catch(() => {});
   await fs.rm(path.join(CHATS_DIR, `${id}.json`), { force: true }).catch(() => {});
 }
 
@@ -112,6 +109,13 @@ function classifyLayer(r, value) {
 }
 
 async function main() {
+  // Authenticate a test user and scope all paths/requests to them.
+  const session = await bootstrapTestSession();
+  loobFetch = session.loobFetch;
+  stFetch = session.stFetch;
+  CHATS_DIR = path.join(process.cwd(), "data", "users", session.userId, "chats");
+  await fs.mkdir(CHATS_DIR, { recursive: true });
+
   const KEEP_RECENT = 12;
   const DISTANCES = [5, 15, 40, 100, 200];
   const out = { recall: [], tokenRows: null, capacity: {}, behavioural: null, total: 0 };

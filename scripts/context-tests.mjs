@@ -19,25 +19,21 @@
 
 import { promises as fs } from "fs";
 import path from "path";
+import { bootstrapTestSession } from "./test-auth.mjs";
 
-const LOOB = process.env.LOOB_BASE ?? "http://localhost:3000";
-const ST = process.env.ST_BASE ?? "http://127.0.0.1:9779";
 const CHAR = process.env.TEST_CHARACTER ?? "Mrs";
-const CHATS_DIR = path.join(process.cwd(), "data", "chats");
+// Set by bootstrap() in main(): an authenticated test session + its per-user
+// chats dir. All loob/ST requests now require auth (multi-user).
+let loobFetch, stFetch, CHATS_DIR;
 
 // Seed the vector store directly (matching loob's collection id = chat id and
 // speaker-prefixed text), so the chat's LAST message stays the real user
 // question — firing a non-dry turn to index would append a junk turn that
 // pollutes the recall query.
 async function stVectorInsert(collectionId, items) {
-  const tok = await fetch(`${ST}/csrf-token`);
-  const cookie = (tok.headers.getSetCookie?.() ?? [])
-    .map((c) => c.split(";")[0])
-    .join("; ");
-  const { token } = await tok.json();
-  const res = await fetch(`${ST}/api/vector/insert`, {
+  const res = await stFetch(`/api/vector/insert`, {
     method: "POST",
-    headers: { "Content-Type": "application/json", Cookie: cookie, "x-csrf-token": token },
+    headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ collectionId, source: "transformers", items }),
   });
   if (!res.ok) throw new Error(`ST insert -> ${res.status}`);
@@ -56,7 +52,7 @@ function check(name, cond, detail = "") {
 }
 
 async function dryRun(chatId, message) {
-  const res = await fetch(`${LOOB}/api/chat`, {
+  const res = await loobFetch(`/api/chat`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ characterId: CHAR, chatId, message, dryRun: true }),
@@ -93,7 +89,7 @@ async function writeChat(fixture) {
 }
 async function deleteChat(id) {
   // DELETE purges the vector collection too; then remove the file from disk.
-  await fetch(`${LOOB}/api/chat-sessions/${id}`, { method: "DELETE" }).catch(() => {});
+  await loobFetch(`/api/chat-sessions/${id}`, { method: "DELETE" }).catch(() => {});
   await fs.rm(path.join(CHATS_DIR, `${id}.json`), { force: true }).catch(() => {});
 }
 
@@ -121,6 +117,13 @@ function buildConversation(markerLine) {
 }
 
 async function main() {
+  // Authenticate a test user and scope all paths/requests to them.
+  const session = await bootstrapTestSession();
+  loobFetch = session.loobFetch;
+  stFetch = session.stFetch;
+  CHATS_DIR = path.join(process.cwd(), "data", "users", session.userId, "chats");
+  await fs.mkdir(CHATS_DIR, { recursive: true });
+
   const SUMMARY_ID = "test-ctx-summary";
   const RECALL_ID = "test-ctx-recall";
   const PIVOT_ID = "test-ctx-pivot";
