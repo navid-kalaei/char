@@ -5,6 +5,8 @@ next-env.d.ts
 .DS_Store
 data/personas.json
 data/persona-avatars/
+# Per-user data (chats, settings, personas, lorebooks, archives) — private.
+data/users/
 .gstack/
 tsconfig.tsbuildinfo
 screenshots/
