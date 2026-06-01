@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
+import { requireUserId } from "@/lib/auth/current-user";
 import { getPersona, listPersonas } from "@/lib/personas";
 import { Button } from "@/components/ui/button";
 import { PersonaForm } from "../persona-form";
@@ -11,9 +12,10 @@ export default async function EditPersonaPage({
 }: {
   params: { id: string };
 }) {
-  const persona = await getPersona(params.id);
+  const userId = await requireUserId();
+  const persona = await getPersona(userId, params.id);
   if (!persona) notFound();
-  const { defaultId } = await listPersonas();
+  const { defaultId } = await listPersonas(userId);
 
   return (
     <main className="container mx-auto max-w-3xl py-10">

@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
+import { requireUserId } from "@/lib/auth/current-user";
 import { getCharacter } from "@/lib/characters";
 import { listPersonas } from "@/lib/personas";
 import {
@@ -18,6 +19,7 @@ import { Button } from "@/components/ui/button";
 import { ChatPanel } from "../chat/[id]/chat-panel";
 import { PersonaPicker } from "../chat/[id]/persona-picker";
 import { ChatHistoryRail } from "./chat-history-rail";
+import { TrackCharacterOpen } from "@/components/track-character-open";
 
 interface ChatRoomProps {
   characterId: string;
@@ -26,20 +28,21 @@ interface ChatRoomProps {
 }
 
 export async function ChatRoom({ characterId, requestedChatId }: ChatRoomProps) {
-  const character = await getCharacter(characterId);
+  const userId = await requireUserId();
+  const character = await getCharacter(userId, characterId);
   if (!character) notFound();
 
   let chat: ChatSession | null = null;
   if (requestedChatId) {
     // A soft-deleted chat keeps its file but is permanently hidden — a stale
     // or hand-typed URL must 404 rather than resurrect the conversation.
-    if (await isChatDeleted(requestedChatId)) notFound();
-    chat = await readChatById(requestedChatId);
+    if (await isChatDeleted(userId, requestedChatId)) notFound();
+    chat = await readChatById(userId, requestedChatId);
     if (!chat || chat.characterId !== characterId) notFound();
     // Promote the explicitly-opened chat to be the active one so the
     // bare /chat/[id] URL also lands here next time.
     try {
-      await setActiveChat(characterId, chat.id);
+      await setActiveChat(userId, characterId, chat.id);
     } catch {
       // race-safe: ignore if chat was deleted between read and activate
     }
@@ -48,22 +51,22 @@ export async function ChatRoom({ characterId, requestedChatId }: ChatRoomProps) 
     // the "active" pointer, which tracks last-opened and goes stale the moment
     // you view an older chat. Falls back to get-or-create (seeds the opener)
     // only when the character has no chats yet.
-    const resumeId = await getResumeChatId(characterId);
-    const resumed = resumeId ? await readChatById(resumeId) : null;
+    const resumeId = await getResumeChatId(userId, characterId);
+    const resumed = resumeId ? await readChatById(userId, resumeId) : null;
     if (resumed) {
       chat = resumed;
       // Keep the pointer in sync so the "active" badge on /chats agrees.
-      await setActiveChat(characterId, resumed.id).catch(() => {});
+      await setActiveChat(userId, characterId, resumed.id).catch(() => {});
     } else {
-      chat = await getOrCreateActiveChat(characterId, {
+      chat = await getOrCreateActiveChat(userId, characterId, {
         seedFirstMessage: character.firstMessage ?? null,
       });
     }
   }
 
   const [{ personas, activeId }, allSiblingChats] = await Promise.all([
-    listPersonas(),
-    listChatsForCharacter(characterId),
+    listPersonas(userId),
+    listChatsForCharacter(userId, characterId),
   ]);
   // Archived chats are hidden from the rail and the in-chat switcher; they're
   // managed (restored/deleted) from the chat history page.
@@ -85,6 +88,11 @@ export async function ChatRoom({ characterId, requestedChatId }: ChatRoomProps) 
 
   return (
     <main className="container mx-auto flex min-h-screen flex-col gap-6 py-6">
+      <TrackCharacterOpen
+        characterId={character.id}
+        characterName={character.name}
+        chatId={chat.id}
+      />
       <div className="flex flex-wrap items-center justify-between gap-3">
         <Link href="/">
           <Button variant="ghost" size="sm">

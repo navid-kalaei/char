@@ -1,4 +1,6 @@
 import Link from "next/link";
+import { redirect } from "next/navigation";
+import { getSession } from "@/lib/auth/current-user";
 import { listCharacters } from "@/lib/characters";
 import { listPersonas } from "@/lib/personas";
 import { getResumeChatMap, listChats } from "@/lib/chats";
@@ -6,16 +8,21 @@ import { applyTemplating } from "@/lib/templating";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { CharacterPortrait } from "@/components/character-portrait";
 import { CharacterActions } from "@/components/character-actions";
+import { SignOutButton } from "@/components/sign-out-button";
 import { Button } from "@/components/ui/button";
 
 export const dynamic = "force-dynamic";
 
 export default async function Home() {
+  const session = await getSession();
+  if (!session?.user) redirect("/login");
+  const userId = session.user.id;
+  const isAdmin = (session.user as { role?: string }).role === "admin";
   const [characters, personaStore, resumeChatMap, allChats] = await Promise.all([
-    listCharacters(),
-    listPersonas(),
-    getResumeChatMap(),
-    listChats(),
+    listCharacters(userId),
+    listPersonas(userId),
+    getResumeChatMap(userId),
+    listChats(userId),
   ]);
   const activePersona =
     personaStore.personas.find((p) => p.id === personaStore.activeId) ?? null;
@@ -69,6 +76,12 @@ export default async function Home() {
           <Link href="/settings">
             <Button variant="ghost" size="sm">Settings</Button>
           </Link>
+          {isAdmin ? (
+            <Link href="/admin">
+              <Button variant="ghost" size="sm">Users</Button>
+            </Link>
+          ) : null}
+          <SignOutButton />
           <Link href="/import" className="ml-2">
             <Button variant="outline" size="sm">Import</Button>
           </Link>

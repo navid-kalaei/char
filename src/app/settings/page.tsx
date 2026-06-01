@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { requireUserId } from "@/lib/auth/current-user";
 import { readSettings, redactSettingsForClient } from "@/lib/settings";
 import { Button } from "@/components/ui/button";
 import { SettingsForm } from "./settings-form";
@@ -6,8 +7,9 @@ import { SettingsForm } from "./settings-form";
 export const dynamic = "force-dynamic";
 
 export default async function SettingsPage() {
+  const userId = await requireUserId();
   // Redact write-only secrets before they ever reach this client component.
-  const settings = redactSettingsForClient(await readSettings());
+  const settings = redactSettingsForClient(await readSettings(userId));
   return (
     <main className="container mx-auto max-w-3xl py-10">
       <div className="mb-6 flex items-center justify-between">

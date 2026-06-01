@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
+import { requireUserId } from "@/lib/auth/current-user";
 import { getLorebook } from "@/lib/lorebooks";
 import { listCharacters } from "@/lib/characters";
 import { Button } from "@/components/ui/button";
@@ -8,9 +9,10 @@ import { LorebookEditor } from "./editor";
 export const dynamic = "force-dynamic";
 
 export default async function LorebookDetail({ params }: { params: { id: string } }) {
-  const book = await getLorebook(params.id);
+  const userId = await requireUserId();
+  const book = await getLorebook(userId, params.id);
   if (!book) notFound();
-  const characters = await listCharacters();
+  const characters = await listCharacters(userId);
 
   return (
     <main className="container mx-auto max-w-4xl py-10">

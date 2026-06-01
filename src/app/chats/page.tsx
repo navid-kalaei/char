@@ -5,6 +5,7 @@ import {
   listChats,
   type ChatSession,
 } from "@/lib/chats";
+import { requireUserId } from "@/lib/auth/current-user";
 import { listCharacters } from "@/lib/characters";
 import { listPersonas } from "@/lib/personas";
 import { applyTemplating } from "@/lib/templating";
@@ -50,11 +51,12 @@ function previewFor(
 }
 
 export default async function ChatsPage() {
+  const userId = await requireUserId();
   const [chats, characters, personaStore, activeMap] = await Promise.all([
-    listChats(),
-    listCharacters(),
-    listPersonas(),
-    getActiveChatMap(),
+    listChats(userId),
+    listCharacters(userId),
+    listPersonas(userId),
+    getActiveChatMap(userId),
   ]);
   const charById = new Map(characters.map((c) => [c.id, c]));
   const activePersona =

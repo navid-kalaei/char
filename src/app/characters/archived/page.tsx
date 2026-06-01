@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { requireUserId } from "@/lib/auth/current-user";
 import { listCharacters } from "@/lib/characters";
 import { listPersonas } from "@/lib/personas";
 import { applyTemplating } from "@/lib/templating";
@@ -10,9 +11,10 @@ import { Button } from "@/components/ui/button";
 export const dynamic = "force-dynamic";
 
 export default async function ArchivedCharactersPage() {
+  const userId = await requireUserId();
   const [characters, personaStore] = await Promise.all([
-    listCharacters(),
-    listPersonas(),
+    listCharacters(userId),
+    listPersonas(userId),
   ]);
   const activePersona =
     personaStore.personas.find((p) => p.id === personaStore.activeId) ?? null;

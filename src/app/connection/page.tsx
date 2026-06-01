@@ -1,6 +1,7 @@
 import Link from "next/link";
+import { requireUserId } from "@/lib/auth/current-user";
 import { readSettings, redactSettingsForClient, secretFlags } from "@/lib/settings";
-import { st } from "@/lib/st";
+import { stForCurrentUser } from "@/lib/auth/st-provision";
 import { Button } from "@/components/ui/button";
 import { ConnectionForm } from "./connection-form";
 
@@ -13,9 +14,10 @@ interface SecretState {
   active: boolean;
 }
 
-/** Best-effort read of which provider keys are already saved in ST. */
-async function readKeyState(): Promise<Record<string, SecretState[] | null>> {
+/** Best-effort read of which provider keys are saved in THIS user's ST store. */
+async function readKeyState(userId: string): Promise<Record<string, SecretState[] | null>> {
   try {
+    const st = await stForCurrentUser(userId);
     const res = await st.fetch("/api/secrets/read", { method: "POST", body: {} });
     if (!res.ok) return {};
     return (await res.json()) as Record<string, SecretState[] | null>;
@@ -25,7 +27,8 @@ async function readKeyState(): Promise<Record<string, SecretState[] | null>> {
 }
 
 export default async function ConnectionPage() {
-  const [settings, keyState] = await Promise.all([readSettings(), readKeyState()]);
+  const userId = await requireUserId();
+  const [settings, keyState] = await Promise.all([readSettings(userId), readKeyState(userId)]);
   const flags = secretFlags(settings);
   const safeConnection = redactSettingsForClient(settings).connection;
 

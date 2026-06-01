@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { requireUserId } from "@/lib/auth/current-user";
 import { listPersonas } from "@/lib/personas";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -8,7 +9,8 @@ import { PersonaListActions } from "./persona-list-actions";
 export const dynamic = "force-dynamic";
 
 export default async function PersonasPage() {
-  const { personas, activeId, defaultId } = await listPersonas();
+  const userId = await requireUserId();
+  const { personas, activeId, defaultId } = await listPersonas(userId);
 
   return (
     <main className="container mx-auto max-w-4xl py-10">

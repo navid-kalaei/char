@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { requireUserId } from "@/lib/auth/current-user";
 import { listLorebooks } from "@/lib/lorebooks";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -7,7 +8,8 @@ import { LorebookListActions } from "./list-actions";
 export const dynamic = "force-dynamic";
 
 export default async function LorebooksPage() {
-  const lorebooks = await listLorebooks();
+  const userId = await requireUserId();
+  const lorebooks = await listLorebooks(userId);
 
   return (
     <main className="container mx-auto max-w-4xl py-10">
