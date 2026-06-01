@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
-import { st } from "@/lib/st";
+import { stForCurrentUser } from "@/lib/auth/st-provision";
+import { requireUserIdApi } from "@/lib/auth/current-user";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -11,6 +12,12 @@ export const dynamic = "force-dynamic";
  * SillyTavern's secrets — the minted key never lingers in client code.
  */
 export async function POST(req: Request) {
+  let userId: string;
+  try {
+    userId = await requireUserIdApi();
+  } catch {
+    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  }
   let body: { code?: string; codeVerifier?: string };
   try {
     body = await req.json();
@@ -50,8 +57,9 @@ export async function POST(req: Request) {
     return NextResponse.json({ error: message }, { status: 502 });
   }
 
-  // Persist the minted key in SillyTavern's secrets store.
+  // Persist the minted key in SillyTavern's secrets store (the user's own).
   try {
+    const st = await stForCurrentUser(userId);
     const w = await st.fetch("/api/secrets/write", {
       method: "POST",
       body: { key: "api_key_openrouter", value: key, label: "OpenRouter (OAuth)" },

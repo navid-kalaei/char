@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { requireUserIdApi } from "@/lib/auth/current-user";
 import {
   getActiveChatId,
   getOrCreateActiveChat,
@@ -15,9 +16,15 @@ export async function GET(
   _req: Request,
   { params }: { params: { characterId: string } }
 ) {
+  let userId: string;
+  try {
+    userId = await requireUserIdApi();
+  } catch {
+    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  }
   const characterId = decodeURIComponent(params.characterId);
-  const chats = await listChatsForCharacter(characterId);
-  const activeId = await getActiveChatId(characterId);
+  const chats = await listChatsForCharacter(userId, characterId);
+  const activeId = await getActiveChatId(userId, characterId);
   return NextResponse.json({ chats, activeId });
 }
 
@@ -30,6 +37,12 @@ export async function POST(
   req: Request,
   { params }: { params: { characterId: string } }
 ) {
+  let userId: string;
+  try {
+    userId = await requireUserIdApi();
+  } catch {
+    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  }
   const characterId = decodeURIComponent(params.characterId);
   let body: PostBody = {};
   try {
@@ -39,18 +52,18 @@ export async function POST(
   }
   try {
     if (body.action === "new") {
-      const character = await getCharacter(characterId);
-      const chat = await startNewChat(characterId, {
+      const character = await getCharacter(userId, characterId);
+      const chat = await startNewChat(userId, characterId, {
         seedFirstMessage: character?.firstMessage ?? null,
       });
       return NextResponse.json({ chat }, { status: 201 });
     }
     if (body.action === "activate" && body.chatId) {
-      await setActiveChat(characterId, body.chatId);
+      await setActiveChat(userId, characterId, body.chatId);
       return NextResponse.json({ ok: true });
     }
-    const character = await getCharacter(characterId);
-    const chat = await getOrCreateActiveChat(characterId, {
+    const character = await getCharacter(userId, characterId);
+    const chat = await getOrCreateActiveChat(userId, characterId, {
       seedFirstMessage: character?.firstMessage ?? null,
     });
     return NextResponse.json({ chat });

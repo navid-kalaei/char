@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
-import { st } from "@/lib/st";
+import { requireUserIdApi } from "@/lib/auth/current-user";
+import { stForCurrentUser } from "@/lib/auth/st-provision";
 import { getProvider } from "@/lib/providers";
 import { DEFAULT_CONNECTION, readSettings, type ConnectionSettings } from "@/lib/settings";
 import { buildGenerateBody, buildStatusBody } from "@/lib/connection";
@@ -43,6 +44,12 @@ function parseModels(data: unknown): ModelInfo[] {
 }
 
 export async function POST(req: Request) {
+  let userId: string;
+  try {
+    userId = await requireUserIdApi();
+  } catch {
+    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  }
   let body: TestBody;
   try {
     body = await req.json();
@@ -55,12 +62,13 @@ export async function POST(req: Request) {
   if (!provider) {
     return NextResponse.json({ ok: false, error: "Unknown provider" }, { status: 400 });
   }
+  const st = await stForCurrentUser(userId);
 
   // The browser never receives the stored proxy password (it's write-only), so
   // a blank value here means "use the saved one" — pull it from disk so testing
   // a saved proxy connection still works without re-entering the secret.
   if (!conn.proxyPassword) {
-    const saved = await readSettings();
+    const saved = await readSettings(userId);
     conn.proxyPassword = saved.connection.proxyPassword;
   }
 

@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { requireUserIdApi } from "@/lib/auth/current-user";
 import { createCharacterCard } from "@/lib/characters";
 import { normalizeCharacterCard, type CharacterCardInput } from "@/lib/character-card";
 
@@ -17,6 +18,12 @@ const MAX_AVATAR_BYTES = 10 * 1024 * 1024;
  * the saved filename. We hand the derived character id back to the client.
  */
 export async function POST(req: Request) {
+  let userId: string;
+  try {
+    userId = await requireUserIdApi();
+  } catch {
+    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  }
   let form: FormData;
   try {
     form = await req.formData();
@@ -58,7 +65,7 @@ export async function POST(req: Request) {
   }
 
   try {
-    const { characterId, avatarFile } = await createCharacterCard(input, avatar);
+    const { characterId, avatarFile } = await createCharacterCard(userId, input, avatar);
     return NextResponse.json({ characterId, avatarFile });
   } catch (err) {
     const message = err instanceof Error ? err.message : "Failed to create character";

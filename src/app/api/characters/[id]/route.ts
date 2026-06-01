@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { requireUserIdApi } from "@/lib/auth/current-user";
 import { deleteCharacterCard } from "@/lib/characters";
 import { archiveCharacter, restoreCharacter } from "@/lib/character-archive";
 
@@ -14,6 +15,12 @@ interface Ctx {
  * Body: { archived: boolean }.
  */
 export async function PATCH(req: Request, { params }: Ctx) {
+  let userId: string;
+  try {
+    userId = await requireUserIdApi();
+  } catch {
+    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  }
   const id = decodeURIComponent(params.id);
   let body: { archived?: boolean };
   try {
@@ -29,9 +36,9 @@ export async function PATCH(req: Request, { params }: Ctx) {
   }
   try {
     if (body.archived) {
-      await archiveCharacter(id);
+      await archiveCharacter(userId, id);
     } else {
-      await restoreCharacter(id);
+      await restoreCharacter(userId, id);
     }
     return NextResponse.json({ id, archived: body.archived });
   } catch (err) {
@@ -45,10 +52,16 @@ export async function PATCH(req: Request, { params }: Ctx) {
  * chats unless ?deleteChats=false is passed.
  */
 export async function DELETE(req: Request, { params }: Ctx) {
+  let userId: string;
+  try {
+    userId = await requireUserIdApi();
+  } catch {
+    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  }
   const id = decodeURIComponent(params.id);
   const deleteChats = new URL(req.url).searchParams.get("deleteChats") !== "false";
   try {
-    await deleteCharacterCard(id, { deleteChats });
+    await deleteCharacterCard(userId, id, { deleteChats });
     return NextResponse.json({ id, deleted: true });
   } catch (err) {
     const message = err instanceof Error ? err.message : "Failed to delete character";

@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
-import { st } from "@/lib/st";
+import { requireUserIdApi } from "@/lib/auth/current-user";
+import { stForCurrentUser } from "@/lib/auth/st-provision";
 import { getCharacter } from "@/lib/characters";
 import { getActivePersona } from "@/lib/personas";
 import { readSettings } from "@/lib/settings";
@@ -61,6 +62,12 @@ function extractDeltaText(payload: SseDelta): string {
 }
 
 export async function POST(req: Request) {
+  let userId: string;
+  try {
+    userId = await requireUserIdApi();
+  } catch {
+    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  }
   let body: ChatRequest;
   try {
     body = (await req.json()) as ChatRequest;
@@ -86,10 +93,10 @@ export async function POST(req: Request) {
   }
 
   const [character, persona, settings, lorebooks] = await Promise.all([
-    getCharacter(characterId),
-    getActivePersona(),
-    readSettings(),
-    lorebooksForCharacter(characterId),
+    getCharacter(userId, characterId),
+    getActivePersona(userId),
+    readSettings(userId),
+    lorebooksForCharacter(userId, characterId),
   ]);
 
   if (!character) {
@@ -98,8 +105,8 @@ export async function POST(req: Request) {
 
   // Resolve the chat session: explicit chatId wins, otherwise active chat.
   let chat = chatId
-    ? await readChatById(chatId)
-    : await getOrCreateActiveChat(characterId);
+    ? await readChatById(userId, chatId)
+    : await getOrCreateActiveChat(userId, characterId);
   if (!chat) {
     return NextResponse.json({ error: "Chat session not found" }, { status: 404 });
   }
@@ -116,7 +123,7 @@ export async function POST(req: Request) {
     if (dryRun) {
       chat.messages.push({ role: "user", content: message.trim(), at: Date.now() });
     } else {
-      chat = await appendMessage(chat.id, {
+      chat = await appendMessage(userId, chat.id, {
         role: "user",
         content: message.trim(),
       });
@@ -135,6 +142,7 @@ export async function POST(req: Request) {
     if (slice.length > 0) {
       try {
         const newSummary = await summariseSlice({
+          userId,
           characterName: character.name,
           userName: persona?.name ?? body.userName ?? "User",
           promptTemplate: settings.summaryPrompt,
@@ -143,7 +151,7 @@ export async function POST(req: Request) {
           connection: settings.connection,
           model: settings.summaryModel || undefined,
         });
-        await setSummary(chat.id, newSummary, keepFrom);
+        await setSummary(userId, chat.id, newSummary, keepFrom);
         chat.summary = newSummary;
         chat.summarisedThrough = keepFrom;
       } catch (err) {
@@ -175,8 +183,8 @@ export async function POST(req: Request) {
           // Embed with the speaker so recall preserves who said what.
           text: `${m.role === "user" ? userLabel : character.name}: ${m.content}`,
         }));
-      const ok = await insertMessages(chat.id, toIndex, vecCfg, settings.connection);
-      if (ok) await setVectorIndexed(chat.id, indexTarget).catch(() => {});
+      const ok = await insertMessages(userId, chat.id, toIndex, vecCfg, settings.connection);
+      if (ok) await setVectorIndexed(userId, chat.id, indexTarget).catch(() => {});
     }
 
     if (settings.vectorRetrieveTopK > 0) {
@@ -198,7 +206,7 @@ export async function POST(req: Request) {
       const perQuery = settings.vectorRetrieveTopK * 2;
       const lists = await Promise.all(
         queries.map((q) =>
-          queryMemory(chat.id, q, perQuery, settings.vectorScoreThreshold, vecCfg, settings.connection)
+          queryMemory(userId, chat.id, q, perQuery, settings.vectorScoreThreshold, vecCfg, settings.connection)
         )
       );
       const recallCutoff = total - settings.vectorProtectRecent;
@@ -259,7 +267,8 @@ export async function POST(req: Request) {
 
   let upstream: Response;
   try {
-    upstream = await st.fetch("/api/backends/chat-completions/generate", {
+    const stc = await stForCurrentUser(userId);
+    upstream = await stc.fetch("/api/backends/chat-completions/generate", {
       method: "POST",
       body: generatePayload,
     });
@@ -366,7 +375,7 @@ export async function POST(req: Request) {
         // throws here — doing it before the append would skip the append and
         // silently drop the reply (the exact "messages not stored" bug).
         if (cleaned) {
-          await appendMessage(chatIdForPersist, {
+          await appendMessage(userId, chatIdForPersist, {
             role: "character",
             content: cleaned,
           } as Omit<ChatMessage, "at">).catch((err) => {

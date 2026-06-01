@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { importCardFile } from "@/lib/import";
+import { requireUserIdApi } from "@/lib/auth/current-user";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -8,6 +9,12 @@ export const maxDuration = 60;
 const MAX_BYTES = 25 * 1024 * 1024;
 
 export async function POST(req: Request) {
+  let userId: string;
+  try {
+    userId = await requireUserIdApi();
+  } catch {
+    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  }
   let form: FormData;
   try {
     form = await req.formData();
@@ -34,7 +41,7 @@ export async function POST(req: Request) {
   }
 
   const buffer = await file.arrayBuffer();
-  const result = await importCardFile(buffer, file.name);
+  const result = await importCardFile(userId, buffer, file.name);
   if (!result.ok) {
     return NextResponse.json({ error: result.error }, { status: result.status });
   }

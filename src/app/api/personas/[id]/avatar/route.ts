@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { requireUserIdApi } from "@/lib/auth/current-user";
 import { PersonaError, saveAvatar } from "@/lib/personas";
 
 export const runtime = "nodejs";
@@ -10,6 +11,12 @@ export async function POST(
   req: Request,
   { params }: { params: { id: string } }
 ) {
+  let userId: string;
+  try {
+    userId = await requireUserIdApi();
+  } catch {
+    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  }
   let form: FormData;
   try {
     form = await req.formData();
@@ -31,7 +38,7 @@ export async function POST(
   }
   const bytes = new Uint8Array(await file.arrayBuffer());
   try {
-    const persona = await saveAvatar(params.id, bytes);
+    const persona = await saveAvatar(userId, params.id, bytes);
     return NextResponse.json({ persona });
   } catch (err) {
     if (err instanceof PersonaError) {

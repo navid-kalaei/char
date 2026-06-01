@@ -1,11 +1,18 @@
 import { NextResponse } from "next/server";
+import { requireUserIdApi } from "@/lib/auth/current-user";
 import { fetchAvatarFromSt } from "@/lib/characters";
 
 export async function GET(
   _req: Request,
   { params }: { params: { id: string } }
 ) {
-  const upstream = await fetchAvatarFromSt(decodeURIComponent(params.id));
+  let userId: string;
+  try {
+    userId = await requireUserIdApi();
+  } catch {
+    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  }
+  const upstream = await fetchAvatarFromSt(userId, decodeURIComponent(params.id));
   if (!upstream) return new NextResponse("not found", { status: 404 });
   return new NextResponse(upstream.body, {
     headers: {

@@ -1,13 +1,27 @@
 import { NextResponse } from "next/server";
-import { st } from "@/lib/st";
+import type { StClient } from "@/lib/st";
+import { stForCurrentUser } from "@/lib/auth/st-provision";
 import { getProvider } from "@/lib/providers";
+import { requireUserIdApi } from "@/lib/auth/current-user";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
+// Resolve the requesting user, returning their own ST client. A 401 short-circuit
+// is returned as `error` when unauthenticated.
+async function resolveUser(): Promise<{ st: StClient } | { error: NextResponse }> {
+  try {
+    const userId = await requireUserIdApi();
+    return { st: await stForCurrentUser(userId) };
+  } catch {
+    return { error: NextResponse.json({ error: "Unauthorized" }, { status: 401 }) };
+  }
+}
+
 /**
- * API-key management, proxied to SillyTavern's secrets store. Keys never touch
- * Loob's own data dir — ST holds them server-side, keyed per provider.
+ * API-key management, proxied to each user's OWN SillyTavern secrets store. Keys
+ * never touch Loob's data dir, and one user's keys live in a different ST data
+ * dir from another's — so they're never cross-readable.
  */
 
 interface SecretState {
@@ -19,6 +33,9 @@ interface SecretState {
 
 // GET — which providers have a key saved (masked), keyed by source id.
 export async function GET() {
+  const auth = await resolveUser();
+  if ("error" in auth) return auth.error;
+  const { st } = auth;
   try {
     const res = await st.fetch("/api/secrets/read", { method: "POST", body: {} });
     if (!res.ok) {
@@ -34,6 +51,9 @@ export async function GET() {
 
 // POST — save a key for a provider. Body: { source, value, label? }
 export async function POST(req: Request) {
+  const auth = await resolveUser();
+  if ("error" in auth) return auth.error;
+  const { st } = auth;
   let body: { source?: string; value?: string; label?: string };
   try {
     body = await req.json();
@@ -78,6 +98,9 @@ export async function POST(req: Request) {
 
 // DELETE — remove a saved key. Body: { source, id? }
 export async function DELETE(req: Request) {
+  const auth = await resolveUser();
+  if ("error" in auth) return auth.error;
+  const { st } = auth;
   let body: { source?: string; id?: string };
   try {
     body = await req.json();
