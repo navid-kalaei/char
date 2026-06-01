@@ -1,9 +1,8 @@
 import { promises as fs } from "fs";
-import path from "path";
 import { PERSONA_POSITION, PERSONA_ROLE, type PersonaPosition, type PersonaRole } from "./persona-types";
+import { userDataDir, userDataPath } from "./user-paths";
 
-const DATA_DIR = path.join(process.cwd(), "data");
-const SETTINGS_PATH = path.join(DATA_DIR, "settings.json");
+const settingsPath = (userId: string) => userDataPath(userId, "settings.json");
 
 /**
  * The active LLM connection — provider, model, sampling, and the
@@ -183,13 +182,13 @@ function clamp(value: number, min: number, max: number, fallback: number): numbe
   return Math.min(max, Math.max(min, n));
 }
 
-async function ensureDir() {
-  await fs.mkdir(DATA_DIR, { recursive: true });
+async function ensureDir(userId: string) {
+  await fs.mkdir(userDataDir(userId), { recursive: true });
 }
 
-export async function readSettings(): Promise<AppSettings> {
+export async function readSettings(userId: string): Promise<AppSettings> {
   try {
-    const raw = await fs.readFile(SETTINGS_PATH, "utf-8");
+    const raw = await fs.readFile(settingsPath(userId), "utf-8");
     const parsed = JSON.parse(raw) as Partial<AppSettings>;
     return {
       ...DEFAULT_SETTINGS,
@@ -202,8 +201,11 @@ export async function readSettings(): Promise<AppSettings> {
   }
 }
 
-export async function writeSettings(partial: Partial<AppSettings>): Promise<AppSettings> {
-  const current = await readSettings();
+export async function writeSettings(
+  userId: string,
+  partial: Partial<AppSettings>
+): Promise<AppSettings> {
+  const current = await readSettings(userId);
   const next: AppSettings = {
     ...current,
     ...partial,
@@ -233,9 +235,10 @@ export async function writeSettings(partial: Partial<AppSettings>): Promise<AppS
   next.summaryThreshold = Math.max(4, Math.floor(next.summaryThreshold || 0));
   next.summaryKeepRecent = Math.max(2, Math.min(next.summaryThreshold - 2, Math.floor(next.summaryKeepRecent || 0)));
   next.authorsNoteDepth = Math.max(0, Math.floor(next.authorsNoteDepth || 0));
-  await ensureDir();
-  const tmp = `${SETTINGS_PATH}.tmp`;
+  await ensureDir(userId);
+  const target = settingsPath(userId);
+  const tmp = `${target}.tmp`;
   await fs.writeFile(tmp, JSON.stringify(next, null, 2), "utf-8");
-  await fs.rename(tmp, SETTINGS_PATH);
+  await fs.rename(tmp, target);
   return next;
 }

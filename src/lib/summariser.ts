@@ -1,4 +1,4 @@
-import { st } from "./st";
+import { stForCurrentUser } from "./auth/st-provision";
 import type { ChatMessage } from "./chats";
 import { applyTemplating } from "./templating";
 import { buildGenerateBody } from "./connection";
@@ -19,6 +19,8 @@ function renderMessages(messages: ChatMessage[], charName: string, userName: str
 }
 
 interface SummariseArgs {
+  /** Whose ST account performs the summarisation generation call. */
+  userId: string;
   characterName: string;
   userName: string;
   promptTemplate: string;
@@ -60,6 +62,7 @@ export async function summariseSlice(args: SummariseArgs): Promise<string> {
     stream: false,
   });
 
+  const st = await stForCurrentUser(args.userId);
   const res = await st.fetch("/api/backends/chat-completions/generate", {
     method: "POST",
     body,

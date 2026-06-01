@@ -1,5 +1,4 @@
 import { promises as fs } from "fs";
-import path from "path";
 import { randomUUID } from "crypto";
 import {
   ENTRY_POSITION,
@@ -10,6 +9,7 @@ import {
   type LorebookInput,
 } from "./lorebook-types";
 import { estimateTokens } from "./tokens";
+import { userDataDir, userDataPath } from "./user-paths";
 
 export {
   ENTRY_POSITION,
@@ -26,31 +26,33 @@ function clampProbability(p: number | undefined): number {
   return Math.min(100, Math.max(0, Math.floor(n)));
 }
 
-const DATA_DIR = path.join(process.cwd(), "data");
-const STORE_PATH = path.join(DATA_DIR, "lorebooks.json");
+const storePath = (userId: string) => userDataPath(userId, "lorebooks.json");
 
 interface Store {
   lorebooks: Lorebook[];
 }
 
-const EMPTY: Store = { lorebooks: [] };
-
-async function readStore(): Promise<Store> {
+async function readStore(userId: string): Promise<Store> {
   try {
-    const raw = await fs.readFile(STORE_PATH, "utf-8");
+    const raw = await fs.readFile(storePath(userId), "utf-8");
     const parsed = JSON.parse(raw) as Partial<Store>;
     return { lorebooks: Array.isArray(parsed.lorebooks) ? parsed.lorebooks : [] };
   } catch (err) {
-    if ((err as NodeJS.ErrnoException).code === "ENOENT") return { ...EMPTY };
+    // Fresh array every call — never a shared module-global one. A shared
+    // `{ ...EMPTY }` would let addEntry/createLorebook's in-place push leak one
+    // user's lorebooks to other users whose store doesn't exist yet. See the
+    // matching note in personas.ts readStore.
+    if ((err as NodeJS.ErrnoException).code === "ENOENT") return { lorebooks: [] };
     throw err;
   }
 }
 
-async function writeStore(store: Store): Promise<void> {
-  await fs.mkdir(DATA_DIR, { recursive: true });
-  const tmp = `${STORE_PATH}.tmp`;
+async function writeStore(userId: string, store: Store): Promise<void> {
+  await fs.mkdir(userDataDir(userId), { recursive: true });
+  const target = storePath(userId);
+  const tmp = `${target}.tmp`;
   await fs.writeFile(tmp, JSON.stringify(store, null, 2), "utf-8");
-  await fs.rename(tmp, STORE_PATH);
+  await fs.rename(tmp, target);
 }
 
 export class LorebookError extends Error {
@@ -83,19 +85,19 @@ function defaultEntry(input: LorebookEntryInput): LorebookEntry {
   };
 }
 
-export async function listLorebooks(): Promise<Lorebook[]> {
-  const { lorebooks } = await readStore();
+export async function listLorebooks(userId: string): Promise<Lorebook[]> {
+  const { lorebooks } = await readStore(userId);
   return lorebooks;
 }
 
-export async function getLorebook(id: string): Promise<Lorebook | null> {
-  const { lorebooks } = await readStore();
+export async function getLorebook(userId: string, id: string): Promise<Lorebook | null> {
+  const { lorebooks } = await readStore(userId);
   return lorebooks.find((b) => b.id === id) ?? null;
 }
 
-export async function createLorebook(input: LorebookInput): Promise<Lorebook> {
+export async function createLorebook(userId: string, input: LorebookInput): Promise<Lorebook> {
   if (!input.name?.trim()) throw new LorebookError(400, "Lorebook name is required");
-  const store = await readStore();
+  const store = await readStore(userId);
   const now = Date.now();
   const book: Lorebook = {
     id: randomUUID(),
@@ -108,12 +110,16 @@ export async function createLorebook(input: LorebookInput): Promise<Lorebook> {
     updatedAt: now,
   };
   store.lorebooks.push(book);
-  await writeStore(store);
+  await writeStore(userId, store);
   return book;
 }
 
-export async function updateLorebook(id: string, input: LorebookInput): Promise<Lorebook> {
-  const store = await readStore();
+export async function updateLorebook(
+  userId: string,
+  id: string,
+  input: LorebookInput
+): Promise<Lorebook> {
+  const store = await readStore(userId);
   const idx = store.lorebooks.findIndex((b) => b.id === id);
   if (idx < 0) throw new LorebookError(404, "Lorebook not found");
   const existing = store.lorebooks[idx];
@@ -129,35 +135,40 @@ export async function updateLorebook(id: string, input: LorebookInput): Promise<
   };
   if (!next.name) throw new LorebookError(400, "Lorebook name is required");
   store.lorebooks[idx] = next;
-  await writeStore(store);
+  await writeStore(userId, store);
   return next;
 }
 
-export async function deleteLorebook(id: string): Promise<void> {
-  const store = await readStore();
+export async function deleteLorebook(userId: string, id: string): Promise<void> {
+  const store = await readStore(userId);
   const idx = store.lorebooks.findIndex((b) => b.id === id);
   if (idx < 0) throw new LorebookError(404, "Lorebook not found");
   store.lorebooks.splice(idx, 1);
-  await writeStore(store);
+  await writeStore(userId, store);
 }
 
-export async function addEntry(bookId: string, input: LorebookEntryInput): Promise<LorebookEntry> {
-  const store = await readStore();
+export async function addEntry(
+  userId: string,
+  bookId: string,
+  input: LorebookEntryInput
+): Promise<LorebookEntry> {
+  const store = await readStore(userId);
   const book = store.lorebooks.find((b) => b.id === bookId);
   if (!book) throw new LorebookError(404, "Lorebook not found");
   const entry = defaultEntry(input);
   book.entries.push(entry);
   book.updatedAt = Date.now();
-  await writeStore(store);
+  await writeStore(userId, store);
   return entry;
 }
 
 export async function updateEntry(
+  userId: string,
   bookId: string,
   entryId: string,
   input: LorebookEntryInput
 ): Promise<LorebookEntry> {
-  const store = await readStore();
+  const store = await readStore(userId);
   const book = store.lorebooks.find((b) => b.id === bookId);
   if (!book) throw new LorebookError(404, "Lorebook not found");
   const idx = book.entries.findIndex((e) => e.id === entryId);
@@ -185,27 +196,34 @@ export async function updateEntry(
   merged.updatedAt = Date.now();
   book.entries[idx] = merged;
   book.updatedAt = Date.now();
-  await writeStore(store);
+  await writeStore(userId, store);
   return merged;
 }
 
-export async function deleteEntry(bookId: string, entryId: string): Promise<void> {
-  const store = await readStore();
+export async function deleteEntry(
+  userId: string,
+  bookId: string,
+  entryId: string
+): Promise<void> {
+  const store = await readStore(userId);
   const book = store.lorebooks.find((b) => b.id === bookId);
   if (!book) throw new LorebookError(404, "Lorebook not found");
   const idx = book.entries.findIndex((e) => e.id === entryId);
   if (idx < 0) throw new LorebookError(404, "Entry not found");
   book.entries.splice(idx, 1);
   book.updatedAt = Date.now();
-  await writeStore(store);
+  await writeStore(userId, store);
 }
 
 /**
  * Returns lorebooks that should be active for this character — globally
  * enabled, or explicitly linked to the character.
  */
-export async function lorebooksForCharacter(characterId: string): Promise<Lorebook[]> {
-  const { lorebooks } = await readStore();
+export async function lorebooksForCharacter(
+  userId: string,
+  characterId: string
+): Promise<Lorebook[]> {
+  const { lorebooks } = await readStore(userId);
   return lorebooks.filter(
     (b) => b.globallyEnabled || b.characterIds.includes(characterId)
   );

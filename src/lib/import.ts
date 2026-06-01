@@ -1,4 +1,4 @@
-import { st } from "./st";
+import { stForCurrentUser } from "./auth/st-provision";
 
 const ALLOWED_FILE_TYPES = new Set(["png", "json", "yaml", "yml", "charx", "byaf"]);
 
@@ -47,6 +47,7 @@ function parseFilenameFromContentDisposition(value: string | null): string | nul
 }
 
 export async function importCardFile(
+  userId: string,
   buffer: ArrayBuffer | Uint8Array,
   filename: string,
   fileType?: string
@@ -69,6 +70,7 @@ export async function importCardFile(
   // ST's importer respects this when present, otherwise it derives a name.
   form.append("preserved_name", filename.replace(/\.[^.]+$/, ""));
 
+  const st = await stForCurrentUser(userId);
   const res = await st.fetch("/api/characters/import", {
     method: "POST",
     body: form,
@@ -104,7 +106,8 @@ export async function importCardFile(
   }
 }
 
-export async function importCardFromUrl(url: string): Promise<ImportOutcome> {
+export async function importCardFromUrl(userId: string, url: string): Promise<ImportOutcome> {
+  const st = await stForCurrentUser(userId);
   const downloadRes = await st.fetch("/api/content/importURL", {
     method: "POST",
     body: { url },
@@ -134,5 +137,5 @@ export async function importCardFromUrl(url: string): Promise<ImportOutcome> {
   const fileType =
     extToFileType(downloadedName) ?? fileTypeFromContentType(contentType) ?? "png";
   const buffer = new Uint8Array(await downloadRes.arrayBuffer());
-  return importCardFile(buffer, downloadedName, fileType);
+  return importCardFile(userId, buffer, downloadedName, fileType);
 }

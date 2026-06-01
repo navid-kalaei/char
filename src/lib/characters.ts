@@ -1,32 +1,17 @@
-import { unstable_cache, revalidateTag } from "next/cache";
-import { st } from "./st";
 import type { CharacterCardInput } from "./character-card";
 import { readArchivedIds, removeFromArchive } from "./character-archive";
 import { deleteChatsForCharacter } from "./chats";
+import { stForCurrentUser } from "./auth/st-provision";
 
 /**
- * The character card set on ST changes rarely (only create/delete), but every
- * page navigation calls listCharacters/getCharacter, so the underlying HTTP
- * round-trip to ST was being paid on each one. We memoise the *ST responses*
- * (not the archived-flag merge — that's a cheap local read kept fresh per call)
- * behind a tag and bust it from the create/delete mutations. st.ts still uses
- * cache:"no-store" on the inner fetch, so the only thing keeping data live is
- * this tag — the staleness bug st.ts warns about can't reappear.
+ * Characters live in SillyTavern, isolated per user: every call goes through
+ * the requesting user's own ST account (stForCurrentUser), so user A's library
+ * is physically in a different ST data dir from user B's. We deliberately do
+ * NOT cache the ST character responses across requests — a process-global cache
+ * would serve one user's library to another. st.ts already sends
+ * cache:"no-store", and a localhost round-trip per navigation is cheap; the
+ * card set is small and changes only on create/delete.
  */
-const CHARACTERS_TAG = "characters";
-
-const fetchAllStCharacters = unstable_cache(
-  async () => st.postJson<StCharacterEntry[]>("/api/characters/all", {}),
-  ["st-characters-all"],
-  { tags: [CHARACTERS_TAG] }
-);
-
-const fetchStCharacter = unstable_cache(
-  async (avatarFile: string) =>
-    st.postJson<StCharacterEntry>("/api/characters/get", { avatar_url: avatarFile }),
-  ["st-character-get"],
-  { tags: [CHARACTERS_TAG] }
-);
 
 export interface CardSummary {
   /** Clean prose preview with card syntax stripped. May be "". */
@@ -214,10 +199,11 @@ function toCharacter(entry: StCharacterEntry, archived = false): Character {
  * decide what to show: the library grid hides archived ones, the archived
  * view shows only those, and the chats list keeps all so history resolves.
  */
-export async function listCharacters(): Promise<Character[]> {
+export async function listCharacters(userId: string): Promise<Character[]> {
+  const stc = await stForCurrentUser(userId);
   const [entries, archivedIds] = await Promise.all([
-    fetchAllStCharacters(),
-    readArchivedIds(),
+    stc.postJson<StCharacterEntry[]>("/api/characters/all", {}),
+    readArchivedIds(userId),
   ]);
   return entries
     .filter((c) => c?.avatar && c?.name)
@@ -225,12 +211,13 @@ export async function listCharacters(): Promise<Character[]> {
     .sort((a, b) => a.name.localeCompare(b.name));
 }
 
-export async function getCharacter(id: string): Promise<Character | null> {
+export async function getCharacter(userId: string, id: string): Promise<Character | null> {
   const avatarFile = `${id}.png`;
   try {
+    const stc = await stForCurrentUser(userId);
     const [entry, archivedIds] = await Promise.all([
-      fetchStCharacter(avatarFile),
-      readArchivedIds(),
+      stc.postJson<StCharacterEntry>("/api/characters/get", { avatar_url: avatarFile }),
+      readArchivedIds(userId),
     ]);
     if (!entry?.name) return null;
     return toCharacter(entry, archivedIds.has(id));
@@ -246,13 +233,15 @@ export async function getCharacter(id: string): Promise<Character | null> {
  * chat files.
  */
 export async function deleteCharacterCard(
+  userId: string,
   id: string,
   { deleteChats = true }: { deleteChats?: boolean } = {}
 ): Promise<void> {
   if (id.includes("/") || id.includes("\\") || id.includes("..")) {
     throw new Error("Invalid character id");
   }
-  const res = await st.fetch("/api/characters/delete", {
+  const stc = await stForCurrentUser(userId);
+  const res = await stc.fetch("/api/characters/delete", {
     method: "POST",
     body: { avatar_url: `${id}.png`, delete_chats: deleteChats },
   });
@@ -260,13 +249,10 @@ export async function deleteCharacterCard(
     const text = await res.text().catch(() => "");
     throw new Error(`ST delete failed (${res.status}): ${text.slice(0, 200)}`);
   }
-  // The ST card set changed — drop the cached /api/characters/all response so
-  // the deleted character stops showing up on the next navigation.
-  revalidateTag(CHARACTERS_TAG);
   // Best-effort local cleanup — a failure here shouldn't fail the delete.
   await Promise.all([
-    removeFromArchive(id).catch(() => {}),
-    deleteChats ? deleteChatsForCharacter(id).catch(() => {}) : Promise.resolve(),
+    removeFromArchive(userId, id).catch(() => {}),
+    deleteChats ? deleteChatsForCharacter(userId, id).catch(() => {}) : Promise.resolve(),
   ]);
 }
 
@@ -280,9 +266,11 @@ export async function deleteCharacterCard(
  * filename (e.g. "Seraphina.png") as plain text, which doubles as the id.
  */
 export async function createCharacterCard(
+  userId: string,
   input: CharacterCardInput,
   avatar: File | null
 ): Promise<{ characterId: string; avatarFile: string }> {
+  const stc = await stForCurrentUser(userId);
   const form = new FormData();
 
   if (avatar) {
@@ -313,7 +301,7 @@ export async function createCharacterCard(
   form.append("depth_prompt_depth", String(input.depthPrompt.depth));
   form.append("depth_prompt_role", input.depthPrompt.role);
 
-  const res = await st.fetch("/api/characters/create", {
+  const res = await stc.fetch("/api/characters/create", {
     method: "POST",
     body: form,
   });
@@ -326,14 +314,16 @@ export async function createCharacterCard(
   if (!avatarFile) {
     throw new Error("ST returned an empty filename for the new character.");
   }
-  // A new card exists on ST — invalidate the cached listing so it appears.
-  revalidateTag(CHARACTERS_TAG);
   return { characterId: idFromAvatar(avatarFile), avatarFile };
 }
 
-export async function fetchAvatarFromSt(id: string): Promise<Response | null> {
+export async function fetchAvatarFromSt(
+  userId: string,
+  id: string
+): Promise<Response | null> {
   if (id.includes("/") || id.includes("\\") || id.includes("..")) return null;
-  const res = await st.getRaw(`/characters/${encodeURIComponent(`${id}.png`)}`);
+  const stc = await stForCurrentUser(userId);
+  const res = await stc.getRaw(`/characters/${encodeURIComponent(`${id}.png`)}`);
   if (!res.ok) return null;
   return res;
 }

@@ -11,7 +11,7 @@
 // Callers get empty/no-op results on error (logged), exactly like the
 // summariser — generation proceeds with whatever context we could assemble.
 
-import { st } from "./st";
+import { stForCurrentUser } from "./auth/st-provision";
 import type { ConnectionSettings } from "./settings";
 
 export interface MemoryItem {
@@ -84,6 +84,7 @@ interface QueryResponse {
  * Returns true on success.
  */
 export async function insertMessages(
+  userId: string,
   collectionId: string,
   items: MemoryItem[],
   cfg: VectorMemoryConfig,
@@ -94,6 +95,7 @@ export async function insertMessages(
     .filter((it) => it.text.trim().length > 0);
   if (payloadItems.length === 0) return true;
   try {
+    const st = await stForCurrentUser(userId);
     const res = await st.fetch("/api/vector/insert", {
       method: "POST",
       body: { collectionId, items: payloadItems, ...sourceFields(cfg, connection) },
@@ -115,6 +117,7 @@ export async function insertMessages(
  * or [] on any failure. `topK` results, filtered by `threshold` score.
  */
 export async function queryMemory(
+  userId: string,
   collectionId: string,
   queryText: string,
   topK: number,
@@ -124,6 +127,7 @@ export async function queryMemory(
 ): Promise<MemoryItem[]> {
   if (!queryText.trim() || topK <= 0) return [];
   try {
+    const st = await stForCurrentUser(userId);
     const res = await st.fetch("/api/vector/query", {
       method: "POST",
       body: {
@@ -176,8 +180,9 @@ export function fuseByRRF(lists: MemoryItem[][], k = 60): MemoryItem[] {
 }
 
 /** Drop the entire collection for a chat (on delete / clear). Best-effort. */
-export async function purgeChat(collectionId: string): Promise<void> {
+export async function purgeChat(userId: string, collectionId: string): Promise<void> {
   try {
+    const st = await stForCurrentUser(userId);
     await st.fetch("/api/vector/purge", {
       method: "POST",
       body: { collectionId },

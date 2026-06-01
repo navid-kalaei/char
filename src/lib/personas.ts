@@ -9,6 +9,7 @@ import {
   type PersonaPosition,
   type PersonaRole,
 } from "./persona-types";
+import { userDataDir, userDataPath } from "./user-paths";
 
 export {
   PERSONA_POSITION,
@@ -29,26 +30,19 @@ interface PersonaStoreShape {
   personas: Persona[];
 }
 
-const DATA_DIR = path.join(process.cwd(), "data");
-const STORE_PATH = path.join(DATA_DIR, "personas.json");
-const AVATAR_DIR = path.join(DATA_DIR, "persona-avatars");
-
-const DEFAULT_STORE: PersonaStoreShape = {
-  activeId: null,
-  defaultId: null,
-  personas: [],
-};
+const storePath = (userId: string) => userDataPath(userId, "personas.json");
+const avatarDir = (userId: string) => userDataPath(userId, "persona-avatars");
 
 const VALID_POSITIONS = new Set<number>([0, 1, 2, 3, 4, 9]);
 const VALID_ROLES = new Set<number>([0, 1, 2]);
 
-async function ensureDirs(): Promise<void> {
-  await fs.mkdir(AVATAR_DIR, { recursive: true });
+async function ensureDirs(userId: string): Promise<void> {
+  await fs.mkdir(avatarDir(userId), { recursive: true });
 }
 
-async function readStore(): Promise<PersonaStoreShape> {
+async function readStore(userId: string): Promise<PersonaStoreShape> {
   try {
-    const raw = await fs.readFile(STORE_PATH, "utf-8");
+    const raw = await fs.readFile(storePath(userId), "utf-8");
     const parsed = JSON.parse(raw) as Partial<PersonaStoreShape>;
     return {
       activeId: parsed.activeId ?? null,
@@ -57,17 +51,24 @@ async function readStore(): Promise<PersonaStoreShape> {
     };
   } catch (err) {
     if ((err as NodeJS.ErrnoException).code === "ENOENT") {
-      return { ...DEFAULT_STORE };
+      // A FRESH object with its OWN empty array every call. Returning
+      // `{ ...DEFAULT_STORE }` would share DEFAULT_STORE.personas by reference;
+      // createPersona's `store.personas.push(...)` would then mutate that shared
+      // module-global array, leaking one user's personas to every other user
+      // whose store doesn't exist on disk yet. (Single-user code got away with
+      // it; multi-tenant must not.)
+      return { activeId: null, defaultId: null, personas: [] };
     }
     throw err;
   }
 }
 
-async function writeStore(store: PersonaStoreShape): Promise<void> {
-  await ensureDirs();
-  const tmp = `${STORE_PATH}.tmp`;
+async function writeStore(userId: string, store: PersonaStoreShape): Promise<void> {
+  await fs.mkdir(userDataDir(userId), { recursive: true });
+  const target = storePath(userId);
+  const tmp = `${target}.tmp`;
   await fs.writeFile(tmp, JSON.stringify(store, null, 2), "utf-8");
-  await fs.rename(tmp, STORE_PATH);
+  await fs.rename(tmp, target);
 }
 
 function normaliseInput(input: PersonaInput): Required<PersonaInput> {
@@ -98,22 +99,22 @@ function makePersona(input: PersonaInput, id = randomUUID()): Persona {
   };
 }
 
-export async function listPersonas(): Promise<{
+export async function listPersonas(userId: string): Promise<{
   personas: Persona[];
   activeId: string | null;
   defaultId: string | null;
 }> {
-  const store = await readStore();
+  const store = await readStore(userId);
   return store;
 }
 
-export async function getPersona(id: string): Promise<Persona | null> {
-  const store = await readStore();
+export async function getPersona(userId: string, id: string): Promise<Persona | null> {
+  const store = await readStore(userId);
   return store.personas.find((p) => p.id === id) ?? null;
 }
 
-export async function createPersona(input: PersonaInput): Promise<Persona> {
-  const store = await readStore();
+export async function createPersona(userId: string, input: PersonaInput): Promise<Persona> {
+  const store = await readStore(userId);
   if (!input.name?.trim()) {
     throw new PersonaError(400, "Persona name is required");
   }
@@ -121,15 +122,16 @@ export async function createPersona(input: PersonaInput): Promise<Persona> {
   store.personas.push(persona);
   if (store.activeId === null) store.activeId = persona.id;
   if (store.defaultId === null) store.defaultId = persona.id;
-  await writeStore(store);
+  await writeStore(userId, store);
   return persona;
 }
 
 export async function updatePersona(
+  userId: string,
   id: string,
   input: PersonaInput
 ): Promise<Persona> {
-  const store = await readStore();
+  const store = await readStore(userId);
   const idx = store.personas.findIndex((p) => p.id === id);
   if (idx < 0) throw new PersonaError(404, "Persona not found");
   const existing = store.personas[idx];
@@ -151,57 +153,61 @@ export async function updatePersona(
   };
   if (!updated.name) throw new PersonaError(400, "Persona name is required");
   store.personas[idx] = updated;
-  await writeStore(store);
+  await writeStore(userId, store);
   return updated;
 }
 
-export async function deletePersona(id: string): Promise<void> {
-  const store = await readStore();
+export async function deletePersona(userId: string, id: string): Promise<void> {
+  const store = await readStore(userId);
   const idx = store.personas.findIndex((p) => p.id === id);
   if (idx < 0) throw new PersonaError(404, "Persona not found");
   store.personas.splice(idx, 1);
   if (store.activeId === id) store.activeId = store.personas[0]?.id ?? null;
   if (store.defaultId === id) store.defaultId = store.personas[0]?.id ?? null;
-  await writeStore(store);
+  await writeStore(userId, store);
   try {
-    await fs.unlink(path.join(AVATAR_DIR, `${id}.png`));
+    await fs.unlink(path.join(avatarDir(userId), `${id}.png`));
   } catch {
     // ignore missing avatar file
   }
 }
 
-export async function setActivePersona(id: string | null): Promise<void> {
-  const store = await readStore();
+export async function setActivePersona(userId: string, id: string | null): Promise<void> {
+  const store = await readStore(userId);
   if (id !== null && !store.personas.some((p) => p.id === id)) {
     throw new PersonaError(404, "Persona not found");
   }
   store.activeId = id;
-  await writeStore(store);
+  await writeStore(userId, store);
 }
 
-export async function setDefaultPersona(id: string | null): Promise<void> {
-  const store = await readStore();
+export async function setDefaultPersona(userId: string, id: string | null): Promise<void> {
+  const store = await readStore(userId);
   if (id !== null && !store.personas.some((p) => p.id === id)) {
     throw new PersonaError(404, "Persona not found");
   }
   store.defaultId = id;
-  await writeStore(store);
+  await writeStore(userId, store);
 }
 
-export async function getActivePersona(): Promise<Persona | null> {
-  const store = await readStore();
+export async function getActivePersona(userId: string): Promise<Persona | null> {
+  const store = await readStore(userId);
   if (!store.activeId) return null;
   return store.personas.find((p) => p.id === store.activeId) ?? null;
 }
 
-export async function saveAvatar(id: string, data: Uint8Array): Promise<Persona> {
-  const persona = await getPersona(id);
+export async function saveAvatar(
+  userId: string,
+  id: string,
+  data: Uint8Array
+): Promise<Persona> {
+  const persona = await getPersona(userId, id);
   if (!persona) throw new PersonaError(404, "Persona not found");
-  await ensureDirs();
-  const target = path.join(AVATAR_DIR, `${id}.png`);
+  await ensureDirs(userId);
+  const target = path.join(avatarDir(userId), `${id}.png`);
   await fs.writeFile(target, data);
-  return updatePersona(id, {}).then(async (p) => {
-    const store = await readStore();
+  return updatePersona(userId, id, {}).then(async (p) => {
+    const store = await readStore(userId);
     const idx = store.personas.findIndex((x) => x.id === id);
     // Version the URL by write time: the path is otherwise stable, so without
     // this a freshly uploaded avatar would be masked by the old cached image.
@@ -211,20 +217,21 @@ export async function saveAvatar(id: string, data: Uint8Array): Promise<Persona>
       ...p,
       avatarPath: `/api/personas/avatar/${id}?v=${Date.now()}`,
     };
-    await writeStore(store);
+    await writeStore(userId, store);
     return store.personas[idx];
   });
 }
 
 // Persona ids are UUIDs, so a strict allowlist both validates the id and makes
 // path traversal impossible regardless of URL-encoding tricks. The resolved
-// path is also confined to AVATAR_DIR as belt-and-suspenders.
+// path is also confined to the user's avatar dir as belt-and-suspenders.
 const SAFE_ID = /^[A-Za-z0-9_-]+$/;
 
-export async function readAvatar(id: string): Promise<Buffer | null> {
+export async function readAvatar(userId: string, id: string): Promise<Buffer | null> {
   if (!SAFE_ID.test(id)) return null;
-  const target = path.resolve(AVATAR_DIR, `${id}.png`);
-  if (path.dirname(target) !== path.resolve(AVATAR_DIR)) return null;
+  const dir = avatarDir(userId);
+  const target = path.resolve(dir, `${id}.png`);
+  if (path.dirname(target) !== path.resolve(dir)) return null;
   try {
     return await fs.readFile(target);
   } catch {
