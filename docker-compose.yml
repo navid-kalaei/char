@@ -1,0 +1,33 @@
+# Postgres for loob's auth + user store (Better Auth).
+# Managed by Colima's docker. Bound to loopback only — never exposed off-host.
+#
+#   docker compose up -d         # start
+#   docker compose down          # stop (data persists in the named volume)
+#   docker compose down -v       # stop AND wipe the database
+#
+# ST (SillyTavern) is intentionally NOT in this compose file: it runs separately
+# today and must stay on 127.0.0.1 as loob's private engine. See the plan.
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: loob-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: loob
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-loob_dev_password}
+      POSTGRES_DB: loob
+    ports:
+      # Loopback bind: reachable from the host (where `next dev` runs) but not
+      # from the LAN. Colima forwards published ports to the host interface.
+      # Host port 55432 (not 5432) avoids clashing with other local Postgres.
+      - "127.0.0.1:55432:5432"
+    volumes:
+      - loob-pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U loob -d loob"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+volumes:
+  loob-pgdata:
