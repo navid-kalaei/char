@@ -1,0 +1,73 @@
+import { NextRequest, NextResponse } from "next/server";
+import { getSessionCookie } from "better-auth/cookies";
+
+/**
+ * The first wall (defense in depth — every route handler/page ALSO validates
+ * the session via lib/auth/current-user). This does two cheap, Edge-safe checks
+ * with no DB round-trip:
+ *
+ *   1. Auth gate: an optimistic session-cookie presence check. No cookie →
+ *      redirect pages to /login, return 401 JSON for /api/*. The cookie is
+ *      signed and re-validated downstream, so presence alone is fine here.
+ *   2. CSRF: reject cross-site state-changing requests (POST/PUT/PATCH/DELETE)
+ *      whose Origin doesn't match the host. Combined with SameSite=Lax cookies
+ *      this closes the browser-CSRF hole on loob's own mutating routes.
+ */
+
+// Paths reachable without a session.
+const PUBLIC_PATHS = ["/login", "/signup"];
+
+function isPublic(pathname: string): boolean {
+  if (PUBLIC_PATHS.includes(pathname)) return true;
+  // Better Auth's own endpoints handle their own auth (sign-in/up/session).
+  if (pathname.startsWith("/api/auth/")) return true;
+  return false;
+}
+
+const MUTATING = new Set(["POST", "PUT", "PATCH", "DELETE"]);
+
+export function middleware(req: NextRequest) {
+  const { pathname } = req.nextUrl;
+  const isApi = pathname.startsWith("/api/");
+
+  // ── CSRF: same-origin enforcement for state-changing requests ──────────────
+  if (MUTATING.has(req.method)) {
+    const origin = req.headers.get("origin");
+    if (origin) {
+      const host = req.headers.get("host");
+      let originHost = "";
+      try {
+        originHost = new URL(origin).host;
+      } catch {
+        originHost = "";
+      }
+      if (!host || originHost !== host) {
+        return NextResponse.json({ error: "Cross-origin request blocked" }, { status: 403 });
+      }
+    }
+    // No Origin header (some same-origin GET-turned-POST, server-to-server) —
+    // SameSite=Lax cookies already prevent the cross-site browser case.
+  }
+
+  if (isPublic(pathname)) return NextResponse.next();
+
+  // ── Auth gate ──────────────────────────────────────────────────────────────
+  const hasSession = Boolean(getSessionCookie(req, { cookiePrefix: "loob" }));
+  if (hasSession) return NextResponse.next();
+
+  if (isApi) {
+    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  }
+  const loginUrl = new URL("/login", req.url);
+  // Preserve where they were headed so we can bounce back after login (future).
+  loginUrl.searchParams.set("next", pathname);
+  return NextResponse.redirect(loginUrl);
+}
+
+export const config = {
+  // Run on everything except Next internals and static asset files. The auth
+  // pages/endpoints are allowed through inside the middleware (isPublic).
+  matcher: [
+    "/((?!_next/static|_next/image|favicon.ico|.*\\.(?:png|jpg|jpeg|gif|svg|webp|ico|css|js|woff2?)$).*)",
+  ],
+};
