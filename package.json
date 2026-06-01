@@ -10,11 +10,17 @@
     "test:context": "node scripts/context-tests.mjs",
     "bench:recall": "node scripts/recall-benchmark.mjs"
   },
+  "overrides": {
+    "kysely": "0.28.17"
+  },
   "dependencies": {
+    "better-auth": "^1.6.13",
     "class-variance-authority": "^0.7.0",
     "clsx": "^2.1.1",
     "lucide-react": "^0.460.0",
     "next": "^14.2.35",
+    "pg": "^8.21.0",
+    "posthog-js": "^1.376.6",
     "react": "^18.3.1",
     "react-dom": "^18.3.1",
     "react-markdown": "^10.1.0",
@@ -26,6 +32,7 @@
   },
   "devDependencies": {
     "@types/node": "^22.9.0",
+    "@types/pg": "^8.20.0",
     "@types/react": "^18.3.12",
     "@types/react-dom": "^18.3.1",
     "autoprefixer": "^10.4.20",
