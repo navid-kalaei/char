@@ -1,0 +1,75 @@
+"use client";
+
+import { Suspense, useEffect } from "react";
+import { usePathname, useSearchParams } from "next/navigation";
+import posthog from "posthog-js";
+import { PostHogProvider as PHProvider } from "posthog-js/react";
+
+/**
+ * Client-side PostHog bootstrap, mounted once in the root layout.
+ *
+ * Analytics is OPT-IN by config: with no NEXT_PUBLIC_POSTHOG_KEY (e.g. local
+ * single-user dev) this renders children untouched and never loads PostHog, so
+ * the app runs with zero analytics setup. Set the key in hosted environments.
+ *
+ * Identity model is "anonymous now, users later": PostHog mints a stable
+ * anonymous distinct_id immediately, so every event is attributable and
+ * orderable per visitor today. When auth lands, call identifyUser() (see
+ * lib/analytics-client) once on login and PostHog stitches the prior anonymous
+ * history to the real user — no event-model change needed.
+ */
+
+const POSTHOG_KEY = process.env.NEXT_PUBLIC_POSTHOG_KEY;
+// Cloud default (US). EU is https://eu.i.posthog.com; a self-hosted instance is
+// just its own URL — switching is this one env var, nothing in code.
+const POSTHOG_HOST = process.env.NEXT_PUBLIC_POSTHOG_HOST ?? "https://us.i.posthog.com";
+
+export function PostHogProvider({ children }: { children: React.ReactNode }) {
+  useEffect(() => {
+    if (!POSTHOG_KEY) return;
+    // posthog is a browser singleton; guard against re-init on fast refresh.
+    if ((posthog as unknown as { __loaded?: boolean }).__loaded) return;
+    posthog.init(POSTHOG_KEY, {
+      api_host: POSTHOG_HOST,
+      // App Router does client-side navigation, so the SDK's automatic
+      // full-load pageview misses route changes. We capture $pageview manually
+      // below instead.
+      capture_pageview: false,
+      // Pairs with each $pageview to record dwell time => "time on each page".
+      capture_pageleave: true,
+      // Anonymous events stay event-level (cheaper, no inflated person count);
+      // identify() promotes a visitor to a full person profile when they log
+      // in. Flip to "always" if you want anonymous person profiles too.
+      person_profiles: "identified_only",
+    });
+  }, []);
+
+  if (!POSTHOG_KEY) return <>{children}</>;
+
+  return (
+    <PHProvider client={posthog}>
+      {/* useSearchParams must sit under Suspense or it opts the whole route
+          into client rendering. */}
+      <Suspense fallback={null}>
+        <PageviewTracker />
+      </Suspense>
+      {children}
+    </PHProvider>
+  );
+}
+
+/** Fires a $pageview on every App Router navigation -> "pages viewed". */
+function PageviewTracker() {
+  const pathname = usePathname();
+  const searchParams = useSearchParams();
+
+  useEffect(() => {
+    if (!pathname) return;
+    let url = window.location.origin + pathname;
+    const qs = searchParams?.toString();
+    if (qs) url += `?${qs}`;
+    posthog.capture("$pageview", { $current_url: url });
+  }, [pathname, searchParams]);
+
+  return null;
+}
