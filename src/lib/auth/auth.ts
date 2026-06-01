@@ -3,6 +3,8 @@ import { admin } from "better-auth/plugins";
 import { nextCookies } from "better-auth/next-js";
 import { pgPool } from "./db";
 import { provisionStUserAfterSignup } from "./st-provision";
+import { sendEmail } from "../email/send";
+import { resetPasswordEmail, verificationEmail } from "../email/templates";
 
 /**
  * The single Better Auth instance — loob's source of truth for identity.
@@ -17,6 +19,12 @@ import { provisionStUserAfterSignup } from "./st-provision";
  *    isolated ST data dir for their characters + BYOK secrets (st-provision.ts).
  */
 const isProd = process.env.NODE_ENV === "production";
+
+// Gate login on a confirmed email address. OFF by default so the zero-friction
+// self-hosted / single-user flow is unchanged; flip REQUIRE_EMAIL_VERIFICATION=1
+// (and mirror NEXT_PUBLIC_REQUIRE_EMAIL_VERIFICATION=1 for the UI) on any
+// internet-facing instance. Requires email to be configured (RESEND_API_KEY).
+const requireEmailVerification = process.env.REQUIRE_EMAIL_VERIFICATION === "1";
 
 export const auth = betterAuth({
   database: pgPool,
@@ -41,10 +49,33 @@ export const auth = betterAuth({
 
   emailAndPassword: {
     enabled: true,
-    // No email server wired up yet — keep signup self-serve and immediate.
-    // Tighten (verification, min length policy) when email delivery lands.
-    requireEmailVerification: false,
+    // Signup is self-serve and immediate unless REQUIRE_EMAIL_VERIFICATION is on,
+    // in which case the user must confirm their email before a session is issued.
+    requireEmailVerification,
     minPasswordLength: 8,
+    // Self-serve password reset. Better Auth mints a single-use token and calls
+    // this with the ready-to-use reset URL (points at /reset-password via the
+    // client's redirectTo). Sending is best-effort: if email isn't configured
+    // sendEmail no-ops, and we never reveal to the client whether the address
+    // exists (no account enumeration). Token lifetime kept short below.
+    resetPasswordTokenExpiresIn: 60 * 60, // 1 hour
+    sendResetPassword: async ({ user, url }) => {
+      await sendEmail(resetPasswordEmail(user.email, url));
+    },
+  },
+
+  // Email confirmation. Only has teeth when requireEmailVerification is on, but
+  // we always wire the sender so the link works. sendOnSignUp mails the link at
+  // registration; sendOnSignIn re-mails a fresh link if an unverified user tries
+  // to log in; autoSignIn logs them in the moment they click it.
+  emailVerification: {
+    sendOnSignUp: true,
+    sendOnSignIn: true,
+    autoSignInAfterVerification: true,
+    expiresIn: 60 * 60, // 1 hour
+    sendVerificationEmail: async ({ user, url }) => {
+      await sendEmail(verificationEmail(user.email, url));
+    },
   },
 
   // Per-IP throttle on auth endpoints, persisted in Postgres so it survives

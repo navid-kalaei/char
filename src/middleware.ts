@@ -15,7 +15,7 @@ import { getSessionCookie } from "better-auth/cookies";
  */
 
 // Paths reachable without a session.
-const PUBLIC_PATHS = ["/login", "/signup"];
+const PUBLIC_PATHS = ["/login", "/signup", "/forgot-password", "/reset-password"];
 
 function isPublic(pathname: string): boolean {
   if (PUBLIC_PATHS.includes(pathname)) return true;
