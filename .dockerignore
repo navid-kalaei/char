@@ -1,0 +1,16 @@
+# Keep the loob app build context small and the image clean.
+node_modules
+.next
+.git
+.gstack
+st
+data
+screenshots
+docs
+scripts
+*.local
+.env*
+Dockerfile*
+docker-compose*.yml
+tsconfig.tsbuildinfo
+**/.DS_Store

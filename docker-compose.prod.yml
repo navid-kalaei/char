@@ -1,0 +1,103 @@
+# Production stack for hosting loob on a server.
+#
+#   docker compose --env-file .env.production -f docker-compose.prod.yml up -d --build
+#
+# Topology:
+#   - loob (Next.js)  -> published ONLY on 127.0.0.1:3000 for your host nginx to
+#                        reverse-proxy (https://loob.chat). Never bind to 0.0.0.0.
+#   - st (SillyTavern)-> internal network ONLY. No published port; the public can
+#                        never reach it. Only the loob service talks to it.
+#   - postgres        -> internal network ONLY. No published port.
+#
+# All persistent state is in named volumes (survives `down`; wiped by `down -v`).
+name: loob
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: loob-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: loob
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env.production}
+      POSTGRES_DB: loob
+    volumes:
+      - loob-pgdata:/var/lib/postgresql/data
+    networks: [internal]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U loob -d loob"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  st:
+    build:
+      context: ./st
+    container_name: loob-st
+    restart: unless-stopped
+    environment:
+      NODE_ENV: production
+    volumes:
+      # Seed ST with loob's tuned config (port 9779, listen, enableUserAccounts).
+      - ./st/config.docker.yaml:/home/node/app/config/config.yaml
+      - loob-st-data:/home/node/app/data
+      - loob-st-plugins:/home/node/app/plugins
+      - loob-st-extensions:/home/node/app/public/scripts/extensions/third-party
+    networks: [internal]
+    # NO ports: ST is private to the internal network by construction.
+    healthcheck:
+      test: ["CMD", "node", "src/healthcheck.js"]
+      interval: 30s
+      timeout: 10s
+      start_period: 30s
+      retries: 3
+
+  loob:
+    build:
+      context: .
+      args:
+        # NEXT_PUBLIC_* are inlined at build time — must be passed as build args.
+        NEXT_PUBLIC_REQUIRE_EMAIL_VERIFICATION: ${NEXT_PUBLIC_REQUIRE_EMAIL_VERIFICATION:-0}
+        NEXT_PUBLIC_POSTHOG_KEY: ${NEXT_PUBLIC_POSTHOG_KEY:-}
+        NEXT_PUBLIC_POSTHOG_HOST: ${NEXT_PUBLIC_POSTHOG_HOST:-https://us.i.posthog.com}
+    container_name: loob-app
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+      st:
+        condition: service_started
+    environment:
+      NODE_ENV: production
+      # Internal service hostnames (compose DNS) — not reachable from outside.
+      DATABASE_URL: postgres://loob:${POSTGRES_PASSWORD:?}@postgres:5432/loob
+      ST_BASE_URL: http://st:9779
+      # Identity / cookies — must match the public https origin.
+      BETTER_AUTH_SECRET: ${BETTER_AUTH_SECRET:?set BETTER_AUTH_SECRET in .env.production}
+      BETTER_AUTH_URL: ${BETTER_AUTH_URL:-https://loob.chat}
+      BETTER_AUTH_TRUSTED_ORIGINS: ${BETTER_AUTH_TRUSTED_ORIGINS:-https://loob.chat}
+      # SillyTavern bridge.
+      ST_ADMIN_HANDLE: ${ST_ADMIN_HANDLE:?set ST_ADMIN_HANDLE}
+      ST_ADMIN_PASSWORD: ${ST_ADMIN_PASSWORD:?set ST_ADMIN_PASSWORD}
+      ST_USER_SECRET: ${ST_USER_SECRET:?set ST_USER_SECRET}
+      # Email (Resend) + verification.
+      RESEND_API_KEY: ${RESEND_API_KEY:-}
+      EMAIL_FROM: ${EMAIL_FROM:-}
+      REQUIRE_EMAIL_VERIFICATION: ${REQUIRE_EMAIL_VERIFICATION:-0}
+    volumes:
+      - loob-data:/app/data/users
+    networks: [internal]
+    ports:
+      # Loopback ONLY. Your host nginx proxies https://loob.chat -> 127.0.0.1:3000.
+      - "127.0.0.1:3000:3000"
+
+networks:
+  internal:
+    driver: bridge
+
+volumes:
+  loob-pgdata:
+  loob-data:
+  loob-st-data:
+  loob-st-plugins:
+  loob-st-extensions:

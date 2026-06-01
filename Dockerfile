@@ -1,0 +1,48 @@
+# syntax=docker/dockerfile:1
+# Production image for the loob Next.js app. Multi-stage so the final image only
+# carries the standalone server output (+ static assets), not the build toolchain.
+
+# ── deps: install full deps (incl. dev) for the build ────────────────────────
+FROM node:20-alpine AS deps
+WORKDIR /app
+COPY package.json package-lock.json ./
+RUN npm ci
+
+# ── builder: compile the Next standalone server ──────────────────────────────
+FROM node:20-alpine AS builder
+WORKDIR /app
+COPY --from=deps /app/node_modules ./node_modules
+COPY package.json package-lock.json next.config.mjs tsconfig.json \
+     postcss.config.mjs tailwind.config.ts .eslintrc.json next-env.d.ts ./
+COPY src ./src
+
+# NEXT_PUBLIC_* values are inlined into the client bundle at BUILD time, so they
+# must be present here (not just at runtime). Pass them as build args.
+ARG NEXT_PUBLIC_REQUIRE_EMAIL_VERIFICATION=0
+ENV NEXT_PUBLIC_REQUIRE_EMAIL_VERIFICATION=$NEXT_PUBLIC_REQUIRE_EMAIL_VERIFICATION
+ARG NEXT_PUBLIC_POSTHOG_KEY=
+ENV NEXT_PUBLIC_POSTHOG_KEY=$NEXT_PUBLIC_POSTHOG_KEY
+ARG NEXT_PUBLIC_POSTHOG_HOST=https://us.i.posthog.com
+ENV NEXT_PUBLIC_POSTHOG_HOST=$NEXT_PUBLIC_POSTHOG_HOST
+
+RUN npm run build
+
+# ── runner: minimal runtime ──────────────────────────────────────────────────
+FROM node:20-alpine AS runner
+WORKDIR /app
+ENV NODE_ENV=production
+ENV PORT=3000
+ENV HOSTNAME=0.0.0.0
+
+RUN addgroup -S nodejs && adduser -S nextjs -G nodejs
+
+COPY --from=builder --chown=nextjs:nodejs /app/.next/standalone ./
+COPY --from=builder --chown=nextjs:nodejs /app/.next/static ./.next/static
+
+# Per-user data lives here and is mounted as a volume in compose. Pre-create it
+# owned by the app user so writes succeed on a fresh volume.
+RUN mkdir -p data/users && chown -R nextjs:nodejs data
+
+USER nextjs
+EXPOSE 3000
+CMD ["node", "server.js"]

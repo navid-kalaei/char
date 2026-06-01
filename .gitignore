@@ -1,6 +1,7 @@
 node_modules
 .next
 .env*.local
+.env.production
 next-env.d.ts
 .DS_Store
 data/personas.json
