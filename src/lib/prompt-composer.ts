@@ -15,6 +15,8 @@ import {
 } from "./persona-types";
 import type { AppSettings } from "./settings";
 import { applyTemplating } from "./templating";
+import { estimateTokens } from "./tokens";
+import type { MemoryItem } from "./vector-memory";
 
 export type Role = "system" | "user" | "assistant";
 
@@ -32,6 +34,30 @@ export interface ComposeArgs {
   lorebooks: Lorebook[];
   history: ChatMessage[];
   summary: string;
+  /**
+   * Index into `history` up to which `summary` already accounts for the
+   * conversation. Messages before this point are represented by the summary,
+   * so they're dropped from the raw transcript to avoid duplicating events.
+   * Defaults to 0 (nothing summarised → send all history).
+   */
+  summarisedThrough?: number;
+  /**
+   * Hard ceiling (tokens) for the whole assembled prompt. History is trimmed
+   * from the oldest end to fit, after the system message is reserved. Omit to
+   * disable budgeting (send everything).
+   */
+  maxContextTokens?: number;
+  /**
+   * Tokens to set aside for the model's reply (i.e. generation max_tokens), so
+   * prompt + completion stays within the context window. Defaults to 0.
+   */
+  reservedReplyTokens?: number;
+  /**
+   * Semantically-recalled earlier messages (vector memory). Each carries its
+   * original index; compose only injects the ones NOT already shown verbatim,
+   * so recall fills the gap left by summarised / budget-dropped history.
+   */
+  retrievedMemories?: MemoryItem[];
   /** Defaults to persona name, then "User". */
   userNameOverride?: string;
 }
@@ -43,6 +69,23 @@ export interface ComposeResult {
   userName: string;
   /** Which lorebook entries fired this turn. */
   triggeredEntries: LorebookEntry[];
+  /** Context-budget bookkeeping — surfaced in dry-run for inspection. */
+  budget: {
+    /** Estimated tokens of the final assembled prompt. */
+    estimatedTokens: number;
+    /** Token ceiling that was applied (Infinity if budgeting was off). */
+    limit: number;
+    /** Raw history turns sent verbatim this turn. */
+    includedHistory: number;
+    /** Older turns already folded into the summary and therefore omitted. */
+    droppedAsSummarised: number;
+    /** Recent turns dropped purely to fit the budget — NOT covered by the
+     * summary. Should be 0 in normal operation; a positive value means the
+     * budget is too small for the verbatim window. */
+    droppedForBudget: number;
+    /** Recalled earlier messages injected via vector memory this turn. */
+    memoriesInjected: number;
+  };
 }
 
 function block(label: string, body: string): string {
@@ -78,7 +121,9 @@ export function compose(args: ComposeArgs): ComposeResult {
 
   // === 1. Pick lorebook entries that should fire this turn. =================
   const recentTexts = history.slice(-12).map((m) => m.content);
-  const triggeredEntries = selectEntries(lorebooks, recentTexts);
+  const triggeredEntries = selectEntries(lorebooks, recentTexts, {
+    budgetTokens: settings.worldInfoBudgetTokens,
+  });
 
   const wiBefore = triggeredEntries.filter((e) => e.position === ENTRY_POSITION.BEFORE_CHAR);
   const wiAfter = triggeredEntries.filter((e) => e.position === ENTRY_POSITION.AFTER_CHAR);
@@ -229,32 +274,17 @@ export function compose(args: ComposeArgs): ComposeResult {
     .filter(Boolean)
     .join("\n\n");
 
-  // === 3. Build the running message list — system + history. ===============
-  const annotated: ComposedMessage[] = [];
-  annotated.push({ role: "system", content: systemContent, source: "system(composed)" });
+  // === 3. Compute the fixed (non-trimmable) extras up front. ===============
+  // We estimate their token cost before selecting history, so the history
+  // budget accounts for everything that will share the context window.
 
-  // The character's opening line (first_mes) goes in front of any history if
-  // the history is empty (so the model has the seed to continue from).
-  const hasOpener = history.length === 0 && character.firstMessage;
-  if (hasOpener) {
-    annotated.push({
-      role: "assistant",
-      content: tmpl(character.firstMessage!),
-      source: "character.firstMessage",
-    });
-  }
+  // Continuity reminder — sits right before the model's reply (the strongest
+  // position for a small model). This is the core anti-"forgot the scene" nudge:
+  // it tells the model to carry forward, not restart.
+  const continuityReminder = tmpl(CONTINUITY_REMINDER);
 
-  for (const m of history) {
-    annotated.push({
-      role: m.role === "character" ? "assistant" : "user",
-      content: tmpl(m.content),
-      source: m.role === "character" ? "history(assistant)" : "history(user)",
-    });
-  }
-
-  // === 4. Compute depth-based injections — author's note & persona & WI. ===
+  // Depth-based injections — author's note, persona, world info at depth.
   const depthInjections: DepthInjection[] = [];
-
   if (
     persona &&
     persona.description &&
@@ -267,7 +297,6 @@ export function compose(args: ComposeArgs): ComposeResult {
       source: "persona@depth",
     });
   }
-
   if (
     settings.authorsNote.trim() &&
     settings.authorsNotePosition === PERSONA_POSITION.AT_DEPTH
@@ -279,7 +308,6 @@ export function compose(args: ComposeArgs): ComposeResult {
       source: "settings.authorsNote@depth",
     });
   }
-
   for (const e of wiDepth) {
     depthInjections.push({
       role: roleFromEntryPosition(e.position),
@@ -289,7 +317,95 @@ export function compose(args: ComposeArgs): ComposeResult {
     });
   }
 
-  // Apply from deepest first so insertion indices stay stable.
+  const jailbreakContent =
+    settings.jailbreakEnabled && settings.jailbreakPrompt.trim()
+      ? tmpl(settings.jailbreakPrompt)
+      : null;
+
+  // The character's opening line (first_mes) seeds an empty chat.
+  const opener =
+    history.length === 0 && character.firstMessage
+      ? tmpl(character.firstMessage)
+      : null;
+
+  // === 4. Pick the history window that fits the budget. ====================
+  // Messages already folded into the running summary are dropped — the summary
+  // stands in for them, so re-sending them raw would just duplicate events and
+  // burn budget. Whatever remains is the verbatim window.
+  const summaryActive =
+    summary.trim().length > 0 && (args.summarisedThrough ?? 0) > 0;
+  const verbatimStart = summaryActive
+    ? Math.min(Math.max(0, args.summarisedThrough ?? 0), history.length)
+    : 0;
+  const eligible = history.slice(verbatimStart);
+  const droppedAsSummarised = verbatimStart;
+
+  const limit =
+    args.maxContextTokens && args.maxContextTokens > 0
+      ? args.maxContextTokens
+      : Infinity;
+  const reservedReply = Math.max(0, args.reservedReplyTokens ?? 0);
+  // Headroom for tokenizer drift between our char/4 estimate and the model's
+  // real BPE count, plus the join newlines the system message accrues.
+  const SAFETY_MARGIN = 256;
+
+  // Upper-bound the recalled-memory cost before history selection so the budget
+  // reserves room for it (we filter down to the non-duplicated set below).
+  const memoryCandidates = (args.retrievedMemories ?? []).filter(
+    (m) => typeof m.index === "number" && m.text.trim().length > 0
+  );
+  const memoryReserveTokens = memoryCandidates.reduce(
+    (sum, m) => sum + estimateTokens(m.text) + 8,
+    memoryCandidates.length ? 16 : 0
+  );
+
+  const fixedTokens =
+    estimateTokens(systemContent) +
+    estimateTokens(continuityReminder) +
+    memoryReserveTokens +
+    (opener ? estimateTokens(opener) : 0) +
+    (jailbreakContent ? estimateTokens(jailbreakContent) : 0) +
+    depthInjections.reduce((sum, inj) => sum + estimateTokens(inj.content), 0);
+
+  const historyBudget =
+    limit === Infinity
+      ? Infinity
+      : Math.max(0, limit - reservedReply - SAFETY_MARGIN - fixedTokens);
+
+  // Walk newest → oldest, keeping turns until the budget is spent. We always
+  // keep at least the most recent turn so there's something to reply to.
+  const includedRev: ChatMessage[] = [];
+  let spent = 0;
+  for (let i = eligible.length - 1; i >= 0; i--) {
+    const cost = estimateTokens(tmpl(eligible[i].content)) + 4;
+    if (includedRev.length > 0 && spent + cost > historyBudget) break;
+    includedRev.push(eligible[i]);
+    spent += cost;
+  }
+  const includedHistory = includedRev.reverse();
+  const droppedForBudget = eligible.length - includedHistory.length;
+
+  // === 5. Assemble the message list — system, history, injections, JB. =====
+  const annotated: ComposedMessage[] = [];
+  annotated.push({ role: "system", content: systemContent, source: "system(composed)" });
+
+  if (opener) {
+    annotated.push({
+      role: "assistant",
+      content: opener,
+      source: "character.firstMessage",
+    });
+  }
+
+  for (const m of includedHistory) {
+    annotated.push({
+      role: m.role === "character" ? "assistant" : "user",
+      content: tmpl(m.content),
+      source: m.role === "character" ? "history(assistant)" : "history(user)",
+    });
+  }
+
+  // Splice depth injections from deepest first so insertion indices stay stable.
   depthInjections.sort((a, b) => b.depth - a.depth);
   for (const inj of depthInjections) {
     const insertIndex = Math.max(1, annotated.length - inj.depth);
@@ -300,19 +416,70 @@ export function compose(args: ComposeArgs): ComposeResult {
     });
   }
 
-  // === 5. Jailbreak (always at the very end). ==============================
-  if (settings.jailbreakEnabled && settings.jailbreakPrompt.trim()) {
+  // Recalled memories: inject only those NOT already shown verbatim. The first
+  // verbatim message sits at this index; anything earlier has aged out of the
+  // raw window (summarised or budget-dropped), so recalling it adds real value.
+  const includedStartIndex = history.length - includedHistory.length;
+  const injectMemories = memoryCandidates
+    .filter((m) => m.index < includedStartIndex)
+    .sort((a, b) => a.index - b.index);
+  if (injectMemories.length > 0) {
+    const bulletList = injectMemories
+      .map((m) => `- ${tmpl(m.text)}`)
+      .join("\n");
+    annotated.push({
+      role: "system",
+      content: block(
+        "Relevant earlier moments (recalled from this conversation)",
+        bulletList
+      ),
+      source: "composer.memory",
+    });
+  }
+
+  // Continuity reminder rides at the very end — right before the model replies.
+  annotated.push({
+    role: "system",
+    content: continuityReminder,
+    source: "composer.continuity",
+  });
+
+  // Jailbreak (if any) is the final user-role nudge after everything.
+  if (jailbreakContent) {
     annotated.push({
       role: "user",
-      content: tmpl(settings.jailbreakPrompt),
+      content: jailbreakContent,
       source: "settings.jailbreakPrompt",
     });
   }
+
+  const estimatedTokens = annotated.reduce(
+    (sum, m) => sum + estimateTokens(m.content) + 4,
+    0
+  );
 
   return {
     messages: annotated.map(({ role, content }) => ({ role, content })),
     annotated,
     userName,
     triggeredEntries,
+    budget: {
+      estimatedTokens,
+      limit,
+      includedHistory: includedHistory.length,
+      droppedAsSummarised,
+      droppedForBudget,
+      memoriesInjected: injectMemories.length,
+    },
   };
 }
+
+// Always-on nudge that keeps the model from resetting the scene between turns —
+// the direct fix for "she said lesson one, then forgot what was happening".
+const CONTINUITY_REMINDER =
+  "[Continuity] Continue the scene seamlessly from the most recent messages. " +
+  "Keep every established fact consistent — names, the current setting, ongoing " +
+  "actions, and the progress of anything already underway. If a count, lesson, " +
+  "step, or list is in progress, advance it to the next item rather than " +
+  "restarting it. Never reset, re-introduce, or re-open the scene as if this " +
+  "were the first message.";

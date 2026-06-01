@@ -1,6 +1,8 @@
 import { promises as fs } from "fs";
 import path from "path";
 import { randomUUID } from "crypto";
+import { readArchivedChatIds, removeFromArchive } from "./chat-archive";
+import { markChatDeleted, readDeletedChatIds, removeFromTrash } from "./chat-trash";
 
 export interface ChatMessage {
   role: "user" | "character";
@@ -15,8 +17,17 @@ export interface ChatSession {
   messages: ChatMessage[];
   summary: string;
   summarisedThrough: number;
+  /** Messages with index < this have been embedded into the vector store. */
+  vectorIndexedThrough: number;
   createdAt: number;
   updatedAt: number;
+  /**
+   * Whether this chat is archived (hidden from history list + rail). Populated
+   * by the listing helpers from the archive registry; reads of a single chat
+   * via readChatById default this to false since the chat file itself carries
+   * no archive state.
+   */
+  archived: boolean;
 }
 
 const DATA_DIR = path.join(process.cwd(), "data");
@@ -124,8 +135,10 @@ function newChatShell(characterId: string): ChatSession {
     messages: [],
     summary: "",
     summarisedThrough: 0,
+    vectorIndexedThrough: 0,
     createdAt: now,
     updatedAt: now,
+    archived: false,
   };
 }
 
@@ -158,8 +171,10 @@ export async function readChatById(chatId: string): Promise<ChatSession | null> 
       messages: Array.isArray(parsed.messages) ? parsed.messages : [],
       summary: parsed.summary ?? "",
       summarisedThrough: parsed.summarisedThrough ?? 0,
+      vectorIndexedThrough: parsed.vectorIndexedThrough ?? 0,
       createdAt: parsed.createdAt ?? Date.now(),
       updatedAt: parsed.updatedAt ?? Date.now(),
+      archived: false,
     };
   } catch (err) {
     if ((err as NodeJS.ErrnoException).code === "ENOENT") return null;
@@ -235,8 +250,10 @@ async function readLegacyChat(characterId: string): Promise<ChatSession | null> 
       messages: Array.isArray(parsed.messages) ? parsed.messages : [],
       summary: parsed.summary ?? "",
       summarisedThrough: parsed.summarisedThrough ?? 0,
+      vectorIndexedThrough: parsed.vectorIndexedThrough ?? 0,
       createdAt: parsed.createdAt ?? Date.now(),
       updatedAt: parsed.updatedAt ?? Date.now(),
+      archived: false,
     };
   } catch {
     return null;
@@ -311,7 +328,8 @@ function hasUserTurn(chat: ChatSession): boolean {
  * *view* an older chat. This is what makes "the latest chat is selected" hold.
  */
 export async function getResumeChatId(characterId: string): Promise<string | null> {
-  const chats = await listChatsForCharacter(characterId); // recent activity first
+  // Archived chats are hidden from the UI, so never resume into one.
+  const chats = (await listChatsForCharacter(characterId)).filter((c) => !c.archived);
   if (chats.length === 0) return null;
   return (chats.find(hasUserTurn) ?? chats[0]).id;
 }
@@ -321,7 +339,7 @@ export async function getResumeChatId(characterId: string): Promise<string | nul
  * win over empty drafts; among equals, the most recent by activity wins.
  */
 export async function getResumeChatMap(): Promise<Record<string, string>> {
-  const chats = await listChats(); // recent activity first (see byRecentActivity)
+  const chats = (await listChats()).filter((c) => !c.archived); // recent activity first
   const anyPick: Record<string, string> = {};
   const realPick: Record<string, string> = {};
   for (const c of chats) {
@@ -358,6 +376,67 @@ export async function setSummary(
   });
 }
 
+/** Advance the high-water mark of messages embedded into the vector store. */
+export async function setVectorIndexed(
+  chatId: string,
+  indexedThrough: number
+): Promise<void> {
+  await withLock(chatId, async () => {
+    const chat = await readChatById(chatId);
+    if (!chat) return;
+    if (indexedThrough <= chat.vectorIndexedThrough) return;
+    chat.vectorIndexedThrough = indexedThrough;
+    await persistChat(chat);
+  });
+}
+
+/** Replace the text of a single message in place (user or character turn). */
+export async function editMessage(
+  chatId: string,
+  index: number,
+  content: string
+): Promise<ChatSession> {
+  return withLock(chatId, async () => {
+    const chat = await readChatById(chatId);
+    if (!chat) throw new Error("Chat not found");
+    if (index < 0 || index >= chat.messages.length) {
+      throw new Error("Message index out of range");
+    }
+    chat.messages[index] = { ...chat.messages[index], content };
+    // Derived memory built from the old text is now stale for this point on.
+    // Re-summarise / re-embed from the edit forward.
+    if (index < chat.summarisedThrough) {
+      chat.summary = "";
+      chat.summarisedThrough = 0;
+    }
+    if (index < chat.vectorIndexedThrough) chat.vectorIndexedThrough = index;
+    return persistChat(chat);
+  });
+}
+
+/**
+ * Drop every message from `fromIndex` onward (the "rewind"/branch primitive
+ * behind regenerate and delete-from-here). Derived memory that covered the
+ * removed turns is reset so it can't resurface them.
+ */
+export async function truncateMessages(
+  chatId: string,
+  fromIndex: number
+): Promise<ChatSession> {
+  return withLock(chatId, async () => {
+    const chat = await readChatById(chatId);
+    if (!chat) throw new Error("Chat not found");
+    if (fromIndex < 0) throw new Error("Bad index");
+    chat.messages = chat.messages.slice(0, fromIndex);
+    if (fromIndex <= chat.summarisedThrough) {
+      chat.summary = "";
+      chat.summarisedThrough = 0;
+    }
+    if (fromIndex < chat.vectorIndexedThrough) chat.vectorIndexedThrough = fromIndex;
+    return persistChat(chat);
+  });
+}
+
 export async function renameChat(chatId: string, title: string): Promise<ChatSession> {
   return withLock(chatId, async () => {
     const chat = await readChatById(chatId);
@@ -367,16 +446,21 @@ export async function renameChat(chatId: string, title: string): Promise<ChatSes
   });
 }
 
+/**
+ * Soft-delete a chat: permanently hide it from every loob surface (history
+ * list, rail, resume, direct URL) WITHOUT removing its file from disk. The
+ * conversation data still exists on the server — deletion is recorded in the
+ * trash registry (see chat-trash.ts) rather than via an unlink. This is what
+ * makes "Delete forever" safe by construction: there is no destructive write.
+ */
 export async function deleteChat(chatId: string): Promise<void> {
-  // Take the chat lock for the unlink so a concurrent append can't recreate
-  // the file mid-delete, then update pointers under the pointer lock. Acquired
-  // sequentially (never nested) so the two locks can't deadlock.
+  // Take the chat lock so the read + delete-mark is atomic against concurrent
+  // appends, then update pointers under the pointer lock. Acquired sequentially
+  // (never nested) so the two locks can't deadlock.
   const chat = await withLock(chatId, async () => {
     const existing = await readChatById(chatId);
     if (!existing) return null;
-    await fs.unlink(pathFor(chatId)).catch((err) => {
-      if ((err as NodeJS.ErrnoException).code !== "ENOENT") throw err;
-    });
+    await markChatDeleted(chatId);
     return existing;
   });
   if (!chat) return;
@@ -387,6 +471,9 @@ export async function deleteChat(chatId: string): Promise<void> {
       await writePointers(pointers);
     }
   });
+  // A deleted chat is no longer "archived" — drop any archive entry so the two
+  // registries stay disjoint and the chat can't reappear under either toggle.
+  await removeFromArchive(chatId);
 }
 
 /**
@@ -400,6 +487,7 @@ export async function clearChat(chatId: string): Promise<ChatSession> {
     chat.messages = [];
     chat.summary = "";
     chat.summarisedThrough = 0;
+    chat.vectorIndexedThrough = 0;
     chat.title = "";
     return persistChat(chat);
   });
@@ -413,13 +501,24 @@ export async function listChats(): Promise<ChatSession[]> {
     if ((err as NodeJS.ErrnoException).code === "ENOENT") return [];
     throw err;
   }
+  const [archivedIds, deletedIds] = await Promise.all([
+    readArchivedChatIds(),
+    readDeletedChatIds(),
+  ]);
   const out: ChatSession[] = [];
   for (const file of entries) {
     if (!file.endsWith(".json")) continue;
     if (file.endsWith(".tmp.json")) continue;
     const id = file.replace(/\.json$/i, "");
+    // Soft-deleted chats keep their file on disk but are permanently hidden
+    // from every listing, rail, and resume path — skip them here so no
+    // consumer ever sees one.
+    if (deletedIds.has(id)) continue;
     const chat = await readChatById(id);
-    if (chat) out.push(chat);
+    if (chat) {
+      chat.archived = archivedIds.has(chat.id);
+      out.push(chat);
+    }
   }
   // Most-recent conversation first, with deterministic tiebreaks so the order
   // is stable across reads (see byRecentActivity / lastActivityAt).
@@ -438,12 +537,37 @@ export async function getActiveChatMap(): Promise<Record<string, string>> {
 }
 
 /**
+ * Every chat file for a character regardless of archive/soft-delete state.
+ * For cleanup paths (character hard-delete) that must not skip hidden chats.
+ */
+async function listAllChatsUnfiltered(characterId: string): Promise<ChatSession[]> {
+  let entries: string[];
+  try {
+    entries = await fs.readdir(CHATS_DIR);
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code === "ENOENT") return [];
+    throw err;
+  }
+  const out: ChatSession[] = [];
+  for (const file of entries) {
+    if (!file.endsWith(".json") || file.endsWith(".tmp.json")) continue;
+    const chat = await readChatById(file.replace(/\.json$/i, ""));
+    if (chat && chat.characterId === characterId) out.push(chat);
+  }
+  return out;
+}
+
+/**
  * Remove every loob-side chat session belonging to a character and drop its
  * active pointer. Used when a character is permanently deleted so we don't
  * leave orphaned chats that resolve to a bare id in the history list.
  */
 export async function deleteChatsForCharacter(characterId: string): Promise<void> {
-  const chats = await listChatsForCharacter(characterId);
+  // Hard character delete must reclaim ALL of the character's chat files,
+  // including soft-deleted ones (which listChats deliberately hides). Scan the
+  // directory directly rather than via listChatsForCharacter so an orphaned
+  // file can't survive its character.
+  const chats = await listAllChatsUnfiltered(characterId);
   await Promise.all(
     chats.map((chat) =>
       fs.unlink(pathFor(chat.id)).catch((err: NodeJS.ErrnoException) => {
@@ -451,6 +575,8 @@ export async function deleteChatsForCharacter(characterId: string): Promise<void
       })
     )
   );
+  await Promise.all(chats.map((chat) => removeFromArchive(chat.id)));
+  await Promise.all(chats.map((chat) => removeFromTrash(chat.id)));
   await withLock(POINTERS_KEY, async () => {
     const pointers = await readPointers();
     if (pointers.active[characterId] !== undefined) {

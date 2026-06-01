@@ -142,6 +142,35 @@ export function SettingsForm({ initial }: { initial: AppSettings }) {
       </Section>
 
       <Section
+        title="Reply cleanup"
+        description="SillyTavern-style post-processing that keeps replies complete and on-track — stops the model writing your turn, trims dangling half-sentences, and tidies whitespace."
+      >
+        <Toggle
+          label="Trim incomplete trailing sentence"
+          checked={form.trimIncompleteSentences}
+          onChange={(v) => update("trimIncompleteSentences", v)}
+        />
+        <Toggle
+          label="Use names as stop strings (stop before the model writes your turn)"
+          checked={form.namesAsStopStrings}
+          onChange={(v) => update("namesAsStopStrings", v)}
+        />
+        <Toggle
+          label="Collapse consecutive blank lines"
+          checked={form.collapseNewlines}
+          onChange={(v) => update("collapseNewlines", v)}
+        />
+        <Field label="Custom stop strings (one per line)">
+          <Textarea
+            value={form.customStopStrings}
+            onChange={(e) => update("customStopStrings", e.target.value)}
+            rows={3}
+            placeholder={"---\n[END]"}
+          />
+        </Field>
+      </Section>
+
+      <Section
         title="Chat summarisation"
         description="When the conversation grows past the threshold, older messages get folded into a running summary; the most-recent ones stay verbatim."
       >
@@ -185,6 +214,92 @@ export function SettingsForm({ initial }: { initial: AppSettings }) {
             placeholder="Leave blank to use the chat model"
             disabled={!form.summaryEnabled}
           />
+        </Field>
+        <div className="rounded-lg border bg-background/50 p-4 space-y-3">
+          <Toggle
+            label="Semantic memory (recall relevant earlier messages)"
+            checked={form.vectorMemoryEnabled}
+            onChange={(v) => update("vectorMemoryEnabled", v)}
+          />
+          <span className="block text-xs text-muted-foreground">
+            Embeds older turns and pulls the most relevant ones back into context
+            each reply — so the character can remember a detail from far earlier
+            even after it scrolled out of the window. Uses the SillyTavern
+            server&apos;s embedding endpoint ({form.vectorMemorySource} = local,
+            no API key).
+          </span>
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+            <Field label="Memories recalled per reply">
+              <Input
+                type="number"
+                min={0}
+                value={form.vectorRetrieveTopK}
+                onChange={(e) => update("vectorRetrieveTopK", Number(e.target.value))}
+                disabled={!form.vectorMemoryEnabled}
+              />
+            </Field>
+            <Field label="Similarity threshold (0–1)">
+              <Input
+                type="number"
+                min={0}
+                max={1}
+                step={0.05}
+                value={form.vectorScoreThreshold}
+                onChange={(e) => update("vectorScoreThreshold", Number(e.target.value))}
+                disabled={!form.vectorMemoryEnabled}
+              />
+            </Field>
+            <Field label="Query window (recent messages)">
+              <Input
+                type="number"
+                min={1}
+                value={form.vectorQueryMessageCount}
+                onChange={(e) => update("vectorQueryMessageCount", Number(e.target.value))}
+                disabled={!form.vectorMemoryEnabled}
+              />
+            </Field>
+            <Field label="Protect recent (kept verbatim)">
+              <Input
+                type="number"
+                min={0}
+                value={form.vectorProtectRecent}
+                onChange={(e) => update("vectorProtectRecent", Number(e.target.value))}
+                disabled={!form.vectorMemoryEnabled}
+              />
+            </Field>
+          </div>
+          <Field label="Embedding source / model override (advanced)">
+            <div className="grid grid-cols-2 gap-2">
+              <Input
+                value={form.vectorMemorySource}
+                onChange={(e) => update("vectorMemorySource", e.target.value)}
+                placeholder="transformers"
+                disabled={!form.vectorMemoryEnabled}
+              />
+              <Input
+                value={form.vectorMemoryModel}
+                onChange={(e) => update("vectorMemoryModel", e.target.value)}
+                placeholder="(source default)"
+                disabled={!form.vectorMemoryEnabled}
+              />
+            </div>
+          </Field>
+        </div>
+
+        <Field label="Context budget (tokens)">
+          <Input
+            type="number"
+            min={1024}
+            step={512}
+            value={form.maxContextTokens}
+            onChange={(e) => update("maxContextTokens", Number(e.target.value))}
+          />
+          <span className="text-xs text-muted-foreground">
+            Hard ceiling for the assembled prompt (system + summary + history).
+            Keeps the request inside the model&apos;s real context window so the
+            persona and &ldquo;story so far&rdquo; are never dropped. Set at or
+            below your model&apos;s context size.
+          </span>
         </Field>
       </Section>
 

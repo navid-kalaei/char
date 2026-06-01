@@ -11,6 +11,7 @@ import {
   setActiveChat,
   type ChatSession,
 } from "@/lib/chats";
+import { isChatDeleted } from "@/lib/chat-trash";
 import { applyTemplating } from "@/lib/templating";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
@@ -30,6 +31,9 @@ export async function ChatRoom({ characterId, requestedChatId }: ChatRoomProps) 
 
   let chat: ChatSession | null = null;
   if (requestedChatId) {
+    // A soft-deleted chat keeps its file but is permanently hidden — a stale
+    // or hand-typed URL must 404 rather than resurrect the conversation.
+    if (await isChatDeleted(requestedChatId)) notFound();
     chat = await readChatById(requestedChatId);
     if (!chat || chat.characterId !== characterId) notFound();
     // Promote the explicitly-opened chat to be the active one so the
@@ -57,10 +61,13 @@ export async function ChatRoom({ characterId, requestedChatId }: ChatRoomProps) 
     }
   }
 
-  const [{ personas, activeId }, siblingChats] = await Promise.all([
+  const [{ personas, activeId }, allSiblingChats] = await Promise.all([
     listPersonas(),
     listChatsForCharacter(characterId),
   ]);
+  // Archived chats are hidden from the rail and the in-chat switcher; they're
+  // managed (restored/deleted) from the chat history page.
+  const siblingChats = allSiblingChats.filter((c) => !c.archived);
   const activePersona = personas.find((p) => p.id === activeId) ?? null;
   const userName = activePersona?.name ?? "User";
   const tmpl = (s: string | null | undefined) =>
@@ -114,6 +121,9 @@ export async function ChatRoom({ characterId, requestedChatId }: ChatRoomProps) 
           characterName={character.name}
           avatarPath={character.avatarPath}
           firstMessage={firstMessageRendered || null}
+          alternateGreetings={(character.alternateGreetings ?? [])
+            .map((g) => tmpl(g))
+            .filter((g) => g.trim().length > 0)}
           personaName={activePersona?.name ?? null}
           personaAvatarPath={activePersona?.avatarPath ?? null}
           initialMessages={initialMessages}

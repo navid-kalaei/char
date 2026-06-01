@@ -10,7 +10,9 @@ import { Select } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import {
   ENTRY_POSITION,
+  SELECTIVE_LOGIC,
   type EntryPosition,
+  type SelectiveLogic,
   type Lorebook,
   type LorebookEntry,
 } from "@/lib/lorebook-types";
@@ -210,6 +212,9 @@ function EntryRow({ bookId, entry }: { bookId: string; entry: LorebookEntry }) {
     title: entry.title,
     keys: entry.keys.join(", "),
     secondaryKeys: entry.secondaryKeys.join(", "),
+    selectiveLogic: entry.selectiveLogic ?? SELECTIVE_LOGIC.AND_ANY,
+    useProbability: entry.useProbability ?? false,
+    probability: entry.probability ?? 100,
     content: entry.content,
     constant: entry.constant,
     priority: entry.priority,
@@ -244,6 +249,9 @@ function EntryRow({ bookId, entry }: { bookId: string; entry: LorebookEntry }) {
         depth: Number(draft.depth),
         scanDepth: Number(draft.scanDepth),
         position: Number(draft.position) as EntryPosition,
+        selectiveLogic: Number(draft.selectiveLogic) as SelectiveLogic,
+        useProbability: draft.useProbability,
+        probability: Number(draft.probability),
       };
       const res = await fetch(
         `/api/lorebooks/${bookId}/entries/${entry.id}`,
@@ -319,11 +327,24 @@ function EntryRow({ bookId, entry }: { bookId: string; entry: LorebookEntry }) {
             <Labelled label="Keys (comma separated)">
               <Input value={draft.keys} onChange={(e) => update("keys", e.target.value)} />
             </Labelled>
-            <Labelled label="Secondary keys (optional, must also appear)">
+            <Labelled label="Secondary keys (optional)">
               <Input
                 value={draft.secondaryKeys}
                 onChange={(e) => update("secondaryKeys", e.target.value)}
               />
+            </Labelled>
+            <Labelled label="Secondary logic">
+              <Select
+                value={String(draft.selectiveLogic)}
+                onChange={(e) =>
+                  update("selectiveLogic", Number(e.target.value) as SelectiveLogic)
+                }
+              >
+                <option value={SELECTIVE_LOGIC.AND_ANY}>Fire if ANY secondary matches</option>
+                <option value={SELECTIVE_LOGIC.AND_ALL}>Fire if ALL secondary match</option>
+                <option value={SELECTIVE_LOGIC.NOT_ANY}>Fire if NONE match</option>
+                <option value={SELECTIVE_LOGIC.NOT_ALL}>Fire if NOT ALL match</option>
+              </Select>
             </Labelled>
             <Labelled label="Position">
               <Select
@@ -380,7 +401,28 @@ function EntryRow({ bookId, entry }: { bookId: string; entry: LorebookEntry }) {
               checked={draft.matchWholeWord}
               onChange={(v) => update("matchWholeWord", v)}
             />
+            <CheckLine
+              label="Use probability"
+              checked={draft.useProbability}
+              onChange={(v) => update("useProbability", v)}
+            />
+            {draft.useProbability ? (
+              <label className="flex items-center gap-2">
+                <span>Chance %</span>
+                <Input
+                  type="number"
+                  min={0}
+                  max={100}
+                  value={draft.probability}
+                  onChange={(e) => update("probability", Number(e.target.value))}
+                  className="w-20"
+                />
+              </label>
+            ) : null}
           </div>
+          <p className="text-xs text-muted-foreground">
+            Tip: a key wrapped like <code>/lord \w+/i</code> is treated as a regex.
+          </p>
           {error ? (
             <div className="rounded-md border border-destructive/40 bg-destructive/10 px-4 py-2 text-sm text-destructive">
               {error}

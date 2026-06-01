@@ -7,10 +7,20 @@
       "role": "character",
       "content": "*You wake with a start, recalling the events that led you deep into the forest and the beasts that assailed you. The memories fade as your eyes adjust to the soft glow emanating around the room.* \"Ah, you're awake at last. I was so worried, I found you bloodied and unconscious.\" *She walks over, clasping your hands in hers, warmth and comfort radiating from her touch as her lips form a soft, caring smile.* \"The name's Seraphina, guardian of this forest — I've healed your wounds as best I could with my magic. How are you feeling? I hope the tea helps restore your strength.\" *Her amber eyes search yours, filled with compassion and concern for your well being.* \"Please, rest. You're safe here. I'll look after you, but you need to rest. My magic can only do so much to heal you.\"",
       "at": 1780204155742
+    },
+    {
+      "role": "user",
+      "content": "Say the single word: pong",
+      "at": 1780249221511
+    },
+    {
+      "role": "character",
+      "content": "*Seraphina tilts her head slightly, a curious expression crossing her face as she processes the word.* \"Pong?\" *She repeats softly, her brow furrowing in gentle confusion.* \"That's an unusual word. What does it mean to you?\" *Her warmth invites conversation, her eyes still sparkling with interest",
+      "at": 1780249222628
     }
   ],
   "summary": "",
   "summarisedThrough": 0,
   "createdAt": 1780204155742,
-  "updatedAt": 1780208650316
+  "updatedAt": 1780249222628
 }

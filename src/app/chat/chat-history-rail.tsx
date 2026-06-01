@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { ZoomableAvatar } from "@/components/ui/zoomable-avatar";
+import { ChatActions } from "@/components/chat-actions";
 import { ChatHistoryRailActions } from "./chat-history-rail-actions";
 
 export interface RailChatRef {
@@ -104,36 +105,48 @@ export function ChatHistoryRail(props: Props) {
             {sorted.map((c) => {
               const isActive = c.id === activeChatId;
               return (
-                <li key={c.id}>
+                <li
+                  key={c.id}
+                  className={
+                    "group flex items-stretch border-l-2 transition-colors " +
+                    (isActive
+                      ? "border-primary bg-accent/50"
+                      : "border-transparent hover:bg-accent/30 focus-within:bg-accent/30") +
+                    (c.isEmpty && !isActive ? " opacity-60" : "")
+                  }
+                >
                   <Link
                     href={`/chat/${encodeURIComponent(characterId)}/${encodeURIComponent(c.id)}`}
-                    className={
-                      "block border-l-2 px-3 py-2.5 text-left transition-colors focus-visible:bg-accent/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring " +
-                      (isActive
-                        ? "border-primary bg-accent/50"
-                        : "border-transparent hover:bg-accent/30") +
-                      (c.isEmpty && !isActive ? " opacity-60" : "")
-                    }
+                    className="flex min-w-0 flex-1 flex-col justify-center py-2.5 pl-3 pr-1 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
                   >
-                    <div className="flex items-center justify-between gap-2">
-                      <span
-                        className={
-                          "truncate text-sm " +
-                          (isActive ? "font-semibold" : "font-medium")
-                        }
-                      >
-                        {c.title || (c.isEmpty ? "Draft" : "New chat")}
-                      </span>
-                      <span className="shrink-0 text-[10px] uppercase tracking-wide text-muted-foreground">
-                        {formatTime(c.updatedAt)}
-                      </span>
-                    </div>
+                    <span
+                      className={
+                        "truncate text-sm " +
+                        (isActive ? "font-semibold" : "font-medium")
+                      }
+                    >
+                      {c.title || (c.isEmpty ? "Draft" : "New chat")}
+                    </span>
                     <p className="mt-0.5 line-clamp-1 text-xs text-muted-foreground">
-                      {c.isEmpty
-                        ? "No messages yet"
-                        : c.lastPreview || "—"}
+                      {c.isEmpty ? "No messages yet" : c.lastPreview || "—"}
                     </p>
                   </Link>
+                  {/* Fixed right slot: the timestamp at rest swaps to the action
+                      buttons on hover/focus — same spot, no overlap, no shift. */}
+                  <div className="relative flex w-[68px] shrink-0 items-center justify-end pr-1.5">
+                    <span className="text-[10px] uppercase tracking-wide text-muted-foreground transition-opacity group-hover:opacity-0 group-focus-within:opacity-0">
+                      {formatTime(c.updatedAt)}
+                    </span>
+                    <div className="absolute inset-y-0 right-1 flex items-center opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100">
+                      <ChatActions
+                        chatId={c.id}
+                        title={c.title || (c.isEmpty ? "Draft" : "New chat")}
+                        archived={false}
+                        layout="icons"
+                        compact
+                      />
+                    </div>
+                  </div>
                 </li>
               );
             })}

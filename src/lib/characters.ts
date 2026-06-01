@@ -1,7 +1,32 @@
+import { unstable_cache, revalidateTag } from "next/cache";
 import { st } from "./st";
 import type { CharacterCardInput } from "./character-card";
 import { readArchivedIds, removeFromArchive } from "./character-archive";
 import { deleteChatsForCharacter } from "./chats";
+
+/**
+ * The character card set on ST changes rarely (only create/delete), but every
+ * page navigation calls listCharacters/getCharacter, so the underlying HTTP
+ * round-trip to ST was being paid on each one. We memoise the *ST responses*
+ * (not the archived-flag merge — that's a cheap local read kept fresh per call)
+ * behind a tag and bust it from the create/delete mutations. st.ts still uses
+ * cache:"no-store" on the inner fetch, so the only thing keeping data live is
+ * this tag — the staleness bug st.ts warns about can't reappear.
+ */
+const CHARACTERS_TAG = "characters";
+
+const fetchAllStCharacters = unstable_cache(
+  async () => st.postJson<StCharacterEntry[]>("/api/characters/all", {}),
+  ["st-characters-all"],
+  { tags: [CHARACTERS_TAG] }
+);
+
+const fetchStCharacter = unstable_cache(
+  async (avatarFile: string) =>
+    st.postJson<StCharacterEntry>("/api/characters/get", { avatar_url: avatarFile }),
+  ["st-character-get"],
+  { tags: [CHARACTERS_TAG] }
+);
 
 export interface CardSummary {
   /** Clean prose preview with card syntax stripped. May be "". */
@@ -21,6 +46,8 @@ export interface Character {
   personality?: string;
   scenario?: string;
   firstMessage?: string;
+  /** Swipe-able alternative openers (card `alternate_greetings`). */
+  alternateGreetings: string[];
   messageExample?: string;
   avatarPath: string;
   /** Hidden from the main library grid (loob-side only). See character-archive. */
@@ -41,6 +68,7 @@ interface StCharacterEntry {
     first_mes?: string;
     scenario?: string;
     mes_example?: string;
+    alternate_greetings?: string[];
   };
 }
 
@@ -172,6 +200,9 @@ function toCharacter(entry: StCharacterEntry, archived = false): Character {
     personality: d.personality ?? entry.personality,
     scenario: d.scenario ?? entry.scenario,
     firstMessage: d.first_mes ?? entry.first_mes,
+    alternateGreetings: Array.isArray(d.alternate_greetings)
+      ? d.alternate_greetings.filter((g): g is string => typeof g === "string")
+      : [],
     messageExample: d.mes_example ?? entry.mes_example,
     avatarPath: `/api/avatar/${encodeURIComponent(id)}`,
     archived,
@@ -185,7 +216,7 @@ function toCharacter(entry: StCharacterEntry, archived = false): Character {
  */
 export async function listCharacters(): Promise<Character[]> {
   const [entries, archivedIds] = await Promise.all([
-    st.postJson<StCharacterEntry[]>("/api/characters/all", {}),
+    fetchAllStCharacters(),
     readArchivedIds(),
   ]);
   return entries
@@ -198,7 +229,7 @@ export async function getCharacter(id: string): Promise<Character | null> {
   const avatarFile = `${id}.png`;
   try {
     const [entry, archivedIds] = await Promise.all([
-      st.postJson<StCharacterEntry>("/api/characters/get", { avatar_url: avatarFile }),
+      fetchStCharacter(avatarFile),
       readArchivedIds(),
     ]);
     if (!entry?.name) return null;
@@ -229,6 +260,9 @@ export async function deleteCharacterCard(
     const text = await res.text().catch(() => "");
     throw new Error(`ST delete failed (${res.status}): ${text.slice(0, 200)}`);
   }
+  // The ST card set changed — drop the cached /api/characters/all response so
+  // the deleted character stops showing up on the next navigation.
+  revalidateTag(CHARACTERS_TAG);
   // Best-effort local cleanup — a failure here shouldn't fail the delete.
   await Promise.all([
     removeFromArchive(id).catch(() => {}),
@@ -292,6 +326,8 @@ export async function createCharacterCard(
   if (!avatarFile) {
     throw new Error("ST returned an empty filename for the new character.");
   }
+  // A new card exists on ST — invalidate the cached listing so it appears.
+  revalidateTag(CHARACTERS_TAG);
   return { characterId: idFromAvatar(avatarFile), avatarFile };
 }
 

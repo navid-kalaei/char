@@ -1,23 +1,13 @@
 import { st } from "./st";
 import type { ChatMessage } from "./chats";
 import { applyTemplating } from "./templating";
-
-interface GenerateBody {
-  chat_completion_source: string;
-  model: string;
-  messages: Array<{ role: "system" | "user" | "assistant"; content: string }>;
-  temperature: number;
-  max_tokens: number;
-  stream: boolean;
-}
+import { buildGenerateBody } from "./connection";
+import type { ConnectionSettings } from "./settings";
 
 interface GenerateResponse {
   choices?: Array<{ message?: { content?: string }; text?: string }>;
   error?: { message?: string };
 }
-
-const COMPLETION_SOURCE = process.env.ST_COMPLETION_SOURCE ?? "openrouter";
-const DEFAULT_MODEL = process.env.ST_MODEL ?? "openai/gpt-4o-mini";
 
 function renderMessages(messages: ChatMessage[], charName: string, userName: string): string {
   return messages
@@ -34,6 +24,8 @@ interface SummariseArgs {
   promptTemplate: string;
   previousSummary: string;
   messages: ChatMessage[];
+  connection: ConnectionSettings;
+  /** Optional model override; falls back to the connection's chat model. */
   model?: string;
 }
 
@@ -53,9 +45,8 @@ export async function summariseSlice(args: SummariseArgs): Promise<string> {
     `${prior}### New transcript to fold in:\n${transcript}\n\n` +
     `### Task:\n${instructions}\n\nReturn only the updated summary text, no preface.`;
 
-  const body: GenerateBody = {
-    chat_completion_source: COMPLETION_SOURCE,
-    model: args.model || DEFAULT_MODEL,
+  const body = buildGenerateBody(args.connection, {
+    model: args.model || args.connection.model,
     messages: [
       {
         role: "system",
@@ -65,9 +56,9 @@ export async function summariseSlice(args: SummariseArgs): Promise<string> {
       { role: "user", content: userContent },
     ],
     temperature: 0.3,
-    max_tokens: 600,
+    maxTokens: 600,
     stream: false,
-  };
+  });
 
   const res = await st.fetch("/api/backends/chat-completions/generate", {
     method: "POST",

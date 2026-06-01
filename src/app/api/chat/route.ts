@@ -9,10 +9,26 @@ import {
   getOrCreateActiveChat,
   readChatById,
   setSummary,
+  setVectorIndexed,
   type ChatMessage,
 } from "@/lib/chats";
 import { compose } from "@/lib/prompt-composer";
 import { summariseSlice } from "@/lib/summariser";
+import {
+  insertMessages,
+  queryMemory,
+  fuseByRRF,
+  type MemoryItem,
+} from "@/lib/vector-memory";
+import { buildGenerateBody } from "@/lib/connection";
+import { buildStopStrings, cleanResponse } from "@/lib/response-cleaner";
+import { applyTemplating } from "@/lib/templating";
+
+// Sentinel that separates the live stream from the canonical cleaned reply the
+// server emits once generation finishes. A NUL-delimited marker can't collide
+// with model text. The client swaps its displayed message to whatever follows,
+// so what the user ends up seeing matches exactly what we persist.
+const FINAL_MARKER = "\u0000\u0000LOOB_FINAL\u0000\u0000";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -28,11 +44,6 @@ interface ChatRequest {
   /** Set true to return the composed prompt and skip the model call. */
   dryRun?: boolean;
 }
-
-const COMPLETION_SOURCE = process.env.ST_COMPLETION_SOURCE ?? "openrouter";
-const MODEL = process.env.ST_MODEL ?? "openai/gpt-4o-mini";
-const MAX_TOKENS = Number(process.env.ST_MAX_TOKENS ?? 512);
-const TEMPERATURE = Number(process.env.ST_TEMPERATURE ?? 0.9);
 
 interface SseDelta {
   choices?: Array<{
@@ -60,6 +71,18 @@ export async function POST(req: Request) {
   const { characterId, chatId, message, dryRun } = body;
   if (!characterId) {
     return NextResponse.json({ error: "characterId required" }, { status: 400 });
+  }
+
+  // The dry-run path returns the FULLY composed prompt — system prompt,
+  // jailbreak, persona, character internals, recalled memories. That's an
+  // authoring/debug surface, not something the chat UI needs, so it's off
+  // unless explicitly enabled. Without this gate any caller could dump every
+  // character's hidden prompt by POSTing {dryRun:true}.
+  if (dryRun && process.env.LOOB_PROMPT_INSPECTOR !== "1") {
+    return NextResponse.json(
+      { error: "Prompt inspector is disabled. Set LOOB_PROMPT_INSPECTOR=1 to enable." },
+      { status: 403 }
+    );
   }
 
   const [character, persona, settings, lorebooks] = await Promise.all([
@@ -102,6 +125,7 @@ export async function POST(req: Request) {
 
   // === Summarise older messages if we've grown past the threshold. =========
   if (
+    !dryRun &&
     settings.summaryEnabled &&
     chat.messages.length - chat.summarisedThrough > settings.summaryThreshold
   ) {
@@ -116,6 +140,7 @@ export async function POST(req: Request) {
           promptTemplate: settings.summaryPrompt,
           previousSummary: chat.summary,
           messages: slice,
+          connection: settings.connection,
           model: settings.summaryModel || undefined,
         });
         await setSummary(chat.id, newSummary, keepFrom);
@@ -127,6 +152,62 @@ export async function POST(req: Request) {
     }
   }
 
+  // === Semantic memory: embed aged-out turns, recall the relevant ones. =====
+  // Best-effort throughout — any failure here leaves `retrievedMemories` empty
+  // and the chat proceeds on summary + verbatim history alone.
+  let retrievedMemories: MemoryItem[] = [];
+  if (settings.vectorMemoryEnabled) {
+    const vecCfg = {
+      source: settings.vectorMemorySource,
+      model: settings.vectorMemoryModel || undefined,
+    };
+    const total = chat.messages.length;
+    // Keep the most-recent turns out of the store until they age past the
+    // protect window — they're always in context verbatim, so embedding them
+    // now would just waste work and pollute recall with near-duplicates.
+    const indexTarget = Math.max(0, total - settings.vectorProtectRecent);
+    const userLabel = (persona?.name ?? body.userName ?? "User").trim() || "User";
+    if (!dryRun && indexTarget > chat.vectorIndexedThrough) {
+      const toIndex: MemoryItem[] = chat.messages
+        .slice(chat.vectorIndexedThrough, indexTarget)
+        .map((m, i) => ({
+          index: chat.vectorIndexedThrough + i,
+          // Embed with the speaker so recall preserves who said what.
+          text: `${m.role === "user" ? userLabel : character.name}: ${m.content}`,
+        }));
+      const ok = await insertMessages(chat.id, toIndex, vecCfg, settings.connection);
+      if (ok) await setVectorIndexed(chat.id, indexTarget).catch(() => {});
+    }
+
+    if (settings.vectorRetrieveTopK > 0) {
+      // Hybrid recall: fuse two searches so the conversation never drifts out of
+      // context. Query A = the recent window (keeps recall anchored to what's
+      // happening now, and lets surrounding turns disambiguate a vague last
+      // line like "what about that?"). Query B = the latest user message alone
+      // (guarantees a topic pivot back to an earlier thread is surfaced even
+      // when the recent turns are off-topic). RRF merges them by rank.
+      const contextQuery = chat.messages
+        .slice(-settings.vectorQueryMessageCount)
+        .map((m) => m.content)
+        .join("\n");
+      const lastUser = [...chat.messages].reverse().find((m) => m.role === "user");
+      const queries = [contextQuery];
+      if (lastUser?.content.trim() && lastUser.content !== contextQuery) {
+        queries.push(lastUser.content);
+      }
+      const perQuery = settings.vectorRetrieveTopK * 2;
+      const lists = await Promise.all(
+        queries.map((q) =>
+          queryMemory(chat.id, q, perQuery, settings.vectorScoreThreshold, vecCfg, settings.connection)
+        )
+      );
+      const recallCutoff = total - settings.vectorProtectRecent;
+      retrievedMemories = fuseByRRF(lists)
+        .filter((m) => m.index < recallCutoff)
+        .slice(0, settings.vectorRetrieveTopK);
+    }
+  }
+
   const composed = compose({
     character,
     persona,
@@ -134,6 +215,10 @@ export async function POST(req: Request) {
     lorebooks,
     history: chat.messages,
     summary: chat.summary,
+    summarisedThrough: chat.summarisedThrough,
+    maxContextTokens: settings.maxContextTokens,
+    reservedReplyTokens: settings.connection.maxTokens,
+    retrievedMemories,
     userNameOverride: body.userName,
   });
 
@@ -149,17 +234,28 @@ export async function POST(req: Request) {
       })),
       summary: chat.summary,
       summarisedThrough: chat.summarisedThrough,
+      budget: composed.budget,
     });
   }
 
-  const generatePayload = {
-    chat_completion_source: COMPLETION_SOURCE,
-    model: MODEL,
+  // Stop strings keep the model from rolling on into the user's turn — the
+  // usual cause of rambling/repetitive replies. Build them from the resolved
+  // names plus any user-configured custom strings (with templating applied).
+  const customStops = settings.customStopStrings
+    .split("\n")
+    .map((s) => applyTemplating(s, character.name, composed.userName));
+  const stop = buildStopStrings({
+    charName: character.name,
+    userName: composed.userName,
+    namesAsStopStrings: settings.namesAsStopStrings,
+    customStopStrings: customStops,
+  });
+
+  const generatePayload = buildGenerateBody(settings.connection, {
     messages: composed.messages,
-    temperature: TEMPERATURE,
-    max_tokens: MAX_TOKENS,
     stream: true,
-  };
+    stop,
+  });
 
   let upstream: Response;
   try {
@@ -252,17 +348,33 @@ export async function POST(req: Request) {
         const messageStr = err instanceof Error ? err.message : "stream error";
         emit(`\n\n[stream error: ${messageStr}]`);
       } finally {
+        // Apply SillyTavern-style cleanup to the finished reply: cut the model
+        // off where it starts writing the user's turn, strip leaked speaker
+        // labels, drop a dangling half-sentence. Fall back to the raw text if
+        // cleanup somehow empties an otherwise non-empty reply.
+        const cleaned =
+          cleanResponse(assembled, {
+            charName: character.name,
+            userName: composed.userName,
+            trimIncompleteSentences: settings.trimIncompleteSentences,
+            collapseNewlines: settings.collapseNewlines,
+            stopStrings: stop,
+          }) || assembled.trim();
+
         // Persist the assistant turn FIRST, before touching the controller. A
         // disconnected client leaves the controller closed, so controller.close()
         // throws here — doing it before the append would skip the append and
         // silently drop the reply (the exact "messages not stored" bug).
-        if (assembled.trim()) {
+        if (cleaned) {
           await appendMessage(chatIdForPersist, {
             role: "character",
-            content: assembled.trim(),
+            content: cleaned,
           } as Omit<ChatMessage, "at">).catch((err) => {
             console.warn("Failed to persist assistant turn:", err);
           });
+          // Hand the client the canonical cleaned text so what stays on screen
+          // matches what we stored — no stale raw stream lingering until reload.
+          emit(FINAL_MARKER + cleaned);
         }
         try {
           if (!clientGone) controller.close();

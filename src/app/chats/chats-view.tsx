@@ -6,6 +6,7 @@ import { useMemo, useState } from "react";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { ChatActions } from "@/components/chat-actions";
 import { cn } from "@/lib/utils";
 
 export interface ChatRow {
@@ -20,6 +21,7 @@ export interface ChatRow {
   activityAt: number;
   isActive: boolean;
   isEmpty: boolean;
+  archived: boolean;
 }
 
 interface Props {
@@ -30,11 +32,15 @@ export function ChatsView({ rows }: Props) {
   const router = useRouter();
   const [q, setQ] = useState("");
   const [showEmpty, setShowEmpty] = useState(false);
+  const [showArchived, setShowArchived] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
 
   const filtered = useMemo(() => {
     const needle = q.trim().toLowerCase();
     return rows
+      // Archived chats are hidden behind their own toggle so the list reads as
+      // your live history; flip it on to restore or permanently delete them.
+      .filter((r) => (showArchived ? true : !r.archived))
       .filter((r) => (showEmpty ? true : !r.isEmpty))
       .filter((r) => {
         if (!needle) return true;
@@ -44,22 +50,10 @@ export function ChatsView({ rows }: Props) {
           r.preview.toLowerCase().includes(needle)
         );
       });
-  }, [rows, q, showEmpty]);
+  }, [rows, q, showEmpty, showArchived]);
 
-  const emptyCount = rows.filter((r) => r.isEmpty).length;
-
-  async function remove(chatId: string) {
-    if (!confirm("Delete this chat?")) return;
-    setBusy(chatId);
-    try {
-      await fetch(`/api/chat-sessions/${encodeURIComponent(chatId)}`, {
-        method: "DELETE",
-      });
-      router.refresh();
-    } finally {
-      setBusy(null);
-    }
-  }
+  const emptyCount = rows.filter((r) => r.isEmpty && !r.archived).length;
+  const archivedCount = rows.filter((r) => r.archived).length;
 
   return (
     <div className="space-y-4">
@@ -97,7 +91,7 @@ export function ChatsView({ rows }: Props) {
                 try {
                   await Promise.all(
                     rows
-                      .filter((r) => r.isEmpty && !r.isActive)
+                      .filter((r) => r.isEmpty && !r.isActive && !r.archived)
                       .map((r) =>
                         fetch(
                           `/api/chat-sessions/${encodeURIComponent(r.chatId)}`,
@@ -117,6 +111,19 @@ export function ChatsView({ rows }: Props) {
             </Button>
           </>
         ) : null}
+        {archivedCount > 0 ? (
+          <label className="flex items-center gap-2 text-sm text-muted-foreground">
+            <input
+              type="checkbox"
+              checked={showArchived}
+              onChange={(e) => setShowArchived(e.target.checked)}
+              className="h-4 w-4 rounded border-input bg-background accent-primary"
+            />
+            <span>
+              Show {archivedCount} archived
+            </span>
+          </label>
+        ) : null}
       </div>
 
       {filtered.length === 0 ? (
@@ -128,10 +135,13 @@ export function ChatsView({ rows }: Props) {
       ) : (
         <ul className="divide-y divide-border overflow-hidden rounded-xl border bg-card">
           {filtered.map((row) => (
-            <li key={row.chatId} className="group relative">
+            <li
+              key={row.chatId}
+              className="group relative flex items-stretch transition-colors hover:bg-accent/40 focus-within:bg-accent/40"
+            >
               <Link
                 href={`/chat/${encodeURIComponent(row.characterId)}/${encodeURIComponent(row.chatId)}`}
-                className="flex items-start gap-4 px-4 py-3 transition-colors hover:bg-accent/40 focus-visible:bg-accent/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+                className="flex min-w-0 flex-1 items-start gap-4 py-3 pl-4 pr-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
               >
                 <Avatar className="h-12 w-12 shrink-0">
                   {row.characterAvatar ? (
@@ -171,26 +181,27 @@ export function ChatsView({ rows }: Props) {
                         empty
                       </span>
                     ) : null}
+                    {row.archived ? (
+                      <span className="rounded-full bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-medium uppercase tracking-wide text-amber-300">
+                        archived
+                      </span>
+                    ) : null}
                   </div>
                   <p className="mt-1 line-clamp-2 text-sm text-muted-foreground">
                     {row.preview || "No messages yet."}
                   </p>
                 </div>
               </Link>
-              <div className="absolute right-3 top-1/2 -translate-y-1/2 opacity-0 transition-opacity group-hover:opacity-100">
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  onClick={(e) => {
-                    e.preventDefault();
-                    e.stopPropagation();
-                    void remove(row.chatId);
-                  }}
-                  disabled={busy === row.chatId}
-                  className="text-destructive hover:bg-destructive/10 hover:text-destructive"
-                >
-                  {busy === row.chatId ? "…" : "Delete"}
-                </Button>
+              {/* Actions live in their own column so they never cover the
+                  preview, and the ⋯ trigger is always present (tappable on
+                  touch, where there is no hover). */}
+              <div className="flex shrink-0 items-center pr-2 pl-1">
+                <ChatActions
+                  chatId={row.chatId}
+                  title={row.title}
+                  archived={row.archived}
+                  layout="icons"
+                />
               </div>
             </li>
           ))}

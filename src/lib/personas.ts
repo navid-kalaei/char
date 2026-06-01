@@ -203,16 +203,30 @@ export async function saveAvatar(id: string, data: Uint8Array): Promise<Persona>
   return updatePersona(id, {}).then(async (p) => {
     const store = await readStore();
     const idx = store.personas.findIndex((x) => x.id === id);
-    store.personas[idx] = { ...p, avatarPath: `/api/personas/avatar/${id}` };
+    // Version the URL by write time: the path is otherwise stable, so without
+    // this a freshly uploaded avatar would be masked by the old cached image.
+    // A new ?v= on every save makes the URL change, letting the route serve the
+    // bytes as immutable (cached for a year) with zero staleness risk.
+    store.personas[idx] = {
+      ...p,
+      avatarPath: `/api/personas/avatar/${id}?v=${Date.now()}`,
+    };
     await writeStore(store);
     return store.personas[idx];
   });
 }
 
+// Persona ids are UUIDs, so a strict allowlist both validates the id and makes
+// path traversal impossible regardless of URL-encoding tricks. The resolved
+// path is also confined to AVATAR_DIR as belt-and-suspenders.
+const SAFE_ID = /^[A-Za-z0-9_-]+$/;
+
 export async function readAvatar(id: string): Promise<Buffer | null> {
-  if (id.includes("/") || id.includes("\\") || id.includes("..")) return null;
+  if (!SAFE_ID.test(id)) return null;
+  const target = path.resolve(AVATAR_DIR, `${id}.png`);
+  if (path.dirname(target) !== path.resolve(AVATAR_DIR)) return null;
   try {
-    return await fs.readFile(path.join(AVATAR_DIR, `${id}.png`));
+    return await fs.readFile(target);
   } catch {
     return null;
   }

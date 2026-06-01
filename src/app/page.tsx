@@ -58,6 +58,9 @@ export default async function Home() {
           <Link href="/lorebooks">
             <Button variant="ghost" size="sm">Lorebooks</Button>
           </Link>
+          <Link href="/connection">
+            <Button variant="ghost" size="sm">Connection</Button>
+          </Link>
           {archivedCount > 0 ? (
             <Link href="/characters/archived">
               <Button variant="ghost" size="sm">Archived ({archivedCount})</Button>

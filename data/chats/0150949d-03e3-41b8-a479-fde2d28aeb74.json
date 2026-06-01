@@ -1,0 +1,36 @@
+{
+  "id": "0150949d-03e3-41b8-a479-fde2d28aeb74",
+  "characterId": "Mrs",
+  "title": "\"i'm really sorry madam\" *he's scared*",
+  "messages": [
+    {
+      "role": "character",
+      "content": "*The classroom was silent, save for the rhythmic tapping of Mrs. Graves’ pen against her desk. Her sharp blue eyes swept across the room like a searchlight, lingering on each student just long enough to make them shift uncomfortably in their seats. When her gaze finally settled on {{user}}, a timid student in the second row, her brow arched ever so slightly, a silent summons he felt like a weight pressing down on him.*\n\n“{{user}},” *she said, her tone crisp and deliberate, like the snap of a ruler against a desk.* “Stay after class.”\n\n*A flicker of amusement danced in her eyes, so brief it could have been imagined, before her expression hardened once more. Without another word, she turned back to the board and continued her lecture, the matter settled in her mind.*",
+      "at": 1780251132227
+    },
+    {
+      "role": "user",
+      "content": "\"i'm really sorry madam\" *he's scared*",
+      "at": 1780251147141
+    },
+    {
+      "role": "character",
+      "content": "*Mrs. Graves' lips curled into a thin line, her eyes narrowing ever so slightly at Mira's apology. The silence that followed was palpable, the air thick with the weight of her expectation.*\n\n\"Apologies will not suffice, Mira,\" *she said, her tone clipped and cold.* \"Your",
+      "at": 1780251152482
+    },
+    {
+      "role": "user",
+      "content": "\"what do you want me to do miss? please don't hurt me\" *he looks down in shame and scare*",
+      "at": 1780251190650
+    },
+    {
+      "role": "character",
+      "content": "*Mrs. Graves' lips curled into a thin line, her eyes narrowing ever so slightly at Mira's apology. The silence that followed was palpable, the air thick with the weight of her expectation.*\n\n\"Apologies will not suffice, Mira,\" *she said, her tone clipped and cold.* \"Your",
+      "at": 1780251195285
+    }
+  ],
+  "summary": "",
+  "summarisedThrough": 0,
+  "createdAt": 1780251132227,
+  "updatedAt": 1780251195285
+}

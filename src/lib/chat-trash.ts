@@ -1,0 +1,82 @@
+import { promises as fs } from "fs";
+import path from "path";
+
+/**
+ * Deleting a chat is a SOFT delete. Unlike archiving (which merely hides a
+ * conversation but keeps it one toggle away — see chat-archive.ts), a deleted
+ * chat is permanently hidden from every loob surface: the history list, the
+ * per-character rail, the resume logic, and direct chat URLs. There is no
+ * user-facing path back.
+ *
+ * Crucially, the chat *file on disk is never removed* — the data still exists
+ * on the server. This makes deletion safe-by-construction (no destructive
+ * unlink) and leaves room for out-of-band recovery, while honestly presenting
+ * "Delete forever" to the user: from their point of view it is gone for good.
+ *
+ * The registry mirrors chat-archive.ts so the two behave identically on disk
+ * (atomic temp-rename writes, ENOENT => empty).
+ */
+
+const DATA_DIR = path.join(process.cwd(), "data");
+const STORE_PATH = path.join(DATA_DIR, "deleted-chats.json");
+
+interface TrashStore {
+  deletedIds: string[];
+}
+
+function isSafeId(id: string): boolean {
+  return Boolean(id) && !id.includes("/") && !id.includes("\\") && !id.includes("..");
+}
+
+async function readStore(): Promise<TrashStore> {
+  try {
+    const raw = await fs.readFile(STORE_PATH, "utf-8");
+    const parsed = JSON.parse(raw) as Partial<TrashStore>;
+    return { deletedIds: Array.isArray(parsed.deletedIds) ? parsed.deletedIds : [] };
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code === "ENOENT") return { deletedIds: [] };
+    throw err;
+  }
+}
+
+async function writeStore(store: TrashStore): Promise<void> {
+  await fs.mkdir(DATA_DIR, { recursive: true });
+  const tmp = `${STORE_PATH}.tmp`;
+  await fs.writeFile(tmp, JSON.stringify(store, null, 2), "utf-8");
+  await fs.rename(tmp, STORE_PATH);
+}
+
+/** Set of soft-deleted chat ids, for fast membership checks while listing. */
+export async function readDeletedChatIds(): Promise<Set<string>> {
+  const store = await readStore();
+  return new Set(store.deletedIds);
+}
+
+/** True if this chat has been soft-deleted (used to 404 direct URLs). */
+export async function isChatDeleted(chatId: string): Promise<boolean> {
+  const store = await readStore();
+  return store.deletedIds.includes(chatId);
+}
+
+/** Soft-delete: hide the chat from every surface without touching its file. */
+export async function markChatDeleted(chatId: string): Promise<void> {
+  if (!isSafeId(chatId)) throw new Error("Invalid chat id");
+  const store = await readStore();
+  if (!store.deletedIds.includes(chatId)) {
+    store.deletedIds.push(chatId);
+    await writeStore(store);
+  }
+}
+
+/**
+ * Drop an id from the trash registry. Used when a chat file is actually
+ * removed from disk (e.g. character hard-delete) so the registry doesn't
+ * accumulate dangling ids and a recycled id can't inherit stale deleted state.
+ */
+export async function removeFromTrash(chatId: string): Promise<void> {
+  const store = await readStore();
+  const next = store.deletedIds.filter((x) => x !== chatId);
+  if (next.length !== store.deletedIds.length) {
+    await writeStore({ deletedIds: next });
+  }
+}

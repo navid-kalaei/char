@@ -24,12 +24,17 @@ interface Message {
   content: string;
 }
 
+// Matches the server sentinel in src/app/api/chat/route.ts. Everything after
+// it is the canonical cleaned reply that replaces the raw streamed text.
+const FINAL_MARKER = "\u0000\u0000LOOB_FINAL\u0000\u0000";
+
 interface ChatPanelProps {
   characterId: string;
   chatId: string;
   characterName: string;
   avatarPath: string;
   firstMessage: string | null;
+  alternateGreetings: string[];
   personaName: string | null;
   personaAvatarPath: string | null;
   initialMessages: Message[];
@@ -43,6 +48,7 @@ export function ChatPanel({
   characterName,
   avatarPath,
   firstMessage,
+  alternateGreetings,
   personaName,
   personaAvatarPath,
   initialMessages,
@@ -60,6 +66,19 @@ export function ChatPanel({
   const [draft, setDraft] = useState("");
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [editingIndex, setEditingIndex] = useState<number | null>(null);
+  const [editDraft, setEditDraft] = useState("");
+  // Index into the greeting carousel (firstMessage = 0, then alternates).
+  const [greetingIdx, setGreetingIdx] = useState(0);
+
+  // Whether we're on a brand-new chat showing only the opening greeting — the
+  // only time swapping the opener is meaningful (no real turns to disturb).
+  const allGreetings = firstMessage ? [firstMessage, ...alternateGreetings] : alternateGreetings;
+  const onOpeningGreeting =
+    initialMessages.length === 0 &&
+    messages.length === 1 &&
+    messages[0].role === "character" &&
+    allGreetings.length > 1;
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const inputRef = useRef<HTMLTextAreaElement | null>(null);
   const hasScrolledOnce = useRef(false);
@@ -93,28 +112,15 @@ export function ChatPanel({
     hasScrolledOnce.current = true;
   }, [messages, pending]);
 
-  async function send() {
-    const text = draft.trim();
-    if (!text || pending) return;
-    setError(null);
-    const userMsg: Message = { role: "user", content: text };
-    const nextHistory = [...messages, userMsg];
-    setMessages([...nextHistory, { role: "character", content: "" }]);
-    setDraft("");
-    // Keep the composer focused so the user can fire off the next message
-    // without reaching for the mouse. The textarea stays enabled while the
-    // reply streams, so focus is never torn away by a disabled state.
-    inputRef.current?.focus();
+  // Stream a reply into the trailing empty placeholder (caller pushes it first).
+  // `message` is a new user turn, or omitted to regenerate from history.
+  async function streamReply(message?: string) {
     setPending(true);
     try {
       const res = await fetch("/api/chat", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          characterId,
-          chatId,
-          message: text,
-        }),
+        body: JSON.stringify({ characterId, chatId, message }),
       });
       if (!res.ok) {
         const errBody = await res
@@ -142,7 +148,19 @@ export function ChatPanel({
         if (!chunk) continue;
         gotChunk = true;
         acc += chunk;
-        const next = acc;
+        // The server streams raw deltas for live typing, then sends the
+        // canonical cleaned reply after FINAL_MARKER. Once we see it, everything
+        // after replaces what's shown so the screen matches what was stored. A
+        // partial marker (begins with NUL, which never appears in real text) is
+        // hidden until the full marker lands.
+        const markerIdx = acc.indexOf(FINAL_MARKER);
+        let next: string;
+        if (markerIdx !== -1) {
+          next = acc.slice(markerIdx + FINAL_MARKER.length);
+        } else {
+          const nulIdx = acc.indexOf("\u0000");
+          next = nulIdx === -1 ? acc : acc.slice(0, nulIdx);
+        }
         setMessages((m) => {
           const copy = [...m];
           copy[copy.length - 1] = { role: "character", content: next };
@@ -165,6 +183,103 @@ export function ChatPanel({
       // message view keeps its optimistic state (the effect is keyed on
       // chatId, which hasn't changed), so this doesn't disturb the thread.
       router.refresh();
+    }
+  }
+
+  async function send() {
+    const text = draft.trim();
+    if (!text || pending) return;
+    setError(null);
+    setMessages([
+      ...messages,
+      { role: "user", content: text },
+      { role: "character", content: "" },
+    ]);
+    setDraft("");
+    // Keep focus so the next message can be fired without reaching for the mouse.
+    inputRef.current?.focus();
+    await streamReply(text);
+  }
+
+  // Re-roll the last character reply: drop it server-side, regenerate from the
+  // unchanged history (no new user turn).
+  async function regenerate() {
+    if (pending || messages.length === 0) return;
+    const lastIdx = messages.length - 1;
+    if (messages[lastIdx].role !== "character") return;
+    setError(null);
+    try {
+      await fetch(`/api/chat-sessions/${encodeURIComponent(chatId)}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ truncateFrom: lastIdx }),
+      });
+    } catch {
+      setError("Could not reset the last reply");
+      return;
+    }
+    setMessages((m) => [...m.slice(0, -1), { role: "character", content: "" }]);
+    await streamReply();
+  }
+
+  // Delete this message and everything after it (rewind the scene).
+  async function deleteFrom(index: number) {
+    if (pending) return;
+    if (!confirm("Delete this message and everything after it?")) return;
+    setError(null);
+    setMessages((m) => m.slice(0, index));
+    try {
+      await fetch(`/api/chat-sessions/${encodeURIComponent(chatId)}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ truncateFrom: index }),
+      });
+    } finally {
+      router.refresh();
+    }
+  }
+
+  function beginEdit(index: number) {
+    setEditingIndex(index);
+    setEditDraft(messages[index].content);
+  }
+
+  async function saveEdit() {
+    if (editingIndex === null) return;
+    const index = editingIndex;
+    const content = editDraft;
+    setMessages((m) => {
+      const copy = [...m];
+      copy[index] = { ...copy[index], content };
+      return copy;
+    });
+    setEditingIndex(null);
+    try {
+      await fetch(`/api/chat-sessions/${encodeURIComponent(chatId)}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ editIndex: index, editContent: content }),
+      });
+    } finally {
+      router.refresh();
+    }
+  }
+
+  // Cycle the opening greeting (first_mes + alternate_greetings) on a fresh chat.
+  async function cycleGreeting() {
+    if (!onOpeningGreeting) return;
+    const nextIdx = (greetingIdx + 1) % allGreetings.length;
+    const content = allGreetings[nextIdx];
+    setGreetingIdx(nextIdx);
+    setMessages([{ role: "character", content }]);
+    try {
+      await fetch(`/api/chat-sessions/${encodeURIComponent(chatId)}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ editIndex: 0, editContent: content }),
+      });
+    } catch {
+      /* best-effort; optimistic swap already updated the view */
     }
   }
 
@@ -240,6 +355,7 @@ export function ChatPanel({
                 </div>
               );
             }
+            const isLast = i === messages.length - 1;
             return (
               <MessageRow
                 key={i}
@@ -255,6 +371,20 @@ export function ChatPanel({
                 characterName={characterName}
                 personaName={personaName}
                 personaAvatarPath={personaAvatarPath}
+                editing={editingIndex === i}
+                editDraft={editDraft}
+                onEditDraftChange={setEditDraft}
+                onBeginEdit={() => beginEdit(i)}
+                onSaveEdit={saveEdit}
+                onCancelEdit={() => setEditingIndex(null)}
+                onDeleteFrom={() => deleteFrom(i)}
+                onRegenerate={
+                  isLast && m.role === "character" ? regenerate : undefined
+                }
+                onCycleGreeting={
+                  i === 0 && onOpeningGreeting ? cycleGreeting : undefined
+                }
+                disabled={pending}
               />
             );
           })
@@ -483,18 +613,38 @@ function MessageRow({
   characterName,
   personaName,
   personaAvatarPath,
+  editing,
+  editDraft,
+  onEditDraftChange,
+  onBeginEdit,
+  onSaveEdit,
+  onCancelEdit,
+  onDeleteFrom,
+  onRegenerate,
+  onCycleGreeting,
+  disabled,
 }: {
   message: Message;
   avatarPath: string;
   characterName: string;
   personaName: string | null;
   personaAvatarPath: string | null;
+  editing: boolean;
+  editDraft: string;
+  onEditDraftChange: (v: string) => void;
+  onBeginEdit: () => void;
+  onSaveEdit: () => void;
+  onCancelEdit: () => void;
+  onDeleteFrom: () => void;
+  onRegenerate?: () => void;
+  onCycleGreeting?: () => void;
+  disabled: boolean;
 }) {
   const isUser = message.role === "user";
   const userInitials = (personaName ?? "You").slice(0, 2).toUpperCase();
   return (
     <div
-      className={cn("flex items-start gap-3", isUser && "flex-row-reverse")}
+      className={cn("group flex items-start gap-3", isUser && "flex-row-reverse")}
     >
       <Avatar className="h-8 w-8">
         {isUser ? (
@@ -513,15 +663,62 @@ function MessageRow({
           </>
         )}
       </Avatar>
-      <div
-        className={cn(
-          "max-w-[75%] rounded-2xl border px-4 py-2 shadow-sm",
-          isUser
-            ? "border-chat-user-border bg-chat-user-bg text-chat-user-fg"
-            : "border-chat-char-border bg-chat-char-bg text-chat-char-fg"
-        )}
-      >
-        <MessageContent text={message.content} variant={isUser ? "user" : "character"} />
+      <div className={cn("flex max-w-[75%] flex-col gap-1", isUser && "items-end")}>
+        <div
+          className={cn(
+            "rounded-2xl border px-4 py-2 shadow-sm",
+            isUser
+              ? "border-chat-user-border bg-chat-user-bg text-chat-user-fg"
+              : "border-chat-char-border bg-chat-char-bg text-chat-char-fg"
+          )}
+        >
+          {editing ? (
+            <div className="flex w-full flex-col gap-2">
+              <Textarea
+                value={editDraft}
+                onChange={(e) => onEditDraftChange(e.target.value)}
+                rows={Math.min(12, Math.max(3, editDraft.split("\n").length + 1))}
+                className="min-w-[260px] resize-none bg-background/60"
+                autoFocus
+              />
+              <div className="flex justify-end gap-2">
+                <Button variant="ghost" size="sm" onClick={onCancelEdit}>
+                  Cancel
+                </Button>
+                <Button size="sm" onClick={onSaveEdit}>
+                  Save
+                </Button>
+              </div>
+            </div>
+          ) : (
+            <MessageContent text={message.content} variant={isUser ? "user" : "character"} />
+          )}
+        </div>
+        {!editing ? (
+          <div
+            className={cn(
+              "flex gap-2 text-[11px] text-muted-foreground opacity-0 transition-opacity group-hover:opacity-100",
+              isUser && "flex-row-reverse"
+            )}
+          >
+            <button className="hover:text-foreground disabled:opacity-40" onClick={onBeginEdit} disabled={disabled}>
+              Edit
+            </button>
+            {onRegenerate ? (
+              <button className="hover:text-foreground disabled:opacity-40" onClick={onRegenerate} disabled={disabled}>
+                Regenerate
+              </button>
+            ) : null}
+            {onCycleGreeting ? (
+              <button className="hover:text-foreground disabled:opacity-40" onClick={onCycleGreeting} disabled={disabled}>
+                Try another greeting
+              </button>
+            ) : null}
+            <button className="hover:text-destructive disabled:opacity-40" onClick={onDeleteFrom} disabled={disabled}>
+              Delete from here
+            </button>
+          </div>
+        ) : null}
       </div>
     </div>
   );

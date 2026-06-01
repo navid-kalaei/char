@@ -28,6 +28,7 @@ interface ChatRow {
   activityAt: number;
   isActive: boolean;
   isEmpty: boolean;
+  archived: boolean;
 }
 
 function previewFor(
@@ -76,13 +77,17 @@ export default async function ChatsPage() {
       activityAt: lastActivityAt(chat),
       isActive: activeMap[chat.characterId] === chat.id,
       isEmpty,
+      archived: chat.archived,
     };
   });
 
   // Most-recent activity first.
   rows.sort((a, b) => b.activityAt - a.activityAt);
 
-  const nonEmpty = rows.filter((r) => !r.isEmpty);
+  // Header counts describe the live history; archived chats are summarised by
+  // the "Show N archived" toggle in ChatsView instead.
+  const nonEmpty = rows.filter((r) => !r.isEmpty && !r.archived);
+  const draftCount = rows.filter((r) => r.isEmpty && !r.archived).length;
 
   return (
     <main className="container mx-auto max-w-3xl py-10">
@@ -98,7 +103,7 @@ export default async function ChatsPage() {
         <p className="text-sm text-muted-foreground">
           {nonEmpty.length === 0
             ? "You haven't started a real conversation yet. Pick a character and say hello."
-            : `${nonEmpty.length} conversation${nonEmpty.length === 1 ? "" : "s"} · ${rows.length - nonEmpty.length} unused draft${rows.length - nonEmpty.length === 1 ? "" : "s"}`}
+            : `${nonEmpty.length} conversation${nonEmpty.length === 1 ? "" : "s"} · ${draftCount} unused draft${draftCount === 1 ? "" : "s"}`}
         </p>
       </header>
 

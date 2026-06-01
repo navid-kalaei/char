@@ -1,18 +1,24 @@
 import Link from "next/link";
-import { readSettings } from "@/lib/settings";
+import { readSettings, redactSettingsForClient } from "@/lib/settings";
 import { Button } from "@/components/ui/button";
 import { SettingsForm } from "./settings-form";
 
 export const dynamic = "force-dynamic";
 
 export default async function SettingsPage() {
-  const settings = await readSettings();
+  // Redact write-only secrets before they ever reach this client component.
+  const settings = redactSettingsForClient(await readSettings());
   return (
     <main className="container mx-auto max-w-3xl py-10">
-      <div className="mb-6">
+      <div className="mb-6 flex items-center justify-between">
         <Link href="/">
           <Button variant="ghost" size="sm">
             ← All characters
+          </Button>
+        </Link>
+        <Link href="/connection">
+          <Button variant="outline" size="sm">
+            Connection & model →
           </Button>
         </Link>
       </div>

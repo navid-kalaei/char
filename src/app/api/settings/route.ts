@@ -1,12 +1,22 @@
 import { NextResponse } from "next/server";
-import { readSettings, writeSettings, type AppSettings } from "@/lib/settings";
+import {
+  readSettings,
+  writeSettings,
+  redactSettingsForClient,
+  secretFlags,
+  type AppSettings,
+} from "@/lib/settings";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 export async function GET() {
   const settings = await readSettings();
-  return NextResponse.json({ settings });
+  // Never ship write-only secrets (proxy password) to the browser.
+  return NextResponse.json({
+    settings: redactSettingsForClient(settings),
+    secrets: secretFlags(settings),
+  });
 }
 
 export async function PUT(req: Request) {
@@ -17,5 +27,8 @@ export async function PUT(req: Request) {
     return NextResponse.json({ error: "Invalid JSON body" }, { status: 400 });
   }
   const settings = await writeSettings(body);
-  return NextResponse.json({ settings });
+  return NextResponse.json({
+    settings: redactSettingsForClient(settings),
+    secrets: secretFlags(settings),
+  });
 }

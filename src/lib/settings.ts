@@ -5,6 +5,57 @@ import { PERSONA_POSITION, PERSONA_ROLE, type PersonaPosition, type PersonaRole 
 const DATA_DIR = path.join(process.cwd(), "data");
 const SETTINGS_PATH = path.join(DATA_DIR, "settings.json");
 
+/**
+ * The active LLM connection — provider, model, sampling, and the
+ * SillyTavern-compatible connection fields. The API key itself is NOT stored
+ * here; it lives server-side in SillyTavern's secrets store, keyed per source.
+ */
+export interface ConnectionSettings {
+  /** ST `chat_completion_source` id (see lib/providers). */
+  source: string;
+  model: string;
+  // Sampling parameters.
+  temperature: number;
+  maxTokens: number;
+  topP: number;
+  frequencyPenalty: number;
+  presencePenalty: number;
+  // OpenAI-compatible reverse proxy override.
+  reverseProxy: string;
+  proxyPassword: string;
+  // Custom source (any OpenAI-compatible endpoint).
+  customUrl: string;
+  customIncludeHeaders: string;
+  customIncludeBody: string;
+  // Azure OpenAI.
+  azureBaseUrl: string;
+  azureDeploymentName: string;
+  azureApiVersion: string;
+  // Cloudflare Workers AI.
+  workersAiAccountId: string;
+}
+
+export const DEFAULT_CONNECTION: ConnectionSettings = {
+  source: process.env.ST_COMPLETION_SOURCE ?? "openrouter",
+  model: process.env.ST_MODEL ?? "openai/gpt-4o-mini",
+  temperature: Number(process.env.ST_TEMPERATURE ?? 0.9),
+  // ST's chat-completion default is 300. Anything tiny (e.g. 64) cuts replies
+  // off mid-sentence — the usual "left halfway" complaint.
+  maxTokens: Number(process.env.ST_MAX_TOKENS ?? 300),
+  topP: 1,
+  frequencyPenalty: 0,
+  presencePenalty: 0,
+  reverseProxy: "",
+  proxyPassword: "",
+  customUrl: "",
+  customIncludeHeaders: "",
+  customIncludeBody: "",
+  azureBaseUrl: "",
+  azureDeploymentName: "",
+  azureApiVersion: "",
+  workersAiAccountId: "",
+};
+
 export interface AppSettings {
   /** Top of system prompt — character-agnostic instructions. */
   systemPrompt: string;
@@ -27,8 +78,43 @@ export interface AppSettings {
   summaryKeepRecent: number;
   /** Custom instructions for the summariser. */
   summaryPrompt: string;
-  /** Override the model used for summarisation (defaults to env ST_MODEL). */
+  /** Override the model used for summarisation (defaults to the chat model). */
   summaryModel: string;
+  // === Reply cleanup (SillyTavern parity — see lib/response-cleaner). ========
+  /** Trim a trailing incomplete sentence off finished replies. */
+  trimIncompleteSentences: boolean;
+  /** Collapse runs of blank lines into one. */
+  collapseNewlines: boolean;
+  /** Send `\n{{user}}:` etc. as stop strings so the model can't write the user's turn. */
+  namesAsStopStrings: boolean;
+  /** Extra stop strings, one per line (templating + {{char}}/{{user}} supported). */
+  customStopStrings: string;
+  /** Active LLM connection (provider, model, sampling). */
+  connection: ConnectionSettings;
+  // === Semantic memory (vector recall of earlier messages). ==================
+  /** Embed older messages and recall the relevant ones each turn (RAG). */
+  vectorMemoryEnabled: boolean;
+  /** ST embedding source id (e.g. "transformers" = local, no API key). */
+  vectorMemorySource: string;
+  /** Optional embedding model override (blank = ST default for the source). */
+  vectorMemoryModel: string;
+  /** How many recent messages to concatenate as the recall query. */
+  vectorQueryMessageCount: number;
+  /** How many relevant memories to inject per turn. */
+  vectorRetrieveTopK: number;
+  /** Minimum similarity score (0–1) for a memory to be injected. */
+  vectorScoreThreshold: number;
+  /** Recent messages excluded from recall (already present verbatim). */
+  vectorProtectRecent: number;
+  /** Token cap on total injected world-info/lorebook content. 0 = unlimited. */
+  worldInfoBudgetTokens: number;
+  /**
+   * Max tokens the assembled prompt may occupy (system + summary + history).
+   * Acts as a hard ceiling so the request always fits the model's real context
+   * window — the provider never silently truncates our system prompt from the
+   * front. The generation budget (connection.maxTokens) is reserved on top.
+   */
+  maxContextTokens: number;
 }
 
 export const DEFAULT_SETTINGS: AppSettings = {
@@ -48,7 +134,54 @@ export const DEFAULT_SETTINGS: AppSettings = {
   summaryPrompt:
     "Summarise the roleplay so far in 4–8 bullet points. Preserve: key facts about {{char}} and {{user}}, the current scene/location, unresolved threads, emotional state, and any commitments made. Write in third person, present tense, no chit-chat.",
   summaryModel: "",
+  trimIncompleteSentences: true,
+  collapseNewlines: false,
+  namesAsStopStrings: true,
+  customStopStrings: "",
+  connection: DEFAULT_CONNECTION,
+  vectorMemoryEnabled: true,
+  vectorMemorySource: process.env.ST_VECTOR_SOURCE ?? "transformers",
+  vectorMemoryModel: "",
+  vectorQueryMessageCount: 3,
+  vectorRetrieveTopK: 4,
+  vectorScoreThreshold: 0.3,
+  vectorProtectRecent: 6,
+  worldInfoBudgetTokens: 0,
+  // 8k is a safe floor across virtually every hosted model. A reliable 8k that
+  // always keeps system + summary + recent turns beats a nominal 32k that gets
+  // front-truncated by the provider. Raise it if your model serves more.
+  maxContextTokens: Number(process.env.ST_MAX_CONTEXT_TOKENS ?? 8192),
 };
+
+/**
+ * Connection secrets the browser must never receive. The reverse-proxy password
+ * is a bearer credential; it stays server-side and is treated as write-only
+ * (the client can set a new one but never reads the stored value back).
+ */
+const SECRET_CONNECTION_FIELDS = ["proxyPassword"] as const;
+
+export interface ClientSecretFlags {
+  /** Whether a reverse-proxy password is stored (so the UI can show "saved"). */
+  proxyPasswordSet: boolean;
+}
+
+/** A copy of settings safe to serialise to the browser — secrets blanked. */
+export function redactSettingsForClient(s: AppSettings): AppSettings {
+  const connection = { ...s.connection };
+  for (const f of SECRET_CONNECTION_FIELDS) connection[f] = "";
+  return { ...s, connection };
+}
+
+/** Booleans telling the client which write-only secrets are currently set. */
+export function secretFlags(s: AppSettings): ClientSecretFlags {
+  return { proxyPasswordSet: Boolean(s.connection.proxyPassword?.trim()) };
+}
+
+function clamp(value: number, min: number, max: number, fallback: number): number {
+  const n = Number(value);
+  if (!Number.isFinite(n)) return fallback;
+  return Math.min(max, Math.max(min, n));
+}
 
 async function ensureDir() {
   await fs.mkdir(DATA_DIR, { recursive: true });
@@ -58,7 +191,11 @@ export async function readSettings(): Promise<AppSettings> {
   try {
     const raw = await fs.readFile(SETTINGS_PATH, "utf-8");
     const parsed = JSON.parse(raw) as Partial<AppSettings>;
-    return { ...DEFAULT_SETTINGS, ...parsed };
+    return {
+      ...DEFAULT_SETTINGS,
+      ...parsed,
+      connection: { ...DEFAULT_CONNECTION, ...(parsed.connection ?? {}) },
+    };
   } catch (err) {
     if ((err as NodeJS.ErrnoException).code === "ENOENT") return { ...DEFAULT_SETTINGS };
     throw err;
@@ -67,8 +204,32 @@ export async function readSettings(): Promise<AppSettings> {
 
 export async function writeSettings(partial: Partial<AppSettings>): Promise<AppSettings> {
   const current = await readSettings();
-  const next: AppSettings = { ...current, ...partial };
+  const next: AppSettings = {
+    ...current,
+    ...partial,
+    connection: { ...current.connection, ...(partial.connection ?? {}) },
+  };
+  // Write-only secrets: a blank/omitted incoming value means "keep the stored
+  // one". This lets the redacted client round-trip settings without wiping the
+  // saved reverse-proxy password it was never allowed to see.
+  for (const f of SECRET_CONNECTION_FIELDS) {
+    const incoming = partial.connection?.[f];
+    if (incoming === undefined || incoming === "") {
+      next.connection[f] = current.connection[f];
+    }
+  }
   // Defensive bounds.
+  next.connection.temperature = clamp(next.connection.temperature, 0, 2, 0.9);
+  next.connection.topP = clamp(next.connection.topP, 0, 1, 1);
+  next.connection.frequencyPenalty = clamp(next.connection.frequencyPenalty, -2, 2, 0);
+  next.connection.presencePenalty = clamp(next.connection.presencePenalty, -2, 2, 0);
+  next.connection.maxTokens = Math.max(1, Math.floor(next.connection.maxTokens || 1));
+  next.maxContextTokens = Math.max(1024, Math.floor(next.maxContextTokens || DEFAULT_SETTINGS.maxContextTokens));
+  next.vectorQueryMessageCount = Math.max(1, Math.floor(next.vectorQueryMessageCount || 3));
+  next.vectorRetrieveTopK = Math.max(0, Math.floor(next.vectorRetrieveTopK ?? 4));
+  next.vectorScoreThreshold = clamp(next.vectorScoreThreshold, 0, 1, 0.3);
+  next.vectorProtectRecent = Math.max(0, Math.floor(next.vectorProtectRecent ?? 6));
+  next.worldInfoBudgetTokens = Math.max(0, Math.floor(next.worldInfoBudgetTokens ?? 0));
   next.summaryThreshold = Math.max(4, Math.floor(next.summaryThreshold || 0));
   next.summaryKeepRecent = Math.max(2, Math.min(next.summaryThreshold - 2, Math.floor(next.summaryKeepRecent || 0)));
   next.authorsNoteDepth = Math.max(0, Math.floor(next.authorsNoteDepth || 0));

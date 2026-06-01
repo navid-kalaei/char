@@ -2,7 +2,6 @@ import { NextResponse } from "next/server";
 import { readAvatar } from "@/lib/personas";
 
 export const runtime = "nodejs";
-export const dynamic = "force-dynamic";
 
 export async function GET(
   _req: Request,
@@ -13,7 +12,10 @@ export async function GET(
   return new NextResponse(new Uint8Array(buf), {
     headers: {
       "Content-Type": "image/png",
-      "Cache-Control": "no-cache",
+      // The bytes for a given URL never change (saveAvatar bumps the ?v= query
+      // on every upload), so the browser can hold this for a long time and skip
+      // the re-download that the old "no-cache" forced on every navigation.
+      "Cache-Control": "public, max-age=31536000, immutable",
     },
   });
 }

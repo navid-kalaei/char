@@ -10,7 +10,9 @@ export async function GET(
   return new NextResponse(upstream.body, {
     headers: {
       "Content-Type": upstream.headers.get("content-type") ?? "image/png",
-      "Cache-Control": "public, max-age=3600",
+      // Cache for an hour; for the following day serve the stale copy instantly
+      // while revalidating in the background, so a re-fetch never blocks paint.
+      "Cache-Control": "public, max-age=3600, stale-while-revalidate=86400",
     },
   });
 }
