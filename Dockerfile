@@ -13,7 +13,7 @@ FROM node:20-alpine AS builder
 WORKDIR /app
 COPY --from=deps /app/node_modules ./node_modules
 COPY package.json package-lock.json next.config.mjs tsconfig.json \
-     postcss.config.mjs tailwind.config.ts .eslintrc.json next-env.d.ts ./
+     postcss.config.mjs tailwind.config.ts .eslintrc.json ./
 COPY src ./src
 
 # NEXT_PUBLIC_* values are inlined into the client bundle at BUILD time, so they

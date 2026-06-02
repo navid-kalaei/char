@@ -178,8 +178,8 @@ privateAddressWhitelist:
 sessionTimeout: -1
 # Disable CSRF protection - NOT RECOMMENDED
 disableCsrfProtection: false
-# Disable startup security checks - NOT RECOMMENDED
-securityOverride: false
+# ST is internal-only (not publicly exposed) — loob manages auth externally.
+securityOverride: true
 # -- LOGGING CONFIGURATION --
 logging:
   # Enable access logging to access.log file and console output
