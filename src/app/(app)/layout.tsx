@@ -1,0 +1,34 @@
+import { redirect } from "next/navigation";
+import { getSession } from "@/lib/auth/current-user";
+import { readArchivedIds } from "@/lib/character-archive";
+import { AppNav } from "@/components/app-nav";
+
+// Shared shell for the authenticated app. Rendering AppNav here (instead of
+// per-page) keeps the nav bar mounted across navigations: only the page body
+// below swaps, so moving between Characters/Chats/Personas/etc. is an instant
+// soft transition rather than a full teardown-and-rebuild of the chrome.
+export default async function AppLayout({
+  children,
+}: {
+  children: React.ReactNode;
+}) {
+  const session = await getSession();
+  if (!session?.user) redirect("/login");
+
+  const isAdmin = (session.user as { role?: string }).role === "admin";
+  // The archived badge only needs the count — read the id set directly instead
+  // of listing every character (one small file read vs. a full ST round-trip).
+  const archivedCount = (await readArchivedIds(session.user.id)).size;
+
+  return (
+    <>
+      <AppNav
+        isAdmin={isAdmin}
+        archivedCount={archivedCount}
+        userName={session.user.name ?? ""}
+        userEmail={session.user.email ?? ""}
+      />
+      {children}
+    </>
+  );
+}

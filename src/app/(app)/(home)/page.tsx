@@ -1,6 +1,5 @@
 import Link from "next/link";
-import { redirect } from "next/navigation";
-import { getSession } from "@/lib/auth/current-user";
+import { requireUserId } from "@/lib/auth/current-user";
 import { listCharacters } from "@/lib/characters";
 import { listPersonas } from "@/lib/personas";
 import { getResumeChatMap, listChats } from "@/lib/chats";
@@ -8,16 +7,14 @@ import { applyTemplating } from "@/lib/templating";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { CharacterPortrait } from "@/components/character-portrait";
 import { CharacterActions } from "@/components/character-actions";
-import { AppNav } from "@/components/app-nav";
 import { Button } from "@/components/ui/button";
 
 export const dynamic = "force-dynamic";
 
 export default async function Home() {
-  const session = await getSession();
-  if (!session?.user) redirect("/login");
-  const userId = session.user.id;
-  const isAdmin = (session.user as { role?: string }).role === "admin";
+  // Auth gating and the nav bar live in the (app) layout; this page only needs
+  // the user id for its own data.
+  const userId = await requireUserId();
   const [characters, personaStore, resumeChatMap, allChats] = await Promise.all([
     listCharacters(userId),
     listPersonas(userId),
@@ -44,14 +41,7 @@ export default async function Home() {
   }
 
   return (
-    <>
-      <AppNav
-        isAdmin={isAdmin}
-        archivedCount={archivedCount}
-        userName={session.user.name ?? ""}
-        userEmail={session.user.email ?? ""}
-      />
-      <main className="container mx-auto py-8">
+    <main className="container mx-auto py-8">
         <header className="mb-8">
           <h1 className="text-3xl font-semibold tracking-tight">Characters</h1>
           <p className="mt-1.5 text-sm text-muted-foreground">
@@ -149,7 +139,6 @@ export default async function Home() {
           })}
         </ul>
       )}
-      </main>
-    </>
+    </main>
   );
 }
