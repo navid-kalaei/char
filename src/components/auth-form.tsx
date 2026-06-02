@@ -26,9 +26,19 @@ import {
 // so the form can show the "confirm your email" flow. Both default off.
 const requireVerify = process.env.NEXT_PUBLIC_REQUIRE_EMAIL_VERIFICATION === "1";
 
-export function AuthForm({ mode }: { mode: "login" | "signup" }) {
+export function AuthForm({
+  mode,
+  next = "/",
+}: {
+  mode: "login" | "signup";
+  /** Where to land after a successful sign-in (sanitized, same-origin path). */
+  next?: string;
+}) {
   const router = useRouter();
   const isSignup = mode === "signup";
+  // Keep the return URL when toggling between sign in / create account.
+  const suffix = next && next !== "/" ? `?next=${encodeURIComponent(next)}` : "";
+  const toggleHref = `${isSignup ? "/login" : "/signup"}${suffix}`;
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -82,8 +92,9 @@ export function AuthForm({ mode }: { mode: "login" | "signup" }) {
         return;
       }
 
-      // Land on the library; refresh so server components pick up the session.
-      router.push("/");
+      // Land on the requested page (defaults to the library); refresh so server
+      // components pick up the new session.
+      router.push(next);
       router.refresh();
     } catch {
       setError("Could not reach the server. Is it running?");
@@ -206,11 +217,11 @@ export function AuthForm({ mode }: { mode: "login" | "signup" }) {
               <p className="mt-6 text-center text-sm text-muted-foreground">
                 {isSignup ? (
                   <>
-                    Already have an account? <MutedLink href="/login">Sign in</MutedLink>
+                    Already have an account? <MutedLink href={toggleHref}>Sign in</MutedLink>
                   </>
                 ) : (
                   <>
-                    New to loob? <MutedLink href="/signup">Create an account</MutedLink>
+                    New to loob? <MutedLink href={toggleHref}>Create an account</MutedLink>
                   </>
                 )}
               </p>
