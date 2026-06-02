@@ -1,11 +1,9 @@
 "use client";
 
 import { useState } from "react";
-import Link from "next/link";
+import { Mail } from "lucide-react";
 import { requestPasswordReset } from "@/lib/auth/client";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
 import {
   Card,
   CardContent,
@@ -13,6 +11,13 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
+import {
+  AuthShell,
+  ButtonSpinner,
+  IconField,
+  MutedLink,
+  SuccessPanel,
+} from "@/components/auth/auth-ui";
 
 /**
  * Step 1 of reset: request a link. We deliberately show the SAME neutral
@@ -38,52 +43,55 @@ export default function ForgotPasswordPage() {
   }
 
   return (
-    <main className="container mx-auto flex min-h-screen max-w-md items-center justify-center py-10">
-      <Card className="w-full">
-        <CardHeader>
-          <CardTitle>Reset your password</CardTitle>
+    <AuthShell>
+      <Card className="w-full shadow-xl shadow-black/5">
+        <CardHeader className="text-center">
+          <CardTitle className="text-2xl">
+            {sent ? "Check your inbox" : "Reset your password"}
+          </CardTitle>
           <CardDescription>
-            Enter your email and we&apos;ll send you a link to choose a new password.
+            {sent
+              ? "Follow the link in the email to choose a new password."
+              : "Enter your email and we'll send you a link to choose a new password."}
           </CardDescription>
         </CardHeader>
         <CardContent>
           {sent ? (
-            <div className="space-y-4">
-              <p className="text-sm text-muted-foreground">
-                If an account exists for <span className="font-medium">{email}</span>, a
-                password-reset link is on its way. The link expires in 1 hour.
-              </p>
-              <p className="text-center text-sm text-muted-foreground">
-                <Link href="/login" className="underline underline-offset-4">
-                  Back to sign in
-                </Link>
-              </p>
-            </div>
+            <SuccessPanel
+              title="Reset link on its way"
+              footer={
+                <p className="text-sm text-muted-foreground">
+                  <MutedLink href="/login">Back to sign in</MutedLink>
+                </p>
+              }
+            >
+              If an account exists for{" "}
+              <span className="font-medium text-foreground">{email}</span>, a
+              password-reset link is on its way. The link expires in 1 hour.
+            </SuccessPanel>
           ) : (
             <form onSubmit={onSubmit} className="space-y-4">
-              <div className="space-y-1.5">
-                <Label htmlFor="email">Email</Label>
-                <Input
-                  id="email"
-                  type="email"
-                  required
-                  value={email}
-                  onChange={(e) => setEmail(e.target.value)}
-                  autoComplete="email"
-                />
-              </div>
+              <IconField
+                id="email"
+                label="Email"
+                icon={Mail}
+                type="email"
+                required
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                placeholder="you@example.com"
+                autoComplete="email"
+              />
               <Button type="submit" className="w-full" disabled={busy}>
-                {busy ? "…" : "Send reset link"}
+                {busy ? <ButtonSpinner label="Sending…" /> : "Send reset link"}
               </Button>
               <p className="text-center text-sm text-muted-foreground">
-                <Link href="/login" className="underline underline-offset-4">
-                  Back to sign in
-                </Link>
+                <MutedLink href="/login">Back to sign in</MutedLink>
               </p>
             </form>
           )}
         </CardContent>
       </Card>
-    </main>
+    </AuthShell>
   );
 }

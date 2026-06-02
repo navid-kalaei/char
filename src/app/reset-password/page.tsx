@@ -2,11 +2,9 @@
 
 import { Suspense, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
-import Link from "next/link";
+import { Check, Lock, ShieldAlert } from "lucide-react";
 import { resetPassword } from "@/lib/auth/client";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
 import {
   Card,
   CardContent,
@@ -14,6 +12,13 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
+import {
+  AuthShell,
+  ButtonSpinner,
+  ErrorBanner,
+  MutedLink,
+  PasswordField,
+} from "@/components/auth/auth-ui";
 
 /**
  * Step 2 of reset: set a new password. Better Auth redirects the email link
@@ -31,6 +36,8 @@ function ResetPasswordForm() {
   const [busy, setBusy] = useState(false);
 
   const invalidLink = !token || Boolean(linkError);
+  const matches = confirm.length > 0 && password === confirm;
+  const mismatch = confirm.length > 0 && password !== confirm;
 
   async function onSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -60,63 +67,80 @@ function ResetPasswordForm() {
   }
 
   return (
-    <Card className="w-full">
-      <CardHeader>
-        <CardTitle>Choose a new password</CardTitle>
+    <Card className="w-full shadow-xl shadow-black/5">
+      <CardHeader className="text-center">
+        <CardTitle className="text-2xl">
+          {invalidLink ? "Link expired" : "Choose a new password"}
+        </CardTitle>
         <CardDescription>
           {invalidLink
             ? "This reset link is invalid or has expired."
-            : "Enter a new password for your account."}
+            : "Pick a strong password you don't use anywhere else."}
         </CardDescription>
       </CardHeader>
       <CardContent>
         {invalidLink ? (
-          <p className="text-center text-sm text-muted-foreground">
-            <Link href="/forgot-password" className="underline underline-offset-4">
-              Request a new link
-            </Link>
-          </p>
+          <div className="flex flex-col items-center space-y-5 text-center">
+            <span className="flex h-14 w-14 items-center justify-center rounded-full bg-destructive/10 text-destructive">
+              <ShieldAlert className="h-7 w-7" />
+            </span>
+            <p className="text-sm text-muted-foreground">
+              Reset links expire after 1 hour for your security. Request a fresh
+              one and we&apos;ll email it right over.
+            </p>
+            <div className="w-full space-y-3">
+              <Button className="w-full" onClick={() => router.push("/forgot-password")}>
+                Request a new link
+              </Button>
+              <p className="text-sm text-muted-foreground">
+                <MutedLink href="/login">Back to sign in</MutedLink>
+              </p>
+            </div>
+          </div>
         ) : (
           <form onSubmit={onSubmit} className="space-y-4">
+            <PasswordField
+              id="password"
+              label="New password"
+              icon={Lock}
+              required
+              minLength={8}
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+              placeholder="At least 8 characters"
+              autoComplete="new-password"
+            />
             <div className="space-y-1.5">
-              <Label htmlFor="password">New password</Label>
-              <Input
-                id="password"
-                type="password"
-                required
-                minLength={8}
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                autoComplete="new-password"
-              />
-              <p className="text-xs text-muted-foreground">At least 8 characters.</p>
-            </div>
-            <div className="space-y-1.5">
-              <Label htmlFor="confirm">Confirm password</Label>
-              <Input
+              <PasswordField
                 id="confirm"
-                type="password"
+                label="Confirm password"
+                icon={Lock}
                 required
                 minLength={8}
                 value={confirm}
                 onChange={(e) => setConfirm(e.target.value)}
+                placeholder="Re-enter your password"
                 autoComplete="new-password"
               />
+              {matches && (
+                <p className="flex items-center gap-1 text-xs font-medium text-primary">
+                  <Check className="h-3.5 w-3.5" /> Passwords match
+                </p>
+              )}
+              {mismatch && (
+                <p className="text-xs text-muted-foreground">
+                  Passwords don&apos;t match yet.
+                </p>
+              )}
             </div>
 
-            {error && (
-              <p className="text-sm text-destructive" role="alert">
-                {error}
-              </p>
-            )}
+            {error && <ErrorBanner>{error}</ErrorBanner>}
 
             <Button type="submit" className="w-full" disabled={busy}>
-              {busy ? "…" : "Reset password"}
+              {busy ? <ButtonSpinner label="Saving…" /> : "Reset password"}
             </Button>
             <p className="text-center text-sm text-muted-foreground">
-              <Link href="/login" className="underline underline-offset-4">
-                Back to sign in
-              </Link>
+              <MutedLink href="/login">Back to sign in</MutedLink>
             </p>
           </form>
         )}
@@ -127,10 +151,10 @@ function ResetPasswordForm() {
 
 export default function ResetPasswordPage() {
   return (
-    <main className="container mx-auto flex min-h-screen max-w-md items-center justify-center py-10">
+    <AuthShell>
       <Suspense fallback={null}>
         <ResetPasswordForm />
       </Suspense>
-    </main>
+    </AuthShell>
   );
 }

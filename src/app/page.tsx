@@ -8,7 +8,7 @@ import { applyTemplating } from "@/lib/templating";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { CharacterPortrait } from "@/components/character-portrait";
 import { CharacterActions } from "@/components/character-actions";
-import { SignOutButton } from "@/components/sign-out-button";
+import { AppNav } from "@/components/app-nav";
 import { Button } from "@/components/ui/button";
 
 export const dynamic = "force-dynamic";
@@ -44,54 +44,22 @@ export default async function Home() {
   }
 
   return (
-    <main className="container mx-auto py-8">
-      <header className="mb-8 flex flex-wrap items-end justify-between gap-4 border-b pb-6">
-        <div className="flex flex-col gap-1.5">
+    <>
+      <AppNav
+        isAdmin={isAdmin}
+        archivedCount={archivedCount}
+        userName={session.user.name ?? ""}
+        userEmail={session.user.email ?? ""}
+      />
+      <main className="container mx-auto py-8">
+        <header className="mb-8">
           <h1 className="text-3xl font-semibold tracking-tight">Characters</h1>
-          <p className="text-sm text-muted-foreground">
+          <p className="mt-1.5 text-sm text-muted-foreground">
             Pick a character to start chatting.
           </p>
-        </div>
-        <nav
-          className="flex flex-wrap items-center gap-1"
-          aria-label="Primary navigation"
-        >
-          <Link href="/chats">
-            <Button variant="ghost" size="sm">Chats</Button>
-          </Link>
-          <Link href="/personas">
-            <Button variant="ghost" size="sm">Personas</Button>
-          </Link>
-          <Link href="/lorebooks">
-            <Button variant="ghost" size="sm">Lorebooks</Button>
-          </Link>
-          <Link href="/connection">
-            <Button variant="ghost" size="sm">Connection</Button>
-          </Link>
-          {archivedCount > 0 ? (
-            <Link href="/characters/archived">
-              <Button variant="ghost" size="sm">Archived ({archivedCount})</Button>
-            </Link>
-          ) : null}
-          <Link href="/settings">
-            <Button variant="ghost" size="sm">Settings</Button>
-          </Link>
-          {isAdmin ? (
-            <Link href="/admin">
-              <Button variant="ghost" size="sm">Users</Button>
-            </Link>
-          ) : null}
-          <SignOutButton />
-          <Link href="/import" className="ml-2">
-            <Button variant="outline" size="sm">Import</Button>
-          </Link>
-          <Link href="/characters/new">
-            <Button size="sm">+ Create character</Button>
-          </Link>
-        </nav>
-      </header>
+        </header>
 
-      {visibleCharacters.length === 0 ? (
+        {visibleCharacters.length === 0 ? (
         <div className="rounded-xl border border-dashed bg-card/40 p-10 text-center">
           <p className="mb-4 text-muted-foreground">
             {archivedCount > 0
@@ -181,6 +149,7 @@ export default async function Home() {
           })}
         </ul>
       )}
-    </main>
+      </main>
+    </>
   );
 }
