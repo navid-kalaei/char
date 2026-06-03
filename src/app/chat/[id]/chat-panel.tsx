@@ -286,6 +286,19 @@ export function ChatPanel({
     await streamReply(text);
   }
 
+  // Generate the missing reply when the chat ends on a user turn. A failed
+  // generation leaves the thread this way (the user message persists, the
+  // reply never lands) — and since swipe/regenerate controls only attach to a
+  // trailing character reply, this is the only way back without typing a new
+  // message. `/api/chat` with no `message` composes from history as-is.
+  async function retryReply() {
+    if (pending || messages.length === 0) return;
+    if (messages[messages.length - 1].role !== "user") return;
+    setError(null);
+    setMessages((m) => [...m, { role: "character", content: "" }]);
+    await streamReply(undefined);
+  }
+
   // Re-roll the last character reply as a NEW swipe: the previous version
   // stays as an alternative; the prompt is composed without it server-side.
   async function swipeNew() {
@@ -520,6 +533,22 @@ export function ChatPanel({
             );
           })
         )}
+        {/* Recovery path: the thread ends on a user turn (last generation
+            failed), so no character reply carries the regenerate/swipe
+            controls. Offer to generate the reply in place. */}
+        {!pending &&
+        messages.length > 0 &&
+        messages[messages.length - 1].role === "user" ? (
+          <div className="pl-11">
+            <button
+              onClick={retryReply}
+              data-testid="retry-reply"
+              className="rounded-full border border-border/60 bg-card px-3 py-1 text-xs text-muted-foreground transition-colors hover:text-foreground"
+            >
+              ↻ Generate reply
+            </button>
+          </div>
+        ) : null}
       </div>
 
       {error ? (
