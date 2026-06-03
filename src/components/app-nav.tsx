@@ -9,6 +9,7 @@ import {
   LogOut,
   MessagesSquare,
   Plus,
+  UserCog,
   Users,
 } from "lucide-react";
 import { signOut } from "@/lib/auth/client";
@@ -210,6 +211,15 @@ export function AppNav({
                   </div>
                 </div>
                 <div className="p-1">
+                  <Link
+                    href="/settings/account"
+                    role="menuitem"
+                    onClick={() => setMenuOpen(false)}
+                    className="flex w-full items-center gap-2 rounded-md px-2.5 py-2 text-sm text-foreground transition-colors hover:bg-accent"
+                  >
+                    <UserCog className="h-4 w-4" />
+                    Account settings
+                  </Link>
                   <button
                     type="button"
                     role="menuitem"

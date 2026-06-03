@@ -3,6 +3,7 @@ import { admin, captcha } from "better-auth/plugins";
 import { nextCookies } from "better-auth/next-js";
 import { pgPool } from "./db";
 import { provisionStUserAfterSignup } from "./st-provision";
+import { retireDeletedUser } from "./account-cleanup";
 import { sendEmail } from "../email/send";
 import { resetPasswordEmail, verificationEmail } from "../email/templates";
 
@@ -104,6 +105,24 @@ export const auth = betterAuth({
       "/request-password-reset": { window: 60 * 60, max: 5 }, // 5 reset mails / IP / hour
       "/forget-password": { window: 60 * 60, max: 5 }, // legacy alias of the above
       "/sign-in/email": { window: 60, max: 10 }, // slow brute-force without hurting real logins
+    },
+  },
+
+  user: {
+    // Self-serve account deletion from /settings/account. Better Auth verifies
+    // the user's password against THEIR OWN session-derived id (no client-named
+    // userId anywhere) and removes the user + session + account rows — so login
+    // fails and the email can re-register as a brand-new account. The hook then
+    // RETIRES (not purges) everything outside the auth DB: data/users/<id> is
+    // retained with an audit tombstone and the ST account is disabled, keeping
+    // chats/characters inspectable by admins. See account-cleanup.ts.
+    deleteUser: {
+      enabled: true,
+      afterDelete: async (user) => {
+        await retireDeletedUser(user).catch((err) => {
+          console.error("[auth] post-delete retirement failed for", user.id, err);
+        });
+      },
     },
   },
 

@@ -18,11 +18,18 @@ export default async function SettingsPage() {
             ← My characters
           </Button>
         </Link>
-        <Link href="/connection">
-          <Button variant="outline" size="sm">
-            Connection & model →
-          </Button>
-        </Link>
+        <div className="flex items-center gap-2">
+          <Link href="/settings/account">
+            <Button variant="outline" size="sm">
+              Account →
+            </Button>
+          </Link>
+          <Link href="/connection">
+            <Button variant="outline" size="sm">
+              Connection & model →
+            </Button>
+          </Link>
+        </div>
       </div>
       <header className="mb-8 space-y-1 border-b pb-6">
         <h1 className="text-3xl font-semibold tracking-tight">Prompt settings</h1>
