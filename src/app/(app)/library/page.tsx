@@ -7,6 +7,8 @@ import { applyTemplating } from "@/lib/templating";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { CharacterPortrait } from "@/components/character-portrait";
 import { CharacterActions } from "@/components/character-actions";
+import { CharacterPeekButton } from "@/components/discover/character-peek";
+import { buildCharacterPeek } from "@/components/discover/peek-data";
 import { Button } from "@/components/ui/button";
 
 export const dynamic = "force-dynamic";
@@ -80,6 +82,13 @@ export default async function LibraryPage() {
             return (
               <li key={c.id} className="relative">
                 <CharacterActions characterId={c.id} name={c.name} archived={false} />
+                {/* Full-profile peek, top-left (⋯ menu owns top-right) — the
+                    card itself stays a one-click doorway into chat. */}
+                <div className="absolute left-2 top-2 z-10">
+                  <CharacterPeekButton
+                    peek={buildCharacterPeek(c, userName, { saved: true, href })}
+                  />
+                </div>
                 <Link href={href} className="group block h-full focus-visible:outline-none">
                   <Card className="flex h-full flex-col overflow-hidden transition-all group-hover:-translate-y-0.5 group-hover:border-ring group-hover:shadow-lg group-focus-visible:ring-2 group-focus-visible:ring-ring group-focus-visible:ring-offset-2 group-focus-visible:ring-offset-background">
                     <CharacterPortrait

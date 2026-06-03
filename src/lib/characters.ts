@@ -20,6 +20,13 @@ export interface CardSummary {
   traits: string[];
 }
 
+/** Card "Character's Note" (`data.extensions.depth_prompt`) — injected at depth. */
+export interface CharacterNote {
+  prompt: string;
+  depth: number;
+  role: string;
+}
+
 export interface Character {
   id: string;
   avatarFile: string;
@@ -34,6 +41,19 @@ export interface Character {
   /** Swipe-able alternative openers (card `alternate_greetings`). */
   alternateGreetings: string[];
   messageExample?: string;
+  /** Creator's out-of-character usage notes (`creator_notes`). */
+  creatorNotes?: string;
+  /** Card author handle and version, when the creator filled them in. */
+  creator?: string;
+  characterVersion?: string;
+  /** Main Prompt override baked into the card (`system_prompt`). */
+  systemPrompt?: string;
+  /** Jailbreak/PHI override baked into the card (`post_history_instructions`). */
+  postHistoryInstructions?: string;
+  /** Name of the linked world info / lorebook (`data.extensions.world`). */
+  world?: string;
+  /** Character's Note (depth prompt), when set on the card. */
+  characterNote?: CharacterNote;
   avatarPath: string;
   /** Card tags (admin/creator set, e.g. "Fantasy"), for themed rows. May be empty. */
   tags: string[];
@@ -58,6 +78,8 @@ interface StCharacterEntry {
   fav?: boolean;
   date_added?: number;
   tags?: string[];
+  // Legacy top-level creator notes field kept by ST for old cards.
+  creatorcomment?: string;
   data?: {
     description?: string;
     personality?: string;
@@ -66,7 +88,16 @@ interface StCharacterEntry {
     mes_example?: string;
     alternate_greetings?: string[];
     tags?: string[];
-    extensions?: { fav?: boolean };
+    creator_notes?: string;
+    creator?: string;
+    character_version?: string;
+    system_prompt?: string;
+    post_history_instructions?: string;
+    extensions?: {
+      fav?: boolean;
+      world?: string;
+      depth_prompt?: { prompt?: string; depth?: number; role?: string };
+    };
   };
 }
 
@@ -215,6 +246,19 @@ function toCharacter(entry: StCharacterEntry, archived = false): Character {
       ? d.alternate_greetings.filter((g): g is string => typeof g === "string")
       : [],
     messageExample: d.mes_example ?? entry.mes_example,
+    creatorNotes: d.creator_notes ?? entry.creatorcomment,
+    creator: d.creator,
+    characterVersion: d.character_version,
+    systemPrompt: d.system_prompt,
+    postHistoryInstructions: d.post_history_instructions,
+    world: d.extensions?.world,
+    characterNote: d.extensions?.depth_prompt?.prompt?.trim()
+      ? {
+          prompt: d.extensions.depth_prompt.prompt,
+          depth: d.extensions.depth_prompt.depth ?? 4,
+          role: d.extensions.depth_prompt.role ?? "system",
+        }
+      : undefined,
     avatarPath: `/api/avatar/${encodeURIComponent(id)}`,
     tags: pickTags(d.tags, entry.tags),
     favorite: Boolean(entry.fav ?? d.extensions?.fav),

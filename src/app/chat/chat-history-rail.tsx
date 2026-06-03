@@ -2,6 +2,10 @@ import Link from "next/link";
 import { ZoomableAvatar } from "@/components/ui/zoomable-avatar";
 import { ChatActions } from "@/components/chat-actions";
 import { ChatHistoryRailActions } from "./chat-history-rail-actions";
+import {
+  CharacterDetails,
+  type CharacterDetailsData,
+} from "./character-details";
 
 export interface RailChatRef {
   id: string;
@@ -20,8 +24,7 @@ interface Props {
   chats: RailChatRef[];
   activeChatId: string;
   shortDescription: string;
-  personality?: string;
-  scenario?: string;
+  details: CharacterDetailsData;
 }
 
 export function ChatHistoryRail(props: Props) {
@@ -32,8 +35,7 @@ export function ChatHistoryRail(props: Props) {
     chats,
     activeChatId,
     shortDescription,
-    personality,
-    scenario,
+    details,
   } = props;
 
   // Show real conversations and whichever empty draft is currently open;
@@ -67,26 +69,9 @@ export function ChatHistoryRail(props: Props) {
             {shortDescription}
           </p>
         ) : null}
-        {personality ? (
-          <details className="mt-3 text-xs">
-            <summary className="cursor-pointer text-muted-foreground">
-              Personality
-            </summary>
-            <p className="mt-1 whitespace-pre-wrap text-muted-foreground">
-              {personality}
-            </p>
-          </details>
-        ) : null}
-        {scenario ? (
-          <details className="mt-2 text-xs">
-            <summary className="cursor-pointer text-muted-foreground">
-              Scenario
-            </summary>
-            <p className="mt-1 whitespace-pre-wrap text-muted-foreground">
-              {scenario}
-            </p>
-          </details>
-        ) : null}
+        {/* Full description, scenario, lorebooks, author's note, etc. — the
+            preview above is clamped, so everything lives in the dialog. */}
+        <CharacterDetails details={details} />
       </section>
 
       <section className="flex min-h-0 flex-1 flex-col rounded-xl border bg-card">

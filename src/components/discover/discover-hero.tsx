@@ -2,6 +2,10 @@ import Link from "next/link";
 import { ArrowRight, Check, Sparkles } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { TraitChip } from "./trait-chip";
+import {
+  CharacterPeekButton,
+  type CharacterPeekData,
+} from "./character-peek";
 
 export interface DiscoverHeroData {
   id: string;
@@ -14,6 +18,8 @@ export interface DiscoverHeroData {
   href: string;
   /** CTA label, e.g. "Start chatting" / "Continue chatting". */
   cta: string;
+  /** Full-profile payload for the "Full profile" peek dialog. */
+  peek?: CharacterPeekData;
 }
 
 /**
@@ -36,6 +42,7 @@ export function DiscoverHero({
   saved,
   href,
   cta,
+  peek,
 }: DiscoverHeroData) {
   return (
     <section className="relative isolate overflow-hidden rounded-2xl border border-white/10 shadow-2xl shadow-black/40 ring-1 ring-white/5">
@@ -98,6 +105,13 @@ export function DiscoverHero({
                 <ArrowRight className="h-4 w-4 transition-transform group-hover/cta:translate-x-0.5" />
               </Button>
             </Link>
+            {peek ? (
+              <CharacterPeekButton
+                peek={peek}
+                label="Full profile"
+                className="border-white/15 bg-white/5 backdrop-blur hover:bg-white/15"
+              />
+            ) : null}
             {saved ? (
               <span className="inline-flex items-center gap-1 text-xs font-medium text-muted-foreground">
                 <Check className="h-3.5 w-3.5 text-primary" />

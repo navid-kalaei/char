@@ -4,7 +4,11 @@ import * as React from "react";
 import Link from "next/link";
 import { ArrowRight, Check } from "lucide-react";
 import { cn } from "@/lib/utils";
-import { TraitChip } from "./trait-chip";
+import { useDiscoverFilter } from "./discover-filter-context";
+import {
+  CharacterPeekButton,
+  type CharacterPeekData,
+} from "./character-peek";
 
 // Everything a poster card needs, pre-resolved on the server (blurb already
 // run through applyTemplating, href already routed to /chat or /start). Kept
@@ -18,9 +22,14 @@ export interface DiscoverCardData {
   blurb: string;
   /** Trait chips (personality keywords). */
   traits: string[];
+  /** Curated card tags (stoplist already applied) — the strongest filter
+   *  doorways, shown ahead of traits. */
+  tags?: string[];
   /** Already in the viewer's library — links straight to chat. */
   saved: boolean;
   href: string;
+  /** Full-profile payload for the ⓘ peek dialog (full description etc.). */
+  peek?: CharacterPeekData;
 }
 
 /**
@@ -40,10 +49,15 @@ export function DiscoverCard({
   avatarPath,
   blurb,
   traits,
+  tags = [],
   saved,
   href,
+  peek,
 }: DiscoverCardData) {
   const [errored, setErrored] = React.useState(false);
+  // Two chips max so the art keeps the stage: tags lead (category doorways
+  // that match whole rows), traits fill any remaining slot.
+  const chips = [...new Set([...tags, ...traits])].slice(0, 2);
 
   return (
     <div className="group relative aspect-[3/4] overflow-hidden rounded-xl bg-muted shadow-md ring-1 ring-white/10 transition-all duration-300 ease-out hover:-translate-y-1.5 hover:shadow-2xl hover:shadow-primary/30 hover:ring-2 hover:ring-primary/60 focus-within:-translate-y-1.5 focus-within:ring-2 focus-within:ring-primary/60">
@@ -81,29 +95,52 @@ export function DiscoverCard({
         </span>
       ) : null}
 
-      {/* Trait filters: reveal on hover/focus, above the link so they filter.
-          pointer-events gated so the invisible resting state never eats a
-          click meant for the card. */}
-      {traits.length ? (
-        <div className="absolute left-2 top-2 z-20 flex max-w-[88%] flex-wrap gap-1 opacity-0 transition-opacity duration-200 [pointer-events:none] group-hover:opacity-100 group-hover:[pointer-events:auto] group-focus-within:opacity-100 group-focus-within:[pointer-events:auto]">
-          {traits.slice(0, 2).map((t) => (
-            <TraitChip key={t} label={t} />
-          ))}
+      {/* Full-profile peek, bottom-right above the link — the card itself
+          stays a one-click doorway into chat. */}
+      {peek ? (
+        <div className="absolute bottom-2 right-2 z-20">
+          <CharacterPeekButton peek={peek} />
         </div>
       ) : null}
 
-      {/* Stretched click target + the copy it carries. */}
+      {/* Stretched click target. Empty — the copy rides its own
+          pointer-transparent overlay above, so the tag chips inside it can be
+          real buttons (a <button> can't live inside an <a>). */}
       <Link
         href={href}
-        className="absolute inset-0 z-10 flex flex-col justify-end gap-0.5 p-3 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
-      >
+        aria-label={`${saved ? "Continue chatting with" : "Start chatting with"} ${name}`}
+        className="absolute inset-0 z-10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+      />
+
+      {/* Copy stack on the bottom scrim. pointer-events-none lets every click
+          fall through to the link below; only the chip row re-enables its own
+          pointer events. */}
+      <div className="pointer-events-none absolute inset-0 z-10 flex flex-col justify-end gap-0.5 p-3">
         <h3 className="line-clamp-2 text-[15px] font-bold leading-tight text-white drop-shadow-md">
           {name}
         </h3>
         {blurb ? (
-          <p className="line-clamp-1 text-xs leading-snug text-white/75 drop-shadow">
+          // pr clears the ⓘ circle in the corner so the clamp ellipsis never
+          // hides under it.
+          <p className={cn("line-clamp-1 text-xs leading-snug text-white/75 drop-shadow", peek && "pr-9")}>
             {blurb}
           </p>
+        ) : null}
+        {/* Rabbit-hole anchors: mini tag pills on one strict row. max-h +
+            overflow-hidden means a pill either fits whole or wraps out of
+            sight — never a stack burying the art, never a half-clipped pill.
+            Each one filters the catalog to "everything like this". */}
+        {chips.length ? (
+          <div
+            className={cn(
+              "pointer-events-auto mt-1 flex max-h-5 flex-wrap gap-1 overflow-hidden",
+              peek && "pr-9"
+            )}
+          >
+            {chips.map((t) => (
+              <TagAnchor key={t} label={t} />
+            ))}
+          </div>
         ) : null}
         <span
           className={cn(
@@ -116,7 +153,47 @@ export function DiscoverCard({
           {saved ? "Continue" : "Start chatting"}
           <ArrowRight className="h-3.5 w-3.5" />
         </span>
-      </Link>
+      </div>
     </div>
+  );
+}
+
+// Compact enough that two ride one row on a shelf card; glass at rest so the
+// art leads, lighting up brand-primary on hover/when active.
+const TAG_PILL =
+  "rounded-full border px-2 py-[2px] text-[10px] font-semibold leading-4 backdrop-blur-sm transition-colors";
+const TAG_IDLE = "border-white/20 bg-black/50 text-white/90";
+
+/**
+ * One mini tag pill on the card. Inside a <DiscoverBrowser> it filters the
+ * catalog (the rabbit hole); elsewhere it's plain metadata. The active filter
+ * term glows solid primary so result cards show why they matched.
+ */
+function TagAnchor({ label }: { label: string }) {
+  const filter = useDiscoverFilter();
+
+  if (!filter) {
+    return <span className={cn(TAG_PILL, TAG_IDLE)}>{label}</span>;
+  }
+
+  const active = filter.activeTag?.toLowerCase() === label.toLowerCase();
+  return (
+    <button
+      type="button"
+      aria-pressed={active}
+      onClick={(e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        filter.toggleTag(label);
+      }}
+      className={cn(
+        TAG_PILL,
+        active
+          ? "border-primary bg-primary text-primary-foreground shadow-sm shadow-primary/40"
+          : cn(TAG_IDLE, "hover:border-primary/70 hover:bg-primary/85 hover:text-primary-foreground")
+      )}
+    >
+      {label}
+    </button>
   );
 }

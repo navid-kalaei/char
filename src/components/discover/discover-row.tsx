@@ -173,7 +173,7 @@ export function DiscoverRow({ title, icon, items, exploreTag }: DiscoverRowProps
             <li
               key={item.id}
               style={{ animationDelay: `${Math.min(i * 45, 360)}ms` }}
-              className="w-40 shrink-0 snap-start sm:w-44 animate-in fade-in slide-in-from-bottom-2 fill-mode-both duration-500 motion-reduce:animate-none"
+              className="w-44 shrink-0 snap-start sm:w-52 animate-in fade-in slide-in-from-bottom-2 fill-mode-both duration-500 motion-reduce:animate-none"
             >
               <DiscoverCard {...item} />
             </li>

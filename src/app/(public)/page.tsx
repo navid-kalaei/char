@@ -12,6 +12,7 @@ import { AppNav } from "@/components/app-nav";
 import { DiscoverHero, type DiscoverHeroData } from "@/components/discover/discover-hero";
 import { DiscoverRow } from "@/components/discover/discover-row";
 import { type DiscoverCardData } from "@/components/discover/discover-card";
+import { buildCharacterPeek } from "@/components/discover/peek-data";
 import {
   DiscoverBrowser,
   type DiscoverBrowserItem,
@@ -52,6 +53,13 @@ const TAG_STOPLIST = new Set([
   "expressions",
 ]);
 const normTag = (t: string) => t.toLowerCase().replace(/[^a-z0-9]/g, "");
+
+/** A card's display-worthy tags — the stoplisted platform noise dropped. */
+const displayTags = (c: Character) =>
+  c.tags.filter((t) => {
+    const k = normTag(t);
+    return Boolean(k) && !TAG_STOPLIST.has(k);
+  });
 
 // Minimal chrome for logged-out visitors — the full AppNav is authenticated
 // (sign-out, per-user sections), so the public landing gets its own light bar.
@@ -190,8 +198,10 @@ export default async function Home({
         avatarPath: c.avatarPath,
         blurb: applyTemplating(c.summary.blurb, c.name, userName),
         traits: c.summary.traits,
+        tags: displayTags(c),
         saved,
         href,
+        peek: buildCharacterPeek(c, userName, { saved, href }),
       },
     };
   });
@@ -223,6 +233,7 @@ export default async function Home({
         saved: heroItem.card.saved,
         href: heroItem.card.href,
         cta: heroItem.card.saved ? "Continue chatting" : "Start chatting",
+        peek: heroItem.card.peek,
       }
     : null;
 
@@ -263,16 +274,19 @@ export default async function Home({
   const ownActive = own.filter((c) => !c.archived);
   const ownCard = (c: Character): DiscoverCardData => {
     const resumeChatId = resumeChatMap[c.id] ?? null;
+    const href = resumeChatId
+      ? `/chat/${encodeURIComponent(c.id)}/${encodeURIComponent(resumeChatId)}`
+      : `/chat/${encodeURIComponent(c.id)}`;
     return {
       id: c.id,
       name: c.name,
       avatarPath: c.avatarPath,
       blurb: applyTemplating(c.summary.blurb, c.name, userName),
       traits: c.summary.traits,
+      tags: displayTags(c),
       saved: true,
-      href: resumeChatId
-        ? `/chat/${encodeURIComponent(c.id)}/${encodeURIComponent(resumeChatId)}`
-        : `/chat/${encodeURIComponent(c.id)}`,
+      href,
+      peek: buildCharacterPeek(c, userName, { saved: true, href }),
     };
   };
   const continueCards = ownActive

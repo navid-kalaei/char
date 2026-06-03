@@ -13,6 +13,8 @@ import {
   type ChatSession,
 } from "@/lib/chats";
 import { isChatDeleted } from "@/lib/chat-trash";
+import { lorebooksForCharacter } from "@/lib/lorebooks";
+import { readSettings } from "@/lib/settings";
 import { applyTemplating } from "@/lib/templating";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
@@ -64,10 +66,13 @@ export async function ChatRoom({ characterId, requestedChatId }: ChatRoomProps) 
     }
   }
 
-  const [{ personas, activeId }, allSiblingChats] = await Promise.all([
-    listPersonas(userId),
-    listChatsForCharacter(userId, characterId),
-  ]);
+  const [{ personas, activeId }, allSiblingChats, lorebooks, settings] =
+    await Promise.all([
+      listPersonas(userId),
+      listChatsForCharacter(userId, characterId),
+      lorebooksForCharacter(userId, characterId),
+      readSettings(userId),
+    ]);
   // Archived chats are hidden from the rail and the in-chat switcher; they're
   // managed (restored/deleted) from the chat history page.
   const siblingChats = allSiblingChats.filter((c) => !c.archived);
@@ -83,8 +88,39 @@ export async function ChatRoom({ characterId, requestedChatId }: ChatRoomProps) 
 
   const firstMessageRendered = tmpl(character.firstMessage);
   const renderedShortDescription = tmpl(character.shortDescription);
-  const renderedPersonality = tmpl(character.personality);
-  const renderedScenario = tmpl(character.scenario);
+
+  // Everything the "View full profile" dialog shows, templated for display.
+  // Only summaries of lorebooks cross to the client — not the entry bodies.
+  const characterDetails = {
+    name: character.name,
+    description: tmpl(character.description),
+    personality: tmpl(character.personality),
+    scenario: tmpl(character.scenario),
+    firstMessage: firstMessageRendered,
+    alternateGreetings: (character.alternateGreetings ?? [])
+      .map((g) => tmpl(g))
+      .filter((g) => g.trim().length > 0),
+    messageExample: tmpl(character.messageExample),
+    creatorNotes: tmpl(character.creatorNotes),
+    creator: character.creator ?? "",
+    characterVersion: character.characterVersion ?? "",
+    tags: character.tags,
+    world: character.world ?? "",
+    systemPrompt: tmpl(character.systemPrompt),
+    postHistoryInstructions: tmpl(character.postHistoryInstructions),
+    characterNote: character.characterNote
+      ? { ...character.characterNote, prompt: tmpl(character.characterNote.prompt) }
+      : null,
+    lorebooks: lorebooks.map((b) => ({
+      id: b.id,
+      name: b.name,
+      description: b.description,
+      globallyEnabled: b.globallyEnabled,
+      entryCount: b.entries.length,
+      enabledEntryCount: b.entries.filter((e) => e.enabled).length,
+    })),
+    authorsNote: tmpl(settings.authorsNote),
+  };
 
   return (
     <main className="container mx-auto flex min-h-screen flex-col gap-6 py-6">
@@ -119,8 +155,7 @@ export async function ChatRoom({ characterId, requestedChatId }: ChatRoomProps) 
           })}
           activeChatId={chat.id}
           shortDescription={renderedShortDescription}
-          personality={renderedPersonality}
-          scenario={renderedScenario}
+          details={characterDetails}
         />
 
         <ChatPanel
@@ -129,9 +164,7 @@ export async function ChatRoom({ characterId, requestedChatId }: ChatRoomProps) 
           characterName={character.name}
           avatarPath={character.avatarPath}
           firstMessage={firstMessageRendered || null}
-          alternateGreetings={(character.alternateGreetings ?? [])
-            .map((g) => tmpl(g))
-            .filter((g) => g.trim().length > 0)}
+          alternateGreetings={characterDetails.alternateGreetings}
           personaName={activePersona?.name ?? null}
           personaAvatarPath={activePersona?.avatarPath ?? null}
           initialMessages={initialMessages}
