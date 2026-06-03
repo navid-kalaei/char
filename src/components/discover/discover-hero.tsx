@@ -1,6 +1,7 @@
 import Link from "next/link";
-import { Check, Sparkles } from "lucide-react";
+import { ArrowRight, Check, Sparkles } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { TraitChip } from "./trait-chip";
 
 export interface DiscoverHeroData {
   id: string;
@@ -19,7 +20,13 @@ export interface DiscoverHeroData {
  * The cinematic featured-character spotlight at the top of Discover. A grid
  * says "database"; a hero says "look at *this* one" — the card art is the
  * product's best visual asset, so it gets the largest stage with a single,
- * obvious next step. Rotates daily (see the page's hero selection).
+ * obvious next step.
+ *
+ * The whole banner is lit by the character: a blurred, color-rich copy of the
+ * art fills the full width as a backdrop (so the copy side is never a flat
+ * black void), the crisp portrait sits on the leading edge and melts into that
+ * backdrop, and the text rides a soft scrim on top. Rotates daily (see the
+ * page's hero selection).
  */
 export function DiscoverHero({
   name,
@@ -31,26 +38,42 @@ export function DiscoverHero({
   cta,
 }: DiscoverHeroData) {
   return (
-    <section className="relative overflow-hidden rounded-2xl border bg-card shadow-sm">
+    <section className="relative isolate overflow-hidden rounded-2xl border border-white/10 shadow-2xl shadow-black/40 ring-1 ring-white/5">
+      {/* Backdrop: a blurred, darkened wash of the art that fills the entire
+          banner — kills the dead space and floods the copy side with the
+          character's own colour. Decorative; hidden from AT. */}
+      <div aria-hidden className="absolute inset-0 -z-10">
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img
+          src={avatarPath}
+          alt=""
+          className="animate-aura h-full w-full scale-125 object-cover object-top opacity-70 blur-2xl saturate-[1.7]"
+        />
+        {/* Keep the character's colour flooding the copy side: a light veil
+            unifies the wash, a left→right ramp darkens just enough behind the
+            text for legibility, and a bottom vignette adds depth. */}
+        <div className="absolute inset-0 bg-gradient-to-r from-background/20 via-background/40 to-background/70" />
+        <div className="absolute inset-0 bg-gradient-to-t from-background/60 via-transparent to-background/10" />
+      </div>
+
       <div className="grid md:grid-cols-2">
-        <div className="relative aspect-[16/10] md:aspect-auto md:min-h-[24rem]">
+        <div className="group/art relative aspect-[16/11] overflow-hidden md:aspect-auto md:min-h-[27rem]">
+          {/* The crisp portrait, masked at its trailing edge so it melts into
+              the blurred backdrop (same art) — a lush dissolve, no hard seam. */}
           {/* eslint-disable-next-line @next/next/no-img-element */}
           <img
             src={avatarPath}
             alt={name}
-            className="absolute inset-0 h-full w-full object-cover object-top"
+            className="hero-portrait-fade absolute inset-0 h-full w-full object-cover object-top transition-transform duration-700 ease-out group-hover/art:scale-105"
           />
-          {/* Blend the art into the copy panel: upward on mobile (stacked),
-              rightward on desktop (side-by-side). */}
-          <div className="absolute inset-0 bg-gradient-to-t from-card via-card/30 to-transparent md:bg-gradient-to-r md:from-transparent md:via-transparent md:to-card" />
         </div>
 
         <div className="relative flex flex-col justify-center gap-4 p-6 md:p-10">
-          <div className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-primary">
+          <div className="flex w-fit items-center gap-1.5 rounded-full border border-primary/40 bg-primary/15 px-3 py-1 text-xs font-semibold uppercase tracking-wide text-primary shadow-sm backdrop-blur">
             <Sparkles className="h-3.5 w-3.5" />
             Featured today
           </div>
-          <h2 className="text-3xl font-semibold tracking-tight md:text-4xl">
+          <h2 className="text-4xl font-bold tracking-tight drop-shadow-sm md:text-6xl">
             {name}
           </h2>
           {hook ? (
@@ -61,18 +84,19 @@ export function DiscoverHero({
           {traits.length ? (
             <div className="flex flex-wrap gap-1.5">
               {traits.slice(0, 4).map((t) => (
-                <span
-                  key={t}
-                  className="rounded-full border border-primary/20 bg-primary/10 px-2.5 py-0.5 text-[11px] font-medium leading-5 text-primary"
-                >
-                  {t}
-                </span>
+                <TraitChip key={t} label={t} size="md" />
               ))}
             </div>
           ) : null}
-          <div className="mt-1 flex items-center gap-3">
+          <div className="mt-1 flex flex-wrap items-center gap-3">
             <Link href={href}>
-              <Button size="lg">{cta}</Button>
+              <Button
+                size="lg"
+                className="group/cta gap-2 shadow-lg shadow-primary/30 transition-shadow hover:shadow-xl hover:shadow-primary/40"
+              >
+                {cta}
+                <ArrowRight className="h-4 w-4 transition-transform group-hover/cta:translate-x-0.5" />
+              </Button>
             </Link>
             {saved ? (
               <span className="inline-flex items-center gap-1 text-xs font-medium text-muted-foreground">

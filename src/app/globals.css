@@ -79,3 +79,83 @@
     @apply bg-background text-foreground;
   }
 }
+
+@layer utilities {
+  /* Slow breathing glow for the Discover hero's ambient aura. Kept gentle so
+     it reads as "alive" rather than distracting. */
+  @keyframes aura-pulse {
+    0%, 100% { opacity: 0.5; transform: scale(1); }
+    50% { opacity: 0.85; transform: scale(1.05); }
+  }
+  .animate-aura {
+    animation: aura-pulse 7s ease-in-out infinite;
+  }
+
+  /* Horizontal scroll shelves fade whichever edge still hides cards, so a
+     cut-off card reads as "there's more this way" instead of a hard crop. Only
+     the edge with hidden content fades — once you reach an end it goes solid. */
+  .edge-fade-end {
+    -webkit-mask-image: linear-gradient(
+      to right,
+      #000 0,
+      #000 calc(100% - 3rem),
+      transparent 100%
+    );
+    mask-image: linear-gradient(
+      to right,
+      #000 0,
+      #000 calc(100% - 3rem),
+      transparent 100%
+    );
+  }
+  .edge-fade-start {
+    -webkit-mask-image: linear-gradient(
+      to right,
+      transparent 0,
+      #000 3rem,
+      #000 100%
+    );
+    mask-image: linear-gradient(
+      to right,
+      transparent 0,
+      #000 3rem,
+      #000 100%
+    );
+  }
+  .edge-fade-both {
+    -webkit-mask-image: linear-gradient(
+      to right,
+      transparent 0,
+      #000 3rem,
+      #000 calc(100% - 3rem),
+      transparent 100%
+    );
+    mask-image: linear-gradient(
+      to right,
+      transparent 0,
+      #000 3rem,
+      #000 calc(100% - 3rem),
+      transparent 100%
+    );
+  }
+
+  /* The hero's crisp portrait fades out at its trailing edge so it dissolves
+     into the blurred backdrop (the same art) instead of ending on a hard seam.
+     Downward when the hero is stacked (mobile), rightward side-by-side. */
+  .hero-portrait-fade {
+    -webkit-mask-image: linear-gradient(to bottom, #000 52%, transparent 100%);
+    mask-image: linear-gradient(to bottom, #000 52%, transparent 100%);
+  }
+  @media (min-width: 768px) {
+    .hero-portrait-fade {
+      -webkit-mask-image: linear-gradient(to right, #000 50%, transparent 100%);
+      mask-image: linear-gradient(to right, #000 50%, transparent 100%);
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .animate-aura {
+      animation: none;
+    }
+  }
+}

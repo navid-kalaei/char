@@ -5,10 +5,10 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import {
   Archive,
+  Import as ImportIcon,
   LogOut,
   MessagesSquare,
   Plus,
-  Upload,
   Users,
 } from "lucide-react";
 import { signOut } from "@/lib/auth/client";
@@ -103,6 +103,16 @@ export function AppNav({
   const isActive = (href: string) =>
     href === "/" ? pathname === "/" : pathname.startsWith(href);
 
+  // Import / Create build the character library, so they only belong where
+  // you're working with characters — Discover, your roster, character pages,
+  // and chats. On Settings, Connection, Personas, Lorebooks, or Admin they're
+  // out-of-context noise, so the header there is just nav + your account.
+  const showLibraryActions =
+    pathname === "/" ||
+    pathname.startsWith("/library") ||
+    pathname.startsWith("/characters") ||
+    pathname.startsWith("/chats");
+
   return (
     <header className="sticky top-0 z-40 border-b border-border/60 bg-background/80 backdrop-blur supports-[backdrop-filter]:bg-background/60">
       <div className="container mx-auto flex h-14 items-center gap-3">
@@ -148,20 +158,24 @@ export function AppNav({
         </nav>
 
         <div className="flex shrink-0 items-center gap-2">
-          <Link href="/import">
-            <Button variant="outline" size="sm">
-              <Upload className="mr-1.5 h-4 w-4" />
-              Import
-            </Button>
-          </Link>
-          <Link href="/characters/new">
-            <Button size="sm">
-              <Plus className="mr-1 h-4 w-4" />
-              Create
-            </Button>
-          </Link>
+          {showLibraryActions && (
+            <>
+              <Link href="/import">
+                <Button variant="outline" size="sm">
+                  <ImportIcon className="mr-1.5 h-4 w-4" />
+                  Import
+                </Button>
+              </Link>
+              <Link href="/characters/new">
+                <Button size="sm">
+                  <Plus className="mr-1 h-4 w-4" />
+                  Create
+                </Button>
+              </Link>
 
-          <div className="mx-1 h-6 w-px bg-border" aria-hidden />
+              <div className="mx-1 h-6 w-px bg-border" aria-hidden />
+            </>
+          )}
 
           <div className="relative" ref={menuRef}>
             <button

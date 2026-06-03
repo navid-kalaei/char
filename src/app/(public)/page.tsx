@@ -5,13 +5,17 @@ import { readArchivedIds } from "@/lib/character-archive";
 import { listCharacters, type Character } from "@/lib/characters";
 import { listPublicCharacters } from "@/lib/public-library";
 import { listPersonas } from "@/lib/personas";
-import { getResumeChatMap } from "@/lib/chats";
+import { getResumeChatMap, getCharacterActivityMap } from "@/lib/chats";
 import { applyTemplating } from "@/lib/templating";
 import { Button } from "@/components/ui/button";
 import { AppNav } from "@/components/app-nav";
 import { DiscoverHero, type DiscoverHeroData } from "@/components/discover/discover-hero";
 import { DiscoverRow } from "@/components/discover/discover-row";
-import { DiscoverCard, type DiscoverCardData } from "@/components/discover/discover-card";
+import { type DiscoverCardData } from "@/components/discover/discover-card";
+import {
+  DiscoverBrowser,
+  type DiscoverBrowserItem,
+} from "@/components/discover/discover-browser";
 
 export const dynamic = "force-dynamic";
 
@@ -101,12 +105,45 @@ function buildTagRows(items: DiscoverItem[]): { tag: string; cards: DiscoverCard
     .map((b) => ({ tag: b.label, cards: b.items.slice(0, ROW_CAP).map((i) => i.card) }));
 }
 
+const MAX_SUGGESTIONS = 8;
+
+/** The most-used (non-stoplisted) tags, as one-tap search suggestion chips.
+ *  Same ranking as the themed rows, but a tag needn't reach the 2-card row
+ *  threshold to make a useful search doorway. */
+function buildPopularTags(items: DiscoverItem[]): string[] {
+  const byTag = new Map<string, { label: string; count: number }>();
+  for (const item of items) {
+    for (const tag of item.character.tags) {
+      const key = normTag(tag);
+      if (!key || TAG_STOPLIST.has(key)) continue;
+      const bucket = byTag.get(key);
+      if (bucket) bucket.count += 1;
+      else byTag.set(key, { label: tag, count: 1 });
+    }
+  }
+  return [...byTag.values()]
+    .sort((a, b) => b.count - a.count || a.label.localeCompare(b.label))
+    .slice(0, MAX_SUGGESTIONS)
+    .map((b) => b.label);
+}
+
 // `/` is Discover: the shared public library, presented as a destination rather
 // than a database dump — a rotating hero spotlight, themed horizontal rows, and
 // a full catalog grid below. For signed-in viewers, cards they already own are
 // marked "Saved ✓" and link to their existing chat; everything else opens via
 // /start (clone-then-chat). The user's own characters live on /library.
-export default async function Home() {
+export default async function Home({
+  searchParams,
+}: {
+  searchParams: { tag?: string | string[]; q?: string | string[] };
+}) {
+  // A shared/refreshed link can carry a filter (?tag=, ?q=) so the page renders
+  // already filtered; the client browser keeps it in sync from there.
+  const firstParam = (v: string | string[] | undefined) =>
+    (Array.isArray(v) ? v[0] : v)?.trim() || "";
+  const initialTag = firstParam(searchParams.tag) || null;
+  const initialQuery = firstParam(searchParams.q);
+
   // `/` is public: the (app) layout's auth gate doesn't apply here, so resolve
   // the session ourselves and treat "logged out" as a first-class state.
   const session = await getSession();
@@ -115,12 +152,13 @@ export default async function Home() {
 
   // Public characters show for everyone; ownership/resume/persona context is
   // per-user and only fetched when signed in.
-  const [publicCharacters, own, personaStore, resumeChatMap, archivedIds] =
+  const [publicCharacters, own, personaStore, resumeChatMap, activityMap, archivedIds] =
     await Promise.all([
       listPublicCharacters(),
       userId ? listCharacters(userId) : Promise.resolve<Character[]>([]),
       userId ? listPersonas(userId) : Promise.resolve(null),
       userId ? getResumeChatMap(userId) : Promise.resolve<Record<string, string>>({}),
+      userId ? getCharacterActivityMap(userId) : Promise.resolve<Record<string, number>>({}),
       userId ? readArchivedIds(userId) : Promise.resolve(new Set<string>()),
     ]);
 
@@ -198,6 +236,66 @@ export default async function Home() {
     .map((i) => i.card);
   const staffPicks = favorites.slice(0, ROW_CAP).map((i) => i.card);
   const tagRows = buildTagRows(byName);
+  const popularTags = buildPopularTags(byName);
+
+  // The full catalog handed to the client browser for live search / filter /
+  // sort. keywords (traits + tags) power both chip filtering and free-text
+  // match; lastUsedAt drives the "Recently used" sort. Built off byName so the
+  // pre-sort baseline is alphabetical.
+  const browserItems: DiscoverBrowserItem[] = byName.map((item) => ({
+    card: item.card,
+    keywords: [
+      ...new Set(
+        [...item.character.summary.traits, ...item.character.tags].map((t) =>
+          t.toLowerCase()
+        )
+      ),
+    ],
+    createdAt: item.character.createdAt,
+    lastUsedAt: activityMap[item.character.id] ?? 0,
+  }));
+
+  // §3 personal sections: the viewer's own roster, surfaced above Discover as
+  // two tidy shelves. "Continue" = characters they already have a chat with
+  // (fastest re-entry, most-recent first); "Your characters" = the rest of what
+  // they own. The full, searchable roster lives on /library — here we show a
+  // capped slice, so each shelf stays finite while Discover below is the feed.
+  const ownActive = own.filter((c) => !c.archived);
+  const ownCard = (c: Character): DiscoverCardData => {
+    const resumeChatId = resumeChatMap[c.id] ?? null;
+    return {
+      id: c.id,
+      name: c.name,
+      avatarPath: c.avatarPath,
+      blurb: applyTemplating(c.summary.blurb, c.name, userName),
+      traits: c.summary.traits,
+      saved: true,
+      href: resumeChatId
+        ? `/chat/${encodeURIComponent(c.id)}/${encodeURIComponent(resumeChatId)}`
+        : `/chat/${encodeURIComponent(c.id)}`,
+    };
+  };
+  const continueCards = ownActive
+    .filter((c) => resumeChatMap[c.id])
+    .sort((a, b) => (activityMap[b.id] ?? 0) - (activityMap[a.id] ?? 0))
+    .slice(0, ROW_CAP)
+    .map(ownCard);
+  const yoursCards = ownActive
+    .filter((c) => !resumeChatMap[c.id])
+    .sort((a, b) => a.name.localeCompare(b.name))
+    .slice(0, ROW_CAP)
+    .map(ownCard);
+  const personalSections =
+    continueCards.length || yoursCards.length ? (
+      <>
+        {continueCards.length ? (
+          <DiscoverRow icon="▸" title="Continue" items={continueCards} />
+        ) : null}
+        {yoursCards.length ? (
+          <DiscoverRow title="Your characters" items={yoursCards} />
+        ) : null}
+      </>
+    ) : null;
 
   return (
     <>
@@ -214,11 +312,13 @@ export default async function Home() {
 
       <main className="container mx-auto space-y-10 py-8">
         <header>
-          <h1 className="text-3xl font-semibold tracking-tight">Discover</h1>
+          <h1 className="text-3xl font-semibold tracking-tight">
+            {userId ? `Welcome back, ${userName}` : "Find your character"}
+          </h1>
           <p className="mt-1.5 text-sm text-muted-foreground">
             {userId
-              ? "Browse the shared library — open one to start chatting."
-              : "Browse the library — sign in to start chatting."}
+              ? "Pick up where you left off, revisit your characters, or discover someone new."
+              : "Browse the shared library — sign in to start chatting."}
           </p>
         </header>
 
@@ -248,7 +348,13 @@ export default async function Home() {
             )}
           </div>
         ) : (
-          <>
+          <DiscoverBrowser
+            items={browserItems}
+            suggestions={popularTags}
+            initialTag={initialTag}
+            initialQuery={initialQuery}
+            personalSections={personalSections}
+          >
             {hero ? <DiscoverHero {...hero} /> : null}
 
             <DiscoverRow icon="✨" title="New this week" items={newThisWeek} />
@@ -256,18 +362,7 @@ export default async function Home() {
             {tagRows.map((row) => (
               <DiscoverRow key={row.tag} title={row.tag} items={row.cards} />
             ))}
-
-            <section className="space-y-4">
-              <h2 className="text-lg font-semibold tracking-tight">All characters</h2>
-              <ul className="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5">
-                {byName.map((item) => (
-                  <li key={item.character.id}>
-                    <DiscoverCard {...item.card} />
-                  </li>
-                ))}
-              </ul>
-            </section>
-          </>
+          </DiscoverBrowser>
         )}
       </main>
     </>
