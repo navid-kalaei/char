@@ -77,7 +77,9 @@ export function ConnectionForm({
   const [loadingModels, setLoadingModels] = useState(false);
   const [test, setTest] = useState<TestState>({ kind: "idle" });
   const [saving, setSaving] = useState(false);
-  const [saved, setSaved] = useState(false);
+  // "live" only when the saved connection actually has usable credentials —
+  // claiming "live" right after the user removed their key is a lie.
+  const [saved, setSaved] = useState<"live" | "no-key" | null>(null);
   const [savedKeys, setSavedKeys] = useState(keyState);
   const [showAdvanced, setShowAdvanced] = useState(false);
   const [oauth, setOauth] = useState<OAuthState>({ kind: "idle" });
@@ -155,7 +157,7 @@ export function ConnectionForm({
   }, [provider.id, hasSavedKey]);
 
   function update<K extends keyof ConnectionSettings>(key: K, value: ConnectionSettings[K]) {
-    setSaved(false);
+    setSaved(null);
     setForm((prev) => ({ ...prev, [key]: value }));
   }
 
@@ -164,7 +166,7 @@ export function ConnectionForm({
     setTest({ kind: "idle" });
     setModels([]);
     setApiKey("");
-    setSaved(false);
+    setSaved(null);
     setForm((prev) => ({
       ...prev,
       source: id,
@@ -175,7 +177,7 @@ export function ConnectionForm({
 
   async function runTest() {
     setTest({ kind: "testing" });
-    setSaved(false);
+    setSaved(null);
     try {
       const res = await fetch("/api/connection/test", {
         method: "POST",
@@ -222,6 +224,13 @@ export function ConnectionForm({
   async function save() {
     setSaving(true);
     setTest((t) => (t.kind === "error" ? { kind: "idle" } : t));
+    // Will this connection have usable credentials once saved? Captured up
+    // front because the key input is cleared after a successful write.
+    const hasKey = Boolean(apiKey.trim()) || Boolean(activeSecret);
+    const keyless =
+      provider.id === "pollinations" || // free, no-key by design
+      provider.id === "custom" || // local endpoints don't need a key
+      Boolean(provider.proxyable && form.reverseProxy.trim()); // proxy auth replaces the key
     try {
       // Persist a newly-entered key first, so it's never lost on save.
       if (apiKey.trim() && provider.secretKey) {
@@ -251,7 +260,7 @@ export function ConnectionForm({
         const d = (await res.json().catch(() => ({}))) as { error?: string };
         throw new Error(d.error ?? `Save failed (${res.status})`);
       }
-      setSaved(true);
+      setSaved(hasKey || keyless ? "live" : "no-key");
       router.refresh();
     } catch (err) {
       // Deliberate throws above carry a user-facing message; a TypeError means
@@ -268,13 +277,32 @@ export function ConnectionForm({
 
   async function clearKey() {
     if (!activeSecret) return;
-    await fetch("/api/connection/key", {
-      method: "DELETE",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ source: form.source }),
-    });
-    setSavedKeys((prev) => ({ ...prev, [provider.secretKey]: null }));
-    setTest({ kind: "idle" });
+    try {
+      const res = await fetch("/api/connection/key", {
+        method: "DELETE",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ source: form.source }),
+      });
+      if (!res.ok) {
+        const d = (await res.json().catch(() => ({}))) as { error?: string };
+        setTest({
+          kind: "error",
+          message: d.error ?? "Could not remove the key. Try again in a moment.",
+        });
+        return;
+      }
+      // Only reflect removal once the server confirmed it — an optimistic
+      // clear here used to mask failed deletes until the next page load.
+      setSavedKeys((prev) => ({ ...prev, [provider.secretKey]: null }));
+      setTest({ kind: "idle" });
+      // Any "connection is live" claim is stale now that the key is gone.
+      setSaved(null);
+    } catch {
+      setTest({
+        kind: "error",
+        message: "Couldn't reach the server — check your internet connection and try again.",
+      });
+    }
   }
 
   // Kick off the OAuth (PKCE) flow — generate a verifier, stash it, and bounce
@@ -548,7 +576,14 @@ export function ConnectionForm({
       </section>
 
       <div className="flex items-center justify-end gap-3 rounded-xl border bg-card p-4">
-        {saved ? <span className="text-sm text-emerald-300">Saved — this connection is now live.</span> : null}
+        {saved === "live" ? (
+          <span className="text-sm text-emerald-300">Saved — this connection is now live.</span>
+        ) : saved === "no-key" ? (
+          <span className="text-sm text-amber-300">
+            Saved — but {provider.label} has no API key, so chats won’t work until you add one
+            above.
+          </span>
+        ) : null}
         <Button onClick={save} disabled={saving || !form.model.trim()}>
           {saving ? "Saving…" : "Save connection"}
         </Button>

@@ -101,6 +101,10 @@ export async function POST(req: Request) {
 }
 
 // DELETE — remove a saved key. Body: { source, id? }
+// With no id, removes EVERY stored entry for the provider. ST's own
+// `deleteSecret(key, null)` only removes the *active* entry and re-activates
+// the next one — and since every save/test appends a fresh entry, a single
+// delete would silently resurrect an older key on the next page load.
 export async function DELETE(req: Request) {
   const auth = await resolveUser();
   if ("error" in auth) return auth.error;
@@ -116,16 +120,29 @@ export async function DELETE(req: Request) {
     return NextResponse.json({ error: "Unknown provider" }, { status: 400 });
   }
   try {
-    const res = await st.fetch("/api/secrets/delete", {
-      method: "POST",
-      body: { key: provider.secretKey, id: body.id ?? null },
-    });
-    if (!res.ok && res.status !== 204) {
-      logUpstreamError("connection/key-delete", res.status, await res.text().catch(() => ""));
-      return NextResponse.json(
-        { error: "Could not remove the key. Try again in a moment." },
-        { status: 502 }
-      );
+    let ids: (string | null)[] = [body.id ?? null];
+    if (!body.id) {
+      const read = await st.fetch("/api/secrets/read", { method: "POST", body: {} });
+      const state = read.ok
+        ? ((await read.json().catch(() => ({}))) as Record<string, SecretState[] | null>)
+        : {};
+      const entries = state[provider.secretKey];
+      if (Array.isArray(entries) && entries.length > 0) {
+        ids = entries.map((s) => s.id);
+      }
+    }
+    for (const id of ids) {
+      const res = await st.fetch("/api/secrets/delete", {
+        method: "POST",
+        body: { key: provider.secretKey, id },
+      });
+      if (!res.ok && res.status !== 204) {
+        logUpstreamError("connection/key-delete", res.status, await res.text().catch(() => ""));
+        return NextResponse.json(
+          { error: "Could not remove the key. Try again in a moment." },
+          { status: 502 }
+        );
+      }
     }
     return NextResponse.json({ ok: true });
   } catch (err) {

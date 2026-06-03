@@ -9,6 +9,7 @@
 
 export type UpstreamErrorCode =
   | "auth" // key invalid / expired / revoked / no permission
+  | "no_key" // no credential saved for the selected provider
   | "quota" // billing problem or credit exhausted
   | "rate_limit" // slow down and retry
   | "model" // unknown model or endpoint path
@@ -24,6 +25,8 @@ export interface UpstreamError {
 
 const MESSAGES: Record<UpstreamErrorCode, string> = {
   auth: "The AI provider rejected your API key — it may be invalid, expired, or revoked. Update it in Connection settings.",
+  no_key:
+    "No API key is saved for the selected provider. Add one in Connection settings and test the connection.",
   quota:
     "Your provider account is out of credit or over its quota. Check your billing/plan with the provider, then try again.",
   rate_limit:
@@ -46,7 +49,13 @@ export function messageForCode(code: UpstreamErrorCode): string {
 
 /** Error codes the user can fix themselves on the Connection settings page. */
 export function isConnectionFixable(code: string | undefined): boolean {
-  return code === "auth" || code === "quota" || code === "model" || code === "bad_request";
+  return (
+    code === "auth" ||
+    code === "no_key" ||
+    code === "quota" ||
+    code === "model" ||
+    code === "bad_request"
+  );
 }
 
 // Keyword sniffing refines ambiguous statuses: many providers return 400 (not
@@ -81,6 +90,13 @@ export function classifyUpstreamError(
   status: number | null,
   rawBody: string
 ): UpstreamError {
+  // ST's own credential guards reply `400 {"error":true}` with no message at
+  // all (missing API key / service-account JSON, chat-completions.js) — real
+  // providers always say something. Surface that as "no key saved", not the
+  // misleading generic "provider rejected the request".
+  if (status === 400 && /^\s*\{\s*"error"\s*:\s*true\s*\}\s*$/.test(rawBody)) {
+    return { code: "no_key", message: MESSAGES.no_key };
+  }
   const sniffed = sniffCode(rawBody);
   let code: UpstreamErrorCode;
   if (status === 401 || status === 403) code = "auth";

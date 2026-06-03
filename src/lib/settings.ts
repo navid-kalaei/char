@@ -228,6 +228,10 @@ export async function writeSettings(
       next.connection[f] = current.connection[f];
     }
   }
+  // A proxy password is only meaningful alongside a reverse-proxy URL. Once
+  // the URL is removed, drop the stored credential too — the write-only
+  // "blank means keep" rule above would otherwise retain it forever.
+  if (!next.connection.reverseProxy.trim()) next.connection.proxyPassword = "";
   // Defensive bounds.
   next.connection.temperature = clamp(next.connection.temperature, 0, 2, 0.9);
   next.connection.topP = clamp(next.connection.topP, 0, 1, 1);
