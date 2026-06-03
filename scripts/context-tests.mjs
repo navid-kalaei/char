@@ -92,7 +92,13 @@ function chatFixture(id, { messages, summary = "", summarisedThrough = 0, vector
     id,
     characterId,
     title: id,
-    messages: messages.map((m, i) => ({ role: m.role, content: m.content, at: now + i })),
+    messages: messages.map((m, i) => ({
+      role: m.role,
+      content: m.content,
+      at: now + i,
+      // ST-style swipes: carried through verbatim when a fixture supplies them.
+      ...(m.swipes ? { swipes: m.swipes, swipe_id: m.swipe_id } : {}),
+    })),
     summary,
     summarisedThrough,
     vectorIndexedThrough,
@@ -556,12 +562,107 @@ async function main() {
       }
     }
 
+    // ===== TEST 8: response swipes — composition sees ONLY the active swipe =
+    // An assistant message stores alternatives as swipes[] + swipe_id (ST
+    // naming) with content always mirroring the active one. The PATCH route
+    // switches/appends swipes; the composed prompt must carry the active text
+    // and never the inactive ones; swipe-mode compose (regeneration) must drop
+    // the reply being re-rolled entirely.
+    console.log("\nTEST 8 — swipes: only the ACTIVE swipe enters the composed prompt");
+    const SWIPE_ID = "test-ctx-swipes";
+    {
+      await deleteChat(SWIPE_ID);
+      await writeChat(
+        chatFixture(SWIPE_ID, {
+          messages: [
+            { role: "character", content: "*She looks up.* Right on time. Shall we begin?" },
+            { role: "user", content: "Before we start — give me today's watchword." },
+            {
+              role: "character",
+              content: "SWIPE-B: today's watchword is BERYL-2.",
+              swipes: [
+                "SWIPE-A: today's watchword is AGATE-1.",
+                "SWIPE-B: today's watchword is BERYL-2.",
+              ],
+              swipe_id: 1,
+            },
+          ],
+        })
+      );
+      const patch = (body) =>
+        loobFetch(`/api/chat-sessions/${SWIPE_ID}`, {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(body),
+        });
+
+      // (a) active swipe in, inactive out.
+      {
+        const r = await dryRun(SWIPE_ID);
+        const hist = (r.messages ?? [])
+          .filter((m) => m.source.startsWith("history"))
+          .map((m) => m.content)
+          .join("\n");
+        check("(a) active swipe text composed into history", hist.includes("BERYL-2"));
+        check("(a) inactive swipe text absent from the entire prompt",
+          !flatten(r).all.includes("AGATE-1"));
+      }
+
+      // (b) PATCH selectSwipe switches the active one — composition follows.
+      {
+        const res = await patch({ selectSwipe: { index: 2, swipeId: 0 } });
+        check("(b) PATCH selectSwipe accepted", res.ok, `status=${res.status}`);
+        const r = await dryRun(SWIPE_ID);
+        const { all } = flatten(r);
+        check("(b) newly selected swipe is composed", all.includes("AGATE-1"));
+        check("(b) previously active swipe is gone", !all.includes("BERYL-2"));
+      }
+
+      // (c) PATCH addSwipe appends + activates; storage keeps ST naming with
+      //     content mirroring the active swipe.
+      {
+        const res = await patch({
+          addSwipe: { index: 2, content: "SWIPE-C: today's watchword is CITRINE-3." },
+        });
+        check("(c) PATCH addSwipe accepted", res.ok, `status=${res.status}`);
+        const stored = (await (await loobFetch(`/api/chat-sessions/${SWIPE_ID}`)).json()).chat;
+        const msg = stored.messages[2];
+        check("(c) swipes persisted as array + active index (swipes / swipe_id)",
+          Array.isArray(msg.swipes) && msg.swipes.length === 3 && msg.swipe_id === 2 &&
+          msg.content === msg.swipes[2]);
+        check("(c) pre-swipe messages untouched (no swipe fields added)",
+          stored.messages[1].swipes === undefined && stored.messages[1].swipe_id === undefined);
+        const r = await dryRun(SWIPE_ID);
+        const { all } = flatten(r);
+        check("(c) only the newly added swipe is composed",
+          all.includes("CITRINE-3") && !all.includes("AGATE-1") && !all.includes("BERYL-2"));
+      }
+
+      // (d) swipe-mode compose (what regeneration sends to the model) drops the
+      //     reply being re-rolled — no version of it may leak into the prompt.
+      {
+        const res = await loobFetch(`/api/chat`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ characterId: CHAR, chatId: SWIPE_ID, swipe: true, dryRun: true }),
+        });
+        check("(d) swipe-mode dry run accepted", res.ok, `status=${res.status}`);
+        const { all } = flatten(await res.json());
+        check("(d) regeneration prompt contains NO version of the swiped reply",
+          !all.includes("AGATE-1") && !all.includes("BERYL-2") && !all.includes("CITRINE-3"));
+        check("(d) earlier turns still composed verbatim",
+          all.includes("give me today's watchword"));
+      }
+      await deleteChat(SWIPE_ID);
+    }
+
     console.log(`\n${fail === 0 ? "[32m" : "[31m"}=== ${pass} passed, ${fail} failed ===[0m`);
   } finally {
     await deleteChat(SUMMARY_ID);
     await deleteChat(RECALL_ID);
     await deleteChat(PIVOT_ID);
     await deleteChat(REAL_ID);
+    await deleteChat("test-ctx-swipes");
   }
   process.exit(fail === 0 ? 0 : 1);
 }

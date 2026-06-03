@@ -62,6 +62,7 @@ export async function ChatRoom({ characterId, requestedChatId }: ChatRoomProps) 
     } else {
       chat = await getOrCreateActiveChat(userId, characterId, {
         seedFirstMessage: character.firstMessage ?? null,
+        seedGreetings: character.alternateGreetings ?? [],
       });
     }
   }
@@ -84,6 +85,10 @@ export async function ChatRoom({ characterId, requestedChatId }: ChatRoomProps) 
   const initialMessages = chat.messages.map((m) => ({
     role: m.role,
     content: tmpl(m.content),
+    // ST-style swipes: alternatives travel with the message so the panel can
+    // cycle them. Single-version messages (all pre-swipe chats) omit them.
+    swipes: m.swipes?.map((s) => tmpl(s)),
+    swipeId: m.swipe_id,
   }));
 
   const firstMessageRendered = tmpl(character.firstMessage);

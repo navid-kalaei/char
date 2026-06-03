@@ -22,6 +22,11 @@ export interface SiblingChatRef {
 interface Message {
   role: "user" | "character";
   content: string;
+  /** ST-style swipes: every alternative version of a character reply,
+   * including the active one (content === swipes[swipeId]). A swipeId equal to
+   * swipes.length marks a NEW alternative currently being generated. */
+  swipes?: string[];
+  swipeId?: number;
 }
 
 // Matches the server sentinel in src/app/api/chat/route.ts. Everything after
@@ -68,17 +73,18 @@ export function ChatPanel({
   const [error, setError] = useState<string | null>(null);
   const [editingIndex, setEditingIndex] = useState<number | null>(null);
   const [editDraft, setEditDraft] = useState("");
-  // Index into the greeting carousel (firstMessage = 0, then alternates).
-  const [greetingIdx, setGreetingIdx] = useState(0);
 
-  // Whether we're on a brand-new chat showing only the opening greeting — the
-  // only time swapping the opener is meaningful (no real turns to disturb).
   const allGreetings = firstMessage ? [firstMessage, ...alternateGreetings] : alternateGreetings;
-  const onOpeningGreeting =
-    initialMessages.length === 0 &&
-    messages.length === 1 &&
-    messages[0].role === "character" &&
-    allGreetings.length > 1;
+
+  // A chat still on its opener whose stored message predates seeded greeting
+  // swipes: synthesize the greeting set as swipes, so the opener cycles through
+  // the exact same swipe mechanism as regenerated replies (no parallel path).
+  function withGreetingFallback(m: Message, i: number): Message {
+    if (m.swipes?.length || i !== 0 || m.role !== "character") return m;
+    if (messages.length !== 1 || allGreetings.length < 2) return m;
+    const idx = allGreetings.indexOf(m.content);
+    return { ...m, swipes: allGreetings, swipeId: idx === -1 ? 0 : idx };
+  }
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const inputRef = useRef<HTMLTextAreaElement | null>(null);
   const hasScrolledOnce = useRef(false);
@@ -112,28 +118,50 @@ export function ChatPanel({
     hasScrolledOnce.current = true;
   }, [messages, pending]);
 
+  // Resolve a swipe-in-progress on the last message (swipeId === swipes.length):
+  // fold the streamed text in as the newest alternative, or roll back to the
+  // previous one if nothing arrived. No-op for ordinary turns.
+  function settleSwipe(m: Message[]): Message[] {
+    const last = m[m.length - 1];
+    if (!last?.swipes || last.swipeId !== last.swipes.length) return m;
+    const settled: Message = last.content
+      ? { ...last, swipes: [...last.swipes, last.content], swipeId: last.swipes.length }
+      : { ...last, content: last.swipes[last.swipes.length - 1], swipeId: last.swipes.length - 1 };
+    return [...m.slice(0, -1), settled];
+  }
+
   // Stream a reply into the trailing empty placeholder (caller pushes it first).
   // `message` is a new user turn, or omitted to regenerate from history.
-  async function streamReply(message?: string) {
+  // `opts.swipe` regenerates the last reply as a new alternative (ST swipe).
+  async function streamReply(message?: string, opts: { swipe?: boolean } = {}) {
+    const isSwipe = opts.swipe === true;
+    // On failure: drop a brand-new placeholder turn, or roll a swipe back to
+    // its previous alternative — never destroy the existing reply.
+    const rollback = () =>
+      setMessages((m) => (isSwipe ? settleSwipe(m) : m.slice(0, -1)));
     setPending(true);
     try {
       const res = await fetch("/api/chat", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ characterId, chatId, message }),
+        body: JSON.stringify({
+          characterId,
+          chatId,
+          message,
+          swipe: isSwipe || undefined,
+        }),
       });
       if (!res.ok) {
         const errBody = await res
           .json()
           .catch(() => ({}) as { error?: string });
         setError(errBody.error ?? `Request failed (${res.status})`);
-        // Drop the empty placeholder reply.
-        setMessages((m) => m.slice(0, -1));
+        rollback();
         return;
       }
       if (!res.body) {
         setError("Empty response stream");
-        setMessages((m) => m.slice(0, -1));
+        rollback();
         return;
       }
 
@@ -163,19 +191,25 @@ export function ChatPanel({
         }
         setMessages((m) => {
           const copy = [...m];
-          copy[copy.length - 1] = { role: "character", content: next };
+          // Preserve swipes/swipeId — a swipe-in-progress keeps its marker
+          // (swipeId === swipes.length) until the stream settles.
+          copy[copy.length - 1] = { ...copy[copy.length - 1], content: next };
           return copy;
         });
       }
       if (!gotChunk) {
         setError("No response from model");
-        setMessages((m) => m.slice(0, -1));
+        rollback();
+      } else {
+        // Fold a freshly generated swipe into its message's alternatives.
+        setMessages(settleSwipe);
       }
     } catch (err) {
       setError(err instanceof Error ? err.message : "Network error");
-      setMessages((m) =>
-        m.length && m[m.length - 1].content === "" ? m.slice(0, -1) : m
-      );
+      setMessages((m) => {
+        if (isSwipe) return settleSwipe(m);
+        return m.length && m[m.length - 1].content === "" ? m.slice(0, -1) : m;
+      });
     } finally {
       setPending(false);
       // Re-fetch the server components (history rail, sibling list) so the
@@ -201,25 +235,73 @@ export function ChatPanel({
     await streamReply(text);
   }
 
-  // Re-roll the last character reply: drop it server-side, regenerate from the
-  // unchanged history (no new user turn).
-  async function regenerate() {
+  // Re-roll the last character reply as a NEW swipe: the previous version
+  // stays as an alternative; the prompt is composed without it server-side.
+  async function swipeNew() {
     if (pending || messages.length === 0) return;
     const lastIdx = messages.length - 1;
-    if (messages[lastIdx].role !== "character") return;
+    const m = withGreetingFallback(messages[lastIdx], lastIdx);
+    if (m.role !== "character") return;
     setError(null);
+    const base = m.swipes ?? [m.content];
+    // Legacy greeting carousel: persist the full greeting set before the
+    // generated text joins it, so server and client indices line up.
+    if (!messages[lastIdx].swipes?.length && base.length > 1) {
+      try {
+        await fetch(`/api/chat-sessions/${encodeURIComponent(chatId)}`, {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            setSwipes: { index: lastIdx, swipes: base, swipeId: m.swipeId ?? 0 },
+          }),
+        });
+      } catch {
+        setError("Could not prepare the swipe");
+        return;
+      }
+    }
+    // swipeId === swipes.length marks "generating a new alternative" — the
+    // stream folds the finished text into the array when it settles.
+    setMessages((prev) => {
+      const copy = [...prev];
+      copy[lastIdx] = { role: "character", content: "", swipes: base, swipeId: base.length };
+      return copy;
+    });
+    await streamReply(undefined, { swipe: true });
+  }
+
+  // Show another version of the last character reply; swiping right past the
+  // newest one generates a fresh alternative.
+  async function swipeTo(targetId: number) {
+    if (pending || messages.length === 0 || targetId < 0) return;
+    const lastIdx = messages.length - 1;
+    const m = withGreetingFallback(messages[lastIdx], lastIdx);
+    if (m.role !== "character") return;
+    const swipes = m.swipes ?? [m.content];
+    if (targetId >= swipes.length) {
+      await swipeNew();
+      return;
+    }
+    setError(null);
+    setMessages((prev) => {
+      const copy = [...prev];
+      copy[lastIdx] = { ...m, content: swipes[targetId], swipes, swipeId: targetId };
+      return copy;
+    });
+    // Persist: selectSwipe when the server already has the swipe set; otherwise
+    // (greeting fallback on a legacy chat) sync the whole set in one shot.
+    const body = messages[lastIdx].swipes?.length
+      ? { selectSwipe: { index: lastIdx, swipeId: targetId } }
+      : { setSwipes: { index: lastIdx, swipes, swipeId: targetId } };
     try {
       await fetch(`/api/chat-sessions/${encodeURIComponent(chatId)}`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ truncateFrom: lastIdx }),
+        body: JSON.stringify(body),
       });
     } catch {
-      setError("Could not reset the last reply");
-      return;
+      /* best-effort; optimistic swap already updated the view */
     }
-    setMessages((m) => [...m.slice(0, -1), { role: "character", content: "" }]);
-    await streamReply();
   }
 
   // Delete this message and everything after it (rewind the scene).
@@ -262,24 +344,6 @@ export function ChatPanel({
       });
     } finally {
       router.refresh();
-    }
-  }
-
-  // Cycle the opening greeting (first_mes + alternate_greetings) on a fresh chat.
-  async function cycleGreeting() {
-    if (!onOpeningGreeting) return;
-    const nextIdx = (greetingIdx + 1) % allGreetings.length;
-    const content = allGreetings[nextIdx];
-    setGreetingIdx(nextIdx);
-    setMessages([{ role: "character", content }]);
-    try {
-      await fetch(`/api/chat-sessions/${encodeURIComponent(chatId)}`, {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ editIndex: 0, editContent: content }),
-      });
-    } catch {
-      /* best-effort; optimistic swap already updated the view */
     }
   }
 
@@ -356,6 +420,24 @@ export function ChatPanel({
               );
             }
             const isLast = i === messages.length - 1;
+            // Swipe controls live on the last character reply: arrows cycle
+            // alternatives (greeting set included via the fallback), and
+            // swiping right past the newest one generates a fresh reply.
+            const swipeCtl = (() => {
+              if (!isLast || m.role !== "character") return undefined;
+              const mm = withGreetingFallback(m, i);
+              const swipes = mm.swipes ?? [mm.content];
+              const rawId = mm.swipeId ?? 0;
+              const generating = rawId >= swipes.length;
+              const count = generating ? swipes.length + 1 : swipes.length;
+              const idx = generating ? count - 1 : rawId;
+              return {
+                idx,
+                count,
+                onPrev: () => swipeTo(idx - 1),
+                onNext: () => swipeTo(idx + 1),
+              };
+            })();
             return (
               <MessageRow
                 key={i}
@@ -379,11 +461,9 @@ export function ChatPanel({
                 onCancelEdit={() => setEditingIndex(null)}
                 onDeleteFrom={() => deleteFrom(i)}
                 onRegenerate={
-                  isLast && m.role === "character" ? regenerate : undefined
+                  isLast && m.role === "character" ? swipeNew : undefined
                 }
-                onCycleGreeting={
-                  i === 0 && onOpeningGreeting ? cycleGreeting : undefined
-                }
+                swipe={swipeCtl}
                 disabled={pending}
               />
             );
@@ -621,7 +701,7 @@ function MessageRow({
   onCancelEdit,
   onDeleteFrom,
   onRegenerate,
-  onCycleGreeting,
+  swipe,
   disabled,
 }: {
   message: Message;
@@ -637,7 +717,9 @@ function MessageRow({
   onCancelEdit: () => void;
   onDeleteFrom: () => void;
   onRegenerate?: () => void;
-  onCycleGreeting?: () => void;
+  /** ‹ n / N › controls for cycling the reply's alternatives (last character
+   * message only). onNext past the newest alternative generates a fresh one. */
+  swipe?: { idx: number; count: number; onPrev: () => void; onNext: () => void };
   disabled: boolean;
 }) {
   const isUser = message.role === "user";
@@ -697,26 +779,51 @@ function MessageRow({
         {!editing ? (
           <div
             className={cn(
-              "flex gap-2 text-[11px] text-muted-foreground opacity-0 transition-opacity group-hover:opacity-100",
+              "flex items-center gap-2 text-[11px] text-muted-foreground",
               isUser && "flex-row-reverse"
             )}
           >
-            <button className="hover:text-foreground disabled:opacity-40" onClick={onBeginEdit} disabled={disabled}>
-              Edit
-            </button>
-            {onRegenerate ? (
-              <button className="hover:text-foreground disabled:opacity-40" onClick={onRegenerate} disabled={disabled}>
-                Regenerate
-              </button>
+            {swipe ? (
+              <div className="flex items-center gap-1" data-testid="swipe-controls">
+                <button
+                  aria-label="Previous version"
+                  className="rounded px-1 hover:text-foreground disabled:opacity-40"
+                  onClick={swipe.onPrev}
+                  disabled={disabled || swipe.idx === 0}
+                >
+                  ‹
+                </button>
+                <span className="tabular-nums" data-testid="swipe-counter">
+                  {swipe.idx + 1} / {swipe.count}
+                </span>
+                <button
+                  aria-label="Next version"
+                  className="rounded px-1 hover:text-foreground disabled:opacity-40"
+                  onClick={swipe.onNext}
+                  disabled={disabled}
+                >
+                  ›
+                </button>
+              </div>
             ) : null}
-            {onCycleGreeting ? (
-              <button className="hover:text-foreground disabled:opacity-40" onClick={onCycleGreeting} disabled={disabled}>
-                Try another greeting
+            <div
+              className={cn(
+                "flex gap-2 opacity-0 transition-opacity group-hover:opacity-100",
+                isUser && "flex-row-reverse"
+              )}
+            >
+              <button className="hover:text-foreground disabled:opacity-40" onClick={onBeginEdit} disabled={disabled}>
+                Edit
               </button>
-            ) : null}
-            <button className="hover:text-destructive disabled:opacity-40" onClick={onDeleteFrom} disabled={disabled}>
-              Delete from here
-            </button>
+              {onRegenerate ? (
+                <button className="hover:text-foreground disabled:opacity-40" onClick={onRegenerate} disabled={disabled}>
+                  Regenerate
+                </button>
+              ) : null}
+              <button className="hover:text-destructive disabled:opacity-40" onClick={onDeleteFrom} disabled={disabled}>
+                Delete from here
+              </button>
+            </div>
           </div>
         ) : null}
       </div>

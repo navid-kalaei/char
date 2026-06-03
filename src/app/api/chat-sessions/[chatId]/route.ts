@@ -1,11 +1,14 @@
 import { NextResponse } from "next/server";
 import { requireUserIdApi } from "@/lib/auth/current-user";
 import {
+  addSwipe,
   clearChat,
   deleteChat,
   editMessage,
   readChatById,
   renameChat,
+  selectSwipe,
+  setSwipes,
   truncateMessages,
 } from "@/lib/chats";
 import { archiveChat, restoreChat } from "@/lib/chat-archive";
@@ -45,6 +48,13 @@ interface PatchBody {
   editContent?: string;
   /** Drop every message from this index onward (rewind / delete-from-here). */
   truncateFrom?: number;
+  /** Switch the active swipe of the character message at `index`. */
+  selectSwipe?: { index: number; swipeId: number };
+  /** Append a new swipe to the character message at `index` and activate it. */
+  addSwipe?: { index: number; content: string };
+  /** Replace the full swipe set of the character message at `index` (greeting
+   * hydration for chats that predate seeded greeting swipes). */
+  setSwipes?: { index: number; swipes: string[]; swipeId: number };
 }
 
 export async function PATCH(
@@ -83,6 +93,36 @@ export async function PATCH(
       const chat = await truncateMessages(userId, chatId, body.truncateFrom);
       // Indices shifted; rebuild the vector store from scratch next turn.
       await purgeChat(userId, chatId);
+      return NextResponse.json({ chat });
+    }
+    if (body.selectSwipe || body.addSwipe || body.setSwipes) {
+      const index =
+        body.selectSwipe?.index ?? body.addSwipe?.index ?? body.setSwipes?.index;
+      if (typeof index !== "number") {
+        return NextResponse.json({ error: "Swipe index required" }, { status: 400 });
+      }
+      // Only the active swipe may live in the vector store. The swiped message
+      // is almost always inside the protect window (never embedded) — but if
+      // its old text WAS embedded, drop the collection so the stale version
+      // can't resurface; the mutation resets vectorIndexedThrough to rebuild.
+      const before = await readChatById(userId, chatId);
+      const needsPurge = !!before && index < before.vectorIndexedThrough;
+      let chat;
+      if (body.addSwipe) {
+        if (typeof body.addSwipe.content !== "string" || !body.addSwipe.content.trim()) {
+          return NextResponse.json({ error: "Swipe content required" }, { status: 400 });
+        }
+        chat = await addSwipe(userId, chatId, index, body.addSwipe.content);
+      } else if (body.selectSwipe) {
+        chat = await selectSwipe(userId, chatId, index, body.selectSwipe.swipeId);
+      } else {
+        const { swipes, swipeId } = body.setSwipes!;
+        if (!Array.isArray(swipes) || typeof swipeId !== "number") {
+          return NextResponse.json({ error: "swipes + swipeId required" }, { status: 400 });
+        }
+        chat = await setSwipes(userId, chatId, index, swipes, swipeId);
+      }
+      if (needsPurge) await purgeChat(userId, chatId);
       return NextResponse.json({ chat });
     }
     if (typeof body.editIndex === "number" && typeof body.editContent === "string") {

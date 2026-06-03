@@ -55,6 +55,7 @@ export async function POST(
       const character = await getCharacter(userId, characterId);
       const chat = await startNewChat(userId, characterId, {
         seedFirstMessage: character?.firstMessage ?? null,
+        seedGreetings: character?.alternateGreetings ?? [],
       });
       return NextResponse.json({ chat }, { status: 201 });
     }
@@ -65,6 +66,7 @@ export async function POST(
     const character = await getCharacter(userId, characterId);
     const chat = await getOrCreateActiveChat(userId, characterId, {
       seedFirstMessage: character?.firstMessage ?? null,
+      seedGreetings: character?.alternateGreetings ?? [],
     });
     return NextResponse.json({ chat });
   } catch (err) {

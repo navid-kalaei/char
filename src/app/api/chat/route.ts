@@ -6,6 +6,7 @@ import { getActivePersona } from "@/lib/personas";
 import { readSettings } from "@/lib/settings";
 import { lorebookByRef, lorebooksForCharacter } from "@/lib/lorebooks";
 import {
+  addSwipe,
   appendMessage,
   getOrCreateActiveChat,
   readChatById,
@@ -42,6 +43,11 @@ interface ChatRequest {
    * to "regenerate" — reuse the existing history without appending. */
   message?: string;
   userName?: string;
+  /** ST-style swipe: regenerate the LAST character reply as a new alternative.
+   * The prompt is composed without that reply, and the generated text is
+   * appended to its swipes (activating it) instead of replacing it or adding a
+   * new turn. Mutually exclusive with `message`. */
+  swipe?: boolean;
   /** Set true to return the composed prompt and skip the model call. */
   dryRun?: boolean;
 }
@@ -76,6 +82,7 @@ export async function POST(req: Request) {
   }
 
   const { characterId, chatId, message, dryRun } = body;
+  const swipe = body.swipe === true;
   if (!characterId) {
     return NextResponse.json({ error: "characterId required" }, { status: 400 });
   }
@@ -130,6 +137,12 @@ export async function POST(req: Request) {
   // Append the new user turn before composing — so it's part of the history.
   // Dry-run requests don't mutate the persisted chat — they only preview.
   if (message && message.trim()) {
+    if (swipe) {
+      return NextResponse.json(
+        { error: "swipe cannot include a new message" },
+        { status: 400 }
+      );
+    }
     if (dryRun) {
       chat.messages.push({ role: "user", content: message.trim(), at: Date.now() });
     } else {
@@ -140,15 +153,32 @@ export async function POST(req: Request) {
     }
   }
 
+  // Swipe mode regenerates the LAST character reply as a new alternative: the
+  // prompt must be composed as if that reply hadn't been written yet, so every
+  // downstream consumer (summariser, vector memory, composer) works off the
+  // history WITHOUT it. The reply being swiped keeps its place in the file —
+  // the generated text lands as a new swipe on it, never as a new turn.
+  const swipeIndex = chat.messages.length - 1;
+  if (swipe) {
+    const last = chat.messages[swipeIndex];
+    if (!last || last.role !== "character") {
+      return NextResponse.json(
+        { error: "Nothing to swipe — the last message is not a character reply" },
+        { status: 400 }
+      );
+    }
+  }
+  const history = swipe ? chat.messages.slice(0, swipeIndex) : chat.messages;
+
   // === Summarise older messages if we've grown past the threshold. =========
   if (
     !dryRun &&
     settings.summaryEnabled &&
-    chat.messages.length - chat.summarisedThrough > settings.summaryThreshold
+    history.length - chat.summarisedThrough > settings.summaryThreshold
   ) {
-    const total = chat.messages.length;
+    const total = history.length;
     const keepFrom = Math.max(chat.summarisedThrough, total - settings.summaryKeepRecent);
-    const slice = chat.messages.slice(chat.summarisedThrough, keepFrom);
+    const slice = history.slice(chat.summarisedThrough, keepFrom);
     if (slice.length > 0) {
       try {
         const newSummary = await summariseSlice({
@@ -179,14 +209,14 @@ export async function POST(req: Request) {
       source: settings.vectorMemorySource,
       model: settings.vectorMemoryModel || undefined,
     };
-    const total = chat.messages.length;
+    const total = history.length;
     // Keep the most-recent turns out of the store until they age past the
     // protect window — they're always in context verbatim, so embedding them
     // now would just waste work and pollute recall with near-duplicates.
     const indexTarget = Math.max(0, total - settings.vectorProtectRecent);
     const userLabel = (persona?.name ?? body.userName ?? "User").trim() || "User";
     if (!dryRun && indexTarget > chat.vectorIndexedThrough) {
-      const toIndex: MemoryItem[] = chat.messages
+      const toIndex: MemoryItem[] = history
         .slice(chat.vectorIndexedThrough, indexTarget)
         .map((m, i) => ({
           index: chat.vectorIndexedThrough + i,
@@ -204,11 +234,11 @@ export async function POST(req: Request) {
       // line like "what about that?"). Query B = the latest user message alone
       // (guarantees a topic pivot back to an earlier thread is surfaced even
       // when the recent turns are off-topic). RRF merges them by rank.
-      const contextQuery = chat.messages
+      const contextQuery = history
         .slice(-settings.vectorQueryMessageCount)
         .map((m) => m.content)
         .join("\n");
-      const lastUser = [...chat.messages].reverse().find((m) => m.role === "user");
+      const lastUser = [...history].reverse().find((m) => m.role === "user");
       const queries = [contextQuery];
       if (lastUser?.content.trim() && lastUser.content !== contextQuery) {
         queries.push(lastUser.content);
@@ -231,7 +261,7 @@ export async function POST(req: Request) {
     persona,
     settings,
     lorebooks,
-    history: chat.messages,
+    history,
     summary: chat.summary,
     summarisedThrough: chat.summarisedThrough,
     maxContextTokens: settings.maxContextTokens,
@@ -385,10 +415,15 @@ export async function POST(req: Request) {
         // throws here — doing it before the append would skip the append and
         // silently drop the reply (the exact "messages not stored" bug).
         if (cleaned) {
-          await appendMessage(userId, chatIdForPersist, {
-            role: "character",
-            content: cleaned,
-          } as Omit<ChatMessage, "at">).catch((err) => {
+          // Swipe mode: the new text joins the existing reply's alternatives
+          // (and becomes active) instead of appending a new turn.
+          const persist = swipe
+            ? addSwipe(userId, chatIdForPersist, swipeIndex, cleaned)
+            : appendMessage(userId, chatIdForPersist, {
+                role: "character",
+                content: cleaned,
+              } as Omit<ChatMessage, "at">);
+          await persist.catch((err) => {
             console.warn("Failed to persist assistant turn:", err);
           });
           // Hand the client the canonical cleaned text so what stays on screen
