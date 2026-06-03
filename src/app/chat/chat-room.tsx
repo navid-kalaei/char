@@ -125,6 +125,9 @@ export async function ChatRoom({ characterId, requestedChatId }: ChatRoomProps) 
       enabledEntryCount: b.entries.filter((e) => e.enabled).length,
     })),
     authorsNote: tmpl(settings.authorsNote),
+    chatId: chat.id,
+    // Raw (untemplated) so editing round-trips {{char}}/{{user}} intact.
+    chatAuthorsNote: chat.authorsNote,
   };
 
   return (

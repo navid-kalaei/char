@@ -131,7 +131,7 @@ export function SettingsForm({ initial, isAdmin }: { initial: AppSettings; isAdm
 
       <Section
         title="Author's note"
-        description="Extra steering inserted at a configurable depth, just like SillyTavern."
+        description="Default steering note, inserted at a configurable depth like SillyTavern. Each chat can override it from its character profile panel; this text applies to chats that haven't set their own."
       >
         <Textarea
           value={form.authorsNote}

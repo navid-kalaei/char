@@ -147,6 +147,13 @@ export async function POST(req: Request) {
     );
   }
 
+  // Per-chat author's note wins over the settings default (ST parity: the note
+  // travels with the chat; settings only provide the fallback). Position/depth/
+  // role still come from settings either way.
+  if (chat.authorsNote.trim()) {
+    settings.authorsNote = chat.authorsNote;
+  }
+
   // Append the new user turn before composing — so it's part of the history.
   // Dry-run requests don't mutate the persisted chat — they only preview.
   if (message && message.trim()) {

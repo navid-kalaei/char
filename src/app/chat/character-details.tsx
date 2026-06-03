@@ -34,8 +34,12 @@ export interface CharacterDetailsData {
   characterNote: { prompt: string; depth: number; role: string } | null;
   /** Lorebooks actually active for this character (linked or global). */
   lorebooks: LorebookSummary[];
-  /** Global author's note from app settings ("" when unset). */
+  /** Default author's note from app settings, rendered ("" when unset). */
   authorsNote: string;
+  /** The chat this panel is open for — target of the per-chat note PATCH. */
+  chatId: string;
+  /** This chat's own author's note, raw ("" = unset, settings default applies). */
+  chatAuthorsNote: string;
 }
 
 /**
@@ -222,27 +226,11 @@ export function CharacterDetails({ details }: { details: CharacterDetailsData })
                     )}
                   </section>
 
-                  <section>
-                    <SectionTitle>Author&apos;s note</SectionTitle>
-                    {d.authorsNote ? (
-                      <p className="mt-1.5 whitespace-pre-wrap text-sm leading-relaxed">
-                        {d.authorsNote}
-                      </p>
-                    ) : (
-                      <p className="mt-1.5 text-sm text-muted-foreground">
-                        Not set.
-                      </p>
-                    )}
-                    <p className="mt-1 text-xs text-muted-foreground">
-                      Applies to all chats ·{" "}
-                      <Link
-                        href="/settings"
-                        className="underline hover:text-foreground"
-                      >
-                        edit in settings
-                      </Link>
-                    </p>
-                  </section>
+                  <AuthorsNoteEditor
+                    chatId={d.chatId}
+                    initial={d.chatAuthorsNote}
+                    defaultNote={d.authorsNote}
+                  />
                 </div>
               </div>
             </div>,
@@ -250,6 +238,86 @@ export function CharacterDetails({ details }: { details: CharacterDetailsData })
           )
         : null}
     </>
+  );
+}
+
+/**
+ * Per-chat author's note editor (ST parity: the note travels with the chat).
+ * An empty note falls back to the user's default from /settings — shown here
+ * so it's obvious what will actually be injected.
+ */
+function AuthorsNoteEditor({
+  chatId,
+  initial,
+  defaultNote,
+}: {
+  chatId: string;
+  initial: string;
+  defaultNote: string;
+}) {
+  const [note, setNote] = React.useState(initial);
+  const [savedNote, setSavedNote] = React.useState(initial);
+  const [busy, setBusy] = React.useState(false);
+  const [error, setError] = React.useState<string | null>(null);
+
+  const dirty = note.trim() !== savedNote.trim();
+
+  async function save() {
+    setBusy(true);
+    setError(null);
+    try {
+      const res = await fetch(`/api/chat-sessions/${encodeURIComponent(chatId)}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ authorsNote: note }),
+      });
+      if (!res.ok) {
+        const data = (await res.json().catch(() => ({}))) as { error?: string };
+        throw new Error(data.error ?? `Save failed (${res.status})`);
+      }
+      setSavedNote(note.trim());
+      setNote(note.trim());
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Network error");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <section>
+      <SectionTitle>Author&apos;s note · this chat</SectionTitle>
+      <textarea
+        value={note}
+        onChange={(e) => setNote(e.target.value)}
+        rows={3}
+        placeholder={
+          defaultNote
+            ? "Empty — using your default note from Settings (shown below)"
+            : "Extra steering for this chat, e.g. “Keep the scene in the tavern.”"
+        }
+        className="mt-1.5 w-full rounded-md border border-input bg-background px-3 py-2 text-sm ring-offset-background placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+      />
+      {!note.trim() && defaultNote ? (
+        <p className="mt-1 whitespace-pre-wrap text-xs text-muted-foreground">
+          Default: {defaultNote}
+        </p>
+      ) : null}
+      {error ? <p className="mt-1 text-xs text-destructive">{error}</p> : null}
+      <div className="mt-1.5 flex items-center justify-between gap-2">
+        <p className="text-xs text-muted-foreground">
+          This chat only · default in{" "}
+          <Link href="/settings" className="underline hover:text-foreground">
+            settings
+          </Link>
+        </p>
+        {dirty ? (
+          <Button type="button" size="sm" onClick={save} disabled={busy}>
+            {busy ? "Saving…" : "Save note"}
+          </Button>
+        ) : null}
+      </div>
+    </section>
   );
 }
 

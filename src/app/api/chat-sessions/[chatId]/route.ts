@@ -9,6 +9,7 @@ import {
   readChatById,
   renameChat,
   selectSwipe,
+  setAuthorsNote,
   setSwipes,
   truncateMessages,
 } from "@/lib/chats";
@@ -42,6 +43,8 @@ export async function GET(
 interface PatchBody {
   title?: string;
   clear?: boolean;
+  /** Per-chat author's note override; "" clears it so the settings default applies. */
+  authorsNote?: string;
   /** Archive (true) or restore (false) the chat — reversible, loob-side only. */
   archived?: boolean;
   /** Replace the text of the message at `editIndex`. */
@@ -133,6 +136,10 @@ export async function PATCH(
     }
     if (typeof body.title === "string") {
       const chat = await renameChat(userId, chatId, body.title);
+      return NextResponse.json({ chat });
+    }
+    if (typeof body.authorsNote === "string") {
+      const chat = await setAuthorsNote(userId, chatId, body.authorsNote);
       return NextResponse.json({ chat });
     }
     return NextResponse.json({ error: "Nothing to update" }, { status: 400 });
