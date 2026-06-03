@@ -162,14 +162,14 @@ export function AppNav({
             <>
               <Link href="/import">
                 <Button variant="outline" size="sm">
-                  <ImportIcon className="mr-1.5 h-4 w-4" />
-                  Import
+                  <ImportIcon className="h-4 w-4 sm:mr-1.5" />
+                  <span className="hidden sm:inline">Import</span>
                 </Button>
               </Link>
               <Link href="/characters/new">
                 <Button size="sm">
-                  <Plus className="mr-1 h-4 w-4" />
-                  Create
+                  <Plus className="h-4 w-4 sm:mr-1" />
+                  <span className="hidden sm:inline">Create</span>
                 </Button>
               </Link>
 
