@@ -92,6 +92,21 @@ function block(label: string, body: string): string {
   return `# ${label}\n${body.trim()}`;
 }
 
+/**
+ * ST's `{{original}}` macro: when a card-level prompt override replaces a
+ * global prompt, `{{original}}` inside the winning text expands to the text it
+ * replaced (first occurrence, case-insensitive — matching ST's substitution).
+ */
+function interpolateOriginal(text: string, original: string): string {
+  return text.replace(/\{\{original\}\}/i, original);
+}
+
+function roleFromNoteRole(role: string): Role {
+  if (role === "user") return "user";
+  if (role === "assistant") return "assistant";
+  return "system";
+}
+
 function roleFromPersonaRole(role: PersonaRole): Role {
   if (role === PERSONA_ROLE.USER) return "user";
   if (role === PERSONA_ROLE.ASSISTANT) return "assistant";
@@ -139,7 +154,19 @@ export function compose(args: ComposeArgs): ComposeResult {
   // === 2. Build the system message — the canonical layered prompt. =========
   const systemParts: Array<{ label?: string; body: string; source: string }> = [];
 
-  if (settings.systemPrompt.trim()) {
+  // Card Main Prompt override (ST parity — script.js ~4630, openai.js ~1490):
+  // when the card carries a `system_prompt` and "prefer card prompts" is on,
+  // it takes the global system prompt's slot; `{{original}}` inside the card
+  // text expands to the global prompt it replaced.
+  const cardSystemPrompt = settings.preferCardPrompts
+    ? character.systemPrompt?.trim() ?? ""
+    : "";
+  if (cardSystemPrompt) {
+    systemParts.push({
+      body: tmpl(interpolateOriginal(cardSystemPrompt, settings.systemPrompt.trim())),
+      source: "character.systemPrompt",
+    });
+  } else if (settings.systemPrompt.trim()) {
     systemParts.push({ body: tmpl(settings.systemPrompt), source: "settings.systemPrompt" });
   }
   if (settings.nsfwEnabled && settings.nsfwPrompt.trim()) {
@@ -316,11 +343,51 @@ export function compose(args: ComposeArgs): ComposeResult {
       source: `lorebook@depth:${e.id}`,
     });
   }
+  // Character's Note (card `depth_prompt`) — ST injects it at its configured
+  // depth/role through the extension-prompt system (script.js ~4414). Like ST,
+  // it is NOT gated by "prefer card prompts": that toggle only covers the main
+  // prompt / PHI overrides.
+  if (character.characterNote?.prompt.trim()) {
+    depthInjections.push({
+      role: roleFromNoteRole(character.characterNote.role),
+      content: tmpl(character.characterNote.prompt),
+      depth: Math.max(0, character.characterNote.depth),
+      source: "character.characterNote@depth",
+    });
+  }
 
-  const jailbreakContent =
+  // Post-history slot — the final end-of-conversation nudge. ST parity
+  // (script.js ~4690, openai.js ~1497): the card's Post-History Instructions
+  // take the jailbreak slot when "prefer card prompts" is on. `{{original}}`
+  // bridges the two texts — a global jailbreak written with `{{original}}`
+  // embeds the card PHI at that spot; otherwise the card PHI wins and its own
+  // `{{original}}` expands to the global jailbreak text (or "" if none). Card
+  // PHI applies even with the global jailbreak disabled — that toggle governs
+  // the global prompt, and cards rely on PHI firing.
+  const globalJailbreak =
     settings.jailbreakEnabled && settings.jailbreakPrompt.trim()
-      ? tmpl(settings.jailbreakPrompt)
+      ? settings.jailbreakPrompt.trim()
       : null;
+  const cardPhi = settings.preferCardPrompts
+    ? character.postHistoryInstructions?.trim() || null
+    : null;
+  let postHistory: { content: string; source: string } | null = null;
+  if (cardPhi && globalJailbreak && /\{\{original\}\}/i.test(globalJailbreak)) {
+    postHistory = {
+      content: tmpl(interpolateOriginal(globalJailbreak, cardPhi)),
+      source: "settings.jailbreakPrompt+character.postHistoryInstructions",
+    };
+  } else if (cardPhi) {
+    postHistory = {
+      content: tmpl(interpolateOriginal(cardPhi, globalJailbreak ?? "")),
+      source: "character.postHistoryInstructions",
+    };
+  } else if (globalJailbreak) {
+    postHistory = {
+      content: tmpl(settings.jailbreakPrompt),
+      source: "settings.jailbreakPrompt",
+    };
+  }
 
   // The character's opening line (first_mes) seeds an empty chat.
   const opener =
@@ -364,7 +431,7 @@ export function compose(args: ComposeArgs): ComposeResult {
     estimateTokens(continuityReminder) +
     memoryReserveTokens +
     (opener ? estimateTokens(opener) : 0) +
-    (jailbreakContent ? estimateTokens(jailbreakContent) : 0) +
+    (postHistory ? estimateTokens(postHistory.content) : 0) +
     depthInjections.reduce((sum, inj) => sum + estimateTokens(inj.content), 0);
 
   const historyBudget =
@@ -444,12 +511,14 @@ export function compose(args: ComposeArgs): ComposeResult {
     source: "composer.continuity",
   });
 
-  // Jailbreak (if any) is the final user-role nudge after everything.
-  if (jailbreakContent) {
+  // Post-history (card PHI and/or jailbreak) is the final user-role nudge
+  // after everything — ST pushes this slot as the last user message too
+  // (script.js ~4696).
+  if (postHistory) {
     annotated.push({
       role: "user",
-      content: jailbreakContent,
-      source: "settings.jailbreakPrompt",
+      content: postHistory.content,
+      source: postHistory.source,
     });
   }
 

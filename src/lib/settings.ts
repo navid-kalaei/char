@@ -64,6 +64,13 @@ export interface AppSettings {
   /** Jailbreak — re-injected at the END of the conversation as a user-role nudge. */
   jailbreakPrompt: string;
   jailbreakEnabled: boolean;
+  /**
+   * Let a character card's own Main Prompt (`system_prompt`) and Post-History
+   * Instructions override the global system prompt / jailbreak — SillyTavern's
+   * `prefer_character_prompt` / `prefer_character_jailbreak` (both default on).
+   * The card's `{{original}}` macro expands to the global text it replaced.
+   */
+  preferCardPrompts: boolean;
   /** Author's note — extra steering. */
   authorsNote: string;
   authorsNotePosition: PersonaPosition;
@@ -123,6 +130,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   nsfwEnabled: false,
   jailbreakPrompt: "",
   jailbreakEnabled: false,
+  preferCardPrompts: true,
   authorsNote: "",
   authorsNotePosition: PERSONA_POSITION.AT_DEPTH,
   authorsNoteDepth: 4,

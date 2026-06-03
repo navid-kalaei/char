@@ -93,6 +93,17 @@ export function SettingsForm({ initial }: { initial: AppSettings }) {
       </Section>
 
       <Section
+        title="Card prompt overrides"
+        description="Let a character card's own Main Prompt and Post-History Instructions override the global system prompt and jailbreak (SillyTavern's “prefer character prompt”). The card's {{original}} macro expands to the global text it replaced."
+      >
+        <Toggle
+          label="Prefer card prompts"
+          checked={form.preferCardPrompts}
+          onChange={(v) => update("preferCardPrompts", v)}
+        />
+      </Section>
+
+      <Section
         title="Author's note"
         description="Extra steering inserted at a configurable depth, just like SillyTavern."
       >

@@ -53,14 +53,29 @@ function check(name, cond, detail = "") {
   }
 }
 
-async function dryRun(chatId, message) {
+async function dryRun(chatId, message, characterId = CHAR) {
   const res = await loobFetch(`/api/chat`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ characterId: CHAR, chatId, message, dryRun: true }),
+    body: JSON.stringify({ characterId, chatId, message, dryRun: true }),
   });
   if (!res.ok) throw new Error(`dryRun ${chatId} -> ${res.status} ${await res.text()}`);
   return res.json();
+}
+
+async function getSettings() {
+  const res = await loobFetch("/api/settings");
+  if (!res.ok) throw new Error(`settings GET -> ${res.status}`);
+  return (await res.json()).settings;
+}
+
+async function putSettings(partial) {
+  const res = await loobFetch("/api/settings", {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(partial),
+  });
+  if (!res.ok) throw new Error(`settings PUT -> ${res.status} ${await res.text()}`);
 }
 
 /** Flatten the composed prompt into one searchable string + a source set. */
@@ -71,11 +86,11 @@ function flatten(r) {
   return { all, sources, block };
 }
 
-function chatFixture(id, { messages, summary = "", summarisedThrough = 0, vectorIndexedThrough = 0 }) {
+function chatFixture(id, { messages, summary = "", summarisedThrough = 0, vectorIndexedThrough = 0, characterId = CHAR }) {
   const now = Date.now();
   return {
     id,
-    characterId: CHAR,
+    characterId,
     title: id,
     messages: messages.map((m, i) => ({ role: m.role, content: m.content, at: now + i })),
     summary,
@@ -389,6 +404,155 @@ async function main() {
           }).catch(() => {});
           if (bookId) await loobFetch(`/api/lorebooks/${bookId}`, { method: "DELETE" }).catch(() => {});
         }
+      }
+    }
+
+    // ===== TEST 6: card prompt fields — PHI, character note, system override
+    // SillyTavern parity: the card's system_prompt replaces the global system
+    // prompt ({{original}} expands to it), post_history_instructions takes the
+    // end-of-conversation jailbreak slot, and depth_prompt (Character's Note)
+    // injects at its configured depth/role. The "prefer card prompts" setting
+    // (default on) gates the system/PHI overrides — not the note.
+    console.log("\nTEST 6 — card prompt fields: PHI, character note, system override");
+    const CARD_CHAR = "CardTester";
+    const CARD_ID = "test-ctx-cardfields";
+    {
+      const orig = await getSettings();
+      const restore = {
+        jailbreakPrompt: orig.jailbreakPrompt,
+        jailbreakEnabled: orig.jailbreakEnabled,
+        preferCardPrompts: orig.preferCardPrompts,
+      };
+      // The global system prompt's macro-free prefix — used to assert the
+      // {{original}} interpolation embedded it (macros get templated later).
+      const globalSysNeedle = orig.systemPrompt.split("{{")[0].trim();
+      try {
+        await putSettings({ preferCardPrompts: true, jailbreakEnabled: false });
+
+        // Fresh card-field character (delete leftovers from a prior run first).
+        await loobFetch(`/api/characters/${CARD_CHAR}`, { method: "DELETE" }).catch(() => {});
+        const form = new FormData();
+        form.set(
+          "payload",
+          JSON.stringify({
+            name: CARD_CHAR,
+            description: "A test card carrying every prompt-override field.",
+            personality: "methodical",
+            scenario: "A bare test chamber.",
+            firstMessage: "*The tester boots up.* Ready.",
+            systemPrompt: "CARD-SYS-OVERRIDE: obey the card. {{original}}",
+            postHistoryInstructions: "CARD-PHI-MARKER: keep the card's voice.",
+            depthPrompt: { prompt: "NOTE-MARKER: speak in riddles.", depth: 2, role: "assistant" },
+          })
+        );
+        const created = await loobFetch(`/api/characters/create`, { method: "POST", body: form });
+        if (!created.ok) throw new Error(`card character create -> ${created.status} ${await created.text()}`);
+        const { characterId } = await created.json();
+        if (characterId !== CARD_CHAR) throw new Error(`expected id "${CARD_CHAR}", got "${characterId}"`);
+
+        await writeChat(
+          chatFixture(CARD_ID, {
+            characterId: CARD_CHAR,
+            messages: [
+              { role: "character", content: "Ready when you are." },
+              { role: "user", content: "Let's begin the calibration." },
+              { role: "character", content: "Calibration step one is done." },
+              { role: "user", content: "Good — proceed to step two." },
+              { role: "character", content: "Step two complete." },
+              { role: "user", content: "What comes next?" },
+            ],
+          })
+        );
+
+        // --- (a)(c)(d): card PHI + note + system override, no global jailbreak.
+        {
+          const r = await dryRun(CARD_ID, undefined, CARD_CHAR);
+          const msgs = r.messages ?? [];
+          const sys = msgs.find((m) => m.source === "system(composed)")?.content ?? "";
+          check("(d) card system_prompt takes the global slot (override leads the system message)",
+            sys.startsWith("CARD-SYS-OVERRIDE"));
+          check("(d) {{original}} expanded to the global system prompt inside the card text",
+            globalSysNeedle.length > 10 && sys.includes(globalSysNeedle) &&
+            sys.indexOf("CARD-SYS-OVERRIDE") < sys.indexOf(globalSysNeedle));
+
+          const noteIdx = msgs.findIndex((m) => m.source === "character.characterNote@depth");
+          const lastHistIdx = msgs.reduce((acc, m, i) => (m.source.startsWith("history") ? i : acc), -1);
+          const histAfterNote = msgs.filter((m, i) => i > noteIdx && m.source.startsWith("history")).length;
+          check("(c) character note injected", noteIdx !== -1);
+          check("(c) note carries its configured role (assistant)", msgs[noteIdx]?.role === "assistant");
+          check("(c) note sits at its configured depth (2 history turns below it)",
+            histAfterNote === 2, `history after note=${histAfterNote}`);
+
+          const phiIdx = msgs.findIndex((m) => m.source === "character.postHistoryInstructions");
+          check("(a) card PHI present in the composed list", phiIdx !== -1);
+          check("(a) PHI is the final message (after history, depth injections, continuity)",
+            phiIdx === msgs.length - 1 && phiIdx > lastHistIdx && phiIdx > noteIdx);
+          check("(a) PHI rides the end slot as a user-role nudge (ST parity)",
+            msgs[phiIdx]?.role === "user" && msgs[phiIdx]?.content.includes("CARD-PHI-MARKER"));
+          check("(a) PHI tokens counted in the budget (estimate covers final list)",
+            r.budget.estimatedTokens > 0 && r.budget.droppedForBudget === 0);
+        }
+
+        // --- (b): a global jailbreak written with {{original}} embeds the card PHI.
+        {
+          await putSettings({ jailbreakEnabled: true, jailbreakPrompt: "JB-WRAP {{original}} JB-TAIL" });
+          const r = await dryRun(CARD_ID, undefined, CARD_CHAR);
+          const last = (r.messages ?? [])[(r.messages ?? []).length - 1] ?? {};
+          check("(b) {{original}} in the global jailbreak replaced by the card PHI",
+            last.content === "JB-WRAP CARD-PHI-MARKER: keep the card's voice. JB-TAIL",
+            `got: ${JSON.stringify(last.content)}`);
+          check("(b) merged slot is annotated as jailbreak+PHI",
+            last.source === "settings.jailbreakPrompt+character.postHistoryInstructions");
+        }
+
+        // --- (f): prefer-card-prompts OFF disables the system/PHI overrides.
+        {
+          await putSettings({ preferCardPrompts: false, jailbreakEnabled: false });
+          const r = await dryRun(CARD_ID, undefined, CARD_CHAR);
+          const { all, sources, block } = flatten(r);
+          const sys = block("system(composed)");
+          check("(f) card system override disabled — global system prompt leads",
+            !sys.includes("CARD-SYS-OVERRIDE") && sys.startsWith(globalSysNeedle.slice(0, 20)));
+          check("(f) card PHI disabled — no PHI marker anywhere",
+            !all.includes("CARD-PHI-MARKER") && !sources.has("character.postHistoryInstructions"));
+          check("(f) character note is NOT gated by the toggle (ST parity)",
+            sources.has("character.characterNote@depth"));
+        }
+      } finally {
+        await putSettings(restore).catch(() => {});
+        await deleteChat(CARD_ID);
+        await loobFetch(`/api/characters/${CARD_CHAR}`, { method: "DELETE" }).catch(() => {});
+      }
+    }
+
+    // ===== TEST 7: regression guard — a card with NO prompt fields ==========
+    // composes identically whether the toggle is on or off, with none of the
+    // new sources present. Proves the new code paths are inert for the
+    // overwhelming majority of cards.
+    console.log("\nTEST 7 — regression guard: no-field card unaffected by the new paths");
+    {
+      const orig = await getSettings();
+      try {
+        await putSettings({ preferCardPrompts: true, jailbreakEnabled: false });
+        const on = await dryRun(REAL_ID);
+        await putSettings({ preferCardPrompts: false });
+        const off = await dryRun(REAL_ID);
+        check("(e) composed messages byte-identical with toggle on vs off",
+          JSON.stringify(on.messages) === JSON.stringify(off.messages));
+        const sources = new Set((on.messages ?? []).map((m) => m.source));
+        check("(e) no card-field sources appear for a card without them",
+          !sources.has("character.systemPrompt") &&
+          !sources.has("character.postHistoryInstructions") &&
+          !sources.has("character.characterNote@depth"));
+        check("(e) global system prompt still leads the system message",
+          (on.messages ?? [])[0]?.content.length > 0 &&
+          (on.messages ?? [])[0]?.source === "system(composed)");
+      } finally {
+        await putSettings({
+          jailbreakPrompt: orig.jailbreakPrompt,
+          jailbreakEnabled: orig.jailbreakEnabled,
+          preferCardPrompts: orig.preferCardPrompts,
+        }).catch(() => {});
       }
     }
 
