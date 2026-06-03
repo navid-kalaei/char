@@ -1,5 +1,5 @@
 import { betterAuth } from "better-auth";
-import { admin } from "better-auth/plugins";
+import { admin, captcha } from "better-auth/plugins";
 import { nextCookies } from "better-auth/next-js";
 import { pgPool } from "./db";
 import { provisionStUserAfterSignup } from "./st-provision";
@@ -25,6 +25,14 @@ const isProd = process.env.NODE_ENV === "production";
 // (and mirror NEXT_PUBLIC_REQUIRE_EMAIL_VERIFICATION=1 for the UI) on any
 // internet-facing instance. Requires email to be configured (RESEND_API_KEY).
 const requireEmailVerification = process.env.REQUIRE_EMAIL_VERIFICATION === "1";
+
+// Cloudflare Turnstile bot protection. Only wired when the secret is present, so
+// local dev (no key) is unchanged. The matching NEXT_PUBLIC_TURNSTILE_SITE_KEY
+// drives the browser widget; both must be set together. When enabled, the
+// captcha plugin verifies the token server-side BEFORE the handler runs, so a
+// bot can't bypass it by POSTing the API directly. By default it guards exactly
+// the abused endpoints: /sign-up/email, /sign-in/email, /request-password-reset.
+const turnstileSecret = process.env.TURNSTILE_SECRET_KEY?.trim();
 
 export const auth = betterAuth({
   database: pgPool,
@@ -86,6 +94,17 @@ export const auth = betterAuth({
     storage: "database",
     window: 60,
     max: 20,
+    // The global 20/min is fine for chatty session checks, but far too loose for
+    // the endpoints bots target. Tighten the costly ones to a per-IP hourly cap:
+    // each signup writes a user + provisions an ST account, and each reset
+    // request sends a real (rate-limited, quota-burning) email. These are EXACT
+    // path matches against the path after /api/auth.
+    customRules: {
+      "/sign-up/email": { window: 60 * 60, max: 5 }, // 5 new accounts / IP / hour
+      "/request-password-reset": { window: 60 * 60, max: 5 }, // 5 reset mails / IP / hour
+      "/forget-password": { window: 60 * 60, max: 5 }, // legacy alias of the above
+      "/sign-in/email": { window: 60, max: 10 }, // slow brute-force without hurting real logins
+    },
   },
 
   session: {
@@ -135,6 +154,11 @@ export const auth = betterAuth({
       defaultRole: "user",
       adminRoles: ["admin"],
     }),
+    // Turnstile gate on signup / sign-in / password-reset. Added only when a
+    // secret is configured so unconfigured (local) instances behave as before.
+    ...(turnstileSecret
+      ? [captcha({ provider: "cloudflare-turnstile", secretKey: turnstileSecret })]
+      : []),
     // nextCookies must be LAST so it can flush Set-Cookie from server actions.
     nextCookies(),
   ],

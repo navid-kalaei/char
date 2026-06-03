@@ -18,6 +18,7 @@ import {
   MutedLink,
   SuccessPanel,
 } from "@/components/auth/auth-ui";
+import { Turnstile, captchaEnabled } from "@/components/auth/turnstile";
 
 /**
  * Step 1 of reset: request a link. We deliberately show the SAME neutral
@@ -28,12 +29,24 @@ export default function ForgotPasswordPage() {
   const [email, setEmail] = useState("");
   const [busy, setBusy] = useState(false);
   const [sent, setSent] = useState(false);
+  const [captchaToken, setCaptchaToken] = useState<string | null>(null);
 
   async function onSubmit(e: React.FormEvent) {
     e.preventDefault();
+    // Gate the (email-sending, quota-burning) request behind Turnstile so bots
+    // can't spray reset mail. The neutral success message below is only shown
+    // once a human has actually completed the challenge and we've fired off the
+    // request — so it still can't be used to enumerate accounts.
+    if (captchaEnabled && !captchaToken) return;
     setBusy(true);
     try {
-      await requestPasswordReset({ email, redirectTo: "/reset-password" });
+      await requestPasswordReset({
+        email,
+        redirectTo: "/reset-password",
+        ...(captchaToken
+          ? { fetchOptions: { headers: { "x-captcha-response": captchaToken } } }
+          : {}),
+      });
     } catch {
       // Swallow — never reveal success/failure of the lookup to the client.
     } finally {
@@ -82,7 +95,12 @@ export default function ForgotPasswordPage() {
                 placeholder="you@example.com"
                 autoComplete="email"
               />
-              <Button type="submit" className="w-full" disabled={busy}>
+              <Turnstile onToken={setCaptchaToken} />
+              <Button
+                type="submit"
+                className="w-full"
+                disabled={busy || (captchaEnabled && !captchaToken)}
+              >
                 {busy ? <ButtonSpinner label="Sending…" /> : "Send reset link"}
               </Button>
               <p className="text-center text-sm text-muted-foreground">

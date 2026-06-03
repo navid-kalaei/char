@@ -21,6 +21,7 @@ import {
   MutedLink,
   PasswordField,
 } from "@/components/auth/auth-ui";
+import { Turnstile, captchaEnabled } from "@/components/auth/turnstile";
 
 // Mirror of the server REQUIRE_EMAIL_VERIFICATION flag, exposed to the browser
 // so the form can show the "confirm your email" flow. Both default off.
@@ -48,6 +49,15 @@ export function AuthForm({
   // unverified login attempt) so we can show the "check your inbox" panel.
   const [needsVerify, setNeedsVerify] = useState(false);
   const [resent, setResent] = useState(false);
+  // Turnstile token (null until solved). `captchaKey` remounts the widget to
+  // mint a fresh token after a failed attempt — Turnstile tokens are single-use.
+  const [captchaToken, setCaptchaToken] = useState<string | null>(null);
+  const [captchaKey, setCaptchaKey] = useState(0);
+
+  function resetCaptcha() {
+    setCaptchaToken(null);
+    setCaptchaKey((k) => k + 1);
+  }
 
   async function resendVerification() {
     setBusy(true);
@@ -65,6 +75,17 @@ export function AuthForm({
   async function onSubmit(e: React.FormEvent) {
     e.preventDefault();
     setError(null);
+
+    if (captchaEnabled && !captchaToken) {
+      setError("Please complete the verification below.");
+      return;
+    }
+    // Sent as the header the server-side captcha plugin checks. Empty when
+    // captcha is disabled, which the server simply ignores.
+    const fetchOptions = captchaToken
+      ? { headers: { "x-captcha-response": captchaToken } }
+      : undefined;
+
     setBusy(true);
     try {
       const res = isSignup
@@ -73,10 +94,13 @@ export function AuthForm({
             password,
             name: name.trim() || email,
             callbackURL: "/login",
+            fetchOptions,
           })
-        : await signIn.email({ email, password, callbackURL: "/login" });
+        : await signIn.email({ email, password, callbackURL: "/login", fetchOptions });
 
       if (res.error) {
+        // The just-used token is now spent — get a fresh one for the retry.
+        resetCaptcha();
         // Unverified login: Better Auth has already re-sent a fresh link.
         if (res.error.code === "EMAIL_NOT_VERIFIED") {
           setNeedsVerify(true);
@@ -97,6 +121,7 @@ export function AuthForm({
       router.push(next);
       router.refresh();
     } catch {
+      resetCaptcha();
       setError("Could not reach the server. Is it running?");
     } finally {
       setBusy(false);
@@ -201,9 +226,15 @@ export function AuthForm({
                   }
                 />
 
+                <Turnstile key={captchaKey} onToken={setCaptchaToken} />
+
                 {error && <ErrorBanner>{error}</ErrorBanner>}
 
-                <Button type="submit" className="w-full" disabled={busy}>
+                <Button
+                  type="submit"
+                  className="w-full"
+                  disabled={busy || (captchaEnabled && !captchaToken)}
+                >
                   {busy ? (
                     <ButtonSpinner label={isSignup ? "Creating account…" : "Signing in…"} />
                   ) : isSignup ? (
