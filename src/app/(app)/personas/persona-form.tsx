@@ -266,7 +266,7 @@ export function PersonaForm({ persona, isDefault }: PersonaFormProps) {
             <Input
               value={form.lorebook}
               onChange={(e) => update("lorebook", e.target.value)}
-              placeholder="Optional lorebook reference (stored, not yet injected)"
+              placeholder="Optional — this book's entries join the prompt while this persona is active"
             />
           </Field>
         </div>

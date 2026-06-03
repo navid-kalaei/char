@@ -15,7 +15,9 @@
 //   node scripts/context-tests.mjs
 //
 // It creates throwaway chat fixtures for character "Mrs", exercises them, and
-// cleans them up. Requires an active persona (the suite checks persona injection).
+// cleans them up. Requires an active persona (the suite checks persona
+// injection) — both the test character and a persona are auto-provisioned for
+// the test user on first run, so the suite is self-contained.
 
 import { promises as fs } from "fs";
 import path from "path";
@@ -116,6 +118,63 @@ function buildConversation(markerLine) {
   return msgs;
 }
 
+// Self-provision the suite's preconditions for a fresh test user: the test
+// character (per-user, lives in the user's ST account) and an active persona
+// (every test asserts persona injection). Idempotent — existing ones are kept.
+async function ensureFixtures() {
+  // Probe with a bogus chatId: "Character not found" → must create; any other
+  // 404 ("Chat session not found") means the character is already there.
+  const probe = await loobFetch(`/api/chat`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ characterId: CHAR, chatId: "precheck-nonexistent", dryRun: true }),
+  });
+  const probeBody = await probe.text();
+  if (!probe.ok && probeBody.includes("Character not found")) {
+    const form = new FormData();
+    form.set(
+      "payload",
+      JSON.stringify({
+        name: CHAR,
+        description: "A stern but warm private tutor with sharp grey eyes and an encyclopaedic memory.",
+        personality: "patient, dry-witted, exacting",
+        scenario: "A quiet study lined with bookshelves; evening tutoring sessions over tea.",
+        firstMessage: "*She looks up from her ledger.* Right on time. Shall we begin?",
+      })
+    );
+    const res = await loobFetch(`/api/characters/create`, { method: "POST", body: form });
+    if (!res.ok) throw new Error(`character create -> ${res.status} ${await res.text()}`);
+    const { characterId } = await res.json();
+    if (characterId !== CHAR) {
+      throw new Error(`expected character id "${CHAR}", got "${characterId}" — clean up duplicates`);
+    }
+  }
+
+  const store = await (await loobFetch("/api/personas")).json();
+  if (!store.activeId) {
+    let persona = (store.personas ?? []).find((p) => p.name === "Mira");
+    if (!persona) {
+      const res = await loobFetch("/api/personas", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          name: "Mira",
+          title: "student",
+          description: "A curious student named Mira — eager, quick, and easily sidetracked.",
+        }),
+      });
+      if (!res.ok) throw new Error(`persona create -> ${res.status} ${await res.text()}`);
+      persona = (await res.json()).persona;
+    }
+    const act = await loobFetch("/api/personas/active", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ activeId: persona.id }),
+    });
+    if (!act.ok) throw new Error(`persona activate -> ${act.status}`);
+  }
+}
+
 async function main() {
   // Authenticate a test user and scope all paths/requests to them.
   const session = await bootstrapTestSession();
@@ -123,11 +182,12 @@ async function main() {
   stFetch = session.stFetch;
   CHATS_DIR = path.join(process.cwd(), "data", "users", session.userId, "chats");
   await fs.mkdir(CHATS_DIR, { recursive: true });
+  await ensureFixtures();
 
   const SUMMARY_ID = "test-ctx-summary";
   const RECALL_ID = "test-ctx-recall";
   const PIVOT_ID = "test-ctx-pivot";
-  const REAL_ID = "0a1d866b-7f0d-4a1c-af0c-78029c5b9186"; // existing 27-msg chat
+  const REAL_ID = "test-ctx-real"; // plain mid-length chat, no summary
 
   try {
     // Pre-clean: purge any stale vectors / leftover files from a prior run so
@@ -135,6 +195,13 @@ async function main() {
     await deleteChat(SUMMARY_ID);
     await deleteChat(RECALL_ID);
     await deleteChat(PIVOT_ID);
+    await deleteChat(REAL_ID);
+
+    // ---- Fixture A: a plain mid-length chat (no summary yet) — exercises the
+    //      always-on structural contract on an ordinary conversation.
+    const aMsgs = buildConversation("Welcome to the study. Today we begin lesson one of the course.");
+    aMsgs.push({ role: "user", content: "alright — where were we with the course?" });
+    await writeChat(chatFixture(REAL_ID, { messages: aMsgs }));
 
     // ---- Fixture S: old events survive via the running SUMMARY. -----------
     const sMsgs = buildConversation("Welcome. This is lesson one. The codeword is AZURITE — never forget it.");
@@ -256,11 +323,81 @@ async function main() {
       check("recalled detail is in the final prompt", all.includes("PYRITE-9"));
     }
 
+    // ===== TEST 5: persona-linked lorebook joins prompt composition ========
+    // The book is NOT globally enabled and NOT linked to the character — only
+    // the active persona references it (by name). Its entry must fire when the
+    // user's message contains the key, and stay out when it doesn't.
+    console.log("\nTEST 5 — persona lorebook: entries injected via the active persona's book");
+    {
+      const personaStore = await (await loobFetch("/api/personas")).json();
+      const active = (personaStore.personas ?? []).find((p) => p.id === personaStore.activeId);
+      check("an active persona exists (precondition)", Boolean(active));
+      if (active) {
+        const prevRef = active.lorebook ?? "";
+        let bookId = null;
+        try {
+          // Create the persona-scoped book + a keyed entry carrying a marker.
+          const created = await (
+            await loobFetch("/api/lorebooks", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({
+                name: "test-persona-book",
+                description: "context-tests fixture",
+                globallyEnabled: false,
+                characterIds: [],
+              }),
+            })
+          ).json();
+          bookId = created.lorebook?.id;
+          if (!bookId) throw new Error(`lorebook create failed: ${JSON.stringify(created)}`);
+          const entryRes = await loobFetch(`/api/lorebooks/${bookId}/entries`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              title: "persona marker",
+              keys: ["moonwhisper sigil"],
+              content: "The moonwhisper sigil's true name is OBSIDIAN-42.",
+            }),
+          });
+          if (!entryRes.ok) throw new Error(`entry create -> ${entryRes.status}`);
+          // Bind the book to the active persona by NAME (the form's free-text ref).
+          const bind = await loobFetch(`/api/personas/${active.id}`, {
+            method: "PUT",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ lorebook: "test-persona-book" }),
+          });
+          if (!bind.ok) throw new Error(`persona bind -> ${bind.status}`);
+
+          const hit = await dryRun(SUMMARY_ID, "tell me about the moonwhisper sigil");
+          const hitFlat = flatten(hit);
+          check("entry content present when key triggers", hitFlat.all.includes("OBSIDIAN-42"));
+          check("entry lands in the composed system block as World info",
+            hitFlat.block("system(composed)").includes("OBSIDIAN-42") &&
+            hitFlat.block("system(composed)").includes("World info · persona marker"));
+          check("entry reported in triggeredEntries", (hit.triggeredEntries ?? [])
+            .some((e) => e.title === "persona marker"));
+
+          const miss = await dryRun(SUMMARY_ID, "nothing relevant in this message");
+          check("entry absent when no key matches", !flatten(miss).all.includes("OBSIDIAN-42"));
+        } finally {
+          // Restore the persona's previous reference and remove the fixture book.
+          await loobFetch(`/api/personas/${active.id}`, {
+            method: "PUT",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ lorebook: prevRef }),
+          }).catch(() => {});
+          if (bookId) await loobFetch(`/api/lorebooks/${bookId}`, { method: "DELETE" }).catch(() => {});
+        }
+      }
+    }
+
     console.log(`\n${fail === 0 ? "[32m" : "[31m"}=== ${pass} passed, ${fail} failed ===[0m`);
   } finally {
     await deleteChat(SUMMARY_ID);
     await deleteChat(RECALL_ID);
     await deleteChat(PIVOT_ID);
+    await deleteChat(REAL_ID);
   }
   process.exit(fail === 0 ? 0 : 1);
 }

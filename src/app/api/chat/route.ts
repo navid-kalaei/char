@@ -4,7 +4,7 @@ import { stForCurrentUser } from "@/lib/auth/st-provision";
 import { getCharacter } from "@/lib/characters";
 import { getActivePersona } from "@/lib/personas";
 import { readSettings } from "@/lib/settings";
-import { lorebooksForCharacter } from "@/lib/lorebooks";
+import { lorebookByRef, lorebooksForCharacter } from "@/lib/lorebooks";
 import {
   appendMessage,
   getOrCreateActiveChat,
@@ -92,7 +92,7 @@ export async function POST(req: Request) {
     );
   }
 
-  const [character, persona, settings, lorebooks] = await Promise.all([
+  const [character, persona, settings, characterBooks] = await Promise.all([
     getCharacter(userId, characterId),
     getActivePersona(userId),
     readSettings(userId),
@@ -102,6 +102,16 @@ export async function POST(req: Request) {
   if (!character) {
     return NextResponse.json({ error: "Character not found" }, { status: 404 });
   }
+
+  // The active persona may reference a lorebook by name or id (ST's
+  // persona→world binding). Merge it into the scan set — entries still go
+  // through the same keyword matching and WI token budget as every other book —
+  // unless character linkage / global-enable already pulled it in.
+  const personaBook = await lorebookByRef(userId, persona?.lorebook);
+  const lorebooks =
+    personaBook && !characterBooks.some((b) => b.id === personaBook.id)
+      ? [...characterBooks, personaBook]
+      : characterBooks;
 
   // Resolve the chat session: explicit chatId wins, otherwise active chat.
   let chat = chatId

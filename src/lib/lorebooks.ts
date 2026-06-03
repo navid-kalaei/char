@@ -229,6 +229,27 @@ export async function lorebooksForCharacter(
   );
 }
 
+/**
+ * Resolves a persona's lorebook reference. The persona form stores a free-text
+ * "name or filename" (mirroring ST's persona→world binding), so match by exact
+ * id, then by name — case-insensitively, with a trailing `.json` tolerated.
+ * Returns null when the reference is unset or doesn't resolve.
+ */
+export async function lorebookByRef(
+  userId: string,
+  ref: string | null | undefined
+): Promise<Lorebook | null> {
+  const wanted = ref?.trim();
+  if (!wanted) return null;
+  const { lorebooks } = await readStore(userId);
+  const name = wanted.toLowerCase().replace(/\.json$/, "");
+  return (
+    lorebooks.find((b) => b.id === wanted) ??
+    lorebooks.find((b) => b.name.trim().toLowerCase() === name) ??
+    null
+  );
+}
+
 function escapeRegex(s: string): string {
   return s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
