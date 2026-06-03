@@ -15,7 +15,12 @@ import {
 } from "@/lib/persona-types";
 import type { AppSettings } from "@/lib/settings";
 
-export function SettingsForm({ initial }: { initial: AppSettings }) {
+/**
+ * isAdmin gates the instance-wide knobs (operator prompts, model/engine
+ * overrides, context budget): regular users never see them, and the server
+ * drops those keys from their saves regardless — see /api/settings.
+ */
+export function SettingsForm({ initial, isAdmin }: { initial: AppSettings; isAdmin: boolean }) {
   const router = useRouter();
   const [form, setForm] = useState<AppSettings>(initial);
   const [busy, setBusy] = useState(false);
@@ -53,55 +58,76 @@ export function SettingsForm({ initial }: { initial: AppSettings }) {
 
   return (
     <div className="space-y-8">
-      <Section title="System prompt" description="The very first message the model sees. Sets the rules of the roleplay.">
-        <Textarea
-          value={form.systemPrompt}
-          onChange={(e) => update("systemPrompt", e.target.value)}
-          rows={8}
-        />
-      </Section>
+      {isAdmin ? (
+        <Section
+          title="System prompt"
+          description="The very first message the model sees. Sets the rules of the roleplay."
+          admin
+        >
+          <Textarea
+            value={form.systemPrompt}
+            onChange={(e) => update("systemPrompt", e.target.value)}
+            rows={8}
+          />
+        </Section>
+      ) : null}
 
-      <Section title="NSFW prompt" description="Appended to the system prompt when enabled.">
+      <Section
+        title="NSFW prompt"
+        description={
+          isAdmin
+            ? "Appended to the system prompt when a user enables it. The text is instance-wide; enabling it is each user's own choice."
+            : "Appended to the system prompt when enabled."
+        }
+        admin={isAdmin}
+      >
         <Toggle
           label="Enable NSFW addendum"
           checked={form.nsfwEnabled}
           onChange={(v) => update("nsfwEnabled", v)}
         />
-        <Textarea
-          value={form.nsfwPrompt}
-          onChange={(e) => update("nsfwPrompt", e.target.value)}
-          rows={4}
-          disabled={!form.nsfwEnabled}
-        />
+        {isAdmin ? (
+          <Textarea
+            value={form.nsfwPrompt}
+            onChange={(e) => update("nsfwPrompt", e.target.value)}
+            rows={4}
+          />
+        ) : null}
       </Section>
 
-      <Section
-        title="Jailbreak"
-        description="Re-injected at the END of the conversation (as a user-role nudge) to keep the model on-rails."
-      >
-        <Toggle
-          label="Enable jailbreak"
-          checked={form.jailbreakEnabled}
-          onChange={(v) => update("jailbreakEnabled", v)}
-        />
-        <Textarea
-          value={form.jailbreakPrompt}
-          onChange={(e) => update("jailbreakPrompt", e.target.value)}
-          rows={4}
-          disabled={!form.jailbreakEnabled}
-        />
-      </Section>
+      {isAdmin ? (
+        <Section
+          title="Jailbreak"
+          description="Re-injected at the END of the conversation (as a user-role nudge) to keep the model on-rails."
+          admin
+        >
+          <Toggle
+            label="Enable jailbreak"
+            checked={form.jailbreakEnabled}
+            onChange={(v) => update("jailbreakEnabled", v)}
+          />
+          <Textarea
+            value={form.jailbreakPrompt}
+            onChange={(e) => update("jailbreakPrompt", e.target.value)}
+            rows={4}
+            disabled={!form.jailbreakEnabled}
+          />
+        </Section>
+      ) : null}
 
-      <Section
-        title="Card prompt overrides"
-        description="Let a character card's own Main Prompt and Post-History Instructions override the global system prompt and jailbreak (SillyTavern's “prefer character prompt”). The card's {{original}} macro expands to the global text it replaced."
-      >
-        <Toggle
-          label="Prefer card prompts"
-          checked={form.preferCardPrompts}
-          onChange={(v) => update("preferCardPrompts", v)}
-        />
-      </Section>
+      {isAdmin ? (
+        <Section
+          title="Card prompt overrides"
+          description="Let a character card's own Main Prompt and Post-History Instructions override the global system prompt and jailbreak (SillyTavern's “prefer character prompt”). The card's {{original}} macro expands to the global text it replaced."
+          admin
+        >
+          <Toggle
+            label="Prefer card prompts"
+            checked={form.preferCardPrompts}
+            onChange={(v) => update("preferCardPrompts", v)}
+          />
+        </Section>
+      ) : null}
 
       <Section
         title="Author's note"
@@ -218,14 +244,16 @@ export function SettingsForm({ initial }: { initial: AppSettings }) {
             disabled={!form.summaryEnabled}
           />
         </Field>
-        <Field label="Summary model override (optional)">
-          <Input
-            value={form.summaryModel}
-            onChange={(e) => update("summaryModel", e.target.value)}
-            placeholder="Leave blank to use the chat model"
-            disabled={!form.summaryEnabled}
-          />
-        </Field>
+        {isAdmin ? (
+          <Field label="Summary model override (optional · applies to all users)">
+            <Input
+              value={form.summaryModel}
+              onChange={(e) => update("summaryModel", e.target.value)}
+              placeholder="Leave blank to use the chat model"
+              disabled={!form.summaryEnabled}
+            />
+          </Field>
+        ) : null}
         <div className="rounded-lg border bg-background/50 p-4 space-y-3">
           <Toggle
             label="Semantic memory (recall relevant earlier messages)"
@@ -236,8 +264,8 @@ export function SettingsForm({ initial }: { initial: AppSettings }) {
             Embeds older turns and pulls the most relevant ones back into context
             each reply — so the character can remember a detail from far earlier
             even after it scrolled out of the window. Uses the SillyTavern
-            server&apos;s embedding endpoint ({form.vectorMemorySource} = local,
-            no API key).
+            server&apos;s embedding endpoint ({form.vectorMemorySource || "transformers"}{" "}
+            = local, no API key).
           </span>
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <Field label="Memories recalled per reply">
@@ -279,39 +307,43 @@ export function SettingsForm({ initial }: { initial: AppSettings }) {
               />
             </Field>
           </div>
-          <Field label="Embedding source / model override (advanced)">
-            <div className="grid grid-cols-2 gap-2">
-              <Input
-                value={form.vectorMemorySource}
-                onChange={(e) => update("vectorMemorySource", e.target.value)}
-                placeholder="transformers"
-                disabled={!form.vectorMemoryEnabled}
-              />
-              <Input
-                value={form.vectorMemoryModel}
-                onChange={(e) => update("vectorMemoryModel", e.target.value)}
-                placeholder="(source default)"
-                disabled={!form.vectorMemoryEnabled}
-              />
-            </div>
-          </Field>
+          {isAdmin ? (
+            <Field label="Embedding source / model override (advanced · applies to all users)">
+              <div className="grid grid-cols-2 gap-2">
+                <Input
+                  value={form.vectorMemorySource}
+                  onChange={(e) => update("vectorMemorySource", e.target.value)}
+                  placeholder="transformers"
+                  disabled={!form.vectorMemoryEnabled}
+                />
+                <Input
+                  value={form.vectorMemoryModel}
+                  onChange={(e) => update("vectorMemoryModel", e.target.value)}
+                  placeholder="(source default)"
+                  disabled={!form.vectorMemoryEnabled}
+                />
+              </div>
+            </Field>
+          ) : null}
         </div>
 
-        <Field label="Context budget (tokens)">
-          <Input
-            type="number"
-            min={1024}
-            step={512}
-            value={form.maxContextTokens}
-            onChange={(e) => update("maxContextTokens", Number(e.target.value))}
-          />
-          <span className="text-xs text-muted-foreground">
-            Hard ceiling for the assembled prompt (system + summary + history).
-            Keeps the request inside the model&apos;s real context window so the
-            persona and &ldquo;story so far&rdquo; are never dropped. Set at or
-            below your model&apos;s context size.
-          </span>
-        </Field>
+        {isAdmin ? (
+          <Field label="Context budget (tokens · applies to all users)">
+            <Input
+              type="number"
+              min={1024}
+              step={512}
+              value={form.maxContextTokens}
+              onChange={(e) => update("maxContextTokens", Number(e.target.value))}
+            />
+            <span className="text-xs text-muted-foreground">
+              Hard ceiling for the assembled prompt (system + summary + history).
+              Keeps the request inside the model&apos;s real context window so the
+              persona and &ldquo;story so far&rdquo; are never dropped. Set at or
+              below your model&apos;s context size.
+            </span>
+          </Field>
+        ) : null}
       </Section>
 
       {error ? (
@@ -336,15 +368,25 @@ function Section({
   title,
   description,
   children,
+  admin = false,
 }: {
   title: string;
   description: string;
   children: React.ReactNode;
+  /** Instance-wide knob: only rendered for admins, applies to every user. */
+  admin?: boolean;
 }) {
   return (
     <section className="space-y-3 rounded-xl border bg-card p-6">
       <header className="space-y-1">
-        <h2 className="text-lg font-semibold">{title}</h2>
+        <h2 className="flex items-center gap-2 text-lg font-semibold">
+          {title}
+          {admin ? (
+            <span className="rounded-full bg-amber-500/15 px-2 py-0.5 text-xs font-medium text-amber-500">
+              Admin · all users
+            </span>
+          ) : null}
+        </h2>
         <p className="text-sm text-muted-foreground">{description}</p>
       </header>
       <div className="space-y-3">{children}</div>

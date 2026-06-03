@@ -1,8 +1,12 @@
 import { NextResponse } from "next/server";
-import { requireUserIdApi } from "@/lib/auth/current-user";
+import { getSession } from "@/lib/auth/current-user";
 import {
+  ADMIN_SETTING_KEYS,
+  readAdminSettings,
   readSettings,
+  writeAdminSettings,
   writeSettings,
+  redactAdminFieldsForUser,
   redactSettingsForClient,
   secretFlags,
   type AppSettings,
@@ -11,37 +15,53 @@ import {
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
+/**
+ * Per-user settings, with the admin-only keys split out to the instance-wide
+ * config. The role comes from the verified session — clients never name a
+ * userId, and a non-admin body simply has its admin keys dropped (they would
+ * be overridden at read time anyway; this keeps them from even landing in the
+ * per-user file).
+ */
+async function requireUser() {
+  const session = await getSession();
+  if (!session?.user) return null;
+  return {
+    userId: session.user.id,
+    isAdmin: (session.user as { role?: string }).role === "admin",
+  };
+}
+
 export async function GET() {
-  let userId: string;
-  try {
-    userId = await requireUserIdApi();
-  } catch {
-    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-  }
-  const settings = await readSettings(userId);
-  // Never ship write-only secrets (proxy password) to the browser.
+  const who = await requireUser();
+  if (!who) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  const [user, admin] = await Promise.all([readSettings(who.userId), readAdminSettings()]);
+  const effective = redactSettingsForClient({ ...user, ...admin });
   return NextResponse.json({
-    settings: redactSettingsForClient(settings),
-    secrets: secretFlags(settings),
+    settings: who.isAdmin ? effective : redactAdminFieldsForUser(effective),
+    secrets: secretFlags(user),
   });
 }
 
 export async function PUT(req: Request) {
-  let userId: string;
-  try {
-    userId = await requireUserIdApi();
-  } catch {
-    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-  }
+  const who = await requireUser();
+  if (!who) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   let body: Partial<AppSettings>;
   try {
     body = (await req.json()) as Partial<AppSettings>;
   } catch {
     return NextResponse.json({ error: "Invalid JSON body" }, { status: 400 });
   }
-  const settings = await writeSettings(userId, body);
+  // Admin-only keys never enter the per-user file; admins route them to the
+  // instance-wide config instead.
+  const personal: Partial<AppSettings> = { ...body };
+  for (const key of ADMIN_SETTING_KEYS) delete personal[key];
+  const [user, admin] = await Promise.all([
+    writeSettings(who.userId, personal),
+    who.isAdmin ? writeAdminSettings(body) : readAdminSettings(),
+  ]);
+  const effective = redactSettingsForClient({ ...user, ...admin });
   return NextResponse.json({
-    settings: redactSettingsForClient(settings),
-    secrets: secretFlags(settings),
+    settings: who.isAdmin ? effective : redactAdminFieldsForUser(effective),
+    secrets: secretFlags(user),
   });
 }

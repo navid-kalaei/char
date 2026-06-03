@@ -1,8 +1,10 @@
 import { promises as fs } from "fs";
+import path from "path";
 import { PERSONA_POSITION, PERSONA_ROLE, type PersonaPosition, type PersonaRole } from "./persona-types";
 import { userDataDir, userDataPath } from "./user-paths";
 
 const settingsPath = (userId: string) => userDataPath(userId, "settings.json");
+const ADMIN_SETTINGS_PATH = path.join(process.cwd(), "data", "admin-settings.json");
 
 /**
  * The active LLM connection — provider, model, sampling, and the
@@ -159,6 +161,102 @@ export const DEFAULT_SETTINGS: AppSettings = {
   // front-truncated by the provider. Raise it if your model serves more.
   maxContextTokens: Number(process.env.ST_MAX_CONTEXT_TOKENS ?? 8192),
 };
+
+/**
+ * Instance-wide, admin-only settings. Two flavors of knob live here:
+ *  - operator POLICY framing: the system/NSFW/jailbreak prompt texts, jailbreak
+ *    enablement, and whether character cards may override them. Exposing these
+ *    per-user would hand every user a UI to rewrite the operator's rules.
+ *  - shared RESOURCE knobs: summary model routing, the embedding engine the ST
+ *    server loads, and the per-request context budget (token cost ceiling).
+ *
+ * They are stored ONCE in data/admin-settings.json, editable only by admins,
+ * and override every user's per-user values at read time (readEffectiveSettings)
+ * — so a stale value in a user's settings.json is dead weight, never live.
+ * nsfwEnabled deliberately stays per-user: opting in is the user's choice; the
+ * text of the addendum is the operator's.
+ */
+export const ADMIN_SETTING_KEYS = [
+  "systemPrompt",
+  "nsfwPrompt",
+  "jailbreakPrompt",
+  "jailbreakEnabled",
+  "preferCardPrompts",
+  "summaryModel",
+  "vectorMemorySource",
+  "vectorMemoryModel",
+  "maxContextTokens",
+] as const;
+export type AdminSettingKey = (typeof ADMIN_SETTING_KEYS)[number];
+export type AdminSettings = Pick<AppSettings, AdminSettingKey>;
+
+function pickAdminKeys(source: Partial<AppSettings>): Partial<AdminSettings> {
+  const out: Partial<AdminSettings> = {};
+  for (const key of ADMIN_SETTING_KEYS) {
+    const value = source[key];
+    if (value !== undefined) (out as Record<string, unknown>)[key] = value;
+  }
+  return out;
+}
+
+export const DEFAULT_ADMIN_SETTINGS: AdminSettings = pickAdminKeys(
+  DEFAULT_SETTINGS
+) as AdminSettings;
+
+export async function readAdminSettings(): Promise<AdminSettings> {
+  try {
+    const raw = await fs.readFile(ADMIN_SETTINGS_PATH, "utf-8");
+    const parsed = JSON.parse(raw) as Partial<AdminSettings>;
+    return { ...DEFAULT_ADMIN_SETTINGS, ...pickAdminKeys(parsed) };
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code === "ENOENT") {
+      return { ...DEFAULT_ADMIN_SETTINGS };
+    }
+    throw err;
+  }
+}
+
+export async function writeAdminSettings(
+  partial: Partial<AppSettings>
+): Promise<AdminSettings> {
+  const next: AdminSettings = { ...(await readAdminSettings()), ...pickAdminKeys(partial) };
+  next.maxContextTokens = Math.max(
+    1024,
+    Math.floor(next.maxContextTokens || DEFAULT_SETTINGS.maxContextTokens)
+  );
+  await fs.mkdir(path.dirname(ADMIN_SETTINGS_PATH), { recursive: true });
+  const tmp = `${ADMIN_SETTINGS_PATH}.tmp`;
+  await fs.writeFile(tmp, JSON.stringify(next, null, 2), "utf-8");
+  await fs.rename(tmp, ADMIN_SETTINGS_PATH);
+  return next;
+}
+
+/**
+ * What prompt assembly (and anything else acting on a user's behalf) must
+ * read: the user's own settings with every admin-only key overridden by the
+ * instance-wide values.
+ */
+export async function readEffectiveSettings(userId: string): Promise<AppSettings> {
+  const [user, admin] = await Promise.all([readSettings(userId), readAdminSettings()]);
+  return { ...user, ...admin };
+}
+
+/**
+ * Blank the admin-only string values before serialising settings for a
+ * NON-admin client. Regular users never receive the operator's prompt texts or
+ * model/engine choices — their UI doesn't render these fields at all.
+ */
+export function redactAdminFieldsForUser(s: AppSettings): AppSettings {
+  return {
+    ...s,
+    systemPrompt: "",
+    nsfwPrompt: "",
+    jailbreakPrompt: "",
+    summaryModel: "",
+    vectorMemorySource: "",
+    vectorMemoryModel: "",
+  };
+}
 
 /**
  * Connection secrets the browser must never receive. The reverse-proxy password

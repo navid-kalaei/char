@@ -3,7 +3,7 @@ import { requireUserIdApi } from "@/lib/auth/current-user";
 import { stForCurrentUser } from "@/lib/auth/st-provision";
 import { getCharacter } from "@/lib/characters";
 import { getActivePersona } from "@/lib/personas";
-import { readSettings } from "@/lib/settings";
+import { readEffectiveSettings } from "@/lib/settings";
 import { lorebookByRef, lorebooksForCharacter } from "@/lib/lorebooks";
 import {
   addSwipe,
@@ -115,7 +115,7 @@ export async function POST(req: Request) {
   const [character, persona, settings, characterBooks] = await Promise.all([
     getCharacter(userId, characterId),
     getActivePersona(userId),
-    readSettings(userId),
+    readEffectiveSettings(userId),
     lorebooksForCharacter(userId, characterId),
   ]);
 

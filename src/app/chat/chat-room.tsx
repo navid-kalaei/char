@@ -14,7 +14,7 @@ import {
 } from "@/lib/chats";
 import { isChatDeleted } from "@/lib/chat-trash";
 import { lorebooksForCharacter } from "@/lib/lorebooks";
-import { readSettings } from "@/lib/settings";
+import { readEffectiveSettings } from "@/lib/settings";
 import { applyTemplating } from "@/lib/templating";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
@@ -72,7 +72,7 @@ export async function ChatRoom({ characterId, requestedChatId }: ChatRoomProps) 
       listPersonas(userId),
       listChatsForCharacter(userId, characterId),
       lorebooksForCharacter(userId, characterId),
-      readSettings(userId),
+      readEffectiveSettings(userId),
     ]);
   // Archived chats are hidden from the rail and the in-chat switcher; they're
   // managed (restored/deleted) from the chat history page.
