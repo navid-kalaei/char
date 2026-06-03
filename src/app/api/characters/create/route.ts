@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { requireUserIdApi } from "@/lib/auth/current-user";
+import { publicErrorMessage } from "@/lib/upstream-error";
 import { createCharacterCard } from "@/lib/characters";
 import { normalizeCharacterCard, type CharacterCardInput } from "@/lib/character-card";
 
@@ -28,7 +29,7 @@ export async function POST(req: Request) {
   try {
     form = await req.formData();
   } catch (err) {
-    const message = err instanceof Error ? err.message : "invalid form data";
+    const message = publicErrorMessage(err, "Invalid form data");
     return NextResponse.json({ error: message }, { status: 400 });
   }
 
@@ -68,7 +69,7 @@ export async function POST(req: Request) {
     const { characterId, avatarFile } = await createCharacterCard(userId, input, avatar);
     return NextResponse.json({ characterId, avatarFile });
   } catch (err) {
-    const message = err instanceof Error ? err.message : "Failed to create character";
+    const message = publicErrorMessage(err, "Failed to create the character. Try again.");
     return NextResponse.json({ error: message }, { status: 502 });
   }
 }

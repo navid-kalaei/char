@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { requireUserIdApi } from "@/lib/auth/current-user";
+import { publicErrorMessage } from "@/lib/upstream-error";
 import {
   addSwipe,
   clearChat,
@@ -137,7 +138,7 @@ export async function PATCH(
     return NextResponse.json({ error: "Nothing to update" }, { status: 400 });
   } catch (err) {
     return NextResponse.json(
-      { error: err instanceof Error ? err.message : "Failed" },
+      { error: publicErrorMessage(err, "Could not update the chat. Try again.") },
       { status: 400 }
     );
   }

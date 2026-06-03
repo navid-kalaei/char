@@ -109,6 +109,19 @@ function chatFixture(id, { messages, summary = "", summarisedThrough = 0, vector
 
 async function writeChat(fixture) {
   await fs.writeFile(path.join(CHATS_DIR, `${fixture.id}.json`), JSON.stringify(fixture, null, 2));
+  // deleteChat() soft-deletes via the API, which lands the id in the user's
+  // deleted-chats.json trash registry — and a trashed id 404s on direct GETs
+  // forever after. Un-trash recreated fixtures so re-runs start clean.
+  const trashPath = path.join(CHATS_DIR, "..", "deleted-chats.json");
+  try {
+    const trash = JSON.parse(await fs.readFile(trashPath, "utf-8"));
+    if (Array.isArray(trash.deletedIds) && trash.deletedIds.includes(fixture.id)) {
+      trash.deletedIds = trash.deletedIds.filter((id) => id !== fixture.id);
+      await fs.writeFile(trashPath, JSON.stringify(trash, null, 2));
+    }
+  } catch {
+    /* no registry yet — nothing to clean */
+  }
 }
 async function deleteChat(id) {
   // DELETE purges the vector collection too; then remove the file from disk.

@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { stForCurrentUser } from "@/lib/auth/st-provision";
 import { requireUserIdApi } from "@/lib/auth/current-user";
+import { logUpstreamError, messageForCode } from "@/lib/upstream-error";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -41,9 +42,9 @@ export async function POST(req: Request) {
       }),
     });
     if (!exchange.ok) {
-      const detail = await exchange.text().catch(() => "");
+      logUpstreamError("oauth/openrouter", exchange.status, await exchange.text().catch(() => ""));
       return NextResponse.json(
-        { error: `OpenRouter rejected the authorization (${exchange.status}).`, detail: detail.slice(0, 200) },
+        { error: "OpenRouter rejected the authorization. Try authorizing again." },
         { status: 502 }
       );
     }
@@ -53,8 +54,11 @@ export async function POST(req: Request) {
     }
     key = data.key;
   } catch (err) {
-    const message = err instanceof Error ? err.message : "Could not reach OpenRouter";
-    return NextResponse.json({ error: message }, { status: 502 });
+    logUpstreamError("oauth/openrouter", null, err);
+    return NextResponse.json(
+      { error: "Could not reach OpenRouter. Try again in a moment." },
+      { status: 502 }
+    );
   }
 
   // Persist the minted key in SillyTavern's secrets store (the user's own).
@@ -65,15 +69,15 @@ export async function POST(req: Request) {
       body: { key: "api_key_openrouter", value: key, label: "OpenRouter (OAuth)" },
     });
     if (!w.ok) {
-      const detail = await w.text().catch(() => "");
+      logUpstreamError("oauth/secrets-write", w.status, await w.text().catch(() => ""));
       return NextResponse.json(
-        { error: `Got a key but could not save it (${w.status})`, detail: detail.slice(0, 200) },
+        { error: "Got a key but could not save it. Try authorizing again." },
         { status: 502 }
       );
     }
   } catch (err) {
-    const message = err instanceof Error ? err.message : "Could not reach SillyTavern";
-    return NextResponse.json({ error: message }, { status: 502 });
+    logUpstreamError("oauth/secrets-write", null, err);
+    return NextResponse.json({ error: messageForCode("backend_unreachable") }, { status: 502 });
   }
 
   return NextResponse.json({ ok: true });

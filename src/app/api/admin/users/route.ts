@@ -4,6 +4,7 @@ import { auth } from "@/lib/auth/auth";
 import { requireAdminApi } from "@/lib/auth/current-user";
 import { stAdmin } from "@/lib/st";
 import { stHandle } from "@/lib/auth/st-provision";
+import { publicErrorMessage } from "@/lib/upstream-error";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -57,7 +58,7 @@ export async function POST(req: Request) {
     }
     return NextResponse.json({ ok: true });
   } catch (err) {
-    const message = err instanceof Error ? err.message : "Action failed";
+    const message = publicErrorMessage(err, "Action failed. Try again.");
     return NextResponse.json({ error: message }, { status: 400 });
   }
 }

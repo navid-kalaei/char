@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { requireUserIdApi } from "@/lib/auth/current-user";
+import { publicErrorMessage } from "@/lib/upstream-error";
 import { deleteCharacterCard } from "@/lib/characters";
 import { archiveCharacter, restoreCharacter } from "@/lib/character-archive";
 
@@ -42,7 +43,7 @@ export async function PATCH(req: Request, { params }: Ctx) {
     }
     return NextResponse.json({ id, archived: body.archived });
   } catch (err) {
-    const message = err instanceof Error ? err.message : "Failed to update character";
+    const message = publicErrorMessage(err, "Failed to update the character. Try again.");
     return NextResponse.json({ error: message }, { status: 400 });
   }
 }
@@ -64,7 +65,7 @@ export async function DELETE(req: Request, { params }: Ctx) {
     await deleteCharacterCard(userId, id, { deleteChats });
     return NextResponse.json({ id, deleted: true });
   } catch (err) {
-    const message = err instanceof Error ? err.message : "Failed to delete character";
+    const message = publicErrorMessage(err, "Failed to delete the character. Try again.");
     return NextResponse.json({ error: message }, { status: 502 });
   }
 }

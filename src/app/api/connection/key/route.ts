@@ -3,6 +3,7 @@ import type { StClient } from "@/lib/st";
 import { stForCurrentUser } from "@/lib/auth/st-provision";
 import { getProvider } from "@/lib/providers";
 import { requireUserIdApi } from "@/lib/auth/current-user";
+import { logUpstreamError, messageForCode } from "@/lib/upstream-error";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -44,8 +45,11 @@ export async function GET() {
     const state = (await res.json()) as Record<string, SecretState[] | null>;
     return NextResponse.json({ keys: state });
   } catch (err) {
-    const message = err instanceof Error ? err.message : "Could not reach SillyTavern";
-    return NextResponse.json({ keys: {}, error: message }, { status: 502 });
+    logUpstreamError("connection/key-read", null, err);
+    return NextResponse.json(
+      { keys: {}, error: messageForCode("backend_unreachable") },
+      { status: 502 }
+    );
   }
 }
 
@@ -82,17 +86,17 @@ export async function POST(req: Request) {
       },
     });
     if (!res.ok) {
-      const detail = await res.text().catch(() => "");
+      logUpstreamError("connection/key-write", res.status, await res.text().catch(() => ""));
       return NextResponse.json(
-        { error: `Failed to save key (${res.status})`, detail: detail.slice(0, 200) },
+        { error: "Could not save the key. Try again in a moment." },
         { status: 502 }
       );
     }
     const data = (await res.json().catch(() => ({}))) as { id?: string };
     return NextResponse.json({ ok: true, id: data.id });
   } catch (err) {
-    const message = err instanceof Error ? err.message : "Could not reach SillyTavern";
-    return NextResponse.json({ error: message }, { status: 502 });
+    logUpstreamError("connection/key-write", null, err);
+    return NextResponse.json({ error: messageForCode("backend_unreachable") }, { status: 502 });
   }
 }
 
@@ -117,11 +121,15 @@ export async function DELETE(req: Request) {
       body: { key: provider.secretKey, id: body.id ?? null },
     });
     if (!res.ok && res.status !== 204) {
-      return NextResponse.json({ error: `Delete failed (${res.status})` }, { status: 502 });
+      logUpstreamError("connection/key-delete", res.status, await res.text().catch(() => ""));
+      return NextResponse.json(
+        { error: "Could not remove the key. Try again in a moment." },
+        { status: 502 }
+      );
     }
     return NextResponse.json({ ok: true });
   } catch (err) {
-    const message = err instanceof Error ? err.message : "Could not reach SillyTavern";
-    return NextResponse.json({ error: message }, { status: 502 });
+    logUpstreamError("connection/key-delete", null, err);
+    return NextResponse.json({ error: messageForCode("backend_unreachable") }, { status: 502 });
   }
 }

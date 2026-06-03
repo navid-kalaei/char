@@ -1,4 +1,5 @@
 import { stForCurrentUser } from "./auth/st-provision";
+import { logUpstreamError } from "./upstream-error";
 
 const ALLOWED_FILE_TYPES = new Set(["png", "json", "yaml", "yml", "charx", "byaf"]);
 
@@ -77,10 +78,11 @@ export async function importCardFile(
   });
   const text = await res.text();
   if (!res.ok) {
+    logUpstreamError("import/card", res.status, text);
     return {
       ok: false,
       status: res.status,
-      error: `ST import failed (${res.status}): ${text.slice(0, 200)}`,
+      error: "The card could not be imported — it may be malformed or an unsupported format.",
     };
   }
   try {
@@ -89,7 +91,7 @@ export async function importCardFile(
       return {
         ok: false,
         status: 502,
-        error: "ST rejected the card (no file_name returned)",
+        error: "The importer rejected the card — it may be malformed.",
       };
     }
     return {
@@ -98,10 +100,11 @@ export async function importCardFile(
       characterId: parsed.file_name.replace(/\.png$/i, ""),
     };
   } catch {
+    logUpstreamError("import/card", res.status, text);
     return {
       ok: false,
       status: 502,
-      error: `ST returned non-JSON response: ${text.slice(0, 200)}`,
+      error: "The importer returned an unexpected response. Try again.",
     };
   }
 }
@@ -113,11 +116,12 @@ export async function importCardFromUrl(userId: string, url: string): Promise<Im
     body: { url },
   });
   if (!downloadRes.ok) {
-    const detail = await downloadRes.text().catch(() => "");
+    logUpstreamError("import/url", downloadRes.status, await downloadRes.text().catch(() => ""));
     return {
       ok: false,
       status: downloadRes.status,
-      error: `ST importURL failed (${downloadRes.status}): ${detail.slice(0, 200) || "site not whitelisted or unreachable"}`,
+      error:
+        "Couldn't download a character from that URL — the site may be unsupported or unreachable.",
     };
   }
   const contentType = downloadRes.headers.get("content-type");

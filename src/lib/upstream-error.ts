@@ -1,0 +1,151 @@
+/**
+ * Friendly, non-leaky error mapping for upstream (SillyTavern / LLM provider)
+ * failures. Raw upstream bodies routinely contain things the browser must not
+ * see — internal hostnames and ports, request IDs, HTML error pages, even
+ * echoed credentials — and things the user can't act on ("ST /generate
+ * returned 400"). Routes log the raw payload server-side (logUpstreamError)
+ * and hand the client a classified, actionable message instead.
+ */
+
+export type UpstreamErrorCode =
+  | "auth" // key invalid / expired / revoked / no permission
+  | "quota" // billing problem or credit exhausted
+  | "rate_limit" // slow down and retry
+  | "model" // unknown model or endpoint path
+  | "bad_request" // provider rejected the payload
+  | "provider_down" // upstream 5xx / overloaded
+  | "backend_unreachable" // Loob couldn't reach its own model backend
+  | "unknown";
+
+export interface UpstreamError {
+  code: UpstreamErrorCode;
+  message: string;
+}
+
+const MESSAGES: Record<UpstreamErrorCode, string> = {
+  auth: "The AI provider rejected your API key — it may be invalid, expired, or revoked. Update it in Connection settings.",
+  quota:
+    "Your provider account is out of credit or over its quota. Check your billing/plan with the provider, then try again.",
+  rate_limit:
+    "The AI provider is rate-limiting requests right now. Wait a moment and try again.",
+  model:
+    "The provider doesn't recognize the selected model. Pick a different model in Connection settings.",
+  bad_request:
+    "The AI provider rejected the request. Double-check the model and generation settings in Connection settings.",
+  provider_down:
+    "The AI provider is having trouble right now. Try again in a moment.",
+  backend_unreachable:
+    "Loob couldn't reach the model service. Try again in a moment — if it keeps happening, contact whoever runs this server.",
+  unknown:
+    "Something went wrong while generating a reply. Try again — if it keeps happening, re-check Connection settings.",
+};
+
+export function messageForCode(code: UpstreamErrorCode): string {
+  return MESSAGES[code];
+}
+
+/** Error codes the user can fix themselves on the Connection settings page. */
+export function isConnectionFixable(code: string | undefined): boolean {
+  return code === "auth" || code === "quota" || code === "model" || code === "bad_request";
+}
+
+// Keyword sniffing refines ambiguous statuses: many providers return 400 (not
+// 401) for a bad key — Google's "API key not valid", Anthropic's
+// "invalid x-api-key" — so the status alone under-classifies the common case.
+function sniffCode(body: string): UpstreamErrorCode | null {
+  const t = body.toLowerCase();
+  if (
+    /api[ _-]?key|x-api-key|incorrect key|invalid key|unauthorized|unauthenticated|authentication|credential|expired|revoked|forbidden|permission denied/.test(
+      t
+    )
+  ) {
+    return "auth";
+  }
+  if (/quota|billing|insufficient[ _]?(credit|funds|balance)|payment required|exceeded your current/.test(t)) {
+    return "quota";
+  }
+  if (/rate[ _-]?limit|too many requests|overloaded|capacity/.test(t)) {
+    return "rate_limit";
+  }
+  if (/model.{0,40}(not (found|exist|available)|does not exist|unknown|invalid)/.test(t)) {
+    return "model";
+  }
+  return null;
+}
+
+/**
+ * Map an upstream HTTP status + raw response body to a friendly error.
+ * Pass status null for mid-stream errors that arrive as SSE payloads.
+ */
+export function classifyUpstreamError(
+  status: number | null,
+  rawBody: string
+): UpstreamError {
+  const sniffed = sniffCode(rawBody);
+  let code: UpstreamErrorCode;
+  if (status === 401 || status === 403) code = "auth";
+  else if (status === 402) code = sniffed ?? "quota";
+  else if (status === 429) code = sniffed === "quota" ? "quota" : "rate_limit";
+  else if (status !== null && status >= 500) code = sniffed ?? "provider_down";
+  else if (status === 404) code = sniffed ?? "model";
+  else if (status === 400) code = sniffed ?? "bad_request";
+  else code = sniffed ?? "unknown";
+  return { code, message: MESSAGES[code] };
+}
+
+/** Mask anything that looks like a credential before text can reach a client. */
+export function redactSecrets(text: string): string {
+  return text
+    .replace(/\b(?:sk|pk|rk|key)-[A-Za-z0-9_-]{10,}/gi, "[redacted]")
+    .replace(/Bearer\s+\S+/gi, "Bearer [redacted]")
+    .replace(/\b[A-Za-z0-9+/_-]{40,}\b/g, "[redacted]");
+}
+
+/**
+ * Pull a short, displayable detail line out of an upstream error body — the
+ * provider's own human-readable message ("Incorrect API key provided…"),
+ * which is the actionable clue on the Connection settings page. Returns
+ * undefined for anything that isn't a clean JSON error message (HTML error
+ * pages, stack traces, proxy dumps) so those never reach the browser.
+ */
+export function safeProviderDetail(rawBody: string): string | undefined {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(rawBody);
+  } catch {
+    return undefined;
+  }
+  if (!parsed || typeof parsed !== "object") return undefined;
+  const obj = parsed as { error?: unknown; message?: unknown };
+  const err = obj.error as { message?: unknown } | string | undefined;
+  const candidate =
+    (typeof err === "object" && err && typeof err.message === "string" && err.message) ||
+    (typeof err === "string" && err) ||
+    (typeof obj.message === "string" && obj.message) ||
+    "";
+  const cleaned = redactSecrets(candidate).trim();
+  if (!cleaned) return undefined;
+  return cleaned.length > 240 ? `${cleaned.slice(0, 240)}…` : cleaned;
+}
+
+/** Log the raw upstream failure server-side — the only place it should land. */
+export function logUpstreamError(scope: string, status: number | string | null, raw: unknown): void {
+  const body =
+    typeof raw === "string" ? raw.slice(0, 500) : raw instanceof Error ? raw.message : raw;
+  console.error(`[upstream:${scope}] status=${status ?? "n/a"}`, body);
+}
+
+// Matches messages thrown by Node/system internals rather than written for
+// users: fs/network errno codes and anything carrying a filesystem path.
+const SYSTEMISH =
+  /ENOENT|EACCES|EPERM|ECONN|ETIMEDOUT|EAI_AGAIN|EPIPE|ERR_|fetch failed|socket|getaddrinfo|[/\\](?:Users|home|var|tmp|etc)[/\\]|node_modules/i;
+
+/**
+ * For routes that surface their own thrown errors: keep deliberate messages
+ * ("Chat session not found"), but swap system-level ones (which leak paths,
+ * hostnames, errno codes) for the fallback. Raw error still goes to the log.
+ */
+export function publicErrorMessage(err: unknown, fallback: string): string {
+  if (!(err instanceof Error) || !err.message) return fallback;
+  return SYSTEMISH.test(err.message) ? fallback : err.message;
+}

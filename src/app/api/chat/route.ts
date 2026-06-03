@@ -25,12 +25,25 @@ import {
 import { buildGenerateBody } from "@/lib/connection";
 import { buildStopStrings, cleanResponse } from "@/lib/response-cleaner";
 import { applyTemplating } from "@/lib/templating";
+import {
+  classifyUpstreamError,
+  logUpstreamError,
+  messageForCode,
+} from "@/lib/upstream-error";
 
 // Sentinel that separates the live stream from the canonical cleaned reply the
 // server emits once generation finishes. A NUL-delimited marker can't collide
 // with model text. The client swaps its displayed message to whatever follows,
 // so what the user ends up seeing matches exactly what we persist.
 const FINAL_MARKER = "\u0000\u0000LOOB_FINAL\u0000\u0000";
+
+// Sentinel for errors that surface MID-stream (the HTTP status is already 200
+// by then). Payload is `code\u0000message` — a classified, user-safe
+// message, never the provider's raw error text. The client routes it to its
+// error bar instead of rendering it as character dialogue.
+const ERROR_MARKER = "\u0000\u0000LOOB_ERROR\u0000\u0000";
+// Separates the code from the message inside an ERROR_MARKER payload.
+const ERROR_SEP = "\u0000";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -313,20 +326,24 @@ export async function POST(req: Request) {
       body: generatePayload,
     });
   } catch (err) {
-    const messageStr = err instanceof Error ? err.message : "Unknown ST error";
+    // The raw error names internal hosts/ports — log it, tell the user the
+    // backend is unreachable without describing the plumbing.
+    logUpstreamError("chat/generate", null, err);
     return NextResponse.json(
-      { error: `Could not reach SillyTavern: ${messageStr}` },
+      { error: messageForCode("backend_unreachable"), code: "backend_unreachable" },
       { status: 502 }
     );
   }
 
   if (!upstream.ok || !upstream.body) {
     const detail = await upstream.text().catch(() => "");
+    logUpstreamError("chat/generate", upstream.status, detail);
+    // Classify instead of forwarding: an expired key shouldn't read as a bare
+    // "400" — and the raw body (request IDs, endpoints, echoed headers) stays
+    // in the server log.
+    const friendly = classifyUpstreamError(upstream.status, detail);
     return NextResponse.json(
-      {
-        error: `ST /generate returned ${upstream.status}`,
-        detail: detail.slice(0, 500),
-      },
+      { error: friendly.message, code: friendly.code },
       { status: upstream.status === 200 ? 502 : upstream.status }
     );
   }
@@ -379,7 +396,12 @@ export async function POST(req: Request) {
             try {
               const json = JSON.parse(data) as SseDelta;
               if (json.error?.message) {
-                emit(`\n\n[error: ${json.error.message}]`);
+                // Provider errors mid-stream carry raw text (key fragments,
+                // request IDs). Log it; send the client a classified message
+                // through the error channel, not as character dialogue.
+                logUpstreamError("chat/stream", null, json.error.message);
+                const friendly = classifyUpstreamError(null, json.error.message);
+                emit(ERROR_MARKER + friendly.code + ERROR_SEP + friendly.message);
                 finished = true;
                 break;
               }
@@ -394,8 +416,13 @@ export async function POST(req: Request) {
           }
         }
       } catch (err) {
-        const messageStr = err instanceof Error ? err.message : "stream error";
-        emit(`\n\n[stream error: ${messageStr}]`);
+        logUpstreamError("chat/stream", null, err);
+        emit(
+          ERROR_MARKER +
+            "provider_down" +
+            ERROR_SEP +
+            "The connection to the model was interrupted. Try regenerating the reply."
+        );
       } finally {
         // Apply SillyTavern-style cleanup to the finished reply: cut the model
         // off where it starts writing the user's turn, strip leaked speaker

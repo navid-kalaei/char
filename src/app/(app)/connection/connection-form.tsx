@@ -210,8 +210,12 @@ export function ConnectionForm({
         }));
         setApiKey("");
       }
-    } catch (err) {
-      setTest({ kind: "error", message: err instanceof Error ? err.message : "Network error" });
+    } catch {
+      // A throw here is browser plumbing ("Failed to fetch") — not actionable.
+      setTest({
+        kind: "error",
+        message: "Couldn't reach the server — check your internet connection and try again.",
+      });
     }
   }
 
@@ -250,7 +254,13 @@ export function ConnectionForm({
       setSaved(true);
       router.refresh();
     } catch (err) {
-      setTest({ kind: "error", message: err instanceof Error ? err.message : "Network error" });
+      // Deliberate throws above carry a user-facing message; a TypeError means
+      // the fetch itself failed and its message is browser plumbing.
+      const message =
+        err instanceof Error && !(err instanceof TypeError)
+          ? err.message
+          : "Couldn't reach the server — check your internet connection and try again.";
+      setTest({ kind: "error", message });
     } finally {
       setSaving(false);
     }
@@ -320,9 +330,12 @@ export function ConnectionForm({
           /* non-fatal: the badge just won't refresh until reload */
         }
       })
-      .catch((err) => {
+      .catch(() => {
         window.localStorage.removeItem(VERIFIER_STORAGE_KEY);
-        setOauth({ kind: "error", message: err instanceof Error ? err.message : "Network error" });
+        setOauth({
+          kind: "error",
+          message: "Couldn't finish the authorization — check your connection and try again.",
+        });
       });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);

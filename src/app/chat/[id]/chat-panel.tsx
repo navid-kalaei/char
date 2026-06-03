@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { ZoomableAvatar } from "@/components/ui/zoomable-avatar";
@@ -9,6 +10,7 @@ import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { MessageContent } from "@/components/message-content";
 import { applyTemplating } from "@/lib/templating";
+import { isConnectionFixable } from "@/lib/upstream-error";
 import { cn } from "@/lib/utils";
 
 export interface SiblingChatRef {
@@ -29,9 +31,29 @@ interface Message {
   swipeId?: number;
 }
 
+interface ChatError {
+  message: string;
+  /** Classified upstream error code (e.g. "auth") — drives the settings link. */
+  code?: string;
+}
+
+// Fallback when an error response carries no JSON body (proxy HTML pages,
+// dropped connections). Status-class buckets only — nothing upstream-specific.
+function friendlyHttpError(status: number): string {
+  if (status === 401) return "Your session has expired — refresh the page and sign in again.";
+  if (status === 429) return "Too many requests right now — wait a moment and try again.";
+  if (status >= 500) return "The server hit a problem generating a reply. Try again in a moment.";
+  return "The request couldn't be completed. Try again — if it keeps happening, check Connection settings.";
+}
+
 // Matches the server sentinel in src/app/api/chat/route.ts. Everything after
 // it is the canonical cleaned reply that replaces the raw streamed text.
 const FINAL_MARKER = "\u0000\u0000LOOB_FINAL\u0000\u0000";
+
+// Matches the server's mid-stream error sentinel: `code\u0000message`
+// follows it. Routed to the error bar, never rendered as character dialogue.
+const ERROR_MARKER = "\u0000\u0000LOOB_ERROR\u0000\u0000";
+const ERROR_SEP = "\u0000";
 
 interface ChatPanelProps {
   characterId: string;
@@ -70,7 +92,7 @@ export function ChatPanel({
   );
   const [draft, setDraft] = useState("");
   const [pending, setPending] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<ChatError | null>(null);
   const [editingIndex, setEditingIndex] = useState<number | null>(null);
   const [editDraft, setEditDraft] = useState("");
 
@@ -154,13 +176,16 @@ export function ChatPanel({
       if (!res.ok) {
         const errBody = await res
           .json()
-          .catch(() => ({}) as { error?: string });
-        setError(errBody.error ?? `Request failed (${res.status})`);
+          .catch(() => ({}) as { error?: string; code?: string });
+        setError({
+          message: errBody.error ?? friendlyHttpError(res.status),
+          code: errBody.code,
+        });
         rollback();
         return;
       }
       if (!res.body) {
-        setError("Empty response stream");
+        setError({ message: "The server sent an empty reply. Try again." });
         rollback();
         return;
       }
@@ -169,6 +194,7 @@ export function ChatPanel({
       const decoder = new TextDecoder();
       let acc = "";
       let gotChunk = false;
+      let lastShown = "";
       while (true) {
         const { value, done } = await reader.read();
         if (done) break;
@@ -189,6 +215,7 @@ export function ChatPanel({
           const nulIdx = acc.indexOf("\u0000");
           next = nulIdx === -1 ? acc : acc.slice(0, nulIdx);
         }
+        lastShown = next;
         setMessages((m) => {
           const copy = [...m];
           // Preserve swipes/swipeId — a swipe-in-progress keeps its marker
@@ -197,15 +224,39 @@ export function ChatPanel({
           return copy;
         });
       }
+      // A mid-stream failure rides the error channel: ERROR_MARKER, then
+      // `code` + ERROR_SEP + a user-safe message. FINAL_MARKER may still follow
+      // when part of the reply arrived and was persisted.
+      const errIdx = acc.indexOf(ERROR_MARKER);
+      if (errIdx !== -1) {
+        const finalIdx = acc.indexOf(FINAL_MARKER, errIdx);
+        const payload = acc.slice(
+          errIdx + ERROR_MARKER.length,
+          finalIdx === -1 ? undefined : finalIdx
+        );
+        const sepIdx = payload.indexOf(ERROR_SEP);
+        const code = sepIdx === -1 ? undefined : payload.slice(0, sepIdx);
+        const msg = (sepIdx === -1 ? payload : payload.slice(sepIdx + 1)).trim();
+        setError({ message: msg || "The model returned an error. Try again.", code });
+        // Nothing usable made it into the bubble — drop the placeholder.
+        if (!lastShown) {
+          rollback();
+          return;
+        }
+      }
       if (!gotChunk) {
-        setError("No response from model");
+        setError({ message: "No response from the model. Try again." });
         rollback();
       } else {
         // Fold a freshly generated swipe into its message's alternatives.
         setMessages(settleSwipe);
       }
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Network error");
+    } catch {
+      // The raw error here is browser plumbing ("Failed to fetch") — say
+      // something the user can act on instead.
+      setError({
+        message: "The connection was interrupted — check your internet connection and try again.",
+      });
       setMessages((m) => {
         if (isSwipe) return settleSwipe(m);
         return m.length && m[m.length - 1].content === "" ? m.slice(0, -1) : m;
@@ -256,7 +307,7 @@ export function ChatPanel({
           }),
         });
       } catch {
-        setError("Could not prepare the swipe");
+        setError({ message: "Could not prepare the swipe — try again." });
         return;
       }
     }
@@ -472,8 +523,16 @@ export function ChatPanel({
       </div>
 
       {error ? (
-        <div className="border-t border-destructive/30 bg-destructive/10 px-4 py-2 text-xs text-destructive">
-          {error}
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 border-t border-destructive/30 bg-destructive/10 px-4 py-2 text-xs text-destructive">
+          <span>{error.message}</span>
+          {isConnectionFixable(error.code) ? (
+            <Link
+              href="/connection"
+              className="font-medium underline underline-offset-2 hover:opacity-80"
+            >
+              Check Connection settings →
+            </Link>
+          ) : null}
         </div>
       ) : null}
 

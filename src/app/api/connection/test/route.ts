@@ -4,6 +4,13 @@ import { stForCurrentUser } from "@/lib/auth/st-provision";
 import { getProvider } from "@/lib/providers";
 import { DEFAULT_CONNECTION, readSettings, type ConnectionSettings } from "@/lib/settings";
 import { buildGenerateBody, buildStatusBody } from "@/lib/connection";
+import {
+  classifyUpstreamError,
+  logUpstreamError,
+  messageForCode,
+  redactSecrets,
+  safeProviderDetail,
+} from "@/lib/upstream-error";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -84,15 +91,18 @@ export async function POST(req: Request) {
         },
       });
       if (!w.ok) {
-        const detail = await w.text().catch(() => "");
+        logUpstreamError("connection/secrets-write", w.status, await w.text().catch(() => ""));
         return NextResponse.json(
-          { ok: false, error: `Could not save key (${w.status})`, detail: detail.slice(0, 200) },
+          { ok: false, error: "Could not save the key. Try again in a moment." },
           { status: 502 }
         );
       }
     } catch (err) {
-      const message = err instanceof Error ? err.message : "Could not reach SillyTavern";
-      return NextResponse.json({ ok: false, error: message }, { status: 502 });
+      logUpstreamError("connection/secrets-write", null, err);
+      return NextResponse.json(
+        { ok: false, error: messageForCode("backend_unreachable") },
+        { status: 502 }
+      );
     }
   }
 
@@ -109,17 +119,25 @@ export async function POST(req: Request) {
         !res.ok || (data?.error === true && data?.bypass !== true);
       const models = parseModels(data);
       if (errored && models.length === 0) {
+        logUpstreamError("connection/status", res.status, JSON.stringify(data).slice(0, 500));
+        // The provider's own message is the actionable clue on this page —
+        // keep it, but redacted and truncated, never a raw passthrough.
+        const providerMsg =
+          typeof data?.message === "string" ? redactSecrets(data.message).slice(0, 240) : "";
         return NextResponse.json({
           ok: false,
           error:
-            (typeof data?.message === "string" && data.message) ||
+            providerMsg ||
             "Connection failed — check the API key and any endpoint/proxy URL.",
         });
       }
       return NextResponse.json({ ok: true, models, listed: true });
     } catch (err) {
-      const message = err instanceof Error ? err.message : "Could not reach SillyTavern";
-      return NextResponse.json({ ok: false, error: message }, { status: 502 });
+      logUpstreamError("connection/status", null, err);
+      return NextResponse.json(
+        { ok: false, error: messageForCode("backend_unreachable") },
+        { status: 502 }
+      );
     }
   }
 
@@ -136,16 +154,26 @@ export async function POST(req: Request) {
       }),
     });
     if (!res.ok) {
-      const detail = await res.text().catch(() => "");
+      const raw = await res.text().catch(() => "");
+      logUpstreamError("connection/probe", res.status, raw);
+      // Classified summary up top; the provider's own (sanitized) message as
+      // the detail line — that's the part that says "key expired" in plain words.
+      const friendly = classifyUpstreamError(res.status, raw);
       return NextResponse.json({
         ok: false,
-        error: `Provider returned ${res.status}.`,
-        detail: detail.slice(0, 300),
+        error: friendly.message,
+        detail: safeProviderDetail(raw),
       });
     }
     const data = (await res.json().catch(() => ({}))) as { error?: { message?: string } };
     if (data?.error) {
-      return NextResponse.json({ ok: false, error: data.error.message ?? "Provider error" });
+      logUpstreamError("connection/probe", res.status, JSON.stringify(data).slice(0, 500));
+      const friendly = classifyUpstreamError(null, data.error.message ?? "");
+      return NextResponse.json({
+        ok: false,
+        error: friendly.message,
+        detail: data.error.message ? redactSecrets(data.error.message).slice(0, 240) : undefined,
+      });
     }
     return NextResponse.json({
       ok: true,
@@ -153,7 +181,10 @@ export async function POST(req: Request) {
       listed: false,
     });
   } catch (err) {
-    const message = err instanceof Error ? err.message : "Could not reach SillyTavern";
-    return NextResponse.json({ ok: false, error: message }, { status: 502 });
+    logUpstreamError("connection/probe", null, err);
+    return NextResponse.json(
+      { ok: false, error: messageForCode("backend_unreachable") },
+      { status: 502 }
+    );
   }
 }

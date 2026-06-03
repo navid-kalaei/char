@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { requireUserIdApi } from "@/lib/auth/current-user";
+import { publicErrorMessage } from "@/lib/upstream-error";
 import { PersonaError, saveAvatar } from "@/lib/personas";
 
 export const runtime = "nodejs";
@@ -22,7 +23,7 @@ export async function POST(
     form = await req.formData();
   } catch (err) {
     return NextResponse.json(
-      { error: err instanceof Error ? err.message : "invalid form data" },
+      { error: publicErrorMessage(err, "Invalid form data") },
       { status: 400 }
     );
   }

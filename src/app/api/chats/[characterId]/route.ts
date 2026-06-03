@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { requireUserIdApi } from "@/lib/auth/current-user";
+import { publicErrorMessage } from "@/lib/upstream-error";
 import {
   getActiveChatId,
   getOrCreateActiveChat,
@@ -71,7 +72,7 @@ export async function POST(
     return NextResponse.json({ chat });
   } catch (err) {
     return NextResponse.json(
-      { error: err instanceof Error ? err.message : "Failed" },
+      { error: publicErrorMessage(err, "Could not update the chat. Try again.") },
       { status: 400 }
     );
   }

@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { importCardFile } from "@/lib/import";
 import { requireUserIdApi } from "@/lib/auth/current-user";
+import { publicErrorMessage } from "@/lib/upstream-error";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -19,7 +20,7 @@ export async function POST(req: Request) {
   try {
     form = await req.formData();
   } catch (err) {
-    const message = err instanceof Error ? err.message : "invalid form data";
+    const message = publicErrorMessage(err, "Invalid form data");
     return NextResponse.json({ error: message }, { status: 400 });
   }
 
