@@ -35,6 +35,12 @@ export interface Character {
   alternateGreetings: string[];
   messageExample?: string;
   avatarPath: string;
+  /** Card tags (admin/creator set, e.g. "Fantasy"), for themed rows. May be empty. */
+  tags: string[];
+  /** Creator/admin "favorite" flag — surfaces a card as a staff pick. */
+  favorite: boolean;
+  /** When the card was added to this library (ms epoch); 0 if unknown. */
+  createdAt: number;
   /** Hidden from the main library grid (loob-side only). See character-archive. */
   archived: boolean;
 }
@@ -47,6 +53,11 @@ interface StCharacterEntry {
   first_mes?: string;
   scenario?: string;
   mes_example?: string;
+  // ST augments every /api/characters/all entry with these at read time
+  // (see st/src/endpoints/characters.js toShallow/processCharacter).
+  fav?: boolean;
+  date_added?: number;
+  tags?: string[];
   data?: {
     description?: string;
     personality?: string;
@@ -54,7 +65,22 @@ interface StCharacterEntry {
     scenario?: string;
     mes_example?: string;
     alternate_greetings?: string[];
+    tags?: string[];
+    extensions?: { fav?: boolean };
   };
+}
+
+/** First non-empty string array among the candidates, trimmed of blanks. */
+function pickTags(...candidates: unknown[]): string[] {
+  for (const c of candidates) {
+    if (Array.isArray(c)) {
+      const tags = c
+        .filter((t): t is string => typeof t === "string" && t.trim() !== "")
+        .map((t) => t.trim());
+      if (tags.length) return tags;
+    }
+  }
+  return [];
 }
 
 function shorten(text: string, n = 180): string {
@@ -190,6 +216,9 @@ function toCharacter(entry: StCharacterEntry, archived = false): Character {
       : [],
     messageExample: d.mes_example ?? entry.mes_example,
     avatarPath: `/api/avatar/${encodeURIComponent(id)}`,
+    tags: pickTags(d.tags, entry.tags),
+    favorite: Boolean(entry.fav ?? d.extensions?.fav),
+    createdAt: typeof entry.date_added === "number" ? entry.date_added : 0,
     archived,
   };
 }

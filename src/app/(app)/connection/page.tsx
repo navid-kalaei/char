@@ -35,9 +35,9 @@ export default async function ConnectionPage() {
   return (
     <main className="container mx-auto max-w-3xl py-10">
       <div className="mb-6">
-        <Link href="/">
+        <Link href="/library">
           <Button variant="ghost" size="sm">
-            ← All characters
+            ← My characters
           </Button>
         </Link>
       </div>

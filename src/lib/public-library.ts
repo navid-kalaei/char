@@ -1,3 +1,4 @@
+import { unstable_cache } from "next/cache";
 import {
   fetchAvatarFromSt,
   getCharacter,
@@ -5,6 +6,9 @@ import {
   type Character,
 } from "./characters";
 import { importCardFile } from "./import";
+
+/** Cache tag for the public library; revalidate with revalidateTag(PUBLIC_LIBRARY_TAG). */
+export const PUBLIC_LIBRARY_TAG = "public-library";
 
 /**
  * The PUBLIC library.
@@ -35,11 +39,15 @@ export function publicLibraryUserId(): string | null {
 }
 
 /**
- * The public character set: the shared account's (non-archived) library, with
- * avatars rewritten to the auth-free public-avatar route so logged-out visitors
- * can see them. Returns [] when no public account is configured.
+ * Build the public character set: the shared account's (non-archived) library,
+ * with avatars rewritten to the auth-free public-avatar route so logged-out
+ * visitors can see them. Returns [] when no public account is configured.
+ *
+ * Keyed only by the env-pinned PUBLIC_LIBRARY_USER_ID (never request input), so
+ * the result is identical for every visitor — which is exactly what makes it
+ * safe to cache process-wide below.
  */
-export async function listPublicCharacters(): Promise<Character[]> {
+async function buildPublicCharacters(): Promise<Character[]> {
   const publicId = publicLibraryUserId();
   if (!publicId) return [];
   const characters = await listCharacters(publicId);
@@ -53,6 +61,21 @@ export async function listPublicCharacters(): Promise<Character[]> {
       avatarPath: `/api/public-avatar/${encodeURIComponent(c.id)}`,
     }));
 }
+
+/**
+ * The public character set, cached. The library is admin-curated and changes
+ * rarely, yet the homepage is the hottest, most-shared route and re-read the
+ * entire shared library from SillyTavern on every visit. Cache it behind a
+ * short revalidate window so repeat visits skip the ST round-trip + card
+ * parsing. Safe to share across users: the source is the env-pinned public
+ * account, not the viewer (see buildPublicCharacters). Bust on demand with
+ * revalidateTag(PUBLIC_LIBRARY_TAG) when an admin edits the library.
+ */
+export const listPublicCharacters = unstable_cache(
+  buildPublicCharacters,
+  ["public-characters"],
+  { revalidate: 300, tags: [PUBLIC_LIBRARY_TAG] }
+);
 
 /** Stream a public character's avatar PNG from the shared account. */
 export async function fetchPublicAvatar(id: string): Promise<Response | null> {

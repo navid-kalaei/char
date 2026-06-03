@@ -5,24 +5,49 @@ import { readArchivedIds } from "@/lib/character-archive";
 import { listCharacters, type Character } from "@/lib/characters";
 import { listPublicCharacters } from "@/lib/public-library";
 import { listPersonas } from "@/lib/personas";
-import { getResumeChatMap, listChats } from "@/lib/chats";
+import { getResumeChatMap } from "@/lib/chats";
 import { applyTemplating } from "@/lib/templating";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { CharacterPortrait } from "@/components/character-portrait";
-import { CharacterActions } from "@/components/character-actions";
 import { Button } from "@/components/ui/button";
 import { AppNav } from "@/components/app-nav";
+import { DiscoverHero, type DiscoverHeroData } from "@/components/discover/discover-hero";
+import { DiscoverRow } from "@/components/discover/discover-row";
+import { DiscoverCard, type DiscoverCardData } from "@/components/discover/discover-card";
 
 export const dynamic = "force-dynamic";
 
-// A character as shown on the public home grid, tagged with whether it belongs
-// to the signed-in viewer ("Yours") or comes from the shared public library
-// ("Public"). Ownership drives both the badge and the click target.
-interface GridEntry {
+// A public character paired with its display card. We keep the full Character
+// (tags / favorite / createdAt) for bucketing into rows, and the pre-resolved
+// card data for rendering — built once, reused across hero, rows, and grid.
+interface DiscoverItem {
   character: Character;
-  owned: boolean;
-  href: string;
+  card: DiscoverCardData;
 }
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+const WEEK_MS = 7 * DAY_MS;
+const ROW_CAP = 16;
+const MAX_TAG_ROWS = 8;
+
+// Platform / format / model tags that ride along on imported cards but make
+// poor discovery doorways (a "ROOT" or "GPT4" row tells a browser nothing).
+// Normalized (lowercased, alphanumerics only) for matching.
+const TAG_STOPLIST = new Set([
+  "tavern",
+  "root",
+  "oai",
+  "cai",
+  "gpt4",
+  "gpt",
+  "sfw",
+  "nsfw",
+  "meta",
+  "helpers",
+  "english",
+  "ai",
+  "v2alternategreetings",
+  "expressions",
+]);
+const normTag = (t: string) => t.toLowerCase().replace(/[^a-z0-9]/g, "");
 
 // Minimal chrome for logged-out visitors — the full AppNav is authenticated
 // (sign-out, per-user sections), so the public landing gets its own light bar.
@@ -54,18 +79,33 @@ function PublicHeader() {
   );
 }
 
-function OwnershipBadge({ owned }: { owned: boolean }) {
-  return owned ? (
-    <span className="rounded-full bg-primary/15 px-2 py-0.5 text-[11px] font-medium text-primary">
-      Yours
-    </span>
-  ) : (
-    <span className="rounded-full bg-muted px-2 py-0.5 text-[11px] font-medium text-muted-foreground">
-      Public
-    </span>
-  );
+/** Build the ranked, capped list of tag rows from the catalog. A tag earns a
+ *  row only when at least two characters share it (a one-card "row" is noise);
+ *  the most-used tags come first. */
+function buildTagRows(items: DiscoverItem[]): { tag: string; cards: DiscoverCardData[] }[] {
+  // Group case-insensitively but keep the first-seen display casing.
+  const byTag = new Map<string, { label: string; items: DiscoverItem[] }>();
+  for (const item of items) {
+    for (const tag of item.character.tags) {
+      const key = normTag(tag);
+      if (!key || TAG_STOPLIST.has(key)) continue;
+      const bucket = byTag.get(key);
+      if (bucket) bucket.items.push(item);
+      else byTag.set(key, { label: tag, items: [item] });
+    }
+  }
+  return [...byTag.values()]
+    .filter((b) => b.items.length >= 2)
+    .sort((a, b) => b.items.length - a.items.length || a.label.localeCompare(b.label))
+    .slice(0, MAX_TAG_ROWS)
+    .map((b) => ({ tag: b.label, cards: b.items.slice(0, ROW_CAP).map((i) => i.card) }));
 }
 
+// `/` is Discover: the shared public library, presented as a destination rather
+// than a database dump — a rotating hero spotlight, themed horizontal rows, and
+// a full catalog grid below. For signed-in viewers, cards they already own are
+// marked "Saved ✓" and link to their existing chat; everything else opens via
+// /start (clone-then-chat). The user's own characters live on /library.
 export default async function Home() {
   // `/` is public: the (app) layout's auth gate doesn't apply here, so resolve
   // the session ourselves and treat "logged out" as a first-class state.
@@ -73,15 +113,14 @@ export default async function Home() {
   const user = session?.user ?? null;
   const userId = user?.id ?? null;
 
-  // Public characters show for everyone; the rest is per-user and only fetched
-  // when signed in.
-  const [publicCharacters, own, personaStore, resumeChatMap, allChats, archivedIds] =
+  // Public characters show for everyone; ownership/resume/persona context is
+  // per-user and only fetched when signed in.
+  const [publicCharacters, own, personaStore, resumeChatMap, archivedIds] =
     await Promise.all([
       listPublicCharacters(),
       userId ? listCharacters(userId) : Promise.resolve<Character[]>([]),
       userId ? listPersonas(userId) : Promise.resolve(null),
       userId ? getResumeChatMap(userId) : Promise.resolve<Record<string, string>>({}),
-      userId ? listChats(userId) : Promise.resolve([]),
       userId ? readArchivedIds(userId) : Promise.resolve(new Set<string>()),
     ]);
 
@@ -89,35 +128,76 @@ export default async function Home() {
     personaStore?.personas.find((p) => p.id === personaStore.activeId) ?? null;
   const userName = activePersona?.name ?? user?.name ?? "User";
 
-  // Real chat counts (chats with at least one user message), for "Yours" cards.
-  const realChatCounts = new Map<string, number>();
-  for (const chat of allChats) {
-    if (chat.messages.some((m) => m.role === "user")) {
-      realChatCounts.set(chat.characterId, (realChatCounts.get(chat.characterId) ?? 0) + 1);
+  // A saved-from-public character keeps the source card's id (clone imports the
+  // same avatar filename), so a plain id-set dedupe matches owned vs public.
+  const ownIds = new Set(own.filter((c) => !c.archived).map((c) => c.id));
+
+  const items: DiscoverItem[] = publicCharacters.map((c) => {
+    const saved = ownIds.has(c.id);
+    let href: string;
+    if (saved) {
+      const resumeChatId = resumeChatMap[c.id] ?? null;
+      href = resumeChatId
+        ? `/chat/${encodeURIComponent(c.id)}/${encodeURIComponent(resumeChatId)}`
+        : `/chat/${encodeURIComponent(c.id)}`;
+    } else {
+      // /start clones the card into the viewer's library (or bounces to /login).
+      href = `/start/${encodeURIComponent(c.id)}`;
     }
-  }
+    return {
+      character: c,
+      card: {
+        id: c.id,
+        name: c.name,
+        avatarPath: c.avatarPath,
+        blurb: applyTemplating(c.summary.blurb, c.name, userName),
+        traits: c.summary.traits,
+        saved,
+        href,
+      },
+    };
+  });
 
-  // Merge own + public into one grid, deduped by id. A character the user owns
-  // wins (it links straight to their chat and shows the "Yours" badge), so the
-  // same card never appears twice even if it also lives in the public library.
-  const ownVisible = own.filter((c) => !c.archived);
-  const ownIds = new Set(ownVisible.map((c) => c.id));
+  // Alphabetical is the stable baseline order for the full catalog grid.
+  const byName = [...items].sort((a, b) =>
+    a.character.name.localeCompare(b.character.name)
+  );
 
-  const entries: GridEntry[] = [];
-  for (const c of ownVisible) {
-    const resumeChatId = resumeChatMap[c.id] ?? null;
-    const href = resumeChatId
-      ? `/chat/${encodeURIComponent(c.id)}/${encodeURIComponent(resumeChatId)}`
-      : `/chat/${encodeURIComponent(c.id)}`;
-    entries.push({ character: c, owned: true, href });
-  }
-  for (const c of publicCharacters) {
-    if (ownIds.has(c.id)) continue;
-    // Public cards go through /start, which clones the card into the viewer's
-    // library (or bounces to /login first) before opening the chat.
-    entries.push({ character: c, owned: false, href: `/start/${encodeURIComponent(c.id)}` });
-  }
-  entries.sort((a, b) => a.character.name.localeCompare(b.character.name));
+  // Hero: rotate daily so the top feels alive without flickering within a day.
+  // Prefer staff favorites (the curated best); fall back to the whole catalog.
+  // Sort the pool by id so the daily index is deterministic.
+  const favorites = items.filter((i) => i.character.favorite);
+  const heroPool = (favorites.length ? favorites : items)
+    .slice()
+    .sort((a, b) => a.character.id.localeCompare(b.character.id));
+  const heroItem = heroPool.length
+    ? heroPool[Math.floor(Date.now() / DAY_MS) % heroPool.length]
+    : null;
+  const hero: DiscoverHeroData | null = heroItem
+    ? {
+        id: heroItem.character.id,
+        name: heroItem.character.name,
+        hook:
+          heroItem.card.blurb ||
+          applyTemplating(heroItem.character.shortDescription, heroItem.character.name, userName),
+        traits: heroItem.character.summary.traits,
+        avatarPath: heroItem.character.avatarPath,
+        saved: heroItem.card.saved,
+        href: heroItem.card.href,
+        cta: heroItem.card.saved ? "Continue chatting" : "Start chatting",
+      }
+    : null;
+
+  // Themed rows. Each renders only when it has cards, so a sparse library
+  // gracefully collapses to just the hero + the full catalog grid below.
+  const now = Date.now();
+  const newThisWeek = items
+    .filter((i) => i.character.createdAt > 0 && now - i.character.createdAt <= WEEK_MS)
+    .sort((a, b) => b.character.createdAt - a.character.createdAt)
+    .slice(0, ROW_CAP)
+    .map((i) => i.card);
+  const staffPicks = favorites.slice(0, ROW_CAP).map((i) => i.card);
+  const tagRows = buildTagRows(byName);
 
   return (
     <>
@@ -132,30 +212,28 @@ export default async function Home() {
         <PublicHeader />
       )}
 
-      <main className="container mx-auto py-8">
-        <header className="mb-8">
-          <h1 className="text-3xl font-semibold tracking-tight">Characters</h1>
+      <main className="container mx-auto space-y-10 py-8">
+        <header>
+          <h1 className="text-3xl font-semibold tracking-tight">Discover</h1>
           <p className="mt-1.5 text-sm text-muted-foreground">
             {userId
-              ? "Pick a character to start chatting."
+              ? "Browse the shared library — open one to start chatting."
               : "Browse the library — sign in to start chatting."}
           </p>
         </header>
 
-        {entries.length === 0 ? (
+        {items.length === 0 ? (
           <div className="rounded-xl border border-dashed bg-card/40 p-10 text-center">
             <p className="mb-4 text-muted-foreground">
-              {userId
-                ? "No characters yet — create one from scratch, or import a card."
-                : "No public characters are available yet. Check back soon."}
+              No public characters are available yet. Check back soon.
             </p>
             {userId ? (
               <div className="flex items-center justify-center gap-3">
-                <Link href="/characters/new">
-                  <Button>+ Create a character</Button>
+                <Link href="/library">
+                  <Button>Go to my characters</Button>
                 </Link>
-                <Link href="/import">
-                  <Button variant="outline">Import a card</Button>
+                <Link href="/characters/new">
+                  <Button variant="outline">+ Create a character</Button>
                 </Link>
               </div>
             ) : (
@@ -170,70 +248,26 @@ export default async function Home() {
             )}
           </div>
         ) : (
-          <ul className="grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
-            {entries.map(({ character: c, owned, href }) => {
-              const realCount = realChatCounts.get(c.id) ?? 0;
-              const blurb = applyTemplating(c.summary.blurb, c.name, userName);
-              const traits = c.summary.traits;
-              const hasSummary = Boolean(blurb) || traits.length > 0;
-              return (
-                <li key={`${owned ? "own" : "pub"}:${c.id}`} className="relative">
-                  {/* Archive/delete only make sense for the user's own cards. */}
-                  {owned ? (
-                    <CharacterActions characterId={c.id} name={c.name} archived={false} />
-                  ) : null}
-                  <Link href={href} className="group block h-full focus-visible:outline-none">
-                    <Card className="flex h-full flex-col overflow-hidden transition-all group-hover:-translate-y-0.5 group-hover:border-ring group-hover:shadow-lg group-focus-visible:ring-2 group-focus-visible:ring-ring group-focus-visible:ring-offset-2 group-focus-visible:ring-offset-background">
-                      <CharacterPortrait
-                        src={c.avatarPath}
-                        name={c.name}
-                        fallback={c.name.slice(0, 2).toUpperCase()}
-                        className="aspect-[3/4] w-full"
-                        reserveActionSlot={owned}
-                      />
-                      <CardHeader className="gap-0.5 pb-2 pt-4">
-                        <div className="flex items-center justify-between gap-2">
-                          <CardTitle className="truncate text-lg">{c.name}</CardTitle>
-                          <OwnershipBadge owned={owned} />
-                        </div>
-                        <CardDescription className="text-xs">
-                          {owned
-                            ? realCount === 0
-                              ? "No chats yet"
-                              : `${realCount} chat${realCount === 1 ? "" : "s"}`
-                            : "From the public library"}
-                        </CardDescription>
-                      </CardHeader>
-                      <CardContent className="flex-1 space-y-3 pt-0">
-                        {blurb ? (
-                          <p className="line-clamp-3 text-sm leading-relaxed text-muted-foreground">
-                            {blurb}
-                          </p>
-                        ) : null}
-                        {traits.length ? (
-                          <div className="flex flex-wrap gap-1.5">
-                            {traits.map((t) => (
-                              <span
-                                key={t}
-                                className="rounded-full border border-primary/20 bg-primary/10 px-2.5 py-0.5 text-[11px] font-medium leading-5 text-primary"
-                              >
-                                {t}
-                              </span>
-                            ))}
-                          </div>
-                        ) : null}
-                        {!hasSummary ? (
-                          <p className="line-clamp-3 text-sm leading-relaxed text-muted-foreground">
-                            {applyTemplating(c.shortDescription, c.name, userName)}
-                          </p>
-                        ) : null}
-                      </CardContent>
-                    </Card>
-                  </Link>
-                </li>
-              );
-            })}
-          </ul>
+          <>
+            {hero ? <DiscoverHero {...hero} /> : null}
+
+            <DiscoverRow icon="✨" title="New this week" items={newThisWeek} />
+            <DiscoverRow icon="🌙" title="Staff picks" items={staffPicks} />
+            {tagRows.map((row) => (
+              <DiscoverRow key={row.tag} title={row.tag} items={row.cards} />
+            ))}
+
+            <section className="space-y-4">
+              <h2 className="text-lg font-semibold tracking-tight">All characters</h2>
+              <ul className="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5">
+                {byName.map((item) => (
+                  <li key={item.character.id}>
+                    <DiscoverCard {...item.card} />
+                  </li>
+                ))}
+              </ul>
+            </section>
+          </>
         )}
       </main>
     </>

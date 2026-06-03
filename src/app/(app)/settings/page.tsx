@@ -13,9 +13,9 @@ export default async function SettingsPage() {
   return (
     <main className="container mx-auto max-w-3xl py-10">
       <div className="mb-6 flex items-center justify-between">
-        <Link href="/">
+        <Link href="/library">
           <Button variant="ghost" size="sm">
-            ← All characters
+            ← My characters
           </Button>
         </Link>
         <Link href="/connection">

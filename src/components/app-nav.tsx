@@ -19,7 +19,8 @@ import { cn } from "@/lib/utils";
 type NavItem = { href: string; label: string };
 
 const PRIMARY: NavItem[] = [
-  { href: "/", label: "Characters" },
+  { href: "/", label: "Discover" },
+  { href: "/library", label: "My characters" },
   { href: "/chats", label: "Chats" },
   { href: "/personas", label: "Personas" },
   { href: "/lorebooks", label: "Lorebooks" },

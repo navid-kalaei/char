@@ -9,6 +9,11 @@ const nextConfig = {
   // triggers a Next 14 bug that drops package.json files (e.g. next/package.json),
   // which breaks `require('next')` at runtime.
   output: 'standalone',
+
+  // Allow verifying a production build without clobbering a live `next dev`'s
+  // shared .next dir: `NEXT_DIST_DIR=.next-verify next build`. Defaults to the
+  // standard .next when unset, so dev and normal prod builds are unaffected.
+  ...(process.env.NEXT_DIST_DIR ? { distDir: process.env.NEXT_DIST_DIR } : {}),
 };
 
 export default nextConfig;

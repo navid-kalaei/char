@@ -94,9 +94,9 @@ export async function ChatRoom({ characterId, requestedChatId }: ChatRoomProps) 
         chatId={chat.id}
       />
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <Link href="/">
+        <Link href="/library">
           <Button variant="ghost" size="sm">
-            ← All characters
+            ← My characters
           </Button>
         </Link>
         <PersonaPicker personas={personas} activeId={activeId} />

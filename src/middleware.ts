@@ -15,12 +15,25 @@ import { getSessionCookie } from "better-auth/cookies";
  */
 
 // Paths reachable without a session.
-const PUBLIC_PATHS = ["/login", "/signup", "/forgot-password", "/reset-password"];
+const PUBLIC_PATHS = [
+  "/login",
+  "/signup",
+  "/forgot-password",
+  "/reset-password",
+  // Discover (`/`) is the public landing: it renders a logged-out view and is
+  // the shared character catalog anyone can browse before signing up.
+  "/",
+];
 
 function isPublic(pathname: string): boolean {
   if (PUBLIC_PATHS.includes(pathname)) return true;
   // Better Auth's own endpoints handle their own auth (sign-in/up/session).
   if (pathname.startsWith("/api/auth/")) return true;
+  // Public-library surfaces a logged-out visitor needs while browsing Discover:
+  // card avatars, and the start-a-chat entry (which bounces to /login itself
+  // when the visitor isn't signed in).
+  if (pathname.startsWith("/api/public-avatar/")) return true;
+  if (pathname.startsWith("/start/")) return true;
   return false;
 }
 

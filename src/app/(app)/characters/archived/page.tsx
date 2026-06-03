@@ -24,9 +24,9 @@ export default async function ArchivedCharactersPage() {
   return (
     <main className="container mx-auto py-8">
       <div className="mb-6">
-        <Link href="/">
+        <Link href="/library">
           <Button variant="ghost" size="sm">
-            ← Characters
+            ← My characters
           </Button>
         </Link>
       </div>
@@ -41,8 +41,8 @@ export default async function ArchivedCharactersPage() {
       {archived.length === 0 ? (
         <div className="rounded-xl border border-dashed bg-card/40 p-10 text-center">
           <p className="mb-4 text-muted-foreground">Nothing archived.</p>
-          <Link href="/">
-            <Button variant="outline">Back to characters</Button>
+          <Link href="/library">
+            <Button variant="outline">Back to my characters</Button>
           </Link>
         </div>
       ) : (
