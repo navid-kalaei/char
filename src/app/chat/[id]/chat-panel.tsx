@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
+import { ChevronLeft, ChevronRight, Pencil, RefreshCw, Trash2 } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { ZoomableAvatar } from "@/components/ui/zoomable-avatar";
@@ -775,6 +776,11 @@ function ChatMenu({
   );
 }
 
+/** Per-message action buttons: a real ~28px hit target with hover feedback,
+ * instead of bare text links that were near-impossible to click precisely. */
+const ACTION_BTN =
+  "flex h-7 w-7 items-center justify-center rounded-md transition-colors hover:bg-muted hover:text-foreground disabled:pointer-events-none disabled:opacity-40";
+
 function MessageRow({
   message,
   avatarPath,
@@ -867,49 +873,72 @@ function MessageRow({
         {!editing ? (
           <div
             className={cn(
-              "flex items-center gap-2 text-[11px] text-muted-foreground",
+              "flex items-center gap-1 text-muted-foreground",
               isUser && "flex-row-reverse"
             )}
           >
             {swipe ? (
-              <div className="flex items-center gap-1" data-testid="swipe-controls">
+              <div className="flex items-center" data-testid="swipe-controls">
                 <button
                   aria-label="Previous version"
-                  className="rounded px-1 hover:text-foreground disabled:opacity-40"
+                  title="Previous version"
+                  className={ACTION_BTN}
                   onClick={swipe.onPrev}
                   disabled={disabled || swipe.idx === 0}
                 >
-                  ‹
+                  <ChevronLeft className="h-4 w-4" />
                 </button>
-                <span className="tabular-nums" data-testid="swipe-counter">
+                <span
+                  className="min-w-9 px-0.5 text-center text-[11px] tabular-nums"
+                  data-testid="swipe-counter"
+                >
                   {swipe.idx + 1} / {swipe.count}
                 </span>
                 <button
                   aria-label="Next version"
-                  className="rounded px-1 hover:text-foreground disabled:opacity-40"
+                  title="Next version"
+                  className={ACTION_BTN}
                   onClick={swipe.onNext}
                   disabled={disabled}
                 >
-                  ›
+                  <ChevronRight className="h-4 w-4" />
                 </button>
               </div>
             ) : null}
             <div
               className={cn(
-                "flex gap-2 opacity-0 transition-opacity group-hover:opacity-100",
+                "flex items-center opacity-0 transition-opacity focus-within:opacity-100 group-hover:opacity-100 [@media(pointer:coarse)]:opacity-100",
                 isUser && "flex-row-reverse"
               )}
             >
-              <button className="hover:text-foreground disabled:opacity-40" onClick={onBeginEdit} disabled={disabled}>
-                Edit
+              <button
+                aria-label="Edit"
+                title="Edit"
+                className={ACTION_BTN}
+                onClick={onBeginEdit}
+                disabled={disabled}
+              >
+                <Pencil className="h-3.5 w-3.5" />
               </button>
               {onRegenerate ? (
-                <button className="hover:text-foreground disabled:opacity-40" onClick={onRegenerate} disabled={disabled}>
-                  Regenerate
+                <button
+                  aria-label="Regenerate"
+                  title="Regenerate"
+                  className={ACTION_BTN}
+                  onClick={onRegenerate}
+                  disabled={disabled}
+                >
+                  <RefreshCw className="h-3.5 w-3.5" />
                 </button>
               ) : null}
-              <button className="hover:text-destructive disabled:opacity-40" onClick={onDeleteFrom} disabled={disabled}>
-                Delete from here
+              <button
+                aria-label="Delete from here"
+                title="Delete from here"
+                className={cn(ACTION_BTN, "hover:bg-destructive/10 hover:text-destructive")}
+                onClick={onDeleteFrom}
+                disabled={disabled}
+              >
+                <Trash2 className="h-3.5 w-3.5" />
               </button>
             </div>
           </div>
