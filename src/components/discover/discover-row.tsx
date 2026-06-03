@@ -1,15 +1,19 @@
 "use client";
 
 import * as React from "react";
-import { ChevronLeft, ChevronRight } from "lucide-react";
+import { ArrowRight, ChevronLeft, ChevronRight } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { DiscoverCard, type DiscoverCardData } from "./discover-card";
+import { useDiscoverFilter } from "./discover-filter-context";
 
 interface DiscoverRowProps {
   title: string;
   /** Optional emoji/glyph shown before the title. */
   icon?: string;
   items: DiscoverCardData[];
+  /** When set, the row gets a "See all →" that filters the catalog to this
+   *  tag — the doorway from a capped shelf into the full rabbit hole. */
+  exploreTag?: string;
 }
 
 // Past this many pixels of pointer travel a press counts as a drag, not a
@@ -30,8 +34,11 @@ const EDGE_TOL = 12;
  * native touch/trackpad swipe. The arrows only appear on the side that has more
  * to reveal, so they double as an "is there more?" affordance.
  */
-export function DiscoverRow({ title, icon, items }: DiscoverRowProps) {
+export function DiscoverRow({ title, icon, items, exploreTag }: DiscoverRowProps) {
   const trackRef = React.useRef<HTMLUListElement>(null);
+  // Present when this row hydrates inside the DiscoverBrowser — lets "See all"
+  // flip the catalog filter instantly instead of a full navigation.
+  const filter = useDiscoverFilter();
   // Which edges have hidden content (drives arrow visibility + the fade mask).
   const [atStart, setAtStart] = React.useState(true);
   const [atEnd, setAtEnd] = React.useState(false);
@@ -120,14 +127,26 @@ export function DiscoverRow({ title, icon, items }: DiscoverRowProps) {
 
   return (
     <section className="group/row relative space-y-3">
-      <h2 className="flex items-center gap-2 text-lg font-semibold tracking-tight">
-        {icon ? (
-          <span aria-hidden className="text-base">
-            {icon}
-          </span>
+      <div className="flex items-baseline justify-between gap-3">
+        <h2 className="flex items-center gap-2 text-lg font-semibold tracking-tight">
+          {icon ? (
+            <span aria-hidden className="text-base">
+              {icon}
+            </span>
+          ) : null}
+          {title}
+        </h2>
+        {exploreTag && filter ? (
+          <button
+            type="button"
+            onClick={() => filter.toggleTag(exploreTag)}
+            className="group/all inline-flex items-center gap-1 text-xs font-medium text-primary transition-colors hover:text-primary/80"
+          >
+            See all
+            <ArrowRight className="h-3.5 w-3.5 transition-transform group-hover/all:translate-x-0.5" />
+          </button>
         ) : null}
-        {title}
-      </h2>
+      </div>
 
       {/* The shelf. Arrows sit OUTSIDE the masked/scrolling track so they stay
           crisp and clickable over the faded edge. */}
@@ -150,8 +169,12 @@ export function DiscoverRow({ title, icon, items }: DiscoverRowProps) {
             !atStart && atEnd && "edge-fade-start"
           )}
         >
-          {items.map((item) => (
-            <li key={item.id} className="w-40 shrink-0 snap-start sm:w-44">
+          {items.map((item, i) => (
+            <li
+              key={item.id}
+              style={{ animationDelay: `${Math.min(i * 45, 360)}ms` }}
+              className="w-40 shrink-0 snap-start sm:w-44 animate-in fade-in slide-in-from-bottom-2 fill-mode-both duration-500 motion-reduce:animate-none"
+            >
               <DiscoverCard {...item} />
             </li>
           ))}

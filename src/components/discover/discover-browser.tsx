@@ -354,8 +354,13 @@ function Feed({ items }: { items: DiscoverBrowserItem[] }) {
 function CardGrid({ items }: { items: DiscoverBrowserItem[] }) {
   return (
     <ul className="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5">
-      {items.map((it) => (
-        <li key={it.card.id}>
+      {items.map((it, i) => (
+        <li
+          key={it.card.id}
+          // Stagger within a sweep, capped so deep cards don't lag the page.
+          style={{ animationDelay: `${Math.min(i * 35, 350)}ms` }}
+          className="animate-in fade-in slide-in-from-bottom-2 fill-mode-both duration-500 motion-reduce:animate-none"
+        >
           <DiscoverCard {...it.card} />
         </li>
       ))}

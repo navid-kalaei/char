@@ -360,7 +360,12 @@ export default async function Home({
             <DiscoverRow icon="✨" title="New this week" items={newThisWeek} />
             <DiscoverRow icon="🌙" title="Staff picks" items={staffPicks} />
             {tagRows.map((row) => (
-              <DiscoverRow key={row.tag} title={row.tag} items={row.cards} />
+              <DiscoverRow
+                key={row.tag}
+                title={row.tag}
+                items={row.cards}
+                exploreTag={row.tag}
+              />
             ))}
           </DiscoverBrowser>
         )}
