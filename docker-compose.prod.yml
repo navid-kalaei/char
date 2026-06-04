@@ -90,7 +90,9 @@ services:
       # captcha plugin. Leave blank to disable captcha.
       TURNSTILE_SECRET_KEY: ${TURNSTILE_SECRET_KEY:-}
     volumes:
-      - loob-data:/app/data/users
+      # Mount the whole data dir, not just data/users: instance-wide admin
+      # settings live at data/admin-settings.json and must survive rebuilds.
+      - loob-data:/app/data
     networks: [internal]
     ports:
       # Loopback ONLY. Your host nginx proxies https://loob.chat -> 127.0.0.1:3000.

@@ -1,7 +1,11 @@
 # Deploying loob to a server
 
 This guide hosts loob with Docker behind **your existing host nginx** (you
-terminate TLS). The stack runs three containers on a private network:
+terminate TLS). `loob.chat` is used as the example domain throughout —
+substitute your real domain everywhere it appears (nginx `server_name`,
+`BETTER_AUTH_URL`, `BETTER_AUTH_TRUSTED_ORIGINS`, smoke-test URLs).
+
+The stack runs three containers on a private network:
 
 | Container | Role | Exposure |
 | --- | --- | --- |
@@ -12,7 +16,18 @@ terminate TLS). The stack runs three containers on a private network:
 `https://loob.chat` → host nginx → `127.0.0.1:3000` → loob → (internal) ST + Postgres.
 
 Persistent data lives in named Docker volumes: `loob-pgdata`, `loob-data`
-(per-user app data), `loob-st-data`, `loob-st-plugins`, `loob-st-extensions`.
+(per-user app data + instance admin settings), `loob-st-data`, `loob-st-plugins`,
+`loob-st-extensions`.
+
+**Deploy order at a glance** (each step is a section below):
+
+1. Fill in `.env.production`
+2. `docker compose ... up -d --build`
+3. Create the auth tables (one-time `better-auth` migrate)
+4. Point host nginx at `127.0.0.1:3000`
+5. Set the ST admin password (one-time)
+6. Register yourself first → you're the admin
+7. Optional: admin settings, public library, backups
 
 ---
 
@@ -35,10 +50,20 @@ Generate the secrets:
 ```bash
 openssl rand -base64 32   # BETTER_AUTH_SECRET
 openssl rand -hex 32      # ST_USER_SECRET
-openssl rand -base64 24   # POSTGRES_PASSWORD / ST_ADMIN_PASSWORD
+openssl rand -hex 24      # POSTGRES_PASSWORD  (hex, NOT base64 — it's spliced
+                          #   into DATABASE_URL; '/', '+', '=' would break the URL)
+openssl rand -hex 24      # ST_ADMIN_PASSWORD
 ```
 
 `.env.production` is gitignored — keep it on the server only.
+
+The full set of values and what each does is documented inline in
+`.env.production.example`. The minimum that MUST be changed from the example:
+`POSTGRES_PASSWORD`, `BETTER_AUTH_SECRET`, `BETTER_AUTH_URL`,
+`BETTER_AUTH_TRUSTED_ORIGINS`, `ST_ADMIN_PASSWORD`, `ST_USER_SECRET`.
+Strongly recommended for a public instance: Turnstile keys (bot protection),
+`RESEND_API_KEY` + `EMAIL_FROM` (password reset), and
+`REQUIRE_EMAIL_VERIFICATION=1` (both flags).
 
 > Email: to send password-reset / verification mail to real users, set
 > `RESEND_API_KEY` and an `EMAIL_FROM` on a domain you've **verified in Resend**.
@@ -59,7 +84,38 @@ docker compose -f docker-compose.prod.yml logs -f loob
 
 The app is now listening on `127.0.0.1:3000` (not reachable from the LAN/public).
 
-## 4. Host nginx reverse proxy
+## 4. Create the auth tables (one-time)
+
+A fresh Postgres volume has **no schema** — Better Auth's tables are created by
+its CLI, which is not part of the runtime image. Run it once after the stack is
+up (and again after any upgrade whose release notes mention an auth migration).
+It is idempotent — re-running on an already-migrated DB is a no-op.
+
+Run it as a one-off container on the stack's internal network (no Node needed on
+the host; the repo is mounted in):
+
+```bash
+PGPW="$(grep '^POSTGRES_PASSWORD=' .env.production | cut -d= -f2-)"
+docker run --rm --network loob_internal \
+  --env-file .env.production \
+  -e DATABASE_URL="postgres://loob:${PGPW}@postgres:5432/loob" \
+  -v "$PWD":/repo -w /repo \
+  node:20-alpine \
+  sh -c "npm ci --no-audit --no-fund && npx @better-auth/cli migrate --config src/lib/auth/auth.ts --yes"
+```
+
+(If the server has Node ≥ 20 you can instead temporarily publish Postgres on
+`127.0.0.1` with a compose override and run
+`DATABASE_URL=... npx @better-auth/cli migrate --config src/lib/auth/auth.ts --yes`
+from the repo checkout — same result.)
+
+Verify: `docker compose -f docker-compose.prod.yml exec postgres psql -U loob -d loob -c '\dt'`
+should list `user`, `session`, `account`, `verification`.
+
+> The one-off `npm ci` writes `node_modules/` into the repo checkout (owned by
+> root). Harmless; `rm -rf node_modules` if you want it gone.
+
+## 5. Host nginx reverse proxy
 
 Add a server block on the host (terminate TLS with your cert), proxying to the
 loopback port:
@@ -111,33 +167,84 @@ the app must see the request as `https://loob.chat`.
 
 Reload nginx: `nginx -t && systemctl reload nginx`.
 
-## 5. SillyTavern admin bootstrap (one-time)
+## 6. SillyTavern admin bootstrap (one-time)
 
 loob signs into ST as the admin account named by `ST_ADMIN_HANDLE` /
-`ST_ADMIN_PASSWORD` to provision per-user ST accounts. On a fresh ST volume you
-must create/secure that admin account once. ST is intentionally not exposed, so
-bootstrap it over a temporary local tunnel:
+`ST_ADMIN_PASSWORD` to provision per-user ST accounts. On a fresh ST volume, ST
+auto-creates one admin account, **`default-user`**, with no password — so keep
+`ST_ADMIN_HANDLE=default-user` and you only need to set its password once to
+match `ST_ADMIN_PASSWORD`. ST ships a CLI for exactly this (`recover.js`), so
+no UI access is needed:
 
 ```bash
-# From the server, forward the ST port locally without publishing it publicly:
-docker compose -f docker-compose.prod.yml exec st sh -c 'echo ST up'   # sanity
-# Temporary access from your laptop over SSH:
-#   ssh -L 9779:127.0.0.1:0 ...   # OR briefly add a published port to the st
-# service, create + password the admin user in the ST UI to match
-# ST_ADMIN_HANDLE / ST_ADMIN_PASSWORD, then remove the published port and
-# `up -d` again.
+STPW="$(grep '^ST_ADMIN_PASSWORD=' .env.production | cut -d= -f2-)"
+docker compose -f docker-compose.prod.yml exec st node recover.js default-user "$STPW"
+docker compose -f docker-compose.prod.yml restart st   # drop any cached session state
 ```
 
-After the admin account exists and matches your env values, new loob signups are
-provisioned automatically. (If provisioning ever fails, the lazy fallback in
-`st-provision.ts` retries on the user's first ST touch.)
+Expected output: `Setting new password...` / `User recovered.` (If it prints
+`User "default-user" not found.`, the st container hasn't finished its first
+boot yet — wait for `docker compose -f docker-compose.prod.yml ps` to show it
+healthy and re-run.)
 
-## 6. First user = admin
+After that, new loob signups are provisioned automatically. (If provisioning
+ever fails, the lazy fallback in `st-provision.ts` retries on the user's first
+ST touch.)
+
+> If you ever need the ST UI itself (debugging), temporarily publish it on
+> loopback with a compose override (`ports: ["127.0.0.1:9779:9779"]` on the
+> `st` service) and SSH-tunnel to it — never publish it publicly.
+
+## 7. First user = admin
 
 The **first account to register** on `https://loob.chat/signup` becomes the loob
-admin and can manage users at `/admin`. Register yourself first.
+admin and can manage users at `/admin`. Register yourself first — do it
+immediately after the stack is public.
 
-## 7. Updates
+> Note: registration happens in the browser. If Turnstile is enabled (it should
+> be), signup cannot be scripted with curl — a human (or a real browser session)
+> must do this step.
+
+## 8. Smoke test
+
+Concrete pass/fail checks, in order:
+
+```bash
+# All three containers up; postgres + st healthy
+docker compose -f docker-compose.prod.yml ps
+
+# App answers locally (200 or a redirect — NOT 502/500)
+curl -sI http://127.0.0.1:3000 | head -1
+
+# Auth schema exists (lists user/session/account/verification)
+docker compose -f docker-compose.prod.yml exec postgres psql -U loob -d loob -c '\dt'
+
+# loob can log into ST as admin: from the app container's network, the st
+# bridge works end-to-end once a user signs up — check the app logs for
+# provisioning errors after the first signup:
+docker compose -f docker-compose.prod.yml logs loob | grep -i "provision\|st-provision" | tail
+
+# Public origin serves over TLS with the right host
+curl -sI https://loob.chat | head -1
+```
+
+Then in a browser: sign up (first account = admin), open `/admin`, create a
+character, send a chat message (requires connecting a provider key in settings).
+
+## 9. Post-deploy configuration (optional)
+
+- **Admin settings** — `/admin` exposes instance-wide settings (policy prompts,
+  model/embedding overrides, context budget). They persist in
+  `data/admin-settings.json` inside the `loob-data` volume.
+- **Public character library** — the logged-out home page can show a curated
+  character grid: sign up a dedicated account for it, find its user id at
+  `/admin`, set `PUBLIC_LIBRARY_USER_ID` in `.env.production`, and
+  `up -d` (runtime env — no rebuild needed). Then sign in as that account and
+  create/import the public characters.
+- **LLM provider** — each user connects their own provider/API key in the app's
+  connection settings (BYOK); nothing to configure server-side.
+
+## 10. Updates
 
 ```bash
 git pull
@@ -145,20 +252,36 @@ docker compose --env-file .env.production -f docker-compose.prod.yml up -d --bui
 ```
 
 Rebuilding is required after code changes. The `NEXT_PUBLIC_*` flags
-(e.g. email-verification UI) are baked at build time, so changing them needs a
-rebuild, not just a restart.
+(e.g. email-verification UI, Turnstile site key, PostHog key) are baked at build
+time, so changing them needs a rebuild, not just a restart. If an update ships
+an auth-schema change, re-run the migrate one-off from section 4 (idempotent).
 
-## 8. Backups
+## 11. Backups
 
-Back up the Docker volumes (especially `loob-pgdata`, `loob-data`,
-`loob-st-data`). Example for Postgres:
+Three things hold all state: the Postgres DB, the loob data volume, and ST's
+data volume. (`docs/BACKUPS.md` covers the dev/local flow; in prod the data
+dirs live in named volumes, so back them up like this:)
 
 ```bash
-docker compose -f docker-compose.prod.yml exec postgres \
-  pg_dump -U loob loob > loob-$(date +%F).sql
+mkdir -p ~/loob-backups && cd ~/loob-backups
+
+# 1. Postgres (custom format — restorable with pg_restore)
+docker exec loob-postgres pg_dump -U loob -d loob -Fc > loob-db-$(date +%F).dump
+
+# 2. loob data volume (per-user files + admin settings)
+docker run --rm -v loob_loob-data:/data -v "$PWD":/out alpine \
+  tar czf /out/loob-data-$(date +%F).tar.gz -C /data .
+
+# 3. ST data volume (per-user ST accounts, character cards, BYOK secrets)
+docker run --rm -v loob_loob-st-data:/data -v "$PWD":/out alpine \
+  tar czf /out/loob-st-data-$(date +%F).tar.gz -C /data .
 ```
 
-## 9. Common operations
+Run it from cron and ship the archives off-box. To restore: stop the stack,
+restore the volumes with the inverse `tar xzf` runs, `pg_restore` the dump into
+a fresh DB, then `up -d`.
+
+## 12. Common operations
 
 ```bash
 # Stop (data kept)
