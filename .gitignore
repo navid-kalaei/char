@@ -12,4 +12,5 @@ data/users/
 tsconfig.tsbuildinfo
 screenshots/
 st/data/
+/backups
 /.next-tests/
