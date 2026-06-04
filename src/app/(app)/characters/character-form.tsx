@@ -9,6 +9,7 @@ import { Label } from "@/components/ui/label";
 import { Select } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
+import { TokenBadge, useTokenCounts } from "@/components/token-count";
 import {
   DEPTH_PROMPT_ROLES,
   emptyCharacterCard,
@@ -62,6 +63,25 @@ export function CharacterForm() {
     () => form.name.trim().slice(0, 2).toUpperCase() || "?",
     [form.name]
   );
+
+  // Per-field token counts — one batched, debounced request for the whole
+  // form, counted server-side under the active connection's model.
+  const tokenTexts = [
+    form.description, // 0
+    form.personality, // 1
+    form.scenario, // 2
+    form.messageExample, // 3
+    form.firstMessage, // 4
+    form.systemPrompt, // 5
+    form.postHistoryInstructions, // 6
+    form.depthPrompt.prompt, // 7
+  ];
+  const { counts, exact } = useTokenCounts(tokenTexts);
+  const tok = (i: number) => (tokenTexts[i].trim() ? counts?.[i] ?? null : null);
+  const permanentTokens =
+    counts && [0, 1, 2, 3, 5, 6, 7].some((i) => tokenTexts[i].trim())
+      ? [0, 1, 2, 3, 5, 6, 7].reduce((sum, i) => sum + (counts[i] ?? 0), 0)
+      : null;
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
@@ -172,7 +192,14 @@ export function CharacterForm() {
 
       {/* Core definition */}
       <section className="space-y-4 rounded-xl border bg-card p-6">
-        <h2 className="text-lg font-semibold">Character definition</h2>
+        <div className="flex flex-wrap items-baseline justify-between gap-2">
+          <h2 className="text-lg font-semibold">Character definition</h2>
+          {permanentTokens != null ? (
+            <span className="text-xs text-muted-foreground">
+              Permanent prompt cost: <TokenBadge tokens={permanentTokens} exact={exact} />
+            </span>
+          ) : null}
+        </div>
         <p className="text-sm text-muted-foreground">
           The heart of the card. Use <code>{"{{char}}"}</code> for the character and{" "}
           <code>{"{{user}}"}</code> for the player anywhere below.
@@ -181,6 +208,8 @@ export function CharacterForm() {
         <Field
           label="Description"
           hint="Who the character is — appearance, background, the core context sent to the model."
+          tokens={tok(0)}
+          exact={exact}
         >
           <Textarea
             value={form.description}
@@ -193,6 +222,8 @@ export function CharacterForm() {
         <Field
           label="Personality summary"
           hint="A short list or sentence of defining traits."
+          tokens={tok(1)}
+          exact={exact}
         >
           <Textarea
             value={form.personality}
@@ -202,7 +233,12 @@ export function CharacterForm() {
           />
         </Field>
 
-        <Field label="Scenario" hint="The situation or setting the conversation opens in.">
+        <Field
+          label="Scenario"
+          hint="The situation or setting the conversation opens in."
+          tokens={tok(2)}
+          exact={exact}
+        >
           <Textarea
             value={form.scenario}
             onChange={(e) => update("scenario", e.target.value)}
@@ -214,6 +250,8 @@ export function CharacterForm() {
         <Field
           label="Examples of dialogue"
           hint="Sample exchanges that teach the model the character's voice. Use <START> to separate examples."
+          tokens={tok(3)}
+          exact={exact}
         >
           <Textarea
             value={form.messageExample}
@@ -232,6 +270,8 @@ export function CharacterForm() {
         <Field
           label="First message"
           hint="The character's opening message that starts every new chat."
+          tokens={tok(4)}
+          exact={exact}
         >
           <Textarea
             value={form.firstMessage}
@@ -294,6 +334,8 @@ export function CharacterForm() {
         <Field
           label="Main prompt override (system prompt)"
           hint="Replaces the system prompt for this character when set."
+          tokens={tok(5)}
+          exact={exact}
         >
           <Textarea
             value={form.systemPrompt}
@@ -306,6 +348,8 @@ export function CharacterForm() {
         <Field
           label="Post-history instructions"
           hint="Injected after the chat history — strong, last-word guidance for the model."
+          tokens={tok(6)}
+          exact={exact}
         >
           <Textarea
             value={form.postHistoryInstructions}
@@ -317,7 +361,10 @@ export function CharacterForm() {
 
         <div className="space-y-3 rounded-lg border bg-background/40 p-4">
           <div>
-            <Label>Character&apos;s Note (depth prompt)</Label>
+            <span className="flex items-baseline justify-between gap-2">
+              <Label>Character&apos;s Note (depth prompt)</Label>
+              <TokenBadge tokens={tok(7)} exact={exact} />
+            </span>
             <p className="mt-0.5 text-xs text-muted-foreground">
               A note injected at a fixed depth in the chat to keep key facts fresh.
             </p>
@@ -449,15 +496,23 @@ export function CharacterForm() {
 function Field({
   label,
   hint,
+  tokens,
+  exact = false,
   children,
 }: {
   label: string;
   hint?: string;
+  /** Optional live token count shown next to the label. */
+  tokens?: number | null;
+  exact?: boolean;
   children: React.ReactNode;
 }) {
   return (
     <label className="flex flex-col gap-1.5 text-sm">
-      <Label>{label}</Label>
+      <span className="flex items-baseline justify-between gap-2">
+        <Label>{label}</Label>
+        <TokenBadge tokens={tokens} exact={exact} />
+      </span>
       {children}
       {hint ? <span className="text-xs text-muted-foreground">{hint}</span> : null}
     </label>

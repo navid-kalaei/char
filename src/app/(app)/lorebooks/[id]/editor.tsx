@@ -8,6 +8,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
+import { TokenBadge, useTokenCounts } from "@/components/token-count";
 import {
   ENTRY_POSITION,
   SELECTIVE_LOGIC,
@@ -228,6 +229,12 @@ function EntryRow({ bookId, entry }: { bookId: string; entry: LorebookEntry }) {
   const [busy, setBusy] = useState<"save" | "delete" | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
+  // Count only while the entry is expanded — a big book would otherwise fire
+  // one request per entry on page load for counts nobody is looking at.
+  const [open, setOpen] = useState(false);
+  const { counts, exact } = useTokenCounts(
+    open && draft.content.trim() ? [draft.content] : []
+  );
 
   function update<K extends keyof typeof draft>(key: K, value: (typeof draft)[K]) {
     setSaved(false);
@@ -293,7 +300,7 @@ function EntryRow({ bookId, entry }: { bookId: string; entry: LorebookEntry }) {
 
   return (
     <li className="rounded-xl border bg-card p-4">
-      <details>
+      <details onToggle={(e) => setOpen(e.currentTarget.open)}>
         <summary className="flex cursor-pointer flex-wrap items-center justify-between gap-2">
           <span className="font-medium">
             {draft.title || "(untitled)"}
@@ -373,13 +380,17 @@ function EntryRow({ bookId, entry }: { bookId: string; entry: LorebookEntry }) {
               />
             </Labelled>
           </div>
-          <Labelled label="Content (gets injected)">
+          <label className="flex flex-col gap-1.5 text-sm">
+            <span className="flex items-baseline justify-between gap-2">
+              <Label>Content (gets injected)</Label>
+              <TokenBadge tokens={counts?.[0]} exact={exact} />
+            </span>
             <Textarea
               value={draft.content}
               onChange={(e) => update("content", e.target.value)}
               rows={4}
             />
-          </Labelled>
+          </label>
           <div className="flex flex-wrap gap-4 text-sm">
             <CheckLine
               label="Enabled"

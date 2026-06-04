@@ -1,0 +1,121 @@
+import { NextResponse } from "next/server";
+import { requireUserIdApi } from "@/lib/auth/current-user";
+import { getCharacter } from "@/lib/characters";
+import { readChatById, type ChatMessage } from "@/lib/chats";
+import { lorebookByRef, lorebooksForCharacter } from "@/lib/lorebooks";
+import { getActivePersona } from "@/lib/personas";
+import { compose } from "@/lib/prompt-composer";
+import { readEffectiveSettings } from "@/lib/settings";
+import { getModelContextLimit, preloadTokenizer } from "@/lib/tokenizer";
+
+export const runtime = "nodejs";
+export const dynamic = "force-dynamic";
+
+interface ContextTokensRequest {
+  characterId?: string;
+  /** Chat whose history/summary to count. Omit for a fresh-chat preview. */
+  chatId?: string;
+  /** Unsent message draft — counted as the next user turn. */
+  draft?: string;
+}
+
+/**
+ * Live token count for the prompt the next turn would send: runs the same
+ * composer as /api/chat (same lorebook selection, summary dedup, budget
+ * trimming) but with NO side effects — nothing is persisted, no summarisation
+ * runs, and vector recall is skipped (it would cost an embedding call per
+ * keystroke; the composer reserves no memory budget without it, so the count
+ * is a tight floor of the real prompt).
+ *
+ * Returns ONLY numbers and tokenizer metadata — never prompt text, so it is
+ * safe without the LOOB_PROMPT_INSPECTOR gate that protects dry-run.
+ */
+export async function POST(req: Request) {
+  let userId: string;
+  try {
+    userId = await requireUserIdApi();
+  } catch {
+    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  }
+
+  let body: ContextTokensRequest;
+  try {
+    body = (await req.json()) as ContextTokensRequest;
+  } catch {
+    return NextResponse.json({ error: "Invalid JSON body" }, { status: 400 });
+  }
+  const { characterId, chatId } = body;
+  if (!characterId) {
+    return NextResponse.json({ error: "characterId required" }, { status: 400 });
+  }
+
+  const [character, persona, settings, characterBooks] = await Promise.all([
+    getCharacter(userId, characterId),
+    getActivePersona(userId),
+    readEffectiveSettings(userId),
+    lorebooksForCharacter(userId, characterId),
+  ]);
+  if (!character) {
+    return NextResponse.json({ error: "Character not found" }, { status: 404 });
+  }
+
+  // Same persona→lorebook merge as the chat route, so the counted prompt
+  // matches what generation will actually assemble.
+  const personaBook = await lorebookByRef(userId, persona?.lorebook);
+  const lorebooks =
+    personaBook && !characterBooks.some((b) => b.id === personaBook.id)
+      ? [...characterBooks, personaBook]
+      : characterBooks;
+
+  const chat = chatId ? await readChatById(userId, chatId) : null;
+  if (chatId && (!chat || chat.characterId !== characterId)) {
+    return NextResponse.json({ error: "Chat session not found" }, { status: 404 });
+  }
+
+  // Per-chat author's note wins over the settings default (chat-route parity).
+  if (chat?.authorsNote.trim()) {
+    settings.authorsNote = chat.authorsNote;
+  }
+
+  const history: ChatMessage[] = chat ? [...chat.messages] : [];
+  if (typeof body.draft === "string" && body.draft.trim()) {
+    history.push({ role: "user", content: body.draft.trim(), at: 0 });
+  }
+
+  await preloadTokenizer(settings.connection.model);
+
+  const composed = compose({
+    character,
+    persona,
+    settings,
+    lorebooks,
+    history,
+    summary: chat?.summary ?? "",
+    summarisedThrough: chat?.summarisedThrough ?? 0,
+    maxContextTokens: settings.maxContextTokens,
+    reservedReplyTokens: settings.connection.maxTokens,
+    model: settings.connection.model,
+  });
+
+  const model = settings.connection.model;
+  const modelContextLimit = getModelContextLimit(model);
+  // What the prompt must fit inside: the model's real window when we know it,
+  // otherwise the configured budget ceiling.
+  const windowTokens = modelContextLimit ?? settings.maxContextTokens;
+
+  return NextResponse.json({
+    model,
+    tokenizer: composed.budget.tokenizer,
+    exact: composed.budget.tokenizer !== "heuristic",
+    total: composed.budget.estimatedTokens,
+    budgetLimit: settings.maxContextTokens,
+    modelContextLimit,
+    reservedReply: settings.connection.maxTokens,
+    remaining: Math.max(
+      0,
+      windowTokens - composed.budget.estimatedTokens - settings.connection.maxTokens
+    ),
+    includedHistory: composed.budget.includedHistory,
+    droppedForBudget: composed.budget.droppedForBudget,
+  });
+}

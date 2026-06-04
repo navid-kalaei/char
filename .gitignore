@@ -8,9 +8,12 @@ data/personas.json
 data/persona-avatars/
 # Per-user data (chats, settings, personas, lorebooks, archives) — private.
 data/users/
+# Instance-wide admin settings — operator policy, private.
+data/admin-settings.json
 .gstack/
 tsconfig.tsbuildinfo
 screenshots/
 st/data/
 /backups
 /.next-tests/
+/.next-verify/

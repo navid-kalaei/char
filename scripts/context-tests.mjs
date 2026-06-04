@@ -18,10 +18,24 @@
 // cleans them up. Requires an active persona (the suite checks persona
 // injection) — both the test character and a persona are auto-provisioned for
 // the test user on first run, so the suite is self-contained.
+//
+// The test user must have role=admin: TESTS 6/7 toggle jailbreak/preferCard
+// settings, which are admin-only instance keys (a non-admin PUT silently drops
+// them and reads them back redacted). Promote once per environment:
+//   docker exec loob-postgres psql -U loob -d loob \
+//     -c "update \"user\" set role='admin' where email='loob-test@local.dev';"
 
 import { promises as fs } from "fs";
 import path from "path";
 import { bootstrapTestSession } from "./test-auth.mjs";
+// Reference tokenizers for TEST 9 — the same libraries the server uses, driven
+// independently here so the test verifies the full wiring (model → tokenizer
+// selection → API → count), with hardcoded known values guarding accuracy.
+import { Tiktoken } from "js-tiktoken/lite";
+import o200kRanks from "js-tiktoken/ranks/o200k_base";
+import cl100kRanks from "js-tiktoken/ranks/cl100k_base";
+import llama3Tokenizer from "llama3-tokenizer-js";
+import mistralTokenizer from "mistral-tokenizer-js";
 
 const CHAR = process.env.TEST_CHARACTER ?? "Mrs";
 // Set by bootstrap() in main(): an authenticated test session + its per-user
@@ -667,6 +681,130 @@ async function main() {
           all.includes("give me today's watchword"));
       }
       await deleteChat(SWIPE_ID);
+    }
+
+    // ===== TEST 9: real tokenizers — accuracy + model-driven selection ======
+    // /api/tokens counts under an explicit model (or the active connection's);
+    // the composer's budget reports which tokenizer produced its counts. Both
+    // are compared against the reference libraries loaded directly above, plus
+    // a hardcoded cl100k value so a broken vocab can't self-validate.
+    console.log("\nTEST 9 — tokenizer: per-model accuracy and selection follows the model");
+    {
+      const SAMPLES = [
+        "tiktoken is great!",
+        "Hello, world!",
+        `*She tilts her head, eyes glinting.* "A friend, if you'll have one."`,
+      ];
+      const countApi = async (texts, model) => {
+        const res = await loobFetch("/api/tokens", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ texts, ...(model ? { model } : {}) }),
+        });
+        if (!res.ok) throw new Error(`/api/tokens -> ${res.status} ${await res.text()}`);
+        return res.json();
+      };
+      const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+
+      // (a) OpenAI o200k — provider-prefixed id resolves like the bare model.
+      {
+        const o200k = new Tiktoken(o200kRanks);
+        const expected = SAMPLES.map((t) => o200k.encode(t).length);
+        const r = await countApi(SAMPLES, "openai/gpt-4o-mini");
+        check("(a) gpt-4o (OpenRouter-prefixed) selects o200k_base",
+          r.tokenizer === "o200k_base" && r.exact === true, `tokenizer=${r.tokenizer}`);
+        check("(a) o200k counts exact", same(r.counts, expected),
+          `got ${JSON.stringify(r.counts)} want ${JSON.stringify(expected)}`);
+        check("(a) context limit known for gpt-4o", r.contextLimit === 128000,
+          `contextLimit=${r.contextLimit}`);
+      }
+
+      // (b) OpenAI cl100k — including the canonical hardcoded reference value.
+      {
+        const cl100k = new Tiktoken(cl100kRanks);
+        const expected = SAMPLES.map((t) => cl100k.encode(t).length);
+        const r = await countApi(SAMPLES, "gpt-4");
+        check("(b) gpt-4 selects cl100k_base", r.tokenizer === "cl100k_base", `tokenizer=${r.tokenizer}`);
+        check("(b) cl100k counts exact", same(r.counts, expected));
+        check("(b) hardcoded accuracy: 'tiktoken is great!' = 6 tokens (cl100k)",
+          r.counts[0] === 6, `got ${r.counts[0]}`);
+      }
+
+      // (c) Mistral SentencePiece.
+      {
+        const expected = SAMPLES.map((t) => mistralTokenizer.encode(t, false, true).length);
+        const r = await countApi(SAMPLES, "mistralai/mistral-7b-instruct");
+        check("(c) mistral selects the SentencePiece tokenizer",
+          r.tokenizer === "mistral" && r.exact === true, `tokenizer=${r.tokenizer}`);
+        check("(c) mistral counts exact", same(r.counts, expected),
+          `got ${JSON.stringify(r.counts)} want ${JSON.stringify(expected)}`);
+      }
+
+      // (d) Llama 3 BPE.
+      {
+        const expected = SAMPLES.map(
+          (t) => llama3Tokenizer.encode(t, { bos: false, eos: false }).length
+        );
+        const r = await countApi(SAMPLES, "meta-llama/llama-3.1-70b-instruct");
+        check("(d) llama-3.x selects the llama3 tokenizer", r.tokenizer === "llama3",
+          `tokenizer=${r.tokenizer}`);
+        check("(d) llama3 counts exact", same(r.counts, expected));
+      }
+
+      // (e) Unknown model — graceful char/4 fallback, flagged inexact.
+      {
+        const r = await countApi(["abcdefgh", ""], "totally-unknown-model-9000");
+        check("(e) unknown model falls back to the heuristic",
+          r.tokenizer === "heuristic" && r.exact === false, `tokenizer=${r.tokenizer}`);
+        check("(e) heuristic is ceil(len/4), empty = 0",
+          r.counts[0] === 2 && r.counts[1] === 0, `got ${JSON.stringify(r.counts)}`);
+      }
+
+      // (f) No explicit model — selection follows the ACTIVE CONNECTION.
+      {
+        const settings = await getSettings();
+        const r = await countApi(["Hello, world!"]);
+        check("(f) /api/tokens defaults to the active connection's model",
+          r.model === settings.connection.model,
+          `got ${r.model}, connection has ${settings.connection.model}`);
+      }
+
+      // (g) The COMPOSER's budget math uses the connection's tokenizer too —
+      //     and the live context meter endpoint agrees with it.
+      {
+        const orig = await getSettings();
+        try {
+          await putSettings({ connection: { model: "gpt-4o-mini" } });
+          const r = await dryRun(REAL_ID);
+          check("(g) dry-run budget counted with o200k_base for a gpt-4o connection",
+            r.budget.tokenizer === "o200k_base", `tokenizer=${r.budget.tokenizer}`);
+          check("(g) budget estimate present and positive", r.budget.estimatedTokens > 0);
+
+          const ctxRes = await loobFetch("/api/tokens/context", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ characterId: CHAR, chatId: REAL_ID, draft: "one more question" }),
+          });
+          check("(g) /api/tokens/context responds", ctxRes.ok, `status=${ctxRes.status}`);
+          const ctx = await ctxRes.json();
+          const windowTokens = ctx.modelContextLimit ?? ctx.budgetLimit;
+          check("(g) context meter exact under gpt-4o and consistent",
+            ctx.exact === true &&
+            ctx.total > 0 &&
+            ctx.remaining === Math.max(0, windowTokens - ctx.total - ctx.reservedReply),
+            `total=${ctx.total} remaining=${ctx.remaining} window=${windowTokens}`);
+          check("(g) draft adds tokens to the meter", await (async () => {
+            const bare = await (await loobFetch("/api/tokens/context", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ characterId: CHAR, chatId: REAL_ID }),
+            })).json();
+            return ctx.total > bare.total;
+          })());
+        } finally {
+          await putSettings({ connection: { model: orig.connection.model } }).catch(() => {});
+        }
+      }
     }
 
     console.log(`\n${fail === 0 ? "[32m" : "[31m"}=== ${pass} passed, ${fail} failed ===[0m`);

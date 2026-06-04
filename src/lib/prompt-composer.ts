@@ -15,6 +15,11 @@ import {
 } from "./persona-types";
 import type { AppSettings } from "./settings";
 import { applyTemplating } from "./templating";
+import {
+  activeTokenizer,
+  isExactTokenizer,
+  type TokenizerId,
+} from "./tokenizer";
 import { estimateTokens } from "./tokens";
 import type { MemoryItem } from "./vector-memory";
 
@@ -60,6 +65,13 @@ export interface ComposeArgs {
   retrievedMemories?: MemoryItem[];
   /** Defaults to persona name, then "User". */
   userNameOverride?: string;
+  /**
+   * Active connection's model id — selects the real tokenizer for all budget
+   * math. Callers should `await preloadTokenizer(model)` first so counts are
+   * exact; unknown/unloaded models fall back to the char/4 heuristic (with a
+   * larger safety margin to absorb the drift).
+   */
+  model?: string;
 }
 
 export interface ComposeResult {
@@ -85,6 +97,8 @@ export interface ComposeResult {
     droppedForBudget: number;
     /** Recalled earlier messages injected via vector memory this turn. */
     memoriesInjected: number;
+    /** Which tokenizer produced the counts — a real one or "heuristic". */
+    tokenizer: TokenizerId | "heuristic";
   };
 }
 
@@ -133,11 +147,15 @@ export function compose(args: ComposeArgs): ComposeResult {
   const charName = character.name;
 
   const tmpl = (text: string) => applyTemplating(text, charName, userName);
+  // All budget math counts with the active model's real tokenizer (falls back
+  // to char/4 for models we don't have one for — see ./tokenizer).
+  const count = (text: string) => estimateTokens(text, args.model);
 
   // === 1. Pick lorebook entries that should fire this turn. =================
   const recentTexts = history.slice(-12).map((m) => m.content);
   const triggeredEntries = selectEntries(lorebooks, recentTexts, {
     budgetTokens: settings.worldInfoBudgetTokens,
+    model: args.model,
   });
 
   const wiBefore = triggeredEntries.filter((e) => e.position === ENTRY_POSITION.BEFORE_CHAR);
@@ -412,9 +430,11 @@ export function compose(args: ComposeArgs): ComposeResult {
       ? args.maxContextTokens
       : Infinity;
   const reservedReply = Math.max(0, args.reservedReplyTokens ?? 0);
-  // Headroom for tokenizer drift between our char/4 estimate and the model's
-  // real BPE count, plus the join newlines the system message accrues.
-  const SAFETY_MARGIN = 256;
+  // With a real tokenizer the counts are exact, so the margin only needs to
+  // cover per-message framing the provider adds (role tags, separators) — a
+  // small constant. On the char/4 heuristic keep the old generous headroom
+  // for tokenizer drift.
+  const SAFETY_MARGIN = isExactTokenizer(args.model) ? 64 : 256;
 
   // Upper-bound the recalled-memory cost before history selection so the budget
   // reserves room for it (we filter down to the non-duplicated set below).
@@ -422,17 +442,17 @@ export function compose(args: ComposeArgs): ComposeResult {
     (m) => typeof m.index === "number" && m.text.trim().length > 0
   );
   const memoryReserveTokens = memoryCandidates.reduce(
-    (sum, m) => sum + estimateTokens(m.text) + 8,
+    (sum, m) => sum + count(m.text) + 8,
     memoryCandidates.length ? 16 : 0
   );
 
   const fixedTokens =
-    estimateTokens(systemContent) +
-    estimateTokens(continuityReminder) +
+    count(systemContent) +
+    count(continuityReminder) +
     memoryReserveTokens +
-    (opener ? estimateTokens(opener) : 0) +
-    (postHistory ? estimateTokens(postHistory.content) : 0) +
-    depthInjections.reduce((sum, inj) => sum + estimateTokens(inj.content), 0);
+    (opener ? count(opener) : 0) +
+    (postHistory ? count(postHistory.content) : 0) +
+    depthInjections.reduce((sum, inj) => sum + count(inj.content), 0);
 
   const historyBudget =
     limit === Infinity
@@ -444,7 +464,7 @@ export function compose(args: ComposeArgs): ComposeResult {
   const includedRev: ChatMessage[] = [];
   let spent = 0;
   for (let i = eligible.length - 1; i >= 0; i--) {
-    const cost = estimateTokens(tmpl(eligible[i].content)) + 4;
+    const cost = count(tmpl(eligible[i].content)) + 4;
     if (includedRev.length > 0 && spent + cost > historyBudget) break;
     includedRev.push(eligible[i]);
     spent += cost;
@@ -523,7 +543,7 @@ export function compose(args: ComposeArgs): ComposeResult {
   }
 
   const estimatedTokens = annotated.reduce(
-    (sum, m) => sum + estimateTokens(m.content) + 4,
+    (sum, m) => sum + count(m.content) + 4,
     0
   );
 
@@ -539,6 +559,7 @@ export function compose(args: ComposeArgs): ComposeResult {
       droppedAsSummarised,
       droppedForBudget,
       memoriesInjected: injectMemories.length,
+      tokenizer: activeTokenizer(args.model),
     },
   };
 }

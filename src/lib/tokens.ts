@@ -1,36 +1,41 @@
-// Lightweight token estimation for context budgeting.
+// Token counting for context budgeting and UI counters.
 //
-// We deliberately avoid pulling in a real tokenizer (tiktoken/llama) — it would
-// add a heavy native/wasm dependency, and the exact count doesn't matter here.
-// Budgeting only needs a *conservative* estimate plus a safety margin so the
-// assembled prompt reliably fits under the model's real context window and the
-// provider never silently truncates our system prompt from the front.
+// Counts route through the real per-model tokenizer (see ./tokenizer):
+// tiktoken o200k/cl100k for OpenAI models, BPE/SentencePiece for the
+// Llama/Mistral families — all pure JS, lazily loaded. Models we don't have a
+// tokenizer for fall back to the ~4-chars-per-token heuristic, which is the
+// well-worn conservative estimate for English + light markup.
 //
-// The ~4-chars-per-token heuristic is the well-worn rule of thumb for English
-// + light markup (asterisks, quotes), which is exactly what roleplay text is.
+// The `model` parameter is the active connection's model id. Callers on a hot
+// path should `await preloadTokenizer(model)` once at request entry so these
+// sync counts are exact rather than heuristic.
 
 import type { StMessage } from "./connection";
+import { countTokens } from "./tokenizer";
 
 /** Per-message framing overhead (role tag, separators) charged by chat APIs. */
 const PER_MESSAGE_OVERHEAD = 4;
-/** Chars per token. Lower = more conservative (estimates more tokens). */
-const CHARS_PER_TOKEN = 4;
 
-/** Estimate the token count of a single string. Never returns < 0. */
-export function estimateTokens(text: string): number {
-  if (!text) return 0;
-  return Math.ceil(text.length / CHARS_PER_TOKEN);
+/** Token count of a single string under `model`'s tokenizer. Never < 0. */
+export function estimateTokens(text: string, model?: string | null): number {
+  return countTokens(text, model);
 }
 
-/** Estimate tokens for one chat message, including framing overhead. */
-export function estimateMessageTokens(message: { content: string }): number {
-  return estimateTokens(message.content) + PER_MESSAGE_OVERHEAD;
+/** Tokens for one chat message, including framing overhead. */
+export function estimateMessageTokens(
+  message: { content: string },
+  model?: string | null
+): number {
+  return estimateTokens(message.content, model) + PER_MESSAGE_OVERHEAD;
 }
 
-/** Estimate tokens for a list of chat messages. */
-export function estimateMessagesTokens(messages: Array<{ content: string }>): number {
+/** Tokens for a list of chat messages. */
+export function estimateMessagesTokens(
+  messages: Array<{ content: string }>,
+  model?: string | null
+): number {
   let total = 0;
-  for (const m of messages) total += estimateMessageTokens(m);
+  for (const m of messages) total += estimateMessageTokens(m, model);
   return total;
 }
 

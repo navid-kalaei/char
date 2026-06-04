@@ -10,6 +10,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { MessageContent } from "@/components/message-content";
+import { ContextTokenMeter } from "@/components/token-count";
 import { applyTemplating } from "@/lib/templating";
 import { isConnectionFixable } from "@/lib/upstream-error";
 import { cn } from "@/lib/utils";
@@ -582,13 +583,24 @@ export function ChatPanel({
             {pending ? "…" : "Send"}
           </Button>
         </div>
-        <p className="mt-2 text-xs text-muted-foreground">
-          Enter to send, Shift+Enter for newline.
-          {personaName ? (
-            <>
-              {" · "}Speaking as <span className="font-medium">{personaName}</span>
-            </>
-          ) : null}
+        <p className="mt-2 flex flex-wrap items-center gap-x-2 text-xs text-muted-foreground">
+          <span>
+            Enter to send, Shift+Enter for newline.
+            {personaName ? (
+              <>
+                {" · "}Speaking as <span className="font-medium">{personaName}</span>
+              </>
+            ) : null}
+          </span>
+          <span className="ml-auto">
+            <ContextTokenMeter
+              characterId={characterId}
+              chatId={chatId}
+              draft={draft}
+              messageCount={messages.length}
+              paused={pending}
+            />
+          </span>
         </p>
       </div>
     </section>

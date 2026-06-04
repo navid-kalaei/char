@@ -15,6 +15,7 @@ import {
   type ChatMessage,
 } from "@/lib/chats";
 import { compose } from "@/lib/prompt-composer";
+import { preloadTokenizer } from "@/lib/tokenizer";
 import { summariseSlice } from "@/lib/summariser";
 import {
   insertMessages,
@@ -276,6 +277,10 @@ export async function POST(req: Request) {
     }
   }
 
+  // Load the real tokenizer for the active model so the composer's budget
+  // math is exact (unknown models keep the char/4 heuristic).
+  await preloadTokenizer(settings.connection.model);
+
   const composed = compose({
     character,
     persona,
@@ -288,6 +293,7 @@ export async function POST(req: Request) {
     reservedReplyTokens: settings.connection.maxTokens,
     retrievedMemories,
     userNameOverride: body.userName,
+    model: settings.connection.model,
   });
 
   if (dryRun) {

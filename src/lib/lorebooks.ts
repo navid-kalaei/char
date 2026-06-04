@@ -325,6 +325,8 @@ export interface SelectOptions {
   budgetTokens?: number;
   /** Injectable RNG for deterministic tests. Defaults to Math.random. */
   roll?: () => number;
+  /** Active model id — entry costs count with its real tokenizer (see lib/tokenizer). */
+  model?: string;
 }
 
 /**
@@ -368,7 +370,7 @@ export function selectEntries(
     const kept: LorebookEntry[] = [];
     let spent = 0;
     for (const e of matched) {
-      const cost = estimateTokens(e.content);
+      const cost = estimateTokens(e.content, opts.model);
       if (kept.length > 0 && spent + cost > cap) continue;
       kept.push(e);
       spent += cost;
