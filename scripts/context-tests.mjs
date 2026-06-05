@@ -807,6 +807,107 @@ async function main() {
       }
     }
 
+    // ===== TEST 10: hidden messages + continue mode =========================
+    // ST parity: a message flagged hidden (exclude from prompt) stays in the
+    // chat but is invisible to composition; continue mode composes the FULL
+    // history (last reply included) and rides a final user-role nudge telling
+    // the model to extend that reply in place.
+    console.log("\nTEST 10 — hidden messages excluded; continue nudges the last reply");
+    const HIDDEN_ID = "test-ctx-hidden";
+    {
+      await deleteChat(HIDDEN_ID);
+      await writeChat(
+        chatFixture(HIDDEN_ID, {
+          messages: [
+            { role: "character", content: "*She looks up.* Right on time. Shall we begin?" },
+            { role: "user", content: "First, an aside: the off-record codeword is GARNET-5." },
+            { role: "character", content: "Noted — GARNET-5 stays between us." },
+            { role: "user", content: "Now, back to the lesson plan please." },
+            { role: "character", content: "Very well. Lesson one begins with posture and" },
+          ],
+        })
+      );
+      const patch = (body) =>
+        loobFetch(`/api/chat-sessions/${HIDDEN_ID}`, {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(body),
+        });
+
+      // (a) PATCH setHidden flags the message; storage carries hidden: true.
+      {
+        const r1 = await patch({ setHidden: { index: 1, hidden: true } });
+        const r2 = await patch({ setHidden: { index: 2, hidden: true } });
+        check("(a) PATCH setHidden accepted", r1.ok && r2.ok, `status=${r1.status}/${r2.status}`);
+        const stored = (await (await loobFetch(`/api/chat-sessions/${HIDDEN_ID}`)).json()).chat;
+        check("(a) hidden flag persisted on both turns",
+          stored.messages[1].hidden === true && stored.messages[2].hidden === true);
+      }
+
+      // (b) hidden turns are excluded from the composed prompt; visible ones stay.
+      {
+        const r = await dryRun(HIDDEN_ID);
+        const { all } = flatten(r);
+        check("(b) hidden turns absent from the entire prompt", !all.includes("GARNET-5"));
+        check("(b) visible turns still composed verbatim",
+          all.includes("back to the lesson plan") && all.includes("posture"));
+        check("(b) budget counts only visible turns", r.budget.includedHistory === 3,
+          `includedHistory=${r.budget.includedHistory}`);
+      }
+
+      // (c) un-hiding brings the text back.
+      {
+        await patch({ setHidden: { index: 1, hidden: false } });
+        const r = await dryRun(HIDDEN_ID);
+        check("(c) un-hidden turn re-enters the prompt", flatten(r).all.includes("GARNET-5"));
+      }
+
+      // (d) continue mode: full history (last reply included) + final nudge.
+      {
+        const res = await loobFetch(`/api/chat`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ characterId: CHAR, chatId: HIDDEN_ID, continue: true, dryRun: true }),
+        });
+        check("(d) continue-mode dry run accepted", res.ok, `status=${res.status}`);
+        const r = await res.json();
+        const msgs = r.messages ?? [];
+        const last = msgs[msgs.length - 1] ?? {};
+        check("(d) continue nudge is the FINAL user-role message",
+          last.source === "composer.continueNudge" && last.role === "user",
+          `last source=${last.source}`);
+        const lastHist = msgs.filter((m) => m.source.startsWith("history")).pop() ?? {};
+        check("(d) the reply being continued IS composed (assistant, last in history)",
+          lastHist.role === "assistant" && (lastHist.content ?? "").includes("posture"));
+      }
+
+      // (e) invalid mode combinations rejected.
+      {
+        const both = await loobFetch(`/api/chat`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ characterId: CHAR, chatId: HIDDEN_ID, continue: true, swipe: true, dryRun: true }),
+        });
+        check("(e) continue+swipe rejected", both.status === 400, `status=${both.status}`);
+        const withMsg = await loobFetch(`/api/chat`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ characterId: CHAR, chatId: HIDDEN_ID, continue: true, message: "hi", dryRun: true }),
+        });
+        check("(e) continue+message rejected", withMsg.status === 400, `status=${withMsg.status}`);
+        // Continuing a hidden last reply makes no sense — the model can't see it.
+        await patch({ setHidden: { index: 4, hidden: true } });
+        const hiddenLast = await loobFetch(`/api/chat`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ characterId: CHAR, chatId: HIDDEN_ID, continue: true, dryRun: true }),
+        });
+        check("(e) continuing a hidden reply rejected", hiddenLast.status === 400,
+          `status=${hiddenLast.status}`);
+      }
+      await deleteChat(HIDDEN_ID);
+    }
+
     console.log(`\n${fail === 0 ? "[32m" : "[31m"}=== ${pass} passed, ${fail} failed ===[0m`);
   } finally {
     await deleteChat(SUMMARY_ID);
@@ -814,6 +915,7 @@ async function main() {
     await deleteChat(PIVOT_ID);
     await deleteChat(REAL_ID);
     await deleteChat("test-ctx-swipes");
+    await deleteChat("test-ctx-hidden");
   }
   process.exit(fail === 0 ? 0 : 1);
 }
