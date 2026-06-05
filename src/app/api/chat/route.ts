@@ -8,6 +8,7 @@ import { lorebookByRef, lorebooksForCharacter } from "@/lib/lorebooks";
 import {
   addSwipe,
   appendMessage,
+  editMessage,
   getOrCreateActiveChat,
   readChatById,
   setSummary,
@@ -46,6 +47,22 @@ const ERROR_MARKER = "\u0000\u0000LOOB_ERROR\u0000\u0000";
 // Separates the code from the message inside an ERROR_MARKER payload.
 const ERROR_SEP = "\u0000";
 
+// ST-style continue nudge — the final user-role message in continue mode,
+// telling the model to extend its last reply rather than answer it.
+const CONTINUE_NUDGE =
+  "[Continue your last message. Do not repeat any part of it — pick up " +
+  "exactly where it left off, with capitalization and punctuation as if the " +
+  "new text were part of the same message.]";
+
+/** Glue a continuation onto the existing reply: a single space, unless the new
+ * text opens with punctuation that binds to the previous word. */
+function joinContinuation(base: string, next: string): string {
+  const b = base.replace(/\s+$/, "");
+  if (!b) return next;
+  if (/^[,.;:!?)\]}…]/.test(next)) return b + next;
+  return `${b} ${next}`;
+}
+
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
@@ -62,6 +79,12 @@ interface ChatRequest {
    * appended to its swipes (activating it) instead of replacing it or adding a
    * new turn. Mutually exclusive with `message`. */
   swipe?: boolean;
+  /** ST-style continue: extend the LAST character reply in place. The prompt
+   * keeps the full history (that reply included) plus a nudge to pick up where
+   * it left off; the generated text is glued onto the reply (and its active
+   * swipe), never appended as a new turn. Mutually exclusive with `message`
+   * and `swipe`. */
+  continue?: boolean;
   /** Set true to return the composed prompt and skip the model call. */
   dryRun?: boolean;
 }
@@ -97,8 +120,15 @@ export async function POST(req: Request) {
 
   const { characterId, chatId, message, dryRun } = body;
   const swipe = body.swipe === true;
+  const continueTurn = body.continue === true;
   if (!characterId) {
     return NextResponse.json({ error: "characterId required" }, { status: 400 });
+  }
+  if (swipe && continueTurn) {
+    return NextResponse.json(
+      { error: "swipe and continue are mutually exclusive" },
+      { status: 400 }
+    );
   }
 
   // The dry-run path returns the FULLY composed prompt — system prompt,
@@ -158,9 +188,9 @@ export async function POST(req: Request) {
   // Append the new user turn before composing — so it's part of the history.
   // Dry-run requests don't mutate the persisted chat — they only preview.
   if (message && message.trim()) {
-    if (swipe) {
+    if (swipe || continueTurn) {
       return NextResponse.json(
-        { error: "swipe cannot include a new message" },
+        { error: "swipe/continue cannot include a new message" },
         { status: 400 }
       );
     }
@@ -191,6 +221,28 @@ export async function POST(req: Request) {
   }
   const history = swipe ? chat.messages.slice(0, swipeIndex) : chat.messages;
 
+  // Continue mode extends the LAST character reply in place: the prompt keeps
+  // the full history (reply included) plus a final nudge to pick up where it
+  // left off, and the generated text is glued onto that reply — never a new
+  // turn. Capture the base text now so the persist step appends to exactly
+  // what was composed against.
+  const continueIndex = chat.messages.length - 1;
+  const continueBase = continueTurn ? chat.messages[continueIndex] : null;
+  if (continueTurn) {
+    if (!continueBase || continueBase.role !== "character") {
+      return NextResponse.json(
+        { error: "Nothing to continue — the last message is not a character reply" },
+        { status: 400 }
+      );
+    }
+    if (continueBase.hidden) {
+      return NextResponse.json(
+        { error: "Cannot continue a message that is hidden from the prompt" },
+        { status: 400 }
+      );
+    }
+  }
+
   // === Summarise older messages if we've grown past the threshold. =========
   if (
     !dryRun &&
@@ -199,7 +251,11 @@ export async function POST(req: Request) {
   ) {
     const total = history.length;
     const keepFrom = Math.max(chat.summarisedThrough, total - settings.summaryKeepRecent);
-    const slice = history.slice(chat.summarisedThrough, keepFrom);
+    // Hidden messages are excluded from the prompt — keep them out of the
+    // summary too, or their content would leak back in through it.
+    const slice = history
+      .slice(chat.summarisedThrough, keepFrom)
+      .filter((m) => !m.hidden);
     if (slice.length > 0) {
       try {
         const newSummary = await summariseSlice({
@@ -239,8 +295,12 @@ export async function POST(req: Request) {
     if (!dryRun && indexTarget > chat.vectorIndexedThrough) {
       const toIndex: MemoryItem[] = history
         .slice(chat.vectorIndexedThrough, indexTarget)
-        .map((m, i) => ({
-          index: chat.vectorIndexedThrough + i,
+        .map((m, i) => ({ m, index: chat.vectorIndexedThrough + i }))
+        // Hidden messages stay out of the vector store — recall would
+        // resurface what "exclude from prompt" promised to keep out.
+        .filter(({ m }) => !m.hidden)
+        .map(({ m, index }) => ({
+          index,
           // Embed with the speaker so recall preserves who said what.
           text: `${m.role === "user" ? userLabel : character.name}: ${m.content}`,
         }));
@@ -255,11 +315,12 @@ export async function POST(req: Request) {
       // line like "what about that?"). Query B = the latest user message alone
       // (guarantees a topic pivot back to an earlier thread is surfaced even
       // when the recent turns are off-topic). RRF merges them by rank.
-      const contextQuery = history
+      const visibleHistory = history.filter((m) => !m.hidden);
+      const contextQuery = visibleHistory
         .slice(-settings.vectorQueryMessageCount)
         .map((m) => m.content)
         .join("\n");
-      const lastUser = [...history].reverse().find((m) => m.role === "user");
+      const lastUser = [...visibleHistory].reverse().find((m) => m.role === "user");
       const queries = [contextQuery];
       if (lastUser?.content.trim() && lastUser.content !== contextQuery) {
         queries.push(lastUser.content);
@@ -295,6 +356,17 @@ export async function POST(req: Request) {
     userNameOverride: body.userName,
     model: settings.connection.model,
   });
+
+  // Continue mode: one last user-role nudge AFTER everything (continuity
+  // reminder and jailbreak included) telling the model to extend its reply.
+  if (continueTurn) {
+    composed.annotated.push({
+      role: "user",
+      content: CONTINUE_NUDGE,
+      source: "composer.continueNudge",
+    });
+    composed.messages.push({ role: "user", content: CONTINUE_NUDGE });
+  }
 
   if (dryRun) {
     return NextResponse.json({
@@ -454,21 +526,31 @@ export async function POST(req: Request) {
         // disconnected client leaves the controller closed, so controller.close()
         // throws here — doing it before the append would skip the append and
         // silently drop the reply (the exact "messages not stored" bug).
+        // Continue mode glues the new text onto the existing reply — the
+        // joined whole is what gets persisted and what the client shows.
+        const finalText =
+          continueTurn && continueBase
+            ? joinContinuation(continueBase.content, cleaned)
+            : cleaned;
         if (cleaned) {
           // Swipe mode: the new text joins the existing reply's alternatives
-          // (and becomes active) instead of appending a new turn.
+          // (and becomes active) instead of appending a new turn. Continue
+          // mode rewrites the reply in place (editMessage keeps the active
+          // swipe in sync and invalidates derived summary/vector state).
           const persist = swipe
             ? addSwipe(userId, chatIdForPersist, swipeIndex, cleaned)
-            : appendMessage(userId, chatIdForPersist, {
-                role: "character",
-                content: cleaned,
-              } as Omit<ChatMessage, "at">);
+            : continueTurn
+              ? editMessage(userId, chatIdForPersist, continueIndex, finalText)
+              : appendMessage(userId, chatIdForPersist, {
+                  role: "character",
+                  content: cleaned,
+                } as Omit<ChatMessage, "at">);
           await persist.catch((err) => {
             console.warn("Failed to persist assistant turn:", err);
           });
           // Hand the client the canonical cleaned text so what stays on screen
           // matches what we stored — no stale raw stream lingering until reload.
-          emit(FINAL_MARKER + cleaned);
+          emit(FINAL_MARKER + finalText);
         }
         try {
           if (!clientGone) controller.close();

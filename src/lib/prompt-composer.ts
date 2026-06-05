@@ -152,7 +152,13 @@ export function compose(args: ComposeArgs): ComposeResult {
   const count = (text: string) => estimateTokens(text, args.model);
 
   // === 1. Pick lorebook entries that should fire this turn. =================
-  const recentTexts = history.slice(-12).map((m) => m.content);
+  // Hidden messages (ST's "exclude from prompt") never reach the model: they
+  // don't trigger lorebooks, don't join the verbatim window, and don't count
+  // against the history budget.
+  const recentTexts = history
+    .filter((m) => !m.hidden)
+    .slice(-12)
+    .map((m) => m.content);
   const triggeredEntries = selectEntries(lorebooks, recentTexts, {
     budgetTokens: settings.worldInfoBudgetTokens,
     model: args.model,
@@ -422,7 +428,12 @@ export function compose(args: ComposeArgs): ComposeResult {
   const verbatimStart = summaryActive
     ? Math.min(Math.max(0, args.summarisedThrough ?? 0), history.length)
     : 0;
-  const eligible = history.slice(verbatimStart);
+  // Entries carry their original history index so the memory-injection dedup
+  // below stays exact even when hidden messages are filtered out mid-window.
+  const eligible = history
+    .map((m, originalIndex) => ({ m, originalIndex }))
+    .slice(verbatimStart)
+    .filter(({ m }) => !m.hidden);
   const droppedAsSummarised = verbatimStart;
 
   const limit =
@@ -461,10 +472,10 @@ export function compose(args: ComposeArgs): ComposeResult {
 
   // Walk newest → oldest, keeping turns until the budget is spent. We always
   // keep at least the most recent turn so there's something to reply to.
-  const includedRev: ChatMessage[] = [];
+  const includedRev: Array<{ m: ChatMessage; originalIndex: number }> = [];
   let spent = 0;
   for (let i = eligible.length - 1; i >= 0; i--) {
-    const cost = count(tmpl(eligible[i].content)) + 4;
+    const cost = count(tmpl(eligible[i].m.content)) + 4;
     if (includedRev.length > 0 && spent + cost > historyBudget) break;
     includedRev.push(eligible[i]);
     spent += cost;
@@ -484,7 +495,7 @@ export function compose(args: ComposeArgs): ComposeResult {
     });
   }
 
-  for (const m of includedHistory) {
+  for (const { m } of includedHistory) {
     annotated.push({
       role: m.role === "character" ? "assistant" : "user",
       content: tmpl(m.content),
@@ -506,7 +517,8 @@ export function compose(args: ComposeArgs): ComposeResult {
   // Recalled memories: inject only those NOT already shown verbatim. The first
   // verbatim message sits at this index; anything earlier has aged out of the
   // raw window (summarised or budget-dropped), so recalling it adds real value.
-  const includedStartIndex = history.length - includedHistory.length;
+  const includedStartIndex =
+    includedHistory.length > 0 ? includedHistory[0].originalIndex : history.length;
   const injectMemories = memoryCandidates
     .filter((m) => m.index < includedStartIndex)
     .sort((a, b) => a.index - b.index);

@@ -2,7 +2,16 @@
 
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { ChevronLeft, ChevronRight, Pencil, RefreshCw, Trash2 } from "lucide-react";
+import {
+  ChevronLeft,
+  ChevronRight,
+  Eye,
+  EyeOff,
+  Pencil,
+  RefreshCw,
+  StepForward,
+  Trash2,
+} from "lucide-react";
 import { useRouter } from "next/navigation";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { ZoomableAvatar } from "@/components/ui/zoomable-avatar";
@@ -31,6 +40,24 @@ interface Message {
    * swipes.length marks a NEW alternative currently being generated. */
   swipes?: string[];
   swipeId?: number;
+  /** Hidden from the prompt (ST's "exclude message from prompt"): still shown
+   * in the chat, greyed out, but invisible to the model. */
+  hidden?: boolean;
+}
+
+/** Replace the last message's content, keeping its active swipe in sync
+ * (content === swipes[swipeId] invariant). A swipe-in-progress (swipeId ===
+ * swipes.length) is left alone — its text isn't in the array yet. */
+function withLastContent(m: Message[], content: string): Message[] {
+  if (m.length === 0) return m;
+  const copy = [...m];
+  const last = copy[copy.length - 1];
+  const swipes =
+    last.swipes && (last.swipeId ?? 0) < last.swipes.length
+      ? last.swipes.map((s, si) => (si === last.swipeId ? content : s))
+      : last.swipes;
+  copy[copy.length - 1] = { ...last, content, ...(swipes ? { swipes } : {}) };
+  return copy;
 }
 
 interface ChatError {
@@ -157,12 +184,23 @@ export function ChatPanel({
   // Stream a reply into the trailing empty placeholder (caller pushes it first).
   // `message` is a new user turn, or omitted to regenerate from history.
   // `opts.swipe` regenerates the last reply as a new alternative (ST swipe).
-  async function streamReply(message?: string, opts: { swipe?: boolean } = {}) {
+  // `opts.continueBase` extends the existing last reply in place (ST continue):
+  // streamed text is glued onto the given base until FINAL_MARKER delivers the
+  // canonical joined whole.
+  async function streamReply(
+    message?: string,
+    opts: { swipe?: boolean; continueBase?: string } = {}
+  ) {
     const isSwipe = opts.swipe === true;
-    // On failure: drop a brand-new placeholder turn, or roll a swipe back to
-    // its previous alternative — never destroy the existing reply.
+    const isContinue = opts.continueBase !== undefined;
+    const base = opts.continueBase ?? "";
+    // On failure: drop a brand-new placeholder turn, roll a swipe back to its
+    // previous alternative, or restore a continued reply to its base text —
+    // never destroy the existing reply.
     const rollback = () =>
-      setMessages((m) => (isSwipe ? settleSwipe(m) : m.slice(0, -1)));
+      setMessages((m) =>
+        isContinue ? withLastContent(m, base) : isSwipe ? settleSwipe(m) : m.slice(0, -1)
+      );
     setPending(true);
     try {
       const res = await fetch("/api/chat", {
@@ -173,6 +211,7 @@ export function ChatPanel({
           chatId,
           message,
           swipe: isSwipe || undefined,
+          continue: isContinue || undefined,
         }),
       });
       if (!res.ok) {
@@ -218,13 +257,15 @@ export function ChatPanel({
           next = nulIdx === -1 ? acc : acc.slice(0, nulIdx);
         }
         lastShown = next;
-        setMessages((m) => {
-          const copy = [...m];
-          // Preserve swipes/swipeId — a swipe-in-progress keeps its marker
-          // (swipeId === swipes.length) until the stream settles.
-          copy[copy.length - 1] = { ...copy[copy.length - 1], content: next };
-          return copy;
-        });
+        // Continue mode grows the existing reply: glue streamed text onto the
+        // base until FINAL_MARKER carries the canonical joined whole.
+        const display =
+          isContinue && markerIdx === -1
+            ? next
+              ? `${base.replace(/\s+$/, "")} ${next}`
+              : base
+            : next;
+        setMessages((m) => withLastContent(m, display));
       }
       // A mid-stream failure rides the error channel: ERROR_MARKER, then
       // `code` + ERROR_SEP + a user-safe message. FINAL_MARKER may still follow
@@ -260,6 +301,7 @@ export function ChatPanel({
         message: "The connection was interrupted — check your internet connection and try again.",
       });
       setMessages((m) => {
+        if (isContinue) return m; // partial text stays; the server persists the whole reply
         if (isSwipe) return settleSwipe(m);
         return m.length && m[m.length - 1].content === "" ? m.slice(0, -1) : m;
       });
@@ -367,6 +409,39 @@ export function ChatPanel({
       });
     } catch {
       /* best-effort; optimistic swap already updated the view */
+    }
+  }
+
+  // ST-style continue: extend the last character reply in place. The server
+  // composes with the full history plus a continue nudge and glues the new
+  // text onto the reply (and its active swipe) — never a new turn.
+  async function continueReply() {
+    if (pending || messages.length === 0) return;
+    const last = messages[messages.length - 1];
+    if (last.role !== "character" || last.hidden || !last.content) return;
+    setError(null);
+    await streamReply(undefined, { continueBase: last.content });
+  }
+
+  // Toggle ST's "exclude message from prompt": the message stays in the chat
+  // (greyed out) but becomes invisible to the model.
+  async function toggleHidden(index: number) {
+    if (pending) return;
+    const hidden = !messages[index].hidden;
+    setError(null);
+    setMessages((m) => {
+      const copy = [...m];
+      copy[index] = { ...copy[index], hidden };
+      return copy;
+    });
+    try {
+      await fetch(`/api/chat-sessions/${encodeURIComponent(chatId)}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ setHidden: { index, hidden } }),
+      });
+    } finally {
+      router.refresh();
     }
   }
 
@@ -529,6 +604,12 @@ export function ChatPanel({
                 onRegenerate={
                   isLast && m.role === "character" ? swipeNew : undefined
                 }
+                onContinue={
+                  isLast && m.role === "character" && !m.hidden && m.content
+                    ? continueReply
+                    : undefined
+                }
+                onToggleHidden={() => toggleHidden(i)}
                 swipe={swipeCtl}
                 disabled={pending}
               />
@@ -807,6 +888,8 @@ function MessageRow({
   onCancelEdit,
   onDeleteFrom,
   onRegenerate,
+  onContinue,
+  onToggleHidden,
   swipe,
   disabled,
 }: {
@@ -823,6 +906,10 @@ function MessageRow({
   onCancelEdit: () => void;
   onDeleteFrom: () => void;
   onRegenerate?: () => void;
+  /** Extend the reply in place (ST continue) — last character message only. */
+  onContinue?: () => void;
+  /** Toggle hidden-from-prompt (ST's "exclude message from prompt"). */
+  onToggleHidden: () => void;
   /** ‹ n / N › controls for cycling the reply's alternatives (last character
    * message only). onNext past the newest alternative generates a fresh one. */
   swipe?: { idx: number; count: number; onPrev: () => void; onNext: () => void };
@@ -857,7 +944,9 @@ function MessageRow({
             "rounded-2xl border px-4 py-2 shadow-sm",
             isUser
               ? "border-chat-user-border bg-chat-user-bg text-chat-user-fg"
-              : "border-chat-char-border bg-chat-char-bg text-chat-char-fg"
+              : "border-chat-char-border bg-chat-char-bg text-chat-char-fg",
+            // Hidden from the prompt: still readable, visibly "ghosted".
+            message.hidden && "border-dashed opacity-50"
           )}
         >
           {editing ? (
@@ -917,6 +1006,17 @@ function MessageRow({
                 </button>
               </div>
             ) : null}
+            {message.hidden ? (
+              // Always-visible state marker — the toggle itself lives in the
+              // hover group, but "this message is invisible to the model"
+              // shouldn't require a hover to discover.
+              <span
+                className="flex items-center gap-1 px-1 text-[11px] italic"
+                data-testid="hidden-indicator"
+              >
+                <EyeOff className="h-3 w-3" /> hidden from prompt
+              </span>
+            ) : null}
             <div
               className={cn(
                 "flex items-center opacity-0 transition-opacity focus-within:opacity-100 group-hover:opacity-100 [@media(pointer:coarse)]:opacity-100",
@@ -943,6 +1043,36 @@ function MessageRow({
                   <RefreshCw className="h-3.5 w-3.5" />
                 </button>
               ) : null}
+              {onContinue ? (
+                <button
+                  aria-label="Continue"
+                  title="Continue the reply"
+                  className={ACTION_BTN}
+                  onClick={onContinue}
+                  disabled={disabled}
+                  data-testid="continue-reply"
+                >
+                  <StepForward className="h-3.5 w-3.5" />
+                </button>
+              ) : null}
+              <button
+                aria-label={message.hidden ? "Include in prompt" : "Exclude from prompt"}
+                title={
+                  message.hidden
+                    ? "Include in prompt again"
+                    : "Exclude from prompt (the model won't see this message)"
+                }
+                className={ACTION_BTN}
+                onClick={onToggleHidden}
+                disabled={disabled}
+                data-testid="toggle-hidden"
+              >
+                {message.hidden ? (
+                  <Eye className="h-3.5 w-3.5" />
+                ) : (
+                  <EyeOff className="h-3.5 w-3.5" />
+                )}
+              </button>
               <button
                 aria-label="Delete from here"
                 title="Delete from here"

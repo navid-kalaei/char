@@ -10,6 +10,7 @@ import {
   renameChat,
   selectSwipe,
   setAuthorsNote,
+  setMessageHidden,
   setSwipes,
   truncateMessages,
 } from "@/lib/chats";
@@ -59,6 +60,10 @@ interface PatchBody {
   /** Replace the full swipe set of the character message at `index` (greeting
    * hydration for chats that predate seeded greeting swipes). */
   setSwipes?: { index: number; swipes: string[]; swipeId: number };
+  /** Toggle the hidden-from-prompt flag on the message at `index` (ST's
+   * "exclude message from prompt": still shown in the chat, invisible to the
+   * model). */
+  setHidden?: { index: number; hidden: boolean };
 }
 
 export async function PATCH(
@@ -127,6 +132,17 @@ export async function PATCH(
         chat = await setSwipes(userId, chatId, index, swipes, swipeId);
       }
       if (needsPurge) await purgeChat(userId, chatId);
+      return NextResponse.json({ chat });
+    }
+    if (body.setHidden) {
+      const { index, hidden } = body.setHidden;
+      if (typeof index !== "number" || typeof hidden !== "boolean") {
+        return NextResponse.json({ error: "index + hidden required" }, { status: 400 });
+      }
+      const chat = await setMessageHidden(userId, chatId, index, hidden);
+      // The prompt's view of this turn changed — rebuild recall from scratch
+      // so toggled text can't resurface (mirrors the edit path).
+      await purgeChat(userId, chatId);
       return NextResponse.json({ chat });
     }
     if (typeof body.editIndex === "number" && typeof body.editContent === "string") {

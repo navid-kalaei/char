@@ -89,6 +89,8 @@ export async function ChatRoom({ characterId, requestedChatId }: ChatRoomProps) 
     // cycle them. Single-version messages (all pre-swipe chats) omit them.
     swipes: m.swipes?.map((s) => tmpl(s)),
     swipeId: m.swipe_id,
+    // Hidden-from-prompt flag (greyed in the UI, excluded from composition).
+    hidden: m.hidden,
   }));
 
   const firstMessageRendered = tmpl(character.firstMessage);
