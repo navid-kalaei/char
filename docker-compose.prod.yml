@@ -89,6 +89,8 @@ services:
       # Turnstile secret key — server-side only, verified at runtime by the
       # captcha plugin. Leave blank to disable captcha.
       TURNSTILE_SECRET_KEY: ${TURNSTILE_SECRET_KEY:-}
+      # Loob user id whose ST library backs the public Discover page.
+      PUBLIC_LIBRARY_USER_ID: ${PUBLIC_LIBRARY_USER_ID:-}
     volumes:
       # Mount the whole data dir, not just data/users: instance-wide admin
       # settings live at data/admin-settings.json and must survive rebuilds.
