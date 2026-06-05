@@ -8,9 +8,14 @@ export interface AdminUser {
   id: string;
   name: string | null;
   email: string;
+  emailVerified: boolean;
   role: string | null;
   banned: boolean | null;
   createdAt: string | Date;
+  lastSeenAt: string | Date | null;
+  ipAddress: string | null;
+  userAgent: string | null;
+  activeSessions: number;
 }
 
 function fmtDate(iso: string | Date): string {
@@ -23,6 +28,29 @@ function fmtDate(iso: string | Date): string {
   } catch {
     return String(iso);
   }
+}
+
+// Node hands us fully-expanded IPv6 ("0000:0000:…:0001"); compress the longest
+// zero run to "::" so loopback reads as "::1" instead of eight zero groups.
+function fmtIp(ip: string): string {
+  if (!ip.includes(":")) return ip;
+  const compact = ip
+    .split(":")
+    .map((g) => g.replace(/^0+(?=.)/, ""))
+    .join(":")
+    .replace(/(^|:)0(:0)+(:|$)/, "::");
+  return compact === "::" ? ":: (localhost)" : compact;
+}
+
+// Same heuristic as the account page's session list — coarse browser family only.
+function describeAgent(ua?: string | null): string {
+  if (!ua) return "Unknown device";
+  if (/firefox/i.test(ua)) return "Firefox";
+  if (/edg\//i.test(ua)) return "Edge";
+  if (/chrome|chromium/i.test(ua)) return "Chrome";
+  if (/safari/i.test(ua)) return "Safari";
+  if (/curl|wget|node|python/i.test(ua)) return "API client";
+  return ua.slice(0, 40);
 }
 
 export function AdminUsersTable({
@@ -71,6 +99,7 @@ export function AdminUsersTable({
               <th className="px-4 py-3 font-medium">User</th>
               <th className="px-4 py-3 font-medium">Role</th>
               <th className="px-4 py-3 font-medium">Joined</th>
+              <th className="px-4 py-3 font-medium">Last seen</th>
               <th className="px-4 py-3 font-medium">Status</th>
               <th className="px-4 py-3 text-right font-medium">Actions</th>
             </tr>
@@ -82,7 +111,21 @@ export function AdminUsersTable({
                 <tr key={u.id} className="hover:bg-muted/20">
                   <td className="px-4 py-3">
                     <div className="font-medium">{u.name || "—"}</div>
-                    <div className="text-xs text-muted-foreground">{u.email}</div>
+                    <div className="text-xs text-muted-foreground">
+                      {u.email}
+                      {u.emailVerified ? (
+                        <span
+                          className="ml-1.5 text-emerald-500"
+                          title="Email verified"
+                        >
+                          ✓
+                        </span>
+                      ) : (
+                        <span className="ml-1.5 rounded-full border border-amber-500/30 bg-amber-500/10 px-1.5 py-px text-[10px] font-medium text-amber-600 dark:text-amber-400">
+                          unverified
+                        </span>
+                      )}
+                    </div>
                   </td>
                   <td className="px-4 py-3">
                     {u.role === "admin" ? (
@@ -94,6 +137,23 @@ export function AdminUsersTable({
                     )}
                   </td>
                   <td className="px-4 py-3 text-muted-foreground">{fmtDate(u.createdAt)}</td>
+                  <td className="px-4 py-3">
+                    {u.lastSeenAt ? (
+                      <>
+                        <div className="text-muted-foreground">{fmtDate(u.lastSeenAt)}</div>
+                        <div className="text-xs text-muted-foreground/70">
+                          {[u.ipAddress && fmtIp(u.ipAddress), describeAgent(u.userAgent)]
+                            .filter(Boolean)
+                            .join(" · ")}
+                          {u.activeSessions > 0
+                            ? ` · ${u.activeSessions} active session${u.activeSessions === 1 ? "" : "s"}`
+                            : ""}
+                        </div>
+                      </>
+                    ) : (
+                      <span className="text-xs text-muted-foreground/70">Never signed in</span>
+                    )}
+                  </td>
                   <td className="px-4 py-3">
                     {u.banned ? (
                       <span className="text-destructive">Disabled</span>
