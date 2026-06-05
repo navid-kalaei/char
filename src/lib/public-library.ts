@@ -1,11 +1,14 @@
-import { unstable_cache } from "next/cache";
+import { revalidateTag, unstable_cache } from "next/cache";
 import {
+  deleteCharacterCard,
   fetchAvatarFromSt,
   getCharacter,
   listCharacters,
   type Character,
 } from "./characters";
 import { importCardFile } from "./import";
+import { archiveCharacter, readArchivedIds } from "./character-archive";
+import { getPublishedId, readPublishMap, setPublished } from "./publish-map";
 
 /** Cache tag for the public library; revalidate with revalidateTag(PUBLIC_LIBRARY_TAG). */
 export const PUBLIC_LIBRARY_TAG = "public-library";
@@ -77,10 +80,17 @@ export const listPublicCharacters = unstable_cache(
   { revalidate: 300, tags: [PUBLIC_LIBRARY_TAG] }
 );
 
-/** Stream a public character's avatar PNG from the shared account. */
+/**
+ * Stream a public character's avatar PNG from the shared account. Archived
+ * (unpublished) cards are withheld: this route is auth-free, and unpublish
+ * must mean the card is no longer publicly reachable — not just hidden from
+ * the grid.
+ */
 export async function fetchPublicAvatar(id: string): Promise<Response | null> {
   const publicId = publicLibraryUserId();
   if (!publicId) return null;
+  const archived = await readArchivedIds(publicId);
+  if (archived.has(id)) return null;
   return fetchAvatarFromSt(publicId, id);
 }
 
@@ -101,8 +111,10 @@ export async function clonePublicCharacter(
   const publicId = publicLibraryUserId();
   if (!publicId) return null;
   // Confirm the id really is a public character before copying anything.
+  // Archived means unpublished: the card is hidden from Discover, and a deep
+  // /start/<id> link must not remain a side door for new acquisitions.
   const source = await getCharacter(publicId, id);
-  if (!source) return null;
+  if (!source || source.archived) return null;
 
   const avatar = await fetchPublicAvatar(id);
   if (!avatar || !avatar.ok) return null;
@@ -110,4 +122,117 @@ export async function clonePublicCharacter(
 
   const result = await importCardFile(userId, buffer, `${id}.png`, "png");
   return result.ok ? result.characterId : null;
+}
+
+/**
+ * Publishing — the exact reverse of clonePublicCharacter: an admin's card is
+ * copied INTO the library account (card PNG → importCardFile), so curating
+ * Discover no longer requires signing in as the shared account. The per-user
+ * isolation model is untouched: there is no cross-account read and no
+ * visibility flag — "published" is simply "a copy exists in the library
+ * account", tracked by the publish-map registry (see publish-map.ts).
+ */
+
+export type PublishOutcome =
+  | { ok: true; publicId: string }
+  | { ok: false; status: number; error: string };
+
+const LIBRARY_UNCONFIGURED: PublishOutcome = {
+  ok: false,
+  status: 503,
+  error:
+    "The public library is not configured — set PUBLIC_LIBRARY_USER_ID on the server to enable publishing.",
+};
+
+/**
+ * Publish (or republish) a card from an admin's own library to Discover.
+ * Idempotent: if the card was published before, the existing public copy is
+ * deleted first and replaced, so Update never produces duplicates — even when
+ * the old copy sits archived after an unpublish.
+ */
+export async function publishCharacter(
+  adminUserId: string,
+  characterId: string
+): Promise<PublishOutcome> {
+  const libraryId = publicLibraryUserId();
+  if (!libraryId) return LIBRARY_UNCONFIGURED;
+
+  // Confirm the source card really exists in the admin's own library.
+  const source = await getCharacter(adminUserId, characterId);
+  if (!source) {
+    return { ok: false, status: 404, error: "Character not found in your library." };
+  }
+
+  // Republish-as-overwrite: drop the previous public copy (live or archived)
+  // before importing, so re-publishing updates instead of duplicating.
+  // Best-effort — the copy may have been removed from the library account
+  // manually, and a dangling mapping must not block publishing.
+  const existing = await getPublishedId(adminUserId, characterId);
+  if (existing) {
+    await deleteCharacterCard(libraryId, existing).catch((err) => {
+      console.warn("[publish] previous public copy could not be deleted", err);
+    });
+  }
+
+  const avatar = await fetchAvatarFromSt(adminUserId, characterId);
+  if (!avatar || !avatar.ok) {
+    return { ok: false, status: 502, error: "Could not read the character card. Try again." };
+  }
+  const buffer = await avatar.arrayBuffer();
+
+  const result = await importCardFile(libraryId, buffer, `${characterId}.png`, "png");
+  if (!result.ok) {
+    return { ok: false, status: result.status, error: result.error };
+  }
+
+  await setPublished(adminUserId, characterId, result.characterId);
+  revalidateTag(PUBLIC_LIBRARY_TAG);
+  return { ok: true, publicId: result.characterId };
+}
+
+/**
+ * Unpublish: archive the public copy in the library account — instant,
+ * reversible, and buildPublicCharacters already filters archived cards. The
+ * mapping entry is deliberately KEPT: the archived copy still exists, so a
+ * later republish must overwrite it rather than create a duplicate. Users who
+ * cloned the card keep their copies — that is correct and by design.
+ */
+export async function unpublishCharacter(
+  adminUserId: string,
+  characterId: string
+): Promise<PublishOutcome> {
+  const libraryId = publicLibraryUserId();
+  if (!libraryId) return LIBRARY_UNCONFIGURED;
+
+  const publicId = await getPublishedId(adminUserId, characterId);
+  if (!publicId) {
+    return { ok: false, status: 404, error: "This character is not published." };
+  }
+
+  await archiveCharacter(libraryId, publicId);
+  revalidateTag(PUBLIC_LIBRARY_TAG);
+  return { ok: true, publicId };
+}
+
+/**
+ * Source ids of the admin's cards that are currently LIVE on Discover —
+ * mapped in the publish registry AND not archived in the library account.
+ * Drives the Publish / Published✓ button state in the admin library UI.
+ * Empty when no library account is configured.
+ */
+export async function listPublishedSourceIds(adminUserId: string): Promise<Set<string>> {
+  const libraryId = publicLibraryUserId();
+  if (!libraryId) return new Set();
+  const [map, archived] = await Promise.all([
+    readPublishMap(),
+    readArchivedIds(libraryId),
+  ]);
+  const prefix = `${adminUserId}:`;
+  const live = new Set<string>();
+  for (const [key, publicId] of Object.entries(map)) {
+    if (key.startsWith(prefix) && !archived.has(publicId)) {
+      live.add(key.slice(prefix.length));
+    }
+  }
+  return live;
 }

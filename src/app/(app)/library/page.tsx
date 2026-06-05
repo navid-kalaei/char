@@ -1,6 +1,8 @@
 import Link from "next/link";
-import { requireUserId } from "@/lib/auth/current-user";
+import { redirect } from "next/navigation";
+import { getSession } from "@/lib/auth/current-user";
 import { listCharacters, type Character } from "@/lib/characters";
+import { listPublishedSourceIds } from "@/lib/public-library";
 import { listPersonas } from "@/lib/personas";
 import { getResumeChatMap, listChats } from "@/lib/chats";
 import { applyTemplating } from "@/lib/templating";
@@ -18,12 +20,19 @@ export const dynamic = "force-dynamic";
 // acquiring new public characters; this is where the user comes to chat with
 // the ones that are already theirs.
 export default async function LibraryPage() {
-  const userId = await requireUserId();
-  const [characters, personaStore, resumeChatMap, allChats] = await Promise.all([
+  const session = await getSession();
+  if (!session?.user) redirect("/login");
+  const userId = session.user.id;
+  // Publish-to-Discover is admin-only and gated HERE, server-side: non-admins
+  // never receive publish state, so the buttons can't render for them (and the
+  // /api/admin/publish endpoints would reject them regardless).
+  const isAdmin = (session.user as { role?: string }).role === "admin";
+  const [characters, personaStore, resumeChatMap, allChats, publishedIds] = await Promise.all([
     listCharacters(userId),
     listPersonas(userId),
     getResumeChatMap(userId),
     listChats(userId),
+    isAdmin ? listPublishedSourceIds(userId) : Promise.resolve(new Set<string>()),
   ]);
 
   const activePersona =
@@ -81,7 +90,12 @@ export default async function LibraryPage() {
             const hasSummary = Boolean(blurb) || traits.length > 0;
             return (
               <li key={c.id} className="relative">
-                <CharacterActions characterId={c.id} name={c.name} archived={false} />
+                <CharacterActions
+                  characterId={c.id}
+                  name={c.name}
+                  archived={false}
+                  publish={isAdmin ? { published: publishedIds.has(c.id) } : undefined}
+                />
                 {/* Full-profile peek, top-left (⋯ menu owns top-right) — the
                     card itself stays a one-click doorway into chat. */}
                 <div className="absolute left-2 top-2 z-10">

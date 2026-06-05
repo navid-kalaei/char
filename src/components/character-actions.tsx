@@ -2,7 +2,7 @@
 
 import * as React from "react";
 import { useRouter } from "next/navigation";
-import { Archive, MoreVertical, RotateCcw, Trash2 } from "lucide-react";
+import { Archive, Globe, MoreVertical, RefreshCw, RotateCcw, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { cn } from "@/lib/utils";
@@ -13,6 +13,12 @@ interface CharacterActionsProps {
   archived: boolean;
   /** "menu" = ⋯ dropdown (library grid); "inline" = visible buttons (archived view). */
   layout?: "menu" | "inline";
+  /**
+   * Admin-only publish-to-Discover state. Server-gated: the library page only
+   * passes this for admin sessions, so non-admins never receive it (and the
+   * /api/admin/publish endpoints reject them anyway).
+   */
+  publish?: { published: boolean };
   className?: string;
 }
 
@@ -21,6 +27,7 @@ export function CharacterActions({
   name,
   archived,
   layout = "menu",
+  publish,
   className,
 }: CharacterActionsProps) {
   const router = useRouter();
@@ -56,6 +63,27 @@ export function CharacterActions({
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ archived: next }),
+      });
+      if (!res.ok) {
+        const data = (await res.json().catch(() => ({}))) as { error?: string };
+        throw new Error(data.error ?? `Request failed (${res.status})`);
+      }
+      setOpen(false);
+      router.refresh();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Network error");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  // Publish / republish (POST) or unpublish (DELETE) to the Discover library.
+  async function doPublish(method: "POST" | "DELETE") {
+    setBusy(true);
+    setError(null);
+    try {
+      const res = await fetch(`/api/admin/publish/${encodeURIComponent(characterId)}`, {
+        method,
       });
       if (!res.ok) {
         const data = (await res.json().catch(() => ({}))) as { error?: string };
@@ -195,6 +223,38 @@ export function CharacterActions({
               Archive
             </MenuItem>
           )}
+          {publish ? (
+            publish.published ? (
+              <>
+                <div className="flex items-center gap-2 px-2.5 py-1.5 text-xs font-medium text-muted-foreground">
+                  <Globe className="h-3.5 w-3.5" />
+                  Published ✓
+                </div>
+                <MenuItem
+                  icon={<RefreshCw className="h-4 w-4" />}
+                  onClick={() => doPublish("POST")}
+                  disabled={busy}
+                >
+                  Update on Discover
+                </MenuItem>
+                <MenuItem
+                  icon={<Globe className="h-4 w-4" />}
+                  onClick={() => doPublish("DELETE")}
+                  disabled={busy}
+                >
+                  Unpublish
+                </MenuItem>
+              </>
+            ) : (
+              <MenuItem
+                icon={<Globe className="h-4 w-4" />}
+                onClick={() => doPublish("POST")}
+                disabled={busy}
+              >
+                Publish to Discover
+              </MenuItem>
+            )
+          ) : null}
           <MenuItem
             icon={<Trash2 className="h-4 w-4" />}
             onClick={() => {
