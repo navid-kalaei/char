@@ -41,8 +41,10 @@ function NavLink({ href, label, active }: NavItem & { active: boolean }) {
       href={href}
       aria-current={active ? "page" : undefined}
       className={cn(
-        // py-2 keeps the tap target finger-sized on phones.
-        "rounded-md px-3 py-2 text-sm font-medium transition-colors",
+        // py-2 keeps the tap target finger-sized on phones; shrink-0 +
+        // nowrap stop labels from wrapping mid-word when the nav row is
+        // tight — the row scrolls sideways instead.
+        "shrink-0 whitespace-nowrap rounded-md px-3 py-2 text-sm font-medium transition-colors",
         active
           ? "bg-accent text-foreground"
           : "text-muted-foreground hover:bg-accent/60 hover:text-foreground"
@@ -146,7 +148,7 @@ export function AppNav({
               href="/admin"
               aria-current={isActive("/admin") ? "page" : undefined}
               className={cn(
-                "flex items-center gap-1.5 rounded-md px-3 py-2 text-sm font-medium transition-colors",
+                "flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md px-3 py-2 text-sm font-medium transition-colors",
                 isActive("/admin")
                   ? "bg-accent text-foreground"
                   : "text-muted-foreground hover:bg-accent/60 hover:text-foreground"
