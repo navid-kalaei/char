@@ -22,6 +22,7 @@ import { MessageContent } from "@/components/message-content";
 import { ContextTokenMeter } from "@/components/token-count";
 import { applyTemplating } from "@/lib/templating";
 import { isConnectionFixable } from "@/lib/upstream-error";
+import { useCoarsePointer } from "@/lib/hooks/use-coarse-pointer";
 import { cn } from "@/lib/utils";
 
 export interface SiblingChatRef {
@@ -139,6 +140,9 @@ export function ChatPanel({
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const inputRef = useRef<HTMLTextAreaElement | null>(null);
   const hasScrolledOnce = useRef(false);
+  // Touch screens: Enter must insert a newline (mobile keyboards have no
+  // Shift+Enter), and auto-focusing would pop the keyboard over the chat.
+  const coarse = useCoarsePointer();
 
   // When the parent re-renders with a different chat session — e.g. after the
   // user picks "+ New chat" or switches sibling chats — replace local message
@@ -155,7 +159,7 @@ export function ChatPanel({
     setError(null);
     setPending(false);
     hasScrolledOnce.current = false;
-    inputRef.current?.focus();
+    if (!coarse) inputRef.current?.focus();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [chatId]);
 
@@ -489,6 +493,7 @@ export function ChatPanel({
   }
 
   function onKeyDown(e: React.KeyboardEvent<HTMLTextAreaElement>) {
+    if (coarse) return; // touch: Enter = newline, send via the button
     if (e.key === "Enter" && !e.shiftKey) {
       e.preventDefault();
       send();
@@ -661,7 +666,7 @@ export function ChatPanel({
             placeholder={`Message ${characterName}…`}
             rows={2}
             className="resize-none"
-            autoFocus
+            autoFocus={!coarse}
           />
           <Button onClick={send} disabled={!draft.trim() || pending}>
             {pending ? "…" : "Send"}
@@ -669,7 +674,7 @@ export function ChatPanel({
         </div>
         <p className="mt-2 flex flex-wrap items-center gap-x-2 text-xs text-muted-foreground">
           <span>
-            Enter to send, Shift+Enter for newline.
+            {coarse ? "Tap Send to send." : "Enter to send, Shift+Enter for newline."}
             {personaName ? (
               <>
                 {" · "}Speaking as <span className="font-medium">{personaName}</span>
@@ -958,7 +963,7 @@ function MessageRow({
                 value={editDraft}
                 onChange={(e) => onEditDraftChange(e.target.value)}
                 rows={Math.min(12, Math.max(3, editDraft.split("\n").length + 1))}
-                className="min-w-[260px] resize-none bg-background/60"
+                className="w-full min-w-0 resize-none bg-background/60 sm:min-w-[260px]"
                 autoFocus
               />
               <div className="flex justify-end gap-2">
