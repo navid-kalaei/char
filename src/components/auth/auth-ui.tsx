@@ -23,7 +23,7 @@ import { cn } from "@/lib/utils";
 /** Branded full-screen wrapper: gradient backdrop + logo + centered card. */
 export function AuthShell({ children }: { children: React.ReactNode }) {
   return (
-    <main className="relative flex min-h-screen items-center justify-center overflow-hidden px-4 py-10">
+    <main className="relative flex min-h-dvh items-center justify-center overflow-hidden px-4 py-10">
       {/* Decorative, non-interactive backdrop. */}
       <div
         aria-hidden

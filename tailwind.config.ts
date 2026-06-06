@@ -6,7 +6,9 @@ const config: Config = {
   theme: {
     container: {
       center: true,
-      padding: "2rem",
+      // Phones get 1rem gutters (2rem ate 64px of a 360px screen); desktop
+      // keeps the original 2rem from lg up.
+      padding: { DEFAULT: "1rem", lg: "2rem" },
       screens: { "2xl": "1400px" },
     },
     extend: {
