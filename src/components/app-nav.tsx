@@ -7,9 +7,11 @@ import {
   Archive,
   Import as ImportIcon,
   LogOut,
+  Menu,
   MessagesSquare,
   Plus,
   Users,
+  X,
 } from "lucide-react";
 import { signOut } from "@/lib/auth/client";
 import { Button } from "@/components/ui/button";
@@ -33,6 +35,30 @@ function initialsFrom(nameOrEmail: string) {
   const parts = base.split(/[\s._-]+/).filter(Boolean);
   const letters = (parts[0]?.[0] ?? "") + (parts[1]?.[0] ?? "");
   return (letters || base.slice(0, 2)).toUpperCase();
+}
+
+/** Row in the mobile hamburger panel: full-width, finger-sized. */
+function MobileNavLink({
+  href,
+  label,
+  active,
+  icon,
+}: NavItem & { active: boolean; icon?: React.ReactNode }) {
+  return (
+    <Link
+      href={href}
+      aria-current={active ? "page" : undefined}
+      className={cn(
+        "flex items-center gap-2 rounded-md px-3 py-2.5 text-sm font-medium transition-colors",
+        active
+          ? "bg-accent text-foreground"
+          : "text-muted-foreground hover:bg-accent/60 hover:text-foreground"
+      )}
+    >
+      {icon}
+      {label}
+    </Link>
+  );
 }
 
 function NavLink({ href, label, active }: NavItem & { active: boolean }) {
@@ -69,8 +95,35 @@ export function AppNav({
   const pathname = usePathname();
   const router = useRouter();
   const [menuOpen, setMenuOpen] = useState(false);
+  const [navOpen, setNavOpen] = useState(false);
   const [signingOut, setSigningOut] = useState(false);
   const menuRef = useRef<HTMLDivElement>(null);
+  const navRef = useRef<HTMLDivElement>(null);
+
+  // Navigating anywhere closes the mobile nav panel.
+  useEffect(() => {
+    setNavOpen(false);
+  }, [pathname]);
+
+  // Close the mobile nav on outside click or Escape (same contract as the
+  // account menu below).
+  useEffect(() => {
+    if (!navOpen) return;
+    function onClick(e: MouseEvent) {
+      if (navRef.current && !navRef.current.contains(e.target as Node)) {
+        setNavOpen(false);
+      }
+    }
+    function onKey(e: KeyboardEvent) {
+      if (e.key === "Escape") setNavOpen(false);
+    }
+    document.addEventListener("mousedown", onClick);
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("mousedown", onClick);
+      document.removeEventListener("keydown", onKey);
+    };
+  }, [navOpen]);
 
   // Close the account menu on outside click or Escape.
   useEffect(() => {
@@ -118,7 +171,53 @@ export function AppNav({
 
   return (
     <header className="sticky top-0 z-40 border-b border-border/60 bg-background/80 backdrop-blur supports-[backdrop-filter]:bg-background/60">
-      <div className="container mx-auto flex h-14 items-center gap-3">
+      <div className="container relative mx-auto flex h-14 items-center gap-3">
+        {/* Phones/tablets: the full nav lives behind a hamburger — a
+            sideways-scrolling link row read as clipped/broken. */}
+        <div ref={navRef} className="lg:hidden">
+          <button
+            type="button"
+            onClick={() => setNavOpen((o) => !o)}
+            aria-expanded={navOpen}
+            aria-label={navOpen ? "Close navigation" : "Open navigation"}
+            className="flex h-9 w-9 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-accent/60 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          >
+            {navOpen ? <X className="h-5 w-5" /> : <Menu className="h-5 w-5" />}
+          </button>
+
+          {navOpen && (
+            <nav
+              aria-label="Primary"
+              className="absolute inset-x-0 top-full z-40 border-b border-border/60 bg-background shadow-lg"
+            >
+              <div className="container mx-auto flex flex-col gap-0.5 py-2">
+                {PRIMARY.map((item) => (
+                  <MobileNavLink
+                    key={item.href}
+                    {...item}
+                    active={isActive(item.href)}
+                  />
+                ))}
+                {archivedCount > 0 && (
+                  <MobileNavLink
+                    href="/characters/archived"
+                    label={`Archived (${archivedCount})`}
+                    active={isActive("/characters/archived")}
+                  />
+                )}
+                {isAdmin && (
+                  <MobileNavLink
+                    href="/admin"
+                    label="Users"
+                    active={isActive("/admin")}
+                    icon={<Users className="h-4 w-4" />}
+                  />
+                )}
+              </div>
+            </nav>
+          )}
+        </div>
+
         <Link
           href="/"
           className="flex shrink-0 items-center gap-2 text-foreground transition-opacity hover:opacity-80"
@@ -131,7 +230,7 @@ export function AppNav({
 
         <nav
           aria-label="Primary"
-          className="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto px-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+          className="hidden min-w-0 flex-1 items-center gap-1 overflow-x-auto px-1 [scrollbar-width:none] lg:flex [&::-webkit-scrollbar]:hidden"
         >
           {PRIMARY.map((item) => (
             <NavLink key={item.href} {...item} active={isActive(item.href)} />
@@ -159,6 +258,10 @@ export function AppNav({
             </Link>
           )}
         </nav>
+
+        {/* Mobile: the hamburger replaces the link row, so push the actions
+            to the right edge. */}
+        <div className="min-w-0 flex-1 lg:hidden" />
 
         <div className="flex shrink-0 items-center gap-2">
           {showLibraryActions && (
