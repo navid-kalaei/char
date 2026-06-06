@@ -19,7 +19,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { MessageContent } from "@/components/message-content";
-import { ContextTokenMeter } from "@/components/token-count";
+import { ContextInfoButton } from "@/components/token-count";
 import { applyTemplating } from "@/lib/templating";
 import { isConnectionFixable } from "@/lib/upstream-error";
 import { useCoarsePointer } from "@/lib/hooks/use-coarse-pointer";
@@ -520,7 +520,14 @@ export function ChatPanel({
             chat auto-saves · {messages.length} message{messages.length === 1 ? "" : "s"}
           </span>
         </div>
-        <div className="ml-auto flex items-center gap-2">
+        <div className="ml-auto flex items-center gap-1">
+          <ContextInfoButton
+            characterId={characterId}
+            chatId={chatId}
+            draft={draft}
+            messageCount={messages.length}
+            paused={pending}
+          />
           <ChatMenu
             characterId={characterId}
             chatId={chatId}
@@ -680,15 +687,6 @@ export function ChatPanel({
                 {" · "}Speaking as <span className="font-medium">{personaName}</span>
               </>
             ) : null}
-          </span>
-          <span className="ml-auto">
-            <ContextTokenMeter
-              characterId={characterId}
-              chatId={chatId}
-              draft={draft}
-              messageCount={messages.length}
-              paused={pending}
-            />
           </span>
         </p>
       </div>

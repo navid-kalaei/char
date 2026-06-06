@@ -117,5 +117,11 @@ export async function POST(req: Request) {
     ),
     includedHistory: composed.budget.includedHistory,
     droppedForBudget: composed.budget.droppedForBudget,
+    // True once the chat no longer fits verbatim: a summary has replaced older
+    // turns or the budget trimmed history. Drives the chat UI's gentle
+    // "older scenes are condensed" note (instead of a numeric countdown).
+    condensed:
+      composed.budget.droppedForBudget > 0 ||
+      (Boolean(chat?.summary.trim()) && (chat?.summarisedThrough ?? 0) > 0),
   });
 }

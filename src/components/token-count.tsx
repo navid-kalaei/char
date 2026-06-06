@@ -7,6 +7,8 @@
 // stays smooth and counts never regress to an older keystroke.
 
 import { useEffect, useRef, useState } from "react";
+import { Info } from "lucide-react";
+import { Button } from "@/components/ui/button";
 
 interface TokenCountsState {
   /** Token counts aligned with the input texts; null until the first response. */
@@ -87,15 +89,30 @@ interface ContextTokens {
   exact: boolean;
   tokenizer: string;
   model: string;
+  includedHistory: number;
+  condensed: boolean;
+}
+
+/** Per-chat "the condensed note was acknowledged" flag. */
+function condensedSeenKey(chatId: string) {
+  return `loob:condensed-seen:${chatId}`;
 }
 
 /**
- * Live counter for the prompt the next turn would send: total composed tokens
- * vs the model's context window (or the configured budget when the window is
- * unknown). Refreshes on draft edits (debounced) and whenever a turn lands;
- * paused while a reply is streaming.
+ * Quiet replacement for the old always-on token countdown. Renders a small
+ * info button (sized to sit beside the chat ⋯ menu); the full breakdown
+ * (prompt vs window, reply reserve, tokenizer) lives in a popover for those
+ * who want it. The only ambient signal is a one-time notification dot once the
+ * chat outgrows the window — the popover explains it as the app working
+ * ("older scenes condensed"), not a warning, because the composer already
+ * handles overflow (summary + budget trimming) on its own. Opening the popover
+ * acknowledges the dot for this chat.
+ *
+ * Network: ONE request per landed turn (to learn the condensed state) plus one
+ * per popover open (fresh numbers including the unsent draft). Never fetches
+ * per keystroke.
  */
-export function ContextTokenMeter({
+export function ContextInfoButton({
   characterId,
   chatId,
   draft,
@@ -105,54 +122,124 @@ export function ContextTokenMeter({
   characterId: string;
   chatId: string;
   draft: string;
-  /** Bump on new turns so the meter refreshes after a reply lands. */
+  /** Bump on new turns so the condensed state refreshes after a reply lands. */
   messageCount: number;
   paused: boolean;
 }) {
   const [data, setData] = useState<ContextTokens | null>(null);
+  const [open, setOpen] = useState(false);
+  const [pillDismissed, setPillDismissed] = useState(true);
   const seq = useRef(0);
+  // Read at fetch time, so draft edits never re-trigger the turn effect.
+  const draftRef = useRef(draft);
+  draftRef.current = draft;
 
   useEffect(() => {
-    if (paused) return;
-    const mySeq = ++seq.current;
-    const timer = setTimeout(async () => {
-      try {
-        const res = await fetch("/api/tokens/context", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ characterId, chatId, draft }),
-        });
-        if (!res.ok) return;
-        const d = (await res.json()) as ContextTokens;
-        if (seq.current !== mySeq) return;
-        setData(d);
-      } catch {
-        // Keep the last good reading.
-      }
-    }, 400);
-    return () => clearTimeout(timer);
-  }, [characterId, chatId, draft, messageCount, paused]);
+    setPillDismissed(localStorage.getItem(condensedSeenKey(chatId)) === "1");
+  }, [chatId]);
 
-  if (!data) return null;
-  const window = data.modelContextLimit ?? data.budgetLimit;
-  const nearLimit = window > 0 && data.total / window > 0.9;
+  async function refresh(withDraft: boolean) {
+    const mySeq = ++seq.current;
+    try {
+      const res = await fetch("/api/tokens/context", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          characterId,
+          chatId,
+          draft: withDraft ? draftRef.current : "",
+        }),
+      });
+      if (!res.ok) return;
+      const d = (await res.json()) as ContextTokens;
+      if (seq.current !== mySeq) return;
+      setData(d);
+    } catch {
+      // Keep the last good reading.
+    }
+  }
+
+  // Refresh once per landed turn — the cheap signal that drives the pill.
+  useEffect(() => {
+    if (paused) return;
+    void refresh(false);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [characterId, chatId, messageCount, paused]);
+
+  // Fresh numbers (including the unsent draft) when the popover opens.
+  useEffect(() => {
+    if (open) void refresh(true);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open]);
+
+  function dismissPill() {
+    setPillDismissed(true);
+    localStorage.setItem(condensedSeenKey(chatId), "1");
+  }
+
+  const windowTokens = data ? (data.modelContextLimit ?? data.budgetLimit) : 0;
+  const showDot = Boolean(data?.condensed) && !pillDismissed;
+
   return (
-    <span
-      data-testid="context-token-meter"
-      title={
-        `Prompt: ${data.total.toLocaleString()} tokens` +
-        ` · window: ${window.toLocaleString()}` +
-        ` · reply reserve: ${data.reservedReply.toLocaleString()}` +
-        ` · tokenizer: ${data.tokenizer}` +
-        (data.exact ? "" : " (estimate)")
-      }
-      className={
-        "tabular-nums " + (nearLimit ? "text-amber-500" : "text-muted-foreground")
-      }
-    >
-      {data.exact ? "" : "≈"}
-      {data.total.toLocaleString()} / {window.toLocaleString()} tokens ·{" "}
-      {data.remaining.toLocaleString()} left
-    </span>
+    <div className="relative">
+      <Button
+        variant="ghost"
+        size="sm"
+        data-testid="context-info-button"
+        aria-label="Context details"
+        title="Context details"
+        onClick={() => {
+          if (!open && showDot) dismissPill();
+          setOpen((o) => !o);
+        }}
+        className="relative text-muted-foreground hover:text-foreground"
+      >
+        <Info className="size-4" aria-hidden />
+        {showDot ? (
+          <span
+            data-testid="context-condensed-dot"
+            className="absolute right-1.5 top-1.5 size-1.5 rounded-full bg-primary"
+            aria-hidden
+          />
+        ) : null}
+      </Button>
+      {open ? (
+        <>
+          <div className="fixed inset-0 z-10" onClick={() => setOpen(false)} aria-hidden />
+          <div
+            data-testid="context-token-meter"
+            className="absolute right-0 z-20 mt-1 w-60 rounded-md border bg-card p-3 text-left text-xs text-card-foreground shadow-lg"
+          >
+            <p className="mb-2 font-medium">Context</p>
+            {data ? (
+              <dl className="grid grid-cols-[1fr_auto] gap-y-1 tabular-nums text-muted-foreground">
+                <dt>Prompt</dt>
+                <dd className="text-right">
+                  {data.exact ? "" : "≈"}
+                  {data.total.toLocaleString()} tokens
+                </dd>
+                <dt>Window</dt>
+                <dd className="text-right">{windowTokens.toLocaleString()}</dd>
+                <dt>Reply reserve</dt>
+                <dd className="text-right">{data.reservedReply.toLocaleString()}</dd>
+              </dl>
+            ) : (
+              <p className="text-muted-foreground">Counting…</p>
+            )}
+            {data && !data.exact ? (
+              <p className="mt-2 text-muted-foreground/70">
+                Counts are approximate for this model.
+              </p>
+            ) : null}
+            {data?.condensed ? (
+              <p className="mt-2 border-t pt-2 text-muted-foreground">
+                ✦ Older scenes are condensed into memory automatically, so the
+                story can keep going.
+              </p>
+            ) : null}
+          </div>
+        </>
+      ) : null}
+    </div>
   );
 }
