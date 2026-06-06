@@ -7,6 +7,7 @@ import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { ChatActions } from "@/components/chat-actions";
+import { formatRelativeTime } from "@/lib/relative-time";
 import { cn } from "@/lib/utils";
 
 export interface ChatRow {
@@ -157,7 +158,7 @@ export function ChatsView({ rows }: Props) {
                       {row.characterName}
                     </span>
                     <span className="shrink-0 text-xs text-muted-foreground">
-                      {formatTime(row.activityAt)}
+                      {formatRelativeTime(row.activityAt)}
                     </span>
                   </div>
                   <div className="mt-0.5 flex items-center gap-2">
@@ -209,17 +210,4 @@ export function ChatsView({ rows }: Props) {
       )}
     </div>
   );
-}
-
-function formatTime(ts: number): string {
-  const diff = Date.now() - ts;
-  const m = Math.floor(diff / 60000);
-  if (m < 1) return "just now";
-  if (m < 60) return `${m}m ago`;
-  const h = Math.floor(m / 60);
-  if (h < 24) return `${h}h ago`;
-  const d = Math.floor(h / 24);
-  if (d < 7) return `${d}d ago`;
-  const date = new Date(ts);
-  return date.toLocaleDateString(undefined, { month: "short", day: "numeric" });
 }

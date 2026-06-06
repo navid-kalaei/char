@@ -4,8 +4,10 @@ import { getSession } from "@/lib/auth/current-user";
 import { listCharacters, type Character } from "@/lib/characters";
 import { listPublishedSourceIds } from "@/lib/public-library";
 import { listPersonas } from "@/lib/personas";
-import { getResumeChatMap, listChats } from "@/lib/chats";
+import { getResumeChatMap, lastActivityAt, listChats } from "@/lib/chats";
+import { previewFor } from "@/lib/chat-preview";
 import { applyTemplating } from "@/lib/templating";
+import { ContinueStrip, type ContinueRow } from "./continue-strip";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { CharacterPortrait } from "@/components/character-portrait";
 import { CharacterActions } from "@/components/character-actions";
@@ -49,6 +51,27 @@ export default async function LibraryPage() {
 
   const owned: Character[] = characters.filter((c) => !c.archived);
 
+  // "Continue your story": the freshest real conversations (a user turn
+  // exists) for characters still in the roster. listChats is already sorted
+  // by last activity, so the first matches are the most recent.
+  const ownedById = new Map(owned.map((c) => [c.id, c]));
+  const continueRows: ContinueRow[] = [];
+  for (const chat of allChats) {
+    if (continueRows.length >= 4) break;
+    const char = ownedById.get(chat.characterId);
+    if (!char) continue;
+    if (!chat.messages.some((m) => m.role === "user")) continue;
+    continueRows.push({
+      characterId: chat.characterId,
+      chatId: chat.id,
+      characterName: char.name,
+      avatarPath: char.avatarPath,
+      title: chat.title || "New chat",
+      preview: previewFor(chat, char.name, userName).preview,
+      activityAt: lastActivityAt(chat),
+    });
+  }
+
   return (
     <main className="container mx-auto py-8">
       <header className="mb-8">
@@ -78,7 +101,14 @@ export default async function LibraryPage() {
           </div>
         </div>
       ) : (
-        <ul className="grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+        <>
+          <ContinueStrip rows={continueRows} />
+          {continueRows.length > 0 ? (
+            <h2 className="mb-3 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+              All characters
+            </h2>
+          ) : null}
+          <ul className="grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
           {owned.map((c) => {
             const resumeChatId = resumeChatMap[c.id] ?? null;
             const href = resumeChatId
@@ -149,7 +179,8 @@ export default async function LibraryPage() {
               </li>
             );
           })}
-        </ul>
+          </ul>
+        </>
       )}
     </main>
   );

@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { formatRelativeTime } from "@/lib/relative-time";
 import { ZoomableAvatar } from "@/components/ui/zoomable-avatar";
 import { ChatActions } from "@/components/chat-actions";
 import { ChatHistoryRailActions } from "./chat-history-rail-actions";
@@ -46,9 +47,14 @@ export function ChatHistoryRail(props: Props) {
     .filter((c) => !c.isEmpty || c.id === activeChatId)
     .sort((a, b) => b.updatedAt - a.updatedAt);
   const hiddenDrafts = chats.length - sorted.length;
+  // Count real conversations only, matching the library cards — "1 chat"
+  // above a list saying "No chats yet" (a lone draft) reads contradictory.
+  const realCount = chats.filter((c) => !c.isEmpty).length;
 
   return (
-    <aside className="flex flex-col gap-4">
+    // flex-1 stretches the rail to its container (drawer or grid column) so
+    // the Chats card below extends to the bottom instead of leaving a void.
+    <aside className="flex min-h-0 flex-1 flex-col gap-4">
       <section className="rounded-xl border bg-card p-4">
         <div className="flex items-start gap-3">
           <ZoomableAvatar
@@ -60,7 +66,9 @@ export function ChatHistoryRail(props: Props) {
           <div className="min-w-0">
             <div className="truncate text-base font-semibold">{characterName}</div>
             <div className="text-xs text-muted-foreground">
-              {chats.length} chat{chats.length === 1 ? "" : "s"}
+              {realCount === 0
+                ? "No chats yet"
+                : `${realCount} chat${realCount === 1 ? "" : "s"}`}
             </div>
           </div>
         </div>
@@ -81,7 +89,9 @@ export function ChatHistoryRail(props: Props) {
           </span>
           <ChatHistoryRailActions characterId={characterId} />
         </header>
-        {sorted.length === 0 ? (
+        {/* A list whose only row is the current empty draft reads broken —
+            collapse it to the same friendly empty state as no chats at all. */}
+        {sorted.length === 0 || sorted.every((c) => c.isEmpty) ? (
           <p className="px-3 py-4 text-xs text-muted-foreground">
             No chats yet — say hi to start one.
           </p>
@@ -121,7 +131,7 @@ export function ChatHistoryRail(props: Props) {
                       Touch screens can't hover, so they always see the actions. */}
                   <div className="relative flex w-[68px] shrink-0 items-center justify-end pr-1.5">
                     <span className="text-[10px] uppercase tracking-wide text-muted-foreground transition-opacity group-hover:opacity-0 group-focus-within:opacity-0 [@media(pointer:coarse)]:hidden">
-                      {formatTime(c.updatedAt)}
+                      {formatRelativeTime(c.updatedAt, { suffix: false })}
                     </span>
                     <div className="absolute inset-y-0 right-1 flex items-center opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100 [@media(pointer:coarse)]:opacity-100">
                       <ChatActions
@@ -152,16 +162,4 @@ export function ChatHistoryRail(props: Props) {
       </section>
     </aside>
   );
-}
-
-function formatTime(ts: number): string {
-  const diff = Date.now() - ts;
-  const m = Math.floor(diff / 60000);
-  if (m < 1) return "now";
-  if (m < 60) return `${m}m`;
-  const h = Math.floor(m / 60);
-  if (h < 24) return `${h}h`;
-  const d = Math.floor(h / 24);
-  if (d < 7) return `${d}d`;
-  return new Date(ts).toLocaleDateString();
 }

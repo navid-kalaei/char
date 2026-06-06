@@ -162,7 +162,9 @@ export async function ChatRoom({ characterId, requestedChatId }: ChatRoomProps) 
             chats={siblingChats.map((c) => {
               return {
                 id: c.id,
-                title: c.title || "New chat",
+                // Raw title — the rail's own fallback distinguishes empty
+                // drafts ("Draft") from untitled real chats ("New chat").
+                title: c.title,
                 updatedAt: lastActivityAt(c),
                 messageCount: c.messages.length,
                 lastPreview: previewOf(c, tmpl),
@@ -188,7 +190,9 @@ export async function ChatRoom({ characterId, requestedChatId }: ChatRoomProps) 
             summary={chat.summary}
             siblingChats={siblingChats.map((c) => ({
               id: c.id,
-              title: c.title || "New chat",
+              // Raw title: the rename dialog prefers an empty input with its
+              // placeholder over a pre-filled "New chat" to overwrite.
+              title: c.title,
               messageCount: c.messages.length,
               updatedAt: c.updatedAt,
               isActive: c.id === chat.id,

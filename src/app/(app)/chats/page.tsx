@@ -1,14 +1,9 @@
 import Link from "next/link";
-import {
-  getActiveChatMap,
-  lastActivityAt,
-  listChats,
-  type ChatSession,
-} from "@/lib/chats";
+import { getActiveChatMap, lastActivityAt, listChats } from "@/lib/chats";
 import { requireUserId } from "@/lib/auth/current-user";
 import { listCharacters } from "@/lib/characters";
+import { previewFor } from "@/lib/chat-preview";
 import { listPersonas } from "@/lib/personas";
-import { applyTemplating } from "@/lib/templating";
 import { Button } from "@/components/ui/button";
 import { ChatsView } from "./chats-view";
 
@@ -30,24 +25,6 @@ interface ChatRow {
   isActive: boolean;
   isEmpty: boolean;
   archived: boolean;
-}
-
-function previewFor(
-  chat: ChatSession,
-  characterName: string,
-  userName: string
-): { preview: string; isEmpty: boolean } {
-  const userMsg = [...chat.messages]
-    .reverse()
-    .find((m) => m.role === "user" || m.role === "character");
-  const lastUser = chat.messages.find((m) => m.role === "user");
-  const isEmpty = !lastUser; // only an opener, no real interaction
-  if (!userMsg) return { preview: "", isEmpty };
-  const prefix = userMsg.role === "user" ? "You: " : "";
-  return {
-    preview: `${prefix}${applyTemplating(userMsg.content, characterName, userName)}`,
-    isEmpty,
-  };
 }
 
 export default async function ChatsPage() {
@@ -72,7 +49,7 @@ export default async function ChatsPage() {
       characterId: chat.characterId,
       characterName,
       characterAvatar: char?.avatarPath ?? "",
-      title: chat.title || "New chat",
+      title: chat.title || (isEmpty ? "Draft" : "New chat"),
       preview,
       messageCount: chat.messages.length,
       updatedAt: chat.updatedAt,
