@@ -21,6 +21,7 @@ import { Button } from "@/components/ui/button";
 import { ChatPanel } from "../chat/[id]/chat-panel";
 import { PersonaPicker } from "../chat/[id]/persona-picker";
 import { ChatHistoryRail } from "./chat-history-rail";
+import { ChatMobileShell } from "./chat-mobile-shell";
 import { TrackCharacterOpen } from "@/components/track-character-open";
 
 interface ChatRoomProps {
@@ -133,61 +134,68 @@ export async function ChatRoom({ characterId, requestedChatId }: ChatRoomProps) 
   };
 
   return (
-    <main className="container mx-auto flex min-h-screen flex-col gap-6 py-6">
+    // Mobile: h-dvh bounds the page so the chat panel (not the page) scrolls
+    // and the composer stays pinned. Desktop keeps the original grow-with-
+    // content behavior via lg: overrides.
+    <main className="container mx-auto flex h-dvh flex-col py-3 lg:h-auto lg:min-h-dvh lg:py-6">
       <TrackCharacterOpen
         characterId={character.id}
         characterName={character.name}
         chatId={chat.id}
       />
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <Link href="/library">
-          <Button variant="ghost" size="sm">
-            ← My characters
-          </Button>
-        </Link>
-        <PersonaPicker personas={personas} activeId={activeId} />
-      </div>
-
-      <div className="grid flex-1 grid-cols-1 gap-6 lg:grid-cols-[260px_1fr]">
-        <ChatHistoryRail
-          characterId={character.id}
-          characterName={character.name}
-          characterAvatar={character.avatarPath}
-          chats={siblingChats.map((c) => {
-            return {
+      <ChatMobileShell
+        topRow={
+          <>
+            <Link href="/library">
+              <Button variant="ghost" size="sm">
+                ← My characters
+              </Button>
+            </Link>
+            <PersonaPicker personas={personas} activeId={activeId} />
+          </>
+        }
+        rail={
+          <ChatHistoryRail
+            characterId={character.id}
+            characterName={character.name}
+            characterAvatar={character.avatarPath}
+            chats={siblingChats.map((c) => {
+              return {
+                id: c.id,
+                title: c.title || "New chat",
+                updatedAt: lastActivityAt(c),
+                messageCount: c.messages.length,
+                lastPreview: previewOf(c, tmpl),
+                isEmpty: !c.messages.some((m) => m.role === "user"),
+              };
+            })}
+            activeChatId={chat.id}
+            shortDescription={renderedShortDescription}
+            details={characterDetails}
+          />
+        }
+        panel={
+          <ChatPanel
+            characterId={character.id}
+            chatId={chat.id}
+            characterName={character.name}
+            avatarPath={character.avatarPath}
+            firstMessage={firstMessageRendered || null}
+            alternateGreetings={characterDetails.alternateGreetings}
+            personaName={activePersona?.name ?? null}
+            personaAvatarPath={activePersona?.avatarPath ?? null}
+            initialMessages={initialMessages}
+            summary={chat.summary}
+            siblingChats={siblingChats.map((c) => ({
               id: c.id,
               title: c.title || "New chat",
-              updatedAt: lastActivityAt(c),
               messageCount: c.messages.length,
-              lastPreview: previewOf(c, tmpl),
-              isEmpty: !c.messages.some((m) => m.role === "user"),
-            };
-          })}
-          activeChatId={chat.id}
-          shortDescription={renderedShortDescription}
-          details={characterDetails}
-        />
-
-        <ChatPanel
-          characterId={character.id}
-          chatId={chat.id}
-          characterName={character.name}
-          avatarPath={character.avatarPath}
-          firstMessage={firstMessageRendered || null}
-          alternateGreetings={characterDetails.alternateGreetings}
-          personaName={activePersona?.name ?? null}
-          personaAvatarPath={activePersona?.avatarPath ?? null}
-          initialMessages={initialMessages}
-          summary={chat.summary}
-          siblingChats={siblingChats.map((c) => ({
-            id: c.id,
-            title: c.title || "New chat",
-            messageCount: c.messages.length,
-            updatedAt: c.updatedAt,
-            isActive: c.id === chat.id,
-          }))}
-        />
-      </div>
+              updatedAt: c.updatedAt,
+              isActive: c.id === chat.id,
+            }))}
+          />
+        }
+      />
     </main>
   );
 }

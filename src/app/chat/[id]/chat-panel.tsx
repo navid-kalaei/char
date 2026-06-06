@@ -496,7 +496,10 @@ export function ChatPanel({
   }
 
   return (
-    <section className="flex min-h-[60vh] flex-col rounded-xl border bg-card">
+    // Mobile: min-h-0 + flex-1 bounds the panel to the shell's viewport
+    // column so the message list is the only scroll container. Desktop
+    // keeps the original grow-with-content minimum.
+    <section className="flex min-h-0 flex-1 flex-col rounded-xl border bg-card lg:min-h-[60vh]">
       <header className="flex items-center gap-3 border-b px-4 py-3">
         <ZoomableAvatar
           src={avatarPath}
