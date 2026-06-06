@@ -56,7 +56,7 @@ export function PersonaPicker({ personas, activeId }: PersonaPickerProps) {
         value={activeId ?? ""}
         onChange={(e) => change(e.target.value)}
         disabled={pending}
-        className="h-9 w-auto min-w-[160px] text-xs"
+        className="h-9 w-auto min-w-0 flex-1 text-xs sm:flex-none sm:min-w-[160px]"
       >
         <option value="">No persona</option>
         {personas.map((p) => (

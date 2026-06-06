@@ -208,11 +208,11 @@ export function DiscoverBrowser({
   return (
     <DiscoverFilterContext.Provider value={filterApi}>
       <div className="space-y-8">
-        {/* Sticky search + sort bar. Bleeds to the container edges (-mx-8) and
-            sits just under the h-14 nav. */}
-        <div className="sticky top-14 z-30 -mx-8 border-b border-border/60 bg-background/85 px-8 py-3 backdrop-blur supports-[backdrop-filter]:bg-background/65">
+        {/* Sticky search + sort bar. Bleeds to the container edges (1rem
+            gutters below lg, 2rem at lg) and sits just under the h-14 nav. */}
+        <div className="sticky top-14 z-30 -mx-4 border-b border-border/60 bg-background/85 px-4 py-3 backdrop-blur supports-[backdrop-filter]:bg-background/65 lg:-mx-8 lg:px-8">
           <div className="flex flex-wrap items-center gap-3">
-            <div className="relative min-w-[240px] flex-1">
+            <div className="relative min-w-0 flex-1 sm:min-w-[240px]">
               <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
               <Input
                 value={query}
@@ -236,7 +236,7 @@ export function DiscoverBrowser({
               value={sort}
               onChange={(e) => setSort(e.target.value as SortKey)}
               aria-label="Sort characters"
-              className="h-10 w-auto min-w-[150px]"
+              className="h-10 w-auto min-w-0 sm:min-w-[150px]"
             >
               {SORTS.map((s) => (
                 <option key={s.key} value={s.key}>

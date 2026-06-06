@@ -62,7 +62,7 @@ export function ChatsView({ rows }: Props) {
           value={q}
           onChange={(e) => setQ(e.target.value)}
           placeholder="Search chats by character, title, or message…"
-          className="flex-1 min-w-[220px]"
+          className="min-w-0 flex-1 sm:min-w-[220px]"
         />
         {emptyCount > 0 ? (
           <>

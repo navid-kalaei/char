@@ -113,7 +113,7 @@ export function CharacterDetails({ details }: { details: CharacterDetailsData })
                     type="button"
                     onClick={() => setOpen(false)}
                     aria-label="Close"
-                    className="rounded-md p-1 text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                    className="rounded-md p-2 text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                   >
                     <X className="h-4 w-4" />
                   </button>

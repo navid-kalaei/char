@@ -877,10 +877,10 @@ function ChatMenu({
   );
 }
 
-/** Per-message action buttons: a real ~28px hit target with hover feedback,
+/** Per-message action buttons: a real ~32px hit target with hover feedback,
  * instead of bare text links that were near-impossible to click precisely. */
 const ACTION_BTN =
-  "flex h-7 w-7 items-center justify-center rounded-md transition-colors hover:bg-muted hover:text-foreground disabled:pointer-events-none disabled:opacity-40";
+  "flex h-8 w-8 items-center justify-center rounded-md transition-colors hover:bg-muted hover:text-foreground disabled:pointer-events-none disabled:opacity-40";
 
 function MessageRow({
   message,

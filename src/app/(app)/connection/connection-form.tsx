@@ -453,9 +453,9 @@ export function ConnectionForm({
             ) : null}
             {activeSecret && !apiKey ? (
               <div className="flex items-center justify-between gap-3 rounded-md border border-emerald-500/30 bg-emerald-500/10 px-3 py-2 text-sm">
-                <span className="flex items-center gap-2 text-emerald-300">
+                <span className="flex min-w-0 flex-1 items-center gap-2 text-emerald-300">
                   <span aria-hidden>🔑</span>
-                  <span>
+                  <span className="block min-w-0 truncate">
                     Saved key <code className="text-emerald-200">{activeSecret.value}</code>
                     <span className="ml-1 text-muted-foreground">({activeSecret.label})</span>
                   </span>
@@ -470,7 +470,7 @@ export function ConnectionForm({
                 </div>
               </div>
             ) : (
-              <div className="flex gap-2">
+              <div className="flex min-w-0 gap-2">
                 <Input
                   type={showKey ? "text" : "password"}
                   value={apiKey}
