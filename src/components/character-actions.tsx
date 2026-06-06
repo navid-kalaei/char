@@ -212,7 +212,7 @@ export function CharacterActions({
       {open ? (
         <div
           role="menu"
-          className="absolute right-0 top-10 w-44 overflow-hidden rounded-lg border bg-card p-1 text-card-foreground shadow-xl animate-in fade-in zoom-in-95 duration-100"
+          className="absolute right-0 top-10 w-44 max-w-[calc(100vw-1rem)] overflow-hidden rounded-lg border bg-card p-1 text-card-foreground shadow-xl animate-in fade-in zoom-in-95 duration-100"
         >
           {archived ? (
             <MenuItem icon={<RotateCcw className="h-4 w-4" />} onClick={() => setArchived(false)} disabled={busy}>

@@ -799,7 +799,7 @@ function ChatMenu({
             onClick={closeMenu}
             aria-hidden
           />
-          <div className="absolute right-0 z-20 mt-1 w-64 overflow-hidden rounded-md border bg-card text-card-foreground shadow-lg">
+          <div className="absolute right-0 z-20 mt-1 w-64 max-w-[calc(100vw-1rem)] overflow-hidden rounded-md border bg-card text-card-foreground shadow-lg">
             {renaming ? (
               <form
                 className="flex flex-col gap-2 p-3"

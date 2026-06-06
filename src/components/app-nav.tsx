@@ -196,7 +196,7 @@ export function AppNav({
             {menuOpen && (
               <div
                 role="menu"
-                className="absolute right-0 top-full z-50 mt-2 w-60 overflow-hidden rounded-xl border bg-card text-card-foreground shadow-lg shadow-black/20"
+                className="absolute right-0 top-full z-50 mt-2 w-60 max-w-[calc(100vw-1rem)] overflow-hidden rounded-xl border bg-card text-card-foreground shadow-lg shadow-black/20"
               >
                 <div className="flex items-center gap-3 border-b px-3 py-3">
                   <Avatar className="h-9 w-9 border border-border">
