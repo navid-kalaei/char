@@ -55,7 +55,8 @@ export function CharacterPortrait({
           <ZoomButton
             onClick={() => setOpen(true)}
             className={cn(
-              "absolute top-2 h-8 w-8 opacity-0 transition-opacity group-hover/portrait:opacity-100 focus-visible:opacity-100",
+              // Touch screens can't hover-reveal — keep the control visible.
+              "absolute top-2 h-8 w-8 opacity-0 transition-opacity group-hover/portrait:opacity-100 focus-visible:opacity-100 [@media(pointer:coarse)]:opacity-100",
               // Sit left of the always-visible ⋯ menu when one is overlaid.
               reserveActionSlot ? "right-12" : "right-2"
             )}

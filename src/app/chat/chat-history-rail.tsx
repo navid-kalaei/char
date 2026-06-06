@@ -117,12 +117,13 @@ export function ChatHistoryRail(props: Props) {
                     </p>
                   </Link>
                   {/* Fixed right slot: the timestamp at rest swaps to the action
-                      buttons on hover/focus — same spot, no overlap, no shift. */}
+                      buttons on hover/focus — same spot, no overlap, no shift.
+                      Touch screens can't hover, so they always see the actions. */}
                   <div className="relative flex w-[68px] shrink-0 items-center justify-end pr-1.5">
-                    <span className="text-[10px] uppercase tracking-wide text-muted-foreground transition-opacity group-hover:opacity-0 group-focus-within:opacity-0">
+                    <span className="text-[10px] uppercase tracking-wide text-muted-foreground transition-opacity group-hover:opacity-0 group-focus-within:opacity-0 [@media(pointer:coarse)]:hidden">
                       {formatTime(c.updatedAt)}
                     </span>
-                    <div className="absolute inset-y-0 right-1 flex items-center opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100">
+                    <div className="absolute inset-y-0 right-1 flex items-center opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100 [@media(pointer:coarse)]:opacity-100">
                       <ChatActions
                         chatId={c.id}
                         title={c.title || (c.isEmpty ? "Draft" : "New chat")}
