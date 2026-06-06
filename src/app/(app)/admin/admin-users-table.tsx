@@ -92,8 +92,10 @@ export function AdminUsersTable({
       {error && (
         <p className="text-sm text-destructive" role="alert">{error}</p>
       )}
-      <div className="overflow-hidden rounded-xl border">
-        <table className="w-full text-sm">
+      {/* overflow-x-auto (not hidden): six columns don't fit a phone, so the
+          table scrolls sideways inside its card instead of being clipped. */}
+      <div className="overflow-x-auto rounded-xl border">
+        <table className="w-full min-w-[640px] text-sm">
           <thead className="bg-muted/40 text-left text-xs uppercase tracking-wide text-muted-foreground">
             <tr>
               <th className="px-4 py-3 font-medium">User</th>

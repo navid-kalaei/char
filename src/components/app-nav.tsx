@@ -41,7 +41,8 @@ function NavLink({ href, label, active }: NavItem & { active: boolean }) {
       href={href}
       aria-current={active ? "page" : undefined}
       className={cn(
-        "rounded-md px-3 py-1.5 text-sm font-medium transition-colors",
+        // py-2 keeps the tap target finger-sized on phones.
+        "rounded-md px-3 py-2 text-sm font-medium transition-colors",
         active
           ? "bg-accent text-foreground"
           : "text-muted-foreground hover:bg-accent/60 hover:text-foreground"
@@ -145,7 +146,7 @@ export function AppNav({
               href="/admin"
               aria-current={isActive("/admin") ? "page" : undefined}
               className={cn(
-                "flex items-center gap-1.5 rounded-md px-3 py-1.5 text-sm font-medium transition-colors",
+                "flex items-center gap-1.5 rounded-md px-3 py-2 text-sm font-medium transition-colors",
                 isActive("/admin")
                   ? "bg-accent text-foreground"
                   : "text-muted-foreground hover:bg-accent/60 hover:text-foreground"
