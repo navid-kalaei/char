@@ -66,9 +66,26 @@ async function readStore(userId: string): Promise<PersonaStoreShape> {
 async function writeStore(userId: string, store: PersonaStoreShape): Promise<void> {
   await fs.mkdir(userDataDir(userId), { recursive: true });
   const target = storePath(userId);
-  const tmp = `${target}.tmp`;
+  // Unique tmp name: with a fixed `${target}.tmp`, two in-flight writes would
+  // race each other's rename and one request would 500 on ENOENT.
+  const tmp = `${target}.${randomUUID()}.tmp`;
   await fs.writeFile(tmp, JSON.stringify(store, null, 2), "utf-8");
   await fs.rename(tmp, target);
+}
+
+// Per-user mutation lock. Every mutation is a read-modify-write of the whole
+// personas.json; without serialization, two concurrent requests (double-click
+// on Save, two open tabs) each read the same snapshot and the later write
+// silently drops the earlier one's persona. Chaining mutations on a per-user
+// promise makes the sequence atomic within this process (production runs a
+// single Next instance; the tmp+rename above already guards torn files).
+const storeLocks = new Map<string, Promise<unknown>>();
+
+function withStoreLock<T>(userId: string, fn: () => Promise<T>): Promise<T> {
+  const prev = storeLocks.get(userId) ?? Promise.resolve();
+  const next = prev.then(fn); // prev is stored pre-caught, so it never rejects
+  storeLocks.set(userId, next.catch(() => {}));
+  return next;
 }
 
 function normaliseInput(input: PersonaInput): Required<PersonaInput> {
@@ -114,16 +131,18 @@ export async function getPersona(userId: string, id: string): Promise<Persona | 
 }
 
 export async function createPersona(userId: string, input: PersonaInput): Promise<Persona> {
-  const store = await readStore(userId);
   if (!input.name?.trim()) {
     throw new PersonaError(400, "Persona name is required");
   }
-  const persona = makePersona(input);
-  store.personas.push(persona);
-  if (store.activeId === null) store.activeId = persona.id;
-  if (store.defaultId === null) store.defaultId = persona.id;
-  await writeStore(userId, store);
-  return persona;
+  return withStoreLock(userId, async () => {
+    const store = await readStore(userId);
+    const persona = makePersona(input);
+    store.personas.push(persona);
+    if (store.activeId === null) store.activeId = persona.id;
+    if (store.defaultId === null) store.defaultId = persona.id;
+    await writeStore(userId, store);
+    return persona;
+  });
 }
 
 export async function updatePersona(
@@ -131,40 +150,44 @@ export async function updatePersona(
   id: string,
   input: PersonaInput
 ): Promise<Persona> {
-  const store = await readStore(userId);
-  const idx = store.personas.findIndex((p) => p.id === id);
-  if (idx < 0) throw new PersonaError(404, "Persona not found");
-  const existing = store.personas[idx];
-  const fields = normaliseInput({
-    name: input.name ?? existing.name,
-    description: input.description ?? existing.description,
-    title: input.title ?? existing.title,
-    position: input.position ?? existing.position,
-    depth: input.depth ?? existing.depth,
-    role: input.role ?? existing.role,
-    lorebook: input.lorebook ?? existing.lorebook,
-    lockToCharacter: input.lockToCharacter ?? existing.lockToCharacter,
-    lockToChat: input.lockToChat ?? existing.lockToChat,
+  return withStoreLock(userId, async () => {
+    const store = await readStore(userId);
+    const idx = store.personas.findIndex((p) => p.id === id);
+    if (idx < 0) throw new PersonaError(404, "Persona not found");
+    const existing = store.personas[idx];
+    const fields = normaliseInput({
+      name: input.name ?? existing.name,
+      description: input.description ?? existing.description,
+      title: input.title ?? existing.title,
+      position: input.position ?? existing.position,
+      depth: input.depth ?? existing.depth,
+      role: input.role ?? existing.role,
+      lorebook: input.lorebook ?? existing.lorebook,
+      lockToCharacter: input.lockToCharacter ?? existing.lockToCharacter,
+      lockToChat: input.lockToChat ?? existing.lockToChat,
+    });
+    const updated: Persona = {
+      ...existing,
+      ...fields,
+      updatedAt: Date.now(),
+    };
+    if (!updated.name) throw new PersonaError(400, "Persona name is required");
+    store.personas[idx] = updated;
+    await writeStore(userId, store);
+    return updated;
   });
-  const updated: Persona = {
-    ...existing,
-    ...fields,
-    updatedAt: Date.now(),
-  };
-  if (!updated.name) throw new PersonaError(400, "Persona name is required");
-  store.personas[idx] = updated;
-  await writeStore(userId, store);
-  return updated;
 }
 
 export async function deletePersona(userId: string, id: string): Promise<void> {
-  const store = await readStore(userId);
-  const idx = store.personas.findIndex((p) => p.id === id);
-  if (idx < 0) throw new PersonaError(404, "Persona not found");
-  store.personas.splice(idx, 1);
-  if (store.activeId === id) store.activeId = store.personas[0]?.id ?? null;
-  if (store.defaultId === id) store.defaultId = store.personas[0]?.id ?? null;
-  await writeStore(userId, store);
+  await withStoreLock(userId, async () => {
+    const store = await readStore(userId);
+    const idx = store.personas.findIndex((p) => p.id === id);
+    if (idx < 0) throw new PersonaError(404, "Persona not found");
+    store.personas.splice(idx, 1);
+    if (store.activeId === id) store.activeId = store.personas[0]?.id ?? null;
+    if (store.defaultId === id) store.defaultId = store.personas[0]?.id ?? null;
+    await writeStore(userId, store);
+  });
   try {
     await fs.unlink(path.join(avatarDir(userId), `${id}.png`));
   } catch {
@@ -173,21 +196,25 @@ export async function deletePersona(userId: string, id: string): Promise<void> {
 }
 
 export async function setActivePersona(userId: string, id: string | null): Promise<void> {
-  const store = await readStore(userId);
-  if (id !== null && !store.personas.some((p) => p.id === id)) {
-    throw new PersonaError(404, "Persona not found");
-  }
-  store.activeId = id;
-  await writeStore(userId, store);
+  await withStoreLock(userId, async () => {
+    const store = await readStore(userId);
+    if (id !== null && !store.personas.some((p) => p.id === id)) {
+      throw new PersonaError(404, "Persona not found");
+    }
+    store.activeId = id;
+    await writeStore(userId, store);
+  });
 }
 
 export async function setDefaultPersona(userId: string, id: string | null): Promise<void> {
-  const store = await readStore(userId);
-  if (id !== null && !store.personas.some((p) => p.id === id)) {
-    throw new PersonaError(404, "Persona not found");
-  }
-  store.defaultId = id;
-  await writeStore(userId, store);
+  await withStoreLock(userId, async () => {
+    const store = await readStore(userId);
+    if (id !== null && !store.personas.some((p) => p.id === id)) {
+      throw new PersonaError(404, "Persona not found");
+    }
+    store.defaultId = id;
+    await writeStore(userId, store);
+  });
 }
 
 export async function getActivePersona(userId: string): Promise<Persona | null> {
@@ -201,21 +228,22 @@ export async function saveAvatar(
   id: string,
   data: Uint8Array
 ): Promise<Persona> {
-  const persona = await getPersona(userId, id);
-  if (!persona) throw new PersonaError(404, "Persona not found");
-  await ensureDirs(userId);
-  const target = path.join(avatarDir(userId), `${id}.png`);
-  await fs.writeFile(target, data);
-  return updatePersona(userId, id, {}).then(async (p) => {
+  return withStoreLock(userId, async () => {
     const store = await readStore(userId);
-    const idx = store.personas.findIndex((x) => x.id === id);
+    const idx = store.personas.findIndex((p) => p.id === id);
+    if (idx < 0) throw new PersonaError(404, "Persona not found");
+    await ensureDirs(userId);
+    const target = path.join(avatarDir(userId), `${id}.png`);
+    await fs.writeFile(target, data);
+    const now = Date.now();
     // Version the URL by write time: the path is otherwise stable, so without
     // this a freshly uploaded avatar would be masked by the old cached image.
     // A new ?v= on every save makes the URL change, letting the route serve the
     // bytes as immutable (cached for a year) with zero staleness risk.
     store.personas[idx] = {
-      ...p,
-      avatarPath: `/api/personas/avatar/${id}?v=${Date.now()}`,
+      ...store.personas[idx],
+      avatarPath: `/api/personas/avatar/${id}?v=${now}`,
+      updatedAt: now,
     };
     await writeStore(userId, store);
     return store.personas[idx];

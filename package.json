@@ -8,6 +8,7 @@
     "start": "next start",
     "lint": "next lint",
     "test:context": "node scripts/context-tests.mjs",
+    "test:personas": "node scripts/persona-tests.mjs",
     "bench:recall": "node scripts/recall-benchmark.mjs"
   },
   "overrides": {

@@ -87,7 +87,9 @@ async function main() {
 
   // --- A creates data of every kind --------------------------------------
   console.log("A creates private data:");
-  await A("/api/settings", { method: "PUT", json: { systemPrompt: `A-SECRET-${stamp}` } });
+  // authorsNote is a per-user key. (systemPrompt moved to admin-only instance
+  // settings — a non-admin PUT is silently dropped, so it can't be the probe.)
+  await A("/api/settings", { method: "PUT", json: { authorsNote: `A-SECRET-${stamp}` } });
   const personaRes = await A("/api/personas", { method: "POST", json: { name: `A-PERSONA-${stamp}` } });
   check("A can create a persona", personaRes.status === 201, `got ${personaRes.status}`);
 
@@ -107,7 +109,7 @@ async function main() {
   // --- positive controls: A sees its own ---------------------------------
   console.log("\nA sees its OWN data (positive control):");
   const aSettings = await jsonOf(await A("/api/settings"));
-  check("A's settings reflect A's write", aSettings?.settings?.systemPrompt === `A-SECRET-${stamp}`);
+  check("A's settings reflect A's write", aSettings?.settings?.authorsNote === `A-SECRET-${stamp}`);
   const aKeys = await jsonOf(await A("/api/connection/key"));
   const aHasOpenai = Array.isArray(aKeys?.keys?.api_key_openai) && aKeys.keys.api_key_openai.length > 0;
   check("A sees its own openai key", aHasOpenai);
@@ -120,9 +122,9 @@ async function main() {
 
   const bSettings = await jsonOf(await B("/api/settings"));
   check(
-    "B does NOT see A's systemPrompt",
-    bSettings?.settings?.systemPrompt !== `A-SECRET-${stamp}`,
-    `B got "${bSettings?.settings?.systemPrompt?.slice(0, 24)}"`
+    "B does NOT see A's authorsNote",
+    bSettings?.settings?.authorsNote !== `A-SECRET-${stamp}`,
+    `B got "${bSettings?.settings?.authorsNote?.slice(0, 24)}"`
   );
 
   const bKeys = await jsonOf(await B("/api/connection/key"));
