@@ -1,9 +1,11 @@
 "use client";
 
-import { Suspense, useEffect } from "react";
+import { Suspense, useEffect, useRef } from "react";
 import { usePathname, useSearchParams } from "next/navigation";
 import posthog from "posthog-js";
 import { PostHogProvider as PHProvider } from "posthog-js/react";
+import { useSession } from "@/lib/auth/client";
+import { identifyUser, resetAnalytics } from "@/lib/analytics-client";
 
 /**
  * Client-side PostHog bootstrap, mounted once in the root layout.
@@ -53,9 +55,42 @@ export function PostHogProvider({ children }: { children: React.ReactNode }) {
       <Suspense fallback={null}>
         <PageviewTracker />
       </Suspense>
+      <IdentityTracker />
       {children}
     </PHProvider>
   );
+}
+
+/**
+ * Ties PostHog's anonymous distinct_id to the logged-in account so events are
+ * attributable per user, not just per browser.
+ *
+ * We identify by the opaque Better Auth userId only — no email or other PII is
+ * sent to PostHog. Cross-reference the id against the user table when you need
+ * to know "who". On logout we reset(), starting a fresh anonymous id so a second
+ * user on a shared device isn't merged into the first account.
+ */
+function IdentityTracker() {
+  const { data: session } = useSession();
+  const userId = session?.user?.id;
+  // Track the last id we acted on so we identify/reset only on actual change,
+  // not on every session re-fetch.
+  const lastId = useRef<string | null>(null);
+
+  useEffect(() => {
+    if (userId) {
+      if (lastId.current !== userId) {
+        identifyUser(userId);
+        lastId.current = userId;
+      }
+    } else if (lastId.current !== null) {
+      // Was logged in, now logged out.
+      resetAnalytics();
+      lastId.current = null;
+    }
+  }, [userId]);
+
+  return null;
 }
 
 /** Fires a $pageview on every App Router navigation -> "pages viewed". */
