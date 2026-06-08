@@ -2,7 +2,7 @@
 
 import * as React from "react";
 import Link from "next/link";
-import { ArrowRight, Check } from "lucide-react";
+import { ArrowRight, Check, Moon } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useDiscoverFilter } from "./discover-filter-context";
 import {
@@ -30,6 +30,8 @@ export interface DiscoverCardData {
   href: string;
   /** Full-profile payload for the ⓘ peek dialog (full description etc.). */
   peek?: CharacterPeekData;
+  /** Marked NSFW (reserved `nsfw` tag) — shows an 18+ badge once revealed. */
+  nsfw?: boolean;
 }
 
 /**
@@ -53,6 +55,7 @@ export function DiscoverCard({
   saved,
   href,
   peek,
+  nsfw = false,
 }: DiscoverCardData) {
   const [errored, setErrored] = React.useState(false);
   // Two chips max so the art keeps the stage: tags lead (category doorways
@@ -86,6 +89,15 @@ export function DiscoverCard({
         aria-hidden
         className="pointer-events-none absolute inset-0 z-[1] -translate-x-full -skew-x-12 bg-gradient-to-r from-transparent via-white/20 to-transparent transition-transform duration-700 ease-out group-hover:translate-x-full motion-reduce:hidden"
       />
+
+      {/* "After Dark" marker, top-left — a warm gradient pill, not a warning.
+          Only present on cards revealed by the age gate. */}
+      {nsfw ? (
+        <span className="absolute left-2 top-2 z-20 inline-flex items-center gap-1 rounded-full bg-gradient-to-r from-rose-500 to-fuchsia-500 px-2 py-0.5 text-[11px] font-semibold text-white shadow-md shadow-fuchsia-500/40 backdrop-blur">
+          <Moon className="h-2.5 w-2.5 fill-current" />
+          18+
+        </span>
+      ) : null}
 
       {/* Saved state, top-right (the common unsaved case shows nothing). */}
       {saved ? (

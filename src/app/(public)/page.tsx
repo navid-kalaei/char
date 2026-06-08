@@ -61,6 +61,9 @@ const displayTags = (c: Character) =>
     return Boolean(k) && !TAG_STOPLIST.has(k);
   });
 
+/** Marked NSFW via the reserved `nsfw` tag (any casing). */
+const isNsfw = (c: Character) => c.tags.some((t) => normTag(t) === "nsfw");
+
 // Minimal chrome for logged-out visitors — the full AppNav is authenticated
 // (sign-out, per-user sections), so the public landing gets its own light bar.
 function PublicHeader() {
@@ -202,6 +205,7 @@ export default async function Home({
         saved,
         href,
         peek: buildCharacterPeek(c, userName, { saved, href }),
+        nsfw: isNsfw(c),
       },
     };
   });
@@ -211,11 +215,17 @@ export default async function Home({
     a.character.name.localeCompare(b.character.name)
   );
 
+  // SSR/promotional surfaces (hero, themed rows, staff picks, suggestions) can't
+  // react to the client-side age toggle, so NSFW is never surfaced there — it's
+  // only revealed in the catalog grid + search once the gate is passed.
+  const sfwItems = items.filter((i) => !isNsfw(i.character));
+  const sfwByName = byName.filter((i) => !isNsfw(i.character));
+
   // Hero: rotate daily so the top feels alive without flickering within a day.
   // Prefer staff favorites (the curated best); fall back to the whole catalog.
   // Sort the pool by id so the daily index is deterministic.
-  const favorites = items.filter((i) => i.character.favorite);
-  const heroPool = (favorites.length ? favorites : items)
+  const favorites = sfwItems.filter((i) => i.character.favorite);
+  const heroPool = (favorites.length ? favorites : sfwItems)
     .slice()
     .sort((a, b) => a.character.id.localeCompare(b.character.id));
   const heroItem = heroPool.length
@@ -240,14 +250,14 @@ export default async function Home({
   // Themed rows. Each renders only when it has cards, so a sparse library
   // gracefully collapses to just the hero + the full catalog grid below.
   const now = Date.now();
-  const newThisWeek = items
+  const newThisWeek = sfwItems
     .filter((i) => i.character.createdAt > 0 && now - i.character.createdAt <= WEEK_MS)
     .sort((a, b) => b.character.createdAt - a.character.createdAt)
     .slice(0, ROW_CAP)
     .map((i) => i.card);
   const staffPicks = favorites.slice(0, ROW_CAP).map((i) => i.card);
-  const tagRows = buildTagRows(byName);
-  const popularTags = buildPopularTags(byName);
+  const tagRows = buildTagRows(sfwByName);
+  const popularTags = buildPopularTags(sfwByName);
 
   // The full catalog handed to the client browser for live search / filter /
   // sort. keywords (traits + tags) power both chip filtering and free-text
@@ -264,6 +274,7 @@ export default async function Home({
     ],
     createdAt: item.character.createdAt,
     lastUsedAt: activityMap[item.character.id] ?? 0,
+    nsfw: isNsfw(item.character),
   }));
 
   // §3 personal sections: the viewer's own roster, surfaced above Discover as

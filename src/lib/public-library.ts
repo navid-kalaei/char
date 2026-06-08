@@ -4,6 +4,8 @@ import {
   fetchAvatarFromSt,
   getCharacter,
   listCharacters,
+  normalizeTags,
+  writeCharacterTags,
   type Character,
 } from "./characters";
 import { importCardFile } from "./import";
@@ -212,6 +214,50 @@ export async function unpublishCharacter(
   await archiveCharacter(libraryId, publicId);
   revalidateTag(PUBLIC_LIBRARY_TAG);
   return { ok: true, publicId };
+}
+
+export type EditTagsOutcome =
+  | { ok: true; tags: string[] }
+  | { ok: false; status: number; error: string };
+
+/**
+ * Admin tag edit: overwrite a character's tags on the admin's own source card
+ * and — when the card is published — on its public Discover copy too, keeping
+ * the two in sync. NSFW marking rides this path (the reserved `nsfw` tag added
+ * by the editor). The source write is authoritative; a published-copy failure
+ * is logged but does not fail the call (a later republish re-copies the
+ * now-tagged source, so the copy self-heals). The source account is always the
+ * calling admin's own (session-derived), never request input.
+ */
+export async function editCharacterTags(
+  adminUserId: string,
+  characterId: string,
+  rawTags: string[]
+): Promise<EditTagsOutcome> {
+  const tags = normalizeTags(rawTags);
+
+  const source = await getCharacter(adminUserId, characterId);
+  if (!source) {
+    return { ok: false, status: 404, error: "Character not found in your library." };
+  }
+  await writeCharacterTags(adminUserId, characterId, source.name, tags);
+
+  // Best-effort sync of the published copy, when one exists.
+  const libraryId = publicLibraryUserId();
+  if (libraryId) {
+    const publicId = await getPublishedId(adminUserId, characterId);
+    if (publicId) {
+      try {
+        const copy = await getCharacter(libraryId, publicId);
+        if (copy) await writeCharacterTags(libraryId, publicId, copy.name, tags);
+      } catch (err) {
+        console.warn("[edit-tags] published copy could not be updated", err);
+      }
+    }
+    revalidateTag(PUBLIC_LIBRARY_TAG);
+  }
+
+  return { ok: true, tags };
 }
 
 /**

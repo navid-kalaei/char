@@ -2,9 +2,10 @@
 
 import * as React from "react";
 import { useRouter } from "next/navigation";
-import { Archive, Globe, MoreVertical, RefreshCw, RotateCcw, Trash2 } from "lucide-react";
+import { Archive, Globe, MoreVertical, RefreshCw, RotateCcw, Tag, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
+import { EditTagsDialog } from "@/components/edit-tags-dialog";
 import { cn } from "@/lib/utils";
 
 interface CharacterActionsProps {
@@ -19,6 +20,12 @@ interface CharacterActionsProps {
    * /api/admin/publish endpoints reject them anyway).
    */
   publish?: { published: boolean };
+  /**
+   * Admin-only tag/NSFW editing. Server-gated like `publish`: the library page
+   * only passes this for admin sessions (and the metadata endpoint rejects
+   * non-admins anyway).
+   */
+  editTags?: { tags: string[] };
   className?: string;
 }
 
@@ -28,11 +35,13 @@ export function CharacterActions({
   archived,
   layout = "menu",
   publish,
+  editTags,
   className,
 }: CharacterActionsProps) {
   const router = useRouter();
   const [open, setOpen] = React.useState(false);
   const [confirmDelete, setConfirmDelete] = React.useState(false);
+  const [editOpen, setEditOpen] = React.useState(false);
   const [alsoDeleteChats, setAlsoDeleteChats] = React.useState(true);
   const [busy, setBusy] = React.useState(false);
   const [error, setError] = React.useState<string | null>(null);
@@ -255,6 +264,19 @@ export function CharacterActions({
               </MenuItem>
             )
           ) : null}
+          {editTags ? (
+            <MenuItem
+              icon={<Tag className="h-4 w-4" />}
+              onClick={() => {
+                setOpen(false);
+                setError(null);
+                setEditOpen(true);
+              }}
+              disabled={busy}
+            >
+              Edit tags…
+            </MenuItem>
+          ) : null}
           <MenuItem
             icon={<Trash2 className="h-4 w-4" />}
             onClick={() => {
@@ -277,6 +299,15 @@ export function CharacterActions({
       ) : null}
 
       {deleteDialog}
+      {editTags ? (
+        <EditTagsDialog
+          open={editOpen}
+          characterId={characterId}
+          name={name}
+          tags={editTags.tags}
+          onClose={() => setEditOpen(false)}
+        />
+      ) : null}
     </div>
   );
 }

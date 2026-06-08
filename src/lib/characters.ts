@@ -330,6 +330,69 @@ export async function deleteCharacterCard(
 }
 
 /**
+ * The reserved tag that marks a character not-safe-for-work. NSFW status is
+ * modeled as a tag (not a separate field) so it rides the existing data.tags
+ * plumbing and the Discover tag stoplist; "marking NSFW" is just adding it.
+ */
+export const NSFW_TAG = "nsfw";
+
+/** Normalized comparison form for a tag — lowercase, alphanumerics only. */
+function normTagKey(t: string): string {
+  return t.toLowerCase().replace(/[^a-z0-9]/g, "");
+}
+
+/** True when a tag is the reserved NSFW marker, in any casing/punctuation. */
+export function isNsfwTag(tag: string): boolean {
+  return normTagKey(tag) === NSFW_TAG;
+}
+
+/**
+ * Clean a raw tag list for storage: trim, drop blanks, dedupe
+ * case-insensitively (first spelling wins), and canonicalize any NSFW spelling
+ * (NSFW / Nsfw / "n.s.f.w") to the reserved lowercase `nsfw` tag.
+ */
+export function normalizeTags(tags: string[]): string[] {
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const raw of tags) {
+    if (typeof raw !== "string") continue;
+    const trimmed = raw.trim();
+    if (!trimmed) continue;
+    const key = normTagKey(trimmed);
+    if (!key || seen.has(key)) continue;
+    seen.add(key);
+    out.push(key === NSFW_TAG ? NSFW_TAG : trimmed);
+  }
+  return out;
+}
+
+/**
+ * Overwrite a single character's tags via ST's `/edit-attribute`, which sets
+ * both `char.tags` and `char.data.tags` to the given array (st characters.js).
+ * `tags` should already be normalized; `name` is the card's current name (ST
+ * rejects an empty ch_name). Lightweight — no PNG re-upload. Throws on non-200.
+ */
+export async function writeCharacterTags(
+  userId: string,
+  id: string,
+  name: string,
+  tags: string[]
+): Promise<void> {
+  if (id.includes("/") || id.includes("\\") || id.includes("..")) {
+    throw new Error("Invalid character id");
+  }
+  const stc = await stForCurrentUser(userId);
+  const res = await stc.fetch("/api/characters/edit-attribute", {
+    method: "POST",
+    body: { avatar_url: `${id}.png`, ch_name: name, field: "tags", value: tags },
+  });
+  if (!res.ok) {
+    const text = await res.text().catch(() => "");
+    throw new Error(`ST tag edit failed (${res.status}): ${text.slice(0, 200)}`);
+  }
+}
+
+/**
  * Create a brand-new character card on the SillyTavern server.
  *
  * Posts multipart form data to ST's `/api/characters/create`. The avatar file

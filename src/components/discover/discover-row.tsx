@@ -8,8 +8,8 @@ import { useDiscoverFilter } from "./discover-filter-context";
 
 interface DiscoverRowProps {
   title: string;
-  /** Optional emoji/glyph shown before the title. */
-  icon?: string;
+  /** Optional glyph shown before the title — an emoji string or an icon node. */
+  icon?: React.ReactNode;
   items: DiscoverCardData[];
   /** When set, the row gets a "See all →" that filters the catalog to this
    *  tag — the doorway from a capped shelf into the full rabbit hole. */

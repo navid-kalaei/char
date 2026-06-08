@@ -2,12 +2,14 @@
 
 import * as React from "react";
 import { useRouter } from "next/navigation";
-import { Search, Shuffle, X } from "lucide-react";
+import { Moon, Search, Shuffle, X } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
+import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
 import { DiscoverCard, type DiscoverCardData } from "./discover-card";
+import { DiscoverRow } from "./discover-row";
 import { DiscoverFilterContext } from "./discover-filter-context";
 
 // One catalog entry: the pre-resolved card plus the metadata the client needs
@@ -20,6 +22,8 @@ export interface DiscoverBrowserItem {
   createdAt: number;
   /** Last chat activity for this character (ms epoch); 0 = never used. */
   lastUsedAt: number;
+  /** Marked NSFW — hidden from the feed/search until the age gate is passed. */
+  nsfw: boolean;
 }
 
 type SortKey = "recent" | "newest" | "az";
@@ -52,6 +56,15 @@ interface Props {
 const FEED_INITIAL = 24;
 const FEED_STEP = 24;
 
+// NSFW gate persistence. localStorage (not user settings) because Discover also
+// serves logged-out visitors, and the age confirmation is a soft client gate.
+const SHOW_NSFW_KEY = "loob:show-nsfw";
+const AGE_KEY = "loob:age-confirmed-18";
+// The reserved NSFW tag (mirrors NSFW_TAG in characters.ts). When the gate is
+// open, this becomes the lead search doorway + the "After dark" shelf.
+const NSFW_TAG = "nsfw";
+const NSFW_SHELF_CAP = 16;
+
 /** The catalog URL for a given filter state — "/" when nothing is active. */
 function urlFor(tag: string | null, query: string): string {
   const sp = new URLSearchParams();
@@ -81,6 +94,50 @@ export function DiscoverBrowser({
   const [query, setQuery] = React.useState(initialQuery);
   const [activeTag, setActiveTag] = React.useState<string | null>(initialTag);
   const [sort, setSort] = React.useState<SortKey>("recent");
+
+  // NSFW gate. Only relevant when the catalog actually contains NSFW cards.
+  const hasNsfw = React.useMemo(() => items.some((i) => i.nsfw), [items]);
+  const [showNsfw, setShowNsfw] = React.useState(false);
+  const [ageOpen, setAgeOpen] = React.useState(false);
+
+  // Hydrate the toggle from localStorage after mount (SSR renders it off).
+  React.useEffect(() => {
+    if (typeof window !== "undefined" && window.localStorage.getItem(SHOW_NSFW_KEY) === "1") {
+      setShowNsfw(true);
+    }
+  }, []);
+
+  const setShowNsfwPersisted = React.useCallback((next: boolean) => {
+    setShowNsfw(next);
+    try {
+      window.localStorage.setItem(SHOW_NSFW_KEY, next ? "1" : "0");
+    } catch {
+      /* private mode / storage disabled — toggle still works for this session */
+    }
+  }, []);
+
+  // Turning NSFW on the first time triggers the one-time age confirmation;
+  // once confirmed (persisted) it toggles immediately. Turning off is free.
+  const requestToggleNsfw = React.useCallback(() => {
+    if (showNsfw) {
+      setShowNsfwPersisted(false);
+      return;
+    }
+    const confirmed =
+      typeof window !== "undefined" && window.localStorage.getItem(AGE_KEY) === "1";
+    if (confirmed) setShowNsfwPersisted(true);
+    else setAgeOpen(true);
+  }, [showNsfw, setShowNsfwPersisted]);
+
+  const confirmAge = React.useCallback(() => {
+    try {
+      window.localStorage.setItem(AGE_KEY, "1");
+    } catch {
+      /* ignore */
+    }
+    setShowNsfwPersisted(true);
+    setAgeOpen(false);
+  }, [setShowNsfwPersisted]);
 
   // Refs mirror the live filter so the history-aware handlers read current
   // values (never a stale closure) and can decide push-vs-replace correctly.
@@ -136,6 +193,12 @@ export function DiscoverBrowser({
   const clearText = React.useCallback(() => commit(activeTagRef.current, ""), [commit]);
   const clear = React.useCallback(() => commit(null, ""), [commit]);
 
+  // Closing the gate while filtered on nsfw would strand the user on an empty
+  // result (the nsfw cards just vanished) — clear the filter back to browse.
+  React.useEffect(() => {
+    if (!showNsfw && activeTag?.toLowerCase() === NSFW_TAG) clear();
+  }, [showNsfw, activeTag, clear]);
+
   // Browser Back/Forward (and the entry popped by a clear): re-derive the filter
   // from the URL. This is the only path that changes state WITHOUT writing
   // history — which is what lets Back actually go back instead of leaving the page.
@@ -180,9 +243,34 @@ export function DiscoverBrowser({
     return arr;
   }, [items, sort]);
 
+  // The NSFW gate is the base layer: until it's passed, NSFW cards are absent
+  // from the feed, search results, and "Surprise me" alike.
+  const visible = React.useMemo(
+    () => (showNsfw ? sorted : sorted.filter((it) => !it.nsfw)),
+    [sorted, showNsfw]
+  );
+
+  // The "After dark" shelf — the explicit NSFW section that appears the moment
+  // the gate opens, so the unlock is unmistakable and one tap from the rabbit
+  // hole (its "See all" filters the catalog to nsfw via exploreTag below).
+  const nsfwShelf = React.useMemo(
+    () => sorted.filter((it) => it.nsfw).slice(0, NSFW_SHELF_CAP).map((it) => it.card),
+    [sorted]
+  );
+
+  // With the gate open, surface `nsfw` as the FIRST suggestion chip — the lead
+  // search doorway — ahead of the server's SFW popular tags.
+  const displaySuggestions = React.useMemo(
+    () =>
+      showNsfw
+        ? [NSFW_TAG, ...suggestions.filter((s) => s.toLowerCase() !== NSFW_TAG)]
+        : suggestions,
+    [showNsfw, suggestions]
+  );
+
   const results = React.useMemo(() => {
-    if (!filtering) return sorted;
-    return sorted.filter((it) => {
+    if (!filtering) return visible;
+    return visible.filter((it) => {
       if (tag && !it.keywords.includes(tag)) return false;
       if (needle) {
         const matches =
@@ -193,17 +281,17 @@ export function DiscoverBrowser({
       }
       return true;
     });
-  }, [sorted, filtering, tag, needle]);
+  }, [visible, filtering, tag, needle]);
 
   // "Surprise me": jump straight into a random character — the one-tap rabbit
   // hole. Pulls from the currently-visible set, so it respects an active filter
   // ("surprise me, but make it sci-fi") and otherwise roams the whole catalog.
   const surprise = React.useCallback(() => {
-    const pool = results.length ? results : items;
+    const pool = results.length ? results : visible;
     if (!pool.length) return;
     const pick = pool[Math.floor(Math.random() * pool.length)];
     router.push(pick.card.href);
-  }, [results, items, router]);
+  }, [results, visible, router]);
 
   return (
     <DiscoverFilterContext.Provider value={filterApi}>
@@ -254,13 +342,37 @@ export function DiscoverBrowser({
               <Shuffle className="h-4 w-4 transition-transform group-hover/surprise:rotate-12" />
               <span className="hidden sm:inline">Surprise me</span>
             </Button>
+            {hasNsfw ? (
+              <Button
+                type="button"
+                variant="outline"
+                onClick={requestToggleNsfw}
+                aria-pressed={showNsfw}
+                className={cn(
+                  "group/dark h-10 gap-2 transition-all",
+                  showNsfw
+                    ? "border-transparent bg-gradient-to-r from-rose-500 via-pink-500 to-fuchsia-500 text-white shadow-md shadow-fuchsia-500/30 hover:brightness-110 hover:text-white"
+                    : "border-fuchsia-500/40 bg-fuchsia-500/5 text-fuchsia-300 hover:border-fuchsia-400/70 hover:bg-fuchsia-500/15 hover:text-fuchsia-200"
+                )}
+                title={showNsfw ? "Back to safe-for-work" : "Step into After Dark (18+)"}
+              >
+                <Moon
+                  className={cn(
+                    "h-4 w-4 transition-transform group-hover/dark:-rotate-12",
+                    showNsfw && "fill-current"
+                  )}
+                />
+                <span className="hidden sm:inline">After Dark</span>
+              </Button>
+            ) : null}
           </div>
 
-          {suggestions.length ? (
+          {displaySuggestions.length ? (
             <div className="mt-3 flex flex-wrap items-center gap-2">
               <span className="text-xs text-muted-foreground">Popular:</span>
-              {suggestions.map((s) => {
+              {displaySuggestions.map((s) => {
                 const on = tag === s.toLowerCase();
+                const isNsfwChip = s.toLowerCase() === NSFW_TAG;
                 return (
                   <button
                     key={s}
@@ -269,12 +381,23 @@ export function DiscoverBrowser({
                     onClick={() => toggleTag(s)}
                     className={cn(
                       "rounded-full border px-3 py-1 text-xs font-medium transition-colors",
-                      on
-                        ? "border-primary/60 bg-primary/20 text-primary"
-                        : "border-border bg-muted/40 text-muted-foreground hover:border-primary/40 hover:text-foreground"
+                      isNsfwChip
+                        ? on
+                          ? "border-transparent bg-gradient-to-r from-rose-500 to-fuchsia-500 text-white shadow-sm shadow-fuchsia-500/30"
+                          : "border-fuchsia-500/40 bg-fuchsia-500/10 text-fuchsia-300 hover:bg-fuchsia-500/20 hover:text-fuchsia-200"
+                        : on
+                          ? "border-primary/60 bg-primary/20 text-primary"
+                          : "border-border bg-muted/40 text-muted-foreground hover:border-primary/40 hover:text-foreground"
                     )}
                   >
-                    {s}
+                    {isNsfwChip ? (
+                      <span className="inline-flex items-center gap-1">
+                        <Moon className="h-3 w-3 fill-current" />
+                        After Dark
+                      </span>
+                    ) : (
+                      s
+                    )}
                   </button>
                 );
               })}
@@ -311,17 +434,37 @@ export function DiscoverBrowser({
               {personalSections ? (
                 <h2 className="text-lg font-semibold tracking-tight">Discover</h2>
               ) : null}
+              {/* Gate open → lead with the explicit NSFW shelf so the unlock is
+                  unmistakable and one tap from the full rabbit hole. */}
+              {showNsfw && nsfwShelf.length ? (
+                <DiscoverRow
+                  icon={<Moon className="h-4 w-4 fill-current text-fuchsia-400" />}
+                  title="After Dark"
+                  items={nsfwShelf}
+                  exploreTag={NSFW_TAG}
+                />
+              ) : null}
               {children}
               <div className="space-y-4">
                 <h3 className="text-sm font-medium text-muted-foreground">
                   All characters
                 </h3>
-                <Feed items={sorted} />
+                <Feed items={visible} />
               </div>
             </section>
           </>
         )}
       </div>
+
+      <ConfirmDialog
+        open={ageOpen}
+        title="🌙 Step into After Dark"
+        description="After Dark unlocks our mature (18+) characters. Just confirm you're old enough and dive in."
+        confirmLabel="I'm 18+ — let me in"
+        cancelLabel="Maybe later"
+        onCancel={() => setAgeOpen(false)}
+        onConfirm={confirmAge}
+      />
     </DiscoverFilterContext.Provider>
   );
 }

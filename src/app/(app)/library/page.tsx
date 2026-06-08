@@ -125,6 +125,7 @@ export default async function LibraryPage() {
                   name={c.name}
                   archived={false}
                   publish={isAdmin ? { published: publishedIds.has(c.id) } : undefined}
+                  editTags={isAdmin ? { tags: c.tags } : undefined}
                 />
                 {/* Full-profile peek, top-left (⋯ menu owns top-right) — the
                     card itself stays a one-click doorway into chat. */}
