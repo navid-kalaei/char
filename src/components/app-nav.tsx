@@ -266,12 +266,14 @@ export function AppNav({
         <div className="flex shrink-0 items-center gap-2">
           {showLibraryActions && (
             <>
-              <Link href="/import">
-                <Button variant="outline" size="sm">
-                  <ImportIcon className="h-4 w-4 sm:mr-1.5" />
-                  <span className="hidden sm:inline">Import</span>
-                </Button>
-              </Link>
+              {isAdmin && (
+                <Link href="/import">
+                  <Button variant="outline" size="sm">
+                    <ImportIcon className="h-4 w-4 sm:mr-1.5" />
+                    <span className="hidden sm:inline">Import</span>
+                  </Button>
+                </Link>
+              )}
               <Link href="/characters/new">
                 <Button size="sm">
                   <Plus className="h-4 w-4 sm:mr-1" />

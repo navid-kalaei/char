@@ -92,9 +92,11 @@ export default async function LibraryPage() {
             <Link href="/characters/new">
               <Button>+ Create a character</Button>
             </Link>
-            <Link href="/import">
-              <Button variant="outline">Import a card</Button>
-            </Link>
+            {isAdmin && (
+              <Link href="/import">
+                <Button variant="outline">Import a card</Button>
+              </Link>
+            )}
             <Link href="/">
               <Button variant="ghost">Browse Discover</Button>
             </Link>

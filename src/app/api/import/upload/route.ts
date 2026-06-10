@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { importCardFile } from "@/lib/import";
-import { requireUserIdApi } from "@/lib/auth/current-user";
+import { requireUserIdApi, requireAdminApi } from "@/lib/auth/current-user";
 import { publicErrorMessage } from "@/lib/upstream-error";
 
 export const runtime = "nodejs";
@@ -10,6 +10,9 @@ export const maxDuration = 60;
 const MAX_BYTES = 25 * 1024 * 1024;
 
 export async function POST(req: Request) {
+  // Importing is admin-only.
+  const denied = await requireAdminApi();
+  if (denied) return denied;
   let userId: string;
   try {
     userId = await requireUserIdApi();

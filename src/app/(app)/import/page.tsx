@@ -1,8 +1,12 @@
 import Link from "next/link";
 import { Button } from "@/components/ui/button";
+import { requireAdmin } from "@/lib/auth/current-user";
 import { ImportPanel } from "./import-panel";
 
-export default function ImportPage() {
+export default async function ImportPage() {
+  // Importing is admin-only. Non-admins are redirected away — gated here so a
+  // direct URL can't reach the panel even though the nav button is hidden.
+  await requireAdmin();
   return (
     <main className="container mx-auto max-w-3xl py-10">
       <div className="mb-6">

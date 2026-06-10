@@ -1,12 +1,15 @@
 import { NextResponse } from "next/server";
 import { importCardFromUrl } from "@/lib/import";
-import { requireUserIdApi } from "@/lib/auth/current-user";
+import { requireUserIdApi, requireAdminApi } from "@/lib/auth/current-user";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
 
 export async function POST(req: Request) {
+  // Importing is admin-only.
+  const denied = await requireAdminApi();
+  if (denied) return denied;
   let userId: string;
   try {
     userId = await requireUserIdApi();
