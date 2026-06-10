@@ -17,3 +17,5 @@ st/data/
 /backups
 /.next-tests/
 /.next-verify/
+*.zip
+chars/
