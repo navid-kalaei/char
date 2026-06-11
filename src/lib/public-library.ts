@@ -122,7 +122,7 @@ export async function clonePublicCharacter(
   if (!avatar || !avatar.ok) return null;
   const buffer = await avatar.arrayBuffer();
 
-  const result = await importCardFile(userId, buffer, `${id}.png`, "png");
+  const result = await importCardFile(userId, buffer, `${id}.png`, { fileType: "png" });
   return result.ok ? result.characterId : null;
 }
 
@@ -182,7 +182,9 @@ export async function publishCharacter(
   }
   const buffer = await avatar.arrayBuffer();
 
-  const result = await importCardFile(libraryId, buffer, `${characterId}.png`, "png");
+  const result = await importCardFile(libraryId, buffer, `${characterId}.png`, {
+    fileType: "png",
+  });
   if (!result.ok) {
     return { ok: false, status: result.status, error: result.error };
   }

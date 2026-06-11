@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { importCardFile } from "@/lib/import";
-import { requireUserIdApi, requireAdminApi } from "@/lib/auth/current-user";
+import { getSession } from "@/lib/auth/current-user";
 import { publicErrorMessage } from "@/lib/upstream-error";
 
 export const runtime = "nodejs";
@@ -10,15 +10,15 @@ export const maxDuration = 60;
 const MAX_BYTES = 25 * 1024 * 1024;
 
 export async function POST(req: Request) {
-  // Importing is admin-only.
-  const denied = await requireAdminApi();
-  if (denied) return denied;
-  let userId: string;
-  try {
-    userId = await requireUserIdApi();
-  } catch {
+  // Open to every signed-in user: PNG/JSON cards are sanitized server-side
+  // (image re-encoded, metadata rebuilt) before anything touches storage.
+  // Zip/yaml formats bypass the sanitizer and remain admin-only.
+  const session = await getSession();
+  if (!session?.user) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
+  const userId = session.user.id;
+  const isAdmin = (session.user as { role?: string }).role === "admin";
   let form: FormData;
   try {
     form = await req.formData();
@@ -45,7 +45,10 @@ export async function POST(req: Request) {
   }
 
   const buffer = await file.arrayBuffer();
-  const result = await importCardFile(userId, buffer, file.name);
+  const result = await importCardFile(userId, buffer, file.name, {
+    allowUnsafeFormats: isAdmin,
+    moderate: true,
+  });
   if (!result.ok) {
     return NextResponse.json({ error: result.error }, { status: result.status });
   }
