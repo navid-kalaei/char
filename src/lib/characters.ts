@@ -1,5 +1,6 @@
 import type { CharacterCardInput } from "./character-card";
 import { readArchivedIds, removeFromArchive } from "./character-archive";
+import { removeFromImported } from "./character-trust";
 import { deleteChatsForCharacter } from "./chats";
 import { stForCurrentUser } from "./auth/st-provision";
 
@@ -325,6 +326,7 @@ export async function deleteCharacterCard(
   // Best-effort local cleanup — a failure here shouldn't fail the delete.
   await Promise.all([
     removeFromArchive(userId, id).catch(() => {}),
+    removeFromImported(userId, id).catch(() => {}),
     deleteChats ? deleteChatsForCharacter(userId, id).catch(() => {}) : Promise.resolve(),
   ]);
 }

@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { requireUserIdApi } from "@/lib/auth/current-user";
 import { getCharacter } from "@/lib/characters";
+import { isImported } from "@/lib/character-trust";
 import { readChatById, type ChatMessage } from "@/lib/chats";
 import { lorebookByRef, lorebooksForCharacter } from "@/lib/lorebooks";
 import { getActivePersona } from "@/lib/personas";
@@ -84,6 +85,10 @@ export async function POST(req: Request) {
 
   await preloadTokenizer(settings.connection.model);
 
+  // Mirror the chat route: imported cards' overrides are demoted, so the counted
+  // prompt matches what generation will actually assemble.
+  const cardOverridesTrusted = !(await isImported(userId, characterId));
+
   const composed = compose({
     character,
     persona,
@@ -95,6 +100,7 @@ export async function POST(req: Request) {
     maxContextTokens: settings.maxContextTokens,
     reservedReplyTokens: settings.connection.maxTokens,
     model: settings.connection.model,
+    cardOverridesTrusted,
   });
 
   const model = settings.connection.model;

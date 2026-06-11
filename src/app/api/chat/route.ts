@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { requireUserIdApi } from "@/lib/auth/current-user";
 import { stForCurrentUser } from "@/lib/auth/st-provision";
 import { getCharacter } from "@/lib/characters";
+import { isImported } from "@/lib/character-trust";
 import { getActivePersona } from "@/lib/personas";
 import { readEffectiveSettings } from "@/lib/settings";
 import { lorebookByRef, lorebooksForCharacter } from "@/lib/lorebooks";
@@ -342,6 +343,11 @@ export async function POST(req: Request) {
   // math is exact (unknown models keep the char/4 heuristic).
   await preloadTokenizer(settings.connection.model);
 
+  // Imported cards are untrusted for prompt overrides — the composer demotes
+  // their system_prompt/PHI so they can't replace the operator prompt or take
+  // the jailbreak slot. Cards authored here aren't in the registry → trusted.
+  const cardOverridesTrusted = !(await isImported(userId, characterId));
+
   const composed = compose({
     character,
     persona,
@@ -355,6 +361,7 @@ export async function POST(req: Request) {
     retrievedMemories,
     userNameOverride: body.userName,
     model: settings.connection.model,
+    cardOverridesTrusted,
   });
 
   // Continue mode: one last user-role nudge AFTER everything (continuity
