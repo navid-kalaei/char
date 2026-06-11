@@ -7,8 +7,8 @@ import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/com
 import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
 
-const ACCEPT_EXTS = [".png", ".json", ".yaml", ".yml", ".charx", ".byaf"];
-const ACCEPT_ATTR = ACCEPT_EXTS.join(",");
+const SAFE_EXTS = [".png", ".json"];
+const ADMIN_EXTS = [".yaml", ".yml", ".charx", ".byaf"];
 
 type Status =
   | { kind: "idle" }
@@ -16,7 +16,8 @@ type Status =
   | { kind: "success"; characterId: string; fileName: string }
   | { kind: "error"; message: string };
 
-export function ImportPanel() {
+export function ImportPanel({ allowUnsafeFormats = false }: { allowUnsafeFormats?: boolean }) {
+  const acceptExts = allowUnsafeFormats ? [...SAFE_EXTS, ...ADMIN_EXTS] : SAFE_EXTS;
   const router = useRouter();
   const [status, setStatus] = useState<Status>({ kind: "idle" });
   const [dragOver, setDragOver] = useState(false);
@@ -106,7 +107,9 @@ export function ImportPanel() {
         <CardHeader>
           <CardTitle>Upload a card file</CardTitle>
           <CardDescription>
-            Drop a PNG character card (or JSON/YAML/CharX/BYAF export) here.
+            {allowUnsafeFormats
+              ? "Drop a PNG character card (or JSON/YAML/CharX/BYAF export) here."
+              : "Drop a PNG character card (or JSON export) here."}
           </CardDescription>
         </CardHeader>
         <CardContent>
@@ -127,12 +130,12 @@ export function ImportPanel() {
               Drop a character file here
             </span>
             <span className="text-xs text-muted-foreground">
-              or click to browse — {ACCEPT_EXTS.join(", ")}
+              or click to browse — {acceptExts.join(", ")}
             </span>
             <input
               ref={fileInputRef}
               type="file"
-              accept={ACCEPT_ATTR}
+              accept={acceptExts.join(",")}
               className="hidden"
               onChange={(e) => {
                 const file = e.target.files?.[0];

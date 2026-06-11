@@ -1,12 +1,16 @@
 import Link from "next/link";
 import { Button } from "@/components/ui/button";
-import { requireAdmin } from "@/lib/auth/current-user";
+import { getSession } from "@/lib/auth/current-user";
+import { redirect } from "next/navigation";
 import { ImportPanel } from "./import-panel";
 
 export default async function ImportPage() {
-  // Importing is admin-only. Non-admins are redirected away — gated here so a
-  // direct URL can't reach the panel even though the nav button is hidden.
-  await requireAdmin();
+  // Importing is open to every signed-in user. PNG/JSON cards are sanitized
+  // server-side; the zip/yaml formats are admin-only, so the panel only
+  // advertises them to admins.
+  const session = await getSession();
+  if (!session?.user) redirect("/login");
+  const isAdmin = (session.user as { role?: string }).role === "admin";
   return (
     <main className="container mx-auto max-w-3xl py-10">
       <div className="mb-6">
@@ -23,7 +27,7 @@ export default async function ImportPage() {
           janitorai, pygmalion.chat, AICharacterCards, RisuAI, or Perchance.
         </p>
       </header>
-      <ImportPanel />
+      <ImportPanel allowUnsafeFormats={isAdmin} />
     </main>
   );
 }
