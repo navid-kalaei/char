@@ -13,7 +13,10 @@ export async function GET(
   if (!upstream) return new NextResponse("not found", { status: 404 });
   return new NextResponse(upstream.body, {
     headers: {
-      "Content-Type": upstream.headers.get("content-type") ?? "image/png",
+      // Always a PNG — force the type and forbid sniffing (see /api/avatar).
+      "Content-Type": "image/png",
+      "X-Content-Type-Options": "nosniff",
+      "Content-Disposition": "inline",
       "Cache-Control": "public, max-age=3600, stale-while-revalidate=86400",
     },
   });
