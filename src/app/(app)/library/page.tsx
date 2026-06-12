@@ -14,6 +14,7 @@ import { CharacterActions } from "@/components/character-actions";
 import { CharacterPeekButton } from "@/components/discover/character-peek";
 import { buildCharacterPeek } from "@/components/discover/peek-data";
 import { Button } from "@/components/ui/button";
+import { DiscordNudge } from "@/components/discord-nudge";
 
 export const dynamic = "force-dynamic";
 
@@ -99,6 +100,7 @@ export default async function LibraryPage() {
               <Button variant="ghost">Browse Discover</Button>
             </Link>
           </div>
+          <DiscordNudge context="empty_state" className="mx-auto mt-6 max-w-md" />
         </div>
       ) : (
         <>

@@ -18,6 +18,7 @@ import { ZoomableAvatar } from "@/components/ui/zoomable-avatar";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
+import { DiscordNudge } from "@/components/discord-nudge";
 import { MessageContent } from "@/components/message-content";
 import { ContextInfoButton } from "@/components/token-count";
 import { applyTemplating } from "@/lib/templating";
@@ -659,7 +660,11 @@ export function ChatPanel({
             >
               Check Connection settings →
             </Link>
-          ) : null}
+          ) : (
+            // One ask per screen: Discord help only when there's no
+            // self-serve fix to point at instead.
+            <DiscordNudge context="error" variant="link" />
+          )}
         </div>
       ) : null}
 

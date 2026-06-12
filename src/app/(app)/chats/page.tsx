@@ -5,6 +5,7 @@ import { listCharacters } from "@/lib/characters";
 import { previewFor } from "@/lib/chat-preview";
 import { listPersonas } from "@/lib/personas";
 import { Button } from "@/components/ui/button";
+import { DiscordNudge } from "@/components/discord-nudge";
 import { ChatsView } from "./chats-view";
 
 export const dynamic = "force-dynamic";
@@ -102,6 +103,7 @@ function EmptyState() {
       <Link href="/">
         <Button>Browse characters</Button>
       </Link>
+      <DiscordNudge context="empty_state" className="mx-auto mt-6 max-w-md" />
     </div>
   );
 }

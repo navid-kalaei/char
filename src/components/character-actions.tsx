@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { Archive, Globe, MoreVertical, RefreshCw, RotateCcw, Tag, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
+import { DiscordNudge } from "@/components/discord-nudge";
 import { EditTagsDialog } from "@/components/edit-tags-dialog";
 import { cn } from "@/lib/utils";
 
@@ -45,6 +46,9 @@ export function CharacterActions({
   const [alsoDeleteChats, setAlsoDeleteChats] = React.useState(true);
   const [busy, setBusy] = React.useState(false);
   const [error, setError] = React.useState<string | null>(null);
+  // Post-publish Discord nudge (docs/SOCIAL_GROWTH_DISCORD.md §2.5) — survives
+  // the router.refresh() because client state is preserved across it.
+  const [justPublished, setJustPublished] = React.useState(false);
   const menuRef = React.useRef<HTMLDivElement | null>(null);
 
   // Close the dropdown on any outside click.
@@ -58,6 +62,23 @@ export function CharacterActions({
     document.addEventListener("mousedown", onDown);
     return () => document.removeEventListener("mousedown", onDown);
   }, [open]);
+
+  // The publish nudge dismisses like the menu (outside click) and also on a
+  // timeout, so it never lingers on the card.
+  React.useEffect(() => {
+    if (!justPublished) return;
+    const onDown = (e: MouseEvent) => {
+      if (menuRef.current && !menuRef.current.contains(e.target as Node)) {
+        setJustPublished(false);
+      }
+    };
+    document.addEventListener("mousedown", onDown);
+    const timer = setTimeout(() => setJustPublished(false), 10_000);
+    return () => {
+      document.removeEventListener("mousedown", onDown);
+      clearTimeout(timer);
+    };
+  }, [justPublished]);
 
   const stop = (e: React.MouseEvent) => {
     e.preventDefault();
@@ -98,6 +119,9 @@ export function CharacterActions({
         const data = (await res.json().catch(() => ({}))) as { error?: string };
         throw new Error(data.error ?? `Request failed (${res.status})`);
       }
+      // Nudge only on the first publish — "Announce it" makes no sense for
+      // updates or unpublish.
+      setJustPublished(method === "POST" && publish ? !publish.published : false);
       setOpen(false);
       router.refresh();
     } catch (err) {
@@ -211,6 +235,7 @@ export function CharacterActions({
         onClick={(e) => {
           stop(e);
           setError(null);
+          setJustPublished(false);
           setOpen((v) => !v);
         }}
         className="flex h-8 w-8 items-center justify-center rounded-full bg-black/55 text-white opacity-80 backdrop-blur-sm transition-all hover:bg-black/80 hover:opacity-100 focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/70"
@@ -295,6 +320,16 @@ export function CharacterActions({
       {error && !open && !confirmDelete ? (
         <div className="absolute right-0 top-10 w-44 rounded-md border border-destructive/40 bg-card px-2 py-1.5 text-xs text-destructive shadow-lg">
           {error}
+        </div>
+      ) : null}
+
+      {justPublished && !open && !confirmDelete ? (
+        <div className="absolute right-0 top-10 w-56 max-w-[calc(100vw-1rem)]">
+          <DiscordNudge
+            context="publish"
+            title="Published ✓"
+            className="shadow-xl animate-in fade-in zoom-in-95 duration-100"
+          />
         </div>
       ) : null}
 

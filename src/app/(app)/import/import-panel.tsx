@@ -4,6 +4,7 @@ import { useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
+import { DiscordNudge } from "@/components/discord-nudge";
 import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
 
@@ -194,15 +195,18 @@ function StatusBanner({ status }: { status: Status }) {
   }
   if (status.kind === "success") {
     return (
-      <div className="flex items-center justify-between rounded-xl border border-emerald-500/40 bg-emerald-500/10 px-4 py-3 text-sm text-emerald-200">
-        <span>Imported {status.fileName} successfully.</span>
-        <a
-          href={`/chat/${encodeURIComponent(status.characterId)}`}
-          className="underline-offset-2 hover:underline"
-        >
-          Start chat →
-        </a>
-      </div>
+      <>
+        <div className="flex items-center justify-between rounded-xl border border-emerald-500/40 bg-emerald-500/10 px-4 py-3 text-sm text-emerald-200">
+          <span>Imported {status.fileName} successfully.</span>
+          <a
+            href={`/chat/${encodeURIComponent(status.characterId)}`}
+            className="underline-offset-2 hover:underline"
+          >
+            Start chat →
+          </a>
+        </div>
+        <DiscordNudge context="import" className="mt-3" />
+      </>
     );
   }
   return (
