@@ -1,6 +1,7 @@
 import type { Metadata, Viewport } from "next";
 import "./globals.css";
 import { PostHogProvider } from "@/components/posthog-provider";
+import { AppFooter } from "@/components/app-footer";
 
 export const metadata: Metadata = {
   title: "Loob — Character Chat",
@@ -18,8 +19,13 @@ export const viewport: Viewport = {
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
     <html lang="en" className="dark">
-      <body className="min-h-dvh bg-background text-foreground antialiased">
-        <PostHogProvider>{children}</PostHogProvider>
+      <body className="flex min-h-dvh flex-col bg-background text-foreground antialiased">
+        <PostHogProvider>
+          {/* flex-1 keeps the footer at the viewport bottom on short pages
+              instead of floating mid-screen. */}
+          <div className="flex flex-1 flex-col">{children}</div>
+          <AppFooter />
+        </PostHogProvider>
       </body>
     </html>
   );

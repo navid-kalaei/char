@@ -1,0 +1,346 @@
+# Social Growth & Discord Funnel — Findings and Plan
+
+A practical guide for funneling **all loob visitors and users** into our social
+channels, with an initial focus on **Discord**. Written to fit the existing
+stack: Next.js 14 (app router), Tailwind + shadcn-style UI, `lucide-react`,
+PostHog, better-auth.
+
+---
+
+## 1. Goals & principles
+
+**Goal:** maximise the share of *everyone who touches loob* — anonymous
+visitors and signed-in users alike — who joins Discord, without annoying
+people, hurting retention, or cannibalising signup.
+
+**Principles**
+- **One ask at a time.** Don't stack a modal + banner + footer prompt on the
+  same screen. At most one *active* ask per session; passive surfaces (nav
+  icon, footer, showcase) don't count.
+- **Anonymous ≠ signed-in.** An anonymous visitor's most valuable conversion
+  is **signup** — a signed-up user gives us repeated contextual chances to
+  pitch Discord plus an email channel. So: passive surfaces only for
+  anonymous visitors; active asks (modal, nudges) only after auth. Never let
+  the Discord ask compete with the signup ask.
+- **Show the community, don't just advertise it.** A footer link makes Discord
+  *findable*; it doesn't make it *desirable*. For anonymous visitors,
+  curiosity comes from evidence — live member count, community-attributed
+  content, "drops land in Discord first" — not from asking harder.
+- **Contextual beats generic.** A "share it in Discord" nudge right after a
+  successful import converts far better than a cold banner. Post-value
+  moments are the highest-leverage ask pattern we have — ship them early,
+  not last.
+- **Make joining a single click.** Use a direct invite link that opens Discord
+  (app or web). No copy-paste, no "search for our server".
+- **Respect dismissal.** If a user closes the modal, don't show it again.
+- **Measure everything.** Every surface gets a PostHog event so we can compare
+  conversion and kill what doesn't work. Our PostHog setup is
+  "anonymous now, users later" (`src/lib/analytics-client.ts`): anonymous
+  events are back-stitched to the user on signup, so even logged-out Discord
+  clicks are attributable later.
+- **Lead with value, not "join our Discord".** Tell them *why* (early access,
+  help, character sharing, events), not just *what*.
+
+---
+
+## 2. Surfaces
+
+### 2.0 Audience map (who sees what)
+
+| Surface | Anonymous visitors | Signed-in users |
+|---|---|---|
+| Navbar Discord icon | ✅ always | ✅ always |
+| Footer (root layout) | ✅ always | ✅ always |
+| Community showcase (Discover, `/start`) | ✅ | ✅ (harmless) |
+| First-visit modal | ❌ never | ✅ once |
+| Contextual nudges | ❌ | ✅ post-value moments |
+| Signed-in banner | ❌ | ⛔ cut — redundant with nav icon (see §2.5) |
+
+The logged-out footprint is bigger than it looks: `src/app/(public)/page.tsx`
+(the Discover page) **is the public landing page**, and `/start/[id]` share
+links land anonymous visitors directly. Every shareable-artifact idea in §4
+generates exactly this traffic — it must see a Discord path too.
+
+### 2.1 Navbar Discord icon (every page, every visitor, always in view)
+
+The strongest passive placement we have: `AppNav` renders on both the public
+Discover page and every authenticated page, so one mount covers both
+audiences — and unlike the footer (needs a scroll), a banner (gets dismissed),
+or the modal (fires once), it is permanently visible with zero
+cooldown/dismissal machinery.
+
+- **Icon-only.** The nav already carries seven text links plus
+  archived/admin items; a text label would crowd it. A lone Discord mark,
+  muted by default and blurple (`#5865F2`) on hover, reads clearly without
+  competing with navigation.
+- Desktop: right side of `AppNav`, near the user menu. Mobile: a
+  "Community" row in the existing drawer (`MobileNavLink` already supports
+  icons).
+- `lucide-react@0.460` has **no Discord glyph** — use an inline brand SVG
+  (shared `BrandIcons` set with the footer, §2.2).
+- Opens the invite in a new tab; fires `social_link_clicked` with
+  `location: "nav"`.
+
+### 2.2 Footer with social links (every page, every visitor)
+
+We currently have **no app footer**. Add a lightweight one — the always-on
+baseline that also carries the secondary channels the nav icon doesn't.
+
+- New `src/components/app-footer.tsx`, rendered in the **root layout**
+  (`src/app/layout.tsx`) so it covers `(app)`, `(public)`, `/start/[id]`, and
+  the auth pages in one mount. Note: `(public)` has **no `layout.tsx`** today,
+  which is why the root layout is the right home (creating a public layout
+  just for a footer would duplicate the work).
+- Contents: small loob wordmark, copyright, and a row of icon links — Discord
+  first, then whatever else we add (X/Twitter, Reddit, GitHub, etc.).
+- Icons: keep a tiny `BrandIcons` set of inline SVGs (shared with §2.1;
+  lucide's `x`/`twitter` are deprecated and `discord` doesn't exist).
+- Each link `target="_blank" rel="noopener noreferrer"`, `aria-label` set, and
+  fires a PostHog `social_link_clicked` event with `platform` + `location`
+  properties.
+
+### 2.3 Community showcase (anonymous visitors' reason to care)
+
+Passive links make Discord findable; this surface makes it *desirable*.
+Anonymous visitors get curious when they see **evidence of a living
+community**, not a request to join one:
+
+- **Live social proof.** Discord's widget API
+  (`https://discord.com/api/guilds/<id>/widget.json`) returns the online
+  member count (requires enabling the server widget). A small strip on
+  Discover — *"🟢 312 people online in the loob Discord"* — is evidence;
+  "Join our Discord" is just a request. Fetch server-side with a short cache
+  (revalidate ~5 min); render nothing if the fetch fails or the count is
+  embarrassingly low (set a floor, e.g. hide under 20 online).
+- **Frame Discover's content as community output.** The characters on
+  Discover *are* community work, but nothing says so. A strip like
+  *"Characters shared by the loob community — new drops land in Discord
+  first"* turns content visitors already enjoy into proof that the community
+  is where the good stuff comes from. "Drops land in Discord **first**"
+  creates a concrete FOMO reason to join, not a vague one.
+- **Attribute `/start/[id]` share links.** Someone landing on a shared
+  character is experiencing a community artifact at the moment they're most
+  impressed by it. One line — *"shared from the loob community"* with the
+  Discord link — connects the dots.
+
+Keep it quiet: this is content, not a popup. It must never compete with the
+signup CTA. Events: `discord_showcase_shown` / `discord_showcase_joined` with
+a `placement` property.
+
+### 2.4 First-visit Discord modal (primary ask — signed-in only)
+
+**Behaviour**
+- Show **once**, on the first authenticated page view after login/register.
+- **Never** for anonymous visitors (see §1 — protect signup conversion).
+- Persist "seen" state so it never re-pops for that user.
+- Two actions: **"Join Discord"** (primary, opens invite in new tab) and
+  **"Maybe later"** (ghost dismiss). Closing via backdrop/Escape = dismiss.
+- Rollout caveat: with a localStorage gate, **every existing user** sees the
+  modal once on deploy, not just new signups ("first visit after login"
+  is really "first visit after rollout" for the current base). That's
+  acceptable — we want the existing base in the server — but expect a
+  one-time spike in `discord_modal_shown` and don't read it as steady-state.
+
+**Where to store "seen"**
+We have three options, in increasing robustness:
+1. `localStorage` flag (`loob:discord-modal:v1`) — simplest, per-device, resets
+   if storage is cleared. Good enough for v1.
+2. A cookie — works across SSR, survives the same way as localStorage.
+3. A `discordModalSeenAt` field on the user (DB) — survives across devices and
+   is the most correct. better-auth supports extra user fields
+   (`additionalFields`), or store it in our existing per-user data store.
+
+**Recommendation:** ship v1 with `localStorage`, move the flag to the user
+record once we confirm the funnel is worth keeping.
+
+**UI consistency**
+Reuse the existing modal pattern from `src/components/ui/confirm-dialog.tsx`:
+- `createPortal` into `document.body`
+- backdrop `fixed inset-0 z-50 ... bg-black/70 backdrop-blur-sm`
+- panel `rounded-xl border bg-card p-6 shadow-2xl`
+- `animate-in fade-in` / `zoom-in-95` transitions
+- Escape + backdrop-click to dismiss, `document.body` overflow lock
+- Buttons from `src/components/ui/button.tsx` (`default` for join, `ghost` for
+  dismiss)
+
+Add a Discord brand accent (the blurple `#5865F2`) only on the primary button
+or the header icon, so it reads as "Discord" while staying on-theme.
+
+**Implementation sketch**
+- New client component `src/components/discord-invite-modal.tsx` (mirrors
+  `ConfirmDialog` structure, but with a Discord icon, headline, 2–3 bullet
+  value props, and the join CTA).
+- Mount it in the authenticated shell `src/app/(app)/layout.tsx` (it already
+  wraps every signed-in page), gated by the "seen" flag.
+- Invite URL comes from an env var, e.g. `NEXT_PUBLIC_DISCORD_INVITE_URL`, so
+  it's not hard-coded.
+
+### 2.5 Contextual post-value nudges (signed-in — ship early, they convert best)
+
+Soft, inline Discord prompts at moments the user just got value. These already
+exist as product moments and are the highest-converting ask pattern — they
+ship **right after the modal**, not last:
+
+- **After a successful character import** → "Find more cards and share yours
+  in our Discord."
+- **After publishing to Discover** → "Announce it in Discord."
+- **Error / limit walls** (rate limit, model error, "coming soon") → "Get help
+  in Discord." Turns friction into community.
+- **Empty states** (no characters/chats yet) → "Stuck for ideas? Grab
+  character drops in our Discord."
+- **Settings page link.** A permanent "Community" row in Settings linking to
+  Discord (and other socials). Low effort, always findable.
+
+Keep these as inline cards/toasts, never modals; one per screen; each fires
+`discord_nudge_*` events with a `context` property.
+
+**Cut: the signed-in top banner.** An earlier draft had a dismissible strip
+under `AppNav` for users who dismissed the modal. With the Discord icon
+permanently in the nav (§2.1), the banner is redundant — same audience, same
+passive reminder, but more intrusive and needing dismissal-cooldown
+machinery. Revisit only if analytics show nav icon + modal + nudges
+underperforming.
+
+---
+
+## 3. Discord-side setup (do this FIRST — it multiplies everything)
+
+A great funnel into a dead-looking server converts once and churns. Every
+surface below inherits the server's conversion rate, so this is step zero:
+
+- **Use a vanity / non-expiring invite** so the link never dies. Set the invite
+  to never expire and no max uses.
+- **Enable the server widget** — the community showcase (§2.3) needs it for
+  the live member count.
+- **Strong onboarding inside the server:** a `#welcome` channel, a rules/role
+  gate, and an auto-role bot so new joiners immediately see active channels.
+- **Reasons to stay:** announcements, sneak peeks, character/preset sharing,
+  feedback/roadmap voting, support, and occasional events. The link gets them
+  in; the content keeps them.
+- **Actually drop characters in Discord first** — the showcase's "drops land
+  in Discord first" claim (§2.3) has to be true, or joiners bounce.
+- **Server Discovery + custom invite splash image** so the invite preview
+  looks polished when shared.
+
+---
+
+## 4. Other funnel ideas (later)
+
+**Account lifecycle**
+- **Welcome email.** ⚠️ Scope honestly: there is **no welcome email today** —
+  `src/lib/email/templates.ts` has only password-reset and verification
+  templates, and email verification is **off by default**
+  (`NEXT_PUBLIC_REQUIRE_EMAIL_VERIFICATION=0`). This is net-new work (build a
+  welcome/verify email with a Discord CTA via Resend) with reach that depends
+  on verification being enabled. Deferred until the in-app surfaces prove the
+  funnel.
+- **Re-engagement email.** For users inactive N days, a "here's what's new +
+  join the community" email. Same dependency.
+
+**Sharing & loops (compounding growth)**
+- **Shareable artifacts.** When users publish a character to Discover, give a
+  share button whose copied link/preview mentions the community. Every shared
+  link is a top-of-funnel ad — and it lands on `/start/[id]`, where the
+  community attribution (§2.3) is waiting.
+- **OG images.** Ensure Discover/character pages have good Open Graph metadata
+  so links pasted into Discord/social render rich cards.
+- **Referral / invite perks** (later): reward users (cosmetic, early access)
+  for inviting friends to the app or Discord.
+
+**Other channels (after Discord is dialled in)**
+- X/Twitter for reach and announcements, Reddit for niche communities
+  (r/SillyTavernAI etc.), a public roadmap/changelog. Keep Discord as the hub
+  and point the others at it.
+
+---
+
+## 5. Best practices / pitfalls
+
+**Do**
+- Gate the modal to **after** auth and only on the **first** session.
+- Persist dismissal; treat "Maybe later" as a real signal.
+- Open Discord in a new tab so users don't lose their place in loob.
+- Track open / join / dismiss for every surface; compute join-rate per surface.
+- Keep copy short, benefit-led, and on-brand.
+- A/B the modal copy/CTA once volume allows (PostHog feature flags / experiments
+  — `posthog-js` is already installed).
+
+**Don't**
+- Don't show the modal to anonymous visitors — protect signup conversion; it
+  feeds the whole funnel.
+- Don't show the modal on every visit, or to users who already joined.
+- Don't stack multiple active prompts on one screen.
+- Don't block the UI or delay first render waiting on the modal (or the
+  widget fetch — the showcase renders nothing on failure, never a spinner).
+- Don't hard-code the invite URL — use env (`NEXT_PUBLIC_DISCORD_INVITE_URL`).
+- Don't use an expiring invite link.
+- Don't ask before the user has seen any value. This is doubly true for
+  anonymous visitors — hence passive-only surfaces for them.
+
+---
+
+## 6. Rollout order
+
+1. **Discord server setup** (§3) — invite hygiene, widget enabled,
+   onboarding, splash. Zero code, multiplies everything after it.
+2. **Env + config:** add `NEXT_PUBLIC_DISCORD_INVITE_URL` (and the guild id
+   for the widget) to `.env.local.example` and deployment config.
+3. **Navbar Discord icon** (§2.1) + **footer** in the root layout (§2.2) —
+   every page, every visitor, one small PR.
+4. **First-visit modal** for signed-in users, localStorage-gated,
+   PostHog-tracked (§2.4).
+5. **Contextual nudges** — import success + publish success first, then
+   error walls and empty states (§2.5).
+6. **Community showcase** on Discover and `/start/[id]` — widget member
+   count, community attribution, "drops in Discord first" (§2.3).
+7. Measure (§7), kill underperformers, A/B copy on the winners.
+8. Later: move the modal "seen" flag to the user record; welcome /
+   re-engagement emails (§4) once the in-app funnel is proven.
+
+Steps 2–6 are all client-side chrome plus one cached widget fetch — no schema
+changes — roughly a day or two of UI work total.
+
+---
+
+## 7. Analytics events to add (PostHog)
+
+| Event | Properties | Where |
+|---|---|---|
+| `discord_modal_shown` | `trigger: "first_visit"` | modal mount |
+| `discord_modal_joined` | `source: "modal"` | join click |
+| `discord_modal_dismissed` | `method: "button"\|"backdrop"\|"escape"` | dismiss |
+| `discord_nudge_shown` | `context: "import"\|"publish"\|"error"\|"empty_state"` | nudge mount |
+| `discord_nudge_joined` | `context` (as above) | join click |
+| `discord_showcase_shown` | `placement: "discover"\|"start"`, `online_count` | showcase mount |
+| `discord_showcase_joined` | `placement` | join click |
+| `social_link_clicked` | `platform`, `location: "nav"\|"footer"\|"settings"` | nav icon, footer, settings row |
+
+With these we can report a single **Discord join rate per surface** and decide
+what to keep, cut, or A/B test. Anonymous events back-stitch to the user on
+signup (PostHog `identify` in `analytics-client.ts`), so even logged-out
+showcase clicks are attributable to eventual accounts.
+
+---
+
+## 8. Decisions made (was "open questions")
+
+- **Navbar:** yes — icon-only Discord mark in `AppNav` (desktop right side,
+  mobile drawer row), covering both audiences in one mount.
+- **Signed-in banner:** cut — redundant with the permanent nav icon; revisit
+  only if the passive+active stack underperforms.
+- **Anonymous visitors:** no interruptive asks ever; they get nav icon,
+  footer, and the community showcase (live member count + community
+  attribution) as their reason to care.
+- **"Seen modal" flag:** localStorage for v1; move to the user record once the
+  funnel proves out (rollout step 8).
+- **Footer placement:** root layout (`src/app/layout.tsx`), so it covers
+  public and authenticated pages in one mount — `(public)` has no layout file
+  to extend.
+- **Welcome email:** deferred; it's net-new work (no welcome email exists,
+  verification off by default) — see §4.
+
+Still open for the team:
+- What's the canonical Discord invite URL / vanity (never-expiring), and the
+  guild id for the widget API?
+- Which secondary channels (X, Reddit, GitHub) do we list in the footer now
+  vs. later?

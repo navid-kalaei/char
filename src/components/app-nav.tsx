@@ -16,6 +16,8 @@ import {
 import { signOut } from "@/lib/auth/client";
 import { Button } from "@/components/ui/button";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
+import { DiscordIcon } from "@/components/brand-icons";
+import { SocialIconLink } from "@/components/social-links";
 import { cn } from "@/lib/utils";
 
 type NavItem = { href: string; label: string };
@@ -213,6 +215,17 @@ export function AppNav({
                     icon={<Users className="h-4 w-4" />}
                   />
                 )}
+                {/* External link, so it can't be a MobileNavLink (Next Link +
+                    active state) — same row styling, opens Discord. */}
+                <SocialIconLink
+                  platform="discord"
+                  location="nav"
+                  label="Join the loob Discord"
+                  className="flex items-center gap-2 rounded-md px-3 py-2.5 text-sm font-medium text-muted-foreground transition-colors hover:bg-accent/60 hover:text-foreground"
+                >
+                  <DiscordIcon className="h-4 w-4" />
+                  Community
+                </SocialIconLink>
               </div>
             </nav>
           )}
@@ -282,6 +295,16 @@ export function AppNav({
               <div className="mx-1 h-6 w-px bg-border" aria-hidden />
             </>
           )}
+
+          {/* Desktop only — the mobile drawer carries the Community row. */}
+          <SocialIconLink
+            platform="discord"
+            location="nav"
+            label="Join the loob Discord"
+            className="hidden h-9 w-9 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-accent/60 hover:text-[#5865F2] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring lg:flex"
+          >
+            <DiscordIcon className="h-5 w-5" />
+          </SocialIconLink>
 
           <div className="relative" ref={menuRef}>
             <button

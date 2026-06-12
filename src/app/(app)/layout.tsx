@@ -2,6 +2,7 @@ import { redirect } from "next/navigation";
 import { getSession } from "@/lib/auth/current-user";
 import { readArchivedIds } from "@/lib/character-archive";
 import { AppNav } from "@/components/app-nav";
+import { DiscordInviteModal } from "@/components/discord-invite-modal";
 
 // Shared shell for the authenticated app. Rendering AppNav here (instead of
 // per-page) keeps the nav bar mounted across navigations: only the page body
@@ -29,6 +30,7 @@ export default async function AppLayout({
         userEmail={session.user.email ?? ""}
       />
       {children}
+      <DiscordInviteModal />
     </>
   );
 }
