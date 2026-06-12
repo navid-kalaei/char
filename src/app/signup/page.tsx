@@ -1,5 +1,6 @@
 import { redirect } from "next/navigation";
 import { AuthForm } from "@/components/auth-form";
+import { DiscordStartAttribution } from "@/components/discord-showcase";
 import { getUserId } from "@/lib/auth/current-user";
 import { safeNextPath } from "@/lib/auth/safe-redirect";
 
@@ -12,5 +13,11 @@ export default async function SignupPage({
 }) {
   const next = safeNextPath(searchParams.next);
   if (await getUserId()) redirect(next);
-  return <AuthForm mode="signup" next={next} />;
+  return (
+    <AuthForm
+      mode="signup"
+      next={next}
+      footer={next.startsWith("/start/") ? <DiscordStartAttribution /> : undefined}
+    />
+  );
 }

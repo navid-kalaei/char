@@ -7,8 +7,12 @@ import { listPublicCharacters } from "@/lib/public-library";
 import { listPersonas } from "@/lib/personas";
 import { getResumeChatMap, getCharacterActivityMap } from "@/lib/chats";
 import { applyTemplating } from "@/lib/templating";
+import { getDiscordOnlineCount } from "@/lib/discord-widget";
 import { Button } from "@/components/ui/button";
 import { AppNav } from "@/components/app-nav";
+import { DiscordIcon } from "@/components/brand-icons";
+import { DiscordShowcase } from "@/components/discord-showcase";
+import { SocialIconLink } from "@/components/social-links";
 import { DiscoverHero, type DiscoverHeroData } from "@/components/discover/discover-hero";
 import { DiscoverRow } from "@/components/discover/discover-row";
 import { type DiscoverCardData } from "@/components/discover/discover-card";
@@ -80,6 +84,14 @@ function PublicHeader() {
           <span className="text-lg font-semibold tracking-tight">loob</span>
         </Link>
         <div className="flex flex-1 items-center justify-end gap-2">
+          <SocialIconLink
+            platform="discord"
+            location="nav"
+            label="Join the loob Discord"
+            className="flex h-9 w-9 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-accent/60 hover:text-[#5865F2] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          >
+            <DiscordIcon className="h-5 w-5" />
+          </SocialIconLink>
           <Link href="/login">
             <Button variant="ghost" size="sm">
               Sign in
@@ -163,15 +175,23 @@ export default async function Home({
 
   // Public characters show for everyone; ownership/resume/persona context is
   // per-user and only fetched when signed in.
-  const [publicCharacters, own, personaStore, resumeChatMap, activityMap, archivedIds] =
-    await Promise.all([
-      listPublicCharacters(),
-      userId ? listCharacters(userId) : Promise.resolve<Character[]>([]),
-      userId ? listPersonas(userId) : Promise.resolve(null),
-      userId ? getResumeChatMap(userId) : Promise.resolve<Record<string, string>>({}),
-      userId ? getCharacterActivityMap(userId) : Promise.resolve<Record<string, number>>({}),
-      userId ? readArchivedIds(userId) : Promise.resolve(new Set<string>()),
-    ]);
+  const [
+    publicCharacters,
+    own,
+    personaStore,
+    resumeChatMap,
+    activityMap,
+    archivedIds,
+    discordOnline,
+  ] = await Promise.all([
+    listPublicCharacters(),
+    userId ? listCharacters(userId) : Promise.resolve<Character[]>([]),
+    userId ? listPersonas(userId) : Promise.resolve(null),
+    userId ? getResumeChatMap(userId) : Promise.resolve<Record<string, string>>({}),
+    userId ? getCharacterActivityMap(userId) : Promise.resolve<Record<string, number>>({}),
+    userId ? readArchivedIds(userId) : Promise.resolve(new Set<string>()),
+    getDiscordOnlineCount(),
+  ]);
 
   const activePersona =
     personaStore?.personas.find((p) => p.id === personaStore.activeId) ?? null;
@@ -346,6 +366,8 @@ export default async function Home({
               : "Browse the shared library — sign in to start chatting."}
           </p>
         </header>
+
+        <DiscordShowcase onlineCount={discordOnline} />
 
         {items.length === 0 ? (
           <div className="rounded-xl border border-dashed bg-card/40 p-10 text-center">

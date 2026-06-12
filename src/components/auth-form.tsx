@@ -30,10 +30,14 @@ const requireVerify = process.env.NEXT_PUBLIC_REQUIRE_EMAIL_VERIFICATION === "1"
 export function AuthForm({
   mode,
   next = "/",
+  footer,
 }: {
   mode: "login" | "signup";
   /** Where to land after a successful sign-in (sanitized, same-origin path). */
   next?: string;
+  /** Rendered under the card, inside the centered column (e.g. the community
+   *  attribution for /start share-link traffic). */
+  footer?: React.ReactNode;
 }) {
   const router = useRouter();
   const isSignup = mode === "signup";
@@ -260,6 +264,7 @@ export function AuthForm({
           )}
         </CardContent>
       </Card>
+      {footer}
     </AuthShell>
   );
 }
