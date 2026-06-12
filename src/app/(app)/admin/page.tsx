@@ -5,6 +5,7 @@ import { pgPool } from "@/lib/auth/db";
 import { requireAdmin } from "@/lib/auth/current-user";
 import { Button } from "@/components/ui/button";
 import { AdminUsersTable, type AdminUser } from "./admin-users-table";
+import { AdminTabs } from "./admin-tabs";
 
 export const dynamic = "force-dynamic";
 
@@ -74,13 +75,14 @@ export default async function AdminPage() {
           <Button variant="ghost" size="sm">← All characters</Button>
         </Link>
       </div>
-      <header className="mb-8 space-y-1 border-b pb-6">
+      <header className="mb-8 space-y-1">
         <h1 className="text-3xl font-semibold tracking-tight">Users</h1>
         <p className="text-sm text-muted-foreground">
           {users.length} account{users.length === 1 ? "" : "s"}. Disabling a user blocks
           their login and disables their SillyTavern account; their data is retained.
         </p>
       </header>
+      <AdminTabs />
       <AdminUsersTable users={users} currentAdminId={adminId} />
     </main>
   );

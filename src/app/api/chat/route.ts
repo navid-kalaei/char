@@ -18,6 +18,9 @@ import {
 } from "@/lib/chats";
 import { compose } from "@/lib/prompt-composer";
 import { preloadTokenizer } from "@/lib/tokenizer";
+import { estimateMessagesTokens, estimateTokens } from "@/lib/tokens";
+import { recordUsage } from "@/lib/usage-log";
+import { estimateCost } from "@/lib/usage-pricing";
 import { summariseSlice } from "@/lib/summariser";
 import {
   insertMessages,
@@ -259,7 +262,7 @@ export async function POST(req: Request) {
       .filter((m) => !m.hidden);
     if (slice.length > 0) {
       try {
-        const newSummary = await summariseSlice({
+        const summary = await summariseSlice({
           userId,
           characterName: character.name,
           userName: persona?.name ?? body.userName ?? "User",
@@ -269,9 +272,26 @@ export async function POST(req: Request) {
           connection: settings.connection,
           model: settings.summaryModel || undefined,
         });
-        await setSummary(userId, chat.id, newSummary, keepFrom);
-        chat.summary = newSummary;
+        await setSummary(userId, chat.id, summary.text, keepFrom);
+        chat.summary = summary.text;
         chat.summarisedThrough = keepFrom;
+
+        // Record the summariser inference (fire-and-forget, best-effort).
+        const sumModel = settings.summaryModel || settings.connection.model;
+        const sumCost = estimateCost(sumModel, summary.promptTokens, summary.completionTokens);
+        void recordUsage({
+          userId,
+          kind: "summary",
+          provider: settings.connection.source,
+          model: sumModel,
+          chatId: chat.id,
+          characterId,
+          promptTokens: summary.promptTokens,
+          completionTokens: summary.completionTokens,
+          tokenSource: "estimated",
+          costUsd: sumCost.costUsd,
+          priceKnown: sumCost.priceKnown,
+        });
       } catch (err) {
         console.warn("Summariser failed; carrying on without summary refresh", err);
       }
@@ -568,6 +588,35 @@ export async function POST(req: Request) {
           reader.releaseLock();
         } catch {
           // reader may already be released if upstream errored.
+        }
+
+        // === Usage capture — fire-and-forget, AFTER the client is released. ==
+        // No await: the stream is already closed above, so this can never delay
+        // close or the client. recordUsage swallows all errors internally.
+        // Runs on every termination path the finally reaches — including a
+        // client disconnect (clientGone), same as the assistant-turn persist.
+        if (cleaned) {
+          // Prompt tokens are exact: preloadTokenizer(model) ran before compose,
+          // and composed.messages is the exact array sent to the model (continue
+          // nudge included). Completion counts `cleaned` — the NEW text only —
+          // so continue mode doesn't re-bill the base reply it extends.
+          const model = settings.connection.model;
+          const promptTokens = estimateMessagesTokens(composed.messages, model);
+          const completionTokens = estimateTokens(cleaned, model);
+          const cost = estimateCost(model, promptTokens, completionTokens);
+          void recordUsage({
+            userId,
+            kind: "chat",
+            provider: settings.connection.source,
+            model,
+            chatId: chatIdForPersist,
+            characterId,
+            promptTokens,
+            completionTokens,
+            tokenSource: "estimated",
+            costUsd: cost.costUsd,
+            priceKnown: cost.priceKnown,
+          });
         }
       }
     },
