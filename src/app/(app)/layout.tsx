@@ -1,6 +1,7 @@
 import { redirect } from "next/navigation";
 import { getSession } from "@/lib/auth/current-user";
 import { readArchivedIds } from "@/lib/character-archive";
+import { getDiscordOnlineCount } from "@/lib/discord-widget";
 import { AppNav } from "@/components/app-nav";
 import { DiscordInviteModal } from "@/components/discord-invite-modal";
 
@@ -19,7 +20,13 @@ export default async function AppLayout({
   const isAdmin = (session.user as { role?: string }).role === "admin";
   // The archived badge only needs the count — read the id set directly instead
   // of listing every character (one small file read vs. a full ST round-trip).
-  const archivedCount = (await readArchivedIds(session.user.id)).size;
+  // Discord count rides the fetch Data Cache (5 min) and is bounded by its
+  // own timeout, so it never stalls the shell.
+  const [archivedIds, discordOnline] = await Promise.all([
+    readArchivedIds(session.user.id),
+    getDiscordOnlineCount(),
+  ]);
+  const archivedCount = archivedIds.size;
 
   return (
     <>
@@ -28,6 +35,7 @@ export default async function AppLayout({
         archivedCount={archivedCount}
         userName={session.user.name ?? ""}
         userEmail={session.user.email ?? ""}
+        discordOnline={discordOnline}
       />
       {children}
       <DiscordInviteModal />

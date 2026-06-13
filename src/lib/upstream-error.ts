@@ -23,6 +23,13 @@ export interface UpstreamError {
   message: string;
 }
 
+// Discord is our one support channel. When an invite is configured, error
+// copy that would otherwise dead-end ("contact whoever runs this server")
+// points users there instead; with no invite set we fall back to the neutral
+// line, mirroring the self-gating in SocialIconLink / DiscordNudge so we never
+// surface a pointer to a Discord that doesn't exist.
+const DISCORD_CONFIGURED = Boolean(process.env.NEXT_PUBLIC_DISCORD_INVITE_URL);
+
 const MESSAGES: Record<UpstreamErrorCode, string> = {
   auth: "The AI provider rejected your API key — it may be invalid, expired, or revoked. Update it in Connection settings.",
   no_key:
@@ -37,8 +44,9 @@ const MESSAGES: Record<UpstreamErrorCode, string> = {
     "The AI provider rejected the request. Double-check the model and generation settings in Connection settings.",
   provider_down:
     "The AI provider is having trouble right now. Try again in a moment.",
-  backend_unreachable:
-    "Loob couldn't reach the model service. Try again in a moment — if it keeps happening, contact whoever runs this server.",
+  backend_unreachable: DISCORD_CONFIGURED
+    ? "Loob couldn't reach the model service. Try again in a moment — if it keeps happening, ask for help in our Discord."
+    : "Loob couldn't reach the model service. Try again in a moment — if it keeps happening, contact whoever runs this server.",
   unknown:
     "Something went wrong while generating a reply. Try again — if it keeps happening, re-check Connection settings.",
 };

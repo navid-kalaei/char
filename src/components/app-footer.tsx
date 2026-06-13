@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { MessagesSquare } from "lucide-react";
 import {
@@ -13,41 +14,82 @@ import {
   type SocialPlatform,
 } from "@/components/social-links";
 
-// Discord leads (it's the channel we're funneling into) and gets its brand
-// blurple on hover; the rest just brighten.
+// Build-time inlined (static property access only) — gates the Community
+// column and the contact strip, which are all Discord-backed. Without it
+// they'd render headings over nothing (SocialIconLink returns null).
+const HAS_DISCORD = Boolean(process.env.NEXT_PUBLIC_DISCORD_INVITE_URL);
+
+// Discord is deliberately absent here: it gets labeled, first-class entries
+// in the Community column and the contact strip, so an unlabeled icon copy
+// would be noise. This row is for networks with no other footer home, and
+// it vanishes as a block when none are configured.
 const SOCIALS: {
   platform: SocialPlatform;
   label: string;
   Icon: typeof DiscordIcon;
-  hoverClass: string;
 }[] = [
-  {
-    platform: "discord",
-    label: "Join the loob Discord",
-    Icon: DiscordIcon,
-    hoverClass: "hover:text-[#5865F2]",
-  },
-  { platform: "x", label: "loob on X", Icon: XIcon, hoverClass: "hover:text-foreground" },
-  {
-    platform: "reddit",
-    label: "loob on Reddit",
-    Icon: RedditIcon,
-    hoverClass: "hover:text-foreground",
-  },
-  {
-    platform: "github",
-    label: "loob on GitHub",
-    Icon: GithubIcon,
-    hoverClass: "hover:text-foreground",
-  },
+  { platform: "x", label: "loob on X", Icon: XIcon },
+  { platform: "reddit", label: "loob on Reddit", Icon: RedditIcon },
+  { platform: "github", label: "loob on GitHub", Icon: GithubIcon },
 ];
+
+const HAS_OTHER_SOCIALS = Boolean(
+  process.env.NEXT_PUBLIC_SOCIAL_X_URL ||
+    process.env.NEXT_PUBLIC_SOCIAL_REDDIT_URL ||
+    process.env.NEXT_PUBLIC_SOCIAL_GITHUB_URL
+);
+
+const EXPLORE_LINKS = [
+  { href: "/", label: "Discover characters" },
+  { href: "/library", label: "My characters" },
+  { href: "/chats", label: "Chats" },
+];
+
+const CREATE_LINKS = [
+  { href: "/characters/new", label: "Create a character" },
+  { href: "/import", label: "Import a card" },
+  { href: "/personas", label: "Personas" },
+  { href: "/lorebooks", label: "Lorebooks" },
+];
+
+function FooterColumn({
+  title,
+  links,
+}: {
+  title: string;
+  links: { href: string; label: string }[];
+}) {
+  return (
+    <div>
+      <h3 className="text-sm font-semibold text-foreground">{title}</h3>
+      <ul className="mt-3 space-y-2.5">
+        {links.map(({ href, label }) => (
+          <li key={href}>
+            <Link
+              href={href}
+              className="text-sm text-muted-foreground transition-colors hover:text-foreground"
+            >
+              {label}
+            </Link>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
 
 /**
  * Site-wide footer, mounted once in the root layout so it covers public,
  * authenticated, and auth pages alike. Social links resolve from env and
- * vanish individually when unconfigured (see SocialIconLink).
+ * vanish individually when unconfigured (see SocialIconLink); the Community
+ * column and contact strip are Discord-backed, so they vanish as a block.
  */
-export function AppFooter() {
+export function AppFooter({
+  discordOnline = null,
+}: {
+  /** Live member count from getDiscordOnlineCount — null hides the count. */
+  discordOnline?: number | null;
+}) {
   const pathname = usePathname();
 
   // Chat is a full-height app surface: on mobile the page is h-dvh and must
@@ -56,28 +98,111 @@ export function AppFooter() {
   if (pathname?.startsWith("/chat")) return null;
 
   return (
-    <footer className="border-t border-border/60">
-      <div className="container mx-auto flex h-14 items-center justify-between gap-3">
-        <div className="flex min-w-0 items-center gap-2">
-          <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-md bg-gradient-to-br from-primary to-primary/70 text-primary-foreground">
-            <MessagesSquare className="h-3 w-3" />
-          </span>
-          <span className="text-sm font-semibold tracking-tight">loob</span>
-          <span className="truncate text-xs text-muted-foreground">© 2026 loob</span>
+    <footer className="border-t border-border/60 bg-card/30">
+      <div className="container mx-auto py-10">
+        <div className="grid gap-10 md:grid-cols-[minmax(0,1fr)_auto] md:gap-16">
+          {/* Brand block: who we are, plus the social row at a size you can
+              actually see (h-5 glyphs in finger-sized targets). */}
+          <div className="max-w-sm">
+            <Link
+              href="/"
+              className="inline-flex items-center gap-2 text-foreground transition-opacity hover:opacity-80"
+            >
+              <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-gradient-to-br from-primary to-primary/70 text-primary-foreground shadow-sm shadow-primary/25">
+                <MessagesSquare className="h-4 w-4" />
+              </span>
+              <span className="text-lg font-semibold tracking-tight">loob</span>
+            </Link>
+            <p className="mt-3 text-sm text-muted-foreground">
+              Chat with characters you love — or create your own and share
+              them with the community.
+            </p>
+            {HAS_OTHER_SOCIALS && (
+              <div className="mt-5 flex items-center gap-1">
+                {SOCIALS.map(({ platform, label, Icon }) => (
+                  <SocialIconLink
+                    key={platform}
+                    platform={platform}
+                    location="footer"
+                    label={label}
+                    className="flex h-10 w-10 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-accent/60 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  >
+                    <Icon className="h-5 w-5" />
+                  </SocialIconLink>
+                ))}
+              </div>
+            )}
+          </div>
+
+          <div className="grid grid-cols-2 gap-8 sm:grid-cols-3 sm:gap-12">
+            <FooterColumn title="Explore" links={EXPLORE_LINKS} />
+            <FooterColumn title="Create" links={CREATE_LINKS} />
+
+            {/* Every Community entry opens Discord — it's where the team and
+                the community actually answer, including support. */}
+            {HAS_DISCORD && (
+              <div>
+                <h3 className="text-sm font-semibold text-foreground">
+                  Community
+                </h3>
+                <ul className="mt-3 space-y-2.5">
+                  <li>
+                    <SocialIconLink
+                      platform="discord"
+                      location="footer"
+                      label="Join the loob Discord"
+                      className="inline-flex items-center gap-1.5 text-sm text-muted-foreground transition-colors hover:text-foreground"
+                    >
+                      <DiscordIcon className="h-4 w-4 shrink-0 text-[#7984f5]" />
+                      Join our Discord
+                      {discordOnline != null && (
+                        <span className="text-xs text-muted-foreground/70">
+                          · {discordOnline.toLocaleString()} online
+                        </span>
+                      )}
+                    </SocialIconLink>
+                  </li>
+                  <li>
+                    <SocialIconLink
+                      platform="discord"
+                      location="footer"
+                      label="Contact us on Discord"
+                      className="text-sm text-muted-foreground transition-colors hover:text-foreground"
+                    >
+                      Contact us
+                    </SocialIconLink>
+                  </li>
+                  <li>
+                    <SocialIconLink
+                      platform="discord"
+                      location="footer"
+                      label="Get help on Discord"
+                      className="text-sm text-muted-foreground transition-colors hover:text-foreground"
+                    >
+                      Get help
+                    </SocialIconLink>
+                  </li>
+                </ul>
+              </div>
+            )}
+          </div>
         </div>
 
-        <div className="flex shrink-0 items-center gap-1">
-          {SOCIALS.map(({ platform, label, Icon, hoverClass }) => (
-            <SocialIconLink
-              key={platform}
-              platform={platform}
-              location="footer"
-              label={label}
-              className={`flex h-9 w-9 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-accent/60 ${hoverClass} focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring`}
-            >
-              <Icon className="h-4 w-4" />
-            </SocialIconLink>
-          ))}
+        <div className="mt-10 flex flex-col gap-2 border-t border-border/60 pt-6 text-xs text-muted-foreground sm:flex-row sm:items-center sm:justify-between">
+          <span>© 2026 loob</span>
+          {HAS_DISCORD && (
+            <span>
+              Questions or feedback?{" "}
+              <SocialIconLink
+                platform="discord"
+                location="footer"
+                label="Contact us on Discord"
+                className="font-medium text-[#a5aef9] transition-colors hover:text-white"
+              >
+                Contact us on Discord
+              </SocialIconLink>
+            </span>
+          )}
         </div>
       </div>
     </footer>

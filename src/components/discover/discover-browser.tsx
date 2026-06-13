@@ -55,6 +55,15 @@ interface Props {
 // stay finite and uncapped (they're already short, curated shelves).
 const FEED_INITIAL = 24;
 const FEED_STEP = 24;
+// The first reveals happen automatically as the visitor scrolls (the whole
+// catalog is already client-side, so a reveal is instant — no spinner, no
+// fetch). After FEED_AUTO_STEPS the explicit button takes over, so the footer
+// stays reachable within a couple of screens instead of running away forever.
+const FEED_AUTO_STEPS = 2;
+// Revealed-count persistence (sessionStorage): navigating into a character and
+// coming back remounts Feed at FEED_INITIAL while Next restores the old scroll
+// position — restoring the count keeps the feed at its previous height.
+const FEED_COUNT_KEY = "loob:discover-feed-count";
 
 // NSFW gate persistence. localStorage (not user settings) because Discover also
 // serves logged-out visitors, and the age confirmation is a soft client gate.
@@ -470,21 +479,73 @@ export function DiscoverBrowser({
 }
 
 /** The Discover feed: the full catalog grid with a §8 show-more soft cap.
- *  Renders FEED_INITIAL cards, then reveals FEED_STEP more per click — so the
- *  initial page stays short and there's no hard "end of page" to stop on. */
+ *  Renders FEED_INITIAL cards, auto-reveals FEED_STEP more per scroll for the
+ *  first FEED_AUTO_STEPS sweeps, then falls back to an explicit show-more
+ *  button — frictionless grazing up top, a reachable end of page below. */
 function Feed({ items }: { items: DiscoverBrowserItem[] }) {
   const [visible, setVisible] = React.useState(FEED_INITIAL);
+  const sentinelRef = React.useRef<HTMLDivElement | null>(null);
+
+  // Hydrate the revealed count after mount (SSR always renders the first
+  // page), so back-navigation rebuilds the feed to its previous height.
+  React.useEffect(() => {
+    try {
+      const stored = Number(window.sessionStorage.getItem(FEED_COUNT_KEY));
+      if (Number.isFinite(stored) && stored > FEED_INITIAL) setVisible(stored);
+    } catch {
+      /* private mode / storage disabled — feed still works for this view */
+    }
+  }, []);
+
+  const reveal = React.useCallback(() => {
+    setVisible((v) => {
+      const next = v + FEED_STEP;
+      try {
+        window.sessionStorage.setItem(FEED_COUNT_KEY, String(next));
+      } catch {
+        /* see above */
+      }
+      return next;
+    });
+  }, []);
+
   const shown = items.slice(0, visible);
   const remaining = items.length - shown.length;
+  // Auto-reveal applies to the first FEED_AUTO_STEPS steps past the initial
+  // page. Derived from the count (not a separate counter) so a restored deep
+  // count lands straight in button mode instead of re-arming auto-load.
+  const autoMode =
+    remaining > 0 && visible < FEED_INITIAL + FEED_AUTO_STEPS * FEED_STEP;
+  // Read by the observer callback, which can fire after a state update has
+  // already left auto mode (e.g. the restored count arrives while a callback
+  // is queued) — the ref keeps such stale firings from over-revealing.
+  const autoModeRef = React.useRef(autoMode);
+  autoModeRef.current = autoMode;
+
+  React.useEffect(() => {
+    if (!autoMode) return;
+    const el = sentinelRef.current;
+    if (!el || typeof IntersectionObserver === "undefined") return;
+    const io = new IntersectionObserver(
+      (entries) => {
+        if (autoModeRef.current && entries.some((e) => e.isIntersecting)) reveal();
+      },
+      // Start revealing a viewport-ish ahead of the end, so the visitor never
+      // actually sees the feed run out while auto-load is on.
+      { rootMargin: "600px 0px" }
+    );
+    io.observe(el);
+    return () => io.disconnect();
+  }, [autoMode, reveal]);
+
   return (
     <div className="space-y-6">
       <CardGrid items={shown} />
-      {remaining > 0 ? (
+      {autoMode ? (
+        <div ref={sentinelRef} aria-hidden className="h-px" />
+      ) : remaining > 0 ? (
         <div className="flex justify-center">
-          <Button
-            variant="outline"
-            onClick={() => setVisible((v) => v + FEED_STEP)}
-          >
+          <Button variant="outline" onClick={reveal}>
             Show {Math.min(remaining, FEED_STEP)} more
             <span className="ml-1.5 text-muted-foreground">({remaining} left)</span>
           </Button>

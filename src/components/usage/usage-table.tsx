@@ -1,6 +1,8 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Search, X } from "lucide-react";
+import { cn } from "@/lib/utils";
 import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
 import { Button } from "@/components/ui/button";
@@ -73,6 +75,23 @@ function providerLabel(id: string): string {
   return getProvider(id)?.label ?? id;
 }
 
+type RangePreset = "all" | "24h" | "7d" | "30d" | "custom";
+
+const RANGE_PRESETS: { value: RangePreset; label: string }[] = [
+  { value: "24h", label: "24h" },
+  { value: "7d", label: "7d" },
+  { value: "30d", label: "30d" },
+  { value: "all", label: "All" },
+  { value: "custom", label: "Custom" },
+];
+
+/** Start-of-range ISO timestamp for a relative preset, or null for "all"/"custom". */
+function presetFrom(range: RangePreset): string | null {
+  const hours =
+    range === "24h" ? 24 : range === "7d" ? 24 * 7 : range === "30d" ? 24 * 30 : null;
+  return hours === null ? null : new Date(Date.now() - hours * 3_600_000).toISOString();
+}
+
 export function UsageTable(props: UsageTableProps) {
   const { mode, endpoint, providers, models, characterNames, chatTitles, users } = props;
 
@@ -80,6 +99,7 @@ export function UsageTable(props: UsageTableProps) {
   const [provider, setProvider] = useState("");
   const [model, setModel] = useState("");
   const [user, setUser] = useState("");
+  const [range, setRange] = useState<RangePreset>("all");
   const [from, setFrom] = useState("");
   const [to, setTo] = useState("");
   const [page, setPage] = useState(1);
@@ -87,6 +107,18 @@ export function UsageTable(props: UsageTableProps) {
   const [data, setData] = useState<UsageResult | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+
+  // Chrome only opens the calendar from the tiny indicator icon; make the whole
+  // field open it. showPicker() needs a user gesture and isn't universal, so
+  // fall back to plain focus.
+  const openPicker = (el: HTMLInputElement | null) => {
+    if (!el) return;
+    try {
+      el.showPicker();
+    } catch {
+      el.focus();
+    }
+  };
 
   const userEmail = useMemo(() => {
     const m = new Map<string, string>();
@@ -104,7 +136,7 @@ export function UsageTable(props: UsageTableProps) {
   // Any filter change resets to page 1.
   useEffect(() => {
     setPage(1);
-  }, [debouncedQ, provider, model, user, from, to]);
+  }, [debouncedQ, provider, model, user, range, from, to]);
 
   const reqId = useRef(0);
   const load = useCallback(async () => {
@@ -116,9 +148,14 @@ export function UsageTable(props: UsageTableProps) {
     if (provider) params.set("provider", provider);
     if (model) params.set("model", model);
     if (mode === "admin" && user) params.set("user", user);
-    if (from) params.set("from", from);
-    // `to` is exclusive; push it to end-of-day so the picked day is included.
-    if (to) params.set("to", `${to}T23:59:59.999`);
+    if (range === "custom") {
+      if (from) params.set("from", from);
+      // `to` is exclusive; push it to end-of-day so the picked day is included.
+      if (to) params.set("to", `${to}T23:59:59.999`);
+    } else {
+      const f = presetFrom(range);
+      if (f) params.set("from", f);
+    }
     params.set("page", String(page));
     try {
       const res = await fetch(`${endpoint}?${params.toString()}`, {
@@ -136,7 +173,7 @@ export function UsageTable(props: UsageTableProps) {
     } finally {
       if (id === reqId.current) setLoading(false);
     }
-  }, [endpoint, mode, debouncedQ, provider, model, user, from, to, page]);
+  }, [endpoint, mode, debouncedQ, provider, model, user, range, from, to, page]);
 
   useEffect(() => {
     void load();
@@ -174,59 +211,130 @@ export function UsageTable(props: UsageTableProps) {
         </div>
       </div>
 
-      {/* Filters */}
-      <div className="flex flex-wrap items-end gap-2">
-        <div className="min-w-[12rem] flex-1">
-          <label className="mb-1 block text-xs text-muted-foreground">Search</label>
+      {/* Filters: one compact toolbar row (wraps gracefully on narrow screens). */}
+      <div className="flex flex-wrap items-center gap-2">
+        <div className="relative min-w-[11rem] flex-1">
+          <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
           <Input
             value={q}
             onChange={(e) => setQ(e.target.value)}
-            placeholder="model, provider, character…"
+            placeholder="Search model, provider, character…"
+            aria-label="Search usage"
+            className="pl-9 pr-8"
           />
+          {q && (
+            <button
+              type="button"
+              onClick={() => setQ("")}
+              aria-label="Clear search"
+              className="absolute right-2 top-1/2 -translate-y-1/2 rounded p-1 text-muted-foreground transition-colors hover:text-foreground"
+            >
+              <X className="h-3.5 w-3.5" />
+            </button>
+          )}
         </div>
         {mode === "admin" && users && users.length > 0 && (
-          <div>
-            <label className="mb-1 block text-xs text-muted-foreground">User</label>
-            <Select value={user} onChange={(e) => setUser(e.target.value)} className="w-44">
-              <option value="">All users</option>
-              {users.map((u) => (
-                <option key={u.id} value={u.id}>
-                  {u.email}
-                </option>
-              ))}
-            </Select>
+          <Select
+            value={user}
+            onChange={(e) => setUser(e.target.value)}
+            aria-label="Filter by user"
+            className="w-auto max-w-[13rem]"
+          >
+            <option value="">All users</option>
+            {users.map((u) => (
+              <option key={u.id} value={u.id}>
+                {u.email}
+              </option>
+            ))}
+          </Select>
+        )}
+        <Select
+          value={provider}
+          onChange={(e) => setProvider(e.target.value)}
+          aria-label="Filter by provider"
+          className="w-auto max-w-[11rem]"
+        >
+          <option value="">All providers</option>
+          {providers.map((p) => (
+            <option key={p} value={p}>
+              {providerLabel(p)}
+            </option>
+          ))}
+        </Select>
+        <Select
+          value={model}
+          onChange={(e) => setModel(e.target.value)}
+          aria-label="Filter by model"
+          className="w-auto max-w-[13rem]"
+        >
+          <option value="">All models</option>
+          {models.map((m) => (
+            <option key={m} value={m}>
+              {m}
+            </option>
+          ))}
+        </Select>
+        <div
+          role="radiogroup"
+          aria-label="Time range"
+          className="inline-flex h-10 items-center gap-0.5 rounded-md border border-input bg-background p-1"
+        >
+          {RANGE_PRESETS.map((r) => (
+            <button
+              key={r.value}
+              type="button"
+              role="radio"
+              aria-checked={range === r.value}
+              onClick={() => setRange(r.value)}
+              className={cn(
+                "rounded-sm px-2.5 py-1 text-xs font-medium transition-colors",
+                range === r.value
+                  ? "bg-muted text-foreground"
+                  : "text-muted-foreground hover:text-foreground"
+              )}
+            >
+              {r.label}
+            </button>
+          ))}
+        </div>
+        {range === "custom" && (
+          <div className="inline-flex items-center gap-1.5">
+            <Input
+              type="date"
+              value={from}
+              onChange={(e) => setFrom(e.target.value)}
+              onClick={(e) => openPicker(e.currentTarget)}
+              aria-label="From date"
+              className="w-36 cursor-pointer [color-scheme:dark]"
+            />
+            <span className="text-muted-foreground">–</span>
+            <Input
+              type="date"
+              value={to}
+              onChange={(e) => setTo(e.target.value)}
+              onClick={(e) => openPicker(e.currentTarget)}
+              aria-label="To date"
+              className="w-36 cursor-pointer [color-scheme:dark]"
+            />
           </div>
         )}
-        <div>
-          <label className="mb-1 block text-xs text-muted-foreground">Provider</label>
-          <Select value={provider} onChange={(e) => setProvider(e.target.value)} className="w-40">
-            <option value="">All</option>
-            {providers.map((p) => (
-              <option key={p} value={p}>
-                {providerLabel(p)}
-              </option>
-            ))}
-          </Select>
-        </div>
-        <div>
-          <label className="mb-1 block text-xs text-muted-foreground">Model</label>
-          <Select value={model} onChange={(e) => setModel(e.target.value)} className="w-48">
-            <option value="">All</option>
-            {models.map((m) => (
-              <option key={m} value={m}>
-                {m}
-              </option>
-            ))}
-          </Select>
-        </div>
-        <div>
-          <label className="mb-1 block text-xs text-muted-foreground">From</label>
-          <Input type="date" value={from} onChange={(e) => setFrom(e.target.value)} className="w-40" />
-        </div>
-        <div>
-          <label className="mb-1 block text-xs text-muted-foreground">To</label>
-          <Input type="date" value={to} onChange={(e) => setTo(e.target.value)} className="w-40" />
-        </div>
+        {(q || provider || model || user || range !== "all") && (
+          <Button
+            variant="ghost"
+            size="sm"
+            onClick={() => {
+              setQ("");
+              setProvider("");
+              setModel("");
+              setUser("");
+              setRange("all");
+              setFrom("");
+              setTo("");
+            }}
+          >
+            Reset
+          </Button>
+        )}
       </div>
 
       {error && (

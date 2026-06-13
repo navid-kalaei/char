@@ -22,6 +22,11 @@ import { cn } from "@/lib/utils";
 
 type NavItem = { href: string; label: string };
 
+// Build-time inlined (static property access only) — gates the divider that
+// separates the community zone from the library actions, so an unconfigured
+// invite URL doesn't leave a stray rule at the cluster's edge.
+const HAS_DISCORD = Boolean(process.env.NEXT_PUBLIC_DISCORD_INVITE_URL);
+
 const PRIMARY: NavItem[] = [
   { href: "/", label: "Discover" },
   { href: "/library", label: "My characters" },
@@ -88,11 +93,14 @@ export function AppNav({
   archivedCount,
   userName,
   userEmail,
+  discordOnline = null,
 }: {
   isAdmin: boolean;
   archivedCount: number;
   userName: string;
   userEmail: string;
+  /** Live member count from getDiscordOnlineCount — null hides the count. */
+  discordOnline?: number | null;
 }) {
   const pathname = usePathname();
   const router = useRouter();
@@ -223,8 +231,13 @@ export function AppNav({
                   label="Join the loob Discord"
                   className="flex items-center gap-2 rounded-md px-3 py-2.5 text-sm font-medium text-muted-foreground transition-colors hover:bg-accent/60 hover:text-foreground"
                 >
-                  <DiscordIcon className="h-4 w-4" />
+                  <DiscordIcon className="h-4 w-4 text-[#7984f5]" />
                   Community
+                  {discordOnline != null && (
+                    <span className="text-xs text-muted-foreground">
+                      {discordOnline.toLocaleString()} online
+                    </span>
+                  )}
                 </SocialIconLink>
               </div>
             </nav>
@@ -277,8 +290,36 @@ export function AppNav({
         <div className="min-w-0 flex-1 lg:hidden" />
 
         <div className="flex shrink-0 items-center gap-2">
+          {/* Community zone opens the cluster, set apart from the library
+              actions by the divider: a lone blurple element with whitespace
+              around it is more findable than one crammed mid-cluster, and
+              Create stays anchored next to the avatar. Permanent on every
+              page (unlike Import/Create). Icon-only below lg; the smallest
+              screens keep the drawer's Community row instead of crowding
+              the bar. */}
+          <SocialIconLink
+            platform="discord"
+            location="nav"
+            label="Join the loob Discord"
+            className="hidden h-9 shrink-0 items-center justify-center gap-1.5 rounded-md border border-[#5865F2]/50 bg-[#5865F2]/15 px-2.5 text-sm font-medium text-[#a5aef9] transition-colors hover:bg-[#5865F2]/30 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:flex"
+          >
+            <DiscordIcon className="h-4 w-4 text-[#7984f5]" />
+            <span className="hidden lg:inline">
+              Discord
+              {discordOnline != null && (
+                <span className="text-[#a5aef9]/70">
+                  {" "}
+                  · {discordOnline.toLocaleString()} online
+                </span>
+              )}
+            </span>
+          </SocialIconLink>
+
           {showLibraryActions && (
             <>
+              {HAS_DISCORD && (
+                <div className="mx-1 hidden h-6 w-px bg-border sm:block" aria-hidden />
+              )}
               <Link href="/import">
                 <Button variant="outline" size="sm">
                   <ImportIcon className="h-4 w-4 sm:mr-1.5" />
@@ -291,20 +332,8 @@ export function AppNav({
                   <span className="hidden sm:inline">Create</span>
                 </Button>
               </Link>
-
-              <div className="mx-1 h-6 w-px bg-border" aria-hidden />
             </>
           )}
-
-          {/* Desktop only — the mobile drawer carries the Community row. */}
-          <SocialIconLink
-            platform="discord"
-            location="nav"
-            label="Join the loob Discord"
-            className="hidden h-9 w-9 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-accent/60 hover:text-[#5865F2] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring lg:flex"
-          >
-            <DiscordIcon className="h-5 w-5" />
-          </SocialIconLink>
 
           <div className="relative" ref={menuRef}>
             <button

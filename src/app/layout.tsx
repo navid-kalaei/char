@@ -2,6 +2,7 @@ import type { Metadata, Viewport } from "next";
 import "./globals.css";
 import { PostHogProvider } from "@/components/posthog-provider";
 import { AppFooter } from "@/components/app-footer";
+import { getDiscordOnlineCount } from "@/lib/discord-widget";
 
 export const metadata: Metadata = {
   title: "Loob — Character Chat",
@@ -16,7 +17,11 @@ export const viewport: Viewport = {
   viewportFit: "cover",
 };
 
-export default function RootLayout({ children }: { children: React.ReactNode }) {
+export default async function RootLayout({ children }: { children: React.ReactNode }) {
+  // Cached 5 min in the fetch Data Cache and bounded by its own timeout —
+  // never stalls a page render (see getDiscordOnlineCount).
+  const discordOnline = await getDiscordOnlineCount();
+
   return (
     <html lang="en" className="dark">
       <body className="flex min-h-dvh flex-col bg-background text-foreground antialiased">
@@ -24,7 +29,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
           {/* flex-1 keeps the footer at the viewport bottom on short pages
               instead of floating mid-screen. */}
           <div className="flex flex-1 flex-col">{children}</div>
-          <AppFooter />
+          <AppFooter discordOnline={discordOnline} />
         </PostHogProvider>
       </body>
     </html>

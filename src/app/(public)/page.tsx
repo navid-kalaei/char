@@ -70,7 +70,7 @@ const isNsfw = (c: Character) => c.tags.some((t) => normTag(t) === "nsfw");
 
 // Minimal chrome for logged-out visitors — the full AppNav is authenticated
 // (sign-out, per-user sections), so the public landing gets its own light bar.
-function PublicHeader() {
+function PublicHeader({ discordOnline }: { discordOnline: number | null }) {
   return (
     <header className="sticky top-0 z-40 border-b border-border/60 bg-background/80 backdrop-blur supports-[backdrop-filter]:bg-background/60">
       <div className="container mx-auto flex h-14 items-center gap-3">
@@ -84,14 +84,28 @@ function PublicHeader() {
           <span className="text-lg font-semibold tracking-tight">loob</span>
         </Link>
         <div className="flex flex-1 items-center justify-end gap-2">
+          {/* Branded to match the AppNav Discord button — community zone
+              first, set apart from the auth actions by the divider. */}
           <SocialIconLink
             platform="discord"
             location="nav"
             label="Join the loob Discord"
-            className="flex h-9 w-9 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-accent/60 hover:text-[#5865F2] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            className="flex h-9 shrink-0 items-center justify-center gap-1.5 rounded-md border border-[#5865F2]/50 bg-[#5865F2]/15 px-2.5 text-sm font-medium text-[#a5aef9] transition-colors hover:bg-[#5865F2]/30 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           >
-            <DiscordIcon className="h-5 w-5" />
+            <DiscordIcon className="h-4 w-4 text-[#7984f5]" />
+            <span className="hidden sm:inline">
+              Discord
+              {discordOnline != null && (
+                <span className="text-[#a5aef9]/70">
+                  {" "}
+                  · {discordOnline.toLocaleString()} online
+                </span>
+              )}
+            </span>
           </SocialIconLink>
+          {process.env.NEXT_PUBLIC_DISCORD_INVITE_URL && (
+            <div className="mx-1 h-6 w-px bg-border" aria-hidden />
+          )}
           <Link href="/login">
             <Button variant="ghost" size="sm">
               Sign in
@@ -110,12 +124,17 @@ function PublicHeader() {
  *  row only when at least two characters share it (a one-card "row" is noise);
  *  the most-used tags come first. */
 function buildTagRows(items: DiscoverItem[]): { tag: string; cards: DiscoverCardData[] }[] {
-  // Group case-insensitively but keep the first-seen display casing.
+  // Group case-insensitively but keep the first-seen display casing. Imported
+  // cards often carry the same tag in several spellings ("anypov" + "Any POV");
+  // dedupe per card so one character can't land in the same row twice — the
+  // row keys <li>s by character id, so a repeat is a duplicate React key.
   const byTag = new Map<string, { label: string; items: DiscoverItem[] }>();
   for (const item of items) {
+    const seen = new Set<string>();
     for (const tag of item.character.tags) {
       const key = normTag(tag);
-      if (!key || TAG_STOPLIST.has(key)) continue;
+      if (!key || TAG_STOPLIST.has(key) || seen.has(key)) continue;
+      seen.add(key);
       const bucket = byTag.get(key);
       if (bucket) bucket.items.push(item);
       else byTag.set(key, { label: tag, items: [item] });
@@ -136,9 +155,11 @@ const MAX_SUGGESTIONS = 8;
 function buildPopularTags(items: DiscoverItem[]): string[] {
   const byTag = new Map<string, { label: string; count: number }>();
   for (const item of items) {
+    const seen = new Set<string>();
     for (const tag of item.character.tags) {
       const key = normTag(tag);
-      if (!key || TAG_STOPLIST.has(key)) continue;
+      if (!key || TAG_STOPLIST.has(key) || seen.has(key)) continue;
+      seen.add(key);
       const bucket = byTag.get(key);
       if (bucket) bucket.count += 1;
       else byTag.set(key, { label: tag, count: 1 });
@@ -350,9 +371,10 @@ export default async function Home({
           archivedCount={archivedIds.size}
           userName={user?.name ?? ""}
           userEmail={user?.email ?? ""}
+          discordOnline={discordOnline}
         />
       ) : (
-        <PublicHeader />
+        <PublicHeader discordOnline={discordOnline} />
       )}
 
       <main className="container mx-auto space-y-10 py-8">
