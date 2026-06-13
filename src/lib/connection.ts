@@ -103,6 +103,19 @@ export function buildGenerateBody(
     frequency_penalty: c.frequencyPenalty,
     presence_penalty: c.presencePenalty,
     stream: o.stream ?? false,
+    // Ask OpenAI-compatible sources to append a final usage chunk to the stream
+    // (empty choices + a `usage` object) so we can record the provider's exact
+    // token counts instead of a tokenizer estimate. Sources that don't support
+    // it simply omit the chunk and we fall back to the estimate. Only added when
+    // streaming — the non-stream response already carries usage inline.
+    ...(o.stream ? { stream_options: { include_usage: true } } : {}),
+    // OpenRouter cost accounting: with `usage:{include:true}` the response (and
+    // the final stream chunk) carries OpenRouter's OWN billed `cost` in USD plus
+    // a cached/reasoning token breakdown. We record that cost verbatim — exact
+    // by definition, and it absorbs prompt-cache discounts, reasoning-token
+    // billing, tiered pricing, and any price change, none of which our static
+    // price table can track. OpenRouter-only: OpenAI proper rejects this param.
+    ...(c.source === "openrouter" ? { usage: { include: true } } : {}),
     ...(o.stop && o.stop.length ? { stop: o.stop } : {}),
     ...connectionFields(c),
   };

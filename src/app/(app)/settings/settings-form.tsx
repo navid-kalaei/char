@@ -344,6 +344,39 @@ export function SettingsForm({ initial, isAdmin }: { initial: AppSettings; isAdm
             </span>
           </Field>
         ) : null}
+
+        {isAdmin ? (
+          <Field label="Metered billing (managed inference · applies to all users)">
+            <Toggle
+              label="Charge the prepaid wallet per token"
+              checked={form.managedInferenceEnabled}
+              onChange={(v) => update("managedInferenceEnabled", v)}
+            />
+            <span className="text-xs text-muted-foreground">
+              When on, every chat runs on loob&apos;s own OpenRouter key and debits
+              the user&apos;s wallet per token (with a pre-flight credit check).
+              Requires OPENROUTER_MANAGED_KEY to be set — otherwise this has no
+              effect and users stay on their own keys (BYOK).
+            </span>
+          </Field>
+        ) : null}
+
+        {isAdmin ? (
+          <Field label="Billing commission (% · applies to all users)">
+            <Input
+              type="number"
+              min={0}
+              step={1}
+              value={form.commissionPercent}
+              onChange={(e) => update("commissionPercent", Number(e.target.value))}
+            />
+            <span className="text-xs text-muted-foreground">
+              Markup added on top of the provider&apos;s cost for metered
+              (managed) inference. 0% = users pay exactly the provider rate. This
+              is the single place the markup lives — every wallet charge reads it.
+            </span>
+          </Field>
+        ) : null}
       </Section>
 
       {error ? (

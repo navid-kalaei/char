@@ -1,0 +1,284 @@
+// Billing / prepaid-wallet integration tests for loob.
+//
+// Drives the wallet end-to-end over the public HTTP API the same way the browser
+// and Stripe do: auth gating, balance/ledger shape, top-up amount validation,
+// and — when Stripe test env is present — signature-verified webhook crediting,
+// idempotency, concurrent-credit safety (no lost updates / ledger==balance), and
+// refund clawback. Pure pricing math is covered separately by
+// scripts/billing-pricing-tests.ts (the pricing-exactness ship gate).
+//
+// Run against a dev server with the captcha bypassed (TURNSTILE_SECRET_KEY blank):
+//   npm run dev          # or the port-3100 test server
+//   node scripts/billing-tests.mjs
+//
+// Webhook tests are GATED on STRIPE_SECRET_KEY + STRIPE_WEBHOOK_SECRET being set
+// in THIS process AND matching the running server's values (they must share the
+// same .env). When unset, those tests are SKIPPED LOUDLY (logged, never silently
+// passed). Admin comp-credit tests run only when LOOB_ADMIN_EMAIL/PASSWORD point
+// at an admin account.
+
+import Stripe from "stripe";
+
+const LOOB = process.env.LOOB_BASE ?? "http://localhost:3100";
+const EMAIL = process.env.BILLING_TEST_EMAIL ?? "billing-test@local.dev";
+const PASSWORD = process.env.BILLING_TEST_PASSWORD ?? "password12345";
+const STRIPE_SECRET = process.env.STRIPE_SECRET_KEY ?? "";
+const WEBHOOK_SECRET = process.env.STRIPE_WEBHOOK_SECRET ?? "";
+const RUN = Date.now(); // unique suffix so event ids don't collide across runs
+
+let pass = 0;
+let fail = 0;
+let skipped = 0;
+function check(name, cond, detail = "") {
+  if (cond) {
+    pass++;
+    console.log(`  \x1b[32m✓\x1b[0m ${name}`);
+  } else {
+    fail++;
+    console.log(`  \x1b[31m✗ ${name}\x1b[0m${detail ? ` — ${detail}` : ""}`);
+  }
+}
+function skip(name, why) {
+  skipped++;
+  console.log(`  \x1b[33m⊘ SKIP\x1b[0m ${name} — ${why}`);
+}
+
+function cookiesFrom(res, prev = "") {
+  const set = res.headers.getSetCookie?.() ?? [];
+  if (!set.length) return prev;
+  const jar = new Map(prev ? prev.split("; ").map((c) => [c.split("=")[0], c]) : []);
+  for (const c of set) {
+    const first = c.split(";")[0];
+    jar.set(first.split("=")[0], first);
+  }
+  return [...jar.values()].join("; ");
+}
+
+async function signIn(email, password, name) {
+  await fetch(`${LOOB}/api/auth/sign-up/email`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Origin: LOOB },
+    body: JSON.stringify({ email, password, name }),
+  }).catch(() => {});
+  const signin = await fetch(`${LOOB}/api/auth/sign-in/email`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Origin: LOOB },
+    body: JSON.stringify({ email, password }),
+  });
+  if (!signin.ok) throw new Error(`sign-in failed: ${signin.status} ${await signin.text()}`);
+  let cookie = cookiesFrom(signin);
+  const f = async (path, opts = {}) => {
+    const headers = { ...(opts.headers ?? {}), Cookie: cookie };
+    if (opts.method && opts.method !== "GET") headers.Origin = LOOB;
+    const res = await fetch(`${LOOB}${path}`, { ...opts, headers });
+    cookie = cookiesFrom(res, cookie);
+    return res;
+  };
+  return f;
+}
+
+async function getUserId(f) {
+  const res = await f("/api/auth/get-session");
+  const data = await res.json().catch(() => ({}));
+  return data?.user?.id ?? null;
+}
+
+async function getBalance(f) {
+  const res = await f("/api/billing/balance");
+  return res.ok ? await res.json() : null;
+}
+
+async function ledgerSum(f) {
+  const res = await f("/api/billing/ledger?limit=200");
+  if (!res.ok) return null;
+  const { entries } = await res.json();
+  const cents = entries.reduce((acc, e) => acc + Math.round(e.amountUsd * 100), 0);
+  return cents / 100;
+}
+
+const json = (body) => ({
+  method: "POST",
+  headers: { "Content-Type": "application/json" },
+  body: JSON.stringify(body),
+});
+
+// Build + sign a synthetic Stripe event and POST it to the webhook.
+function makeStripe() {
+  return new Stripe(STRIPE_SECRET || "sk_test_dummy", { apiVersion: "2025-08-27.basil" });
+}
+async function postWebhook(stripe, event, { badSig = false } = {}) {
+  const payload = JSON.stringify(event);
+  const header = badSig
+    ? "t=1,v1=deadbeef"
+    : stripe.webhooks.generateTestHeaderString({ payload, secret: WEBHOOK_SECRET });
+  return fetch(`${LOOB}/api/billing/webhook/stripe`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", "stripe-signature": header },
+    body: payload,
+  });
+}
+function checkoutEvent(id, userId, cents) {
+  return {
+    id,
+    type: "checkout.session.completed",
+    data: {
+      object: {
+        id: `cs_${id}`,
+        object: "checkout.session",
+        payment_status: "paid",
+        amount_total: cents,
+        metadata: { userId },
+      },
+    },
+  };
+}
+function refundEvent(id, userId, cents) {
+  return {
+    id,
+    type: "charge.refunded",
+    data: {
+      object: {
+        id: `ch_${id}`,
+        object: "charge",
+        amount_refunded: cents,
+        metadata: { userId },
+        customer: null,
+      },
+    },
+  };
+}
+
+async function main() {
+  console.log(`\nBilling tests → ${LOOB}`);
+
+  // TEST 0 — auth gating: every billing route rejects an anonymous caller.
+  console.log("\nTEST 0 — unauthenticated requests are rejected");
+  {
+    const b = await fetch(`${LOOB}/api/billing/balance`);
+    check("GET /api/billing/balance without session → 401", b.status === 401);
+    const l = await fetch(`${LOOB}/api/billing/ledger`);
+    check("GET /api/billing/ledger without session → 401", l.status === 401);
+    const t = await fetch(`${LOOB}/api/billing/topup/create`, json({ amountUsd: 25 }));
+    check("POST /api/billing/topup/create without session → 401", t.status === 401);
+    const a = await fetch(`${LOOB}/api/admin/billing?userId=x`);
+    check("GET /api/admin/billing without session → 401", a.status === 401);
+  }
+
+  const f = await signIn(EMAIL, PASSWORD, "billing-test");
+  const userId = await getUserId(f);
+  check("resolved a session userId", typeof userId === "string" && userId.length > 0);
+
+  // TEST 1 — balance shape.
+  console.log("\nTEST 1 — balance endpoint shape");
+  {
+    const bal = await getBalance(f);
+    check("balance returns JSON", !!bal);
+    check("has numeric balanceUsd", typeof bal?.balanceUsd === "number");
+    check("has availableUsd", typeof bal?.availableUsd === "number");
+    check("reports managedEnabled flag", typeof bal?.managedEnabled === "boolean");
+    check("reports topupEnabled flag", typeof bal?.topupEnabled === "boolean");
+  }
+
+  // TEST 2 — top-up amount validation is server-side.
+  console.log("\nTEST 2 — top-up amount validation (server-authoritative)");
+  {
+    const tooSmall = await f("/api/billing/topup/create", json({ amountUsd: 5 }));
+    check("below $10 minimum → 400", tooSmall.status === 400);
+    // Cool down the per-user throttle before the next create.
+    await new Promise((r) => setTimeout(r, 2100));
+    const ten = await f("/api/billing/topup/create", json({ amountUsd: 10 }));
+    if (STRIPE_SECRET) {
+      const data = await ten.json().catch(() => ({}));
+      check("$10 with Stripe configured → 200 + Checkout url", ten.status === 200 && typeof data.url === "string");
+    } else {
+      check("$10 with Stripe unconfigured → 503 (config)", ten.status === 503);
+    }
+  }
+
+  // TEST 3+ — webhook crediting. Requires Stripe test env shared with the server.
+  if (!STRIPE_SECRET || !WEBHOOK_SECRET) {
+    skip("webhook credit / idempotency / concurrency / refund", "STRIPE_SECRET_KEY + STRIPE_WEBHOOK_SECRET not set");
+  } else {
+    const stripe = makeStripe();
+
+    console.log("\nTEST 3 — webhook signature + credit + idempotency");
+    {
+      const bad = await postWebhook(stripe, checkoutEvent(`evt_bad_${RUN}`, userId, 1500), { badSig: true });
+      check("invalid signature → 400", bad.status === 400);
+
+      const before = (await getBalance(f)).balanceUsd;
+      const evtId = `evt_topup_${RUN}`;
+      const ok = await postWebhook(stripe, checkoutEvent(evtId, userId, 1500));
+      check("valid checkout.session.completed → 200", ok.status === 200);
+      // Webhook credit is synchronous in the handler, but allow a beat.
+      await new Promise((r) => setTimeout(r, 300));
+      const after = (await getBalance(f)).balanceUsd;
+      check("balance credited by $15.00", Math.round((after - before) * 100) === 1500, `Δ=${(after - before).toFixed(2)}`);
+
+      // Replay the SAME event id → no second credit.
+      const replay = await postWebhook(stripe, checkoutEvent(evtId, userId, 1500));
+      check("replay returns 200", replay.status === 200);
+      await new Promise((r) => setTimeout(r, 300));
+      const afterReplay = (await getBalance(f)).balanceUsd;
+      check("replay does NOT double-credit (idempotent)", Math.round((afterReplay - after) * 100) === 0, `Δ=${(afterReplay - after).toFixed(2)}`);
+    }
+
+    console.log("\nTEST 4 — concurrent credits: no lost updates, ledger == balance");
+    {
+      const before = (await getBalance(f)).balanceUsd;
+      // 5 distinct $4 credits fired together — the wallet row lock must serialise
+      // them so none is lost (final balance == before + $20).
+      await Promise.all(
+        Array.from({ length: 5 }, (_, i) =>
+          postWebhook(stripe, checkoutEvent(`evt_conc_${RUN}_${i}`, userId, 400))
+        )
+      );
+      await new Promise((r) => setTimeout(r, 500));
+      const after = (await getBalance(f)).balanceUsd;
+      check("5×$4 concurrent credits all applied (no lost update)", Math.round((after - before) * 100) === 2000, `Δ=${(after - before).toFixed(2)}`);
+      const sum = await ledgerSum(f);
+      const bal = (await getBalance(f)).balanceUsd;
+      check("ledger sum == cached balance (invariant)", Math.round(sum * 100) === Math.round(bal * 100), `sum=${sum} bal=${bal}`);
+    }
+
+    console.log("\nTEST 5 — refund clawback");
+    {
+      const before = (await getBalance(f)).balanceUsd;
+      const r = await postWebhook(stripe, refundEvent(`evt_refund_${RUN}`, userId, 500));
+      check("charge.refunded → 200", r.status === 200);
+      await new Promise((res) => setTimeout(res, 300));
+      const after = (await getBalance(f)).balanceUsd;
+      check("balance reduced by $5.00 (clawback)", Math.round((before - after) * 100) === 500, `Δ=${(before - after).toFixed(2)}`);
+      const sum = await ledgerSum(f);
+      check("ledger sum still == balance after refund", Math.round(sum * 100) === Math.round(after * 100), `sum=${sum} bal=${after}`);
+    }
+  }
+
+  // TEST 6 — admin comp-credit. Requires an admin account.
+  console.log("\nTEST 6 — admin comp-credit");
+  if (!process.env.LOOB_ADMIN_EMAIL || !process.env.LOOB_ADMIN_PASSWORD) {
+    skip("admin comp-credit", "LOOB_ADMIN_EMAIL / LOOB_ADMIN_PASSWORD not set");
+  } else {
+    try {
+      const admin = await signIn(process.env.LOOB_ADMIN_EMAIL, process.env.LOOB_ADMIN_PASSWORD, "admin");
+      const before = (await getBalance(f)).balanceUsd;
+      const res = await admin("/api/admin/billing", json({ userId, amountUsd: 7, note: "test grant" }));
+      const data = await res.json().catch(() => ({}));
+      check("admin credit → ok", res.status === 200 && data.ok === true, JSON.stringify(data));
+      await new Promise((r) => setTimeout(r, 200));
+      const after = (await getBalance(f)).balanceUsd;
+      check("target balance credited by $7.00", Math.round((after - before) * 100) === 700, `Δ=${(after - before).toFixed(2)}`);
+    } catch (e) {
+      check("admin sign-in succeeded", false, String(e));
+    }
+  }
+
+  const color = fail === 0 ? "\x1b[32m" : "\x1b[31m";
+  console.log(`\n${color}=== ${pass} passed, ${fail} failed, ${skipped} skipped ===\x1b[0m`);
+  process.exit(fail === 0 ? 0 : 1);
+}
+
+main().catch((e) => {
+  console.error("harness error:", e);
+  process.exit(2);
+});

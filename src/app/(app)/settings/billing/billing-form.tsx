@@ -1,0 +1,240 @@
+"use client";
+
+import * as React from "react";
+import { useSearchParams } from "next/navigation";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { track } from "@/lib/analytics-client";
+
+/**
+ * Funding surface. Balance + ledger are read from /api/billing/*; top-ups go
+ * through server-created Stripe Checkout (the client never names an amount the
+ * server doesn't re-validate, and never sees a card number). Credit is applied
+ * by the webhook, so after a redirect-back we POLL the balance rather than
+ * trusting the redirect.
+ */
+
+interface Balance {
+  balanceUsd: number;
+  availableUsd: number;
+  heldMicro: number;
+  managedEnabled: boolean;
+  topupEnabled: boolean;
+}
+
+interface LedgerEntry {
+  id: string;
+  kind: string;
+  amountUsd: number;
+  balanceAfterUsd: string | number;
+  source: string | null;
+  createdAt: string;
+}
+
+const PRESETS = [10, 25, 50, 100];
+const MIN_TOPUP = 10;
+
+function Section({
+  title,
+  description,
+  children,
+}: {
+  title: string;
+  description?: string;
+  children: React.ReactNode;
+}) {
+  return (
+    <section className="space-y-3 rounded-xl border bg-card p-6">
+      <header className="space-y-1">
+        <h2 className="text-lg font-semibold">{title}</h2>
+        {description ? (
+          <p className="text-sm text-muted-foreground">{description}</p>
+        ) : null}
+      </header>
+      <div className="space-y-3">{children}</div>
+    </section>
+  );
+}
+
+function usd(n: number): string {
+  return `$${n.toFixed(2)}`;
+}
+
+export function BillingForm() {
+  const params = useSearchParams();
+  const [balance, setBalance] = React.useState<Balance | null>(null);
+  const [ledger, setLedger] = React.useState<LedgerEntry[]>([]);
+  const [amount, setAmount] = React.useState<string>("25");
+  const [busy, setBusy] = React.useState(false);
+  const [error, setError] = React.useState<string | null>(null);
+  const [banner, setBanner] = React.useState<string | null>(null);
+
+  const loadBalance = React.useCallback(async () => {
+    const res = await fetch("/api/billing/balance", { cache: "no-store" });
+    if (res.ok) setBalance((await res.json()) as Balance);
+  }, []);
+
+  const loadLedger = React.useCallback(async () => {
+    const res = await fetch("/api/billing/ledger?limit=20", { cache: "no-store" });
+    if (res.ok) {
+      const data = (await res.json()) as { entries: LedgerEntry[] };
+      setLedger(data.entries);
+    }
+  }, []);
+
+  React.useEffect(() => {
+    void loadBalance();
+    void loadLedger();
+  }, [loadBalance, loadLedger]);
+
+  // Returning from Checkout: the webhook may lag the redirect, so poll the
+  // balance a few times before settling on what it shows.
+  React.useEffect(() => {
+    const status = params.get("topup");
+    if (status === "success") {
+      track("topup_succeeded");
+      setBanner("Payment received — your balance will update momentarily.");
+      let tries = 0;
+      const tick = async () => {
+        await loadBalance();
+        await loadLedger();
+        if (++tries < 5) setTimeout(tick, 1500);
+      };
+      void tick();
+    } else if (status === "cancelled") {
+      setBanner("Top-up cancelled — no charge was made.");
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [params]);
+
+  async function startTopup() {
+    setError(null);
+    const value = Number(amount);
+    if (!Number.isFinite(value) || value < MIN_TOPUP) {
+      setError(`Minimum top-up is ${usd(MIN_TOPUP)}.`);
+      return;
+    }
+    setBusy(true);
+    track("topup_started", { amountUsd: value });
+    try {
+      const res = await fetch("/api/billing/topup/create", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ amountUsd: value }),
+      });
+      const data = (await res.json()) as { url?: string; error?: string };
+      if (!res.ok || !data.url) {
+        setError(data.error ?? "Couldn't start the payment.");
+        setBusy(false);
+        return;
+      }
+      window.location.href = data.url; // hosted Checkout
+    } catch {
+      setError("Couldn't start the payment.");
+      setBusy(false);
+    }
+  }
+
+  const held = balance ? balance.heldMicro / 1_000_000 : 0;
+
+  return (
+    <div className="space-y-6">
+      {banner ? (
+        <div className="rounded-lg border border-primary/40 bg-primary/5 px-4 py-3 text-sm">
+          {banner}
+        </div>
+      ) : null}
+
+      <Section title="Balance">
+        <div className="flex items-baseline gap-2">
+          <span className="text-3xl font-semibold tabular-nums">
+            {balance ? usd(balance.availableUsd) : "—"}
+          </span>
+          <span className="text-sm text-muted-foreground">available</span>
+        </div>
+        {held > 0 ? (
+          <p className="text-xs text-muted-foreground">
+            {usd(held)} reserved for in-flight turns (released when they finish).
+          </p>
+        ) : null}
+        {balance && !balance.managedEnabled ? (
+          <p className="text-xs text-muted-foreground">
+            Metered inference isn't enabled on this instance — your balance isn't
+            charged for chats.
+          </p>
+        ) : null}
+      </Section>
+
+      <Section
+        title="Add funds"
+        description={`Minimum ${usd(MIN_TOPUP)}. Card entry is handled securely by Stripe.`}
+      >
+        {balance && !balance.topupEnabled ? (
+          <p className="text-sm text-muted-foreground">
+            Card top-ups aren't configured on this instance yet.
+          </p>
+        ) : (
+          <>
+            <div className="flex flex-wrap gap-2">
+              {PRESETS.map((p) => (
+                <Button
+                  key={p}
+                  type="button"
+                  variant={Number(amount) === p ? "default" : "outline"}
+                  onClick={() => setAmount(String(p))}
+                >
+                  {usd(p)}
+                </Button>
+              ))}
+            </div>
+            <div className="flex items-end gap-3">
+              <div className="space-y-1">
+                <Label htmlFor="topup-amount">Custom amount (USD)</Label>
+                <Input
+                  id="topup-amount"
+                  type="number"
+                  min={MIN_TOPUP}
+                  step="1"
+                  value={amount}
+                  onChange={(e) => setAmount(e.target.value)}
+                  className="w-32"
+                />
+              </div>
+              <Button type="button" onClick={startTopup} disabled={busy}>
+                {busy ? "Starting…" : "Add funds"}
+              </Button>
+            </div>
+            {error ? <p className="text-sm text-destructive">{error}</p> : null}
+            <p className="text-xs text-muted-foreground">
+              PayPal coming soon.
+            </p>
+          </>
+        )}
+      </Section>
+
+      <Section title="Recent activity">
+        {ledger.length === 0 ? (
+          <p className="text-sm text-muted-foreground">No transactions yet.</p>
+        ) : (
+          <ul className="divide-y text-sm">
+            {ledger.map((e) => (
+              <li key={e.id} className="flex items-center justify-between py-2">
+                <span className="text-muted-foreground">
+                  {new Date(e.createdAt).toLocaleString()} ·{" "}
+                  <span className="capitalize">{e.kind}</span>
+                </span>
+                <span
+                  className={`tabular-nums ${e.amountUsd >= 0 ? "text-emerald-600" : "text-foreground"}`}
+                >
+                  {e.amountUsd >= 0 ? "+" : "−"}
+                  {usd(Math.abs(e.amountUsd))}
+                </span>
+              </li>
+            ))}
+          </ul>
+        )}
+      </Section>
+    </div>
+  );
+}

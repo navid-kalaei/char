@@ -20,8 +20,22 @@ import { compose } from "@/lib/prompt-composer";
 import { preloadTokenizer } from "@/lib/tokenizer";
 import { estimateMessagesTokens, estimateTokens } from "@/lib/tokens";
 import { recordUsage } from "@/lib/usage-log";
-import { estimateCost } from "@/lib/usage-pricing";
+import {
+  estimateCost,
+  quoteMaxMicro,
+  quoteFromProviderCostMicro,
+  quoteFromTokensMicro,
+  MICRO_PER_USD,
+} from "@/lib/usage-pricing";
 import { summariseSlice } from "@/lib/summariser";
+import { stForManaged, isManagedEnabled } from "@/lib/billing/managed";
+import {
+  reserveForTurn,
+  settleTurn,
+  releaseReserve,
+  debit as debitWallet,
+} from "@/lib/billing/wallet";
+import { maybeNotifyLowBalance } from "@/lib/billing/notify";
 import {
   insertMessages,
   queryMemory,
@@ -99,7 +113,38 @@ interface SseDelta {
     message?: { content?: string };
     text?: string;
   }>;
+  // Final chunk when stream_options.include_usage is honoured: empty choices
+  // plus the provider's exact token accounting (includes hidden reasoning
+  // tokens for o-series/thinking models, which a text estimate can't see).
+  // `cost` is OpenRouter's own billed amount in USD (with usage:{include:true}).
+  usage?: {
+    prompt_tokens?: number;
+    completion_tokens?: number;
+    total_tokens?: number;
+    cost?: number;
+  };
   error?: { message?: string };
+}
+
+/**
+ * Provider-reported usage, when the source appended a usage chunk. `costUsd` is
+ * present only when the provider reported its own billed cost (OpenRouter) — we
+ * record that verbatim instead of estimating from the price table.
+ */
+function extractUsage(
+  payload: SseDelta
+): { promptTokens: number; completionTokens: number; costUsd: number | null } | null {
+  const u = payload.usage;
+  if (!u) return null;
+  const p = u.prompt_tokens;
+  const c = u.completion_tokens;
+  if (typeof p !== "number" || typeof c !== "number") return null;
+  if (!Number.isFinite(p) || !Number.isFinite(c)) return null;
+  const costUsd =
+    typeof u.cost === "number" && Number.isFinite(u.cost) && u.cost >= 0
+      ? u.cost
+      : null;
+  return { promptTokens: p, completionTokens: c, costUsd };
 }
 
 function extractDeltaText(payload: SseDelta): string {
@@ -156,6 +201,19 @@ export async function POST(req: Request) {
 
   if (!character) {
     return NextResponse.json({ error: "Character not found" }, { status: 404 });
+  }
+
+  // Managed inference (loob's own OpenRouter key + prepaid wallet) vs BYOK. The
+  // flag is server-resolved from the user's connection settings — never the
+  // request body. When managed we gate on the wallet, run on the loob-managed ST
+  // account, and debit per token; BYOK skips all of that. Guard against a
+  // managed connection with no server key configured (a misconfiguration).
+  const isManaged = settings.connection.managed === true;
+  if (isManaged && !isManagedEnabled() && !dryRun) {
+    return NextResponse.json(
+      { error: messageForCode("backend_unreachable"), code: "managed_unconfigured" },
+      { status: 503 }
+    );
   }
 
   // The active persona may reference a lorebook by name or id (ST's
@@ -271,27 +329,65 @@ export async function POST(req: Request) {
           messages: slice,
           connection: settings.connection,
           model: settings.summaryModel || undefined,
+          managed: isManaged,
         });
         await setSummary(userId, chat.id, summary.text, keepFrom);
         chat.summary = summary.text;
         chat.summarisedThrough = keepFrom;
 
         // Record the summariser inference (fire-and-forget, best-effort).
+        // Prefer the provider's own billed cost (OpenRouter) over the estimate.
         const sumModel = settings.summaryModel || settings.connection.model;
-        const sumCost = estimateCost(sumModel, summary.promptTokens, summary.completionTokens);
+        const sumCost =
+          summary.costUsd != null
+            ? { costUsd: summary.costUsd, priceKnown: true }
+            : estimateCost(sumModel, summary.promptTokens, summary.completionTokens);
         void recordUsage({
           userId,
           kind: "summary",
-          provider: settings.connection.source,
+          provider: isManaged ? "openrouter" : settings.connection.source,
           model: sumModel,
           chatId: chat.id,
           characterId,
           promptTokens: summary.promptTokens,
           completionTokens: summary.completionTokens,
-          tokenSource: "estimated",
+          tokenSource: summary.tokenSource,
           costUsd: sumCost.costUsd,
           priceKnown: sumCost.priceKnown,
         });
+        // Managed: debit the wallet for the summary too (not gated — it rides
+        // along with the turn the user already passed the gate for). Provider's
+        // exact cost when present, else the token-table estimate. Idempotent on
+        // the (chat, summarisedThrough) point so a retry can't double-charge.
+        if (isManaged) {
+          const sumMicro =
+            summary.costUsd != null
+              ? quoteFromProviderCostMicro(summary.costUsd, settings.commissionPercent).costMicro
+              : quoteFromTokensMicro(
+                  sumModel,
+                  summary.promptTokens,
+                  summary.completionTokens,
+                  settings.commissionPercent
+                ).costMicro;
+          const sumBaseMicro =
+            summary.costUsd != null
+              ? quoteFromProviderCostMicro(summary.costUsd, 0).costMicro
+              : quoteFromTokensMicro(sumModel, summary.promptTokens, summary.completionTokens, 0)
+                  .costMicro;
+          void debitWallet({
+            userId,
+            amountMicro: sumMicro,
+            source: "summary",
+            refId: `${chat.id}:${keepFrom}`,
+            meta: {
+              kind: "summary",
+              model: sumModel,
+              characterId,
+              baseCostMicro: sumBaseMicro,
+              commissionPercent: settings.commissionPercent,
+            },
+          }).catch((e) => console.warn("[billing] summary debit failed (swallowed):", e));
+        }
       } catch (err) {
         console.warn("Summariser failed; carrying on without summary refresh", err);
       }
@@ -411,6 +507,43 @@ export async function POST(req: Request) {
     });
   }
 
+  const model = settings.connection.model;
+
+  // === Pre-flight reserve gate (managed inference only). ====================
+  // Estimate the turn's MAXIMUM possible cost (prompt tokens at the input rate +
+  // the full completion cap at the output rate, + commission) and hold it
+  // against the wallet. If available credit can't cover the ceiling, BLOCK the
+  // request before any stream starts. Reserving the ceiling guarantees a started
+  // stream can always finish; the unused reserve is released at settle.
+  let reserveId: string | null = null;
+  if (isManaged) {
+    const promptTokens = estimateMessagesTokens(composed.messages, model);
+    const maxCompletion = Math.max(1, settings.connection.maxTokens || 0);
+    const maxQuote = quoteMaxMicro(model, promptTokens, maxCompletion, settings.commissionPercent);
+    // Managed source is always OpenRouter, which reports exact cost at settle, so
+    // an unknown table price is fine — we just reserve a conservative ceiling.
+    const reservation = await reserveForTurn({
+      userId,
+      maxCostMicro: maxQuote.costMicro,
+      priceKnown: maxQuote.priceKnown,
+      model,
+      chatId: chat.id,
+    });
+    if (!reservation.ok) {
+      return NextResponse.json(
+        {
+          error:
+            "You don't have enough credit to run this turn. Add funds to continue.",
+          code: "insufficient_credit",
+          requiredUsd: reservation.requiredMicro / MICRO_PER_USD,
+          availableUsd: Math.max(0, reservation.availableMicro) / MICRO_PER_USD,
+        },
+        { status: 402 }
+      );
+    }
+    reserveId = reservation.reserveId;
+  }
+
   // Stop strings keep the model from rolling on into the user's turn — the
   // usual cause of rambling/repetitive replies. Build them from the resolved
   // names plus any user-configured custom strings (with templating applied).
@@ -424,7 +557,12 @@ export async function POST(req: Request) {
     customStopStrings: customStops,
   });
 
-  const generatePayload = buildGenerateBody(settings.connection, {
+  // Managed turns force the OpenRouter source so the stream carries OpenRouter's
+  // own billed cost (usage:{include:true}) — the wallet's charge basis.
+  const genConnection = isManaged
+    ? { ...settings.connection, source: "openrouter" }
+    : settings.connection;
+  const generatePayload = buildGenerateBody(genConnection, {
     messages: composed.messages,
     stream: true,
     stop,
@@ -432,7 +570,7 @@ export async function POST(req: Request) {
 
   let upstream: Response;
   try {
-    const stc = await stForCurrentUser(userId);
+    const stc = isManaged ? await stForManaged() : await stForCurrentUser(userId);
     upstream = await stc.fetch("/api/backends/chat-completions/generate", {
       method: "POST",
       body: generatePayload,
@@ -441,6 +579,8 @@ export async function POST(req: Request) {
     // The raw error names internal hosts/ports — log it, tell the user the
     // backend is unreachable without describing the plumbing.
     logUpstreamError("chat/generate", null, err);
+    // Never started — release the hold so the credit isn't stranded.
+    if (reserveId) await releaseReserve(userId, reserveId).catch(() => {});
     return NextResponse.json(
       { error: messageForCode("backend_unreachable"), code: "backend_unreachable" },
       { status: 502 }
@@ -454,6 +594,7 @@ export async function POST(req: Request) {
     // "400" — and the raw body (request IDs, endpoints, echoed headers) stays
     // in the server log.
     const friendly = classifyUpstreamError(upstream.status, detail);
+    if (reserveId) await releaseReserve(userId, reserveId).catch(() => {});
     return NextResponse.json(
       { error: friendly.message, code: friendly.code },
       { status: upstream.status === 200 ? 502 : upstream.status }
@@ -469,6 +610,12 @@ export async function POST(req: Request) {
       let buffer = "";
       let finished = false;
       let assembled = "";
+      // Provider's exact token counts (and billed cost, on OpenRouter), if the
+      // source appended a usage chunk. Stays null for sources that don't honour
+      // stream_options.include_usage — we fall back to a tokenizer estimate.
+      let providerUsage:
+        | { promptTokens: number; completionTokens: number; costUsd: number | null }
+        | null = null;
       // True once the client has disconnected. We stop forwarding bytes but
       // keep draining the model stream so the FULL reply is still persisted.
       let clientGone = false;
@@ -517,6 +664,10 @@ export async function POST(req: Request) {
                 finished = true;
                 break;
               }
+              // The usage chunk arrives last with empty choices, so this never
+              // collides with a content delta. Take the latest if repeated.
+              const usage = extractUsage(json);
+              if (usage) providerUsage = usage;
               const delta = extractDeltaText(json);
               if (delta) {
                 assembled += delta;
@@ -596,27 +747,82 @@ export async function POST(req: Request) {
         // Runs on every termination path the finally reaches — including a
         // client disconnect (clientGone), same as the assistant-turn persist.
         if (cleaned) {
-          // Prompt tokens are exact: preloadTokenizer(model) ran before compose,
-          // and composed.messages is the exact array sent to the model (continue
-          // nudge included). Completion counts `cleaned` — the NEW text only —
-          // so continue mode doesn't re-bill the base reply it extends.
-          const model = settings.connection.model;
-          const promptTokens = estimateMessagesTokens(composed.messages, model);
-          const completionTokens = estimateTokens(cleaned, model);
-          const cost = estimateCost(model, promptTokens, completionTokens);
+          // Prefer the provider's exact counts when the source returned a usage
+          // chunk — that's the figure they bill, and the only source that sees
+          // hidden reasoning tokens (o-series / thinking models). Otherwise
+          // estimate: prompt tokens are exact (preloadTokenizer ran before
+          // compose; composed.messages is the array actually sent, continue
+          // nudge included), and completion counts `assembled` — the raw text
+          // the model generated THIS call (not `cleaned`, which strips text the
+          // provider still generated and billed; not the continue base, which
+          // isn't in `assembled`). This keeps the estimate close to the bill.
+          const promptTokens = providerUsage
+            ? providerUsage.promptTokens
+            : estimateMessagesTokens(composed.messages, model);
+          const completionTokens = providerUsage
+            ? providerUsage.completionTokens
+            : estimateTokens(assembled, model);
+          // Prefer the provider's OWN billed cost (OpenRouter usage.cost) — exact
+          // and inclusive of cache discounts / reasoning / tiers. Else estimate
+          // from the price table.
+          const cost =
+            providerUsage?.costUsd != null
+              ? { costUsd: providerUsage.costUsd, priceKnown: true }
+              : estimateCost(model, promptTokens, completionTokens);
           void recordUsage({
             userId,
             kind: "chat",
-            provider: settings.connection.source,
+            provider: isManaged ? "openrouter" : settings.connection.source,
             model,
             chatId: chatIdForPersist,
             characterId,
             promptTokens,
             completionTokens,
-            tokenSource: "estimated",
+            tokenSource: providerUsage ? "provider" : "estimated",
             costUsd: cost.costUsd,
             priceKnown: cost.priceKnown,
           });
+          // Managed: settle the reserve — debit the ACTUAL cost (provider's own
+          // billed figure when present, else the token-table estimate) and
+          // release the unused portion of the hold. Idempotent on reserveId.
+          if (isManaged && reserveId) {
+            // Charged amount (with commission) is what the user pays; base cost
+            // (commission=0) is what loob pays the provider. Record BOTH on the
+            // ledger row so platform margin is computable exactly, even after the
+            // commission rate later changes. margin per turn = actual − base.
+            const actualMicro =
+              providerUsage?.costUsd != null
+                ? quoteFromProviderCostMicro(providerUsage.costUsd, settings.commissionPercent)
+                    .costMicro
+                : quoteFromTokensMicro(
+                    model,
+                    promptTokens,
+                    completionTokens,
+                    settings.commissionPercent
+                  ).costMicro;
+            const baseMicro =
+              providerUsage?.costUsd != null
+                ? quoteFromProviderCostMicro(providerUsage.costUsd, 0).costMicro
+                : quoteFromTokensMicro(model, promptTokens, completionTokens, 0).costMicro;
+            void settleTurn({
+              userId,
+              reserveId,
+              actualCostMicro: actualMicro,
+              meta: {
+                model,
+                chatId: chatIdForPersist,
+                characterId,
+                baseCostMicro: baseMicro,
+                commissionPercent: settings.commissionPercent,
+              },
+            })
+              .then(() => maybeNotifyLowBalance(userId))
+              .catch((e) => console.warn("[billing] settle failed (swallowed):", e));
+          }
+        } else if (isManaged && reserveId) {
+          // No billable output (empty/aborted before any text) — release the
+          // hold so the reserved credit returns to available immediately.
+          void releaseReserve(userId, reserveId).catch(() => {});
         }
       }
     },

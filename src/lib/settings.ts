@@ -15,6 +15,14 @@ export interface ConnectionSettings {
   /** ST `chat_completion_source` id (see lib/providers). */
   source: string;
   model: string;
+  /**
+   * Managed inference: run this connection through loob's OWN server-side
+   * OpenRouter key (the `loob-managed` ST account) and meter the user's prepaid
+   * wallet per token. When false (BYOK), the user's own stored key is used and
+   * the wallet is never touched. Set server-side only — never trusted from the
+   * client request body. See lib/billing/wallet.ts and the chat route gate.
+   */
+  managed?: boolean;
   // Sampling parameters.
   temperature: number;
   maxTokens: number;
@@ -143,6 +151,22 @@ export interface AppSettings {
    * front. The generation budget (connection.maxTokens) is reserved on top.
    */
   maxContextTokens: number;
+  /**
+   * Global commission, in PERCENT, added on top of the provider's cost for
+   * metered (managed) inference. Uniform for all users. 0 = effective price ==
+   * OpenRouter exactly. Admin-only and instance-wide; it is the SINGLE place the
+   * markup lives — every wallet quote reads it through lib/usage-pricing. Change
+   * it here (no deploy) and every model's effective price moves with it.
+   */
+  commissionPercent: number;
+  /**
+   * Turn on MANAGED, metered inference instance-wide: every connection runs on
+   * loob's own OpenRouter key and debits the user's prepaid wallet per token. No
+   * effect unless OPENROUTER_MANAGED_KEY is configured (the toggle can't enable
+   * billing without a key to bill against). Off = BYOK (users' own keys, wallet
+   * untouched). Applied in readEffectiveSettings by setting connection.managed.
+   */
+  managedInferenceEnabled: boolean;
 }
 
 export const DEFAULT_SETTINGS: AppSettings = {
@@ -182,6 +206,8 @@ export const DEFAULT_SETTINGS: AppSettings = {
   // always keeps system + summary + recent turns beats a nominal 32k that gets
   // front-truncated by the provider. Raise it if your model serves more.
   maxContextTokens: Number(process.env.ST_MAX_CONTEXT_TOKENS ?? 8192),
+  commissionPercent: 0,
+  managedInferenceEnabled: false,
 };
 
 /**
@@ -208,6 +234,8 @@ export const ADMIN_SETTING_KEYS = [
   "vectorMemorySource",
   "vectorMemoryModel",
   "maxContextTokens",
+  "commissionPercent",
+  "managedInferenceEnabled",
 ] as const;
 export type AdminSettingKey = (typeof ADMIN_SETTING_KEYS)[number];
 export type AdminSettings = Pick<AppSettings, AdminSettingKey>;
@@ -246,6 +274,12 @@ export async function writeAdminSettings(
     1024,
     Math.floor(next.maxContextTokens || DEFAULT_SETTINGS.maxContextTokens)
   );
+  // Commission is a percentage: clamp to a sane, non-negative range. NaN/blank
+  // falls back to 0 (effective price == provider exactly).
+  next.commissionPercent = Math.min(
+    1000,
+    Math.max(0, Number(next.commissionPercent) || 0)
+  );
   await fs.mkdir(path.dirname(ADMIN_SETTINGS_PATH), { recursive: true });
   const tmp = `${ADMIN_SETTINGS_PATH}.tmp`;
   await fs.writeFile(tmp, JSON.stringify(next, null, 2), "utf-8");
@@ -260,7 +294,15 @@ export async function writeAdminSettings(
  */
 export async function readEffectiveSettings(userId: string): Promise<AppSettings> {
   const [user, admin] = await Promise.all([readSettings(userId), readAdminSettings()]);
-  return { ...user, ...admin };
+  const effective = { ...user, ...admin };
+  // Managed billing is the operator's instance-wide switch, but it's inert
+  // without a server key to bill against — so only flip the connection to
+  // managed when BOTH the admin toggle is on AND OPENROUTER_MANAGED_KEY exists.
+  // Clone the connection so we never mutate a shared default object.
+  if (effective.managedInferenceEnabled && process.env.OPENROUTER_MANAGED_KEY) {
+    effective.connection = { ...effective.connection, managed: true };
+  }
+  return effective;
 }
 
 /**

@@ -73,6 +73,92 @@ export function resetPasswordEmail(to: string, url: string): EmailMessage {
   return { to, subject, html, text };
 }
 
+/** Format a USD amount for display in emails. */
+function usd(amount: number): string {
+  return `$${amount.toFixed(2)}`;
+}
+
+/**
+ * Top-up receipt, sent when a payment settles (webhook). Transactional — no
+ * Discord footer. `amountUsd` is the credited amount; `balanceUsd` is the new
+ * wallet balance; `ref` is a short reference (the Checkout Session id).
+ */
+export function topupReceiptEmail(
+  to: string,
+  amountUsd: number,
+  balanceUsd: number,
+  ref: string
+): EmailMessage {
+  const subject = `Your loob top-up of ${usd(amountUsd)}`;
+
+  const text = [
+    `Thanks! We've added ${usd(amountUsd)} to your loob balance.`,
+    "",
+    `New balance: ${usd(balanceUsd)}`,
+    `Reference: ${ref}`,
+    "",
+    "Credit is used to run inference, metered per token.",
+  ].join("\n");
+
+  const html = `
+  <div style="font-family: -apple-system, Segoe UI, Roboto, Helvetica, Arial, sans-serif; max-width: 480px; margin: 0 auto; padding: 24px; color: #111;">
+    <h1 style="font-size: 20px; margin: 0 0 16px;">Top-up received</h1>
+    <p style="font-size: 14px; line-height: 1.5; margin: 0 0 12px;">
+      Thanks! We've added <strong>${usd(amountUsd)}</strong> to your loob balance.
+    </p>
+    <p style="font-size: 14px; line-height: 1.5; margin: 0 0 20px;">
+      New balance: <strong>${usd(balanceUsd)}</strong>
+    </p>
+    <p style="font-size: 12px; line-height: 1.5; color: #666; margin: 0 0 4px;">
+      Reference: ${ref}
+    </p>
+    <p style="font-size: 12px; line-height: 1.5; color: #666; margin: 0;">
+      Credit is used to run inference, metered per token.
+    </p>
+  </div>`.trim();
+
+  return { to, subject, html, text };
+}
+
+/**
+ * Low-balance notice, sent (debounced) when a debit drops the wallet below the
+ * configured threshold. `balanceUsd` is the current balance; `topupUrl` deep-
+ * links to the funding page.
+ */
+export function lowBalanceNoticeEmail(
+  to: string,
+  balanceUsd: number,
+  topupUrl: string
+): EmailMessage {
+  const subject = "Your loob balance is running low";
+
+  const text = [
+    `Your loob balance is down to ${usd(balanceUsd)}.`,
+    "",
+    "Top up to keep chatting without interruption:",
+    topupUrl,
+  ].join("\n");
+
+  const html = `
+  <div style="font-family: -apple-system, Segoe UI, Roboto, Helvetica, Arial, sans-serif; max-width: 480px; margin: 0 auto; padding: 24px; color: #111;">
+    <h1 style="font-size: 20px; margin: 0 0 16px;">Balance running low</h1>
+    <p style="font-size: 14px; line-height: 1.5; margin: 0 0 20px;">
+      Your loob balance is down to <strong>${usd(balanceUsd)}</strong>. Top up to
+      keep chatting without interruption.
+    </p>
+    <p style="margin: 0 0 24px;">
+      <a href="${topupUrl}" style="display: inline-block; background: #111; color: #fff; text-decoration: none; padding: 10px 18px; border-radius: 8px; font-size: 14px;">
+        Add funds
+      </a>
+    </p>
+    <p style="font-size: 12px; line-height: 1.5; color: #666; word-break: break-all; margin: 0;">
+      ${topupUrl}
+    </p>
+  </div>`.trim();
+
+  return { to, subject, html, text };
+}
+
 /**
  * Email-verification message, mirroring the reset template's plain inline-style
  * approach. Sent on signup (and on a failed unverified login) when

@@ -24,6 +24,7 @@ import { ContextInfoButton } from "@/components/token-count";
 import { ConnectionSwitcher, type SwitcherProfile } from "@/components/connection-switcher";
 import { applyTemplating } from "@/lib/templating";
 import { recordMessageSent } from "@/lib/discord-funnel";
+import { track } from "@/lib/analytics-client";
 import { isConnectionFixable } from "@/lib/upstream-error";
 import { useCoarsePointer } from "@/lib/hooks/use-coarse-pointer";
 import { cn } from "@/lib/utils";
@@ -235,6 +236,9 @@ export function ChatPanel({
         const errBody = await res
           .json()
           .catch(() => ({}) as { error?: string; code?: string });
+        if (errBody.code === "insufficient_credit") {
+          track("balance_exhausted");
+        }
         setError({
           message: errBody.error ?? friendlyHttpError(res.status),
           code: errBody.code,
@@ -674,7 +678,14 @@ export function ChatPanel({
       {error ? (
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1 border-t border-destructive/30 bg-destructive/10 px-4 py-2 text-xs text-destructive">
           <span>{error.message}</span>
-          {isConnectionFixable(error.code) ? (
+          {error.code === "insufficient_credit" ? (
+            <Link
+              href="/settings/billing"
+              className="font-medium underline underline-offset-2 hover:opacity-80"
+            >
+              Add funds →
+            </Link>
+          ) : isConnectionFixable(error.code) ? (
             <Link
               href="/connection"
               className="font-medium underline underline-offset-2 hover:opacity-80"

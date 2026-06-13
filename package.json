@@ -9,6 +9,8 @@
     "lint": "next lint",
     "test:context": "node scripts/context-tests.mjs",
     "test:personas": "node scripts/persona-tests.mjs",
+    "test:billing:pricing": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/billing-pricing-tests.ts",
+    "test:billing": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/billing-pricing-tests.ts && node scripts/billing-tests.mjs",
     "bench:recall": "node scripts/recall-benchmark.mjs"
   },
   "overrides": {
@@ -34,6 +36,7 @@
     "remark-gfm": "^4.0.1",
     "resend": "^6.12.4",
     "sharp": "^0.33.5",
+    "stripe": "^18.5.0",
     "tailwind-merge": "^2.5.4",
     "tailwindcss-animate": "^1.0.7"
   },

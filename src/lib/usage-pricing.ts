@@ -94,3 +94,79 @@ export function estimateCost(
     (Math.max(0, completionTokens) / 1_000_000) * price.output;
   return { costUsd, priceKnown: matched };
 }
+
+// ===========================================================================
+// Wallet money math — the SINGLE home of the commission multiplier.
+//
+// Everything the prepaid wallet debits/reserves flows through the three quote*
+// functions below. They are the ONLY place `(1 + commission)` is ever applied —
+// no caller multiplies commission itself. Callers pass `commissionPercent`
+// (read from admin settings, lib/settings.readAdminSettings) so these stay pure
+// and unit-testable. Money is returned in integer MICRO-USD (µUSD, 1e-6 USD):
+// integer arithmetic keeps the ledger-sum invariant exact (no float drift), and
+// 6 decimals is fine-grained enough for sub-cent per-token costs.
+// ===========================================================================
+
+/** Integer micro-USD per whole USD. $1.00 = 1_000_000 µUSD; $10.00 = 10_000_000. */
+export const MICRO_PER_USD = 1_000_000;
+
+/** Apply the global commission to a base USD figure. The one multiplier. */
+function withCommission(baseUsd: number, commissionPercent: number): number {
+  const pct = Math.max(0, Number(commissionPercent) || 0);
+  return baseUsd * (1 + pct / 100);
+}
+
+/** Round to nearest µUSD, ties away from zero (costs are ≥ 0 → Math.round). */
+function toMicro(usd: number): number {
+  return Math.round(Math.max(0, usd) * MICRO_PER_USD);
+}
+
+/** Round UP to the next µUSD — used for reserve ceilings so we never under-hold. */
+function toMicroCeil(usd: number): number {
+  return Math.ceil(Math.max(0, usd) * MICRO_PER_USD);
+}
+
+/**
+ * Pre-flight reserve estimate (µUSD), rounded UP. The MAXIMUM a turn could cost:
+ * prompt tokens at the input rate + the full completion cap at the output rate,
+ * plus commission. `priceKnown` is false for unknown models (UNKNOWN fallback) —
+ * the gate must refuse rather than guess for sources that won't report cost.
+ */
+export function quoteMaxMicro(
+  model: string,
+  promptTokens: number,
+  maxCompletionTokens: number,
+  commissionPercent: number
+): { costMicro: number; priceKnown: boolean } {
+  const { price, matched } = priceFor(model);
+  const baseUsd =
+    (Math.max(0, promptTokens) / 1_000_000) * price.input +
+    (Math.max(0, maxCompletionTokens) / 1_000_000) * price.output;
+  return { costMicro: toMicroCeil(withCommission(baseUsd, commissionPercent)), priceKnown: matched };
+}
+
+/**
+ * Actual debit (µUSD) from the provider's OWN reported cost (OpenRouter
+ * `usage.cost`) — the charge basis. This is exact by definition (absorbs cache
+ * discounts, reasoning tokens, tiers); we only add commission on top.
+ */
+export function quoteFromProviderCostMicro(
+  providerCostUsd: number,
+  commissionPercent: number
+): { costMicro: number } {
+  return { costMicro: toMicro(withCommission(Math.max(0, providerCostUsd), commissionPercent)) };
+}
+
+/**
+ * Fallback actual debit (µUSD) from token counts × the price table, for the rare
+ * case a managed turn produced no provider-reported cost. Rounds to nearest µUSD.
+ */
+export function quoteFromTokensMicro(
+  model: string,
+  promptTokens: number,
+  completionTokens: number,
+  commissionPercent: number
+): { costMicro: number; priceKnown: boolean } {
+  const { costUsd, priceKnown } = estimateCost(model, promptTokens, completionTokens);
+  return { costMicro: toMicro(withCommission(costUsd, commissionPercent)), priceKnown };
+}

@@ -7,6 +7,7 @@ import { cn } from "@/lib/utils";
 const TABS = [
   { href: "/settings", label: "Prompt" },
   { href: "/settings/account", label: "Account" },
+  { href: "/settings/billing", label: "Billing" },
   { href: "/settings/usage", label: "Usage" },
 ];
 

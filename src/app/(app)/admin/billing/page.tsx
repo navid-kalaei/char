@@ -1,0 +1,49 @@
+import Link from "next/link";
+import { headers } from "next/headers";
+import { auth } from "@/lib/auth/auth";
+import { requireAdmin } from "@/lib/auth/current-user";
+import { Button } from "@/components/ui/button";
+import { AdminTabs } from "../admin-tabs";
+import { AdminBilling } from "./admin-billing";
+import { PlatformOverview } from "./platform-overview";
+
+export const dynamic = "force-dynamic";
+
+// Admin billing: look up any user's wallet balance + ledger and comp/correct
+// credit. The /admin subtree is guarded by requireAdmin in admin/layout.tsx;
+// re-checked here for defence in depth.
+export default async function AdminBillingPage() {
+  await requireAdmin();
+  const result = await auth.api.listUsers({
+    query: { limit: 500, sortBy: "createdAt", sortDirection: "desc" },
+    headers: headers(),
+  });
+  const users = result.users.map((u) => ({
+    id: u.id,
+    email: u.email ?? u.id,
+    name: u.name ?? null,
+  }));
+  return (
+    <main className="container mx-auto max-w-5xl py-10">
+      <div className="mb-6">
+        <Link href="/">
+          <Button variant="ghost" size="sm">
+            ← All characters
+          </Button>
+        </Link>
+      </div>
+      <header className="mb-8 space-y-1">
+        <h1 className="text-3xl font-semibold tracking-tight">Billing</h1>
+        <p className="text-sm text-muted-foreground">
+          Inspect a user&apos;s prepaid wallet and grant or correct credit. Every
+          adjustment is an immutable ledger entry.
+        </p>
+      </header>
+      <AdminTabs />
+      <div className="space-y-6">
+        <PlatformOverview users={users} />
+        <AdminBilling users={users} />
+      </div>
+    </main>
+  );
+}

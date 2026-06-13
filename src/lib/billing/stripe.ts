@@ -1,0 +1,314 @@
+// Stripe funding source for the prepaid wallet. We use the raw `stripe` SDK
+// (NOT @better-auth/stripe — that's subscription-shaped; our model is one-time
+// top-ups). Card entry is on Stripe's hosted Checkout, so loob never touches a
+// raw PAN. The wallet is credited ONLY by the signature-verified webhook on a
+// settled event — never on Checkout creation or client redirect.
+//
+// Money: the wallet is µUSD (1e-6 USD); Stripe is integer cents. 1 cent =
+// 10_000 µUSD. We credit exactly what Stripe charged (amount_total in cents).
+
+import Stripe from "stripe";
+import { randomUUID } from "crypto";
+import { pgPool } from "../auth/db";
+import { ensureBillingTables } from "./db";
+import { credit, adjust, getBalance } from "./wallet";
+import { MICRO_PER_USD } from "../usage-pricing";
+import { sendEmail } from "../email/send";
+import { topupReceiptEmail } from "../email/templates";
+
+export const MICRO_PER_CENT = 10_000;
+/** Minimum top-up: $10.00. Enforced SERVER-SIDE. */
+export const MIN_TOPUP_MICRO = 10 * MICRO_PER_USD;
+const PROVIDER = "stripe";
+
+let stripeSingleton: Stripe | null = null;
+
+export function isStripeConfigured(): boolean {
+  return !!process.env.STRIPE_SECRET_KEY;
+}
+
+export function getStripe(): Stripe {
+  if (!stripeSingleton) {
+    const key = process.env.STRIPE_SECRET_KEY;
+    if (!key) throw new Error("STRIPE_SECRET_KEY is not set");
+    stripeSingleton = new Stripe(key, { apiVersion: "2025-08-27.basil" });
+  }
+  return stripeSingleton;
+}
+
+function appBaseUrl(origin?: string): string {
+  return (
+    origin ||
+    process.env.APP_URL ||
+    process.env.BETTER_AUTH_URL ||
+    "http://localhost:3000"
+  ).replace(/\/$/, "");
+}
+
+/** The verified user's email, for receipts. Read from the Better Auth user table
+ * (the webhook has no session). Returns null if unknown. */
+export async function emailForUser(userId: string): Promise<string | null> {
+  try {
+    const { rows } = await pgPool.query<{ email: string }>(
+      `SELECT email FROM "user" WHERE id = $1`,
+      [userId]
+    );
+    return rows[0]?.email ?? null;
+  } catch {
+    return null;
+  }
+}
+
+// --- customer mapping -------------------------------------------------------
+
+async function storedCustomer(userId: string): Promise<string | null> {
+  const { rows } = await pgPool.query<{ customer_ref: string }>(
+    `SELECT customer_ref FROM payment_customer WHERE user_id = $1 AND provider = $2`,
+    [userId, PROVIDER]
+  );
+  return rows[0]?.customer_ref ?? null;
+}
+
+async function userIdForCustomer(customerRef: string): Promise<string | null> {
+  const { rows } = await pgPool.query<{ user_id: string }>(
+    `SELECT user_id FROM payment_customer WHERE provider = $1 AND customer_ref = $2`,
+    [PROVIDER, customerRef]
+  );
+  return rows[0]?.user_id ?? null;
+}
+
+export async function getOrCreateStripeCustomer(
+  userId: string,
+  email: string | null
+): Promise<string> {
+  await ensureBillingTables();
+  const existing = await storedCustomer(userId);
+  if (existing) return existing;
+  const customer = await getStripe().customers.create({
+    email: email ?? undefined,
+    metadata: { userId },
+  });
+  await pgPool.query(
+    `INSERT INTO payment_customer (user_id, provider, customer_ref)
+     VALUES ($1,$2,$3)
+     ON CONFLICT (user_id, provider) DO NOTHING`,
+    [userId, PROVIDER, customer.id]
+  );
+  // Re-read in case of a concurrent insert race.
+  return (await storedCustomer(userId)) ?? customer.id;
+}
+
+// --- top-up checkout --------------------------------------------------------
+
+/**
+ * Create a hosted Checkout Session for a one-time top-up. The amount is
+ * SERVER-AUTHORITATIVE: validated against the minimum and snapped to whole
+ * cents here; the client never dictates what is charged. metadata.userId is set
+ * from the verified session, so the webhook can trust it.
+ */
+export async function createTopupCheckout(args: {
+  userId: string;
+  email: string | null;
+  amountMicro: number;
+  origin?: string;
+}): Promise<{ url: string }> {
+  await ensureBillingTables();
+  const cents = Math.round(args.amountMicro / MICRO_PER_CENT);
+  const creditMicro = cents * MICRO_PER_CENT;
+  if (!Number.isFinite(cents) || creditMicro < MIN_TOPUP_MICRO) {
+    throw new InvalidAmountError();
+  }
+  const stripe = getStripe();
+  const customer = await getOrCreateStripeCustomer(args.userId, args.email);
+  const base = appBaseUrl(args.origin);
+  const session = await stripe.checkout.sessions.create({
+    mode: "payment",
+    customer,
+    line_items: [
+      {
+        quantity: 1,
+        price_data: {
+          currency: "usd",
+          unit_amount: cents,
+          product_data: { name: "loob credit top-up" },
+        },
+      },
+    ],
+    // metadata.userId is trusted: WE set it from the verified session.
+    metadata: { userId: args.userId, amount_micro: String(creditMicro) },
+    payment_intent_data: { metadata: { userId: args.userId } },
+    success_url: `${base}/settings/billing?topup=success`,
+    cancel_url: `${base}/settings/billing?topup=cancelled`,
+  });
+  await pgPool.query(
+    `INSERT INTO payment_topup (id, user_id, provider, provider_ref, amount_micro, status)
+     VALUES ($1, $2, $3, $4, $5, 'created')
+     ON CONFLICT (provider, provider_ref) DO NOTHING`,
+    [randomUUID(), args.userId, PROVIDER, session.id, creditMicro]
+  );
+  if (!session.url) throw new Error("Stripe did not return a Checkout URL");
+  return { url: session.url };
+}
+
+export class InvalidAmountError extends Error {
+  constructor() {
+    super("invalid_amount");
+    this.name = "InvalidAmountError";
+  }
+}
+
+// --- webhook ----------------------------------------------------------------
+
+/** Verify a webhook payload's signature and parse it. Throws on bad signature. */
+export function verifyStripeEvent(rawBody: string, signature: string): Stripe.Event {
+  const secret = process.env.STRIPE_WEBHOOK_SECRET;
+  if (!secret) throw new Error("STRIPE_WEBHOOK_SECRET is not set");
+  return getStripe().webhooks.constructEvent(rawBody, signature, secret);
+}
+
+/** Record the event for audit (cheap dedup of no-op deliveries). NOT the
+ * idempotency guard — that's the ledger's (source, ref_id) uniqueness keyed on
+ * event.id. Recorded AFTER processing so a mid-failure + Stripe retry still
+ * re-runs the (idempotent) credit rather than being blocked as "already seen". */
+async function recordEventForAudit(event: Stripe.Event): Promise<void> {
+  await pgPool
+    .query(
+      `INSERT INTO webhook_event (provider, event_id, type)
+       VALUES ($1,$2,$3)
+       ON CONFLICT (provider, event_id) DO NOTHING`,
+      [PROVIDER, event.id, event.type]
+    )
+    .catch(() => {});
+}
+
+/**
+ * Process a verified Stripe event idempotently. Credits/claws back the wallet
+ * ONLY here, ONLY on settled states. Safe to call more than once: every wallet
+ * mutation uses event.id as its ledger ref_id, so the (source, ref_id) unique
+ * index applies each event's effect at most once even across retries/replays.
+ */
+export async function handleStripeEvent(
+  event: Stripe.Event
+): Promise<{ handled: boolean; applied: boolean }> {
+  await ensureBillingTables();
+  const result = await dispatchStripeEvent(event);
+  await recordEventForAudit(event);
+  return result;
+}
+
+async function dispatchStripeEvent(
+  event: Stripe.Event
+): Promise<{ handled: boolean; applied: boolean }> {
+  switch (event.type) {
+    case "checkout.session.completed": {
+      const session = event.data.object as Stripe.Checkout.Session;
+      // Credit ONLY settled funds.
+      if (session.payment_status !== "paid") return { handled: true, applied: false };
+      const userId = session.metadata?.userId;
+      if (!userId) return { handled: true, applied: false };
+      // Trust Stripe's charged amount, NOT our stored/metadata value.
+      const cents = session.amount_total ?? 0;
+      const amountMicro = cents * MICRO_PER_CENT;
+      if (amountMicro <= 0) return { handled: true, applied: false };
+      const res = await credit({
+        userId,
+        amountMicro,
+        source: PROVIDER,
+        refId: event.id, // idempotent: one credit per event
+        meta: { sessionId: session.id, kind: "topup" },
+      });
+      await pgPool
+        .query(
+          `UPDATE payment_topup SET status = 'succeeded', updated_at = now()
+             WHERE provider = $1 AND provider_ref = $2`,
+          [PROVIDER, session.id]
+        )
+        .catch(() => {});
+      // Best-effort receipt.
+      if (res.applied) {
+        void sendReceipt(userId, amountMicro, res.balanceMicro, session.id);
+      }
+      return { handled: true, applied: res.applied };
+    }
+
+    case "charge.refunded": {
+      const charge = event.data.object as Stripe.Charge;
+      const customerRef =
+        typeof charge.customer === "string" ? charge.customer : charge.customer?.id;
+      const userId =
+        charge.metadata?.userId ??
+        (customerRef ? await userIdForCustomer(customerRef) : null);
+      if (!userId) return { handled: true, applied: false };
+      const cents = charge.amount_refunded ?? 0;
+      const amountMicro = cents * MICRO_PER_CENT;
+      if (amountMicro <= 0) return { handled: true, applied: false };
+      const res = await adjust({
+        userId,
+        amountMicro: -amountMicro, // clawback (may go negative — surfaced to admin)
+        kind: "refund",
+        source: PROVIDER,
+        refId: event.id,
+        meta: { chargeId: charge.id, kind: "refund" },
+      });
+      return { handled: true, applied: res.applied };
+    }
+
+    case "charge.dispute.created": {
+      const dispute = event.data.object as Stripe.Dispute;
+      const charge = dispute.charge;
+      const chargeId = typeof charge === "string" ? charge : charge?.id;
+      // Resolve the user via the charge's customer.
+      let userId: string | null = null;
+      if (chargeId) {
+        try {
+          const ch = await getStripe().charges.retrieve(chargeId);
+          const customerRef = typeof ch.customer === "string" ? ch.customer : ch.customer?.id;
+          userId =
+            (ch.metadata?.userId as string | undefined) ??
+            (customerRef ? await userIdForCustomer(customerRef) : null);
+        } catch {
+          userId = null;
+        }
+      }
+      if (!userId) return { handled: true, applied: false };
+      const cents = dispute.amount ?? 0;
+      const amountMicro = cents * MICRO_PER_CENT;
+      const res = await adjust({
+        userId,
+        amountMicro: -amountMicro,
+        kind: "chargeback",
+        source: PROVIDER,
+        refId: event.id,
+        meta: { disputeId: dispute.id, kind: "chargeback", needsReview: true },
+      });
+      return { handled: true, applied: res.applied };
+    }
+
+    default:
+      return { handled: false, applied: false };
+  }
+}
+
+async function sendReceipt(
+  userId: string,
+  amountMicro: number,
+  balanceMicro: number,
+  ref: string
+): Promise<void> {
+  try {
+    const email = await emailForUser(userId);
+    if (!email) return;
+    await sendEmail(
+      topupReceiptEmail(
+        email,
+        amountMicro / MICRO_PER_USD,
+        balanceMicro / MICRO_PER_USD,
+        ref
+      )
+    );
+  } catch (err) {
+    console.warn("[billing] receipt email failed (swallowed):", err);
+  }
+}
+
+export { getBalance };
