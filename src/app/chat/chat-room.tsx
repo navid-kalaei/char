@@ -15,6 +15,7 @@ import {
 import { isChatDeleted } from "@/lib/chat-trash";
 import { lorebooksForCharacter } from "@/lib/lorebooks";
 import { readEffectiveSettings } from "@/lib/settings";
+import { getProvider } from "@/lib/providers";
 import { applyTemplating } from "@/lib/templating";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
@@ -197,6 +198,20 @@ export async function ChatRoom({ characterId, requestedChatId }: ChatRoomProps) 
               updatedAt: c.updatedAt,
               isActive: c.id === chat.id,
             }))}
+            // Slim view of saved connections for the chat-header switcher — no
+            // secrets cross to the client, only id/name/source/model.
+            connectionProfiles={settings.connectionProfiles.map((p) => ({
+              id: p.id,
+              name: p.name,
+              source: p.connection.source,
+              model: p.connection.model,
+            }))}
+            activeProfileId={settings.activeProfileId}
+            activeSource={settings.connection.source}
+            activeSourceLabel={
+              getProvider(settings.connection.source)?.label ?? settings.connection.source
+            }
+            activeModel={settings.connection.model}
           />
         }
       />

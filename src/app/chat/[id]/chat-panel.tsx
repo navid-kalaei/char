@@ -21,6 +21,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { DiscordNudge } from "@/components/discord-nudge";
 import { MessageContent } from "@/components/message-content";
 import { ContextInfoButton } from "@/components/token-count";
+import { ConnectionSwitcher, type SwitcherProfile } from "@/components/connection-switcher";
 import { applyTemplating } from "@/lib/templating";
 import { recordMessageSent } from "@/lib/discord-funnel";
 import { isConnectionFixable } from "@/lib/upstream-error";
@@ -99,6 +100,11 @@ interface ChatPanelProps {
   initialMessages: Message[];
   summary: string;
   siblingChats: SiblingChatRef[];
+  connectionProfiles: SwitcherProfile[];
+  activeProfileId: string;
+  activeSource: string;
+  activeSourceLabel: string;
+  activeModel: string;
 }
 
 export function ChatPanel({
@@ -113,6 +119,11 @@ export function ChatPanel({
   initialMessages,
   summary,
   siblingChats,
+  connectionProfiles,
+  activeProfileId,
+  activeSource,
+  activeSourceLabel,
+  activeModel,
 }: ChatPanelProps) {
   const router = useRouter();
   const [messages, setMessages] = useState<Message[]>(() =>
@@ -525,6 +536,13 @@ export function ChatPanel({
           </span>
         </div>
         <div className="ml-auto flex items-center gap-1">
+          <ConnectionSwitcher
+            profiles={connectionProfiles}
+            activeProfileId={activeProfileId}
+            activeSource={activeSource}
+            activeSourceLabel={activeSourceLabel}
+            activeModel={activeModel}
+          />
           <ContextInfoButton
             characterId={characterId}
             chatId={chatId}

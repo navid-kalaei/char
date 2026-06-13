@@ -36,6 +36,18 @@ export interface ConnectionSettings {
   workersAiAccountId: string;
 }
 
+/**
+ * A named, saved snapshot of a connection — a provider+model+sampling bundle the
+ * user can switch to in one tap. The API key is NOT part of the profile; it lives
+ * per-provider in SillyTavern's secrets store, so switching to a profile reuses
+ * whatever key is already saved for that profile's `source`.
+ */
+export interface ConnectionProfile {
+  id: string;
+  name: string;
+  connection: ConnectionSettings;
+}
+
 export const DEFAULT_CONNECTION: ConnectionSettings = {
   source: process.env.ST_COMPLETION_SOURCE ?? "openrouter",
   model: process.env.ST_MODEL ?? "openai/gpt-4o-mini",
@@ -99,6 +111,14 @@ export interface AppSettings {
   customStopStrings: string;
   /** Active LLM connection (provider, model, sampling). */
   connection: ConnectionSettings;
+  /** Saved connections the user can switch between (the chat-header switcher). */
+  connectionProfiles: ConnectionProfile[];
+  /**
+   * Which saved profile `connection` currently mirrors. "" = ad-hoc — the live
+   * connection has been edited (e.g. a one-off model pick) and isn't tied to a
+   * saved profile.
+   */
+  activeProfileId: string;
   // === Semantic memory (vector recall of earlier messages). ==================
   /** Embed older messages and recall the relevant ones each turn (RAG). */
   vectorMemoryEnabled: boolean;
@@ -148,6 +168,8 @@ export const DEFAULT_SETTINGS: AppSettings = {
   namesAsStopStrings: true,
   customStopStrings: "",
   connection: DEFAULT_CONNECTION,
+  connectionProfiles: [],
+  activeProfileId: "",
   vectorMemoryEnabled: true,
   vectorMemorySource: process.env.ST_VECTOR_SOURCE ?? "transformers",
   vectorMemoryModel: "",
@@ -272,9 +294,19 @@ export interface ClientSecretFlags {
 
 /** A copy of settings safe to serialise to the browser — secrets blanked. */
 export function redactSettingsForClient(s: AppSettings): AppSettings {
-  const connection = { ...s.connection };
-  for (const f of SECRET_CONNECTION_FIELDS) connection[f] = "";
-  return { ...s, connection };
+  const blankSecrets = (c: ConnectionSettings): ConnectionSettings => {
+    const out = { ...c };
+    for (const f of SECRET_CONNECTION_FIELDS) out[f] = "";
+    return out;
+  };
+  return {
+    ...s,
+    connection: blankSecrets(s.connection),
+    connectionProfiles: s.connectionProfiles.map((p) => ({
+      ...p,
+      connection: blankSecrets(p.connection),
+    })),
+  };
 }
 
 /** Booleans telling the client which write-only secrets are currently set. */
@@ -292,17 +324,49 @@ async function ensureDir(userId: string) {
   await fs.mkdir(userDataDir(userId), { recursive: true });
 }
 
+/** A human label for a connection when the user hasn't named it: "source · model". */
+export function deriveProfileName(c: ConnectionSettings): string {
+  const model = c.model?.trim() || "default";
+  return c.source ? `${c.source} · ${model}` : model;
+}
+
+/**
+ * Existing users have only `connection` and no `connectionProfiles`. On first
+ * read, seed one profile mirroring their current connection so the chat-header
+ * switcher always has at least the active connection to show — and so nothing
+ * about their saved setup is lost.
+ *
+ * The seed id is a fixed sentinel, NOT a random uuid: seeding happens on every
+ * read until the profiles are persisted, and a fresh id each time would make
+ * the chat page's id disagree with the one /api/connection/active re-derives
+ * (→ "unknown profile"). New profiles the user creates get real uuids.
+ */
+const SEED_PROFILE_ID = "default";
+
+function withSeededProfiles(s: AppSettings): AppSettings {
+  if (s.connectionProfiles.length > 0) return s;
+  const seed: ConnectionProfile = {
+    id: SEED_PROFILE_ID,
+    name: deriveProfileName(s.connection),
+    connection: { ...s.connection },
+  };
+  return { ...s, connectionProfiles: [seed], activeProfileId: seed.id };
+}
+
 export async function readSettings(userId: string): Promise<AppSettings> {
   try {
     const raw = await fs.readFile(settingsPath(userId), "utf-8");
     const parsed = JSON.parse(raw) as Partial<AppSettings>;
-    return {
+    return withSeededProfiles({
       ...DEFAULT_SETTINGS,
       ...parsed,
       connection: { ...DEFAULT_CONNECTION, ...(parsed.connection ?? {}) },
-    };
+      connectionProfiles: parsed.connectionProfiles ?? [],
+      activeProfileId: parsed.activeProfileId ?? "",
+    });
   } catch (err) {
-    if ((err as NodeJS.ErrnoException).code === "ENOENT") return { ...DEFAULT_SETTINGS };
+    if ((err as NodeJS.ErrnoException).code === "ENOENT")
+      return withSeededProfiles({ ...DEFAULT_SETTINGS });
     throw err;
   }
 }
@@ -330,6 +394,22 @@ export async function writeSettings(
   // the URL is removed, drop the stored credential too — the write-only
   // "blank means keep" rule above would otherwise retain it forever.
   if (!next.connection.reverseProxy.trim()) next.connection.proxyPassword = "";
+  // Saved connection profiles carry the same write-only secret. The redacted
+  // client never sees a profile's proxy password, so a blank incoming value
+  // means "keep the stored one" — matched by profile id. New profiles (no id
+  // match) keep whatever they came with (normally blank).
+  if (partial.connectionProfiles) {
+    const prior = new Map(current.connectionProfiles.map((p) => [p.id, p]));
+    next.connectionProfiles = next.connectionProfiles.map((p) => {
+      const conn = { ...p.connection };
+      const incoming = conn.proxyPassword;
+      if (incoming === undefined || incoming === "") {
+        conn.proxyPassword = prior.get(p.id)?.connection.proxyPassword ?? "";
+      }
+      if (!conn.reverseProxy?.trim()) conn.proxyPassword = "";
+      return { ...p, connection: conn };
+    });
+  }
   // Defensive bounds.
   next.connection.temperature = clamp(next.connection.temperature, 0, 2, 0.9);
   next.connection.topP = clamp(next.connection.topP, 0, 1, 1);

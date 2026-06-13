@@ -30,7 +30,8 @@ export default async function ConnectionPage() {
   const userId = await requireUserId();
   const [settings, keyState] = await Promise.all([readSettings(userId), readKeyState(userId)]);
   const flags = secretFlags(settings);
-  const safeConnection = redactSettingsForClient(settings).connection;
+  const safe = redactSettingsForClient(settings);
+  const safeConnection = safe.connection;
 
   return (
     <main className="container mx-auto max-w-3xl py-10">
@@ -50,6 +51,8 @@ export default async function ConnectionPage() {
       </header>
       <ConnectionForm
         initial={safeConnection}
+        profiles={safe.connectionProfiles}
+        activeProfileId={safe.activeProfileId}
         keyState={keyState}
         proxyPasswordSet={flags.proxyPasswordSet}
       />

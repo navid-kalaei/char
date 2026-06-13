@@ -11,6 +11,40 @@ export interface StMessage {
   content: string;
 }
 
+export interface ModelInfo {
+  id: string;
+  name?: string;
+}
+
+/**
+ * Normalise the various shapes an OpenAI-compatible `/models` (or ST `/status`)
+ * response can take into a sorted, de-duped `{id,name?}[]`. Most sources return
+ * `{ data: [...] }`; some (pollinations) return a bare array; a few nest under
+ * `data.data`. Shared by the connection-test route and the model-list endpoint.
+ */
+export function parseModels(data: unknown): ModelInfo[] {
+  if (!data || typeof data !== "object") return [];
+  const obj = data as Record<string, unknown>;
+  const list = Array.isArray(obj.data)
+    ? obj.data
+    : Array.isArray(data)
+      ? (data as unknown[])
+      : Array.isArray((obj.data as Record<string, unknown>)?.data)
+        ? ((obj.data as Record<string, unknown>).data as unknown[])
+        : [];
+  const seen = new Set<string>();
+  const out: ModelInfo[] = [];
+  for (const m of list) {
+    if (m && typeof m === "object" && typeof (m as ModelInfo).id === "string") {
+      const id = (m as ModelInfo).id;
+      if (seen.has(id)) continue;
+      seen.add(id);
+      out.push({ id, name: (m as { name?: string }).name });
+    }
+  }
+  return out.sort((a, b) => a.id.localeCompare(b.id));
+}
+
 /**
  * The fields ST keys off the connection source: reverse proxy, custom endpoint,
  * Azure deployment, Workers AI account. Shared by both generate and status so a

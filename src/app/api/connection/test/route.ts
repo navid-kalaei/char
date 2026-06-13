@@ -3,7 +3,7 @@ import { requireUserIdApi } from "@/lib/auth/current-user";
 import { stForCurrentUser } from "@/lib/auth/st-provision";
 import { getProvider } from "@/lib/providers";
 import { DEFAULT_CONNECTION, readSettings, type ConnectionSettings } from "@/lib/settings";
-import { buildGenerateBody, buildStatusBody } from "@/lib/connection";
+import { buildGenerateBody, buildStatusBody, parseModels } from "@/lib/connection";
 import {
   classifyUpstreamError,
   logUpstreamError,
@@ -19,35 +19,6 @@ interface TestBody extends Partial<ConnectionSettings> {
   /** When present, the key is written to ST before testing. */
   apiKey?: string;
   label?: string;
-}
-
-interface ModelInfo {
-  id: string;
-  name?: string;
-}
-
-function parseModels(data: unknown): ModelInfo[] {
-  if (!data || typeof data !== "object") return [];
-  const obj = data as Record<string, unknown>;
-  // Most sources: { data: [...] }. Some (pollinations) return a bare array.
-  const list = Array.isArray(obj.data)
-    ? obj.data
-    : Array.isArray(data)
-      ? (data as unknown[])
-      : Array.isArray((obj.data as Record<string, unknown>)?.data)
-        ? ((obj.data as Record<string, unknown>).data as unknown[])
-        : [];
-  const seen = new Set<string>();
-  const out: ModelInfo[] = [];
-  for (const m of list) {
-    if (m && typeof m === "object" && typeof (m as ModelInfo).id === "string") {
-      const id = (m as ModelInfo).id;
-      if (seen.has(id)) continue;
-      seen.add(id);
-      out.push({ id, name: (m as { name?: string }).name });
-    }
-  }
-  return out.sort((a, b) => a.id.localeCompare(b.id));
 }
 
 export async function POST(req: Request) {

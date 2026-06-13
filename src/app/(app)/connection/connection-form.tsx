@@ -9,7 +9,8 @@ import { Select } from "@/components/ui/select";
 import { ModelSelect } from "@/components/ui/model-select";
 import { Textarea } from "@/components/ui/textarea";
 import { PROVIDERS, getProvider, type ProviderField } from "@/lib/providers";
-import type { ConnectionSettings } from "@/lib/settings";
+import type { ConnectionProfile, ConnectionSettings } from "@/lib/settings";
+import { cn } from "@/lib/utils";
 
 interface SecretState {
   id: string;
@@ -61,16 +62,28 @@ function base64UrlEncode(buffer: ArrayBuffer): string {
 
 export function ConnectionForm({
   initial,
+  profiles: initialProfiles,
+  activeProfileId: initialActiveProfileId,
   keyState,
   proxyPasswordSet = false,
 }: {
   initial: ConnectionSettings;
+  profiles: ConnectionProfile[];
+  activeProfileId: string;
   keyState: Record<string, SecretState[] | null>;
   /** A proxy password is stored server-side (never sent here). Show "saved". */
   proxyPasswordSet?: boolean;
 }) {
   const router = useRouter();
   const [form, setForm] = useState<ConnectionSettings>(initial);
+  // Saved connections the user switches between (also surfaced in the chat header).
+  const [profiles, setProfiles] = useState<ConnectionProfile[]>(initialProfiles);
+  const [activeId, setActiveId] = useState(initialActiveProfileId);
+  const [switching, setSwitching] = useState<string | null>(null);
+  const [naming, setNaming] = useState(false);
+  const [newName, setNewName] = useState("");
+  const [renamingId, setRenamingId] = useState<string | null>(null);
+  const [renameValue, setRenameValue] = useState("");
   const [apiKey, setApiKey] = useState("");
   const [showKey, setShowKey] = useState(false);
   const [models, setModels] = useState<ModelInfo[]>([]);
@@ -221,7 +234,7 @@ export function ConnectionForm({
     }
   }
 
-  async function save() {
+  async function save(opts?: { asNewProfileName?: string }) {
     setSaving(true);
     setTest((t) => (t.kind === "error" ? { kind: "idle" } : t));
     // Will this connection have usable credentials once saved? Captured up
@@ -251,14 +264,41 @@ export function ConnectionForm({
         }));
         setApiKey("");
       }
+      // Keep the saved-connections list in lockstep: creating a new profile, or
+      // syncing the active profile's snapshot to the just-edited form.
+      let nextProfiles = profiles;
+      let nextActiveId = activeId;
+      if (opts?.asNewProfileName !== undefined) {
+        const profile: ConnectionProfile = {
+          id: crypto.randomUUID(),
+          name: opts.asNewProfileName.trim() || profileLabel(form),
+          connection: form,
+        };
+        nextProfiles = [...profiles, profile];
+        nextActiveId = profile.id;
+      } else if (activeId) {
+        nextProfiles = profiles.map((p) =>
+          p.id === activeId ? { ...p, connection: form } : p
+        );
+      }
       const res = await fetch("/api/settings", {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ connection: form }),
+        body: JSON.stringify({
+          connection: form,
+          connectionProfiles: nextProfiles,
+          activeProfileId: nextActiveId,
+        }),
       });
       if (!res.ok) {
         const d = (await res.json().catch(() => ({}))) as { error?: string };
         throw new Error(d.error ?? `Save failed (${res.status})`);
+      }
+      setProfiles(nextProfiles);
+      setActiveId(nextActiveId);
+      if (opts?.asNewProfileName !== undefined) {
+        setNaming(false);
+        setNewName("");
       }
       setSaved(hasKey || keyless ? "live" : "no-key");
       router.refresh();
@@ -272,6 +312,81 @@ export function ConnectionForm({
       setTest({ kind: "error", message });
     } finally {
       setSaving(false);
+    }
+  }
+
+  // Switch the live connection to a saved profile and load it into the form for
+  // editing. Mirrors the chat-header switcher — clicking a profile here makes it
+  // active immediately (server-side), no separate Save needed to switch.
+  async function switchToProfile(p: ConnectionProfile) {
+    setSwitching(p.id);
+    try {
+      const res = await fetch("/api/connection/active", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ profileId: p.id }),
+      });
+      if (!res.ok) throw new Error();
+      setForm(p.connection);
+      setActiveId(p.id);
+      setApiKey("");
+      setModels([]);
+      setTest({ kind: "idle" });
+      setSaved(null);
+    } catch {
+      setTest({ kind: "error", message: "Couldn't switch connection. Try again in a moment." });
+    } finally {
+      setSwitching(null);
+    }
+  }
+
+  // Persist a profile-list change (rename/delete) without touching the live
+  // connection — unless the active profile was removed (then switch to a fallback).
+  async function putProfiles(nextProfiles: ConnectionProfile[], nextActiveId: string, connection?: ConnectionSettings) {
+    const res = await fetch("/api/settings", {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        connectionProfiles: nextProfiles,
+        activeProfileId: nextActiveId,
+        ...(connection ? { connection } : {}),
+      }),
+    });
+    if (!res.ok) {
+      const d = (await res.json().catch(() => ({}))) as { error?: string };
+      throw new Error(d.error ?? `Save failed (${res.status})`);
+    }
+    setProfiles(nextProfiles);
+    setActiveId(nextActiveId);
+  }
+
+  async function renameProfile(id: string, name: string) {
+    const next = profiles.map((p) => (p.id === id ? { ...p, name: name.trim() || p.name } : p));
+    try {
+      await putProfiles(next, activeId);
+      setRenamingId(null);
+    } catch {
+      setTest({ kind: "error", message: "Couldn't rename the connection. Try again." });
+    }
+  }
+
+  async function deleteProfile(id: string) {
+    const next = profiles.filter((p) => p.id !== id);
+    // Deleting the active connection: fall back to the first remaining one and
+    // make it live so the chat is never left pointing at a deleted profile.
+    const fallback = id === activeId ? next[0] ?? null : null;
+    const nextActiveId = id === activeId ? fallback?.id ?? "" : activeId;
+    try {
+      await putProfiles(next, nextActiveId, fallback?.connection);
+      if (fallback) {
+        setForm(fallback.connection);
+        setApiKey("");
+        setModels([]);
+        setTest({ kind: "idle" });
+      }
+      router.refresh();
+    } catch {
+      setTest({ kind: "error", message: "Couldn't delete the connection. Try again." });
     }
   }
 
@@ -373,6 +488,129 @@ export function ConnectionForm({
 
   return (
     <div className="space-y-6">
+      {/* Saved connections */}
+      <section className="space-y-4 rounded-xl border bg-card p-6">
+        <header className="space-y-1">
+          <h2 className="text-lg font-semibold">Saved connections</h2>
+          <p className="text-sm text-muted-foreground">
+            Save a provider + model as a named connection, then switch between them in one
+            tap — here or from the model picker in the chat header.
+          </p>
+        </header>
+        <div className="space-y-2">
+          {profiles.map((p) => {
+            const active = p.id === activeId;
+            const prov = getProvider(p.connection.source);
+            if (renamingId === p.id) {
+              return (
+                <form
+                  key={p.id}
+                  className="flex items-center gap-2 rounded-md border px-3 py-2"
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    renameProfile(p.id, renameValue);
+                  }}
+                >
+                  <Input
+                    value={renameValue}
+                    autoFocus
+                    onChange={(e) => setRenameValue(e.target.value)}
+                  />
+                  <Button type="submit" size="sm">
+                    Save
+                  </Button>
+                  <Button type="button" variant="ghost" size="sm" onClick={() => setRenamingId(null)}>
+                    Cancel
+                  </Button>
+                </form>
+              );
+            }
+            return (
+              <div
+                key={p.id}
+                className={cn(
+                  "flex items-center gap-2 rounded-md border px-3 py-2",
+                  active && "border-primary/50 bg-primary/5"
+                )}
+              >
+                <button
+                  type="button"
+                  onClick={() => switchToProfile(p)}
+                  disabled={switching === p.id || active}
+                  className="flex min-w-0 flex-1 items-center gap-2 text-left disabled:cursor-default"
+                >
+                  <span className="truncate text-sm font-medium">{p.name}</span>
+                  <span className="truncate text-xs text-muted-foreground">
+                    {prov?.label ?? p.connection.source} · {p.connection.model}
+                  </span>
+                  {active ? (
+                    <span className="shrink-0 rounded-full border border-primary/40 bg-primary/10 px-2 py-0.5 text-[11px] text-primary">
+                      Active
+                    </span>
+                  ) : switching === p.id ? (
+                    <span className="shrink-0 text-[11px] text-muted-foreground">Switching…</span>
+                  ) : null}
+                </button>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => {
+                    setRenamingId(p.id);
+                    setRenameValue(p.name);
+                  }}
+                >
+                  Rename
+                </Button>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => deleteProfile(p.id)}
+                  disabled={profiles.length === 1}
+                >
+                  Delete
+                </Button>
+              </div>
+            );
+          })}
+        </div>
+        {naming ? (
+          <form
+            className="flex items-center gap-2"
+            onSubmit={(e) => {
+              e.preventDefault();
+              save({ asNewProfileName: newName });
+            }}
+          >
+            <Input
+              value={newName}
+              autoFocus
+              placeholder={profileLabel(form)}
+              onChange={(e) => setNewName(e.target.value)}
+            />
+            <Button type="submit" size="sm" disabled={saving || !form.model.trim()}>
+              {saving ? "Saving…" : "Save as new"}
+            </Button>
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              onClick={() => {
+                setNaming(false);
+                setNewName("");
+              }}
+            >
+              Cancel
+            </Button>
+          </form>
+        ) : (
+          <Button type="button" variant="outline" size="sm" onClick={() => setNaming(true)}>
+            + Save current as a new connection
+          </Button>
+        )}
+      </section>
+
       {/* Provider */}
       <section className="space-y-4 rounded-xl border bg-card p-6">
         <header className="space-y-1">
@@ -584,7 +822,7 @@ export function ConnectionForm({
             above.
           </span>
         ) : null}
-        <Button onClick={save} disabled={saving || !form.model.trim()}>
+        <Button onClick={() => save()} disabled={saving || !form.model.trim()}>
           {saving ? "Saving…" : "Save connection"}
         </Button>
       </div>
@@ -684,6 +922,12 @@ function NumberField({
       {hint ? <p className="mt-1 text-xs text-muted-foreground">{hint}</p> : null}
     </Field>
   );
+}
+
+/** Default label for an unnamed connection: "source · model". */
+function profileLabel(c: ConnectionSettings): string {
+  const model = c.model?.trim() || "default";
+  return c.source ? `${c.source} · ${model}` : model;
 }
 
 function maskKey(value: string): string {
