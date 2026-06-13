@@ -69,6 +69,38 @@ Strongly recommended for a public instance: Turnstile keys (bot protection),
 > `RESEND_API_KEY` and an `EMAIL_FROM` on a domain you've **verified in Resend**.
 > Leave `RESEND_API_KEY` blank to disable email (admins can still reset at /admin).
 
+> ⚠️ **Build-time vs runtime — this determines how you apply a change.**
+> Every `NEXT_PUBLIC_*` variable is **inlined into the client bundle at image
+> build time**, so changing one requires a **rebuild** (`up -d --build`), not
+> just a restart. All other (non-`NEXT_PUBLIC_`) variables are read at **runtime**
+> — changing them only needs `up -d`. The compose file already wires each
+> `NEXT_PUBLIC_*` var through as a build arg, so it's enough to set them in
+> `.env.production`; just remember the rebuild. Setting a `NEXT_PUBLIC_*` value in
+> `.env.production` and running a plain `up -d` (no `--build`) is the #1 reason a
+> feature "doesn't show up."
+
+### Optional features
+
+Each block below is independent and **off when its vars are blank** — the app
+runs fine without any of them. Set what you want, then build (step 3). External
+accounts (Discord, Stripe) are created in their own dashboards; the redirect/
+webhook URLs use your real domain in place of `loob.chat`.
+
+| Feature | Vars (in `.env.production`) | Kind | External setup |
+| --- | --- | --- | --- |
+| **Discord login** ("Continue with Discord") | `DISCORD_CLIENT_ID`, `DISCORD_CLIENT_SECRET` (runtime) **+** `NEXT_PUBLIC_DISCORD_AUTH_ENABLED=1` (build) | both | [discord.com/developers](https://discord.com/developers/applications) → your app → OAuth2. Add redirect URI **exactly** `https://loob.chat/api/auth/callback/discord`. Both server vars **and** the build flag must be set or the button won't render. |
+| **Discord community funnel** (Join buttons everywhere) | `NEXT_PUBLIC_DISCORD_INVITE_URL` (build) | build | Discord → server → **Invite People → Edit invite link → Expire: Never, Max uses: No limit → Copy**. Confirm it's live (not expired): `curl -s https://discord.com/api/v10/invites/<code>` returns the guild, not `Unknown Invite`. Blank = all Discord community surfaces self-hide. |
+| **Discord live online count** | `DISCORD_GUILD_ID` (runtime) | runtime | Discord → **Server Settings → Widget → Enable Server Widget**. Guild id is the first number in a `discord.com/channels/<guild>/<channel>` URL. Strip hides itself under 20 online. |
+| **Payments / wallet top-ups** | `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET` (runtime) | runtime | [dashboard.stripe.com](https://dashboard.stripe.com) → API keys (`sk_live_…`). Add a webhook → endpoint `https://loob.chat/api/billing/webhook/stripe`, copy its signing secret (`whsec_…`). See `docs/FEATURE-PAYMENTS-BILLING.md`. |
+| **Metered managed inference** | `OPENROUTER_MANAGED_KEY` (runtime) | runtime | An [OpenRouter](https://openrouter.ai/keys) key loob uses to run turns and debit wallets. **Also** flip "Metered billing" ON in `/admin` — key and toggle are each inert alone. |
+| **Secondary social links** | `NEXT_PUBLIC_SOCIAL_X_URL`, `…_REDDIT_URL`, `…_GITHUB_URL` (build) | build | None — just URLs. Shown in footer + Settings → Community; blank hides each. |
+| **Product analytics** | `NEXT_PUBLIC_POSTHOG_KEY`, `NEXT_PUBLIC_POSTHOG_HOST` (build) | build | [posthog.com](https://posthog.com) → Project API Key. Blank = analytics never load. |
+
+> LLM model defaults (`ST_MODEL`, `ST_COMPLETION_SOURCE`, temperature, context
+> budget, etc.) are **not** set here — they have code defaults and are managed in
+> `/admin` settings (persisted in the `loob-data` volume). End users connect
+> their own provider key (BYOK) in the app; nothing to set server-side for that.
+
 ## 3. Build & start
 
 ```bash

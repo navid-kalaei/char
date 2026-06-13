@@ -62,6 +62,17 @@ services:
         NEXT_PUBLIC_POSTHOG_HOST: ${NEXT_PUBLIC_POSTHOG_HOST:-https://us.i.posthog.com}
         # Turnstile site key — public, baked into the client bundle at build time.
         NEXT_PUBLIC_TURNSTILE_SITE_KEY: ${NEXT_PUBLIC_TURNSTILE_SITE_KEY:-}
+        # Discord community funnel + login button — build-time (inlined into the
+        # client). The invite URL gates every Discord surface; AUTH_ENABLED=1
+        # shows the "Continue with Discord" button (pair with the server-side
+        # DISCORD_CLIENT_ID/SECRET in environment: below).
+        NEXT_PUBLIC_DISCORD_INVITE_URL: ${NEXT_PUBLIC_DISCORD_INVITE_URL:-}
+        NEXT_PUBLIC_DISCORD_AUTH_ENABLED: ${NEXT_PUBLIC_DISCORD_AUTH_ENABLED:-}
+        NEXT_PUBLIC_DISCORD_CLICK_COOLDOWN_DAYS: ${NEXT_PUBLIC_DISCORD_CLICK_COOLDOWN_DAYS:-}
+        # Optional secondary social links (footer + Settings → Community).
+        NEXT_PUBLIC_SOCIAL_X_URL: ${NEXT_PUBLIC_SOCIAL_X_URL:-}
+        NEXT_PUBLIC_SOCIAL_REDDIT_URL: ${NEXT_PUBLIC_SOCIAL_REDDIT_URL:-}
+        NEXT_PUBLIC_SOCIAL_GITHUB_URL: ${NEXT_PUBLIC_SOCIAL_GITHUB_URL:-}
     container_name: loob-app
     restart: unless-stopped
     depends_on:
@@ -91,6 +102,24 @@ services:
       TURNSTILE_SECRET_KEY: ${TURNSTILE_SECRET_KEY:-}
       # Loob user id whose ST library backs the public Discover page.
       PUBLIC_LIBRARY_USER_ID: ${PUBLIC_LIBRARY_USER_ID:-}
+      # Discord OAuth (server side of "Continue with Discord"). Set both to turn
+      # the login provider on; pair with NEXT_PUBLIC_DISCORD_AUTH_ENABLED=1 build
+      # arg above. Blank = email/password only.
+      DISCORD_CLIENT_ID: ${DISCORD_CLIENT_ID:-}
+      DISCORD_CLIENT_SECRET: ${DISCORD_CLIENT_SECRET:-}
+      # Discord server (guild) id — powers the live "X online" count on Discover
+      # (needs the server Widget enabled; hides itself below 20 online). Runtime.
+      DISCORD_GUILD_ID: ${DISCORD_GUILD_ID:-}
+      # Payments & metered billing. STRIPE_* fund prepaid wallet top-ups (blank
+      # hides top-ups); the webhook secret is the source of truth for credit.
+      # OPENROUTER_MANAGED_KEY enables metered managed inference (also requires
+      # flipping "Metered billing" ON in /admin). All blank = BYOK-only, no wallet.
+      STRIPE_SECRET_KEY: ${STRIPE_SECRET_KEY:-}
+      STRIPE_WEBHOOK_SECRET: ${STRIPE_WEBHOOK_SECRET:-}
+      OPENROUTER_MANAGED_KEY: ${OPENROUTER_MANAGED_KEY:-}
+      # Base URL for Stripe Checkout return links. Falls back to BETTER_AUTH_URL
+      # when blank, so usually leave unset in prod.
+      APP_URL: ${APP_URL:-}
     volumes:
       # Mount the whole data dir, not just data/users: instance-wide admin
       # settings live at data/admin-settings.json and must survive rebuilds.
