@@ -1,6 +1,7 @@
 "use client";
 
 import { track } from "@/lib/analytics-client";
+import { recordDiscordClick } from "@/lib/discord-funnel";
 
 export type SocialPlatform = "discord" | "x" | "reddit" | "github";
 
@@ -43,7 +44,10 @@ export function SocialIconLink({
       rel="noopener noreferrer"
       aria-label={label}
       className={className}
-      onClick={() => track("social_link_clicked", { platform, location })}
+      onClick={() => {
+        if (platform === "discord") recordDiscordClick();
+        track("social_link_clicked", { platform, location });
+      }}
     >
       {children}
     </a>

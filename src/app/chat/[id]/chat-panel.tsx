@@ -22,6 +22,7 @@ import { DiscordNudge } from "@/components/discord-nudge";
 import { MessageContent } from "@/components/message-content";
 import { ContextInfoButton } from "@/components/token-count";
 import { applyTemplating } from "@/lib/templating";
+import { recordMessageSent } from "@/lib/discord-funnel";
 import { isConnectionFixable } from "@/lib/upstream-error";
 import { useCoarsePointer } from "@/lib/hooks/use-coarse-pointer";
 import { cn } from "@/lib/utils";
@@ -329,6 +330,8 @@ export function ChatPanel({
       { role: "user", content: text },
       { role: "character", content: "" },
     ]);
+    // Engagement signal for the Discord re-ask funnel; read back on calm pages.
+    recordMessageSent();
     setDraft("");
     // Keep focus so the next message can be fired without reaching for the mouse.
     inputRef.current?.focus();

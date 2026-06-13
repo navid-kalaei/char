@@ -2,14 +2,19 @@
 
 import * as React from "react";
 import { createPortal } from "react-dom";
+import { usePathname } from "next/navigation";
 import { DiscordIcon } from "@/components/brand-icons";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { track } from "@/lib/analytics-client";
+import {
+  evaluateModal,
+  markShown,
+  recordDiscordClick,
+} from "@/lib/discord-funnel";
 import { cn } from "@/lib/utils";
 
 // NEXT_PUBLIC_ vars are inlined at build time — static property access only.
 const INVITE_URL = process.env.NEXT_PUBLIC_DISCORD_INVITE_URL;
-const SEEN_KEY = "loob:discord-modal:v1";
 
 const VALUE_PROPS = [
   "Early access and sneak peeks before they ship",
@@ -18,27 +23,32 @@ const VALUE_PROPS = [
 ];
 
 /**
- * One-time Discord invite ask for signed-in users (docs/SOCIAL_GROWTH_DISCORD.md
- * §2.4). Self-gating: mount it unconditionally in the authenticated shell and
- * it decides client-side — after first paint — whether to show. The "seen"
- * flag is written at show time, so a reload mid-modal never re-pops it and
- * every dismissal path is permanent for free. Renders nothing when the invite
- * URL is unconfigured. Mirrors the ConfirmDialog interaction model.
+ * Discord invite ask for signed-in users (docs/SOCIAL_GROWTH_DISCORD.md §2.4).
+ * Self-gating: mount it unconditionally in the authenticated (app) shell and it
+ * decides client-side — after first paint — whether to show. All gating lives
+ * in `@/lib/discord-funnel`: a first-visit ask, then gentle re-asks once the
+ * user has chatted enough and a long cooldown has passed, paused whenever they
+ * click any Discord link. The "shown" flag is written at show time, so a reload
+ * mid-modal never re-pops it. Because this lives in the (app) layout (not the
+ * /chat layout), re-asks only land when the user is done chatting. Renders
+ * nothing when the invite URL is unconfigured. Mirrors ConfirmDialog.
  */
 export function DiscordInviteModal() {
   const [open, setOpen] = React.useState(false);
+  const pathname = usePathname();
 
   React.useEffect(() => {
-    if (!INVITE_URL) return;
-    try {
-      if (localStorage.getItem(SEEN_KEY)) return;
-      localStorage.setItem(SEEN_KEY, new Date().toISOString());
-    } catch {
-      return; // storage denied (private browsing etc.) — never show
-    }
+    if (!INVITE_URL || open) return;
+    // Belt-and-suspenders: never interrupt an active chat (this layout doesn't
+    // mount there anyway). Re-evaluating on pathname change lets a re-ask fire
+    // when the user lands on a calm page, not only on a hard mount.
+    if (pathname?.startsWith("/chat")) return;
+    const { show, trigger } = evaluateModal();
+    if (!show) return;
+    markShown();
     setOpen(true);
-    track("discord_modal_shown", { trigger: "first_visit" });
-  }, []);
+    track("discord_modal_shown", { trigger });
+  }, [pathname, open]);
 
   const dismiss = React.useCallback(
     (method: "button" | "backdrop" | "escape") => {
@@ -102,6 +112,7 @@ export function DiscordInviteModal() {
             target="_blank"
             rel="noopener noreferrer"
             onClick={() => {
+              recordDiscordClick();
               track("discord_modal_joined", { source: "modal" });
               setOpen(false);
             }}

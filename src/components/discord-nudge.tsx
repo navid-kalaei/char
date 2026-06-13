@@ -3,6 +3,7 @@
 import * as React from "react";
 import { DiscordIcon } from "@/components/brand-icons";
 import { track } from "@/lib/analytics-client";
+import { recordDiscordClick } from "@/lib/discord-funnel";
 import { cn } from "@/lib/utils";
 
 // NEXT_PUBLIC_ vars are inlined at build time — static property access only.
@@ -46,7 +47,10 @@ export function DiscordNudge({
 
   if (!INVITE_URL) return null;
 
-  const joined = () => track("discord_nudge_joined", { context });
+  const joined = () => {
+    recordDiscordClick();
+    track("discord_nudge_joined", { context });
+  };
 
   if (variant === "link") {
     return (

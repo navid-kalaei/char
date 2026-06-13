@@ -2,6 +2,7 @@
 
 import * as React from "react";
 import { track } from "@/lib/analytics-client";
+import { recordDiscordClick } from "@/lib/discord-funnel";
 
 // NEXT_PUBLIC_ vars are inlined at build time — static property access only.
 const INVITE_URL = process.env.NEXT_PUBLIC_DISCORD_INVITE_URL;
@@ -53,7 +54,10 @@ export function DiscordShowcase({ onlineCount }: { onlineCount: number | null })
         href={INVITE_URL}
         target="_blank"
         rel="noopener noreferrer"
-        onClick={() => track("discord_showcase_joined", { placement: "discover" })}
+        onClick={() => {
+          recordDiscordClick();
+          track("discord_showcase_joined", { placement: "discover" });
+        }}
         className="font-medium text-[#5865F2] underline-offset-2 hover:underline"
       >
         Join →
@@ -79,7 +83,10 @@ export function DiscordStartAttribution() {
         href={INVITE_URL}
         target="_blank"
         rel="noopener noreferrer"
-        onClick={() => track("discord_showcase_joined", { placement: "start" })}
+        onClick={() => {
+          recordDiscordClick();
+          track("discord_showcase_joined", { placement: "start" });
+        }}
         className="font-medium text-[#5865F2] underline-offset-2 hover:underline"
       >
         Join the Discord
