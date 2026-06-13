@@ -16,9 +16,11 @@ import {
 import {
   AuthShell,
   ButtonSpinner,
+  DiscordIcon,
   ErrorBanner,
   IconField,
   MutedLink,
+  OrDivider,
   PasswordField,
 } from "@/components/auth/auth-ui";
 import { Turnstile, captchaEnabled } from "@/components/auth/turnstile";
@@ -27,10 +29,16 @@ import { Turnstile, captchaEnabled } from "@/components/auth/turnstile";
 // so the form can show the "confirm your email" flow. Both default off.
 const requireVerify = process.env.NEXT_PUBLIC_REQUIRE_EMAIL_VERIFICATION === "1";
 
+// Mirror of the server's "Discord OAuth is configured" state. When off the
+// button never renders, so an email-only instance is visually unchanged. Set
+// NEXT_PUBLIC_DISCORD_AUTH_ENABLED=1 alongside the server DISCORD_CLIENT_ID/SECRET.
+const discordAuthEnabled = process.env.NEXT_PUBLIC_DISCORD_AUTH_ENABLED === "1";
+
 export function AuthForm({
   mode,
   next = "/",
   footer,
+  socialError = false,
 }: {
   mode: "login" | "signup";
   /** Where to land after a successful sign-in (sanitized, same-origin path). */
@@ -38,6 +46,9 @@ export function AuthForm({
   /** Rendered under the card, inside the centered column (e.g. the community
    *  attribution for /start share-link traffic). */
   footer?: React.ReactNode;
+  /** True when the page was reached via the Discord OAuth error redirect
+   *  (`?error=discord`), so we can greet the user with a recoverable message. */
+  socialError?: boolean;
 }) {
   const router = useRouter();
   const isSignup = mode === "signup";
@@ -47,8 +58,15 @@ export function AuthForm({
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(
+    socialError
+      ? "Discord sign-in didn't complete. Try again, or use your email below."
+      : null
+  );
   const [busy, setBusy] = useState(false);
+  // Separate from `busy` so the email form stays interactive while the Discord
+  // redirect is being kicked off (and vice-versa).
+  const [discordBusy, setDiscordBusy] = useState(false);
   // Set once a verification email has gone out (after signup, or after an
   // unverified login attempt) so we can show the "check your inbox" panel.
   const [needsVerify, setNeedsVerify] = useState(false);
@@ -61,6 +79,38 @@ export function AuthForm({
   function resetCaptcha() {
     setCaptchaToken(null);
     setCaptchaKey((k) => k + 1);
+  }
+
+  // Kick off the Discord OAuth round-trip. signIn.social full-page-redirects to
+  // Discord, so on success this never returns here — control resumes at `next`.
+  // No captcha needed: the social endpoints aren't the ones the captcha guards.
+  async function onDiscord() {
+    setError(null);
+    setDiscordBusy(true);
+    try {
+      // Build a same-page error return that preserves `next`, so a cancelled or
+      // failed Discord flow drops the user back here with a friendly message.
+      const errParams = new URLSearchParams();
+      if (next && next !== "/") errParams.set("next", next);
+      errParams.set("error", "discord");
+      const here = isSignup ? "/signup" : "/login";
+
+      const res = await signIn.social({
+        provider: "discord",
+        callbackURL: next,
+        errorCallbackURL: `${here}?${errParams.toString()}`,
+        // New Discord users land here too; keep them on the requested page.
+        newUserCallbackURL: next,
+      });
+      if (res?.error) {
+        setError(res.error.message ?? "Couldn't start Discord sign-in. Try again.");
+        setDiscordBusy(false);
+      }
+      // Success path navigates away — leave the spinner up.
+    } catch {
+      setError("Could not reach Discord. Check your connection and try again.");
+      setDiscordBusy(false);
+    }
   }
 
   async function resendVerification() {
@@ -185,6 +235,31 @@ export function AuthForm({
             </div>
           ) : (
             <>
+              {discordAuthEnabled && (
+                <div className="mb-1">
+                  <Button
+                    type="button"
+                    onClick={onDiscord}
+                    disabled={discordBusy || busy}
+                    className="w-full gap-2.5 bg-[#5865F2] text-white shadow-sm shadow-[#5865F2]/30 transition-colors hover:bg-[#4752c4] focus-visible:ring-[#5865F2]"
+                  >
+                    {discordBusy ? (
+                      <ButtonSpinner label="Connecting to Discord…" />
+                    ) : (
+                      <>
+                        <DiscordIcon className="h-[1.15rem] w-[1.15rem]" />
+                        {isSignup ? "Sign up with Discord" : "Continue with Discord"}
+                      </>
+                    )}
+                  </Button>
+                  <p className="mt-2 text-center text-xs text-muted-foreground">
+                    {isSignup
+                      ? "Instant account — no password to set up."
+                      : "One tap, no password to remember."}
+                  </p>
+                  <OrDivider>or {isSignup ? "sign up" : "continue"} with email</OrDivider>
+                </div>
+              )}
               <form onSubmit={onSubmit} className="space-y-4">
                 {isSignup && (
                   <IconField

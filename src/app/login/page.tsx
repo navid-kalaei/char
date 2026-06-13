@@ -9,7 +9,7 @@ export const dynamic = "force-dynamic";
 export default async function LoginPage({
   searchParams,
 }: {
-  searchParams: { next?: string | string[] };
+  searchParams: { next?: string | string[]; error?: string | string[] };
 }) {
   const next = safeNextPath(searchParams.next);
   if (await getUserId()) redirect(next);
@@ -17,6 +17,7 @@ export default async function LoginPage({
     <AuthForm
       mode="login"
       next={next}
+      socialError={searchParams.error === "discord"}
       // /start/[id] is redirect-only, so share-link visitors land here — give
       // the community artifact they followed its attribution (spec §2.3).
       footer={next.startsWith("/start/") ? <DiscordStartAttribution /> : undefined}

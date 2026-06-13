@@ -9,7 +9,7 @@ export const dynamic = "force-dynamic";
 export default async function SignupPage({
   searchParams,
 }: {
-  searchParams: { next?: string | string[] };
+  searchParams: { next?: string | string[]; error?: string | string[] };
 }) {
   const next = safeNextPath(searchParams.next);
   if (await getUserId()) redirect(next);
@@ -17,6 +17,7 @@ export default async function SignupPage({
     <AuthForm
       mode="signup"
       next={next}
+      socialError={searchParams.error === "discord"}
       footer={next.startsWith("/start/") ? <DiscordStartAttribution /> : undefined}
     />
   );

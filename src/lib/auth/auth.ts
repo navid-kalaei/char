@@ -35,6 +35,17 @@ const requireEmailVerification = process.env.REQUIRE_EMAIL_VERIFICATION === "1";
 // the abused endpoints: /sign-up/email, /sign-in/email, /request-password-reset.
 const turnstileSecret = process.env.TURNSTILE_SECRET_KEY?.trim();
 
+// Discord social login. Only wired when BOTH the OAuth client id and secret are
+// present, so an instance without a Discord app behaves exactly as before (the
+// browser hides the button via the NEXT_PUBLIC mirror). Create the app at
+// https://discord.com/developers, add the redirect URI
+// `${BETTER_AUTH_URL}/api/auth/callback/discord`, and request the default
+// `identify email` scopes. Discord returns a VERIFIED email, which is why we let
+// it link to an existing email/password account below (see accountLinking).
+const discordClientId = process.env.DISCORD_CLIENT_ID?.trim();
+const discordClientSecret = process.env.DISCORD_CLIENT_SECRET?.trim();
+const discordAuthEnabled = !!(discordClientId && discordClientSecret);
+
 export const auth = betterAuth({
   database: pgPool,
   secret: process.env.BETTER_AUTH_SECRET,
@@ -72,6 +83,32 @@ export const auth = betterAuth({
       await sendEmail(resetPasswordEmail(user.email, url));
     },
   },
+
+  // One-tap sign up / sign in with Discord. Present only when the OAuth app is
+  // configured; otherwise the key is omitted and the instance stays email-only.
+  // A Discord signup flows through the SAME user.create hook below, so it gets
+  // the first-user-admin role assignment and an isolated ST account just like an
+  // email signup. The redirect/callback lives at /api/auth/callback/discord.
+  ...(discordAuthEnabled
+    ? {
+        socialProviders: {
+          discord: {
+            clientId: discordClientId!,
+            clientSecret: discordClientSecret!,
+          },
+        },
+        // Discord verifies emails, so it's safe to auto-link: a user who first
+        // signed up with email/password can later "Continue with Discord" on the
+        // same address and get linked instead of hitting an "account exists"
+        // wall. Linking is restricted to this trusted provider.
+        account: {
+          accountLinking: {
+            enabled: true,
+            trustedProviders: ["discord"],
+          },
+        },
+      }
+    : {}),
 
   // Email confirmation. Only has teeth when requireEmailVerification is on, but
   // we always wire the sender so the link works. sendOnSignUp mails the link at
