@@ -34,6 +34,10 @@ function isPublic(pathname: string): boolean {
   // when the visitor isn't signed in).
   if (pathname.startsWith("/api/public-avatar/")) return true;
   if (pathname.startsWith("/start/")) return true;
+  // Stripe webhook: server-to-server with no session cookie. Unauthenticated by
+  // design — gated by Stripe signature verification in the route handler, not
+  // by the session. Without this it 401s here and no top-up ever credits.
+  if (pathname === "/api/billing/webhook/stripe") return true;
   return false;
 }
 
