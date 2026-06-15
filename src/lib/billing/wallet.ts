@@ -500,9 +500,16 @@ export async function reserveForTurn(args: {
 
 /**
  * Settle a turn: mark the reserve settled (releasing the unused portion of the
- * hold) and debit the ACTUAL cost. Idempotent — only debits a still-`held`
- * reserve once; a replayed settle, or a settle after the lazy sweep already
- * expired the hold, is a no-op (we err toward NOT charging an interrupted turn).
+ * hold) and debit the ACTUAL cost. Idempotent and leak-proof:
+ *  - Debits a hold that is still `held` OR was already `expired` by the lazy
+ *    sweep (a generation that ran past RESERVE_TTL still produced output and
+ *    cost loob money upstream — it MUST be charged, else it's free inference).
+ *  - A `released` reserve (errored/empty turn, intentionally not charged) and an
+ *    already-`settled` one are skipped → no debit.
+ *  - The ledger's unique (source, ref_id) = ('inference', reserveId) makes a
+ *    replayed settle a no-op, so we never double-charge.
+ * A swept-then-settled turn may take the balance one turn negative (another turn
+ * could have used the freed hold); that's bounded — the gate then blocks.
  */
 export async function settleTurn(args: {
   userId: string;
@@ -514,11 +521,11 @@ export async function settleTurn(args: {
   return withWalletLock(userId, async (client, balanceMicro) => {
     const upd = await client.query(
       `UPDATE wallet_reserve SET status = 'settled', settled_at = now()
-         WHERE id = $1 AND user_id = $2 AND status = 'held'`,
+         WHERE id = $1 AND user_id = $2 AND status IN ('held', 'expired')`,
       [reserveId, userId]
     );
     if (upd.rowCount === 0) {
-      // Reserve not held (already settled, released, or swept) → no debit.
+      // Reserve already settled or intentionally released → no debit.
       return { debited: false };
     }
     const cost = Math.max(0, Math.round(actualCostMicro));
@@ -628,6 +635,50 @@ export async function adjust(args: {
       { source, refId, meta }
     );
     return { applied, balanceMicro: newBalance };
+  });
+}
+
+/**
+ * Claw back ONLY the not-yet-clawed portion of a refund/chargeback for a charge.
+ * Stripe's `amount_refunded` is CUMULATIVE per charge, and each partial refund is
+ * a distinct webhook event (distinct event.id) — so clawing the cumulative amount
+ * on every event double-counts. We instead sum what we've already clawed for this
+ * charge (refund + chargeback ledger rows tagged with the same `meta.chargeId`)
+ * and debit only the delta. Idempotent on (source, refId): replaying one event is
+ * a no-op via the ledger's unique key, and the delta never exceeds the cumulative.
+ */
+export async function clawbackForCharge(args: {
+  userId: string;
+  chargeId: string;
+  cumulativeClawMicro: number; // total that SHOULD be clawed for this charge so far
+  kind: Extract<LedgerKind, "refund" | "chargeback">;
+  source: string;
+  refId: string;
+  meta?: Record<string, unknown> | null;
+}): Promise<{ applied: boolean; clawedMicro: number; balanceMicro: number }> {
+  const { userId, chargeId, kind, source, refId, meta = null } = args;
+  const cumulative = Math.max(0, Math.round(args.cumulativeClawMicro));
+  return withWalletLock(userId, async (client, balanceMicro) => {
+    const prior = await client.query<{ clawed: string }>(
+      `SELECT COALESCE(-SUM(amount_micro), 0) AS clawed
+         FROM wallet_ledger
+        WHERE user_id = $1
+          AND kind IN ('refund', 'chargeback')
+          AND meta->>'chargeId' = $2`,
+      [userId, chargeId]
+    );
+    const priorMicro = Number(prior.rows[0]?.clawed ?? 0);
+    const deltaMicro = cumulative - priorMicro;
+    if (deltaMicro <= 0) return { applied: false, clawedMicro: 0, balanceMicro };
+    const { applied, newBalance } = await applyLedger(
+      client,
+      userId,
+      balanceMicro,
+      kind,
+      -deltaMicro,
+      { source, refId, meta: { ...(meta ?? {}), chargeId } }
+    );
+    return { applied, clawedMicro: applied ? deltaMicro : 0, balanceMicro: newBalance };
   });
 }
 

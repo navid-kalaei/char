@@ -11,7 +11,7 @@ import Stripe from "stripe";
 import { randomUUID } from "crypto";
 import { pgPool } from "../auth/db";
 import { ensureBillingTables } from "./db";
-import { credit, adjust, getBalance } from "./wallet";
+import { credit, clawbackForCharge, getBalance } from "./wallet";
 import { MICRO_PER_USD } from "../usage-pricing";
 import { sendEmail } from "../email/send";
 import { topupReceiptEmail } from "../email/templates";
@@ -239,16 +239,19 @@ async function dispatchStripeEvent(
         charge.metadata?.userId ??
         (customerRef ? await userIdForCustomer(customerRef) : null);
       if (!userId) return { handled: true, applied: false };
-      const cents = charge.amount_refunded ?? 0;
-      const amountMicro = cents * MICRO_PER_CENT;
-      if (amountMicro <= 0) return { handled: true, applied: false };
-      const res = await adjust({
+      // amount_refunded is CUMULATIVE per charge across partial-refund events;
+      // claw only the delta we haven't clawed yet for this charge (else two
+      // partial refunds double-count). Idempotent on (source, event.id).
+      const cumulativeMicro = (charge.amount_refunded ?? 0) * MICRO_PER_CENT;
+      if (cumulativeMicro <= 0) return { handled: true, applied: false };
+      const res = await clawbackForCharge({
         userId,
-        amountMicro: -amountMicro, // clawback (may go negative — surfaced to admin)
+        chargeId: charge.id,
+        cumulativeClawMicro: cumulativeMicro,
         kind: "refund",
         source: PROVIDER,
         refId: event.id,
-        meta: { chargeId: charge.id, kind: "refund" },
+        meta: { kind: "refund" },
       });
       return { handled: true, applied: res.applied };
     }
@@ -270,12 +273,15 @@ async function dispatchStripeEvent(
           userId = null;
         }
       }
-      if (!userId) return { handled: true, applied: false };
-      const cents = dispute.amount ?? 0;
-      const amountMicro = cents * MICRO_PER_CENT;
-      const res = await adjust({
+      if (!userId || !chargeId) return { handled: true, applied: false };
+      // Route through the per-charge delta too, keyed on chargeId, so a refund
+      // AND a dispute on the same charge can't claw back more than the charge.
+      const disputeMicro = (dispute.amount ?? 0) * MICRO_PER_CENT;
+      if (disputeMicro <= 0) return { handled: true, applied: false };
+      const res = await clawbackForCharge({
         userId,
-        amountMicro: -amountMicro,
+        chargeId,
+        cumulativeClawMicro: disputeMicro,
         kind: "chargeback",
         source: PROVIDER,
         refId: event.id,

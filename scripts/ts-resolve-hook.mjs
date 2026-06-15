@@ -1,0 +1,21 @@
+// ESM resolution hook: lets plain `node` (with built-in type-stripping) import
+// the app's TypeScript modules that use extensionless relative specifiers
+// (e.g. `import { pgPool } from "../auth/db"`). Node's resolver doesn't add
+// extensions, so we map a relative, extensionless specifier to its `.ts` file
+// when one exists. Used by the wallet DB test (see package.json test:billing:wallet).
+import { existsSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+
+export async function resolve(specifier, context, next) {
+  const relative = specifier.startsWith("./") || specifier.startsWith("../");
+  const hasExt = /\.[a-zA-Z0-9]+$/.test(specifier);
+  if (relative && !hasExt && context.parentURL) {
+    try {
+      const tsUrl = new URL(specifier + ".ts", context.parentURL);
+      if (existsSync(fileURLToPath(tsUrl))) return next(specifier + ".ts", context);
+    } catch {
+      /* fall through to default resolution */
+    }
+  }
+  return next(specifier, context);
+}

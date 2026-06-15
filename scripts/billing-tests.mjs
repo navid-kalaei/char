@@ -273,6 +273,97 @@ async function main() {
     }
   }
 
+  // TEST 7 — metered-inference debit via the fake-inference seam (no real spend).
+  // Drives a real chat turn through /api/chat with synthetic usage and asserts
+  // the wallet dropped by exactly the computed amount. Requires the SERVER to run
+  // with LOOB_FAKE_INFERENCE set, managed inference enabled, and a character id.
+  console.log("\nTEST 7 — metered inference debit (fake-inference seam)");
+  {
+    const bal0 = await getBalance(f);
+    const characterId = process.env.LOOB_TEST_CHARACTER_ID;
+    // Commission is an admin setting (default 0%); override via env if changed.
+    const COMMISSION = Number(process.env.LOOB_TEST_COMMISSION ?? 0);
+    if (!process.env.LOOB_FAKE_INFERENCE) {
+      skip("metered inference debit", "server not running with LOOB_FAKE_INFERENCE");
+    } else if (!bal0?.managedEnabled) {
+      skip("metered inference debit", "managed inference disabled (need OPENROUTER_MANAGED_KEY + admin Metered billing ON)");
+    } else if (!characterId) {
+      skip("metered inference debit", "set LOOB_TEST_CHARACTER_ID to a character to chat with");
+    } else {
+      const admin =
+        process.env.LOOB_ADMIN_EMAIL && process.env.LOOB_ADMIN_PASSWORD
+          ? await signIn(process.env.LOOB_ADMIN_EMAIL, process.env.LOOB_ADMIN_PASSWORD, "admin").catch(() => null)
+          : null;
+      // Ensure enough balance for a turn (top up via admin if we can).
+      if (admin) await admin("/api/admin/billing", json({ userId, amountUsd: 5, note: "fake-inference test float" }));
+      await new Promise((r) => setTimeout(r, 200));
+
+      const before = (await getBalance(f)).balanceUsd;
+      const costUsd = 0.05;
+      const turn = await f("/api/chat", json({
+        characterId,
+        message: "Test turn for billing.",
+        fakeInference: { costUsd, promptTokens: 1500, completionTokens: 400 },
+      }));
+      check("chat turn → 200", turn.status === 200, `status ${turn.status}`);
+      await turn.text().catch(() => ""); // drain the streamed reply fully
+      // settleTurn runs async in the route's finally — allow a beat.
+      await new Promise((r) => setTimeout(r, 600));
+      const after = (await getBalance(f)).balanceUsd;
+
+      // Debit basis is the provider's reported cost only: round(cost×(1+pct)).
+      const expectedMicro = Math.round(costUsd * (1 + COMMISSION / 100) * 1_000_000);
+      const dropMicro = Math.round((before - after) * 1_000_000);
+      check(
+        `balance dropped by exactly $${(expectedMicro / 1e6).toFixed(6)} (cost×commission)`,
+        dropMicro === expectedMicro,
+        `dropΔ=${dropMicro}µ expected=${expectedMicro}µ (commission=${COMMISSION}%)`
+      );
+
+      // 402 path: drive balance to ~0, a turn must be refused at the reserve gate.
+      if (admin) {
+        const cur = (await getBalance(f)).balanceUsd;
+        if (cur > 0) await admin("/api/admin/billing", json({ userId, amountUsd: -cur, note: "fake-inference test drain" }));
+        await new Promise((r) => setTimeout(r, 200));
+        const blocked = await f("/api/chat", json({
+          characterId,
+          message: "Should be blocked.",
+          fakeInference: { costUsd },
+        }));
+        const body = await blocked.json().catch(() => ({}));
+        check("zero balance → 402 insufficient_credit", blocked.status === 402 && body.code === "insufficient_credit", `status ${blocked.status}`);
+      } else {
+        skip("402 insufficient-credit path", "LOOB_ADMIN_EMAIL / LOOB_ADMIN_PASSWORD not set");
+      }
+    }
+  }
+
+  // TEST 8 — per-user rate limit on /api/chat. The signed-in user here is NON-admin
+  // (admins are exempt), so a rapid burst must trip 429 rate_limited once the
+  // per-minute window is exhausted. The limiter runs before character validation,
+  // so a dummy characterId is fine. Tune the burst to exceed CHAT_RATE_PER_MIN
+  // (default 30; set it low on the server for a faster/cheaper run).
+  console.log("\nTEST 8 — /api/chat per-user rate limit (non-admin)");
+  {
+    const perMin = Number(process.env.CHAT_RATE_PER_MIN ?? 30);
+    const burst = Math.max(perMin + 3, 5);
+    const results = [];
+    for (let i = 0; i < burst; i++) {
+      const r = await f("/api/chat", json({ characterId: "rate-test", message: "x" }));
+      let code;
+      if (r.status === 429) code = (await r.json().catch(() => ({}))).code;
+      results.push({ status: r.status, code });
+    }
+    const limited = results.filter((r) => r.status === 429 && r.code === "rate_limited");
+    check(
+      `burst of ${burst} trips 429 rate_limited (limit ${perMin}/min)`,
+      limited.length >= 1,
+      `statuses=${[...new Set(results.map((r) => r.status))].join(",")}`
+    );
+    // The first request must NOT be rate-limited (limit > 0).
+    check("first request was not rate-limited", results[0]?.status !== 429, `first=${results[0]?.status}`);
+  }
+
   const color = fail === 0 ? "\x1b[32m" : "\x1b[31m";
   console.log(`\n${color}=== ${pass} passed, ${fail} failed, ${skipped} skipped ===\x1b[0m`);
   process.exit(fail === 0 ? 0 : 1);

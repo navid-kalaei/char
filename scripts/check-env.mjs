@@ -1,0 +1,127 @@
+// Validate a loob env file against what the code actually requires.
+// Usage: node scripts/check-env.mjs [path]   (default: .env.production)
+//
+// Checks presence of required vars, the cross-field rules the app enforces
+// (e.g. Discord login needs all three vars; Stripe needs its webhook secret),
+// build-time vs runtime mirrors that must match, and leftover CHANGE_ME / dead
+// Discord invites. Read-only — never writes. Exit 1 if any ERROR is found.
+import { readFileSync } from "node:fs";
+
+const path = process.argv[2] ?? ".env.production";
+let raw;
+try {
+  raw = readFileSync(path, "utf8");
+} catch {
+  console.error(`✗ cannot read ${path}`);
+  process.exit(1);
+}
+
+// Parse KEY=VALUE (ignore comments/blanks). Last write wins, like dotenv.
+const env = {};
+for (const line of raw.split("\n")) {
+  const m = line.match(/^\s*([A-Z0-9_]+)\s*=\s*(.*)$/);
+  if (m) env[m[1]] = m[2].trim().replace(/^["']|["']$/g, "");
+}
+const set = (k) => env[k] != null && env[k] !== "";
+
+const errors = [];
+const warns = [];
+const oks = [];
+const E = (m) => errors.push(m);
+const W = (m) => warns.push(m);
+const OK = (m) => oks.push(m);
+
+// ── Required for any working deploy ──────────────────────────────────────────
+for (const k of [
+  "POSTGRES_PASSWORD",
+  "BETTER_AUTH_SECRET",
+  "BETTER_AUTH_URL",
+  "BETTER_AUTH_TRUSTED_ORIGINS",
+  "ST_ADMIN_HANDLE",
+  "ST_ADMIN_PASSWORD",
+  "ST_USER_SECRET",
+]) {
+  if (!set(k)) E(`${k} is REQUIRED but blank/missing`);
+  else if (/CHANGE_ME/i.test(env[k])) E(`${k} still has a CHANGE_ME placeholder`);
+  else OK(`${k} set`);
+}
+
+// BETTER_AUTH_URL should be https in prod and have no trailing slash.
+if (set("BETTER_AUTH_URL")) {
+  if (!/^https:\/\//.test(env.BETTER_AUTH_URL)) W(`BETTER_AUTH_URL is not https:// — prod cookies are Secure and will break`);
+  if (/\/$/.test(env.BETTER_AUTH_URL)) W(`BETTER_AUTH_URL has a trailing slash — drop it`);
+}
+// Trusted origins must include the auth URL origin.
+if (set("BETTER_AUTH_URL") && set("BETTER_AUTH_TRUSTED_ORIGINS")) {
+  const origin = env.BETTER_AUTH_URL.replace(/\/$/, "");
+  if (!env.BETTER_AUTH_TRUSTED_ORIGINS.split(",").map((s) => s.trim()).includes(origin))
+    W(`BETTER_AUTH_TRUSTED_ORIGINS does not list ${origin} — auth calls from your own origin will be rejected`);
+}
+// POSTGRES_PASSWORD is spliced into a URL — must be URL-safe.
+if (set("POSTGRES_PASSWORD") && /[/+=@:]/.test(env.POSTGRES_PASSWORD))
+  E(`POSTGRES_PASSWORD contains URL-unsafe chars (/ + = @ :) — it's spliced into DATABASE_URL. Use: openssl rand -hex 24`);
+
+// ── Email verification mirror (server + NEXT_PUBLIC must match) ──────────────
+if ((env.REQUIRE_EMAIL_VERIFICATION ?? "") !== (env.NEXT_PUBLIC_REQUIRE_EMAIL_VERIFICATION ?? ""))
+  E(`REQUIRE_EMAIL_VERIFICATION (${env.REQUIRE_EMAIL_VERIFICATION || "blank"}) != NEXT_PUBLIC_REQUIRE_EMAIL_VERIFICATION (${env.NEXT_PUBLIC_REQUIRE_EMAIL_VERIFICATION || "blank"}) — they must match`);
+else OK(`email-verification flags match`);
+if (env.REQUIRE_EMAIL_VERIFICATION === "1" && !set("RESEND_API_KEY"))
+  E(`REQUIRE_EMAIL_VERIFICATION=1 but RESEND_API_KEY is blank — users can never receive the verification mail`);
+
+// ── Email ────────────────────────────────────────────────────────────────────
+if (set("RESEND_API_KEY") && !set("EMAIL_FROM")) E(`RESEND_API_KEY set but EMAIL_FROM is blank`);
+if (!set("RESEND_API_KEY")) W(`RESEND_API_KEY blank — email (password reset / verification) is disabled`);
+
+// ── Turnstile (both or neither) ──────────────────────────────────────────────
+if (set("NEXT_PUBLIC_TURNSTILE_SITE_KEY") !== set("TURNSTILE_SECRET_KEY"))
+  E(`Turnstile keys must be set together — only one of NEXT_PUBLIC_TURNSTILE_SITE_KEY / TURNSTILE_SECRET_KEY is set`);
+else if (!set("TURNSTILE_SECRET_KEY")) W(`Turnstile disabled — recommended ON for a public instance`);
+else OK(`Turnstile keys both set`);
+
+// ── Discord LOGIN (needs all three) ──────────────────────────────────────────
+const dLogin = ["DISCORD_CLIENT_ID", "DISCORD_CLIENT_SECRET"].map(set);
+const dFlag = env.NEXT_PUBLIC_DISCORD_AUTH_ENABLED === "1";
+if (dLogin.some(Boolean) || dFlag) {
+  if (!dLogin.every(Boolean)) E(`Discord login: DISCORD_CLIENT_ID and DISCORD_CLIENT_SECRET must BOTH be set`);
+  if (!dFlag) E(`Discord login: NEXT_PUBLIC_DISCORD_AUTH_ENABLED must be "1" or the button won't render`);
+  if (dLogin.every(Boolean) && dFlag) OK(`Discord login fully configured`);
+} else W(`Discord login disabled (email/password only)`);
+
+// ── Discord community funnel ─────────────────────────────────────────────────
+if (set("NEXT_PUBLIC_DISCORD_INVITE_URL")) {
+  if (!/^https:\/\/discord\.gg\/[^/\s]+$/.test(env.NEXT_PUBLIC_DISCORD_INVITE_URL))
+    W(`NEXT_PUBLIC_DISCORD_INVITE_URL doesn't look like https://discord.gg/<code> — a channel link won't work for non-members`);
+  else OK(`Discord invite URL present (run the live check below to confirm it resolves)`);
+} else W(`NEXT_PUBLIC_DISCORD_INVITE_URL blank — all Discord community surfaces self-hide`);
+if (set("DISCORD_GUILD_ID") && !/^\d{17,20}$/.test(env.DISCORD_GUILD_ID))
+  W(`DISCORD_GUILD_ID doesn't look like a numeric snowflake id`);
+
+// ── Payments / billing ───────────────────────────────────────────────────────
+if (set("STRIPE_SECRET_KEY")) {
+  if (!set("STRIPE_WEBHOOK_SECRET")) E(`STRIPE_SECRET_KEY set but STRIPE_WEBHOOK_SECRET blank — top-ups will never credit`);
+  else OK(`Stripe keys set`);
+  if (/^sk_test_/.test(env.STRIPE_SECRET_KEY)) W(`STRIPE_SECRET_KEY is a TEST key (sk_test_…) — use sk_live_… in production`);
+  if (set("STRIPE_WEBHOOK_SECRET") && !/^whsec_/.test(env.STRIPE_WEBHOOK_SECRET)) W(`STRIPE_WEBHOOK_SECRET doesn't start with whsec_`);
+}
+if (set("OPENROUTER_MANAGED_KEY") && !set("STRIPE_SECRET_KEY"))
+  W(`OPENROUTER_MANAGED_KEY set without Stripe — metered turns debit wallets that can't be topped up`);
+
+// ── Dev/test-only flags that must NEVER ship to production ────────────────────
+// LOOB_FAKE_INFERENCE fakes the provider response and drives a real wallet debit
+// from synthetic usage. The runtime also refuses it when NODE_ENV=production,
+// but fail the deploy outright so it never reaches a prod env in the first place.
+if (set("LOOB_FAKE_INFERENCE"))
+  E(`LOOB_FAKE_INFERENCE is set — this is a dev/test-only billing seam and must NEVER be set in production`);
+else OK(`LOOB_FAKE_INFERENCE not set (correct for prod)`);
+
+// ── Report ───────────────────────────────────────────────────────────────────
+console.log(`\nChecked ${path}\n`);
+for (const m of oks) console.log(`  ✓ ${m}`);
+for (const m of warns) console.log(`  ⚠ ${m}`);
+for (const m of errors) console.log(`  ✗ ${m}`);
+console.log(`\n${oks.length} ok · ${warns.length} warnings · ${errors.length} errors`);
+if (set("NEXT_PUBLIC_DISCORD_INVITE_URL")) {
+  const code = env.NEXT_PUBLIC_DISCORD_INVITE_URL.split("/").pop();
+  console.log(`\nLive-check the invite:  curl -s https://discord.com/api/v10/invites/${code}  (should NOT say "Unknown Invite")`);
+}
+process.exit(errors.length ? 1 : 0);

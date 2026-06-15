@@ -10,9 +10,13 @@
     "test:context": "node scripts/context-tests.mjs",
     "test:personas": "node scripts/persona-tests.mjs",
     "test:billing:pricing": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/billing-pricing-tests.ts",
-    "test:billing": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/billing-pricing-tests.ts && node scripts/billing-tests.mjs",
+    "test:billing:fake": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/billing-fake-inference-tests.ts",
+    "test:billing:wallet": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import ./scripts/ts-register.mjs scripts/billing-wallet-tests.ts",
+    "test:billing": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/billing-pricing-tests.ts && node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/billing-fake-inference-tests.ts && node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import ./scripts/ts-register.mjs scripts/billing-wallet-tests.ts && node scripts/billing-tests.mjs",
+    "audit:billing": "node scripts/billing-e2e-audit.mjs",
     "bench:recall": "node scripts/recall-benchmark.mjs",
-    "discord:activate": "node scripts/discord-activate.mjs"
+    "discord:activate": "node scripts/discord-activate.mjs",
+    "check:env": "node scripts/check-env.mjs"
   },
   "overrides": {
     "kysely": "0.28.17"

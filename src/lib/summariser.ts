@@ -1,5 +1,10 @@
 import { stForCurrentUser } from "./auth/st-provision";
 import { stForManaged } from "./billing/managed";
+import {
+  isFakeInferenceEnabled,
+  resolveFakeConfig,
+  fakeSummaryResponse,
+} from "./billing/fake-inference";
 import type { ChatMessage } from "./chats";
 import { applyTemplating } from "./templating";
 import { buildGenerateBody, type StMessage } from "./connection";
@@ -98,11 +103,19 @@ export async function summariseSlice(args: SummariseArgs): Promise<SummariseResu
     stream: false,
   });
 
-  const st = args.managed ? await stForManaged() : await stForCurrentUser(args.userId);
-  const res = await st.fetch("/api/backends/chat-completions/generate", {
-    method: "POST",
-    body,
-  });
+  // Dev/test seam: when faking inference on a managed turn, substitute the
+  // provider's JSON response with synthetic usage/cost so the summary debit
+  // runs for real without an OpenRouter call (see lib/billing/fake-inference).
+  let res: Response;
+  if (args.managed && isFakeInferenceEnabled()) {
+    res = fakeSummaryResponse(resolveFakeConfig());
+  } else {
+    const st = args.managed ? await stForManaged() : await stForCurrentUser(args.userId);
+    res = await st.fetch("/api/backends/chat-completions/generate", {
+      method: "POST",
+      body,
+    });
+  }
   if (!res.ok) {
     const detail = await res.text().catch(() => "");
     throw new Error(`Summariser request failed (${res.status}): ${detail.slice(0, 200)}`);

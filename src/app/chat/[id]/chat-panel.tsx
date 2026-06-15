@@ -685,6 +685,9 @@ export function ChatPanel({
             >
               Add funds →
             </Link>
+          ) : error.code === "rate_limited" ? (
+            // Self-resolving (just wait) — the message says it; no link/nudge.
+            null
           ) : isConnectionFixable(error.code) ? (
             <Link
               href="/connection"

@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
-import { requireUserIdApi } from "@/lib/auth/current-user";
+import { requireUserIdApi, getSession } from "@/lib/auth/current-user";
+import { checkChatRateLimit } from "@/lib/billing/chat-rate-limit";
 import { stForCurrentUser } from "@/lib/auth/st-provision";
 import { getCharacter } from "@/lib/characters";
 import { isImported } from "@/lib/character-trust";
@@ -25,6 +26,7 @@ import {
   quoteMaxMicro,
   quoteFromProviderCostMicro,
   quoteFromTokensMicro,
+  effectiveMaxCompletion,
   MICRO_PER_USD,
 } from "@/lib/usage-pricing";
 import { summariseSlice } from "@/lib/summariser";
@@ -36,6 +38,12 @@ import {
   debit as debitWallet,
 } from "@/lib/billing/wallet";
 import { maybeNotifyLowBalance } from "@/lib/billing/notify";
+import {
+  isFakeInferenceEnabled,
+  resolveFakeConfig,
+  fakeChatStreamResponse,
+  type FakeInferenceOverride,
+} from "@/lib/billing/fake-inference";
 import {
   insertMessages,
   queryMemory,
@@ -105,6 +113,10 @@ interface ChatRequest {
   continue?: boolean;
   /** Set true to return the composed prompt and skip the model call. */
   dryRun?: boolean;
+  /** Dev/test only: synthetic usage for the fake-inference seam. Honoured ONLY
+   * when isFakeInferenceEnabled() (NODE_ENV !== "production" AND the flag set);
+   * completely ignored in production. Lets a test drive a precise debit. */
+  fakeInference?: FakeInferenceOverride;
 }
 
 interface SseDelta {
@@ -178,6 +190,27 @@ export async function POST(req: Request) {
       { error: "swipe and continue are mutually exclusive" },
       { status: 400 }
     );
+  }
+
+  // Per-user rate limit on inference. The wallet caps managed SPEND, but nothing
+  // else caps request RATE (and BYOK users have no wallet brake) — so a single
+  // account could hammer the provider/infra. Admins are exempt; the dry-run
+  // prompt inspector is exempt (dev/test surface, fires in bulk from harnesses).
+  if (!dryRun) {
+    const session = await getSession();
+    if ((session?.user as { role?: string } | undefined)?.role !== "admin") {
+      const rl = await checkChatRateLimit(userId);
+      if (!rl.ok) {
+        const msg =
+          rl.scope === "day"
+            ? "You've reached today's message limit. Please try again later."
+            : "You're sending messages too fast — wait a moment and try again.";
+        return NextResponse.json(
+          { error: msg, code: "rate_limited", retryAfterSec: rl.retryAfterSec },
+          { status: 429, headers: { "Retry-After": String(rl.retryAfterSec) } }
+        );
+      }
+    }
   }
 
   // The dry-run path returns the FULLY composed prompt — system prompt,
@@ -464,6 +497,15 @@ export async function POST(req: Request) {
   // the jailbreak slot. Cards authored here aren't in the registry → trusted.
   const cardOverridesTrusted = !(await isImported(userId, characterId));
 
+  // Completion cap for this turn: a user's maxTokens has no hard upper bound, so
+  // clamp it to the context budget. Used for the reply reservation, the reserve
+  // ceiling, and the provider's max_tokens so all three agree (see
+  // effectiveMaxCompletion). Not the over-spend defense — the reserve gate is.
+  const effMaxTokens = effectiveMaxCompletion(
+    settings.connection.maxTokens,
+    settings.maxContextTokens
+  );
+
   const composed = compose({
     character,
     persona,
@@ -473,7 +515,7 @@ export async function POST(req: Request) {
     summary: chat.summary,
     summarisedThrough: chat.summarisedThrough,
     maxContextTokens: settings.maxContextTokens,
-    reservedReplyTokens: settings.connection.maxTokens,
+    reservedReplyTokens: effMaxTokens,
     retrievedMemories,
     userNameOverride: body.userName,
     model: settings.connection.model,
@@ -518,8 +560,7 @@ export async function POST(req: Request) {
   let reserveId: string | null = null;
   if (isManaged) {
     const promptTokens = estimateMessagesTokens(composed.messages, model);
-    const maxCompletion = Math.max(1, settings.connection.maxTokens || 0);
-    const maxQuote = quoteMaxMicro(model, promptTokens, maxCompletion, settings.commissionPercent);
+    const maxQuote = quoteMaxMicro(model, promptTokens, effMaxTokens, settings.commissionPercent);
     // Managed source is always OpenRouter, which reports exact cost at settle, so
     // an unknown table price is fine — we just reserve a conservative ceiling.
     const reservation = await reserveForTurn({
@@ -560,8 +601,8 @@ export async function POST(req: Request) {
   // Managed turns force the OpenRouter source so the stream carries OpenRouter's
   // own billed cost (usage:{include:true}) — the wallet's charge basis.
   const genConnection = isManaged
-    ? { ...settings.connection, source: "openrouter" }
-    : settings.connection;
+    ? { ...settings.connection, source: "openrouter", maxTokens: effMaxTokens }
+    : { ...settings.connection, maxTokens: effMaxTokens };
   const generatePayload = buildGenerateBody(genConnection, {
     messages: composed.messages,
     stream: true,
@@ -570,11 +611,19 @@ export async function POST(req: Request) {
 
   let upstream: Response;
   try {
-    const stc = isManaged ? await stForManaged() : await stForCurrentUser(userId);
-    upstream = await stc.fetch("/api/backends/chat-completions/generate", {
-      method: "POST",
-      body: generatePayload,
-    });
+    if (isManaged && isFakeInferenceEnabled()) {
+      // Dev/test seam: substitute the provider's HTTP response with a synthetic
+      // stream carrying known usage/cost. The reserve, settle, ledger and
+      // pricing below all run for real against it — only the OpenRouter call is
+      // faked. Skips stForManaged() so no managed ST account is needed.
+      upstream = fakeChatStreamResponse(resolveFakeConfig(body.fakeInference));
+    } else {
+      const stc = isManaged ? await stForManaged() : await stForCurrentUser(userId);
+      upstream = await stc.fetch("/api/backends/chat-completions/generate", {
+        method: "POST",
+        body: generatePayload,
+      });
+    }
   } catch (err) {
     // The raw error names internal hosts/ports — log it, tell the user the
     // backend is unreachable without describing the plumbing.

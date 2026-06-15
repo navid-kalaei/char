@@ -14,6 +14,7 @@ import {
   quoteFromProviderCostMicro,
   quoteFromTokensMicro,
   estimateCost,
+  effectiveMaxCompletion,
   MICRO_PER_USD,
 } from "../src/lib/usage-pricing.ts";
 
@@ -112,6 +113,23 @@ console.log("\nTEST 5 — unknown model is flagged (fail-safe), token-debit fall
     q === Math.round(est * 1.2 * MICRO_PER_USD),
     `${q} vs ${Math.round(est * 1.2 * MICRO_PER_USD)}`
   );
+}
+
+console.log("\nTEST 6 — effectiveMaxCompletion clamps maxTokens to the context budget");
+{
+  // Absurd maxTokens is bounded by the context budget (the abuse case).
+  check("1e6 maxTokens clamped to 8192 budget", effectiveMaxCompletion(1_000_000, 8192) === 8192);
+  // A modest value under the budget is untouched.
+  check("300 under 8192 budget → 300", effectiveMaxCompletion(300, 8192) === 300);
+  // High-context model: operator raised the budget → larger completions allowed.
+  check("64000 under 200000 budget → 64000", effectiveMaxCompletion(64000, 200000) === 64000);
+  // No/zero budget configured → raw value (lower-clamped to ≥1).
+  check("no budget → raw value", effectiveMaxCompletion(5000, 0) === 5000);
+  check("zero/garbage maxTokens floored to 1", effectiveMaxCompletion(0, 8192) === 1);
+  // The clamp can only LOWER the reserve, never raise it (can't cause under-reserve).
+  const clamped = quoteMaxMicro("gpt-4o", 1000, effectiveMaxCompletion(1_000_000, 8192), 0).costMicro;
+  const raw = quoteMaxMicro("gpt-4o", 1000, 1_000_000, 0).costMicro;
+  check("clamped reserve ≤ unclamped reserve", clamped <= raw, `${clamped} vs ${raw}`);
 }
 
 console.log(
