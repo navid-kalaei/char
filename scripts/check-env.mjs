@@ -106,13 +106,27 @@ if (set("STRIPE_SECRET_KEY")) {
 if (set("OPENROUTER_MANAGED_KEY") && !set("STRIPE_SECRET_KEY"))
   W(`OPENROUTER_MANAGED_KEY set without Stripe — metered turns debit wallets that can't be topped up`);
 
+// ── Per-user inference rate limit (optional; defaults 30/min, 2000/day) ───────
+for (const k of ["CHAT_RATE_PER_MIN", "CHAT_RATE_PER_DAY"]) {
+  if (set(k) && !/^-?\d+$/.test(env[k]))
+    E(`${k}=${env[k]} is not an integer (turns per window; <= 0 disables that window)`);
+}
+
 // ── Dev/test-only flags that must NEVER ship to production ────────────────────
-// LOOB_FAKE_INFERENCE fakes the provider response and drives a real wallet debit
-// from synthetic usage. The runtime also refuses it when NODE_ENV=production,
-// but fail the deploy outright so it never reaches a prod env in the first place.
+// Each weakens a safety property in prod, so fail the deploy outright (the
+// runtime also self-disables LOOB_FAKE_INFERENCE under NODE_ENV=production).
+//   LOOB_FAKE_INFERENCE      — fakes the provider response, debits the wallet from
+//                              synthetic usage (test seam).
+//   LOOB_PROMPT_INSPECTOR    — lets a caller dump the fully-composed prompt
+//                              (system/jailbreak/persona/memories) via dryRun.
+//   LOOB_IMPORT_MODERATION=off — disables the imported-card content-safety classifier.
 if (set("LOOB_FAKE_INFERENCE"))
-  E(`LOOB_FAKE_INFERENCE is set — this is a dev/test-only billing seam and must NEVER be set in production`);
+  E(`LOOB_FAKE_INFERENCE is set — dev/test-only billing seam, must NEVER be set in production`);
 else OK(`LOOB_FAKE_INFERENCE not set (correct for prod)`);
+if (set("LOOB_PROMPT_INSPECTOR"))
+  E(`LOOB_PROMPT_INSPECTOR is set — exposes composed prompts; dev-only, remove for production`);
+if ((env.LOOB_IMPORT_MODERATION ?? "").toLowerCase() === "off")
+  E(`LOOB_IMPORT_MODERATION=off disables import content moderation — must not be off in production`);
 
 // ── Report ───────────────────────────────────────────────────────────────────
 console.log(`\nChecked ${path}\n`);

@@ -1,0 +1,125 @@
+# loob
+
+Multi-user, self-hosted character-chat app. Next.js front end + a SillyTavern engine
+for inference + Postgres for auth/billing. Users chat with AI characters using their own
+provider key (BYOK) or loob's metered managed inference (prepaid wallet).
+
+> **This README is written for AI coding/deploying agents.** It's a map: read the
+> golden rules, then jump to the doc for your task. Don't infer process from code when a
+> doc below states it.
+
+---
+
+## Start here (agent orientation)
+
+**Your task → where to go:**
+
+| If you're asked to… | Read / run |
+| --- | --- |
+| **Deploy to production** | **`docs/DEPLOYMENT.md`** (authoritative, step-by-step). Validate first: `npm run check:env`. |
+| Run/develop locally | "Local development" below + `docs/MULTIUSER_AUTH.md` (§8 Running it) |
+| Understand billing/payments | `docs/FEATURE-PAYMENTS-BILLING.md` + `npm run test:billing` |
+| Change env / config | `.env.local.example` (dev) / `.env.production.example` (prod) — every var is documented inline |
+| Back up / restore | `docs/BACKUPS.md` + `docs/DEPLOYMENT.md` §11 |
+
+**Golden rules (violating these breaks things):**
+
+1. **Before any prod deploy, run `npm run check:env`** and fix every `✗`. It is a hard
+   gate — it rejects dev-only flags and bad/missing config.
+2. **`NEXT_PUBLIC_*` vars are baked at image build time.** Changing one needs a
+   **rebuild** (`up -d --build`), not just a restart. This is the #1 "feature didn't show
+   up" bug. All other vars are runtime (`up -d`).
+3. **Never set dev-only flags in production**: `LOOB_FAKE_INFERENCE`,
+   `LOOB_PROMPT_INSPECTOR`, `LOOB_IMPORT_MODERATION=off`. `check:env` fails if they're present.
+4. **Money source of truth is the `wallet_ledger` table.** The `usage_event` log is
+   best-effort (can diverge) — reconcile billing from the ledger only.
+5. **Don't `next build` against a running `next dev`** (shared `.next`). Verify with
+   `npx tsc --noEmit` + `npm run lint` instead.
+6. **Secrets live in `.env.local` / `.env.production` (gitignored).** Never commit them.
+
+---
+
+## Architecture
+
+```
+client ──► host nginx (TLS) ──► loob-app (Next.js, :3000) ──► loob-st (SillyTavern, internal)
+                                          └──► loob-postgres (auth + billing + usage, internal)
+```
+
+- **loob-app** — Next.js (App Router). The only publicly exposed container.
+- **loob-st** — SillyTavern, the inference engine/provider proxy. Internal only. loob
+  provisions a per-user ST account; managed inference runs on a dedicated `loob-managed`
+  account holding loob's OpenRouter key.
+- **loob-postgres** — Better Auth tables + the billing/usage tables. Internal only.
+- **Per-user data**: filesystem under `data/users/<userId>/` (+ instance config in
+  `data/admin-settings.json`); cards/secrets in the ST data volume.
+
+State lives in: Postgres, the `loob-data` volume, and the ST data volume. Back up all three.
+
+## Repo layout
+
+| Path | What |
+| --- | --- |
+| `src/app/` | Next.js routes — pages + `api/` route handlers |
+| `src/lib/` | Core logic: `auth/`, `billing/` (wallet, stripe, pricing, rate limit), `usage-log.ts`, prompt composer, settings |
+| `src/middleware.ts` | Auth gate + CSRF — the security perimeter; new public routes must be allowlisted here |
+| `scripts/` | Dev/test/ops scripts (tests, `check-env.mjs`) |
+| `docs/` | All long-form docs (deploy, auth, billing, backups, specs) |
+| `docker-compose.prod.yml`, `Dockerfile` | Production stack |
+
+## Local development
+
+Requires Docker (for Postgres + SillyTavern) and Node ≥ 20.
+
+```bash
+cp .env.local.example .env.local      # fill in secrets (see the file's inline docs)
+docker compose up -d                  # Postgres on 127.0.0.1:55432 + SillyTavern on :8000
+npx @better-auth/cli migrate --config src/lib/auth/auth.ts --yes   # one-time: auth tables
+npm run dev                           # http://localhost:3000 — first signup = admin
+```
+
+Billing/usage tables (`wallet`, `wallet_ledger`, `payment_*`, `usage_event`,
+`clawback_review`, `chat_rate_hit`, …) are created **lazily on first use** — no migration step.
+
+## Quality gates & tests
+
+```bash
+npx tsc --noEmit          # typecheck
+npm run lint              # eslint
+npm run test:billing      # pricing (pure) + fake-inference + wallet-DB unit suites
+npm run audit:billing     # live end-to-end billing audit (needs a configured running server)
+npm run test:context      # prompt-composition tests
+npm run test:personas     # persona suite
+npm run check:env         # validate .env.production before deploy
+```
+
+`npm run audit:billing` and the `*-tests.mjs` HTTP suites need a running dev server and
+specific env (see each script's header comment).
+
+## Deployment (summary — full guide in `docs/DEPLOYMENT.md`)
+
+```bash
+cp .env.production.example .env.production   # fill EVERY CHANGE_ME
+npm run check:env                            # MUST pass (fix all ✗) before building
+docker compose --env-file .env.production -f docker-compose.prod.yml up -d --build
+# then: one-time auth migrate, point nginx at 127.0.0.1:3000, set ST admin pw, first signup = admin
+```
+
+**If metered billing is on**, also: set a **hard monthly spend cap on the OpenRouter key**
+(the wallet caps each user, not loob's total bill), use **live** Stripe keys + enable
+**Stripe Radar**, and review chargebacks/negative balances in `/admin/billing` → **Risk**.
+
+## Key environment variables
+
+Full inline docs in the `.example` files. Required for any deploy: `POSTGRES_PASSWORD`,
+`BETTER_AUTH_SECRET`, `BETTER_AUTH_URL`, `BETTER_AUTH_TRUSTED_ORIGINS`, `ST_ADMIN_PASSWORD`,
+`ST_USER_SECRET`. Notable optional ones:
+
+| Var | Purpose |
+| --- | --- |
+| `STRIPE_SECRET_KEY` / `STRIPE_WEBHOOK_SECRET` | Wallet top-ups (live keys in prod) |
+| `OPENROUTER_MANAGED_KEY` + admin "Metered billing" toggle | Managed metered inference |
+| `CHAT_RATE_PER_MIN` / `CHAT_RATE_PER_DAY` | Per-user `/api/chat` rate limit (def 30 / 2000; admins exempt) |
+| `TURNSTILE_*`, `RESEND_API_KEY` / `EMAIL_FROM`, `DISCORD_*`, `NEXT_PUBLIC_POSTHOG_*` | Bot protection, email, Discord login/funnel, analytics |
+
+See `docs/` for everything else.

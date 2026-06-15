@@ -92,7 +92,8 @@ webhook URLs use your real domain in place of `loob.chat`.
 | **Discord community funnel** (Join buttons everywhere) | `NEXT_PUBLIC_DISCORD_INVITE_URL` (build) | build | Discord → server → **Invite People → Edit invite link → Expire: Never, Max uses: No limit → Copy**. Confirm it's live (not expired): `curl -s https://discord.com/api/v10/invites/<code>` returns the guild, not `Unknown Invite`. Blank = all Discord community surfaces self-hide. |
 | **Discord live online count** | `DISCORD_GUILD_ID` (runtime) | runtime | Discord → **Server Settings → Widget → Enable Server Widget**. Guild id is the first number in a `discord.com/channels/<guild>/<channel>` URL. Strip hides itself under 20 online. |
 | **Payments / wallet top-ups** | `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET` (runtime) | runtime | [dashboard.stripe.com](https://dashboard.stripe.com) → API keys (`sk_live_…`). Add a webhook → endpoint `https://loob.chat/api/billing/webhook/stripe`, copy its signing secret (`whsec_…`). See `docs/FEATURE-PAYMENTS-BILLING.md`. |
-| **Metered managed inference** | `OPENROUTER_MANAGED_KEY` (runtime) | runtime | An [OpenRouter](https://openrouter.ai/keys) key loob uses to run turns and debit wallets. **Also** flip "Metered billing" ON in `/admin` — key and toggle are each inert alone. |
+| **Metered managed inference** | `OPENROUTER_MANAGED_KEY` (runtime) | runtime | An [OpenRouter](https://openrouter.ai/keys) key loob uses to run turns and debit wallets. **Also** flip "Metered billing" ON in `/admin` — key and toggle are each inert alone. **Set a hard monthly spend limit on this key in the OpenRouter dashboard** — the wallet caps each user, nothing caps loob's total bill. |
+| **Inference rate limit** | `CHAT_RATE_PER_MIN` (def 30), `CHAT_RATE_PER_DAY` (def 2000) (runtime) | runtime | None — per-user cap on `/api/chat`; admins exempt; window `0` disables. Defaults apply if blank. The only request-rate brake for BYOK users. |
 | **Secondary social links** | `NEXT_PUBLIC_SOCIAL_X_URL`, `…_REDDIT_URL`, `…_GITHUB_URL` (build) | build | None — just URLs. Shown in footer + Settings → Community; blank hides each. |
 | **Product analytics** | `NEXT_PUBLIC_POSTHOG_KEY`, `NEXT_PUBLIC_POSTHOG_HOST` (build) | build | [posthog.com](https://posthog.com) → Project API Key. Blank = analytics never load. |
 
@@ -100,6 +101,20 @@ webhook URLs use your real domain in place of `loob.chat`.
 > budget, etc.) are **not** set here — they have code defaults and are managed in
 > `/admin` settings (persisted in the `loob-data` volume). End users connect
 > their own provider key (BYOK) in the app; nothing to set server-side for that.
+
+### Validate `.env.production` before building
+
+Run the env validator — it checks required vars, build-vs-runtime mirrors, live-vs-test
+key mistakes, and **fails if any dev/test-only flag leaked in** (`LOOB_FAKE_INFERENCE`,
+`LOOB_PROMPT_INSPECTOR`, `LOOB_IMPORT_MODERATION=off`). Exit code is non-zero on any error:
+
+```bash
+npm run check:env            # validates .env.production (or: node scripts/check-env.mjs <path>)
+```
+
+Fix every `✗` before building. Warnings (`⚠`) are advisory (e.g. test Stripe key,
+Turnstile off). Needs Node on the host, or run it in the same one-off `node:20-alpine`
+container used in step 4.
 
 ## 3. Build & start
 
@@ -143,6 +158,12 @@ from the repo checkout — same result.)
 
 Verify: `docker compose -f docker-compose.prod.yml exec postgres psql -U loob -d loob -c '\dt'`
 should list `user`, `session`, `account`, `verification`.
+
+> Only the **auth** tables need this CLI step. The billing/usage tables — `wallet`,
+> `wallet_ledger`, `wallet_reserve`, `payment_*`, `usage_event`, `clawback_review`,
+> `chat_rate_hit` — are created **lazily and idempotently** on first use (there's no
+> migration framework), so they appear after the first relevant request. Don't look
+> for a separate billing migration; there isn't one.
 
 > The one-off `npm ci` writes `node_modules/` into the repo checkout (owned by
 > root). Harmless; `rm -rf node_modules` if you want it gone.
@@ -275,6 +296,18 @@ character, send a chat message (requires connecting a provider key in settings).
   create/import the public characters.
 - **LLM provider** — each user connects their own provider/API key in the app's
   connection settings (BYOK); nothing to configure server-side.
+- **Payments hardening** (do before taking real money, if metered billing is on):
+  - **Cap the OpenRouter key** — set a hard monthly spend limit in the OpenRouter
+    dashboard. The wallet gates each user; nothing in-app caps loob's total bill.
+  - **Live Stripe + fraud** — confirm `sk_live_…` + the live `whsec_…`, and enable
+    **Stripe Radar**. Chargebacks on already-spent credit leave a negative (debt)
+    balance by design; review them in `/admin/billing` → **Risk** (surfaces
+    negative-balance users + a chargeback/refund queue; lets you suspend abusers).
+    Keep "credits non-refundable once used" in your terms.
+  - **Rate limit** — `CHAT_RATE_PER_MIN`/`CHAT_RATE_PER_DAY` default to 30/2000;
+    tune for your traffic.
+  - **Reconcile** — the ledger (`wallet_ledger`) is the financial source of truth;
+    the `usage_event` log is best-effort, so reconcile money from the ledger only.
 
 ## 10. Updates
 

@@ -222,6 +222,183 @@ export async function getLedgerStats(userId: string): Promise<LedgerStats> {
   };
 }
 
+// ── Risk / chargeback review ────────────────────────────────────────────────
+
+export interface NegativeWallet {
+  userId: string;
+  /** Negative balance (a debt), µUSD. */
+  balanceMicro: number;
+  chargebackCount: number;
+  refundCount: number;
+  lastClawbackAt: string | null;
+}
+
+/** Users whose wallet is negative — a debt, usually a refund/chargeback on
+ * already-spent credit (or a single over-cost turn). Most-negative first. */
+export async function getNegativeWallets(limit = 100): Promise<NegativeWallet[]> {
+  await ensureBillingTables();
+  const lim = Math.min(500, Math.max(1, limit));
+  const { rows } = await pgPool.query<{
+    user_id: string;
+    balance_micro: string;
+    chargebacks: string;
+    refunds: string;
+    last_clawback: Date | null;
+  }>(
+    `SELECT w.user_id, w.balance_micro,
+            COALESCE(c.chargebacks, 0) AS chargebacks,
+            COALESCE(c.refunds, 0) AS refunds,
+            c.last_clawback
+       FROM wallet w
+       LEFT JOIN LATERAL (
+         SELECT COUNT(*) FILTER (WHERE kind = 'chargeback') AS chargebacks,
+                COUNT(*) FILTER (WHERE kind = 'refund') AS refunds,
+                MAX(created_at) FILTER (WHERE kind IN ('chargeback','refund')) AS last_clawback
+           FROM wallet_ledger l WHERE l.user_id = w.user_id
+       ) c ON true
+      WHERE w.balance_micro < 0
+      ORDER BY w.balance_micro ASC
+      LIMIT $1`,
+    [lim]
+  );
+  return rows.map((r) => ({
+    userId: r.user_id,
+    balanceMicro: Number(r.balance_micro),
+    chargebackCount: Number(r.chargebacks),
+    refundCount: Number(r.refunds),
+    lastClawbackAt: r.last_clawback
+      ? r.last_clawback instanceof Date
+        ? r.last_clawback.toISOString()
+        : String(r.last_clawback)
+      : null,
+  }));
+}
+
+export interface ClawbackEvent {
+  id: string;
+  userId: string;
+  kind: "refund" | "chargeback";
+  /** Signed (negative) amount, µUSD. */
+  amountMicro: number;
+  source: string | null;
+  refId: string | null;
+  meta: Record<string, unknown> | null;
+  createdAt: string;
+  reviewed: boolean;
+  reviewedBy: string | null;
+  reviewedAt: string | null;
+  reviewNote: string | null;
+}
+
+/** Recent refund/chargeback ledger entries, newest first, LEFT JOINed with the
+ * admin review log so the UI can show reviewed vs. needs-review. */
+export async function getClawbackEvents(opts: { limit?: number } = {}): Promise<ClawbackEvent[]> {
+  await ensureBillingTables();
+  const limit = Math.min(500, Math.max(1, opts.limit ?? 200));
+  const { rows } = await pgPool.query<{
+    id: string;
+    user_id: string;
+    kind: "refund" | "chargeback";
+    amount_micro: string;
+    source: string | null;
+    ref_id: string | null;
+    meta: Record<string, unknown> | null;
+    created_at: Date;
+    reviewed_by: string | null;
+    reviewed_at: Date | null;
+    note: string | null;
+  }>(
+    `SELECT l.id, l.user_id, l.kind, l.amount_micro, l.source, l.ref_id, l.meta, l.created_at,
+            r.reviewed_by, r.reviewed_at, r.note
+       FROM wallet_ledger l
+       LEFT JOIN clawback_review r ON r.source = l.source AND r.ref_id = l.ref_id
+      WHERE l.kind IN ('refund','chargeback')
+      ORDER BY l.created_at DESC, l.id DESC
+      LIMIT $1`,
+    [limit]
+  );
+  return rows.map((r) => ({
+    id: r.id,
+    userId: r.user_id,
+    kind: r.kind,
+    amountMicro: Number(r.amount_micro),
+    source: r.source,
+    refId: r.ref_id,
+    meta: r.meta,
+    createdAt: r.created_at instanceof Date ? r.created_at.toISOString() : String(r.created_at),
+    reviewed: r.reviewed_by != null,
+    reviewedBy: r.reviewed_by ?? null,
+    reviewedAt: r.reviewed_at
+      ? r.reviewed_at instanceof Date
+        ? r.reviewed_at.toISOString()
+        : String(r.reviewed_at)
+      : null,
+    reviewNote: r.note ?? null,
+  }));
+}
+
+export interface RiskCounts {
+  negativeWalletCount: number;
+  /** Σ of negative balances as a POSITIVE number (total outstanding debt), µUSD. */
+  outstandingDebtMicro: number;
+  chargebacks30dMicro: number;
+  refunds30dMicro: number;
+  chargebacks30dCount: number;
+  refunds30dCount: number;
+  unreviewedClawbacks: number;
+}
+
+/** Headline risk numbers for the admin dashboard. */
+export async function getRiskCounts(): Promise<RiskCounts> {
+  await ensureBillingTables();
+  const [wallets, claw] = await Promise.all([
+    pgPool.query<{ n: string; debt: string }>(
+      `SELECT COUNT(*) AS n, COALESCE(-SUM(balance_micro), 0) AS debt
+         FROM wallet WHERE balance_micro < 0`
+    ),
+    pgPool.query<{ cb_amt: string; rf_amt: string; cb_n: string; rf_n: string; unreviewed: string }>(
+      `SELECT
+         COALESCE(-SUM(l.amount_micro) FILTER (WHERE l.kind='chargeback' AND l.created_at > now() - interval '30 days'), 0) AS cb_amt,
+         COALESCE(-SUM(l.amount_micro) FILTER (WHERE l.kind='refund' AND l.created_at > now() - interval '30 days'), 0) AS rf_amt,
+         COUNT(*) FILTER (WHERE l.kind='chargeback' AND l.created_at > now() - interval '30 days') AS cb_n,
+         COUNT(*) FILTER (WHERE l.kind='refund' AND l.created_at > now() - interval '30 days') AS rf_n,
+         COUNT(*) FILTER (WHERE l.kind IN ('refund','chargeback') AND r.ref_id IS NULL) AS unreviewed
+       FROM wallet_ledger l
+       LEFT JOIN clawback_review r ON r.source = l.source AND r.ref_id = l.ref_id`
+    ),
+  ]);
+  const w = wallets.rows[0];
+  const c = claw.rows[0];
+  return {
+    negativeWalletCount: Number(w?.n ?? 0),
+    outstandingDebtMicro: Number(w?.debt ?? 0),
+    chargebacks30dMicro: Number(c?.cb_amt ?? 0),
+    refunds30dMicro: Number(c?.rf_amt ?? 0),
+    chargebacks30dCount: Number(c?.cb_n ?? 0),
+    refunds30dCount: Number(c?.rf_n ?? 0),
+    unreviewedClawbacks: Number(c?.unreviewed ?? 0),
+  };
+}
+
+/** Mark a refund/chargeback (keyed by its ledger (source, ref_id)) reviewed by an
+ * admin. Idempotent upsert — re-reviewing updates the reviewer/note/timestamp. */
+export async function markClawbackReviewed(args: {
+  source: string;
+  refId: string;
+  reviewedBy: string;
+  note?: string | null;
+}): Promise<{ ok: boolean }> {
+  await ensureBillingTables();
+  await pgPool.query(
+    `INSERT INTO clawback_review (source, ref_id, reviewed_by, note)
+       VALUES ($1, $2, $3, $4)
+     ON CONFLICT (source, ref_id)
+       DO UPDATE SET reviewed_by = EXCLUDED.reviewed_by, reviewed_at = now(), note = EXCLUDED.note`,
+    [args.source, args.refId, args.reviewedBy, args.note ?? null]
+  );
+  return { ok: true };
+}
+
 export interface Breakdown {
   /** Group key — model id, or character id. */
   key: string;

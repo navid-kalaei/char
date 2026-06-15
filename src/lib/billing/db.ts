@@ -105,6 +105,25 @@ const CREATE_WEBHOOK_EVENT = `
     PRIMARY KEY (provider, event_id)
   )`;
 
+// clawback_review: admin triage log for refund/chargeback ledger entries. The
+// ledger is append-only, so "this clawback has been reviewed" lives here instead
+// of mutating the entry. A clawback (keyed by its ledger (source, ref_id) =
+// (provider, event.id)) is reviewed iff a row exists. NOT money — purely audit.
+const CREATE_CLAWBACK_REVIEW = `
+  CREATE TABLE IF NOT EXISTS clawback_review (
+    source      TEXT        NOT NULL,
+    ref_id      TEXT        NOT NULL,
+    reviewed_by TEXT        NOT NULL,
+    reviewed_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    note        TEXT,
+    PRIMARY KEY (source, ref_id)
+  )`;
+// Cheap lookup for the risk view's "negative-balance users" query.
+const CREATE_WALLET_NEGATIVE_IDX = `
+  CREATE INDEX IF NOT EXISTS wallet_negative_idx
+    ON wallet (balance_micro)
+    WHERE balance_micro < 0`;
+
 // Memoize the PROMISE (not a boolean) so concurrent first-callers await one DDL
 // run; reset on failure so a transient error (DB not ready at boot) retries.
 let ensurePromise: Promise<void> | null = null;
@@ -120,6 +139,8 @@ export function ensureBillingTables(): Promise<void> {
       await pgPool.query(CREATE_TOPUP);
       await pgPool.query(CREATE_CUSTOMER);
       await pgPool.query(CREATE_WEBHOOK_EVENT);
+      await pgPool.query(CREATE_CLAWBACK_REVIEW);
+      await pgPool.query(CREATE_WALLET_NEGATIVE_IDX);
     })().catch((err) => {
       ensurePromise = null;
       throw err;

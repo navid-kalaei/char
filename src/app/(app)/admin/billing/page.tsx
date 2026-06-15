@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button";
 import { AdminTabs } from "../admin-tabs";
 import { AdminBilling } from "./admin-billing";
 import { PlatformOverview } from "./platform-overview";
+import { RiskReview } from "./risk-review";
 
 export const dynamic = "force-dynamic";
 
@@ -13,7 +14,7 @@ export const dynamic = "force-dynamic";
 // credit. The /admin subtree is guarded by requireAdmin in admin/layout.tsx;
 // re-checked here for defence in depth.
 export default async function AdminBillingPage() {
-  await requireAdmin();
+  const adminId = await requireAdmin();
   const result = await auth.api.listUsers({
     query: { limit: 500, sortBy: "createdAt", sortDirection: "desc" },
     headers: headers(),
@@ -22,6 +23,7 @@ export default async function AdminBillingPage() {
     id: u.id,
     email: u.email ?? u.id,
     name: u.name ?? null,
+    banned: Boolean((u as { banned?: boolean | null }).banned),
   }));
   return (
     <main className="container mx-auto max-w-5xl py-10">
@@ -42,6 +44,7 @@ export default async function AdminBillingPage() {
       <AdminTabs />
       <div className="space-y-6">
         <PlatformOverview users={users} />
+        <RiskReview users={users} currentAdminId={adminId} />
         <AdminBilling users={users} />
       </div>
     </main>
