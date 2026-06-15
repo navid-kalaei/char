@@ -19,3 +19,12 @@ st/data/
 /.next-verify/
 *.zip
 chars/
+
+# AI agent tooling — machine/session-local, not project code.
+.agents/
+.rovodev/
+skills-lock.json
+# Claude Code: ignore the per-machine local config + cached skills, but allow a
+# shared .claude/settings.json or .claude/commands/ to be committed if you want.
+.claude/settings.local.json
+.claude/skills/
