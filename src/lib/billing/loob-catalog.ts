@@ -1,0 +1,353 @@
+// Loob managed-inference catalog: the admin-defined set of BRANDED models a user
+// can pick by selecting the "loob" provider, plus the NAMED credentials those
+// models route through. Config lives in a server-side YAML file (never served to
+// the browser — keys stay here). Loaded + validated once, memoized; malformed
+// config or a backend referencing an unknown credential fails LOUD on load.
+//
+// Each branded model carries an admin-set ALL-IN price (USD per 1M in/out
+// tokens) and an ORDERED list of backends (credential-by-name + real model id +
+// priority). The chat route resolves the branded model to its backends, tries
+// them in priority order with failover, and bills the wallet at the branded
+// price regardless of which backend served (see usage-pricing CatalogPrice and
+// the chat route). Credentials are keyed by NAME so multiple keys for the SAME
+// provider can coexist.
+
+import { promises as fs } from "fs";
+import path from "path";
+import yaml from "js-yaml";
+import { getProvider } from "../providers";
+import type { CatalogPrice } from "../usage-pricing";
+
+const CONFIG_PATH =
+  process.env.LOOB_MODELS_CONFIG ?? path.join(process.cwd(), "data", "loob-models.yaml");
+
+/** A provider API key, keyed by NAME, provisioned server-side only. */
+export interface LoobCredential {
+  name: string;
+  /** ST chat_completion_source id (must be a known id in lib/providers). */
+  provider: string;
+  apiKey: string;
+  /** Optional OpenAI-compatible reverse proxy (only for proxyable providers). */
+  reverseProxy?: string;
+  proxyPassword?: string;
+}
+
+/** One routing target for a branded model: a credential + the real model id. */
+export interface LoobBackend {
+  /** Name of a credential in `credentials`. */
+  credential: string;
+  /** The real upstream model id sent to the provider. */
+  model: string;
+  /** Lower = tried first. 1 = primary. */
+  priority: number;
+}
+
+/** A branded model the user sees and selects. */
+export interface LoobModel {
+  id: string;
+  name: string;
+  description: string;
+  enabled: boolean;
+  /** Whether it appears in the user picker (still routable when false). */
+  showToUsers: boolean;
+  /** Admin-set ALL-IN price (USD per 1M tokens) — what the user pays. */
+  price: CatalogPrice;
+  contextWindow?: number;
+  defaultSampling?: { temperature?: number; topP?: number };
+  /** Backends sorted ascending by priority (primary first). */
+  backends: LoobBackend[];
+}
+
+export interface LoobConfig {
+  credentials: Record<string, LoobCredential>;
+  /** Catalog id new/migrated users default to (else first enabled+shown). */
+  defaultModelId?: string;
+  catalog: LoobModel[];
+}
+
+/** The ONLY catalog shape that may reach the browser — no backends, no keys. */
+export interface PublicModel {
+  id: string;
+  name: string;
+  description: string;
+  inputPerMillion: number;
+  outputPerMillion: number;
+  contextWindow?: number;
+}
+
+// --- validation -------------------------------------------------------------
+
+function fail(msg: string): never {
+  throw new Error(`Invalid loob-models config: ${msg}`);
+}
+
+function asObject(v: unknown, what: string): Record<string, unknown> {
+  if (!v || typeof v !== "object" || Array.isArray(v)) fail(`${what} must be a mapping`);
+  return v as Record<string, unknown>;
+}
+
+function asString(v: unknown, what: string): string {
+  if (typeof v !== "string" || v.trim() === "") fail(`${what} must be a non-empty string`);
+  return v;
+}
+
+function asPrice(v: unknown, what: string): CatalogPrice {
+  const o = asObject(v, what);
+  const input = Number(o.inputPerMillion);
+  const output = Number(o.outputPerMillion);
+  if (!Number.isFinite(input) || input < 0) fail(`${what}.inputPerMillion must be a number ≥ 0`);
+  if (!Number.isFinite(output) || output < 0) fail(`${what}.outputPerMillion must be a number ≥ 0`);
+  return { inputPerMillion: input, outputPerMillion: output };
+}
+
+function validateConfig(parsed: unknown): LoobConfig {
+  const root = asObject(parsed, "config root");
+
+  // Credentials.
+  const credsRaw = asObject(root.credentials ?? {}, "credentials");
+  const credentials: Record<string, LoobCredential> = {};
+  for (const [name, raw] of Object.entries(credsRaw)) {
+    const o = asObject(raw, `credential "${name}"`);
+    const provider = asString(o.provider, `credential "${name}".provider`);
+    if (!getProvider(provider)) fail(`credential "${name}" references unknown provider "${provider}"`);
+    if (!getProvider(provider)!.secretKey)
+      fail(`credential "${name}" provider "${provider}" has no API-key slot and can't hold a key`);
+    credentials[name] = {
+      name,
+      provider,
+      apiKey: asString(o.apiKey, `credential "${name}".apiKey`),
+      reverseProxy: typeof o.reverseProxy === "string" ? o.reverseProxy : undefined,
+      proxyPassword: typeof o.proxyPassword === "string" ? o.proxyPassword : undefined,
+    };
+  }
+
+  // Catalog.
+  const catalogRaw = root.catalog;
+  if (!Array.isArray(catalogRaw)) fail("catalog must be a list");
+  const seenIds = new Set<string>();
+  const catalog: LoobModel[] = (catalogRaw as unknown[]).map((raw, i) => {
+    const o = asObject(raw, `catalog[${i}]`);
+    const id = asString(o.id, `catalog[${i}].id`);
+    if (seenIds.has(id)) fail(`duplicate catalog id "${id}"`);
+    seenIds.add(id);
+    const backendsRaw = o.backends;
+    if (!Array.isArray(backendsRaw) || backendsRaw.length === 0)
+      fail(`catalog "${id}" must list at least one backend`);
+    const backends: LoobBackend[] = (backendsRaw as unknown[]).map((b, j) => {
+      const bo = asObject(b, `catalog "${id}".backends[${j}]`);
+      const credential = asString(bo.credential, `catalog "${id}".backends[${j}].credential`);
+      if (!credentials[credential])
+        fail(`catalog "${id}".backends[${j}] references unknown credential "${credential}"`);
+      const priority = Number(bo.priority);
+      return {
+        credential,
+        model: asString(bo.model, `catalog "${id}".backends[${j}].model`),
+        priority: Number.isFinite(priority) ? priority : j + 1,
+      };
+    });
+    backends.sort((a, b) => a.priority - b.priority);
+    const sampling = o.defaultSampling ? asObject(o.defaultSampling, `catalog "${id}".defaultSampling`) : null;
+    return {
+      id,
+      name: asString(o.name, `catalog "${id}".name`),
+      description: typeof o.description === "string" ? o.description : "",
+      enabled: o.enabled !== false, // default true
+      showToUsers: o.showToUsers !== false, // default true
+      price: asPrice(o.price, `catalog "${id}".price`),
+      contextWindow:
+        Number.isFinite(Number(o.contextWindow)) && Number(o.contextWindow) > 0
+          ? Number(o.contextWindow)
+          : undefined,
+      defaultSampling: sampling
+        ? {
+            temperature: Number.isFinite(Number(sampling.temperature))
+              ? Number(sampling.temperature)
+              : undefined,
+            topP: Number.isFinite(Number(sampling.topP)) ? Number(sampling.topP) : undefined,
+          }
+        : undefined,
+      backends,
+    };
+  });
+
+  const defaultModelId =
+    typeof root.defaultModelId === "string" ? root.defaultModelId : undefined;
+  if (defaultModelId && !catalog.some((m) => m.id === defaultModelId && m.enabled))
+    fail(`defaultModelId "${defaultModelId}" does not match an enabled catalog model`);
+
+  return { credentials, defaultModelId, catalog };
+}
+
+// --- loader (memoized) ------------------------------------------------------
+
+// Memoize the PROMISE so concurrent first-loads share one read+parse; reset on
+// error so a transient failure retries on the next call (mirrors the managed-
+// account and usage-table provisioning patterns). A MISSING file resolves to
+// null (feature simply off); a PRESENT-but-malformed file throws loud.
+let loadPromise: Promise<LoobConfig | null> | null = null;
+
+export function loadLoobConfig(): Promise<LoobConfig | null> {
+  if (!loadPromise) {
+    loadPromise = (async () => {
+      let raw: string;
+      try {
+        raw = await fs.readFile(CONFIG_PATH, "utf-8");
+      } catch (err) {
+        if ((err as NodeJS.ErrnoException).code === "ENOENT") return null;
+        throw err;
+      }
+      return validateConfig(yaml.load(raw, { filename: CONFIG_PATH }));
+    })().catch((err) => {
+      loadPromise = null;
+      throw err;
+    });
+  }
+  return loadPromise;
+}
+
+/** Clear the memo so an edited YAML takes effect without a process restart. */
+export function reloadLoobConfig(): Promise<LoobConfig | null> {
+  loadPromise = null;
+  return loadLoobConfig();
+}
+
+// --- accessors --------------------------------------------------------------
+
+/** True when the catalog loads AND has ≥1 enabled+shown model (the managed gate). */
+export async function isLoobCatalogEnabled(): Promise<boolean> {
+  try {
+    const cfg = await loadLoobConfig();
+    return !!cfg && cfg.catalog.some((m) => m.enabled && m.showToUsers);
+  } catch {
+    return false;
+  }
+}
+
+/** Resolve a branded model id to its full (server-side) entry — enabled only. */
+export async function resolveCatalogModel(id: string): Promise<LoobModel | null> {
+  const cfg = await loadLoobConfig();
+  if (!cfg) return null;
+  const m = cfg.catalog.find((x) => x.id === id);
+  return m && m.enabled ? m : null;
+}
+
+/** A credential by name (server-side only). Throws if absent. */
+export function getCredentialFrom(cfg: LoobConfig, name: string): LoobCredential {
+  const cred = cfg.credentials[name];
+  if (!cred) throw new Error(`Unknown Loob credential: ${name}`);
+  return cred;
+}
+
+/** The catalog id new/migrated users default to: explicit, else first enabled+shown. */
+export async function defaultCatalogModelId(): Promise<string | null> {
+  const cfg = await loadLoobConfig();
+  if (!cfg) return null;
+  if (cfg.defaultModelId) return cfg.defaultModelId;
+  return cfg.catalog.find((m) => m.enabled && m.showToUsers)?.id ?? null;
+}
+
+// --- admin view (no keys) ---------------------------------------------------
+
+export interface AdminCredentialView {
+  name: string;
+  provider: string;
+  /** Whether an API key is present (the key itself is NEVER returned). */
+  hasKey: boolean;
+  hasReverseProxy: boolean;
+}
+export interface AdminBackendView {
+  credential: string;
+  model: string;
+  priority: number;
+  /** False when this backend references a credential that doesn't exist. */
+  credentialResolved: boolean;
+}
+export interface AdminModelView {
+  id: string;
+  name: string;
+  description: string;
+  enabled: boolean;
+  showToUsers: boolean;
+  inputPerMillion: number;
+  outputPerMillion: number;
+  contextWindow?: number;
+  backends: AdminBackendView[];
+}
+export interface AdminCatalogView {
+  /** True when the file loaded and validated. */
+  ok: boolean;
+  /** Whether a config file exists at all (false = feature simply off). */
+  present: boolean;
+  /** Validation/parse error message when ok is false. */
+  error?: string;
+  defaultModelId?: string;
+  credentials: AdminCredentialView[];
+  catalog: AdminModelView[];
+}
+
+/**
+ * Everything the admin UI needs to inspect the catalog — branded models,
+ * prices, and backend priorities by credential NAME, plus a validation/health
+ * verdict — with API keys stripped. On a load/validate error returns
+ * `{ ok: false, error }` instead of throwing, so the page can render the problem.
+ */
+export async function getAdminCatalogView(): Promise<AdminCatalogView> {
+  let cfg: LoobConfig | null;
+  try {
+    cfg = await loadLoobConfig();
+  } catch (err) {
+    return {
+      ok: false,
+      present: true,
+      error: err instanceof Error ? err.message : String(err),
+      credentials: [],
+      catalog: [],
+    };
+  }
+  if (!cfg) {
+    return { ok: false, present: false, credentials: [], catalog: [] };
+  }
+  return {
+    ok: true,
+    present: true,
+    defaultModelId: cfg.defaultModelId,
+    credentials: Object.values(cfg.credentials).map((c) => ({
+      name: c.name,
+      provider: c.provider,
+      hasKey: Boolean(c.apiKey),
+      hasReverseProxy: Boolean(c.reverseProxy?.trim()),
+    })),
+    catalog: cfg.catalog.map((m) => ({
+      id: m.id,
+      name: m.name,
+      description: m.description,
+      enabled: m.enabled,
+      showToUsers: m.showToUsers,
+      inputPerMillion: m.price.inputPerMillion,
+      outputPerMillion: m.price.outputPerMillion,
+      contextWindow: m.contextWindow,
+      backends: m.backends.map((b) => ({
+        credential: b.credential,
+        model: b.model,
+        priority: b.priority,
+        credentialResolved: Boolean(cfg!.credentials[b.credential]),
+      })),
+    })),
+  };
+}
+
+/** Browser-safe projection: enabled + shown models, prices, no backends/keys. */
+export async function getPublicCatalog(): Promise<PublicModel[]> {
+  const cfg = await loadLoobConfig();
+  if (!cfg) return [];
+  return cfg.catalog
+    .filter((m) => m.enabled && m.showToUsers)
+    .map((m) => ({
+      id: m.id,
+      name: m.name,
+      description: m.description,
+      inputPerMillion: m.price.inputPerMillion,
+      outputPerMillion: m.price.outputPerMillion,
+      contextWindow: m.contextWindow,
+    }));
+}
