@@ -121,6 +121,35 @@ export function buildGenerateBody(
   };
 }
 
+/**
+ * Derive the ConnectionSettings for ONE Loob-catalog backend attempt: swap the
+ * source to the credential's provider, the model to the backend's real id, and
+ * the proxy fields to the credential's (cleared otherwise so a user's saved
+ * proxy can't leak across). Sampling falls back to the catalog model's defaults
+ * then the user's. The credential's API key is NOT here — it's resolved by ST
+ * from the per-credential managed account (lib/billing/managed.stForCredential).
+ * `buildGenerateBody` is then reused unchanged for the attempt.
+ */
+export function resolveBackendConnection(
+  base: ConnectionSettings,
+  cred: { provider: string; reverseProxy?: string; proxyPassword?: string },
+  backend: { model: string },
+  maxTokens: number,
+  sampling?: { temperature?: number; topP?: number }
+): ConnectionSettings {
+  const proxy = cred.reverseProxy?.trim() ?? "";
+  return {
+    ...base,
+    source: cred.provider,
+    model: backend.model,
+    maxTokens,
+    temperature: sampling?.temperature ?? base.temperature,
+    topP: sampling?.topP ?? base.topP,
+    reverseProxy: proxy,
+    proxyPassword: proxy && cred.proxyPassword ? cred.proxyPassword : "",
+  };
+}
+
 /** Build the body for ST `/api/backends/chat-completions/status`. */
 export function buildStatusBody(c: ConnectionSettings): Record<string, unknown> {
   return {
