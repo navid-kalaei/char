@@ -23,14 +23,22 @@ import { estimateMessagesTokens, estimateTokens } from "@/lib/tokens";
 import { recordUsage } from "@/lib/usage-log";
 import {
   estimateCost,
-  quoteMaxMicro,
   quoteFromProviderCostMicro,
   quoteFromTokensMicro,
+  quoteMaxFromPriceMicro,
+  quoteFromTokensPriceMicro,
   effectiveMaxCompletion,
   MICRO_PER_USD,
 } from "@/lib/usage-pricing";
 import { summariseSlice } from "@/lib/summariser";
-import { stForManaged, isManagedEnabled } from "@/lib/billing/managed";
+import { stForCredential } from "@/lib/billing/managed";
+import {
+  resolveCatalogModel,
+  isLoobCatalogEnabled,
+  getCredentialFrom,
+  loadLoobConfig,
+  type LoobModel,
+} from "@/lib/billing/loob-catalog";
 import {
   reserveForTurn,
   settleTurn,
@@ -50,7 +58,7 @@ import {
   fuseByRRF,
   type MemoryItem,
 } from "@/lib/vector-memory";
-import { buildGenerateBody } from "@/lib/connection";
+import { buildGenerateBody, resolveBackendConnection } from "@/lib/connection";
 import { buildStopStrings, cleanResponse } from "@/lib/response-cleaner";
 import { applyTemplating } from "@/lib/templating";
 import {
@@ -79,6 +87,19 @@ const CONTINUE_NUDGE =
   "[Continue your last message. Do not repeat any part of it — pick up " +
   "exactly where it left off, with capitalization and punctuation as if the " +
   "new text were part of the same message.]";
+
+/**
+ * Whether a failed Loob-catalog backend attempt is worth failing over to the
+ * next backend (decision: infra + auth + rate-limit). 5xx / 408 / 429 are
+ * transient infra; 401 / 403 mean THIS credential's key is bad, so a different
+ * credential may work. A 400-class request-shape error is identical on every
+ * backend → fail fast (terminal), don't burn more paid attempts. Mid-stream
+ * failures are never failed over — the user has already seen partial text.
+ */
+function isFailoverWorthy(status: number): boolean {
+  if (status >= 500) return true;
+  return status === 408 || status === 429 || status === 401 || status === 403;
+}
 
 /** Glue a continuation onto the existing reply: a single space, unless the new
  * text opens with punctuation that binds to the previous word. */
@@ -236,15 +257,22 @@ export async function POST(req: Request) {
     return NextResponse.json({ error: "Character not found" }, { status: 404 });
   }
 
-  // Managed inference (loob's own OpenRouter key + prepaid wallet) vs BYOK. The
-  // flag is server-resolved from the user's connection settings — never the
-  // request body. When managed we gate on the wallet, run on the loob-managed ST
-  // account, and debit per token; BYOK skips all of that. Guard against a
-  // managed connection with no server key configured (a misconfiguration).
-  const isManaged = settings.connection.managed === true;
-  if (isManaged && !isManagedEnabled() && !dryRun) {
+  // Managed inference (Loob catalog: loob's own server-side credentials +
+  // prepaid wallet) vs BYOK. A turn is managed iff the user picked the "loob"
+  // provider AND the chosen branded model resolves in the admin catalog — all
+  // server-resolved, never from the request body. When managed we gate on the
+  // wallet, route through the catalog's backends, and bill at the branded price;
+  // BYOK skips all of that. A "loob" source whose model is unknown/disabled, or
+  // a catalog that isn't configured, is a misconfiguration → 503.
+  const loobModel: LoobModel | null =
+    settings.connection.source === "loob"
+      ? await resolveCatalogModel(settings.connection.model)
+      : null;
+  const isManaged = loobModel !== null;
+  if (settings.connection.source === "loob" && !loobModel && !dryRun) {
+    const code = (await isLoobCatalogEnabled()) ? "managed_model_unavailable" : "managed_unconfigured";
     return NextResponse.json(
-      { error: messageForCode("backend_unreachable"), code: "managed_unconfigured" },
+      { error: messageForCode("backend_unreachable"), code },
       { status: 503 }
     );
   }
@@ -362,15 +390,19 @@ export async function POST(req: Request) {
           messages: slice,
           connection: settings.connection,
           model: settings.summaryModel || undefined,
-          managed: isManaged,
+          loobModel: loobModel ?? undefined,
         });
         await setSummary(userId, chat.id, summary.text, keepFrom);
         chat.summary = summary.text;
         chat.summarisedThrough = keepFrom;
 
+        // Usage-log model + provider: a catalog turn records the BRANDED model id
+        // under provider "loob" (so admin breakdowns group by branded model);
+        // BYOK records the real source/model. The real backend model only
+        // matters for loob's COGS, captured on the ledger base cost below.
+        const sumModel = loobModel ? loobModel.id : settings.summaryModel || settings.connection.model;
         // Record the summariser inference (fire-and-forget, best-effort).
         // Prefer the provider's own billed cost (OpenRouter) over the estimate.
-        const sumModel = settings.summaryModel || settings.connection.model;
         const sumCost =
           summary.costUsd != null
             ? { costUsd: summary.costUsd, priceKnown: true }
@@ -378,7 +410,7 @@ export async function POST(req: Request) {
         void recordUsage({
           userId,
           kind: "summary",
-          provider: isManaged ? "openrouter" : settings.connection.source,
+          provider: loobModel ? "loob" : settings.connection.source,
           model: sumModel,
           chatId: chat.id,
           characterId,
@@ -389,23 +421,21 @@ export async function POST(req: Request) {
           priceKnown: sumCost.priceKnown,
         });
         // Managed: debit the wallet for the summary too (not gated — it rides
-        // along with the turn the user already passed the gate for). Provider's
-        // exact cost when present, else the token-table estimate. Idempotent on
-        // the (chat, summarisedThrough) point so a retry can't double-charge.
-        if (isManaged) {
-          const sumMicro =
-            summary.costUsd != null
-              ? quoteFromProviderCostMicro(summary.costUsd, settings.commissionPercent).costMicro
-              : quoteFromTokensMicro(
-                  sumModel,
-                  summary.promptTokens,
-                  summary.completionTokens,
-                  settings.commissionPercent
-                ).costMicro;
+        // along with the turn the user already passed the gate for). The charge
+        // is the BRANDED price × tokens (decision A/B: all-in, no commission);
+        // base cost = loob's REAL backend spend, for margin. Idempotent on the
+        // (chat, summarisedThrough) point so a retry can't double-charge.
+        if (loobModel) {
+          const sumMicro = quoteFromTokensPriceMicro(
+            loobModel.price,
+            summary.promptTokens,
+            summary.completionTokens
+          ).costMicro;
+          const realModel = loobModel.backends[0]?.model ?? loobModel.id;
           const sumBaseMicro =
             summary.costUsd != null
               ? quoteFromProviderCostMicro(summary.costUsd, 0).costMicro
-              : quoteFromTokensMicro(sumModel, summary.promptTokens, summary.completionTokens, 0)
+              : quoteFromTokensMicro(realModel, summary.promptTokens, summary.completionTokens, 0)
                   .costMicro;
           void debitWallet({
             userId,
@@ -414,10 +444,11 @@ export async function POST(req: Request) {
             refId: `${chat.id}:${keepFrom}`,
             meta: {
               kind: "summary",
-              model: sumModel,
+              model: loobModel.id,
+              realModel,
               characterId,
               baseCostMicro: sumBaseMicro,
-              commissionPercent: settings.commissionPercent,
+              commissionPercent: 0,
             },
           }).catch((e) => console.warn("[billing] summary debit failed (swallowed):", e));
         }
@@ -558,11 +589,12 @@ export async function POST(req: Request) {
   // request before any stream starts. Reserving the ceiling guarantees a started
   // stream can always finish; the unused reserve is released at settle.
   let reserveId: string | null = null;
-  if (isManaged) {
+  if (isManaged && loobModel) {
     const promptTokens = estimateMessagesTokens(composed.messages, model);
-    const maxQuote = quoteMaxMicro(model, promptTokens, effMaxTokens, settings.commissionPercent);
-    // Managed source is always OpenRouter, which reports exact cost at settle, so
-    // an unknown table price is fine — we just reserve a conservative ceiling.
+    // Reserve the MAXIMUM at the BRANDED all-in price (decision A/B: the user
+    // pays the catalog price regardless of which backend serves, so the hold is
+    // backend-independent). priceKnown is always true — the admin set the price.
+    const maxQuote = quoteMaxFromPriceMicro(loobModel.price, promptTokens, effMaxTokens);
     const reservation = await reserveForTurn({
       userId,
       maxCostMicro: maxQuote.costMicro,
@@ -598,57 +630,129 @@ export async function POST(req: Request) {
     customStopStrings: customStops,
   });
 
-  // Managed turns force the OpenRouter source so the stream carries OpenRouter's
-  // own billed cost (usage:{include:true}) — the wallet's charge basis.
-  const genConnection = isManaged
-    ? { ...settings.connection, source: "openrouter", maxTokens: effMaxTokens }
-    : { ...settings.connection, maxTokens: effMaxTokens };
-  const generatePayload = buildGenerateBody(genConnection, {
-    messages: composed.messages,
-    stream: true,
-    stop,
-  });
+  // Resolve the upstream streaming response. A Loob-catalog turn tries its
+  // backends in priority order with FAILOVER (before any byte streams, so it's
+  // transparent); BYOK is a single attempt on the user's own account. Either
+  // way we end with a streamable 200 in `upstreamResp`, or `terminalError` set.
+  let upstreamResp: Response | null = null;
+  let terminalError: { message: string; code: string; status: number } | null = null;
+  // Which catalog backend actually served (after failover) — for the ledger's
+  // COGS attribution. Null for BYOK.
+  let servedBackend: { model: string; credential: string } | null = null;
 
-  let upstream: Response;
-  try {
-    if (isManaged && isFakeInferenceEnabled()) {
-      // Dev/test seam: substitute the provider's HTTP response with a synthetic
-      // stream carrying known usage/cost. The reserve, settle, ledger and
-      // pricing below all run for real against it — only the OpenRouter call is
-      // faked. Skips stForManaged() so no managed ST account is needed.
-      upstream = fakeChatStreamResponse(resolveFakeConfig(body.fakeInference));
-    } else {
-      const stc = isManaged ? await stForManaged() : await stForCurrentUser(userId);
-      upstream = await stc.fetch("/api/backends/chat-completions/generate", {
+  if (loobModel) {
+    const config = isFakeInferenceEnabled() ? null : await loadLoobConfig();
+    const backends = loobModel.backends;
+    for (let i = 0; i < backends.length; i++) {
+      const backend = backends[i];
+      const hasNext = i < backends.length - 1;
+      const tag = `chat/generate[loob:${loobModel.id}#${i}]`;
+      let resp: Response;
+      try {
+        if (isFakeInferenceEnabled()) {
+          // Dev/test seam: fake ONLY the provider HTTP response, per attempt —
+          // the first `failFirst` attempts come back non-ok so the REAL fallback
+          // loop runs. The reserve/settle/ledger/pricing all run for real. Skips
+          // stForCredential so no managed ST account is needed.
+          resp = fakeChatStreamResponse(resolveFakeConfig(body.fakeInference), i);
+        } else {
+          const cred = getCredentialFrom(config!, backend.credential);
+          const attemptConn = resolveBackendConnection(
+            settings.connection,
+            cred,
+            backend,
+            effMaxTokens,
+            loobModel.defaultSampling
+          );
+          const payload = buildGenerateBody(attemptConn, {
+            messages: composed.messages,
+            stream: true,
+            stop,
+          });
+          const stc = await stForCredential(cred);
+          resp = await stc.fetch("/api/backends/chat-completions/generate", {
+            method: "POST",
+            body: payload,
+          });
+        }
+      } catch (err) {
+        // Transport failure (DNS/timeout/reset, or a credential that failed to
+        // provision) — worth failing over to the next backend.
+        logUpstreamError(tag, null, err);
+        if (hasNext) continue;
+        terminalError = {
+          message: messageForCode("backend_unreachable"),
+          code: "backend_unreachable",
+          status: 502,
+        };
+        break;
+      }
+      if (!resp.ok || !resp.body) {
+        const detail = await resp.text().catch(() => "");
+        logUpstreamError(tag, resp.status, detail);
+        if (isFailoverWorthy(resp.status) && hasNext) continue;
+        const friendly = classifyUpstreamError(resp.status, detail);
+        terminalError = {
+          message: friendly.message,
+          code: friendly.code,
+          status: resp.status === 200 ? 502 : resp.status,
+        };
+        break;
+      }
+      upstreamResp = resp; // streamable 200 — done
+      servedBackend = { model: backend.model, credential: backend.credential };
+      break;
+    }
+  } else {
+    // BYOK: the user's own key on their own ST account, single attempt.
+    const genConnection = { ...settings.connection, maxTokens: effMaxTokens };
+    const generatePayload = buildGenerateBody(genConnection, {
+      messages: composed.messages,
+      stream: true,
+      stop,
+    });
+    try {
+      const stc = await stForCurrentUser(userId);
+      const resp = await stc.fetch("/api/backends/chat-completions/generate", {
         method: "POST",
         body: generatePayload,
       });
+      if (!resp.ok || !resp.body) {
+        const detail = await resp.text().catch(() => "");
+        logUpstreamError("chat/generate", resp.status, detail);
+        const friendly = classifyUpstreamError(resp.status, detail);
+        terminalError = {
+          message: friendly.message,
+          code: friendly.code,
+          status: resp.status === 200 ? 502 : resp.status,
+        };
+      } else {
+        upstreamResp = resp;
+      }
+    } catch (err) {
+      // The raw error names internal hosts/ports — log it, tell the user the
+      // backend is unreachable without describing the plumbing.
+      logUpstreamError("chat/generate", null, err);
+      terminalError = {
+        message: messageForCode("backend_unreachable"),
+        code: "backend_unreachable",
+        status: 502,
+      };
     }
-  } catch (err) {
-    // The raw error names internal hosts/ports — log it, tell the user the
-    // backend is unreachable without describing the plumbing.
-    logUpstreamError("chat/generate", null, err);
-    // Never started — release the hold so the credit isn't stranded.
-    if (reserveId) await releaseReserve(userId, reserveId).catch(() => {});
-    return NextResponse.json(
-      { error: messageForCode("backend_unreachable"), code: "backend_unreachable" },
-      { status: 502 }
-    );
   }
 
-  if (!upstream.ok || !upstream.body) {
-    const detail = await upstream.text().catch(() => "");
-    logUpstreamError("chat/generate", upstream.status, detail);
-    // Classify instead of forwarding: an expired key shouldn't read as a bare
-    // "400" — and the raw body (request IDs, endpoints, echoed headers) stays
-    // in the server log.
-    const friendly = classifyUpstreamError(upstream.status, detail);
+  if (!upstreamResp) {
+    // No backend produced a streamable response. Nothing streamed, so the hold
+    // is released — the credit returns to available and the user isn't charged.
     if (reserveId) await releaseReserve(userId, reserveId).catch(() => {});
-    return NextResponse.json(
-      { error: friendly.message, code: friendly.code },
-      { status: upstream.status === 200 ? 502 : upstream.status }
-    );
+    const e = terminalError ?? {
+      message: messageForCode("backend_unreachable"),
+      code: "backend_unreachable",
+      status: 502,
+    };
+    return NextResponse.json({ error: e.message, code: e.code }, { status: e.status });
   }
+  const upstream: Response = upstreamResp;
 
   const chatIdForPersist = chat.id;
   const stream = new ReadableStream<Uint8Array>({
@@ -821,7 +925,9 @@ export async function POST(req: Request) {
           void recordUsage({
             userId,
             kind: "chat",
-            provider: isManaged ? "openrouter" : settings.connection.source,
+            // A catalog turn logs the BRANDED model under provider "loob" so
+            // admin breakdowns group by branded model; BYOK logs the real source.
+            provider: loobModel ? "loob" : settings.connection.source,
             model,
             chatId: chatIdForPersist,
             characterId,
@@ -831,38 +937,35 @@ export async function POST(req: Request) {
             costUsd: cost.costUsd,
             priceKnown: cost.priceKnown,
           });
-          // Managed: settle the reserve — debit the ACTUAL cost (provider's own
-          // billed figure when present, else the token-table estimate) and
-          // release the unused portion of the hold. Idempotent on reserveId.
-          if (isManaged && reserveId) {
-            // Charged amount (with commission) is what the user pays; base cost
-            // (commission=0) is what loob pays the provider. Record BOTH on the
-            // ledger row so platform margin is computable exactly, even after the
-            // commission rate later changes. margin per turn = actual − base.
-            const actualMicro =
-              providerUsage?.costUsd != null
-                ? quoteFromProviderCostMicro(providerUsage.costUsd, settings.commissionPercent)
-                    .costMicro
-                : quoteFromTokensMicro(
-                    model,
-                    promptTokens,
-                    completionTokens,
-                    settings.commissionPercent
-                  ).costMicro;
+          // Managed: settle the reserve — debit the ACTUAL cost and release the
+          // unused portion of the hold. Idempotent on reserveId. The charge is
+          // the BRANDED all-in price × tokens (decision A/B), independent of
+          // which backend served; base cost = loob's REAL backend spend (the
+          // provider's own billed figure when present), so per-turn margin =
+          // actual − base stays exact on the ledger row.
+          if (loobModel && reserveId) {
+            const actualMicro = quoteFromTokensPriceMicro(
+              loobModel.price,
+              promptTokens,
+              completionTokens
+            ).costMicro;
+            const realModel = servedBackend?.model ?? loobModel.backends[0]?.model ?? loobModel.id;
             const baseMicro =
               providerUsage?.costUsd != null
                 ? quoteFromProviderCostMicro(providerUsage.costUsd, 0).costMicro
-                : quoteFromTokensMicro(model, promptTokens, completionTokens, 0).costMicro;
+                : quoteFromTokensMicro(realModel, promptTokens, completionTokens, 0).costMicro;
             void settleTurn({
               userId,
               reserveId,
               actualCostMicro: actualMicro,
               meta: {
-                model,
+                model: loobModel.id,
+                realModel,
+                credential: servedBackend?.credential ?? null,
                 chatId: chatIdForPersist,
                 characterId,
                 baseCostMicro: baseMicro,
-                commissionPercent: settings.commissionPercent,
+                commissionPercent: 0,
               },
             })
               .then(() => maybeNotifyLowBalance(userId))
