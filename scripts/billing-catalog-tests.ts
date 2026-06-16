@@ -1,0 +1,235 @@
+// Deterministic tests for the Loob managed-inference catalog: config loading +
+// validation (lib/billing/loob-catalog), the BRANDED all-in pricing functions
+// (lib/usage-pricing), and the attempt-aware fake-inference seam that drives the
+// chat route's backend fallback loop. No server, no DB, no LLM call, no money.
+//
+// These prove the parts of the catalog money path that are pure:
+//   • malformed config / unknown-credential refs fail LOUD on load;
+//   • the public projection NEVER leaks backends or API keys;
+//   • the branded price is charged with NO commission, identical regardless of
+//     token-vs-max basis (so a fallback backend bills the same as the primary);
+//   • the fake provider response fails the first N attempts, then succeeds —
+//     exactly what the route's failover loop consumes.
+//
+// Run: node scripts/billing-catalog-tests.ts   (or: npm run test:billing)
+
+import os from "os";
+import { writeFileSync, rmSync } from "fs";
+import path from "path";
+
+// CONFIG_PATH is captured when loob-catalog is first imported, so point it at a
+// temp fixture BEFORE the dynamic import below, then rewrite + reload per case.
+const cfgPath = path.join(os.tmpdir(), `loob-models-test-${process.pid}.yaml`);
+process.env.LOOB_MODELS_CONFIG = cfgPath;
+
+const cat = await import("../src/lib/billing/loob-catalog.ts");
+const pricing = await import("../src/lib/usage-pricing.ts");
+const fake = await import("../src/lib/billing/fake-inference.ts");
+
+let pass = 0;
+let fail = 0;
+function check(name: string, cond: boolean, detail = ""): void {
+  if (cond) {
+    pass++;
+    console.log(`  \x1b[32m✓\x1b[0m ${name}`);
+  } else {
+    fail++;
+    console.log(`  \x1b[31m✗ ${name}\x1b[0m${detail ? ` — ${detail}` : ""}`);
+  }
+}
+
+async function writeCfg(yaml: string) {
+  writeFileSync(cfgPath, yaml, "utf-8");
+  return cat.reloadLoobConfig();
+}
+
+async function expectThrows(name: string, yaml: string) {
+  writeFileSync(cfgPath, yaml, "utf-8");
+  try {
+    await cat.reloadLoobConfig();
+    check(name, false, "expected a throw, got none");
+  } catch {
+    check(name, true);
+  }
+}
+
+const VALID = `
+credentials:
+  or-primary:
+    provider: openrouter
+    apiKey: sk-or-AAA
+  or-secondary:
+    provider: openrouter
+    apiKey: sk-or-BBB
+  openai-main:
+    provider: openai
+    apiKey: sk-CCC
+defaultModelId: loob-fast
+catalog:
+  - id: loob-fast
+    name: Loob Fast
+    description: Quick replies.
+    price: { inputPerMillion: 0.5, outputPerMillion: 1.5 }
+    backends:
+      - { credential: or-primary, model: openai/gpt-4o-mini, priority: 1 }
+      - { credential: or-secondary, model: openai/gpt-4o-mini, priority: 2 }
+      - { credential: openai-main, model: gpt-4o-mini, priority: 3 }
+  - id: loob-smart
+    name: Loob Smart
+    description: Deeper reasoning.
+    price: { inputPerMillion: 3, outputPerMillion: 15 }
+    backends:
+      - { credential: or-primary, model: anthropic/claude-sonnet-4, priority: 1 }
+  - id: loob-internal
+    name: Internal
+    showToUsers: false
+    price: { inputPerMillion: 1, outputPerMillion: 2 }
+    backends:
+      - { credential: or-primary, model: secret-model, priority: 1 }
+  - id: loob-off
+    name: Disabled
+    enabled: false
+    price: { inputPerMillion: 1, outputPerMillion: 2 }
+    backends:
+      - { credential: or-primary, model: off-model, priority: 1 }
+`;
+
+async function main() {
+  console.log("\nTEST 1 — valid config loads, resolves, projects");
+  {
+    const config = await writeCfg(VALID);
+    check("config loads", config !== null);
+    check("3 credentials parsed", Object.keys(config!.credentials).length === 3);
+    const fast = await cat.resolveCatalogModel("loob-fast");
+    check("resolveCatalogModel returns enabled model", fast?.id === "loob-fast");
+    check("backends sorted by priority", fast!.backends[0].priority === 1 && fast!.backends[2].priority === 3);
+    check("disabled model resolves to null", (await cat.resolveCatalogModel("loob-off")) === null);
+    check("default model id", (await cat.defaultCatalogModelId()) === "loob-fast");
+    check("catalog enabled", (await cat.isLoobCatalogEnabled()) === true);
+  }
+
+  console.log("\nTEST 2 — public projection strips backends + keys, hides internal/disabled");
+  {
+    const pub = await cat.getPublicCatalog();
+    const ids = pub.map((m) => m.id);
+    check("only enabled+shown models", ids.includes("loob-fast") && ids.includes("loob-smart"));
+    check("hidden model excluded", !ids.includes("loob-internal"));
+    check("disabled model excluded", !ids.includes("loob-off"));
+    const serialized = JSON.stringify(pub);
+    check("no 'backends' in public payload", !serialized.includes("backends"));
+    check("no 'apiKey'/'credential' in public payload", !/apiKey|credential|sk-or-/.test(serialized));
+    check("price fields present", typeof pub[0].inputPerMillion === "number");
+  }
+
+  console.log("\nTEST 3 — admin view exposes structure but never keys");
+  {
+    const view = await cat.getAdminCatalogView();
+    check("admin view ok", view.ok === true && view.present === true);
+    check("credential hasKey flag set, key value absent", view.credentials.every((c) => c.hasKey === true));
+    check("no raw key in admin payload", !/sk-or-|sk-CCC/.test(JSON.stringify(view)));
+    const fast = view.catalog.find((m) => m.id === "loob-fast")!;
+    check("backends resolve", fast.backends.every((b) => b.credentialResolved));
+  }
+
+  console.log("\nTEST 4 — malformed config fails LOUD on load");
+  {
+    await expectThrows("unknown credential reference throws", `
+credentials:
+  a: { provider: openrouter, apiKey: k }
+catalog:
+  - id: m
+    name: M
+    price: { inputPerMillion: 1, outputPerMillion: 2 }
+    backends:
+      - { credential: does-not-exist, model: x, priority: 1 }
+`);
+    await expectThrows("unknown provider throws", `
+credentials:
+  a: { provider: not-a-provider, apiKey: k }
+catalog:
+  - id: m
+    name: M
+    price: { inputPerMillion: 1, outputPerMillion: 2 }
+    backends:
+      - { credential: a, model: x, priority: 1 }
+`);
+    await expectThrows("negative price throws", `
+credentials:
+  a: { provider: openrouter, apiKey: k }
+catalog:
+  - id: m
+    name: M
+    price: { inputPerMillion: -1, outputPerMillion: 2 }
+    backends:
+      - { credential: a, model: x, priority: 1 }
+`);
+    await expectThrows("no backends throws", `
+credentials:
+  a: { provider: openrouter, apiKey: k }
+catalog:
+  - id: m
+    name: M
+    price: { inputPerMillion: 1, outputPerMillion: 2 }
+    backends: []
+`);
+    await expectThrows("duplicate id throws", `
+credentials:
+  a: { provider: openrouter, apiKey: k }
+catalog:
+  - id: dup
+    name: A
+    price: { inputPerMillion: 1, outputPerMillion: 2 }
+    backends: [{ credential: a, model: x, priority: 1 }]
+  - id: dup
+    name: B
+    price: { inputPerMillion: 1, outputPerMillion: 2 }
+    backends: [{ credential: a, model: y, priority: 1 }]
+`);
+  }
+
+  console.log("\nTEST 5 — branded ALL-IN pricing (no commission, backend-independent)");
+  {
+    const price = { inputPerMillion: 0.5, outputPerMillion: 1.5 };
+    // 1000 in + 1000 out = 0.0005 + 0.0015 = $0.002 = 2000 µUSD.
+    const max = pricing.quoteMaxFromPriceMicro(price, 1000, 1000);
+    check("quoteMaxFromPriceMicro 1k/1k = 2000 µUSD", max.costMicro === 2000, String(max.costMicro));
+    check("branded price is always priceKnown", max.priceKnown === true);
+    const settle = pricing.quoteFromTokensPriceMicro(price, 1000, 1000);
+    check("quoteFromTokensPriceMicro 1k/1k = 2000 µUSD", settle.costMicro === 2000, String(settle.costMicro));
+    // Different rates: $3/M in, $15/M out, 1000/1000 = 0.003 + 0.015 = 18000 µUSD.
+    const smart = pricing.quoteFromTokensPriceMicro({ inputPerMillion: 3, outputPerMillion: 15 }, 1000, 1000);
+    check("branded smart 1k/1k = 18000 µUSD", smart.costMicro === 18000, String(smart.costMicro));
+    // Reserve ceils; debit rounds nearest — never under-reserve.
+    check("reserve ≥ settle for same tokens", max.costMicro >= settle.costMicro);
+    check("zero tokens = 0", pricing.quoteFromTokensPriceMicro(price, 0, 0).costMicro === 0);
+  }
+
+  console.log("\nTEST 6 — attempt-aware fake response drives the failover loop");
+  {
+    const cfg = fake.resolveFakeConfig({ failFirst: 2, failStatus: 503, costUsd: 0.01, reply: "hi" });
+    check("config carries failFirst/failStatus", cfg.failFirst === 2 && cfg.failStatus === 503);
+    const a0 = fake.fakeChatStreamResponse(cfg, 0);
+    const a1 = fake.fakeChatStreamResponse(cfg, 1);
+    const a2 = fake.fakeChatStreamResponse(cfg, 2);
+    check("attempt 0 fails with failStatus", a0.status === 503 && a0.ok === false);
+    check("attempt 1 fails with failStatus", a1.status === 503 && a1.ok === false);
+    check("attempt 2 succeeds (streamable 200)", a2.status === 200 && a2.body !== null);
+    // failFirst=0 → primary serves immediately (the normal fake path).
+    const ok0 = fake.fakeChatStreamResponse(fake.resolveFakeConfig({ failFirst: 0 }), 0);
+    check("failFirst=0 → attempt 0 succeeds", ok0.status === 200);
+    // fail-fast: a 400 status is what the route treats as terminal (no failover).
+    const cfg400 = fake.resolveFakeConfig({ failFirst: 1, failStatus: 400 });
+    check("failStatus=400 attempt 0 returns 400", fake.fakeChatStreamResponse(cfg400, 0).status === 400);
+  }
+
+  rmSync(cfgPath, { force: true });
+  const color = fail === 0 ? "\x1b[32m" : "\x1b[31m";
+  console.log(`\n${color}=== ${pass} passed, ${fail} failed ===\x1b[0m`);
+  process.exit(fail === 0 ? 0 : 1);
+}
+
+main().catch((e) => {
+  rmSync(cfgPath, { force: true });
+  console.error("harness error:", e);
+  process.exit(2);
+});

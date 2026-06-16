@@ -1,0 +1,287 @@
+// Integration test for the Loob catalog ROUTING + BILLING money path, exercised
+// through the fake-inference seam against the REAL wallet ledger (dev Postgres).
+// It reproduces exactly what src/app/api/chat/route.ts does for a managed turn —
+// reserve at the branded max, try backends in priority order with the route's
+// failover taxonomy, then settle ONCE at the branded all-in price — but with the
+// provider HTTP response faked (fakeChatStreamResponse) so it costs nothing.
+//
+// Proves the invariants that matter for money:
+//   • a fallback backend bills the EXACT SAME branded amount as the primary;
+//   • exactly one reserve + one settle per turn (no double-charge under failover);
+//   • all-backends-fail releases the hold (no debit);
+//   • a 400-class error is terminal (fail-fast — no extra paid attempts);
+//   • the cached balance == SUM(ledger) invariant holds throughout.
+//
+//   node scripts/billing-catalog-routing-tests.ts   (needs DATABASE_URL + DB up)
+// Skips LOUDLY (exit 0) when the DB isn't reachable, like the wallet suite.
+
+import os from "node:os";
+import { readFileSync, writeFileSync, rmSync } from "node:fs";
+import path from "node:path";
+import pg from "pg";
+
+// pgPool (lib/auth/db) and loob-catalog both read env AT IMPORT — set them
+// BEFORE the dynamic imports below.
+if (!process.env.DATABASE_URL) {
+  try {
+    const raw = readFileSync(".env.local", "utf8");
+    const m = raw.match(/^\s*DATABASE_URL\s*=\s*(.*)$/m);
+    if (m) process.env.DATABASE_URL = m[1].trim().replace(/^["']|["']$/g, "");
+  } catch {
+    /* ignore */
+  }
+}
+const cfgPath = path.join(os.tmpdir(), `loob-routing-test-${process.pid}.yaml`);
+process.env.LOOB_MODELS_CONFIG = cfgPath;
+process.env.LOOB_FAKE_INFERENCE = "1"; // the seam; NODE_ENV stays non-production
+
+const USER = "audit-catalog-routing-user";
+
+let pass = 0;
+let fail = 0;
+function check(name: string, cond: boolean, detail = "") {
+  if (cond) {
+    pass++;
+    console.log(`  \x1b[32m✓\x1b[0m ${name}`);
+  } else {
+    fail++;
+    console.log(`  \x1b[31m✗ ${name}\x1b[0m${detail ? ` — ${detail}` : ""}`);
+  }
+}
+
+// Mirror the chat route's SSE parsing so we consume the EXACT bytes it would.
+async function parseStream(res: Response) {
+  const raw = await res.text();
+  let usage: { promptTokens: number; completionTokens: number; costUsd: number | null } | null = null;
+  let text = "";
+  for (const rawEvent of raw.split("\n\n")) {
+    const data = rawEvent
+      .split("\n")
+      .filter((l) => l.startsWith("data:"))
+      .map((l) => l.slice(5).trimStart())
+      .join("\n");
+    if (!data || data === "[DONE]") continue;
+    const json = JSON.parse(data);
+    const u = json.usage;
+    if (u && typeof u.prompt_tokens === "number" && typeof u.completion_tokens === "number") {
+      const costUsd = typeof u.cost === "number" && u.cost >= 0 ? u.cost : null;
+      usage = { promptTokens: u.prompt_tokens, completionTokens: u.completion_tokens, costUsd };
+    }
+    const delta = json.choices?.[0]?.delta?.content ?? "";
+    if (delta) text += delta;
+  }
+  return { text, usage };
+}
+
+// The route's failover taxonomy (kept in lockstep with route.ts isFailoverWorthy).
+function isFailoverWorthy(status: number): boolean {
+  if (status >= 500) return true;
+  return status === 408 || status === 429 || status === 401 || status === 403;
+}
+
+const FIXTURE = `
+credentials:
+  or-primary: { provider: openrouter, apiKey: sk-or-AAA }
+  or-secondary: { provider: openrouter, apiKey: sk-or-BBB }
+  openai-main: { provider: openai, apiKey: sk-CCC }
+catalog:
+  - id: loob-fast
+    name: Loob Fast
+    price: { inputPerMillion: 0.5, outputPerMillion: 1.5 }
+    backends:
+      - { credential: or-primary, model: openai/gpt-4o-mini, priority: 1 }
+      - { credential: or-secondary, model: openai/gpt-4o-mini, priority: 2 }
+      - { credential: openai-main, model: gpt-4o-mini, priority: 3 }
+`;
+
+async function main() {
+  console.log("\nCatalog routing + billing (fake-inference seam → real ledger)");
+  if (!process.env.DATABASE_URL) {
+    console.log("  \x1b[33m⊘ SKIP\x1b[0m DATABASE_URL not set / .env.local not found");
+    process.exit(0);
+  }
+  const pool = new pg.Pool({ connectionString: process.env.DATABASE_URL });
+  try {
+    await pool.query("SELECT 1");
+  } catch {
+    console.log("  \x1b[33m⊘ SKIP\x1b[0m Postgres not reachable (start the dev DB to run these)");
+    await pool.end().catch(() => {});
+    rmSync(cfgPath, { force: true });
+    process.exit(0);
+  }
+
+  writeFileSync(cfgPath, FIXTURE, "utf-8");
+
+  const { reserveForTurn, settleTurn, releaseReserve, getBalance, adjust, verifyBalanceInvariant } =
+    await import("../src/lib/billing/wallet.ts");
+  const { ensureBillingTables } = await import("../src/lib/billing/db.ts");
+  const { quoteMaxFromPriceMicro, quoteFromTokensPriceMicro } = await import("../src/lib/usage-pricing.ts");
+  const { resolveCatalogModel } = await import("../src/lib/billing/loob-catalog.ts");
+  const { isFakeInferenceEnabled, resolveFakeConfig, fakeChatStreamResponse } = await import(
+    "../src/lib/billing/fake-inference.ts"
+  );
+  await ensureBillingTables();
+
+  check("fake-inference seam is enabled (non-prod + flag)", isFakeInferenceEnabled() === true);
+
+  const loobModel = await resolveCatalogModel("loob-fast");
+  check("fixture catalog resolves loob-fast with 3 backends", loobModel?.backends.length === 3);
+  if (!loobModel) {
+    process.exit(1);
+  }
+
+  const cleanup = async () => {
+    await pool.query("DELETE FROM wallet_ledger WHERE user_id=$1", [USER]);
+    await pool.query("DELETE FROM wallet_reserve WHERE user_id=$1", [USER]);
+    await pool.query("DELETE FROM wallet WHERE user_id=$1", [USER]);
+  };
+  const bal = async () => (await getBalance(USER)).balanceMicro;
+  const held = async () =>
+    Number(
+      (
+        await pool.query<{ s: string }>(
+          `SELECT COALESCE(SUM(amount_micro),0) s FROM wallet_reserve WHERE user_id=$1 AND status='held'`,
+          [USER]
+        )
+      ).rows[0]?.s ?? 0
+    );
+  const settledCount = async () =>
+    Number(
+      (
+        await pool.query<{ n: string }>(
+          `SELECT COUNT(*) n FROM wallet_reserve WHERE user_id=$1 AND status='settled'`,
+          [USER]
+        )
+      ).rows[0]?.n ?? 0
+    );
+
+  // Faithful reproduction of route.ts's managed money path with the provider HTTP
+  // response faked per attempt. Returns what was charged + which backend served.
+  async function runManagedTurn(override: { failFirst?: number; failStatus?: number }) {
+    const cfg = resolveFakeConfig({
+      promptTokens: 1200,
+      completionTokens: 350,
+      costUsd: 0.02,
+      reply: "synthetic",
+      ...override,
+    });
+    // 1) reserve the branded MAX (prompt estimate + completion cap).
+    const maxQuote = quoteMaxFromPriceMicro(loobModel!.price, 2000, 2000);
+    const reservation = await reserveForTurn({
+      userId: USER,
+      maxCostMicro: maxQuote.costMicro,
+      priceKnown: maxQuote.priceKnown,
+      model: loobModel!.id,
+      chatId: "c",
+    });
+    if (!reservation.ok) return { ok: false as const, attempts: 0, chargedMicro: 0, served: -1 };
+    const reserveId = reservation.reserveId;
+
+    // 2) backend fallover loop (same taxonomy as the route).
+    let attempts = 0;
+    let served = -1;
+    let usage: { promptTokens: number; completionTokens: number } | null = null;
+    for (let i = 0; i < loobModel!.backends.length; i++) {
+      attempts++;
+      const hasNext = i < loobModel!.backends.length - 1;
+      const resp = fakeChatStreamResponse(cfg, i);
+      if (!resp.ok || !resp.body) {
+        if (isFailoverWorthy(resp.status) && hasNext) continue;
+        break; // terminal (e.g. 400) or exhausted
+      }
+      const parsed = await parseStream(resp);
+      usage = parsed.usage;
+      served = i;
+      break;
+    }
+
+    // 3) settle ONCE at the branded price, or release if nothing served.
+    if (served < 0 || !usage) {
+      await releaseReserve(USER, reserveId);
+      return { ok: true as const, attempts, chargedMicro: 0, served };
+    }
+    const actualMicro = quoteFromTokensPriceMicro(
+      loobModel!.price,
+      usage.promptTokens,
+      usage.completionTokens
+    ).costMicro;
+    await settleTurn({ userId: USER, reserveId, actualCostMicro: actualMicro, meta: { model: loobModel!.id } });
+    // Replay settle — must be idempotent (no double-charge).
+    await settleTurn({ userId: USER, reserveId, actualCostMicro: actualMicro, meta: { model: loobModel!.id } });
+    return { ok: true as const, attempts, chargedMicro: actualMicro, served, reserveId };
+  }
+
+  try {
+    await cleanup();
+    await adjust({ userId: USER, amountMicro: 1_000_000, kind: "adjustment", source: "test", refId: "seed" });
+
+    // Expected branded charge: 0.5/M × 1200 + 1.5/M × 350 = 0.0006 + 0.000525 = $0.001125 = 1125 µUSD.
+    const expected = quoteFromTokensPriceMicro(loobModel.price, 1200, 350).costMicro;
+    check("branded charge math = 1125 µUSD", expected === 1125, String(expected));
+
+    console.log("\nTEST 1 — primary serves; debit == branded price × tokens");
+    {
+      const before = await bal();
+      const r = await runManagedTurn({ failFirst: 0 });
+      check("served by primary (#0)", r.served === 0);
+      check("exactly 1 attempt", r.attempts === 1);
+      check("charged the branded amount", r.chargedMicro === expected, `${r.chargedMicro}`);
+      check("balance dropped by exactly the branded amount", before - (await bal()) === expected);
+      check("no held remaining", (await held()) === 0);
+      check("invariant holds", (await verifyBalanceInvariant(USER)).ok);
+    }
+
+    console.log("\nTEST 2 — fallback to #2 bills the SAME branded amount, settles once");
+    {
+      const before = await bal();
+      const settledBefore = await settledCount();
+      const r = await runManagedTurn({ failFirst: 2, failStatus: 503 });
+      check("primary+secondary failed over to #2", r.served === 2);
+      check("3 attempts made", r.attempts === 3);
+      check("charged the SAME branded amount as the primary", r.chargedMicro === expected, `${r.chargedMicro}`);
+      check("balance dropped by exactly the branded amount", before - (await bal()) === expected);
+      check("exactly ONE new settled reserve (no double-charge)", (await settledCount()) - settledBefore === 1);
+      check("no held remaining", (await held()) === 0);
+      check("invariant holds", (await verifyBalanceInvariant(USER)).ok);
+    }
+
+    console.log("\nTEST 3 — all backends fail → release, NO debit");
+    {
+      const before = await bal();
+      const r = await runManagedTurn({ failFirst: 99, failStatus: 503 });
+      check("nothing served", r.served === -1);
+      check("all 3 attempts tried", r.attempts === 3);
+      check("nothing charged", r.chargedMicro === 0);
+      check("balance unchanged", (await bal()) === before);
+      check("no held remaining (hold released)", (await held()) === 0);
+      check("invariant holds", (await verifyBalanceInvariant(USER)).ok);
+    }
+
+    console.log("\nTEST 4 — 400 is terminal: fail fast, no extra paid attempts, no debit");
+    {
+      const before = await bal();
+      const r = await runManagedTurn({ failFirst: 1, failStatus: 400 });
+      check("only ONE attempt (no failover on 400)", r.attempts === 1);
+      check("nothing served", r.served === -1);
+      check("nothing charged", r.chargedMicro === 0);
+      check("balance unchanged", (await bal()) === before);
+      check("no held remaining", (await held()) === 0);
+      check("invariant holds", (await verifyBalanceInvariant(USER)).ok);
+    }
+
+    await cleanup();
+  } finally {
+    await pool.end().catch(() => {});
+    rmSync(cfgPath, { force: true });
+  }
+
+  const color = fail === 0 ? "\x1b[32m" : "\x1b[31m";
+  console.log(`\n${color}=== ${pass} passed, ${fail} failed ===\x1b[0m`);
+  process.exit(fail === 0 ? 0 : 1);
+}
+
+main().catch((e) => {
+  rmSync(cfgPath, { force: true });
+  console.error("harness error:", e);
+  process.exit(2);
+});
