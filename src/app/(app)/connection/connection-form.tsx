@@ -24,6 +24,16 @@ interface ModelInfo {
   name?: string;
 }
 
+/** A branded Loob catalog model as served by GET /api/loob-models (no backends/keys). */
+interface PublicLoobModel {
+  id: string;
+  name: string;
+  description: string;
+  inputPerMillion: number;
+  outputPerMillion: number;
+  contextWindow?: number;
+}
+
 type TestState =
   | { kind: "idle" }
   | { kind: "testing" }
@@ -96,8 +106,14 @@ export function ConnectionForm({
   const [savedKeys, setSavedKeys] = useState(keyState);
   const [showAdvanced, setShowAdvanced] = useState(false);
   const [oauth, setOauth] = useState<OAuthState>({ kind: "idle" });
+  // Loob managed catalog: the branded models + the user's spendable balance,
+  // loaded when the "loob" (managed) provider is selected.
+  const [loobModels, setLoobModels] = useState<PublicLoobModel[]>([]);
+  const [loadingLoob, setLoadingLoob] = useState(false);
+  const [balanceUsd, setBalanceUsd] = useState<number | null>(null);
 
   const provider = getProvider(form.source) ?? PROVIDERS[0];
+  const isLoob = provider.managed === true;
 
   // Is a key already stored server-side for this provider?
   const activeSecret = useMemo(() => {
@@ -168,6 +184,42 @@ export function ConnectionForm({
     // not depending on the whole form to avoid refetching on every keystroke.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [provider.id, hasSavedKey]);
+
+  // When the Loob (managed) provider is selected, load the branded catalog and
+  // the spendable balance. No key, no /status probe — models come from the
+  // admin catalog (GET /api/loob-models is the keys-stripped projection).
+  useEffect(() => {
+    if (!isLoob) return;
+    let cancelled = false;
+    setLoadingLoob(true);
+    fetch("/api/loob-models")
+      .then((r) => r.json())
+      .then((d: { models?: PublicLoobModel[] }) => {
+        if (!cancelled && Array.isArray(d.models)) setLoobModels(d.models);
+      })
+      .catch(() => {})
+      .finally(() => {
+        if (!cancelled) setLoadingLoob(false);
+      });
+    fetch("/api/billing/balance")
+      .then((r) => r.json())
+      .then((d: { availableUsd?: number }) => {
+        if (!cancelled && typeof d.availableUsd === "number") setBalanceUsd(d.availableUsd);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [isLoob]);
+
+  // Default the selection to the first branded model once the catalog loads (the
+  // user picked "Loob" but hasn't chosen a model, or their saved model is gone).
+  useEffect(() => {
+    if (isLoob && loobModels.length > 0 && !loobModels.some((m) => m.id === form.model)) {
+      update("model", loobModels[0].id);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isLoob, loobModels]);
 
   function update<K extends keyof ConnectionSettings>(key: K, value: ConnectionSettings[K]) {
     setSaved(null);
@@ -744,52 +796,104 @@ export function ConnectionForm({
         ))}
       </section>
 
-      {/* Test + model */}
+      {/* Model — branded catalog for Loob, test+free-text for BYOK providers. */}
       <section className="space-y-4 rounded-xl border bg-card p-6">
         <header className="space-y-1">
-          <h2 className="text-lg font-semibold">Test & model</h2>
+          <h2 className="text-lg font-semibold">{isLoob ? "Choose a model" : "Test & model"}</h2>
           <p className="text-sm text-muted-foreground">
-            Verify your credentials, then pick the model to chat with.
+            {isLoob
+              ? "Pick a Loob model. You pay per token from your prepaid balance — no API key needed."
+              : "Verify your credentials, then pick the model to chat with."}
           </p>
         </header>
 
-        <div className="flex flex-wrap items-center gap-3">
-          <Button type="button" variant="outline" onClick={runTest} disabled={test.kind === "testing"}>
-            {test.kind === "testing" ? "Testing…" : "Test connection"}
-          </Button>
-          <StatusPill test={test} />
-        </div>
+        {isLoob ? (
+          <div className="space-y-3">
+            {balanceUsd !== null ? (
+              <p className="text-sm text-muted-foreground">
+                Spendable balance: <span className="font-medium text-foreground">${balanceUsd.toFixed(2)}</span>
+              </p>
+            ) : null}
+            {loadingLoob ? (
+              <p className="text-sm text-muted-foreground">Loading models…</p>
+            ) : loobModels.length === 0 ? (
+              <p className="text-sm text-amber-300">
+                No Loob models are available right now. Ask an administrator to configure the catalog.
+              </p>
+            ) : (
+              <div className="space-y-2" role="radiogroup" aria-label="Loob models">
+                {loobModels.map((m) => {
+                  const selected = form.model === m.id;
+                  return (
+                    <button
+                      key={m.id}
+                      type="button"
+                      role="radio"
+                      aria-checked={selected}
+                      onClick={() => update("model", m.id)}
+                      className={cn(
+                        "flex w-full flex-col gap-1 rounded-lg border p-4 text-left transition-colors",
+                        selected
+                          ? "border-primary bg-primary/5 ring-1 ring-primary"
+                          : "border-border hover:border-primary/50"
+                      )}
+                    >
+                      <div className="flex items-baseline justify-between gap-3">
+                        <span className="font-medium">{m.name}</span>
+                        <span className="shrink-0 text-xs tabular-nums text-muted-foreground">
+                          ${m.inputPerMillion.toFixed(2)} in / ${m.outputPerMillion.toFixed(2)} out per 1M
+                        </span>
+                      </div>
+                      {m.description ? (
+                        <span className="text-sm text-muted-foreground">{m.description}</span>
+                      ) : null}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        ) : (
+          <>
+            <div className="flex flex-wrap items-center gap-3">
+              <Button type="button" variant="outline" onClick={runTest} disabled={test.kind === "testing"}>
+                {test.kind === "testing" ? "Testing…" : "Test connection"}
+              </Button>
+              <StatusPill test={test} />
+            </div>
 
-        {test.kind === "error" && test.detail ? (
-          <pre className="max-h-32 overflow-auto rounded-md border border-destructive/40 bg-destructive/5 p-3 text-xs text-destructive">
-            {test.detail}
-          </pre>
-        ) : null}
+            {test.kind === "error" && test.detail ? (
+              <pre className="max-h-32 overflow-auto rounded-md border border-destructive/40 bg-destructive/5 p-3 text-xs text-destructive">
+                {test.detail}
+              </pre>
+            ) : null}
 
-        <Field label="Model">
-          <ModelSelect
-            value={form.model}
-            options={selectableModels}
-            onChange={(id) => update("model", id)}
-            disabled={loadingModels && selectableModels.length === 0}
-            placeholder={
-              loadingModels
-                ? "Loading models…"
-                : provider.listsModels && models.length === 0
-                  ? "Test the connection to load models…"
-                  : "Select a model…"
-            }
-          />
-          {loadingModels ? (
-            <span className="text-xs text-muted-foreground">Loading available models…</span>
-          ) : selectableModels.length > 0 ? (
-            <span className="text-xs text-muted-foreground">
-              {models.length > 0
-                ? `${models.length} model${models.length === 1 ? "" : "s"} available.`
-                : "Suggested models for this provider."}
-            </span>
-          ) : null}
-        </Field>
+            <Field label="Model">
+              <ModelSelect
+                value={form.model}
+                options={selectableModels}
+                onChange={(id) => update("model", id)}
+                disabled={loadingModels && selectableModels.length === 0}
+                placeholder={
+                  loadingModels
+                    ? "Loading models…"
+                    : provider.listsModels && models.length === 0
+                      ? "Test the connection to load models…"
+                      : "Select a model…"
+                }
+              />
+              {loadingModels ? (
+                <span className="text-xs text-muted-foreground">Loading available models…</span>
+              ) : selectableModels.length > 0 ? (
+                <span className="text-xs text-muted-foreground">
+                  {models.length > 0
+                    ? `${models.length} model${models.length === 1 ? "" : "s"} available.`
+                    : "Suggested models for this provider."}
+                </span>
+              ) : null}
+            </Field>
+          </>
+        )}
       </section>
 
       {/* Advanced sampling */}

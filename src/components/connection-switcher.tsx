@@ -60,6 +60,26 @@ export function ConnectionSwitcher({
   async function loadModels(forSource: string) {
     if (loading || loadedSource === forSource) return;
     const prov = getProvider(forSource);
+    // Loob (managed): models come from the admin catalog, not ST /status. Use the
+    // keys-stripped public projection so the switcher lists branded models.
+    if (prov?.managed) {
+      setLoading(true);
+      try {
+        const res = await fetch("/api/loob-models");
+        const data = (await res.json().catch(() => ({}))) as {
+          models?: Array<{ id: string; name?: string }>;
+        };
+        setLiveModels(
+          Array.isArray(data.models) ? data.models.map((m) => ({ id: m.id, name: m.name })) : []
+        );
+        setLoadedSource(forSource);
+      } catch {
+        setLiveModels([]);
+      } finally {
+        setLoading(false);
+      }
+      return;
+    }
     // Non-listing providers (Claude, Perplexity…) have no live endpoint — use
     // their curated suggestions directly rather than paying a probe-generate.
     if (prov && !prov.listsModels) {
