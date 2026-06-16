@@ -189,3 +189,58 @@ export function quoteFromTokensMicro(
   const { costUsd, priceKnown } = estimateCost(model, promptTokens, completionTokens);
   return { costMicro: toMicro(withCommission(costUsd, commissionPercent)), priceKnown };
 }
+
+// ===========================================================================
+// Branded (Loob catalog) pricing — the ALL-IN price the user pays, set by the
+// admin per branded model. Decision B: the branded price IS what the user pays,
+// so the global commission seam is BYPASSED here (treated as 0) — never stacked
+// on top. These take the catalog price directly instead of substring-matching a
+// model id (decision A), so which backend served the turn can't change the
+// charge. Same µUSD integer math + rounding direction as the table functions.
+// ===========================================================================
+
+/** Admin-set per-model price: USD per 1M input/output tokens, all-in. */
+export interface CatalogPrice {
+  inputPerMillion: number;
+  outputPerMillion: number;
+}
+
+function brandedCostUsd(
+  price: CatalogPrice,
+  promptTokens: number,
+  completionTokens: number
+): number {
+  return (
+    (Math.max(0, promptTokens) / 1_000_000) * Math.max(0, price.inputPerMillion) +
+    (Math.max(0, completionTokens) / 1_000_000) * Math.max(0, price.outputPerMillion)
+  );
+}
+
+/**
+ * Pre-flight reserve ceiling (µUSD, rounded UP) at the branded all-in price:
+ * prompt tokens + the full completion cap, no commission. priceKnown is always
+ * true — the admin set the price, so it is never an UNKNOWN-table guess.
+ */
+export function quoteMaxFromPriceMicro(
+  price: CatalogPrice,
+  promptTokens: number,
+  maxCompletionTokens: number
+): { costMicro: number; priceKnown: boolean } {
+  return {
+    costMicro: toMicroCeil(brandedCostUsd(price, promptTokens, maxCompletionTokens)),
+    priceKnown: true,
+  };
+}
+
+/**
+ * Actual debit (µUSD) at the branded all-in price from the real token counts.
+ * This is the charge basis for a Loob catalog turn — independent of which
+ * backend (primary or fallback) served it. No commission. Rounds to nearest.
+ */
+export function quoteFromTokensPriceMicro(
+  price: CatalogPrice,
+  promptTokens: number,
+  completionTokens: number
+): { costMicro: number } {
+  return { costMicro: toMicro(brandedCostUsd(price, promptTokens, completionTokens)) };
+}
