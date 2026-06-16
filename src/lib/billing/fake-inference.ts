@@ -29,6 +29,12 @@ export interface FakeInferenceConfig {
    *  tokens and the cost (tokenSource becomes "estimated"). */
   noUsage: boolean;
   reply: string;
+  /** Loob-catalog fallback testing: make the first N backend attempts return a
+   *  non-ok response (failStatus) so the REAL fallback loop runs; attempt N+1
+   *  succeeds with the synthetic stream. 0 = primary serves. */
+  failFirst: number;
+  /** HTTP status for the failed attempts (default 503 — a failover-worthy 5xx). */
+  failStatus: number;
 }
 
 /** Per-request override (from the gated chat request body) — all fields optional. */
@@ -38,6 +44,8 @@ export interface FakeInferenceOverride {
   costUsd?: number | null;
   noUsage?: boolean;
   reply?: string;
+  failFirst?: number;
+  failStatus?: number;
 }
 
 const DEFAULTS: FakeInferenceConfig = {
@@ -47,6 +55,8 @@ const DEFAULTS: FakeInferenceConfig = {
   noUsage: false,
   reply:
     "*(fake-inference reply)* This is a synthetic response used to test billing — no real model was called.",
+  failFirst: 0,
+  failStatus: 503,
 };
 
 /** Hard ceiling on a fake cost so a typo can't write a wild ledger entry. */
@@ -98,6 +108,10 @@ function parseEnvConfig(raw: string | undefined): FakeInferenceOverride {
       out.completionTokens = Number(val);
     } else if (key === "reply") {
       out.reply = val;
+    } else if (key === "failfirst") {
+      out.failFirst = Number(val);
+    } else if (key === "failstatus") {
+      out.failStatus = Number(val);
     }
   }
   return out;
@@ -118,6 +132,14 @@ export function resolveFakeConfig(override?: FakeInferenceOverride): FakeInferen
     noUsage: merged.noUsage === true,
     reply:
       typeof merged.reply === "string" && merged.reply.length > 0 ? merged.reply : DEFAULTS.reply,
+    failFirst:
+      typeof merged.failFirst === "number" && Number.isFinite(merged.failFirst)
+        ? Math.max(0, Math.floor(merged.failFirst))
+        : DEFAULTS.failFirst,
+    failStatus:
+      typeof merged.failStatus === "number" && Number.isFinite(merged.failStatus)
+        ? Math.min(599, Math.max(400, Math.floor(merged.failStatus)))
+        : DEFAULTS.failStatus,
   };
 }
 
@@ -148,7 +170,17 @@ function usageObject(cfg: FakeInferenceConfig): Record<string, number> {
  * deltas, then a final usage chunk with empty choices, then `[DONE]`. Returned
  * in place of the upstream `stc.fetch(...)` response.
  */
-export function fakeChatStreamResponse(cfg: FakeInferenceConfig): Response {
+export function fakeChatStreamResponse(cfg: FakeInferenceConfig, attemptIndex = 0): Response {
+  // Loob-catalog fallback testing: the first `failFirst` backend attempts return
+  // a non-ok response (no body) so the REAL fallback loop fails over for real;
+  // the next attempt streams the synthetic reply. With failFirst=0 the primary
+  // (attempt 0) always serves — the normal single-attempt fake path.
+  if (attemptIndex < cfg.failFirst) {
+    return new Response(`fake-inference forced failure (attempt ${attemptIndex})`, {
+      status: cfg.failStatus,
+      headers: { "Content-Type": "text/plain" },
+    });
+  }
   warn("chat", cfg);
   const enc = new TextEncoder();
   // Split the reply into a few deltas so the streaming/assembly path is exercised.
