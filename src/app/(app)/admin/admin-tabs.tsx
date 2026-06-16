@@ -8,6 +8,7 @@ const TABS = [
   { href: "/admin", label: "Users" },
   { href: "/admin/usage", label: "Usage" },
   { href: "/admin/billing", label: "Billing" },
+  { href: "/admin/loob-models", label: "Loob models" },
 ];
 
 export function AdminTabs() {
