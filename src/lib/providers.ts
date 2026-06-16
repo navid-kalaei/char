@@ -54,6 +54,13 @@ export interface ProviderDef {
   blurb?: string;
   /** Marks the most common picks so the UI can float them to the top. */
   popular?: boolean;
+  /**
+   * Managed inference: this provider runs on loob's OWN server-side credentials
+   * and meters the user's prepaid wallet — the user brings no key. Models come
+   * from the admin-defined Loob catalog (lib/billing/loob-catalog), not ST
+   * `/status`, so `listsModels` is false and `secretKey` is empty.
+   */
+  managed?: boolean;
 }
 
 const PROXY_FIELDS: ProviderField[] = [
@@ -115,6 +122,15 @@ const AZURE_FIELDS: ProviderField[] = [
 ];
 
 export const PROVIDERS: ProviderDef[] = [
+  {
+    id: "loob",
+    label: "Loob",
+    secretKey: "",
+    listsModels: false,
+    managed: true,
+    popular: true,
+    blurb: "Managed inference on your prepaid balance — curated models, one bill.",
+  },
   {
     id: "openrouter",
     label: "OpenRouter",
