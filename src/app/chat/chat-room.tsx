@@ -13,7 +13,11 @@ import {
   type ChatSession,
 } from "@/lib/chats";
 import { isChatDeleted } from "@/lib/chat-trash";
-import { lorebooksForCharacter } from "@/lib/lorebooks";
+import {
+  lorebookByRef,
+  lorebooksForCharacter,
+  mergePersonaLorebook,
+} from "@/lib/lorebooks";
 import { readEffectiveSettings } from "@/lib/settings";
 import { getProvider } from "@/lib/providers";
 import { applyTemplating } from "@/lib/templating";
@@ -81,6 +85,15 @@ export async function ChatRoom({ characterId, requestedChatId }: ChatRoomProps) 
   const siblingChats = allSiblingChats.filter((c) => !c.archived);
   const activePersona = personas.find((p) => p.id === activeId) ?? null;
   const userName = activePersona?.name ?? "User";
+
+  // The active persona may bind a lorebook by name/id (ST's persona→world
+  // link). The inference path (api/chat) merges that book into the scan set,
+  // so the "World / lorebooks" panel must show it too — otherwise a
+  // persona-only book silently shapes the chat while the UI reports none.
+  // Same helper as api/chat so the two never drift apart again.
+  const personaBook = await lorebookByRef(userId, activePersona?.lorebook);
+  const { lorebooks: effectiveLorebooks, personaOnlyId: personaOnlyBookId } =
+    mergePersonaLorebook(lorebooks, personaBook);
   const tmpl = (s: string | null | undefined) =>
     applyTemplating(s, character.name, userName);
 
@@ -120,13 +133,14 @@ export async function ChatRoom({ characterId, requestedChatId }: ChatRoomProps) 
     characterNote: character.characterNote
       ? { ...character.characterNote, prompt: tmpl(character.characterNote.prompt) }
       : null,
-    lorebooks: lorebooks.map((b) => ({
+    lorebooks: effectiveLorebooks.map((b) => ({
       id: b.id,
       name: b.name,
       description: b.description,
       globallyEnabled: b.globallyEnabled,
       entryCount: b.entries.length,
       enabledEntryCount: b.entries.filter((e) => e.enabled).length,
+      viaPersona: b.id === personaOnlyBookId,
     })),
     authorsNote: tmpl(settings.authorsNote),
     chatId: chat.id,

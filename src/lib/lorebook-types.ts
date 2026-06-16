@@ -102,3 +102,31 @@ export type LorebookEntryInput = Partial<
 export type LorebookInput = Partial<
   Pick<Lorebook, "name" | "description" | "globallyEnabled" | "characterIds">
 >;
+
+/**
+ * Merge a persona-bound lorebook into the set already active for a character
+ * (its linked + globally-enabled books), deduped by id. Mirrors ST's
+ * persona→world binding.
+ *
+ * Both the inference path (`/api/chat`) and the chat UI's "World / lorebooks"
+ * panel route through this so they always agree on which books are in play —
+ * the two used to compute it separately, and the UI silently omitted the
+ * persona book.
+ *
+ * Returns the effective list plus `personaOnlyId`: the id of the book active
+ * *only* because the persona binds it (null when there is none, or when the
+ * book was already pulled in by character linkage / global-enable), so callers
+ * can label that book distinctly.
+ */
+export function mergePersonaLorebook(
+  characterBooks: Lorebook[],
+  personaBook: Lorebook | null | undefined
+): { lorebooks: Lorebook[]; personaOnlyId: string | null } {
+  if (!personaBook || characterBooks.some((b) => b.id === personaBook.id)) {
+    return { lorebooks: characterBooks, personaOnlyId: null };
+  }
+  return {
+    lorebooks: [...characterBooks, personaBook],
+    personaOnlyId: personaBook.id,
+  };
+}

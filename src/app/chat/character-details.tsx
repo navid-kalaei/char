@@ -13,6 +13,8 @@ export interface LorebookSummary {
   globallyEnabled: boolean;
   entryCount: number;
   enabledEntryCount: number;
+  /** Active only because the current persona binds it (not character/global). */
+  viaPersona?: boolean;
 }
 
 export interface CharacterDetailsData {
@@ -197,6 +199,7 @@ export function CharacterDetails({ details }: { details: CharacterDetailsData })
                                 {b.enabledEntryCount}/{b.entryCount}{" "}
                                 {b.entryCount === 1 ? "entry" : "entries"}
                                 {b.globallyEnabled ? " · global" : ""}
+                                {b.viaPersona ? " · persona" : ""}
                               </span>
                             </div>
                             {b.description ? (

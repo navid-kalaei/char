@@ -3,6 +3,7 @@ import { randomUUID } from "crypto";
 import {
   ENTRY_POSITION,
   SELECTIVE_LOGIC,
+  mergePersonaLorebook,
   type Lorebook,
   type LorebookEntry,
   type LorebookEntryInput,
@@ -14,6 +15,7 @@ import { userDataDir, userDataPath } from "./user-paths";
 export {
   ENTRY_POSITION,
   SELECTIVE_LOGIC,
+  mergePersonaLorebook,
   type Lorebook,
   type LorebookEntry,
   type LorebookEntryInput,

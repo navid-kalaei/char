@@ -6,7 +6,11 @@ import { getCharacter } from "@/lib/characters";
 import { isImported } from "@/lib/character-trust";
 import { getActivePersona } from "@/lib/personas";
 import { readEffectiveSettings } from "@/lib/settings";
-import { lorebookByRef, lorebooksForCharacter } from "@/lib/lorebooks";
+import {
+  lorebookByRef,
+  lorebooksForCharacter,
+  mergePersonaLorebook,
+} from "@/lib/lorebooks";
 import {
   addSwipe,
   appendMessage,
@@ -282,10 +286,7 @@ export async function POST(req: Request) {
   // through the same keyword matching and WI token budget as every other book —
   // unless character linkage / global-enable already pulled it in.
   const personaBook = await lorebookByRef(userId, persona?.lorebook);
-  const lorebooks =
-    personaBook && !characterBooks.some((b) => b.id === personaBook.id)
-      ? [...characterBooks, personaBook]
-      : characterBooks;
+  const { lorebooks } = mergePersonaLorebook(characterBooks, personaBook);
 
   // Resolve the chat session: explicit chatId wins, otherwise active chat.
   let chat = chatId
