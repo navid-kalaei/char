@@ -60,6 +60,8 @@ export default async function AdminPage() {
       emailVerified: u.emailVerified ?? false,
       role: (u as { role?: string }).role ?? null,
       banned: (u as { banned?: boolean | null }).banned ?? null,
+      banReason: (u as { banReason?: string | null }).banReason ?? null,
+      banExpires: (u as { banExpires?: string | Date | null }).banExpires ?? null,
       createdAt: u.createdAt,
       lastSeenAt: s?.lastSeenAt ?? null,
       ipAddress: s?.ipAddress ?? null,
@@ -78,8 +80,9 @@ export default async function AdminPage() {
       <header className="mb-8 space-y-1">
         <h1 className="text-3xl font-semibold tracking-tight">Users</h1>
         <p className="text-sm text-muted-foreground">
-          {users.length} account{users.length === 1 ? "" : "s"}. Disabling a user blocks
-          their login and disables their SillyTavern account; their data is retained.
+          {users.length} account{users.length === 1 ? "" : "s"}. Banning a user logs them
+          out immediately, blocks future logins, and disables their SillyTavern account;
+          their data is retained.
         </p>
       </header>
       <AdminTabs />

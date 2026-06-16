@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
+import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 
 export interface AdminUser {
   id: string;
@@ -11,6 +12,8 @@ export interface AdminUser {
   emailVerified: boolean;
   role: string | null;
   banned: boolean | null;
+  banReason: string | null;
+  banExpires: string | Date | null;
   createdAt: string | Date;
   lastSeenAt: string | Date | null;
   ipAddress: string | null;
@@ -63,28 +66,64 @@ export function AdminUsersTable({
   const router = useRouter();
   const [busyId, setBusyId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  // Open dialogs (null = closed). Ban and revoke both confirm; unban is one-click.
+  const [banTarget, setBanTarget] = useState<AdminUser | null>(null);
+  const [revokeTarget, setRevokeTarget] = useState<AdminUser | null>(null);
+  const [banReason, setBanReason] = useState("");
+  const [banDays, setBanDays] = useState("");
 
-  async function toggle(user: AdminUser) {
+  // Single POST helper — every action returns { ok } or { error }.
+  async function post(user: AdminUser, payload: Record<string, unknown>, fallback: string) {
     setError(null);
     setBusyId(user.id);
-    const action = user.banned ? "enable" : "disable";
     try {
       const res = await fetch("/api/admin/users", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ action, userId: user.id }),
+        body: JSON.stringify({ userId: user.id, ...payload }),
       });
       if (!res.ok) {
         const j = await res.json().catch(() => ({}));
-        setError(j.error ?? `Failed to ${action} user`);
-        return;
+        setError(j.error ?? fallback);
+        return false;
       }
       router.refresh();
+      return true;
     } catch {
       setError("Network error");
+      return false;
     } finally {
       setBusyId(null);
     }
+  }
+
+  async function confirmBan() {
+    if (!banTarget) return;
+    const days = banDays.trim() === "" ? undefined : Number(banDays);
+    if (days != null && (!Number.isFinite(days) || days <= 0)) {
+      setError("Expiry must be a positive number of days (or blank for permanent).");
+      return;
+    }
+    const ok = await post(
+      banTarget,
+      { action: "ban", reason: banReason.trim() || undefined, expiresInDays: days },
+      "Failed to ban user"
+    );
+    if (ok) {
+      setBanTarget(null);
+      setBanReason("");
+      setBanDays("");
+    }
+  }
+
+  async function confirmRevoke() {
+    if (!revokeTarget) return;
+    const ok = await post(revokeTarget, { action: "revoke" }, "Failed to revoke sessions");
+    if (ok) setRevokeTarget(null);
+  }
+
+  function unban(user: AdminUser) {
+    void post(user, { action: "unban" }, "Failed to unban user");
   }
 
   return (
@@ -158,7 +197,15 @@ export function AdminUsersTable({
                   </td>
                   <td className="px-4 py-3">
                     {u.banned ? (
-                      <span className="text-destructive">Disabled</span>
+                      <>
+                        <span className="text-destructive">Banned</span>
+                        {u.banReason ? (
+                          <div className="text-xs text-muted-foreground/70">{u.banReason}</div>
+                        ) : null}
+                        <div className="text-xs text-muted-foreground/70">
+                          {u.banExpires ? `until ${fmtDate(u.banExpires)}` : "permanent"}
+                        </div>
+                      </>
                     ) : (
                       <span className="text-emerald-500">Active</span>
                     )}
@@ -166,16 +213,37 @@ export function AdminUsersTable({
                   <td className="px-4 py-3 text-right">
                     {isSelf ? (
                       <span className="text-xs text-muted-foreground">(you)</span>
-                    ) : (
+                    ) : u.banned ? (
                       <Button
                         size="sm"
-                        variant={u.banned ? "outline" : "default"}
-                        className={u.banned ? "" : "bg-red-600 text-white hover:bg-red-700"}
+                        variant="outline"
                         disabled={busyId === u.id}
-                        onClick={() => toggle(u)}
+                        onClick={() => unban(u)}
                       >
-                        {busyId === u.id ? "…" : u.banned ? "Enable" : "Disable"}
+                        {busyId === u.id ? "…" : "Unban"}
                       </Button>
+                    ) : (
+                      <div className="flex items-center justify-end gap-2">
+                        {u.activeSessions > 0 ? (
+                          <Button
+                            size="sm"
+                            variant="ghost"
+                            disabled={busyId === u.id}
+                            onClick={() => setRevokeTarget(u)}
+                            title="Force-logout without banning"
+                          >
+                            Revoke sessions
+                          </Button>
+                        ) : null}
+                        <Button
+                          size="sm"
+                          className="bg-red-600 text-white hover:bg-red-700"
+                          disabled={busyId === u.id}
+                          onClick={() => setBanTarget(u)}
+                        >
+                          {busyId === u.id ? "…" : "Ban"}
+                        </Button>
+                      </div>
                     )}
                   </td>
                 </tr>
@@ -184,6 +252,70 @@ export function AdminUsersTable({
           </tbody>
         </table>
       </div>
+
+      <ConfirmDialog
+        open={banTarget !== null}
+        title={`Ban ${banTarget?.name || banTarget?.email || "user"}?`}
+        destructive
+        busy={busyId === banTarget?.id}
+        confirmLabel="Ban user"
+        onCancel={() => {
+          if (busyId === banTarget?.id) return;
+          setBanTarget(null);
+          setBanReason("");
+          setBanDays("");
+          setError(null);
+        }}
+        onConfirm={() => void confirmBan()}
+        description="Logs them out immediately, blocks future logins, and disables their SillyTavern account. Their data is retained."
+      >
+        <div className="space-y-3">
+          <label className="block text-sm">
+            <span className="mb-1 block text-foreground">Reason (optional)</span>
+            <textarea
+              value={banReason}
+              onChange={(e) => setBanReason(e.target.value)}
+              maxLength={500}
+              rows={2}
+              placeholder="e.g. payment fraud, ToS violation"
+              className="w-full rounded-md border bg-background px-3 py-2 text-sm"
+            />
+          </label>
+          <label className="block text-sm">
+            <span className="mb-1 block text-foreground">Expires in (days)</span>
+            <input
+              type="number"
+              min={1}
+              value={banDays}
+              onChange={(e) => setBanDays(e.target.value)}
+              placeholder="Blank = permanent"
+              className="w-full rounded-md border bg-background px-3 py-2 text-sm"
+            />
+          </label>
+          {error ? <p className="text-sm text-destructive" role="alert">{error}</p> : null}
+        </div>
+      </ConfirmDialog>
+
+      <ConfirmDialog
+        open={revokeTarget !== null}
+        title={`Revoke sessions for ${revokeTarget?.name || revokeTarget?.email || "user"}?`}
+        destructive
+        busy={busyId === revokeTarget?.id}
+        confirmLabel="Revoke sessions"
+        onCancel={() => {
+          if (busyId === revokeTarget?.id) return;
+          setRevokeTarget(null);
+          setError(null);
+        }}
+        onConfirm={() => void confirmRevoke()}
+        description={
+          <>
+            Signs the user out of all devices immediately. They can sign back in — this does
+            not ban them.
+            {error ? <span className="mt-2 block text-destructive">{error}</span> : null}
+          </>
+        }
+      />
     </div>
   );
 }
