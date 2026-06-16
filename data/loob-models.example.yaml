@@ -1,0 +1,61 @@
+# Loob managed-inference catalog — TEMPLATE.
+#
+# Copy to data/loob-models.yaml (gitignored — it holds real API keys) and fill in
+# your keys. Loaded + validated on first use; a malformed file or a backend that
+# references an unknown credential fails LOUD. Reload without a restart from the
+# admin "Loob models" tab. Path is overridable via the LOOB_MODELS_CONFIG env var.
+#
+# Selecting the "Loob" provider in the connection picker shows these branded
+# models. The user pays the ALL-IN price below (no commission stacked) regardless
+# of which backend served the turn. Keys are provisioned server-side only and
+# never reach the browser.
+
+# Named credentials: keyed by NAME (not provider), so multiple keys for the SAME
+# provider can coexist. `provider` MUST be a known id from src/lib/providers.ts
+# (openrouter, openai, claude, …). Optional reverseProxy/proxyPassword apply only
+# to proxyable providers (OpenAI-compatible).
+credentials:
+  or-primary:
+    provider: openrouter
+    apiKey: sk-or-v1-REPLACE-ME
+  or-secondary:
+    provider: openrouter
+    apiKey: sk-or-v1-REPLACE-ME-TOO
+  openai-main:
+    provider: openai
+    apiKey: sk-REPLACE-ME
+
+# Which branded model new/migrated users default to (else the first enabled+shown).
+defaultModelId: loob-fast
+
+# The catalog the user sees. Each model: a branded name + blurb, an ALL-IN price
+# (USD per 1M in/out tokens), and an ORDERED backend list (lower priority tried
+# first; the rest are fallbacks on a failover-worthy error).
+catalog:
+  - id: loob-fast
+    name: Loob Fast
+    description: Quick, snappy replies for everyday chat.
+    enabled: true
+    showToUsers: true
+    price:
+      inputPerMillion: 0.50
+      outputPerMillion: 1.50
+    contextWindow: 128000
+    defaultSampling:
+      temperature: 0.9
+      topP: 1.0
+    backends:
+      - { credential: or-primary, model: openai/gpt-4o-mini, priority: 1 }
+      - { credential: or-secondary, model: openai/gpt-4o-mini, priority: 2 }
+      - { credential: openai-main, model: gpt-4o-mini, priority: 3 }
+
+  - id: loob-smart
+    name: Loob Smart
+    description: Deeper reasoning for complex scenes and long-form roleplay.
+    enabled: true
+    showToUsers: true
+    price:
+      inputPerMillion: 3.0
+      outputPerMillion: 15.0
+    backends:
+      - { credential: or-primary, model: anthropic/claude-sonnet-4, priority: 1 }

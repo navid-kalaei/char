@@ -10,6 +10,9 @@ data/persona-avatars/
 data/users/
 # Instance-wide admin settings — operator policy, private.
 data/admin-settings.json
+# Loob managed-inference catalog — holds provider API keys, private.
+# (the tracked template is data/loob-models.example.yaml)
+data/loob-models.yaml
 .gstack/
 tsconfig.tsbuildinfo
 screenshots/
