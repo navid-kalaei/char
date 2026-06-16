@@ -2,6 +2,7 @@ import { promises as fs } from "fs";
 import path from "path";
 import { PERSONA_POSITION, PERSONA_ROLE, type PersonaPosition, type PersonaRole } from "./persona-types";
 import { userDataDir, userDataPath } from "./user-paths";
+import { defaultCatalogModelId } from "./billing/loob-catalog";
 
 const settingsPath = (userId: string) => userDataPath(userId, "settings.json");
 const ADMIN_SETTINGS_PATH = path.join(process.cwd(), "data", "admin-settings.json");
@@ -16,11 +17,10 @@ export interface ConnectionSettings {
   source: string;
   model: string;
   /**
-   * Managed inference: run this connection through loob's OWN server-side
-   * OpenRouter key (the `loob-managed` ST account) and meter the user's prepaid
-   * wallet per token. When false (BYOK), the user's own stored key is used and
-   * the wallet is never touched. Set server-side only — never trusted from the
-   * client request body. See lib/billing/wallet.ts and the chat route gate.
+   * DEPRECATED. The old per-connection managed trigger. Managed inference is now
+   * driven by selecting the "loob" provider (source === "loob"), whose branded
+   * model resolves in the admin catalog (lib/billing/loob-catalog). Retained only
+   * so stored settings.json files with this field still parse; nothing reads it.
    */
   managed?: boolean;
   // Sampling parameters.
@@ -159,12 +159,12 @@ export interface AppSettings {
    * it here (no deploy) and every model's effective price moves with it.
    */
   commissionPercent: number;
-  /**
-   * Turn on MANAGED, metered inference instance-wide: every connection runs on
-   * loob's own OpenRouter key and debits the user's prepaid wallet per token. No
-   * effect unless OPENROUTER_MANAGED_KEY is configured (the toggle can't enable
-   * billing without a key to bill against). Off = BYOK (users' own keys, wallet
-   * untouched). Applied in readEffectiveSettings by setting connection.managed.
+   /**
+   * Force MANAGED, metered inference instance-wide: every connection is flipped
+   * onto the Loob catalog's DEFAULT branded model (loob's own credentials +
+   * prepaid wallet), in readEffectiveSettings. No effect without a configured
+   * catalog (data/loob-models.yaml) to bill against. Off = users keep their own
+   * choice — BYOK, or the "Loob" provider if they pick it individually.
    */
   managedInferenceEnabled: boolean;
 }
@@ -295,12 +295,18 @@ export async function writeAdminSettings(
 export async function readEffectiveSettings(userId: string): Promise<AppSettings> {
   const [user, admin] = await Promise.all([readSettings(userId), readAdminSettings()]);
   const effective = { ...user, ...admin };
-  // Managed billing is the operator's instance-wide switch, but it's inert
-  // without a server key to bill against — so only flip the connection to
-  // managed when BOTH the admin toggle is on AND OPENROUTER_MANAGED_KEY exists.
+  // Instance-wide managed switch (the successor to the old `connection.managed`
+  // auto-flip): when ON, force every non-Loob connection onto the Loob catalog's
+  // DEFAULT branded model — read-time only, never persisted, so a user who later
+  // picks a specific branded model (source already "loob") is left untouched.
+  // Inert without a catalog to bill against (defaultCatalogModelId() is null), so
+  // existing setups stay on BYOK until the operator authors data/loob-models.yaml.
   // Clone the connection so we never mutate a shared default object.
-  if (effective.managedInferenceEnabled && process.env.OPENROUTER_MANAGED_KEY) {
-    effective.connection = { ...effective.connection, managed: true };
+  if (effective.managedInferenceEnabled && effective.connection.source !== "loob") {
+    const defaultId = await defaultCatalogModelId();
+    if (defaultId) {
+      effective.connection = { ...effective.connection, source: "loob", model: defaultId };
+    }
   }
   return effective;
 }

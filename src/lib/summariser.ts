@@ -1,5 +1,6 @@
 import { stForCurrentUser } from "./auth/st-provision";
-import { stForManaged } from "./billing/managed";
+import { stForCredential } from "./billing/managed";
+import { loadLoobConfig, getCredentialFrom, type LoobModel } from "./billing/loob-catalog";
 import {
   isFakeInferenceEnabled,
   resolveFakeConfig,
@@ -7,7 +8,7 @@ import {
 } from "./billing/fake-inference";
 import type { ChatMessage } from "./chats";
 import { applyTemplating } from "./templating";
-import { buildGenerateBody, type StMessage } from "./connection";
+import { buildGenerateBody, resolveBackendConnection, type StMessage } from "./connection";
 import type { ConnectionSettings } from "./settings";
 import { preloadTokenizer } from "./tokenizer";
 import { estimateMessagesTokens, estimateTokens } from "./tokens";
@@ -44,9 +45,10 @@ interface SummariseArgs {
   connection: ConnectionSettings;
   /** Optional model override; falls back to the connection's chat model. */
   model?: string;
-  /** Managed inference: run on loob's `loob-managed` ST account (OpenRouter key)
-   * instead of the user's account, matching the chat turn that triggered it. */
-  managed?: boolean;
+  /** Loob-catalog turn: run the summary on the branded model's PRIMARY backend
+   * (no fallback — best-effort) instead of the user's account, matching the chat
+   * turn that triggered it. The caller bills it at the branded price. */
+  loobModel?: LoobModel;
 }
 
 export interface SummariseResult {
@@ -80,7 +82,11 @@ export async function summariseSlice(args: SummariseArgs): Promise<SummariseResu
     `${prior}### New transcript to fold in:\n${transcript}\n\n` +
     `### Task:\n${instructions}\n\nReturn only the updated summary text, no preface.`;
 
-  const sumModel = args.model || args.connection.model;
+  // Model used for the token-estimate fallback / tokenizer: the real backend
+  // model for a catalog turn, else the chosen chat/summary model.
+  const sumModel = args.loobModel
+    ? args.loobModel.backends[0]?.model || args.connection.model
+    : args.model || args.connection.model;
   const promptMessages: StMessage[] = [
     {
       role: "system",
@@ -90,31 +96,44 @@ export async function summariseSlice(args: SummariseArgs): Promise<SummariseResu
     { role: "user", content: userContent },
   ];
 
-  // Managed turns force the OpenRouter source so the non-stream response carries
-  // OpenRouter's own billed `cost` (usage:{include:true}) — the charge basis.
-  const genConnection = args.managed
-    ? { ...args.connection, source: "openrouter" }
-    : args.connection;
-  const body = buildGenerateBody(genConnection, {
-    model: sumModel,
-    messages: promptMessages,
-    temperature: 0.3,
-    maxTokens: 600,
-    stream: false,
-  });
-
-  // Dev/test seam: when faking inference on a managed turn, substitute the
-  // provider's JSON response with synthetic usage/cost so the summary debit
-  // runs for real without an OpenRouter call (see lib/billing/fake-inference).
+  // Resolve where the summary call runs. A catalog turn uses the branded model's
+  // PRIMARY backend (no failover — best-effort); BYOK uses the user's account.
   let res: Response;
-  if (args.managed && isFakeInferenceEnabled()) {
+  if (args.loobModel && isFakeInferenceEnabled()) {
+    // Dev/test seam: synthetic JSON response with known usage/cost so the summary
+    // debit runs for real without a provider call (see lib/billing/fake-inference).
     res = fakeSummaryResponse(resolveFakeConfig());
-  } else {
-    const st = args.managed ? await stForManaged() : await stForCurrentUser(args.userId);
-    res = await st.fetch("/api/backends/chat-completions/generate", {
-      method: "POST",
-      body,
+  } else if (args.loobModel) {
+    const cfg = await loadLoobConfig();
+    if (!cfg) throw new Error("Loob catalog not configured");
+    const primary = args.loobModel.backends[0];
+    const cred = getCredentialFrom(cfg, primary.credential);
+    const conn = resolveBackendConnection(
+      args.connection,
+      cred,
+      primary,
+      600,
+      args.loobModel.defaultSampling
+    );
+    const body = buildGenerateBody(conn, {
+      model: primary.model,
+      messages: promptMessages,
+      temperature: 0.3,
+      maxTokens: 600,
+      stream: false,
     });
+    const st = await stForCredential(cred);
+    res = await st.fetch("/api/backends/chat-completions/generate", { method: "POST", body });
+  } else {
+    const body = buildGenerateBody(args.connection, {
+      model: sumModel,
+      messages: promptMessages,
+      temperature: 0.3,
+      maxTokens: 600,
+      stream: false,
+    });
+    const st = await stForCurrentUser(args.userId);
+    res = await st.fetch("/api/backends/chat-completions/generate", { method: "POST", body });
   }
   if (!res.ok) {
     const detail = await res.text().catch(() => "");
