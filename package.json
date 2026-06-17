@@ -16,6 +16,7 @@
     "test:billing": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/billing-pricing-tests.ts && node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/billing-fake-inference-tests.ts && node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import ./scripts/ts-register.mjs scripts/billing-catalog-tests.ts && node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import ./scripts/ts-register.mjs scripts/billing-catalog-routing-tests.ts && node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import ./scripts/ts-register.mjs scripts/billing-wallet-tests.ts && node scripts/billing-tests.mjs",
     "audit:billing": "node scripts/billing-e2e-audit.mjs",
     "bench:recall": "node scripts/recall-benchmark.mjs",
+    "stats:threads": "node scripts/thread-stats.mjs",
     "discord:activate": "node scripts/discord-activate.mjs",
     "check:env": "node scripts/check-env.mjs"
   },

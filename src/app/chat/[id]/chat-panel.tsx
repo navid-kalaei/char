@@ -347,6 +347,18 @@ export function ChatPanel({
     ]);
     // Engagement signal for the Discord re-ask funnel; read back on calm pages.
     recordMessageSent();
+    // Thread-shape telemetry: one event per user turn carrying the running
+    // thread length. In PostHog, max(message_count) grouped by chat_id gives the
+    // messages-per-thread distribution (p50/p90/p99), and the timestamp spread
+    // per chat_id gives thread age (one-and-done vs resumed over days/weeks).
+    // Drives the context/summary/vector-memory architecture decision post-launch.
+    track("message_sent", {
+      chat_id: chatId,
+      character_id: characterId,
+      // Real messages after this user turn (greeting + prior turns + this one);
+      // the empty character placeholder isn't counted until it streams in.
+      message_count: messages.length + 1,
+    });
     setDraft("");
     // Keep focus so the next message can be fired without reaching for the mouse.
     inputRef.current?.focus();
