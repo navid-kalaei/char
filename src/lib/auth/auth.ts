@@ -146,6 +146,19 @@ export const auth = betterAuth({
   },
 
   user: {
+    // Self-collected demographics. Neither Discord OAuth (identify+email scope)
+    // nor email/password signup reveals a user's age or gender — Discord exposes
+    // no birthday and has no gender concept at all — so the ONLY way to know
+    // them is to ask. We collect them once via the post-login onboarding gate
+    // (/onboarding), which catches Discord users too since they never see the
+    // signup form. `birthdate` is stored as an ISO "YYYY-MM-DD" string and age
+    // is derived on read so it never goes stale; `gender` is a free-ish string
+    // constrained to a known set by the onboarding route. input:true lets
+    // updateUser write them from the user's own session.
+    additionalFields: {
+      birthdate: { type: "string", required: false, input: true },
+      gender: { type: "string", required: false, input: true },
+    },
     // Self-serve account deletion from /settings/account. Better Auth verifies
     // the user's password against THEIR OWN session-derived id (no client-named
     // userId anywhere) and removes the user + session + account rows — so login
