@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { MessagesSquare } from "lucide-react";
 import { getSession } from "@/lib/auth/current-user";
+import { isAdultBirthdate } from "@/lib/auth/demographics";
 import { readArchivedIds } from "@/lib/character-archive";
 import { listCharacters, type Character } from "@/lib/characters";
 import { listPublicCharacters } from "@/lib/public-library";
@@ -300,11 +301,20 @@ export default async function Home({
   const tagRows = buildTagRows(sfwByName);
   const popularTags = buildPopularTags(sfwByName);
 
+  // NSFW age gate for Discover: a signed-in user whose stored birthdate isn't
+  // adult never gets the "After Dark" shelf. We drop NSFW cards from the feed
+  // entirely (not just hide the toggle), so hasNsfw goes false in the browser
+  // and the toggle never renders. Logged-out visitors keep the existing one-time
+  // self-confirm gate (we have no age for them; chatting still requires login,
+  // where the chat room/API enforce the real block).
+  const hideNsfw = !!user && !isAdultBirthdate((user as { birthdate?: string | null }).birthdate);
+  const browserSource = hideNsfw ? byName.filter((i) => !isNsfw(i.character)) : byName;
+
   // The full catalog handed to the client browser for live search / filter /
   // sort. keywords (traits + tags) power both chip filtering and free-text
   // match; lastUsedAt drives the "Recently used" sort. Built off byName so the
   // pre-sort baseline is alphabetical.
-  const browserItems: DiscoverBrowserItem[] = byName.map((item) => ({
+  const browserItems: DiscoverBrowserItem[] = browserSource.map((item) => ({
     card: item.card,
     keywords: [
       ...new Set(

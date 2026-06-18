@@ -2,7 +2,8 @@ import { NextResponse } from "next/server";
 import { requireUserIdApi, getSession } from "@/lib/auth/current-user";
 import { checkChatRateLimit } from "@/lib/billing/chat-rate-limit";
 import { stForCurrentUser } from "@/lib/auth/st-provision";
-import { getCharacter } from "@/lib/characters";
+import { getCharacter, characterIsNsfw } from "@/lib/characters";
+import { viewerIsAdult } from "@/lib/auth/nsfw-gate";
 import { isImported } from "@/lib/character-trust";
 import { getActivePersona } from "@/lib/personas";
 import { readEffectiveSettings } from "@/lib/settings";
@@ -259,6 +260,17 @@ export async function POST(req: Request) {
 
   if (!character) {
     return NextResponse.json({ error: "Character not found" }, { status: 404 });
+  }
+
+  // NSFW age gate: chatting with an 18+ character requires a verified-adult
+  // session (derived from the stored birthdate, never the request). This is the
+  // authoritative block — the Discover/chat-page UI hides these from minors, but
+  // a hand-crafted POST still can't get a reply for a mature character.
+  if (characterIsNsfw(character) && !(await viewerIsAdult())) {
+    return NextResponse.json(
+      { error: "This character is marked 18+ and isn't available on your account.", code: "nsfw_age_restricted" },
+      { status: 403 }
+    );
   }
 
   // Managed inference (Loob catalog: loob's own server-side credentials +

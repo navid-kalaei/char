@@ -1,7 +1,9 @@
 import { notFound, redirect } from "next/navigation";
 import { getUserId } from "@/lib/auth/current-user";
-import { getCharacter } from "@/lib/characters";
-import { clonePublicCharacter } from "@/lib/public-library";
+import { viewerIsAdult } from "@/lib/auth/nsfw-gate";
+import { getCharacter, characterIsNsfw } from "@/lib/characters";
+import { clonePublicCharacter, listPublicCharacters } from "@/lib/public-library";
+import { NsfwRestricted } from "@/components/nsfw-restricted";
 
 export const dynamic = "force-dynamic";
 
@@ -24,9 +26,16 @@ export default async function StartPage({ params }: { params: { id: string } }) 
     redirect(`/login?next=${encodeURIComponent(`/start/${encodeURIComponent(id)}`)}`);
   }
 
-  // Already theirs — just open it.
+  // Already theirs — just open it (the chat room runs its own NSFW age gate).
   const owned = await getCharacter(userId, id);
   if (owned) redirect(`/chat/${encodeURIComponent(id)}`);
+
+  // NSFW age gate: don't even clone an 18+ card into a non-adult's library —
+  // block here so the restricted state is shown before anything is copied.
+  const pub = (await listPublicCharacters()).find((c) => c.id === id);
+  if (pub && characterIsNsfw(pub) && !(await viewerIsAdult())) {
+    return <NsfwRestricted />;
+  }
 
   // Copy the public card into their library, then chat with the copy.
   const clonedId = await clonePublicCharacter(userId, id);
