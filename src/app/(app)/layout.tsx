@@ -17,6 +17,13 @@ export default async function AppLayout({
   const session = await getSession();
   if (!session?.user) redirect("/login");
 
+  // Demographics gate: every authenticated user fills age + gender once before
+  // reaching the app. This is the only place Discord users can be asked (they
+  // never see the signup form), so the gate lives here in the shared shell.
+  // /onboarding sits outside this route group, so the redirect can't loop.
+  const demo = session.user as { birthdate?: string | null; gender?: string | null };
+  if (!demo.birthdate || !demo.gender) redirect("/onboarding");
+
   const isAdmin = (session.user as { role?: string }).role === "admin";
   // The archived badge only needs the count — read the id set directly instead
   // of listing every character (one small file read vs. a full ST round-trip).
