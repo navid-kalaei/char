@@ -348,6 +348,11 @@ export function isNsfwTag(tag: string): boolean {
   return normTagKey(tag) === NSFW_TAG;
 }
 
+/** True when a character is marked NSFW (carries the reserved `nsfw` tag). */
+export function characterIsNsfw(c: { tags: string[] }): boolean {
+  return c.tags.some(isNsfwTag);
+}
+
 /**
  * Clean a raw tag list for storage: trim, drop blanks, dedupe
  * case-insensitively (first spelling wins), and canonicalize any NSFW spelling
