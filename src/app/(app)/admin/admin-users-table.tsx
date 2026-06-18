@@ -4,6 +4,7 @@ import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
+import { ageFromBirthdate, genderLabel } from "@/lib/auth/demographics";
 
 export interface AdminUser {
   id: string;
@@ -14,6 +15,8 @@ export interface AdminUser {
   banned: boolean | null;
   banReason: string | null;
   banExpires: string | Date | null;
+  birthdate: string | null;
+  gender: string | null;
   createdAt: string | Date;
   lastSeenAt: string | Date | null;
   ipAddress: string | null;
@@ -131,14 +134,15 @@ export function AdminUsersTable({
       {error && (
         <p className="text-sm text-destructive" role="alert">{error}</p>
       )}
-      {/* overflow-x-auto (not hidden): six columns don't fit a phone, so the
+      {/* overflow-x-auto (not hidden): the columns don't fit a phone, so the
           table scrolls sideways inside its card instead of being clipped. */}
       <div className="overflow-x-auto rounded-xl border">
-        <table className="w-full min-w-[640px] text-sm">
+        <table className="w-full min-w-[760px] text-sm">
           <thead className="bg-muted/40 text-left text-xs uppercase tracking-wide text-muted-foreground">
             <tr>
               <th className="px-4 py-3 font-medium">User</th>
               <th className="px-4 py-3 font-medium">Role</th>
+              <th className="px-4 py-3 font-medium">Age / Gender</th>
               <th className="px-4 py-3 font-medium">Joined</th>
               <th className="px-4 py-3 font-medium">Last seen</th>
               <th className="px-4 py-3 font-medium">Status</th>
@@ -176,6 +180,21 @@ export function AdminUsersTable({
                     ) : (
                       <span className="text-muted-foreground">user</span>
                     )}
+                  </td>
+                  <td className="px-4 py-3">
+                    {(() => {
+                      const age = ageFromBirthdate(u.birthdate);
+                      const g = genderLabel(u.gender);
+                      if (age == null && !g) {
+                        return <span className="text-xs text-muted-foreground/70">Not provided</span>;
+                      }
+                      return (
+                        <>
+                          <div className="text-muted-foreground">{age != null ? `${age} yrs` : "—"}</div>
+                          <div className="text-xs text-muted-foreground/70">{g ?? "—"}</div>
+                        </>
+                      );
+                    })()}
                   </td>
                   <td className="px-4 py-3 text-muted-foreground">{fmtDate(u.createdAt)}</td>
                   <td className="px-4 py-3">

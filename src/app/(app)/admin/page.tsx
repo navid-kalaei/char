@@ -62,6 +62,8 @@ export default async function AdminPage() {
       banned: (u as { banned?: boolean | null }).banned ?? null,
       banReason: (u as { banReason?: string | null }).banReason ?? null,
       banExpires: (u as { banExpires?: string | Date | null }).banExpires ?? null,
+      birthdate: (u as { birthdate?: string | null }).birthdate ?? null,
+      gender: (u as { gender?: string | null }).gender ?? null,
       createdAt: u.createdAt,
       lastSeenAt: s?.lastSeenAt ?? null,
       ipAddress: s?.ipAddress ?? null,
