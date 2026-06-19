@@ -2,6 +2,7 @@
 
 import { useEffect } from "react";
 import { usePostHog } from "posthog-js/react";
+import { recordEvent } from "@/lib/analytics-events-client";
 
 /**
  * Emits a semantic `character_opened` event whenever a chat surface mounts for
@@ -27,11 +28,14 @@ export function TrackCharacterOpen({
   const posthog = usePostHog();
 
   useEffect(() => {
-    posthog?.capture("character_opened", {
+    const props = {
       character_id: characterId,
       character_name: characterName,
       chat_id: chatId,
-    });
+    };
+    posthog?.capture("character_opened", props);
+    // Mirror to our own Postgres store so the admin dashboard owns the data.
+    recordEvent("character_opened", props);
   }, [posthog, characterId, characterName, chatId]);
 
   return null;

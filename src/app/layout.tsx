@@ -1,6 +1,7 @@
 import type { Metadata, Viewport } from "next";
 import "./globals.css";
 import { PostHogProvider } from "@/components/posthog-provider";
+import { AnalyticsTracker } from "@/components/analytics-tracker";
 import { AppFooter } from "@/components/app-footer";
 import { getDiscordOnlineCount } from "@/lib/discord-widget";
 
@@ -26,6 +27,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
     <html lang="en" className="dark">
       <body className="flex min-h-dvh flex-col bg-background text-foreground antialiased">
         <PostHogProvider>
+          <AnalyticsTracker />
           {/* flex-1 keeps the footer at the viewport bottom on short pages
               instead of floating mid-screen. */}
           <div className="flex flex-1 flex-col">{children}</div>

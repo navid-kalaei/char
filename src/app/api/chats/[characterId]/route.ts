@@ -9,6 +9,7 @@ import {
   startNewChat,
 } from "@/lib/chats";
 import { getCharacter } from "@/lib/characters";
+import { recordEvent } from "@/lib/analytics-events";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -58,10 +59,20 @@ export async function POST(
         seedFirstMessage: character?.firstMessage ?? null,
         seedGreetings: character?.alternateGreetings ?? [],
       });
+      void recordEvent({
+        userId,
+        name: "chat_started",
+        props: { mode: "new", character_id: characterId, chat_id: chat.id },
+      });
       return NextResponse.json({ chat }, { status: 201 });
     }
     if (body.action === "activate" && body.chatId) {
       await setActiveChat(userId, characterId, body.chatId);
+      void recordEvent({
+        userId,
+        name: "chat_started",
+        props: { mode: "resume", character_id: characterId, chat_id: body.chatId },
+      });
       return NextResponse.json({ ok: true });
     }
     const character = await getCharacter(userId, characterId);
