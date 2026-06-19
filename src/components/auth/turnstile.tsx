@@ -16,8 +16,16 @@ const SITE_KEY = process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY?.trim();
 const SCRIPT_SRC =
   "https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit";
 
-/** True when Turnstile is configured; forms use this to require a token. */
-export const captchaEnabled = Boolean(SITE_KEY);
+/**
+ * True when Turnstile should be enforced in this environment; forms use this to
+ * require a token. Enforced in production only (and when a key exists). Local
+ * dev never blocks even if the key is configured — set NEXT_PUBLIC_FORCE_CAPTCHA=1
+ * to exercise the widget locally. Mirrors the server gate in lib/auth/auth.ts.
+ */
+export const captchaEnabled =
+  Boolean(SITE_KEY) &&
+  (process.env.NODE_ENV === "production" ||
+    process.env.NEXT_PUBLIC_FORCE_CAPTCHA === "1");
 
 declare global {
   interface Window {

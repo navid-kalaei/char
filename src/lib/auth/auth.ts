@@ -33,7 +33,16 @@ const requireEmailVerification = process.env.REQUIRE_EMAIL_VERIFICATION === "1";
 // captcha plugin verifies the token server-side BEFORE the handler runs, so a
 // bot can't bypass it by POSTing the API directly. By default it guards exactly
 // the abused endpoints: /sign-up/email, /sign-in/email, /request-password-reset.
-const turnstileSecret = process.env.TURNSTILE_SECRET_KEY?.trim();
+// CAPTCHA is enforced in production only. Local dev is never blocked even when
+// the secret is present (it usually is, for testing the funnel), so signing in
+// against a dev server doesn't require a Turnstile token. Set
+// NEXT_PUBLIC_FORCE_CAPTCHA=1 to exercise the real gate locally (one flag drives
+// both this server gate and the client widget in components/auth/turnstile.tsx).
+const turnstileSecretRaw = process.env.TURNSTILE_SECRET_KEY?.trim();
+const captchaEnabled =
+  !!turnstileSecretRaw &&
+  (process.env.NODE_ENV === "production" || process.env.NEXT_PUBLIC_FORCE_CAPTCHA === "1");
+const turnstileSecret = captchaEnabled ? turnstileSecretRaw : undefined;
 
 // Discord social login. Only wired when BOTH the OAuth client id and secret are
 // present, so an instance without a Discord app behaves exactly as before (the
