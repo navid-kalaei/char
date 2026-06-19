@@ -2,6 +2,8 @@ node_modules
 .next
 .env*.local
 .env.production
+# promptgen testing-tool secrets — see scripts/.env.example
+scripts/.env
 next-env.d.ts
 .DS_Store
 data/personas.json
@@ -13,6 +15,8 @@ data/admin-settings.json
 # Loob managed-inference catalog — holds provider API keys, private.
 # (the tracked template is data/loob-models.example.yaml)
 data/loob-models.yaml
+# Generated health snapshot (written by the poller / dashboard button).
+data/loob-health.json
 .gstack/
 tsconfig.tsbuildinfo
 screenshots/
