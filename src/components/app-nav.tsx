@@ -10,7 +10,7 @@ import {
   Menu,
   MessagesSquare,
   Plus,
-  Users,
+  Shield,
   X,
 } from "lucide-react";
 import { signOut } from "@/lib/auth/client";
@@ -218,9 +218,9 @@ export function AppNav({
                 {isAdmin && (
                   <MobileNavLink
                     href="/admin"
-                    label="Users"
+                    label="Admin"
                     active={isActive("/admin")}
-                    icon={<Users className="h-4 w-4" />}
+                    icon={<Shield className="h-4 w-4" />}
                   />
                 )}
                 {/* External link, so it can't be a MobileNavLink (Next Link +
@@ -279,8 +279,8 @@ export function AppNav({
                   : "text-muted-foreground hover:bg-accent/60 hover:text-foreground"
               )}
             >
-              <Users className="h-3.5 w-3.5" />
-              Users
+              <Shield className="h-3.5 w-3.5" />
+              Admin
             </Link>
           )}
         </nav>
