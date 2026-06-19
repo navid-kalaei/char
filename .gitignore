@@ -17,6 +17,8 @@ data/admin-settings.json
 data/loob-models.yaml
 # Generated health snapshot (written by the poller / dashboard button).
 data/loob-health.json
+# Generated image renders from the image-director dev tool.
+renders/
 .gstack/
 tsconfig.tsbuildinfo
 screenshots/
