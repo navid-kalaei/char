@@ -488,6 +488,240 @@ export async function userChatModels(userId: string, limit = 40): Promise<ChatMo
     .slice(0, limit);
 }
 
+// ── Drill-down: full list + per-item detail (for the "View all" pages) ────────
+
+function likeEsc(q: string): string {
+  return `%${q.replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
+}
+
+export interface ListResult<T> {
+  rows: T[];
+  total: number;
+}
+
+const CHAR_SORT: Record<string, string> = {
+  requests: "requests",
+  users: "users",
+  tokens: "tokens",
+  name: `lower(${CHAR_KEY})`,
+};
+
+export async function characterList(
+  r: Range,
+  opts: { q: string; sort: string; dir: "asc" | "desc"; limit: number; offset: number }
+): Promise<ListResult<CharacterRow>> {
+  const sortCol = CHAR_SORT[opts.sort] ?? "requests";
+  const dir = opts.dir === "asc" ? "ASC" : "DESC";
+  const params: unknown[] = [];
+  let where = `${rangeSql(params, r)} AND character_id IS NOT NULL`;
+  if (opts.q) {
+    params.push(likeEsc(opts.q));
+    where += ` AND ${CHAR_KEY} ILIKE $${params.length}`;
+  }
+  const base = `FROM usage_event WHERE ${where} GROUP BY ${CHAR_KEY}`;
+  const totalRes = await pgPool.query<{ n: string }>(`SELECT count(*) AS n FROM (SELECT 1 ${base}) t`, params);
+  const { rows } = await pgPool.query(
+    `SELECT ${CHAR_KEY} AS character, count(*) AS requests, count(DISTINCT user_id) AS users,
+            coalesce(sum(total_tokens),0) AS tokens
+       ${base} ORDER BY ${sortCol} ${dir} NULLS LAST, ${CHAR_KEY} ASC
+       LIMIT $${params.length + 1} OFFSET $${params.length + 2}`,
+    [...params, opts.limit, opts.offset]
+  );
+  return {
+    total: num(totalRes.rows[0]?.n),
+    rows: rows.map((x) => ({
+      character: String(x.character),
+      requests: num(x.requests),
+      users: num(x.users),
+      tokens: num(x.tokens),
+    })),
+  };
+}
+
+const MODEL_SORT: Record<string, string> = {
+  requests: "requests",
+  tokens: "tokens",
+  cost: "cost",
+  users: "users",
+  name: "model",
+};
+
+export interface ModelListRow extends ModelRow {
+  users: number;
+}
+
+export async function modelList(
+  r: Range,
+  opts: { q: string; sort: string; dir: "asc" | "desc"; limit: number; offset: number }
+): Promise<ListResult<ModelListRow>> {
+  const sortCol = MODEL_SORT[opts.sort] ?? "requests";
+  const dir = opts.dir === "asc" ? "ASC" : "DESC";
+  const params: unknown[] = [];
+  let where = rangeSql(params, r);
+  if (opts.q) {
+    params.push(likeEsc(opts.q));
+    where += ` AND model ILIKE $${params.length}`;
+  }
+  const base = `FROM usage_event WHERE ${where} GROUP BY model`;
+  const totalRes = await pgPool.query<{ n: string }>(`SELECT count(*) AS n FROM (SELECT 1 ${base}) t`, params);
+  const { rows } = await pgPool.query(
+    `SELECT model, count(*) AS requests, coalesce(sum(total_tokens),0) AS tokens,
+            coalesce(sum(cost_usd),0) AS cost, count(DISTINCT user_id) AS users
+       ${base} ORDER BY ${sortCol} ${dir} NULLS LAST, model ASC
+       LIMIT $${params.length + 1} OFFSET $${params.length + 2}`,
+    [...params, opts.limit, opts.offset]
+  );
+  return {
+    total: num(totalRes.rows[0]?.n),
+    rows: rows.map((x) => ({
+      model: String(x.model),
+      requests: num(x.requests),
+      tokens: num(x.tokens),
+      costUsd: num(x.cost),
+      users: num(x.users),
+    })),
+  };
+}
+
+export interface UserSlice {
+  userId: string;
+  email: string | null;
+  requests: number;
+  tokens: number;
+}
+
+export interface CharacterDetail {
+  character: string;
+  requests: number;
+  users: number;
+  tokens: number;
+  costUsd: number;
+  models: ModelRow[];
+  audience: DemographicCell[];
+  topUsers: UserSlice[];
+  daily: { day: string; requests: number }[];
+}
+
+const AGE_CASE = `
+  CASE WHEN u.birthdate ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}$' THEN
+    CASE
+      WHEN date_part('year', age((u.birthdate)::date)) < 18 THEN '<18'
+      WHEN date_part('year', age((u.birthdate)::date)) < 25 THEN '18-24'
+      WHEN date_part('year', age((u.birthdate)::date)) < 35 THEN '25-34'
+      WHEN date_part('year', age((u.birthdate)::date)) < 45 THEN '35-44'
+      ELSE '45+' END
+  ELSE 'unknown' END`;
+
+export async function characterDetail(r: Range, key: string): Promise<CharacterDetail | null> {
+  const baseParams: unknown[] = [key];
+  const where = `${CHAR_KEY} = $1 AND ${rangeSql(baseParams, r)}`;
+  const [summary, models, audience, topUsers, daily] = await Promise.all([
+    pgPool.query(
+      `SELECT count(*) AS requests, count(DISTINCT user_id) AS users,
+              coalesce(sum(total_tokens),0) AS tokens, coalesce(sum(cost_usd),0) AS cost
+         FROM usage_event WHERE ${where}`,
+      baseParams
+    ),
+    pgPool.query(
+      `SELECT model, count(*) AS requests, coalesce(sum(total_tokens),0) AS tokens,
+              coalesce(sum(cost_usd),0) AS cost
+         FROM usage_event WHERE ${where} GROUP BY model ORDER BY requests DESC`,
+      baseParams
+    ),
+    // character_name/character_id/created_at live only in usage_event and
+    // gender/birthdate/email only in "user", so bare names stay unambiguous
+    // after the join — the shared `where`/`baseParams` work as-is.
+    pgPool.query(
+      `SELECT coalesce(nullif(u.gender,''),'unknown') AS gender, ${AGE_CASE} AS age_bucket,
+              count(DISTINCT user_id) AS users
+         FROM usage_event JOIN "user" u ON u.id = user_id
+        WHERE ${where} GROUP BY 1, 2`,
+      baseParams
+    ),
+    pgPool.query(
+      `SELECT user_id, u.email, count(*) AS requests, coalesce(sum(total_tokens),0) AS tokens
+         FROM usage_event LEFT JOIN "user" u ON u.id = user_id
+        WHERE ${where} GROUP BY user_id, u.email ORDER BY requests DESC LIMIT 15`,
+      baseParams
+    ),
+    pgPool.query(
+      `SELECT to_char(date_trunc('day', created_at),'YYYY-MM-DD') AS day, count(*) AS requests
+         FROM usage_event WHERE ${where} GROUP BY 1 ORDER BY 1`,
+      baseParams
+    ),
+  ]);
+  const s = summary.rows[0];
+  if (!s || num(s.requests) === 0) return null;
+  return {
+    character: key,
+    requests: num(s.requests),
+    users: num(s.users),
+    tokens: num(s.tokens),
+    costUsd: num(s.cost),
+    models: models.rows.map((x) => ({ model: String(x.model), requests: num(x.requests), tokens: num(x.tokens), costUsd: num(x.cost) })),
+    audience: audience.rows.map((x) => ({ character: key, gender: String(x.gender), ageBucket: String(x.age_bucket), users: num(x.users) })),
+    topUsers: topUsers.rows.map((x) => ({ userId: String(x.user_id), email: x.email ? String(x.email) : null, requests: num(x.requests), tokens: num(x.tokens) })),
+    daily: daily.rows.map((x) => ({ day: String(x.day), requests: num(x.requests) })),
+  };
+}
+
+export interface ModelDetail {
+  model: string;
+  requests: number;
+  users: number;
+  characters: number;
+  tokens: number;
+  costUsd: number;
+  topCharacters: CharacterRow[];
+  topUsers: UserSlice[];
+  daily: { day: string; requests: number }[];
+}
+
+export async function modelDetail(r: Range, model: string): Promise<ModelDetail | null> {
+  const p: unknown[] = [model];
+  const where = `model = $1 AND ${rangeSql(p, r)}`;
+  const [summary, chars, topUsers, daily] = await Promise.all([
+    pgPool.query(
+      `SELECT count(*) AS requests, count(DISTINCT user_id) AS users,
+              count(DISTINCT ${CHAR_KEY}) AS characters,
+              coalesce(sum(total_tokens),0) AS tokens, coalesce(sum(cost_usd),0) AS cost
+         FROM usage_event WHERE ${where}`,
+      p
+    ),
+    pgPool.query(
+      `SELECT ${CHAR_KEY} AS character, count(*) AS requests, count(DISTINCT user_id) AS users,
+              coalesce(sum(total_tokens),0) AS tokens
+         FROM usage_event WHERE ${where} AND character_id IS NOT NULL
+        GROUP BY 1 ORDER BY requests DESC LIMIT 15`,
+      p
+    ),
+    pgPool.query(
+      `SELECT user_id, u.email, count(*) AS requests, coalesce(sum(total_tokens),0) AS tokens
+         FROM usage_event LEFT JOIN "user" u ON u.id = user_id
+        WHERE ${where} GROUP BY user_id, u.email ORDER BY requests DESC LIMIT 15`,
+      p
+    ),
+    pgPool.query(
+      `SELECT to_char(date_trunc('day', created_at),'YYYY-MM-DD') AS day, count(*) AS requests
+         FROM usage_event WHERE ${where} GROUP BY 1 ORDER BY 1`,
+      p
+    ),
+  ]);
+  const s = summary.rows[0];
+  if (!s || num(s.requests) === 0) return null;
+  return {
+    model,
+    requests: num(s.requests),
+    users: num(s.users),
+    characters: num(s.characters),
+    tokens: num(s.tokens),
+    costUsd: num(s.cost),
+    topCharacters: chars.rows.map((x) => ({ character: String(x.character), requests: num(x.requests), users: num(x.users), tokens: num(x.tokens) })),
+    topUsers: topUsers.rows.map((x) => ({ userId: String(x.user_id), email: x.email ? String(x.email) : null, requests: num(x.requests), tokens: num(x.tokens) })),
+    daily: daily.rows.map((x) => ({ day: String(x.day), requests: num(x.requests) })),
+  };
+}
+
 // Per-chat model timeline for the admin chat viewer: the ordered (model,
 // timestamp) sequence of CHAT inferences (kind='chat' only — the summariser runs
 // on its own model and must not look like a switch). Keyed by chat_id so the
