@@ -93,7 +93,7 @@ export function DiscoverCard({
       {/* "After Dark" marker, top-left — a warm gradient pill, not a warning.
           Only present on cards revealed by the age gate. */}
       {nsfw ? (
-        <span className="absolute left-2 top-2 z-20 inline-flex items-center gap-1 rounded-full bg-gradient-to-r from-rose-500 to-fuchsia-500 px-2 py-0.5 text-[11px] font-semibold text-white shadow-md shadow-fuchsia-500/40 backdrop-blur">
+        <span className="absolute left-2 top-2 z-20 inline-flex items-center gap-1 rounded-full bg-gradient-to-r from-[hsl(var(--ad-from))] to-[hsl(var(--ad-to))] px-2 py-0.5 text-[11px] font-semibold text-white shadow-[0_4px_14px_-4px_hsl(var(--ad-to)/0.5)] backdrop-blur">
           <Moon className="h-2.5 w-2.5 fill-current" />
           18+
         </span>

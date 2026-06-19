@@ -123,6 +123,8 @@ export function CharacterDetails({ details }: { details: CharacterDetailsData })
 
                 <div className="flex flex-col gap-5 overflow-y-auto px-6 py-5">
                   {d.tags.length > 0 ? (
+                    // Full profile = the "see everything" view; show ALL tags.
+                    // (Compact cards cap to 12 + "+N more"; this panel does not.)
                     <div className="flex flex-wrap gap-1.5">
                       {d.tags.map((t) => (
                         <span

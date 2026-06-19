@@ -113,18 +113,6 @@ export function CharacterPeekButton({ peek, label, className }: Props) {
                   />
                   <div className="min-w-0 flex-1">
                     <h2 className="truncate text-lg font-semibold">{peek.name}</h2>
-                    {peek.chips.length ? (
-                      <div className="mt-1.5 flex flex-wrap gap-1">
-                        {peek.chips.slice(0, 6).map((c) => (
-                          <span
-                            key={c}
-                            className="rounded-full border border-primary/20 bg-primary/10 px-2 py-0.5 text-[11px] font-medium text-primary"
-                          >
-                            {c}
-                          </span>
-                        ))}
-                      </div>
-                    ) : null}
                   </div>
                   <button
                     type="button"
@@ -137,6 +125,21 @@ export function CharacterPeekButton({ peek, label, className }: Props) {
                 </header>
 
                 <div className="flex flex-col gap-4 overflow-y-auto px-5 py-4">
+                  {/* Full tag list lives here (scrollable body), not the fixed
+                      header — this is the "see everything" view behind the ⓘ, so
+                      it shows ALL tags rather than a capped preview. */}
+                  {peek.chips.length ? (
+                    <div className="flex flex-wrap gap-1.5">
+                      {peek.chips.map((c) => (
+                        <span
+                          key={c}
+                          className="rounded-full border border-primary/20 bg-primary/10 px-2 py-0.5 text-[11px] font-medium text-primary"
+                        >
+                          {c}
+                        </span>
+                      ))}
+                    </div>
+                  ) : null}
                   <PeekSection title="Description" body={peek.description} />
                   <PeekSection title="Personality" body={peek.personality} />
                   <PeekSection title="Scenario" body={peek.scenario} />
