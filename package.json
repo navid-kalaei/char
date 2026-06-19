@@ -8,6 +8,8 @@
     "start": "next start",
     "lint": "next lint",
     "test:lorebooks": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import ./scripts/ts-register.mjs scripts/lorebook-tests.ts",
+    "test:chat-export": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import ./scripts/ts-register.mjs scripts/chat-export-tests.ts",
+    "db:backfill-stats": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import ./scripts/ts-register.mjs scripts/backfill-user-chat-stats.ts",
     "test:billing:pricing": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/billing-pricing-tests.ts",
     "test:billing:fake": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/billing-fake-inference-tests.ts",
     "test:billing:wallet": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import ./scripts/ts-register.mjs scripts/billing-wallet-tests.ts",
@@ -18,7 +20,13 @@
     "bench:recall": "node scripts/recall-benchmark.mjs",
     "stats:threads": "node scripts/thread-stats.mjs",
     "discord:activate": "node scripts/discord-activate.mjs",
-    "check:env": "node scripts/check-env.mjs"
+    "check:env": "node scripts/check-env.mjs",
+    "health:loob": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import ./scripts/ts-register.mjs scripts/loob-health.ts",
+    "promptgen": "node scripts/promptgen.mjs",
+    "novita:image": "node scripts/novita-image.mjs",
+    "rp2img": "node scripts/rp-to-image.mjs",
+    "director": "node scripts/image-director.mjs",
+    "test:pipeline": "node scripts/test-pipeline.mjs"
   },
   "overrides": {
     "kysely": "0.28.17"
