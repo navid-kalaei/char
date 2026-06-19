@@ -1,10 +1,15 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
-import { ConfirmDialog } from "@/components/ui/confirm-dialog";
-import { ageFromBirthdate, genderLabel } from "@/lib/auth/demographics";
+
+// Mirror of the server's DEFAULT_PAGE_SIZE / DEFAULT_SORT: a URL with no ?size=
+// /?sort=/?dir= means these, so we omit those params when the selection equals
+// the default (keeps the default URL clean).
+const DEFAULT_PAGE_SIZE = 25;
+const DEFAULT_SORT = "joined";
 
 export interface AdminUser {
   id: string;
@@ -19,9 +24,15 @@ export interface AdminUser {
   gender: string | null;
   createdAt: string | Date;
   lastSeenAt: string | Date | null;
+  lastActiveAt: string | Date | null;
   ipAddress: string | null;
   userAgent: string | null;
   activeSessions: number;
+  chatCount: number;
+  messageCount: number;
+  tokensSent: number;
+  tokensReceived: number;
+  online: boolean;
 }
 
 function fmtDate(iso: string | Date): string {
@@ -36,141 +47,240 @@ function fmtDate(iso: string | Date): string {
   }
 }
 
-// Node hands us fully-expanded IPv6 ("0000:0000:…:0001"); compress the longest
-// zero run to "::" so loopback reads as "::1" instead of eight zero groups.
-function fmtIp(ip: string): string {
-  if (!ip.includes(":")) return ip;
-  const compact = ip
-    .split(":")
-    .map((g) => g.replace(/^0+(?=.)/, ""))
-    .join(":")
-    .replace(/(^|:)0(:0)+(:|$)/, "::");
-  return compact === "::" ? ":: (localhost)" : compact;
+/** Coarse "x ago" for last-active; falls back to a date past a day. */
+function fmtRelative(d: string | Date): string {
+  const ms = Date.now() - new Date(d).getTime();
+  if (ms < 60_000) return "just now";
+  const min = Math.floor(ms / 60_000);
+  if (min < 60) return `${min}m ago`;
+  const hr = Math.floor(min / 60);
+  if (hr < 24) return `${hr}h ago`;
+  return fmtDate(d);
+}
+
+/** Compact token count: 1234 → "1.2k", 1_200_000 → "1.2M". */
+function fmtTokens(n: number): string {
+  if (n < 1000) return String(n);
+  if (n < 1_000_000) return `${(n / 1000).toFixed(n < 10_000 ? 1 : 0)}k`;
+  return `${(n / 1_000_000).toFixed(1)}M`;
 }
 
 // Same heuristic as the account page's session list — coarse browser family only.
 function describeAgent(ua?: string | null): string {
-  if (!ua) return "Unknown device";
+  if (!ua) return "";
   if (/firefox/i.test(ua)) return "Firefox";
   if (/edg\//i.test(ua)) return "Edge";
   if (/chrome|chromium/i.test(ua)) return "Chrome";
   if (/safari/i.test(ua)) return "Safari";
   if (/curl|wget|node|python/i.test(ua)) return "API client";
-  return ua.slice(0, 40);
+  return "";
 }
 
+/**
+ * Scannable users list with SERVER-SIDE search, filter, sort, and paging — all
+ * driven through the URL (?q=&chats=&online=&sort=&dir=&page=&size=) so Postgres
+ * does the work and the browser never holds more than one page. chatCount /
+ * messageCount are real columns now, so sorting by them is a normal SQL sort.
+ * Every row links to the per-user detail page.
+ */
 export function AdminUsersTable({
   users,
   currentAdminId,
+  page,
+  pageSize,
+  pageSizes,
+  total,
+  query,
+  hasChats,
+  online,
+  sort,
+  dir,
 }: {
   users: AdminUser[];
   currentAdminId: string;
+  page: number;
+  pageSize: number;
+  pageSizes: number[];
+  total: number;
+  query: string;
+  hasChats: boolean;
+  online: boolean;
+  sort: string;
+  dir: "asc" | "desc";
 }) {
   const router = useRouter();
-  const [busyId, setBusyId] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  // Open dialogs (null = closed). Ban and revoke both confirm; unban is one-click.
-  const [banTarget, setBanTarget] = useState<AdminUser | null>(null);
-  const [revokeTarget, setRevokeTarget] = useState<AdminUser | null>(null);
-  const [banReason, setBanReason] = useState("");
-  const [banDays, setBanDays] = useState("");
+  const [q, setQ] = useState(query);
 
-  // Single POST helper — every action returns { ok } or { error }.
-  async function post(user: AdminUser, payload: Record<string, unknown>, fallback: string) {
-    setError(null);
-    setBusyId(user.id);
-    try {
-      const res = await fetch("/api/admin/users", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ userId: user.id, ...payload }),
-      });
-      if (!res.ok) {
-        const j = await res.json().catch(() => ({}));
-        setError(j.error ?? fallback);
-        return false;
-      }
-      router.refresh();
-      return true;
-    } catch {
-      setError("Network error");
-      return false;
-    } finally {
-      setBusyId(null);
+  // Keep the input in sync if the URL changes from under us (back/forward).
+  useEffect(() => {
+    setQ(query);
+  }, [query]);
+
+  function go(next: {
+    q?: string;
+    hasChats?: boolean;
+    online?: boolean;
+    page?: number;
+    size?: number;
+    sort?: string;
+    dir?: "asc" | "desc";
+  }) {
+    const nq = (next.q ?? q).trim();
+    const nHasChats = next.hasChats ?? hasChats;
+    const nOnline = next.online ?? online;
+    const nPage = next.page ?? page;
+    const nSize = next.size ?? pageSize;
+    const nSort = next.sort ?? sort;
+    const nDir = next.dir ?? dir;
+    const params = new URLSearchParams();
+    if (nq) params.set("q", nq);
+    if (nHasChats) params.set("chats", "1");
+    if (nOnline) params.set("online", "1");
+    if (nSort !== DEFAULT_SORT) params.set("sort", nSort);
+    if (nDir !== "desc") params.set("dir", nDir);
+    if (nPage > 1) params.set("page", String(nPage));
+    if (nSize !== DEFAULT_PAGE_SIZE) params.set("size", String(nSize));
+    const qs = params.toString();
+    router.push(qs ? `/admin?${qs}` : "/admin");
+  }
+
+  // Click a column: toggle direction if already sorted by it, else switch to it
+  // (text columns default to ascending, counts/dates to descending).
+  function onSort(col: string) {
+    if (sort === col) {
+      go({ dir: dir === "asc" ? "desc" : "asc", page: 1 });
+    } else {
+      go({ sort: col, dir: col === "name" ? "asc" : "desc", page: 1 });
     }
   }
 
-  async function confirmBan() {
-    if (!banTarget) return;
-    const days = banDays.trim() === "" ? undefined : Number(banDays);
-    if (days != null && (!Number.isFinite(days) || days <= 0)) {
-      setError("Expiry must be a positive number of days (or blank for permanent).");
+  // Debounce text search → URL.
+  const first = useRef(true);
+  useEffect(() => {
+    if (first.current) {
+      first.current = false;
       return;
     }
-    const ok = await post(
-      banTarget,
-      { action: "ban", reason: banReason.trim() || undefined, expiresInDays: days },
-      "Failed to ban user"
+    const t = setTimeout(() => {
+      if (q.trim() !== query) go({ q, page: 1 });
+    }, 350);
+    return () => clearTimeout(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [q]);
+
+  const totalPages = Math.max(1, Math.ceil(total / pageSize));
+  const from = total === 0 ? 0 : (page - 1) * pageSize + 1;
+  const to = Math.min(page * pageSize, total);
+
+  function SortHeader({
+    label,
+    col,
+    align = "left",
+  }: {
+    label: string;
+    col: string;
+    align?: "left" | "right";
+  }) {
+    const active = sort === col;
+    return (
+      <th className={`px-4 py-3 font-medium ${align === "right" ? "text-right" : "text-left"}`}>
+        <button
+          type="button"
+          onClick={() => onSort(col)}
+          className={`inline-flex items-center gap-1 hover:text-foreground ${
+            active ? "text-foreground" : ""
+          }`}
+        >
+          {label}
+          <span className="text-[10px] leading-none">
+            {active ? (dir === "asc" ? "▲" : "▼") : "↕"}
+          </span>
+        </button>
+      </th>
     );
-    if (ok) {
-      setBanTarget(null);
-      setBanReason("");
-      setBanDays("");
-    }
-  }
-
-  async function confirmRevoke() {
-    if (!revokeTarget) return;
-    const ok = await post(revokeTarget, { action: "revoke" }, "Failed to revoke sessions");
-    if (ok) setRevokeTarget(null);
-  }
-
-  function unban(user: AdminUser) {
-    void post(user, { action: "unban" }, "Failed to unban user");
   }
 
   return (
     <div className="space-y-3">
-      {error && (
-        <p className="text-sm text-destructive" role="alert">{error}</p>
-      )}
-      {/* overflow-x-auto (not hidden): the columns don't fit a phone, so the
-          table scrolls sideways inside its card instead of being clipped. */}
+      <div className="flex flex-wrap items-center gap-3">
+        <input
+          type="search"
+          value={q}
+          onChange={(e) => setQ(e.target.value)}
+          placeholder="Search by name, email, or id…"
+          className="w-full max-w-xs rounded-md border bg-background px-3 py-1.5 text-sm"
+        />
+        <label className="flex items-center gap-2 text-sm text-muted-foreground">
+          <input
+            type="checkbox"
+            checked={hasChats}
+            onChange={(e) => go({ hasChats: e.target.checked, page: 1 })}
+            className="h-4 w-4 rounded border"
+          />
+          Has chats
+        </label>
+        <label className="flex items-center gap-2 text-sm text-muted-foreground">
+          <input
+            type="checkbox"
+            checked={online}
+            onChange={(e) => go({ online: e.target.checked, page: 1 })}
+            className="h-4 w-4 rounded border"
+          />
+          Online now
+        </label>
+        <span className="ml-auto text-xs text-muted-foreground">
+          {total === 0 ? "No matches" : `${from}–${to} of ${total}`}
+        </span>
+      </div>
+
       <div className="overflow-x-auto rounded-xl border">
-        <table className="w-full min-w-[760px] text-sm">
+        <table className="w-full min-w-[820px] text-sm">
           <thead className="bg-muted/40 text-left text-xs uppercase tracking-wide text-muted-foreground">
             <tr>
-              <th className="px-4 py-3 font-medium">User</th>
+              <SortHeader label="User" col="name" />
               <th className="px-4 py-3 font-medium">Role</th>
-              <th className="px-4 py-3 font-medium">Age / Gender</th>
-              <th className="px-4 py-3 font-medium">Joined</th>
-              <th className="px-4 py-3 font-medium">Last seen</th>
+              <SortHeader label="Chats" col="chats" align="right" />
+              <SortHeader label="Messages" col="messages" align="right" />
+              <SortHeader label="Tokens (↑in ↓out)" col="tokens" align="right" />
               <th className="px-4 py-3 font-medium">Status</th>
-              <th className="px-4 py-3 text-right font-medium">Actions</th>
+              <SortHeader label="Last active" col="active" />
             </tr>
           </thead>
           <tbody className="divide-y">
             {users.map((u) => {
-              const isSelf = u.id === currentAdminId;
+              const device = describeAgent(u.userAgent);
+              const href = `/admin/users/${encodeURIComponent(u.id)}`;
               return (
-                <tr key={u.id} className="hover:bg-muted/20">
+                <tr
+                  key={u.id}
+                  onClick={() => router.push(href)}
+                  className="cursor-pointer hover:bg-muted/30"
+                >
                   <td className="px-4 py-3">
-                    <div className="font-medium">{u.name || "—"}</div>
-                    <div className="text-xs text-muted-foreground">
-                      {u.email}
-                      {u.emailVerified ? (
+                    <Link
+                      href={href}
+                      onClick={(e) => e.stopPropagation()}
+                      className="block hover:underline"
+                    >
+                      <div className="flex items-center gap-2 font-medium">
                         <span
-                          className="ml-1.5 text-emerald-500"
-                          title="Email verified"
-                        >
-                          ✓
-                        </span>
-                      ) : (
-                        <span className="ml-1.5 rounded-full border border-amber-500/30 bg-amber-500/10 px-1.5 py-px text-[10px] font-medium text-amber-600 dark:text-amber-400">
-                          unverified
-                        </span>
+                          className={
+                            u.online
+                              ? "h-2 w-2 shrink-0 animate-pulse rounded-full bg-emerald-500"
+                              : "h-2 w-2 shrink-0 rounded-full bg-transparent"
+                          }
+                          title={u.online ? "Online now" : undefined}
+                          aria-label={u.online ? "Online now" : undefined}
+                        />
+                        <span className="truncate">{u.name || u.email}</span>
+                        {u.id === currentAdminId && (
+                          <span className="text-xs font-normal text-muted-foreground">(you)</span>
+                        )}
+                      </div>
+                      {u.name && (
+                        <div className="truncate pl-4 text-xs text-muted-foreground">{u.email}</div>
                       )}
-                    </div>
+                    </Link>
                   </td>
                   <td className="px-4 py-3">
                     {u.role === "admin" ? (
@@ -181,160 +291,116 @@ export function AdminUsersTable({
                       <span className="text-muted-foreground">user</span>
                     )}
                   </td>
-                  <td className="px-4 py-3">
-                    {(() => {
-                      const age = ageFromBirthdate(u.birthdate);
-                      const g = genderLabel(u.gender);
-                      if (age == null && !g) {
-                        return <span className="text-xs text-muted-foreground/70">Not provided</span>;
-                      }
-                      return (
-                        <>
-                          <div className="text-muted-foreground">{age != null ? `${age} yrs` : "—"}</div>
-                          <div className="text-xs text-muted-foreground/70">{g ?? "—"}</div>
-                        </>
-                      );
-                    })()}
-                  </td>
-                  <td className="px-4 py-3 text-muted-foreground">{fmtDate(u.createdAt)}</td>
-                  <td className="px-4 py-3">
-                    {u.lastSeenAt ? (
-                      <>
-                        <div className="text-muted-foreground">{fmtDate(u.lastSeenAt)}</div>
-                        <div className="text-xs text-muted-foreground/70">
-                          {[u.ipAddress && fmtIp(u.ipAddress), describeAgent(u.userAgent)]
-                            .filter(Boolean)
-                            .join(" · ")}
-                          {u.activeSessions > 0
-                            ? ` · ${u.activeSessions} active session${u.activeSessions === 1 ? "" : "s"}`
-                            : ""}
-                        </div>
-                      </>
+                  <td className="px-4 py-3 text-right tabular-nums">
+                    {u.chatCount > 0 ? (
+                      <span className="font-medium">{u.chatCount}</span>
                     ) : (
-                      <span className="text-xs text-muted-foreground/70">Never signed in</span>
+                      <span className="text-muted-foreground/50">—</span>
+                    )}
+                  </td>
+                  <td className="px-4 py-3 text-right tabular-nums">
+                    {u.messageCount > 0 ? (
+                      u.messageCount
+                    ) : (
+                      <span className="text-muted-foreground/50">—</span>
+                    )}
+                  </td>
+                  <td className="px-4 py-3 text-right tabular-nums whitespace-nowrap">
+                    {u.tokensSent + u.tokensReceived > 0 ? (
+                      <span title={`${u.tokensSent.toLocaleString()} sent · ${u.tokensReceived.toLocaleString()} received`}>
+                        <span className="text-muted-foreground">↑</span>
+                        {fmtTokens(u.tokensSent)}{" "}
+                        <span className="text-muted-foreground">↓</span>
+                        {fmtTokens(u.tokensReceived)}
+                      </span>
+                    ) : (
+                      <span className="text-muted-foreground/50">—</span>
                     )}
                   </td>
                   <td className="px-4 py-3">
                     {u.banned ? (
+                      <span className="inline-flex items-center gap-1.5 text-destructive">
+                        <span className="h-1.5 w-1.5 rounded-full bg-destructive" />
+                        Banned
+                      </span>
+                    ) : (
+                      <span className="inline-flex items-center gap-1.5 text-emerald-600 dark:text-emerald-400">
+                        <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
+                        Active
+                      </span>
+                    )}
+                  </td>
+                  <td className="px-4 py-3 text-muted-foreground">
+                    {u.lastActiveAt || u.lastSeenAt ? (
                       <>
-                        <span className="text-destructive">Banned</span>
-                        {u.banReason ? (
-                          <div className="text-xs text-muted-foreground/70">{u.banReason}</div>
-                        ) : null}
+                        <div>
+                          {u.lastActiveAt ? fmtRelative(u.lastActiveAt) : fmtDate(u.lastSeenAt!)}
+                        </div>
                         <div className="text-xs text-muted-foreground/70">
-                          {u.banExpires ? `until ${fmtDate(u.banExpires)}` : "permanent"}
+                          {[device, u.activeSessions > 0 ? `${u.activeSessions} active` : ""]
+                            .filter(Boolean)
+                            .join(" · ")}
                         </div>
                       </>
                     ) : (
-                      <span className="text-emerald-500">Active</span>
-                    )}
-                  </td>
-                  <td className="px-4 py-3 text-right">
-                    {isSelf ? (
-                      <span className="text-xs text-muted-foreground">(you)</span>
-                    ) : u.banned ? (
-                      <Button
-                        size="sm"
-                        variant="outline"
-                        disabled={busyId === u.id}
-                        onClick={() => unban(u)}
-                      >
-                        {busyId === u.id ? "…" : "Unban"}
-                      </Button>
-                    ) : (
-                      <div className="flex items-center justify-end gap-2">
-                        {u.activeSessions > 0 ? (
-                          <Button
-                            size="sm"
-                            variant="ghost"
-                            disabled={busyId === u.id}
-                            onClick={() => setRevokeTarget(u)}
-                            title="Force-logout without banning"
-                          >
-                            Revoke sessions
-                          </Button>
-                        ) : null}
-                        <Button
-                          size="sm"
-                          className="bg-red-600 text-white hover:bg-red-700"
-                          disabled={busyId === u.id}
-                          onClick={() => setBanTarget(u)}
-                        >
-                          {busyId === u.id ? "…" : "Ban"}
-                        </Button>
-                      </div>
+                      <span className="text-xs text-muted-foreground/70">Never</span>
                     )}
                   </td>
                 </tr>
               );
             })}
+            {users.length === 0 && (
+              <tr>
+                <td colSpan={7} className="px-4 py-10 text-center text-sm text-muted-foreground">
+                  No users match.
+                </td>
+              </tr>
+            )}
           </tbody>
         </table>
       </div>
 
-      <ConfirmDialog
-        open={banTarget !== null}
-        title={`Ban ${banTarget?.name || banTarget?.email || "user"}?`}
-        destructive
-        busy={busyId === banTarget?.id}
-        confirmLabel="Ban user"
-        onCancel={() => {
-          if (busyId === banTarget?.id) return;
-          setBanTarget(null);
-          setBanReason("");
-          setBanDays("");
-          setError(null);
-        }}
-        onConfirm={() => void confirmBan()}
-        description="Logs them out immediately, blocks future logins, and disables their SillyTavern account. Their data is retained."
-      >
-        <div className="space-y-3">
-          <label className="block text-sm">
-            <span className="mb-1 block text-foreground">Reason (optional)</span>
-            <textarea
-              value={banReason}
-              onChange={(e) => setBanReason(e.target.value)}
-              maxLength={500}
-              rows={2}
-              placeholder="e.g. payment fraud, ToS violation"
-              className="w-full rounded-md border bg-background px-3 py-2 text-sm"
-            />
-          </label>
-          <label className="block text-sm">
-            <span className="mb-1 block text-foreground">Expires in (days)</span>
-            <input
-              type="number"
-              min={1}
-              value={banDays}
-              onChange={(e) => setBanDays(e.target.value)}
-              placeholder="Blank = permanent"
-              className="w-full rounded-md border bg-background px-3 py-2 text-sm"
-            />
-          </label>
-          {error ? <p className="text-sm text-destructive" role="alert">{error}</p> : null}
-        </div>
-      </ConfirmDialog>
-
-      <ConfirmDialog
-        open={revokeTarget !== null}
-        title={`Revoke sessions for ${revokeTarget?.name || revokeTarget?.email || "user"}?`}
-        destructive
-        busy={busyId === revokeTarget?.id}
-        confirmLabel="Revoke sessions"
-        onCancel={() => {
-          if (busyId === revokeTarget?.id) return;
-          setRevokeTarget(null);
-          setError(null);
-        }}
-        onConfirm={() => void confirmRevoke()}
-        description={
-          <>
-            Signs the user out of all devices immediately. They can sign back in — this does
-            not ban them.
-            {error ? <span className="mt-2 block text-destructive">{error}</span> : null}
-          </>
-        }
-      />
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <label className="flex items-center gap-2 text-xs text-muted-foreground">
+          Per page
+          <select
+            value={pageSize}
+            onChange={(e) => go({ size: Number(e.target.value), page: 1 })}
+            className="rounded-md border bg-background px-2 py-1 text-sm text-foreground"
+          >
+            {pageSizes.map((s) => (
+              <option key={s} value={s}>
+                {s}
+              </option>
+            ))}
+          </select>
+        </label>
+        {totalPages > 1 && (
+          <div className="flex items-center gap-3">
+            <span className="text-xs text-muted-foreground">
+              Page {page} of {totalPages}
+            </span>
+            <div className="flex items-center gap-2">
+              <Button
+                variant="outline"
+                size="sm"
+                disabled={page <= 1}
+                onClick={() => go({ page: page - 1 })}
+              >
+                ← Prev
+              </Button>
+              <Button
+                variant="outline"
+                size="sm"
+                disabled={page >= totalPages}
+                onClick={() => go({ page: page + 1 })}
+              >
+                Next →
+              </Button>
+            </div>
+          </div>
+        )}
+      </div>
     </div>
   );
 }
