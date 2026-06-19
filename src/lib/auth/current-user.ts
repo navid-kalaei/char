@@ -2,6 +2,7 @@ import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { NextResponse } from "next/server";
 import { auth } from "./auth";
+import { touchUser } from "../presence";
 
 /**
  * The single source of request identity. `userId` is ALWAYS read from the
@@ -25,7 +26,11 @@ import { auth } from "./auth";
 // reads a signed cookie (with Better Auth's short-lived cookie cache), so the
 // per-call cost is negligible and correctness is absolute.
 export async function getSession() {
-  return auth.api.getSession({ headers: headers() });
+  const session = await auth.api.getSession({ headers: headers() });
+  // Presence: stamp last-active for the resolved user. Throttled + fire-and-
+  // forget inside touchUser, so this adds no latency to the request.
+  if (session?.user?.id) touchUser(session.user.id);
+  return session;
 }
 
 export async function getUserId(): Promise<string | null> {
