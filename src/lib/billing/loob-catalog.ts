@@ -178,36 +178,75 @@ function validateConfig(parsed: unknown): LoobConfig {
   return { credentials, defaultModelId, catalog };
 }
 
-// --- loader (memoized) ------------------------------------------------------
+// --- loader (mtime-aware, auto-reloading) -----------------------------------
 
-// Memoize the PROMISE so concurrent first-loads share one read+parse; reset on
-// error so a transient failure retries on the next call (mirrors the managed-
-// account and usage-table provisioning patterns). A MISSING file resolves to
-// null (feature simply off); a PRESENT-but-malformed file throws loud.
-let loadPromise: Promise<LoobConfig | null> | null = null;
+// The catalog is cached with the file's mtime. To pick up edits WITHOUT a
+// restart, we re-stat the file at most once per RELOAD_TTL_MS: if the mtime
+// changed (or the file appeared/disappeared) we re-read + re-validate, else we
+// serve the cache. So a hand-edit OR a dashboard write goes live within a few
+// seconds on every process — no button required (the Reload button and the
+// admin edits still force an immediate refresh via reloadLoobConfig).
+// Concurrent callers share one in-flight load. A MISSING file caches as null
+// (feature off); a PRESENT-but-malformed file throws LOUD and is NOT cached, so
+// the next call after a fix recovers.
+const RELOAD_TTL_MS = Number(process.env.LOOB_MODELS_RELOAD_TTL_MS ?? 5000);
 
-export function loadLoobConfig(): Promise<LoobConfig | null> {
-  if (!loadPromise) {
-    loadPromise = (async () => {
-      let raw: string;
-      try {
-        raw = await fs.readFile(CONFIG_PATH, "utf-8");
-      } catch (err) {
-        if ((err as NodeJS.ErrnoException).code === "ENOENT") return null;
-        throw err;
-      }
-      return validateConfig(yaml.load(raw, { filename: CONFIG_PATH }));
-    })().catch((err) => {
-      loadPromise = null;
-      throw err;
-    });
+interface CatalogCache {
+  config: LoobConfig | null;
+  /** File mtime at read time; null when the file was absent. */
+  mtimeMs: number | null;
+}
+let cache: CatalogCache | null = null;
+let lastCheckAt = 0;
+let inflight: Promise<LoobConfig | null> | null = null;
+
+async function statMtime(): Promise<number | null> {
+  try {
+    return (await fs.stat(CONFIG_PATH)).mtimeMs;
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code === "ENOENT") return null;
+    throw err;
   }
-  return loadPromise;
 }
 
-/** Clear the memo so an edited YAML takes effect without a process restart. */
+async function readAndValidate(): Promise<LoobConfig | null> {
+  let raw: string;
+  try {
+    raw = await fs.readFile(CONFIG_PATH, "utf-8");
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code === "ENOENT") return null;
+    throw err;
+  }
+  return validateConfig(yaml.load(raw, { filename: CONFIG_PATH }));
+}
+
+export function loadLoobConfig(): Promise<LoobConfig | null> {
+  if (inflight) return inflight;
+  inflight = (async () => {
+    const now = Date.now();
+    // Warm + within the TTL → trust the cache, skip the stat entirely.
+    if (cache && now - lastCheckAt < RELOAD_TTL_MS) return cache.config;
+    const mtimeMs = await statMtime();
+    lastCheckAt = now;
+    // Unchanged since we cached it (covers present AND absent) → reuse.
+    if (cache && cache.mtimeMs === mtimeMs) return cache.config;
+    // New/changed/first-load → re-read. A malformed file throws here and we
+    // leave the cache untouched, so the next call retries after a fix.
+    const config = await readAndValidate();
+    cache = { config, mtimeMs };
+    return config;
+  })().finally(() => {
+    inflight = null;
+  });
+  return inflight;
+}
+
+/** Force an immediate re-read on the next load — used by the Reload button and
+ * by every admin edit after it writes the file. */
 export function reloadLoobConfig(): Promise<LoobConfig | null> {
-  loadPromise = null;
+  cache = null;
+  lastCheckAt = 0;
+  inflight = null;
   return loadLoobConfig();
 }
 
@@ -350,4 +389,107 @@ export async function getPublicCatalog(): Promise<PublicModel[]> {
       outputPerMillion: m.price.outputPerMillion,
       contextWindow: m.contextWindow,
     }));
+}
+
+// --- admin mutations (write-back + hot reload) ------------------------------
+
+// Apply a structural edit to the YAML and persist it. We parse the RAW file
+// (keeping the user's field shape), mutate the plain object, RE-VALIDATE the
+// result (so a bad edit can never reach disk), then dump + atomically replace
+// the file and force a reload. js-yaml doesn't preserve comments, so a dashboard
+// edit reformats the file — the documented template lives in
+// data/loob-models.example.yaml.
+const MANAGED_HEADER =
+  "# Loob managed-inference catalog.\n" +
+  "# Edited via the admin \"Loob models\" page (hand-edits are fine too — changes\n" +
+  "# hot-reload within a few seconds). Field docs: data/loob-models.example.yaml.\n\n";
+
+async function mutateCatalog(
+  mutate: (root: Record<string, unknown>) => void
+): Promise<AdminCatalogView> {
+  let raw: string;
+  try {
+    raw = await fs.readFile(CONFIG_PATH, "utf-8");
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code === "ENOENT")
+      throw new Error("No data/loob-models.yaml to edit.");
+    throw err;
+  }
+  const root = yaml.load(raw, { filename: CONFIG_PATH });
+  if (!root || typeof root !== "object" || Array.isArray(root))
+    throw new Error("Config root is not a mapping.");
+  const obj = root as Record<string, unknown>;
+  mutate(obj);
+  validateConfig(obj); // throws LOUD if the edit produced something invalid
+  const out = MANAGED_HEADER + yaml.dump(obj, { lineWidth: 100, noRefs: true });
+  await fs.mkdir(path.dirname(CONFIG_PATH), { recursive: true });
+  const tmp = `${CONFIG_PATH}.tmp`;
+  await fs.writeFile(tmp, out, "utf-8");
+  await fs.rename(tmp, CONFIG_PATH);
+  await reloadLoobConfig();
+  return getAdminCatalogView();
+}
+
+function catalogArray(root: Record<string, unknown>): Array<Record<string, unknown>> {
+  if (!Array.isArray(root.catalog)) throw new Error("catalog is not a list");
+  return root.catalog as Array<Record<string, unknown>>;
+}
+function findModel(root: Record<string, unknown>, id: string): Record<string, unknown> {
+  const m = catalogArray(root).find((x) => x.id === id);
+  if (!m) throw new Error(`No model "${id}".`);
+  return m;
+}
+
+/** Set the branded model new/migrated users default to (must be enabled). */
+export function adminSetDefaultModel(id: string): Promise<AdminCatalogView> {
+  return mutateCatalog((root) => {
+    findModel(root, id);
+    root.defaultModelId = id;
+  });
+}
+
+/** Enable/disable a model. Disabling the current default repoints it to the
+ * first remaining enabled model (or clears it) so the file stays valid. */
+export function adminSetModelEnabled(id: string, enabled: boolean): Promise<AdminCatalogView> {
+  return mutateCatalog((root) => {
+    const m = findModel(root, id);
+    m.enabled = enabled;
+    if (!enabled && root.defaultModelId === id) {
+      const next = catalogArray(root).find((x) => x.id !== id && x.enabled !== false);
+      if (next) root.defaultModelId = next.id;
+      else delete root.defaultModelId;
+    }
+  });
+}
+
+/** Move a model up/down in the catalog (its display order and the
+ * "first enabled" default fallback). Edge moves are a no-op. */
+export function adminMoveModel(id: string, dir: "up" | "down"): Promise<AdminCatalogView> {
+  return mutateCatalog((root) => {
+    const arr = catalogArray(root);
+    const i = arr.findIndex((x) => x.id === id);
+    if (i < 0) throw new Error(`No model "${id}".`);
+    const j = dir === "up" ? i - 1 : i + 1;
+    if (j < 0 || j >= arr.length) return;
+    [arr[i], arr[j]] = [arr[j], arr[i]];
+  });
+}
+
+/** Move a backend up/down within a model's failover list and renumber
+ * priorities to match the new order (1 = tried first). Edge moves are a no-op. */
+export function adminMoveBackend(
+  modelId: string,
+  fromIndex: number,
+  dir: "up" | "down"
+): Promise<AdminCatalogView> {
+  return mutateCatalog((root) => {
+    const m = findModel(root, modelId);
+    if (!Array.isArray(m.backends)) throw new Error("backends is not a list");
+    const arr = m.backends as Array<Record<string, unknown>>;
+    const i = fromIndex;
+    const j = dir === "up" ? i - 1 : i + 1;
+    if (i < 0 || i >= arr.length || j < 0 || j >= arr.length) return;
+    [arr[i], arr[j]] = [arr[j], arr[i]];
+    arr.forEach((b, idx) => (b.priority = idx + 1));
+  });
 }
