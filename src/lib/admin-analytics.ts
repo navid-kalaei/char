@@ -91,6 +91,9 @@ export interface CharacterRow {
   requests: number;
   users: number;
   tokens: number;
+  /** Distinct chat sessions (conversations) involving this character. Populated
+   * by characterList/characterDetail; omitted by the lighter digest queries. */
+  sessions?: number;
 }
 
 export async function topCharacters(r: Range, limit = 12): Promise<CharacterRow[]> {
@@ -501,6 +504,7 @@ export interface ListResult<T> {
 
 const CHAR_SORT: Record<string, string> = {
   requests: "requests",
+  sessions: "sessions",
   users: "users",
   tokens: "tokens",
   name: `lower(${CHAR_KEY})`,
@@ -522,7 +526,7 @@ export async function characterList(
   const totalRes = await pgPool.query<{ n: string }>(`SELECT count(*) AS n FROM (SELECT 1 ${base}) t`, params);
   const { rows } = await pgPool.query(
     `SELECT ${CHAR_KEY} AS character, count(*) AS requests, count(DISTINCT user_id) AS users,
-            coalesce(sum(total_tokens),0) AS tokens
+            count(DISTINCT chat_id) AS sessions, coalesce(sum(total_tokens),0) AS tokens
        ${base} ORDER BY ${sortCol} ${dir} NULLS LAST, ${CHAR_KEY} ASC
        LIMIT $${params.length + 1} OFFSET $${params.length + 2}`,
     [...params, opts.limit, opts.offset]
@@ -533,6 +537,7 @@ export async function characterList(
       character: String(x.character),
       requests: num(x.requests),
       users: num(x.users),
+      sessions: num(x.sessions),
       tokens: num(x.tokens),
     })),
   };
@@ -587,12 +592,15 @@ export interface UserSlice {
   userId: string;
   email: string | null;
   requests: number;
+  sessions: number;
   tokens: number;
+  lastAtMs: number;
 }
 
 export interface CharacterDetail {
   character: string;
   requests: number;
+  sessions: number;
   users: number;
   tokens: number;
   costUsd: number;
@@ -618,6 +626,7 @@ export async function characterDetail(r: Range, key: string): Promise<CharacterD
   const [summary, models, audience, topUsers, daily] = await Promise.all([
     pgPool.query(
       `SELECT count(*) AS requests, count(DISTINCT user_id) AS users,
+              count(DISTINCT chat_id) AS sessions,
               coalesce(sum(total_tokens),0) AS tokens, coalesce(sum(cost_usd),0) AS cost
          FROM usage_event WHERE ${where}`,
       baseParams
@@ -639,7 +648,8 @@ export async function characterDetail(r: Range, key: string): Promise<CharacterD
       baseParams
     ),
     pgPool.query(
-      `SELECT user_id, u.email, count(*) AS requests, coalesce(sum(total_tokens),0) AS tokens
+      `SELECT user_id, u.email, count(*) AS requests, count(DISTINCT chat_id) AS sessions,
+              coalesce(sum(total_tokens),0) AS tokens, extract(epoch FROM max(created_at)) * 1000 AS last_at
          FROM usage_event LEFT JOIN "user" u ON u.id = user_id
         WHERE ${where} GROUP BY user_id, u.email ORDER BY requests DESC LIMIT 15`,
       baseParams
@@ -655,12 +665,13 @@ export async function characterDetail(r: Range, key: string): Promise<CharacterD
   return {
     character: key,
     requests: num(s.requests),
+    sessions: num(s.sessions),
     users: num(s.users),
     tokens: num(s.tokens),
     costUsd: num(s.cost),
     models: models.rows.map((x) => ({ model: String(x.model), requests: num(x.requests), tokens: num(x.tokens), costUsd: num(x.cost) })),
     audience: audience.rows.map((x) => ({ character: key, gender: String(x.gender), ageBucket: String(x.age_bucket), users: num(x.users) })),
-    topUsers: topUsers.rows.map((x) => ({ userId: String(x.user_id), email: x.email ? String(x.email) : null, requests: num(x.requests), tokens: num(x.tokens) })),
+    topUsers: topUsers.rows.map((x) => ({ userId: String(x.user_id), email: x.email ? String(x.email) : null, requests: num(x.requests), sessions: num(x.sessions), tokens: num(x.tokens), lastAtMs: num(x.last_at) })),
     daily: daily.rows.map((x) => ({ day: String(x.day), requests: num(x.requests) })),
   };
 }
@@ -696,7 +707,8 @@ export async function modelDetail(r: Range, model: string): Promise<ModelDetail 
       p
     ),
     pgPool.query(
-      `SELECT user_id, u.email, count(*) AS requests, coalesce(sum(total_tokens),0) AS tokens
+      `SELECT user_id, u.email, count(*) AS requests, count(DISTINCT chat_id) AS sessions,
+              coalesce(sum(total_tokens),0) AS tokens, extract(epoch FROM max(created_at)) * 1000 AS last_at
          FROM usage_event LEFT JOIN "user" u ON u.id = user_id
         WHERE ${where} GROUP BY user_id, u.email ORDER BY requests DESC LIMIT 15`,
       p
@@ -717,7 +729,7 @@ export async function modelDetail(r: Range, model: string): Promise<ModelDetail 
     tokens: num(s.tokens),
     costUsd: num(s.cost),
     topCharacters: chars.rows.map((x) => ({ character: String(x.character), requests: num(x.requests), users: num(x.users), tokens: num(x.tokens) })),
-    topUsers: topUsers.rows.map((x) => ({ userId: String(x.user_id), email: x.email ? String(x.email) : null, requests: num(x.requests), tokens: num(x.tokens) })),
+    topUsers: topUsers.rows.map((x) => ({ userId: String(x.user_id), email: x.email ? String(x.email) : null, requests: num(x.requests), sessions: num(x.sessions), tokens: num(x.tokens), lastAtMs: num(x.last_at) })),
     daily: daily.rows.map((x) => ({ day: String(x.day), requests: num(x.requests) })),
   };
 }
