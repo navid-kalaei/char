@@ -1,5 +1,6 @@
 import { getCharacter } from "./characters";
 import { listAllChatsForExport, type ChatSessionForExport } from "./chats";
+import { chatUsageRowsForUser, type ChatUsageRow } from "./usage-log";
 
 /**
  * Admin-side export of one user's entire chat history. This is the only path
@@ -9,7 +10,33 @@ import { listAllChatsForExport, type ChatSessionForExport } from "./chats";
  * and never trusts client-supplied content.
  */
 
+/**
+ * One model generation that produced (a swipe of) a message. A plain reply has
+ * a single generation; each regeneration/swipe adds another, mapped to its
+ * `swipeId` slot. Derived from usage_event, so it only exists for messages
+ * generated after message-ids + per-message metrics shipped. Token counts may
+ * be provider-reported or our estimate — `tokenSource` says which.
+ */
+export interface ExportedMessageGeneration {
+  model: string;
+  provider: string;
+  /** When this generation ran (usage_event timestamp, epoch ms). */
+  atMs: number;
+  /** Which swipe slot of the message this generation filled (0 = first reply). */
+  swipeId: number | null;
+  promptTokens: number;
+  completionTokens: number;
+  totalTokens: number;
+  tokenSource: string;
+  /** Server-observed time-to-first-token in ms; null if not measured. */
+  ttftMs: number | null;
+  /** Server-observed total generation wall time in ms; null if not measured. */
+  generationDurationMs: number | null;
+}
+
 export interface ExportedChatMessage {
+  /** Stable message id; absent on messages created before message-ids shipped. */
+  id?: string;
   role: "user" | "character";
   content: string;
   at: number;
@@ -17,6 +44,27 @@ export interface ExportedChatMessage {
   /** Present only when the message has alternates (swipes). */
   swipes?: string[];
   swipe_id?: number;
+  /** The model generation(s) behind this message — present on character
+   * messages generated after per-message metrics shipped. Usually length 1;
+   * length > 1 when the reply was regenerated/swiped. */
+  generations?: ExportedMessageGeneration[];
+}
+
+/**
+ * A distinct model used within a chat, with the timestamp it FIRST ran (for the
+ * 2nd+ segment that's the switch moment) and its summed usage. Ordered by first
+ * use. Empty when the chat has no recorded generations (e.g. orphaned pre-auth
+ * chats, or generations that predate this data).
+ */
+export interface ExportedChatModelSegment {
+  model: string;
+  provider: string;
+  firstAtMs: number;
+  /** Number of generations (replies + regenerations/swipes) on this model. */
+  requests: number;
+  promptTokens: number;
+  completionTokens: number;
+  totalTokens: number;
 }
 
 export interface ExportedChat {
@@ -31,6 +79,10 @@ export interface ExportedChat {
   deleted: boolean;
   summary: string;
   messageCount: number;
+  /** True when more than one model was used across the chat's generations. */
+  modelSwitched: boolean;
+  /** Distinct models used, ordered by first use (see ExportedChatModelSegment). */
+  models: ExportedChatModelSegment[];
   messages: ExportedChatMessage[];
 }
 
@@ -42,7 +94,8 @@ export interface ExportedUser {
 
 export interface ChatExport {
   format: "loob.chat-export";
-  version: 1;
+  /** v2 added per-chat `models`/`modelSwitched` and per-message `generations`. */
+  version: 2;
   exportedAt: string;
   exportedBy: ExportedUser;
   user: ExportedUser;
@@ -50,12 +103,89 @@ export interface ChatExport {
   chats: ExportedChat[];
 }
 
-function toExportedMessage(m: ChatSessionForExport["messages"][number]): ExportedChatMessage {
+function toExportedMessage(
+  m: ChatSessionForExport["messages"][number],
+  generations?: ExportedMessageGeneration[]
+): ExportedChatMessage {
   const out: ExportedChatMessage = { role: m.role, content: m.content, at: m.at };
+  if (m.id) out.id = m.id;
   if (m.hidden) out.hidden = true;
   if (m.swipes && m.swipes.length > 1) {
     out.swipes = m.swipes;
     out.swipe_id = m.swipe_id ?? 0;
+  }
+  if (generations && generations.length > 0) out.generations = generations;
+  return out;
+}
+
+/**
+ * Roll up chat-usage rows into per-chat model segments. Rows MUST be oldest-
+ * first (chatUsageRowsForUser orders by created_at ASC), so the first time a
+ * model is seen in a chat its timestamp is the earliest — i.e. the switch
+ * moment for every segment after the first. Pure: no DB, fully unit-testable.
+ */
+export function modelSegmentsByChat(
+  rows: ChatUsageRow[]
+): Map<string, ExportedChatModelSegment[]> {
+  const byChat = new Map<string, Map<string, ExportedChatModelSegment>>();
+  for (const r of rows) {
+    let models = byChat.get(r.chatId);
+    if (!models) {
+      models = new Map();
+      byChat.set(r.chatId, models);
+    }
+    const seg = models.get(r.model);
+    if (!seg) {
+      models.set(r.model, {
+        model: r.model,
+        provider: r.provider,
+        firstAtMs: r.atMs,
+        requests: 1,
+        promptTokens: r.promptTokens,
+        completionTokens: r.completionTokens,
+        totalTokens: r.totalTokens,
+      });
+    } else {
+      seg.requests += 1;
+      seg.promptTokens += r.promptTokens;
+      seg.completionTokens += r.completionTokens;
+      seg.totalTokens += r.totalTokens;
+    }
+  }
+  const out = new Map<string, ExportedChatModelSegment[]>();
+  for (const [chatId, models] of byChat) {
+    out.set(chatId, [...models.values()].sort((a, b) => a.firstAtMs - b.firstAtMs));
+  }
+  return out;
+}
+
+/**
+ * Group chat-usage rows by the message they produced. Rows without a message_id
+ * (summariser, or messages predating message-ids) are skipped. Pure helper.
+ */
+export function generationsByMessage(
+  rows: ChatUsageRow[]
+): Map<string, ExportedMessageGeneration[]> {
+  const out = new Map<string, ExportedMessageGeneration[]>();
+  for (const r of rows) {
+    if (!r.messageId) continue;
+    let list = out.get(r.messageId);
+    if (!list) {
+      list = [];
+      out.set(r.messageId, list);
+    }
+    list.push({
+      model: r.model,
+      provider: r.provider,
+      atMs: r.atMs,
+      swipeId: r.swipeId,
+      promptTokens: r.promptTokens,
+      completionTokens: r.completionTokens,
+      totalTokens: r.totalTokens,
+      tokenSource: r.tokenSource,
+      ttftMs: r.ttftMs,
+      generationDurationMs: r.generationDurationMs,
+    });
   }
   return out;
 }
@@ -73,6 +203,18 @@ export async function buildUserChatExport(
 ): Promise<ChatExport> {
   const chats = await listAllChatsForExport(targetUser.id);
 
+  // Model/usage enrichment is supplementary observability — never fail an export
+  // because the usage log couldn't be read. A miss degrades to empty segments /
+  // no per-message generations, exactly like a chat that has no usage rows.
+  let usageRows: ChatUsageRow[] = [];
+  try {
+    usageRows = await chatUsageRowsForUser(targetUser.id);
+  } catch (err) {
+    console.warn("[chat-export] usage enrichment skipped:", err);
+  }
+  const segmentsByChat = modelSegmentsByChat(usageRows);
+  const genByMessage = generationsByMessage(usageRows);
+
   const nameCache = new Map<string, string | null>();
   async function characterName(characterId: string): Promise<string | null> {
     if (nameCache.has(characterId)) return nameCache.get(characterId)!;
@@ -89,6 +231,7 @@ export async function buildUserChatExport(
 
   const exported: ExportedChat[] = [];
   for (const chat of chats) {
+    const models = segmentsByChat.get(chat.id) ?? [];
     exported.push({
       id: chat.id,
       characterId: chat.characterId,
@@ -100,13 +243,17 @@ export async function buildUserChatExport(
       deleted: chat.deleted,
       summary: chat.summary,
       messageCount: chat.messages.length,
-      messages: chat.messages.map(toExportedMessage),
+      modelSwitched: models.length > 1,
+      models,
+      messages: chat.messages.map((m) =>
+        toExportedMessage(m, m.id ? genByMessage.get(m.id) : undefined)
+      ),
     });
   }
 
   return {
     format: "loob.chat-export",
-    version: 1,
+    version: 2,
     exportedAt: nowIso,
     exportedBy,
     user: targetUser,

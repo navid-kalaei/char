@@ -102,7 +102,9 @@ async function main() {
 
   // Import AFTER chdir so user-paths' USERS_ROOT points into the temp dir.
   const { listAllChatsForExport } = await import("../src/lib/chats.ts");
-  const { exportFilename } = await import("../src/lib/chat-export.ts");
+  const { exportFilename, modelSegmentsByChat, generationsByMessage } = await import(
+    "../src/lib/chat-export.ts"
+  );
 
   console.log("\nChat export — isolation & lifecycle");
 
@@ -148,6 +150,52 @@ async function main() {
     exportFilename({ id: "", email: null, name: null }, "2026-06-17T00:00:00.000Z") ===
       "loob-chats-user-2026-06-17.json"
   );
+
+  // ── Per-chat model segments + per-message generations (pure rollups) ───────
+  // These are the v2 enrichment helpers. They take flat usage rows (oldest-
+  // first, as chatUsageRowsForUser returns them) and group them — no DB needed.
+  console.log("\nModel segments & per-message generations (v2)");
+
+  type Row = Parameters<typeof modelSegmentsByChat>[0][number];
+  const mk = (o: Partial<Row> & { chatId: string; model: string; atMs: number }): Row => ({
+    chatId: o.chatId,
+    messageId: o.messageId ?? null,
+    swipeId: o.swipeId ?? null,
+    model: o.model,
+    provider: o.provider ?? "loob",
+    atMs: o.atMs,
+    promptTokens: o.promptTokens ?? 0,
+    completionTokens: o.completionTokens ?? 0,
+    totalTokens: o.totalTokens ?? (o.promptTokens ?? 0) + (o.completionTokens ?? 0),
+    tokenSource: o.tokenSource ?? "provider",
+    ttftMs: o.ttftMs ?? null,
+    generationDurationMs: o.generationDurationMs ?? null,
+  });
+
+  const rows: Row[] = [
+    // chat c1: M1 on sonnet, then M2 generated on sonnet, then M2 regenerated on opus (switch).
+    mk({ chatId: "c1", messageId: "m1", swipeId: 0, model: "sonnet", atMs: 100, promptTokens: 10, completionTokens: 5, ttftMs: 800, generationDurationMs: 4000 }),
+    mk({ chatId: "c1", messageId: "m2", swipeId: 0, model: "sonnet", atMs: 200, promptTokens: 20, completionTokens: 10 }),
+    mk({ chatId: "c1", messageId: "m2", swipeId: 1, model: "opus", atMs: 300, promptTokens: 22, completionTokens: 12, ttftMs: 1100, generationDurationMs: 6000 }),
+    // chat c2: single model, plus one row with no messageId (predates message-ids).
+    mk({ chatId: "c2", messageId: "m9", swipeId: 0, model: "opus", atMs: 50, promptTokens: 7, completionTokens: 3 }),
+    mk({ chatId: "c2", messageId: null, model: "opus", atMs: 60, promptTokens: 1, completionTokens: 1 }),
+  ];
+
+  const segs = modelSegmentsByChat(rows);
+  const c1 = segs.get("c1") ?? [];
+  check("c1 has two model segments", c1.length === 2, `got ${c1.length}`);
+  check("c1 segments ordered by first use (sonnet → opus)", c1[0]?.model === "sonnet" && c1[1]?.model === "opus");
+  check("c1 sonnet segment sums requests + tokens", c1[0]?.requests === 2 && c1[0]?.totalTokens === 45, JSON.stringify(c1[0]));
+  check("c1 opus segment first-use is the switch moment", c1[1]?.firstAtMs === 300 && c1[1]?.requests === 1);
+  const c2 = segs.get("c2") ?? [];
+  check("c2 is single-model (no switch)", c2.length === 1 && c2[0]?.requests === 2, JSON.stringify(c2));
+
+  const gens = generationsByMessage(rows);
+  check("m2 carries both generations, swipe-ordered", gens.get("m2")?.length === 2 && gens.get("m2")?.[0].swipeId === 0 && gens.get("m2")?.[1].swipeId === 1);
+  check("m2 generations record model per swipe", gens.get("m2")?.[0].model === "sonnet" && gens.get("m2")?.[1].model === "opus");
+  check("m1 carries ttft + duration metrics", gens.get("m1")?.[0].ttftMs === 800 && gens.get("m1")?.[0].generationDurationMs === 4000);
+  check("rows without a messageId are skipped", !gens.has("undefined") && [...gens.keys()].sort().join(",") === "m1,m2,m9");
 
   await rm(tmp, { recursive: true, force: true });
 
