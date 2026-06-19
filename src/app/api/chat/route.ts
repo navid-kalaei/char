@@ -774,6 +774,13 @@ export async function POST(req: Request) {
       const encoder = new TextEncoder();
       const decoder = new TextDecoder();
       const reader = upstream.body!.getReader();
+      // Server-observed generation timing. streamStart is "we began reading the
+      // model's response body" (headers already received), firstTokenAt is the
+      // first content delta, streamEnd is set in finally. TTFT = first − start
+      // captures the model's prefill wait; duration = end − start is total wall
+      // time. All best-effort observability — never gates the response.
+      const streamStart = Date.now();
+      let firstTokenAt: number | null = null;
       let buffer = "";
       let finished = false;
       let assembled = "";
@@ -837,6 +844,7 @@ export async function POST(req: Request) {
               if (usage) providerUsage = usage;
               const delta = extractDeltaText(json);
               if (delta) {
+                if (firstTokenAt === null) firstTokenAt = Date.now();
                 assembled += delta;
                 emit(delta);
               }
@@ -854,6 +862,7 @@ export async function POST(req: Request) {
             "The connection to the model was interrupted. Try regenerating the reply."
         );
       } finally {
+        const streamEnd = Date.now();
         // Apply SillyTavern-style cleanup to the finished reply: cut the model
         // off where it starts writing the user's turn, strip leaked speaker
         // labels, drop a dangling half-sentence. Fall back to the raw text if
@@ -877,6 +886,11 @@ export async function POST(req: Request) {
           continueTurn && continueBase
             ? joinContinuation(continueBase.content, cleaned)
             : cleaned;
+        // The exact message + swipe slot this generation produced, derived from
+        // the persisted chat so the usage row can point back at it (per-message
+        // export). Null when persistence failed or the message predates ids.
+        let producedMessageId: string | null = null;
+        let producedSwipeId: number | null = null;
         if (cleaned) {
           // Swipe mode: the new text joins the existing reply's alternatives
           // (and becomes active) instead of appending a new turn. Continue
@@ -890,9 +904,24 @@ export async function POST(req: Request) {
                   role: "character",
                   content: cleaned,
                 } as Omit<ChatMessage, "at">);
-          await persist.catch((err) => {
+          const persisted = await persist.catch((err) => {
             console.warn("Failed to persist assistant turn:", err);
+            return null;
           });
+          if (persisted) {
+            // appendMessage → last message; swipe → swipeIndex; continue →
+            // continueIndex. swipe_id is the active slot this generation filled.
+            const idx = swipe
+              ? swipeIndex
+              : continueTurn
+                ? continueIndex
+                : persisted.messages.length - 1;
+            const m = persisted.messages[idx];
+            if (m) {
+              producedMessageId = m.id ?? null;
+              producedSwipeId = m.swipe_id ?? 0;
+            }
+          }
           // Hand the client the canonical cleaned text so what stays on screen
           // matches what we stored — no stale raw stream lingering until reload.
           emit(FINAL_MARKER + finalText);
@@ -944,11 +973,15 @@ export async function POST(req: Request) {
             provider: loobModel ? "loob" : settings.connection.source,
             model,
             chatId: chatIdForPersist,
+            messageId: producedMessageId,
+            swipeId: producedSwipeId,
             characterId,
             characterName: character?.name ?? null,
             promptTokens,
             completionTokens,
             tokenSource: providerUsage ? "provider" : "estimated",
+            ttftMs: firstTokenAt !== null ? firstTokenAt - streamStart : null,
+            generationDurationMs: streamEnd - streamStart,
             costUsd: cost.costUsd,
             priceKnown: cost.priceKnown,
           });

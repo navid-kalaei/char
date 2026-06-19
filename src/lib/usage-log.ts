@@ -21,6 +21,13 @@ export interface UsageEvent {
   provider: string;
   model: string;
   chatId?: string | null;
+  /** The exact message this generation produced (ChatMessage.id), so the export
+   * can attach per-message token/latency metrics. Null for the summariser and
+   * for messages created before message-ids shipped. */
+  messageId?: string | null;
+  /** Which swipe slot of `messageId` this generation filled. 0 for a fresh
+   * reply, N for the Nth regeneration/swipe. Null when not a chat generation. */
+  swipeId?: number | null;
   characterId?: string | null;
   /** Character display name, denormalized at write time so cross-user character
    * analytics group by a stable, readable key (characters are per-user copies,
@@ -30,6 +37,12 @@ export interface UsageEvent {
   completionTokens: number;
   /** Whether the counts came from the provider or our tokenizer estimate. */
   tokenSource: "provider" | "estimated";
+  /** Server-observed time-to-first-token: ms from the start of reading the
+   * upstream body to the first content delta. Null if nothing streamed. */
+  ttftMs?: number | null;
+  /** Server-observed total generation wall time in ms (start of body read to
+   * stream end). Null if not measured. */
+  generationDurationMs?: number | null;
   /** USD, computed at write time (see lib/usage-pricing). */
   costUsd: number;
   /** False when the model wasn't in the price table (UNKNOWN fallback). */
@@ -44,12 +57,16 @@ export interface UsageRow {
   provider: string;
   model: string;
   chatId: string | null;
+  messageId: string | null;
+  swipeId: number | null;
   characterId: string | null;
   characterName: string | null;
   promptTokens: number;
   completionTokens: number;
   totalTokens: number;
   tokenSource: string;
+  ttftMs: number | null;
+  generationDurationMs: number | null;
   costUsd: number;
   priceKnown: boolean;
 }
@@ -63,12 +80,16 @@ const CREATE_TABLE = `
     provider          TEXT          NOT NULL,
     model             TEXT          NOT NULL,
     chat_id           TEXT,
+    message_id        TEXT,
+    swipe_id          INTEGER,
     character_id      TEXT,
     character_name    TEXT,
     prompt_tokens     INTEGER       NOT NULL,
     completion_tokens INTEGER       NOT NULL,
     total_tokens      INTEGER       NOT NULL,
     token_source      TEXT          NOT NULL,
+    ttft_ms           INTEGER,
+    generation_duration_ms INTEGER,
     cost_usd          NUMERIC(12,6) NOT NULL,
     price_known       BOOLEAN       NOT NULL DEFAULT true
   )`;
@@ -90,8 +111,15 @@ function ensureUsageTable(): Promise<void> {
       await pgPool.query(CREATE_TABLE);
       await pgPool.query(CREATE_USER_IDX);
       await pgPool.query(CREATE_CREATED_IDX);
-      // Added after the table shipped — backfill the column onto existing DBs.
+      // Added after the table shipped — backfill the columns onto existing DBs.
       await pgPool.query(`ALTER TABLE usage_event ADD COLUMN IF NOT EXISTS character_name TEXT`);
+      // Per-message observability (message_id/swipe_id linkage + latency).
+      await pgPool.query(`ALTER TABLE usage_event ADD COLUMN IF NOT EXISTS message_id TEXT`);
+      await pgPool.query(`ALTER TABLE usage_event ADD COLUMN IF NOT EXISTS swipe_id INTEGER`);
+      await pgPool.query(`ALTER TABLE usage_event ADD COLUMN IF NOT EXISTS ttft_ms INTEGER`);
+      await pgPool.query(
+        `ALTER TABLE usage_event ADD COLUMN IF NOT EXISTS generation_duration_ms INTEGER`
+      );
     })().catch((err) => {
       ensurePromise = null;
       throw err;
@@ -112,10 +140,11 @@ export async function recordUsage(e: UsageEvent): Promise<void> {
     const total = prompt + completion;
     await pgPool.query(
       `INSERT INTO usage_event
-         (id, user_id, kind, provider, model, chat_id, character_id, character_name,
+         (id, user_id, kind, provider, model, chat_id, message_id, swipe_id,
+          character_id, character_name,
           prompt_tokens, completion_tokens, total_tokens,
-          token_source, cost_usd, price_known)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)`,
+          token_source, ttft_ms, generation_duration_ms, cost_usd, price_known)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18)`,
       [
         randomUUID(),
         e.userId,
@@ -123,12 +152,16 @@ export async function recordUsage(e: UsageEvent): Promise<void> {
         e.provider,
         e.model,
         e.chatId ?? null,
+        e.messageId ?? null,
+        e.swipeId ?? null,
         e.characterId ?? null,
         e.characterName ?? null,
         prompt,
         completion,
         total,
         e.tokenSource,
+        e.ttftMs ?? null,
+        e.generationDurationMs ?? null,
         e.costUsd,
         e.priceKnown,
       ]
@@ -193,15 +226,76 @@ function rowFrom(r: Record<string, unknown>): UsageRow {
     provider: String(r.provider),
     model: String(r.model),
     chatId: r.chat_id == null ? null : String(r.chat_id),
+    messageId: r.message_id == null ? null : String(r.message_id),
+    swipeId: r.swipe_id == null ? null : Number(r.swipe_id),
     characterId: r.character_id == null ? null : String(r.character_id),
     characterName: r.character_name == null ? null : String(r.character_name),
     promptTokens: Number(r.prompt_tokens),
     completionTokens: Number(r.completion_tokens),
     totalTokens: Number(r.total_tokens),
     tokenSource: String(r.token_source),
+    ttftMs: r.ttft_ms == null ? null : Number(r.ttft_ms),
+    generationDurationMs:
+      r.generation_duration_ms == null ? null : Number(r.generation_duration_ms),
     costUsd: Number(r.cost_usd),
     priceKnown: Boolean(r.price_known),
   };
+}
+
+/**
+ * One chat-generation usage row, flattened for the admin export. Carries exactly
+ * the fields the export needs to roll up per-chat model segments and per-message
+ * generation metrics — nothing billing-specific. `kind='chat'` only, so the
+ * summariser never appears as a model switch or a phantom generation.
+ */
+export interface ChatUsageRow {
+  chatId: string;
+  messageId: string | null;
+  swipeId: number | null;
+  model: string;
+  provider: string;
+  atMs: number;
+  promptTokens: number;
+  completionTokens: number;
+  totalTokens: number;
+  tokenSource: string;
+  ttftMs: number | null;
+  generationDurationMs: number | null;
+}
+
+/**
+ * Every chat-generation usage row for one user, oldest-first. The export groups
+ * these into per-chat model segments and per-message generations (see
+ * chat-export.ts). Read-only; the caller (admin export) is responsible for the
+ * userId being the intended target.
+ */
+export async function chatUsageRowsForUser(userId: string): Promise<ChatUsageRow[]> {
+  await ensureUsageTable();
+  const { rows } = await pgPool.query(
+    `SELECT chat_id, message_id, swipe_id, model, provider,
+            extract(epoch FROM created_at) * 1000 AS at_ms,
+            prompt_tokens, completion_tokens, total_tokens,
+            token_source, ttft_ms, generation_duration_ms
+       FROM usage_event
+      WHERE user_id = $1 AND kind = 'chat' AND chat_id IS NOT NULL AND model IS NOT NULL
+      ORDER BY created_at ASC`,
+    [userId]
+  );
+  return rows.map((r) => ({
+    chatId: String(r.chat_id),
+    messageId: r.message_id == null ? null : String(r.message_id),
+    swipeId: r.swipe_id == null ? null : Number(r.swipe_id),
+    model: String(r.model),
+    provider: String(r.provider),
+    atMs: Number(r.at_ms),
+    promptTokens: Number(r.prompt_tokens),
+    completionTokens: Number(r.completion_tokens),
+    totalTokens: Number(r.total_tokens),
+    tokenSource: String(r.token_source),
+    ttftMs: r.ttft_ms == null ? null : Number(r.ttft_ms),
+    generationDurationMs:
+      r.generation_duration_ms == null ? null : Number(r.generation_duration_ms),
+  }));
 }
 
 /**
