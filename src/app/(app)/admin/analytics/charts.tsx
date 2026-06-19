@@ -26,6 +26,128 @@ export function fmtDuration(ms: number): string {
   return `${h}h ${m % 60}m`;
 }
 
+/** Coarse "x ago" for a ms timestamp (0/absent → "—"). */
+export function fmtAgo(ms: number): string {
+  if (!ms) return "—";
+  const diff = Date.now() - ms;
+  if (diff < 60_000) return "just now";
+  const m = Math.floor(diff / 60_000);
+  if (m < 60) return `${m}m ago`;
+  const h = Math.floor(m / 60);
+  if (h < 24) return `${h}h ago`;
+  const d = Math.floor(h / 24);
+  if (d < 30) return `${d}d ago`;
+  try {
+    return new Date(ms).toLocaleDateString(undefined, { month: "short", day: "numeric" });
+  } catch {
+    return `${d}d ago`;
+  }
+}
+
+/**
+ * Categorical breakdown (gender, age, …): each row shows its share of the
+ * total as count + percentage + a proportional bar — far clearer than a single
+ * stacked bar when you want the actual numbers.
+ */
+export function Breakdown({
+  items,
+  total,
+  emptyLabel = "No data",
+}: {
+  items: { label: string; value: number }[];
+  total: number;
+  emptyLabel?: string;
+}) {
+  const shown = items.filter((i) => i.value > 0);
+  if (shown.length === 0 || total === 0) {
+    return <p className="text-sm text-muted-foreground">{emptyLabel}</p>;
+  }
+  return (
+    <ul className="space-y-2">
+      {shown.map((i, idx) => {
+        const pct = Math.round((i.value / total) * 100);
+        return (
+          <li key={idx}>
+            <div className="mb-1 flex items-baseline justify-between gap-2 text-sm">
+              <span className="truncate capitalize">{i.label}</span>
+              <span className="shrink-0 tabular-nums">
+                {i.value}
+                <span className="ml-1 text-xs text-muted-foreground/70">{pct}%</span>
+              </span>
+            </div>
+            <div className="h-1.5 overflow-hidden rounded-full bg-muted">
+              <div className="h-full rounded-full bg-primary/60" style={{ width: `${Math.max(2, pct)}%` }} />
+            </div>
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
+
+interface TopUser {
+  userId: string;
+  email: string | null;
+  requests: number;
+  sessions: number;
+  tokens: number;
+  lastAtMs: number;
+}
+
+/** Top-users table: who, how many sessions, share of inferences, tokens, recency. */
+export function TopUsersTable({
+  users,
+  totalRequests,
+  emptyLabel = "No users in range",
+}: {
+  users: TopUser[];
+  totalRequests: number;
+  emptyLabel?: string;
+}) {
+  if (users.length === 0) return <p className="text-sm text-muted-foreground">{emptyLabel}</p>;
+  return (
+    <div className="overflow-x-auto">
+      <table className="w-full text-sm">
+        <thead className="border-b text-left text-xs uppercase tracking-wide text-muted-foreground">
+          <tr>
+            <th className="w-8 py-2 pr-2 font-medium">#</th>
+            <th className="py-2 pr-2 font-medium">User</th>
+            <th className="py-2 px-3 text-right font-medium">Sessions</th>
+            <th className="py-2 px-3 text-right font-medium">Inferences</th>
+            <th className="py-2 px-3 text-right font-medium">Tokens</th>
+            <th className="py-2 pl-3 text-right font-medium">Last seen</th>
+          </tr>
+        </thead>
+        <tbody className="divide-y">
+          {users.map((u, i) => {
+            const pct = totalRequests ? Math.round((u.requests / totalRequests) * 100) : 0;
+            return (
+              <tr key={u.userId} className="hover:bg-muted/20">
+                <td className="py-2.5 pr-2 text-xs tabular-nums text-muted-foreground/60">{i + 1}</td>
+                <td className="py-2.5 pr-2">
+                  <Link
+                    href={`/admin/users/${encodeURIComponent(u.userId)}`}
+                    className="block max-w-[260px] truncate font-medium text-primary hover:underline"
+                  >
+                    {u.email ?? u.userId}
+                  </Link>
+                </td>
+                <td className="py-2.5 px-3 text-right tabular-nums">{u.sessions}</td>
+                <td className="py-2.5 px-3 text-right tabular-nums">
+                  {fmtNum(u.requests)}
+                  <span className="ml-1.5 text-xs text-muted-foreground/70">{pct}%</span>
+                </td>
+                <td className="py-2.5 px-3 text-right tabular-nums text-muted-foreground">{fmtNum(u.tokens)}</td>
+                <td className="py-2.5 pl-3 text-right text-muted-foreground">{fmtAgo(u.lastAtMs)}</td>
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
 export function Card({
   title,
   subtitle,

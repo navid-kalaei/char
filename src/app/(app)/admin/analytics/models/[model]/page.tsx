@@ -3,7 +3,7 @@ import { notFound } from "next/navigation";
 import { requireAdmin } from "@/lib/auth/current-user";
 import { modelDetail } from "@/lib/admin-analytics";
 import { Button } from "@/components/ui/button";
-import { Card, StatCard, BarList, LineChart, fmtNum, fmtUsd } from "../../charts";
+import { Card, StatCard, BarList, LineChart, TopUsersTable, fmtNum, fmtUsd } from "../../charts";
 import { RANGES, rangeFromKey, firstParam, qs } from "../../ui";
 
 export const dynamic = "force-dynamic";
@@ -24,7 +24,7 @@ export default async function ModelDetailPage({
   if (!d) notFound();
 
   return (
-    <main className="container mx-auto max-w-4xl py-10">
+    <main className="container mx-auto max-w-5xl py-10">
       <div className="mb-6">
         <Link href={qs("/admin/analytics/models", { range: rangeKey })}>
           <Button variant="ghost" size="sm">← All models</Button>
@@ -54,6 +54,10 @@ export default async function ModelDetailPage({
       </div>
 
       <div className="grid gap-4 lg:grid-cols-2">
+        <Card title="Top users" subtitle="Who uses this model most" className="lg:col-span-2">
+          <TopUsersTable users={d.topUsers} totalRequests={d.requests} />
+        </Card>
+
         <Card title="Top characters" subtitle="Characters run on this model">
           <BarList
             items={d.topCharacters.map((c) => ({
@@ -65,27 +69,7 @@ export default async function ModelDetailPage({
           />
         </Card>
 
-        <Card title="Top users" subtitle="Who uses this model most">
-          {d.topUsers.length === 0 ? (
-            <p className="text-sm text-muted-foreground">No users in range</p>
-          ) : (
-            <ul className="space-y-1.5 text-sm">
-              {d.topUsers.map((u) => (
-                <li key={u.userId} className="flex items-center justify-between gap-2">
-                  <Link href={`/admin/users/${encodeURIComponent(u.userId)}`} className="truncate text-primary hover:underline">
-                    {u.email ?? u.userId}
-                  </Link>
-                  <span className="shrink-0 tabular-nums text-muted-foreground">
-                    {fmtNum(u.requests)}
-                    <span className="ml-1 text-xs text-muted-foreground/70">{fmtNum(u.tokens)} tok</span>
-                  </span>
-                </li>
-              ))}
-            </ul>
-          )}
-        </Card>
-
-        <Card title="Activity over time" subtitle="Inferences per day" className="lg:col-span-2">
+        <Card title="Activity over time" subtitle="Inferences per day">
           <LineChart points={d.daily.map((x) => ({ label: x.day.slice(5), value: x.requests }))} />
         </Card>
       </div>

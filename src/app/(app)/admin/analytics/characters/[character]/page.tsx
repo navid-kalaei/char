@@ -3,12 +3,11 @@ import { notFound } from "next/navigation";
 import { requireAdmin } from "@/lib/auth/current-user";
 import { characterDetail } from "@/lib/admin-analytics";
 import { Button } from "@/components/ui/button";
-import { Card, StatCard, BarList, LineChart, StackedBar, fmtNum, fmtUsd } from "../../charts";
+import { Card, StatCard, BarList, LineChart, Breakdown, TopUsersTable, fmtNum, fmtUsd } from "../../charts";
 import { RANGES, rangeFromKey, firstParam, qs } from "../../ui";
 
 export const dynamic = "force-dynamic";
 
-const PALETTE = ["bg-primary/70", "bg-blue-500", "bg-pink-500", "bg-amber-500", "bg-emerald-500", "bg-violet-500", "bg-rose-500", "bg-muted-foreground/40"];
 const AGE_ORDER = ["<18", "18-24", "25-34", "35-44", "45+", "unknown"];
 
 export default async function CharacterDetailPage({
@@ -32,16 +31,12 @@ export default async function CharacterDetailPage({
     gender.set(c.gender, (gender.get(c.gender) ?? 0) + c.users);
     age.set(c.ageBucket, (age.get(c.ageBucket) ?? 0) + c.users);
   }
-  const genderKeys = [...gender.keys()];
-  const genderSegs = [...gender.entries()].sort((a, b) => b[1] - a[1]).map(([label, value]) => ({
-    label,
-    value,
-    className: PALETTE[genderKeys.indexOf(label) % PALETTE.length],
-  }));
-  const ageSegs = AGE_ORDER.filter((a) => age.has(a)).map((label, i) => ({ label, value: age.get(label) ?? 0, className: PALETTE[i % PALETTE.length] }));
+  const genderItems = [...gender.entries()].sort((a, b) => b[1] - a[1]).map(([label, value]) => ({ label, value }));
+  const ageItems = AGE_ORDER.filter((a) => age.has(a)).map((label) => ({ label, value: age.get(label) ?? 0 }));
+  const knownGender = [...gender.entries()].filter(([k]) => k !== "unknown").reduce((s, [, v]) => s + v, 0);
 
   return (
-    <main className="container mx-auto max-w-4xl py-10">
+    <main className="container mx-auto max-w-5xl py-10">
       <div className="mb-6">
         <Link href={qs("/admin/analytics/characters", { range: rangeKey })}>
           <Button variant="ghost" size="sm">← All characters</Button>
@@ -62,7 +57,8 @@ export default async function CharacterDetailPage({
         </div>
       </header>
 
-      <div className="mb-6 grid grid-cols-2 gap-3 sm:grid-cols-4">
+      <div className="mb-6 grid grid-cols-2 gap-3 sm:grid-cols-5">
+        <StatCard label="Sessions" value={fmtNum(d.sessions)} sub="chats" />
         <StatCard label="Inferences" value={fmtNum(d.requests)} />
         <StatCard label="Users" value={fmtNum(d.users)} />
         <StatCard label="Tokens" value={fmtNum(d.tokens)} />
@@ -82,44 +78,35 @@ export default async function CharacterDetailPage({
           />
         </Card>
 
-        <Card title="Top users" subtitle="Who interacts with this character most">
-          {d.topUsers.length === 0 ? (
-            <p className="text-sm text-muted-foreground">No users in range</p>
-          ) : (
-            <ul className="space-y-1.5 text-sm">
-              {d.topUsers.map((u) => (
-                <li key={u.userId} className="flex items-center justify-between gap-2">
-                  <Link href={`/admin/users/${encodeURIComponent(u.userId)}`} className="truncate text-primary hover:underline">
-                    {u.email ?? u.userId}
-                  </Link>
-                  <span className="shrink-0 tabular-nums text-muted-foreground">
-                    {fmtNum(u.requests)}
-                    <span className="ml-1 text-xs text-muted-foreground/70">{fmtNum(u.tokens)} tok</span>
-                  </span>
-                </li>
-              ))}
-            </ul>
-          )}
-        </Card>
-
-        <Card title="Audience" subtitle="Gender & age of interacting users">
-          {d.users === 0 ? (
-            <p className="text-sm text-muted-foreground">No demographic data</p>
-          ) : (
-            <div className="space-y-3">
-              <div>
-                <div className="mb-1 text-xs text-muted-foreground">Gender</div>
-                <StackedBar segments={genderSegs} />
-              </div>
-              <div>
-                <div className="mb-1 text-xs text-muted-foreground">Age</div>
-                <StackedBar segments={ageSegs} />
-              </div>
+        <Card
+          title="Audience"
+          subtitle={
+            knownGender > 0
+              ? `${d.users} users · ${knownGender} with known gender`
+              : `${d.users} users · demographics not provided`
+          }
+        >
+          <div className="grid gap-4 sm:grid-cols-2">
+            <div>
+              <div className="mb-2 text-xs font-medium uppercase tracking-wide text-muted-foreground">Gender</div>
+              <Breakdown items={genderItems} total={d.users} />
             </div>
-          )}
+            <div>
+              <div className="mb-2 text-xs font-medium uppercase tracking-wide text-muted-foreground">Age</div>
+              <Breakdown items={ageItems} total={d.users} />
+            </div>
+          </div>
         </Card>
 
-        <Card title="Activity over time" subtitle="Inferences per day">
+        <Card
+          title="Top users"
+          subtitle="Who interacts with this character most"
+          className="lg:col-span-2"
+        >
+          <TopUsersTable users={d.topUsers} totalRequests={d.requests} />
+        </Card>
+
+        <Card title="Activity over time" subtitle="Inferences per day" className="lg:col-span-2">
           <LineChart points={d.daily.map((x) => ({ label: x.day.slice(5), value: x.requests }))} />
         </Card>
       </div>

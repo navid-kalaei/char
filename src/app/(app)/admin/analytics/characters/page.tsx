@@ -7,7 +7,7 @@ import { RANGES, rangeFromKey, firstParam, qs, RangeSelector, AnalyticsTable, ty
 
 export const dynamic = "force-dynamic";
 const PAGE_SIZE = 30;
-const SORTS = new Set(["requests", "users", "tokens", "name"]);
+const SORTS = new Set(["requests", "sessions", "users", "tokens", "name"]);
 
 export default async function CharactersListPage({
   searchParams,
@@ -30,6 +30,7 @@ export default async function CharactersListPage({
 
   const columns: Column<CharacterRow>[] = [
     { key: "name", label: "Character", sortable: true, render: (r) => r.character },
+    { key: "sessions", label: "Sessions", align: "right", sortable: true, render: (r) => fmtNum(r.sessions ?? 0) },
     { key: "requests", label: "Inferences", align: "right", sortable: true, render: (r) => fmtNum(r.requests) },
     { key: "users", label: "Users", align: "right", sortable: true, render: (r) => fmtNum(r.users) },
     { key: "tokens", label: "Tokens", align: "right", sortable: true, render: (r) => fmtNum(r.tokens) },
