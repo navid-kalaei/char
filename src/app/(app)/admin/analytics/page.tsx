@@ -1,0 +1,389 @@
+import Link from "next/link";
+import { requireAdmin } from "@/lib/auth/current-user";
+import {
+  getOverview,
+  topCharacters,
+  modelUsage,
+  modelPerCharacter,
+  initialModel,
+  midChatSwitches,
+  demographicsPerCharacter,
+  dailySeries,
+  chatRunStats,
+  type Range,
+} from "@/lib/admin-analytics";
+import {
+  behavioralOverview,
+  topPages,
+  resumeVsNew,
+  openStats,
+  visitorsPerDay,
+} from "@/lib/analytics-events";
+import { Button } from "@/components/ui/button";
+import { AdminTabs } from "../admin-tabs";
+import {
+  Card,
+  StatCard,
+  BarList,
+  LineChart,
+  StackedBar,
+  fmtNum,
+  fmtUsd,
+  fmtDuration,
+} from "./charts";
+
+export const dynamic = "force-dynamic";
+
+const RANGES = [
+  { key: "7d", label: "7 days", days: 7 },
+  { key: "30d", label: "30 days", days: 30 },
+  { key: "90d", label: "90 days", days: 90 },
+  { key: "all", label: "All time", days: null as number | null },
+];
+
+// Sub-tabs keep the dashboard from becoming one overwhelming wall: a tight
+// digest first, with detail one click away. Each tab fetches only its own data.
+const TABS = [
+  { key: "overview", label: "Overview" },
+  { key: "engagement", label: "Engagement" },
+  { key: "characters", label: "Characters" },
+  { key: "models", label: "Models" },
+];
+
+const PALETTE = [
+  "bg-primary/70",
+  "bg-blue-500",
+  "bg-pink-500",
+  "bg-amber-500",
+  "bg-emerald-500",
+  "bg-violet-500",
+  "bg-rose-500",
+  "bg-muted-foreground/40",
+];
+const AGE_ORDER = ["<18", "18-24", "25-34", "35-44", "45+", "unknown"];
+
+function firstParam(v: string | string[] | undefined): string {
+  return (Array.isArray(v) ? v[0] : v) ?? "";
+}
+
+const Grid = ({ children }: { children: React.ReactNode }) => (
+  <div className="grid gap-4 lg:grid-cols-2">{children}</div>
+);
+
+// ── Tabs ──────────────────────────────────────────────────────────────────────
+
+async function OverviewTab({ range }: { range: Range }) {
+  const [ov, beh, daily, chars] = await Promise.all([
+    getOverview(range),
+    behavioralOverview(range),
+    dailySeries(range),
+    topCharacters(range, 5),
+  ]);
+  return (
+    <div className="space-y-4">
+      <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
+        <StatCard label="Users" value={fmtNum(ov.totalUsers)} sub={`${ov.activeUsers} active`} />
+        <StatCard label="Visitors" value={fmtNum(beh.visitors)} sub="in range" />
+        <StatCard label="Chats" value={fmtNum(ov.totalChats)} />
+        <StatCard label="Messages" value={fmtNum(ov.totalMessages)} />
+        <StatCard
+          label="Tokens"
+          value={fmtNum(ov.tokensIn + ov.tokensOut)}
+          sub={`${fmtNum(ov.tokensIn)} in · ${fmtNum(ov.tokensOut)} out`}
+        />
+        <StatCard label="Cost" value={fmtUsd(ov.costUsd)} sub="in range" />
+      </div>
+      <Grid>
+        <Card title="Active users" subtitle="Distinct users with activity per day">
+          <LineChart points={daily.map((d) => ({ label: d.day.slice(5), value: d.activeUsers }))} />
+        </Card>
+        <Card title="Top characters" subtitle="By inferences in range">
+          <BarList
+            items={chars.map((c) => ({
+              label: c.character,
+              value: c.requests,
+              note: `${c.users} ${c.users === 1 ? "user" : "users"}`,
+            }))}
+          />
+        </Card>
+      </Grid>
+    </div>
+  );
+}
+
+async function EngagementTab({ range }: { range: Range }) {
+  const [beh, opens, resumes, pages, visitDays, runs] = await Promise.all([
+    behavioralOverview(range),
+    openStats(range),
+    resumeVsNew(range),
+    topPages(range),
+    visitorsPerDay(range),
+    chatRunStats(),
+  ]);
+  const resumeCount = resumes.find((r) => r.mode === "resume")?.count ?? 0;
+  const newCount = resumes.find((r) => r.mode === "new")?.count ?? 0;
+  return (
+    <div className="space-y-4">
+      {!beh.hasData && (
+        <p className="rounded-lg border border-dashed bg-muted/20 px-4 py-3 text-sm text-muted-foreground">
+          Behavioral data accrues as users browse — page views, visits, and resume-vs-new fill in
+          from here.
+        </p>
+      )}
+      <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
+        <StatCard label="Visitors" value={fmtNum(beh.visitors)} sub="distinct" />
+        <StatCard label="Page views" value={fmtNum(beh.pageViews)} />
+        <StatCard label="Character opens" value={fmtNum(opens.characterOpens)} sub={`${opens.distinctCharacters} distinct`} />
+        <StatCard label="Chats started" value={fmtNum(opens.chatsStarted)} />
+        <StatCard
+          label="Resume / new"
+          value={`${resumeCount} / ${newCount}`}
+          sub={resumeCount + newCount > 0 ? `${Math.round((resumeCount / (resumeCount + newCount)) * 100)}% resumed` : "—"}
+        />
+      </div>
+      <Grid>
+        <Card title="Top pages" subtitle="Most-viewed routes in range">
+          <BarList
+            items={pages.map((p) => ({
+              label: p.path,
+              value: p.views,
+              note: `${p.visitors} ${p.visitors === 1 ? "visitor" : "visitors"}`,
+            }))}
+            emptyLabel="No page views yet"
+          />
+        </Card>
+        <Card title="Visitors over time" subtitle="Distinct visitors per day">
+          <LineChart points={visitDays.map((d) => ({ label: d.day.slice(5), value: d.visitors }))} />
+        </Card>
+        <Card title="Chat-run duration" subtitle={`${runs.count} chats with ≥2 messages`} className="lg:col-span-2">
+          <BarList
+            items={runs.buckets.map((b) => ({ label: b.label, value: b.count, display: `${b.count}` }))}
+            emptyLabel="No chats yet"
+          />
+        </Card>
+      </Grid>
+    </div>
+  );
+}
+
+async function CharactersTab({ range }: { range: Range }) {
+  const [chars, modelChar, demoCells] = await Promise.all([
+    topCharacters(range, 12),
+    modelPerCharacter(range),
+    demographicsPerCharacter(range),
+  ]);
+
+  const demoByChar = new Map<
+    string,
+    { gender: Map<string, number>; age: Map<string, number>; total: number }
+  >();
+  for (const cell of demoCells) {
+    const e = demoByChar.get(cell.character) ?? { gender: new Map(), age: new Map(), total: 0 };
+    e.gender.set(cell.gender, (e.gender.get(cell.gender) ?? 0) + cell.users);
+    e.age.set(cell.ageBucket, (e.age.get(cell.ageBucket) ?? 0) + cell.users);
+    e.total += cell.users;
+    demoByChar.set(cell.character, e);
+  }
+  const topDemo = [...demoByChar.entries()].sort((a, b) => b[1].total - a[1].total).slice(0, 6);
+  const genderKeys = [...new Set(demoCells.map((c) => c.gender))];
+
+  return (
+    <div className="space-y-4">
+      <Grid>
+        <Card title="Top characters" subtitle="By inferences in range">
+          <BarList
+            items={chars.map((c) => ({
+              label: c.character,
+              value: c.requests,
+              note: `${c.users} ${c.users === 1 ? "user" : "users"}`,
+            }))}
+          />
+        </Card>
+        <Card title="Top model per character" subtitle="Dominant model each character runs on">
+          {modelChar.length === 0 ? (
+            <p className="text-sm text-muted-foreground">No data</p>
+          ) : (
+            <ul className="space-y-2 text-sm">
+              {modelChar.map((m) => (
+                <li key={m.character} className="flex items-center justify-between gap-2">
+                  <span className="truncate">{m.character}</span>
+                  <span className="shrink-0 text-muted-foreground">
+                    {m.topModel}
+                    <span className="ml-1 text-xs text-muted-foreground/70">
+                      {Math.round((m.topModelRequests / m.totalRequests) * 100)}%
+                    </span>
+                  </span>
+                </li>
+              ))}
+            </ul>
+          )}
+        </Card>
+      </Grid>
+      <Card title="Audience by character" subtitle="Gender & age of users interacting with each character">
+        {topDemo.length === 0 ? (
+          <p className="text-sm text-muted-foreground">No demographic data in range</p>
+        ) : (
+          <div className="space-y-4">
+            {topDemo.map(([character, d]) => {
+              const genderSegs = [...d.gender.entries()]
+                .sort((a, b) => b[1] - a[1])
+                .map(([label, value]) => ({
+                  label,
+                  value,
+                  className: PALETTE[genderKeys.indexOf(label) % PALETTE.length],
+                }));
+              const ageSegs = AGE_ORDER.filter((a) => d.age.has(a)).map((label, i) => ({
+                label,
+                value: d.age.get(label) ?? 0,
+                className: PALETTE[i % PALETTE.length],
+              }));
+              return (
+                <div key={character} className="rounded-lg border p-3">
+                  <div className="mb-2 flex items-center justify-between gap-2 text-sm">
+                    <span className="truncate font-medium">{character}</span>
+                    <span className="shrink-0 text-xs text-muted-foreground">
+                      {d.total} {d.total === 1 ? "user" : "users"}
+                    </span>
+                  </div>
+                  <div className="grid gap-3 sm:grid-cols-2">
+                    <div>
+                      <div className="mb-1 text-xs text-muted-foreground">Gender</div>
+                      <StackedBar segments={genderSegs} />
+                    </div>
+                    <div>
+                      <div className="mb-1 text-xs text-muted-foreground">Age</div>
+                      <StackedBar segments={ageSegs} />
+                    </div>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </Card>
+    </div>
+  );
+}
+
+async function ModelsTab({ range }: { range: Range }) {
+  const [models, initial, switches, daily] = await Promise.all([
+    modelUsage(range),
+    initialModel(),
+    midChatSwitches(range),
+    dailySeries(range),
+  ]);
+  return (
+    <div className="space-y-4">
+      <Grid>
+        <Card title="Model usage" subtitle="Inferences · tokens · cost in range">
+          <BarList
+            items={models.map((m) => ({
+              label: m.model,
+              value: m.requests,
+              display: fmtNum(m.requests),
+              note: `${fmtNum(m.tokens)} tok · ${fmtUsd(m.costUsd)}`,
+            }))}
+          />
+        </Card>
+        <Card title="Initial model" subtitle="Each user's first-ever model (all time)">
+          <BarList items={initial.map((m) => ({ label: m.model, value: m.requests, display: `${m.requests}` }))} />
+        </Card>
+        <Card
+          title="Mid-chat model switches"
+          subtitle={`${switches.chatsWithSwitch} of ${switches.totalChats} chats changed model`}
+        >
+          {switches.sample.length === 0 ? (
+            <p className="text-sm text-muted-foreground">No mid-chat switches in range</p>
+          ) : (
+            <ul className="space-y-1.5 text-sm">
+              {switches.sample.map((s, i) => (
+                <li key={i} className="flex items-center justify-between gap-2">
+                  <span className="truncate">{s.character}</span>
+                  <span className="shrink-0 text-xs text-muted-foreground">{s.models.join(" → ")}</span>
+                </li>
+              ))}
+            </ul>
+          )}
+        </Card>
+        <Card title="Tokens over time" subtitle="Total tokens per day">
+          <LineChart points={daily.map((d) => ({ label: d.day.slice(5), value: d.tokensIn + d.tokensOut }))} />
+        </Card>
+      </Grid>
+    </div>
+  );
+}
+
+// ── Page ──────────────────────────────────────────────────────────────────────
+
+export default async function AdminAnalyticsPage({
+  searchParams,
+}: {
+  searchParams: { range?: string | string[]; tab?: string | string[] };
+}) {
+  await requireAdmin();
+
+  const rangeKey = RANGES.some((r) => r.key === firstParam(searchParams.range))
+    ? firstParam(searchParams.range)
+    : "30d";
+  const days = RANGES.find((r) => r.key === rangeKey)!.days;
+  const range: Range = { from: days ? new Date(Date.now() - days * 86_400_000) : null, to: null };
+
+  const tab = TABS.some((t) => t.key === firstParam(searchParams.tab))
+    ? firstParam(searchParams.tab)
+    : "overview";
+
+  const href = (t: string, r: string) => `/admin/analytics?tab=${t}&range=${r}`;
+
+  return (
+    <main className="container mx-auto max-w-5xl py-10">
+      <div className="mb-6">
+        <Link href="/">
+          <Button variant="ghost" size="sm">← All characters</Button>
+        </Link>
+      </div>
+      <header className="mb-6 flex flex-wrap items-end justify-between gap-4">
+        <div className="space-y-1">
+          <h1 className="text-3xl font-semibold tracking-tight">Analytics</h1>
+          <p className="text-sm text-muted-foreground">Usage &amp; behavior across the platform.</p>
+        </div>
+        <div className="flex items-center gap-1 rounded-lg border p-1">
+          {RANGES.map((r) => (
+            <Link
+              key={r.key}
+              href={href(tab, r.key)}
+              className={`rounded-md px-3 py-1 text-sm ${
+                r.key === rangeKey ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:text-foreground"
+              }`}
+            >
+              {r.label}
+            </Link>
+          ))}
+        </div>
+      </header>
+      <AdminTabs />
+
+      {/* Sub-navigation — focused views, not one wall of cards. */}
+      <nav className="mb-6 flex flex-wrap items-center gap-2" aria-label="Analytics views">
+        {TABS.map((t) => (
+          <Link
+            key={t.key}
+            href={href(t.key, rangeKey)}
+            aria-current={t.key === tab ? "page" : undefined}
+            className={`rounded-full border px-3.5 py-1.5 text-sm font-medium transition-colors ${
+              t.key === tab
+                ? "border-primary bg-primary/10 text-primary"
+                : "border-transparent text-muted-foreground hover:bg-muted/50 hover:text-foreground"
+            }`}
+          >
+            {t.label}
+          </Link>
+        ))}
+      </nav>
+
+      {tab === "overview" && <OverviewTab range={range} />}
+      {tab === "engagement" && <EngagementTab range={range} />}
+      {tab === "characters" && <CharactersTab range={range} />}
+      {tab === "models" && <ModelsTab range={range} />}
+    </main>
+  );
+}
