@@ -160,8 +160,11 @@ export default async function LibraryPage() {
                         </p>
                       ) : null}
                       {tags.length ? (
+                        // Cap the tag wall: tag-heavy characters would otherwise
+                        // dump dozens of pills down the card. Show the first 12,
+                        // then a muted "+N more" — matches the card/hero/peek caps.
                         <div className="flex flex-wrap gap-1.5">
-                          {tags.map((t) => (
+                          {tags.slice(0, 12).map((t) => (
                             <span
                               key={t}
                               className="rounded-full border border-primary/20 bg-primary/10 px-2.5 py-0.5 text-[11px] font-medium leading-5 text-primary"
@@ -169,6 +172,11 @@ export default async function LibraryPage() {
                               {t}
                             </span>
                           ))}
+                          {tags.length > 12 ? (
+                            <span className="rounded-full px-2.5 py-0.5 text-[11px] font-medium leading-5 text-muted-foreground">
+                              +{tags.length - 12} more
+                            </span>
+                          ) : null}
                         </div>
                       ) : null}
                       {!hasSummary ? (
