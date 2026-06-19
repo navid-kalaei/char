@@ -30,6 +30,27 @@ export function isValidGender(value: unknown): value is Gender {
   return typeof value === "string" && GENDER_VALUES.has(value);
 }
 
+/**
+ * Map a user's gender to an accent-theme class (defined in globals.css). Only the
+ * accent hue shifts — backgrounds/text stay on the shared dark base — so the app
+ * stays cohesive and readable. Male and undisclosed both fall through to "" (the
+ * house blue): undisclosed gives no signal, so we infer none. The returned class
+ * is applied to the authenticated-app subtree in (app)/layout.tsx; public pages
+ * keep the default blue.
+ */
+export function genderThemeClass(gender: string | null | undefined): string {
+  switch (gender) {
+    case "female":
+      return "theme-rose";
+    case "nonbinary":
+      return "theme-amethyst";
+    case "other":
+      return "theme-teal";
+    default:
+      return "";
+  }
+}
+
 export function genderLabel(value: string | null | undefined): string | null {
   if (!value) return null;
   return GENDER_OPTIONS.find((o) => o.value === value)?.label ?? value;

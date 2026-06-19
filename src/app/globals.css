@@ -36,6 +36,12 @@
     --chat-strong: 222 47% 11%;
     --chat-code-bg: 220 14% 92%;
     --chat-code-fg: 222 47% 11%;
+
+    /* "After Dark" (NSFW) accent — a two-tone gradient, themed independently of
+       --primary so it keeps its sultry rose→fuchsia identity by default. Gender
+       themes override this pair to harmonize After Dark with the active accent. */
+    --ad-from: 350 85% 60%;       /* rose */
+    --ad-to: 300 80% 60%;         /* fuchsia */
   }
 
   .dark {
@@ -70,6 +76,46 @@
     --chat-strong: 0 0% 100%;
     --chat-code-bg: 222 24% 5%;
     --chat-code-fg: 220 14% 92%;
+
+    /* After Dark accent, dark variant (default: rose→fuchsia). */
+    --ad-from: 350 85% 62%;
+    --ad-to: 300 80% 62%;
+  }
+
+  /* Per-gender accent themes (applied to the authenticated-app subtree in
+     (app)/layout.tsx via genderThemeClass). Only --primary/--ring shift — the
+     dark base supplies everything else — so the app re-themes cohesively without
+     tinting hover surfaces. Lightness matches .dark's --primary (~60) so button
+     text stays white-on-mid-tone and passes contrast. Male + undisclosed get no
+     class and keep the .dark default blue. */
+  /* Accents are tuned to be perceptual SIBLINGS of the default blue (217 91% 60%)
+     — same visual "energy" — rather than a flat saturation/lightness applied
+     across hues (HSL is not perceptually uniform, so equal numbers look vivid in
+     blue, muddy in violet, glaring in teal). Lightness is graded per hue for
+     equal perceived brightness AND white-on-primary button contrast: violet (a
+     dark-appearing hue) sits higher, teal (a bright hue) lower.
+
+     The accent deliberately does NOT touch dialogue text (--chat-quote): every
+     theme keeps the default warm amber, which stays DISTINCT from the white
+     narration (so messages are easy to scan) and is proven-readable. The hue
+     lives only on the chrome — buttons, chips, rings — and the After Dark gradient. */
+  .theme-rose {
+    --primary: 344 85% 59%;
+    --ring: 344 85% 59%;
+    --ad-from: 350 86% 60%;
+    --ad-to: 332 84% 62%;
+  }
+  .theme-amethyst {
+    --primary: 265 80% 63%;
+    --ring: 265 80% 63%;
+    --ad-from: 280 78% 64%;
+    --ad-to: 260 80% 64%;
+  }
+  .theme-teal {
+    --primary: 176 82% 41%;
+    --ring: 176 82% 41%;
+    --ad-from: 186 80% 44%;
+    --ad-to: 166 76% 45%;
   }
 
   * {

@@ -1,8 +1,10 @@
 import { redirect } from "next/navigation";
 import { getSession } from "@/lib/auth/current-user";
+import { genderThemeClass } from "@/lib/auth/demographics";
 import { readArchivedIds } from "@/lib/character-archive";
 import { getDiscordOnlineCount } from "@/lib/discord-widget";
 import { AppNav } from "@/components/app-nav";
+import { AppThemeShell } from "@/components/app-theme-shell";
 import { DiscordInviteModal } from "@/components/discord-invite-modal";
 
 // Shared shell for the authenticated app. Rendering AppNav here (instead of
@@ -35,8 +37,14 @@ export default async function AppLayout({
   ]);
   const archivedCount = archivedIds.size;
 
+  // Accent theme derived from the user's gender. AppThemeShell carries the
+  // CSS-variable scope (display:contents — no layout box) and, for admins only,
+  // adds a live switcher to preview each theme without touching stored gender.
+  // An empty class (male/undisclosed) is a harmless no-op and keeps the house blue.
+  const themeClass = genderThemeClass(demo.gender);
+
   return (
-    <>
+    <AppThemeShell initialThemeClass={themeClass} isAdmin={isAdmin}>
       <AppNav
         isAdmin={isAdmin}
         archivedCount={archivedCount}
@@ -46,6 +54,6 @@ export default async function AppLayout({
       />
       {children}
       <DiscordInviteModal />
-    </>
+    </AppThemeShell>
   );
 }
