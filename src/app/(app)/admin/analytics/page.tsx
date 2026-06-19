@@ -21,6 +21,7 @@ import {
 } from "@/lib/analytics-events";
 import { Button } from "@/components/ui/button";
 import { AdminTabs } from "../admin-tabs";
+import { qs } from "./ui";
 import {
   Card,
   StatCard,
@@ -31,6 +32,15 @@ import {
   fmtUsd,
   fmtDuration,
 } from "./charts";
+
+/** "View all →" link for a digest card header. */
+function ViewAll({ href }: { href: string }) {
+  return (
+    <Link href={href} className="shrink-0 text-xs text-primary hover:underline">
+      View all →
+    </Link>
+  );
+}
 
 export const dynamic = "force-dynamic";
 
@@ -166,12 +176,13 @@ async function EngagementTab({ range }: { range: Range }) {
   );
 }
 
-async function CharactersTab({ range }: { range: Range }) {
+async function CharactersTab({ range, rangeKey }: { range: Range; rangeKey: string }) {
   const [chars, modelChar, demoCells] = await Promise.all([
-    topCharacters(range, 12),
-    modelPerCharacter(range),
+    topCharacters(range, 5),
+    modelPerCharacter(range, 6),
     demographicsPerCharacter(range),
   ]);
+  const charHref = (c: string) => qs(`/admin/analytics/characters/${encodeURIComponent(c)}`, { range: rangeKey });
 
   const demoByChar = new Map<
     string,
@@ -190,12 +201,17 @@ async function CharactersTab({ range }: { range: Range }) {
   return (
     <div className="space-y-4">
       <Grid>
-        <Card title="Top characters" subtitle="By inferences in range">
+        <Card
+          title="Top characters"
+          subtitle="By inferences in range"
+          action={<ViewAll href={qs("/admin/analytics/characters", { range: rangeKey })} />}
+        >
           <BarList
             items={chars.map((c) => ({
               label: c.character,
               value: c.requests,
               note: `${c.users} ${c.users === 1 ? "user" : "users"}`,
+              href: charHref(c.character),
             }))}
           />
         </Card>
@@ -206,7 +222,9 @@ async function CharactersTab({ range }: { range: Range }) {
             <ul className="space-y-2 text-sm">
               {modelChar.map((m) => (
                 <li key={m.character} className="flex items-center justify-between gap-2">
-                  <span className="truncate">{m.character}</span>
+                  <Link href={charHref(m.character)} className="truncate text-primary hover:underline">
+                    {m.character}
+                  </Link>
                   <span className="shrink-0 text-muted-foreground">
                     {m.topModel}
                     <span className="ml-1 text-xs text-muted-foreground/70">
@@ -219,7 +237,11 @@ async function CharactersTab({ range }: { range: Range }) {
           )}
         </Card>
       </Grid>
-      <Card title="Audience by character" subtitle="Gender & age of users interacting with each character">
+      <Card
+        title="Audience by character"
+        subtitle="Gender & age of users interacting with each character"
+        action={<ViewAll href={qs("/admin/analytics/characters", { range: rangeKey })} />}
+      >
         {topDemo.length === 0 ? (
           <p className="text-sm text-muted-foreground">No demographic data in range</p>
         ) : (
@@ -240,7 +262,9 @@ async function CharactersTab({ range }: { range: Range }) {
               return (
                 <div key={character} className="rounded-lg border p-3">
                   <div className="mb-2 flex items-center justify-between gap-2 text-sm">
-                    <span className="truncate font-medium">{character}</span>
+                    <Link href={charHref(character)} className="truncate font-medium text-primary hover:underline">
+                      {character}
+                    </Link>
                     <span className="shrink-0 text-xs text-muted-foreground">
                       {d.total} {d.total === 1 ? "user" : "users"}
                     </span>
@@ -265,28 +289,34 @@ async function CharactersTab({ range }: { range: Range }) {
   );
 }
 
-async function ModelsTab({ range }: { range: Range }) {
+async function ModelsTab({ range, rangeKey }: { range: Range; rangeKey: string }) {
   const [models, initial, switches, daily] = await Promise.all([
     modelUsage(range),
     initialModel(),
     midChatSwitches(range),
     dailySeries(range),
   ]);
+  const modelHref = (m: string) => qs(`/admin/analytics/models/${encodeURIComponent(m)}`, { range: rangeKey });
   return (
     <div className="space-y-4">
       <Grid>
-        <Card title="Model usage" subtitle="Inferences · tokens · cost in range">
+        <Card
+          title="Model usage"
+          subtitle="Inferences · tokens · cost in range"
+          action={<ViewAll href={qs("/admin/analytics/models", { range: rangeKey })} />}
+        >
           <BarList
-            items={models.map((m) => ({
+            items={models.slice(0, 5).map((m) => ({
               label: m.model,
               value: m.requests,
               display: fmtNum(m.requests),
               note: `${fmtNum(m.tokens)} tok · ${fmtUsd(m.costUsd)}`,
+              href: modelHref(m.model),
             }))}
           />
         </Card>
         <Card title="Initial model" subtitle="Each user's first-ever model (all time)">
-          <BarList items={initial.map((m) => ({ label: m.model, value: m.requests, display: `${m.requests}` }))} />
+          <BarList items={initial.map((m) => ({ label: m.model, value: m.requests, display: `${m.requests}`, href: modelHref(m.model) }))} />
         </Card>
         <Card
           title="Mid-chat model switches"
@@ -382,8 +412,8 @@ export default async function AdminAnalyticsPage({
 
       {tab === "overview" && <OverviewTab range={range} />}
       {tab === "engagement" && <EngagementTab range={range} />}
-      {tab === "characters" && <CharactersTab range={range} />}
-      {tab === "models" && <ModelsTab range={range} />}
+      {tab === "characters" && <CharactersTab range={range} rangeKey={rangeKey} />}
+      {tab === "models" && <ModelsTab range={range} rangeKey={rangeKey} />}
     </main>
   );
 }

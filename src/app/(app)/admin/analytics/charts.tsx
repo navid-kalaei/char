@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import Link from "next/link";
 
 // Dependency-free, server-rendered charts for the admin analytics dashboard.
 // No chart library — just CSS bars and inline SVG. Themed via Tailwind tokens.
@@ -28,17 +29,22 @@ export function fmtDuration(ms: number): string {
 export function Card({
   title,
   subtitle,
+  action,
   children,
   className = "",
 }: {
   title: string;
   subtitle?: string;
+  action?: ReactNode;
   children: ReactNode;
   className?: string;
 }) {
   return (
     <section className={`rounded-xl border p-5 ${className}`}>
-      <h2 className="text-sm font-semibold">{title}</h2>
+      <div className="flex items-baseline justify-between gap-2">
+        <h2 className="text-sm font-semibold">{title}</h2>
+        {action}
+      </div>
       {subtitle && <p className="mb-3 mt-0.5 text-xs text-muted-foreground">{subtitle}</p>}
       <div className={subtitle ? "" : "mt-3"}>{children}</div>
     </section>
@@ -60,7 +66,7 @@ export function BarList({
   items,
   emptyLabel = "No data",
 }: {
-  items: { label: string; value: number; display?: string; note?: string }[];
+  items: { label: string; value: number; display?: string; note?: string; href?: string }[];
   emptyLabel?: string;
 }) {
   if (items.length === 0) {
@@ -69,23 +75,32 @@ export function BarList({
   const max = Math.max(...items.map((i) => i.value), 1);
   return (
     <ul className="space-y-2">
-      {items.map((i, idx) => (
-        <li key={idx}>
-          <div className="mb-1 flex items-baseline justify-between gap-2 text-sm">
-            <span className="truncate">{i.label}</span>
-            <span className="shrink-0 tabular-nums text-muted-foreground">
-              {i.display ?? fmtNum(i.value)}
-              {i.note ? <span className="ml-1 text-xs text-muted-foreground/70">{i.note}</span> : null}
-            </span>
-          </div>
-          <div className="h-2 overflow-hidden rounded-full bg-muted">
-            <div
-              className="h-full rounded-full bg-primary/70"
-              style={{ width: `${Math.max(2, (i.value / max) * 100)}%` }}
-            />
-          </div>
-        </li>
-      ))}
+      {items.map((i, idx) => {
+        const label = i.href ? (
+          <Link href={i.href} className="truncate text-primary hover:underline">
+            {i.label}
+          </Link>
+        ) : (
+          <span className="truncate">{i.label}</span>
+        );
+        return (
+          <li key={idx}>
+            <div className="mb-1 flex items-baseline justify-between gap-2 text-sm">
+              {label}
+              <span className="shrink-0 tabular-nums text-muted-foreground">
+                {i.display ?? fmtNum(i.value)}
+                {i.note ? <span className="ml-1 text-xs text-muted-foreground/70">{i.note}</span> : null}
+              </span>
+            </div>
+            <div className="h-2 overflow-hidden rounded-full bg-muted">
+              <div
+                className="h-full rounded-full bg-primary/70"
+                style={{ width: `${Math.max(2, (i.value / max) * 100)}%` }}
+              />
+            </div>
+          </li>
+        );
+      })}
     </ul>
   );
 }
