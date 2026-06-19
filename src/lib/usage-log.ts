@@ -22,6 +22,10 @@ export interface UsageEvent {
   model: string;
   chatId?: string | null;
   characterId?: string | null;
+  /** Character display name, denormalized at write time so cross-user character
+   * analytics group by a stable, readable key (characters are per-user copies,
+   * so character_id alone splits the same character across users). */
+  characterName?: string | null;
   promptTokens: number;
   completionTokens: number;
   /** Whether the counts came from the provider or our tokenizer estimate. */
@@ -41,6 +45,7 @@ export interface UsageRow {
   model: string;
   chatId: string | null;
   characterId: string | null;
+  characterName: string | null;
   promptTokens: number;
   completionTokens: number;
   totalTokens: number;
@@ -59,6 +64,7 @@ const CREATE_TABLE = `
     model             TEXT          NOT NULL,
     chat_id           TEXT,
     character_id      TEXT,
+    character_name    TEXT,
     prompt_tokens     INTEGER       NOT NULL,
     completion_tokens INTEGER       NOT NULL,
     total_tokens      INTEGER       NOT NULL,
@@ -84,6 +90,8 @@ function ensureUsageTable(): Promise<void> {
       await pgPool.query(CREATE_TABLE);
       await pgPool.query(CREATE_USER_IDX);
       await pgPool.query(CREATE_CREATED_IDX);
+      // Added after the table shipped — backfill the column onto existing DBs.
+      await pgPool.query(`ALTER TABLE usage_event ADD COLUMN IF NOT EXISTS character_name TEXT`);
     })().catch((err) => {
       ensurePromise = null;
       throw err;
@@ -99,13 +107,15 @@ function ensureUsageTable(): Promise<void> {
 export async function recordUsage(e: UsageEvent): Promise<void> {
   try {
     await ensureUsageTable();
-    const total = Math.max(0, e.promptTokens) + Math.max(0, e.completionTokens);
+    const prompt = Math.max(0, Math.round(e.promptTokens));
+    const completion = Math.max(0, Math.round(e.completionTokens));
+    const total = prompt + completion;
     await pgPool.query(
       `INSERT INTO usage_event
-         (id, user_id, kind, provider, model, chat_id, character_id,
+         (id, user_id, kind, provider, model, chat_id, character_id, character_name,
           prompt_tokens, completion_tokens, total_tokens,
           token_source, cost_usd, price_known)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)`,
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)`,
       [
         randomUUID(),
         e.userId,
@@ -114,13 +124,26 @@ export async function recordUsage(e: UsageEvent): Promise<void> {
         e.model,
         e.chatId ?? null,
         e.characterId ?? null,
-        Math.max(0, Math.round(e.promptTokens)),
-        Math.max(0, Math.round(e.completionTokens)),
+        e.characterName ?? null,
+        prompt,
+        completion,
         total,
         e.tokenSource,
         e.costUsd,
         e.priceKnown,
       ]
+    );
+    // Keep the denormalized lifetime totals on the user row fresh (admin list
+    // reads/sorts these as columns). Incremental += — no recompute. Separate,
+    // still best-effort: a missing user row or column just no-ops/logs, and the
+    // usage_event INSERT above already persisted, so the backfill script can
+    // always reconcile. "sent" = prompt/input, "received" = completion/output.
+    await pgPool.query(
+      `UPDATE "user"
+         SET "tokensSent" = "tokensSent" + $2,
+             "tokensReceived" = "tokensReceived" + $3
+       WHERE "id" = $1`,
+      [e.userId, prompt, completion]
     );
   } catch (err) {
     console.warn("[usage-log] recordUsage failed (swallowed):", err);
@@ -171,6 +194,7 @@ function rowFrom(r: Record<string, unknown>): UsageRow {
     model: String(r.model),
     chatId: r.chat_id == null ? null : String(r.chat_id),
     characterId: r.character_id == null ? null : String(r.character_id),
+    characterName: r.character_name == null ? null : String(r.character_name),
     promptTokens: Number(r.prompt_tokens),
     completionTokens: Number(r.completion_tokens),
     totalTokens: Number(r.total_tokens),
