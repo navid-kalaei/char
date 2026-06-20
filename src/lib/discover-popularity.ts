@@ -1,0 +1,50 @@
+// Global character popularity — the "Most popular" sort for the All-characters
+// grid (see discover-browser.tsx). Popularity here is the trust signal: how
+// many distinct people have ever chatted with a character (all-time), so a
+// proven favourite floats to the top of the catalog. Distinct users (never
+// message volume) keeps one heavy user from inflating a character — the same
+// anti-gaming + privacy convention Trending and the segments use.
+//
+// Returns a MAP (id -> count), not a ranked array, so the client can sort the
+// whole catalog by it — the same shape getCharacterActivityMap returns to feed
+// the "Recently used" sort. character_id equals the public card id (clone keeps
+// the source id), so the counts map straight onto the catalog.
+
+import { unstable_cache } from "next/cache";
+import { pgPool } from "./auth/db";
+
+interface PopularityRow {
+  character_id: string;
+  users: number;
+}
+
+/** Map of public character id -> distinct lifetime chatters. Returns {} when
+ *  there's nothing to count, and swallows a missing usage_event table (fresh
+ *  DB) — an absent map just means "Most popular" degrades to the alphabetical
+ *  tie-break, never a 500. */
+async function queryPopularity(): Promise<Record<string, number>> {
+  try {
+    const { rows } = await pgPool.query<PopularityRow>(
+      `SELECT ue.character_id AS character_id,
+              count(DISTINCT ue.user_id) AS users
+         FROM usage_event ue
+        WHERE ue.kind = 'chat'
+          AND ue.character_id IS NOT NULL
+          AND ue.character_id <> ''
+        GROUP BY ue.character_id`
+    );
+    const map: Record<string, number> = {};
+    for (const r of rows) map[String(r.character_id)] = Number(r.users);
+    return map;
+  } catch {
+    return {};
+  }
+}
+
+/** Cached popularity map (5-min revalidate, matching the other discover
+ *  rankings). */
+export function getCharacterPopularityMap(): Promise<Record<string, number>> {
+  return unstable_cache(queryPopularity, ["discover-popularity"], {
+    revalidate: 300,
+  })();
+}

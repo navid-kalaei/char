@@ -10,6 +10,8 @@ import {
   getAllSegmentRankings,
 } from "@/lib/discover-segments";
 import { getTrendingRanking } from "@/lib/discover-trending";
+import { getEngagingRanking } from "@/lib/discover-engaging";
+import { getCharacterPopularityMap } from "@/lib/discover-popularity";
 import { listPersonas } from "@/lib/personas";
 import { getResumeChatMap, getCharacterActivityMap } from "@/lib/chats";
 import { applyTemplating } from "@/lib/templating";
@@ -211,6 +213,8 @@ export default async function Home({
     discordOnline,
     segmentRankings,
     trendingRanking,
+    engagingRanking,
+    popularityMap,
   ] = await Promise.all([
     listPublicCharacters(),
     userId ? listCharacters(userId) : Promise.resolve<Character[]>([]),
@@ -221,6 +225,8 @@ export default async function Home({
     getDiscordOnlineCount(),
     getAllSegmentRankings(),
     getTrendingRanking(),
+    getEngagingRanking(),
+    getCharacterPopularityMap(),
   ]);
 
   const activePersona =
@@ -351,6 +357,7 @@ export default async function Home({
     ],
     createdAt: item.character.createdAt,
     lastUsedAt: activityMap[item.character.id] ?? 0,
+    popularity: popularityMap[item.character.id] ?? 0,
     nsfw: isNsfw(item.character),
   }));
 
@@ -399,6 +406,14 @@ export default async function Home({
   // discover-trending.ts), shown to everyone. SFW-only like every SSR shelf;
   // maps the ranked ids onto cards, dropping any not in the public catalog.
   const trendingCards = trendingRanking
+    .map((id) => sfwCardById.get(id))
+    .filter((c): c is DiscoverCardData => Boolean(c))
+    .slice(0, ROW_CAP);
+
+  // "Where the hours go": the depth shelf — characters people sink the longest
+  // conversations into (see discover-engaging.ts). SFW-only like every SSR
+  // shelf; maps ranked ids onto cards, dropping any not in the public catalog.
+  const engagingCards = engagingRanking
     .map((id) => sfwCardById.get(id))
     .filter((c): c is DiscoverCardData => Boolean(c))
     .slice(0, ROW_CAP);
@@ -508,6 +523,7 @@ export default async function Home({
             initialTag={initialTag}
             initialQuery={initialQuery}
             personalSections={personalSections}
+            defaultSort={userId ? "recent" : "popular"}
           >
             {hero ? <DiscoverHero {...hero} /> : null}
 
@@ -521,6 +537,9 @@ export default async function Home({
                 items={matchedSegmentCards}
                 exploreTag={segmentRowFallback ? undefined : matchedSegment.title}
               />
+            ) : null}
+            {engagingCards.length ? (
+              <DiscoverRow icon="🕰️" title="Where the hours go" items={engagingCards} />
             ) : null}
             <DiscoverRow icon="✨" title="New characters" items={newCharacters} />
             <DiscoverRow icon="🌙" title="Staff picks" items={staffPicks} />

@@ -22,14 +22,17 @@ export interface DiscoverBrowserItem {
   createdAt: number;
   /** Last chat activity for this character (ms epoch); 0 = never used. */
   lastUsedAt: number;
+  /** Distinct lifetime chatters — the "Most popular" sort key; 0 if never used. */
+  popularity: number;
   /** Marked NSFW — hidden from the feed/search until the age gate is passed. */
   nsfw: boolean;
 }
 
-type SortKey = "recent" | "newest" | "az";
+type SortKey = "recent" | "popular" | "newest" | "az";
 
 const SORTS: { key: SortKey; label: string }[] = [
   { key: "recent", label: "Recently used" },
+  { key: "popular", label: "Most popular" },
   { key: "newest", label: "Newest" },
   { key: "az", label: "A–Z" },
 ];
@@ -45,6 +48,10 @@ interface Props {
   /** The viewer's own roster (Continue / Your characters strips), shown above
    *  Discover in the unfiltered browse view only. Null/absent when logged out. */
   personalSections?: React.ReactNode;
+  /** Initial catalog sort. Logged-out visitors have no chat history (so
+   *  "Recently used" collapses to alphabetical) — they default to "popular"
+   *  for a proven first impression; signed-in viewers default to "recent". */
+  defaultSort?: SortKey;
   /** Hero + themed rows, rendered only in the unfiltered browse view. */
   children: React.ReactNode;
 }
@@ -97,12 +104,13 @@ export function DiscoverBrowser({
   initialTag = null,
   initialQuery = "",
   personalSections = null,
+  defaultSort = "recent",
   children,
 }: Props) {
   const router = useRouter();
   const [query, setQuery] = React.useState(initialQuery);
   const [activeTag, setActiveTag] = React.useState<string | null>(initialTag);
-  const [sort, setSort] = React.useState<SortKey>("recent");
+  const [sort, setSort] = React.useState<SortKey>(defaultSort);
 
   // NSFW gate. Only relevant when the catalog actually contains NSFW cards.
   const hasNsfw = React.useMemo(() => items.some((i) => i.nsfw), [items]);
@@ -243,6 +251,8 @@ export function DiscoverBrowser({
     const arr = items.slice();
     arr.sort((a, b) => {
       if (sort === "az") return a.card.name.localeCompare(b.card.name);
+      if (sort === "popular")
+        return b.popularity - a.popularity || a.card.name.localeCompare(b.card.name);
       if (sort === "newest")
         return b.createdAt - a.createdAt || a.card.name.localeCompare(b.card.name);
       // recent: characters you've used float up (most-recent first); the rest
