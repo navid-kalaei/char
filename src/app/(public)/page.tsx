@@ -5,6 +5,11 @@ import { isAdultBirthdate } from "@/lib/auth/demographics";
 import { readArchivedIds } from "@/lib/character-archive";
 import { listCharacters, type Character } from "@/lib/characters";
 import { listPublicCharacters } from "@/lib/public-library";
+import {
+  DISCOVER_SEGMENTS,
+  getAllSegmentRankings,
+} from "@/lib/discover-segments";
+import { getTrendingRanking } from "@/lib/discover-trending";
 import { listPersonas } from "@/lib/personas";
 import { getResumeChatMap, getCharacterActivityMap } from "@/lib/chats";
 import { applyTemplating } from "@/lib/templating";
@@ -34,7 +39,6 @@ interface DiscoverItem {
 }
 
 const DAY_MS = 24 * 60 * 60 * 1000;
-const WEEK_MS = 7 * DAY_MS;
 const ROW_CAP = 16;
 const MAX_TAG_ROWS = 8;
 
@@ -205,6 +209,8 @@ export default async function Home({
     activityMap,
     archivedIds,
     discordOnline,
+    segmentRankings,
+    trendingRanking,
   ] = await Promise.all([
     listPublicCharacters(),
     userId ? listCharacters(userId) : Promise.resolve<Character[]>([]),
@@ -213,6 +219,8 @@ export default async function Home({
     userId ? getCharacterActivityMap(userId) : Promise.resolve<Record<string, number>>({}),
     userId ? readArchivedIds(userId) : Promise.resolve(new Set<string>()),
     getDiscordOnlineCount(),
+    getAllSegmentRankings(),
+    getTrendingRanking(),
   ]);
 
   const activePersona =
@@ -291,9 +299,10 @@ export default async function Home({
 
   // Themed rows. Each renders only when it has cards, so a sparse library
   // gracefully collapses to just the hero + the full catalog grid below.
-  const now = Date.now();
-  const newThisWeek = sfwItems
-    .filter((i) => i.character.createdAt > 0 && now - i.character.createdAt <= WEEK_MS)
+  // Newest characters first, by creation time. Cards with no known createdAt
+  // are dropped rather than sorted to the bottom as "old".
+  const newCharacters = sfwItems
+    .filter((i) => i.character.createdAt > 0)
     .sort((a, b) => b.character.createdAt - a.character.createdAt)
     .slice(0, ROW_CAP)
     .map((i) => i.card);
@@ -310,23 +319,89 @@ export default async function Home({
   const hideNsfw = !!user && !isAdultBirthdate((user as { birthdate?: string | null }).birthdate);
   const browserSource = hideNsfw ? byName.filter((i) => !isNsfw(i.character)) : byName;
 
+  // Gender-segment membership → synthetic search keywords. A character ranked
+  // into a segment gets that segment's title (lowercased) as an extra keyword,
+  // so the catalog filter chip "Loved by the girls" narrows to exactly that set.
+  // This is the discoverability path: a viewer who isn't shown a segment's ROW
+  // (wrong gender) can still browse it by tapping the chip.
+  const segmentTokensById = new Map<string, string[]>();
+  for (const seg of DISCOVER_SEGMENTS) {
+    const token = seg.title.toLowerCase();
+    for (const id of segmentRankings[seg.gender] ?? []) {
+      const arr = segmentTokensById.get(id) ?? [];
+      arr.push(token);
+      segmentTokensById.set(id, arr);
+    }
+  }
+
   // The full catalog handed to the client browser for live search / filter /
-  // sort. keywords (traits + tags) power both chip filtering and free-text
-  // match; lastUsedAt drives the "Recently used" sort. Built off byName so the
-  // pre-sort baseline is alphabetical.
+  // sort. keywords (traits + tags + segment tokens) power both chip filtering
+  // and free-text match; lastUsedAt drives the "Recently used" sort. Built off
+  // byName so the pre-sort baseline is alphabetical.
   const browserItems: DiscoverBrowserItem[] = browserSource.map((item) => ({
     card: item.card,
     keywords: [
       ...new Set(
-        [...item.character.summary.traits, ...item.character.tags].map((t) =>
-          t.toLowerCase()
-        )
+        [
+          ...item.character.summary.traits,
+          ...item.character.tags,
+          ...(segmentTokensById.get(item.character.id) ?? []),
+        ].map((t) => t.toLowerCase())
       ),
     ],
     createdAt: item.character.createdAt,
     lastUsedAt: activityMap[item.character.id] ?? 0,
     nsfw: isNsfw(item.character),
   }));
+
+  // The viewer's own gender shelf, shown only to a matching viewer and placed
+  // near the top of the feed. Built from SFW items (like every SSR shelf — they
+  // can't react to the client age toggle), ordered by the segment ranking.
+  const viewerGender = (user as { gender?: string | null } | null)?.gender ?? null;
+  const matchedSegment =
+    DISCOVER_SEGMENTS.find((s) => s.gender === viewerGender) ?? null;
+  const sfwCardById = new Map(sfwItems.map((i) => [i.character.id, i.card]));
+  const matchedRealCards = matchedSegment
+    ? (segmentRankings[matchedSegment.gender] ?? [])
+        .map((id) => sfwCardById.get(id))
+        .filter((c): c is DiscoverCardData => Boolean(c))
+        .slice(0, ROW_CAP)
+    : [];
+
+  // Cold start: never show a matching viewer an empty shelf. When their segment
+  // has no ranked characters yet, fill it with a daily-rotating slice of the
+  // catalog (deterministic within a day, like the hero, so it doesn't reshuffle
+  // on every refresh) so the row still feels alive until real data accrues.
+  const FALLBACK_TARGET = 12;
+  const segmentRowFallback = Boolean(
+    matchedSegment && matchedRealCards.length === 0 && sfwItems.length
+  );
+  let matchedSegmentCards = matchedRealCards;
+  if (segmentRowFallback) {
+    const ordered = sfwItems
+      .slice()
+      .sort((a, b) => a.character.id.localeCompare(b.character.id));
+    const offset = ordered.length
+      ? Math.floor(Date.now() / DAY_MS) % ordered.length
+      : 0;
+    matchedSegmentCards = [...ordered.slice(offset), ...ordered.slice(0, offset)]
+      .slice(0, FALLBACK_TARGET)
+      .map((i) => i.card);
+  }
+
+  // Segment filter chips — surfaced to everyone (matching viewer or not) so any
+  // user can browse a segment's set. Only segments with members get a chip.
+  const segmentSuggestions = DISCOVER_SEGMENTS.filter(
+    (s) => (segmentRankings[s.gender] ?? []).length > 0
+  ).map((s) => s.title);
+
+  // "Trending now": globally ranked by engagement velocity (see
+  // discover-trending.ts), shown to everyone. SFW-only like every SSR shelf;
+  // maps the ranked ids onto cards, dropping any not in the public catalog.
+  const trendingCards = trendingRanking
+    .map((id) => sfwCardById.get(id))
+    .filter((c): c is DiscoverCardData => Boolean(c))
+    .slice(0, ROW_CAP);
 
   // §3 personal sections: the viewer's own roster, surfaced above Discover as
   // two tidy shelves. "Continue" = characters they already have a chat with
@@ -429,14 +504,25 @@ export default async function Home({
         ) : (
           <DiscoverBrowser
             items={browserItems}
-            suggestions={popularTags}
+            suggestions={[...segmentSuggestions, ...popularTags]}
             initialTag={initialTag}
             initialQuery={initialQuery}
             personalSections={personalSections}
           >
             {hero ? <DiscoverHero {...hero} /> : null}
 
-            <DiscoverRow icon="✨" title="New this week" items={newThisWeek} />
+            {trendingCards.length ? (
+              <DiscoverRow icon="🔥" title="Trending now" items={trendingCards} />
+            ) : null}
+            {matchedSegment && matchedSegmentCards.length ? (
+              <DiscoverRow
+                icon={matchedSegment.icon}
+                title={matchedSegment.title}
+                items={matchedSegmentCards}
+                exploreTag={segmentRowFallback ? undefined : matchedSegment.title}
+              />
+            ) : null}
+            <DiscoverRow icon="✨" title="New characters" items={newCharacters} />
             <DiscoverRow icon="🌙" title="Staff picks" items={staffPicks} />
             {tagRows.map((row) => (
               <DiscoverRow
