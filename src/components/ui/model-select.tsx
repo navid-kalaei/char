@@ -43,10 +43,10 @@ export function ModelSelect({
     function onKey(e: KeyboardEvent) {
       if (e.key === "Escape") setOpen(false);
     }
-    document.addEventListener("mousedown", onDown);
+    document.addEventListener("pointerdown", onDown);
     document.addEventListener("keydown", onKey);
     return () => {
-      document.removeEventListener("mousedown", onDown);
+      document.removeEventListener("pointerdown", onDown);
       document.removeEventListener("keydown", onKey);
     };
   }, [open]);
@@ -90,7 +90,7 @@ export function ModelSelect({
               value={query}
               onChange={(e) => setQuery(e.target.value)}
               placeholder={`Search ${options.length} model${options.length === 1 ? "" : "s"}…`}
-              className="h-10 w-full bg-transparent text-sm outline-none placeholder:text-muted-foreground"
+              className="h-10 w-full bg-transparent text-base sm:text-sm outline-none placeholder:text-muted-foreground"
             />
           </div>
           <ul className="max-h-72 overflow-auto py-1" role="listbox">

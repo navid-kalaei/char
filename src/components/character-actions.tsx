@@ -59,8 +59,8 @@ export function CharacterActions({
         setOpen(false);
       }
     };
-    document.addEventListener("mousedown", onDown);
-    return () => document.removeEventListener("mousedown", onDown);
+    document.addEventListener("pointerdown", onDown);
+    return () => document.removeEventListener("pointerdown", onDown);
   }, [open]);
 
   // The publish nudge dismisses like the menu (outside click) and also on a
@@ -72,10 +72,10 @@ export function CharacterActions({
         setJustPublished(false);
       }
     };
-    document.addEventListener("mousedown", onDown);
+    document.addEventListener("pointerdown", onDown);
     const timer = setTimeout(() => setJustPublished(false), 10_000);
     return () => {
-      document.removeEventListener("mousedown", onDown);
+      document.removeEventListener("pointerdown", onDown);
       clearTimeout(timer);
     };
   }, [justPublished]);
