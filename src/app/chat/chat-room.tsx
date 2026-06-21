@@ -161,7 +161,7 @@ export async function ChatRoom({ characterId, requestedChatId }: ChatRoomProps) 
     // Mobile: h-dvh bounds the page so the chat panel (not the page) scrolls
     // and the composer stays pinned. Desktop keeps the original grow-with-
     // content behavior via lg: overrides.
-    <main className="container mx-auto flex h-dvh flex-col py-3 lg:h-auto lg:min-h-dvh lg:py-6">
+    <main className="container mx-auto flex h-dvh flex-col py-3 max-lg:pt-[max(0.75rem,env(safe-area-inset-top))] lg:h-auto lg:min-h-dvh lg:py-6">
       <TrackCharacterOpen
         characterId={character.id}
         characterName={character.name}

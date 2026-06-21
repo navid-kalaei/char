@@ -62,6 +62,9 @@ export function ChatMobileShell({ topRow, rail, panel }: Props) {
           }}
           className={cn(
             "fixed inset-y-0 left-0 z-50 flex w-[300px] max-w-[85vw] flex-col overflow-y-auto bg-background p-4 shadow-xl transition-transform duration-200",
+            // Keep the drawer's content clear of the notch / home indicator on
+            // mobile. max-lg: so the lg:p-0 static-column reset stays untouched.
+            "max-lg:[padding-left:max(1rem,env(safe-area-inset-left))] max-lg:[padding-top:max(1rem,env(safe-area-inset-top))] max-lg:[padding-bottom:max(1rem,env(safe-area-inset-bottom))]",
             "lg:static lg:z-auto lg:w-auto lg:max-w-none lg:translate-x-0 lg:overflow-visible lg:bg-transparent lg:p-0 lg:shadow-none lg:transition-none",
             open ? "translate-x-0" : "-translate-x-full"
           )}
