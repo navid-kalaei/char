@@ -56,6 +56,79 @@ export interface ConnectionProfile {
   connection: ConnectionSettings;
 }
 
+/**
+ * A (source, model) pair the user has switched to or pinned. Source + model are
+ * stored together so the chat-header picker can switch BOTH atomically — the
+ * model alone is ambiguous (the same id can live on more than one provider, and
+ * a model never makes sense detached from its source).
+ */
+export interface ModelRef {
+  source: string;
+  model: string;
+}
+
+/** A recently-used connection, newest first. */
+export interface RecentModel extends ModelRef {
+  usedAt: number;
+}
+
+/** Newest-first cap for the recents list. */
+const MAX_RECENT_MODELS = 8;
+
+const sameModelRef = (a: ModelRef, b: ModelRef) => a.source === b.source && a.model === b.model;
+
+/** Sanitise an untrusted ModelRef[]; drop anything missing source or model. */
+function normalizeModelRefs(value: unknown): ModelRef[] {
+  if (!Array.isArray(value)) return [];
+  const out: ModelRef[] = [];
+  for (const entry of value) {
+    const source = typeof (entry as ModelRef)?.source === "string" ? (entry as ModelRef).source.trim() : "";
+    const model = typeof (entry as ModelRef)?.model === "string" ? (entry as ModelRef).model.trim() : "";
+    if (source && model && !out.some((o) => sameModelRef(o, { source, model }))) {
+      out.push({ source, model });
+    }
+  }
+  return out;
+}
+
+/** Sanitise + cap an untrusted RecentModel[], keeping newest-first order. */
+function normalizeRecentModels(value: unknown): RecentModel[] {
+  if (!Array.isArray(value)) return [];
+  const out: RecentModel[] = [];
+  for (const entry of value) {
+    const source = typeof (entry as RecentModel)?.source === "string" ? (entry as RecentModel).source.trim() : "";
+    const model = typeof (entry as RecentModel)?.model === "string" ? (entry as RecentModel).model.trim() : "";
+    const usedAt = Number((entry as RecentModel)?.usedAt);
+    if (source && model && !out.some((o) => sameModelRef(o, { source, model }))) {
+      out.push({ source, model, usedAt: Number.isFinite(usedAt) ? usedAt : 0 });
+    }
+  }
+  return out.sort((a, b) => b.usedAt - a.usedAt).slice(0, MAX_RECENT_MODELS);
+}
+
+/**
+ * Fold a just-used connection into a recents list: dedupe, move to front, cap.
+ * Returns a fresh array — callers persist it via writeSettings.
+ */
+export function withRecentModel(
+  recents: RecentModel[],
+  ref: ModelRef,
+  usedAt: number
+): RecentModel[] {
+  const rest = recents.filter((r) => !sameModelRef(r, ref));
+  return [{ source: ref.source, model: ref.model, usedAt }, ...rest].slice(0, MAX_RECENT_MODELS);
+}
+
+/** Toggle a favorite (source, model) pair on or off. Returns a fresh array. */
+export function toggleFavoriteModel(
+  favorites: ModelRef[],
+  ref: ModelRef,
+  pinned: boolean
+): ModelRef[] {
+  const rest = favorites.filter((f) => !sameModelRef(f, ref));
+  return pinned ? [{ source: ref.source, model: ref.model }, ...rest] : rest;
+}
+
 export const DEFAULT_CONNECTION: ConnectionSettings = {
   source: process.env.ST_COMPLETION_SOURCE ?? "openrouter",
   model: process.env.ST_MODEL ?? "openai/gpt-4o-mini",
@@ -127,6 +200,18 @@ export interface AppSettings {
    * saved profile.
    */
   activeProfileId: string;
+  /**
+   * Recently-used (source, model) pairs, newest first — powers the "Recent"
+   * section of the chat-header model picker so the common switch is one tap.
+   * Maintained automatically as connections are switched (see withRecentModel).
+   */
+  recentModels: RecentModel[];
+  /**
+   * Models the user has pinned (starred) in the picker. Always surfaced at the
+   * top regardless of provider, so a curated rotation never gets buried under a
+   * large BYOK catalog.
+   */
+  favoriteModels: ModelRef[];
   // === Semantic memory (vector recall of earlier messages). ==================
   /** Embed older messages and recall the relevant ones each turn (RAG). */
   vectorMemoryEnabled: boolean;
@@ -194,6 +279,8 @@ export const DEFAULT_SETTINGS: AppSettings = {
   connection: DEFAULT_CONNECTION,
   connectionProfiles: [],
   activeProfileId: "",
+  recentModels: [],
+  favoriteModels: [],
   vectorMemoryEnabled: true,
   vectorMemorySource: process.env.ST_VECTOR_SOURCE ?? "transformers",
   vectorMemoryModel: "",
@@ -411,6 +498,8 @@ export async function readSettings(userId: string): Promise<AppSettings> {
       connection: { ...DEFAULT_CONNECTION, ...(parsed.connection ?? {}) },
       connectionProfiles: parsed.connectionProfiles ?? [],
       activeProfileId: parsed.activeProfileId ?? "",
+      recentModels: normalizeRecentModels(parsed.recentModels),
+      favoriteModels: normalizeModelRefs(parsed.favoriteModels),
     });
   } catch (err) {
     if ((err as NodeJS.ErrnoException).code === "ENOENT")
