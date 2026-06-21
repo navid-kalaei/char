@@ -22,6 +22,7 @@ import { DiscordNudge } from "@/components/discord-nudge";
 import { MessageContent } from "@/components/message-content";
 import { ContextInfoButton } from "@/components/token-count";
 import { ConnectionSwitcher, type SwitcherProfile } from "@/components/connection-switcher";
+import type { ModelRef } from "@/components/model-picker-dialog";
 import { applyTemplating } from "@/lib/templating";
 import { recordMessageSent } from "@/lib/discord-funnel";
 import { track } from "@/lib/analytics-client";
@@ -106,6 +107,8 @@ interface ChatPanelProps {
   activeSource: string;
   activeSourceLabel: string;
   activeModel: string;
+  favorites: ModelRef[];
+  recents: ModelRef[];
 }
 
 export function ChatPanel({
@@ -125,6 +128,8 @@ export function ChatPanel({
   activeSource,
   activeSourceLabel,
   activeModel,
+  favorites,
+  recents,
 }: ChatPanelProps) {
   const router = useRouter();
   const [messages, setMessages] = useState<Message[]>(() =>
@@ -558,6 +563,8 @@ export function ChatPanel({
             activeSource={activeSource}
             activeSourceLabel={activeSourceLabel}
             activeModel={activeModel}
+            favorites={favorites}
+            recents={recents}
           />
           <ContextInfoButton
             characterId={characterId}

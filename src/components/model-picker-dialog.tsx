@@ -1,0 +1,525 @@
+"use client";
+
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
+import Link from "next/link";
+import { Check, Search, Star } from "lucide-react";
+import { PROVIDERS, getProvider } from "@/lib/providers";
+import { cn } from "@/lib/utils";
+
+export interface PickerProfile {
+  id: string;
+  name: string;
+  source: string;
+  model: string;
+}
+
+export interface ModelRef {
+  source: string;
+  model: string;
+}
+
+interface ModelInfo {
+  id: string;
+  name?: string;
+}
+
+interface SourceState {
+  models: ModelInfo[];
+  loading: boolean;
+  error: boolean;
+}
+
+/** A keyboard-navigable result row. Either a saved profile or a (source, model) pick. */
+type Row =
+  | { kind: "model"; key: string; source: string; model: string; name: string }
+  | { kind: "profile"; key: string; profileId: string; source: string; model: string; name: string };
+
+interface Section {
+  key: string;
+  label: string;
+  /** Right-aligned hint (e.g. count) shown next to the section header. */
+  hint?: string;
+  rows: Row[];
+}
+
+export interface AppliedConnection {
+  source: string;
+  sourceLabel: string;
+  model: string;
+  activeProfileId: string;
+}
+
+/**
+ * The in-chat model picker — a command-palette modal that spans EVERY configured
+ * source at once. It opens to a short curated list (favorites, recents, Loob's
+ * managed catalog, saved connections) so the common switch is one tap with no
+ * scroll; typing searches across all providers' models together. Picking any row
+ * switches source + model atomically via /api/connection/active.
+ *
+ * Centered card on desktop, full-screen sheet on mobile. Built on the app's
+ * portal-modal conventions (backdrop blur, Escape/backdrop close, scroll lock).
+ */
+export function ModelPickerDialog({
+  open,
+  onClose,
+  profiles,
+  activeProfileId,
+  activeSource,
+  activeModel,
+  initialFavorites,
+  initialRecents,
+  onApplied,
+}: {
+  open: boolean;
+  onClose: () => void;
+  profiles: PickerProfile[];
+  activeProfileId: string;
+  activeSource: string;
+  activeModel: string;
+  initialFavorites: ModelRef[];
+  initialRecents: ModelRef[];
+  onApplied: (data: AppliedConnection) => void;
+}) {
+  const [mounted, setMounted] = useState(false);
+  const [query, setQuery] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [highlight, setHighlight] = useState(0);
+  const [favorites, setFavorites] = useState<ModelRef[]>(initialFavorites);
+  const [bySource, setBySource] = useState<Record<string, SourceState>>({});
+  const [loadedOnce, setLoadedOnce] = useState(false);
+
+  const searchRef = useRef<HTMLInputElement>(null);
+  const listRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => setMounted(true), []);
+  useEffect(() => setFavorites(initialFavorites), [initialFavorites]);
+
+  const sameRef = (a: ModelRef, b: ModelRef) => a.source === b.source && a.model === b.model;
+  const isFavorite = useCallback(
+    (ref: ModelRef) => favorites.some((f) => sameRef(f, ref)),
+    [favorites]
+  );
+
+  // Which sources to enumerate: Loob's managed catalog + the active source +
+  // every provider the user has a key for + every saved profile's source. Keys
+  // for all providers coexist server-side, so listing a non-active source reuses
+  // its saved key. Computed once per open.
+  const loadModels = useCallback(async () => {
+    setLoadedOnce(true);
+    let configured: string[] = [];
+    try {
+      const res = await fetch("/api/connection/key");
+      const data = (await res.json().catch(() => ({}))) as {
+        keys?: Record<string, unknown[] | null>;
+      };
+      const keys = data.keys ?? {};
+      configured = PROVIDERS.filter(
+        (p) => p.secretKey && Array.isArray(keys[p.secretKey]) && (keys[p.secretKey]?.length ?? 0) > 0
+      ).map((p) => p.id);
+    } catch {
+      // Key listing failed — still load Loob + active + profile sources below.
+    }
+
+    const sources = Array.from(
+      new Set<string>([
+        "loob",
+        activeSource,
+        ...configured,
+        ...profiles.map((p) => p.source),
+      ])
+    ).filter(Boolean);
+
+    setBySource(
+      Object.fromEntries(sources.map((s) => [s, { models: [], loading: true, error: false }]))
+    );
+
+    await Promise.all(
+      sources.map(async (source) => {
+        try {
+          const res = await fetch(`/api/connection/models?source=${encodeURIComponent(source)}`);
+          const data = (await res.json().catch(() => ({}))) as { models?: ModelInfo[] };
+          const models = Array.isArray(data.models) ? data.models : [];
+          setBySource((prev) => ({ ...prev, [source]: { models, loading: false, error: false } }));
+        } catch {
+          setBySource((prev) => ({ ...prev, [source]: { models: [], loading: false, error: true } }));
+        }
+      })
+    );
+  }, [activeSource, profiles]);
+
+  useEffect(() => {
+    if (open && !loadedOnce) loadModels();
+  }, [open, loadedOnce, loadModels]);
+
+  useEffect(() => {
+    if (open) {
+      setQuery("");
+      setHighlight(0);
+      requestAnimationFrame(() => searchRef.current?.focus());
+    }
+  }, [open]);
+
+  // Escape to close + lock body scroll while open.
+  useEffect(() => {
+    if (!open) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape" && !busy) onClose();
+    };
+    document.addEventListener("keydown", onKey);
+    const prev = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    return () => {
+      document.removeEventListener("keydown", onKey);
+      document.body.style.overflow = prev;
+    };
+  }, [open, busy, onClose]);
+
+  const nameFor = useCallback(
+    (source: string, model: string) =>
+      bySource[source]?.models.find((m) => m.id === model)?.name || model,
+    [bySource]
+  );
+
+  // Build the section list (curated first, then one group per provider). When a
+  // query is present, everything collapses into a single ranked "Results" group.
+  const sections = useMemo<Section[]>(() => {
+    const q = query.trim().toLowerCase();
+
+    const modelRow = (source: string, m: ModelInfo): Row => ({
+      kind: "model",
+      key: `m:${source}:${m.id}`,
+      source,
+      model: m.id,
+      name: m.name || m.id,
+    });
+
+    if (q) {
+      // Flatten every loaded model + every profile into one matched list, ranked
+      // so favorites and the managed catalog float above a big BYOK provider.
+      const matches: { row: Row; rank: number }[] = [];
+      const matchText = (text: string, label: string) =>
+        text.toLowerCase().includes(q) || label.toLowerCase().includes(q);
+
+      for (const [source, state] of Object.entries(bySource)) {
+        const label = getProvider(source)?.label ?? source;
+        for (const m of state.models) {
+          if (!matchText(`${m.id} ${m.name ?? ""}`, label)) continue;
+          const fav = isFavorite({ source, model: m.id });
+          const rank = (fav ? 0 : 2) + (source === "loob" ? 0 : 1);
+          matches.push({ row: modelRow(source, m), rank });
+        }
+      }
+      for (const p of profiles) {
+        const label = getProvider(p.source)?.label ?? p.source;
+        if (!matchText(`${p.name} ${p.model}`, label)) continue;
+        matches.push({
+          row: { kind: "profile", key: `p:${p.id}`, profileId: p.id, source: p.source, model: p.model, name: p.name },
+          rank: -1,
+        });
+      }
+      // De-dupe identical (source, model) model rows that appear via two sources.
+      const seen = new Set<string>();
+      const rows = matches
+        .sort((a, b) => a.rank - b.rank)
+        .filter(({ row }) => (seen.has(row.key) ? false : (seen.add(row.key), true)))
+        .map((m) => m.row);
+      const CAP = 60;
+      return [
+        {
+          key: "results",
+          label: "Results",
+          hint: rows.length > CAP ? `showing ${CAP} of ${rows.length} — refine search` : undefined,
+          rows: rows.slice(0, CAP),
+        },
+      ];
+    }
+
+    const out: Section[] = [];
+
+    if (favorites.length) {
+      out.push({
+        key: "favorites",
+        label: "Favorites",
+        rows: favorites.map((f) => modelRow(f.source, { id: f.model, name: nameFor(f.source, f.model) })),
+      });
+    }
+
+    const recents = initialRecents.filter((r) => !isFavorite(r));
+    if (recents.length) {
+      out.push({
+        key: "recent",
+        label: "Recent",
+        rows: recents.map((r) => modelRow(r.source, { id: r.model, name: nameFor(r.source, r.model) })),
+      });
+    }
+
+    const loob = bySource["loob"];
+    if (loob && (loob.loading || loob.models.length)) {
+      out.push({
+        key: "loob",
+        label: "Loob — managed",
+        hint: loob.loading ? "loading…" : undefined,
+        rows: loob.models.map((m) => modelRow("loob", m)),
+      });
+    }
+
+    if (profiles.length) {
+      out.push({
+        key: "profiles",
+        label: "Saved connections",
+        rows: profiles.map((p) => ({
+          kind: "profile" as const,
+          key: `p:${p.id}`,
+          profileId: p.id,
+          source: p.source,
+          model: p.model,
+          name: p.name,
+        })),
+      });
+    }
+
+    // One section per other configured provider, in catalog order (loob handled
+    // above; popular providers already sort first in PROVIDERS).
+    for (const provider of PROVIDERS) {
+      if (provider.id === "loob") continue;
+      const state = bySource[provider.id];
+      if (!state || (!state.loading && state.models.length === 0)) continue;
+      out.push({
+        key: `src:${provider.id}`,
+        label: provider.label,
+        hint: state.loading ? "loading…" : state.models.length > 1 ? `${state.models.length}` : undefined,
+        rows: state.models.map((m) => modelRow(provider.id, m)),
+      });
+    }
+
+    return out;
+  }, [query, bySource, favorites, initialRecents, profiles, isFavorite, nameFor]);
+
+  const flatRows = useMemo(() => sections.flatMap((s) => s.rows), [sections]);
+
+  // Keep the highlighted row in range and scrolled into view.
+  useEffect(() => {
+    if (highlight >= flatRows.length) setHighlight(flatRows.length ? flatRows.length - 1 : 0);
+  }, [flatRows.length, highlight]);
+
+  const apply = useCallback(
+    async (payload: { profileId: string } | { source: string; model: string }) => {
+      if (busy) return;
+      setBusy(true);
+      try {
+        const res = await fetch("/api/connection/active", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(payload),
+        });
+        if (!res.ok) throw new Error();
+        const data = (await res.json()) as AppliedConnection;
+        onApplied(data);
+        onClose();
+      } catch {
+        // Leave the prior selection intact; surface nothing — the pill is unchanged.
+      } finally {
+        setBusy(false);
+      }
+    },
+    [busy, onApplied, onClose]
+  );
+
+  const selectRow = useCallback(
+    (row: Row) => {
+      if (row.kind === "profile") apply({ profileId: row.profileId });
+      else apply({ source: row.source, model: row.model });
+    },
+    [apply]
+  );
+
+  const toggleFavorite = useCallback(
+    async (ref: ModelRef) => {
+      const pinned = !isFavorite(ref);
+      setFavorites((prev) =>
+        pinned ? [ref, ...prev.filter((f) => !sameRef(f, ref))] : prev.filter((f) => !sameRef(f, ref))
+      );
+      try {
+        await fetch("/api/connection/favorites", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ ...ref, pinned }),
+        });
+      } catch {
+        // Revert on failure.
+        setFavorites((prev) =>
+          pinned ? prev.filter((f) => !sameRef(f, ref)) : [ref, ...prev]
+        );
+      }
+    },
+    [isFavorite]
+  );
+
+  const onListKeyDown = (e: React.KeyboardEvent) => {
+    if (e.key === "ArrowDown") {
+      e.preventDefault();
+      setHighlight((h) => Math.min(flatRows.length - 1, h + 1));
+    } else if (e.key === "ArrowUp") {
+      e.preventDefault();
+      setHighlight((h) => Math.max(0, h - 1));
+    } else if (e.key === "Enter") {
+      e.preventDefault();
+      const row = flatRows[highlight];
+      if (row) selectRow(row);
+    }
+  };
+
+  if (!mounted || !open) return null;
+
+  let rowIndex = -1;
+
+  return createPortal(
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-label="Switch model"
+      onClick={() => !busy && onClose()}
+      className="fixed inset-0 z-50 flex items-stretch justify-center bg-black/70 backdrop-blur-sm animate-in fade-in duration-150 sm:items-start sm:p-4 sm:pt-[10vh]"
+    >
+      <div
+        onClick={(e) => e.stopPropagation()}
+        onKeyDown={onListKeyDown}
+        className="flex h-full w-full flex-col overflow-hidden border bg-card text-card-foreground shadow-2xl animate-in duration-150 sm:h-auto sm:max-h-[78vh] sm:max-w-lg sm:rounded-xl sm:zoom-in-95"
+      >
+        {/* Search header */}
+        <div className="flex items-center gap-2 border-b px-4">
+          <Search className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden />
+          <input
+            ref={searchRef}
+            value={query}
+            onChange={(e) => {
+              setQuery(e.target.value);
+              setHighlight(0);
+            }}
+            placeholder="Search all models…"
+            className="h-12 w-full bg-transparent text-sm outline-none placeholder:text-muted-foreground"
+          />
+          <button
+            type="button"
+            onClick={onClose}
+            className="shrink-0 rounded px-2 py-1 text-xs text-muted-foreground hover:bg-accent"
+          >
+            Esc
+          </button>
+        </div>
+
+        {/* Results */}
+        <div ref={listRef} className="min-h-0 flex-1 overflow-y-auto py-1">
+          {flatRows.length === 0 ? (
+            <p className="px-4 py-8 text-center text-sm text-muted-foreground">
+              {query.trim() ? `No models match “${query.trim()}”.` : "Loading models…"}
+            </p>
+          ) : (
+            sections.map((section) => (
+              <div key={section.key} className="py-1">
+                <div className="flex items-center justify-between px-4 py-1">
+                  <span className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
+                    {section.label}
+                  </span>
+                  {section.hint ? (
+                    <span className="text-[11px] text-muted-foreground/70">{section.hint}</span>
+                  ) : null}
+                </div>
+                {section.rows.map((row) => {
+                  rowIndex += 1;
+                  const idx = rowIndex;
+                  const active =
+                    row.kind === "profile"
+                      ? row.profileId === activeProfileId
+                      : row.source === activeSource && row.model === activeModel;
+                  const fav = isFavorite({ source: row.source, model: row.model });
+                  return (
+                    <PickerRow
+                      key={row.key}
+                      row={row}
+                      active={active}
+                      highlighted={idx === highlight}
+                      favorite={fav}
+                      onSelect={() => selectRow(row)}
+                      onHover={() => setHighlight(idx)}
+                      onToggleFavorite={() => toggleFavorite({ source: row.source, model: row.model })}
+                    />
+                  );
+                })}
+              </div>
+            ))
+          )}
+        </div>
+
+        {/* Footer */}
+        <div className="border-t">
+          <Link
+            href="/connection"
+            className="block px-4 py-3 text-sm text-muted-foreground hover:bg-accent"
+          >
+            Manage connections…
+          </Link>
+        </div>
+      </div>
+    </div>,
+    document.body
+  );
+}
+
+function PickerRow({
+  row,
+  active,
+  highlighted,
+  favorite,
+  onSelect,
+  onHover,
+  onToggleFavorite,
+}: {
+  row: Row;
+  active: boolean;
+  highlighted: boolean;
+  favorite: boolean;
+  onSelect: () => void;
+  onHover: () => void;
+  onToggleFavorite: () => void;
+}) {
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (highlighted) ref.current?.scrollIntoView({ block: "nearest" });
+  }, [highlighted]);
+
+  const providerLabel = getProvider(row.source)?.label ?? row.source;
+
+  return (
+    <div
+      ref={ref}
+      onMouseMove={onHover}
+      className={cn(
+        "flex items-center gap-2 px-4 py-2",
+        highlighted && "bg-accent",
+        active && !highlighted && "bg-accent/50"
+      )}
+    >
+      <button
+        type="button"
+        onClick={onSelect}
+        className="flex min-w-0 flex-1 items-center gap-2 text-left"
+      >
+        <Check className={cn("h-4 w-4 shrink-0", active ? "opacity-100 text-primary" : "opacity-0")} aria-hidden />
+        <span className="min-w-0 flex-1 truncate text-sm">{row.name}</span>
+        <span className="shrink-0 rounded-full border border-primary/20 bg-primary/10 px-2 py-0.5 text-[10px] font-medium text-primary">
+          {providerLabel}
+        </span>
+      </button>
+      <button
+        type="button"
+        onClick={onToggleFavorite}
+        aria-label={favorite ? "Unpin from favorites" : "Pin to favorites"}
+        className="shrink-0 rounded p-1 text-muted-foreground hover:bg-background hover:text-primary"
+      >
+        <Star className={cn("h-4 w-4", favorite && "fill-primary text-primary")} aria-hidden />
+      </button>
+    </div>
+  );
+}

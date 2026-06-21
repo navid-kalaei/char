@@ -235,6 +235,9 @@ export async function ChatRoom({ characterId, requestedChatId }: ChatRoomProps) 
               getProvider(settings.connection.source)?.label ?? settings.connection.source
             }
             activeModel={settings.connection.model}
+            // Quick-access lists for the model picker (no secrets — just refs).
+            favorites={settings.favoriteModels}
+            recents={settings.recentModels.map((r) => ({ source: r.source, model: r.model }))}
           />
         }
       />
