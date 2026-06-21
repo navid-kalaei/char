@@ -3,10 +3,13 @@
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import {
+  ArrowUp,
+  ChevronDown,
   ChevronLeft,
   ChevronRight,
   Eye,
   EyeOff,
+  Loader2,
   Pencil,
   RefreshCw,
   StepForward,
@@ -159,6 +162,26 @@ export function ChatPanel({
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const inputRef = useRef<HTMLTextAreaElement | null>(null);
   const hasScrolledOnce = useRef(false);
+  // Whether the message list is pinned to the bottom. Drives the auto-scroll
+  // (don't yank a reader back down mid-stream) and the jump-to-latest button.
+  // Ref mirrors state so the scroll effect reads the live value without
+  // re-running when it flips.
+  const [atBottom, setAtBottom] = useState(true);
+  const atBottomRef = useRef(true);
+  function onScroll() {
+    const el = scrollRef.current;
+    if (!el) return;
+    const v = el.scrollHeight - el.scrollTop - el.clientHeight < 80;
+    atBottomRef.current = v;
+    setAtBottom(v);
+  }
+  function jumpToLatest() {
+    const el = scrollRef.current;
+    if (!el) return;
+    el.scrollTo({ top: el.scrollHeight, behavior: "smooth" });
+    atBottomRef.current = true;
+    setAtBottom(true);
+  }
   // Touch screens: Enter must insert a newline (mobile keyboards have no
   // Shift+Enter), and auto-focusing would pop the keyboard over the chat.
   const coarse = useCoarsePointer();
@@ -182,9 +205,22 @@ export function ChatPanel({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [chatId]);
 
+  // Auto-grow the composer: start at one row and expand with content up to a
+  // cap (~6 rows), then scroll. Runs on every draft change, so clearing the
+  // draft after send snaps it back to one row.
+  useEffect(() => {
+    const el = inputRef.current;
+    if (!el) return;
+    el.style.height = "auto";
+    el.style.height = `${Math.min(el.scrollHeight, 160)}px`;
+  }, [draft]);
+
   useEffect(() => {
     const el = scrollRef.current;
     if (!el) return;
+    // Don't drag a reader back down if they've scrolled up (e.g. re-reading
+    // while a reply streams in). The first render always pins to the bottom.
+    if (hasScrolledOnce.current && !atBottomRef.current) return;
     el.scrollTo({
       top: el.scrollHeight,
       behavior: hasScrolledOnce.current ? "smooth" : "auto",
@@ -345,6 +381,9 @@ export function ChatPanel({
     const text = draft.trim();
     if (!text || pending) return;
     setError(null);
+    // Sending always re-pins to the bottom so you follow your own turn.
+    atBottomRef.current = true;
+    setAtBottom(true);
     setMessages([
       ...messages,
       { role: "user", content: text },
@@ -590,9 +629,14 @@ export function ChatPanel({
         </details>
       ) : null}
 
+      <div className="relative flex min-h-0 flex-1 flex-col">
       <div
         ref={scrollRef}
-        className="flex-1 space-y-4 overflow-y-auto px-4 py-6"
+        onScroll={onScroll}
+        // Cap line length on large phones / tablets (768–1024px) for
+        // readability. No-op on phones (column < 48rem) and on desktop
+        // (lg:max-w-none keeps the original full-width column).
+        className="mx-auto w-full max-w-3xl flex-1 space-y-4 overflow-y-auto px-4 py-6 lg:max-w-none"
       >
         {messages.length === 0 ? (
           <p className="text-sm text-muted-foreground">
@@ -693,6 +737,19 @@ export function ChatPanel({
           </div>
         ) : null}
       </div>
+        {/* Jump to latest: appears only when scrolled up, so a streaming reply
+            no longer yanks a reader back down. */}
+        {!atBottom ? (
+          <button
+            onClick={jumpToLatest}
+            aria-label="Jump to latest"
+            title="Jump to latest"
+            className="absolute bottom-3 right-3 z-10 flex h-9 w-9 items-center justify-center rounded-full border bg-card text-muted-foreground shadow-md transition-colors hover:text-foreground"
+          >
+            <ChevronDown className="h-5 w-5" />
+          </button>
+        ) : null}
+      </div>
 
       {error ? (
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1 border-t border-destructive/30 bg-destructive/10 px-4 py-2 text-xs text-destructive">
@@ -722,7 +779,9 @@ export function ChatPanel({
         </div>
       ) : null}
 
-      <div className="border-t p-3">
+      {/* pb clears the home indicator on notched phones; env() is 0 on desktop
+          so this stays exactly p-3 (0.75rem) there. */}
+      <div className="border-t p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
         <div className="flex items-end gap-2">
           <Textarea
             ref={inputRef}
@@ -730,12 +789,30 @@ export function ChatPanel({
             onChange={(e) => setDraft(e.target.value)}
             onKeyDown={onKeyDown}
             placeholder={`Message ${characterName}…`}
-            rows={2}
-            className="resize-none"
+            rows={1}
+            // Auto-grow handles height (see effect above); start at one row,
+            // cap at ~6 then scroll. min-h matches the send button height.
+            className="max-h-[160px] min-h-[44px] resize-none overflow-y-auto"
             autoFocus={!coarse}
           />
-          <Button onClick={send} disabled={!draft.trim() || pending}>
-            {pending ? "…" : "Send"}
+          {/* Mobile: compact round icon button (Enter inserts a newline on
+              touch, so this is the primary send action and shouldn't eat width).
+              Desktop (sm+): the original "Send" text pill, where Enter sends. */}
+          <Button
+            onClick={send}
+            disabled={!draft.trim() || pending}
+            aria-label="Send message"
+            title="Send"
+            className="h-10 w-10 shrink-0 rounded-full p-0 sm:w-auto sm:rounded-md sm:px-4"
+          >
+            <span className="sm:hidden" aria-hidden>
+              {pending ? (
+                <Loader2 className="h-5 w-5 animate-spin" />
+              ) : (
+                <ArrowUp className="h-5 w-5" />
+              )}
+            </span>
+            <span className="hidden sm:inline">{pending ? "…" : "Send"}</span>
           </Button>
         </div>
         <p className="mt-2 flex flex-wrap items-center gap-x-2 text-xs text-muted-foreground">
@@ -935,9 +1012,10 @@ function ChatMenu({
 }
 
 /** Per-message action buttons: a real ~32px hit target with hover feedback,
- * instead of bare text links that were near-impossible to click precisely. */
+ * instead of bare text links that were near-impossible to click precisely.
+ * Grows to a 40px touch target on coarse pointers; mouse desktops keep 32px. */
 const ACTION_BTN =
-  "flex h-8 w-8 items-center justify-center rounded-md transition-colors hover:bg-muted hover:text-foreground disabled:pointer-events-none disabled:opacity-40";
+  "flex h-8 w-8 [@media(pointer:coarse)]:h-10 [@media(pointer:coarse)]:w-10 items-center justify-center rounded-md transition-colors hover:bg-muted hover:text-foreground disabled:pointer-events-none disabled:opacity-40";
 
 function MessageRow({
   message,
