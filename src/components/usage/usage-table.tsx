@@ -343,8 +343,56 @@ export function UsageTable(props: UsageTableProps) {
         </p>
       )}
 
+      {/* Mobile (<lg): one card per event — the 8–9 col table side-scrolls on a
+          phone otherwise. Desktop keeps the table below. */}
+      <ul className="space-y-2 lg:hidden">
+        {rows.map((r) => {
+          const chat = chatLabel(r.chatId);
+          return (
+            <li key={r.id} className="rounded-xl border p-4">
+              <div className="flex items-start justify-between gap-2">
+                <div className="min-w-0">
+                  <div className="truncate font-medium">{charLabel(r.characterId)}</div>
+                  {chat && <div className="truncate text-xs text-muted-foreground">{chat}</div>}
+                </div>
+                <span
+                  className={
+                    r.kind === "summary"
+                      ? "shrink-0 rounded-full border border-muted-foreground/20 bg-muted/40 px-2 py-0.5 text-xs text-muted-foreground"
+                      : "shrink-0 rounded-full border border-primary/20 bg-primary/10 px-2 py-0.5 text-xs text-primary"
+                  }
+                >
+                  {r.kind}
+                </span>
+              </div>
+              <div className="mt-1 text-xs text-muted-foreground">{fmtDateTime(r.createdAt)}</div>
+              {mode === "admin" && (
+                <div className="text-xs text-muted-foreground">{userEmail.get(r.userId) ?? r.userId}</div>
+              )}
+              <dl className="mt-3 grid grid-cols-2 gap-x-4 gap-y-1.5 text-sm">
+                <div className="col-span-2 flex justify-between gap-2">
+                  <dt className="text-muted-foreground">Model</dt>
+                  <dd className="truncate text-right">{r.model}</dd>
+                </div>
+                <div className="flex justify-between gap-2">
+                  <dt className="text-muted-foreground">Total</dt>
+                  <dd className="tabular-nums">{numFmt.format(r.totalTokens)}</dd>
+                </div>
+                <div className="flex justify-between gap-2">
+                  <dt className="text-muted-foreground">Est. cost</dt>
+                  <dd className="tabular-nums">
+                    {fmtUsd(r.costUsd)}
+                    {!r.priceKnown && <span className="ml-0.5 text-muted-foreground">≈</span>}
+                  </dd>
+                </div>
+              </dl>
+            </li>
+          );
+        })}
+      </ul>
+
       {/* Table */}
-      <div className="overflow-x-auto rounded-xl border">
+      <div className="hidden overflow-x-auto rounded-xl border lg:block">
         <table className="w-full min-w-[720px] text-sm">
           <thead className="bg-muted/40 text-left text-xs uppercase tracking-wide text-muted-foreground">
             <tr>

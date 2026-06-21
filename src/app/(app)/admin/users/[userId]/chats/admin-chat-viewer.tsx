@@ -201,7 +201,7 @@ export function AdminChatViewer({
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             placeholder="Search chats…"
-            className="w-full rounded-md border bg-background px-3 py-1.5 text-sm"
+            className="w-full rounded-md border bg-background px-3 py-1.5 text-base sm:text-sm"
           />
         </div>
         <ul className="max-h-[70vh] divide-y overflow-y-auto">

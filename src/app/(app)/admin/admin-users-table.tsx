@@ -208,7 +208,7 @@ export function AdminUsersTable({
           value={q}
           onChange={(e) => setQ(e.target.value)}
           placeholder="Search by name, email, or id…"
-          className="w-full max-w-xs rounded-md border bg-background px-3 py-1.5 text-sm"
+          className="w-full max-w-xs rounded-md border bg-background px-3 py-1.5 text-base sm:text-sm"
         />
         <label className="flex items-center gap-2 text-sm text-muted-foreground">
           <input
@@ -233,7 +233,84 @@ export function AdminUsersTable({
         </span>
       </div>
 
-      <div className="overflow-x-auto rounded-xl border">
+      {/* Mobile (<lg): stacked cards — the 7-col table would force horizontal
+          scroll on a phone. Desktop keeps the exact table below. */}
+      <ul className="space-y-2 lg:hidden">
+        {users.map((u) => {
+          const href = `/admin/users/${encodeURIComponent(u.id)}`;
+          const tokens = u.tokensSent + u.tokensReceived;
+          return (
+            <li key={u.id}>
+              <Link
+                href={href}
+                className="block rounded-xl border p-4 hover:bg-muted/30"
+              >
+                <div className="flex items-center gap-2 font-medium">
+                  <span
+                    className={
+                      u.online
+                        ? "h-2 w-2 shrink-0 animate-pulse rounded-full bg-emerald-500"
+                        : "h-2 w-2 shrink-0 rounded-full bg-transparent"
+                    }
+                    aria-label={u.online ? "Online now" : undefined}
+                  />
+                  <span className="truncate">{u.name || u.email}</span>
+                  {u.id === currentAdminId && (
+                    <span className="text-xs font-normal text-muted-foreground">(you)</span>
+                  )}
+                  {u.role === "admin" && (
+                    <span className="ml-auto shrink-0 rounded-full border border-primary/20 bg-primary/10 px-2 py-0.5 text-xs font-medium text-primary">
+                      admin
+                    </span>
+                  )}
+                </div>
+                {u.name && (
+                  <div className="truncate pl-4 text-xs text-muted-foreground">{u.email}</div>
+                )}
+                <dl className="mt-3 grid grid-cols-2 gap-x-4 gap-y-1.5 text-sm">
+                  <div className="flex justify-between gap-2">
+                    <dt className="text-muted-foreground">Chats</dt>
+                    <dd className="tabular-nums">{u.chatCount || "—"}</dd>
+                  </div>
+                  <div className="flex justify-between gap-2">
+                    <dt className="text-muted-foreground">Messages</dt>
+                    <dd className="tabular-nums">{u.messageCount || "—"}</dd>
+                  </div>
+                  <div className="flex justify-between gap-2">
+                    <dt className="text-muted-foreground">Tokens</dt>
+                    <dd className="tabular-nums">
+                      {tokens > 0 ? `${fmtTokens(u.tokensSent)}/${fmtTokens(u.tokensReceived)}` : "—"}
+                    </dd>
+                  </div>
+                  <div className="flex justify-between gap-2">
+                    <dt className="text-muted-foreground">Status</dt>
+                    <dd className={u.banned ? "text-destructive" : "text-emerald-600 dark:text-emerald-400"}>
+                      {u.banned ? "Banned" : "Active"}
+                    </dd>
+                  </div>
+                  <div className="col-span-2 flex justify-between gap-2">
+                    <dt className="text-muted-foreground">Last active</dt>
+                    <dd className="text-muted-foreground">
+                      {u.lastActiveAt
+                        ? fmtRelative(u.lastActiveAt)
+                        : u.lastSeenAt
+                          ? fmtDate(u.lastSeenAt)
+                          : "Never"}
+                    </dd>
+                  </div>
+                </dl>
+              </Link>
+            </li>
+          );
+        })}
+        {users.length === 0 && (
+          <li className="rounded-xl border px-4 py-10 text-center text-sm text-muted-foreground">
+            No users match.
+          </li>
+        )}
+      </ul>
+
+      <div className="hidden overflow-x-auto rounded-xl border lg:block">
         <table className="w-full min-w-[820px] text-sm">
           <thead className="bg-muted/40 text-left text-xs uppercase tracking-wide text-muted-foreground">
             <tr>
@@ -366,7 +443,7 @@ export function AdminUsersTable({
           <select
             value={pageSize}
             onChange={(e) => go({ size: Number(e.target.value), page: 1 })}
-            className="rounded-md border bg-background px-2 py-1 text-sm text-foreground"
+            className="rounded-md border bg-background px-2 py-1 text-base sm:text-sm text-foreground"
           >
             {pageSizes.map((s) => (
               <option key={s} value={s}>

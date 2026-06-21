@@ -107,14 +107,45 @@ export function AnalyticsTable<T>({
             name="q"
             defaultValue={q}
             placeholder={searchPlaceholder ?? "Search…"}
-            className="w-64 max-w-full rounded-md border bg-background px-3 py-1.5 text-sm"
+            className="w-64 max-w-full rounded-md border bg-background px-3 py-1.5 text-base sm:text-sm"
           />
         </form>
         <span className="ml-auto text-xs text-muted-foreground">
           {total === 0 ? "No matches" : `${from}–${to} of ${total}`}
         </span>
       </div>
-      <div className="overflow-x-auto rounded-xl border">
+      {/* Mobile (<lg): one card per row, each column as a label/value line —
+          the table side-scrolls on a phone otherwise. Desktop keeps the table. */}
+      <ul className="space-y-2 lg:hidden">
+        {rows.map((row, i) => {
+          const href = rowHref?.(row);
+          return (
+            <li key={i} className="rounded-xl border p-4">
+              {columns.map((c, ci) => (
+                <div key={c.key} className="flex justify-between gap-3 py-0.5 text-sm">
+                  <span className="text-muted-foreground">{c.label}</span>
+                  <span className={c.align === "right" ? "tabular-nums" : "text-right"}>
+                    {ci === 0 && href ? (
+                      <Link href={href} className="text-primary hover:underline">
+                        {c.render(row)}
+                      </Link>
+                    ) : (
+                      c.render(row)
+                    )}
+                  </span>
+                </div>
+              ))}
+            </li>
+          );
+        })}
+        {rows.length === 0 && (
+          <li className="rounded-xl border px-4 py-10 text-center text-sm text-muted-foreground">
+            No data.
+          </li>
+        )}
+      </ul>
+
+      <div className="hidden overflow-x-auto rounded-xl border lg:block">
         <table className="w-full min-w-[640px] text-sm">
           <thead className="bg-muted/40 text-left text-xs uppercase tracking-wide text-muted-foreground">
             <tr>

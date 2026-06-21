@@ -204,7 +204,56 @@ export function RiskReview({ users, currentAdminId }: { users: UserOption[]; cur
           {data.negativeWallets.length === 0 ? (
             <p className="mb-6 text-sm text-muted-foreground">No users in debt. 🎉</p>
           ) : (
-            <div className="mb-6 overflow-x-auto rounded-lg border">
+            <>
+            <ul className="mb-6 space-y-2 lg:hidden">
+              {data.negativeWallets.map((w) => {
+                const isSelf = w.userId === currentAdminId;
+                const banned = bannedById[w.userId];
+                return (
+                  <li key={w.userId} className="rounded-lg border p-4">
+                    <div className="flex items-center gap-2">
+                      <span className="break-all font-medium">{emailFor.get(w.userId) ?? w.userId}</span>
+                      {banned ? (
+                        <span className="rounded-full border border-destructive/30 bg-destructive/10 px-1.5 py-px text-[10px] font-medium text-destructive">
+                          suspended
+                        </span>
+                      ) : null}
+                    </div>
+                    <dl className="mt-3 grid grid-cols-2 gap-x-4 gap-y-1.5 text-sm">
+                      <div className="flex justify-between gap-2">
+                        <dt className="text-muted-foreground">Balance</dt>
+                        <dd className="tabular-nums text-destructive">{usd(w.balanceUsd)}</dd>
+                      </div>
+                      <div className="flex justify-between gap-2">
+                        <dt className="text-muted-foreground">Chargebacks</dt>
+                        <dd className="tabular-nums">{w.chargebackCount}</dd>
+                      </div>
+                      <div className="flex justify-between gap-2">
+                        <dt className="text-muted-foreground">Refunds</dt>
+                        <dd className="tabular-nums">{w.refundCount}</dd>
+                      </div>
+                      <div className="flex justify-between gap-2">
+                        <dt className="text-muted-foreground">Last clawback</dt>
+                        <dd className="text-muted-foreground">{fmtDate(w.lastClawbackAt)}</dd>
+                      </div>
+                    </dl>
+                    {!isSelf && (
+                      <Button
+                        variant={banned ? "outline" : "default"}
+                        size="sm"
+                        className="mt-3 w-full"
+                        disabled={busy === `ban:${w.userId}`}
+                        onClick={() => void toggleBan(w.userId)}
+                      >
+                        {busy === `ban:${w.userId}` ? "…" : banned ? "Unsuspend" : "Suspend"}
+                      </Button>
+                    )}
+                  </li>
+                );
+              })}
+            </ul>
+
+            <div className="mb-6 hidden overflow-x-auto rounded-lg border lg:block">
               <table className="w-full min-w-[640px] text-sm">
                 <thead className="bg-muted/40 text-left text-xs uppercase tracking-wide text-muted-foreground">
                   <tr>
@@ -261,6 +310,7 @@ export function RiskReview({ users, currentAdminId }: { users: UserOption[]; cur
                 </tbody>
               </table>
             </div>
+            </>
           )}
 
           {/* Clawback review queue */}
@@ -277,7 +327,48 @@ export function RiskReview({ users, currentAdminId }: { users: UserOption[]; cur
               return <p className="text-sm text-muted-foreground">Nothing to review.</p>;
             }
             return (
-              <div className="overflow-x-auto rounded-lg border">
+              <>
+              <ul className="space-y-2 lg:hidden">
+                {rows.map((c) => {
+                  const reviewed = isReviewed(c);
+                  const chargeId =
+                    (c.meta?.chargeId as string | undefined) ?? (c.meta?.disputeId as string | undefined) ?? "—";
+                  return (
+                    <li key={c.id} className={`rounded-lg border p-4 ${reviewed ? "opacity-50" : ""}`}>
+                      <div className="flex items-center justify-between gap-2">
+                        <span
+                          className={`rounded px-1.5 py-0.5 text-xs ${
+                            c.kind === "chargeback"
+                              ? "bg-destructive/10 text-destructive"
+                              : "bg-muted text-muted-foreground"
+                          }`}
+                        >
+                          {c.kind}
+                        </span>
+                        <span className="tabular-nums text-destructive">{usd(c.amountUsd)}</span>
+                      </div>
+                      <div className="mt-2 break-all text-sm">{emailFor.get(c.userId) ?? c.userId}</div>
+                      <div className="text-xs text-muted-foreground">{fmtDate(c.createdAt)}</div>
+                      <div className="break-all font-mono text-xs text-muted-foreground">{chargeId}</div>
+                      {reviewed ? (
+                        <div className="mt-3 text-xs text-emerald-500">reviewed ✓</div>
+                      ) : (
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          className="mt-3 w-full"
+                          disabled={busy === `rev:${c.id}` || !c.refId}
+                          onClick={() => void markReviewed(c)}
+                        >
+                          {busy === `rev:${c.id}` ? "…" : "Mark reviewed"}
+                        </Button>
+                      )}
+                    </li>
+                  );
+                })}
+              </ul>
+
+              <div className="hidden overflow-x-auto rounded-lg border lg:block">
                 <table className="w-full min-w-[720px] text-sm">
                   <thead className="bg-muted/40 text-left text-xs uppercase tracking-wide text-muted-foreground">
                     <tr>
@@ -331,6 +422,7 @@ export function RiskReview({ users, currentAdminId }: { users: UserOption[]; cur
                   </tbody>
                 </table>
               </div>
+              </>
             );
           })()}
         </>
