@@ -117,7 +117,10 @@ export function ChatActions({
 
   // Icon-only layout: two compact buttons, always present.
   if (layout === "icons") {
-    const sizeCls = compact ? "h-8 w-8" : "h-9 w-9";
+    // Grow to a 40px touch target on coarse pointers; mouse keeps the compact size.
+    const sizeCls = compact
+      ? "h-8 w-8 [@media(pointer:coarse)]:h-10 [@media(pointer:coarse)]:w-10"
+      : "h-9 w-9 [@media(pointer:coarse)]:h-10 [@media(pointer:coarse)]:w-10";
     return (
       <div className={cn("relative flex items-center gap-0.5", className)} onClick={stop}>
         <Button
