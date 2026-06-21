@@ -16,6 +16,9 @@ export const viewport: Viewport = {
   width: "device-width",
   initialScale: 1,
   viewportFit: "cover",
+  // Resize the layout (not just scroll it) when the soft keyboard opens, so the
+  // h-dvh chat layout keeps the composer pinned above it. Inert on desktop.
+  interactiveWidget: "resizes-content",
 };
 
 export default async function RootLayout({ children }: { children: React.ReactNode }) {
