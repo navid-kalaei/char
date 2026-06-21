@@ -112,17 +112,32 @@ export function DiscoverBrowser({
   const [activeTag, setActiveTag] = React.useState<string | null>(initialTag);
   const [sort, setSort] = React.useState<SortKey>(defaultSort);
 
-  // NSFW gate. Only relevant when the catalog actually contains NSFW cards.
+  // NSFW gate. `hasNsfw` is the server's permission signal: the page strips every
+  // NSFW card from the payload for viewers who aren't allowed them (logged-in
+  // non-adults — see page.tsx hideNsfw), so an empty NSFW set means "not allowed
+  // OR none exist". `showNsfw` is a separate client *preference* (the toggle,
+  // persisted in localStorage). They must never drift: the preference is only
+  // honored within what the server permitted, so the effective unlock is the AND
+  // of the two. This prevents a stale localStorage flag (set on this browser by an
+  // adult/logged-out session) from surfacing After Dark affordances to a viewer
+  // the server already excluded.
   const hasNsfw = React.useMemo(() => items.some((i) => i.nsfw), [items]);
   const [showNsfw, setShowNsfw] = React.useState(false);
   const [ageOpen, setAgeOpen] = React.useState(false);
+  const nsfwUnlocked = showNsfw && hasNsfw;
 
-  // Hydrate the toggle from localStorage after mount (SSR renders it off).
+  // Hydrate the toggle from localStorage after mount (SSR renders it off). Only
+  // when the server actually sent NSFW content — otherwise a leftover flag would
+  // light up dead After Dark UI (chip/shelf) for a viewer with nothing to show.
   React.useEffect(() => {
-    if (typeof window !== "undefined" && window.localStorage.getItem(SHOW_NSFW_KEY) === "1") {
+    if (
+      hasNsfw &&
+      typeof window !== "undefined" &&
+      window.localStorage.getItem(SHOW_NSFW_KEY) === "1"
+    ) {
       setShowNsfw(true);
     }
-  }, []);
+  }, [hasNsfw]);
 
   const setShowNsfwPersisted = React.useCallback((next: boolean) => {
     setShowNsfw(next);
@@ -213,8 +228,8 @@ export function DiscoverBrowser({
   // Closing the gate while filtered on nsfw would strand the user on an empty
   // result (the nsfw cards just vanished) — clear the filter back to browse.
   React.useEffect(() => {
-    if (!showNsfw && activeTag?.toLowerCase() === NSFW_TAG) clear();
-  }, [showNsfw, activeTag, clear]);
+    if (!nsfwUnlocked && activeTag?.toLowerCase() === NSFW_TAG) clear();
+  }, [nsfwUnlocked, activeTag, clear]);
 
   // Browser Back/Forward (and the entry popped by a clear): re-derive the filter
   // from the URL. This is the only path that changes state WITHOUT writing
@@ -265,8 +280,8 @@ export function DiscoverBrowser({
   // The NSFW gate is the base layer: until it's passed, NSFW cards are absent
   // from the feed, search results, and "Surprise me" alike.
   const visible = React.useMemo(
-    () => (showNsfw ? sorted : sorted.filter((it) => !it.nsfw)),
-    [sorted, showNsfw]
+    () => (nsfwUnlocked ? sorted : sorted.filter((it) => !it.nsfw)),
+    [sorted, nsfwUnlocked]
   );
 
   // The "After dark" shelf — the explicit NSFW section that appears the moment
@@ -281,10 +296,10 @@ export function DiscoverBrowser({
   // search doorway — ahead of the server's SFW popular tags.
   const displaySuggestions = React.useMemo(
     () =>
-      showNsfw
+      nsfwUnlocked
         ? [NSFW_TAG, ...suggestions.filter((s) => s.toLowerCase() !== NSFW_TAG)]
         : suggestions,
-    [showNsfw, suggestions]
+    [nsfwUnlocked, suggestions]
   );
 
   const results = React.useMemo(() => {
@@ -455,7 +470,7 @@ export function DiscoverBrowser({
               ) : null}
               {/* Gate open → lead with the explicit NSFW shelf so the unlock is
                   unmistakable and one tap from the full rabbit hole. */}
-              {showNsfw && nsfwShelf.length ? (
+              {nsfwUnlocked && nsfwShelf.length ? (
                 <DiscoverRow
                   icon={<Moon className="h-4 w-4 fill-current text-[hsl(var(--ad-to))]" />}
                   title="After Dark"
