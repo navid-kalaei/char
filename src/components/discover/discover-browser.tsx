@@ -11,6 +11,7 @@ import { Select } from "@/components/ui/select";
 import { DiscoverCard, type DiscoverCardData } from "./discover-card";
 import { DiscoverRow } from "./discover-row";
 import { DiscoverFilterContext } from "./discover-filter-context";
+import { AgeGateModal } from "./age-gate-modal";
 
 // One catalog entry: the pre-resolved card plus the metadata the client needs
 // to search, filter, and sort without round-tripping to the server.
@@ -54,6 +55,10 @@ interface Props {
   defaultSort?: SortKey;
   /** Hero + themed rows, rendered only in the unfiltered browse view. */
   children: React.ReactNode;
+  /** Logged-out visitor who hasn't answered the age check yet — show the
+   *  first-visit modal. The server has already withheld NSFW cards from this
+   *  payload, so the catalog is SFW until they confirm 18+ (which refreshes). */
+  needsAgeConfirm?: boolean;
 }
 
 // The full catalog ("All characters") is the Discover feed, so it gets the
@@ -76,6 +81,18 @@ const FEED_COUNT_KEY = "loob:discover-feed-count";
 // serves logged-out visitors, and the age confirmation is a soft client gate.
 const SHOW_NSFW_KEY = "loob:show-nsfw";
 const AGE_KEY = "loob:age-confirmed-18";
+// The age-gate answer, mirrored into a cookie the SSR layer reads to decide
+// whether NSFW cards are sent at all (see page.tsx hideNsfw). Cookie (not just
+// localStorage) so the server can act on it before rendering.
+const AGE_COOKIE = "loob_age";
+const AGE_COOKIE_MAX_AGE = 60 * 60 * 24 * 365; // 1 year
+function setAgeCookie(value: "adult" | "minor") {
+  try {
+    document.cookie = `${AGE_COOKIE}=${value}; path=/; max-age=${AGE_COOKIE_MAX_AGE}; samesite=lax`;
+  } catch {
+    /* cookies disabled — the modal will simply ask again next visit */
+  }
+}
 // The reserved NSFW tag (mirrors NSFW_TAG in characters.ts). When the gate is
 // open, this becomes the lead search doorway + the "After dark" shelf.
 const NSFW_TAG = "nsfw";
@@ -106,6 +123,7 @@ export function DiscoverBrowser({
   personalSections = null,
   defaultSort = "recent",
   children,
+  needsAgeConfirm = false,
 }: Props) {
   const router = useRouter();
   const [query, setQuery] = React.useState(initialQuery);
@@ -170,6 +188,37 @@ export function DiscoverBrowser({
     setShowNsfwPersisted(true);
     setAgeOpen(false);
   }, [setShowNsfwPersisted]);
+
+  // First-visit age check (logged-out only). Mounted client-side so it animates
+  // in and never causes an SSR/CSR mismatch. Closing without answering leaves the
+  // catalog SFW and re-asks next visit — we never record a non-answer as adult.
+  const [ageGateOpen, setAgeGateOpen] = React.useState(false);
+  React.useEffect(() => {
+    if (needsAgeConfirm) setAgeGateOpen(true);
+  }, [needsAgeConfirm]);
+
+  const onAgeAdult = React.useCallback(() => {
+    setAgeCookie("adult");
+    // Mirror into the client gate so the After Dark toggle starts unlocked and
+    // never re-prompts, then refresh so the server re-renders WITH the NSFW cards
+    // it withheld while we were unconfirmed.
+    try {
+      window.localStorage.setItem(AGE_KEY, "1");
+    } catch {
+      /* ignore */
+    }
+    setShowNsfwPersisted(true);
+    setAgeGateOpen(false);
+    router.refresh();
+  }, [router, setShowNsfwPersisted]);
+
+  const onAgeMinor = React.useCallback(() => {
+    setAgeCookie("minor");
+    setAgeGateOpen(false);
+    // Nothing to reveal — the payload is already SFW-only.
+  }, []);
+
+  const onAgeDismiss = React.useCallback(() => setAgeGateOpen(false), []);
 
   // Refs mirror the live filter so the history-aware handlers read current
   // values (never a stale closure) and can decide push-vs-replace correctly.
@@ -498,6 +547,13 @@ export function DiscoverBrowser({
         cancelLabel="Maybe later"
         onCancel={() => setAgeOpen(false)}
         onConfirm={confirmAge}
+      />
+
+      <AgeGateModal
+        open={ageGateOpen}
+        onAdult={onAgeAdult}
+        onMinor={onAgeMinor}
+        onDismiss={onAgeDismiss}
       />
     </DiscoverFilterContext.Provider>
   );

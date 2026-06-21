@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { cookies } from "next/headers";
 import { MessagesSquare } from "lucide-react";
 import { getSession } from "@/lib/auth/current-user";
 import { isAdultBirthdate } from "@/lib/auth/demographics";
@@ -316,13 +317,22 @@ export default async function Home({
   const tagRows = buildTagRows(sfwByName);
   const popularTags = buildPopularTags(sfwByName);
 
-  // NSFW age gate for Discover: a signed-in user whose stored birthdate isn't
-  // adult never gets the "After Dark" shelf. We drop NSFW cards from the feed
-  // entirely (not just hide the toggle), so hasNsfw goes false in the browser
-  // and the toggle never renders. Logged-out visitors keep the existing one-time
-  // self-confirm gate (we have no age for them; chatting still requires login,
-  // where the chat room/API enforce the real block).
-  const hideNsfw = !!user && !isAdultBirthdate((user as { birthdate?: string | null }).birthdate);
+  // NSFW age gate for Discover. We never just hide the toggle — NSFW cards are
+  // dropped from the payload entirely, so hasNsfw goes false in the browser and
+  // no After Dark affordance can render.
+  //   - Signed in: gated on the stored birthdate (the authoritative age).
+  //   - Logged out: gated on the `loob_age` cookie the first-visit age modal
+  //     sets (we have no birthdate for them). Absent or "minor" → SFW only;
+  //     "adult" → mature content is sent. Self-attested, but a "no" actually
+  //     withholds the data rather than hiding it client-side. Chatting always
+  //     requires login + adult birthdate (chat room/API enforce the real block).
+  const ageCookie = cookies().get("loob_age")?.value;
+  const ageConfirmedAdult = ageCookie === "adult";
+  const hideNsfw = user
+    ? !isAdultBirthdate((user as { birthdate?: string | null }).birthdate)
+    : !ageConfirmedAdult;
+  // Show the first-visit modal only to logged-out visitors who haven't answered.
+  const needsAgeConfirm = !user && ageCookie == null;
   const browserSource = hideNsfw ? byName.filter((i) => !isNsfw(i.character)) : byName;
 
   // Gender-segment membership → synthetic search keywords. A character ranked
@@ -524,6 +534,7 @@ export default async function Home({
             initialQuery={initialQuery}
             personalSections={personalSections}
             defaultSort={userId ? "recent" : "popular"}
+            needsAgeConfirm={needsAgeConfirm}
           >
             {hero ? <DiscoverHero {...hero} /> : null}
 
