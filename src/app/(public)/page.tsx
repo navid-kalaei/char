@@ -4,7 +4,7 @@ import { MessagesSquare } from "lucide-react";
 import { getSession } from "@/lib/auth/current-user";
 import { isAdultBirthdate } from "@/lib/auth/demographics";
 import { readArchivedIds } from "@/lib/character-archive";
-import { listCharacters, type Character } from "@/lib/characters";
+import { listCharacters, NO_DESCRIPTION, type Character } from "@/lib/characters";
 import { listPublicCharacters } from "@/lib/public-library";
 import {
   DISCOVER_SEGMENTS,
@@ -292,9 +292,13 @@ export default async function Home({
     ? {
         id: heroItem.character.id,
         name: heroItem.character.name,
+        // The hero is cinematic — a "No description provided." placeholder reads
+        // as broken, so suppress it (the name + traits carry the spotlight).
         hook:
           heroItem.card.blurb ||
-          applyTemplating(heroItem.character.shortDescription, heroItem.character.name, userName),
+          (heroItem.character.shortDescription === NO_DESCRIPTION
+            ? ""
+            : applyTemplating(heroItem.character.shortDescription, heroItem.character.name, userName)),
         traits: heroItem.character.summary.traits,
         avatarPath: heroItem.character.avatarPath,
         saved: heroItem.card.saved,

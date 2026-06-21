@@ -221,6 +221,11 @@ function idFromAvatar(avatar: string): string {
   return avatar.replace(/\.png$/i, "");
 }
 
+/** shortDescription fallback when a character carries no usable description.
+ * Exported so surfaces that shouldn't show a placeholder (e.g. the Discover
+ * hero) can detect and suppress it. */
+export const NO_DESCRIPTION = "No description provided.";
+
 function toCharacter(entry: StCharacterEntry, archived = false): Character {
   const d = entry.data ?? {};
   const description = d.description ?? entry.description ?? "";
@@ -232,7 +237,7 @@ function toCharacter(entry: StCharacterEntry, archived = false): Character {
     summary.blurb ||
     (summary.traits.length ? sentenceFromTraits(summary.traits) : "") ||
     shorten(cleanProse(description)) ||
-    "No description provided.";
+    NO_DESCRIPTION;
   return {
     id,
     avatarFile: entry.avatar,

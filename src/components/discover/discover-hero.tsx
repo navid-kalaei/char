@@ -95,11 +95,14 @@ export function DiscoverHero({
               ))}
             </div>
           ) : null}
-          <div className="mt-1 flex flex-wrap items-center gap-3">
-            <Link href={href}>
+          {/* Mobile: both CTAs go full-width and stack (equal width, big tap
+              targets) instead of two ragged different-width buttons. sm+:
+              back to an inline row (desktop unchanged). */}
+          <div className="mt-1 flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center">
+            <Link href={href} className="w-full sm:w-auto">
               <Button
                 size="lg"
-                className="group/cta gap-2 shadow-lg shadow-primary/30 transition-shadow hover:shadow-xl hover:shadow-primary/40"
+                className="group/cta w-full gap-2 shadow-lg shadow-primary/30 transition-shadow hover:shadow-xl hover:shadow-primary/40 sm:w-auto"
               >
                 {cta}
                 <ArrowRight className="h-4 w-4 transition-transform group-hover/cta:translate-x-0.5" />
@@ -109,11 +112,11 @@ export function DiscoverHero({
               <CharacterPeekButton
                 peek={peek}
                 label="Full profile"
-                className="border-white/15 bg-white/5 backdrop-blur hover:bg-white/15"
+                className="w-full border-white/15 bg-white/5 backdrop-blur hover:bg-white/15 sm:w-auto"
               />
             ) : null}
             {saved ? (
-              <span className="inline-flex items-center gap-1 text-xs font-medium text-muted-foreground">
+              <span className="inline-flex w-full items-center justify-center gap-1 text-xs font-medium text-muted-foreground sm:w-auto sm:justify-start">
                 <Check className="h-3.5 w-3.5 text-primary" />
                 Already in your library
               </span>

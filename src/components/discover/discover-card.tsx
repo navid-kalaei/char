@@ -159,7 +159,10 @@ export function DiscoverCard({
             "mt-1.5 inline-flex w-fit items-center gap-1 rounded-full bg-primary px-2.5 py-1",
             "text-xs font-semibold text-primary-foreground shadow-lg shadow-primary/40",
             "translate-y-1 opacity-0 transition-all duration-300 ease-out",
-            "group-hover:translate-y-0 group-hover:opacity-100 group-focus-within:translate-y-0 group-focus-within:opacity-100"
+            "group-hover:translate-y-0 group-hover:opacity-100 group-focus-within:translate-y-0 group-focus-within:opacity-100",
+            // Touch devices have no hover — show the CTA at rest so the
+            // affordance isn't invisible on phones.
+            "[@media(pointer:coarse)]:translate-y-0 [@media(pointer:coarse)]:opacity-100"
           )}
         >
           {saved ? "Continue" : "Start chatting"}

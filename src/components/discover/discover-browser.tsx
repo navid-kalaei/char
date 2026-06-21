@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
+import { useCoarsePointer } from "@/lib/hooks/use-coarse-pointer";
 import { DiscoverCard, type DiscoverCardData } from "./discover-card";
 import { DiscoverRow } from "./discover-row";
 import { DiscoverFilterContext } from "./discover-filter-context";
@@ -126,6 +127,7 @@ export function DiscoverBrowser({
   needsAgeConfirm = false,
 }: Props) {
   const router = useRouter();
+  const coarse = useCoarsePointer();
   const [query, setQuery] = React.useState(initialQuery);
   const [activeTag, setActiveTag] = React.useState<string | null>(initialTag);
   const [sort, setSort] = React.useState<SortKey>(defaultSort);
@@ -382,13 +384,20 @@ export function DiscoverBrowser({
         {/* Sticky search + sort bar. Bleeds to the container edges (1rem
             gutters below lg, 2rem at lg) and sits just under the h-14 nav. */}
         <div className="sticky top-14 z-30 -mx-4 border-b border-border/60 bg-background/85 px-4 py-3 backdrop-blur supports-[backdrop-filter]:bg-background/65 lg:-mx-8 lg:px-8">
-          <div className="flex flex-wrap items-center gap-3">
-            <div className="relative min-w-0 flex-1 sm:min-w-[240px]">
+          {/* Mobile: search gets its own full-width row, controls below — so
+              the input isn't crushed to "Sear" next to the sort + buttons.
+              sm+: everything back on one wrapping row (desktop unchanged). */}
+          <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center">
+            <div className="relative w-full min-w-0 sm:w-auto sm:flex-1 sm:min-w-[240px]">
               <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
               <Input
                 value={query}
                 onChange={(e) => commit(activeTag, e.target.value)}
-                placeholder={`Search ${items.length} characters — try “detective”, “space”, “cozy”…`}
+                placeholder={
+                  coarse
+                    ? "Search characters…"
+                    : `Search ${items.length} characters — try “detective”, “space”, “cozy”…`
+                }
                 aria-label="Search characters"
                 className="pl-9 pr-9"
               />
@@ -403,11 +412,14 @@ export function DiscoverBrowser({
                 </button>
               ) : null}
             </div>
+            {/* Controls share the second mobile row; sort grows to fill the
+                space the icon buttons leave. */}
+            <div className="flex items-center gap-3">
             <Select
               value={sort}
               onChange={(e) => setSort(e.target.value as SortKey)}
               aria-label="Sort characters"
-              className="h-10 w-auto min-w-0 sm:min-w-[150px]"
+              className="h-10 min-w-0 flex-1 sm:w-auto sm:flex-none sm:min-w-[150px]"
             >
               {SORTS.map((s) => (
                 <option key={s.key} value={s.key}>
@@ -448,6 +460,7 @@ export function DiscoverBrowser({
                 <span className="hidden sm:inline">After Dark</span>
               </Button>
             ) : null}
+            </div>
           </div>
 
           {displaySuggestions.length ? (
