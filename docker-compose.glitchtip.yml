@@ -1,0 +1,107 @@
+# Optional self-hosted error monitoring (GlitchTip) for the loob stack.
+#
+# This is an OVERLAY on docker-compose.prod.yml — include it only when you want
+# monitoring. Keeping it separate means the normal deploy never has to set
+# GlitchTip vars (Compose interpolates every service in a file before it filters
+# by profile, so a `:?`-required var in the main file would break plain deploys).
+#
+# Bring it up alongside the app:
+#   docker compose --env-file .env.production \
+#     -f docker-compose.prod.yml -f docker-compose.glitchtip.yml up -d
+#
+# GlitchTip speaks the Sentry API, so @sentry/nextjs talks to it unchanged.
+# After first boot: proxy https://glitchtip.<your-domain> -> 127.0.0.1:8000 in
+# host nginx, open it, create an org + project, then put its DSN into
+# SENTRY_DSN (server, use the internal origin http://<key>@glitchtip-web:8080/<id>)
+# and NEXT_PUBLIC_SENTRY_DSN (browser, use the public https origin). The loob
+# service deliberately does NOT depend on GlitchTip — if monitoring is down,
+# error reporting just no-ops; the app keeps serving. See docs/DEPLOYMENT.md.
+name: loob
+
+services:
+  glitchtip-postgres:
+    image: postgres:16-alpine
+    container_name: loob-glitchtip-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: glitchtip
+      POSTGRES_PASSWORD: ${GLITCHTIP_POSTGRES_PASSWORD:?set GLITCHTIP_POSTGRES_PASSWORD in .env.production}
+      POSTGRES_DB: glitchtip
+    volumes:
+      - glitchtip-pgdata:/var/lib/postgresql/data
+    networks: [internal]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U glitchtip -d glitchtip"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  glitchtip-redis:
+    image: redis:7-alpine
+    container_name: loob-glitchtip-redis
+    restart: unless-stopped
+    networks: [internal]
+
+  glitchtip-web:
+    image: glitchtip/glitchtip:latest
+    container_name: loob-glitchtip-web
+    restart: unless-stopped
+    depends_on:
+      glitchtip-postgres:
+        condition: service_healthy
+      glitchtip-redis:
+        condition: service_started
+    environment: &glitchtip-env
+      DATABASE_URL: postgres://glitchtip:${GLITCHTIP_POSTGRES_PASSWORD:?}@glitchtip-postgres:5432/glitchtip
+      REDIS_URL: redis://glitchtip-redis:6379/0
+      SECRET_KEY: ${GLITCHTIP_SECRET_KEY:?set GLITCHTIP_SECRET_KEY in .env.production}
+      PORT: 8080
+      EMAIL_URL: ${GLITCHTIP_EMAIL_URL:-consolemail://}
+      # Public origin of the dashboard (host nginx proxies it to :8080). Used for
+      # invite links and as an allowed event-ingest host.
+      GLITCHTIP_DOMAIN: ${GLITCHTIP_DOMAIN:-https://glitchtip.loob.chat}
+      DEFAULT_FROM_EMAIL: ${GLITCHTIP_FROM_EMAIL:-glitchtip@loob.chat}
+      CELERY_WORKER_AUTOSCALE: "1,3"
+      # Open registration only long enough to create the first (admin) account,
+      # then set this back to "false" and re-up. Defaults closed.
+      ENABLE_OPEN_USER_REGISTRATION: ${GLITCHTIP_OPEN_REGISTRATION:-false}
+    volumes:
+      - glitchtip-uploads:/code/uploads
+    networks: [internal]
+    ports:
+      # Loopback ONLY — host nginx proxies https://glitchtip.<domain> here.
+      - "127.0.0.1:8000:8080"
+
+  glitchtip-worker:
+    image: glitchtip/glitchtip:latest
+    container_name: loob-glitchtip-worker
+    restart: unless-stopped
+    command: ./bin/run-celery-with-beat.sh
+    depends_on:
+      glitchtip-postgres:
+        condition: service_healthy
+      glitchtip-redis:
+        condition: service_started
+    environment: *glitchtip-env
+    volumes:
+      - glitchtip-uploads:/code/uploads
+    networks: [internal]
+
+  glitchtip-migrate:
+    image: glitchtip/glitchtip:latest
+    container_name: loob-glitchtip-migrate
+    command: ./manage.py migrate
+    depends_on:
+      glitchtip-postgres:
+        condition: service_healthy
+    environment: *glitchtip-env
+    networks: [internal]
+    restart: on-failure
+
+networks:
+  internal:
+    driver: bridge
+
+volumes:
+  glitchtip-pgdata:
+  glitchtip-uploads:

@@ -112,6 +112,32 @@ for (const k of ["CHAT_RATE_PER_MIN", "CHAT_RATE_PER_DAY"]) {
     E(`${k}=${env[k]} is not an integer (turns per window; <= 0 disables that window)`);
 }
 
+// ── Error monitoring (GlitchTip / Sentry; optional) ──────────────────────────
+// A Sentry DSN looks like  <scheme>://<key>@<host>/<project-id>.
+const DSN_RE = /^https?:\/\/[^@/\s]+@[^/\s]+\/\d+$/;
+if (set("SENTRY_DSN") && !DSN_RE.test(env.SENTRY_DSN))
+  W(`SENTRY_DSN doesn't look like a DSN (<scheme>://<key>@<host>/<id>) — error reporting may silently fail`);
+if (set("NEXT_PUBLIC_SENTRY_DSN") && !DSN_RE.test(env.NEXT_PUBLIC_SENTRY_DSN))
+  W(`NEXT_PUBLIC_SENTRY_DSN doesn't look like a DSN (<scheme>://<key>@<host>/<id>)`);
+if (set("NEXT_PUBLIC_SENTRY_DSN") && !set("SENTRY_DSN"))
+  W(`NEXT_PUBLIC_SENTRY_DSN set without SENTRY_DSN — browser errors are captured but SERVER errors are not (usually you want both)`);
+if (set("SENTRY_DSN")) OK(`server error reporting on (SENTRY_DSN set)`);
+else W(`error monitoring disabled (SENTRY_DSN blank) — server errors only go to container logs`);
+
+// GlitchTip overlay vars (only used when running docker-compose.glitchtip.yml).
+// Trigger on the SECRETS only — GLITCHTIP_DOMAIN ships with a harmless default.
+const gtVars = ["GLITCHTIP_POSTGRES_PASSWORD", "GLITCHTIP_SECRET_KEY"].map(set);
+if (gtVars.some(Boolean)) {
+  for (const k of ["GLITCHTIP_POSTGRES_PASSWORD", "GLITCHTIP_SECRET_KEY"])
+    if (!set(k)) E(`${k} is REQUIRED to run the GlitchTip overlay but is blank`);
+  // Spliced into DATABASE_URL like POSTGRES_PASSWORD — must be URL-safe.
+  if (set("GLITCHTIP_POSTGRES_PASSWORD") && /[/+=@:]/.test(env.GLITCHTIP_POSTGRES_PASSWORD))
+    E(`GLITCHTIP_POSTGRES_PASSWORD contains URL-unsafe chars (/ + = @ :) — it's spliced into a URL. Use: openssl rand -hex 24`);
+  if ((env.GLITCHTIP_OPEN_REGISTRATION ?? "").toLowerCase() === "true")
+    W(`GLITCHTIP_OPEN_REGISTRATION=true — open signup to your error dashboard. Set "false" once the admin account exists`);
+  if (set("GLITCHTIP_POSTGRES_PASSWORD") && set("GLITCHTIP_SECRET_KEY")) OK(`GlitchTip overlay configured`);
+}
+
 // ── Dev/test-only flags that must NEVER ship to production ────────────────────
 // Each weakens a safety property in prod, so fail the deploy outright (the
 // runtime also self-disables LOOB_FAKE_INFERENCE under NODE_ENV=production).

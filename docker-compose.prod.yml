@@ -73,6 +73,9 @@ services:
         NEXT_PUBLIC_SOCIAL_X_URL: ${NEXT_PUBLIC_SOCIAL_X_URL:-}
         NEXT_PUBLIC_SOCIAL_REDDIT_URL: ${NEXT_PUBLIC_SOCIAL_REDDIT_URL:-}
         NEXT_PUBLIC_SOCIAL_GITHUB_URL: ${NEXT_PUBLIC_SOCIAL_GITHUB_URL:-}
+        # Browser error reporting — client DSN, inlined at build time. Use the
+        # PUBLIC GlitchTip origin here (the browser must reach it); blank = off.
+        NEXT_PUBLIC_SENTRY_DSN: ${NEXT_PUBLIC_SENTRY_DSN:-}
     container_name: loob-app
     restart: unless-stopped
     depends_on:
@@ -120,6 +123,11 @@ services:
       # Base URL for Stripe Checkout return links. Falls back to BETTER_AUTH_URL
       # when blank, so usually leave unset in prod.
       APP_URL: ${APP_URL:-}
+      # Server-side error reporting DSN (RUNTIME). For the bundled GlitchTip
+      # (profile below) use the INTERNAL origin so reports stay on the private
+      # network: http://<key>@glitchtip-web:8080/<project-id>. Blank = off.
+      # The app NEVER depends on GlitchTip — if it's down, reporting just no-ops.
+      SENTRY_DSN: ${SENTRY_DSN:-}
     volumes:
       # Mount the whole data dir, not just data/users: instance-wide admin
       # settings live at data/admin-settings.json and must survive rebuilds.
