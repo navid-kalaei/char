@@ -1,5 +1,12 @@
+import { withSentryConfig } from "@sentry/nextjs";
+
 /** @type {import('next').NextConfig} */
 const nextConfig = {
+  // Enable the instrumentation hook (src/instrumentation.ts) — required on
+  // Next 14 to load the Sentry/GlitchTip server init at startup. Harmless when
+  // no DSN is configured (the init no-ops).
+  experimental: { instrumentationHook: true },
+
   // Emit a self-contained server (.next/standalone) so the Docker image can run
   // `node server.js` without the full node_modules tree. Keeps the image small.
   //
@@ -38,4 +45,18 @@ const nextConfig = {
   },
 };
 
-export default nextConfig;
+// Wrap with the Sentry build plugin. We deliberately keep it minimal for a
+// self-hosted GlitchTip backend: no source-map upload (GlitchTip doesn't ingest
+// them and it would require an auth token), and telemetry OFF so the build
+// never phones home to Sentry's cloud — matching the "data stays on our infra"
+// posture. `disableLogger` tree-shakes Sentry's logger out of the client bundle.
+export default withSentryConfig(nextConfig, {
+  silent: !process.env.CI,
+  telemetry: false,
+  sourcemaps: { disable: true },
+  webpack: {
+    // Strip Sentry's logger and all tracing/performance code from the bundle —
+    // we capture errors only (tracesSampleRate: 0), so none of it is used.
+    treeshake: { removeDebugLogging: true, removeTracing: true },
+  },
+});

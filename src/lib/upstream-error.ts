@@ -157,6 +157,15 @@ export function logUpstreamError(scope: string, status: number | string | null, 
   const body =
     typeof raw === "string" ? raw.slice(0, 500) : raw instanceof Error ? raw.message : raw;
   console.error(`[upstream:${scope}] status=${status ?? "n/a"}`, body);
+  // Mirror to the error backend on the server only. Lazy import keeps the
+  // Sentry SDK out of the client bundle (this module is also imported by a
+  // client component for its message helpers); fire-and-forget so logging
+  // never blocks or throws into the request path. No-op without a DSN.
+  if (typeof window === "undefined") {
+    void import("./report-error")
+      .then((m) => m.reportUpstream(scope, status, body))
+      .catch(() => {});
+  }
 }
 
 // Matches messages thrown by Node/system internals rather than written for
