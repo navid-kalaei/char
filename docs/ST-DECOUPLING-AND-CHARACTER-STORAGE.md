@@ -1,7 +1,7 @@
 # SillyTavern Decoupling & Character Storage Efficiency
 
-> **Status:** Analysis / proposal. No code changed yet.
-> **Date:** 2026-06-09
+> **Status:** Analysis / proposal. No decoupling code changed yet.
+> **Date:** 2026-06-09 (original analysis)
 > **Author:** Investigation with Claude Code (Opus 4.8)
 >
 > This document captures (1) how heavily loob depends on SillyTavern ("ST"),
@@ -10,6 +10,19 @@
 > ultimately motivates removing ST from the character path. It records both the
 > findings and the reasoning chain that led to the conclusion, so the decision
 > is auditable later.
+
+> **⚠️ Currency note — re-verified against `main` @ `bb3252475` on 2026-06-21.**
+> The character-storage analysis (§4) and the overall phasing are unchanged and
+> still correct. **But the inference architecture changed substantially *after*
+> the original 06-09 authoring**: the prepaid wallet + metered managed inference
+> (06-13) and the **Loob managed catalog with per-credential ST accounts and
+> multi-backend failover** (06-16), plus catalog hot-reload and ST health probes
+> (06-19), all landed later. Sections that describe inference as "BYOK → one ST
+> generate call" (originally §3, roadmap slice #5, secrets migration §5b) have
+> been updated below to reflect the **two** credential paths now in play. Counts
+> were re-measured: **19 distinct ST API endpoints across 22 files** (was "~17 /
+> ~14"). Claims are pinned to function/module names rather than line numbers,
+> which drift.
 
 ---
 
@@ -51,18 +64,27 @@ depends on a database. There is **no local inference in loob itself**.
 
 | Capability | ST endpoint(s) | Dependency |
 |---|---|---|
-| **LLM inference** (chat + summarize) | `/api/backends/chat-completions/generate` | Critical |
-| **API key / secrets storage** | `/api/secrets/{read,write,delete}` | Critical |
+| **BYOK LLM inference** (chat + summarize) | `/api/backends/chat-completions/generate` | Critical |
+| **Managed LLM inference** (Loob catalog; *added 06-16*) | `/api/backends/chat-completions/generate` as `loob-cred-*` accounts | Critical |
+| **API key / secrets storage** (user BYOK keys **+ loob's own managed keys**) | `/api/secrets/{read,write,delete}` | Critical |
 | **Character library + avatars** | `/api/characters/*`, `/characters/{id}.png` | Critical |
 | **Import by URL** (chub/janitor card links) | `/api/content/importURL` | Moderate |
 | **Vector embeddings** | `/api/vector/{insert,query,purge}` | Critical |
 | **Model listing** | `/api/backends/chat-completions/status` | Critical |
-| **Multi-user account provisioning** | `/api/users/{get,create,disable,enable,login}` | Moderate (redundant) |
+| **Catalog health probes** (*added 06-19*) | `/api/backends/chat-completions/generate` (1-token, per backend) | Moderate |
+| **Multi-user + per-credential account provisioning** | `/api/users/{get,create,disable,enable,login}` | Moderate (redundant for users; load-bearing for managed creds) |
 
 All ST calls funnel through one client module: `src/lib/st.ts` (sessions, CSRF,
 per-user login) plus `src/lib/auth/st-provision.ts` (per-user account
-provisioning with HMAC-derived passwords). ~17 distinct endpoints across ~14
-files.
+provisioning, HMAC-derived passwords) and `src/lib/billing/managed.ts`
+(per-credential `loob-cred-*` accounts for managed inference). **19 distinct ST
+API endpoints (+ `/csrf-token` + `/api/users/login`) across 22 files** (measured
+@ `bb3252475`; the original "~17 / ~14" predated the billing subsystem). The
+22 call-site files: `st.ts`, `auth/st-provision.ts`, `auth/account-cleanup.ts`,
+`characters.ts`, `connection.ts`, `summariser.ts`, `vector-memory.ts`,
+`import.ts`, `public-library.ts`, `card-moderation.ts`, `billing/managed.ts`,
+`billing/loob-health.ts`, `billing/fake-inference.ts`, and the
+`api/{chat,connection/*,admin/users,avatar}` routes.
 
 ### Capabilities loob already owns natively (no ST dependency)
 
@@ -92,21 +114,27 @@ already live loob-side.
 |---|---|---|---|---|---|
 | 1 | Session/CSRF | `/csrf-token` handshake per call | Delete — Better Auth owns sessions | ~1 day | None |
 | 2 | Multi-user isolation | Redundant per-user ST accounts | Remove — loob's `data/users/<id>/` + Better Auth is the real boundary | ~1 day | None |
-| 3 | API keys/secrets | `/api/secrets/*` encrypted store | Postgres rows or per-user `secrets.json` | 1–2 days | Minimal |
+| 3 | API keys/secrets (BYOK **+ managed**) | `/api/secrets/*` encrypted store | Postgres rows or per-user `secrets.json`; managed keys read from `loob-models.yaml` directly | 2–3 days | Minimal — but must cover **both** credential paths |
 | 4 | Characters | `/api/characters/*`, avatars in ST | loob-owned content-addressed store | 2–3 days | One-time migration |
 | 4b | Import-by-URL | `/api/content/importURL` (ST fetches + parses the remote card) | loob-side server fetch + PNG/JSON card parse | ~1 day | SSRF guard on user-supplied URL |
-| 5 | Chat inference | `/api/backends/chat-completions/generate` | Direct provider calls (ideally via AI SDK) | 3–4 days | Per-provider request shapes |
+| 5 | Chat inference (BYOK **+ managed catalog + failover + wallet**) | `/api/backends/chat-completions/generate` (BYOK as user; managed as `loob-cred-*`) | Direct provider calls (ideally via AI SDK); replicate failover chain + wallet reserve/settle natively | **5–7 days** (was 3–4; re-scoped — see §3) | Per-provider shapes; **preserve failover + wallet + health probes** |
 | 6 | Vector memory | `/api/vector/*` (ST hosts embeddings) | Local Xenova *or* embedding API + pgvector/sqlite-vec | 4–5 days | Vector store choice; reindex on model switch |
 
-**Total: ~12–18 days serial, much of it parallelizable.**
+**Total: ~15–22 days serial, much of it parallelizable.** (Up from the original
+"~12–18" — the inference slice grew once managed catalog inference landed.)
 
 ### Why it's not harder
 
-1. **Inference is the critical path and is mostly done.** loob already builds an
-   essentially OpenAI-compatible payload (`src/lib/connection.ts`) and already
-   handles multi-format SSE streaming (`extractDeltaText` tolerates
-   `delta.content` / `message.content` / `text`). ST is acting as a *provider
-   router*; you inline that routing.
+1. **Inference is the critical path and is mostly done — *for the payload/SSE
+   layer.*** loob already builds an essentially OpenAI-compatible payload
+   (`src/lib/connection.ts`) and already handles multi-format SSE streaming
+   (`extractDeltaText` tolerates `delta.content` / `message.content` / `text`).
+   ST is acting as a *provider router*; you inline that routing. **Caveat (post
+   06-16):** the *orchestration* around that payload is no longer trivial — the
+   managed catalog adds a multi-backend failover loop and a prepaid-wallet
+   reserve/settle wrapper (both already loob-owned in `api/chat/route.ts`, so
+   they carry over — but they must be preserved, not deleted, when the ST hop is
+   removed). See the new managed-inference subsection in §3.
 2. **Everything stateful except characters already lives loob-side.** Chats,
    settings, personas, lorebooks are loob JSON files today.
 3. **ST's security layer is redundant, not load-bearing.** loob's filesystem +
@@ -167,7 +195,56 @@ scale like a real vector store.
 
 ---
 
-## 3. Does the Vercel AI SDK help?
+## 3. Inference today: two credential paths, not one
+
+> **Added 2026-06-21.** The original doc described inference as a single BYOK
+> path. Since 06-13/06-16 there are **two** paths through the same ST `generate`
+> endpoint, and the managed one wraps that call in orchestration that must be
+> preserved when ST is removed. This subsection documents the current reality
+> before the (unchanged) AI-SDK analysis that follows.
+
+A chat turn is **managed** iff the user picked the `"loob"` provider *and* the
+chosen branded model resolves in the admin catalog; otherwise it's **BYOK**
+(`src/app/api/chat/route.ts`).
+
+**BYOK path (original).** User's own provider + model + key. The key lives in
+*their* ST account's secret store (`/api/secrets/write`). The turn calls
+`/api/backends/chat-completions/generate` **as that user** (`stForCurrentUser`);
+ST resolves the key and routes upstream. No wallet, no failover.
+
+**Managed path (`src/lib/billing/`, added 06-16).** The user spends a prepaid
+µUSD wallet against loob's *own* provider keys:
+
+- **Per-credential ST accounts.** Each named credential in `loob-models.yaml`
+  maps to a dedicated ST account `loob-cred-<name>` (`managed.ts` →
+  `stForCredential` / `provisionCredential`), and loob writes *its own* key into
+  that account's ST secret store. So **ST now holds two classes of secrets**:
+  per-user BYOK keys *and* loob's managed keys.
+- **Catalog resolution + multi-backend failover.** A branded model resolves to
+  an ordered list of backends (real provider + model + credential ref). The chat
+  route tries them in priority order, **failing over before any byte streams** on
+  infra/auth/rate-limit status (`408 / 429 / 401 / 403`); a non-failover status
+  fails fast to avoid burning paid attempts. Mid-stream failures can't fail over.
+- **Wallet reserve/settle.** A **pre-flight reserve gate** holds the ceiling
+  (prompt + max-completion at the branded price) against the wallet via
+  `reserveForTurn`; the stream finishes; `settleTurn` reconciles to actual tokens
+  and releases the unused hold. Summaries debit too (idempotent, not gated). This
+  is the over-spend defense — it must survive the migration intact.
+- **Catalog hot-reload + health probes (06-19).** `loob-models.yaml` reloads on
+  mtime change; `billing/loob-health.ts` probes each backend down the **real**
+  managed path (`stForCredential` + a 1-token `generate`) so a green check means
+  the actual route works. Both are extra ST coupling that didn't exist at 06-09.
+
+**Decoupling consequence.** Slice #5 is no longer "inline one provider router."
+It is: (a) move BYOK keys *and* managed keys off ST secrets — managed keys can be
+read straight from `loob-models.yaml` instead of round-tripping through a
+`loob-cred-*` ST account; (b) keep the failover loop and wallet reserve/settle
+(already loob-owned in `route.ts` — re-point their inner `generate` call at the
+provider directly / the AI SDK, don't rewrite the orchestration); (c) replace the
+ST-based health probe with a direct one. The good news: the orchestration is
+*already on loob's side of the wire* — only the innermost HTTP hop is ST's.
+
+## 3a. Does the Vercel AI SDK help?
 
 **For inference and embedding-generation: clear yes. For everything else: no.**
 
@@ -181,8 +258,11 @@ scale like a real vector store.
 
 **Net effect:** the AI SDK *is* essentially the `src/lib/inference.ts` router we'd
 otherwise hand-roll, and it's **lower-risk than the current hand-rolled SSE
-parsing** — a quality win, not just a cleanliness win. Inference decoupling drops
-from ~4 days to ~2; full decouple from ~12–18 days to ~10–14.
+parsing** — a quality win, not just a cleanliness win. It replaces the
+*payload/SSE/provider-routing* layer; it does **not** touch the failover loop or
+wallet reserve/settle (§3), which stay loob-owned regardless. With the AI SDK the
+inference slice drops from ~5–7 days to ~4–5 (the failover/wallet orchestration is
+the irreducible part); full decouple from ~15–22 days to ~13–18.
 
 ### Behaviour to preserve when swapping in the AI SDK
 
@@ -358,19 +438,26 @@ The roadmap above is a *strategy*. Each slice that holds state in ST needs a
 concrete extract→load→verify step before ST can be switched off. None of this is
 hard, but skipping it means data loss, so it is enumerated here.
 
-### Secrets (slice 3)
+### Secrets (slice 3) — two stores, not one
 
-ST's secret store is encrypted on its disk and only readable *through* ST. The
-migration must run **while ST is still up**:
+ST's secret store is encrypted on its disk and only readable *through* ST. There
+are now **two** classes of secret in ST (see §3); the migration must run **while
+ST is still up** and cover both:
 
-1. For each provisioned user, `stForCurrentUser(userId)` → `/api/secrets/read`
-   to pull the plaintext secret object (API keys, OpenRouter token, etc.).
-2. Re-persist into the new store (Postgres rows or per-user `secrets.json`),
-   re-encrypting at rest with loob's own key.
-3. Verify counts match (users-with-secrets before vs after), then cut the
-   `/api/connection/*` routes over to the new store.
+1. **BYOK keys (per user).** For each provisioned user, `stForCurrentUser(userId)`
+   → `/api/secrets/read` to pull the plaintext secret object (API keys,
+   OpenRouter token, etc.). Re-persist into the new store (Postgres rows or
+   per-user `secrets.json`), re-encrypting at rest with loob's own key.
+2. **Managed keys (`loob-cred-*`).** These are *not* lost if ST dies — the source
+   of truth is already `loob-models.yaml` on loob's disk, and `managed.ts` merely
+   *copies* them into `loob-cred-*` ST accounts at provision time. Migration here
+   is just "stop copying into ST; read from the YAML directly." No extract step;
+   delete `provisionCredential` / `stForCredential` once inference is re-pointed.
+3. Verify BYOK counts match (users-with-secrets before vs after), then cut the
+   `/api/connection/*` routes and the managed inference path over to the new store.
 
-There is **no bulk export endpoint** — it is one authenticated read per user.
+There is **no bulk export endpoint** for BYOK — it is one authenticated read per
+user. (Managed keys need no export — they never originated in ST.)
 
 ### Characters + avatars (slice 4)
 
@@ -402,18 +489,27 @@ Once characters/secrets/vectors no longer live in per-user ST accounts, the
 provisioning + cleanup hooks become dead weight and must be removed, not just
 bypassed:
 
-- `provisionStUserAfterSignup` in `src/lib/auth/auth.ts` (signup hook).
+- `provisionStUserAfterSignup` (defined in `src/lib/auth/st-provision.ts`, wired
+  as the signup hook in `src/lib/auth/auth.ts:222`).
 - `stAdmin().postJson("/api/users/disable", …)` in
-  `src/lib/auth/account-cleanup.ts`.
+  `src/lib/auth/account-cleanup.ts` (the per-user disable mirror).
 - Admin user routes in `src/app/api/admin/users/route.ts` that call `stAdmin()`.
+- **Managed-credential provisioning (added 06-16):** `provisionCredential` /
+  `stForCredential` in `src/lib/billing/managed.ts` (the `loob-cred-*` accounts)
+  and the ST health probe in `src/lib/billing/loob-health.ts`. Both go away once
+  managed inference reads keys from `loob-models.yaml` and calls providers
+  directly — they have no state to migrate (keys originate in the YAML).
 
 ### Final cutover
 
 1. Land slices behind the existing settings/flags where possible so inference can
    move independently of storage.
-2. When the last `st.fetch` / `stAdmin` / `stForCurrentUser` call site is gone
-   (grep for them — they all funnel through `src/lib/st.ts` and
-   `src/lib/auth/st-provision.ts`), delete those two modules.
+2. When the last `st.fetch` / `stAdmin` / `stForCurrentUser` / `stForCredential`
+   call site is gone (grep for them — they funnel through `src/lib/st.ts`,
+   `src/lib/auth/st-provision.ts`, and `src/lib/billing/managed.ts`), delete those
+   modules plus `src/lib/billing/loob-health.ts`'s ST probe. The grep recipe:
+   `grep -rlE "stForCurrentUser|stAdmin|st\.fetch|stForCredential" src` — should
+   return zero before deletion.
 3. Remove the `st` service from `docker-compose.prod.yml` (and `docker-compose.yml`)
    and the `ST_BASE_URL` / ST-related env.
 4. Verify with the prompt-parity tests (`docs/ST-PARITY-PLAN.md`) — the
@@ -452,10 +548,18 @@ bypassed:
 
 **ST integration core**
 - `src/lib/st.ts` — ST client (sessions, CSRF, per-user login)
-- `src/lib/auth/st-provision.ts` — per-user ST account provisioning
-- `src/lib/auth/auth.ts` — `provisionStUserAfterSignup` signup hook
+- `src/lib/auth/st-provision.ts` — per-user ST account provisioning (`provisionStUserAfterSignup`)
+- `src/lib/auth/auth.ts` — wires the signup hook (`auth.ts:222`)
 - `src/lib/auth/account-cleanup.ts` — disables the ST account on cleanup
 - `src/app/api/admin/users/route.ts` — admin user routes (`stAdmin`)
+
+**Managed inference / billing (added 06-13 → 06-19; post-dates original analysis)**
+- `src/lib/billing/managed.ts` — `loob-cred-*` per-credential ST accounts (`stForCredential`, `provisionCredential`)
+- `src/lib/billing/loob-catalog.ts` — branded model → backend list resolution (mtime hot-reload)
+- `src/lib/billing/loob-health.ts` — health probes down the real managed path (1-token `generate`)
+- `src/lib/billing/wallet.ts` — `reserveForTurn` / `settleTurn` / `debit` prepaid-wallet gate
+- `src/lib/billing/fake-inference.ts` — test seam (fakes only the provider HTTP response)
+- `src/lib/card-moderation.ts` — card moderation (ST-backed)
 
 **Feature implementations**
 - `src/lib/prompt-composer.ts` — prompt assembly (native)
