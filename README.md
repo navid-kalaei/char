@@ -36,6 +36,12 @@ provider key (BYOK) or loob's metered managed inference (prepaid wallet).
 5. **Don't `next build` against a running `next dev`** (shared `.next`). Verify with
    `npx tsc --noEmit` + `npm run lint` instead.
 6. **Secrets live in `.env.local` / `.env.production` (gitignored).** Never commit them.
+7. **The standard deploy is ONE compose file: `-f docker-compose.prod.yml`.** Error
+   monitoring (GlitchTip) is a separate **opt-in overlay** — `docker-compose.glitchtip.yml`.
+   Only touch it if you were explicitly asked to enable monitoring; then append
+   `-f docker-compose.glitchtip.yml` to **every** `docker compose` command (deploy, updates,
+   `ps`, `logs`). If monitoring wasn't requested, ignore that file completely — it is **not**
+   part of a normal deploy and nothing breaks without it.
 
 ---
 
@@ -105,6 +111,10 @@ docker compose --env-file .env.production -f docker-compose.prod.yml up -d --bui
 # then: one-time auth migrate, point nginx at 127.0.0.1:3000, set ST admin pw, first signup = admin
 ```
 
+The command above is the **complete** standard deploy — one compose file, no monitoring.
+Error monitoring is optional and self-contained in `docs/DEPLOYMENT.md` §9 (golden rule 7);
+don't add it unless asked.
+
 **If metered billing is on**, also: set a **hard monthly spend cap on the OpenRouter key**
 (the wallet caps each user, not loob's total bill), use **live** Stripe keys + enable
 **Stripe Radar**, and review chargebacks/negative balances in `/admin/billing` → **Risk**.
@@ -121,5 +131,6 @@ Full inline docs in the `.example` files. Required for any deploy: `POSTGRES_PAS
 | `OPENROUTER_MANAGED_KEY` + admin "Metered billing" toggle | Managed metered inference |
 | `CHAT_RATE_PER_MIN` / `CHAT_RATE_PER_DAY` | Per-user `/api/chat` rate limit (def 30 / 2000; admins exempt) |
 | `TURNSTILE_*`, `RESEND_API_KEY` / `EMAIL_FROM`, `DISCORD_*`, `NEXT_PUBLIC_POSTHOG_*` | Bot protection, email, Discord login/funnel, analytics |
+| `SENTRY_DSN` / `NEXT_PUBLIC_SENTRY_DSN`, `GLITCHTIP_*` | Optional self-hosted error monitoring (GlitchTip overlay). Blank = off. See `docs/DEPLOYMENT.md` §9 |
 
 See `docs/` for everything else.

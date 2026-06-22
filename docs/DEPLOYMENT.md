@@ -27,7 +27,13 @@ Persistent data lives in named Docker volumes: `loob-pgdata`, `loob-data`
 4. Point host nginx at `127.0.0.1:3000`
 5. Set the ST admin password (one-time)
 6. Register yourself first → you're the admin
-7. Optional: admin settings, public library, backups
+7. Optional: admin settings, public library, backups, error monitoring (§9)
+
+> **One compose file unless told otherwise.** Every command in this guide uses
+> `-f docker-compose.prod.yml` and nothing else. Error monitoring (§9) is the *only*
+> opt-in that adds a second file (`docker-compose.glitchtip.yml`). If you weren't asked
+> to set up monitoring, skip §9 entirely and never reference that file — the deploy is
+> complete without it.
 
 ---
 
@@ -96,6 +102,7 @@ webhook URLs use your real domain in place of `loob.chat`.
 | **Inference rate limit** | `CHAT_RATE_PER_MIN` (def 30), `CHAT_RATE_PER_DAY` (def 2000) (runtime) | runtime | None — per-user cap on `/api/chat`; admins exempt; window `0` disables. Defaults apply if blank. The only request-rate brake for BYOK users. |
 | **Secondary social links** | `NEXT_PUBLIC_SOCIAL_X_URL`, `…_REDDIT_URL`, `…_GITHUB_URL` (build) | build | None — just URLs. Shown in footer + Settings → Community; blank hides each. |
 | **Product analytics** | `NEXT_PUBLIC_POSTHOG_KEY`, `NEXT_PUBLIC_POSTHOG_HOST` (build) | build | [posthog.com](https://posthog.com) → Project API Key. Blank = analytics never load. |
+| **Error monitoring** (self-hosted GlitchTip) | `SENTRY_DSN` (runtime) **+** `NEXT_PUBLIC_SENTRY_DSN` (build, optional) | both | Bring up the GlitchTip overlay and copy a project DSN — see [§9 Error monitoring](#error-monitoring-glitchtip) below. Both blank = reporting off (errors go to container logs only). Server DSN alone = server errors only; add the public client DSN for browser errors too. |
 
 > LLM model defaults (`ST_MODEL`, `ST_COMPLETION_SOURCE`, temperature, context
 > budget, etc.) are **not** set here — they have code defaults and are managed in
@@ -121,6 +128,10 @@ container used in step 4.
 ```bash
 docker compose --env-file .env.production -f docker-compose.prod.yml up -d --build
 ```
+
+This **one command is the complete standard deploy** — it brings up all three containers
+(`loob-app`, `loob-st`, `loob-postgres`). Do **not** add `-f docker-compose.glitchtip.yml`
+here unless you were explicitly asked to set up error monitoring (that's §9, optional).
 
 Check status / logs:
 
@@ -309,6 +320,85 @@ character, send a chat message (requires connecting a provider key in settings).
   - **Reconcile** — the ledger (`wallet_ledger`) is the financial source of truth;
     the `usage_event` log is best-effort, so reconcile money from the ledger only.
 
+### Error monitoring (GlitchTip)
+
+> **Agent: skip this entire section unless you were explicitly asked to set up error
+> monitoring.** Nothing here is required for a working deploy. Everything below is the
+> *only* place the second compose file (`docker-compose.glitchtip.yml`) and the
+> `SENTRY_*` / `GLITCHTIP_*` vars are used.
+
+Optional, self-hosted, and **off by default**. GlitchTip is a Sentry-API-compatible
+error tracker, so the app's `@sentry/nextjs` SDK reports to it unchanged. Every error
+payload is scrubbed (`src/lib/sentry-scrub.ts`, reusing the same `redactSecrets`
+guard that keeps secrets out of client responses) and stays on **your** infra — nothing
+goes to a third-party cloud. The app **never depends** on GlitchTip: if it's down, error
+reporting silently no-ops and the app keeps serving.
+
+It ships as an opt-in overlay file (`docker-compose.glitchtip.yml`) so the normal deploy
+never has to set its vars.
+
+1. **Set the overlay secrets** in `.env.production` (generate with `openssl rand -hex 24`):
+
+   ```bash
+   GLITCHTIP_POSTGRES_PASSWORD=...      # URL-safe (no / + = @ :)
+   GLITCHTIP_SECRET_KEY=...
+   GLITCHTIP_DOMAIN=https://glitchtip.loob.chat   # the public dashboard origin
+   GLITCHTIP_OPEN_REGISTRATION=true               # TEMPORARY — for first signup only
+   ```
+
+2. **Bring up the overlay** alongside the app (both `-f` files):
+
+   ```bash
+   docker compose --env-file .env.production \
+     -f docker-compose.prod.yml -f docker-compose.glitchtip.yml up -d
+   ```
+
+   The `glitchtip-migrate` one-off creates the schema; `glitchtip-web` listens on
+   `127.0.0.1:8000`.
+
+3. **Proxy the dashboard** — add a host nginx server block for
+   `glitchtip.loob.chat` → `http://127.0.0.1:8000` (same TLS/proxy pattern as the
+   app in §5).
+
+4. **Create the admin account + project** — open `https://glitchtip.loob.chat`, sign
+   up (works because open registration is on), then **create an Organization → create a
+   Project** (platform: *Next.js*). Copy the **DSN** it shows you — it looks like
+   `https://<key>@glitchtip.loob.chat/<project-id>`.
+
+5. **Close registration** — set `GLITCHTIP_OPEN_REGISTRATION=false` and re-up the
+   overlay so your error dashboard isn't open to the world.
+
+6. **Wire the two DSNs** into `.env.production`. Same key + project id; only the host
+   differs:
+
+   ```bash
+   # server-side (runtime): rewrite the DSN to the INTERNAL origin so reports
+   # never leave the private docker network
+   SENTRY_DSN=http://<key>@glitchtip-web:8080/<project-id>
+   # browser (build-time, inlined): the PUBLIC origin the browser can reach.
+   # Leave blank to capture server errors only (no client SDK, smaller bundle).
+   NEXT_PUBLIC_SENTRY_DSN=https://<key>@glitchtip.loob.chat/<project-id>
+   ```
+
+   > **DSN gotcha:** use the DSN **exactly** as the dashboard shows it — its key is a
+   > 32-char hex string (e.g. `4116db96238642319b748a31f499607c`), **not** a dashed UUID.
+   > The SDK silently rejects a malformed/dashed DSN ("Invalid Dsn" → transport disabled)
+   > while `flush()` still returns `true`, so a bad DSN *looks* fine but sends nothing.
+   > When you rewrite the host for `SENTRY_DSN`, change only the host — keep the hex key
+   > and project id identical. `npm run check:env` validates the shape.
+
+   Run `npm run check:env` — it validates the DSN shape and warns if only the client
+   DSN is set. Then rebuild (the client DSN is baked at build time):
+
+   ```bash
+   docker compose --env-file .env.production \
+     -f docker-compose.prod.yml -f docker-compose.glitchtip.yml up -d --build
+   ```
+
+7. **Verify** — trigger any server error (e.g. run a Connection test with a bad API
+   key, which routes through `logUpstreamError`) and confirm an issue appears in the
+   GlitchTip project. `docker compose ... logs glitchtip-web` shows ingest activity.
+
 ## 10. Updates
 
 ```bash
@@ -320,6 +410,17 @@ Rebuilding is required after code changes. The `NEXT_PUBLIC_*` flags
 (e.g. email-verification UI, Turnstile site key, PostHog key) are baked at build
 time, so changing them needs a rebuild, not just a restart. If an update ships
 an auth-schema change, re-run the migrate one-off from section 4 (idempotent).
+
+> **If error monitoring (§9) is enabled**, this stack was brought up with *two* `-f`
+> files, so updates must use both too — otherwise Compose treats the GlitchTip
+> containers as orphans:
+> ```bash
+> docker compose --env-file .env.production \
+>   -f docker-compose.prod.yml -f docker-compose.glitchtip.yml up -d --build
+> ```
+> Never pass `--remove-orphans` with only `-f docker-compose.prod.yml` while GlitchTip is
+> running — it will delete the monitoring containers. If monitoring is **not** enabled,
+> use the single-file command above as-is.
 
 ## 11. Backups
 
