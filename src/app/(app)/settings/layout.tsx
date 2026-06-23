@@ -21,12 +21,7 @@ const SOCIAL_LINK_CLASS =
 export default function SettingsLayout({ children }: { children: React.ReactNode }) {
   return (
     <main className="container mx-auto max-w-3xl py-10">
-      <div className="mb-6 flex items-center justify-between">
-        <Link href="/library">
-          <Button variant="ghost" size="sm">
-            ← My characters
-          </Button>
-        </Link>
+      <div className="mb-6 flex items-center justify-end">
         <Link href="/connection">
           <Button variant="outline" size="sm">
             Connection & model →
@@ -50,7 +45,7 @@ export default function SettingsLayout({ children }: { children: React.ReactNode
             <SocialIconLink
               platform="discord"
               location="settings"
-              label="Join the loob Discord"
+              label="Join the char Discord"
               className={SOCIAL_LINK_CLASS}
             >
               <DiscordIcon className="h-4 w-4 text-[#5865F2]" />
@@ -59,7 +54,7 @@ export default function SettingsLayout({ children }: { children: React.ReactNode
             <SocialIconLink
               platform="x"
               location="settings"
-              label="loob on X"
+              label="char on X"
               className={SOCIAL_LINK_CLASS}
             >
               <XIcon className="h-4 w-4" />X
@@ -67,7 +62,7 @@ export default function SettingsLayout({ children }: { children: React.ReactNode
             <SocialIconLink
               platform="reddit"
               location="settings"
-              label="loob on Reddit"
+              label="char on Reddit"
               className={SOCIAL_LINK_CLASS}
             >
               <RedditIcon className="h-4 w-4" />
@@ -76,7 +71,7 @@ export default function SettingsLayout({ children }: { children: React.ReactNode
             <SocialIconLink
               platform="github"
               location="settings"
-              label="loob on GitHub"
+              label="char on GitHub"
               className={SOCIAL_LINK_CLASS}
             >
               <GithubIcon className="h-4 w-4" />

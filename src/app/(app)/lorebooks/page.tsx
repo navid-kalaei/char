@@ -13,14 +13,6 @@ export default async function LorebooksPage() {
 
   return (
     <main className="container mx-auto max-w-4xl py-10">
-      <div className="mb-6">
-        <Link href="/library">
-          <Button variant="ghost" size="sm">
-            ← My characters
-          </Button>
-        </Link>
-      </div>
-
       <header className="mb-8 flex flex-wrap items-end justify-between gap-4 border-b pb-6">
         <div className="space-y-1">
           <h1 className="text-3xl font-semibold tracking-tight">Lorebooks</h1>

@@ -71,13 +71,6 @@ export default async function ChatsPage() {
 
   return (
     <main className="container mx-auto max-w-3xl py-10">
-      <div className="mb-6">
-        <Link href="/library">
-          <Button variant="ghost" size="sm">
-            ← My characters
-          </Button>
-        </Link>
-      </div>
       <header className="mb-6 space-y-1 border-b pb-6">
         <h1 className="text-3xl font-semibold tracking-tight">Chat history</h1>
         <p className="text-sm text-muted-foreground">

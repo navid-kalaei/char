@@ -1,4 +1,3 @@
-import Link from "next/link";
 import { notFound } from "next/navigation";
 import { requireUserId } from "@/lib/auth/current-user";
 import { viewerIsAdult } from "@/lib/auth/nsfw-gate";
@@ -23,7 +22,7 @@ import { readEffectiveSettings } from "@/lib/settings";
 import { getProvider } from "@/lib/providers";
 import { applyTemplating } from "@/lib/templating";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
-import { Button } from "@/components/ui/button";
+import { ChatBackButton } from "./chat-back-button";
 import { ChatPanel } from "../chat/[id]/chat-panel";
 import { PersonaPicker } from "../chat/[id]/persona-picker";
 import { ChatHistoryRail } from "./chat-history-rail";
@@ -170,11 +169,7 @@ export async function ChatRoom({ characterId, requestedChatId }: ChatRoomProps) 
       <ChatMobileShell
         topRow={
           <>
-            <Link href="/library">
-              <Button variant="ghost" size="sm">
-                ← My characters
-              </Button>
-            </Link>
+            <ChatBackButton />
             <PersonaPicker personas={personas} activeId={activeId} />
           </>
         }
