@@ -1,16 +1,14 @@
-import { promises as fs } from "fs";
-import { userDataDir, userDataPath } from "./user-paths";
+import { readDoc, writeDoc } from "./db/doc-store";
 
 /**
- * Archiving is a char-side concept: SillyTavern has no notion of an archived
- * character. We keep a small per-user registry of archived character ids and
- * use it to hide them from the main library grid. The character's PNG on ST is
- * left completely untouched — archiving is instant, lossless, and reversible.
+ * Archiving is a char-side concept: a small per-user registry of archived
+ * character ids used to hide them from the main library grid. The character
+ * record itself is untouched — archiving is instant, lossless, and reversible.
  * The character still works if opened directly (see getCharacter); archive only
  * declutters the library. Permanent removal is a separate, explicit Delete.
  */
 
-const storePath = (userId: string) => userDataPath(userId, "archived-characters.json");
+const TABLE = "user_archived_characters";
 
 interface ArchiveStore {
   archivedIds: string[];
@@ -21,22 +19,12 @@ function isSafeId(id: string): boolean {
 }
 
 async function readStore(userId: string): Promise<ArchiveStore> {
-  try {
-    const raw = await fs.readFile(storePath(userId), "utf-8");
-    const parsed = JSON.parse(raw) as Partial<ArchiveStore>;
-    return { archivedIds: Array.isArray(parsed.archivedIds) ? parsed.archivedIds : [] };
-  } catch (err) {
-    if ((err as NodeJS.ErrnoException).code === "ENOENT") return { archivedIds: [] };
-    throw err;
-  }
+  const parsed = await readDoc<Partial<ArchiveStore>>(TABLE, userId);
+  return { archivedIds: Array.isArray(parsed?.archivedIds) ? parsed!.archivedIds : [] };
 }
 
 async function writeStore(userId: string, store: ArchiveStore): Promise<void> {
-  await fs.mkdir(userDataDir(userId), { recursive: true });
-  const target = storePath(userId);
-  const tmp = `${target}.tmp`;
-  await fs.writeFile(tmp, JSON.stringify(store, null, 2), "utf-8");
-  await fs.rename(tmp, target);
+  await writeDoc(TABLE, userId, store);
 }
 
 /** Set of archived character ids, for fast membership checks while listing. */

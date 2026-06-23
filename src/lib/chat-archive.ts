@@ -1,18 +1,13 @@
-import { promises as fs } from "fs";
-import { userDataDir, userDataPath } from "./user-paths";
+import { readDoc, writeDoc } from "./db/doc-store";
 
 /**
  * Archiving a chat is a char-side concept — it just hides a conversation from
- * the history list and the per-character rail without touching the chat file
- * on disk. Archiving is instant, lossless, and reversible; the conversation is
- * fully intact and can be restored at any time. Permanent removal is a
- * separate, explicit Delete (see deleteChat in chats.ts).
- *
- * Mirrors character-archive.ts so the two registries behave identically. The
- * registry is per-user (data/users/<userId>/archived-chats.json).
+ * the history list and the per-character rail without deleting it. Archiving is
+ * instant, lossless, and reversible. Permanent removal is a separate, explicit
+ * Delete (see deleteChat in chats.ts). Mirrors character-archive.ts.
  */
 
-const storePath = (userId: string) => userDataPath(userId, "archived-chats.json");
+const TABLE = "user_archived_chats";
 
 interface ArchiveStore {
   archivedIds: string[];
@@ -23,22 +18,12 @@ function isSafeId(id: string): boolean {
 }
 
 async function readStore(userId: string): Promise<ArchiveStore> {
-  try {
-    const raw = await fs.readFile(storePath(userId), "utf-8");
-    const parsed = JSON.parse(raw) as Partial<ArchiveStore>;
-    return { archivedIds: Array.isArray(parsed.archivedIds) ? parsed.archivedIds : [] };
-  } catch (err) {
-    if ((err as NodeJS.ErrnoException).code === "ENOENT") return { archivedIds: [] };
-    throw err;
-  }
+  const parsed = await readDoc<Partial<ArchiveStore>>(TABLE, userId);
+  return { archivedIds: Array.isArray(parsed?.archivedIds) ? parsed!.archivedIds : [] };
 }
 
 async function writeStore(userId: string, store: ArchiveStore): Promise<void> {
-  await fs.mkdir(userDataDir(userId), { recursive: true });
-  const target = storePath(userId);
-  const tmp = `${target}.tmp`;
-  await fs.writeFile(tmp, JSON.stringify(store, null, 2), "utf-8");
-  await fs.rename(tmp, target);
+  await writeDoc(TABLE, userId, store);
 }
 
 /** Set of archived chat ids, for fast membership checks while listing. */

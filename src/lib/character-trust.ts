@@ -1,5 +1,4 @@
-import { promises as fs } from "fs";
-import { userDataDir, userDataPath } from "./user-paths";
+import { readDoc, writeDoc } from "./db/doc-store";
 
 /**
  * Per-user registry of characters that were *imported* from an external source
@@ -21,7 +20,7 @@ import { userDataDir, userDataPath } from "./user-paths";
  * and thus treated as trusted; re-importing any card re-marks it.
  */
 
-const storePath = (userId: string) => userDataPath(userId, "imported-characters.json");
+const TABLE = "user_imported_characters";
 
 interface TrustStore {
   importedIds: string[];
@@ -32,22 +31,12 @@ function isSafeId(id: string): boolean {
 }
 
 async function readStore(userId: string): Promise<TrustStore> {
-  try {
-    const raw = await fs.readFile(storePath(userId), "utf-8");
-    const parsed = JSON.parse(raw) as Partial<TrustStore>;
-    return { importedIds: Array.isArray(parsed.importedIds) ? parsed.importedIds : [] };
-  } catch (err) {
-    if ((err as NodeJS.ErrnoException).code === "ENOENT") return { importedIds: [] };
-    throw err;
-  }
+  const parsed = await readDoc<Partial<TrustStore>>(TABLE, userId);
+  return { importedIds: Array.isArray(parsed?.importedIds) ? parsed!.importedIds : [] };
 }
 
 async function writeStore(userId: string, store: TrustStore): Promise<void> {
-  await fs.mkdir(userDataDir(userId), { recursive: true });
-  const target = storePath(userId);
-  const tmp = `${target}.tmp`;
-  await fs.writeFile(tmp, JSON.stringify(store, null, 2), "utf-8");
-  await fs.rename(tmp, target);
+  await writeDoc(TABLE, userId, store);
 }
 
 /** Record a character as imported (→ untrusted for prompt overrides). */

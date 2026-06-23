@@ -1,23 +1,14 @@
-import { promises as fs } from "fs";
-import { userDataDir, userDataPath } from "./user-paths";
+import { readDoc, writeDoc } from "./db/doc-store";
 
 /**
- * Deleting a chat is a SOFT delete. Unlike archiving (which merely hides a
- * conversation but keeps it one toggle away — see chat-archive.ts), a deleted
- * chat is permanently hidden from every char surface: the history list, the
- * per-character rail, the resume logic, and direct chat URLs. There is no
- * user-facing path back.
- *
- * Crucially, the chat *file on disk is never removed* — the data still exists
- * on the server. This makes deletion safe-by-construction (no destructive
- * unlink) and leaves room for out-of-band recovery, while honestly presenting
- * "Delete forever" to the user: from their point of view it is gone for good.
- *
- * The registry mirrors chat-archive.ts so the two behave identically on disk
- * (atomic temp-rename writes, ENOENT => empty).
+ * Deleting a chat is a SOFT delete: the chat row is kept, but its id is recorded
+ * here and hidden from every char surface (history list, per-character rail,
+ * resume logic, direct URLs). There is no user-facing path back — honest
+ * "Delete forever" from the user's view, while the data is retained server-side.
+ * Mirrors chat-archive.ts.
  */
 
-const storePath = (userId: string) => userDataPath(userId, "deleted-chats.json");
+const TABLE = "user_deleted_chats";
 
 interface TrashStore {
   deletedIds: string[];
@@ -28,22 +19,12 @@ function isSafeId(id: string): boolean {
 }
 
 async function readStore(userId: string): Promise<TrashStore> {
-  try {
-    const raw = await fs.readFile(storePath(userId), "utf-8");
-    const parsed = JSON.parse(raw) as Partial<TrashStore>;
-    return { deletedIds: Array.isArray(parsed.deletedIds) ? parsed.deletedIds : [] };
-  } catch (err) {
-    if ((err as NodeJS.ErrnoException).code === "ENOENT") return { deletedIds: [] };
-    throw err;
-  }
+  const parsed = await readDoc<Partial<TrashStore>>(TABLE, userId);
+  return { deletedIds: Array.isArray(parsed?.deletedIds) ? parsed!.deletedIds : [] };
 }
 
 async function writeStore(userId: string, store: TrashStore): Promise<void> {
-  await fs.mkdir(userDataDir(userId), { recursive: true });
-  const target = storePath(userId);
-  const tmp = `${target}.tmp`;
-  await fs.writeFile(tmp, JSON.stringify(store, null, 2), "utf-8");
-  await fs.rename(tmp, target);
+  await writeDoc(TABLE, userId, store);
 }
 
 /** Set of soft-deleted chat ids, for fast membership checks while listing. */

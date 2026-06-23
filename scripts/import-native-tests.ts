@@ -1,16 +1,12 @@
-// Pure-unit tests for Phase 4d — native card import + SSRF guard (docs §4a/§5c).
-// No ST, no network. Covers the SSRF guard (pure) and the native JSON import
-// path (sanitize → store record + pointer → resolves via getCharacter). The PNG
-// path shares the same store logic (only avatarHash differs).
+// Integration tests for native card import + SSRF guard. SSRF guard is pure;
+// the JSON import path is Postgres-backed (needs DATABASE_URL): sanitize → store
+// record + pointer → resolves via getCharacter.
 //
 //   npm run test:import-native
 
-import { rmSync } from "fs";
-import { importCardFile, importCardFromUrl } from "../src/lib/import.ts";
-import { getCharacter, listCharacters } from "../src/lib/characters.ts";
-import { isImported } from "../src/lib/character-trust.ts";
+import { ensureDatabaseUrl, wipeUsers } from "./test-support.ts";
 import { checkPublicUrl } from "../src/lib/ssrf.ts";
-import { userDataDir } from "../src/lib/user-paths.ts";
+ensureDatabaseUrl();
 
 let pass = 0;
 let fail = 0;
@@ -25,16 +21,17 @@ function check(name: string, cond: boolean, detail = "") {
 }
 
 const USER = "import-native-test";
-function cleanup() {
-  try {
-    rmSync(userDataDir(USER), { recursive: true, force: true });
-  } catch {
-    /* ignore */
-  }
-}
 
 async function main() {
-  cleanup();
+  if (!process.env.DATABASE_URL) {
+    console.log("  \x1b[33m⊘ SKIP\x1b[0m DATABASE_URL not set / .env.local not found");
+    return;
+  }
+  const { importCardFile, importCardFromUrl } = await import("../src/lib/import.ts");
+  const { getCharacter, listCharacters } = await import("../src/lib/characters.ts");
+  const { isImported } = await import("../src/lib/character-trust.ts");
+  const { pgPool } = await import("../src/lib/auth/db.ts");
+  await wipeUsers(pgPool, [USER]);
 
   // --- SSRF guard (pure) ----------------------------------------------------
   check("ssrf: allows public https", "url" in checkPublicUrl("https://chub.ai/cards/x.png"));
@@ -81,13 +78,13 @@ async function main() {
   const badUrl = await importCardFromUrl(USER, "http://127.0.0.1/evil.png");
   check("import-url: SSRF-blocked private URL", badUrl.ok === false && badUrl.status === 400);
 
-  cleanup();
+  await wipeUsers(pgPool, [USER]);
+  await pgPool.end().catch(() => {});
   console.log(`\n=== ${pass} passed, ${fail} failed ===`);
   if (fail > 0) process.exit(1);
 }
 
 main().catch((err) => {
   console.error(err);
-  cleanup();
   process.exit(1);
 });

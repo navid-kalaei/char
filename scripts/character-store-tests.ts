@@ -1,19 +1,14 @@
-// Pure-unit tests for the Phase 4a content-addressed character store
-// (docs/ST-DECOUPLING-AND-CHARACTER-STORAGE.md §4 + §5c). No ST, no network,
-// no DB — just the filesystem storage primitives:
+// Integration tests for the content-addressed character store. Card records +
+// ownership pointers live in Postgres (needs DATABASE_URL); avatar blobs are
+// content-addressed files. Covers:
 //   - avatar dedup by sha256 (the ~200MB→~200KB win)
 //   - immutable content-addressed card records
-//   - per-user ownership pointers (add/list/remove/archive) + isolation
-//   - copy-on-write fork (new record, reused avatar blob, old pointer dropped)
-//
-// Uses throwaway users + a throwaway store dir under data/; cleans up on exit.
+//   - per-user ownership pointers (add/list/remove/tag-override) + isolation
 //
 //   npm run test:character-store
 
-import { rmSync } from "fs";
-import path from "path";
-import * as store from "../src/lib/character-store.ts";
-import { userDataDir } from "../src/lib/user-paths.ts";
+import { ensureDatabaseUrl, wipeUsers } from "./test-support.ts";
+ensureDatabaseUrl();
 
 let pass = 0;
 let fail = 0;
@@ -29,20 +24,15 @@ function check(name: string, cond: boolean, detail = "") {
 
 const USER_A = "charstore-test-a";
 const USER_B = "charstore-test-b";
-const STORE_ROOT = path.join(process.cwd(), "data", "char-store");
-
-function cleanup() {
-  for (const u of [USER_A, USER_B]) {
-    try {
-      rmSync(userDataDir(u), { recursive: true, force: true });
-    } catch {
-      /* ignore */
-    }
-  }
-}
 
 async function main() {
-  cleanup();
+  if (!process.env.DATABASE_URL) {
+    console.log("  \x1b[33m⊘ SKIP\x1b[0m DATABASE_URL not set / .env.local not found");
+    return;
+  }
+  const store = await import("../src/lib/character-store.ts");
+  const { pgPool } = await import("../src/lib/auth/db.ts");
+  await wipeUsers(pgPool, [USER_A, USER_B]);
 
   // --- avatar dedup ---------------------------------------------------------
   const imgX = Buffer.from("PNG-IMAGE-X-pretend-bytes");
@@ -98,13 +88,13 @@ async function main() {
   check("remove: pointer gone", !(await store.listOwned(USER_A)).some((o) => o.cardId === idOther));
   check("remove: shared record untouched", (await store.getCard(idOther)) !== null);
 
-  cleanup();
+  await wipeUsers(pgPool, [USER_A, USER_B]);
+  await pgPool.end().catch(() => {});
   console.log(`\n=== ${pass} passed, ${fail} failed ===`);
   if (fail > 0) process.exit(1);
 }
 
 main().catch((err) => {
   console.error(err);
-  cleanup();
   process.exit(1);
 });

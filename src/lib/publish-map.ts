@@ -1,17 +1,10 @@
-import { promises as fs } from "fs";
-import { userDataDir, userDataPath } from "./user-paths";
+import { readDoc, writeDoc } from "./db/doc-store";
 
 /**
  * Persistent mapping from an admin's source card to its published copy in the
- * public-library account. Publishing copies the card PNG into the library
- * account (importCardFile), and the copy gets a brand-new id there — without
- * this registry there is no way to render "Published" state or know which
- * public copy to replace/archive on republish/unpublish.
- *
- * The store lives under the LIBRARY account's data dir (not the admin's), so
- * it is a single global registry that works across multiple admins. Keys are
- * `sourceUserId:sourceCharacterId`, values are the public copy's character id.
- * Same atomic tmp+rename JSON-file pattern as character-archive.ts.
+ * public-library account. Keys are `sourceUserId:sourceCharacterId`, values are
+ * the public copy's character id — drives "Published" state and republish/
+ * unpublish. A single global registry keyed by the library account id.
  */
 
 // Mirrors publicLibraryUserId() in public-library.ts — read directly from env
@@ -20,7 +13,7 @@ function libraryUserId(): string | null {
   return process.env.PUBLIC_LIBRARY_USER_ID || null;
 }
 
-const storePath = (libUserId: string) => userDataPath(libUserId, "published-map.json");
+const TABLE = "publish_map";
 
 interface PublishMapStore {
   /** `${sourceUserId}:${sourceCharacterId}` → public copy's character id */
@@ -42,24 +35,14 @@ function mapKey(sourceUserId: string, sourceCharacterId: string): string {
 export async function readPublishMap(): Promise<Record<string, string>> {
   const libUserId = libraryUserId();
   if (!libUserId) return {};
-  try {
-    const raw = await fs.readFile(storePath(libUserId), "utf-8");
-    const parsed = JSON.parse(raw) as Partial<PublishMapStore>;
-    return parsed.published && typeof parsed.published === "object" ? parsed.published : {};
-  } catch (err) {
-    if ((err as NodeJS.ErrnoException).code === "ENOENT") return {};
-    throw err;
-  }
+  const parsed = await readDoc<Partial<PublishMapStore>>(TABLE, libUserId);
+  return parsed?.published && typeof parsed.published === "object" ? parsed.published : {};
 }
 
 async function writePublishMap(published: Record<string, string>): Promise<void> {
   const libUserId = libraryUserId();
   if (!libUserId) throw new Error("Public library account is not configured");
-  await fs.mkdir(userDataDir(libUserId), { recursive: true });
-  const target = storePath(libUserId);
-  const tmp = `${target}.tmp`;
-  await fs.writeFile(tmp, JSON.stringify({ published }, null, 2), "utf-8");
-  await fs.rename(tmp, target);
+  await writeDoc(TABLE, libUserId, { published });
 }
 
 /** The published copy's id for a source card, or null when never published. */

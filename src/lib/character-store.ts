@@ -1,36 +1,22 @@
-// Content-addressed character store. The storage layer for characters/avatars
-// that realizes the ~200MB → ~200KB win versus a per-user-copy model:
+// Content-addressed character store. Structured data (card records + per-user
+// ownership pointers) lives in Postgres; the avatar IMAGES are content-addressed
+// blobs on disk (avatars/<sha256>.png) — blobs deliberately do NOT go in the DB
+// (see docs/DATA-STORAGE-BEST-PRACTICE.md §3). Realizes the ~200MB→~200KB win:
+// one shared, immutable card record + one avatar blob, with ownership as a
+// pointer row per user.
 //
-//   - AVATARS are content-addressed: avatars/<sha256>.png, written once. The
-//     same image shared by 1,000 users is ONE file.
-//   - CARD RECORDS are immutable + content-addressed too (cards/<cardId>.json,
-//     cardId = hash of the card JSON + avatar hash). Identical public cards
-//     collapse to one record.
-//   - OWNERSHIP is a POINTER, not a copy: data/users/<id>/characters.json lists
-//     {cardId,...}. A user "having" a public character is just a pointer — no
-//     PNG/metadata duplication.
-//
-// Consumed by characters.ts (CRUD), public-library.ts (publish/clone), and
-// import.ts. See docs/ST-DECOUPLING-AND-CHARACTER-STORAGE.md §4.
+// Consumed by characters.ts (CRUD), public-library.ts (publish/clone), import.ts.
 
 import { promises as fs } from "fs";
 import { createHash } from "crypto";
 import path from "path";
-import { userDataDir, userDataPath } from "./user-paths";
+import { pgPool } from "./auth/db";
 
-const STORE_ROOT = path.join(process.cwd(), "data", "char-store");
-const AVATAR_DIR = path.join(STORE_ROOT, "avatars");
-const CARD_DIR = path.join(STORE_ROOT, "cards");
+// ── Avatar blobs (content-addressed files; NOT the DB) ───────────────────────
+const AVATAR_DIR = path.join(process.cwd(), "data", "char-store", "avatars");
 
 export function sha256(bytes: Buffer | string): string {
   return createHash("sha256").update(bytes).digest("hex");
-}
-
-async function atomicWrite(file: string, data: Buffer | string): Promise<void> {
-  await fs.mkdir(path.dirname(file), { recursive: true });
-  const tmp = `${file}.tmp`;
-  await fs.writeFile(tmp, data);
-  await fs.rename(tmp, file);
 }
 
 async function exists(file: string): Promise<boolean> {
@@ -42,24 +28,61 @@ async function exists(file: string): Promise<boolean> {
   }
 }
 
-// ── Avatars (content-addressed PNG blobs) ────────────────────────────────────
-
 /** Store a PNG once, keyed by content hash. Returns the sha256. Idempotent. */
 export async function putAvatar(bytes: Buffer): Promise<string> {
   const hash = sha256(bytes);
   const file = path.join(AVATAR_DIR, `${hash}.png`);
-  if (!(await exists(file))) await atomicWrite(file, bytes);
+  if (!(await exists(file))) {
+    await fs.mkdir(AVATAR_DIR, { recursive: true });
+    const tmp = `${file}.tmp`;
+    await fs.writeFile(tmp, bytes);
+    await fs.rename(tmp, file);
+  }
   return hash;
 }
 
 /** Read an avatar blob by hash, or null if absent. */
 export async function getAvatar(hash: string): Promise<Buffer | null> {
-  if (!/^[a-f0-9]{64}$/.test(hash)) return null; // guard: hash is path-safe by construction
+  if (!/^[a-f0-9]{64}$/.test(hash)) return null; // hash is path-safe by construction
   try {
     return await fs.readFile(path.join(AVATAR_DIR, `${hash}.png`));
   } catch {
     return null;
   }
+}
+
+// ── Schema (lazy, idempotent) ────────────────────────────────────────────────
+const CREATE_CARD = `
+  CREATE TABLE IF NOT EXISTS character_card (
+    card_id     TEXT   PRIMARY KEY,
+    card        JSONB  NOT NULL,
+    avatar_hash TEXT,
+    created_at  BIGINT NOT NULL
+  )`;
+const CREATE_POINTER = `
+  CREATE TABLE IF NOT EXISTS character_pointer (
+    user_id       TEXT   NOT NULL,
+    card_id       TEXT   NOT NULL,
+    source        TEXT   NOT NULL,
+    tags_override JSONB,
+    added_at      BIGINT NOT NULL,
+    PRIMARY KEY (user_id, card_id)
+  )`;
+const IDX_POINTER = `CREATE INDEX IF NOT EXISTS character_pointer_user_idx ON character_pointer (user_id, added_at DESC)`;
+
+let ensurePromise: Promise<void> | null = null;
+function ensureSchema(): Promise<void> {
+  if (!ensurePromise) {
+    ensurePromise = (async () => {
+      await pgPool.query(CREATE_CARD);
+      await pgPool.query(CREATE_POINTER);
+      await pgPool.query(IDX_POINTER);
+    })().catch((err) => {
+      ensurePromise = null;
+      throw err;
+    });
+  }
+  return ensurePromise;
 }
 
 // ── Card records (immutable, content-addressed) ──────────────────────────────
@@ -68,7 +91,6 @@ export interface CardRecord {
   cardId: string;
   /** The full V2/V3 card object (the embedded-JSON shape). */
   card: Record<string, unknown>;
-  /** Content hash of the avatar PNG, or null for a card with no image. */
   avatarHash: string | null;
   createdAt: number;
 }
@@ -84,61 +106,78 @@ export async function putCard(
   avatarHash: string | null,
   createdAt: number
 ): Promise<string> {
+  await ensureSchema();
   const cardId = computeCardId(card, avatarHash);
-  const file = path.join(CARD_DIR, `${cardId}.json`);
-  if (!(await exists(file))) {
-    const record: CardRecord = { cardId, card, avatarHash, createdAt };
-    await atomicWrite(file, JSON.stringify(record, null, 2));
-  }
+  await pgPool.query(
+    `INSERT INTO character_card (card_id, card, avatar_hash, created_at)
+     VALUES ($1, $2, $3, $4) ON CONFLICT (card_id) DO NOTHING`,
+    [cardId, JSON.stringify(card), avatarHash, createdAt]
+  );
   return cardId;
 }
 
 /** Read a card record by id, or null if absent. */
 export async function getCard(cardId: string): Promise<CardRecord | null> {
-  if (!/^[a-f0-9]{1,64}$/.test(cardId)) return null;
-  try {
-    return JSON.parse(await fs.readFile(path.join(CARD_DIR, `${cardId}.json`), "utf-8")) as CardRecord;
-  } catch {
-    return null;
-  }
+  await ensureSchema();
+  const { rows } = await pgPool.query<{
+    card_id: string;
+    card: Record<string, unknown>;
+    avatar_hash: string | null;
+    created_at: string;
+  }>(`SELECT card_id, card, avatar_hash, created_at FROM character_card WHERE card_id = $1`, [cardId]);
+  const r = rows[0];
+  return r
+    ? { cardId: r.card_id, card: r.card, avatarHash: r.avatar_hash, createdAt: Number(r.created_at) }
+    : null;
 }
 
-// ── Per-user ownership (pointers, not copies) ────────────────────────────────
+// ── Per-user ownership (pointer rows, not copies) ────────────────────────────
 
 export type OwnedSource = "created" | "imported" | "public";
 
 export interface OwnedCharacter {
   cardId: string;
   addedAt: number;
-  /** How the user came to own it — created/imported (private) vs public (pointer). */
   source: OwnedSource;
-  /**
-   * Per-pointer tag override. Card records are immutable + content-addressed, so
-   * a user's tag curation (e.g. marking NSFW) rides the pointer, not the shared
-   * record — keeping the character's id stable instead of forking on every edit.
-   */
+  /** Per-pointer tag override; keeps the shared card record immutable + id stable. */
   tagsOverride?: string[];
 }
 
-function ownedPath(userId: string): string {
-  return userDataPath(userId, "characters.json");
+interface PointerRow {
+  card_id: string;
+  source: OwnedSource;
+  tags_override: string[] | null;
+  added_at: string;
+}
+function rowToOwned(r: PointerRow): OwnedCharacter {
+  return {
+    cardId: r.card_id,
+    source: r.source,
+    addedAt: Number(r.added_at),
+    ...(r.tags_override ? { tagsOverride: r.tags_override } : {}),
+  };
 }
 
 /** The user's owned-character pointers (most-recent first). */
 export async function listOwned(userId: string): Promise<OwnedCharacter[]> {
-  try {
-    const raw = await fs.readFile(ownedPath(userId), "utf-8");
-    const list = JSON.parse(raw) as OwnedCharacter[];
-    return Array.isArray(list) ? list : [];
-  } catch (err) {
-    if ((err as NodeJS.ErrnoException).code === "ENOENT") return [];
-    throw err;
-  }
+  await ensureSchema();
+  const { rows } = await pgPool.query<PointerRow>(
+    `SELECT card_id, source, tags_override, added_at FROM character_pointer
+     WHERE user_id = $1 ORDER BY added_at DESC`,
+    [userId]
+  );
+  return rows.map(rowToOwned);
 }
 
-async function writeOwned(userId: string, list: OwnedCharacter[]): Promise<void> {
-  await fs.mkdir(userDataDir(userId), { recursive: true });
-  await atomicWrite(ownedPath(userId), JSON.stringify(list, null, 2));
+/** A single owned pointer for a user, or null. */
+export async function getOwned(userId: string, cardId: string): Promise<OwnedCharacter | null> {
+  await ensureSchema();
+  const { rows } = await pgPool.query<PointerRow>(
+    `SELECT card_id, source, tags_override, added_at FROM character_pointer
+     WHERE user_id = $1 AND card_id = $2`,
+    [userId, cardId]
+  );
+  return rows[0] ? rowToOwned(rows[0]) : null;
 }
 
 /** Point a user at a card (no-op if already owned). The card record must exist. */
@@ -148,17 +187,21 @@ export async function addPointer(
   source: OwnedSource,
   addedAt: number
 ): Promise<void> {
-  const list = await listOwned(userId);
-  if (list.some((o) => o.cardId === cardId)) return;
-  list.unshift({ cardId, addedAt, source });
-  await writeOwned(userId, list);
+  await ensureSchema();
+  await pgPool.query(
+    `INSERT INTO character_pointer (user_id, card_id, source, added_at)
+     VALUES ($1, $2, $3, $4) ON CONFLICT (user_id, card_id) DO NOTHING`,
+    [userId, cardId, source, addedAt]
+  );
 }
 
 /** Drop a user's pointer to a card (the shared record/blob are untouched). */
 export async function removePointer(userId: string, cardId: string): Promise<void> {
-  const list = await listOwned(userId);
-  const next = list.filter((o) => o.cardId !== cardId);
-  if (next.length !== list.length) await writeOwned(userId, next);
+  await ensureSchema();
+  await pgPool.query(`DELETE FROM character_pointer WHERE user_id = $1 AND card_id = $2`, [
+    userId,
+    cardId,
+  ]);
 }
 
 /** Set (or clear, with undefined) a pointer's tag override. Keeps the card id stable. */
@@ -167,15 +210,9 @@ export async function setTagsOverride(
   cardId: string,
   tags: string[] | undefined
 ): Promise<void> {
-  const list = await listOwned(userId);
-  const item = list.find((o) => o.cardId === cardId);
-  if (!item) return;
-  if (tags === undefined) delete item.tagsOverride;
-  else item.tagsOverride = tags;
-  await writeOwned(userId, list);
-}
-
-/** A single owned pointer for a user, or null. */
-export async function getOwned(userId: string, cardId: string): Promise<OwnedCharacter | null> {
-  return (await listOwned(userId)).find((o) => o.cardId === cardId) ?? null;
+  await ensureSchema();
+  await pgPool.query(
+    `UPDATE character_pointer SET tags_override = $3 WHERE user_id = $1 AND card_id = $2`,
+    [userId, cardId, tags === undefined ? null : JSON.stringify(tags)]
+  );
 }

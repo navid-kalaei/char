@@ -1,23 +1,13 @@
-// Pure-unit tests for Phase 4c — native public library (clone/publish/unpublish
-// as POINTERS, not copies). The storage-win motivator: N users on one public
-// character = N pointers + ONE shared record + ONE avatar blob. No ST, no DB.
+// Integration tests for the native public library (clone/publish/unpublish as
+// POINTERS, not copies). The storage-win: N users on one public character = N
+// pointers + ONE shared record + ONE avatar blob. Postgres-backed; needs DATABASE_URL.
 //
 //   npm run test:public-library-native
 
-process.env.PUBLIC_LIBRARY_USER_ID = "publib-test-library";
-
-import { rmSync } from "fs";
-import { createCharacterCard, getCharacter } from "../src/lib/characters.ts";
-import {
-  clonePublicCharacter,
-  publishCharacter,
-  unpublishCharacter,
-} from "../src/lib/public-library.ts";
-import { getPublishedId } from "../src/lib/publish-map.ts";
-import { getCard, getOwned, listOwned } from "../src/lib/character-store.ts";
-import { readArchivedIds } from "../src/lib/character-archive.ts";
+import { ensureDatabaseUrl, wipeUsers } from "./test-support.ts";
 import { emptyCharacterCard } from "../src/lib/character-card.ts";
-import { userDataDir } from "../src/lib/user-paths.ts";
+process.env.PUBLIC_LIBRARY_USER_ID = "publib-test-library";
+ensureDatabaseUrl();
 
 let pass = 0;
 let fail = 0;
@@ -37,17 +27,6 @@ const USER_A = "publib-test-user-a";
 const USER_B = "publib-test-user-b";
 const USERS = [LIB, ADMIN, USER_A, USER_B];
 
-function cleanup() {
-  for (const u of USERS) {
-    try {
-      rmSync(userDataDir(u), { recursive: true, force: true });
-    } catch {
-      /* ignore */
-    }
-  }
-  // publish-map lives on the library account's data dir — cleared above.
-}
-
 // revalidateTag throws outside a Next request; the store writes happen before
 // it, so tolerate the throw and assert the resulting state.
 async function tolerant<T>(p: Promise<T>): Promise<T | null> {
@@ -59,7 +38,19 @@ async function tolerant<T>(p: Promise<T>): Promise<T | null> {
 }
 
 async function main() {
-  cleanup();
+  if (!process.env.DATABASE_URL) {
+    console.log("  \x1b[33m⊘ SKIP\x1b[0m DATABASE_URL not set / .env.local not found");
+    return;
+  }
+  const { createCharacterCard, getCharacter } = await import("../src/lib/characters.ts");
+  const { clonePublicCharacter, publishCharacter, unpublishCharacter } = await import(
+    "../src/lib/public-library.ts"
+  );
+  const { getPublishedId } = await import("../src/lib/publish-map.ts");
+  const { getCard, getOwned, listOwned } = await import("../src/lib/character-store.ts");
+  const { readArchivedIds } = await import("../src/lib/character-archive.ts");
+  const { pgPool } = await import("../src/lib/auth/db.ts");
+  await wipeUsers(pgPool, USERS);
 
   // Admin creates a card in their own library.
   const input = emptyCharacterCard();
@@ -103,13 +94,13 @@ async function main() {
   // A user who already cloned keeps their pointer (by design).
   check("unpublish: prior cloner keeps their character", (await getOwned(USER_A, cardId)) !== null);
 
-  cleanup();
+  await wipeUsers(pgPool, USERS);
+  await pgPool.end().catch(() => {});
   console.log(`\n=== ${pass} passed, ${fail} failed ===`);
   if (fail > 0) process.exit(1);
 }
 
 main().catch((err) => {
   console.error(err);
-  cleanup();
   process.exit(1);
 });

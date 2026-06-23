@@ -1,21 +1,13 @@
-// Pure-unit tests for native character CRUD on the content-addressed store. No
-// ST, no DB, no network. Validates the create → list → get → tag → delete
-// round-trip AND the card-JSON → Character mapping (the rich shape the chat
-// route + UI consume: summary, alternateGreetings, world, characterNote, PHI…).
+// Integration tests for native character CRUD (Postgres-backed store; needs
+// DATABASE_URL). Validates the create → list → get → tag → delete round-trip AND
+// the card-JSON → Character mapping (summary, alternateGreetings, world,
+// characterNote, PHI…).
 //
 //   npm run test:characters-native
 
-import { rmSync } from "fs";
-import {
-  createCharacterCard,
-  listCharacters,
-  getCharacter,
-  deleteCharacterCard,
-  writeCharacterTags,
-  characterIsNsfw,
-} from "../src/lib/characters.ts";
+import { ensureDatabaseUrl, wipeUsers } from "./test-support.ts";
 import { emptyCharacterCard } from "../src/lib/character-card.ts";
-import { userDataDir } from "../src/lib/user-paths.ts";
+ensureDatabaseUrl();
 
 let pass = 0;
 let fail = 0;
@@ -32,18 +24,15 @@ function check(name: string, cond: boolean, detail = "") {
 const USER = "chars-native-test-a";
 const USER_B = "chars-native-test-b";
 
-function cleanup() {
-  for (const u of [USER, USER_B]) {
-    try {
-      rmSync(userDataDir(u), { recursive: true, force: true });
-    } catch {
-      /* ignore */
-    }
-  }
-}
-
 async function main() {
-  cleanup();
+  if (!process.env.DATABASE_URL) {
+    console.log("  \x1b[33m⊘ SKIP\x1b[0m DATABASE_URL not set / .env.local not found");
+    return;
+  }
+  const { createCharacterCard, listCharacters, getCharacter, deleteCharacterCard, writeCharacterTags, characterIsNsfw } =
+    await import("../src/lib/characters.ts");
+  const { pgPool } = await import("../src/lib/auth/db.ts");
+  await wipeUsers(pgPool, [USER, USER_B]);
 
   const input = emptyCharacterCard();
   input.name = "Seraphina";
@@ -98,13 +87,13 @@ async function main() {
   check("delete: gone from list", !(await listCharacters(USER)).some((c) => c.id === characterId));
   check("delete: get returns null", (await getCharacter(USER, characterId)) === null);
 
-  cleanup();
+  await wipeUsers(pgPool, [USER, USER_B]);
+  await pgPool.end().catch(() => {});
   console.log(`\n=== ${pass} passed, ${fail} failed ===`);
   if (fail > 0) process.exit(1);
 }
 
 main().catch((err) => {
   console.error(err);
-  cleanup();
   process.exit(1);
 });

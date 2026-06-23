@@ -15,6 +15,12 @@
 import { mkdtemp, mkdir, writeFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { ensureDatabaseUrl } from "./test-support.ts";
+
+// Chats are still file-based, but chats.ts consults the DB-backed archive/trash
+// registries — load DATABASE_URL from .env.local now (before the test chdir's to
+// a temp USERS_ROOT and can no longer find it).
+ensureDatabaseUrl();
 
 let pass = 0;
 let fail = 0;
@@ -84,15 +90,14 @@ async function main() {
     path.join(aChats, "a-deleted.json"),
     chatFile({ id: "a-deleted", characterId: "charY", title: "Deleted", at: now + 1000 })
   );
-  // Registries marking lifecycle state.
-  await writeFile(
-    path.join(tmp, "data", "users", userA, "archived-chats.json"),
-    JSON.stringify({ archivedIds: ["a-archived"] })
-  );
-  await writeFile(
-    path.join(tmp, "data", "users", userA, "deleted-chats.json"),
-    JSON.stringify({ deletedIds: ["a-deleted"] })
-  );
+  // Registries marking lifecycle state (now Postgres-backed).
+  const { archiveChat } = await import("../src/lib/chat-archive.ts");
+  const { markChatDeleted } = await import("../src/lib/chat-trash.ts");
+  const { wipeUsers } = await import("./test-support.ts");
+  const { pgPool } = await import("../src/lib/auth/db.ts");
+  await wipeUsers(pgPool, [userA, userB]); // clean any prior run
+  await archiveChat(userA, "a-archived");
+  await markChatDeleted(userA, "a-deleted");
 
   // userB: one chat that must NEVER show up in A's export.
   await writeFile(
@@ -198,6 +203,8 @@ async function main() {
   check("rows without a messageId are skipped", !gens.has("undefined") && [...gens.keys()].sort().join(",") === "m1,m2,m9");
 
   await rm(tmp, { recursive: true, force: true });
+  await wipeUsers(pgPool, [userA, userB]);
+  await pgPool.end().catch(() => {});
 
   console.log(`\n${pass} passed, ${fail} failed\n`);
   process.exit(fail === 0 ? 0 : 1);
