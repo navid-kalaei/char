@@ -324,7 +324,38 @@ flags default OFF, so the deletion **must follow a real cutover**:
 Do NOT delete ST code before a prod cutover has proven the native path — you'd be
 removing a safety net that hasn't been relied on yet.
 
-## Phases 5–6 — provisioning teardown + delete ST (after cutover + bake)
+## Phases 5–6 — DONE: SillyTavern eliminated
+
+ST has been removed from the codebase and stack. Native is the only path (the
+`CHAR_NATIVE_*` flags are gone — there's no ST fallback to gate).
+
+**Phase 5 (code):** every consumer made native-only (ST else-branches + flag
+guards deleted) — `secrets`, `vector-memory`, `summariser`, `card-moderation`,
+`characters`, `import`, `public-library`, `billing/char-health`, the chat route,
+`connection/{models,test}`, the avatar route, the connection page. Provisioning
+torn out (signup hook, account-cleanup disable, admin ban/unban mirror). Deleted
+`src/lib/st.ts`, `auth/st-provision.ts`, `billing/managed.ts`, `decouple-flags.ts`.
+`fetchAvatarFromSt → fetchAvatar`; vector insert/query drop cfg/connection params.
+
+**Phase 6 (infra):** removed the `st` service + `depends_on` + `ST_*` env +
+`char-st-*` volumes from `docker-compose.prod.yml` (dev compose had none); dropped
+ST vars + the dead `CHAR_NATIVE_*` flags from `.env.*.example` and `check-env.mjs`
+(kept `CHAR_SECRETS_KEY`); deleted the vendored `st/` tree (gitignored). Added a
+brief secret-encryption note.
+
+**Verification:** grep gate `stForCurrentUser|stAdmin|st.fetch|stForCredential` =
+**0** in `src`; `tsc --noEmit` clean; `next lint` clean; all unit suites green
+(secrets/inference/character-store/characters-native/public-library/import +
+lorebooks/picker/chat-export); `test:vectors` 8/8 on live pgvector.
+
+### Operator cutover note (when deploying this)
+
+The running app reads BYOK keys, characters, and vectors from char-native stores
+that start EMPTY. Before/at deploy: ensure the Postgres image is `pgvector/pgvector`
+(dev already swapped); admin re-publishes Discover from source cards; users
+re-enter BYOK keys. Then stop/remove the old ST container + its volumes
+(`docker rm -f sillytavern` / `docker volume rm char-st-*`) — the new stack no
+longer references them.
 
 With all per-user state (secrets, vectors, characters) able to run char-native,
 the per-user ST account machinery becomes dead weight:

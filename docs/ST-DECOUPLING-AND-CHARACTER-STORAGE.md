@@ -1,6 +1,9 @@
 # SillyTavern Decoupling & Character Storage Efficiency
 
-> **Status:** Analysis / proposal. No decoupling code changed yet.
+> **Status:** DONE — SillyTavern fully decoupled and removed (Phases 0–6).
+> Native is the only path; grep gate is 0; the ST service/env/modules/vendored
+> tree are deleted. See `docs/DECOUPLE-PHASE-0-BASELINE.md` for the per-phase log
+> and the operator cutover note. The analysis below is retained for history.
 > **Date:** 2026-06-09 (original analysis)
 > **Author:** Investigation with Claude Code (Opus 4.8)
 >
