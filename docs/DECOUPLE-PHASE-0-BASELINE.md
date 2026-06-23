@@ -273,5 +273,36 @@ The only native branches are the copy→pointer changes — **the storage-win re
   cloners keep their characters after unpublish.
 - Grep gate still 19 (ST path gated).
 
-**Remaining: 4d** (import file/URL + SSRF guard + native moderation). Then Phases
-5–6 (provisioning teardown + delete ST).
+### Phase 4d — native import + moderation (shipped) → **Phase 4 complete**
+
+- `card-sanitizer.ts`: `SanitizedCard` now also returns the rebuilt `card` object
+  (for the store record) — no re-parse.
+- `import.ts` native (`nativeCharacters()`): PNG/JSON → sanitize → moderate →
+  store (`putAvatar` of the re-encoded PNG / null for JSON + `putCard` +
+  `addPointer("imported")` + `markImported`). Zip/yaml/charx refused with 415 (no
+  char-native parser yet — admin-only, documented gap). Import-by-URL fetches the
+  remote card char-side behind an **SSRF guard** (`ssrf.ts` `checkPublicUrl`:
+  blocks non-http(s) + private/loopback/link-local/metadata hosts; deliberately
+  separate from the inference reverse-proxy path, which may target localhost).
+- `card-moderation.ts` native (`nativeInference()`): classifier runs via
+  `nonStreamNativeGenerate` (same path as the summariser); still fails-open.
+- **Test:** `npm run test:import-native` — 16 checks (9 SSRF cases, native JSON
+  import → store → resolves + marked untrusted, yaml refused 415, URL SSRF block).
+
+**Phase 4 status: complete.** With `CHAR_NATIVE_CHARACTERS` on, characters,
+avatars, public library, import, and moderation all run char-native; ST holds no
+character state. Known gap: zip/yaml/charx/byaf import (admin-only) needs a
+char-native parser. Grep gate still 19 (ST paths gated; deleted in Phase 5/6).
+
+---
+
+## Phases 5–6 — provisioning teardown + delete ST (remaining)
+
+With all per-user state (secrets, vectors, characters) able to run char-native,
+the per-user ST account machinery becomes dead weight:
+- Phase 5: remove `provisionStUserAfterSignup`, `account-cleanup` ST disable,
+  `admin/users` `stAdmin`, `provisionCredential`/`stForCredential`, the ST health
+  probe; admin user list reads Postgres only.
+- Phase 6: flip all `CHAR_NATIVE_*` on by default; grep gate → 0; delete
+  `st.ts`/`st-provision.ts`/managed ST bits; remove the `st` service + `ST_*` env;
+  drop the vendored `st/` tree. Run the §3b parity gate once more. **ST eliminated.**

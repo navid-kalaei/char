@@ -33,7 +33,8 @@
     "rp2img": "node scripts/rp-to-image.mjs",
     "director": "node scripts/image-director.mjs",
     "test:pipeline": "node scripts/test-pipeline.mjs",
-    "test:public-library-native": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import ./scripts/ts-register.mjs scripts/public-library-native-tests.ts"
+    "test:public-library-native": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import ./scripts/ts-register.mjs scripts/public-library-native-tests.ts",
+    "test:import-native": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import ./scripts/ts-register.mjs scripts/import-native-tests.ts"
   },
   "overrides": {
     "kysely": "0.28.17"

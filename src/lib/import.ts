@@ -10,6 +10,9 @@ import {
 import { moderateCardText } from "./card-moderation";
 import { markImported } from "./character-trust";
 import { readEffectiveSettings } from "./settings";
+import { nativeCharacters } from "./decouple-flags";
+import { putAvatar, putCard, addPointer } from "./character-store";
+import { checkPublicUrl } from "./ssrf";
 
 // PNG and JSON cards go through the sanitizer (re-encoded image + rebuilt
 // metadata) and are open to every user. The remaining formats are zip- or
@@ -99,11 +102,11 @@ export async function importCardFile(
   let bytes: Uint8Array =
     buffer instanceof Uint8Array ? buffer : new Uint8Array(buffer);
   let safeName = sanitizeImportFilename(filename, inferred);
+  let sanitized: SanitizedCard | null = null;
 
   // Untrusted PNG/JSON never reaches ST as uploaded: the image is decoded and
   // re-encoded, and the card metadata is rebuilt against a strict allowlist.
   if (SANITIZED_FILE_TYPES.has(inferred)) {
-    let sanitized: SanitizedCard;
     try {
       sanitized =
         inferred === "png"
@@ -148,6 +151,27 @@ export async function importCardFile(
     // metacharacters rather than trusting ST's own sanitizer with them.
     const nameForFile = sanitized.name.replace(/[/\\:*?"<>|]/g, "-").trim();
     safeName = sanitizeImportFilename(`${nameForFile}.${inferred}`, inferred);
+  }
+
+  // Phase 4d: store the sanitized card char-native (avatar blob + record +
+  // pointer) instead of POSTing to ST. Zip/yaml formats have no char-native
+  // parser yet, so they're refused in native mode (admin-only path).
+  if (nativeCharacters()) {
+    if (!sanitized) {
+      return {
+        ok: false,
+        status: 415,
+        error: "Only PNG and JSON cards can be imported (zip/yaml formats aren't supported yet).",
+      };
+    }
+    const avatarHash = inferred === "png" ? await putAvatar(Buffer.from(sanitized.bytes)) : null;
+    const now = Date.now();
+    const cardId = await putCard(sanitized.card, avatarHash, now);
+    await addPointer(userId, cardId, "imported", now);
+    // Imported cards are untrusted for prompt overrides — record so the composer
+    // demotes their system_prompt/PHI (see character-trust.ts). Best-effort.
+    await markImported(userId, cardId).catch(() => {});
+    return { ok: true, fileName: `${cardId}.png`, characterId: cardId };
   }
 
   const form = new FormData();
@@ -206,11 +230,22 @@ export async function importCardFromUrl(
   url: string,
   options: Pick<ImportOptions, "allowUnsafeFormats" | "moderate"> = {}
 ): Promise<ImportOutcome> {
-  const st = await stForCurrentUser(userId);
-  const downloadRes = await st.fetch("/api/content/importURL", {
-    method: "POST",
-    body: { url },
-  });
+  let downloadRes: Response;
+  if (nativeCharacters()) {
+    // Phase 4d: char fetches the remote card itself (no ST). Guard the
+    // user-supplied URL against SSRF (private/loopback/non-http).
+    const checked = checkPublicUrl(url);
+    if ("error" in checked) return { ok: false, status: 400, error: checked.error };
+    try {
+      downloadRes = await fetch(checked.url, { redirect: "follow" });
+    } catch (err) {
+      logUpstreamError("import/url", null, err);
+      return { ok: false, status: 502, error: "Couldn't reach that URL." };
+    }
+  } else {
+    const st = await stForCurrentUser(userId);
+    downloadRes = await st.fetch("/api/content/importURL", { method: "POST", body: { url } });
+  }
   if (!downloadRes.ok) {
     logUpstreamError("import/url", downloadRes.status, await downloadRes.text().catch(() => ""));
     return {

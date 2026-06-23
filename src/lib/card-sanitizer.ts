@@ -467,6 +467,8 @@ function embedCardChunk(pngBytes: Uint8Array, card: Record<string, unknown>): Bu
 export interface SanitizedCard {
   /** Clean bytes to forward to storage. */
   bytes: Buffer;
+  /** The rebuilt, allowlisted card object (for the char-native store record). */
+  card: Record<string, unknown>;
   /** The sanitized character name (for filenames / preserved_name). */
   name: string;
   /** All human-readable card text, concatenated — fed to import moderation. */
@@ -507,7 +509,7 @@ export async function sanitizeCardPng(input: Uint8Array): Promise<SanitizedCard>
   const card = sanitizeCardObject(rawCard);
   const cleanImage = await reencodeImage(input);
   const bytes = embedCardChunk(cleanImage, card);
-  return { bytes, name: card.name as string, moderationText: moderationTextFromCard(card) };
+  return { bytes, card, name: card.name as string, moderationText: moderationTextFromCard(card) };
 }
 
 /** Sanitize an uploaded JSON character card. Returns clean re-serialized JSON. */
@@ -524,6 +526,7 @@ export function sanitizeCardJson(input: Uint8Array): SanitizedCard {
   const card = sanitizeCardObject(raw);
   return {
     bytes: Buffer.from(JSON.stringify(card), "utf8"),
+    card,
     name: card.name as string,
     moderationText: moderationTextFromCard(card),
   };
