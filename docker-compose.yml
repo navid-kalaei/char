@@ -5,8 +5,9 @@
 #   docker compose down          # stop (data persists in the named volume)
 #   docker compose down -v       # stop AND wipe the database
 #
-# ST (SillyTavern) is intentionally NOT in this compose file: it runs separately
-# today and must stay on 127.0.0.1 as char's private engine. See the plan.
+# char has no SillyTavern dependency — inference, vectors, secrets, and character
+# storage are all char-native (see docs/ST-DECOUPLING-AND-CHARACTER-STORAGE.md).
+# This stack is just Postgres (with the pgvector extension for vector memory).
 services:
   postgres:
     # pgvector image (Postgres 16 + the `vector` extension) for Phase 3 vector
