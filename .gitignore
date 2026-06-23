@@ -10,6 +10,8 @@ data/personas.json
 data/persona-avatars/
 # Per-user data (chats, settings, personas, lorebooks, archives) — private.
 data/users/
+# Content-addressed character store (avatars + card records) — Phase 4, private.
+data/char-store/
 # Instance-wide admin settings — operator policy, private.
 data/admin-settings.json
 # Char managed-inference catalog — holds provider API keys, private.

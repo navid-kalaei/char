@@ -193,3 +193,42 @@ local embedder + pgvector; the recall logic (RRF dual-query, `stableHash`,
 - **Edge cases honored (§4a):** one embedding model for the whole index;
   purge-on-mutation preserved; hidden-message exclusion unchanged (callers filter
   before insert). Grep gate still 19 (ST path gated).
+- **Live-validated:** DB swapped to `pgvector/pgvector:pg16` (loob-postgres
+  recreated, same volume, 18 users intact, pgvector 0.8.3); `test:vectors` 8/8 —
+  dragon/Rome/codeword probes each rank #1, topK/threshold/dedup/purge all pass.
+
+---
+
+## Phase 4 — Characters (multi-commit; 4a shipped)
+
+The largest phase: characters/avatars/import/moderation off ST onto a char-owned
+content-addressed store. Behind `CHAR_NATIVE_CHARACTERS`. Built in slices because
+the flag is all-or-nothing for the character UX (reads + writes flip together):
+**4a** store foundation (done) → **4b** CRUD wiring → **4c** public library →
+**4d** import + moderation.
+
+### Phase 4a — content-addressed store foundation (shipped, not yet wired)
+
+`src/lib/character-store.ts` — the storage layer that realizes the ~200MB→~200KB
+win. No route touches it yet (zero behavior change; flag inert).
+
+- **Avatars** content-addressed: `data/char-store/avatars/<sha256>.png`, written
+  once. One image shared by N users / unchanged forks = one file. `putAvatar` /
+  `getAvatar`.
+- **Card records** immutable + content-addressed: `cards/<cardId>.json`,
+  `cardId = sha256(cardJSON + avatarHash)` — identical public cards collapse to
+  one record. `putCard` / `getCard` / `computeCardId`.
+- **Ownership = pointers** (`data/users/<id>/characters.json`): `listOwned` /
+  `addPointer` / `removePointer` / `setArchived`. A user "having" a public char is
+  a pointer, no copy. **`fork`** does copy-on-write (new record, reused avatar
+  blob, old pointer dropped) so public cards stay immutable.
+- Reusable for 4b/4c: `card-sanitizer.ts` `extractCardFromPng` (PNG `chara`/`ccv3`
+  tEXt parse), `character-card.ts` (V2/V3 model), `characters.ts` `parseCardSummary`.
+- **Test:** `npm run test:character-store` — 23 checks (avatar dedup, immutable
+  records, pointer add/list/remove/archive, isolation, the shared-record dedup
+  win, copy-on-write fork). `data/char-store/` gitignored.
+
+**Remaining: 4b** (list/get/create/update/delete/tags/avatar behind the flag,
+mapping PNG card → the `Character` shape), **4c** (publish/clone-as-pointer/
+unpublish + avatar routes), **4d** (import file/URL + SSRF guard + native
+moderation). Then Phases 5–6 (provisioning teardown + delete ST).

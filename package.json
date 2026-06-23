@@ -13,6 +13,7 @@
     "test:secrets": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import ./scripts/ts-register.mjs scripts/secrets-tests.ts",
     "test:inference": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import ./scripts/ts-register.mjs scripts/inference-tests.ts",
     "test:vectors": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import ./scripts/ts-register.mjs scripts/vector-tests.ts",
+    "test:character-store": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import ./scripts/ts-register.mjs scripts/character-store-tests.ts",
     "db:backfill-stats": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import ./scripts/ts-register.mjs scripts/backfill-user-chat-stats.ts",
     "test:billing:pricing": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/billing-pricing-tests.ts",
     "test:billing:fake": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/billing-fake-inference-tests.ts",
