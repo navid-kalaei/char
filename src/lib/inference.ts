@@ -6,21 +6,14 @@ import type { ConnectionSettings } from "./settings";
 import { parseModels, type ModelInfo } from "./connection";
 
 /**
- * Inference seam — Phase 2 of the SillyTavern decoupling
- * (`docs/ST-DECOUPLING-AND-CHARACTER-STORAGE.md` §5c).
+ * Inference seam — direct-to-provider chat completions via the Vercel AI SDK.
  *
- * Today the chat route POSTs an OpenAI-shaped body to ST's
- * `/api/backends/chat-completions/generate` and ST routes it to the real
- * provider, streaming back OpenAI-format SSE. This module makes the SAME call
- * go DIRECT to the provider via the Vercel AI SDK, and — crucially — emits the
- * SAME OpenAI-format SSE byte stream. So everything downstream in the route
- * (the `data:`-line reader, `extractDeltaText`/`extractUsage`, FINAL/ERROR
- * markers, drain-to-persist, the failover `resp.ok` check, wallet settle) is
- * UNTOUCHED. Only the hop that produces the `Response` moves behind the flag.
- *
- * Gated by CHAR_NATIVE_INFERENCE (default off). The route decides whether to
- * call this or `stc.fetch(...)`; the orchestration (failover loop, wallet
- * reserve/settle, metering) stays in the route either way.
+ * Calls the provider directly and emits an OpenAI-format SSE byte stream, so the
+ * chat route's consumer (the `data:`-line reader, `extractDeltaText` /
+ * `extractUsage`, FINAL/ERROR markers, drain-to-persist, the failover `resp.ok`
+ * check) treats it exactly like the OpenAI-compatible upstream it expects. The
+ * orchestration (failover loop, wallet reserve/settle, metering) lives in the
+ * chat route; this module is just the innermost generate call.
  */
 
 // ── OpenAI-compatible base URLs for sources the AI SDK has no first-party
@@ -229,9 +222,8 @@ export async function partsToSseResponse(parts: AsyncGenerator<GenPart>): Promis
 }
 
 /**
- * Native replacement for `stc.fetch("/api/backends/chat-completions/generate")`
- * — returns a Response with an OpenAI-format SSE body. Drop-in at the chat
- * route's two generate call sites when CHAR_NATIVE_INFERENCE is on.
+ * Streaming generate — returns a Response with an OpenAI-format SSE body. Used by
+ * the chat route's two generate call sites (managed + BYOK).
  */
 export async function streamNativeGenerate(
   connection: ConnectionSettings,
@@ -243,10 +235,9 @@ export async function streamNativeGenerate(
 }
 
 /**
- * Non-streaming native generate — accumulates the part stream into an
- * OpenAI-shaped JSON `Response` (`{choices:[{message:{content}}], usage}`), the
- * shape the summariser's `stc.fetch(...)` returns today. Drop-in for the
- * summariser when CHAR_NATIVE_INFERENCE is on.
+ * Non-streaming generate — accumulates the part stream into an OpenAI-shaped JSON
+ * `Response` (`{choices:[{message:{content}}], usage}`). Used by the summariser,
+ * card moderation, and the connection-test probe.
  */
 export async function partsToJsonResponse(parts: AsyncGenerator<GenPart>): Promise<Response> {
   let text = "";

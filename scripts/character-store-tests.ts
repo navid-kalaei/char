@@ -86,21 +86,12 @@ async function main() {
     (await store.getCard(idSera1))?.cardId === idSera1
   );
 
-  // --- archive toggle -------------------------------------------------------
-  await store.setArchived(USER_A, idSera1, true);
-  check("archive: flag set", (await store.listOwned(USER_A)).find((o) => o.cardId === idSera1)?.archived === true);
-  await store.setArchived(USER_A, idSera1, false);
-  check("archive: flag cleared", (await store.listOwned(USER_A)).find((o) => o.cardId === idSera1)?.archived === false);
-
-  // --- copy-on-write fork ---------------------------------------------------
-  const edited = { ...cardSera, description: "Now she carries a lantern." };
-  const forkedId = await store.fork(USER_A, idSera1, edited, hX1, 4000);
-  check("fork: new record id", forkedId !== idSera1);
-  check("fork: reuses the same avatar blob", (await store.getCard(forkedId))?.avatarHash === hX1);
-  const afterFork = await store.listOwned(USER_A);
-  check("fork: user now points at the fork", afterFork.some((o) => o.cardId === forkedId && o.source === "created"));
-  check("fork: old pointer dropped for this user", !afterFork.some((o) => o.cardId === idSera1));
-  check("fork: original record still immutable (B still sees it)", (await store.getCard(idSera1)) !== null);
+  // --- tag override (per-pointer, keeps the shared record immutable) --------
+  await store.setTagsOverride(USER_A, idSera1, ["nsfw", "Fantasy"]);
+  check("tags override: stored on the pointer", (await store.getOwned(USER_A, idSera1))?.tagsOverride?.includes("nsfw") === true);
+  check("tags override: doesn't touch the shared record", (await store.getCard(idSera1))?.cardId === idSera1);
+  await store.setTagsOverride(USER_A, idSera1, undefined);
+  check("tags override: cleared", (await store.getOwned(USER_A, idSera1))?.tagsOverride === undefined);
 
   // --- remove pointer -------------------------------------------------------
   await store.removePointer(USER_A, idOther);

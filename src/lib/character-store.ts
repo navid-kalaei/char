@@ -1,21 +1,17 @@
-// Content-addressed character store — Phase 4 of the SillyTavern decoupling
-// (docs/ST-DECOUPLING-AND-CHARACTER-STORAGE.md §4 + §5c). The storage layer that
-// replaces ST's "every user gets a copy of the PNG" model and realizes the
-// ~200MB → ~200KB win:
+// Content-addressed character store. The storage layer for characters/avatars
+// that realizes the ~200MB → ~200KB win versus a per-user-copy model:
 //
 //   - AVATARS are content-addressed: avatars/<sha256>.png, written once. The
-//     same image shared by 1,000 users (or by a fork that didn't change the
-//     picture) is ONE file.
+//     same image shared by 1,000 users is ONE file.
 //   - CARD RECORDS are immutable + content-addressed too (cards/<cardId>.json,
 //     cardId = hash of the card JSON + avatar hash). Identical public cards
 //     collapse to one record.
 //   - OWNERSHIP is a POINTER, not a copy: data/users/<id>/characters.json lists
 //     {cardId,...}. A user "having" a public character is just a pointer — no
-//     PNG/metadata duplication. Editing FORKS copy-on-write into a new record
-//     (public cards stay immutable).
+//     PNG/metadata duplication.
 //
-// This is Phase 4a: the storage primitives only. CRUD routes, the public
-// library, and import are wired onto these in 4b/4c/4d, behind CHAR_NATIVE_CHARACTERS.
+// Consumed by characters.ts (CRUD), public-library.ts (publish/clone), and
+// import.ts. See docs/ST-DECOUPLING-AND-CHARACTER-STORAGE.md §4.
 
 import { promises as fs } from "fs";
 import { createHash } from "crypto";
@@ -114,7 +110,6 @@ export type OwnedSource = "created" | "imported" | "public";
 export interface OwnedCharacter {
   cardId: string;
   addedAt: number;
-  archived: boolean;
   /** How the user came to own it — created/imported (private) vs public (pointer). */
   source: OwnedSource;
   /**
@@ -155,7 +150,7 @@ export async function addPointer(
 ): Promise<void> {
   const list = await listOwned(userId);
   if (list.some((o) => o.cardId === cardId)) return;
-  list.unshift({ cardId, addedAt, archived: false, source });
+  list.unshift({ cardId, addedAt, source });
   await writeOwned(userId, list);
 }
 
@@ -164,16 +159,6 @@ export async function removePointer(userId: string, cardId: string): Promise<voi
   const list = await listOwned(userId);
   const next = list.filter((o) => o.cardId !== cardId);
   if (next.length !== list.length) await writeOwned(userId, next);
-}
-
-/** Toggle a pointer's archived flag (char-side hide; reversible). */
-export async function setArchived(userId: string, cardId: string, archived: boolean): Promise<void> {
-  const list = await listOwned(userId);
-  const item = list.find((o) => o.cardId === cardId);
-  if (item && item.archived !== archived) {
-    item.archived = archived;
-    await writeOwned(userId, list);
-  }
 }
 
 /** Set (or clear, with undefined) a pointer's tag override. Keeps the card id stable. */
@@ -193,22 +178,4 @@ export async function setTagsOverride(
 /** A single owned pointer for a user, or null. */
 export async function getOwned(userId: string, cardId: string): Promise<OwnedCharacter | null> {
   return (await listOwned(userId)).find((o) => o.cardId === cardId) ?? null;
-}
-
-/**
- * Copy-on-write fork: store an edited card as a NEW record (reusing the avatar
- * blob when the image is unchanged), point the user at the new record, and drop
- * the old pointer. Public/source records stay immutable. Returns the new cardId.
- */
-export async function fork(
-  userId: string,
-  oldCardId: string | null,
-  newCard: Record<string, unknown>,
-  avatarHash: string | null,
-  now: number
-): Promise<string> {
-  const newId = await putCard(newCard, avatarHash, now);
-  if (oldCardId && oldCardId !== newId) await removePointer(userId, oldCardId);
-  await addPointer(userId, newId, "created", now);
-  return newId;
 }

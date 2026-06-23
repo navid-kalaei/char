@@ -1,21 +1,16 @@
-// Pure-unit tests for the char-native secret store (Phase 1 of ST decoupling,
-// docs/ST-DECOUPLING-AND-CHARACTER-STORAGE.md §5c). Exercises the CHAR-NATIVE
-// path only — CHAR_NATIVE_SECRETS=1 AND CHAR_NATIVE_INFERENCE=1 so writeSecret
-// never dual-writes to ST (no network, no SillyTavern, no Postgres):
+// Pure-unit tests for the char-owned secret store (src/lib/secrets.ts). No
+// network, no Postgres:
 //   - encrypt-at-rest (on-disk value is ciphertext, never the raw key)
 //   - raw round-trip (readSecretValue decrypts)
-//   - masked view shape parity with ST (Record<key, [{id,value,label,active}]>)
+//   - masked view shape (Record<key, [{id,value,label,active}]>)
 //   - has / overwrite / delete-by-id / delete-all
 //   - per-user isolation
-//   - readSecretValue returns null when the native flag is off
 //
 // Uses a throwaway user dir under data/users/ and removes it on the way out.
 //
 //   npm run test:secrets
 
 process.env.CHAR_SECRETS_KEY = "test-secret-key-for-secrets-suite-deadbeef";
-process.env.CHAR_NATIVE_SECRETS = "1";
-process.env.CHAR_NATIVE_INFERENCE = "1"; // char-only — suppress ST dual-write
 
 import { readFileSync, rmSync } from "fs";
 import * as secrets from "../src/lib/secrets.ts";

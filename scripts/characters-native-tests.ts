@@ -1,12 +1,9 @@
-// Pure-unit tests for Phase 4b — native character CRUD on the content-addressed
-// store (docs §5c). Exercises characters.ts with CHAR_NATIVE_CHARACTERS=1: no
+// Pure-unit tests for native character CRUD on the content-addressed store. No
 // ST, no DB, no network. Validates the create → list → get → tag → delete
 // round-trip AND the card-JSON → Character mapping (the rich shape the chat
 // route + UI consume: summary, alternateGreetings, world, characterNote, PHI…).
 //
 //   npm run test:characters-native
-
-process.env.CHAR_NATIVE_CHARACTERS = "1";
 
 import { rmSync } from "fs";
 import {

@@ -263,9 +263,8 @@ export function SettingsForm({ initial, isAdmin }: { initial: AppSettings; isAdm
           <span className="block text-xs text-muted-foreground">
             Embeds older turns and pulls the most relevant ones back into context
             each reply — so the character can remember a detail from far earlier
-            even after it scrolled out of the window. Uses the SillyTavern
-            server&apos;s embedding endpoint ({form.vectorMemorySource || "transformers"}{" "}
-            = local, no API key).
+            even after it scrolled out of the window. Runs a local embedding model
+            (no API key, no external service).
           </span>
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <Field label="Memories recalled per reply">
@@ -307,24 +306,6 @@ export function SettingsForm({ initial, isAdmin }: { initial: AppSettings; isAdm
               />
             </Field>
           </div>
-          {isAdmin ? (
-            <Field label="Embedding source / model override (advanced · applies to all users)">
-              <div className="grid grid-cols-2 gap-2">
-                <Input
-                  value={form.vectorMemorySource}
-                  onChange={(e) => update("vectorMemorySource", e.target.value)}
-                  placeholder="transformers"
-                  disabled={!form.vectorMemoryEnabled}
-                />
-                <Input
-                  value={form.vectorMemoryModel}
-                  onChange={(e) => update("vectorMemoryModel", e.target.value)}
-                  placeholder="(source default)"
-                  disabled={!form.vectorMemoryEnabled}
-                />
-              </div>
-            </Field>
-          ) : null}
         </div>
 
         {isAdmin ? (

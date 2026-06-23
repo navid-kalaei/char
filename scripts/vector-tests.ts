@@ -13,7 +13,6 @@
 // pgPool (lib/auth/db) reads process.env.DATABASE_URL AT IMPORT — load it from
 // .env.local BEFORE importing the store (hence the dynamic import in main()).
 import { readFileSync } from "fs";
-process.env.CHAR_NATIVE_VECTORS = "1";
 if (!process.env.DATABASE_URL) {
   try {
     const m = readFileSync(".env.local", "utf8").match(/^\s*DATABASE_URL\s*=\s*(.*)$/m);

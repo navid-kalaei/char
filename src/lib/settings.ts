@@ -130,12 +130,12 @@ export function toggleFavoriteModel(
 }
 
 export const DEFAULT_CONNECTION: ConnectionSettings = {
-  source: process.env.ST_COMPLETION_SOURCE ?? "openrouter",
-  model: process.env.ST_MODEL ?? "openai/gpt-4o-mini",
-  temperature: Number(process.env.ST_TEMPERATURE ?? 0.9),
-  // ST's chat-completion default is 300. Anything tiny (e.g. 64) cuts replies
-  // off mid-sentence — the usual "left halfway" complaint.
-  maxTokens: Number(process.env.ST_MAX_TOKENS ?? 300),
+  source: process.env.CHAR_DEFAULT_SOURCE ?? "openrouter",
+  model: process.env.CHAR_DEFAULT_MODEL ?? "openai/gpt-4o-mini",
+  temperature: Number(process.env.CHAR_DEFAULT_TEMPERATURE ?? 0.9),
+  // Default completion cap of 300. Anything tiny (e.g. 64) cuts replies off
+  // mid-sentence — the usual "left halfway" complaint.
+  maxTokens: Number(process.env.CHAR_DEFAULT_MAX_TOKENS ?? 300),
   topP: 1,
   frequencyPenalty: 0,
   presencePenalty: 0,
@@ -213,12 +213,9 @@ export interface AppSettings {
    */
   favoriteModels: ModelRef[];
   // === Semantic memory (vector recall of earlier messages). ==================
-  /** Embed older messages and recall the relevant ones each turn (RAG). */
+  /** Embed older messages and recall the relevant ones each turn (RAG).
+   *  Embeddings run on a local model (lib/embedder); no source/model config. */
   vectorMemoryEnabled: boolean;
-  /** ST embedding source id (e.g. "transformers" = local, no API key). */
-  vectorMemorySource: string;
-  /** Optional embedding model override (blank = ST default for the source). */
-  vectorMemoryModel: string;
   /** How many recent messages to concatenate as the recall query. */
   vectorQueryMessageCount: number;
   /** How many relevant memories to inject per turn. */
@@ -282,8 +279,6 @@ export const DEFAULT_SETTINGS: AppSettings = {
   recentModels: [],
   favoriteModels: [],
   vectorMemoryEnabled: true,
-  vectorMemorySource: process.env.ST_VECTOR_SOURCE ?? "transformers",
-  vectorMemoryModel: "",
   vectorQueryMessageCount: 3,
   vectorRetrieveTopK: 4,
   vectorScoreThreshold: 0.3,
@@ -292,7 +287,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   // 8k is a safe floor across virtually every hosted model. A reliable 8k that
   // always keeps system + summary + recent turns beats a nominal 32k that gets
   // front-truncated by the provider. Raise it if your model serves more.
-  maxContextTokens: Number(process.env.ST_MAX_CONTEXT_TOKENS ?? 8192),
+  maxContextTokens: Number(process.env.CHAR_MAX_CONTEXT_TOKENS ?? 8192),
   commissionPercent: 0,
   managedInferenceEnabled: false,
 };
@@ -318,8 +313,6 @@ export const ADMIN_SETTING_KEYS = [
   "jailbreakEnabled",
   "preferCardPrompts",
   "summaryModel",
-  "vectorMemorySource",
-  "vectorMemoryModel",
   "maxContextTokens",
   "commissionPercent",
   "managedInferenceEnabled",
@@ -410,8 +403,6 @@ export function redactAdminFieldsForUser(s: AppSettings): AppSettings {
     nsfwPrompt: "",
     jailbreakPrompt: "",
     summaryModel: "",
-    vectorMemorySource: "",
-    vectorMemoryModel: "",
   };
 }
 

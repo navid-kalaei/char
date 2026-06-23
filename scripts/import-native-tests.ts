@@ -5,8 +5,6 @@
 //
 //   npm run test:import-native
 
-process.env.CHAR_NATIVE_CHARACTERS = "1";
-
 import { rmSync } from "fs";
 import { importCardFile, importCardFromUrl } from "../src/lib/import.ts";
 import { getCharacter, listCharacters } from "../src/lib/characters.ts";

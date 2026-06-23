@@ -4,7 +4,6 @@
 //
 //   npm run test:public-library-native
 
-process.env.CHAR_NATIVE_CHARACTERS = "1";
 process.env.PUBLIC_LIBRARY_USER_ID = "publib-test-library";
 
 import { rmSync } from "fs";
