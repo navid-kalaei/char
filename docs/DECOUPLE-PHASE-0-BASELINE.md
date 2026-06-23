@@ -160,3 +160,36 @@ All gated by `CHAR_NATIVE_INFERENCE`; ST path kept in the `else`.
 **Phase 2 status: complete** except the three niche items above. Inference,
 summaries, model-listing, key-testing, and health all run char-native with the
 flag on. Grep gate still 19 (ST paths gated, deleted at final cutover).
+
+---
+
+## Phase 3 — Vector memory (shipped, needs DB image swap to run)
+
+Behind `CHAR_NATIVE_VECTORS` (default off). Embeddings + storage leave ST for a
+local embedder + pgvector; the recall logic (RRF dual-query, `stableHash`,
+`fuseByRRF`) is unchanged.
+
+- **Decisions (Phase 0 + this phase):** pgvector image; local transformers.js embedder.
+- **Embedder** `src/lib/embedder.ts` — `@huggingface/transformers`,
+  `Xenova/all-MiniLM-L6-v2` (384-dim), lazy-loaded + cached, no API key (ST-parity).
+  Marked external in `next.config.mjs` (`serverComponentsExternalPackages`).
+- **Store** `src/lib/vector-store.ts` — Postgres `vector_memory` table
+  (`vector(384)`), lazy `CREATE EXTENSION IF NOT EXISTS vector` + table + scope
+  index. Exact cosine (`<=>`) scoped per chat (small N → fast, high recall);
+  ivfflat/hnsw deferred. `nativeInsert` / `nativeQuery` / `nativePurge`.
+- **Re-pointed** `vector-memory.ts` `insertMessages` / `queryMemory` / `purgeChat`
+  behind `nativeVectors()`; ST path kept in the fallthrough. Purge-on-mutation
+  wiring (edit/truncate/clear/hide/swipe/delete) is unchanged — it calls
+  `purgeChat`, which now routes native.
+- **Infra:** `docker-compose{,.prod}.yml` Postgres image → `pgvector/pgvector:pg16`
+  (same PG16 major → data volume carries over). **Requires
+  `docker compose up -d postgres` to apply** before the flag works.
+- **Test:** `npm run test:vectors` — integration (needs the pgvector DB up +
+  one-time model download): embed → store → cosine recall ranks the relevant
+  message #1 (dragon/Rome/codeword probes) → topK/threshold → idempotent
+  re-insert → purge. NOT in the default suite (infra-dependent).
+- **Data note:** old vectra vectors are abandoned; `vectorIndexedThrough` re-embeds
+  lazily on the next turn (clean rebuild — the §4a single-model-index safe path).
+- **Edge cases honored (§4a):** one embedding model for the whole index;
+  purge-on-mutation preserved; hidden-message exclusion unchanged (callers filter
+  before insert). Grep gate still 19 (ST path gated).

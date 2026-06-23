@@ -12,6 +12,8 @@
 // summariser — generation proceeds with whatever context we could assemble.
 
 import { stForCurrentUser } from "./auth/st-provision";
+import { nativeVectors } from "./decouple-flags";
+import { nativeInsert, nativeQuery, nativePurge } from "./vector-store";
 import type { ConnectionSettings } from "./settings";
 
 export interface MemoryItem {
@@ -94,6 +96,16 @@ export async function insertMessages(
     .map((it) => ({ hash: stableHash(it.text), text: it.text, index: it.index }))
     .filter((it) => it.text.trim().length > 0);
   if (payloadItems.length === 0) return true;
+  // Phase 3: embed locally + store in pgvector. Recall logic (RRF/dual-query) is
+  // unchanged; only the embed+store backend moves off ST.
+  if (nativeVectors()) {
+    try {
+      return await nativeInsert(userId, collectionId, payloadItems);
+    } catch (err) {
+      console.warn("[vector-memory] native insert error", err);
+      return false;
+    }
+  }
   try {
     const st = await stForCurrentUser(userId);
     const res = await st.fetch("/api/vector/insert", {
@@ -126,6 +138,14 @@ export async function queryMemory(
   connection: ConnectionSettings
 ): Promise<MemoryItem[]> {
   if (!queryText.trim() || topK <= 0) return [];
+  if (nativeVectors()) {
+    try {
+      return await nativeQuery(userId, collectionId, queryText, topK, threshold);
+    } catch (err) {
+      console.warn("[vector-memory] native query error", err);
+      return [];
+    }
+  }
   try {
     const st = await stForCurrentUser(userId);
     const res = await st.fetch("/api/vector/query", {
@@ -181,6 +201,14 @@ export function fuseByRRF(lists: MemoryItem[][], k = 60): MemoryItem[] {
 
 /** Drop the entire collection for a chat (on delete / clear). Best-effort. */
 export async function purgeChat(userId: string, collectionId: string): Promise<void> {
+  if (nativeVectors()) {
+    try {
+      await nativePurge(userId, collectionId);
+    } catch (err) {
+      console.warn("[vector-memory] native purge error", err);
+    }
+    return;
+  }
   try {
     const st = await stForCurrentUser(userId);
     await st.fetch("/api/vector/purge", {

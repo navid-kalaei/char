@@ -5,7 +5,13 @@ const nextConfig = {
   // Enable the instrumentation hook (src/instrumentation.ts) — required on
   // Next 14 to load the Sentry/GlitchTip server init at startup. Harmless when
   // no DSN is configured (the init no-ops).
-  experimental: { instrumentationHook: true },
+  experimental: {
+    instrumentationHook: true,
+    // The local embedder (Phase 3 vectors) ships native onnxruntime-node binaries
+    // + WASM that must NOT be webpack-bundled — keep them external so they load
+    // from node_modules at runtime.
+    serverComponentsExternalPackages: ["@huggingface/transformers", "onnxruntime-node"],
+  },
 
   // Emit a self-contained server (.next/standalone) so the Docker image can run
   // `node server.js` without the full node_modules tree. Keeps the image small.

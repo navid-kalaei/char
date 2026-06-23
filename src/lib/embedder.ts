@@ -1,0 +1,49 @@
+// Local embedding model — Phase 3 of the SillyTavern decoupling
+// (docs/ST-DECOUPLING-AND-CHARACTER-STORAGE.md §5c). Runs in-process via
+// @huggingface/transformers (ONNX), so embeddings need no API key and no extra
+// service — matching ST's on-by-default local embedder. The model is downloaded
+// once on first use and cached on disk by the library.
+//
+// Model: Xenova/all-MiniLM-L6-v2 — 384-dim sentence embeddings, ~23MB, fast.
+// ONE model for the whole index (mixing models breaks cosine recall). If this
+// id ever changes, every stored vector must be reindexed (vectorIndexedThrough
+// drives lazy re-embedding) — see §4a.
+
+export const EMBED_MODEL = "Xenova/all-MiniLM-L6-v2";
+export const EMBED_DIM = 384;
+
+// The pipeline is heavy to construct (loads/initialises the ONNX model), so it's
+// built once and reused. `unknown` typing avoids leaking the lib's types across
+// the module boundary; we only call it as a function.
+type FeatureExtractor = (
+  text: string | string[],
+  opts: { pooling: "mean"; normalize: boolean }
+) => Promise<{ tolist: () => number[][] }>;
+
+let pipePromise: Promise<FeatureExtractor> | null = null;
+
+async function getPipeline(): Promise<FeatureExtractor> {
+  if (!pipePromise) {
+    pipePromise = (async () => {
+      // Dynamic import keeps the heavy native dep out of any module that merely
+      // imports types from here, and out of the edge/runtime graph until needed.
+      const { pipeline } = await import("@huggingface/transformers");
+      return (await pipeline("feature-extraction", EMBED_MODEL)) as unknown as FeatureExtractor;
+    })();
+  }
+  return pipePromise;
+}
+
+/** Embed one text → a normalized 384-dim vector. */
+export async function embed(text: string): Promise<number[]> {
+  const [v] = await embedMany([text]);
+  return v;
+}
+
+/** Embed many texts → normalized 384-dim vectors (mean-pooled, unit length). */
+export async function embedMany(texts: string[]): Promise<number[][]> {
+  if (texts.length === 0) return [];
+  const extractor = await getPipeline();
+  const out = await extractor(texts, { pooling: "mean", normalize: true });
+  return out.tolist();
+}
