@@ -26,6 +26,8 @@ st/data/
 /backups
 /.next-tests/
 /.next-verify/
+# Isolated dist dir for decoupling validation servers (NEXT_DIST_DIR=.next-decouple).
+/.next-decouple/
 *.zip
 chars/
 
