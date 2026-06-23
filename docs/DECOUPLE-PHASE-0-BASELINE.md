@@ -296,7 +296,35 @@ char-native parser. Grep gate still 19 (ST paths gated; deleted in Phase 5/6).
 
 ---
 
-## Phases 5–6 — provisioning teardown + delete ST (remaining)
+## Cutover-readiness validation (all four flags ON, integrated)
+
+Ran a throwaway server with **all of CHAR_NATIVE_{SECRETS,INFERENCE,VECTORS,
+CHARACTERS}=1** at once (managed off for BYOK):
+- Server boots clean — pgvector + transformers.js + AI SDK + every native module
+  load together with **no build/import conflict** (the real risk of the heavy
+  embedder dep + Next config).
+- Native character create → content-addressed card record + `created` pointer on
+  disk → **visible in `/library`** (native `listCharacters`/`createCharacterCard`
+  work integrated).
+- Combined with the per-phase live validations (P1 secrets, P2 real BYOK streamed
+  chat, P3 pgvector recall) + 162 unit checks, **Phases 0–4 work together**.
+
+### IMPORTANT — Phase 5/6 ordering
+
+Phases 5–6 DELETE the ST fallback. That fallback is the *active* path while the
+flags default OFF, so the deletion **must follow a real cutover**:
+
+1. **Cutover (operational, §5b Option A):** in the target deploy, set the
+   `CHAR_NATIVE_*` env flags to `1`. Prereqs: pgvector image live (prod DB swap),
+   admin **re-publishes Discover** from source cards (the char-store starts
+   empty), users **re-enter BYOK keys**. Heads-up posted.
+2. **Bake:** run native in prod, confirm healthy (the §3b gate).
+3. **THEN Phase 5/6:** delete the now-dead ST code + remove the container.
+
+Do NOT delete ST code before a prod cutover has proven the native path — you'd be
+removing a safety net that hasn't been relied on yet.
+
+## Phases 5–6 — provisioning teardown + delete ST (after cutover + bake)
 
 With all per-user state (secrets, vectors, characters) able to run char-native,
 the per-user ST account machinery becomes dead weight:
