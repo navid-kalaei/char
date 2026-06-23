@@ -3,23 +3,29 @@
 > Goal: stop storing application data as loose JSON files and move to a proper,
 > industry-standard storage layer. This doc states the target architecture, the
 > reasoning, and the phased migration.
+>
+> **STATUS — DONE (2026-06-23).** Every structured store below has been migrated
+> to Postgres. The only things left on disk are binary blobs (avatar PNGs) and
+> one operator config file (`char-models.yaml`) — both by design (§3, §4). See
+> the Status column and §7.
 
-## 1. What's stored as raw files today
+## 1. What was stored as raw files, and where it lives now
 
-| Store | Path | Kind | Target |
+| Store | Old path | Kind | Now |
 |---|---|---|---|
-| Provider API keys | `data/users/<id>/secrets.json` | structured, **secret** | **Postgres** (encrypted column) |
-| User settings | `data/users/<id>/settings.json` | structured | **Postgres** |
-| Personas | `data/users/<id>/personas.json` | structured | **Postgres** |
-| Lorebooks | `data/users/<id>/lorebooks.json` | structured | **Postgres** |
-| Character ownership pointers | `data/users/<id>/characters.json` | structured | **Postgres** |
-| Archives / trash / trust registries | `archived-*.json`, `deleted-chats.json`, `imported-characters.json` | structured | **Postgres** |
-| Chats + messages | `data/users/<id>/chats/<chatId>.json`, `active-chats.json` | structured (large) | **Postgres** |
-| Publish map (Discover) | `data/<lib>/published-map.json` | structured | **Postgres** |
-| Admin settings | `data/admin-settings.json` | config singleton | **Postgres** (1-row table) |
-| Catalog health snapshot | `data/char-health.json` | ephemeral cache | **Postgres** (or Redis) |
-| Managed catalog + keys | `data/char-models.yaml` | operator config, **secret-bearing** | stays a mounted config file (or secret manager) — see §4 |
-| **Avatar images** | `char-store/avatars/<sha256>.png`, `persona-avatars/<id>.png` | **binary blobs** | **object storage / content-addressed files — NOT the DB** (see §3) |
+| Provider API keys | `data/users/<id>/secrets.json` | structured, **secret** | ✅ `user_secret` (AES-256-GCM `value_enc`) |
+| User settings | `data/users/<id>/settings.json` | structured | ✅ `user_settings` (JSONB doc) |
+| Personas | `data/users/<id>/personas.json` | structured | ✅ `user_personas` (JSONB doc) |
+| Lorebooks | `data/users/<id>/lorebooks.json` | structured | ✅ `user_lorebooks` (JSONB doc) |
+| Character ownership pointers | `data/users/<id>/characters.json` | structured | ✅ `character_pointer` + `character_card` |
+| Archives / trash / trust registries | `archived-*.json`, `deleted-chats.json`, `imported-characters.json` | structured | ✅ `user_archived_characters` / `user_archived_chats` / `user_deleted_chats` / `user_imported_characters` |
+| Chats + messages | `data/users/<id>/chats/<chatId>.json`, `active-chats.json` | structured (large) | ✅ `chat` (row + messages JSONB) + `user_chat_active` |
+| Publish map (Discover) | `data/<lib>/published-map.json` | structured | ✅ `publish_map` |
+| Admin settings | `data/admin-settings.json` | config singleton | ✅ `app_settings` (singleton doc) |
+| Catalog health snapshot | `data/char-health.json` | ephemeral cache | ✅ `char_health` (singleton doc) |
+| Account-deletion tombstone | `data/users/<id>/deleted-account.json` | audit record | ✅ `deleted_account_audit` |
+| Managed catalog + keys | `data/char-models.yaml` | operator config, **secret-bearing** | ⏸ stays a mounted config file (or secret manager) — see §4 |
+| **Avatar images** | `char-store/avatars/<sha256>.png`, `persona-avatars/<id>.png` | **binary blobs** | ⏸ content-addressed files — NOT the DB (see §3) |
 
 ## 2. Why files-for-structured-data is the smell (and the fix)
 
@@ -114,21 +120,37 @@ Config (operator, read-only)
   column; DB access control is defense-in-depth on top.
 - **Keep blobs out of the DB** (§3).
 
-## 7. Phased migration (each phase: repository + table + cutover + delete the file path)
+## 7. Phased migration — COMPLETE
 
-Ordered by sensitivity / independence / size:
+Each phase: repository + table + cutover + delete the old file path. All landed;
+data-loss was accepted for the cutover (consistent with the earlier ST
+decoupling), so no per-user file→row backfill was needed.
 
-1. **Secrets** → `user_secret` (most sensitive, smallest, already behind the
-   `secrets.ts` seam). ← starting here.
-2. **Settings** → `user_settings`.
-3. **Personas** (+ move persona avatars behind the BlobStore) → `persona`.
-4. **Lorebooks** → `lorebook`.
-5. **Character pointers + registries** (characters/archived/trash/imported/
-   publish-map) → `character_pointer`, `character_card`, `publish_map`, etc.
-6. **Chats + messages** → `chat` (the biggest; messages as JSONB to start).
-7. **Admin settings + char-health** → `app_settings`, `char_health`.
-8. **Avatars** → formalise the `BlobStore` seam (fs now); S3 impl optional.
+1. ✅ **Secrets** → `user_secret` (encrypted column; `secrets.ts` seam unchanged).
+2. ✅ **Settings** → `user_settings`.
+3. ✅ **Personas** → `user_personas` (persona avatar PNGs stay blob files).
+4. ✅ **Lorebooks** → `user_lorebooks`.
+5. ✅ **Character pointers + registries** → `character_pointer` / `character_card`,
+   `user_archived_characters`, `user_archived_chats`, `user_deleted_chats`,
+   `user_imported_characters`, `publish_map`.
+6. ✅ **Chats + messages** → `chat` (row + messages JSONB) + `user_chat_active`.
+7. ✅ **Admin settings + char-health + deletion tombstone** → `app_settings`,
+   `char_health`, `deleted_account_audit`.
+8. ⏸ **Avatars** — still content-addressed files (by design, §3). A `BlobStore`
+   seam (fs now / S3 later) remains the optional next step; not required for the
+   "no raw structured files" goal.
 
-Data-loss is acceptable for the cutover (consistent with the earlier ST
-decoupling), so each phase can drop the old file path immediately after the
-repository lands; no per-user file→row backfill is required.
+### Implementation notes (how it actually shipped)
+
+- Most stores use a generic **doc-store** seam (`src/lib/db/doc-store.ts`):
+  `(id TEXT PK, data JSONB, updated_at BIGINT)` with `readDoc` / `writeDoc` /
+  `deleteDoc` and a `^[a-z_][a-z0-9_]*$` table-name guard. This kept each store's
+  public API identical while swapping the backing file for a row. `user_secret`,
+  `character_pointer`, `character_card`, and `chat` use purpose-built schemas
+  (real columns + indexes) because they're queried/joined, not just fetched by key.
+- Schema is created lazily via `CREATE TABLE IF NOT EXISTS` on first use, matching
+  the existing analytics/billing/vector convention (§6).
+- `src/lib/user-paths.ts` is now the per-user **blob** root only (persona avatars);
+  its `userDataDir`/`USERS_ROOT_DIR` structured-data exports were removed.
+- Tests became Postgres integration tests sharing `scripts/test-support.ts`
+  (`ensureDatabaseUrl()` + `wipeUsers()`); see the `test:*` suites.
