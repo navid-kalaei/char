@@ -353,9 +353,16 @@ lorebooks/picker/chat-export); `test:vectors` 8/8 on live pgvector.
 The running app reads BYOK keys, characters, and vectors from char-native stores
 that start EMPTY. Before/at deploy: ensure the Postgres image is `pgvector/pgvector`
 (dev already swapped); admin re-publishes Discover from source cards; users
-re-enter BYOK keys. Then stop/remove the old ST container + its volumes
-(`docker rm -f sillytavern` / `docker volume rm char-st-*`) — the new stack no
-longer references them.
+re-enter BYOK keys.
+
+ST container teardown: in **dev**, this project never ran its own ST container —
+`docker-compose.yml` only defines `postgres`; the old dev code pointed
+`ST_BASE_URL` at a SEPARATE, externally-managed SillyTavern instance, which is
+NOT part of this stack and must be left alone. In **prod**, the `st` (`char-st`)
+service + `char-st-*` volumes defined by the old `docker-compose.prod.yml` are the
+only ST resources this project owned; they're removed from compose here, so a
+`docker compose up -d` no longer starts them (drop any old `char-st` container +
+`char-st-*` volumes on that host once deployed).
 
 With all per-user state (secrets, vectors, characters) able to run char-native,
 the per-user ST account machinery becomes dead weight:
