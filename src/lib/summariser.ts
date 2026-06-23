@@ -9,6 +9,10 @@ import {
 import type { ChatMessage } from "./chats";
 import { applyTemplating } from "./templating";
 import { buildGenerateBody, resolveBackendConnection, type StMessage } from "./connection";
+import { nonStreamNativeGenerate } from "./inference";
+import { nativeInference } from "./decouple-flags";
+import { readSecretValue } from "./secrets";
+import { getProvider } from "./providers";
 import type { ConnectionSettings } from "./settings";
 import { preloadTokenizer } from "./tokenizer";
 import { estimateMessagesTokens, estimateTokens } from "./tokens";
@@ -122,8 +126,13 @@ export async function summariseSlice(args: SummariseArgs): Promise<SummariseResu
       maxTokens: 600,
       stream: false,
     });
-    const st = await stForCredential(cred);
-    res = await st.fetch("/api/backends/chat-completions/generate", { method: "POST", body });
+    if (nativeInference()) {
+      // Phase 2: managed key from the catalog credential, called directly.
+      res = await nonStreamNativeGenerate(conn, body, cred.apiKey);
+    } else {
+      const st = await stForCredential(cred);
+      res = await st.fetch("/api/backends/chat-completions/generate", { method: "POST", body });
+    }
   } else {
     const body = buildGenerateBody(args.connection, {
       model: sumModel,
@@ -132,8 +141,15 @@ export async function summariseSlice(args: SummariseArgs): Promise<SummariseResu
       maxTokens: 600,
       stream: false,
     });
-    const st = await stForCurrentUser(args.userId);
-    res = await st.fetch("/api/backends/chat-completions/generate", { method: "POST", body });
+    if (nativeInference()) {
+      // Phase 2: BYOK key read raw from the char secret store.
+      const secretKey = getProvider(args.connection.source)?.secretKey ?? "";
+      const apiKey = secretKey ? await readSecretValue(args.userId, secretKey) : null;
+      res = await nonStreamNativeGenerate(args.connection, body, apiKey);
+    } else {
+      const st = await stForCurrentUser(args.userId);
+      res = await st.fetch("/api/backends/chat-completions/generate", { method: "POST", body });
+    }
   }
   if (!res.ok) {
     const detail = await res.text().catch(() => "");

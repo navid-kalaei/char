@@ -1,0 +1,291 @@
+import { streamText, type CoreMessage, type LanguageModelV1 } from "ai";
+import { createOpenAI } from "@ai-sdk/openai";
+import { createAnthropic } from "@ai-sdk/anthropic";
+import { createOpenRouter } from "@openrouter/ai-sdk-provider";
+import type { ConnectionSettings } from "./settings";
+
+/**
+ * Inference seam — Phase 2 of the SillyTavern decoupling
+ * (`docs/ST-DECOUPLING-AND-CHARACTER-STORAGE.md` §5c).
+ *
+ * Today the chat route POSTs an OpenAI-shaped body to ST's
+ * `/api/backends/chat-completions/generate` and ST routes it to the real
+ * provider, streaming back OpenAI-format SSE. This module makes the SAME call
+ * go DIRECT to the provider via the Vercel AI SDK, and — crucially — emits the
+ * SAME OpenAI-format SSE byte stream. So everything downstream in the route
+ * (the `data:`-line reader, `extractDeltaText`/`extractUsage`, FINAL/ERROR
+ * markers, drain-to-persist, the failover `resp.ok` check, wallet settle) is
+ * UNTOUCHED. Only the hop that produces the `Response` moves behind the flag.
+ *
+ * Gated by CHAR_NATIVE_INFERENCE (default off). The route decides whether to
+ * call this or `stc.fetch(...)`; the orchestration (failover loop, wallet
+ * reserve/settle, metering) stays in the route either way.
+ */
+
+// ── OpenAI-compatible base URLs for sources the AI SDK has no first-party
+//    provider for. reverse_proxy / custom_url override these at call time.
+const OPENAI_COMPAT_BASE: Record<string, string> = {
+  openai: "https://api.openai.com/v1",
+  deepseek: "https://api.deepseek.com/v1",
+  xai: "https://api.x.ai/v1",
+  groq: "https://api.groq.com/openai/v1",
+  mistralai: "https://api.mistral.ai/v1",
+  perplexity: "https://api.perplexity.ai",
+  makersuite: "https://generativelanguage.googleapis.com/v1beta/openai",
+  cohere: "https://api.cohere.ai/compatibility/v1",
+};
+
+/** A normalized streaming part — the only shape the SSE writer consumes. */
+export type GenPart =
+  | { type: "text"; text: string }
+  | { type: "usage"; promptTokens: number; completionTokens: number; costUsd: number | null }
+  | { type: "error"; status: number; message: string };
+
+interface GeneratePayload {
+  chat_completion_source?: string;
+  model?: string;
+  messages: { role: "system" | "user" | "assistant"; content: string }[];
+  temperature?: number;
+  max_tokens?: number;
+  top_p?: number;
+  frequency_penalty?: number;
+  presence_penalty?: number;
+  stop?: string[];
+  reverse_proxy?: string;
+  proxy_password?: string;
+  custom_url?: string;
+}
+
+/** Build the AI SDK language model for one source + key + routing. */
+function buildModel(source: string, modelId: string, apiKey: string | null, p: GeneratePayload): LanguageModelV1 {
+  // A reverse proxy (or the custom source) replaces the upstream base URL; its
+  // password, when set, is the bearer the proxy expects instead of a provider key.
+  const proxyUrl = p.reverse_proxy?.trim() || (source === "custom" ? p.custom_url?.trim() : "") || "";
+  const key = (proxyUrl && p.proxy_password) ? p.proxy_password : apiKey ?? "";
+
+  if (source === "openrouter") {
+    return createOpenRouter({ apiKey: key })(modelId) as unknown as LanguageModelV1;
+  }
+  if (source === "claude") {
+    return createAnthropic({ apiKey: key, ...(proxyUrl ? { baseURL: proxyUrl } : {}) })(modelId);
+  }
+  // Everything else is treated as OpenAI-compatible (openai + deepseek/xai/groq/
+  // mistral/perplexity/gemini-compat/cohere-compat/custom/reverse-proxied).
+  const baseURL = proxyUrl || OPENAI_COMPAT_BASE[source];
+  const openai = createOpenAI({
+    apiKey: key,
+    ...(baseURL ? { baseURL } : {}),
+    // 'compatible' avoids OpenAI-only request fields that third-party endpoints reject.
+    ...(source === "openai" && !proxyUrl ? {} : { compatibility: "compatible" as const }),
+  });
+  return openai(modelId);
+}
+
+/** Map an AI SDK / provider error to an HTTP-ish status so the route can classify + fail over. */
+function errorStatus(err: unknown): number {
+  const e = err as { statusCode?: number; status?: number; name?: string };
+  if (typeof e?.statusCode === "number") return e.statusCode;
+  if (typeof e?.status === "number") return e.status;
+  return 502;
+}
+
+function errorMessage(err: unknown): string {
+  if (err instanceof Error) return err.message;
+  if (typeof err === "string") return err;
+  try {
+    return JSON.stringify(err);
+  } catch {
+    return "inference error";
+  }
+}
+
+/**
+ * Drive the AI SDK and yield normalized parts. Pre-stream provider errors (bad
+ * key, rate limit) and mid-stream errors both surface as an `error` part;
+ * `streamNativeGenerate` decides which become a non-ok Response (failover) vs an
+ * inline SSE error chunk (terminal mid-stream), matching ST's behavior.
+ */
+export async function* generateParts(
+  connection: ConnectionSettings,
+  rawPayload: Record<string, unknown>,
+  apiKey: string | null,
+  signal?: AbortSignal
+): AsyncGenerator<GenPart> {
+  const payload = rawPayload as unknown as GeneratePayload;
+  const source = payload.chat_completion_source ?? connection.source;
+  const modelId = payload.model ?? connection.model;
+  const isAnthropic = source === "claude";
+  let model: LanguageModelV1;
+  try {
+    model = buildModel(source, modelId, apiKey, payload);
+  } catch (err) {
+    yield { type: "error", status: errorStatus(err), message: errorMessage(err) };
+    return;
+  }
+
+  const result = streamText({
+    model,
+    messages: payload.messages as CoreMessage[],
+    temperature: payload.temperature,
+    maxTokens: payload.max_tokens,
+    topP: payload.top_p,
+    // Anthropic rejects frequency/presence penalties — only send to OpenAI-style sources.
+    ...(isAnthropic
+      ? {}
+      : { frequencyPenalty: payload.frequency_penalty, presencePenalty: payload.presence_penalty }),
+    ...(payload.stop && payload.stop.length ? { stopSequences: payload.stop } : {}),
+    abortSignal: signal,
+  });
+
+  try {
+    for await (const part of result.fullStream) {
+      if (part.type === "text-delta") {
+        if (part.textDelta) yield { type: "text", text: part.textDelta };
+      } else if (part.type === "finish") {
+        const u = part.usage;
+        // OpenRouter surfaces its own billed cost via provider metadata; capture
+        // it verbatim when present (exact), else leave null → route estimates.
+        const meta = part.providerMetadata as
+          | { openrouter?: { usage?: { cost?: number } } }
+          | undefined;
+        const cost = meta?.openrouter?.usage?.cost;
+        yield {
+          type: "usage",
+          promptTokens: Number.isFinite(u?.promptTokens) ? u.promptTokens : 0,
+          completionTokens: Number.isFinite(u?.completionTokens) ? u.completionTokens : 0,
+          costUsd: typeof cost === "number" && Number.isFinite(cost) && cost >= 0 ? cost : null,
+        };
+      } else if (part.type === "error") {
+        yield { type: "error", status: errorStatus(part.error), message: errorMessage(part.error) };
+      }
+    }
+  } catch (err) {
+    yield { type: "error", status: errorStatus(err), message: errorMessage(err) };
+  }
+}
+
+// ── OpenAI-format SSE synthesis (matches what the chat route's reader expects) ──
+const enc = new TextEncoder();
+const sse = (obj: unknown) => enc.encode(`data: ${JSON.stringify(obj)}\n\n`);
+
+/**
+ * Turn a part stream into an OpenAI-format SSE `Response`, preserving ST's
+ * failover contract: if an error arrives BEFORE any text, return a non-ok
+ * Response (the route fails over / classifies). Once text has streamed, an error
+ * is emitted as an inline `{"error":...}` chunk (terminal mid-stream, as ST does).
+ *
+ * Exposed for unit testing with a mock part stream (no real provider needed).
+ */
+export async function partsToSseResponse(parts: AsyncGenerator<GenPart>): Promise<Response> {
+  const first = await parts.next();
+
+  // Pre-stream error → non-ok Response so the route's `!resp.ok` branch handles it.
+  if (!first.done && first.value.type === "error") {
+    const e = first.value;
+    return new Response(JSON.stringify({ error: { message: e.message } }), {
+      status: e.status && e.status >= 400 ? e.status : 502,
+      headers: { "content-type": "application/json" },
+    });
+  }
+
+  const stream = new ReadableStream<Uint8Array>({
+    async start(controller) {
+      const write = (part: GenPart) => {
+        if (part.type === "text") {
+          controller.enqueue(sse({ choices: [{ delta: { content: part.text } }] }));
+        } else if (part.type === "usage") {
+          controller.enqueue(
+            sse({
+              choices: [],
+              usage: {
+                prompt_tokens: part.promptTokens,
+                completion_tokens: part.completionTokens,
+                total_tokens: part.promptTokens + part.completionTokens,
+                ...(part.costUsd !== null ? { cost: part.costUsd } : {}),
+              },
+            })
+          );
+        } else if (part.type === "error") {
+          // Mid-stream error (text already sent) → inline error chunk, as ST does.
+          controller.enqueue(sse({ error: { message: part.message } }));
+        }
+      };
+      if (!first.done) write(first.value);
+      try {
+        for await (const part of parts) write(part);
+      } catch {
+        controller.enqueue(sse({ error: { message: "stream interrupted" } }));
+      }
+      controller.enqueue(enc.encode("data: [DONE]\n\n"));
+      controller.close();
+    },
+  });
+
+  return new Response(stream, {
+    status: 200,
+    headers: { "content-type": "text/event-stream; charset=utf-8" },
+  });
+}
+
+/**
+ * Native replacement for `stc.fetch("/api/backends/chat-completions/generate")`
+ * — returns a Response with an OpenAI-format SSE body. Drop-in at the chat
+ * route's two generate call sites when CHAR_NATIVE_INFERENCE is on.
+ */
+export async function streamNativeGenerate(
+  connection: ConnectionSettings,
+  payload: Record<string, unknown>,
+  apiKey: string | null,
+  signal?: AbortSignal
+): Promise<Response> {
+  return partsToSseResponse(generateParts(connection, payload, apiKey, signal));
+}
+
+/**
+ * Non-streaming native generate — accumulates the part stream into an
+ * OpenAI-shaped JSON `Response` (`{choices:[{message:{content}}], usage}`), the
+ * shape the summariser's `stc.fetch(...)` returns today. Drop-in for the
+ * summariser when CHAR_NATIVE_INFERENCE is on.
+ */
+export async function partsToJsonResponse(parts: AsyncGenerator<GenPart>): Promise<Response> {
+  let text = "";
+  let usage: { promptTokens: number; completionTokens: number; costUsd: number | null } | null = null;
+  let firstError: { status: number; message: string } | null = null;
+  for await (const part of parts) {
+    if (part.type === "text") text += part.text;
+    else if (part.type === "usage") usage = part;
+    else if (part.type === "error" && !firstError) firstError = part;
+  }
+  if (firstError && !text) {
+    return new Response(JSON.stringify({ error: { message: firstError.message } }), {
+      status: firstError.status >= 400 ? firstError.status : 502,
+      headers: { "content-type": "application/json" },
+    });
+  }
+  const json = {
+    choices: [{ message: { content: text } }],
+    ...(usage
+      ? {
+          usage: {
+            prompt_tokens: usage.promptTokens,
+            completion_tokens: usage.completionTokens,
+            total_tokens: usage.promptTokens + usage.completionTokens,
+            ...(usage.costUsd !== null ? { cost: usage.costUsd } : {}),
+          },
+        }
+      : {}),
+  };
+  return new Response(JSON.stringify(json), {
+    status: 200,
+    headers: { "content-type": "application/json" },
+  });
+}
+
+export async function nonStreamNativeGenerate(
+  connection: ConnectionSettings,
+  payload: Record<string, unknown>,
+  apiKey: string | null,
+  signal?: AbortSignal
+): Promise<Response> {
+  return partsToJsonResponse(generateParts(connection, payload, apiKey, signal));
+}

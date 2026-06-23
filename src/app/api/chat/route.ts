@@ -64,6 +64,10 @@ import {
   type MemoryItem,
 } from "@/lib/vector-memory";
 import { buildGenerateBody, resolveBackendConnection } from "@/lib/connection";
+import { streamNativeGenerate } from "@/lib/inference";
+import { nativeInference } from "@/lib/decouple-flags";
+import { readSecretValue } from "@/lib/secrets";
+import { getProvider } from "@/lib/providers";
 import { buildStopStrings, cleanResponse } from "@/lib/response-cleaner";
 import { applyTemplating } from "@/lib/templating";
 import {
@@ -683,11 +687,19 @@ export async function POST(req: Request) {
             stream: true,
             stop,
           });
-          const stc = await stForCredential(cred);
-          resp = await stc.fetch("/api/backends/chat-completions/generate", {
-            method: "POST",
-            body: payload,
-          });
+          if (nativeInference()) {
+            // Phase 2: call the provider directly. The managed key lives in the
+            // catalog credential (char-models.yaml), not in an ST account. No
+            // abort signal: the route drains the stream to persist the full reply
+            // even after a client disconnect — tying it to req.signal would regress that.
+            resp = await streamNativeGenerate(attemptConn, payload, cred.apiKey);
+          } else {
+            const stc = await stForCredential(cred);
+            resp = await stc.fetch("/api/backends/chat-completions/generate", {
+              method: "POST",
+              body: payload,
+            });
+          }
         }
       } catch (err) {
         // Transport failure (DNS/timeout/reset, or a credential that failed to
@@ -726,11 +738,22 @@ export async function POST(req: Request) {
       stop,
     });
     try {
-      const stc = await stForCurrentUser(userId);
-      const resp = await stc.fetch("/api/backends/chat-completions/generate", {
-        method: "POST",
-        body: generatePayload,
-      });
+      let resp: Response;
+      if (nativeInference()) {
+        // Phase 2: call the provider directly with the user's own key, read raw
+        // from the char secret store (Phase 1). Null for keyless/proxied sources.
+        const secretKey = getProvider(genConnection.source)?.secretKey ?? "";
+        const apiKey = secretKey ? await readSecretValue(userId, secretKey) : null;
+        // No abort signal — see the managed branch: drain-to-persist must outlive
+        // the client connection.
+        resp = await streamNativeGenerate(genConnection, generatePayload, apiKey);
+      } else {
+        const stc = await stForCurrentUser(userId);
+        resp = await stc.fetch("/api/backends/chat-completions/generate", {
+          method: "POST",
+          body: generatePayload,
+        });
+      }
       if (!resp.ok || !resp.body) {
         const detail = await resp.text().catch(() => "");
         logUpstreamError("chat/generate", resp.status, detail);

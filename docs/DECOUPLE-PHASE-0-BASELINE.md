@@ -97,3 +97,50 @@ Branch `decouple/phase-0-foundations` (continued). Behind `CHAR_NATIVE_SECRETS`
 
 **Not yet done in Phase 1:** managed keys still copy into `char-cred-*` ST
 accounts via `billing/managed.ts` — that path is read-from-YAML in Phase 2.
+
+---
+
+## Phase 2 — Inference (core shipped)
+
+Behind `CHAR_NATIVE_INFERENCE` (default off → unchanged ST behavior). The
+innermost generate hop now goes direct-to-provider via the AI SDK and emits the
+**same OpenAI-format SSE** the route already consumes, so the failover loop,
+wallet reserve/settle, usage metering, drain-to-persist, and FINAL/ERROR markers
+are untouched.
+
+- **New seam** `src/lib/inference.ts`:
+  - `streamNativeGenerate` — drop-in for `stc.fetch(...generate, stream)`; returns
+    a `Response` with an OpenAI-SSE body built from AI SDK `streamText`.
+  - `nonStreamNativeGenerate` — drop-in for the summariser's non-stream call;
+    returns OpenAI-shaped JSON.
+  - `generateParts` → normalized `GenPart` stream; `partsToSseResponse` /
+    `partsToJsonResponse` do the synthesis (unit-tested in isolation).
+  - **Failover contract preserved:** a provider error *before* any text → non-ok
+    `Response` (route fails over / classifies); error *after* text → inline SSE
+    error chunk (terminal mid-stream), exactly as ST behaved.
+  - Provider map: openrouter (`@openrouter/ai-sdk-provider`), claude
+    (`@ai-sdk/anthropic`), everything else OpenAI-compatible (`@ai-sdk/openai`
+    with per-source base URLs); reverse-proxy/custom override the base URL and use
+    `proxy_password` as the bearer. Anthropic skips frequency/presence penalties.
+  - **No abort signal threaded** — drain-to-persist must outlive client disconnect.
+- **Re-pointed (flag-gated, ST path kept in the `else`):** the chat route's
+  managed + BYOK generate sites (`api/chat/route.ts`), and the summariser's
+  managed + BYOK calls (`summariser.ts`). BYOK keys read raw via
+  `readSecretValue` (Phase 1); managed keys from `CharCredential.apiKey`.
+- **New test:** `npm run test:inference` — 21 checks (SSE assembly, usage+cost
+  passthrough, null-cost omission, pre-stream error → non-ok, mid-stream error →
+  inline chunk, [DONE] termination, non-stream JSON accumulation).
+- **Grep gate: 19 (unchanged)** — ST calls are *gated*, not deleted; the count
+  drops only at final cutover (Phase 5/6).
+- **Live-validated** earlier: with managed off, a BYOK OpenRouter turn streamed a
+  real reply through the char-stored key (the secret seam → AI SDK path).
+
+**Deferred to Phase 2b (still hit ST when the flag is on — they don't block
+chatting, but the connection-management UX/admin degrade until done):**
+- `api/connection/models` — native model listing (provider `/v1/models`).
+- `api/connection/test` — native key validation (list or 1-token probe). The key
+  *save* already goes through the Phase 1 seam; only the validate step is ST.
+- `billing/char-health.ts` — native health probes (admin dashboard).
+- Niche providers: `azure_openai` (needs `createAzure`); `makersuite`/`cohere`
+  mapped via OpenAI-compatible base URLs (unverified live); OpenRouter `cost`
+  passthrough via `providerMetadata` is best-effort (falls back to estimate).
