@@ -5,12 +5,11 @@
 // A model is "available" iff at least ONE of its backends answers (mirrors the
 // failover the chat route does).
 //
-// Results persist to data/char-health.json so the admin dashboard, the 5-minute
-// poller, and the dev CLI all share one source of truth: the poller (or the
-// dashboard button) WRITES the latest report; the dashboard GET READS it.
+// Results persist to a singleton Postgres doc (char_health) so the admin
+// dashboard, the 5-minute poller, and the dev CLI all share one source of
+// truth: the poller (or the dashboard button) WRITES the latest report; the
+// dashboard GET READS it.
 
-import { promises as fs } from "fs";
-import path from "path";
 import {
   loadCharConfig,
   getCredentialFrom,
@@ -21,10 +20,12 @@ import {
 import { buildGenerateBody, resolveBackendConnection } from "../connection";
 import { nonStreamNativeGenerate } from "../inference";
 import { DEFAULT_CONNECTION } from "../settings";
+import { readDoc, writeDoc } from "../db/doc-store";
 import { classifyUpstreamError, logUpstreamError } from "../upstream-error";
 
-const HEALTH_PATH =
-  process.env.CHAR_HEALTH_STATUS ?? path.join(process.cwd(), "data", "char-health.json");
+// Regenerable catalog-health cache — a singleton doc in Postgres.
+const HEALTH_TABLE = "char_health";
+const HEALTH_KEY = "global";
 
 /** Health of one backend (a credential + real upstream model id). */
 export interface BackendHealth {
@@ -52,7 +53,7 @@ export interface ModelHealth {
   backends: BackendHealth[];
 }
 
-/** A full catalog health snapshot, persisted to data/char-health.json. */
+/** A full catalog health snapshot, persisted to the char_health doc. */
 export interface HealthReport {
   /** ISO timestamp of when this check ran. */
   checkedAt: string;
@@ -174,22 +175,14 @@ export async function checkCatalogHealth(): Promise<HealthReport> {
   };
 }
 
-/** Persist the latest report atomically (tmp + rename), mirroring settings.ts. */
+/** Persist the latest report (singleton doc in Postgres). */
 export async function writeHealthReport(report: HealthReport): Promise<void> {
-  await fs.mkdir(path.dirname(HEALTH_PATH), { recursive: true });
-  const tmp = `${HEALTH_PATH}.tmp`;
-  await fs.writeFile(tmp, JSON.stringify(report, null, 2), "utf-8");
-  await fs.rename(tmp, HEALTH_PATH);
+  await writeDoc(HEALTH_TABLE, HEALTH_KEY, report);
 }
 
 /** Read the last persisted report, or null if none has run yet. */
 export async function readHealthReport(): Promise<HealthReport | null> {
-  try {
-    return JSON.parse(await fs.readFile(HEALTH_PATH, "utf-8")) as HealthReport;
-  } catch (err) {
-    if ((err as NodeJS.ErrnoException).code === "ENOENT") return null;
-    throw err;
-  }
+  return readDoc<HealthReport>(HEALTH_TABLE, HEALTH_KEY);
 }
 
 /** Run a live check and persist it — the shared entry point for the dashboard

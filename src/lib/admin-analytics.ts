@@ -5,10 +5,8 @@
 // rows fall back to the id. Everything is admin-only (callers are gated) and
 // read-only.
 
-import { promises as fs } from "fs";
 import { pgPool } from "./auth/db";
-import { listAllChatsForExport, lastActivityAt } from "./chats";
-import { USERS_ROOT_DIR } from "./user-paths";
+import { listAllChatsForExport, lastActivityAt, userIdsWithChats } from "./chats";
 
 export interface Range {
   from: Date | null;
@@ -354,19 +352,13 @@ function bucketDurations(durations: number[]): ChatRunStats {
 }
 
 export async function chatRunStats(maxChats = 5000): Promise<ChatRunStats> {
-  let userDirs: string[];
-  try {
-    userDirs = await fs.readdir(USERS_ROOT_DIR);
-  } catch {
-    return bucketDurations([]);
-  }
   const durations: number[] = [];
-  for (const id of userDirs) {
+  for (const id of await userIdsWithChats()) {
     if (durations.length >= maxChats) break;
     try {
       durations.push(...durationsOf(await listAllChatsForExport(id)));
     } catch {
-      /* non-user dir */
+      /* skip a user whose chats fail to load */
     }
   }
   return bucketDurations(durations);
