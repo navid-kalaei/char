@@ -1,11 +1,11 @@
-# loob — Pricing Plan
+# char — Pricing Plan
 
 > **One principle:** you pay for **memory, not the model.** The plan unlocks how much your
 > companion remembers; the model that does the talking is a separate, pay-for-what-you-use choice.
 
 > ⚠️ Prices below are committed recommendations anchored to the companion-app market
 > (Character.AI+ ~$9.99, Replika Pro ~$19.99 — recalled ~2026, verify live). Allowance/credit
-> figures marked _(placeholder)_ must be set from real COGS (`loob-models.yaml`) and usage
+> figures marked _(placeholder)_ must be set from real COGS (`char-models.yaml`) and usage
 > (`stats:threads`) before launch.
 
 ---
@@ -135,7 +135,7 @@ prepaid** (strictest, no subsidy); enable the bounded allowance if friction in c
 
 ## What's a placeholder / to validate
 
-- Real **per-model rates** and the **included-allowance size** → from `loob-models.yaml` × usage.
+- Real **per-model rates** and the **included-allowance size** → from `char-models.yaml` × usage.
 - **Conversion rate** (the dominant revenue driver) → from PostHog / `/admin/analytics` post-launch.
 - **Competitor prices** → verify live before committing.
 

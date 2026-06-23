@@ -2,7 +2,7 @@
 
 > Working notes from a design session (2026-06-21) on why long roleplay chats lose
 > the character, the scene, and established facts — and how to fix it. Grounded in the
-> current loob pipeline. Nothing here is implemented yet; this is the agreed direction.
+> current char pipeline. Nothing here is implemented yet; this is the agreed direction.
 
 ---
 
@@ -28,7 +28,7 @@ This document covers all of the above.
 
 ## 2. What we already have (and it's good)
 
-loob already implements most memory best practices. The breakage is **configuration +
+char already implements most memory best practices. The breakage is **configuration +
 two architectural gaps**, not a missing system.
 
 | Capability | Where | Status |
@@ -64,7 +64,7 @@ and most BYOK models support far more than 8k.
 
 **But "just set it to 32k" is wrong too.** A flat number **overflows** a small model (an 8k
 model can't take a 32k prompt → hard error or silent truncation by the provider) and **wastes**
-a large one (a 200k model left at 8k forgets needlessly). It gets worse because loob supports
+a large one (a 200k model left at 8k forgets needlessly). It gets worse because char supports
 **in-chat model switching** (connection profiles) — the *same* chat can move between an 8k and a
 200k model mid-session, so any fixed budget is wrong for at least one of them.
 
@@ -93,7 +93,7 @@ limits** so the prompt always fits and always uses the available room well.
 
 | Symbol | Meaning | Source |
 |---|---|---|
-| `C` | model context length (input+output, total) | `loob-models.yaml` per-model; provider metadata for BYOK |
+| `C` | model context length (input+output, total) | `char-models.yaml` per-model; provider metadata for BYOK |
 | `O_max` | max output tokens the model allows (may be < C) | same |
 | `S` | tokenizer safety margin | already in code: 64 (real tokenizer) / 256 (char/4 heuristic) |
 
@@ -408,9 +408,9 @@ disclosure, not amputation.
 
 ---
 
-## 8. Best-practice scorecard (industry → loob)
+## 8. Best-practice scorecard (industry → char)
 
-| Best practice | loob status | Action |
+| Best practice | char status | Action |
 |---|---|---|
 | Tiered memory (immutable / state / episodic / retrieval) | Partial — missing **state** tier | Add scene-state object (§4) |
 | Large working context; summary as backstop not primary | ❌ 8k forces summary-as-primary | Capability-derived budget (§3) |
@@ -454,7 +454,7 @@ simultaneously the memory backend, the presence cast list, the rehydration sourc
 
 ## 10. Second-order concerns (gaps beyond the core plan)
 
-The sections above fix the memory *plumbing*. These are the gaps that arise from **loob's own
+The sections above fix the memory *plumbing*. These are the gaps that arise from **char's own
 features interacting with memory**, from **multi-user scale**, and from **not being able to
 verify any of it works**. Several make the planned system *wrong or unverifiable on day one*, so
 they belong in the core project, not a backlog.
@@ -462,7 +462,7 @@ they belong in the core project, not a backlog.
 ### Tier A — must design in from the start
 
 **10.1 RP-edit features silently corrupt derived memory.**
-loob has edit, delete-from-here (truncate), regenerate, and **swipes** (`chat-rp-actions`,
+char has edit, delete-from-here (truncate), regenerate, and **swipes** (`chat-rp-actions`,
 `response-swipes`). Today `invalidateDerivedFrom` (`chats.ts:565–571`) resets summary + vector on
 edits before `summarisedThrough`. The **new tiers — entity store, scene-state, pinned facts —
 derive from the same history and will go stale on the same operations.** Worse, **swipes are
@@ -537,7 +537,7 @@ consolidated.
 ### Tier C — scope / opportunity
 
 **10.10 Cross-chat memory of the user.** Companion users expect the AI to remember *them* across
-chats/characters; loob memory is per-chat. Learned user facts should persist on the **persona**
+chats/characters; char memory is per-chat. Learned user facts should persist on the **persona**
 (`persona-system`), not the chat. Gap *and* a differentiating feature.
 
 **10.11 Chronology / time.** "Three days later," elapsed time, ages, schedules — vector recall has
@@ -560,7 +560,7 @@ character's appearance from the same entity description, or pictures won't match
 
 ### 11.1 What the embedder does
 
-An embedder turns text into a fixed-length vector (loob's default model → 768 numbers) that
+An embedder turns text into a fixed-length vector (char's default model → 768 numbers) that
 captures meaning; similar meanings land close together. Memory recall is just similarity search
 over those vectors: embed each message on write (`/api/vector/insert`), embed the query each turn
 (recent context + latest user message), return the nearest stored vectors as "relevant earlier
@@ -791,7 +791,7 @@ plausibly **under ~$1–2/mo per heavy active user** → high gross margin.
   (`thread-shape-telemetry`).
 - **Extraction cadence (per-turn)** — the single biggest swing. Every-N (e.g. 20) instead of
   per-turn drops extraction ~20× → memory COGS in **cents**. (This is the open §6 decision.)
-- **Model token price** — from general knowledge, not from `loob-models.yaml`.
+- **Model token price** — from general knowledge, not from `char-models.yaml`.
 
 **Competitor anchors (~2026, recalled — verify live):** Character.AI+ ≈ $9.99/mo; Replika Pro ≈
 $19.99/mo (~$70/yr); SpicyChat / Chub / Crushon-class ≈ $5–25/mo. Mass-market companion subs
@@ -832,7 +832,7 @@ inference credit** to soften the "charged twice" feel for managed users. Set the
 **cost ceiling** (§10.8) so a pathological power user can't invert the margin.
 
 **Make it real (replaces the guesses):**
-1. Compute COGS from actual `loob-models.yaml` prices × measured token volumes from `stats:threads`.
+1. Compute COGS from actual `char-models.yaml` prices × measured token volumes from `stats:threads`.
 2. Lock the extraction cadence (per-turn vs every-N) — it dominates cost.
 3. Verify competitor pricing live (web) rather than from memory.
 4. Launch with a willingness-to-pay A/B ($7.99 vs $9.99 Plus) + regional pricing (companion demand
@@ -975,7 +975,7 @@ trade away memory revenue.
 | Lorebook selection | `src/lib/lorebooks.ts:343–383` |
 | `maxContextTokens` default (8192) | `src/lib/settings.ts:238` |
 | Summary settings (threshold 20, keepRecent 10) | `src/lib/settings.ts:269–271` |
-| Per-model metadata source (context length `C`) for allocator | `loob-models.yaml` (+ provider metadata for BYOK) |
+| Per-model metadata source (context length `C`) for allocator | `char-models.yaml` (+ provider metadata for BYOK) |
 | In-chat model switching (why budget must recompute per request) | connection profiles — see `connection-profiles` memory |
 | Real per-model token counting (for the allocator's `tokens(...)`) | `src/lib/tokens.ts` (see `real-tokenizers` memory) |
 | Embedding source/key fields (no user BYOK key passed) | `src/lib/vector-memory.ts:62–73` |

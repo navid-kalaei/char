@@ -1,6 +1,6 @@
 # Social Growth & Discord Funnel — Findings and Plan
 
-A practical guide for funneling **all loob visitors and users** into our social
+A practical guide for funneling **all char visitors and users** into our social
 channels, with an initial focus on **Discord**. Written to fit the existing
 stack: Next.js 14 (app router), Tailwind + shadcn-style UI, `lucide-react`,
 PostHog, better-auth.
@@ -9,7 +9,7 @@ PostHog, better-auth.
 
 ## 1. Goals & principles
 
-**Goal:** maximise the share of *everyone who touches loob* — anonymous
+**Goal:** maximise the share of *everyone who touches char* — anonymous
 visitors and signed-in users alike — who joins Discord, without annoying
 people, hurting retention, or cannibalising signup.
 
@@ -91,7 +91,7 @@ baseline that also carries the secondary channels the nav icon doesn't.
   the auth pages in one mount. Note: `(public)` has **no `layout.tsx`** today,
   which is why the root layout is the right home (creating a public layout
   just for a footer would duplicate the work).
-- Contents: small loob wordmark, copyright, and a row of icon links — Discord
+- Contents: small char wordmark, copyright, and a row of icon links — Discord
   first, then whatever else we add (X/Twitter, Reddit, GitHub, etc.).
 - Icons: keep a tiny `BrandIcons` set of inline SVGs (shared with §2.1;
   lucide's `x`/`twitter` are deprecated and `discord` doesn't exist).
@@ -108,19 +108,19 @@ community**, not a request to join one:
 - **Live social proof.** Discord's widget API
   (`https://discord.com/api/guilds/<id>/widget.json`) returns the online
   member count (requires enabling the server widget). A small strip on
-  Discover — *"🟢 312 people online in the loob Discord"* — is evidence;
+  Discover — *"🟢 312 people online in the char Discord"* — is evidence;
   "Join our Discord" is just a request. Fetch server-side with a short cache
   (revalidate ~5 min); render nothing if the fetch fails or the count is
   embarrassingly low (set a floor, e.g. hide under 20 online).
 - **Frame Discover's content as community output.** The characters on
   Discover *are* community work, but nothing says so. A strip like
-  *"Characters shared by the loob community — new drops land in Discord
+  *"Characters shared by the char community — new drops land in Discord
   first"* turns content visitors already enjoy into proof that the community
   is where the good stuff comes from. "Drops land in Discord **first**"
   creates a concrete FOMO reason to join, not a vague one.
 - **Attribute `/start/[id]` share links.** Someone landing on a shared
   character is experiencing a community artifact at the moment they're most
-  impressed by it. One line — *"shared from the loob community"* with the
+  impressed by it. One line — *"shared from the char community"* with the
   Discord link — connects the dots.
 
 Keep it quiet: this is content, not a popup. It must never compete with the
@@ -143,7 +143,7 @@ a `placement` property.
 
 **Where to store "seen"**
 We have three options, in increasing robustness:
-1. `localStorage` flag (`loob:discord-modal:v1`) — simplest, per-device, resets
+1. `localStorage` flag (`char:discord-modal:v1`) — simplest, per-device, resets
    if storage is cleared. Good enough for v1.
 2. A cookie — works across SSR, survives the same way as localStorage.
 3. A `discordModalSeenAt` field on the user (DB) — survives across devices and
@@ -259,7 +259,7 @@ surface below inherits the server's conversion rate, so this is step zero:
 **Do**
 - Gate the modal to **after** auth and only on the **first** session.
 - Persist dismissal; treat "Maybe later" as a real signal.
-- Open Discord in a new tab so users don't lose their place in loob.
+- Open Discord in a new tab so users don't lose their place in char.
 - Track open / join / dismiss for every surface; compute join-rate per surface.
 - Keep copy short, benefit-led, and on-brand.
 - A/B the modal copy/CTA once volume allows (PostHog feature flags / experiments

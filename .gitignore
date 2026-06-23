@@ -12,11 +12,11 @@ data/persona-avatars/
 data/users/
 # Instance-wide admin settings — operator policy, private.
 data/admin-settings.json
-# Loob managed-inference catalog — holds provider API keys, private.
-# (the tracked template is data/loob-models.example.yaml)
-data/loob-models.yaml
+# Char managed-inference catalog — holds provider API keys, private.
+# (the tracked template is data/char-models.example.yaml)
+data/char-models.yaml
 # Generated health snapshot (written by the poller / dashboard button).
-data/loob-health.json
+data/char-health.json
 # Generated image renders from the image-director dev tool.
 renders/
 .gstack/

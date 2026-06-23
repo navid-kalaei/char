@@ -1,7 +1,7 @@
-# Deploying loob to a server
+# Deploying char to a server
 
-This guide hosts loob with Docker behind **your existing host nginx** (you
-terminate TLS). `loob.chat` is used as the example domain throughout —
+This guide hosts char with Docker behind **your existing host nginx** (you
+terminate TLS). `char.chat` is used as the example domain throughout —
 substitute your real domain everywhere it appears (nginx `server_name`,
 `BETTER_AUTH_URL`, `BETTER_AUTH_TRUSTED_ORIGINS`, smoke-test URLs).
 
@@ -9,15 +9,15 @@ The stack runs three containers on a private network:
 
 | Container | Role | Exposure |
 | --- | --- | --- |
-| `loob-app` | Next.js app | **127.0.0.1:3000** only (host nginx proxies to it) |
-| `loob-st` | SillyTavern engine | **internal network only** — never published |
-| `loob-postgres` | Auth + user store | **internal network only** — never published |
+| `char-app` | Next.js app | **127.0.0.1:3000** only (host nginx proxies to it) |
+| `char-st` | SillyTavern engine | **internal network only** — never published |
+| `char-postgres` | Auth + user store | **internal network only** — never published |
 
-`https://loob.chat` → host nginx → `127.0.0.1:3000` → loob → (internal) ST + Postgres.
+`https://char.chat` → host nginx → `127.0.0.1:3000` → char → (internal) ST + Postgres.
 
-Persistent data lives in named Docker volumes: `loob-pgdata`, `loob-data`
-(per-user app data + instance admin settings), `loob-st-data`, `loob-st-plugins`,
-`loob-st-extensions`.
+Persistent data lives in named Docker volumes: `char-pgdata`, `char-data`
+(per-user app data + instance admin settings), `char-st-data`, `char-st-plugins`,
+`char-st-extensions`.
 
 **Deploy order at a glance** (each step is a section below):
 
@@ -41,8 +41,8 @@ Persistent data lives in named Docker volumes: `loob-pgdata`, `loob-data`
 
 - A server with Docker Engine + the Compose plugin.
 - The repo cloned to the server.
-- DNS: `loob.chat` A/AAAA record → the server.
-- A TLS cert for `loob.chat` (your existing nginx setup).
+- DNS: `char.chat` A/AAAA record → the server.
+- A TLS cert for `char.chat` (your existing nginx setup).
 
 ## 2. Configure environment
 
@@ -90,15 +90,15 @@ Strongly recommended for a public instance: Turnstile keys (bot protection),
 Each block below is independent and **off when its vars are blank** — the app
 runs fine without any of them. Set what you want, then build (step 3). External
 accounts (Discord, Stripe) are created in their own dashboards; the redirect/
-webhook URLs use your real domain in place of `loob.chat`.
+webhook URLs use your real domain in place of `char.chat`.
 
 | Feature | Vars (in `.env.production`) | Kind | External setup |
 | --- | --- | --- | --- |
-| **Discord login** ("Continue with Discord") | `DISCORD_CLIENT_ID`, `DISCORD_CLIENT_SECRET` (runtime) **+** `NEXT_PUBLIC_DISCORD_AUTH_ENABLED=1` (build) | both | [discord.com/developers](https://discord.com/developers/applications) → your app → OAuth2. Add redirect URI **exactly** `https://loob.chat/api/auth/callback/discord`. Both server vars **and** the build flag must be set or the button won't render. |
+| **Discord login** ("Continue with Discord") | `DISCORD_CLIENT_ID`, `DISCORD_CLIENT_SECRET` (runtime) **+** `NEXT_PUBLIC_DISCORD_AUTH_ENABLED=1` (build) | both | [discord.com/developers](https://discord.com/developers/applications) → your app → OAuth2. Add redirect URI **exactly** `https://char.chat/api/auth/callback/discord`. Both server vars **and** the build flag must be set or the button won't render. |
 | **Discord community funnel** (Join buttons everywhere) | `NEXT_PUBLIC_DISCORD_INVITE_URL` (build) | build | Discord → server → **Invite People → Edit invite link → Expire: Never, Max uses: No limit → Copy**. Confirm it's live (not expired): `curl -s https://discord.com/api/v10/invites/<code>` returns the guild, not `Unknown Invite`. Blank = all Discord community surfaces self-hide. |
 | **Discord live online count** | `DISCORD_GUILD_ID` (runtime) | runtime | Discord → **Server Settings → Widget → Enable Server Widget**. Guild id is the first number in a `discord.com/channels/<guild>/<channel>` URL. Strip hides itself under 20 online. |
-| **Payments / wallet top-ups** | `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET` (runtime) | runtime | [dashboard.stripe.com](https://dashboard.stripe.com) → API keys (`sk_live_…`). Add a webhook → endpoint `https://loob.chat/api/billing/webhook/stripe`, copy its signing secret (`whsec_…`). See `docs/FEATURE-PAYMENTS-BILLING.md`. |
-| **Metered managed inference** | `OPENROUTER_MANAGED_KEY` (runtime) | runtime | An [OpenRouter](https://openrouter.ai/keys) key loob uses to run turns and debit wallets. **Also** flip "Metered billing" ON in `/admin` — key and toggle are each inert alone. **Set a hard monthly spend limit on this key in the OpenRouter dashboard** — the wallet caps each user, nothing caps loob's total bill. |
+| **Payments / wallet top-ups** | `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET` (runtime) | runtime | [dashboard.stripe.com](https://dashboard.stripe.com) → API keys (`sk_live_…`). Add a webhook → endpoint `https://char.chat/api/billing/webhook/stripe`, copy its signing secret (`whsec_…`). See `docs/FEATURE-PAYMENTS-BILLING.md`. |
+| **Metered managed inference** | `OPENROUTER_MANAGED_KEY` (runtime) | runtime | An [OpenRouter](https://openrouter.ai/keys) key char uses to run turns and debit wallets. **Also** flip "Metered billing" ON in `/admin` — key and toggle are each inert alone. **Set a hard monthly spend limit on this key in the OpenRouter dashboard** — the wallet caps each user, nothing caps char's total bill. |
 | **Inference rate limit** | `CHAT_RATE_PER_MIN` (def 30), `CHAT_RATE_PER_DAY` (def 2000) (runtime) | runtime | None — per-user cap on `/api/chat`; admins exempt; window `0` disables. Defaults apply if blank. The only request-rate brake for BYOK users. |
 | **Secondary social links** | `NEXT_PUBLIC_SOCIAL_X_URL`, `…_REDDIT_URL`, `…_GITHUB_URL` (build) | build | None — just URLs. Shown in footer + Settings → Community; blank hides each. |
 | **Product analytics** | `NEXT_PUBLIC_POSTHOG_KEY`, `NEXT_PUBLIC_POSTHOG_HOST` (build) | build | [posthog.com](https://posthog.com) → Project API Key. Blank = analytics never load. |
@@ -106,14 +106,14 @@ webhook URLs use your real domain in place of `loob.chat`.
 
 > LLM model defaults (`ST_MODEL`, `ST_COMPLETION_SOURCE`, temperature, context
 > budget, etc.) are **not** set here — they have code defaults and are managed in
-> `/admin` settings (persisted in the `loob-data` volume). End users connect
+> `/admin` settings (persisted in the `char-data` volume). End users connect
 > their own provider key (BYOK) in the app; nothing to set server-side for that.
 
 ### Validate `.env.production` before building
 
 Run the env validator — it checks required vars, build-vs-runtime mirrors, live-vs-test
-key mistakes, and **fails if any dev/test-only flag leaked in** (`LOOB_FAKE_INFERENCE`,
-`LOOB_PROMPT_INSPECTOR`, `LOOB_IMPORT_MODERATION=off`). Exit code is non-zero on any error:
+key mistakes, and **fails if any dev/test-only flag leaked in** (`CHAR_FAKE_INFERENCE`,
+`CHAR_PROMPT_INSPECTOR`, `CHAR_IMPORT_MODERATION=off`). Exit code is non-zero on any error:
 
 ```bash
 npm run check:env            # validates .env.production (or: node scripts/check-env.mjs <path>)
@@ -130,14 +130,14 @@ docker compose --env-file .env.production -f docker-compose.prod.yml up -d --bui
 ```
 
 This **one command is the complete standard deploy** — it brings up all three containers
-(`loob-app`, `loob-st`, `loob-postgres`). Do **not** add `-f docker-compose.glitchtip.yml`
+(`char-app`, `char-st`, `char-postgres`). Do **not** add `-f docker-compose.glitchtip.yml`
 here unless you were explicitly asked to set up error monitoring (that's §9, optional).
 
 Check status / logs:
 
 ```bash
 docker compose -f docker-compose.prod.yml ps
-docker compose -f docker-compose.prod.yml logs -f loob
+docker compose -f docker-compose.prod.yml logs -f char
 ```
 
 The app is now listening on `127.0.0.1:3000` (not reachable from the LAN/public).
@@ -154,9 +154,9 @@ the host; the repo is mounted in):
 
 ```bash
 PGPW="$(grep '^POSTGRES_PASSWORD=' .env.production | cut -d= -f2-)"
-docker run --rm --network loob_internal \
+docker run --rm --network char_internal \
   --env-file .env.production \
-  -e DATABASE_URL="postgres://loob:${PGPW}@postgres:5432/loob" \
+  -e DATABASE_URL="postgres://char:${PGPW}@postgres:5432/char" \
   -v "$PWD":/repo -w /repo \
   node:20-alpine \
   sh -c "npm ci --no-audit --no-fund && npx @better-auth/cli migrate --config src/lib/auth/auth.ts --yes"
@@ -167,7 +167,7 @@ docker run --rm --network loob_internal \
 `DATABASE_URL=... npx @better-auth/cli migrate --config src/lib/auth/auth.ts --yes`
 from the repo checkout — same result.)
 
-Verify: `docker compose -f docker-compose.prod.yml exec postgres psql -U loob -d loob -c '\dt'`
+Verify: `docker compose -f docker-compose.prod.yml exec postgres psql -U char -d char -c '\dt'`
 should list `user`, `session`, `account`, `verification`.
 
 > Only the **auth** tables need this CLI step. The billing/usage tables — `wallet`,
@@ -195,10 +195,10 @@ map $http_upgrade $connection_upgrade {
 server {
     listen 443 ssl;
     listen [::]:443 ssl;
-    server_name loob.chat;
+    server_name char.chat;
 
-    ssl_certificate     /etc/ssl/loob.chat/fullchain.pem;
-    ssl_certificate_key /etc/ssl/loob.chat/privkey.pem;
+    ssl_certificate     /etc/ssl/char.chat/fullchain.pem;
+    ssl_certificate_key /etc/ssl/char.chat/privkey.pem;
 
     # Chat responses can stream; don't buffer and allow long-lived requests.
     proxy_buffering off;
@@ -220,20 +220,20 @@ server {
 server {
     listen 80;
     listen [::]:80;
-    server_name loob.chat;
+    server_name char.chat;
     return 301 https://$host$request_uri;
 }
 ```
 
-`Host` + `X-Forwarded-Proto` matter: loob's auth checks the request origin
+`Host` + `X-Forwarded-Proto` matter: char's auth checks the request origin
 against `BETTER_AUTH_TRUSTED_ORIGINS`, and production cookies are `Secure`, so
-the app must see the request as `https://loob.chat`.
+the app must see the request as `https://char.chat`.
 
 Reload nginx: `nginx -t && systemctl reload nginx`.
 
 ## 6. SillyTavern admin bootstrap (one-time)
 
-loob signs into ST as the admin account named by `ST_ADMIN_HANDLE` /
+char signs into ST as the admin account named by `ST_ADMIN_HANDLE` /
 `ST_ADMIN_PASSWORD` to provision per-user ST accounts. On a fresh ST volume, ST
 auto-creates one admin account, **`default-user`**, with no password — so keep
 `ST_ADMIN_HANDLE=default-user` and you only need to set its password once to
@@ -251,7 +251,7 @@ Expected output: `Setting new password...` / `User recovered.` (If it prints
 boot yet — wait for `docker compose -f docker-compose.prod.yml ps` to show it
 healthy and re-run.)
 
-After that, new loob signups are provisioned automatically. (If provisioning
+After that, new char signups are provisioned automatically. (If provisioning
 ever fails, the lazy fallback in `st-provision.ts` retries on the user's first
 ST touch.)
 
@@ -261,7 +261,7 @@ ST touch.)
 
 ## 7. First user = admin
 
-The **first account to register** on `https://loob.chat/signup` becomes the loob
+The **first account to register** on `https://char.chat/signup` becomes the char
 admin and can manage users at `/admin`. Register yourself first — do it
 immediately after the stack is public.
 
@@ -281,15 +281,15 @@ docker compose -f docker-compose.prod.yml ps
 curl -sI http://127.0.0.1:3000 | head -1
 
 # Auth schema exists (lists user/session/account/verification)
-docker compose -f docker-compose.prod.yml exec postgres psql -U loob -d loob -c '\dt'
+docker compose -f docker-compose.prod.yml exec postgres psql -U char -d char -c '\dt'
 
-# loob can log into ST as admin: from the app container's network, the st
+# char can log into ST as admin: from the app container's network, the st
 # bridge works end-to-end once a user signs up — check the app logs for
 # provisioning errors after the first signup:
-docker compose -f docker-compose.prod.yml logs loob | grep -i "provision\|st-provision" | tail
+docker compose -f docker-compose.prod.yml logs char | grep -i "provision\|st-provision" | tail
 
 # Public origin serves over TLS with the right host
-curl -sI https://loob.chat | head -1
+curl -sI https://char.chat | head -1
 ```
 
 Then in a browser: sign up (first account = admin), open `/admin`, create a
@@ -299,7 +299,7 @@ character, send a chat message (requires connecting a provider key in settings).
 
 - **Admin settings** — `/admin` exposes instance-wide settings (policy prompts,
   model/embedding overrides, context budget). They persist in
-  `data/admin-settings.json` inside the `loob-data` volume.
+  `data/admin-settings.json` inside the `char-data` volume.
 - **Public character library** — the logged-out home page can show a curated
   character grid: sign up a dedicated account for it, find its user id at
   `/admin`, set `PUBLIC_LIBRARY_USER_ID` in `.env.production`, and
@@ -309,7 +309,7 @@ character, send a chat message (requires connecting a provider key in settings).
   connection settings (BYOK); nothing to configure server-side.
 - **Payments hardening** (do before taking real money, if metered billing is on):
   - **Cap the OpenRouter key** — set a hard monthly spend limit in the OpenRouter
-    dashboard. The wallet gates each user; nothing in-app caps loob's total bill.
+    dashboard. The wallet gates each user; nothing in-app caps char's total bill.
   - **Live Stripe + fraud** — confirm `sk_live_…` + the live `whsec_…`, and enable
     **Stripe Radar**. Chargebacks on already-spent credit leave a negative (debt)
     balance by design; review them in `/admin/billing` → **Risk** (surfaces
@@ -342,7 +342,7 @@ never has to set its vars.
    ```bash
    GLITCHTIP_POSTGRES_PASSWORD=...      # URL-safe (no / + = @ :)
    GLITCHTIP_SECRET_KEY=...
-   GLITCHTIP_DOMAIN=https://glitchtip.loob.chat   # the public dashboard origin
+   GLITCHTIP_DOMAIN=https://glitchtip.char.chat   # the public dashboard origin
    GLITCHTIP_OPEN_REGISTRATION=true               # TEMPORARY — for first signup only
    ```
 
@@ -357,13 +357,13 @@ never has to set its vars.
    `127.0.0.1:8000`.
 
 3. **Proxy the dashboard** — add a host nginx server block for
-   `glitchtip.loob.chat` → `http://127.0.0.1:8000` (same TLS/proxy pattern as the
+   `glitchtip.char.chat` → `http://127.0.0.1:8000` (same TLS/proxy pattern as the
    app in §5).
 
-4. **Create the admin account + project** — open `https://glitchtip.loob.chat`, sign
+4. **Create the admin account + project** — open `https://glitchtip.char.chat`, sign
    up (works because open registration is on), then **create an Organization → create a
    Project** (platform: *Next.js*). Copy the **DSN** it shows you — it looks like
-   `https://<key>@glitchtip.loob.chat/<project-id>`.
+   `https://<key>@glitchtip.char.chat/<project-id>`.
 
 5. **Close registration** — set `GLITCHTIP_OPEN_REGISTRATION=false` and re-up the
    overlay so your error dashboard isn't open to the world.
@@ -377,7 +377,7 @@ never has to set its vars.
    SENTRY_DSN=http://<key>@glitchtip-web:8080/<project-id>
    # browser (build-time, inlined): the PUBLIC origin the browser can reach.
    # Leave blank to capture server errors only (no client SDK, smaller bundle).
-   NEXT_PUBLIC_SENTRY_DSN=https://<key>@glitchtip.loob.chat/<project-id>
+   NEXT_PUBLIC_SENTRY_DSN=https://<key>@glitchtip.char.chat/<project-id>
    ```
 
    > **DSN gotcha:** use the DSN **exactly** as the dashboard shows it — its key is a
@@ -424,23 +424,23 @@ an auth-schema change, re-run the migrate one-off from section 4 (idempotent).
 
 ## 11. Backups
 
-Three things hold all state: the Postgres DB, the loob data volume, and ST's
+Three things hold all state: the Postgres DB, the char data volume, and ST's
 data volume. (`docs/BACKUPS.md` covers the dev/local flow; in prod the data
 dirs live in named volumes, so back them up like this:)
 
 ```bash
-mkdir -p ~/loob-backups && cd ~/loob-backups
+mkdir -p ~/char-backups && cd ~/char-backups
 
 # 1. Postgres (custom format — restorable with pg_restore)
-docker exec loob-postgres pg_dump -U loob -d loob -Fc > loob-db-$(date +%F).dump
+docker exec char-postgres pg_dump -U char -d char -Fc > char-db-$(date +%F).dump
 
-# 2. loob data volume (per-user files + admin settings)
-docker run --rm -v loob_loob-data:/data -v "$PWD":/out alpine \
-  tar czf /out/loob-data-$(date +%F).tar.gz -C /data .
+# 2. char data volume (per-user files + admin settings)
+docker run --rm -v char_char-data:/data -v "$PWD":/out alpine \
+  tar czf /out/char-data-$(date +%F).tar.gz -C /data .
 
 # 3. ST data volume (per-user ST accounts, character cards, BYOK secrets)
-docker run --rm -v loob_loob-st-data:/data -v "$PWD":/out alpine \
-  tar czf /out/loob-st-data-$(date +%F).tar.gz -C /data .
+docker run --rm -v char_char-st-data:/data -v "$PWD":/out alpine \
+  tar czf /out/char-st-data-$(date +%F).tar.gz -C /data .
 ```
 
 Run it from cron and ship the archives off-box. To restore: stop the stack,

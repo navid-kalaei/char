@@ -4,7 +4,7 @@
 > **Date:** 2026-06-09 (original analysis)
 > **Author:** Investigation with Claude Code (Opus 4.8)
 >
-> This document captures (1) how heavily loob depends on SillyTavern ("ST"),
+> This document captures (1) how heavily char depends on SillyTavern ("ST"),
 > (2) how hard it would be to decouple, (3) whether the Vercel AI SDK helps,
 > and (4) the concrete storage inefficiency in the character/publish model that
 > ultimately motivates removing ST from the character path. It records both the
@@ -15,7 +15,7 @@
 > The character-storage analysis (§4) and the overall phasing are unchanged and
 > still correct. **But the inference architecture changed substantially *after*
 > the original 06-09 authoring**: the prepaid wallet + metered managed inference
-> (06-13) and the **Loob managed catalog with per-credential ST accounts and
+> (06-13) and the **Char managed catalog with per-credential ST accounts and
 > multi-backend failover** (06-16), plus catalog hot-reload and ST health probes
 > (06-19), all landed later. Sections that describe inference as "BYOK → one ST
 > generate call" (originally §3, roadmap slice #5, secrets migration §5b) have
@@ -28,17 +28,17 @@
 
 ## TL;DR
 
-- loob is **tightly coupled** to ST as a backend engine, but the coupling is
+- char is **tightly coupled** to ST as a backend engine, but the coupling is
   **clean at the HTTP layer** and concentrated in a small set of capabilities:
   **inference, secrets, vector embeddings, character storage, and (redundant)
   multi-user isolation.**
 - A full decouple is a **~2–4 week, low-risk, phased refactor** — not a rewrite.
   The intelligence layer (prompt composition, lorebooks, tokenization, chat
-  storage) is **already loob-native**.
+  storage) is **already char-native**.
 - The **Vercel AI SDK** meaningfully de-risks and shortens the *inference* and
   *embedding-generation* slices. It does **not** help with storage/secrets/
   isolation (pure plumbing), and its headline "Generative UI" feature is **not
-  applicable** to loob's roleplay-chat UI.
+  applicable** to char's roleplay-chat UI.
 - The **decisive reason to act** is not architectural tidiness — it's a concrete,
   scaling **storage inefficiency**: the "copy-not-flag" character model clones a
   full PNG + metadata into every user's ST account when they chat a public
@@ -47,26 +47,26 @@
   1. **Phase 1 (days, inside ST):** stop cloning public characters on chat-start;
      resolve them shared-read from the library account; clone copy-on-write only
      on edit/fork. Kills ~99% of the duplication immediately.
-  2. **Phase 2 (the elimination):** move character storage to a loob-owned,
+  2. **Phase 2 (the elimination):** move character storage to a char-owned,
      content-addressed store (hash-deduped avatars + single metadata record +
      pointer ownership). This is the slice of decoupling that pays for itself.
      The rest of ST (inference, secrets, vectors) can follow opportunistically.
 
 ---
 
-## 1. How heavily does loob depend on ST?
+## 1. How heavily does char depend on ST?
 
 ST runs as a **separate, internal-only container** (`http://st:9779`, never
-publicly exposed; `docker-compose.prod.yml`). loob depends on it the way an app
-depends on a database. There is **no local inference in loob itself**.
+publicly exposed; `docker-compose.prod.yml`). char depends on it the way an app
+depends on a database. There is **no local inference in char itself**.
 
 ### Capabilities delegated to ST
 
 | Capability | ST endpoint(s) | Dependency |
 |---|---|---|
 | **BYOK LLM inference** (chat + summarize) | `/api/backends/chat-completions/generate` | Critical |
-| **Managed LLM inference** (Loob catalog; *added 06-16*) | `/api/backends/chat-completions/generate` as `loob-cred-*` accounts | Critical |
-| **API key / secrets storage** (user BYOK keys **+ loob's own managed keys**) | `/api/secrets/{read,write,delete}` | Critical |
+| **Managed LLM inference** (Char catalog; *added 06-16*) | `/api/backends/chat-completions/generate` as `char-cred-*` accounts | Critical |
+| **API key / secrets storage** (user BYOK keys **+ char's own managed keys**) | `/api/secrets/{read,write,delete}` | Critical |
 | **Character library + avatars** | `/api/characters/*`, `/characters/{id}.png` | Critical |
 | **Import by URL** (chub/janitor card links) | `/api/content/importURL` | Moderate |
 | **Vector embeddings** | `/api/vector/{insert,query,purge}` | Critical |
@@ -77,16 +77,16 @@ depends on a database. There is **no local inference in loob itself**.
 All ST calls funnel through one client module: `src/lib/st.ts` (sessions, CSRF,
 per-user login) plus `src/lib/auth/st-provision.ts` (per-user account
 provisioning, HMAC-derived passwords) and `src/lib/billing/managed.ts`
-(per-credential `loob-cred-*` accounts for managed inference). **19 distinct ST
+(per-credential `char-cred-*` accounts for managed inference). **19 distinct ST
 API endpoints (+ `/csrf-token` + `/api/users/login`) across 22 files** (measured
 @ `bb3252475`; the original "~17 / ~14" predated the billing subsystem). The
 22 call-site files: `st.ts`, `auth/st-provision.ts`, `auth/account-cleanup.ts`,
 `characters.ts`, `connection.ts`, `summariser.ts`, `vector-memory.ts`,
 `import.ts`, `public-library.ts`, `card-moderation.ts`, `billing/managed.ts`,
-`billing/loob-health.ts`, `billing/fake-inference.ts`, and the
+`billing/char-health.ts`, `billing/fake-inference.ts`, and the
 `api/{chat,connection/*,admin/users,avatar}` routes.
 
-### Capabilities loob already owns natively (no ST dependency)
+### Capabilities char already owns natively (no ST dependency)
 
 - **Prompt composition** — `src/lib/prompt-composer.ts` (full ST-parity assembly)
 - **Chat persistence** — `src/lib/chats.ts` (its own JSON files under
@@ -95,7 +95,7 @@ API endpoints (+ `/csrf-token` + `/api/users/login`) across 22 files** (measured
 - **Tokenization** — `src/lib/tokenizer.ts` (real per-model tokenizers)
 - **Auth & sessions** — Better Auth + Postgres; ST touched only for provisioning
 
-**Key observation:** loob deliberately reimplemented the *intelligence* layer
+**Key observation:** char deliberately reimplemented the *intelligence* layer
 (see `docs/ST-DIVERGENCE.md`, `docs/ST-PARITY-PLAN.md`) because it wanted control
 ST wouldn't give. ST's remaining role is shrinking toward "a provider proxy + a
 folder of PNGs + a secret store."
@@ -106,18 +106,18 @@ folder of PNGs + a secret store."
 
 **Verdict: moderately easy — a well-scoped, low-risk, phased refactor.** The HTTP
 surface is small and well-defined, and the stateful pieces (except characters)
-already live loob-side.
+already live char-side.
 
 ### Roadmap (easiest → hardest)
 
 | # | Capability | ST today | Replacement | Effort | Risk |
 |---|---|---|---|---|---|
 | 1 | Session/CSRF | `/csrf-token` handshake per call | Delete — Better Auth owns sessions | ~1 day | None |
-| 2 | Multi-user isolation | Redundant per-user ST accounts | Remove — loob's `data/users/<id>/` + Better Auth is the real boundary | ~1 day | None |
-| 3 | API keys/secrets (BYOK **+ managed**) | `/api/secrets/*` encrypted store | Postgres rows or per-user `secrets.json`; managed keys read from `loob-models.yaml` directly | 2–3 days | Minimal — but must cover **both** credential paths |
-| 4 | Characters | `/api/characters/*`, avatars in ST | loob-owned content-addressed store | 2–3 days | One-time migration |
-| 4b | Import-by-URL | `/api/content/importURL` (ST fetches + parses the remote card) | loob-side server fetch + PNG/JSON card parse | ~1 day | SSRF guard on user-supplied URL |
-| 5 | Chat inference (BYOK **+ managed catalog + failover + wallet**) | `/api/backends/chat-completions/generate` (BYOK as user; managed as `loob-cred-*`) | Direct provider calls (ideally via AI SDK); replicate failover chain + wallet reserve/settle natively | **5–7 days** (was 3–4; re-scoped — see §3) | Per-provider shapes; **preserve failover + wallet + health probes** |
+| 2 | Multi-user isolation | Redundant per-user ST accounts | Remove — char's `data/users/<id>/` + Better Auth is the real boundary | ~1 day | None |
+| 3 | API keys/secrets (BYOK **+ managed**) | `/api/secrets/*` encrypted store | Postgres rows or per-user `secrets.json`; managed keys read from `char-models.yaml` directly | 2–3 days | Minimal — but must cover **both** credential paths |
+| 4 | Characters | `/api/characters/*`, avatars in ST | char-owned content-addressed store | 2–3 days | One-time migration |
+| 4b | Import-by-URL | `/api/content/importURL` (ST fetches + parses the remote card) | char-side server fetch + PNG/JSON card parse | ~1 day | SSRF guard on user-supplied URL |
+| 5 | Chat inference (BYOK **+ managed catalog + failover + wallet**) | `/api/backends/chat-completions/generate` (BYOK as user; managed as `char-cred-*`) | Direct provider calls (ideally via AI SDK); replicate failover chain + wallet reserve/settle natively | **5–7 days** (was 3–4; re-scoped — see §3) | Per-provider shapes; **preserve failover + wallet + health probes** |
 | 6 | Vector memory | `/api/vector/*` (ST hosts embeddings) | Local Xenova *or* embedding API + pgvector/sqlite-vec | 4–5 days | Vector store choice; reindex on model switch |
 
 **Total: ~15–22 days serial, much of it parallelizable.** (Up from the original
@@ -126,18 +126,18 @@ already live loob-side.
 ### Why it's not harder
 
 1. **Inference is the critical path and is mostly done — *for the payload/SSE
-   layer.*** loob already builds an essentially OpenAI-compatible payload
+   layer.*** char already builds an essentially OpenAI-compatible payload
    (`src/lib/connection.ts`) and already handles multi-format SSE streaming
    (`extractDeltaText` tolerates `delta.content` / `message.content` / `text`).
    ST is acting as a *provider router*; you inline that routing. **Caveat (post
    06-16):** the *orchestration* around that payload is no longer trivial — the
    managed catalog adds a multi-backend failover loop and a prepaid-wallet
-   reserve/settle wrapper (both already loob-owned in `api/chat/route.ts`, so
+   reserve/settle wrapper (both already char-owned in `api/chat/route.ts`, so
    they carry over — but they must be preserved, not deleted, when the ST hop is
    removed). See the new managed-inference subsection in §3.
-2. **Everything stateful except characters already lives loob-side.** Chats,
-   settings, personas, lorebooks are loob JSON files today.
-3. **ST's security layer is redundant, not load-bearing.** loob's filesystem +
+2. **Everything stateful except characters already lives char-side.** Chats,
+   settings, personas, lorebooks are char JSON files today.
+3. **ST's security layer is redundant, not load-bearing.** char's filesystem +
    Better Auth session isolation is already complete; userId comes from a
    verified session, never client input, and path-traversal is guarded.
 
@@ -175,7 +175,7 @@ Evidence (point-in-time; line numbers may drift, structure is solid):
   feature gate and default `source` to `transformers`. The embedding model runs
   **in-process in ST** via sillytavern-transformers (ONNX/WASM), auto-downloaded
   on first use — no API key, no external call.
-- **Embedding model in practice ≠ the loob comment.** The shipped ST config
+- **Embedding model in practice ≠ the char comment.** The shipped ST config
   (`st/config.docker.yaml`) overrides the model:
   `extensions.models.embedding: Cohee/jina-embeddings-v2-base-en`. So embeddings
   use **jina-v2-base-en**, not the `Xenova/all-mpnet-base-v2` named in
@@ -188,8 +188,8 @@ Evidence (point-in-time; line numbers may drift, structure is solid):
 **Decoupling consequence:** removing ST here means replacing *two* things — the
 embedder (jina-v2 → Xenova in-process, or an embeddings API via the AI SDK's
 `embedMany()`) **and** the vectra file store (→ `pgvector` on the existing
-Postgres, or `sqlite-vec`). loob's retrieval logic (`fuseByRRF`, dual-query
-recall, `stableHash`) is already loob-owned and carries over unchanged. Moving to
+Postgres, or `sqlite-vec`). char's retrieval logic (`fuseByRRF`, dual-query
+recall, `stableHash`) is already char-owned and carries over unchanged. Moving to
 pgvector is an *upgrade*, not a like-for-like swap, since vectra doesn't index or
 scale like a real vector store.
 
@@ -203,7 +203,7 @@ scale like a real vector store.
 > preserved when ST is removed. This subsection documents the current reality
 > before the (unchanged) AI-SDK analysis that follows.
 
-A chat turn is **managed** iff the user picked the `"loob"` provider *and* the
+A chat turn is **managed** iff the user picked the `"char"` provider *and* the
 chosen branded model resolves in the admin catalog; otherwise it's **BYOK**
 (`src/app/api/chat/route.ts`).
 
@@ -213,13 +213,13 @@ chosen branded model resolves in the admin catalog; otherwise it's **BYOK**
 ST resolves the key and routes upstream. No wallet, no failover.
 
 **Managed path (`src/lib/billing/`, added 06-16).** The user spends a prepaid
-µUSD wallet against loob's *own* provider keys:
+µUSD wallet against char's *own* provider keys:
 
-- **Per-credential ST accounts.** Each named credential in `loob-models.yaml`
-  maps to a dedicated ST account `loob-cred-<name>` (`managed.ts` →
-  `stForCredential` / `provisionCredential`), and loob writes *its own* key into
+- **Per-credential ST accounts.** Each named credential in `char-models.yaml`
+  maps to a dedicated ST account `char-cred-<name>` (`managed.ts` →
+  `stForCredential` / `provisionCredential`), and char writes *its own* key into
   that account's ST secret store. So **ST now holds two classes of secrets**:
-  per-user BYOK keys *and* loob's managed keys.
+  per-user BYOK keys *and* char's managed keys.
 - **Catalog resolution + multi-backend failover.** A branded model resolves to
   an ordered list of backends (real provider + model + credential ref). The chat
   route tries them in priority order, **failing over before any byte streams** on
@@ -230,19 +230,19 @@ ST resolves the key and routes upstream. No wallet, no failover.
   `reserveForTurn`; the stream finishes; `settleTurn` reconciles to actual tokens
   and releases the unused hold. Summaries debit too (idempotent, not gated). This
   is the over-spend defense — it must survive the migration intact.
-- **Catalog hot-reload + health probes (06-19).** `loob-models.yaml` reloads on
-  mtime change; `billing/loob-health.ts` probes each backend down the **real**
+- **Catalog hot-reload + health probes (06-19).** `char-models.yaml` reloads on
+  mtime change; `billing/char-health.ts` probes each backend down the **real**
   managed path (`stForCredential` + a 1-token `generate`) so a green check means
   the actual route works. Both are extra ST coupling that didn't exist at 06-09.
 
 **Decoupling consequence.** Slice #5 is no longer "inline one provider router."
 It is: (a) move BYOK keys *and* managed keys off ST secrets — managed keys can be
-read straight from `loob-models.yaml` instead of round-tripping through a
-`loob-cred-*` ST account; (b) keep the failover loop and wallet reserve/settle
-(already loob-owned in `route.ts` — re-point their inner `generate` call at the
+read straight from `char-models.yaml` instead of round-tripping through a
+`char-cred-*` ST account; (b) keep the failover loop and wallet reserve/settle
+(already char-owned in `route.ts` — re-point their inner `generate` call at the
 provider directly / the AI SDK, don't rewrite the orchestration); (c) replace the
 ST-based health probe with a direct one. The good news: the orchestration is
-*already on loob's side of the wire* — only the innermost HTTP hop is ST's.
+*already on char's side of the wire* — only the innermost HTTP hop is ST's.
 
 ## 3a. Does the Vercel AI SDK help?
 
@@ -260,7 +260,7 @@ ST-based health probe with a direct one. The good news: the orchestration is
 otherwise hand-roll, and it's **lower-risk than the current hand-rolled SSE
 parsing** — a quality win, not just a cleanliness win. It replaces the
 *payload/SSE/provider-routing* layer; it does **not** touch the failover loop or
-wallet reserve/settle (§3), which stay loob-owned regardless. With the AI SDK the
+wallet reserve/settle (§3), which stay char-owned regardless. With the AI SDK the
 inference slice drops from ~5–7 days to ~4–5 (the failover/wallet orchestration is
 the irreducible part); full decouple from ~15–22 days to ~13–18.
 
@@ -286,12 +286,12 @@ path:
 ### Where it does *not* help
 
 - **Vector storage** — AI SDK does embedding *generation only* (explicitly no
-  vector store). You still need pgvector/sqlite-vec, and loob's RRF fusion stays
-  loob-owned.
+  vector store). You still need pgvector/sqlite-vec, and char's RRF fusion stays
+  char-owned.
 - **Secrets / characters / multi-user / session** — pure plumbing; AI SDK is
   silent here.
 - **Generative UI** (the linked feature) — streams React components from LLM
-  *tool calls* (e.g. "render a weather widget"). loob streams plain assistant
+  *tool calls* (e.g. "render a weather widget"). char streams plain assistant
   text into existing chat components; the model doesn't emit UI. **Not applicable.**
 
 ### Multi-tenant caveat
@@ -300,7 +300,7 @@ ST gives a self-service, bring-your-own-key, per-user, runtime-selectable
 provider/model/proxy model. The AI SDK supports all of it, but you instantiate
 providers **dynamically per request** from the user's stored connection settings
 (`createOpenAI({ apiKey: userKey, baseURL: userProxy })`) rather than statically.
-loob's `connection.ts` already carries `source` / `model` / `reverseProxy` /
+char's `connection.ts` already carries `source` / `model` / `reverseProxy` /
 `proxyPassword`, so the mapping is clean.
 
 ---
@@ -313,8 +313,8 @@ tidiness.
 ### How the "copy-not-flag" model works today
 
 **Storage location.** Characters physically live in **per-user ST data
-directories**. Each loob user maps to an isolated ST account
-(`loob-<slug>`, HMAC-derived password; `src/lib/auth/st-provision.ts`). Public
+directories**. Each char user maps to an isolated ST account
+(`char-<slug>`, HMAC-derived password; `src/lib/auth/st-provision.ts`). Public
 characters live in a dedicated **library account** (`PUBLIC_LIBRARY_USER_ID`;
 `src/lib/public-library.ts`).
 
@@ -346,7 +346,7 @@ exist in that account for the chat to render. The clone is the path of least
 resistance ST offers; ST has no "read a shared character from over there" concept.
 
 **Avatar serving.** Two proxy routes, both pulling from ST on-demand, no
-loob-side caching:
+char-side caching:
 - `/api/avatar/[id]` — auth'd, from the calling user's ST account.
 - `/api/public-avatar/[id]` — unauth'd, from the library account. *(This already
   proves a shared-read path works against ST.)*
@@ -371,11 +371,11 @@ There is **no shared blob store, no content-addressing, no dedup, no pointer
 ownership.** The *efficient* model — store the immutable public card once, share
 it read-only, dedup avatars by content hash, represent ownership as a pointer,
 and copy-on-write only on edit — is something ST has no primitives for. To do it
-right you build loob-owned storage and route around ST. At that point ST is dead
+right you build char-owned storage and route around ST. At that point ST is dead
 weight for characters.
 
 **Important nuance (intellectual honesty):** ST does **not strictly force** the
-duplication. loob *chose* to resolve every character from the calling user's
+duplication. char *chose* to resolve every character from the calling user's
 account; it could resolve public characters from the shared library instead
 (`/api/public-avatar` already does exactly this for images). So the worst of the
 waste is fixable *inside* ST (Phase 1). The case for removing ST from characters
@@ -404,7 +404,7 @@ The chat already stores a reference; teach resolution *where* to look.
 (~200 MB → ~200 KB). Bonus: republishing updates everyone instantly (better
 coherence than today's stale clones). Works today, no backend change.
 
-### Phase 2 — loob-owned, content-addressed character store. (The characters slice of decoupling.)
+### Phase 2 — char-owned, content-addressed character store. (The characters slice of decoupling.)
 
 - **Avatars: content-addressed by hash.** Store each PNG once at
   `avatars/<sha256>.png`; the character record holds the hash. Shared images (and
@@ -447,10 +447,10 @@ ST is still up** and cover both:
 1. **BYOK keys (per user).** For each provisioned user, `stForCurrentUser(userId)`
    → `/api/secrets/read` to pull the plaintext secret object (API keys,
    OpenRouter token, etc.). Re-persist into the new store (Postgres rows or
-   per-user `secrets.json`), re-encrypting at rest with loob's own key.
-2. **Managed keys (`loob-cred-*`).** These are *not* lost if ST dies — the source
-   of truth is already `loob-models.yaml` on loob's disk, and `managed.ts` merely
-   *copies* them into `loob-cred-*` ST accounts at provision time. Migration here
+   per-user `secrets.json`), re-encrypting at rest with char's own key.
+2. **Managed keys (`char-cred-*`).** These are *not* lost if ST dies — the source
+   of truth is already `char-models.yaml` on char's disk, and `managed.ts` merely
+   *copies* them into `char-cred-*` ST accounts at provision time. Migration here
    is just "stop copying into ST; read from the YAML directly." No extract step;
    delete `provisionCredential` / `stForCredential` once inference is re-pointed.
 3. Verify BYOK counts match (users-with-secrets before vs after), then cut the
@@ -495,9 +495,9 @@ bypassed:
   `src/lib/auth/account-cleanup.ts` (the per-user disable mirror).
 - Admin user routes in `src/app/api/admin/users/route.ts` that call `stAdmin()`.
 - **Managed-credential provisioning (added 06-16):** `provisionCredential` /
-  `stForCredential` in `src/lib/billing/managed.ts` (the `loob-cred-*` accounts)
-  and the ST health probe in `src/lib/billing/loob-health.ts`. Both go away once
-  managed inference reads keys from `loob-models.yaml` and calls providers
+  `stForCredential` in `src/lib/billing/managed.ts` (the `char-cred-*` accounts)
+  and the ST health probe in `src/lib/billing/char-health.ts`. Both go away once
+  managed inference reads keys from `char-models.yaml` and calls providers
   directly — they have no state to migrate (keys originate in the YAML).
 
 ### Final cutover
@@ -507,13 +507,13 @@ bypassed:
 2. When the last `st.fetch` / `stAdmin` / `stForCurrentUser` / `stForCredential`
    call site is gone (grep for them — they funnel through `src/lib/st.ts`,
    `src/lib/auth/st-provision.ts`, and `src/lib/billing/managed.ts`), delete those
-   modules plus `src/lib/billing/loob-health.ts`'s ST probe. The grep recipe:
+   modules plus `src/lib/billing/char-health.ts`'s ST probe. The grep recipe:
    `grep -rlE "stForCurrentUser|stAdmin|st\.fetch|stForCredential" src` — should
    return zero before deletion.
 3. Remove the `st` service from `docker-compose.prod.yml` (and `docker-compose.yml`)
    and the `ST_BASE_URL` / ST-related env.
 4. Verify with the prompt-parity tests (`docs/ST-PARITY-PLAN.md`) — the
-   intelligence layer is loob-native, so parity output must be unchanged.
+   intelligence layer is char-native, so parity output must be unchanged.
 
 ---
 
@@ -538,7 +538,7 @@ bypassed:
    pro-removal argument in the analysis.
 6. **Synthesis:** the waste is *mitigable inside ST* (Phase 1) but the *clean*
    model needs primitives ST lacks (content-addressing, dedup, pointers), so the
-   right fix builds loob-owned storage and removes ST from the character path.
+   right fix builds char-owned storage and removes ST from the character path.
    This justifies removing ST **for characters first, driven by real pain** —
    while leaving inference/secrets/vectors to follow opportunistically.
 
@@ -554,9 +554,9 @@ bypassed:
 - `src/app/api/admin/users/route.ts` — admin user routes (`stAdmin`)
 
 **Managed inference / billing (added 06-13 → 06-19; post-dates original analysis)**
-- `src/lib/billing/managed.ts` — `loob-cred-*` per-credential ST accounts (`stForCredential`, `provisionCredential`)
-- `src/lib/billing/loob-catalog.ts` — branded model → backend list resolution (mtime hot-reload)
-- `src/lib/billing/loob-health.ts` — health probes down the real managed path (1-token `generate`)
+- `src/lib/billing/managed.ts` — `char-cred-*` per-credential ST accounts (`stForCredential`, `provisionCredential`)
+- `src/lib/billing/char-catalog.ts` — branded model → backend list resolution (mtime hot-reload)
+- `src/lib/billing/char-health.ts` — health probes down the real managed path (1-token `generate`)
 - `src/lib/billing/wallet.ts` — `reserveForTurn` / `settleTurn` / `debit` prepaid-wallet gate
 - `src/lib/billing/fake-inference.ts` — test seam (fakes only the provider HTTP response)
 - `src/lib/card-moderation.ts` — card moderation (ST-backed)

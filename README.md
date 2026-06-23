@@ -1,8 +1,8 @@
-# loob
+# char
 
 Multi-user, self-hosted character-chat app. Next.js front end + a SillyTavern engine
 for inference + Postgres for auth/billing. Users chat with AI characters using their own
-provider key (BYOK) or loob's metered managed inference (prepaid wallet).
+provider key (BYOK) or char's metered managed inference (prepaid wallet).
 
 > **This README is written for AI coding/deploying agents.** It's a map: read the
 > golden rules, then jump to the doc for your task. Don't infer process from code when a
@@ -29,8 +29,8 @@ provider key (BYOK) or loob's metered managed inference (prepaid wallet).
 2. **`NEXT_PUBLIC_*` vars are baked at image build time.** Changing one needs a
    **rebuild** (`up -d --build`), not just a restart. This is the #1 "feature didn't show
    up" bug. All other vars are runtime (`up -d`).
-3. **Never set dev-only flags in production**: `LOOB_FAKE_INFERENCE`,
-   `LOOB_PROMPT_INSPECTOR`, `LOOB_IMPORT_MODERATION=off`. `check:env` fails if they're present.
+3. **Never set dev-only flags in production**: `CHAR_FAKE_INFERENCE`,
+   `CHAR_PROMPT_INSPECTOR`, `CHAR_IMPORT_MODERATION=off`. `check:env` fails if they're present.
 4. **Money source of truth is the `wallet_ledger` table.** The `usage_event` log is
    best-effort (can diverge) — reconcile billing from the ledger only.
 5. **Don't `next build` against a running `next dev`** (shared `.next`). Verify with
@@ -48,19 +48,19 @@ provider key (BYOK) or loob's metered managed inference (prepaid wallet).
 ## Architecture
 
 ```
-client ──► host nginx (TLS) ──► loob-app (Next.js, :3000) ──► loob-st (SillyTavern, internal)
-                                          └──► loob-postgres (auth + billing + usage, internal)
+client ──► host nginx (TLS) ──► char-app (Next.js, :3000) ──► char-st (SillyTavern, internal)
+                                          └──► char-postgres (auth + billing + usage, internal)
 ```
 
-- **loob-app** — Next.js (App Router). The only publicly exposed container.
-- **loob-st** — SillyTavern, the inference engine/provider proxy. Internal only. loob
-  provisions a per-user ST account; managed inference runs on a dedicated `loob-managed`
-  account holding loob's OpenRouter key.
-- **loob-postgres** — Better Auth tables + the billing/usage tables. Internal only.
+- **char-app** — Next.js (App Router). The only publicly exposed container.
+- **char-st** — SillyTavern, the inference engine/provider proxy. Internal only. char
+  provisions a per-user ST account; managed inference runs on a dedicated `char-managed`
+  account holding char's OpenRouter key.
+- **char-postgres** — Better Auth tables + the billing/usage tables. Internal only.
 - **Per-user data**: filesystem under `data/users/<userId>/` (+ instance config in
   `data/admin-settings.json`); cards/secrets in the ST data volume.
 
-State lives in: Postgres, the `loob-data` volume, and the ST data volume. Back up all three.
+State lives in: Postgres, the `char-data` volume, and the ST data volume. Back up all three.
 
 ## Repo layout
 
@@ -116,7 +116,7 @@ Error monitoring is optional and self-contained in `docs/DEPLOYMENT.md` §9 (gol
 don't add it unless asked.
 
 **If metered billing is on**, also: set a **hard monthly spend cap on the OpenRouter key**
-(the wallet caps each user, not loob's total bill), use **live** Stripe keys + enable
+(the wallet caps each user, not char's total bill), use **live** Stripe keys + enable
 **Stripe Radar**, and review chargebacks/negative balances in `/admin/billing` → **Risk**.
 
 ## Key environment variables

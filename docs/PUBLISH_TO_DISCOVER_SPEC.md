@@ -12,7 +12,7 @@ admin-only "Publish" action that copies cards server-side.
 
 There is no `isPublic` flag anywhere. Characters live in per-user isolated
 SillyTavern (ST) accounts (`src/lib/auth/st-provision.ts`), and "public" means
-"owned by the dedicated library account" whose loob user id is pinned in the
+"owned by the dedicated library account" whose char user id is pinned in the
 `PUBLIC_LIBRARY_USER_ID` env var. The Discover page reads only that account:
 
 - `src/lib/public-library.ts` — `publicLibraryUserId()`, `buildPublicCharacters()`,
@@ -35,7 +35,7 @@ public → user).
 | Fetch a card's PNG from any account | `src/lib/characters.ts:393` `fetchAvatarFromSt(userId, id)` | Works for any userId, including the admin's own. |
 | Import a card into any account | `src/lib/import.ts:50` `importCardFile(userId, buffer, filename, fileType)` | Returns `{ ok, characterId }` — the clone gets a **new id** in the target account. |
 | Delete a card | `src/lib/characters.ts:308` `deleteCharacterCard()` | |
-| Archive / restore (loob-side hide) | `src/lib/character-archive.ts` `archiveCharacter()` / `restoreCharacter()` | Per-user JSON store under the user's data dir; atomic tmp+rename writes. Good template for the new mapping store. |
+| Archive / restore (char-side hide) | `src/lib/character-archive.ts` `archiveCharacter()` / `restoreCharacter()` | Per-user JSON store under the user's data dir; atomic tmp+rename writes. Good template for the new mapping store. |
 | Admin auth guards | `src/lib/auth/current-user.ts:43` `requireAdmin()`, `:70` `requireAdminApi()` | Use for all new routes/pages. |
 | Cache busting | `PUBLIC_LIBRARY_TAG` in `src/lib/public-library.ts:11` | Call `revalidateTag(PUBLIC_LIBRARY_TAG)` after every mutation of the library account. |
 | Per-user metadata storage helpers | `src/lib/auth/user-paths.ts` (`userDataDir`, `userDataPath`) | Used by character-archive; reuse for the publish mapping store. |

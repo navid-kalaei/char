@@ -81,7 +81,7 @@ Scope to plan:
    the existing BrandIcons set; blurple #5865F2 accent on the primary button
    only. Headline + 2–3 bullet value props (early access, help, character
    drops) + "Join Discord" (primary, new tab) + "Maybe later" (ghost).
-2. Show once per user: localStorage flag loob:discord-modal:v1, checked
+2. Show once per user: localStorage flag char:discord-modal:v1, checked
    client-side after mount so it never blocks first render. Signed-in users
    only: mount it in src/app/(app)/layout.tsx (the authenticated shell).
    Never render if NEXT_PUBLIC_DISCORD_INVITE_URL is unset.
@@ -135,9 +135,9 @@ Showcase scope (anonymous-facing, passive, must never compete with signup CTA):
    fetch failure or when online count is below a floor (~20) — never a spinner,
    never block render.
 8. Discover page (src/app/(public)/page.tsx): a quiet strip — live online count
-   + "Characters shared by the loob community — new drops land in Discord
+   + "Characters shared by the char community — new drops land in Discord
    first."
-9. /start/[id] pages: one line "shared from the loob community" with the
+9. /start/[id] pages: one line "shared from the char community" with the
    Discord link.
 10. Analytics per §7: discord_showcase_shown (placement: "discover" | "start",
     online_count) / discord_showcase_joined.

@@ -1,5 +1,5 @@
 # syntax=docker/dockerfile:1
-# Production image for the loob Next.js app. Multi-stage so the final image only
+# Production image for the char Next.js app. Multi-stage so the final image only
 # carries the standalone server output (+ static assets), not the build toolchain.
 
 # ── deps: install full deps (incl. dev) for the build ────────────────────────

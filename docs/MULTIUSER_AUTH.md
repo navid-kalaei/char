@@ -1,6 +1,6 @@
 # Multi-User Authentication & Per-User Data Isolation
 
-This document describes the authentication and data-isolation system added to loob,
+This document describes the authentication and data-isolation system added to char,
 which took the app from **single-tenant (no auth)** to **multi-user with strict
 per-user data isolation**.
 
@@ -13,13 +13,13 @@ Branch: `feat/multiuser-auth` · ~49 files changed (+1,735 / −380).
 
 ## 1. The problem we started from
 
-Before this work loob was single-tenant with no concept of a user:
+Before this work char was single-tenant with no concept of a user:
 
 - The browser hit Next.js with **no authentication**.
 - Next.js proxied to a localhost SillyTavern (ST) server as one implicit
   `default-user`.
 - **Two global data stores** held everything:
-  - loob's own `data/` — chats, personas, lorebooks, settings, archive/trash
+  - char's own `data/` — chats, personas, lorebooks, settings, archive/trash
     registries (flat JSON).
   - ST's `data/default-user/` — character PNG cards + BYOK API keys.
 
@@ -34,8 +34,8 @@ violated by construction, because there were no users.
 | --- | --- | --- |
 | Auth library | **Better Auth** (TypeScript, in-app) | Self-hosted, data in our own Postgres, agent-inspectable. Its admin plugin gives list/ban/role out of the box. |
 | Auth storage | **Postgres** via Docker Compose (Colima) | Required by Better Auth anyway; queryable by the AI agent. |
-| loob app-data tenancy | **Filesystem namespacing** `data/users/<userId>/` | Keeps the battle-tested JSON storage + locking code; lowest-risk migration. |
-| ST tenancy | **One ST account per loob user** | Reuses ST's per-directory isolation for characters + secrets; ST stays a localhost engine. |
+| char app-data tenancy | **Filesystem namespacing** `data/users/<userId>/` | Keeps the battle-tested JSON storage + locking code; lowest-risk migration. |
+| ST tenancy | **One ST account per char user** | Reuses ST's per-directory isolation for characters + secrets; ST stays a localhost engine. |
 | Registration policy | **First user = admin**, then open signup | Simple bootstrap; admin can disable accounts afterwards. |
 
 ### The single invariant that guarantees isolation
@@ -56,7 +56,7 @@ Browser ──(Better Auth session cookie)──► Next.js ──(per-user ST l
 
 1. **Browser → Next.js** — Better Auth session cookie. `middleware.ts` gate +
    per-handler `requireUserId()` (defense in depth).
-2. **loob app data** — filesystem namespace `data/users/<userId>/…`.
+2. **char app data** — filesystem namespace `data/users/<userId>/…`.
 3. **ST data** — per-user ST account; per-handle session in `st.ts`; ST on
    loopback only.
 
@@ -121,9 +121,9 @@ greppable.
   session map**; real login per ST account (cookie + per-session CSRF).
   Exposes `stForUser(handle, password)` and `stAdmin()`.
 - **`src/lib/auth/st-provision.ts`**:
-  - `stHandle(userId)` = `loob-<slug(userId)>`.
+  - `stHandle(userId)` = `char-<slug(userId)>`.
   - `stPassword(userId)` = `HMAC-SHA256(userId, ST_USER_SECRET)` — derived, never
-    stored (loob recomputes it to log in as the user).
+    stored (char recomputes it to log in as the user).
   - `ensureStUser()` — idempotent admin provisioning (signup hook + lazy
     first-touch fallback).
   - `stForCurrentUser(userId)` — the user's bound ST client.
@@ -132,7 +132,7 @@ greppable.
 - **Removed** the `unstable_cache` in `characters.ts` — a process-global cache
   would have served one user's character list to another.
 - ST runs with `enableUserAccounts: true`; ST's built-in passwordless
-  `default-user` serves as the admin account loob uses to provision.
+  `default-user` serves as the admin account char uses to provision.
 
 ### 4.6 Admin user management
 
@@ -208,7 +208,7 @@ Verified: 12/12 fresh-signup isolation runs pass after the fix.
 | `DATABASE_URL` | Postgres connection (matches docker-compose, port 55432). |
 | `BETTER_AUTH_SECRET` | Session signing secret (`openssl rand -base64 32`). |
 | `BETTER_AUTH_URL` | Public base URL (cookie domain / secure flags). |
-| `ST_ADMIN_HANDLE` / `ST_ADMIN_PASSWORD` | ST admin account loob uses to provision users (dev: `default-user`). |
+| `ST_ADMIN_HANDLE` / `ST_ADMIN_PASSWORD` | ST admin account char uses to provision users (dev: `default-user`). |
 | `ST_USER_SECRET` | HMAC key to derive each user's ST password (`openssl rand -hex 32`). |
 | `BETTER_AUTH_TRUSTED_ORIGINS` | (prod) comma-separated allowed origins. |
 

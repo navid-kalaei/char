@@ -84,9 +84,9 @@ Lighter-weight alternatives if a full split is too much now:
   two jobs still compete for the same default view).
 - **Invert the default**: make the personal library the logged-in home, with
   discovery as a clearly-labeled "Browse the library →" destination (good if
-  loob is primarily a personal tool).
+  char is primarily a personal tool).
 
-The driving question: **is loob primarily a personal character workspace, or
+The driving question: **is char primarily a personal character workspace, or
 primarily a discovery destination?** That answer decides which surface is `/`.
 
 ### The unified roster: how the user picks a character to chat with
@@ -305,13 +305,13 @@ From an earlier whole-product gap scan, the top next steps were:
 ## Appendix B — Glossary (chat branching & rewind)
 
 - **Rewind** — jump the conversation back to an earlier message to take a
-  different path. loob has a *destructive* version today: `deleteFrom(index)`
+  different path. char has a *destructive* version today: `deleteFrom(index)`
   (`chat-panel.tsx:226`) deletes a message and everything after it. True rewind
   is *non-destructive* — later messages survive on a side path.
 - **Branching** — a chat becomes a tree of alternate timelines instead of one
   line.
   - **Swipes** — local variants of a single reply you flip between (◀ 2/4 ▶).
-    loob's `regenerate()` (`chat-panel.tsx:206`) currently overwrites the old
+    char's `regenerate()` (`chat-panel.tsx:206`) currently overwrites the old
     reply instead of keeping it — so it's a swipe with no memory. The greeting
     carousel `cycleGreeting()` already proves the swipe UI pattern.
   - **Checkpoints / branches** — a global fork of the whole conversation from a

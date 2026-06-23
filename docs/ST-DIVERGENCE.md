@@ -1,10 +1,10 @@
-# SillyTavern Front End vs. loob: Prompt-Composition Divergence
+# SillyTavern Front End vs. char: Prompt-Composition Divergence
 
 A comparison of how the SillyTavern front end (vendored under `st/`) composes prompts and
-handles chat flow versus loob's server-side implementation, and how the differences affect
+handles chat flow versus char's server-side implementation, and how the differences affect
 the chat experience.
 
-**TL;DR:** loob reimplements ~70% of ST's prompt-composition behavior server-side, and the
+**TL;DR:** char reimplements ~70% of ST's prompt-composition behavior server-side, and the
 parts it covers are genuinely ST-parity. The divergence is concentrated in **card-level
 prompt fields, lorebook dynamics, and reply-control actions** — and a few of those gaps
 directly change how chats feel.
@@ -64,12 +64,12 @@ ST builds the prompt **entirely client-side** in the browser.
 
 ---
 
-## 2. How loob does it
+## 2. How char does it
 
-loob composes the prompt **server-side** in `src/lib/prompt-composer.ts`
+char composes the prompt **server-side** in `src/lib/prompt-composer.ts`
 (`compose()`, lines ~114–475), with ST used only as a storage/inference backend.
 
-### loob's prompt order
+### char's prompt order
 
 **System message (fixed order):**
 
@@ -134,21 +134,21 @@ loob composes the prompt **server-side** in `src/lib/prompt-composer.ts`
 
 ### High impact — card fields silently ignored
 
-Three character-card fields are read into loob's model (`Characters.ts:252–257`) but
+Three character-card fields are read into char's model (`Characters.ts:252–257`) but
 **never injected** by `prompt-composer.ts`:
 
 1. **`post_history_instructions` (PHI)** — In ST this lands *after* chat history, the
    strongest position. Many popular cards rely on PHI for voice, formatting rules, or
-   "stay in character" enforcement. On loob those cards lose their teeth — characters
+   "stay in character" enforcement. On char those cards lose their teeth — characters
    drift from their authored style, especially in long chats. **The single biggest
    experiential gap.**
 2. **`depth_prompt` (character note)** — Cards use this for persistent behavioral anchors
    injected near the bottom of context. Without it, traits the author pinned there fade
    as history grows.
 3. **`system_prompt` override** — Cards designed to replace the main prompt instead get
-   loob's global one; tone can mismatch the card's intent.
+   char's global one; tone can mismatch the card's intent.
 
-These are also the cheapest gaps to close: loob already has depth injection and an
+These are also the cheapest gaps to close: char already has depth injection and an
 end-of-conversation slot. PHI ≈ "append card field after history"; character note is one
 more depth injection.
 
@@ -156,14 +156,14 @@ more depth injection.
 
 - **No recursion** — in ST, an activated entry's text can trigger other entries (lore
   chains: "the Order" fires → mentions "Grand Master" → that fires too). Complex
-  worldbooks authored for ST will under-fire on loob.
+  worldbooks authored for ST will under-fire on char.
 - **No timed effects** (sticky/cooldown/delay) and **no inclusion groups** — entries can
   spam every turn or compete where the author intended one-of-N selection.
 
 ### Medium impact — missing actions
 
 - **No response swipes** — ST users reflexively swipe bad replies and keep alternatives;
-  loob only has regenerate (destructive replace) and opening-greeting cycling. Probably
+  char only has regenerate (destructive replace) and opening-greeting cycling. Probably
   the most *felt* UI gap for anyone coming from ST.
 - **No continue** ("extend this reply") and **no impersonate** (write my turn for me) —
   both core RP workflow tools.
@@ -173,7 +173,7 @@ more depth injection.
 - **Macros**: cards using `{{random:a,b,c}}`, `{{roll}}`, `{{time}}` in greetings/fields
   show the literal macro text — looks broken but rare.
 - **Example dialogue**: ST parses `mes_example` into structured user/assistant turns and
-  trims by budget before history; loob injects one labeled system block, always present.
+  trims by budget before history; char injects one labeled system block, always present.
   Slightly weaker few-shot signal, fixed token cost — minor.
 - **Instruct/context templates**: only matters if raw text-completion backends are added.
 - **Group chats, CFG, prompt-manager reordering**: out of scope for now.
@@ -182,7 +182,7 @@ more depth injection.
 
 ## 5. Net effect & priority order
 
-For a **single-character chat with a typical card**, loob feels very close to ST — and in
+For a **single-character chat with a typical card**, char feels very close to ST — and in
 *long* chats arguably better, because summary + vector recall + the continuity reminder
 solve the "character forgets the scene" failure that vanilla ST suffers without extensions.
 

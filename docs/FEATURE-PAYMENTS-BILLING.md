@@ -1,6 +1,6 @@
 # Feature Reference — Payments & Metered Billing
 
-> Planning prompt + decisions for loob's prepaid credit wallet. Hand this to a
+> Planning prompt + decisions for char's prepaid credit wallet. Hand this to a
 > planning agent (it produces a PLAN, not code) or use it as the spec of record.
 
 ## Decisions (locked)
@@ -28,7 +28,7 @@
 ## Planning Prompt
 
 ```
-You are planning a payments + billing feature for "loob" — a Next.js 14 (App Router,
+You are planning a payments + billing feature for "char" — a Next.js 14 (App Router,
 TypeScript) AI character-chat app. DO NOT write implementation code yet. Produce a
 complete, reviewable implementation PLAN. Enter plan mode and present it for my approval
 before any code is written.

@@ -1,31 +1,31 @@
-# Production stack for hosting loob on a server.
+# Production stack for hosting char on a server.
 #
 #   docker compose --env-file .env.production -f docker-compose.prod.yml up -d --build
 #
 # Topology:
-#   - loob (Next.js)  -> published ONLY on 127.0.0.1:3000 for your host nginx to
-#                        reverse-proxy (https://loob.chat). Never bind to 0.0.0.0.
+#   - char (Next.js)  -> published ONLY on 127.0.0.1:3000 for your host nginx to
+#                        reverse-proxy (https://char.chat). Never bind to 0.0.0.0.
 #   - st (SillyTavern)-> internal network ONLY. No published port; the public can
-#                        never reach it. Only the loob service talks to it.
+#                        never reach it. Only the char service talks to it.
 #   - postgres        -> internal network ONLY. No published port.
 #
 # All persistent state is in named volumes (survives `down`; wiped by `down -v`).
-name: loob
+name: char
 
 services:
   postgres:
     image: postgres:16-alpine
-    container_name: loob-postgres
+    container_name: char-postgres
     restart: unless-stopped
     environment:
-      POSTGRES_USER: loob
+      POSTGRES_USER: char
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env.production}
-      POSTGRES_DB: loob
+      POSTGRES_DB: char
     volumes:
-      - loob-pgdata:/var/lib/postgresql/data
+      - char-pgdata:/var/lib/postgresql/data
     networks: [internal]
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U loob -d loob"]
+      test: ["CMD-SHELL", "pg_isready -U char -d char"]
       interval: 5s
       timeout: 3s
       retries: 10
@@ -33,16 +33,16 @@ services:
   st:
     build:
       context: ./st
-    container_name: loob-st
+    container_name: char-st
     restart: unless-stopped
     environment:
       NODE_ENV: production
     volumes:
-      # Seed ST with loob's tuned config (port 9779, listen, enableUserAccounts).
+      # Seed ST with char's tuned config (port 9779, listen, enableUserAccounts).
       - ./st/config.docker.yaml:/home/node/app/config/config.yaml
-      - loob-st-data:/home/node/app/data
-      - loob-st-plugins:/home/node/app/plugins
-      - loob-st-extensions:/home/node/app/public/scripts/extensions/third-party
+      - char-st-data:/home/node/app/data
+      - char-st-plugins:/home/node/app/plugins
+      - char-st-extensions:/home/node/app/public/scripts/extensions/third-party
     networks: [internal]
     # NO ports: ST is private to the internal network by construction.
     healthcheck:
@@ -52,7 +52,7 @@ services:
       start_period: 30s
       retries: 3
 
-  loob:
+  char:
     build:
       context: .
       args:
@@ -76,7 +76,7 @@ services:
         # Browser error reporting — client DSN, inlined at build time. Use the
         # PUBLIC GlitchTip origin here (the browser must reach it); blank = off.
         NEXT_PUBLIC_SENTRY_DSN: ${NEXT_PUBLIC_SENTRY_DSN:-}
-    container_name: loob-app
+    container_name: char-app
     restart: unless-stopped
     depends_on:
       postgres:
@@ -86,12 +86,12 @@ services:
     environment:
       NODE_ENV: production
       # Internal service hostnames (compose DNS) — not reachable from outside.
-      DATABASE_URL: postgres://loob:${POSTGRES_PASSWORD:?}@postgres:5432/loob
+      DATABASE_URL: postgres://char:${POSTGRES_PASSWORD:?}@postgres:5432/char
       ST_BASE_URL: http://st:9779
       # Identity / cookies — must match the public https origin.
       BETTER_AUTH_SECRET: ${BETTER_AUTH_SECRET:?set BETTER_AUTH_SECRET in .env.production}
-      BETTER_AUTH_URL: ${BETTER_AUTH_URL:-https://loob.chat}
-      BETTER_AUTH_TRUSTED_ORIGINS: ${BETTER_AUTH_TRUSTED_ORIGINS:-https://loob.chat}
+      BETTER_AUTH_URL: ${BETTER_AUTH_URL:-https://char.chat}
+      BETTER_AUTH_TRUSTED_ORIGINS: ${BETTER_AUTH_TRUSTED_ORIGINS:-https://char.chat}
       # SillyTavern bridge.
       ST_ADMIN_HANDLE: ${ST_ADMIN_HANDLE:?set ST_ADMIN_HANDLE}
       ST_ADMIN_PASSWORD: ${ST_ADMIN_PASSWORD:?set ST_ADMIN_PASSWORD}
@@ -103,7 +103,7 @@ services:
       # Turnstile secret key — server-side only, verified at runtime by the
       # captcha plugin. Leave blank to disable captcha.
       TURNSTILE_SECRET_KEY: ${TURNSTILE_SECRET_KEY:-}
-      # Loob user id whose ST library backs the public Discover page.
+      # Char user id whose ST library backs the public Discover page.
       PUBLIC_LIBRARY_USER_ID: ${PUBLIC_LIBRARY_USER_ID:-}
       # Discord OAuth (server side of "Continue with Discord"). Set both to turn
       # the login provider on; pair with NEXT_PUBLIC_DISCORD_AUTH_ENABLED=1 build
@@ -131,10 +131,10 @@ services:
     volumes:
       # Mount the whole data dir, not just data/users: instance-wide admin
       # settings live at data/admin-settings.json and must survive rebuilds.
-      - loob-data:/app/data
+      - char-data:/app/data
     networks: [internal]
     ports:
-      # Loopback ONLY. Your host nginx proxies https://loob.chat -> 127.0.0.1:3000.
+      # Loopback ONLY. Your host nginx proxies https://char.chat -> 127.0.0.1:3000.
       - "127.0.0.1:3000:3000"
 
 networks:
@@ -142,8 +142,8 @@ networks:
     driver: bridge
 
 volumes:
-  loob-pgdata:
-  loob-data:
-  loob-st-data:
-  loob-st-plugins:
-  loob-st-extensions:
+  char-pgdata:
+  char-data:
+  char-st-data:
+  char-st-plugins:
+  char-st-extensions:

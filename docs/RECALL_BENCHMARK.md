@@ -1,12 +1,12 @@
-# loob — Recall & Context Benchmark
+# char — Recall & Context Benchmark
 
 How far can a character stay on-topic, avoid hallucinating, and remember earlier
-references? This benchmark measures the parts loob controls — *what context the
+references? This benchmark measures the parts char controls — *what context the
 model is given* — and is honest about the part it can't yet measure (the model's
 actual words, blocked by a stale provider key at the time of writing).
 
 - **Script:** `scripts/recall-benchmark.mjs`
-- **Run:** `LOOB_PROMPT_INSPECTOR=1 npm run dev` in one shell, then
+- **Run:** `CHAR_PROMPT_INSPECTOR=1 npm run dev` in one shell, then
   `node scripts/recall-benchmark.mjs` in another.
 - **Date of the numbers below:** captured on this machine against the live
   SillyTavern container (`transformers` local embeddings) and model
@@ -24,7 +24,7 @@ actual words, blocked by a stale provider key at the time of writing).
 | Does it hallucinate? | Context-starvation hallucination is prevented (persona/scene/recalled facts are always supplied, never silently truncated). **Measured end-to-end:** a fact planted **40 messages back** was recalled via vector memory and **used correctly, in character** (`grounded: true`) — no invented substitute. |
 
 > **Headline finding (and fix).** Reference recall was **bottlenecked by the
-> embedding model**, not by loob's pipeline. The default local
+> embedding model**, not by char's pipeline. The default local
 > `Xenova/all-mpnet-base-v2` (quantized) is not retrieval-tuned: for the query
 > *“what is the vault code for sector 40”* it ranked the matching fact **#2,
 > behind a sentence about photosynthesis**. Switching to OpenRouter's
@@ -32,7 +32,7 @@ actual words, blocked by a stale provider key at the time of writing).
 > recall@distance went from *missing at 40+* to *hitting at every distance
 > tested (up to 200)*. **A latent ST bug** (`String(request.body.model)` yields
 > the literal `"undefined"`, so its default model never applied → upstream 500)
-> was worked around in loob by always sending a concrete embedding model
+> was worked around in char by always sending a concrete embedding model
 > (`src/lib/vector-memory.ts`, `DEFAULT_EMBED_MODEL`).
 
 ---
@@ -100,7 +100,7 @@ role; and with a real embedder the right fact now reaches the prompt at distance
 ## Token usage
 
 Per-source breakdown of one fully-assembled prompt (planted-fact chat, 12
-verbatim turns kept, summary active), estimated with loob's own heuristic
+verbatim turns kept, summary active), estimated with char's own heuristic
 (`⌈chars/4⌉ + 4` framing tokens per message, mirroring `src/lib/tokens.ts`):
 
 | Prompt section | Source tag | Tokens |
@@ -150,7 +150,7 @@ between this estimate and the model's true BPE count.
 
 ## Order of context creation
 
-loob assembles the prompt server-side (the browser never sees this) in a fixed
+char assembles the prompt server-side (the browser never sees this) in a fixed
 order — `src/lib/prompt-composer.ts`. The **system message** is built from these
 parts, in order:
 
@@ -207,6 +207,6 @@ recalled block sits last, closest to generation, for maximum effect.
   the quantized `all-mpnet`.
 
 ### Reproduce
-`LOOB_PROMPT_INSPECTOR=1 npm run dev`, then
+`CHAR_PROMPT_INSPECTOR=1 npm run dev`, then
 `BENCH_EMBED_SOURCE=openrouter BENCH_EMBED_MODEL=openai/text-embedding-3-large npm run bench:recall`.
 (Dry-run is read-only — it no longer triggers summarisation.)

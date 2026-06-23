@@ -1,4 +1,4 @@
-# Loob Analytics Dashboard — Plan
+# Char Analytics Dashboard — Plan
 
 A self-serve admin analytics dashboard, **rendered entirely inside `/admin`**
 (charts, tables, summaries). Postgres is the primary source of truth; PostHog is

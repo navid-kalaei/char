@@ -1,4 +1,4 @@
-# Keep the loob app build context small and the image clean.
+# Keep the char app build context small and the image clean.
 node_modules
 .next
 .git
