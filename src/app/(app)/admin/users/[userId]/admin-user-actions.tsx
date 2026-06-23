@@ -67,7 +67,7 @@ export function AdminUserActions({ user, isSelf }: { user: ActionUser; isSelf: b
       const blob = await res.blob();
       const name =
         res.headers.get("Content-Disposition")?.match(/filename="?([^"]+)"?/)?.[1] ??
-        `loob-chats-${user.id}.json`;
+        `char-chats-${user.id}.json`;
       const href = URL.createObjectURL(blob);
       const a = document.createElement("a");
       a.href = href;

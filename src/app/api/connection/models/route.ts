@@ -4,7 +4,7 @@ import { stForCurrentUser } from "@/lib/auth/st-provision";
 import { getProvider } from "@/lib/providers";
 import { DEFAULT_CONNECTION, readSettings, type ConnectionSettings } from "@/lib/settings";
 import { buildStatusBody, parseModels } from "@/lib/connection";
-import { getPublicCatalog } from "@/lib/billing/loob-catalog";
+import { getPublicCatalog } from "@/lib/billing/char-catalog";
 import { logUpstreamError } from "@/lib/upstream-error";
 
 export const runtime = "nodejs";
@@ -15,11 +15,11 @@ export const dynamic = "force-dynamic";
 //   GET /api/connection/models?source=openai → any specific source
 //
 // The `?source=` form lets the picker list EVERY configured provider at once
-// (so Loob's managed catalog is never buried under a BYOK provider). Per-source
+// (so Char's managed catalog is never buried under a BYOK provider). Per-source
 // API keys all coexist in the user's ST secrets store, so enumerating a
 // non-active source reuses whatever key is already saved for it — no re-entry.
 //
-// For sources ST can enumerate we ask /status; the managed "loob" source comes
+// For sources ST can enumerate we ask /status; the managed "char" source comes
 // from the admin catalog; everything else hands back curated suggestedModels (no
 // probe-generate cost, unlike the connection-test route).
 export async function GET(req: Request) {
@@ -36,7 +36,7 @@ export async function GET(req: Request) {
   const provider = getProvider(sourceId);
   if (!provider) return NextResponse.json({ source: sourceId, models: [], listed: false });
 
-  // Managed (loob): models are the public catalog projection, not ST /status.
+  // Managed (char): models are the public catalog projection, not ST /status.
   if (provider.managed) {
     try {
       const catalog = await getPublicCatalog();

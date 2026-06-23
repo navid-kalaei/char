@@ -46,7 +46,7 @@ interface PatchBody {
   clear?: boolean;
   /** Per-chat author's note override; "" clears it so the settings default applies. */
   authorsNote?: string;
-  /** Archive (true) or restore (false) the chat — reversible, loob-side only. */
+  /** Archive (true) or restore (false) the chat — reversible, char-side only. */
   archived?: boolean;
   /** Replace the text of the message at `editIndex`. */
   editIndex?: number;

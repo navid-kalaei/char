@@ -76,16 +76,16 @@ const FEED_AUTO_STEPS = 2;
 // Revealed-count persistence (sessionStorage): navigating into a character and
 // coming back remounts Feed at FEED_INITIAL while Next restores the old scroll
 // position — restoring the count keeps the feed at its previous height.
-const FEED_COUNT_KEY = "loob:discover-feed-count";
+const FEED_COUNT_KEY = "char:discover-feed-count";
 
 // NSFW gate persistence. localStorage (not user settings) because Discover also
 // serves logged-out visitors, and the age confirmation is a soft client gate.
-const SHOW_NSFW_KEY = "loob:show-nsfw";
-const AGE_KEY = "loob:age-confirmed-18";
+const SHOW_NSFW_KEY = "char:show-nsfw";
+const AGE_KEY = "char:age-confirmed-18";
 // The age-gate answer, mirrored into a cookie the SSR layer reads to decide
 // whether NSFW cards are sent at all (see page.tsx hideNsfw). Cookie (not just
 // localStorage) so the server can act on it before rendering.
-const AGE_COOKIE = "loob_age";
+const AGE_COOKIE = "char_age";
 const AGE_COOKIE_MAX_AGE = 60 * 60 * 24 * 365; // 1 year
 function setAgeCookie(value: "adult" | "minor") {
   try {

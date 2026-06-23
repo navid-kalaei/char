@@ -3,7 +3,7 @@ import path from "path";
 /**
  * Per-user data root. EVERY filesystem read/write of user content resolves
  * through here, keyed by the server-derived `userId` (from the verified
- * session — never client input). That is what makes loob's flat-JSON storage
+ * session — never client input). That is what makes char's flat-JSON storage
  * tenant-isolated: user A and user B simply operate in different directories,
  * and there is no code path where one can name the other's id.
  *

@@ -78,7 +78,7 @@ export function DiscordInviteModal() {
     <div
       role="dialog"
       aria-modal="true"
-      aria-label="Join the loob Discord"
+      aria-label="Join the char Discord"
       onClick={() => dismiss("backdrop")}
       className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-sm animate-in fade-in duration-150"
     >
@@ -88,10 +88,10 @@ export function DiscordInviteModal() {
       >
         <div className="flex items-center gap-3">
           <DiscordIcon className="h-10 w-10 shrink-0 text-[#5865F2]" />
-          <h2 className="text-lg font-semibold">Join the loob Discord</h2>
+          <h2 className="text-lg font-semibold">Join the char Discord</h2>
         </div>
         <p className="mt-3 text-sm text-muted-foreground">
-          The community is where loob happens:
+          The community is where char happens:
         </p>
         <ul className="mt-2 space-y-1.5 text-sm text-muted-foreground">
           {VALUE_PROPS.map((prop) => (

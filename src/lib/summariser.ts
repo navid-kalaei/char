@@ -1,6 +1,6 @@
 import { stForCurrentUser } from "./auth/st-provision";
 import { stForCredential } from "./billing/managed";
-import { loadLoobConfig, getCredentialFrom, type LoobModel } from "./billing/loob-catalog";
+import { loadCharConfig, getCredentialFrom, type CharModel } from "./billing/char-catalog";
 import {
   isFakeInferenceEnabled,
   resolveFakeConfig,
@@ -45,10 +45,10 @@ interface SummariseArgs {
   connection: ConnectionSettings;
   /** Optional model override; falls back to the connection's chat model. */
   model?: string;
-  /** Loob-catalog turn: run the summary on the branded model's PRIMARY backend
+  /** Char-catalog turn: run the summary on the branded model's PRIMARY backend
    * (no fallback — best-effort) instead of the user's account, matching the chat
    * turn that triggered it. The caller bills it at the branded price. */
-  loobModel?: LoobModel;
+  charModel?: CharModel;
 }
 
 export interface SummariseResult {
@@ -84,8 +84,8 @@ export async function summariseSlice(args: SummariseArgs): Promise<SummariseResu
 
   // Model used for the token-estimate fallback / tokenizer: the real backend
   // model for a catalog turn, else the chosen chat/summary model.
-  const sumModel = args.loobModel
-    ? args.loobModel.backends[0]?.model || args.connection.model
+  const sumModel = args.charModel
+    ? args.charModel.backends[0]?.model || args.connection.model
     : args.model || args.connection.model;
   const promptMessages: StMessage[] = [
     {
@@ -99,21 +99,21 @@ export async function summariseSlice(args: SummariseArgs): Promise<SummariseResu
   // Resolve where the summary call runs. A catalog turn uses the branded model's
   // PRIMARY backend (no failover — best-effort); BYOK uses the user's account.
   let res: Response;
-  if (args.loobModel && isFakeInferenceEnabled()) {
+  if (args.charModel && isFakeInferenceEnabled()) {
     // Dev/test seam: synthetic JSON response with known usage/cost so the summary
     // debit runs for real without a provider call (see lib/billing/fake-inference).
     res = fakeSummaryResponse(resolveFakeConfig());
-  } else if (args.loobModel) {
-    const cfg = await loadLoobConfig();
-    if (!cfg) throw new Error("Loob catalog not configured");
-    const primary = args.loobModel.backends[0];
+  } else if (args.charModel) {
+    const cfg = await loadCharConfig();
+    if (!cfg) throw new Error("Char catalog not configured");
+    const primary = args.charModel.backends[0];
     const cred = getCredentialFrom(cfg, primary.credential);
     const conn = resolveBackendConnection(
       args.connection,
       cred,
       primary,
       600,
-      args.loobModel.defaultSampling
+      args.charModel.defaultSampling
     );
     const body = buildGenerateBody(conn, {
       model: primary.model,

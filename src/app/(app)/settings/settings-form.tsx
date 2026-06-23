@@ -348,17 +348,17 @@ export function SettingsForm({ initial, isAdmin }: { initial: AppSettings; isAdm
         {isAdmin ? (
           <Field label="Metered billing (managed inference · applies to all users)">
             <Toggle
-              label="Force every user onto the Loob catalog default model"
+              label="Force every user onto the Char catalog default model"
               checked={form.managedInferenceEnabled}
               onChange={(v) => update("managedInferenceEnabled", v)}
             />
             <span className="text-xs text-muted-foreground">
-              When on, every chat runs on loob&apos;s own managed credentials and
+              When on, every chat runs on char&apos;s own managed credentials and
               debits the user&apos;s wallet per token (with a pre-flight credit
-              check), using the Loob catalog&apos;s default branded model. Requires
-              a configured catalog (data/loob-models.yaml) — otherwise this has no
+              check), using the Char catalog&apos;s default branded model. Requires
+              a configured catalog (data/char-models.yaml) — otherwise this has no
               effect and users stay on their own keys (BYOK). Leave off to let
-              users pick the &ldquo;Loob&rdquo; provider individually.
+              users pick the &ldquo;Char&rdquo; provider individually.
             </span>
           </Field>
         ) : null}

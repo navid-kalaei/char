@@ -331,7 +331,7 @@ export function AuthForm({
                   </>
                 ) : (
                   <>
-                    New to loob? <MutedLink href={toggleHref}>Create an account</MutedLink>
+                    New to char? <MutedLink href={toggleHref}>Create an account</MutedLink>
                   </>
                 )}
               </p>

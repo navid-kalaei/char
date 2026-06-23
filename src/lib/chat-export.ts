@@ -93,7 +93,7 @@ export interface ExportedUser {
 }
 
 export interface ChatExport {
-  format: "loob.chat-export";
+  format: "char.chat-export";
   /** v2 added per-chat `models`/`modelSwitched` and per-message `generations`. */
   version: 2;
   exportedAt: string;
@@ -252,7 +252,7 @@ export async function buildUserChatExport(
   }
 
   return {
-    format: "loob.chat-export",
+    format: "char.chat-export",
     version: 2,
     exportedAt: nowIso,
     exportedBy,
@@ -274,5 +274,5 @@ export function exportFilename(user: ExportedUser, nowIso: string): string {
       .replace(/^-+|-+$/g, "")
       .slice(0, 40) || "user";
   const date = nowIso.slice(0, 10); // YYYY-MM-DD
-  return `loob-chats-${base}-${date}.json`;
+  return `char-chats-${base}-${date}.json`;
 }

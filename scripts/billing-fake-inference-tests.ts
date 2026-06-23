@@ -85,43 +85,43 @@ async function main() {
 
   // TEST 1 — containment: NODE_ENV=production refuses the flag.
   console.log("\nTEST 1 — production containment (the safety property)");
-  withEnv({ NODE_ENV: "production", LOOB_FAKE_INFERENCE: "1" }, () => {
+  withEnv({ NODE_ENV: "production", CHAR_FAKE_INFERENCE: "1" }, () => {
     check("flag set + NODE_ENV=production → DISABLED", isFakeInferenceEnabled() === false);
   });
-  withEnv({ NODE_ENV: "development", LOOB_FAKE_INFERENCE: "1" }, () => {
+  withEnv({ NODE_ENV: "development", CHAR_FAKE_INFERENCE: "1" }, () => {
     check("flag set + NODE_ENV=development → enabled", isFakeInferenceEnabled() === true);
   });
-  withEnv({ NODE_ENV: "development", LOOB_FAKE_INFERENCE: undefined }, () => {
+  withEnv({ NODE_ENV: "development", CHAR_FAKE_INFERENCE: undefined }, () => {
     check("flag unset → disabled", isFakeInferenceEnabled() === false);
   });
 
   // TEST 2 — config parsing, precedence, and clamping.
   console.log("\nTEST 2 — config parsing / precedence / clamping");
-  withEnv({ LOOB_FAKE_INFERENCE: "1" }, () => {
+  withEnv({ CHAR_FAKE_INFERENCE: "1" }, () => {
     const c = resolveFakeConfig();
     check("bare '1' → defaults ($0.01)", c.costUsd === 0.01 && c.promptTokens === 1000);
   });
-  withEnv({ LOOB_FAKE_INFERENCE: "cost=0.05;prompt=2000;completion=500;reply=Hi there" }, () => {
+  withEnv({ CHAR_FAKE_INFERENCE: "cost=0.05;prompt=2000;completion=500;reply=Hi there" }, () => {
     const c = resolveFakeConfig();
     check(
       "env string parsed",
       c.costUsd === 0.05 && c.promptTokens === 2000 && c.completionTokens === 500 && c.reply === "Hi there"
     );
   });
-  withEnv({ LOOB_FAKE_INFERENCE: "cost=0.05" }, () => {
+  withEnv({ CHAR_FAKE_INFERENCE: "cost=0.05" }, () => {
     const c = resolveFakeConfig({ costUsd: 0.02, promptTokens: 123 });
     check("request override beats env", c.costUsd === 0.02 && c.promptTokens === 123);
   });
-  withEnv({ LOOB_FAKE_INFERENCE: "cost=999" }, () => {
+  withEnv({ CHAR_FAKE_INFERENCE: "cost=999" }, () => {
     check("cost above $5 ceiling → null (fallback)", resolveFakeConfig().costUsd === null);
   });
-  withEnv({ LOOB_FAKE_INFERENCE: "cost=-1" }, () => {
+  withEnv({ CHAR_FAKE_INFERENCE: "cost=-1" }, () => {
     check("negative cost → null (fallback)", resolveFakeConfig().costUsd === null);
   });
-  withEnv({ LOOB_FAKE_INFERENCE: "cost=none" }, () => {
+  withEnv({ CHAR_FAKE_INFERENCE: "cost=none" }, () => {
     check("cost=none → null (fallback)", resolveFakeConfig().costUsd === null);
   });
-  withEnv({ LOOB_FAKE_INFERENCE: "prompt=0;completion=9999999999" }, () => {
+  withEnv({ CHAR_FAKE_INFERENCE: "prompt=0;completion=9999999999" }, () => {
     const c = resolveFakeConfig();
     check("tokens clamped to [1, 1e6]", c.promptTokens === 1 && c.completionTokens === 1_000_000);
   });

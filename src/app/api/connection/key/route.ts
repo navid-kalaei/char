@@ -21,7 +21,7 @@ async function resolveUser(): Promise<{ st: StClient } | { error: NextResponse }
 
 /**
  * API-key management, proxied to each user's OWN SillyTavern secrets store. Keys
- * never touch Loob's data dir, and one user's keys live in a different ST data
+ * never touch Char's data dir, and one user's keys live in a different ST data
  * dir from another's — so they're never cross-readable.
  */
 
@@ -82,7 +82,7 @@ export async function POST(req: Request) {
       body: {
         key: provider.secretKey,
         value: body.value.trim(),
-        label: body.label?.trim() || `${provider.label} (Loob)`,
+        label: body.label?.trim() || `${provider.label} (Char)`,
       },
     });
     if (!res.ok) {

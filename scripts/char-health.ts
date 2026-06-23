@@ -1,16 +1,16 @@
-// Loob managed-catalog health check — dev/debug CLI + 5-minute poller.
+// Char managed-catalog health check — dev/debug CLI + 5-minute poller.
 //
-//   npm run health:loob            # probe once, print a table, write data/loob-health.json
-//   npm run health:loob -- --watch # same, then re-probe every 5 minutes (Ctrl-C to stop)
-//   npm run health:loob -- --json  # machine-readable: print the JSON report only
+//   npm run health:char            # probe once, print a table, write data/char-health.json
+//   npm run health:char -- --watch # same, then re-probe every 5 minutes (Ctrl-C to stop)
+//   npm run health:char -- --json  # machine-readable: print the JSON report only
 //
 // It probes each branded model's backends down the REAL managed path
 // (stForCredential + a 1-token generate) — so green here means /api/chat would
-// route. It writes data/loob-health.json, which the admin dashboard reads, so a
+// route. It writes data/char-health.json, which the admin dashboard reads, so a
 // cron/`--watch` run keeps the dashboard's status fresh without anyone clicking.
 //
 // For a real cron instead of --watch (survives restarts):
-//   */5 * * * * cd /path/to/loob && npm run health:loob >> /var/log/loob-health.log 2>&1
+//   */5 * * * * cd /path/to/char && npm run health:char >> /var/log/char-health.log 2>&1
 //
 // Needs the same env as the app (ST_BASE_URL, ST_ADMIN_*, ST_USER_SECRET,
 // DATABASE_URL, …). It loads .env.local automatically for keys not already set.
@@ -44,12 +44,12 @@ const JSON_ONLY = args.has("--json");
 const INTERVAL_MS = 5 * 60 * 1000;
 
 // Import AFTER env is loaded so module-load-time env reads see the right values.
-const { runAndStoreHealth } = await import("../src/lib/billing/loob-health");
+const { runAndStoreHealth } = await import("../src/lib/billing/char-health");
 type Report = Awaited<ReturnType<typeof runAndStoreHealth>>;
 
 function printTable(r: Report): void {
   if (!r.present) {
-    console.log("✗ No data/loob-models.yaml — managed inference is OFF.");
+    console.log("✗ No data/char-models.yaml — managed inference is OFF.");
     return;
   }
   if (!r.ok) {
@@ -58,7 +58,7 @@ function printTable(r: Report): void {
   }
   const avail = r.models.filter((m) => m.available).length;
   console.log(
-    `\nLoob catalog health — ${r.checkedAt} (${r.durationMs}ms) — ${avail}/${r.models.length} available\n`
+    `\nChar catalog health — ${r.checkedAt} (${r.durationMs}ms) — ${avail}/${r.models.length} available\n`
   );
   for (const m of r.models) {
     const flag = m.available ? "\x1b[32m●\x1b[0m" : "\x1b[31m●\x1b[0m";

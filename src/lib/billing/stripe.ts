@@ -1,6 +1,6 @@
 // Stripe funding source for the prepaid wallet. We use the raw `stripe` SDK
 // (NOT @better-auth/stripe — that's subscription-shaped; our model is one-time
-// top-ups). Card entry is on Stripe's hosted Checkout, so loob never touches a
+// top-ups). Card entry is on Stripe's hosted Checkout, so char never touches a
 // raw PAN. The wallet is credited ONLY by the signature-verified webhook on a
 // settled event — never on Checkout creation or client redirect.
 //
@@ -130,7 +130,7 @@ export async function createTopupCheckout(args: {
         price_data: {
           currency: "usd",
           unit_amount: cents,
-          product_data: { name: "loob credit top-up" },
+          product_data: { name: "char credit top-up" },
         },
       },
     ],

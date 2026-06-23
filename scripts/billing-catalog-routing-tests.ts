@@ -1,4 +1,4 @@
-// Integration test for the Loob catalog ROUTING + BILLING money path, exercised
+// Integration test for the Char catalog ROUTING + BILLING money path, exercised
 // through the fake-inference seam against the REAL wallet ledger (dev Postgres).
 // It reproduces exactly what src/app/api/chat/route.ts does for a managed turn —
 // reserve at the branded max, try backends in priority order with the route's
@@ -20,7 +20,7 @@ import { readFileSync, writeFileSync, rmSync } from "node:fs";
 import path from "node:path";
 import pg from "pg";
 
-// pgPool (lib/auth/db) and loob-catalog both read env AT IMPORT — set them
+// pgPool (lib/auth/db) and char-catalog both read env AT IMPORT — set them
 // BEFORE the dynamic imports below.
 if (!process.env.DATABASE_URL) {
   try {
@@ -31,9 +31,9 @@ if (!process.env.DATABASE_URL) {
     /* ignore */
   }
 }
-const cfgPath = path.join(os.tmpdir(), `loob-routing-test-${process.pid}.yaml`);
-process.env.LOOB_MODELS_CONFIG = cfgPath;
-process.env.LOOB_FAKE_INFERENCE = "1"; // the seam; NODE_ENV stays non-production
+const cfgPath = path.join(os.tmpdir(), `char-routing-test-${process.pid}.yaml`);
+process.env.CHAR_MODELS_CONFIG = cfgPath;
+process.env.CHAR_FAKE_INFERENCE = "1"; // the seam; NODE_ENV stays non-production
 
 const USER = "audit-catalog-routing-user";
 
@@ -85,8 +85,8 @@ credentials:
   or-secondary: { provider: openrouter, apiKey: sk-or-BBB }
   openai-main: { provider: openai, apiKey: sk-CCC }
 catalog:
-  - id: loob-fast
-    name: Loob Fast
+  - id: char-fast
+    name: Char Fast
     price: { inputPerMillion: 0.5, outputPerMillion: 1.5 }
     backends:
       - { credential: or-primary, model: openai/gpt-4o-mini, priority: 1 }
@@ -116,7 +116,7 @@ async function main() {
     await import("../src/lib/billing/wallet.ts");
   const { ensureBillingTables } = await import("../src/lib/billing/db.ts");
   const { quoteMaxFromPriceMicro, quoteFromTokensPriceMicro } = await import("../src/lib/usage-pricing.ts");
-  const { resolveCatalogModel } = await import("../src/lib/billing/loob-catalog.ts");
+  const { resolveCatalogModel } = await import("../src/lib/billing/char-catalog.ts");
   const { isFakeInferenceEnabled, resolveFakeConfig, fakeChatStreamResponse } = await import(
     "../src/lib/billing/fake-inference.ts"
   );
@@ -124,9 +124,9 @@ async function main() {
 
   check("fake-inference seam is enabled (non-prod + flag)", isFakeInferenceEnabled() === true);
 
-  const loobModel = await resolveCatalogModel("loob-fast");
-  check("fixture catalog resolves loob-fast with 3 backends", loobModel?.backends.length === 3);
-  if (!loobModel) {
+  const charModel = await resolveCatalogModel("char-fast");
+  check("fixture catalog resolves char-fast with 3 backends", charModel?.backends.length === 3);
+  if (!charModel) {
     process.exit(1);
   }
 
@@ -166,12 +166,12 @@ async function main() {
       ...override,
     });
     // 1) reserve the branded MAX (prompt estimate + completion cap).
-    const maxQuote = quoteMaxFromPriceMicro(loobModel!.price, 2000, 2000);
+    const maxQuote = quoteMaxFromPriceMicro(charModel!.price, 2000, 2000);
     const reservation = await reserveForTurn({
       userId: USER,
       maxCostMicro: maxQuote.costMicro,
       priceKnown: maxQuote.priceKnown,
-      model: loobModel!.id,
+      model: charModel!.id,
       chatId: "c",
     });
     if (!reservation.ok) return { ok: false as const, attempts: 0, chargedMicro: 0, served: -1 };
@@ -181,9 +181,9 @@ async function main() {
     let attempts = 0;
     let served = -1;
     let usage: { promptTokens: number; completionTokens: number } | null = null;
-    for (let i = 0; i < loobModel!.backends.length; i++) {
+    for (let i = 0; i < charModel!.backends.length; i++) {
       attempts++;
-      const hasNext = i < loobModel!.backends.length - 1;
+      const hasNext = i < charModel!.backends.length - 1;
       const resp = fakeChatStreamResponse(cfg, i);
       if (!resp.ok || !resp.body) {
         if (isFailoverWorthy(resp.status) && hasNext) continue;
@@ -201,13 +201,13 @@ async function main() {
       return { ok: true as const, attempts, chargedMicro: 0, served };
     }
     const actualMicro = quoteFromTokensPriceMicro(
-      loobModel!.price,
+      charModel!.price,
       usage.promptTokens,
       usage.completionTokens
     ).costMicro;
-    await settleTurn({ userId: USER, reserveId, actualCostMicro: actualMicro, meta: { model: loobModel!.id } });
+    await settleTurn({ userId: USER, reserveId, actualCostMicro: actualMicro, meta: { model: charModel!.id } });
     // Replay settle — must be idempotent (no double-charge).
-    await settleTurn({ userId: USER, reserveId, actualCostMicro: actualMicro, meta: { model: loobModel!.id } });
+    await settleTurn({ userId: USER, reserveId, actualCostMicro: actualMicro, meta: { model: charModel!.id } });
     return { ok: true as const, attempts, chargedMicro: actualMicro, served, reserveId };
   }
 
@@ -216,7 +216,7 @@ async function main() {
     await adjust({ userId: USER, amountMicro: 1_000_000, kind: "adjustment", source: "test", refId: "seed" });
 
     // Expected branded charge: 0.5/M × 1200 + 1.5/M × 350 = 0.0006 + 0.000525 = $0.001125 = 1125 µUSD.
-    const expected = quoteFromTokensPriceMicro(loobModel.price, 1200, 350).costMicro;
+    const expected = quoteFromTokensPriceMicro(charModel.price, 1200, 350).costMicro;
     check("branded charge math = 1125 µUSD", expected === 1125, String(expected));
 
     console.log("\nTEST 1 — primary serves; debit == branded price × tokens");

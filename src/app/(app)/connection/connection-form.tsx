@@ -24,8 +24,8 @@ interface ModelInfo {
   name?: string;
 }
 
-/** A branded Loob catalog model as served by GET /api/loob-models (no backends/keys). */
-interface PublicLoobModel {
+/** A branded Char catalog model as served by GET /api/char-models (no backends/keys). */
+interface PublicCharModel {
   id: string;
   name: string;
   description: string;
@@ -47,7 +47,7 @@ type OAuthState =
   | { kind: "ok" }
   | { kind: "error"; message: string };
 
-const VERIFIER_STORAGE_KEY = "loob_openrouter_code_verifier";
+const VERIFIER_STORAGE_KEY = "char_openrouter_code_verifier";
 
 /** PKCE: a high-entropy random verifier (base64url, ~43 chars). */
 function generateCodeVerifier(): string {
@@ -106,14 +106,14 @@ export function ConnectionForm({
   const [savedKeys, setSavedKeys] = useState(keyState);
   const [showAdvanced, setShowAdvanced] = useState(false);
   const [oauth, setOauth] = useState<OAuthState>({ kind: "idle" });
-  // Loob managed catalog: the branded models + the user's spendable balance,
-  // loaded when the "loob" (managed) provider is selected.
-  const [loobModels, setLoobModels] = useState<PublicLoobModel[]>([]);
-  const [loadingLoob, setLoadingLoob] = useState(false);
+  // Char managed catalog: the branded models + the user's spendable balance,
+  // loaded when the "char" (managed) provider is selected.
+  const [charModels, setCharModels] = useState<PublicCharModel[]>([]);
+  const [loadingChar, setLoadingChar] = useState(false);
   const [balanceUsd, setBalanceUsd] = useState<number | null>(null);
 
   const provider = getProvider(form.source) ?? PROVIDERS[0];
-  const isLoob = provider.managed === true;
+  const isChar = provider.managed === true;
 
   // Is a key already stored server-side for this provider?
   const activeSecret = useMemo(() => {
@@ -185,21 +185,21 @@ export function ConnectionForm({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [provider.id, hasSavedKey]);
 
-  // When the Loob (managed) provider is selected, load the branded catalog and
+  // When the Char (managed) provider is selected, load the branded catalog and
   // the spendable balance. No key, no /status probe — models come from the
-  // admin catalog (GET /api/loob-models is the keys-stripped projection).
+  // admin catalog (GET /api/char-models is the keys-stripped projection).
   useEffect(() => {
-    if (!isLoob) return;
+    if (!isChar) return;
     let cancelled = false;
-    setLoadingLoob(true);
-    fetch("/api/loob-models")
+    setLoadingChar(true);
+    fetch("/api/char-models")
       .then((r) => r.json())
-      .then((d: { models?: PublicLoobModel[] }) => {
-        if (!cancelled && Array.isArray(d.models)) setLoobModels(d.models);
+      .then((d: { models?: PublicCharModel[] }) => {
+        if (!cancelled && Array.isArray(d.models)) setCharModels(d.models);
       })
       .catch(() => {})
       .finally(() => {
-        if (!cancelled) setLoadingLoob(false);
+        if (!cancelled) setLoadingChar(false);
       });
     fetch("/api/billing/balance")
       .then((r) => r.json())
@@ -210,16 +210,16 @@ export function ConnectionForm({
     return () => {
       cancelled = true;
     };
-  }, [isLoob]);
+  }, [isChar]);
 
   // Default the selection to the first branded model once the catalog loads (the
-  // user picked "Loob" but hasn't chosen a model, or their saved model is gone).
+  // user picked "Char" but hasn't chosen a model, or their saved model is gone).
   useEffect(() => {
-    if (isLoob && loobModels.length > 0 && !loobModels.some((m) => m.id === form.model)) {
-      update("model", loobModels[0].id);
+    if (isChar && charModels.length > 0 && !charModels.some((m) => m.id === form.model)) {
+      update("model", charModels[0].id);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isLoob, loobModels]);
+  }, [isChar, charModels]);
 
   function update<K extends keyof ConnectionSettings>(key: K, value: ConnectionSettings[K]) {
     setSaved(null);
@@ -272,7 +272,7 @@ export function ConnectionForm({
         setSavedKeys((prev) => ({
           ...prev,
           [provider.secretKey]: [
-            { id: "new", value: maskKey(apiKey.trim()), label: `${provider.label} (Loob)`, active: true },
+            { id: "new", value: maskKey(apiKey.trim()), label: `${provider.label} (Char)`, active: true },
           ],
         }));
         setApiKey("");
@@ -311,7 +311,7 @@ export function ConnectionForm({
         setSavedKeys((prev) => ({
           ...prev,
           [provider.secretKey]: [
-            { id: "new", value: maskKey(apiKey.trim()), label: `${provider.label} (Loob)`, active: true },
+            { id: "new", value: maskKey(apiKey.trim()), label: `${provider.label} (Char)`, active: true },
           ],
         }));
         setApiKey("");
@@ -731,7 +731,7 @@ export function ConnectionForm({
                 ) : (
                   <p className="text-xs text-muted-foreground">
                     One click — approve on {provider.label}, then you’re bounced back with a key
-                    minted for Loob. No copy-paste.
+                    minted for Char. No copy-paste.
                   </p>
                 )}
                 <div className="flex items-center gap-3 py-1 text-[11px] uppercase tracking-wide text-muted-foreground">
@@ -796,33 +796,33 @@ export function ConnectionForm({
         ))}
       </section>
 
-      {/* Model — branded catalog for Loob, test+free-text for BYOK providers. */}
+      {/* Model — branded catalog for Char, test+free-text for BYOK providers. */}
       <section className="space-y-4 rounded-xl border bg-card p-6">
         <header className="space-y-1">
-          <h2 className="text-lg font-semibold">{isLoob ? "Choose a model" : "Test & model"}</h2>
+          <h2 className="text-lg font-semibold">{isChar ? "Choose a model" : "Test & model"}</h2>
           <p className="text-sm text-muted-foreground">
-            {isLoob
-              ? "Pick a Loob model. You pay per token from your prepaid balance — no API key needed."
+            {isChar
+              ? "Pick a Char model. You pay per token from your prepaid balance — no API key needed."
               : "Verify your credentials, then pick the model to chat with."}
           </p>
         </header>
 
-        {isLoob ? (
+        {isChar ? (
           <div className="space-y-3">
             {balanceUsd !== null ? (
               <p className="text-sm text-muted-foreground">
                 Spendable balance: <span className="font-medium text-foreground">${balanceUsd.toFixed(2)}</span>
               </p>
             ) : null}
-            {loadingLoob ? (
+            {loadingChar ? (
               <p className="text-sm text-muted-foreground">Loading models…</p>
-            ) : loobModels.length === 0 ? (
+            ) : charModels.length === 0 ? (
               <p className="text-sm text-amber-300">
-                No Loob models are available right now. Ask an administrator to configure the catalog.
+                No Char models are available right now. Ask an administrator to configure the catalog.
               </p>
             ) : (
-              <div className="space-y-2" role="radiogroup" aria-label="Loob models">
-                {loobModels.map((m) => {
+              <div className="space-y-2" role="radiogroup" aria-label="Char models">
+                {charModels.map((m) => {
                   const selected = form.model === m.id;
                   return (
                     <button

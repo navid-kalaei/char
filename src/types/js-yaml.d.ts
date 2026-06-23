@@ -1,6 +1,6 @@
 // Minimal ambient declaration for the subset of js-yaml we use (yaml.load +
 // yaml.dump). js-yaml ships no bundled types and @types/js-yaml isn't a direct
-// dependency; this covers the call sites in lib/billing/loob-catalog (parsing
+// dependency; this covers the call sites in lib/billing/char-catalog (parsing
 // the config, and dumping it back on admin edits).
 declare module "js-yaml" {
   export interface LoadOptions {

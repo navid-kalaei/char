@@ -178,7 +178,7 @@ privateAddressWhitelist:
 sessionTimeout: -1
 # Disable CSRF protection - NOT RECOMMENDED
 disableCsrfProtection: false
-# ST is internal-only (not publicly exposed) — loob manages auth externally.
+# ST is internal-only (not publicly exposed) — char manages auth externally.
 securityOverride: true
 # -- LOGGING CONFIGURATION --
 logging:

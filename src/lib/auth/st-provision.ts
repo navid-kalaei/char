@@ -2,23 +2,23 @@ import { createHmac } from "crypto";
 import { stAdmin, stForUser, type StClient } from "../st";
 
 /**
- * Maps a loob user onto an isolated SillyTavern account so their characters and
- * BYOK secrets live in ST's per-user data dir — never shared. loob logs into ST
+ * Maps a char user onto an isolated SillyTavern account so their characters and
+ * BYOK secrets live in ST's per-user data dir — never shared. char logs into ST
  * AS the user on every request, so ST's own per-directory isolation enforces the
  * boundary at the engine layer too.
  *
- * The per-user ST password is DERIVED from the loob user id via HMAC, so loob
+ * The per-user ST password is DERIVED from the char user id via HMAC, so char
  * never stores a second credential: it recomputes the password on demand. The
- * HMAC key (ST_USER_SECRET) lives only in loob's env.
+ * HMAC key (ST_USER_SECRET) lives only in char's env.
  */
 
-/** Deterministic ST handle for a loob user id. ST handles are slug-like. */
+/** Deterministic ST handle for a char user id. ST handles are slug-like. */
 export function stHandle(userId: string): string {
   const slug = userId.toLowerCase().replace(/[^a-z0-9]/g, "");
-  return `loob-${slug}`.slice(0, 64);
+  return `char-${slug}`.slice(0, 64);
 }
 
-/** Deterministic, never-stored ST password for a loob user id. */
+/** Deterministic, never-stored ST password for a char user id. */
 export function stPassword(userId: string): string {
   const secret = process.env.ST_USER_SECRET;
   if (!secret) throw new Error("ST_USER_SECRET is not set");
@@ -72,7 +72,7 @@ export async function provisionStUserAfterSignup(userId: string): Promise<void> 
 }
 
 /**
- * An ST client logged in as the given loob user. Lazily ensures the ST account
+ * An ST client logged in as the given char user. Lazily ensures the ST account
  * exists first (cheap after the first confirmation this process).
  */
 export async function stForCurrentUser(userId: string): Promise<StClient> {

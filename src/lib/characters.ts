@@ -62,7 +62,7 @@ export interface Character {
   favorite: boolean;
   /** When the card was added to this library (ms epoch); 0 if unknown. */
   createdAt: number;
-  /** Hidden from the main library grid (loob-side only). See character-archive. */
+  /** Hidden from the main library grid (char-side only). See character-archive. */
   archived: boolean;
 }
 
@@ -307,7 +307,7 @@ export async function getCharacter(userId: string, id: string): Promise<Characte
 
 /**
  * Permanently delete a character from SillyTavern. This unlinks the card PNG
- * (irreversible) and, by default, also clears its loob-side chat sessions and
+ * (irreversible) and, by default, also clears its char-side chat sessions and
  * archive entry so nothing dangles. Pass deleteChats=false to keep ST-side
  * chat files.
  */

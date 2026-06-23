@@ -55,9 +55,9 @@ export interface ProviderDef {
   /** Marks the most common picks so the UI can float them to the top. */
   popular?: boolean;
   /**
-   * Managed inference: this provider runs on loob's OWN server-side credentials
+   * Managed inference: this provider runs on char's OWN server-side credentials
    * and meters the user's prepaid wallet — the user brings no key. Models come
-   * from the admin-defined Loob catalog (lib/billing/loob-catalog), not ST
+   * from the admin-defined Char catalog (lib/billing/char-catalog), not ST
    * `/status`, so `listsModels` is false and `secretKey` is empty.
    */
   managed?: boolean;
@@ -90,7 +90,7 @@ const CUSTOM_FIELDS: ProviderField[] = [
     key: "customIncludeHeaders",
     label: "Additional headers (YAML, optional)",
     type: "textarea",
-    placeholder: "X-Title: Loob\nHTTP-Referer: http://localhost",
+    placeholder: "X-Title: Char\nHTTP-Referer: http://localhost",
   },
   {
     key: "customIncludeBody",
@@ -123,8 +123,8 @@ const AZURE_FIELDS: ProviderField[] = [
 
 export const PROVIDERS: ProviderDef[] = [
   {
-    id: "loob",
-    label: "Loob",
+    id: "char",
+    label: "Char",
     secretKey: "",
     listsModels: false,
     managed: true,

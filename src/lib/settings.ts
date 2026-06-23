@@ -2,7 +2,7 @@ import { promises as fs } from "fs";
 import path from "path";
 import { PERSONA_POSITION, PERSONA_ROLE, type PersonaPosition, type PersonaRole } from "./persona-types";
 import { userDataDir, userDataPath } from "./user-paths";
-import { defaultCatalogModelId } from "./billing/loob-catalog";
+import { defaultCatalogModelId } from "./billing/char-catalog";
 
 const settingsPath = (userId: string) => userDataPath(userId, "settings.json");
 const ADMIN_SETTINGS_PATH = path.join(process.cwd(), "data", "admin-settings.json");
@@ -18,8 +18,8 @@ export interface ConnectionSettings {
   model: string;
   /**
    * DEPRECATED. The old per-connection managed trigger. Managed inference is now
-   * driven by selecting the "loob" provider (source === "loob"), whose branded
-   * model resolves in the admin catalog (lib/billing/loob-catalog). Retained only
+   * driven by selecting the "char" provider (source === "char"), whose branded
+   * model resolves in the admin catalog (lib/billing/char-catalog). Retained only
    * so stored settings.json files with this field still parse; nothing reads it.
    */
   managed?: boolean;
@@ -246,10 +246,10 @@ export interface AppSettings {
   commissionPercent: number;
    /**
    * Force MANAGED, metered inference instance-wide: every connection is flipped
-   * onto the Loob catalog's DEFAULT branded model (loob's own credentials +
+   * onto the Char catalog's DEFAULT branded model (char's own credentials +
    * prepaid wallet), in readEffectiveSettings. No effect without a configured
-   * catalog (data/loob-models.yaml) to bill against. Off = users keep their own
-   * choice — BYOK, or the "Loob" provider if they pick it individually.
+   * catalog (data/char-models.yaml) to bill against. Off = users keep their own
+   * choice — BYOK, or the "Char" provider if they pick it individually.
    */
   managedInferenceEnabled: boolean;
 }
@@ -383,16 +383,16 @@ export async function readEffectiveSettings(userId: string): Promise<AppSettings
   const [user, admin] = await Promise.all([readSettings(userId), readAdminSettings()]);
   const effective = { ...user, ...admin };
   // Instance-wide managed switch (the successor to the old `connection.managed`
-  // auto-flip): when ON, force every non-Loob connection onto the Loob catalog's
+  // auto-flip): when ON, force every non-Char connection onto the Char catalog's
   // DEFAULT branded model — read-time only, never persisted, so a user who later
-  // picks a specific branded model (source already "loob") is left untouched.
+  // picks a specific branded model (source already "char") is left untouched.
   // Inert without a catalog to bill against (defaultCatalogModelId() is null), so
-  // existing setups stay on BYOK until the operator authors data/loob-models.yaml.
+  // existing setups stay on BYOK until the operator authors data/char-models.yaml.
   // Clone the connection so we never mutate a shared default object.
-  if (effective.managedInferenceEnabled && effective.connection.source !== "loob") {
+  if (effective.managedInferenceEnabled && effective.connection.source !== "char") {
     const defaultId = await defaultCatalogModelId();
     if (defaultId) {
-      effective.connection = { ...effective.connection, source: "loob", model: defaultId };
+      effective.connection = { ...effective.connection, source: "char", model: defaultId };
     }
   }
   return effective;

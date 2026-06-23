@@ -2,8 +2,8 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
-import type { AdminCatalogView } from "@/lib/billing/loob-catalog";
-import type { HealthReport, ModelHealth } from "@/lib/billing/loob-health";
+import type { AdminCatalogView } from "@/lib/billing/char-catalog";
+import type { HealthReport, ModelHealth } from "@/lib/billing/char-health";
 
 function Price({ inputPerMillion, outputPerMillion }: { inputPerMillion: number; outputPerMillion: number }) {
   return (
@@ -24,7 +24,7 @@ function relativeTime(iso: string): string {
   return `${Math.round(hrs / 24)}d ago`;
 }
 
-export function LoobModelsView({ initial }: { initial: AdminCatalogView }) {
+export function CharModelsView({ initial }: { initial: AdminCatalogView }) {
   const [view, setView] = useState<AdminCatalogView>(initial);
   const [reloading, setReloading] = useState(false);
   const [health, setHealth] = useState<HealthReport | null>(null);
@@ -34,7 +34,7 @@ export function LoobModelsView({ initial }: { initial: AdminCatalogView }) {
   // load — no probing, so it's instant.
   useEffect(() => {
     let live = true;
-    fetch("/api/admin/loob-models/health")
+    fetch("/api/admin/char-models/health")
       .then((r) => (r.ok ? r.json() : null))
       .then((d) => {
         if (live && d?.report) setHealth(d.report as HealthReport);
@@ -48,7 +48,7 @@ export function LoobModelsView({ initial }: { initial: AdminCatalogView }) {
   async function reload() {
     setReloading(true);
     try {
-      const res = await fetch("/api/admin/loob-models/reload", { method: "POST" });
+      const res = await fetch("/api/admin/char-models/reload", { method: "POST" });
       if (res.ok) setView((await res.json()) as AdminCatalogView);
     } finally {
       setReloading(false);
@@ -58,7 +58,7 @@ export function LoobModelsView({ initial }: { initial: AdminCatalogView }) {
   const runHealthCheck = useCallback(async () => {
     setChecking(true);
     try {
-      const res = await fetch("/api/admin/loob-models/health", { method: "POST" });
+      const res = await fetch("/api/admin/char-models/health", { method: "POST" });
       if (res.ok) {
         const d = (await res.json()) as { report: HealthReport };
         setHealth(d.report);
@@ -77,7 +77,7 @@ export function LoobModelsView({ initial }: { initial: AdminCatalogView }) {
     setBusy(true);
     setEditErr(null);
     try {
-      const res = await fetch("/api/admin/loob-models/edit", {
+      const res = await fetch("/api/admin/char-models/edit", {
         method: "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify(action),
@@ -101,7 +101,7 @@ export function LoobModelsView({ initial }: { initial: AdminCatalogView }) {
         <div className="text-sm">
           {!view.present ? (
             <span className="text-muted-foreground">
-              No <code>data/loob-models.yaml</code> found — managed inference is off.
+              No <code>data/char-models.yaml</code> found — managed inference is off.
             </span>
           ) : view.ok ? (
             <span className="text-green-600 dark:text-green-500">

@@ -12,7 +12,7 @@
 //   1. isFakeInferenceEnabled() requires NODE_ENV !== "production" AND the flag,
 //      so even a leaked flag in a prod env is refused (belt + suspenders).
 //   2. Default off — absent flag means normal real inference.
-//   3. scripts/check-env.mjs ERRORS if LOOB_FAKE_INFERENCE appears in a prod
+//   3. scripts/check-env.mjs ERRORS if CHAR_FAKE_INFERENCE appears in a prod
 //      env file, so the flag can never ship through the deploy pipeline.
 // Server-only (lib/billing, never imported client-side), no NEXT_PUBLIC mirror.
 // Each invocation logs a loud warning, and fake costs are clamped so a typo
@@ -29,7 +29,7 @@ export interface FakeInferenceConfig {
    *  tokens and the cost (tokenSource becomes "estimated"). */
   noUsage: boolean;
   reply: string;
-  /** Loob-catalog fallback testing: make the first N backend attempts return a
+  /** Char-catalog fallback testing: make the first N backend attempts return a
    *  non-ok response (failStatus) so the REAL fallback loop runs; attempt N+1
    *  succeeds with the synthetic stream. 0 = primary serves. */
   failFirst: number;
@@ -63,12 +63,12 @@ const DEFAULTS: FakeInferenceConfig = {
 const MAX_FAKE_COST_USD = 5;
 
 /**
- * True only in a non-production runtime with LOOB_FAKE_INFERENCE set. The
+ * True only in a non-production runtime with CHAR_FAKE_INFERENCE set. The
  * NODE_ENV guard is the belt to the flag's suspenders: even a leaked flag in a
  * prod env is refused. Callers MUST check this before honouring any fake input.
  */
 export function isFakeInferenceEnabled(): boolean {
-  return process.env.NODE_ENV !== "production" && Boolean(process.env.LOOB_FAKE_INFERENCE);
+  return process.env.NODE_ENV !== "production" && Boolean(process.env.CHAR_FAKE_INFERENCE);
 }
 
 function clampTokens(n: number | undefined, fallback: number): number {
@@ -123,7 +123,7 @@ function parseEnvConfig(raw: string | undefined): FakeInferenceOverride {
  * gated on isFakeInferenceEnabled() — it is inert in production.
  */
 export function resolveFakeConfig(override?: FakeInferenceOverride): FakeInferenceConfig {
-  const env = parseEnvConfig(process.env.LOOB_FAKE_INFERENCE);
+  const env = parseEnvConfig(process.env.CHAR_FAKE_INFERENCE);
   const merged = { ...DEFAULTS, ...stripUndefined(env), ...stripUndefined(override ?? {}) };
   return {
     promptTokens: clampTokens(merged.promptTokens, DEFAULTS.promptTokens),
@@ -171,7 +171,7 @@ function usageObject(cfg: FakeInferenceConfig): Record<string, number> {
  * in place of the upstream `stc.fetch(...)` response.
  */
 export function fakeChatStreamResponse(cfg: FakeInferenceConfig, attemptIndex = 0): Response {
-  // Loob-catalog fallback testing: the first `failFirst` backend attempts return
+  // Char-catalog fallback testing: the first `failFirst` backend attempts return
   // a non-ok response (no body) so the REAL fallback loop fails over for real;
   // the next attempt streams the synthetic reply. With failFirst=0 the primary
   // (attempt 0) always serves — the normal single-attempt fake path.

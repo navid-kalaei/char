@@ -2,7 +2,7 @@ import { promises as fs } from "fs";
 import { userDataDir, userDataPath } from "./user-paths";
 
 /**
- * Archiving is a loob-side concept: SillyTavern has no notion of an archived
+ * Archiving is a char-side concept: SillyTavern has no notion of an archived
  * character. We keep a small per-user registry of archived character ids and
  * use it to hide them from the main library grid. The character's PNG on ST is
  * left completely untouched — archiving is instant, lossless, and reversible.

@@ -5,7 +5,7 @@
 // DALL·E) to render the scene at that moment of the roleplay.
 //
 // It reads everything straight off disk (no running ST / Next required) and
-// accepts BOTH loob `.json` chats (data/users/<id>/chats/…) and SillyTavern
+// accepts BOTH char `.json` chats (data/users/<id>/chats/…) and SillyTavern
 // `.jsonl` chats (<st>/<user>/chats/<Char>/….jsonl — including external installs):
 //   • the chat session                           (the transcript + summary state)
 //   • the character card PNG                      (appearance / description / …)
@@ -184,7 +184,7 @@ const HELP = buildHelp();
 
 /**
  * Resolve the message reference into a normalized source, supporting BOTH:
- *   • loob `.json`     — { messages:[{role,content,hidden}], characterId, summary… }
+ *   • char `.json`     — { messages:[{role,content,hidden}], characterId, summary… }
  *                        under data/users/<id>/chats/; card/world via the ST handle.
  *   • SillyTavern `.jsonl` — line 1 metadata, then one message object per line
  *                        ({name,is_user,is_system,mes,…}); under <st>/<user>/chats/
@@ -219,17 +219,17 @@ async function resolveSource(target, chatId) {
   const raw = await fs.readFile(file, "utf8");
   return file.endsWith(".jsonl")
     ? resolveStJsonl(file, raw)
-    : resolveLoobJson(file, raw);
+    : resolveCharJson(file, raw);
 }
 
-function resolveLoobJson(file, raw) {
+function resolveCharJson(file, raw) {
   const chat = JSON.parse(raw);
-  if (!Array.isArray(chat.messages)) fail(`Not a loob chat session file: ${file}`);
-  // loob characters/worlds live in the per-user ST dir, addressed by handle.
+  if (!Array.isArray(chat.messages)) fail(`Not a char chat session file: ${file}`);
+  // char characters/worlds live in the per-user ST dir, addressed by handle.
   const m = path.resolve(file).match(/[/\\]users[/\\]([^/\\]+)[/\\]/);
   if (!m) {
     fail(
-      `Could not derive userId from loob chat path (expected …/users/<id>/chats/…): ${file}`
+      `Could not derive userId from char chat path (expected …/users/<id>/chats/…): ${file}`
     );
   }
   const handle = stHandle(m[1]);
@@ -248,7 +248,7 @@ function resolveLoobJson(file, raw) {
     worldsDir: path.join(userDir, "worlds"),
     summary: chat.summarisedThrough > 0 ? chat.summary || "" : "",
     summarisedThrough: chat.summarisedThrough || 0,
-    format: "loob",
+    format: "char",
   };
 }
 
@@ -315,10 +315,10 @@ function normalizeForMatch(s) {
     .trim();
 }
 
-/** ST account handle for a loob user id (mirrors src/lib/auth/st-provision.ts). */
+/** ST account handle for a char user id (mirrors src/lib/auth/st-provision.ts). */
 function stHandle(userId) {
   const slug = userId.toLowerCase().replace(/[^a-z0-9]/g, "");
-  return `loob-${slug}`.slice(0, 64);
+  return `char-${slug}`.slice(0, 64);
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -883,7 +883,7 @@ async function main() {
 
   const recentWindow = opts.recent ?? CONFIG.recentWindow;
 
-  // ── Stage 0: resolve & load (loob .json or SillyTavern .jsonl) ────────────
+  // ── Stage 0: resolve & load (char .json or SillyTavern .jsonl) ────────────
   const src = await resolveSource(opts.positional[0], opts.chat);
   const chatPath = src.path;
   const allMessages = src.messages;

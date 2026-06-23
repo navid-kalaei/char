@@ -23,7 +23,7 @@ import { logUpstreamError } from "./upstream-error";
  *    imports when no LLM is reachable would break the feature for instances
  *    without inference configured. A positive flag — and only a positive flag —
  *    blocks.
- *  - Set LOOB_IMPORT_MODERATION=off to disable entirely.
+ *  - Set CHAR_IMPORT_MODERATION=off to disable entirely.
  */
 
 export interface ModerationVerdict {
@@ -91,7 +91,7 @@ export interface ModerateArgs {
  * logs — fail-open is intentional (see the file header).
  */
 export async function moderateCardText(args: ModerateArgs): Promise<ModerationVerdict> {
-  if (process.env.LOOB_IMPORT_MODERATION === "off") return ALLOW;
+  if (process.env.CHAR_IMPORT_MODERATION === "off") return ALLOW;
   const text = args.text.trim();
   if (!text) return ALLOW;
   // No usable connection → nothing to classify with. Fail open, but note it.

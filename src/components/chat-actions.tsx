@@ -25,7 +25,7 @@ interface ChatActionsProps {
 
 /**
  * Archive / restore / delete controls for a single chat session. Archiving is
- * reversible (loob-side registry only); Delete permanently removes the chat
+ * reversible (char-side registry only); Delete permanently removes the chat
  * file and is gated behind a confirmation dialog.
  */
 export function ChatActions({

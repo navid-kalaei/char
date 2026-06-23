@@ -52,7 +52,7 @@ export interface AppliedConnection {
 
 /**
  * The in-chat model picker — a command-palette modal that spans EVERY configured
- * source at once. It opens to a short curated list (favorites, recents, Loob's
+ * source at once. It opens to a short curated list (favorites, recents, Char's
  * managed catalog, saved connections) so the common switch is one tap with no
  * scroll; typing searches across all providers' models together. Picking any row
  * switches source + model atomically via /api/connection/active.
@@ -101,7 +101,7 @@ export function ModelPickerDialog({
     [favorites]
   );
 
-  // Which sources to enumerate: Loob's managed catalog + the active source +
+  // Which sources to enumerate: Char's managed catalog + the active source +
   // every provider the user has a key for + every saved profile's source. Keys
   // for all providers coexist server-side, so listing a non-active source reuses
   // its saved key. Computed once per open.
@@ -118,12 +118,12 @@ export function ModelPickerDialog({
         (p) => p.secretKey && Array.isArray(keys[p.secretKey]) && (keys[p.secretKey]?.length ?? 0) > 0
       ).map((p) => p.id);
     } catch {
-      // Key listing failed — still load Loob + active + profile sources below.
+      // Key listing failed — still load Char + active + profile sources below.
     }
 
     const sources = Array.from(
       new Set<string>([
-        "loob",
+        "char",
         activeSource,
         ...configured,
         ...profiles.map((p) => p.source),
@@ -206,7 +206,7 @@ export function ModelPickerDialog({
         for (const m of state.models) {
           if (!matchText(`${m.id} ${m.name ?? ""}`, label)) continue;
           const fav = isFavorite({ source, model: m.id });
-          const rank = (fav ? 0 : 2) + (source === "loob" ? 0 : 1);
+          const rank = (fav ? 0 : 2) + (source === "char" ? 0 : 1);
           matches.push({ row: modelRow(source, m), rank });
         }
       }
@@ -254,13 +254,13 @@ export function ModelPickerDialog({
       });
     }
 
-    const loob = bySource["loob"];
-    if (loob && (loob.loading || loob.models.length)) {
+    const char = bySource["char"];
+    if (char && (char.loading || char.models.length)) {
       out.push({
-        key: "loob",
-        label: "Loob — managed",
-        hint: loob.loading ? "loading…" : undefined,
-        rows: loob.models.map((m) => modelRow("loob", m)),
+        key: "char",
+        label: "Char — managed",
+        hint: char.loading ? "loading…" : undefined,
+        rows: char.models.map((m) => modelRow("char", m)),
       });
     }
 
@@ -279,10 +279,10 @@ export function ModelPickerDialog({
       });
     }
 
-    // One section per other configured provider, in catalog order (loob handled
+    // One section per other configured provider, in catalog order (char handled
     // above; popular providers already sort first in PROVIDERS).
     for (const provider of PROVIDERS) {
-      if (provider.id === "loob") continue;
+      if (provider.id === "char") continue;
       const state = bySource[provider.id];
       if (!state || (!state.loading && state.models.length === 0)) continue;
       out.push({

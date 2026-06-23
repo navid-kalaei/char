@@ -95,7 +95,7 @@ interface ContextTokens {
 
 /** Per-chat "the condensed note was acknowledged" flag. */
 function condensedSeenKey(chatId: string) {
-  return `loob:condensed-seen:${chatId}`;
+  return `char:condensed-seen:${chatId}`;
 }
 
 /**

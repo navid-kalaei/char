@@ -191,7 +191,7 @@ export function quoteFromTokensMicro(
 }
 
 // ===========================================================================
-// Branded (Loob catalog) pricing — the ALL-IN price the user pays, set by the
+// Branded (Char catalog) pricing — the ALL-IN price the user pays, set by the
 // admin per branded model. Decision B: the branded price IS what the user pays,
 // so the global commission seam is BYPASSED here (treated as 0) — never stacked
 // on top. These take the catalog price directly instead of substring-matching a
@@ -234,7 +234,7 @@ export function quoteMaxFromPriceMicro(
 
 /**
  * Actual debit (µUSD) at the branded all-in price from the real token counts.
- * This is the charge basis for a Loob catalog turn — independent of which
+ * This is the charge basis for a Char catalog turn — independent of which
  * backend (primary or fallback) served it. No commission. Rounds to nearest.
  */
 export function quoteFromTokensPriceMicro(

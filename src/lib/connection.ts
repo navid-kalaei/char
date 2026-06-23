@@ -1,4 +1,4 @@
-// Translates Loob's ConnectionSettings into SillyTavern request bodies for the
+// Translates Char's ConnectionSettings into SillyTavern request bodies for the
 // `/api/backends/chat-completions/{generate,status}` endpoints. Centralising
 // this keeps the chat route, summariser, and connection-test route in lockstep
 // with the SillyTavern contract (st/src/endpoints/backends/chat-completions.js).
@@ -122,7 +122,7 @@ export function buildGenerateBody(
 }
 
 /**
- * Derive the ConnectionSettings for ONE Loob-catalog backend attempt: swap the
+ * Derive the ConnectionSettings for ONE Char-catalog backend attempt: swap the
  * source to the credential's provider, the model to the backend's real id, and
  * the proxy fields to the credential's (cleared otherwise so a user's saved
  * proxy can't leak across). Sampling falls back to the catalog model's defaults

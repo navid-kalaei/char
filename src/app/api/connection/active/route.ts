@@ -143,7 +143,7 @@ async function resolveSourceModel(
   }
 
   // No saved profile for this source — only allow an ad-hoc switch if the source
-  // is actually usable: managed (loob, no key) or the user has a key saved for it.
+  // is actually usable: managed (char, no key) or the user has a key saved for it.
   if (!provider.managed && !(await hasKey(userId, provider.secretKey))) {
     return {
       error: NextResponse.json(

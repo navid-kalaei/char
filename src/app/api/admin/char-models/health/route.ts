@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { requireAdminApi } from "@/lib/auth/current-user";
-import { readHealthReport, runAndStoreHealth } from "@/lib/billing/loob-health";
+import { readHealthReport, runAndStoreHealth } from "@/lib/billing/char-health";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";

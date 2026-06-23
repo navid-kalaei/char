@@ -9,22 +9,22 @@
 // "AUDIT") as a labeled record — that is the only residue.
 //
 // PRECONDITIONS (script skips loudly if unmet):
-//   • Server running with LOOB_FAKE_INFERENCE=1 and a dummy OPENROUTER_MANAGED_KEY
-//   • An admin account (LOOB_ADMIN_EMAIL / LOOB_ADMIN_PASSWORD)
-//   • LOOB_TEST_CHARACTER_ID = a character owned by that admin (grab from a chat URL)
+//   • Server running with CHAR_FAKE_INFERENCE=1 and a dummy OPENROUTER_MANAGED_KEY
+//   • An admin account (CHAR_ADMIN_EMAIL / CHAR_ADMIN_PASSWORD)
+//   • CHAR_TEST_CHARACTER_ID = a character owned by that admin (grab from a chat URL)
 //
 // Run:
-//   LOOB_BASE=http://localhost:3000 \
-//   LOOB_ADMIN_EMAIL=admin@loob.dev LOOB_ADMIN_PASSWORD=navid123 \
-//   LOOB_TEST_CHARACTER_ID=<id> npm run audit:billing
+//   CHAR_BASE=http://localhost:3000 \
+//   CHAR_ADMIN_EMAIL=admin@char.dev CHAR_ADMIN_PASSWORD=navid123 \
+//   CHAR_TEST_CHARACTER_ID=<id> npm run audit:billing
 
 import { readFileSync } from "node:fs";
 import pg from "pg";
 
-const LOOB = process.env.LOOB_BASE ?? "http://localhost:3000";
-const EMAIL = process.env.LOOB_ADMIN_EMAIL ?? "admin@loob.dev";
-const PASSWORD = process.env.LOOB_ADMIN_PASSWORD ?? "";
-const CHARACTER_ID = process.env.LOOB_TEST_CHARACTER_ID ?? "";
+const CHAR = process.env.CHAR_BASE ?? "http://localhost:3000";
+const EMAIL = process.env.CHAR_ADMIN_EMAIL ?? "admin@char.dev";
+const PASSWORD = process.env.CHAR_ADMIN_PASSWORD ?? "";
+const CHARACTER_ID = process.env.CHAR_TEST_CHARACTER_ID ?? "";
 
 let pass = 0, fail = 0, skipped = 0;
 const findings = [];
@@ -52,11 +52,11 @@ function cookiesFrom(res, prev = "") {
   return [...jar.values()].join("; ");
 }
 async function signIn(email, password) {
-  const res = await fetch(`${LOOB}/api/auth/sign-in/email`, {
+  const res = await fetch(`${CHAR}/api/auth/sign-in/email`, {
     method: "POST",
     headers: {
       "Content-Type": "application/json",
-      Origin: LOOB,
+      Origin: CHAR,
       // Turnstile is enabled on this server; the always-pass TEST secret (1x…)
       // validates any token, so a placeholder satisfies the captcha plugin.
       "x-captcha-response": "audit-dummy-token",
@@ -67,8 +67,8 @@ async function signIn(email, password) {
   let cookie = cookiesFrom(res);
   return async (path, opts = {}) => {
     const headers = { ...(opts.headers ?? {}), Cookie: cookie };
-    if (opts.method && opts.method !== "GET") headers.Origin = LOOB;
-    const r = await fetch(`${LOOB}${path}`, { ...opts, headers });
+    if (opts.method && opts.method !== "GET") headers.Origin = CHAR;
+    const r = await fetch(`${CHAR}${path}`, { ...opts, headers });
     cookie = cookiesFrom(r, cookie);
     return r;
   };
@@ -76,9 +76,9 @@ async function signIn(email, password) {
 const jsonBody = (b) => ({ method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(b) });
 
 async function main() {
-  console.log(`\nBilling E2E audit → ${LOOB}  (actor: ${EMAIL})`);
-  if (!PASSWORD) { skip("entire audit", "LOOB_ADMIN_PASSWORD not set"); return done(); }
-  if (!CHARACTER_ID) { skip("entire audit", "LOOB_TEST_CHARACTER_ID not set (open a chat, copy the id from the URL)"); return done(); }
+  console.log(`\nBilling E2E audit → ${CHAR}  (actor: ${EMAIL})`);
+  if (!PASSWORD) { skip("entire audit", "CHAR_ADMIN_PASSWORD not set"); return done(); }
+  if (!CHARACTER_ID) { skip("entire audit", "CHAR_TEST_CHARACTER_ID not set (open a chat, copy the id from the URL)"); return done(); }
 
   const f = await signIn(EMAIL, PASSWORD);
   const session = await (await f("/api/auth/get-session")).json().catch(() => ({}));
@@ -143,7 +143,7 @@ async function main() {
     await setBalanceTo(0);
     const pre = await turn({ costUsd: 0.01 });
     if (pre.status !== 402) {
-      skip("entire audit", `managed metering is NOT active (zero-balance turn returned ${pre.status}, expected 402). Set managedInferenceEnabled + OPENROUTER_MANAGED_KEY + LOOB_FAKE_INFERENCE on the server and restart.`);
+      skip("entire audit", `managed metering is NOT active (zero-balance turn returned ${pre.status}, expected 402). Set managedInferenceEnabled + OPENROUTER_MANAGED_KEY + CHAR_FAKE_INFERENCE on the server and restart.`);
       await setBalanceTo(startBalanceUsd);
       if (pool) await pool.end();
       return done();

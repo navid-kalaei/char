@@ -1086,7 +1086,7 @@ async function sendDeepSeekRequest(request, response) {
             'temperature': request.body.temperature,
             'max_tokens': request.body.max_tokens,
             'stream': request.body.stream,
-            // loob patch: forward stream_options so streaming responses carry
+            // char patch: forward stream_options so streaming responses carry
             // the provider's exact token usage (only when streaming).
             'stream_options': request.body.stream ? request.body.stream_options : undefined,
             'presence_penalty': request.body.presence_penalty,
@@ -1196,7 +1196,7 @@ async function sendXaiRequest(request, response) {
             'max_tokens': request.body.max_tokens,
             'max_completion_tokens': request.body.max_completion_tokens,
             'stream': request.body.stream,
-            // loob patch: forward stream_options so streaming responses carry
+            // char patch: forward stream_options so streaming responses carry
             // the provider's exact token usage (only when streaming).
             'stream_options': request.body.stream ? request.body.stream_options : undefined,
             'presence_penalty': request.body.presence_penalty,
@@ -2564,11 +2564,11 @@ router.post('/generate', async function (request, response) {
             'max_tokens': request.body.max_tokens,
             'max_completion_tokens': request.body.max_completion_tokens,
             'stream': request.body.stream,
-            // loob patch: forward stream_options (e.g. {include_usage:true}) so
+            // char patch: forward stream_options (e.g. {include_usage:true}) so
             // streaming responses carry the provider's exact token usage. Only
             // when streaming; undefined is dropped by JSON.stringify.
             'stream_options': request.body.stream ? request.body.stream_options : undefined,
-            // loob patch: forward OpenRouter cost-accounting opt-in
+            // char patch: forward OpenRouter cost-accounting opt-in
             // (usage:{include:true}) so the response carries the billed cost.
             // undefined when absent → dropped by JSON.stringify.
             'usage': request.body.usage,

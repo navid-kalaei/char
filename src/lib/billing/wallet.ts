@@ -421,7 +421,7 @@ export interface PlatformStats {
   compedMicro: number;
   /** Total spent on inference across all users (revenue), µUSD. Windowed. */
   spentMicro: number;
-  /** What loob paid providers for that inference (COGS), µUSD. Windowed. */
+  /** What char paid providers for that inference (COGS), µUSD. Windowed. */
   providerCostMicro: number;
   /** Gross margin on inference = revenue − COGS over rows with a base cost. Windowed. */
   marginMicro: number;
@@ -680,7 +680,7 @@ export async function reserveForTurn(args: {
  * hold) and debit the ACTUAL cost. Idempotent and leak-proof:
  *  - Debits a hold that is still `held` OR was already `expired` by the lazy
  *    sweep (a generation that ran past RESERVE_TTL still produced output and
- *    cost loob money upstream — it MUST be charged, else it's free inference).
+ *    cost char money upstream — it MUST be charged, else it's free inference).
  *  - A `released` reserve (errored/empty turn, intentionally not charged) and an
  *    already-`settled` one are skipped → no debit.
  *  - The ledger's unique (source, ref_id) = ('inference', reserveId) makes a

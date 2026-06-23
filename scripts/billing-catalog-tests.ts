@@ -1,5 +1,5 @@
-// Deterministic tests for the Loob managed-inference catalog: config loading +
-// validation (lib/billing/loob-catalog), the BRANDED all-in pricing functions
+// Deterministic tests for the Char managed-inference catalog: config loading +
+// validation (lib/billing/char-catalog), the BRANDED all-in pricing functions
 // (lib/usage-pricing), and the attempt-aware fake-inference seam that drives the
 // chat route's backend fallback loop. No server, no DB, no LLM call, no money.
 //
@@ -17,12 +17,12 @@ import os from "os";
 import { writeFileSync, rmSync } from "fs";
 import path from "path";
 
-// CONFIG_PATH is captured when loob-catalog is first imported, so point it at a
+// CONFIG_PATH is captured when char-catalog is first imported, so point it at a
 // temp fixture BEFORE the dynamic import below, then rewrite + reload per case.
-const cfgPath = path.join(os.tmpdir(), `loob-models-test-${process.pid}.yaml`);
-process.env.LOOB_MODELS_CONFIG = cfgPath;
+const cfgPath = path.join(os.tmpdir(), `char-models-test-${process.pid}.yaml`);
+process.env.CHAR_MODELS_CONFIG = cfgPath;
 
-const cat = await import("../src/lib/billing/loob-catalog.ts");
+const cat = await import("../src/lib/billing/char-catalog.ts");
 const pricing = await import("../src/lib/usage-pricing.ts");
 const fake = await import("../src/lib/billing/fake-inference.ts");
 
@@ -40,13 +40,13 @@ function check(name: string, cond: boolean, detail = ""): void {
 
 async function writeCfg(yaml: string) {
   writeFileSync(cfgPath, yaml, "utf-8");
-  return cat.reloadLoobConfig();
+  return cat.reloadCharConfig();
 }
 
 async function expectThrows(name: string, yaml: string) {
   writeFileSync(cfgPath, yaml, "utf-8");
   try {
-    await cat.reloadLoobConfig();
+    await cat.reloadCharConfig();
     check(name, false, "expected a throw, got none");
   } catch {
     check(name, true);
@@ -64,29 +64,29 @@ credentials:
   openai-main:
     provider: openai
     apiKey: sk-CCC
-defaultModelId: loob-fast
+defaultModelId: char-fast
 catalog:
-  - id: loob-fast
-    name: Loob Fast
+  - id: char-fast
+    name: Char Fast
     description: Quick replies.
     price: { inputPerMillion: 0.5, outputPerMillion: 1.5 }
     backends:
       - { credential: or-primary, model: openai/gpt-4o-mini, priority: 1 }
       - { credential: or-secondary, model: openai/gpt-4o-mini, priority: 2 }
       - { credential: openai-main, model: gpt-4o-mini, priority: 3 }
-  - id: loob-smart
-    name: Loob Smart
+  - id: char-smart
+    name: Char Smart
     description: Deeper reasoning.
     price: { inputPerMillion: 3, outputPerMillion: 15 }
     backends:
       - { credential: or-primary, model: anthropic/claude-sonnet-4, priority: 1 }
-  - id: loob-internal
+  - id: char-internal
     name: Internal
     showToUsers: false
     price: { inputPerMillion: 1, outputPerMillion: 2 }
     backends:
       - { credential: or-primary, model: secret-model, priority: 1 }
-  - id: loob-off
+  - id: char-off
     name: Disabled
     enabled: false
     price: { inputPerMillion: 1, outputPerMillion: 2 }
@@ -100,21 +100,21 @@ async function main() {
     const config = await writeCfg(VALID);
     check("config loads", config !== null);
     check("3 credentials parsed", Object.keys(config!.credentials).length === 3);
-    const fast = await cat.resolveCatalogModel("loob-fast");
-    check("resolveCatalogModel returns enabled model", fast?.id === "loob-fast");
+    const fast = await cat.resolveCatalogModel("char-fast");
+    check("resolveCatalogModel returns enabled model", fast?.id === "char-fast");
     check("backends sorted by priority", fast!.backends[0].priority === 1 && fast!.backends[2].priority === 3);
-    check("disabled model resolves to null", (await cat.resolveCatalogModel("loob-off")) === null);
-    check("default model id", (await cat.defaultCatalogModelId()) === "loob-fast");
-    check("catalog enabled", (await cat.isLoobCatalogEnabled()) === true);
+    check("disabled model resolves to null", (await cat.resolveCatalogModel("char-off")) === null);
+    check("default model id", (await cat.defaultCatalogModelId()) === "char-fast");
+    check("catalog enabled", (await cat.isCharCatalogEnabled()) === true);
   }
 
   console.log("\nTEST 2 — public projection strips backends + keys, hides internal/disabled");
   {
     const pub = await cat.getPublicCatalog();
     const ids = pub.map((m) => m.id);
-    check("only enabled+shown models", ids.includes("loob-fast") && ids.includes("loob-smart"));
-    check("hidden model excluded", !ids.includes("loob-internal"));
-    check("disabled model excluded", !ids.includes("loob-off"));
+    check("only enabled+shown models", ids.includes("char-fast") && ids.includes("char-smart"));
+    check("hidden model excluded", !ids.includes("char-internal"));
+    check("disabled model excluded", !ids.includes("char-off"));
     const serialized = JSON.stringify(pub);
     check("no 'backends' in public payload", !serialized.includes("backends"));
     check("no 'apiKey'/'credential' in public payload", !/apiKey|credential|sk-or-/.test(serialized));
@@ -127,7 +127,7 @@ async function main() {
     check("admin view ok", view.ok === true && view.present === true);
     check("credential hasKey flag set, key value absent", view.credentials.every((c) => c.hasKey === true));
     check("no raw key in admin payload", !/sk-or-|sk-CCC/.test(JSON.stringify(view)));
-    const fast = view.catalog.find((m) => m.id === "loob-fast")!;
+    const fast = view.catalog.find((m) => m.id === "char-fast")!;
     check("backends resolve", fast.backends.every((b) => b.credentialResolved));
   }
 

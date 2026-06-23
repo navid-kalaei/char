@@ -4,7 +4,7 @@ import { userDataDir, userDataPath } from "./user-paths";
 /**
  * Deleting a chat is a SOFT delete. Unlike archiving (which merely hides a
  * conversation but keeps it one toggle away — see chat-archive.ts), a deleted
- * chat is permanently hidden from every loob surface: the history list, the
+ * chat is permanently hidden from every char surface: the history list, the
  * per-character rail, the resume logic, and direct chat URLs. There is no
  * user-facing path back.
  *

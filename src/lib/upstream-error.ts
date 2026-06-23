@@ -15,7 +15,7 @@ export type UpstreamErrorCode =
   | "model" // unknown model or endpoint path
   | "bad_request" // provider rejected the payload
   | "provider_down" // upstream 5xx / overloaded
-  | "backend_unreachable" // Loob couldn't reach its own model backend
+  | "backend_unreachable" // Char couldn't reach its own model backend
   | "unknown";
 
 export interface UpstreamError {
@@ -45,8 +45,8 @@ const MESSAGES: Record<UpstreamErrorCode, string> = {
   provider_down:
     "The AI provider is having trouble right now. Try again in a moment.",
   backend_unreachable: DISCORD_CONFIGURED
-    ? "Loob couldn't reach the model service. Try again in a moment — if it keeps happening, ask for help in our Discord."
-    : "Loob couldn't reach the model service. Try again in a moment — if it keeps happening, contact whoever runs this server.",
+    ? "Char couldn't reach the model service. Try again in a moment — if it keeps happening, ask for help in our Discord."
+    : "Char couldn't reach the model service. Try again in a moment — if it keeps happening, contact whoever runs this server.",
   unknown:
     "Something went wrong while generating a reply. Try again — if it keeps happening, re-check Connection settings.",
 };

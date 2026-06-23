@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { requireUserIdApi } from "@/lib/auth/current-user";
 import { getBalance } from "@/lib/billing/wallet";
 import { MICRO_PER_USD } from "@/lib/usage-pricing";
-import { isLoobCatalogEnabled } from "@/lib/billing/loob-catalog";
+import { isCharCatalogEnabled } from "@/lib/billing/char-catalog";
 import { isStripeConfigured } from "@/lib/billing/stripe";
 
 export const runtime = "nodejs";
@@ -29,7 +29,7 @@ export async function GET() {
     heldMicro: b.heldMicro,
     balanceUsd: b.balanceMicro / MICRO_PER_USD,
     availableUsd: b.availableMicro / MICRO_PER_USD,
-    managedEnabled: await isLoobCatalogEnabled(),
+    managedEnabled: await isCharCatalogEnabled(),
     topupEnabled: isStripeConfigured(),
   });
 }

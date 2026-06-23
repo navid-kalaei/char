@@ -1,5 +1,5 @@
-// Loob managed-inference catalog: the admin-defined set of BRANDED models a user
-// can pick by selecting the "loob" provider, plus the NAMED credentials those
+// Char managed-inference catalog: the admin-defined set of BRANDED models a user
+// can pick by selecting the "char" provider, plus the NAMED credentials those
 // models route through. Config lives in a server-side YAML file (never served to
 // the browser — keys stay here). Loaded + validated once, memoized; malformed
 // config or a backend referencing an unknown credential fails LOUD on load.
@@ -19,10 +19,10 @@ import { getProvider } from "../providers";
 import type { CatalogPrice } from "../usage-pricing";
 
 const CONFIG_PATH =
-  process.env.LOOB_MODELS_CONFIG ?? path.join(process.cwd(), "data", "loob-models.yaml");
+  process.env.CHAR_MODELS_CONFIG ?? path.join(process.cwd(), "data", "char-models.yaml");
 
 /** A provider API key, keyed by NAME, provisioned server-side only. */
-export interface LoobCredential {
+export interface CharCredential {
   name: string;
   /** ST chat_completion_source id (must be a known id in lib/providers). */
   provider: string;
@@ -33,7 +33,7 @@ export interface LoobCredential {
 }
 
 /** One routing target for a branded model: a credential + the real model id. */
-export interface LoobBackend {
+export interface CharBackend {
   /** Name of a credential in `credentials`. */
   credential: string;
   /** The real upstream model id sent to the provider. */
@@ -43,7 +43,7 @@ export interface LoobBackend {
 }
 
 /** A branded model the user sees and selects. */
-export interface LoobModel {
+export interface CharModel {
   id: string;
   name: string;
   description: string;
@@ -55,14 +55,14 @@ export interface LoobModel {
   contextWindow?: number;
   defaultSampling?: { temperature?: number; topP?: number };
   /** Backends sorted ascending by priority (primary first). */
-  backends: LoobBackend[];
+  backends: CharBackend[];
 }
 
-export interface LoobConfig {
-  credentials: Record<string, LoobCredential>;
+export interface CharConfig {
+  credentials: Record<string, CharCredential>;
   /** Catalog id new/migrated users default to (else first enabled+shown). */
   defaultModelId?: string;
-  catalog: LoobModel[];
+  catalog: CharModel[];
 }
 
 /** The ONLY catalog shape that may reach the browser — no backends, no keys. */
@@ -78,7 +78,7 @@ export interface PublicModel {
 // --- validation -------------------------------------------------------------
 
 function fail(msg: string): never {
-  throw new Error(`Invalid loob-models config: ${msg}`);
+  throw new Error(`Invalid char-models config: ${msg}`);
 }
 
 function asObject(v: unknown, what: string): Record<string, unknown> {
@@ -100,12 +100,12 @@ function asPrice(v: unknown, what: string): CatalogPrice {
   return { inputPerMillion: input, outputPerMillion: output };
 }
 
-function validateConfig(parsed: unknown): LoobConfig {
+function validateConfig(parsed: unknown): CharConfig {
   const root = asObject(parsed, "config root");
 
   // Credentials.
   const credsRaw = asObject(root.credentials ?? {}, "credentials");
-  const credentials: Record<string, LoobCredential> = {};
+  const credentials: Record<string, CharCredential> = {};
   for (const [name, raw] of Object.entries(credsRaw)) {
     const o = asObject(raw, `credential "${name}"`);
     const provider = asString(o.provider, `credential "${name}".provider`);
@@ -125,7 +125,7 @@ function validateConfig(parsed: unknown): LoobConfig {
   const catalogRaw = root.catalog;
   if (!Array.isArray(catalogRaw)) fail("catalog must be a list");
   const seenIds = new Set<string>();
-  const catalog: LoobModel[] = (catalogRaw as unknown[]).map((raw, i) => {
+  const catalog: CharModel[] = (catalogRaw as unknown[]).map((raw, i) => {
     const o = asObject(raw, `catalog[${i}]`);
     const id = asString(o.id, `catalog[${i}].id`);
     if (seenIds.has(id)) fail(`duplicate catalog id "${id}"`);
@@ -133,7 +133,7 @@ function validateConfig(parsed: unknown): LoobConfig {
     const backendsRaw = o.backends;
     if (!Array.isArray(backendsRaw) || backendsRaw.length === 0)
       fail(`catalog "${id}" must list at least one backend`);
-    const backends: LoobBackend[] = (backendsRaw as unknown[]).map((b, j) => {
+    const backends: CharBackend[] = (backendsRaw as unknown[]).map((b, j) => {
       const bo = asObject(b, `catalog "${id}".backends[${j}]`);
       const credential = asString(bo.credential, `catalog "${id}".backends[${j}].credential`);
       if (!credentials[credential])
@@ -185,20 +185,20 @@ function validateConfig(parsed: unknown): LoobConfig {
 // changed (or the file appeared/disappeared) we re-read + re-validate, else we
 // serve the cache. So a hand-edit OR a dashboard write goes live within a few
 // seconds on every process — no button required (the Reload button and the
-// admin edits still force an immediate refresh via reloadLoobConfig).
+// admin edits still force an immediate refresh via reloadCharConfig).
 // Concurrent callers share one in-flight load. A MISSING file caches as null
 // (feature off); a PRESENT-but-malformed file throws LOUD and is NOT cached, so
 // the next call after a fix recovers.
-const RELOAD_TTL_MS = Number(process.env.LOOB_MODELS_RELOAD_TTL_MS ?? 5000);
+const RELOAD_TTL_MS = Number(process.env.CHAR_MODELS_RELOAD_TTL_MS ?? 5000);
 
 interface CatalogCache {
-  config: LoobConfig | null;
+  config: CharConfig | null;
   /** File mtime at read time; null when the file was absent. */
   mtimeMs: number | null;
 }
 let cache: CatalogCache | null = null;
 let lastCheckAt = 0;
-let inflight: Promise<LoobConfig | null> | null = null;
+let inflight: Promise<CharConfig | null> | null = null;
 
 async function statMtime(): Promise<number | null> {
   try {
@@ -209,7 +209,7 @@ async function statMtime(): Promise<number | null> {
   }
 }
 
-async function readAndValidate(): Promise<LoobConfig | null> {
+async function readAndValidate(): Promise<CharConfig | null> {
   let raw: string;
   try {
     raw = await fs.readFile(CONFIG_PATH, "utf-8");
@@ -220,7 +220,7 @@ async function readAndValidate(): Promise<LoobConfig | null> {
   return validateConfig(yaml.load(raw, { filename: CONFIG_PATH }));
 }
 
-export function loadLoobConfig(): Promise<LoobConfig | null> {
+export function loadCharConfig(): Promise<CharConfig | null> {
   if (inflight) return inflight;
   inflight = (async () => {
     const now = Date.now();
@@ -243,19 +243,19 @@ export function loadLoobConfig(): Promise<LoobConfig | null> {
 
 /** Force an immediate re-read on the next load — used by the Reload button and
  * by every admin edit after it writes the file. */
-export function reloadLoobConfig(): Promise<LoobConfig | null> {
+export function reloadCharConfig(): Promise<CharConfig | null> {
   cache = null;
   lastCheckAt = 0;
   inflight = null;
-  return loadLoobConfig();
+  return loadCharConfig();
 }
 
 // --- accessors --------------------------------------------------------------
 
 /** True when the catalog loads AND has ≥1 enabled+shown model (the managed gate). */
-export async function isLoobCatalogEnabled(): Promise<boolean> {
+export async function isCharCatalogEnabled(): Promise<boolean> {
   try {
-    const cfg = await loadLoobConfig();
+    const cfg = await loadCharConfig();
     return !!cfg && cfg.catalog.some((m) => m.enabled && m.showToUsers);
   } catch {
     return false;
@@ -263,23 +263,23 @@ export async function isLoobCatalogEnabled(): Promise<boolean> {
 }
 
 /** Resolve a branded model id to its full (server-side) entry — enabled only. */
-export async function resolveCatalogModel(id: string): Promise<LoobModel | null> {
-  const cfg = await loadLoobConfig();
+export async function resolveCatalogModel(id: string): Promise<CharModel | null> {
+  const cfg = await loadCharConfig();
   if (!cfg) return null;
   const m = cfg.catalog.find((x) => x.id === id);
   return m && m.enabled ? m : null;
 }
 
 /** A credential by name (server-side only). Throws if absent. */
-export function getCredentialFrom(cfg: LoobConfig, name: string): LoobCredential {
+export function getCredentialFrom(cfg: CharConfig, name: string): CharCredential {
   const cred = cfg.credentials[name];
-  if (!cred) throw new Error(`Unknown Loob credential: ${name}`);
+  if (!cred) throw new Error(`Unknown Char credential: ${name}`);
   return cred;
 }
 
 /** The catalog id new/migrated users default to: explicit, else first enabled+shown. */
 export async function defaultCatalogModelId(): Promise<string | null> {
-  const cfg = await loadLoobConfig();
+  const cfg = await loadCharConfig();
   if (!cfg) return null;
   if (cfg.defaultModelId) return cfg.defaultModelId;
   return cfg.catalog.find((m) => m.enabled && m.showToUsers)?.id ?? null;
@@ -331,9 +331,9 @@ export interface AdminCatalogView {
  * `{ ok: false, error }` instead of throwing, so the page can render the problem.
  */
 export async function getAdminCatalogView(): Promise<AdminCatalogView> {
-  let cfg: LoobConfig | null;
+  let cfg: CharConfig | null;
   try {
-    cfg = await loadLoobConfig();
+    cfg = await loadCharConfig();
   } catch (err) {
     return {
       ok: false,
@@ -377,7 +377,7 @@ export async function getAdminCatalogView(): Promise<AdminCatalogView> {
 
 /** Browser-safe projection: enabled + shown models, prices, no backends/keys. */
 export async function getPublicCatalog(): Promise<PublicModel[]> {
-  const cfg = await loadLoobConfig();
+  const cfg = await loadCharConfig();
   if (!cfg) return [];
   return cfg.catalog
     .filter((m) => m.enabled && m.showToUsers)
@@ -398,11 +398,11 @@ export async function getPublicCatalog(): Promise<PublicModel[]> {
 // result (so a bad edit can never reach disk), then dump + atomically replace
 // the file and force a reload. js-yaml doesn't preserve comments, so a dashboard
 // edit reformats the file — the documented template lives in
-// data/loob-models.example.yaml.
+// data/char-models.example.yaml.
 const MANAGED_HEADER =
-  "# Loob managed-inference catalog.\n" +
-  "# Edited via the admin \"Loob models\" page (hand-edits are fine too — changes\n" +
-  "# hot-reload within a few seconds). Field docs: data/loob-models.example.yaml.\n\n";
+  "# Char managed-inference catalog.\n" +
+  "# Edited via the admin \"Char models\" page (hand-edits are fine too — changes\n" +
+  "# hot-reload within a few seconds). Field docs: data/char-models.example.yaml.\n\n";
 
 async function mutateCatalog(
   mutate: (root: Record<string, unknown>) => void
@@ -412,7 +412,7 @@ async function mutateCatalog(
     raw = await fs.readFile(CONFIG_PATH, "utf-8");
   } catch (err) {
     if ((err as NodeJS.ErrnoException).code === "ENOENT")
-      throw new Error("No data/loob-models.yaml to edit.");
+      throw new Error("No data/char-models.yaml to edit.");
     throw err;
   }
   const root = yaml.load(raw, { filename: CONFIG_PATH });
@@ -426,7 +426,7 @@ async function mutateCatalog(
   const tmp = `${CONFIG_PATH}.tmp`;
   await fs.writeFile(tmp, out, "utf-8");
   await fs.rename(tmp, CONFIG_PATH);
-  await reloadLoobConfig();
+  await reloadCharConfig();
   return getAdminCatalogView();
 }
 

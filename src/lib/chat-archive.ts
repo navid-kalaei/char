@@ -2,7 +2,7 @@ import { promises as fs } from "fs";
 import { userDataDir, userDataPath } from "./user-paths";
 
 /**
- * Archiving a chat is a loob-side concept — it just hides a conversation from
+ * Archiving a chat is a char-side concept — it just hides a conversation from
  * the history list and the per-character rail without touching the chat file
  * on disk. Archiving is instant, lossless, and reversible; the conversation is
  * fully intact and can be restored at any time. Permanent removal is a

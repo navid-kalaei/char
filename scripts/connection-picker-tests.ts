@@ -29,13 +29,13 @@ const USER = "connection-picker-test-user";
 
 async function main() {
   // --- withRecentModel: MRU, dedup, cap -----------------------------------
-  const r1 = settings.withRecentModel([], { source: "loob", model: "a" }, 1);
+  const r1 = settings.withRecentModel([], { source: "char", model: "a" }, 1);
   check("recent: first insert", r1.length === 1 && r1[0].model === "a");
 
-  const r2 = settings.withRecentModel(r1, { source: "loob", model: "b" }, 2);
+  const r2 = settings.withRecentModel(r1, { source: "char", model: "b" }, 2);
   check("recent: newest first", r2[0].model === "b" && r2[1].model === "a");
 
-  const r3 = settings.withRecentModel(r2, { source: "loob", model: "a" }, 3);
+  const r3 = settings.withRecentModel(r2, { source: "char", model: "a" }, 3);
   check("recent: re-use moves to front, no dupe", r3.length === 2 && r3[0].model === "a");
 
   const r4 = settings.withRecentModel(r3, { source: "openai", model: "a" }, 4);
@@ -51,16 +51,16 @@ async function main() {
   check("fav: pin adds", f.length === 1);
   f = settings.toggleFavoriteModel(f, { source: "openai", model: "gpt-4o" }, true);
   check("fav: pin again is idempotent", f.length === 1);
-  f = settings.toggleFavoriteModel(f, { source: "loob", model: "gpt-4o" }, true);
-  check("fav: same id, other source is a separate pin", f.length === 2 && f[0].source === "loob");
+  f = settings.toggleFavoriteModel(f, { source: "char", model: "gpt-4o" }, true);
+  check("fav: same id, other source is a separate pin", f.length === 2 && f[0].source === "char");
   f = settings.toggleFavoriteModel(f, { source: "openai", model: "gpt-4o" }, false);
-  check("fav: unpin removes only the match", f.length === 1 && f[0].source === "loob");
+  check("fav: unpin removes only the match", f.length === 1 && f[0].source === "char");
 
   // --- readSettings normalization of malformed on-disk data ----------------
   mkdirSync(userDataDir(USER), { recursive: true });
   const dupes = Array.from({ length: 12 }, (_, i) => ({ source: "s", model: `m${i}`, usedAt: i }));
   const raw = {
-    connection: { source: "loob", model: "loob-fast" },
+    connection: { source: "char", model: "char-fast" },
     recentModels: [
       ...dupes,
       { source: "s", model: "m0", usedAt: 99 }, // duplicate of m0 — keep first seen
@@ -72,7 +72,7 @@ async function main() {
     favoriteModels: [
       { source: "openai", model: "gpt-4o" },
       { source: "openai", model: "gpt-4o" }, // dupe
-      { source: "loob", model: "" }, // junk
+      { source: "char", model: "" }, // junk
       42,
     ],
   };
@@ -97,7 +97,7 @@ async function main() {
   // --- writeSettings round-trips both lists --------------------------------
   const written = await settings.writeSettings(USER, {
     recentModels: [{ source: "claude", model: "claude-opus-4-6", usedAt: 5 }],
-    favoriteModels: [{ source: "loob", model: "loob-smart" }],
+    favoriteModels: [{ source: "char", model: "char-smart" }],
   });
   check(
     "write: recents persisted",
@@ -105,10 +105,10 @@ async function main() {
   );
   check(
     "write: favorites persisted",
-    written.favoriteModels.length === 1 && written.favoriteModels[0].model === "loob-smart"
+    written.favoriteModels.length === 1 && written.favoriteModels[0].model === "char-smart"
   );
   const reread = await settings.readSettings(USER);
-  check("write: survives a re-read", reread.favoriteModels[0].model === "loob-smart");
+  check("write: survives a re-read", reread.favoriteModels[0].model === "char-smart");
 
   rmSync(userDataDir(USER), { recursive: true, force: true });
   const color = fail === 0 ? "\x1b[32m" : "\x1b[31m";

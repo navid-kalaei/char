@@ -1,30 +1,30 @@
-// Loob managed-catalog health checks. Probes each branded model's backends the
+// Char managed-catalog health checks. Probes each branded model's backends the
 // SAME way a real turn routes — stForCredential (the managed ST account that
-// holds loob's key) + a tiny `generate` (max_tokens: 1) — so a green check means
+// holds char's key) + a tiny `generate` (max_tokens: 1) — so a green check means
 // the exact path /api/chat uses is working: ST account ✓, provider key ✓, model
 // id accepted ✓. A model is "available" iff at least ONE of its backends answers
 // (mirrors the failover the chat route does).
 //
-// Results persist to data/loob-health.json so the admin dashboard, the 5-minute
+// Results persist to data/char-health.json so the admin dashboard, the 5-minute
 // poller, and the dev CLI all share one source of truth: the poller (or the
 // dashboard button) WRITES the latest report; the dashboard GET READS it.
 
 import { promises as fs } from "fs";
 import path from "path";
 import {
-  loadLoobConfig,
+  loadCharConfig,
   getCredentialFrom,
-  type LoobConfig,
-  type LoobModel,
-  type LoobBackend,
-} from "./loob-catalog";
+  type CharConfig,
+  type CharModel,
+  type CharBackend,
+} from "./char-catalog";
 import { stForCredential } from "./managed";
 import { buildGenerateBody, resolveBackendConnection } from "../connection";
 import { DEFAULT_CONNECTION } from "../settings";
 import { classifyUpstreamError, logUpstreamError } from "../upstream-error";
 
 const HEALTH_PATH =
-  process.env.LOOB_HEALTH_STATUS ?? path.join(process.cwd(), "data", "loob-health.json");
+  process.env.CHAR_HEALTH_STATUS ?? path.join(process.cwd(), "data", "char-health.json");
 
 /** Health of one backend (a credential + real upstream model id). */
 export interface BackendHealth {
@@ -52,7 +52,7 @@ export interface ModelHealth {
   backends: BackendHealth[];
 }
 
-/** A full catalog health snapshot, persisted to data/loob-health.json. */
+/** A full catalog health snapshot, persisted to data/char-health.json. */
 export interface HealthReport {
   /** ISO timestamp of when this check ran. */
   checkedAt: string;
@@ -69,9 +69,9 @@ export interface HealthReport {
 
 /** Probe ONE backend with a 1-token generate down the real managed path. */
 async function probeBackend(
-  cfg: LoobConfig,
-  model: LoobModel,
-  backend: LoobBackend
+  cfg: CharConfig,
+  model: CharModel,
+  backend: CharBackend
 ): Promise<BackendHealth> {
   const result: BackendHealth = {
     credential: backend.credential,
@@ -81,7 +81,7 @@ async function probeBackend(
     status: null,
     latencyMs: 0,
   };
-  const tag = `health[loob:${model.id}/${backend.credential}]`;
+  const tag = `health[char:${model.id}/${backend.credential}]`;
   const started = Date.now();
   try {
     const cred = getCredentialFrom(cfg, backend.credential);
@@ -130,9 +130,9 @@ async function probeBackend(
  * run concurrently too — a model is available if ANY backend answers. */
 export async function checkCatalogHealth(): Promise<HealthReport> {
   const started = Date.now();
-  let cfg: LoobConfig | null;
+  let cfg: CharConfig | null;
   try {
-    cfg = await loadLoobConfig();
+    cfg = await loadCharConfig();
   } catch (err) {
     return {
       checkedAt: new Date().toISOString(),

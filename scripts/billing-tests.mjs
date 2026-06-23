@@ -1,4 +1,4 @@
-// Billing / prepaid-wallet integration tests for loob.
+// Billing / prepaid-wallet integration tests for char.
 //
 // Drives the wallet end-to-end over the public HTTP API the same way the browser
 // and Stripe do: auth gating, balance/ledger shape, top-up amount validation,
@@ -14,12 +14,12 @@
 // Webhook tests are GATED on STRIPE_SECRET_KEY + STRIPE_WEBHOOK_SECRET being set
 // in THIS process AND matching the running server's values (they must share the
 // same .env). When unset, those tests are SKIPPED LOUDLY (logged, never silently
-// passed). Admin comp-credit tests run only when LOOB_ADMIN_EMAIL/PASSWORD point
+// passed). Admin comp-credit tests run only when CHAR_ADMIN_EMAIL/PASSWORD point
 // at an admin account.
 
 import Stripe from "stripe";
 
-const LOOB = process.env.LOOB_BASE ?? "http://localhost:3100";
+const CHAR = process.env.CHAR_BASE ?? "http://localhost:3100";
 const EMAIL = process.env.BILLING_TEST_EMAIL ?? "billing-test@local.dev";
 const PASSWORD = process.env.BILLING_TEST_PASSWORD ?? "password12345";
 const STRIPE_SECRET = process.env.STRIPE_SECRET_KEY ?? "";
@@ -55,22 +55,22 @@ function cookiesFrom(res, prev = "") {
 }
 
 async function signIn(email, password, name) {
-  await fetch(`${LOOB}/api/auth/sign-up/email`, {
+  await fetch(`${CHAR}/api/auth/sign-up/email`, {
     method: "POST",
-    headers: { "Content-Type": "application/json", Origin: LOOB },
+    headers: { "Content-Type": "application/json", Origin: CHAR },
     body: JSON.stringify({ email, password, name }),
   }).catch(() => {});
-  const signin = await fetch(`${LOOB}/api/auth/sign-in/email`, {
+  const signin = await fetch(`${CHAR}/api/auth/sign-in/email`, {
     method: "POST",
-    headers: { "Content-Type": "application/json", Origin: LOOB },
+    headers: { "Content-Type": "application/json", Origin: CHAR },
     body: JSON.stringify({ email, password }),
   });
   if (!signin.ok) throw new Error(`sign-in failed: ${signin.status} ${await signin.text()}`);
   let cookie = cookiesFrom(signin);
   const f = async (path, opts = {}) => {
     const headers = { ...(opts.headers ?? {}), Cookie: cookie };
-    if (opts.method && opts.method !== "GET") headers.Origin = LOOB;
-    const res = await fetch(`${LOOB}${path}`, { ...opts, headers });
+    if (opts.method && opts.method !== "GET") headers.Origin = CHAR;
+    const res = await fetch(`${CHAR}${path}`, { ...opts, headers });
     cookie = cookiesFrom(res, cookie);
     return res;
   };
@@ -111,7 +111,7 @@ async function postWebhook(stripe, event, { badSig = false } = {}) {
   const header = badSig
     ? "t=1,v1=deadbeef"
     : stripe.webhooks.generateTestHeaderString({ payload, secret: WEBHOOK_SECRET });
-  return fetch(`${LOOB}/api/billing/webhook/stripe`, {
+  return fetch(`${CHAR}/api/billing/webhook/stripe`, {
     method: "POST",
     headers: { "Content-Type": "application/json", "stripe-signature": header },
     body: payload,
@@ -149,18 +149,18 @@ function refundEvent(id, userId, cents) {
 }
 
 async function main() {
-  console.log(`\nBilling tests → ${LOOB}`);
+  console.log(`\nBilling tests → ${CHAR}`);
 
   // TEST 0 — auth gating: every billing route rejects an anonymous caller.
   console.log("\nTEST 0 — unauthenticated requests are rejected");
   {
-    const b = await fetch(`${LOOB}/api/billing/balance`);
+    const b = await fetch(`${CHAR}/api/billing/balance`);
     check("GET /api/billing/balance without session → 401", b.status === 401);
-    const l = await fetch(`${LOOB}/api/billing/ledger`);
+    const l = await fetch(`${CHAR}/api/billing/ledger`);
     check("GET /api/billing/ledger without session → 401", l.status === 401);
-    const t = await fetch(`${LOOB}/api/billing/topup/create`, json({ amountUsd: 25 }));
+    const t = await fetch(`${CHAR}/api/billing/topup/create`, json({ amountUsd: 25 }));
     check("POST /api/billing/topup/create without session → 401", t.status === 401);
-    const a = await fetch(`${LOOB}/api/admin/billing?userId=x`);
+    const a = await fetch(`${CHAR}/api/admin/billing?userId=x`);
     check("GET /api/admin/billing without session → 401", a.status === 401);
   }
 
@@ -256,11 +256,11 @@ async function main() {
 
   // TEST 6 — admin comp-credit. Requires an admin account.
   console.log("\nTEST 6 — admin comp-credit");
-  if (!process.env.LOOB_ADMIN_EMAIL || !process.env.LOOB_ADMIN_PASSWORD) {
-    skip("admin comp-credit", "LOOB_ADMIN_EMAIL / LOOB_ADMIN_PASSWORD not set");
+  if (!process.env.CHAR_ADMIN_EMAIL || !process.env.CHAR_ADMIN_PASSWORD) {
+    skip("admin comp-credit", "CHAR_ADMIN_EMAIL / CHAR_ADMIN_PASSWORD not set");
   } else {
     try {
-      const admin = await signIn(process.env.LOOB_ADMIN_EMAIL, process.env.LOOB_ADMIN_PASSWORD, "admin");
+      const admin = await signIn(process.env.CHAR_ADMIN_EMAIL, process.env.CHAR_ADMIN_PASSWORD, "admin");
       const before = (await getBalance(f)).balanceUsd;
       const res = await admin("/api/admin/billing", json({ userId, amountUsd: 7, note: "test grant" }));
       const data = await res.json().catch(() => ({}));
@@ -276,23 +276,23 @@ async function main() {
   // TEST 7 — metered-inference debit via the fake-inference seam (no real spend).
   // Drives a real chat turn through /api/chat with synthetic usage and asserts
   // the wallet dropped by exactly the computed amount. Requires the SERVER to run
-  // with LOOB_FAKE_INFERENCE set, managed inference enabled, and a character id.
+  // with CHAR_FAKE_INFERENCE set, managed inference enabled, and a character id.
   console.log("\nTEST 7 — metered inference debit (fake-inference seam)");
   {
     const bal0 = await getBalance(f);
-    const characterId = process.env.LOOB_TEST_CHARACTER_ID;
+    const characterId = process.env.CHAR_TEST_CHARACTER_ID;
     // Commission is an admin setting (default 0%); override via env if changed.
-    const COMMISSION = Number(process.env.LOOB_TEST_COMMISSION ?? 0);
-    if (!process.env.LOOB_FAKE_INFERENCE) {
-      skip("metered inference debit", "server not running with LOOB_FAKE_INFERENCE");
+    const COMMISSION = Number(process.env.CHAR_TEST_COMMISSION ?? 0);
+    if (!process.env.CHAR_FAKE_INFERENCE) {
+      skip("metered inference debit", "server not running with CHAR_FAKE_INFERENCE");
     } else if (!bal0?.managedEnabled) {
       skip("metered inference debit", "managed inference disabled (need OPENROUTER_MANAGED_KEY + admin Metered billing ON)");
     } else if (!characterId) {
-      skip("metered inference debit", "set LOOB_TEST_CHARACTER_ID to a character to chat with");
+      skip("metered inference debit", "set CHAR_TEST_CHARACTER_ID to a character to chat with");
     } else {
       const admin =
-        process.env.LOOB_ADMIN_EMAIL && process.env.LOOB_ADMIN_PASSWORD
-          ? await signIn(process.env.LOOB_ADMIN_EMAIL, process.env.LOOB_ADMIN_PASSWORD, "admin").catch(() => null)
+        process.env.CHAR_ADMIN_EMAIL && process.env.CHAR_ADMIN_PASSWORD
+          ? await signIn(process.env.CHAR_ADMIN_EMAIL, process.env.CHAR_ADMIN_PASSWORD, "admin").catch(() => null)
           : null;
       // Ensure enough balance for a turn (top up via admin if we can).
       if (admin) await admin("/api/admin/billing", json({ userId, amountUsd: 5, note: "fake-inference test float" }));
@@ -333,7 +333,7 @@ async function main() {
         const body = await blocked.json().catch(() => ({}));
         check("zero balance → 402 insufficient_credit", blocked.status === 402 && body.code === "insufficient_credit", `status ${blocked.status}`);
       } else {
-        skip("402 insufficient-credit path", "LOOB_ADMIN_EMAIL / LOOB_ADMIN_PASSWORD not set");
+        skip("402 insufficient-credit path", "CHAR_ADMIN_EMAIL / CHAR_ADMIN_PASSWORD not set");
       }
     }
   }

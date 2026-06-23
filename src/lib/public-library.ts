@@ -20,19 +20,19 @@ export const PUBLIC_LIBRARY_TAG = "public-library";
  *
  * "Public" characters are NOT read from individual users' data — that would
  * violate the per-user isolation the whole system rests on (see user-paths.ts).
- * Instead, public characters come from a single, dedicated, admin-managed loob
+ * Instead, public characters come from a single, dedicated, admin-managed char
  * account whose character library *is* the public set. An admin curates it by
  * signing in as that account and creating/importing characters like any other
  * user; everything below just reads that one fixed account server-side.
  *
- * The account is identified by PUBLIC_LIBRARY_USER_ID — a loob user id resolved
+ * The account is identified by PUBLIC_LIBRARY_USER_ID — a char user id resolved
  * from the server's env, NEVER from request input. It feeds the exact same
  * per-user ST access layer (stForCurrentUser → derived handle+password), so no
  * new isolation surface is introduced: it's just one more user id, pinned by
  * config instead of by session.
  *
  * To set up the public library:
- *   1. Sign up a normal loob account to act as the shared library.
+ *   1. Sign up a normal char account to act as the shared library.
  *   2. Find its user id (the admin /users page, or the auth DB).
  *   3. Set PUBLIC_LIBRARY_USER_ID to that id and restart.
  *   4. Sign in as that account and create/import the characters you want public.

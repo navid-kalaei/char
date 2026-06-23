@@ -52,7 +52,7 @@ function chatFile(opts: {
 }
 
 async function main() {
-  const tmp = await mkdtemp(path.join(tmpdir(), "loob-export-"));
+  const tmp = await mkdtemp(path.join(tmpdir(), "char-export-"));
   process.chdir(tmp);
 
   const userA = "userA000";
@@ -138,7 +138,7 @@ async function main() {
   check(
     "derives from email local-part",
     exportFilename({ id: "x", email: "alice@example.com", name: null }, "2026-06-17T00:00:00.000Z") ===
-      "loob-chats-alice-2026-06-17.json"
+      "char-chats-alice-2026-06-17.json"
   );
   const inj = exportFilename(
     { id: "x", email: 'e"vil\r\nSet-Cookie: x@example.com', name: null },
@@ -148,7 +148,7 @@ async function main() {
   check(
     "falls back to a safe name when email is empty",
     exportFilename({ id: "", email: null, name: null }, "2026-06-17T00:00:00.000Z") ===
-      "loob-chats-user-2026-06-17.json"
+      "char-chats-user-2026-06-17.json"
   );
 
   // ── Per-chat model segments + per-message generations (pure rollups) ───────
@@ -162,7 +162,7 @@ async function main() {
     messageId: o.messageId ?? null,
     swipeId: o.swipeId ?? null,
     model: o.model,
-    provider: o.provider ?? "loob",
+    provider: o.provider ?? "char",
     atMs: o.atMs,
     promptTokens: o.promptTokens ?? 0,
     completionTokens: o.completionTokens ?? 0,

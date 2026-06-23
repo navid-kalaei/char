@@ -13,10 +13,10 @@
 // NEXT_PUBLIC_ vars are inlined at build time — static property access only.
 const INVITE_URL = process.env.NEXT_PUBLIC_DISCORD_INVITE_URL;
 
-const STATE_KEY = "loob:discord-funnel:v1";
+const STATE_KEY = "char:discord-funnel:v1";
 // The legacy show-once flag (bare ISO timestamp). Migrated into FunnelState on
 // first read so existing users aren't immediately re-popped.
-const LEGACY_SEEN_KEY = "loob:discord-modal:v1";
+const LEGACY_SEEN_KEY = "char:discord-modal:v1";
 
 // Only the click cooldown is env-configurable (per product ask). The other two
 // are named constants — easy to promote to env later.

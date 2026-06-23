@@ -1,6 +1,6 @@
 // Semantic long-term memory for chats — RAG recall of earlier messages.
 //
-// loob already proxies a SillyTavern server for text generation; we reuse that
+// char already proxies a SillyTavern server for text generation; we reuse that
 // same server's vector endpoints (st/src/endpoints/vectors.js) for embeddings
 // and storage. The default "transformers" source runs a local embedding model
 // (Xenova/all-mpnet-base-v2) inside the ST process — no API key, no extra

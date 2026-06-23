@@ -29,7 +29,7 @@ interface ContextTokensRequest {
  * is a tight floor of the real prompt).
  *
  * Returns ONLY numbers and tokenizer metadata — never prompt text, so it is
- * safe without the LOOB_PROMPT_INSPECTOR gate that protects dry-run.
+ * safe without the CHAR_PROMPT_INSPECTOR gate that protects dry-run.
  */
 export async function POST(req: Request) {
   let userId: string;

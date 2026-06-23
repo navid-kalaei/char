@@ -44,11 +44,11 @@ export function DiscordShowcase({ onlineCount }: { onlineCount: number | null })
         <span aria-hidden="true" className="h-2 w-2 rounded-full bg-emerald-500" />
         <span>
           <span className="font-medium text-foreground">{onlineCount} people online</span>{" "}
-          in the loob Discord
+          in the char Discord
         </span>
       </span>
       <span>
-        Characters shared by the loob community — new drops land in Discord first.
+        Characters shared by the char community — new drops land in Discord first.
       </span>
       <a
         href={INVITE_URL}
@@ -78,7 +78,7 @@ export function DiscordStartAttribution() {
 
   return (
     <p className="mt-6 text-center text-sm text-muted-foreground">
-      Shared from the loob community ·{" "}
+      Shared from the char community ·{" "}
       <a
         href={INVITE_URL}
         target="_blank"

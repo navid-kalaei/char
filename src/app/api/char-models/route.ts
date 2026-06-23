@@ -1,15 +1,15 @@
 import { NextResponse } from "next/server";
 import { requireUserIdApi } from "@/lib/auth/current-user";
-import { getPublicCatalog } from "@/lib/billing/loob-catalog";
+import { getPublicCatalog } from "@/lib/billing/char-catalog";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 /**
- * The browser-safe Loob catalog: enabled + user-visible branded models with
+ * The browser-safe Char catalog: enabled + user-visible branded models with
  * their descriptions and per-1M prices. NEVER includes backends or credentials
  * (getPublicCatalog is the projection that strips them) — keys stay server-side.
- * The connection form renders these when the user picks the "loob" provider.
+ * The connection form renders these when the user picks the "char" provider.
  */
 export async function GET() {
   try {
@@ -21,7 +21,7 @@ export async function GET() {
     return NextResponse.json({ models: await getPublicCatalog() });
   } catch (err) {
     // A malformed YAML throws on load — surface "unavailable", not the parse error.
-    console.warn("[loob-models] catalog load failed:", err);
+    console.warn("[char-models] catalog load failed:", err);
     return NextResponse.json({ models: [], error: "catalog_unavailable" }, { status: 200 });
   }
 }

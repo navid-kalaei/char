@@ -8,7 +8,7 @@ import { sendEmail } from "../email/send";
 import { resetPasswordEmail, verificationEmail } from "../email/templates";
 
 /**
- * The single Better Auth instance — loob's source of truth for identity.
+ * The single Better Auth instance — char's source of truth for identity.
  *
  * Design notes that matter for data isolation:
  *  - The verified `session.user.id` produced here is the ONLY thing that ever
@@ -194,7 +194,7 @@ export const auth = betterAuth({
   },
 
   advanced: {
-    cookiePrefix: "loob",
+    cookiePrefix: "char",
     defaultCookieAttributes: {
       httpOnly: true,
       sameSite: "lax",
@@ -217,7 +217,7 @@ export const auth = betterAuth({
         },
         // Provision the user's isolated ST account. Best-effort + idempotent:
         // a lazy fallback in st-provision re-runs this on first ST touch if the
-        // hook ever fails, so a transient ST hiccup can't strand a loob user.
+        // hook ever fails, so a transient ST hiccup can't strand a char user.
         after: async (user) => {
           await provisionStUserAfterSignup(user.id).catch((err) => {
             console.error("[auth] ST provisioning failed for", user.id, err);

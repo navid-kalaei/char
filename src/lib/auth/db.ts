@@ -6,14 +6,14 @@ import { Pool } from "pg";
  * it on globalThis and reuse it across reloads, the same trick the chats lock
  * map relies on for single-process state.
  */
-const globalForPg = globalThis as unknown as { __loobPgPool?: Pool };
+const globalForPg = globalThis as unknown as { __charPgPool?: Pool };
 
 export const pgPool: Pool =
-  globalForPg.__loobPgPool ??
+  globalForPg.__charPgPool ??
   new Pool({
     connectionString: process.env.DATABASE_URL,
     // Keep the pool small — this is a single-instance app, not a fleet.
     max: 10,
   });
 
-if (process.env.NODE_ENV !== "production") globalForPg.__loobPgPool = pgPool;
+if (process.env.NODE_ENV !== "production") globalForPg.__charPgPool = pgPool;

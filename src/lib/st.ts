@@ -208,7 +208,7 @@ export function stForUser(handle: string, password: string): StClient {
 }
 
 /**
- * The ST admin client loob uses to create/disable user accounts. Requires
+ * The ST admin client char uses to create/disable user accounts. Requires
  * ST_ADMIN_HANDLE/ST_ADMIN_PASSWORD and ST started with enableUserAccounts:true.
  */
 export function stAdmin(): StClient {

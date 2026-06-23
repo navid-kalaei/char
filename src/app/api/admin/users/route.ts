@@ -12,7 +12,7 @@ export const dynamic = "force-dynamic";
 /**
  * Admin user management. Better Auth is the authority for identity/role/ban;
  * disabling a user is mirrored to their SillyTavern account too (belt-and-
- * suspenders — a banned user can't get a loob session anyway, but disabling ST
+ * suspenders — a banned user can't get a char session anyway, but disabling ST
  * closes any direct path and frees nothing they can reach). ST mirroring is
  * best-effort: a user who never touched ST has no account to disable.
  */

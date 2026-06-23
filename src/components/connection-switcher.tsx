@@ -19,7 +19,7 @@ export interface SwitcherProfile {
 /**
  * In-chat connection picker (chat header). The pill shows the live model; tapping
  * it opens the command-palette ModelPickerDialog, which lists every configured
- * source at once (favorites, recents, Loob's managed catalog, saved connections,
+ * source at once (favorites, recents, Char's managed catalog, saved connections,
  * and each BYOK provider). Selecting a row rewrites the live connection via
  * /api/connection/active; the next message picks it up — no settings-page trip.
  */

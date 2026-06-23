@@ -301,7 +301,7 @@ export function PlatformOverview({ users }: { users: UserOption[] }) {
         <div className="space-y-1">
           <h2 className="text-lg font-semibold">Platform overview</h2>
           <p className="text-sm text-muted-foreground">
-            Across all users. Margin = what users paid for inference minus what loob
+            Across all users. Margin = what users paid for inference minus what char
             paid providers.
           </p>
         </div>

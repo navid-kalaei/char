@@ -11,7 +11,7 @@ import { getSessionCookie } from "better-auth/cookies";
  *      signed and re-validated downstream, so presence alone is fine here.
  *   2. CSRF: reject cross-site state-changing requests (POST/PUT/PATCH/DELETE)
  *      whose Origin doesn't match the host. Combined with SameSite=Lax cookies
- *      this closes the browser-CSRF hole on loob's own mutating routes.
+ *      this closes the browser-CSRF hole on char's own mutating routes.
  */
 
 // Paths reachable without a session.
@@ -69,7 +69,7 @@ export function middleware(req: NextRequest) {
   if (isPublic(pathname)) return NextResponse.next();
 
   // ── Auth gate ──────────────────────────────────────────────────────────────
-  const hasSession = Boolean(getSessionCookie(req, { cookiePrefix: "loob" }));
+  const hasSession = Boolean(getSessionCookie(req, { cookiePrefix: "char" }));
   if (hasSession) return NextResponse.next();
 
   if (isApi) {

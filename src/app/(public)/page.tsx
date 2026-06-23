@@ -89,7 +89,7 @@ function PublicHeader({ discordOnline }: { discordOnline: number | null }) {
           <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-gradient-to-br from-primary to-primary/70 text-primary-foreground shadow-sm shadow-primary/25">
             <MessagesSquare className="h-4 w-4" />
           </span>
-          <span className="text-lg font-semibold tracking-tight">loob</span>
+          <span className="text-lg font-semibold tracking-tight">char</span>
         </Link>
         <div className="flex flex-1 items-center justify-end gap-2">
           {/* Branded to match the AppNav Discord button — community zone
@@ -97,7 +97,7 @@ function PublicHeader({ discordOnline }: { discordOnline: number | null }) {
           <SocialIconLink
             platform="discord"
             location="nav"
-            label="Join the loob Discord"
+            label="Join the char Discord"
             className="flex h-9 shrink-0 items-center justify-center gap-1.5 rounded-md border border-[#5865F2]/50 bg-[#5865F2]/15 px-2.5 text-sm font-medium text-[#a5aef9] transition-colors hover:bg-[#5865F2]/30 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           >
             <DiscordIcon className="h-4 w-4 text-[#7984f5]" />
@@ -325,12 +325,12 @@ export default async function Home({
   // dropped from the payload entirely, so hasNsfw goes false in the browser and
   // no After Dark affordance can render.
   //   - Signed in: gated on the stored birthdate (the authoritative age).
-  //   - Logged out: gated on the `loob_age` cookie the first-visit age modal
+  //   - Logged out: gated on the `char_age` cookie the first-visit age modal
   //     sets (we have no birthdate for them). Absent or "minor" → SFW only;
   //     "adult" → mature content is sent. Self-attested, but a "no" actually
   //     withholds the data rather than hiding it client-side. Chatting always
   //     requires login + adult birthdate (chat room/API enforce the real block).
-  const ageCookie = cookies().get("loob_age")?.value;
+  const ageCookie = cookies().get("char_age")?.value;
   const ageConfirmedAdult = ageCookie === "adult";
   const hideNsfw = user
     ? !isAdultBirthdate((user as { birthdate?: string | null }).birthdate)

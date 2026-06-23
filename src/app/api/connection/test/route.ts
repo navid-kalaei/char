@@ -58,7 +58,7 @@ export async function POST(req: Request) {
         body: {
           key: provider.secretKey,
           value: body.apiKey.trim(),
-          label: body.label?.trim() || `${provider.label} (Loob)`,
+          label: body.label?.trim() || `${provider.label} (Char)`,
         },
       });
       if (!w.ok) {

@@ -22,7 +22,7 @@ import { useEffect, useState, type ReactNode } from "react";
  * the main subtree; the <html> mirror covers everything that escapes to <body>.
  */
 
-const STORAGE_KEY = "loob.admin.themeOverride";
+const STORAGE_KEY = "char.admin.themeOverride";
 
 const THEME_OPTIONS = [
   { key: "default", label: "Blue (default)", cls: "", swatch: "217 91% 60%" },

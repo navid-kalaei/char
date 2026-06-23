@@ -58,7 +58,7 @@ export function AgeGateModal({ open, onAdult, onMinor, onDismiss }: AgeGateModal
       >
         <h2 className="text-lg font-semibold">A quick age check</h2>
         <p className="mt-2 text-sm text-muted-foreground">
-          Some characters on Loob are made for adults and include mature (18+) themes.
+          Some characters on Char are made for adults and include mature (18+) themes.
           Let us know whether you&apos;re 18 or older so we only show what&apos;s
           appropriate for you.
         </p>

@@ -228,7 +228,7 @@ export function AppNav({
                 <SocialIconLink
                   platform="discord"
                   location="nav"
-                  label="Join the loob Discord"
+                  label="Join the char Discord"
                   className="flex items-center gap-2 rounded-md px-3 py-2.5 text-sm font-medium text-muted-foreground transition-colors hover:bg-accent/60 hover:text-foreground"
                 >
                   <DiscordIcon className="h-4 w-4 text-[#7984f5]" />
@@ -251,7 +251,7 @@ export function AppNav({
           <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-gradient-to-br from-primary to-primary/70 text-primary-foreground shadow-sm shadow-primary/25">
             <MessagesSquare className="h-4 w-4" />
           </span>
-          <span className="text-lg font-semibold tracking-tight">loob</span>
+          <span className="text-lg font-semibold tracking-tight">char</span>
         </Link>
 
         <nav
@@ -300,7 +300,7 @@ export function AppNav({
           <SocialIconLink
             platform="discord"
             location="nav"
-            label="Join the loob Discord"
+            label="Join the char Discord"
             className="hidden h-9 shrink-0 items-center justify-center gap-1.5 rounded-md border border-[#5865F2]/50 bg-[#5865F2]/15 px-2.5 text-sm font-medium text-[#a5aef9] transition-colors hover:bg-[#5865F2]/30 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:flex"
           >
             <DiscordIcon className="h-4 w-4 text-[#7984f5]" />

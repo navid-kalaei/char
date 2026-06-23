@@ -3,7 +3,7 @@ import { userDataDir, userDataPath } from "./user-paths";
 
 /**
  * Per-user registry of characters that were *imported* from an external source
- * (upload / URL / cloned from Discover) rather than authored in loob's own
+ * (upload / URL / cloned from Discover) rather than authored in char's own
  * create flow.
  *
  * Why it exists: the Character Card V2 spec has two fields — `system_prompt` and
@@ -16,7 +16,7 @@ import { userDataDir, userDataPath } from "./user-paths";
  * the operator prompt or take the final-word jailbreak position.
  *
  * Membership here means "untrusted for overrides". Absence means trusted — so a
- * card created via the loob create flow (never recorded here) keeps full
+ * card created via the char create flow (never recorded here) keeps full
  * override power. Legacy cards imported before this registry existed are absent
  * and thus treated as trusted; re-importing any card re-marks it.
  */

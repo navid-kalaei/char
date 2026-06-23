@@ -6,13 +6,13 @@ import {
   adminMoveModel,
   adminMoveBackend,
   type AdminCatalogView,
-} from "@/lib/billing/loob-catalog";
+} from "@/lib/billing/char-catalog";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 /**
- * Admin-only structural edits to data/loob-models.yaml — set the default model,
+ * Admin-only structural edits to data/char-models.yaml — set the default model,
  * enable/disable, reorder models, reorder a model's failover backends. Each
  * re-validates, atomically rewrites the file, and hot-reloads, then returns the
  * fresh admin view. No restart. A bad edit returns 400 and never reaches disk.

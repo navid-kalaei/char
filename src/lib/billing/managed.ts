@@ -1,32 +1,32 @@
-// Managed inference: dedicated SillyTavern accounts that hold loob's OWN
+// Managed inference: dedicated SillyTavern accounts that hold char's OWN
 // provider keys. Metered/managed turns run as one of THESE accounts instead of
-// the user's, so loob's keys never land in any per-user ST data dir. The wallet
+// the user's, so char's keys never land in any per-user ST data dir. The wallet
 // is still metered against the real session userId (the caller passes it to the
 // gate/settle) — only the ST identity used for the upstream call differs.
 //
-// One ST account PER NAMED CREDENTIAL (`loob-cred-<name>`). ST resolves a
+// One ST account PER NAMED CREDENTIAL (`char-cred-<name>`). ST resolves a
 // provider key strictly from the per-account stored secret (SECRET_KEYS.* —
 // e.g. OPENROUTER = "api_key_openrouter"), so two backends using the SAME
 // provider with DIFFERENT keys can't share one account without clobbering each
 // other's secret. A separate account per credential gives clean isolation, lets
 // concurrent turns on different credentials run without racing the secret write,
 // and keeps every key inside ST's secret store (never the browser, never a
-// per-user dir). See lib/billing/loob-catalog for where credentials are defined.
+// per-user dir). See lib/billing/char-catalog for where credentials are defined.
 
 import { stAdmin, stForUser, type StClient } from "../st";
 import { stPassword } from "../auth/st-provision";
 import { getProvider } from "../providers";
-import type { LoobCredential } from "./loob-catalog";
+import type { CharCredential } from "./char-catalog";
 
 /** Namespace for deriving managed-account ST passwords (HMAC of ST_USER_SECRET,
  * same scheme as per-user passwords). Not a real user id. */
-const MANAGED_PASSWORD_SEED = " loob-managed-account";
+const MANAGED_PASSWORD_SEED = " char-managed-account";
 
-/** Deterministic ST handle for a named credential. Real loob user handles are
- * `loob-<random>`; `loob-cred-<name>` is reserved and can't collide. */
+/** Deterministic ST handle for a named credential. Real char user handles are
+ * `char-<random>`; `char-cred-<name>` is reserved and can't collide. */
 function credHandle(name: string): string {
   const slug = name.toLowerCase().replace(/[^a-z0-9]/g, "");
-  return `loob-cred-${slug}`.slice(0, 64);
+  return `char-cred-${slug}`.slice(0, 64);
 }
 
 function credStPassword(name: string): string {
@@ -52,20 +52,20 @@ async function accountExists(handle: string): Promise<boolean> {
 // concurrent turns on the same credential share it; reset on error to retry.
 const credProvisions = new Map<string, Promise<void>>();
 
-function provisionCredential(cred: LoobCredential): Promise<void> {
+function provisionCredential(cred: CharCredential): Promise<void> {
   let pending = credProvisions.get(cred.name);
   if (!pending) {
     pending = (async () => {
       const provider = getProvider(cred.provider);
       if (!provider?.secretKey)
-        throw new Error(`Loob credential "${cred.name}": provider "${cred.provider}" has no key slot`);
+        throw new Error(`Char credential "${cred.name}": provider "${cred.provider}" has no key slot`);
       const handle = credHandle(cred.name);
       const password = credStPassword(cred.name);
       if (!(await accountExists(handle))) {
         try {
           await stAdmin().postJson("/api/users/create", {
             handle,
-            name: `loob ${cred.name}`,
+            name: `char ${cred.name}`,
             password,
             admin: false,
           });
@@ -78,7 +78,7 @@ function provisionCredential(cred: LoobCredential): Promise<void> {
       await stForUser(handle, password).postJson("/api/secrets/write", {
         key: provider.secretKey,
         value: cred.apiKey,
-        label: `loob-cred-${cred.name}`,
+        label: `char-cred-${cred.name}`,
       });
     })().catch((err) => {
       credProvisions.delete(cred.name);
@@ -91,8 +91,8 @@ function provisionCredential(cred: LoobCredential): Promise<void> {
 
 /** An ST client authenticated as the managed account for a named credential,
  * with that credential's provider key provisioned. Use for the upstream call of
- * a Loob-catalog backend attempt. */
-export async function stForCredential(cred: LoobCredential): Promise<StClient> {
+ * a Char-catalog backend attempt. */
+export async function stForCredential(cred: CharCredential): Promise<StClient> {
   await provisionCredential(cred);
   return stForUser(credHandle(cred.name), credStPassword(cred.name));
 }

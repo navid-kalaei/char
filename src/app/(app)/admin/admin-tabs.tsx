@@ -6,11 +6,11 @@ import { cn } from "@/lib/utils";
 
 // Grouped so the people-management tab reads as distinct from the
 // platform/inference config tabs (a divider is drawn where the group changes) —
-// otherwise "Loob models" looks like it lives under "Users".
+// otherwise "Char models" looks like it lives under "Users".
 const TABS = [
   { href: "/admin", label: "Users", group: "people" },
   { href: "/admin/analytics", label: "Analytics", group: "platform" },
-  { href: "/admin/loob-models", label: "Loob models", group: "platform" },
+  { href: "/admin/char-models", label: "Char models", group: "platform" },
   { href: "/admin/billing", label: "Billing", group: "platform" },
   { href: "/admin/usage", label: "Usage", group: "platform" },
 ];

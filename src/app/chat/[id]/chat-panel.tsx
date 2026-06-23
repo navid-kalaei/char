@@ -86,11 +86,11 @@ function friendlyHttpError(status: number): string {
 
 // Matches the server sentinel in src/app/api/chat/route.ts. Everything after
 // it is the canonical cleaned reply that replaces the raw streamed text.
-const FINAL_MARKER = "\u0000\u0000LOOB_FINAL\u0000\u0000";
+const FINAL_MARKER = "\u0000\u0000CHAR_FINAL\u0000\u0000";
 
 // Matches the server's mid-stream error sentinel: `code\u0000message`
 // follows it. Routed to the error bar, never rendered as character dialogue.
-const ERROR_MARKER = "\u0000\u0000LOOB_ERROR\u0000\u0000";
+const ERROR_MARKER = "\u0000\u0000CHAR_ERROR\u0000\u0000";
 const ERROR_SEP = "\u0000";
 
 interface ChatPanelProps {

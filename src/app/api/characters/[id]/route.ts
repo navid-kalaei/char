@@ -12,7 +12,7 @@ interface Ctx {
 }
 
 /**
- * Archive or restore a character (reversible, loob-side only).
+ * Archive or restore a character (reversible, char-side only).
  * Body: { archived: boolean }.
  */
 export async function PATCH(req: Request, { params }: Ctx) {
@@ -49,7 +49,7 @@ export async function PATCH(req: Request, { params }: Ctx) {
 }
 
 /**
- * Permanently delete a character (irreversible). Also clears its loob-side
+ * Permanently delete a character (irreversible). Also clears its char-side
  * chats unless ?deleteChats=false is passed.
  */
 export async function DELETE(req: Request, { params }: Ctx) {

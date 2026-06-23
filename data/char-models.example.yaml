@@ -1,11 +1,11 @@
-# Loob managed-inference catalog — TEMPLATE.
+# Char managed-inference catalog — TEMPLATE.
 #
-# Copy to data/loob-models.yaml (gitignored — it holds real API keys) and fill in
+# Copy to data/char-models.yaml (gitignored — it holds real API keys) and fill in
 # your keys. Loaded + validated on first use; a malformed file or a backend that
 # references an unknown credential fails LOUD. Reload without a restart from the
-# admin "Loob models" tab. Path is overridable via the LOOB_MODELS_CONFIG env var.
+# admin "Char models" tab. Path is overridable via the CHAR_MODELS_CONFIG env var.
 #
-# Selecting the "Loob" provider in the connection picker shows these branded
+# Selecting the "Char" provider in the connection picker shows these branded
 # models. The user pays the ALL-IN price below (no commission stacked) regardless
 # of which backend served the turn. Keys are provisioned server-side only and
 # never reach the browser.
@@ -26,14 +26,14 @@ credentials:
     apiKey: sk-REPLACE-ME
 
 # Which branded model new/migrated users default to (else the first enabled+shown).
-defaultModelId: loob-fast
+defaultModelId: char-fast
 
 # The catalog the user sees. Each model: a branded name + blurb, an ALL-IN price
 # (USD per 1M in/out tokens), and an ORDERED backend list (lower priority tried
 # first; the rest are fallbacks on a failover-worthy error).
 catalog:
-  - id: loob-fast
-    name: Loob Fast
+  - id: char-fast
+    name: Char Fast
     description: Quick, snappy replies for everyday chat.
     enabled: true
     showToUsers: true
@@ -49,8 +49,8 @@ catalog:
       - { credential: or-secondary, model: openai/gpt-4o-mini, priority: 2 }
       - { credential: openai-main, model: gpt-4o-mini, priority: 3 }
 
-  - id: loob-smart
-    name: Loob Smart
+  - id: char-smart
+    name: Char Smart
     description: Deeper reasoning for complex scenes and long-form roleplay.
     enabled: true
     showToUsers: true
