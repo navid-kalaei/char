@@ -12,9 +12,9 @@ name: char
 
 services:
   postgres:
-    # pgvector image (Postgres 17 + the `vector` extension) for vector memory.
+    # pgvector image (Postgres 18 + the `vector` extension) for vector memory.
     # The app runs `CREATE EXTENSION IF NOT EXISTS vector` on first use.
-    image: pgvector/pgvector:pg17
+    image: pgvector/pgvector:pg18
     container_name: char-postgres
     restart: unless-stopped
     environment:
@@ -22,7 +22,9 @@ services:
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env.production}
       POSTGRES_DB: char
     volumes:
-      - char-pgdata:/var/lib/postgresql/data
+      # PG18+ images store data in a version subdir under /var/lib/postgresql;
+      # mount the parent (not …/data) per the docker-library postgres convention.
+      - char-pgdata:/var/lib/postgresql
     networks: [internal]
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U char -d char"]
