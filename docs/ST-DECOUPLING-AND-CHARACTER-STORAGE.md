@@ -24,6 +24,27 @@
 > ~14"). Claims are pinned to function/module names rather than line numbers,
 > which drift.
 
+> **⚠️ Revision — 2026-06-23: reframed around the operator's two hard constraints.**
+> The owner has stated the decision criteria explicitly, and this revision rewrites
+> the migration strategy and adds a parity contract to match them:
+>
+> 1. **Data loss during migration is acceptable.** Users may re-enter BYOK keys,
+>    re-import their own characters, and let vector memory rebuild. This *removes*
+>    the most expensive part of the original plan (per-user lossless secret/character
+>    extraction) and permits a **clean cutover**. See the rewritten §5b.
+> 2. **Post-migration feature parity is NOT negotiable.** From the user's seat the
+>    app must do *everything it does today* — same chat quality, same actions, same
+>    knobs. The new **§3b "Feature-parity & chat-quality contract"** enumerates every
+>    user-facing capability and its verification, and **§4a "Edge cases & silent-
+>    regression risks"** catalogs the non-obvious behaviors that break quietly.
+>
+> Two ST touchpoints were also added to the inventory that the original analysis
+> missed: **card moderation** (`/api/openai/classify-moderation`, `src/lib/card-moderation.ts`)
+> and **bulk card import** (`/api/content/import` for zip/charx/yaml, `src/lib/import.ts`).
+> Stale cross-references were reconciled: **swipes, continue, hide-from-prompt, and
+> real per-model tokenizers have all since shipped and are char-native** — where
+> `ST-DIVERGENCE.md` / `ST-FEATURE-GAPS.md` mark them absent, those docs are out of date.
+
 ---
 
 ## TL;DR
@@ -51,6 +72,22 @@
      content-addressed store (hash-deduped avatars + single metadata record +
      pointer ownership). This is the slice of decoupling that pays for itself.
      The rest of ST (inference, secrets, vectors) can follow opportunistically.
+- **What you will NOT lose (the parity contract, §3b):** every chat-quality behavior
+  and user-facing feature survives, because **the intelligence layer was never in ST.**
+  Prompt composition, the lorebook engine, macros/templating, summary-replaces-history,
+  the continuity reminder, RRF vector recall *logic*, reply cleanup (stop strings /
+  truncation / anti-repetition), real per-model tokenizers, and every chat action
+  (swipes, continue, regenerate, edit, delete-from-here, hide, greeting cycling,
+  per-chat author's note, personas, connection profiles / in-chat model switching) are
+  **already char-native code.** ST only supplies four backend *services*: the innermost
+  `generate` HTTP call, embedding generation, character/avatar/secret storage, and card
+  moderation. Decoupling re-points those services; it does not touch the code that
+  determines how a chat *feels*.
+- **What you may lose (acceptable, by the owner's call):** transient *data*, not
+  features — stored BYOK keys (users re-enter), users' privately-imported character
+  files (users re-import; public Discover cards are re-published by admin from source),
+  and the existing vector index (auto-rebuilds lazily on the next turn). A clean cutover
+  is therefore on the table; see §5b.
 
 ---
 
@@ -69,6 +106,8 @@ depends on a database. There is **no local inference in char itself**.
 | **API key / secrets storage** (user BYOK keys **+ char's own managed keys**) | `/api/secrets/{read,write,delete}` | Critical |
 | **Character library + avatars** | `/api/characters/*`, `/characters/{id}.png` | Critical |
 | **Import by URL** (chub/janitor card links) | `/api/content/importURL` | Moderate |
+| **Import card files** (zip / charx / yaml) | `/api/content/import` (ST parses the archive) | Moderate |
+| **Card moderation** (text classify on import/create) | `/api/openai/classify-moderation` | Moderate |
 | **Vector embeddings** | `/api/vector/{insert,query,purge}` | Critical |
 | **Model listing** | `/api/backends/chat-completions/status` | Critical |
 | **Catalog health probes** (*added 06-19*) | `/api/backends/chat-completions/generate` (1-token, per backend) | Moderate |
@@ -305,6 +344,90 @@ char's `connection.ts` already carries `source` / `model` / `reverseProxy` /
 
 ---
 
+## 3b. Feature-parity & chat-quality contract (the no-regression bar)
+
+> **Added 2026-06-23.** This is the section that answers the owner's hard
+> constraint: *after migration the app must, from the user's seat, do everything it
+> does today.* It is a checklist, not prose — each row is a feature, where its logic
+> lives **now**, what the decouple must do to it, and **how to prove parity**.
+
+**The load-bearing fact that makes parity cheap:** char already reimplemented the
+*intelligence layer* server-side (`docs/ST-DIVERGENCE.md`, `ST-PARITY-PLAN.md`).
+Everything that decides how a chat reads, remembers, and responds is char-owned
+TypeScript. ST is a *service backend* for four things only — inference HTTP,
+embedding generation, blob/secret storage, moderation. So parity work is concentrated
+in **re-pointing those four services without changing their observable contract**, not
+in rebuilding chat behavior.
+
+### A. Features that are 100% char-native today → survive **untouched** (zero parity risk)
+
+These never call ST in their logic; the decouple does not touch them. They are listed
+so the contract is explicit that they must still work — verify by regression, but no
+code change is expected.
+
+| Feature | Lives in | Decouple impact |
+|---|---|---|
+| Prompt composition + fixed prompt order | `prompt-composer.ts` `compose()` | none |
+| Lorebook / world-info matching (secondary keys, regex, probability, positions, depth, budget) | `lorebooks.ts`, `lorebook-types.ts` | none |
+| Macro / `{{char}}`/`{{user}}` templating | `templating.ts` `applyTemplating()` | none |
+| Context budget + truncation (oldest-first trim, reserves, safety margin) | `prompt-composer.ts` | none |
+| Summary-replaces-history dedup | `chats.ts` `summarisedThrough` + composer | none |
+| Continuity reminder (anti-reset nudge) | `prompt-composer.ts` | none |
+| Reply cleanup logic (stop-string build, partial-stop shave, user-turn cut, sentence trim, newline collapse) | `response-cleaner.ts` | none — but see §4a on provider `stop` semantics |
+| RRF dual-query vector **recall logic** (fuseByRRF, dual window) | `chat/route.ts`, `vector-memory.ts` | logic unchanged; only the embed+store *backend* moves (§3b-C) |
+| Real per-model tokenizers (o200k/cl100k/llama3/llama/mistral + fallback) | `tokenizer.ts` | none |
+| Swipes / alternatives (`swipes[]`, `swipe_id`) | `chats.ts` `addSwipe/selectSwipe/setSwipes` | none |
+| Continue (extend reply in place, `CONTINUE_NUDGE`, FINAL_MARKER join) | `chat/route.ts` | none — preserve nudge wording & marker (§4a) |
+| Regenerate, Edit message, Delete-from-here (truncate), Clear chat | `chats.ts` | none — but truncate/edit/clear must still purge vectors (§3b-C) |
+| Hide / exclude-from-prompt (greyed, kept in file, out of context+budget+WI+vectors) | `chats.ts` `setMessageHidden`, composer filter | none |
+| Greeting + alternate-greeting cycling (seeded as swipes) | `characters.ts`, `chat-sessions/[chatId]` | none — preserve legacy hydration (§4a) |
+| Per-chat author's-note override; A/N positions (TOP/INLINE/AT_DEPTH/BOTTOM) | `chats.ts`, `settings.ts`, composer | none |
+| Personas (name/description, IN_PROMPT/AFTER_CHAR/AT_DEPTH, per-turn username) | `personas.ts`, `persona-types.ts` | none — persona→lorebook link must carry (§4a) |
+| Card prompt fields actually used: PHI/jailbreak, depth_prompt, system-prompt override (when `preferCardPrompts`) | composer | none |
+| Connection profiles + in-chat model switcher + recents/favorites | `settings.ts`, connection UI | none — model *listing* source moves (§3b-B) |
+| Sampling params (temp/maxTokens/topP/freq/presence) + provider-specific fields (reverse proxy + password, custom endpoint + headers, Azure, Workers AI) | `connection.ts` `connectionFields()` | preserved by AI-SDK provider mapping (§3a) |
+| Chat archive/restore/soft-delete, rename | `chat-archive.ts`, `chats.ts` | none (already char-side registries) |
+| Admin policy settings + per-user knobs | `settings.ts` `ADMIN_SETTING_KEYS` | none |
+
+### B. Features whose **logic is char-native but inner HTTP hop is ST** → re-point, preserve contract
+
+| Feature | What ST does now | Parity requirement | Proof |
+|---|---|---|---|
+| **Chat inference (BYOK)** | `stForCurrentUser` → `/generate` as the user | Direct provider call (AI SDK) with user's stored key | identical streamed text for a fixed prompt+seed; SSE delta shapes still tolerated |
+| **Chat inference (managed)** | `stForCredential` → `/generate` on `char-cred-*` | Direct provider call using key read from `char-models.yaml`; **keep failover loop + wallet reserve/settle + usage metering** (§3) | wallet debits match today; failover still triggers on 408/429/401/403/5xx; mid-stream failures still terminal |
+| **Streaming + drain-to-persist** | upstream SSE relayed; full reply saved even after client disconnect (`clientGone`) | Consume whole `textStream` / `onFinish`; persist independent of HTTP lifetime | kill the browser mid-reply → full assistant turn still in chat file |
+| **Error classification** | `classifyUpstreamError` maps status→friendly code; raw never forwarded; ERROR_MARKER channel | Re-wire onto SDK's thrown `APICallError`/`onError`; keep ERROR_MARKER protocol | provider 500 surfaces friendly code, never internal host/req-id |
+| **Usage & cost metering** | provider `usage` chunk (OpenRouter `usage.cost`) preferred over estimate; `recordUsage` per message/swipe | Keep `stream_options.include_usage` (or per-provider equiv); fall back to `assembled` estimate | ledger cost matches bill on OpenRouter; per-message export still populated |
+| **Summarisation** | `summariseSlice` → `/generate` (non-stream) | Same direct call; managed summaries still debit (idempotent, ungated) | summary still fires past threshold; cost still booked |
+| **Model listing / connection test** | `/backends/chat-completions/status` + test `/generate` | Provider model-list endpoint (or static per source) + a direct test call | picker still lists models; "Test" still validates a key |
+| **Health probes** | `char-health.ts` 1-token `/generate` via `stForCredential` | Direct 1-token probe per backend | admin dashboard green = real path works |
+
+### C. Features that need a **genuinely new component** (only true new build)
+
+| Feature | ST today | Replacement | Parity requirement |
+|---|---|---|---|
+| **Vector embed + store** | `/api/vector/*` → in-process embedder (jina-v2-base-en per `st/config.docker.yaml`) + vectra file store | embedder (Xenova in-process **or** AI SDK `embedMany()`) + pgvector/sqlite-vec | recall returns relevant earlier moments at parity; **one embedding model across the whole index** (§4a); reindex-on-model-change |
+| **Character + avatar storage** | per-user ST accounts + library account, PNG blobs | char content-addressed store (`avatars/<sha256>.png` + metadata record + pointers) | create/import/edit/archive/delete/publish all still work; avatars still serve; embedded card book + `world` link preserved (§4a) |
+| **Secrets** | `/api/secrets/*` (BYOK + managed) | Postgres rows / per-user `secrets.json` (BYOK); managed read straight from YAML | BYOK key save/read/delete + OpenRouter OAuth still work |
+| **Card moderation** | `/api/openai/classify-moderation` | direct provider moderation call (or keep a moderation provider) | flagged cards still rejected on import/create at the same gate |
+| **Card-file / URL import parsing** | `/api/content/import{,URL}` (ST unpacks zip/charx/yaml + fetches remote) | char-side parser (existing `card-sanitizer.ts` PNG path) + server fetch + SSRF guard | every format that imports today still imports |
+
+### Parity acceptance gate (run before deleting ST)
+
+1. **Prompt-parity tests** (`docs/ST-PARITY-PLAN.md`) — composer output byte-identical
+   pre/post (intelligence layer untouched → must not change).
+2. **Deterministic suites** — `test:lorebooks`, `test:personas`, `test:connection-picker`,
+   `test:billing`, `test:chat-export`, swipes/continue (TEST 10), the
+   `LOOB_FAKE_INFERENCE` chat→debit test — all green on the new backend.
+3. **Manual chat-quality smoke** — one long RP chat exercising: summary fire, vector
+   recall injection, lorebook trigger, swipe + continue + regenerate + edit + hide,
+   author's-note depth, persona, model switch mid-chat, client-disconnect persistence,
+   forced provider error → friendly message.
+4. **Grep gate** — `grep -rlE "stForCurrentUser|stAdmin|st\.fetch|stForCredential" src`
+   returns zero before the ST modules/container are removed.
+
+---
+
 ## 4. The character storage inefficiency (the real motivator)
 
 This is the concrete, scaling pain that justifies acting — not architectural
@@ -384,6 +507,104 @@ can't express — not on "it's impossible otherwise."
 
 ---
 
+## 4a. Edge cases & silent-regression risks (the things that break quietly)
+
+> **Added 2026-06-23.** These are the failures that won't show up in a smoke test
+> because they degrade *gradually* or only on *some* inputs/legacy data. Each is a
+> concrete preserve-or-handle item for the parity gate. Grouped by slice.
+
+### Inference / streaming
+
+- **Provider `stop` semantics ≠ char's stop-string cleanup.** char ports ST's exact
+  truncation (prefix match, first occurrence, order-dependent; `response-cleaner.ts`)
+  *in addition to* sending stop strings to the provider. Provider-native `stop`
+  matches substrings anywhere, all occurrences — different behavior. **Keep doing the
+  server-side cleanup pass; do not rely on the provider's `stop` alone.**
+- **Stop-string cap of 4.** OpenAI-shaped APIs reject >4 `stop` entries; char caps
+  custom + name combos at 4. Preserve the cap or some configs 400.
+- **FINAL_MARKER / ERROR_MARKER protocol.** The NUL-delimited sentinels
+  (`\0\0CHAR_FINAL\0\0`, `\0\0CHAR_ERROR\0\0…`) separate the live stream from the
+  canonical cleaned text and carry classified errors in-band. Swapping markers or
+  failing to emit FINAL_MARKER desyncs the client (shows stale raw stream after
+  cleanup). Keep the exact protocol.
+- **`CONTINUE_NUDGE` wording is load-bearing.** Continue behaves like "pick up where
+  you left off" only with the current nudge; a different phrasing makes models reset or
+  rehash. Port verbatim.
+- **Drain-to-persist.** Do not tie the upstream read to the HTTP response lifetime
+  (the classic `streamText` mistake) — consume the full stream in `onFinish`.
+- **Mid-stream failure can't fail over.** Today failover only fires *before* the first
+  byte. Preserve that boundary; don't accidentally make it retry mid-stream (double
+  billing) or never (lost reply).
+- **Managed summaries run on the primary backend only**, no failover, and debit
+  idempotently. Preserve both (don't add failover to summaries; don't double-debit).
+
+### Vector memory (the highest silent-regression risk)
+
+- **Embedding-model coherence across the index.** Messages indexed with jina-v2 won't
+  match queries embedded with a different model — recall silently returns low-score /
+  irrelevant hits. On cutover you must **reindex the whole store with one model**, not
+  mix. The existing `vectorIndexedThrough` bookkeeping drives lazy re-embedding, so a
+  clean cutover (drop old vectors, rebuild lazily) is actually the *safe* path here —
+  which aligns with the data-loss-acceptable decision.
+- **Purge-on-mutation must survive.** Edit / truncate / clear / hide / swipe / delete
+  all `purgeChat` today. If the new store doesn't wire these, recall serves deleted or
+  pre-edit text — a privacy and coherence bug.
+- **Hidden-message exclusion.** Hidden messages are excluded from indexing *and* purged
+  when hidden. Preserve, or hidden content leaks back via recall.
+
+### Characters / cards / lorebooks
+
+- **Character `world` link.** A card's `world` field binds it to a lorebook by
+  name/id, merged at compose. The shared-read / content-addressed store **must carry
+  the attached lorebook with the card**, or chats silently lose world info.
+- **Persona→lorebook link.** Personas carry a `lorebook` field too; same risk.
+- **Embedded character-book.** Cards can embed their own lorebook; preserve on
+  import/migration (note: materializing embedded books is itself a known gap, but don't
+  *regress* whatever is honored today).
+- **Legacy greeting-swipe hydration.** Old chats hydrate alternate greetings as swipes
+  on first reply (`chat-sessions/[chatId]` → `setSwipes`). Removing this breaks greeting
+  cycling on pre-existing chats — they show only one greeting. Keep the hydration path.
+- **`talkativeness` round-trip.** Stored on the card, unused (no group chats), but must
+  survive card export/round-trip or re-exported cards lose a field ST/other tools expect.
+- **Fork = copy-on-write.** Editing a public character must fork to a private copy,
+  preserving public immutability — don't let an edit mutate the shared record.
+- **Untrusted-card prompt demotion.** Imported (untrusted) cards have their
+  `system_prompt` override demoted unless `preferCardPrompts`. Preserve this security
+  behavior in the new store, or untrusted cards seize the system prompt.
+
+### Secrets / connection / billing
+
+- **OpenRouter `usage.cost` fidelity.** OpenRouter returns its *true* billed cost
+  (bulk/cache/reasoning-token adjusted) in the SSE `usage` chunk; char uses it verbatim
+  and falls back to a price-table estimate otherwise. Keep `include_usage` wired or the
+  ledger silently drifts to estimates that don't match the bill.
+- **Reasoning/`<think>` tokens** count toward usage even when not displayed — provider
+  usage counts capture them; an estimate-only path undercounts cost.
+- **Reverse-proxy / custom-endpoint + password.** Self-hosters depend on
+  `reverse_proxy` + `proxy_password` (write-only) and custom headers/body. The AI SDK
+  mapping (`createOpenAICompatible({ baseURL, headers })`) must preserve all of it,
+  including the write-only password contract.
+- **Per-provider request shapes.** Claude `/v1/messages` (`max_tokens`,
+  `stop_sequences`), Azure (`baseUrl`/deployment/`api-version`), Workers AI
+  (`accountId`) differ from OpenAI. The SDK abstracts most, but verify each configured
+  source still builds a valid request.
+- **`maxTokens=64` / small-budget gotcha** (see `reply-cleanup` memory) — keep the
+  existing guardrails; a naive port can truncate replies.
+
+### Cutover / data
+
+- **Tokenizer coverage for every supported model.** Budget math needs exact counts;
+  unknown models fall back to char/4 heuristic and budgeting drifts (messages drop or
+  overflow). Ensure the supported-model list keeps a real tokenizer mapping.
+- **Publish-map + archive registries.** `published-map.json` and per-user archive lists
+  must carry across (or be rebuilt) so Discover and unpublish state survive — even under
+  data-loss-accepted, *which characters are public* is operator state, not user data.
+- **SSRF guard on import-by-URL.** Once char fetches remote cards itself (not ST),
+  user-supplied URLs need an SSRF guard. (Note the existing local-model threat model in
+  the `security-model` memory: don't over-block private IPs that legit local backends use.)
+
+---
+
 ## 5. Recommendation
 
 ### Phase 1 — Stop cloning public characters (copy-on-write). ~1–2 days, inside ST.
@@ -434,9 +655,54 @@ and vectors can then leave ST opportunistically, each when it actually annoys yo
 
 ## 5b. Data migration & cutover (the part a runbook needs)
 
-The roadmap above is a *strategy*. Each slice that holds state in ST needs a
-concrete extract→load→verify step before ST can be switched off. None of this is
-hard, but skipping it means data loss, so it is enumerated here.
+> **Rewritten 2026-06-23 for the data-loss-acceptable decision.** The owner has
+> ruled that *transient data loss at cutover is acceptable* — so the expensive,
+> error-prone, per-user lossless extraction below is now **Option B (optional)**.
+> The recommended path is **Option A: clean cutover.** Feature parity (§3b) is the
+> only hard gate; data preservation is not. Read Option A first.
+
+### Option A — Clean cutover (recommended, given data loss is acceptable)
+
+Stand up the new char-owned services empty; point the app at them; let data
+**re-materialize naturally**. No extract step, no bulk read-per-user, no verify-counts
+choreography. What "lost" actually means here, and how each piece comes back:
+
+| ST-held data | On cutover | How it comes back | User-visible cost |
+|---|---|---|---|
+| BYOK API keys (per user) | dropped | user re-enters on the connection page (UI already exists) | one-time re-entry |
+| Managed keys (`char-cred-*`) | **not lost** — source of truth is `char-models.yaml` | read straight from YAML | none |
+| Users' privately imported/created characters | dropped | user re-imports their card files | re-import (cards live on their disks / chub) |
+| **Public Discover characters** | re-published | **admin re-runs publish from source cards** — operator action, scripted | none if admin re-publishes before announcing |
+| Vector index (embeddings) | dropped | rebuilds lazily — `vectorIndexedThrough` re-embeds on the next chat turn | recall slightly thinner for one or two turns, then full |
+| Chats, settings, personas, lorebooks, author's notes, swipes | **not lost** — already char-side JSON | n/a | none |
+
+**Crucial:** chats, personas, lorebooks, settings, and all chat history are **already
+char-native files** (`data/users/<id>/…`) — they do **not** live in ST and are **not**
+affected by cutover. The only things that reset are keys, privately-imported character
+*files*, and the vector index. Everything that makes a chat *feel* like itself (history,
+persona, author's note, lorebooks, summaries-in-the-chat-file) survives intact.
+
+**Operator runbook for Option A:**
+1. Ship the new services (storage/secrets/vectors/inference) behind flags; default off.
+2. Pick a low-traffic window; post a heads-up ("you'll need to re-enter your API key and
+   re-import any private characters").
+3. Admin re-publishes the Discover catalog into the new character store from source cards
+   **before** flipping (so Discover is populated at flip time, not empty).
+4. Flip flags → new backend. Verify the §3b parity acceptance gate (tests + smoke).
+5. Decommission ST (§ Final cutover).
+
+**Why this is safe for chat quality:** nothing in the parity contract (§3b-A/B) depends
+on the dropped data. The dropped items are *credentials and a rebuildable cache*, not
+behavior. The one thing to NOT drop silently is the **publish-map / archive registries**
+(operator state, §4a) — re-publishing covers this, but confirm Discover looks right.
+
+### Option B — Lossless migration (optional; only if you decide a reset is too disruptive)
+
+The roadmap above is a *strategy*. If you later decide users should **not** re-enter keys
+or re-import characters, each slice that holds state in ST needs a concrete
+extract→load→verify step before ST can be switched off. None of this is hard, but it must
+run **while ST is still up**. Enumerated here for completeness — skip it entirely if you
+take Option A.
 
 ### Secrets (slice 3) — two stores, not one
 
@@ -517,6 +783,189 @@ bypassed:
 
 ---
 
+## 5c. Execution plan — ordered phases to fully eliminate ST
+
+> **Added 2026-06-23.** This is the actionable runbook: the **ordered phases** to
+> take ST from "load-bearing backend" to "deleted," given **data loss is acceptable**
+> (clean cutover per slice, §5b Option A) and **feature parity is mandatory** (gate
+> every phase on §3b, watch every item in §4a). Each phase is independently shippable,
+> leaves the app fully working, and removes a class of ST calls. ST is gone at the end
+> of Phase 6.
+
+### Sequencing principle
+
+Re-point one ST capability at a time, behind a flag, newest data re-materializing
+fresh (§5b-A). **Provisioning/account teardown must come last** — per-user ST accounts
+stay needed until *every* per-user thing (secrets, vectors, characters) has left ST.
+Order within that constraint is by **risk-derisking and dependency**, not by pain.
+
+### Phase overview
+
+| # | Phase | Eliminates these ST calls | New infra | Effort | Depends on |
+|---|---|---|---|---|---|
+| 0 | Foundations & safety net | none (prep) | flags, AI SDK, vector store choice | ~1–2 d | — |
+| 1 | Secrets | `/api/secrets/{read,write,delete}`, OAuth CSRF | char secret store | ~2–3 d | 0 |
+| 2 | Inference | `/api/backends/chat-completions/{generate,status}` | AI SDK providers | ~4–5 d | 1 |
+| 3 | Vector memory | `/api/vector/{insert,query,delete}` | embedder + pgvector/sqlite-vec | ~4–5 d | 0 (parallel to 2/4) |
+| 4 | Characters + import + moderation | `/api/characters/*`, `/api/content/import{,URL}`, `/api/openai/classify-moderation`, avatars | content-addressed store | ~4–6 d | 0 |
+| 5 | Provisioning teardown | `/api/users/*`, `/csrf-token`, login | none (deletion) | ~1–2 d | 1,2,3,4 |
+| 6 | Eliminate ST | — | none (remove container) | ~0.5 d | 5 |
+
+**Total ~16–23 days serial; phases 2, 3, 4 are mutually independent and parallelizable.**
+
+---
+
+### Phase 0 — Foundations & safety net
+
+**Goal:** make every later phase flag-gated, reversible, and provably at parity before
+touching a single ST call.
+
+- Add a per-capability flag (e.g. `CHAR_NATIVE_{SECRETS,INFERENCE,VECTORS,CHARACTERS}`),
+  default **off** → all traffic still hits ST. Each phase flips its flag.
+- Install the **Vercel AI SDK** + the provider packages you support (`@ai-sdk/openai`,
+  `@ai-sdk/anthropic`, `@openrouter/ai-sdk-provider`, `createOpenAICompatible`, …).
+- **Vector store — decided 2026-06-23: `pgvector` on the existing Postgres** (already run
+  for Better Auth). Path of least resistance, scales, queryable for "most-chatted" etc.
+  (`sqlite-vec` was the file-local alternative; not chosen.)
+- Capture a **parity baseline**: run the §3b acceptance gate (parity tests + deterministic
+  suites + manual smoke) against today's ST backend and record the outputs to diff against.
+- Establish the grep gate baseline: `grep -rlE "stForCurrentUser|stAdmin|st\.fetch|stForCredential" src`.
+
+**Done when:** flags exist (all off), AI SDK installed, vector store chosen, baseline green.
+
+---
+
+### Phase 1 — Secrets
+
+**Goal:** API keys no longer live in ST. Unblocks inference (Phase 2 needs the key
+char-side to call providers directly).
+
+- Stand up a char secret store: Postgres rows or per-user `secrets.json`, encrypted at
+  rest with char's own key.
+- Re-point `api/connection/{key,active}` and the OpenRouter OAuth callback to write/read
+  the new store (`CHAR_NATIVE_SECRETS`).
+- **Managed keys need no migration** — `char-models.yaml` is already the source of truth;
+  just read from it directly (stop copying into `char-cred-*`).
+- **Data loss accepted:** existing BYOK keys are dropped; users re-enter on the
+  connection page (UI already exists). Post a heads-up.
+
+**Eliminates:** `/api/secrets/*`, OAuth `/csrf-token`. **Parity (§3b-C):** key
+save/read/delete + OAuth still work. **Edge cases (§4a):** preserve the write-only
+`proxy_password` contract.
+
+---
+
+### Phase 2 — Inference (the hot path)
+
+**Goal:** the innermost `generate` call goes direct-to-provider via the AI SDK, for both
+BYOK and managed. **This is the highest-risk coupling — do it early, behind a flag, with
+the fake-inference seam, so AI-SDK integration risk surfaces while the change is small.**
+
+- Replace the ST `generate` hop with `streamText({ model, messages, … })`, instantiating
+  the provider per-request from the user's connection settings (BYOK) or from
+  `char-models.yaml` (managed).
+- **Preserve, do not rewrite** the orchestration that already lives in `chat/route.ts`:
+  multi-backend failover (408/429/401/403/5xx → next backend, before first byte; mid-stream
+  = terminal), wallet `reserveForTurn`/`settleTurn`, usage/cost metering (keep
+  `stream_options.include_usage`), summariser debit.
+- Re-wire **error classification** onto the SDK's `APICallError`/`onError` (keep ERROR_MARKER).
+- Preserve **drain-to-persist** via `onFinish`/`consumeStream` (not tied to HTTP lifetime).
+- Re-point model listing (`api/connection/models`), the connection **Test**, and
+  `char-health.ts` probes to direct provider calls (`CHAR_NATIVE_INFERENCE`).
+- Keep the `LOOB_FAKE_INFERENCE` seam working against the new path (metered debit runs
+  for real, zero spend) — it's your deterministic test for the whole phase.
+
+**Eliminates:** `/api/backends/chat-completions/{generate,status}`. **Parity (§3b-B):**
+identical streamed text for a fixed prompt; wallet debits match; failover still fires.
+**Edge cases (§4a):** stop-string cleanup + 4-cap, FINAL/ERROR markers, `CONTINUE_NUDGE`
+wording, OpenRouter `usage.cost` fidelity, reasoning-token counts, per-provider shapes.
+
+---
+
+### Phase 3 — Vector memory
+
+**Goal:** embeddings + storage leave ST. The **only phase with a genuinely new component**;
+the recall *logic* (RRF, dual-query) is already char-native and does not change.
+
+- Stand up the embedder (Xenova in-process **or** AI SDK `embedMany()`) + the chosen
+  vector store; one embedding model for the whole index.
+- Re-point `vector-memory.ts` `insertMessages/queryMemory/purgeChat` to the new store
+  (`CHAR_NATIVE_VECTORS`). RRF fusion / dual-query / `stableHash` carry over unchanged.
+- **Re-wire purge-on-mutation:** edit / truncate / clear / hide / swipe / delete must still
+  `purgeChat`, or recall serves deleted/pre-edit text.
+- **Data loss accepted:** abandon vectra's files; `vectorIndexedThrough` re-embeds lazily
+  on the next turn. (A clean rebuild is the *safe* path — avoids mixed-model recall.)
+
+**Eliminates:** `/api/vector/*`. **Parity (§3b-C):** recall returns relevant earlier
+moments. **Edge cases (§4a):** single embedding model across the index, hidden-message
+exclusion, reindex-on-model-change.
+
+*Independent of Phases 2 and 4 — parallelize if you have the hands.*
+
+---
+
+### Phase 4 — Characters + import + moderation (the motivator)
+
+**Goal:** characters/avatars leave ST for a char-owned content-addressed store — this is
+the slice that realizes the ~200 MB → ~200 KB storage win and is the original reason to act.
+
+- Build the store: avatars at `avatars/<sha256>.png` (dedup by content hash), one metadata
+  record per distinct character, **ownership as pointers**, **copy-on-write on edit/fork**.
+- Re-point `characters.ts` (create/edit/delete/list/avatar), `public-library.ts`
+  (publish/clone/unpublish — clone becomes a pointer, not a file copy), avatar proxy routes,
+  and the archive registries (`CHAR_NATIVE_CHARACTERS`).
+- Move **import** off ST: server-side PNG/JSON/charx/yaml parse (reuse `card-sanitizer.ts`)
+  + remote fetch for import-by-URL **with an SSRF guard**.
+- Move **card moderation** to a direct provider moderation call (same reject gate).
+- **Carry the `world`/lorebook link and embedded character-book with the card**; preserve
+  untrusted-card prompt demotion and legacy greeting-swipe hydration.
+- **Data loss accepted:** users re-import private cards; **admin re-publishes the Discover
+  catalog from source cards before flip** so Discover isn't empty. Preserve the publish-map
+  + archive registries (operator state, not user data).
+
+**Eliminates:** `/api/characters/*`, `/api/content/import{,URL}`, `/api/openai/classify-moderation`,
+avatar serving. **Parity (§3b-A/C):** create/import/edit/archive/delete/publish/clone all work;
+avatars serve; world info preserved. **Edge cases (§4a):** the whole "Characters / cards /
+lorebooks" block.
+
+---
+
+### Phase 5 — Provisioning & account-lifecycle teardown
+
+**Goal:** with no per-user ST data left, the account machinery is dead weight — delete it.
+
+- Remove `provisionStUserAfterSignup` (and its wiring in `auth.ts`), the disable mirror in
+  `account-cleanup.ts`, the `stAdmin` calls in `api/admin/users`, and `provisionCredential`/
+  `stForCredential` + the ST probe in `char-health.ts`.
+- The admin user list stops reading ST presence; source it from Postgres (`user.lastActiveAt`).
+
+**Eliminates:** `/api/users/*`, `/csrf-token`, login handshake. **Parity:** signup, account
+deletion, admin user list still work entirely from Better Auth + Postgres.
+
+---
+
+### Phase 6 — Eliminate ST
+
+**Goal:** the container is gone.
+
+1. **Grep gate must be zero:** `grep -rlE "stForCurrentUser|stAdmin|st\.fetch|stForCredential" src`.
+2. Delete `src/lib/st.ts`, `src/lib/auth/st-provision.ts`, the ST bits of `billing/managed.ts`,
+   and `billing/char-health.ts`'s ST probe.
+3. Remove the `st` service from `docker-compose.prod.yml` + `docker-compose.yml`, drop
+   `ST_BASE_URL` and all ST-related env from the Dockerfile/compose/`.env.*.example`.
+4. Drop the vendored `st/` tree and ST-specific docs references.
+5. Run the full §3b acceptance gate one last time. **ST is eliminated.**
+
+### Definition of done (full elimination)
+
+- Grep gate returns zero; `docker-compose` has no `st` service; no `ST_*` env anywhere.
+- §3b parity gate green: parity tests unchanged, all deterministic suites pass, manual
+  smoke covers a long RP chat (summary, recall, lorebook, swipe/continue/regen/edit/hide,
+  author's-note depth, persona, mid-chat model switch, disconnect-persist, forced error).
+- No regression against the Phase 0 baseline.
+
+---
+
 ## 6. How we reached this conclusion (reasoning chain)
 
 1. **Q: How heavy is the ST dependency?** → Traced the code: tight but clean,
@@ -541,6 +990,13 @@ bypassed:
    right fix builds char-owned storage and removes ST from the character path.
    This justifies removing ST **for characters first, driven by real pain** —
    while leaving inference/secrets/vectors to follow opportunistically.
+7. **Owner decision (2026-06-23):** two constraints fixed the plan's shape —
+   (a) **transient data loss at cutover is acceptable**, which collapses the migration
+   to a clean cutover (§5b Option A) and makes the lossless extraction optional; and
+   (b) **post-migration feature parity is mandatory** — the app must do everything it
+   does today from the user's seat. Because the intelligence layer is already
+   char-native, parity is a re-point-the-services job, not a rebuild (§3b), and the
+   real risk is the *silent* regressions catalogued in §4a, not the visible features.
 
 ---
 

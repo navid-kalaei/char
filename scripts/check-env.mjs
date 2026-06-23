@@ -154,6 +154,27 @@ if (set("CHAR_PROMPT_INSPECTOR"))
 if ((env.CHAR_IMPORT_MODERATION ?? "").toLowerCase() === "off")
   E(`CHAR_IMPORT_MODERATION=off disables import content moderation — must not be off in production`);
 
+// ── SillyTavern decoupling — capability flags (docs §5c, src/lib/decouple-flags.ts) ──
+// These are PROD-valid migration toggles (NOT dev-only): each flips one capability
+// from ST to its char-native replacement. Reported for visibility, not gated. When
+// all four are on, ST holds no per-user state and the container should be removable.
+{
+  const on = (k) => env[k] === "1" || env[k] === "true";
+  const caps = [
+    ["CHAR_NATIVE_SECRETS", "secrets"],
+    ["CHAR_NATIVE_INFERENCE", "inference"],
+    ["CHAR_NATIVE_VECTORS", "vectors"],
+    ["CHAR_NATIVE_CHARACTERS", "characters"],
+  ];
+  const live = caps.filter(([k]) => on(k)).map(([, name]) => name);
+  if (live.length === 0) OK(`ST decoupling: all capabilities still routed through ST (no CHAR_NATIVE_* set)`);
+  else if (live.length === caps.length) OK(`ST decoupling: fully cut over (all CHAR_NATIVE_* on) — ST should be removable`);
+  else OK(`ST decoupling: char-native for [${live.join(", ")}]; rest still via ST`);
+  // ST bridge vars only matter while at least one capability still routes through ST.
+  if (live.length < caps.length && !set("ST_USER_SECRET"))
+    W(`ST still in use for [${caps.filter(([k]) => !on(k)).map(([, n]) => n).join(", ")}] but ST_USER_SECRET is blank`);
+}
+
 // ── Report ───────────────────────────────────────────────────────────────────
 console.log(`\nChecked ${path}\n`);
 for (const m of oks) console.log(`  ✓ ${m}`);
