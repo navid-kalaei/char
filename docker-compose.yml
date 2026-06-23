@@ -10,10 +10,9 @@
 # This stack is just Postgres (with the pgvector extension for vector memory).
 services:
   postgres:
-    # pgvector image (Postgres 16 + the `vector` extension) for Phase 3 vector
-    # memory. Drop-in for postgres:16 — same major, the data volume carries over;
-    # the app runs `CREATE EXTENSION IF NOT EXISTS vector` on first use.
-    image: pgvector/pgvector:pg16
+    # pgvector image (Postgres 17 + the `vector` extension) for vector memory.
+    # The app runs `CREATE EXTENSION IF NOT EXISTS vector` on first use.
+    image: pgvector/pgvector:pg17
     container_name: char-postgres
     restart: unless-stopped
     environment:
