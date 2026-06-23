@@ -12,14 +12,9 @@
 // throwaway temp dir BEFORE importing the modules so user-paths resolves its
 // USERS_ROOT under the temp dir, then clean it up at the end.
 
-import { mkdtemp, mkdir, writeFile, rm } from "node:fs/promises";
-import { tmpdir } from "node:os";
-import path from "node:path";
 import { ensureDatabaseUrl } from "./test-support.ts";
 
-// Chats are still file-based, but chats.ts consults the DB-backed archive/trash
-// registries — load DATABASE_URL from .env.local now (before the test chdir's to
-// a temp USERS_ROOT and can no longer find it).
+// Chats + registries are Postgres-backed — load DATABASE_URL from .env.local.
 ensureDatabaseUrl();
 
 let pass = 0;
@@ -58,58 +53,52 @@ function chatFile(opts: {
 }
 
 async function main() {
-  const tmp = await mkdtemp(path.join(tmpdir(), "char-export-"));
-  process.chdir(tmp);
-
+  if (!process.env.DATABASE_URL) {
+    console.log("  \x1b[33m⊘ SKIP\x1b[0m DATABASE_URL not set / .env.local not found");
+    return;
+  }
   const userA = "userA000";
   const userB = "userB000";
-  const aChats = path.join(tmp, "data", "users", userA, "chats");
-  const bChats = path.join(tmp, "data", "users", userB, "chats");
-  await mkdir(aChats, { recursive: true });
-  await mkdir(bChats, { recursive: true });
 
-  // userA: one normal, one archived, one soft-deleted.
-  await writeFile(
-    path.join(aChats, "a-normal.json"),
-    chatFile({
-      id: "a-normal",
-      characterId: "charX",
-      title: "Normal chat",
-      at: now + 3000,
-      messages: [
-        { role: "character", content: "hello", at: now + 3000 },
-        { role: "user", content: "hi there", at: now + 3100 },
-      ],
-    })
-  );
-  await writeFile(
-    path.join(aChats, "a-archived.json"),
-    chatFile({ id: "a-archived", characterId: "charX", title: "Archived", at: now + 2000 })
-  );
-  await writeFile(
-    path.join(aChats, "a-deleted.json"),
-    chatFile({ id: "a-deleted", characterId: "charY", title: "Deleted", at: now + 1000 })
-  );
-  // Registries marking lifecycle state (now Postgres-backed).
   const { archiveChat } = await import("../src/lib/chat-archive.ts");
   const { markChatDeleted } = await import("../src/lib/chat-trash.ts");
   const { wipeUsers } = await import("./test-support.ts");
   const { pgPool } = await import("../src/lib/auth/db.ts");
+  const chatsMod = await import("../src/lib/chats.ts");
+  const { listAllChatsForExport } = chatsMod;
+  const { exportFilename, modelSegmentsByChat, generationsByMessage } = await import(
+    "../src/lib/chat-export.ts"
+  );
+
   await wipeUsers(pgPool, [userA, userB]); // clean any prior run
+  await listAllChatsForExport(userA); // triggers lazy `chat` table creation
+
+  // Seed chat rows directly (the `chat` table data column is the ChatSession JSON).
+  const seed = (userId: string, opts: Parameters<typeof chatFile>[0]) =>
+    pgPool.query(
+      `INSERT INTO chat (id, user_id, character_id, data, created_at, updated_at)
+       VALUES ($1, $2, $3, $4, $5, $5)`,
+      [opts.id, userId, opts.characterId, chatFile(opts), opts.at]
+    );
+
+  // userA: one normal, one archived, one soft-deleted.
+  await seed(userA, {
+    id: "a-normal",
+    characterId: "charX",
+    title: "Normal chat",
+    at: now + 3000,
+    messages: [
+      { role: "character", content: "hello", at: now + 3000 },
+      { role: "user", content: "hi there", at: now + 3100 },
+    ],
+  });
+  await seed(userA, { id: "a-archived", characterId: "charX", title: "Archived", at: now + 2000 });
+  await seed(userA, { id: "a-deleted", characterId: "charY", title: "Deleted", at: now + 1000 });
   await archiveChat(userA, "a-archived");
   await markChatDeleted(userA, "a-deleted");
 
   // userB: one chat that must NEVER show up in A's export.
-  await writeFile(
-    path.join(bChats, "b-secret.json"),
-    chatFile({ id: "b-secret", characterId: "charZ", title: "B's private chat", at: now + 5000 })
-  );
-
-  // Import AFTER chdir so user-paths' USERS_ROOT points into the temp dir.
-  const { listAllChatsForExport } = await import("../src/lib/chats.ts");
-  const { exportFilename, modelSegmentsByChat, generationsByMessage } = await import(
-    "../src/lib/chat-export.ts"
-  );
+  await seed(userB, { id: "b-secret", characterId: "charZ", title: "B's private chat", at: now + 5000 });
 
   console.log("\nChat export — isolation & lifecycle");
 
@@ -202,7 +191,6 @@ async function main() {
   check("m1 carries ttft + duration metrics", gens.get("m1")?.[0].ttftMs === 800 && gens.get("m1")?.[0].generationDurationMs === 4000);
   check("rows without a messageId are skipped", !gens.has("undefined") && [...gens.keys()].sort().join(",") === "m1,m2,m9");
 
-  await rm(tmp, { recursive: true, force: true });
   await wipeUsers(pgPool, [userA, userB]);
   await pgPool.end().catch(() => {});
 

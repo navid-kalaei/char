@@ -26,7 +26,7 @@ const ID_COL_TABLES = [
   "user_imported_characters",
   "publish_map",
 ];
-const USER_ID_COL_TABLES = ["user_secret", "character_pointer"];
+const USER_ID_COL_TABLES = ["user_secret", "character_pointer", "chat"];
 
 interface MinimalPool {
   query(sql: string, params?: unknown[]): Promise<unknown>;
