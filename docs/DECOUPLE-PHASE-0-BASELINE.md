@@ -246,6 +246,32 @@ kept in the else.
   PHI, world, characterNote, tags, summary) + NSFW tag + isolation.
 - Grep gate still 19 (ST path gated).
 
-**Remaining: 4c** (publish/clone-as-pointer/unpublish + the avatar routes +
-Discover wiring), **4d** (import file/URL + SSRF guard + native moderation). Then
-Phases 5–6 (provisioning teardown + delete ST).
+### Phase 4c — public library / Discover (shipped)
+
+Most of `public-library.ts` is written in terms of the character abstractions
+already made native in 4b (`listCharacters` / `getCharacter` / `fetchAvatarFromSt`
+/ `writeCharacterTags` / `archiveCharacter`), so it flows through automatically.
+The only native branches are the copy→pointer changes — **the storage-win realized:**
+
+- **`clonePublicCharacter`** native → `addPointer(userId, cardId, "public")`. A user
+  chatting a public character just points at the one shared record. **N users = N
+  pointers + 1 record + 1 avatar blob** (was N full PNG copies).
+- **`publishCharacter`** native → `addPointer(libraryId, cardId)` + map (no import
+  copy; same content → same id → republish idempotent; un-archives if needed).
+- **`unpublishCharacter`**, **`editCharacterTags`**, `fetchPublicAvatar`,
+  `buildPublicCharacters`, `listPublishedSourceIds` — unchanged; they ride the
+  now-native abstractions + the existing char-side archive registry.
+- Archived state unified on the existing `character-archive` registry (not the
+  pointer) so archive/restore + unpublish stay consistent; `recordToCharacter`
+  reads it like the ST path does.
+- Avatar routes (`/api/avatar`, `/api/public-avatar`) + `/start/[id]` clone entry
+  need no changes — they call the now-native abstractions.
+- **Test harness:** `next/cache` stub (`scripts/stubs/next-cache.mjs` +
+  resolve-hook redirect) so Next-coupled libs are unit-testable.
+- **Test:** `npm run test:public-library-native` — 13 checks: publish→clone→
+  unpublish as pointers, the **4-pointers→1-record→0-copies** dedup win, prior
+  cloners keep their characters after unpublish.
+- Grep gate still 19 (ST path gated).
+
+**Remaining: 4d** (import file/URL + SSRF guard + native moderation). Then Phases
+5–6 (provisioning teardown + delete ST).

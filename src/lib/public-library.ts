@@ -9,8 +9,10 @@ import {
   type Character,
 } from "./characters";
 import { importCardFile } from "./import";
-import { archiveCharacter, readArchivedIds } from "./character-archive";
+import { archiveCharacter, readArchivedIds, removeFromArchive } from "./character-archive";
 import { getPublishedId, readPublishMap, setPublished } from "./publish-map";
+import { nativeCharacters } from "./decouple-flags";
+import { addPointer } from "./character-store";
 
 /** Cache tag for the public library; revalidate with revalidateTag(PUBLIC_LIBRARY_TAG). */
 export const PUBLIC_LIBRARY_TAG = "public-library";
@@ -118,6 +120,14 @@ export async function clonePublicCharacter(
   const source = await getCharacter(publicId, id);
   if (!source || source.archived) return null;
 
+  if (nativeCharacters()) {
+    // THE storage win: the public card is one shared, content-addressed record.
+    // "Cloning" is just pointing the user at the same cardId — no PNG/metadata
+    // copy. 1,000 users on one character = 1,000 pointers + 1 record + 1 blob.
+    await addPointer(userId, id, "public", Date.now());
+    return id;
+  }
+
   const avatar = await fetchPublicAvatar(id);
   if (!avatar || !avatar.ok) return null;
   const buffer = await avatar.arrayBuffer();
@@ -163,6 +173,19 @@ export async function publishCharacter(
   const source = await getCharacter(adminUserId, characterId);
   if (!source) {
     return { ok: false, status: 404, error: "Character not found in your library." };
+  }
+
+  if (nativeCharacters()) {
+    // Publishing a shared content-addressed record = point the library account
+    // at the same cardId (no copy) + map it. Same content → same id, so republish
+    // is idempotent (addPointer no-ops if present). A card the admin edited forks
+    // to a new id, which becomes the new mapping here — no stale duplicate. If it
+    // was previously unpublished (archived), un-archive so it goes live again.
+    await addPointer(libraryId, characterId, "public", Date.now());
+    await removeFromArchive(libraryId, characterId).catch(() => {});
+    await setPublished(adminUserId, characterId, characterId);
+    revalidateTag(PUBLIC_LIBRARY_TAG);
+    return { ok: true, publicId: characterId };
   }
 
   // Republish-as-overwrite: drop the previous public copy (live or archived)

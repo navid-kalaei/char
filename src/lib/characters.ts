@@ -319,18 +319,20 @@ function buildCardJson(input: CharacterCardInput): Record<string, unknown> {
 
 /** Map a stored card record (+ the owner's pointer) to the Character shape,
  *  reusing `toCharacter` via a synthetic ST-style entry. The card id is the
- *  store's cardId (derived from the synthetic `avatar`); a pointer tagsOverride
- *  wins over the card's own tags. */
+ *  store's cardId; `archived` comes from the same char-side archive registry the
+ *  ST path uses (so archive/restore + unpublish stay uniform); a pointer
+ *  tagsOverride wins over the card's own tags. */
 function recordToCharacter(
   record: cstore.CardRecord,
-  owned: cstore.OwnedCharacter | null
+  owned: cstore.OwnedCharacter | null,
+  archived: boolean
 ): Character {
   const entry: StCharacterEntry = {
     ...(record.card as unknown as StCharacterEntry),
     avatar: `${record.cardId}.png`,
     date_added: record.createdAt,
   };
-  const ch = toCharacter(entry, owned?.archived ?? false);
+  const ch = toCharacter(entry, archived);
   if (owned?.tagsOverride) ch.tags = owned.tagsOverride;
   return ch;
 }
@@ -342,11 +344,14 @@ function recordToCharacter(
  */
 export async function listCharacters(userId: string): Promise<Character[]> {
   if (nativeCharacters()) {
-    const owned = await cstore.listOwned(userId);
+    const [owned, archivedIds] = await Promise.all([
+      cstore.listOwned(userId),
+      readArchivedIds(userId),
+    ]);
     const chars = await Promise.all(
       owned.map(async (o) => {
         const rec = await cstore.getCard(o.cardId);
-        return rec ? recordToCharacter(rec, o) : null;
+        return rec ? recordToCharacter(rec, o, archivedIds.has(o.cardId)) : null;
       })
     );
     return chars
@@ -369,10 +374,11 @@ export async function getCharacter(userId: string, id: string): Promise<Characte
     const rec = await cstore.getCard(id);
     if (!rec) return null;
     // Isolation: a user only resolves a card they own a pointer to (created,
-    // imported, or — once 4c lands — a public clone-as-pointer).
+    // imported, or a public clone-as-pointer).
     const owned = await cstore.getOwned(userId, id);
     if (!owned) return null;
-    return recordToCharacter(rec, owned);
+    const archived = (await readArchivedIds(userId)).has(id);
+    return recordToCharacter(rec, owned, archived);
   }
   const avatarFile = `${id}.png`;
   try {

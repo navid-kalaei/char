@@ -7,6 +7,11 @@ import { existsSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
 export async function resolve(specifier, context, next) {
+  // `next/cache` only resolves inside a Next build; redirect to a no-op stub so
+  // lib modules that import it (public-library, discover-*) are testable here.
+  if (specifier === "next/cache") {
+    return next(new URL("./stubs/next-cache.mjs", import.meta.url).href, context);
+  }
   const relative = specifier.startsWith("./") || specifier.startsWith("../");
   const hasExt = /\.[a-zA-Z0-9]+$/.test(specifier);
   if (relative && !hasExt && context.parentURL) {
