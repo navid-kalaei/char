@@ -1,5 +1,5 @@
 import { PERSONA_POSITION, PERSONA_ROLE, type PersonaPosition, type PersonaRole } from "./persona-types";
-import { readDoc, writeDoc } from "./db/doc-store";
+import { readDoc, mutateDoc } from "./db/doc-store";
 import { defaultCatalogModelId } from "./billing/char-catalog";
 
 // Postgres doc tables: per-user settings + the admin-settings singleton.
@@ -341,19 +341,26 @@ export async function readAdminSettings(): Promise<AdminSettings> {
 export async function writeAdminSettings(
   partial: Partial<AppSettings>
 ): Promise<AdminSettings> {
-  const next: AdminSettings = { ...(await readAdminSettings()), ...pickAdminKeys(partial) };
-  next.maxContextTokens = Math.max(
-    1024,
-    Math.floor(next.maxContextTokens || DEFAULT_SETTINGS.maxContextTokens)
-  );
-  // Commission is a percentage: clamp to a sane, non-negative range. NaN/blank
-  // falls back to 0 (effective price == provider exactly).
-  next.commissionPercent = Math.min(
-    1000,
-    Math.max(0, Number(next.commissionPercent) || 0)
-  );
-  await writeDoc(APP_SETTINGS_TABLE, APP_SETTINGS_KEY, next);
-  return next;
+  // Atomic read-merge-write so two admins (or two tabs) saving instance
+  // settings can't clobber each other's keys.
+  return mutateDoc<AdminSettings>(APP_SETTINGS_TABLE, APP_SETTINGS_KEY, (cur) => {
+    const next: AdminSettings = {
+      ...DEFAULT_ADMIN_SETTINGS,
+      ...pickAdminKeys(cur ?? {}),
+      ...pickAdminKeys(partial),
+    };
+    next.maxContextTokens = Math.max(
+      1024,
+      Math.floor(next.maxContextTokens || DEFAULT_SETTINGS.maxContextTokens)
+    );
+    // Commission is a percentage: clamp to a sane, non-negative range. NaN/blank
+    // falls back to 0 (effective price == provider exactly).
+    next.commissionPercent = Math.min(
+      1000,
+      Math.max(0, Number(next.commissionPercent) || 0)
+    );
+    return next;
+  });
 }
 
 /**
@@ -464,8 +471,7 @@ function withSeededProfiles(s: AppSettings): AppSettings {
   return { ...s, connectionProfiles: [seed], activeProfileId: seed.id };
 }
 
-export async function readSettings(userId: string): Promise<AppSettings> {
-  const parsed = await readDoc<Partial<AppSettings>>(USER_SETTINGS_TABLE, userId);
+function normalizeSettings(parsed: Partial<AppSettings> | null): AppSettings {
   if (!parsed) return withSeededProfiles({ ...DEFAULT_SETTINGS });
   return withSeededProfiles({
     ...DEFAULT_SETTINGS,
@@ -478,16 +484,24 @@ export async function readSettings(userId: string): Promise<AppSettings> {
   });
 }
 
+export async function readSettings(userId: string): Promise<AppSettings> {
+  return normalizeSettings(await readDoc<Partial<AppSettings>>(USER_SETTINGS_TABLE, userId));
+}
+
 export async function writeSettings(
   userId: string,
   partial: Partial<AppSettings>
 ): Promise<AppSettings> {
-  const current = await readSettings(userId);
-  const next: AppSettings = {
-    ...current,
-    ...partial,
-    connection: { ...current.connection, ...(partial.connection ?? {}) },
-  };
+  // Atomic read-merge-write: the advisory lock in mutateDoc serializes
+  // concurrent writers (a settings save racing a recents/favorites update from
+  // a model switch) so neither silently clobbers the other's partial.
+  return mutateDoc<AppSettings>(USER_SETTINGS_TABLE, userId, (cur) => {
+    const current = normalizeSettings(cur);
+    const next: AppSettings = {
+      ...current,
+      ...partial,
+      connection: { ...current.connection, ...(partial.connection ?? {}) },
+    };
   // Write-only secrets: a blank/omitted incoming value means "keep the stored
   // one". This lets the redacted client round-trip settings without wiping the
   // saved reverse-proxy password it was never allowed to see.
@@ -531,7 +545,7 @@ export async function writeSettings(
   next.worldInfoBudgetTokens = Math.max(0, Math.floor(next.worldInfoBudgetTokens ?? 0));
   next.summaryThreshold = Math.max(4, Math.floor(next.summaryThreshold || 0));
   next.summaryKeepRecent = Math.max(2, Math.min(next.summaryThreshold - 2, Math.floor(next.summaryKeepRecent || 0)));
-  next.authorsNoteDepth = Math.max(0, Math.floor(next.authorsNoteDepth || 0));
-  await writeDoc(USER_SETTINGS_TABLE, userId, next);
-  return next;
+    next.authorsNoteDepth = Math.max(0, Math.floor(next.authorsNoteDepth || 0));
+    return next;
+  });
 }

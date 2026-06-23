@@ -20,6 +20,8 @@ export function ensureDatabaseUrl(): void {
 // Tables keyed by the user id, by their key column.
 const ID_COL_TABLES = [
   "user_settings",
+  "user_personas",
+  "user_lorebooks",
   "user_archived_characters",
   "user_archived_chats",
   "user_deleted_chats",

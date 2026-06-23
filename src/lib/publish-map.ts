@@ -1,4 +1,4 @@
-import { readDoc, writeDoc } from "./db/doc-store";
+import { readDoc, mutateDoc } from "./db/doc-store";
 
 /**
  * Persistent mapping from an admin's source card to its published copy in the
@@ -39,10 +39,18 @@ export async function readPublishMap(): Promise<Record<string, string>> {
   return parsed?.published && typeof parsed.published === "object" ? parsed.published : {};
 }
 
-async function writePublishMap(published: Record<string, string>): Promise<void> {
+// Atomic read-modify-write of the global mapping, so two concurrent
+// publish/unpublish requests can't clobber each other's entries.
+function mutatePublishMap(
+  fn: (published: Record<string, string>) => Record<string, string>
+): Promise<void> {
   const libUserId = libraryUserId();
   if (!libUserId) throw new Error("Public library account is not configured");
-  await writeDoc(TABLE, libUserId, { published });
+  return mutateDoc<PublishMapStore>(TABLE, libUserId, (cur) => {
+    const published =
+      cur?.published && typeof cur.published === "object" ? cur.published : {};
+    return { published: fn(published) };
+  }).then(() => undefined);
 }
 
 /** The published copy's id for a source card, or null when never published. */
@@ -61,10 +69,7 @@ export async function setPublished(
 ): Promise<void> {
   if (!isSafeId(publicCharacterId)) throw new Error("Invalid character id");
   const key = mapKey(sourceUserId, sourceCharacterId);
-  const map = await readPublishMap();
-  if (map[key] !== publicCharacterId) {
-    await writePublishMap({ ...map, [key]: publicCharacterId });
-  }
+  await mutatePublishMap((map) => ({ ...map, [key]: publicCharacterId }));
 }
 
 export async function removePublished(
@@ -72,9 +77,8 @@ export async function removePublished(
   sourceCharacterId: string
 ): Promise<void> {
   const key = mapKey(sourceUserId, sourceCharacterId);
-  const map = await readPublishMap();
-  if (key in map) {
+  await mutatePublishMap((map) => {
     const { [key]: _removed, ...rest } = map;
-    await writePublishMap(rest);
-  }
+    return rest;
+  });
 }

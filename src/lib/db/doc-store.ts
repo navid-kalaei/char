@@ -10,6 +10,7 @@
 // else touches SQL directly. Identifiers are validated (not user input) to keep
 // the unavoidable dynamic table name injection-safe.
 
+import type { PoolClient } from "pg";
 import { pgPool } from "../auth/db";
 
 const SAFE_IDENT = /^[a-z_][a-z0-9_]*$/;
@@ -66,4 +67,61 @@ export async function writeDoc<T>(table: string, key: string, data: T): Promise<
 export async function deleteDoc(table: string, key: string): Promise<void> {
   await ensureDocTable(table);
   await pgPool.query(`DELETE FROM ${ident(table)} WHERE id = $1`, [key]);
+}
+
+/**
+ * Run `fn` inside a single transaction on a dedicated connection. Commits on
+ * success, rolls back on throw, always releases the client. Mirrors the
+ * BEGIN / COMMIT / ROLLBACK pattern in billing/wallet.ts.
+ */
+export async function withTransaction<T>(fn: (client: PoolClient) => Promise<T>): Promise<T> {
+  const client = await pgPool.connect();
+  try {
+    await client.query("BEGIN");
+    const result = await fn(client);
+    await client.query("COMMIT");
+    return result;
+  } catch (err) {
+    await client.query("ROLLBACK").catch(() => {});
+    throw err;
+  } finally {
+    client.release();
+  }
+}
+
+/**
+ * Atomic read-modify-write of one document, serialized across ALL instances.
+ *
+ * This replaces the in-process mutex the file-era stores used: a transaction-
+ * scoped advisory lock keyed on (table, key) serializes concurrent mutators of
+ * the same document, so two parallel requests can't each read the same snapshot
+ * and have the later write clobber the earlier one (the classic lost update).
+ * The advisory lock (not just `SELECT … FOR UPDATE`) is what also serializes the
+ * create-create race, since FOR UPDATE locks nothing when the row doesn't exist
+ * yet. The lock releases automatically at COMMIT/ROLLBACK.
+ *
+ * `mutator` receives the current document (or null if absent) and returns the
+ * next one; it may be async but must not start its own DB transaction.
+ */
+export async function mutateDoc<T>(
+  table: string,
+  key: string,
+  mutator: (current: T | null) => T | Promise<T>
+): Promise<T> {
+  const t = ident(table);
+  await ensureDocTable(t);
+  return withTransaction(async (client) => {
+    await client.query(`SELECT pg_advisory_xact_lock(hashtextextended($1, 0))`, [`${t}:${key}`]);
+    const { rows } = await client.query<{ data: T }>(
+      `SELECT data FROM ${t} WHERE id = $1`,
+      [key]
+    );
+    const next = await mutator(rows[0]?.data ?? null);
+    await client.query(
+      `INSERT INTO ${t} (id, data, updated_at) VALUES ($1, $2, $3)
+       ON CONFLICT (id) DO UPDATE SET data = EXCLUDED.data, updated_at = EXCLUDED.updated_at`,
+      [key, JSON.stringify(next), Date.now()]
+    );
+    return next;
+  });
 }

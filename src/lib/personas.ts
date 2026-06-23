@@ -10,7 +10,7 @@ import {
   type PersonaRole,
 } from "./persona-types";
 import { userDataPath } from "./user-paths";
-import { readDoc, writeDoc } from "./db/doc-store";
+import { readDoc, mutateDoc } from "./db/doc-store";
 
 export {
   PERSONA_POSITION,
@@ -43,8 +43,7 @@ async function ensureDirs(userId: string): Promise<void> {
   await fs.mkdir(avatarDir(userId), { recursive: true });
 }
 
-async function readStore(userId: string): Promise<PersonaStoreShape> {
-  const parsed = await readDoc<Partial<PersonaStoreShape>>(TABLE, userId);
+function normalizeStore(parsed: Partial<PersonaStoreShape> | null): PersonaStoreShape {
   return {
     activeId: parsed?.activeId ?? null,
     defaultId: parsed?.defaultId ?? null,
@@ -52,23 +51,25 @@ async function readStore(userId: string): Promise<PersonaStoreShape> {
   };
 }
 
-async function writeStore(userId: string, store: PersonaStoreShape): Promise<void> {
-  await writeDoc(TABLE, userId, store);
+async function readStore(userId: string): Promise<PersonaStoreShape> {
+  return normalizeStore(await readDoc<Partial<PersonaStoreShape>>(TABLE, userId));
 }
 
-// Per-user mutation lock. Every mutation is a read-modify-write of the whole
-// personas.json; without serialization, two concurrent requests (double-click
-// on Save, two open tabs) each read the same snapshot and the later write
-// silently drops the earlier one's persona. Chaining mutations on a per-user
-// promise makes the sequence atomic within this process (production runs a
-// single Next instance; the tmp+rename above already guards torn files).
-const storeLocks = new Map<string, Promise<unknown>>();
-
-function withStoreLock<T>(userId: string, fn: () => Promise<T>): Promise<T> {
-  const prev = storeLocks.get(userId) ?? Promise.resolve();
-  const next = prev.then(fn); // prev is stored pre-caught, so it never rejects
-  storeLocks.set(userId, next.catch(() => {}));
-  return next;
+// Every mutation is an atomic read-modify-write via mutateDoc: a transaction-
+// scoped advisory lock on (TABLE, userId) serializes concurrent writers across
+// ALL instances, so a double-clicked Save or two open tabs can't each read the
+// same snapshot and have the later write silently drop the earlier persona (the
+// classic lost update). This replaces the in-process mutex the JSON-file era
+// needed — which only worked while the app ran as a single process.
+function mutateStore(
+  userId: string,
+  fn: (store: PersonaStoreShape) => void | Promise<void>
+): Promise<PersonaStoreShape> {
+  return mutateDoc<PersonaStoreShape>(TABLE, userId, async (current) => {
+    const store = normalizeStore(current);
+    await fn(store);
+    return store;
+  });
 }
 
 function normaliseInput(input: PersonaInput): Required<PersonaInput> {
@@ -117,15 +118,13 @@ export async function createPersona(userId: string, input: PersonaInput): Promis
   if (!input.name?.trim()) {
     throw new PersonaError(400, "Persona name is required");
   }
-  return withStoreLock(userId, async () => {
-    const store = await readStore(userId);
-    const persona = makePersona(input);
+  const persona = makePersona(input);
+  await mutateStore(userId, (store) => {
     store.personas.push(persona);
     if (store.activeId === null) store.activeId = persona.id;
     if (store.defaultId === null) store.defaultId = persona.id;
-    await writeStore(userId, store);
-    return persona;
   });
+  return persona;
 }
 
 export async function updatePersona(
@@ -133,8 +132,8 @@ export async function updatePersona(
   id: string,
   input: PersonaInput
 ): Promise<Persona> {
-  return withStoreLock(userId, async () => {
-    const store = await readStore(userId);
+  let updated: Persona | null = null;
+  await mutateStore(userId, (store) => {
     const idx = store.personas.findIndex((p) => p.id === id);
     if (idx < 0) throw new PersonaError(404, "Persona not found");
     const existing = store.personas[idx];
@@ -149,27 +148,21 @@ export async function updatePersona(
       lockToCharacter: input.lockToCharacter ?? existing.lockToCharacter,
       lockToChat: input.lockToChat ?? existing.lockToChat,
     });
-    const updated: Persona = {
-      ...existing,
-      ...fields,
-      updatedAt: Date.now(),
-    };
-    if (!updated.name) throw new PersonaError(400, "Persona name is required");
-    store.personas[idx] = updated;
-    await writeStore(userId, store);
-    return updated;
+    const next: Persona = { ...existing, ...fields, updatedAt: Date.now() };
+    if (!next.name) throw new PersonaError(400, "Persona name is required");
+    store.personas[idx] = next;
+    updated = next;
   });
+  return updated!;
 }
 
 export async function deletePersona(userId: string, id: string): Promise<void> {
-  await withStoreLock(userId, async () => {
-    const store = await readStore(userId);
+  await mutateStore(userId, (store) => {
     const idx = store.personas.findIndex((p) => p.id === id);
     if (idx < 0) throw new PersonaError(404, "Persona not found");
     store.personas.splice(idx, 1);
     if (store.activeId === id) store.activeId = store.personas[0]?.id ?? null;
     if (store.defaultId === id) store.defaultId = store.personas[0]?.id ?? null;
-    await writeStore(userId, store);
   });
   try {
     await fs.unlink(path.join(avatarDir(userId), `${id}.png`));
@@ -179,24 +172,20 @@ export async function deletePersona(userId: string, id: string): Promise<void> {
 }
 
 export async function setActivePersona(userId: string, id: string | null): Promise<void> {
-  await withStoreLock(userId, async () => {
-    const store = await readStore(userId);
+  await mutateStore(userId, (store) => {
     if (id !== null && !store.personas.some((p) => p.id === id)) {
       throw new PersonaError(404, "Persona not found");
     }
     store.activeId = id;
-    await writeStore(userId, store);
   });
 }
 
 export async function setDefaultPersona(userId: string, id: string | null): Promise<void> {
-  await withStoreLock(userId, async () => {
-    const store = await readStore(userId);
+  await mutateStore(userId, (store) => {
     if (id !== null && !store.personas.some((p) => p.id === id)) {
       throw new PersonaError(404, "Persona not found");
     }
     store.defaultId = id;
-    await writeStore(userId, store);
   });
 }
 
@@ -211,8 +200,8 @@ export async function saveAvatar(
   id: string,
   data: Uint8Array
 ): Promise<Persona> {
-  return withStoreLock(userId, async () => {
-    const store = await readStore(userId);
+  let saved: Persona | null = null;
+  await mutateStore(userId, async (store) => {
     const idx = store.personas.findIndex((p) => p.id === id);
     if (idx < 0) throw new PersonaError(404, "Persona not found");
     await ensureDirs(userId);
@@ -228,9 +217,9 @@ export async function saveAvatar(
       avatarPath: `/api/personas/avatar/${id}?v=${now}`,
       updatedAt: now,
     };
-    await writeStore(userId, store);
-    return store.personas[idx];
+    saved = store.personas[idx];
   });
+  return saved!;
 }
 
 // Persona ids are UUIDs, so a strict allowlist both validates the id and makes
@@ -251,7 +240,9 @@ export async function readAvatar(userId: string, id: string): Promise<Buffer | n
 }
 
 export class PersonaError extends Error {
-  constructor(public status: number, message: string) {
+  status: number;
+  constructor(status: number, message: string) {
     super(message);
+    this.status = status;
   }
 }

@@ -109,8 +109,13 @@ Config (operator, read-only)
 - **Repository layer per entity** (`db/secrets.ts`, `db/chats.ts`, …) — the only
   place that touches SQL; routes/services call repositories, never `fs`/raw SQL.
 - **Parameterized queries only** (`$1,$2`) — never string-concatenate SQL.
+- **Atomic read-modify-write** — doc mutations go through `mutateDoc` (doc-store),
+  which holds a transaction-scoped advisory lock on (table, key) so concurrent
+  writers can't lose updates across instances. No in-process mutex. (Shipped in
+  the hardening Phase 1; see `STORAGE-HARDENING-PLAN.md`.)
 - **Validation at the boundary** — parse external/JSONB payloads with a schema
   (e.g. `zod`) before trusting them, so "parsing data" is explicit and safe.
+  *(Hardening Phase 3 — not yet implemented; `readDoc` still casts.)*
 - **Migrations** — the codebase currently uses lazy `CREATE TABLE IF NOT EXISTS`
   (analytics/vector/billing). Keep that for consistency *or* adopt a versioned
   migration tool (`node-pg-migrate` / kysely migrations — kysely is already a

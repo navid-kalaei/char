@@ -1,4 +1,4 @@
-import { readDoc, writeDoc } from "./db/doc-store";
+import { idSetStore } from "./db/id-set-store";
 
 /**
  * Per-user registry of characters that were *imported* from an external source
@@ -20,47 +20,25 @@ import { readDoc, writeDoc } from "./db/doc-store";
  * and thus treated as trusted; re-importing any card re-marks it.
  */
 
-const TABLE = "user_imported_characters";
-
-interface TrustStore {
-  importedIds: string[];
-}
+const store = idSetStore("user_imported_characters", "importedIds");
 
 function isSafeId(id: string): boolean {
   return Boolean(id) && !id.includes("/") && !id.includes("\\") && !id.includes("..");
 }
 
-async function readStore(userId: string): Promise<TrustStore> {
-  const parsed = await readDoc<Partial<TrustStore>>(TABLE, userId);
-  return { importedIds: Array.isArray(parsed?.importedIds) ? parsed!.importedIds : [] };
-}
-
-async function writeStore(userId: string, store: TrustStore): Promise<void> {
-  await writeDoc(TABLE, userId, store);
-}
-
 /** Record a character as imported (→ untrusted for prompt overrides). */
 export async function markImported(userId: string, id: string): Promise<void> {
   if (!isSafeId(id)) return;
-  const store = await readStore(userId);
-  if (!store.importedIds.includes(id)) {
-    store.importedIds.push(id);
-    await writeStore(userId, store);
-  }
+  await store.add(userId, id);
 }
 
 /** True when the character was imported and must not drive prompt overrides. */
 export async function isImported(userId: string, id: string): Promise<boolean> {
   if (!isSafeId(id)) return true; // unknown/odd id → safe default
-  const store = await readStore(userId);
-  return store.importedIds.includes(id);
+  return store.has(userId, id);
 }
 
 /** Drop an id from the registry — used after a hard delete. */
 export async function removeFromImported(userId: string, id: string): Promise<void> {
-  const store = await readStore(userId);
-  const next = store.importedIds.filter((x) => x !== id);
-  if (next.length !== store.importedIds.length) {
-    await writeStore(userId, { importedIds: next });
-  }
+  await store.remove(userId, id);
 }

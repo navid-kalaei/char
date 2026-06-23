@@ -21,10 +21,21 @@
 
 ---
 
-## Phase 1 — Cross-instance concurrency (the real bug)
+## Phase 1 — Cross-instance concurrency (the real bug) — ✅ DONE (2026-06-23)
 
 Replace the in-process mutex with DB-level serialization so concurrent writes are
 correct regardless of instance count.
+
+**Shipped:** `withTransaction` + `mutateDoc` (transaction-scoped
+`pg_advisory_xact_lock` keyed on table:key) added to `doc-store.ts`. Every
+read-modify-write store now routes through it: `personas.ts` (mutex + globalThis
+lock-map deleted), `lorebooks.ts`, `settings.ts` (`writeSettings` /
+`writeAdminSettings`), `publish-map.ts`, and the four id-set registries
+(archive/trash/trust) via a shared `db/id-set-store.ts` helper. New
+`npm run test:concurrency` fires 25 parallel creates + parallel disjoint-field
+writes and asserts zero lost updates. (Also: `PersonaError`/`LorebookError`
+de-sugared from parameter-property constructors so the strip-only test harness
+can import those modules.)
 
 **1a. Add `mutateDoc` + `withTransaction` to `src/lib/db/doc-store.ts`.**
 

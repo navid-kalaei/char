@@ -9,7 +9,7 @@ import {
   type LorebookInput,
 } from "./lorebook-types";
 import { estimateTokens } from "./tokens";
-import { readDoc, writeDoc } from "./db/doc-store";
+import { readDoc, mutateDoc } from "./db/doc-store";
 
 export {
   ENTRY_POSITION,
@@ -33,18 +33,30 @@ interface Store {
   lorebooks: Lorebook[];
 }
 
-async function readStore(userId: string): Promise<Store> {
-  const parsed = await readDoc<Partial<Store>>(TABLE, userId);
+function normalizeStore(parsed: Partial<Store> | null): Store {
   return { lorebooks: Array.isArray(parsed?.lorebooks) ? parsed!.lorebooks : [] };
 }
 
-async function writeStore(userId: string, store: Store): Promise<void> {
-  await writeDoc(TABLE, userId, store);
+async function readStore(userId: string): Promise<Store> {
+  return normalizeStore(await readDoc<Partial<Store>>(TABLE, userId));
+}
+
+// Atomic read-modify-write of the whole lorebook store: a transaction-scoped
+// advisory lock on (TABLE, userId) serializes concurrent writers across all
+// instances, so two edits in flight can't lose each other's changes.
+function mutateStore(userId: string, fn: (store: Store) => void): Promise<Store> {
+  return mutateDoc<Store>(TABLE, userId, (current) => {
+    const store = normalizeStore(current);
+    fn(store);
+    return store;
+  });
 }
 
 export class LorebookError extends Error {
-  constructor(public status: number, message: string) {
+  status: number;
+  constructor(status: number, message: string) {
     super(message);
+    this.status = status;
   }
 }
 
@@ -84,7 +96,6 @@ export async function getLorebook(userId: string, id: string): Promise<Lorebook 
 
 export async function createLorebook(userId: string, input: LorebookInput): Promise<Lorebook> {
   if (!input.name?.trim()) throw new LorebookError(400, "Lorebook name is required");
-  const store = await readStore(userId);
   const now = Date.now();
   const book: Lorebook = {
     id: randomUUID(),
@@ -96,8 +107,9 @@ export async function createLorebook(userId: string, input: LorebookInput): Prom
     createdAt: now,
     updatedAt: now,
   };
-  store.lorebooks.push(book);
-  await writeStore(userId, store);
+  await mutateStore(userId, (store) => {
+    store.lorebooks.push(book);
+  });
   return book;
 }
 
@@ -106,32 +118,34 @@ export async function updateLorebook(
   id: string,
   input: LorebookInput
 ): Promise<Lorebook> {
-  const store = await readStore(userId);
-  const idx = store.lorebooks.findIndex((b) => b.id === id);
-  if (idx < 0) throw new LorebookError(404, "Lorebook not found");
-  const existing = store.lorebooks[idx];
-  const next: Lorebook = {
-    ...existing,
-    name: input.name?.trim() ?? existing.name,
-    description: input.description?.trim() ?? existing.description,
-    globallyEnabled: input.globallyEnabled ?? existing.globallyEnabled,
-    characterIds: Array.isArray(input.characterIds)
-      ? [...input.characterIds]
-      : existing.characterIds,
-    updatedAt: Date.now(),
-  };
-  if (!next.name) throw new LorebookError(400, "Lorebook name is required");
-  store.lorebooks[idx] = next;
-  await writeStore(userId, store);
-  return next;
+  let next: Lorebook | null = null;
+  await mutateStore(userId, (store) => {
+    const idx = store.lorebooks.findIndex((b) => b.id === id);
+    if (idx < 0) throw new LorebookError(404, "Lorebook not found");
+    const existing = store.lorebooks[idx];
+    const updated: Lorebook = {
+      ...existing,
+      name: input.name?.trim() ?? existing.name,
+      description: input.description?.trim() ?? existing.description,
+      globallyEnabled: input.globallyEnabled ?? existing.globallyEnabled,
+      characterIds: Array.isArray(input.characterIds)
+        ? [...input.characterIds]
+        : existing.characterIds,
+      updatedAt: Date.now(),
+    };
+    if (!updated.name) throw new LorebookError(400, "Lorebook name is required");
+    store.lorebooks[idx] = updated;
+    next = updated;
+  });
+  return next!;
 }
 
 export async function deleteLorebook(userId: string, id: string): Promise<void> {
-  const store = await readStore(userId);
-  const idx = store.lorebooks.findIndex((b) => b.id === id);
-  if (idx < 0) throw new LorebookError(404, "Lorebook not found");
-  store.lorebooks.splice(idx, 1);
-  await writeStore(userId, store);
+  await mutateStore(userId, (store) => {
+    const idx = store.lorebooks.findIndex((b) => b.id === id);
+    if (idx < 0) throw new LorebookError(404, "Lorebook not found");
+    store.lorebooks.splice(idx, 1);
+  });
 }
 
 export async function addEntry(
@@ -139,13 +153,13 @@ export async function addEntry(
   bookId: string,
   input: LorebookEntryInput
 ): Promise<LorebookEntry> {
-  const store = await readStore(userId);
-  const book = store.lorebooks.find((b) => b.id === bookId);
-  if (!book) throw new LorebookError(404, "Lorebook not found");
   const entry = defaultEntry(input);
-  book.entries.push(entry);
-  book.updatedAt = Date.now();
-  await writeStore(userId, store);
+  await mutateStore(userId, (store) => {
+    const book = store.lorebooks.find((b) => b.id === bookId);
+    if (!book) throw new LorebookError(404, "Lorebook not found");
+    book.entries.push(entry);
+    book.updatedAt = Date.now();
+  });
   return entry;
 }
 
@@ -155,36 +169,38 @@ export async function updateEntry(
   entryId: string,
   input: LorebookEntryInput
 ): Promise<LorebookEntry> {
-  const store = await readStore(userId);
-  const book = store.lorebooks.find((b) => b.id === bookId);
-  if (!book) throw new LorebookError(404, "Lorebook not found");
-  const idx = book.entries.findIndex((e) => e.id === entryId);
-  if (idx < 0) throw new LorebookError(404, "Entry not found");
-  const existing = book.entries[idx];
-  const merged = defaultEntry({
-    title: input.title ?? existing.title,
-    keys: input.keys ?? existing.keys,
-    secondaryKeys: input.secondaryKeys ?? existing.secondaryKeys,
-    selectiveLogic: input.selectiveLogic ?? existing.selectiveLogic,
-    useProbability: input.useProbability ?? existing.useProbability,
-    probability: input.probability ?? existing.probability,
-    content: input.content ?? existing.content,
-    constant: input.constant ?? existing.constant,
-    priority: input.priority ?? existing.priority,
-    position: input.position ?? existing.position,
-    depth: input.depth ?? existing.depth,
-    scanDepth: input.scanDepth ?? existing.scanDepth,
-    enabled: input.enabled ?? existing.enabled,
-    caseInsensitive: input.caseInsensitive ?? existing.caseInsensitive,
-    matchWholeWord: input.matchWholeWord ?? existing.matchWholeWord,
+  let merged: LorebookEntry | null = null;
+  await mutateStore(userId, (store) => {
+    const book = store.lorebooks.find((b) => b.id === bookId);
+    if (!book) throw new LorebookError(404, "Lorebook not found");
+    const idx = book.entries.findIndex((e) => e.id === entryId);
+    if (idx < 0) throw new LorebookError(404, "Entry not found");
+    const existing = book.entries[idx];
+    const updated = defaultEntry({
+      title: input.title ?? existing.title,
+      keys: input.keys ?? existing.keys,
+      secondaryKeys: input.secondaryKeys ?? existing.secondaryKeys,
+      selectiveLogic: input.selectiveLogic ?? existing.selectiveLogic,
+      useProbability: input.useProbability ?? existing.useProbability,
+      probability: input.probability ?? existing.probability,
+      content: input.content ?? existing.content,
+      constant: input.constant ?? existing.constant,
+      priority: input.priority ?? existing.priority,
+      position: input.position ?? existing.position,
+      depth: input.depth ?? existing.depth,
+      scanDepth: input.scanDepth ?? existing.scanDepth,
+      enabled: input.enabled ?? existing.enabled,
+      caseInsensitive: input.caseInsensitive ?? existing.caseInsensitive,
+      matchWholeWord: input.matchWholeWord ?? existing.matchWholeWord,
+    });
+    updated.id = existing.id;
+    updated.createdAt = existing.createdAt;
+    updated.updatedAt = Date.now();
+    book.entries[idx] = updated;
+    book.updatedAt = Date.now();
+    merged = updated;
   });
-  merged.id = existing.id;
-  merged.createdAt = existing.createdAt;
-  merged.updatedAt = Date.now();
-  book.entries[idx] = merged;
-  book.updatedAt = Date.now();
-  await writeStore(userId, store);
-  return merged;
+  return merged!;
 }
 
 export async function deleteEntry(
@@ -192,14 +208,14 @@ export async function deleteEntry(
   bookId: string,
   entryId: string
 ): Promise<void> {
-  const store = await readStore(userId);
-  const book = store.lorebooks.find((b) => b.id === bookId);
-  if (!book) throw new LorebookError(404, "Lorebook not found");
-  const idx = book.entries.findIndex((e) => e.id === entryId);
-  if (idx < 0) throw new LorebookError(404, "Entry not found");
-  book.entries.splice(idx, 1);
-  book.updatedAt = Date.now();
-  await writeStore(userId, store);
+  await mutateStore(userId, (store) => {
+    const book = store.lorebooks.find((b) => b.id === bookId);
+    if (!book) throw new LorebookError(404, "Lorebook not found");
+    const idx = book.entries.findIndex((e) => e.id === entryId);
+    if (idx < 0) throw new LorebookError(404, "Entry not found");
+    book.entries.splice(idx, 1);
+    book.updatedAt = Date.now();
+  });
 }
 
 /**
