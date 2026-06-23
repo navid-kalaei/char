@@ -209,7 +209,7 @@ export default async function AdminPage({
     <main className="container mx-auto max-w-5xl py-10">
       <div className="mb-6">
         <Link href="/">
-          <Button variant="ghost" size="sm">← All characters</Button>
+          <Button variant="ghost" size="sm">← Discover</Button>
         </Link>
       </div>
       <header className="mb-8 space-y-1">

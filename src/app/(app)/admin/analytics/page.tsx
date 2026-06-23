@@ -368,7 +368,7 @@ export default async function AdminAnalyticsPage({
     <main className="container mx-auto max-w-5xl py-10">
       <div className="mb-6">
         <Link href="/">
-          <Button variant="ghost" size="sm">← All characters</Button>
+          <Button variant="ghost" size="sm">← Discover</Button>
         </Link>
       </div>
       <header className="mb-6 flex flex-wrap items-end justify-between gap-4">

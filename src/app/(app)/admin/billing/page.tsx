@@ -30,7 +30,7 @@ export default async function AdminBillingPage() {
       <div className="mb-6">
         <Link href="/">
           <Button variant="ghost" size="sm">
-            ← All characters
+            ← Discover
           </Button>
         </Link>
       </div>
