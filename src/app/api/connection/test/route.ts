@@ -1,12 +1,10 @@
 import { NextResponse } from "next/server";
 import { requireUserIdApi } from "@/lib/auth/current-user";
-import { stForCurrentUser } from "@/lib/auth/st-provision";
 import { getProvider } from "@/lib/providers";
 import { writeSecret, readSecretValue } from "@/lib/secrets";
-import { nativeInference } from "@/lib/decouple-flags";
 import { nativeListModels, nonStreamNativeGenerate } from "@/lib/inference";
 import { DEFAULT_CONNECTION, readSettings, type ConnectionSettings } from "@/lib/settings";
-import { buildGenerateBody, buildStatusBody, parseModels } from "@/lib/connection";
+import { buildGenerateBody } from "@/lib/connection";
 import {
   classifyUpstreamError,
   logUpstreamError,
@@ -43,10 +41,6 @@ export async function POST(req: Request) {
   if (!provider) {
     return NextResponse.json({ ok: false, error: "Unknown provider" }, { status: 400 });
   }
-  // Lazily resolve the ST client — only the ST (flag-off) branches need it, so
-  // native mode never opens an ST session just to test a key.
-  const getSt = () => stForCurrentUser(userId);
-
   // The browser never receives the stored proxy password (it's write-only), so
   // a blank value here means "use the saved one" — pull it from disk so testing
   // a saved proxy connection still works without re-entering the secret.
@@ -55,9 +49,8 @@ export async function POST(req: Request) {
     conn.proxyPassword = saved.connection.proxyPassword;
   }
 
-  // 1) Persist a freshly-entered key (via the secret seam) so status/probe can
-  //    read it. While inference still routes through ST the seam dual-writes to
-  //    ST, so the validation calls below resolve the key.
+  // 1) Persist a freshly-entered key (via the secret seam) so the validation
+  //    calls below can read it back.
   if (body.apiKey && body.apiKey.trim() && provider.secretKey) {
     try {
       await writeSecret(
@@ -75,52 +68,26 @@ export async function POST(req: Request) {
     }
   }
 
-  // Native validation key: the key was just saved through the secret seam, so
-  // read it back raw (covers both a freshly-entered key and a saved one).
-  const nativeKey =
-    nativeInference() && provider.secretKey ? await readSecretValue(userId, provider.secretKey) : null;
+  // Validation key: the key was just saved through the secret seam, so read it
+  // back raw (covers both a freshly-entered key and a saved one).
+  const nativeKey = provider.secretKey ? await readSecretValue(userId, provider.secretKey) : null;
 
-  // 2) For sources ST can enumerate, ask for the live model list — this both
+  // 2) For sources that enumerate, list the provider's own /models — this both
   //    validates the key and powers the model dropdown.
   if (provider.listsModels) {
     try {
-      if (nativeInference()) {
-        // Phase 2b: enumerate the provider's own /models directly.
-        const listed = await nativeListModels(conn, nativeKey);
-        if (!listed.ok && listed.models.length === 0) {
-          logUpstreamError("connection/status", listed.status, (listed.detail ?? "").slice(0, 500));
-          const friendly = classifyUpstreamError(listed.status || null, listed.detail ?? "");
-          return NextResponse.json({
-            ok: false,
-            error:
-              friendly.message ||
-              "Connection failed — check the API key and any endpoint/proxy URL.",
-          });
-        }
-        return NextResponse.json({ ok: true, models: listed.models, listed: true });
-      }
-      const res = await (await getSt()).fetch("/api/backends/chat-completions/status", {
-        method: "POST",
-        body: buildStatusBody(conn),
-      });
-      const data = (await res.json().catch(() => ({}))) as Record<string, unknown>;
-      const errored =
-        !res.ok || (data?.error === true && data?.bypass !== true);
-      const models = parseModels(data);
-      if (errored && models.length === 0) {
-        logUpstreamError("connection/status", res.status, JSON.stringify(data).slice(0, 500));
-        // The provider's own message is the actionable clue on this page —
-        // keep it, but redacted and truncated, never a raw passthrough.
-        const providerMsg =
-          typeof data?.message === "string" ? redactSecrets(data.message).slice(0, 240) : "";
+      const listed = await nativeListModels(conn, nativeKey);
+      if (!listed.ok && listed.models.length === 0) {
+        logUpstreamError("connection/status", listed.status, (listed.detail ?? "").slice(0, 500));
+        const friendly = classifyUpstreamError(listed.status || null, listed.detail ?? "");
         return NextResponse.json({
           ok: false,
           error:
-            providerMsg ||
+            friendly.message ||
             "Connection failed — check the API key and any endpoint/proxy URL.",
         });
       }
-      return NextResponse.json({ ok: true, models, listed: true });
+      return NextResponse.json({ ok: true, models: listed.models, listed: true });
     } catch (err) {
       logUpstreamError("connection/status", null, err);
       return NextResponse.json(
@@ -130,7 +97,7 @@ export async function POST(req: Request) {
     }
   }
 
-  // 3) Sources without a /status enumerator (Claude, Perplexity, AI21…) — do a
+  // 3) Sources without a /models enumerator (Claude, Perplexity, AI21…) — do a
   //    tiny generate to prove the credentials work.
   try {
     const probeBody = buildGenerateBody(conn, {
@@ -139,12 +106,7 @@ export async function POST(req: Request) {
       maxTokens: 1,
       temperature: 0,
     });
-    const res = nativeInference()
-      ? await nonStreamNativeGenerate(conn, probeBody, nativeKey)
-      : await (await getSt()).fetch("/api/backends/chat-completions/generate", {
-          method: "POST",
-          body: probeBody,
-        });
+    const res = await nonStreamNativeGenerate(conn, probeBody, nativeKey);
     if (!res.ok) {
       const raw = await res.text().catch(() => "");
       logUpstreamError("connection/probe", res.status, raw);

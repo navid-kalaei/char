@@ -2,8 +2,6 @@ import { NextResponse } from "next/server";
 import { headers } from "next/headers";
 import { auth } from "@/lib/auth/auth";
 import { requireAdminApi } from "@/lib/auth/current-user";
-import { stAdmin } from "@/lib/st";
-import { stHandle } from "@/lib/auth/st-provision";
 import { publicErrorMessage } from "@/lib/upstream-error";
 
 export const runtime = "nodejs";
@@ -77,14 +75,8 @@ export async function POST(req: Request) {
       await auth.api.banUser({ body: { userId, banReason, banExpiresIn }, headers: headers() });
       // Ban only blocks new logins; kill existing sessions so it takes effect now.
       await auth.api.revokeUserSessions({ body: { userId }, headers: headers() });
-      await stAdmin()
-        .postJson("/api/users/disable", { handle: stHandle(userId) })
-        .catch((err) => console.warn("[admin] ST disable mirror failed", err));
     } else if (action === "unban") {
       await auth.api.unbanUser({ body: { userId }, headers: headers() });
-      await stAdmin()
-        .postJson("/api/users/enable", { handle: stHandle(userId) })
-        .catch((err) => console.warn("[admin] ST enable mirror failed", err));
     } else {
       // revoke — force-logout without changing ban state.
       await auth.api.revokeUserSessions({ body: { userId }, headers: headers() });

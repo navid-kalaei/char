@@ -1,17 +1,14 @@
 import { revalidateTag, unstable_cache } from "next/cache";
 import {
-  deleteCharacterCard,
-  fetchAvatarFromSt,
+  fetchAvatar,
   getCharacter,
   listCharacters,
   normalizeTags,
   writeCharacterTags,
   type Character,
 } from "./characters";
-import { importCardFile } from "./import";
 import { archiveCharacter, readArchivedIds, removeFromArchive } from "./character-archive";
 import { getPublishedId, readPublishMap, setPublished } from "./publish-map";
-import { nativeCharacters } from "./decouple-flags";
 import { addPointer } from "./character-store";
 
 /** Cache tag for the public library; revalidate with revalidateTag(PUBLIC_LIBRARY_TAG). */
@@ -29,9 +26,8 @@ export const PUBLIC_LIBRARY_TAG = "public-library";
  *
  * The account is identified by PUBLIC_LIBRARY_USER_ID — a char user id resolved
  * from the server's env, NEVER from request input. It feeds the exact same
- * per-user ST access layer (stForCurrentUser → derived handle+password), so no
- * new isolation surface is introduced: it's just one more user id, pinned by
- * config instead of by session.
+ * per-user character store, so no new isolation surface is introduced: it's just
+ * one more user id, pinned by config instead of by session.
  *
  * To set up the public library:
  *   1. Sign up a normal char account to act as the shared library.
@@ -95,18 +91,16 @@ export async function fetchPublicAvatar(id: string): Promise<Response | null> {
   if (!publicId) return null;
   const archived = await readArchivedIds(publicId);
   if (archived.has(id)) return null;
-  return fetchAvatarFromSt(publicId, id);
+  return fetchAvatar(id);
 }
 
 /**
- * Copy a public character into a user's own library so they can chat with it.
+ * Give a user a public character so they can chat with it.
  *
- * Chatting resolves the card from the caller's own isolated ST account
- * (getCharacter(userId, …)), so a public card a user doesn't own can't be used
- * directly. We clone it by pulling the shared account's card PNG (which embeds
- * the full V2/V3 character data) and importing it into the user's account — the
- * same path a manual card import takes. Returns the new id in the user's
- * library, or null if the source card or copy fails.
+ * The public card is ONE shared, content-addressed record; "cloning" just points
+ * the user at the same cardId — no PNG/metadata copy. 1,000 users on one
+ * character = 1,000 pointers + 1 record + 1 avatar blob. Returns the cardId, or
+ * null if it isn't a live public character.
  */
 export async function clonePublicCharacter(
   userId: string,
@@ -114,35 +108,18 @@ export async function clonePublicCharacter(
 ): Promise<string | null> {
   const publicId = publicLibraryUserId();
   if (!publicId) return null;
-  // Confirm the id really is a public character before copying anything.
-  // Archived means unpublished: the card is hidden from Discover, and a deep
-  // /start/<id> link must not remain a side door for new acquisitions.
+  // Archived means unpublished: hidden from Discover, and a deep /start/<id>
+  // link must not remain a side door for new acquisitions.
   const source = await getCharacter(publicId, id);
   if (!source || source.archived) return null;
-
-  if (nativeCharacters()) {
-    // THE storage win: the public card is one shared, content-addressed record.
-    // "Cloning" is just pointing the user at the same cardId — no PNG/metadata
-    // copy. 1,000 users on one character = 1,000 pointers + 1 record + 1 blob.
-    await addPointer(userId, id, "public", Date.now());
-    return id;
-  }
-
-  const avatar = await fetchPublicAvatar(id);
-  if (!avatar || !avatar.ok) return null;
-  const buffer = await avatar.arrayBuffer();
-
-  const result = await importCardFile(userId, buffer, `${id}.png`, { fileType: "png" });
-  return result.ok ? result.characterId : null;
+  await addPointer(userId, id, "public", Date.now());
+  return id;
 }
 
 /**
- * Publishing — the exact reverse of clonePublicCharacter: an admin's card is
- * copied INTO the library account (card PNG → importCardFile), so curating
- * Discover no longer requires signing in as the shared account. The per-user
- * isolation model is untouched: there is no cross-account read and no
- * visibility flag — "published" is simply "a copy exists in the library
- * account", tracked by the publish-map registry (see publish-map.ts).
+ * Publishing points the library account at the admin's shared card record — no
+ * copy, just a pointer + the publish-map entry. Per-user isolation is untouched:
+ * "published" = "the library account points at this card".
  */
 
 export type PublishOutcome =
@@ -157,10 +134,11 @@ const LIBRARY_UNCONFIGURED: PublishOutcome = {
 };
 
 /**
- * Publish (or republish) a card from an admin's own library to Discover.
- * Idempotent: if the card was published before, the existing public copy is
- * deleted first and replaced, so Update never produces duplicates — even when
- * the old copy sits archived after an unpublish.
+ * Publish (or republish) a card from an admin's own library to Discover. Points
+ * the library account at the shared cardId (no copy) + maps it. Idempotent: same
+ * content → same id, so republish no-ops; a card the admin edited forks to a new
+ * id that becomes the new mapping. If previously unpublished (archived),
+ * re-publishing un-archives it.
  */
 export async function publishCharacter(
   adminUserId: string,
@@ -175,46 +153,11 @@ export async function publishCharacter(
     return { ok: false, status: 404, error: "Character not found in your library." };
   }
 
-  if (nativeCharacters()) {
-    // Publishing a shared content-addressed record = point the library account
-    // at the same cardId (no copy) + map it. Same content → same id, so republish
-    // is idempotent (addPointer no-ops if present). A card the admin edited forks
-    // to a new id, which becomes the new mapping here — no stale duplicate. If it
-    // was previously unpublished (archived), un-archive so it goes live again.
-    await addPointer(libraryId, characterId, "public", Date.now());
-    await removeFromArchive(libraryId, characterId).catch(() => {});
-    await setPublished(adminUserId, characterId, characterId);
-    revalidateTag(PUBLIC_LIBRARY_TAG);
-    return { ok: true, publicId: characterId };
-  }
-
-  // Republish-as-overwrite: drop the previous public copy (live or archived)
-  // before importing, so re-publishing updates instead of duplicating.
-  // Best-effort — the copy may have been removed from the library account
-  // manually, and a dangling mapping must not block publishing.
-  const existing = await getPublishedId(adminUserId, characterId);
-  if (existing) {
-    await deleteCharacterCard(libraryId, existing).catch((err) => {
-      console.warn("[publish] previous public copy could not be deleted", err);
-    });
-  }
-
-  const avatar = await fetchAvatarFromSt(adminUserId, characterId);
-  if (!avatar || !avatar.ok) {
-    return { ok: false, status: 502, error: "Could not read the character card. Try again." };
-  }
-  const buffer = await avatar.arrayBuffer();
-
-  const result = await importCardFile(libraryId, buffer, `${characterId}.png`, {
-    fileType: "png",
-  });
-  if (!result.ok) {
-    return { ok: false, status: result.status, error: result.error };
-  }
-
-  await setPublished(adminUserId, characterId, result.characterId);
+  await addPointer(libraryId, characterId, "public", Date.now());
+  await removeFromArchive(libraryId, characterId).catch(() => {});
+  await setPublished(adminUserId, characterId, characterId);
   revalidateTag(PUBLIC_LIBRARY_TAG);
-  return { ok: true, publicId: result.characterId };
+  return { ok: true, publicId: characterId };
 }
 
 /**

@@ -2,7 +2,6 @@ import { betterAuth } from "better-auth";
 import { admin, captcha } from "better-auth/plugins";
 import { nextCookies } from "better-auth/next-js";
 import { pgPool } from "./db";
-import { provisionStUserAfterSignup } from "./st-provision";
 import { retireDeletedUser } from "./account-cleanup";
 import { sendEmail } from "../email/send";
 import { resetPasswordEmail, verificationEmail } from "../email/templates";
@@ -214,14 +213,6 @@ export const auth = betterAuth({
           );
           const isFirst = (rows[0]?.count ?? "0") === "0";
           return { data: { ...user, role: isFirst ? "admin" : "user" } };
-        },
-        // Provision the user's isolated ST account. Best-effort + idempotent:
-        // a lazy fallback in st-provision re-runs this on first ST touch if the
-        // hook ever fails, so a transient ST hiccup can't strand a char user.
-        after: async (user) => {
-          await provisionStUserAfterSignup(user.id).catch((err) => {
-            console.error("[auth] ST provisioning failed for", user.id, err);
-          });
         },
       },
     },

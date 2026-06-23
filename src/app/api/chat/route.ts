@@ -1,7 +1,6 @@
 import { NextResponse } from "next/server";
 import { requireUserIdApi, getSession } from "@/lib/auth/current-user";
 import { checkChatRateLimit } from "@/lib/billing/chat-rate-limit";
-import { stForCurrentUser } from "@/lib/auth/st-provision";
 import { getCharacter, characterIsNsfw } from "@/lib/characters";
 import { viewerIsAdult } from "@/lib/auth/nsfw-gate";
 import { isImported } from "@/lib/character-trust";
@@ -36,7 +35,6 @@ import {
   MICRO_PER_USD,
 } from "@/lib/usage-pricing";
 import { summariseSlice } from "@/lib/summariser";
-import { stForCredential } from "@/lib/billing/managed";
 import {
   resolveCatalogModel,
   isCharCatalogEnabled,
@@ -65,7 +63,6 @@ import {
 } from "@/lib/vector-memory";
 import { buildGenerateBody, resolveBackendConnection } from "@/lib/connection";
 import { streamNativeGenerate } from "@/lib/inference";
-import { nativeInference } from "@/lib/decouple-flags";
 import { readSecretValue } from "@/lib/secrets";
 import { getProvider } from "@/lib/providers";
 import { buildStopStrings, cleanResponse } from "@/lib/response-cleaner";
@@ -481,10 +478,6 @@ export async function POST(req: Request) {
   // and the chat proceeds on summary + verbatim history alone.
   let retrievedMemories: MemoryItem[] = [];
   if (settings.vectorMemoryEnabled) {
-    const vecCfg = {
-      source: settings.vectorMemorySource,
-      model: settings.vectorMemoryModel || undefined,
-    };
     const total = history.length;
     // Keep the most-recent turns out of the store until they age past the
     // protect window — they're always in context verbatim, so embedding them
@@ -503,7 +496,7 @@ export async function POST(req: Request) {
           // Embed with the speaker so recall preserves who said what.
           text: `${m.role === "user" ? userLabel : character.name}: ${m.content}`,
         }));
-      const ok = await insertMessages(userId, chat.id, toIndex, vecCfg, settings.connection);
+      const ok = await insertMessages(userId, chat.id, toIndex);
       if (ok) await setVectorIndexed(userId, chat.id, indexTarget).catch(() => {});
     }
 
@@ -527,7 +520,7 @@ export async function POST(req: Request) {
       const perQuery = settings.vectorRetrieveTopK * 2;
       const lists = await Promise.all(
         queries.map((q) =>
-          queryMemory(userId, chat.id, q, perQuery, settings.vectorScoreThreshold, vecCfg, settings.connection)
+          queryMemory(userId, chat.id, q, perQuery, settings.vectorScoreThreshold)
         )
       );
       const recallCutoff = total - settings.vectorProtectRecent;
@@ -671,7 +664,7 @@ export async function POST(req: Request) {
           // Dev/test seam: fake ONLY the provider HTTP response, per attempt —
           // the first `failFirst` attempts come back non-ok so the REAL fallback
           // loop runs. The reserve/settle/ledger/pricing all run for real. Skips
-          // stForCredential so no managed ST account is needed.
+          // the managed credential key comes from char-models.yaml.
           resp = fakeChatStreamResponse(resolveFakeConfig(body.fakeInference), i);
         } else {
           const cred = getCredentialFrom(config!, backend.credential);
@@ -687,19 +680,10 @@ export async function POST(req: Request) {
             stream: true,
             stop,
           });
-          if (nativeInference()) {
-            // Phase 2: call the provider directly. The managed key lives in the
-            // catalog credential (char-models.yaml), not in an ST account. No
-            // abort signal: the route drains the stream to persist the full reply
-            // even after a client disconnect — tying it to req.signal would regress that.
-            resp = await streamNativeGenerate(attemptConn, payload, cred.apiKey);
-          } else {
-            const stc = await stForCredential(cred);
-            resp = await stc.fetch("/api/backends/chat-completions/generate", {
-              method: "POST",
-              body: payload,
-            });
-          }
+          // Call the provider directly. The managed key lives in the catalog
+          // credential (char-models.yaml). No abort signal: the route drains the
+          // stream to persist the full reply even after a client disconnect.
+          resp = await streamNativeGenerate(attemptConn, payload, cred.apiKey);
         }
       } catch (err) {
         // Transport failure (DNS/timeout/reset, or a credential that failed to
@@ -730,7 +714,7 @@ export async function POST(req: Request) {
       break;
     }
   } else {
-    // BYOK: the user's own key on their own ST account, single attempt.
+    // BYOK: the user's own key, single attempt (no failover).
     const genConnection = { ...settings.connection, maxTokens: effMaxTokens };
     const generatePayload = buildGenerateBody(genConnection, {
       messages: composed.messages,
@@ -738,22 +722,12 @@ export async function POST(req: Request) {
       stop,
     });
     try {
-      let resp: Response;
-      if (nativeInference()) {
-        // Phase 2: call the provider directly with the user's own key, read raw
-        // from the char secret store (Phase 1). Null for keyless/proxied sources.
-        const secretKey = getProvider(genConnection.source)?.secretKey ?? "";
-        const apiKey = secretKey ? await readSecretValue(userId, secretKey) : null;
-        // No abort signal — see the managed branch: drain-to-persist must outlive
-        // the client connection.
-        resp = await streamNativeGenerate(genConnection, generatePayload, apiKey);
-      } else {
-        const stc = await stForCurrentUser(userId);
-        resp = await stc.fetch("/api/backends/chat-completions/generate", {
-          method: "POST",
-          body: generatePayload,
-        });
-      }
+      // Call the provider directly with the user's own key, read raw from the
+      // char secret store. Null for keyless/proxied sources. No abort signal —
+      // drain-to-persist must outlive the client connection.
+      const secretKey = getProvider(genConnection.source)?.secretKey ?? "";
+      const apiKey = secretKey ? await readSecretValue(userId, secretKey) : null;
+      const resp = await streamNativeGenerate(genConnection, generatePayload, apiKey);
       if (!resp.ok || !resp.body) {
         const detail = await resp.text().catch(() => "");
         logUpstreamError("chat/generate", resp.status, detail);

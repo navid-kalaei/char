@@ -1,16 +1,13 @@
-import { stForCurrentUser } from "./auth/st-provision";
 import { logUpstreamError } from "./upstream-error";
 import {
   CardSanitizeError,
   sanitizeCardJson,
   sanitizeCardPng,
-  sanitizeImportFilename,
   type SanitizedCard,
 } from "./card-sanitizer";
 import { moderateCardText } from "./card-moderation";
 import { markImported } from "./character-trust";
 import { readEffectiveSettings } from "./settings";
-import { nativeCharacters } from "./decouple-flags";
 import { putAvatar, putCard, addPointer } from "./character-store";
 import { checkPublicUrl } from "./ssrf";
 
@@ -99,13 +96,12 @@ export async function importCardFile(
     };
   }
 
-  let bytes: Uint8Array =
+  const bytes: Uint8Array =
     buffer instanceof Uint8Array ? buffer : new Uint8Array(buffer);
-  let safeName = sanitizeImportFilename(filename, inferred);
   let sanitized: SanitizedCard | null = null;
 
-  // Untrusted PNG/JSON never reaches ST as uploaded: the image is decoded and
-  // re-encoded, and the card metadata is rebuilt against a strict allowlist.
+  // Untrusted PNG/JSON is decoded and re-encoded, and the card metadata is
+  // rebuilt against a strict allowlist, before it reaches the store.
   if (SANITIZED_FILE_TYPES.has(inferred)) {
     try {
       sanitized =
@@ -146,83 +142,26 @@ export async function importCardFile(
       }
     }
 
-    bytes = sanitized.bytes;
-    // The card's name becomes the upload filename — scrub path/filesystem
-    // metacharacters rather than trusting ST's own sanitizer with them.
-    const nameForFile = sanitized.name.replace(/[/\\:*?"<>|]/g, "-").trim();
-    safeName = sanitizeImportFilename(`${nameForFile}.${inferred}`, inferred);
   }
 
-  // Phase 4d: store the sanitized card char-native (avatar blob + record +
-  // pointer) instead of POSTing to ST. Zip/yaml formats have no char-native
-  // parser yet, so they're refused in native mode (admin-only path).
-  if (nativeCharacters()) {
-    if (!sanitized) {
-      return {
-        ok: false,
-        status: 415,
-        error: "Only PNG and JSON cards can be imported (zip/yaml formats aren't supported yet).",
-      };
-    }
-    const avatarHash = inferred === "png" ? await putAvatar(Buffer.from(sanitized.bytes)) : null;
-    const now = Date.now();
-    const cardId = await putCard(sanitized.card, avatarHash, now);
-    await addPointer(userId, cardId, "imported", now);
-    // Imported cards are untrusted for prompt overrides — record so the composer
-    // demotes their system_prompt/PHI (see character-trust.ts). Best-effort.
-    await markImported(userId, cardId).catch(() => {});
-    return { ok: true, fileName: `${cardId}.png`, characterId: cardId };
-  }
-
-  const form = new FormData();
-  const blob = new Blob([bytes as unknown as ArrayBuffer], {
-    type: inferred === "png" ? "image/png" : "application/octet-stream",
-  });
-  form.append("avatar", blob, safeName);
-  form.append("file_type", inferred);
-  // ST's importer respects this when present, otherwise it derives a name.
-  form.append("preserved_name", safeName.replace(/\.[^.]+$/, ""));
-
-  const st = await stForCurrentUser(userId);
-  const res = await st.fetch("/api/characters/import", {
-    method: "POST",
-    body: form,
-  });
-  const text = await res.text();
-  if (!res.ok) {
-    logUpstreamError("import/card", res.status, text);
+  // Store the sanitized card in the content-addressed store (avatar blob + record
+  // + pointer). Zip/yaml formats have no char-native parser yet, so they're
+  // refused (admin-only path).
+  if (!sanitized) {
     return {
       ok: false,
-      status: res.status,
-      error: "The card could not be imported — it may be malformed or an unsupported format.",
+      status: 415,
+      error: "Only PNG and JSON cards can be imported (zip/yaml formats aren't supported yet).",
     };
   }
-  try {
-    const parsed = JSON.parse(text) as { file_name?: string; error?: boolean };
-    if (parsed.error || !parsed.file_name) {
-      return {
-        ok: false,
-        status: 502,
-        error: "The importer rejected the card — it may be malformed.",
-      };
-    }
-    const characterId = parsed.file_name.replace(/\.png$/i, "");
-    // Imported cards are untrusted for prompt overrides — record so the composer
-    // demotes their system_prompt/PHI (see character-trust.ts). Best-effort.
-    await markImported(userId, characterId).catch(() => {});
-    return {
-      ok: true,
-      fileName: parsed.file_name,
-      characterId,
-    };
-  } catch {
-    logUpstreamError("import/card", res.status, text);
-    return {
-      ok: false,
-      status: 502,
-      error: "The importer returned an unexpected response. Try again.",
-    };
-  }
+  const avatarHash = inferred === "png" ? await putAvatar(Buffer.from(sanitized.bytes)) : null;
+  const now = Date.now();
+  const cardId = await putCard(sanitized.card, avatarHash, now);
+  await addPointer(userId, cardId, "imported", now);
+  // Imported cards are untrusted for prompt overrides — record so the composer
+  // demotes their system_prompt/PHI (see character-trust.ts). Best-effort.
+  await markImported(userId, cardId).catch(() => {});
+  return { ok: true, fileName: `${cardId}.png`, characterId: cardId };
 }
 
 export async function importCardFromUrl(
@@ -230,21 +169,16 @@ export async function importCardFromUrl(
   url: string,
   options: Pick<ImportOptions, "allowUnsafeFormats" | "moderate"> = {}
 ): Promise<ImportOutcome> {
+  // char fetches the remote card itself. Guard the user-supplied URL against
+  // SSRF (private/loopback/non-http).
+  const checked = checkPublicUrl(url);
+  if ("error" in checked) return { ok: false, status: 400, error: checked.error };
   let downloadRes: Response;
-  if (nativeCharacters()) {
-    // Phase 4d: char fetches the remote card itself (no ST). Guard the
-    // user-supplied URL against SSRF (private/loopback/non-http).
-    const checked = checkPublicUrl(url);
-    if ("error" in checked) return { ok: false, status: 400, error: checked.error };
-    try {
-      downloadRes = await fetch(checked.url, { redirect: "follow" });
-    } catch (err) {
-      logUpstreamError("import/url", null, err);
-      return { ok: false, status: 502, error: "Couldn't reach that URL." };
-    }
-  } else {
-    const st = await stForCurrentUser(userId);
-    downloadRes = await st.fetch("/api/content/importURL", { method: "POST", body: { url } });
+  try {
+    downloadRes = await fetch(checked.url, { redirect: "follow" });
+  } catch (err) {
+    logUpstreamError("import/url", null, err);
+    return { ok: false, status: 502, error: "Couldn't reach that URL." };
   }
   if (!downloadRes.ok) {
     logUpstreamError("import/url", downloadRes.status, await downloadRes.text().catch(() => ""));

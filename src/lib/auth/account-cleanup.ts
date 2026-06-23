@@ -1,6 +1,4 @@
 import fs from "fs/promises";
-import { stAdmin } from "../st";
-import { stHandle } from "./st-provision";
 import { userDataDir, userDataPath } from "../user-paths";
 
 /**
@@ -14,8 +12,6 @@ import { userDataDir, userDataPath } from "../user-paths";
  *  - data/users/<id> stays on disk, plus a deleted-account.json tombstone so
  *    an auditor can still map the opaque dir name to who owned it and when it
  *    was deleted (the auth rows that held that mapping are gone).
- *  - the mirrored SillyTavern account is disabled (not purged), keeping the
- *    characters/chats inspectable while closing any login path.
  *
  * Retained data can never re-attach to a future account: ids are never
  * reused, and nothing scans data/users — every lookup is by the verified
@@ -47,10 +43,4 @@ export async function retireDeletedUser(user: {
   } catch (err) {
     console.error("[account] failed to write deletion tombstone for", user.id, err);
   }
-
-  // Close the ST login path but keep its data dir. Same best-effort mirroring
-  // as admin disable — a user who never touched ST has no account to disable.
-  await stAdmin()
-    .postJson("/api/users/disable", { handle: stHandle(user.id) })
-    .catch((err) => console.warn("[account] ST disable mirror failed for", user.id, err));
 }

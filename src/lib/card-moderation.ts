@@ -1,7 +1,5 @@
-import { stForCurrentUser } from "./auth/st-provision";
 import { buildGenerateBody } from "./connection";
 import { nonStreamNativeGenerate } from "./inference";
-import { nativeInference } from "./decouple-flags";
 import { readSecretValue } from "./secrets";
 import { getProvider } from "./providers";
 import type { ConnectionSettings } from "./settings";
@@ -122,16 +120,10 @@ export async function moderateCardText(args: ModerateArgs): Promise<ModerationVe
   });
 
   try {
-    let res: Response;
-    if (nativeInference()) {
-      // Same native classifier path as the summariser; BYOK key read raw.
-      const secretKey = getProvider(args.connection.source)?.secretKey ?? "";
-      const apiKey = secretKey ? await readSecretValue(args.userId, secretKey) : null;
-      res = await nonStreamNativeGenerate(args.connection, body, apiKey);
-    } else {
-      const st = await stForCurrentUser(args.userId);
-      res = await st.fetch("/api/backends/chat-completions/generate", { method: "POST", body });
-    }
+    // Native classifier path (same as the summariser); BYOK key read raw.
+    const secretKey = getProvider(args.connection.source)?.secretKey ?? "";
+    const apiKey = secretKey ? await readSecretValue(args.userId, secretKey) : null;
+    const res = await nonStreamNativeGenerate(args.connection, body, apiKey);
     if (!res.ok) {
       logUpstreamError("import/moderation", res.status, await res.text().catch(() => ""));
       return ALLOW;

@@ -1,24 +1,14 @@
 import { requireUserId } from "@/lib/auth/current-user";
 import { readSettings, redactSettingsForClient, secretFlags } from "@/lib/settings";
-import { stForCurrentUser } from "@/lib/auth/st-provision";
+import { readMaskedSecrets } from "@/lib/secrets";
 import { ConnectionForm } from "./connection-form";
 
 export const dynamic = "force-dynamic";
 
-interface SecretState {
-  id: string;
-  value: string;
-  label: string;
-  active: boolean;
-}
-
-/** Best-effort read of which provider keys are saved in THIS user's ST store. */
-async function readKeyState(userId: string): Promise<Record<string, SecretState[] | null>> {
+/** Best-effort read of which provider keys are saved for THIS user (masked). */
+async function readKeyState(userId: string) {
   try {
-    const st = await stForCurrentUser(userId);
-    const res = await st.fetch("/api/secrets/read", { method: "POST", body: {} });
-    if (!res.ok) return {};
-    return (await res.json()) as Record<string, SecretState[] | null>;
+    return await readMaskedSecrets(userId);
   } catch {
     return {};
   }

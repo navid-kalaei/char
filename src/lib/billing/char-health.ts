@@ -1,9 +1,9 @@
 // Char managed-catalog health checks. Probes each branded model's backends the
-// SAME way a real turn routes — stForCredential (the managed ST account that
-// holds char's key) + a tiny `generate` (max_tokens: 1) — so a green check means
-// the exact path /api/chat uses is working: ST account ✓, provider key ✓, model
-// id accepted ✓. A model is "available" iff at least ONE of its backends answers
-// (mirrors the failover the chat route does).
+// SAME way a real turn routes — a direct provider call with the catalog
+// credential's key + a tiny `generate` (max_tokens: 1) — so a green check means
+// the exact path /api/chat uses is working: provider key ✓, model id accepted ✓.
+// A model is "available" iff at least ONE of its backends answers (mirrors the
+// failover the chat route does).
 //
 // Results persist to data/char-health.json so the admin dashboard, the 5-minute
 // poller, and the dev CLI all share one source of truth: the poller (or the
@@ -18,10 +18,8 @@ import {
   type CharModel,
   type CharBackend,
 } from "./char-catalog";
-import { stForCredential } from "./managed";
 import { buildGenerateBody, resolveBackendConnection } from "../connection";
 import { nonStreamNativeGenerate } from "../inference";
-import { nativeInference } from "../decouple-flags";
 import { DEFAULT_CONNECTION } from "../settings";
 import { classifyUpstreamError, logUpstreamError } from "../upstream-error";
 
@@ -94,14 +92,9 @@ async function probeBackend(
       maxTokens: 1,
       temperature: 0,
     });
-    // Phase 2b: probe the SAME path a real turn takes. Native → direct provider
-    // call with the catalog credential's key; else → the managed ST account.
-    const res = nativeInference()
-      ? await nonStreamNativeGenerate(conn, probeBody, cred.apiKey)
-      : await (await stForCredential(cred)).fetch("/api/backends/chat-completions/generate", {
-          method: "POST",
-          body: probeBody,
-        });
+    // Probe the SAME path a real turn takes: a direct provider call with the
+    // catalog credential's key.
+    const res = await nonStreamNativeGenerate(conn, probeBody, cred.apiKey);
     result.latencyMs = Date.now() - started;
     result.status = res.status;
     if (!res.ok) {

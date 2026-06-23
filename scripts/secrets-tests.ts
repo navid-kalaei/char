@@ -95,11 +95,8 @@ async function main() {
   check("delete-all removes the key", (await secrets.hasSecret(USER, KEY)) === false);
   check("masked empty after delete", Object.keys(await secrets.readMaskedSecrets(USER)).length === 0);
 
-  // --- native flag off → raw read suppressed --------------------------------
-  await secrets.writeSecret(USER, KEY, RAW, "x");
-  process.env.CHAR_NATIVE_SECRETS = "";
-  check("readSecretValue null when CHAR_NATIVE_SECRETS off", (await secrets.readSecretValue(USER, KEY)) === null);
-  process.env.CHAR_NATIVE_SECRETS = "1";
+  // --- readSecretValue returns null for an unknown key ----------------------
+  check("readSecretValue null for unknown key", (await secrets.readSecretValue(USER, "api_key_openai")) === null);
 
   cleanup();
   console.log(`\n=== ${pass} passed, ${fail} failed ===`);

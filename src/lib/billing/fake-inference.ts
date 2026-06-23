@@ -211,7 +211,7 @@ export function fakeChatStreamResponse(cfg: FakeInferenceConfig, attemptIndex = 
 /**
  * Build a synthetic non-stream Response matching the summariser's
  * GenerateResponse shape (`choices[0].message.content` + `usage`). Returned in
- * place of the summariser's upstream `st.fetch(...)` response.
+ * place of the summariser's upstream generate response.
  */
 export function fakeSummaryResponse(cfg: FakeInferenceConfig): Response {
   warn("summary", cfg);

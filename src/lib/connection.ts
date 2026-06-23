@@ -127,7 +127,7 @@ export function buildGenerateBody(
  * the proxy fields to the credential's (cleared otherwise so a user's saved
  * proxy can't leak across). Sampling falls back to the catalog model's defaults
  * then the user's. The credential's API key is NOT here — it's resolved by ST
- * from the per-credential managed account (lib/billing/managed.stForCredential).
+ * from the per-credential managed key in char-models.yaml.
  * `buildGenerateBody` is then reused unchanged for the attempt.
  */
 export function resolveBackendConnection(

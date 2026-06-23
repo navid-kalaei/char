@@ -2,18 +2,13 @@ import type { CharacterCardInput } from "./character-card";
 import { readArchivedIds, removeFromArchive } from "./character-archive";
 import { removeFromImported } from "./character-trust";
 import { deleteChatsForCharacter } from "./chats";
-import { stForCurrentUser } from "./auth/st-provision";
-import { nativeCharacters } from "./decouple-flags";
 import * as cstore from "./character-store";
 
 /**
- * Characters live in SillyTavern, isolated per user: every call goes through
- * the requesting user's own ST account (stForCurrentUser), so user A's library
- * is physically in a different ST data dir from user B's. We deliberately do
- * NOT cache the ST character responses across requests — a process-global cache
- * would serve one user's library to another. st.ts already sends
- * cache:"no-store", and a localhost round-trip per navigation is cheap; the
- * card set is small and changes only on create/delete.
+ * Characters live in the char-owned, content-addressed store (character-store.ts):
+ * immutable card records keyed by content hash + per-user ownership pointers, so
+ * user A's library is isolated from user B's. The card metadata maps to the
+ * `Character` shape below via `toCharacter`.
  */
 
 export interface CardSummary {
@@ -343,55 +338,30 @@ function recordToCharacter(
  * view shows only those, and the chats list keeps all so history resolves.
  */
 export async function listCharacters(userId: string): Promise<Character[]> {
-  if (nativeCharacters()) {
-    const [owned, archivedIds] = await Promise.all([
-      cstore.listOwned(userId),
-      readArchivedIds(userId),
-    ]);
-    const chars = await Promise.all(
-      owned.map(async (o) => {
-        const rec = await cstore.getCard(o.cardId);
-        return rec ? recordToCharacter(rec, o, archivedIds.has(o.cardId)) : null;
-      })
-    );
-    return chars
-      .filter((c): c is Character => c !== null)
-      .sort((a, b) => a.name.localeCompare(b.name));
-  }
-  const stc = await stForCurrentUser(userId);
-  const [entries, archivedIds] = await Promise.all([
-    stc.postJson<StCharacterEntry[]>("/api/characters/all", {}),
+  const [owned, archivedIds] = await Promise.all([
+    cstore.listOwned(userId),
     readArchivedIds(userId),
   ]);
-  return entries
-    .filter((c) => c?.avatar && c?.name)
-    .map((entry) => toCharacter(entry, archivedIds.has(idFromAvatar(entry.avatar))))
+  const chars = await Promise.all(
+    owned.map(async (o) => {
+      const rec = await cstore.getCard(o.cardId);
+      return rec ? recordToCharacter(rec, o, archivedIds.has(o.cardId)) : null;
+    })
+  );
+  return chars
+    .filter((c): c is Character => c !== null)
     .sort((a, b) => a.name.localeCompare(b.name));
 }
 
 export async function getCharacter(userId: string, id: string): Promise<Character | null> {
-  if (nativeCharacters()) {
-    const rec = await cstore.getCard(id);
-    if (!rec) return null;
-    // Isolation: a user only resolves a card they own a pointer to (created,
-    // imported, or a public clone-as-pointer).
-    const owned = await cstore.getOwned(userId, id);
-    if (!owned) return null;
-    const archived = (await readArchivedIds(userId)).has(id);
-    return recordToCharacter(rec, owned, archived);
-  }
-  const avatarFile = `${id}.png`;
-  try {
-    const stc = await stForCurrentUser(userId);
-    const [entry, archivedIds] = await Promise.all([
-      stc.postJson<StCharacterEntry>("/api/characters/get", { avatar_url: avatarFile }),
-      readArchivedIds(userId),
-    ]);
-    if (!entry?.name) return null;
-    return toCharacter(entry, archivedIds.has(id));
-  } catch {
-    return null;
-  }
+  const rec = await cstore.getCard(id);
+  if (!rec) return null;
+  // Isolation: a user only resolves a card they own a pointer to (created,
+  // imported, or a public clone-as-pointer).
+  const owned = await cstore.getOwned(userId, id);
+  if (!owned) return null;
+  const archived = (await readArchivedIds(userId)).has(id);
+  return recordToCharacter(rec, owned, archived);
 }
 
 /**
@@ -408,21 +378,9 @@ export async function deleteCharacterCard(
   if (id.includes("/") || id.includes("\\") || id.includes("..")) {
     throw new Error("Invalid character id");
   }
-  if (nativeCharacters()) {
-    // Drop the user's pointer; the shared record/avatar blob stay (other owners
-    // may still point at them — a later GC sweep can reclaim orphans).
-    await cstore.removePointer(userId, id);
-  } else {
-    const stc = await stForCurrentUser(userId);
-    const res = await stc.fetch("/api/characters/delete", {
-      method: "POST",
-      body: { avatar_url: `${id}.png`, delete_chats: deleteChats },
-    });
-    if (!res.ok) {
-      const text = await res.text().catch(() => "");
-      throw new Error(`ST delete failed (${res.status}): ${text.slice(0, 200)}`);
-    }
-  }
+  // Drop the user's pointer; the shared record/avatar blob stay (other owners
+  // may still point at them — a later GC sweep can reclaim orphans).
+  await cstore.removePointer(userId, id);
   // Best-effort local cleanup — a failure here shouldn't fail the delete.
   await Promise.all([
     removeFromArchive(userId, id).catch(() => {}),
@@ -474,10 +432,10 @@ export function normalizeTags(tags: string[]): string[] {
 }
 
 /**
- * Overwrite a single character's tags via ST's `/edit-attribute`, which sets
- * both `char.tags` and `char.data.tags` to the given array (st characters.js).
- * `tags` should already be normalized; `name` is the card's current name (ST
- * rejects an empty ch_name). Lightweight — no PNG re-upload. Throws on non-200.
+ * Overwrite a single character's tags. Card records are immutable +
+ * content-addressed, so tag curation rides the user's pointer (a `tagsOverride`)
+ * — keeping the id stable instead of forking on every edit. `name` is accepted
+ * for signature compatibility; `tags` should already be normalized.
  */
 export async function writeCharacterTags(
   userId: string,
@@ -485,114 +443,39 @@ export async function writeCharacterTags(
   name: string,
   tags: string[]
 ): Promise<void> {
+  void name;
   if (id.includes("/") || id.includes("\\") || id.includes("..")) {
     throw new Error("Invalid character id");
   }
-  if (nativeCharacters()) {
-    // Card records are immutable + content-addressed, so tag curation rides the
-    // user's pointer (keeps the id stable instead of forking on every edit).
-    await cstore.setTagsOverride(userId, id, tags);
-    return;
-  }
-  const stc = await stForCurrentUser(userId);
-  const res = await stc.fetch("/api/characters/edit-attribute", {
-    method: "POST",
-    body: { avatar_url: `${id}.png`, ch_name: name, field: "tags", value: tags },
-  });
-  if (!res.ok) {
-    const text = await res.text().catch(() => "");
-    throw new Error(`ST tag edit failed (${res.status}): ${text.slice(0, 200)}`);
-  }
+  await cstore.setTagsOverride(userId, id, tags);
 }
 
 /**
- * Create a brand-new character card on the SillyTavern server.
- *
- * Posts multipart form data to ST's `/api/characters/create`. The avatar file
- * (if any) must live under the `avatar` field — that's the single field ST's
- * global multer middleware listens on. Every other field is a plain text body
- * field consumed by `charaFormatData`. ST replies with the saved avatar
- * filename (e.g. "Seraphina.png") as plain text, which doubles as the id.
+ * Create a brand-new character card. Stores the avatar image blob
+ * (content-addressed) + the card JSON record, then points the user at it. No
+ * PNG-embedding — the record holds the card.
  */
 export async function createCharacterCard(
   userId: string,
   input: CharacterCardInput,
   avatar: File | null
 ): Promise<{ characterId: string; avatarFile: string }> {
-  if (nativeCharacters()) {
-    // Store the avatar image blob (content-addressed) + the card JSON record,
-    // then point the user at it. No PNG-embedding (the record holds the card).
-    let avatarHash: string | null = null;
-    if (avatar) {
-      avatarHash = await cstore.putAvatar(Buffer.from(await avatar.arrayBuffer()));
-    }
-    const now = Date.now();
-    const cardId = await cstore.putCard(buildCardJson(input), avatarHash, now);
-    await cstore.addPointer(userId, cardId, "created", now);
-    return { characterId: cardId, avatarFile: `${cardId}.png` };
-  }
-  const stc = await stForCurrentUser(userId);
-  const form = new FormData();
-
+  let avatarHash: string | null = null;
   if (avatar) {
-    form.append("avatar", avatar, avatar.name || "avatar.png");
+    avatarHash = await cstore.putAvatar(Buffer.from(await avatar.arrayBuffer()));
   }
-
-  form.append("ch_name", input.name);
-  form.append("description", input.description);
-  form.append("personality", input.personality);
-  form.append("scenario", input.scenario);
-  form.append("first_mes", input.firstMessage);
-  form.append("mes_example", input.messageExample);
-  form.append("creator_notes", input.creatorNotes);
-  form.append("system_prompt", input.systemPrompt);
-  form.append("post_history_instructions", input.postHistoryInstructions);
-  form.append("creator", input.creator);
-  form.append("character_version", input.characterVersion);
-  // ST splits a comma-separated string back into a tags array.
-  form.append("tags", input.tags.join(", "));
-  // Repeated fields arrive at multer as an array — exactly what ST expects.
-  for (const greeting of input.alternateGreetings) {
-    form.append("alternate_greetings", greeting);
-  }
-  form.append("talkativeness", String(input.talkativeness));
-  form.append("fav", input.fav ? "true" : "false");
-  form.append("world", input.world);
-  form.append("depth_prompt_prompt", input.depthPrompt.prompt);
-  form.append("depth_prompt_depth", String(input.depthPrompt.depth));
-  form.append("depth_prompt_role", input.depthPrompt.role);
-
-  const res = await stc.fetch("/api/characters/create", {
-    method: "POST",
-    body: form,
-  });
-  const text = (await res.text()).trim();
-  if (!res.ok) {
-    throw new Error(`ST create failed (${res.status}): ${text.slice(0, 200)}`);
-  }
-  // ST sends the avatar filename as a bare string; strip any stray quotes.
-  const avatarFile = text.replace(/^"|"$/g, "");
-  if (!avatarFile) {
-    throw new Error("ST returned an empty filename for the new character.");
-  }
-  return { characterId: idFromAvatar(avatarFile), avatarFile };
+  const now = Date.now();
+  const cardId = await cstore.putCard(buildCardJson(input), avatarHash, now);
+  await cstore.addPointer(userId, cardId, "created", now);
+  return { characterId: cardId, avatarFile: `${cardId}.png` };
 }
 
-export async function fetchAvatarFromSt(
-  userId: string,
-  id: string
-): Promise<Response | null> {
+/** Stream a character's avatar PNG from the content-addressed store, or null.
+ *  (Avatars are images, not per-user-private like chats, so this isn't user-scoped.) */
+export async function fetchAvatar(id: string): Promise<Response | null> {
   if (id.includes("/") || id.includes("\\") || id.includes("..")) return null;
-  if (nativeCharacters()) {
-    // Content-addressed: resolve the card → its avatar blob. (Avatars are images,
-    // not per-user-private like chats, so this isn't user-scoped.)
-    const rec = await cstore.getCard(id);
-    if (!rec?.avatarHash) return null;
-    const buf = await cstore.getAvatar(rec.avatarHash);
-    return buf ? new Response(new Uint8Array(buf), { headers: { "content-type": "image/png" } }) : null;
-  }
-  const stc = await stForCurrentUser(userId);
-  const res = await stc.getRaw(`/characters/${encodeURIComponent(`${id}.png`)}`);
-  if (!res.ok) return null;
-  return res;
+  const rec = await cstore.getCard(id);
+  if (!rec?.avatarHash) return null;
+  const buf = await cstore.getAvatar(rec.avatarHash);
+  return buf ? new Response(new Uint8Array(buf), { headers: { "content-type": "image/png" } }) : null;
 }
