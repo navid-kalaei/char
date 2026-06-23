@@ -6,8 +6,17 @@ import { AppFooter } from "@/components/app-footer";
 import { getDiscordOnlineCount } from "@/lib/discord-widget";
 
 export const metadata: Metadata = {
-  title: "Loob — Character Chat",
+  metadataBase: new URL(process.env.BETTER_AUTH_URL || "https://char.chat"),
+  title: "Char — Character Chat",
   description: "Pick a character and start chatting.",
+  applicationName: "Char",
+  appleWebApp: { title: "Char" },
+  openGraph: {
+    title: "Char — Character Chat",
+    description: "Pick a character and start chatting.",
+    siteName: "Char",
+    type: "website",
+  },
 };
 
 // Explicit mobile viewport: device-width + scale 1 so phones don't render the
