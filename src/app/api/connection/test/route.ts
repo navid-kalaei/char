@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { requireUserIdApi } from "@/lib/auth/current-user";
 import { stForCurrentUser } from "@/lib/auth/st-provision";
 import { getProvider } from "@/lib/providers";
+import { writeSecret } from "@/lib/secrets";
 import { DEFAULT_CONNECTION, readSettings, type ConnectionSettings } from "@/lib/settings";
 import { buildGenerateBody, buildStatusBody, parseModels } from "@/lib/connection";
 import {
@@ -50,28 +51,21 @@ export async function POST(req: Request) {
     conn.proxyPassword = saved.connection.proxyPassword;
   }
 
-  // 1) Persist a freshly-entered key so status/probe can read it.
+  // 1) Persist a freshly-entered key (via the secret seam) so status/probe can
+  //    read it. While inference still routes through ST the seam dual-writes to
+  //    ST, so the validation calls below resolve the key.
   if (body.apiKey && body.apiKey.trim() && provider.secretKey) {
     try {
-      const w = await st.fetch("/api/secrets/write", {
-        method: "POST",
-        body: {
-          key: provider.secretKey,
-          value: body.apiKey.trim(),
-          label: body.label?.trim() || `${provider.label} (Char)`,
-        },
-      });
-      if (!w.ok) {
-        logUpstreamError("connection/secrets-write", w.status, await w.text().catch(() => ""));
-        return NextResponse.json(
-          { ok: false, error: "Could not save the key. Try again in a moment." },
-          { status: 502 }
-        );
-      }
+      await writeSecret(
+        userId,
+        provider.secretKey,
+        body.apiKey.trim(),
+        body.label?.trim() || `${provider.label} (Char)`
+      );
     } catch (err) {
       logUpstreamError("connection/secrets-write", null, err);
       return NextResponse.json(
-        { ok: false, error: messageForCode("backend_unreachable") },
+        { ok: false, error: "Could not save the key. Try again in a moment." },
         { status: 502 }
       );
     }

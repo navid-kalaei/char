@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { requireUserIdApi } from "@/lib/auth/current-user";
-import { stForCurrentUser } from "@/lib/auth/st-provision";
+import { hasSecret } from "@/lib/secrets";
 import { getProvider } from "@/lib/providers";
 import {
   DEFAULT_CONNECTION,
@@ -144,7 +144,7 @@ async function resolveSourceModel(
 
   // No saved profile for this source — only allow an ad-hoc switch if the source
   // is actually usable: managed (char, no key) or the user has a key saved for it.
-  if (!provider.managed && !(await hasKey(userId, provider.secretKey))) {
+  if (!provider.managed && !(await hasSecret(userId, provider.secretKey))) {
     return {
       error: NextResponse.json(
         { error: "That provider isn't configured yet. Add a key under Manage connections." },
@@ -161,22 +161,4 @@ async function resolveSourceModel(
   };
   for (const f of ROUTING_FIELDS) connection[f] = DEFAULT_CONNECTION[f];
   return { update: { connection, activeProfileId: "" } };
-}
-
-/** Whether the user has at least one active key saved for `secretKey` in ST. */
-async function hasKey(userId: string, secretKey: string): Promise<boolean> {
-  if (!secretKey) return false;
-  try {
-    const st = await stForCurrentUser(userId);
-    const res = await st.fetch("/api/secrets/read", { method: "POST", body: {} });
-    if (!res.ok) return false;
-    const state = (await res.json().catch(() => ({}))) as Record<
-      string,
-      { active?: boolean }[] | null
-    >;
-    const entries = state[secretKey];
-    return Array.isArray(entries) && entries.length > 0;
-  } catch {
-    return false;
-  }
 }

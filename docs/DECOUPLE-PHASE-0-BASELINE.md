@@ -67,3 +67,33 @@ At each phase's parity gate (§3b):
 1. Re-run the four suites above + `tsc` — all must stay green.
 2. Re-run the grep gate — the count must only ever go **down**.
 3. Manual chat-quality smoke per §3b (long RP chat exercising every action).
+
+---
+
+## Phase 1 — Secrets (shipped)
+
+Branch `decouple/phase-0-foundations` (continued). Behind `CHAR_NATIVE_SECRETS`
+(default off → unchanged ST behavior).
+
+- **New seam** `src/lib/secrets.ts` — encrypted (AES-256-GCM, key from
+  `CHAR_SECRETS_KEY` ?? `BETTER_AUTH_SECRET`) per-user store at
+  `data/users/<id>/secrets.json`. Single entry per source (fixes ST's
+  append/resurrect model). Public API: `readMaskedSecrets`, `hasSecret`,
+  `readSecretValue` (raw, for Phase 2), `writeSecret`, `deleteSecret`.
+- **Routing rule:** char-write iff `CHAR_NATIVE_SECRETS`; ST-write iff
+  `!CHAR_NATIVE_INFERENCE`. So during the Phase-1 window (secrets on, inference
+  still ST) writes **dual-write** to ST too, keeping ST `/generate` able to
+  resolve the key. Phase 2 flips `CHAR_NATIVE_INFERENCE` and the ST passthrough
+  stops; Phase 2 reads raw keys via `readSecretValue`.
+- **Re-pointed call sites** (now go through the seam, no direct `st.fetch`):
+  `api/connection/{key,active,test}`, `api/connection/oauth/openrouter`.
+- **New test:** `npm run test:secrets` — 19 checks (encrypt-at-rest, raw
+  round-trip, masked shape parity, has/overwrite/delete, per-user isolation,
+  flag-off suppression).
+- **Grep gate: 21 → 19 files** (key/active/oauth dropped direct ST; the seam is
+  the lone new caller). `test:test` still on ST validation by design.
+- **Data note:** flipping `CHAR_NATIVE_SECRETS` on starts the char store empty;
+  users re-enter BYOK keys once (accepted, §5b-A).
+
+**Not yet done in Phase 1:** managed keys still copy into `char-cred-*` ST
+accounts via `billing/managed.ts` — that path is read-from-YAML in Phase 2.

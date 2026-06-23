@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
-import { stForCurrentUser } from "@/lib/auth/st-provision";
 import { requireUserIdApi } from "@/lib/auth/current-user";
+import { writeSecret } from "@/lib/secrets";
 import { logUpstreamError, messageForCode } from "@/lib/upstream-error";
 
 export const runtime = "nodejs";
@@ -61,23 +61,15 @@ export async function POST(req: Request) {
     );
   }
 
-  // Persist the minted key in SillyTavern's secrets store (the user's own).
+  // Persist the minted key via the secret seam (char store and/or ST per §5c flags).
   try {
-    const st = await stForCurrentUser(userId);
-    const w = await st.fetch("/api/secrets/write", {
-      method: "POST",
-      body: { key: "api_key_openrouter", value: key, label: "OpenRouter (OAuth)" },
-    });
-    if (!w.ok) {
-      logUpstreamError("oauth/secrets-write", w.status, await w.text().catch(() => ""));
-      return NextResponse.json(
-        { error: "Got a key but could not save it. Try authorizing again." },
-        { status: 502 }
-      );
-    }
+    await writeSecret(userId, "api_key_openrouter", key, "OpenRouter (OAuth)");
   } catch (err) {
     logUpstreamError("oauth/secrets-write", null, err);
-    return NextResponse.json({ error: messageForCode("backend_unreachable") }, { status: 502 });
+    return NextResponse.json(
+      { error: "Got a key but could not save it. Try authorizing again." },
+      { status: 502 }
+    );
   }
 
   return NextResponse.json({ ok: true });
