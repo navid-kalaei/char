@@ -135,12 +135,28 @@ are untouched.
 - **Live-validated** earlier: with managed off, a BYOK OpenRouter turn streamed a
   real reply through the char-stored key (the secret seam → AI SDK path).
 
-**Deferred to Phase 2b (still hit ST when the flag is on — they don't block
-chatting, but the connection-management UX/admin degrade until done):**
-- `api/connection/models` — native model listing (provider `/v1/models`).
-- `api/connection/test` — native key validation (list or 1-token probe). The key
-  *save* already goes through the Phase 1 seam; only the validate step is ST.
-- `billing/char-health.ts` — native health probes (admin dashboard).
-- Niche providers: `azure_openai` (needs `createAzure`); `makersuite`/`cohere`
-  mapped via OpenAI-compatible base URLs (unverified live); OpenRouter `cost`
-  passthrough via `providerMetadata` is best-effort (falls back to estimate).
+### Phase 2b — connection-management + admin native paths (shipped)
+
+All gated by `CHAR_NATIVE_INFERENCE`; ST path kept in the `else`.
+
+- `nativeListModels` added to the seam — GET the provider's OpenAI-compatible
+  `/models` (openrouter → `openrouter.ai/api/v1/models`); reverse-proxy/custom
+  override the base URL. Returns `{ok,status,models,detail}` so callers fall back
+  to suggested models / surface the provider message, as the ST path did.
+- `api/connection/models` — native enumeration when the flag is on.
+- `api/connection/test` — native validation: `nativeListModels` for enumerable
+  sources, a 1-token `nonStreamNativeGenerate` probe for the rest. ST session now
+  resolved lazily so native mode opens no ST connection.
+- `billing/char-health.ts` — probes down the native path (catalog cred key +
+  1-token direct generate) so a green check means the real native route works.
+
+**Still deferred (genuinely niche; don't block the connection UX):**
+- `azure_openai` — needs `@ai-sdk/azure` `createAzure` (not yet mapped).
+- `makersuite`/`cohere` — mapped via their OpenAI-compatible base URLs; unverified
+  against the live providers.
+- OpenRouter `cost` passthrough via `providerMetadata` is best-effort (falls back
+  to the price-table estimate when absent).
+
+**Phase 2 status: complete** except the three niche items above. Inference,
+summaries, model-listing, key-testing, and health all run char-native with the
+flag on. Grep gate still 19 (ST paths gated, deleted at final cutover).

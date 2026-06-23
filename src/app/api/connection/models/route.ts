@@ -4,6 +4,9 @@ import { stForCurrentUser } from "@/lib/auth/st-provision";
 import { getProvider } from "@/lib/providers";
 import { DEFAULT_CONNECTION, readSettings, type ConnectionSettings } from "@/lib/settings";
 import { buildStatusBody, parseModels } from "@/lib/connection";
+import { nativeListModels } from "@/lib/inference";
+import { nativeInference } from "@/lib/decouple-flags";
+import { readSecretValue } from "@/lib/secrets";
 import { getPublicCatalog } from "@/lib/billing/char-catalog";
 import { logUpstreamError } from "@/lib/upstream-error";
 
@@ -60,13 +63,21 @@ export async function GET(req: Request) {
   const conn = connectionForSource(settings, sourceId);
 
   try {
-    const st = await stForCurrentUser(userId);
-    const res = await st.fetch("/api/backends/chat-completions/status", {
-      method: "POST",
-      body: buildStatusBody(conn),
-    });
-    const data = (await res.json().catch(() => ({}))) as Record<string, unknown>;
-    const models = parseModels(data);
+    let models: { id: string; name?: string }[];
+    if (nativeInference()) {
+      // Phase 2b: enumerate the provider's own /models with the user's key.
+      const apiKey = provider.secretKey ? await readSecretValue(userId, provider.secretKey) : null;
+      const listed = await nativeListModels(conn, apiKey);
+      models = listed.models;
+    } else {
+      const st = await stForCurrentUser(userId);
+      const res = await st.fetch("/api/backends/chat-completions/status", {
+        method: "POST",
+        body: buildStatusBody(conn),
+      });
+      const data = (await res.json().catch(() => ({}))) as Record<string, unknown>;
+      models = parseModels(data);
+    }
     // Fall back to suggestions if the live listing came back empty (no key for
     // this source yet, provider hiccup) — never show an empty section.
     if (models.length === 0)

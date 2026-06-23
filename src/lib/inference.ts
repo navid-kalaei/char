@@ -3,6 +3,7 @@ import { createOpenAI } from "@ai-sdk/openai";
 import { createAnthropic } from "@ai-sdk/anthropic";
 import { createOpenRouter } from "@openrouter/ai-sdk-provider";
 import type { ConnectionSettings } from "./settings";
+import { parseModels, type ModelInfo } from "./connection";
 
 /**
  * Inference seam — Phase 2 of the SillyTavern decoupling
@@ -288,4 +289,41 @@ export async function nonStreamNativeGenerate(
   signal?: AbortSignal
 ): Promise<Response> {
   return partsToJsonResponse(generateParts(connection, payload, apiKey, signal));
+}
+
+/** Base URL for a source's OpenAI-compatible `/models` listing. */
+function modelsBaseUrl(connection: ConnectionSettings): string {
+  const source = connection.source;
+  const proxyUrl =
+    connection.reverseProxy?.trim() ||
+    (source === "custom" ? connection.customUrl?.trim() : "") ||
+    "";
+  const base = proxyUrl || (source === "openrouter" ? "https://openrouter.ai/api/v1" : OPENAI_COMPAT_BASE[source]) || "";
+  return base.replace(/\/+$/, "");
+}
+
+/**
+ * Native model listing — GET the provider's OpenAI-compatible `/models`. Replaces
+ * the ST `/status` enumerate. Used by the model-list endpoint and the
+ * connection-test route (for sources that enumerate). Returns ok=false (with a
+ * status/detail) on failure so callers can fall back to suggested models / show
+ * the provider message, exactly as the ST path did.
+ */
+export async function nativeListModels(
+  connection: ConnectionSettings,
+  apiKey: string | null
+): Promise<{ ok: boolean; status: number; models: ModelInfo[]; detail?: string }> {
+  const base = modelsBaseUrl(connection);
+  if (!base) return { ok: false, status: 0, models: [] };
+  try {
+    const res = await fetch(`${base}/models`, {
+      headers: apiKey ? { Authorization: `Bearer ${apiKey}` } : {},
+    });
+    if (!res.ok) {
+      return { ok: false, status: res.status, models: [], detail: await res.text().catch(() => "") };
+    }
+    return { ok: true, status: 200, models: parseModels(await res.json()) };
+  } catch (err) {
+    return { ok: false, status: 0, models: [], detail: errorMessage(err) };
+  }
 }

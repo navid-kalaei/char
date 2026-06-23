@@ -20,6 +20,8 @@ import {
 } from "./char-catalog";
 import { stForCredential } from "./managed";
 import { buildGenerateBody, resolveBackendConnection } from "../connection";
+import { nonStreamNativeGenerate } from "../inference";
+import { nativeInference } from "../decouple-flags";
 import { DEFAULT_CONNECTION } from "../settings";
 import { classifyUpstreamError, logUpstreamError } from "../upstream-error";
 
@@ -86,16 +88,20 @@ async function probeBackend(
   try {
     const cred = getCredentialFrom(cfg, backend.credential);
     const conn = resolveBackendConnection(DEFAULT_CONNECTION, cred, backend, 1, model.defaultSampling);
-    const stc = await stForCredential(cred);
-    const res = await stc.fetch("/api/backends/chat-completions/generate", {
-      method: "POST",
-      body: buildGenerateBody(conn, {
-        messages: [{ role: "user", content: "ping" }],
-        stream: false,
-        maxTokens: 1,
-        temperature: 0,
-      }),
+    const probeBody = buildGenerateBody(conn, {
+      messages: [{ role: "user", content: "ping" }],
+      stream: false,
+      maxTokens: 1,
+      temperature: 0,
     });
+    // Phase 2b: probe the SAME path a real turn takes. Native → direct provider
+    // call with the catalog credential's key; else → the managed ST account.
+    const res = nativeInference()
+      ? await nonStreamNativeGenerate(conn, probeBody, cred.apiKey)
+      : await (await stForCredential(cred)).fetch("/api/backends/chat-completions/generate", {
+          method: "POST",
+          body: probeBody,
+        });
     result.latencyMs = Date.now() - started;
     result.status = res.status;
     if (!res.ok) {
