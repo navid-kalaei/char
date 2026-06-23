@@ -1,14 +1,14 @@
-import { promises as fs } from "fs";
 import { randomBytes, randomUUID, scryptSync, createCipheriv, createDecipheriv } from "crypto";
-import { userDataDir, userDataPath } from "./user-paths";
+import { pgPool } from "./auth/db";
 
 /**
- * Provider API-key storage — char-owned, encrypted, per-user.
+ * Provider API-key storage — char-owned, encrypted, in Postgres.
  *
- * Keys live encrypted (AES-256-GCM) at `data/users/<id>/secrets.json`, one entry
- * per source. The encryption key derives from CHAR_SECRETS_KEY (or
- * BETTER_AUTH_SECRET). This is the single seam every secret operation funnels
- * through; `readSecretValue` returns the raw key for direct-to-provider inference.
+ * One row per (user, source) in `user_secret`; the value is encrypted at rest
+ * (AES-256-GCM) so a DB dump never exposes a raw key. The encryption key derives
+ * from CHAR_SECRETS_KEY (or BETTER_AUTH_SECRET). This module is the single seam
+ * every secret operation funnels through; `readSecretValue` returns the raw key
+ * for direct-to-provider inference.
  */
 
 export interface SecretState {
@@ -18,22 +18,7 @@ export interface SecretState {
   active: boolean;
 }
 
-interface StoredSecret {
-  id: string;
-  value: string; // encrypted at rest (enc:v1:…)
-  label: string;
-  updatedAt: number;
-}
-
-interface SecretFile {
-  version: 1;
-  secrets: Record<string, StoredSecret>;
-}
-
 // ── At-rest encryption (AES-256-GCM) ─────────────────────────────────────────
-// The key is derived from a char-owned secret that OUTLIVES ST: a dedicated
-// CHAR_SECRETS_KEY if set, else BETTER_AUTH_SECRET (always present wherever auth
-// works). Deterministic derivation → the same value decrypts across restarts.
 const ENC_PREFIX = "enc:v1:";
 
 function encryptionKey(): Buffer {
@@ -70,38 +55,50 @@ function maskKey(raw: string): string {
   return `••••••${tail}`;
 }
 
-// ── char-side store (per-user encrypted JSON) ────────────────────────────────
-function secretsPath(userId: string): string {
-  return userDataPath(userId, "secrets.json");
-}
+// ── Schema (lazy, idempotent — mirrors analytics-events / billing/db) ────────
+const CREATE_TABLE = `
+  CREATE TABLE IF NOT EXISTS user_secret (
+    user_id     TEXT   NOT NULL,
+    secret_key  TEXT   NOT NULL,
+    entry_id    TEXT   NOT NULL,
+    value_enc   TEXT   NOT NULL,
+    label       TEXT   NOT NULL DEFAULT '',
+    updated_at  BIGINT NOT NULL,
+    PRIMARY KEY (user_id, secret_key)
+  )`;
 
-async function readFile(userId: string): Promise<SecretFile> {
-  try {
-    const raw = await fs.readFile(secretsPath(userId), "utf-8");
-    const parsed = JSON.parse(raw) as Partial<SecretFile>;
-    return { version: 1, secrets: parsed.secrets ?? {} };
-  } catch (err) {
-    if ((err as NodeJS.ErrnoException).code === "ENOENT") return { version: 1, secrets: {} };
-    throw err;
+let ensurePromise: Promise<void> | null = null;
+function ensureTable(): Promise<void> {
+  if (!ensurePromise) {
+    ensurePromise = pgPool.query(CREATE_TABLE).then(() => undefined).catch((err) => {
+      ensurePromise = null; // allow a retry on a transient failure
+      throw err;
+    });
   }
+  return ensurePromise;
 }
 
-async function writeFile(userId: string, file: SecretFile): Promise<void> {
-  await fs.mkdir(userDataDir(userId), { recursive: true });
-  const target = secretsPath(userId);
-  const tmp = `${target}.tmp`;
-  await fs.writeFile(tmp, JSON.stringify(file, null, 2), "utf-8");
-  await fs.rename(tmp, target);
+interface SecretRow {
+  secret_key: string;
+  entry_id: string;
+  value_enc: string;
+  label: string;
 }
 
 // ── Public API (what the connection routes call) ─────────────────────────────
 
 /** Masked view of every saved secret, keyed by source's secret id. */
 export async function readMaskedSecrets(userId: string): Promise<Record<string, SecretState[]>> {
-  const { secrets } = await readFile(userId);
+  await ensureTable();
+  const { rows } = await pgPool.query<SecretRow>(
+    `SELECT secret_key, entry_id, value_enc, label FROM user_secret WHERE user_id = $1`,
+    [userId]
+  );
   const out: Record<string, SecretState[]> = {};
-  for (const [key, s] of Object.entries(secrets)) {
-    out[key] = [{ id: s.id, value: maskKey(decrypt(s.value)), label: s.label, active: true }];
+  for (const r of rows) {
+    out[r.secret_key] = [
+      { id: r.entry_id, value: maskKey(decrypt(r.value_enc)), label: r.label, active: true },
+    ];
   }
   return out;
 }
@@ -109,37 +106,57 @@ export async function readMaskedSecrets(userId: string): Promise<Record<string, 
 /** Whether the user has a key saved for `secretKey`. */
 export async function hasSecret(userId: string, secretKey: string): Promise<boolean> {
   if (!secretKey) return false;
-  const { secrets } = await readFile(userId);
-  return Boolean(secrets[secretKey]);
+  await ensureTable();
+  const { rowCount } = await pgPool.query(
+    `SELECT 1 FROM user_secret WHERE user_id = $1 AND secret_key = $2`,
+    [userId, secretKey]
+  );
+  return (rowCount ?? 0) > 0;
 }
 
 /** The RAW key for a source — for direct provider calls. Null when not stored. */
 export async function readSecretValue(userId: string, secretKey: string): Promise<string | null> {
   if (!secretKey) return null;
-  const { secrets } = await readFile(userId);
-  const s = secrets[secretKey];
-  return s ? decrypt(s.value) : null;
+  await ensureTable();
+  const { rows } = await pgPool.query<{ value_enc: string }>(
+    `SELECT value_enc FROM user_secret WHERE user_id = $1 AND secret_key = $2`,
+    [userId, secretKey]
+  );
+  return rows[0] ? decrypt(rows[0].value_enc) : null;
 }
 
-/** Save a key for a source. Returns the stored entry id. */
+/** Save a key for a source (one row per source — upsert). Returns the entry id. */
 export async function writeSecret(
   userId: string,
   secretKey: string,
   value: string,
   label: string
 ): Promise<{ id: string }> {
+  await ensureTable();
   const id = randomUUID();
-  const file = await readFile(userId);
-  file.secrets[secretKey] = { id, value: encrypt(value), label, updatedAt: Date.now() };
-  await writeFile(userId, file);
+  await pgPool.query(
+    `INSERT INTO user_secret (user_id, secret_key, entry_id, value_enc, label, updated_at)
+     VALUES ($1, $2, $3, $4, $5, $6)
+     ON CONFLICT (user_id, secret_key)
+     DO UPDATE SET entry_id = EXCLUDED.entry_id, value_enc = EXCLUDED.value_enc,
+                   label = EXCLUDED.label, updated_at = EXCLUDED.updated_at`,
+    [userId, secretKey, id, encrypt(value), label, Date.now()]
+  );
   return { id };
 }
 
-/** Remove a saved key. With no id, removes every stored entry for the source. */
+/** Remove a saved key. With an id, only deletes when it matches the stored entry. */
 export async function deleteSecret(userId: string, secretKey: string, id?: string): Promise<void> {
-  const file = await readFile(userId);
-  if (file.secrets[secretKey] && (!id || file.secrets[secretKey].id === id)) {
-    delete file.secrets[secretKey];
-    await writeFile(userId, file);
+  await ensureTable();
+  if (id) {
+    await pgPool.query(
+      `DELETE FROM user_secret WHERE user_id = $1 AND secret_key = $2 AND entry_id = $3`,
+      [userId, secretKey, id]
+    );
+  } else {
+    await pgPool.query(
+      `DELETE FROM user_secret WHERE user_id = $1 AND secret_key = $2`,
+      [userId, secretKey]
+    );
   }
 }
