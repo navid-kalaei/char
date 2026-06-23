@@ -41,3 +41,6 @@ skills-lock.json
 # shared .claude/settings.json or .claude/commands/ to be committed if you want.
 .claude/settings.local.json
 .claude/skills/
+
+# Vendored SillyTavern tree — removed during decoupling; never tracked.
+/st/

@@ -5,8 +5,6 @@
 # Topology:
 #   - char (Next.js)  -> published ONLY on 127.0.0.1:3000 for your host nginx to
 #                        reverse-proxy (https://char.chat). Never bind to 0.0.0.0.
-#   - st (SillyTavern)-> internal network ONLY. No published port; the public can
-#                        never reach it. Only the char service talks to it.
 #   - postgres        -> internal network ONLY. No published port.
 #
 # All persistent state is in named volumes (survives `down`; wiped by `down -v`).
@@ -32,28 +30,6 @@ services:
       interval: 5s
       timeout: 3s
       retries: 10
-
-  st:
-    build:
-      context: ./st
-    container_name: char-st
-    restart: unless-stopped
-    environment:
-      NODE_ENV: production
-    volumes:
-      # Seed ST with char's tuned config (port 9779, listen, enableUserAccounts).
-      - ./st/config.docker.yaml:/home/node/app/config/config.yaml
-      - char-st-data:/home/node/app/data
-      - char-st-plugins:/home/node/app/plugins
-      - char-st-extensions:/home/node/app/public/scripts/extensions/third-party
-    networks: [internal]
-    # NO ports: ST is private to the internal network by construction.
-    healthcheck:
-      test: ["CMD", "node", "src/healthcheck.js"]
-      interval: 30s
-      timeout: 10s
-      start_period: 30s
-      retries: 3
 
   char:
     build:
@@ -84,21 +60,17 @@ services:
     depends_on:
       postgres:
         condition: service_healthy
-      st:
-        condition: service_started
     environment:
       NODE_ENV: production
       # Internal service hostnames (compose DNS) — not reachable from outside.
       DATABASE_URL: postgres://char:${POSTGRES_PASSWORD:?}@postgres:5432/char
-      ST_BASE_URL: http://st:9779
       # Identity / cookies — must match the public https origin.
       BETTER_AUTH_SECRET: ${BETTER_AUTH_SECRET:?set BETTER_AUTH_SECRET in .env.production}
       BETTER_AUTH_URL: ${BETTER_AUTH_URL:-https://char.chat}
       BETTER_AUTH_TRUSTED_ORIGINS: ${BETTER_AUTH_TRUSTED_ORIGINS:-https://char.chat}
-      # SillyTavern bridge.
-      ST_ADMIN_HANDLE: ${ST_ADMIN_HANDLE:?set ST_ADMIN_HANDLE}
-      ST_ADMIN_PASSWORD: ${ST_ADMIN_PASSWORD:?set ST_ADMIN_PASSWORD}
-      ST_USER_SECRET: ${ST_USER_SECRET:?set ST_USER_SECRET}
+      # Encrypts BYOK keys at rest in the char secret store (falls back to
+      # BETTER_AUTH_SECRET). Generate: openssl rand -hex 32 . Keep stable.
+      CHAR_SECRETS_KEY: ${CHAR_SECRETS_KEY:-}
       # Email (Resend) + verification.
       RESEND_API_KEY: ${RESEND_API_KEY:-}
       EMAIL_FROM: ${EMAIL_FROM:-}
@@ -147,6 +119,3 @@ networks:
 volumes:
   char-pgdata:
   char-data:
-  char-st-data:
-  char-st-plugins:
-  char-st-extensions:
