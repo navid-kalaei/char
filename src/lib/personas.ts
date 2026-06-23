@@ -9,7 +9,8 @@ import {
   type PersonaPosition,
   type PersonaRole,
 } from "./persona-types";
-import { userDataDir, userDataPath } from "./user-paths";
+import { userDataPath } from "./user-paths";
+import { readDoc, writeDoc } from "./db/doc-store";
 
 export {
   PERSONA_POSITION,
@@ -30,7 +31,9 @@ interface PersonaStoreShape {
   personas: Persona[];
 }
 
-const storePath = (userId: string) => userDataPath(userId, "personas.json");
+// Structured persona data → Postgres doc (user_personas). Avatar IMAGES stay
+// content-addressed blob files under the user's persona-avatars/ dir.
+const TABLE = "user_personas";
 const avatarDir = (userId: string) => userDataPath(userId, "persona-avatars");
 
 const VALID_POSITIONS = new Set<number>([0, 1, 2, 3, 4, 9]);
@@ -41,36 +44,16 @@ async function ensureDirs(userId: string): Promise<void> {
 }
 
 async function readStore(userId: string): Promise<PersonaStoreShape> {
-  try {
-    const raw = await fs.readFile(storePath(userId), "utf-8");
-    const parsed = JSON.parse(raw) as Partial<PersonaStoreShape>;
-    return {
-      activeId: parsed.activeId ?? null,
-      defaultId: parsed.defaultId ?? null,
-      personas: Array.isArray(parsed.personas) ? parsed.personas : [],
-    };
-  } catch (err) {
-    if ((err as NodeJS.ErrnoException).code === "ENOENT") {
-      // A FRESH object with its OWN empty array every call. Returning
-      // `{ ...DEFAULT_STORE }` would share DEFAULT_STORE.personas by reference;
-      // createPersona's `store.personas.push(...)` would then mutate that shared
-      // module-global array, leaking one user's personas to every other user
-      // whose store doesn't exist on disk yet. (Single-user code got away with
-      // it; multi-tenant must not.)
-      return { activeId: null, defaultId: null, personas: [] };
-    }
-    throw err;
-  }
+  const parsed = await readDoc<Partial<PersonaStoreShape>>(TABLE, userId);
+  return {
+    activeId: parsed?.activeId ?? null,
+    defaultId: parsed?.defaultId ?? null,
+    personas: Array.isArray(parsed?.personas) ? parsed!.personas : [],
+  };
 }
 
 async function writeStore(userId: string, store: PersonaStoreShape): Promise<void> {
-  await fs.mkdir(userDataDir(userId), { recursive: true });
-  const target = storePath(userId);
-  // Unique tmp name: with a fixed `${target}.tmp`, two in-flight writes would
-  // race each other's rename and one request would 500 on ENOENT.
-  const tmp = `${target}.${randomUUID()}.tmp`;
-  await fs.writeFile(tmp, JSON.stringify(store, null, 2), "utf-8");
-  await fs.rename(tmp, target);
+  await writeDoc(TABLE, userId, store);
 }
 
 // Per-user mutation lock. Every mutation is a read-modify-write of the whole

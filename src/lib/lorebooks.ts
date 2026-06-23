@@ -1,4 +1,3 @@
-import { promises as fs } from "fs";
 import { randomUUID } from "crypto";
 import {
   ENTRY_POSITION,
@@ -10,7 +9,7 @@ import {
   type LorebookInput,
 } from "./lorebook-types";
 import { estimateTokens } from "./tokens";
-import { userDataDir, userDataPath } from "./user-paths";
+import { readDoc, writeDoc } from "./db/doc-store";
 
 export {
   ENTRY_POSITION,
@@ -28,33 +27,19 @@ function clampProbability(p: number | undefined): number {
   return Math.min(100, Math.max(0, Math.floor(n)));
 }
 
-const storePath = (userId: string) => userDataPath(userId, "lorebooks.json");
+const TABLE = "user_lorebooks";
 
 interface Store {
   lorebooks: Lorebook[];
 }
 
 async function readStore(userId: string): Promise<Store> {
-  try {
-    const raw = await fs.readFile(storePath(userId), "utf-8");
-    const parsed = JSON.parse(raw) as Partial<Store>;
-    return { lorebooks: Array.isArray(parsed.lorebooks) ? parsed.lorebooks : [] };
-  } catch (err) {
-    // Fresh array every call — never a shared module-global one. A shared
-    // `{ ...EMPTY }` would let addEntry/createLorebook's in-place push leak one
-    // user's lorebooks to other users whose store doesn't exist yet. See the
-    // matching note in personas.ts readStore.
-    if ((err as NodeJS.ErrnoException).code === "ENOENT") return { lorebooks: [] };
-    throw err;
-  }
+  const parsed = await readDoc<Partial<Store>>(TABLE, userId);
+  return { lorebooks: Array.isArray(parsed?.lorebooks) ? parsed!.lorebooks : [] };
 }
 
 async function writeStore(userId: string, store: Store): Promise<void> {
-  await fs.mkdir(userDataDir(userId), { recursive: true });
-  const target = storePath(userId);
-  const tmp = `${target}.tmp`;
-  await fs.writeFile(tmp, JSON.stringify(store, null, 2), "utf-8");
-  await fs.rename(tmp, target);
+  await writeDoc(TABLE, userId, store);
 }
 
 export class LorebookError extends Error {
