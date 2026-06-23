@@ -10,10 +10,18 @@
 // message first → purge clears the collection. Uses a throwaway collection and
 // cleans up on the way out.
 
+// pgPool (lib/auth/db) reads process.env.DATABASE_URL AT IMPORT — load it from
+// .env.local BEFORE importing the store (hence the dynamic import in main()).
+import { readFileSync } from "fs";
 process.env.CHAR_NATIVE_VECTORS = "1";
-
-import { nativeInsert, nativeQuery, nativePurge } from "../src/lib/vector-store.ts";
-import { stableHash } from "../src/lib/vector-memory.ts";
+if (!process.env.DATABASE_URL) {
+  try {
+    const m = readFileSync(".env.local", "utf8").match(/^\s*DATABASE_URL\s*=\s*(.*)$/m);
+    if (m) process.env.DATABASE_URL = m[1].trim().replace(/^["']|["']$/g, "");
+  } catch {
+    /* no .env.local */
+  }
+}
 
 let pass = 0;
 let fail = 0;
@@ -38,6 +46,14 @@ const MESSAGES = [
 ];
 
 async function main() {
+  if (!process.env.DATABASE_URL) {
+    console.log("  \x1b[33m⊘ SKIP\x1b[0m DATABASE_URL not set / .env.local not found");
+    return;
+  }
+  // Dynamic import AFTER env is set so pgPool picks up DATABASE_URL.
+  const { nativeInsert, nativeQuery, nativePurge } = await import("../src/lib/vector-store.ts");
+  const { stableHash } = await import("../src/lib/vector-memory.ts");
+
   console.log("loading embedder (first run downloads ~23MB)…");
   await nativePurge(USER, COLL).catch(() => {});
 
