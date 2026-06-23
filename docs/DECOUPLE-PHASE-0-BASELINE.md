@@ -228,7 +228,24 @@ win. No route touches it yet (zero behavior change; flag inert).
   records, pointer add/list/remove/archive, isolation, the shared-record dedup
   win, copy-on-write fork). `data/char-store/` gitignored.
 
-**Remaining: 4b** (list/get/create/update/delete/tags/avatar behind the flag,
-mapping PNG card → the `Character` shape), **4c** (publish/clone-as-pointer/
-unpublish + avatar routes), **4d** (import file/URL + SSRF guard + native
-moderation). Then Phases 5–6 (provisioning teardown + delete ST).
+### Phase 4b — character CRUD wiring (shipped)
+
+`characters.ts` now routes through the store behind `nativeCharacters()`; ST path
+kept in the else.
+
+- `buildCardJson` (form input → V2 card object) + `recordToCharacter` (card record
+  → `Character`, reusing `toCharacter` via a synthetic `${cardId}.png` entry).
+- Native branches: `listCharacters` (pointers → records → Characters, sorted),
+  `getCharacter` (ownership-gated for isolation), `createCharacterCard` (avatar
+  blob + card record + pointer; returns cardId), `deleteCharacterCard` (drop
+  pointer + chat cleanup; shared blob/record kept for later GC),
+  `writeCharacterTags` (per-pointer `tagsOverride` → **stable id**, no fork on
+  every tag edit), `fetchAvatarFromSt` (cardId → avatarHash → blob `Response`).
+- **Test:** `npm run test:characters-native` — 20 checks: create→list→get→tag→
+  delete + full field mapping (firstMessage, alternateGreetings, systemPrompt,
+  PHI, world, characterNote, tags, summary) + NSFW tag + isolation.
+- Grep gate still 19 (ST path gated).
+
+**Remaining: 4c** (publish/clone-as-pointer/unpublish + the avatar routes +
+Discover wiring), **4d** (import file/URL + SSRF guard + native moderation). Then
+Phases 5–6 (provisioning teardown + delete ST).

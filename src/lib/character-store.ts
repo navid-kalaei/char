@@ -117,6 +117,12 @@ export interface OwnedCharacter {
   archived: boolean;
   /** How the user came to own it — created/imported (private) vs public (pointer). */
   source: OwnedSource;
+  /**
+   * Per-pointer tag override. Card records are immutable + content-addressed, so
+   * a user's tag curation (e.g. marking NSFW) rides the pointer, not the shared
+   * record — keeping the character's id stable instead of forking on every edit.
+   */
+  tagsOverride?: string[];
 }
 
 function ownedPath(userId: string): string {
@@ -168,6 +174,25 @@ export async function setArchived(userId: string, cardId: string, archived: bool
     item.archived = archived;
     await writeOwned(userId, list);
   }
+}
+
+/** Set (or clear, with undefined) a pointer's tag override. Keeps the card id stable. */
+export async function setTagsOverride(
+  userId: string,
+  cardId: string,
+  tags: string[] | undefined
+): Promise<void> {
+  const list = await listOwned(userId);
+  const item = list.find((o) => o.cardId === cardId);
+  if (!item) return;
+  if (tags === undefined) delete item.tagsOverride;
+  else item.tagsOverride = tags;
+  await writeOwned(userId, list);
+}
+
+/** A single owned pointer for a user, or null. */
+export async function getOwned(userId: string, cardId: string): Promise<OwnedCharacter | null> {
+  return (await listOwned(userId)).find((o) => o.cardId === cardId) ?? null;
 }
 
 /**
