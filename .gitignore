@@ -6,19 +6,16 @@ node_modules
 scripts/.env
 next-env.d.ts
 .DS_Store
-data/personas.json
-data/persona-avatars/
-# Per-user data (chats, settings, personas, lorebooks, archives) — private.
+# All structured data now lives in Postgres (see docs/DATA-STORAGE-BEST-PRACTICE.md).
+# What's left on disk under data/ is private blobs + operator config:
+#   - per-user persona avatar blobs
 data/users/
-# Content-addressed character store (avatars + card records) — Phase 4, private.
+data/persona-avatars/
+#   - content-addressed character avatar blobs
 data/char-store/
-# Instance-wide admin settings — operator policy, private.
-data/admin-settings.json
 # Char managed-inference catalog — holds provider API keys, private.
 # (the tracked template is data/char-models.example.yaml)
 data/char-models.yaml
-# Generated health snapshot (written by the poller / dashboard button).
-data/char-health.json
 # Generated image renders from the image-director dev tool.
 renders/
 .gstack/
