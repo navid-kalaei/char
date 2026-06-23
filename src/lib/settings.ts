@@ -1,11 +1,11 @@
-import { promises as fs } from "fs";
-import path from "path";
 import { PERSONA_POSITION, PERSONA_ROLE, type PersonaPosition, type PersonaRole } from "./persona-types";
-import { userDataDir, userDataPath } from "./user-paths";
+import { readDoc, writeDoc } from "./db/doc-store";
 import { defaultCatalogModelId } from "./billing/char-catalog";
 
-const settingsPath = (userId: string) => userDataPath(userId, "settings.json");
-const ADMIN_SETTINGS_PATH = path.join(process.cwd(), "data", "admin-settings.json");
+// Postgres doc tables: per-user settings + the admin-settings singleton.
+const USER_SETTINGS_TABLE = "user_settings";
+const APP_SETTINGS_TABLE = "app_settings";
+const APP_SETTINGS_KEY = "global";
 
 /**
  * The active LLM connection — provider, model, sampling, and the
@@ -334,16 +334,8 @@ export const DEFAULT_ADMIN_SETTINGS: AdminSettings = pickAdminKeys(
 ) as AdminSettings;
 
 export async function readAdminSettings(): Promise<AdminSettings> {
-  try {
-    const raw = await fs.readFile(ADMIN_SETTINGS_PATH, "utf-8");
-    const parsed = JSON.parse(raw) as Partial<AdminSettings>;
-    return { ...DEFAULT_ADMIN_SETTINGS, ...pickAdminKeys(parsed) };
-  } catch (err) {
-    if ((err as NodeJS.ErrnoException).code === "ENOENT") {
-      return { ...DEFAULT_ADMIN_SETTINGS };
-    }
-    throw err;
-  }
+  const parsed = await readDoc<Partial<AdminSettings>>(APP_SETTINGS_TABLE, APP_SETTINGS_KEY);
+  return { ...DEFAULT_ADMIN_SETTINGS, ...pickAdminKeys(parsed ?? {}) };
 }
 
 export async function writeAdminSettings(
@@ -360,10 +352,7 @@ export async function writeAdminSettings(
     1000,
     Math.max(0, Number(next.commissionPercent) || 0)
   );
-  await fs.mkdir(path.dirname(ADMIN_SETTINGS_PATH), { recursive: true });
-  const tmp = `${ADMIN_SETTINGS_PATH}.tmp`;
-  await fs.writeFile(tmp, JSON.stringify(next, null, 2), "utf-8");
-  await fs.rename(tmp, ADMIN_SETTINGS_PATH);
+  await writeDoc(APP_SETTINGS_TABLE, APP_SETTINGS_KEY, next);
   return next;
 }
 
@@ -446,10 +435,6 @@ function clamp(value: number, min: number, max: number, fallback: number): numbe
   return Math.min(max, Math.max(min, n));
 }
 
-async function ensureDir(userId: string) {
-  await fs.mkdir(userDataDir(userId), { recursive: true });
-}
-
 /** A human label for a connection when the user hasn't named it: "source · model". */
 export function deriveProfileName(c: ConnectionSettings): string {
   const model = c.model?.trim() || "default";
@@ -480,23 +465,17 @@ function withSeededProfiles(s: AppSettings): AppSettings {
 }
 
 export async function readSettings(userId: string): Promise<AppSettings> {
-  try {
-    const raw = await fs.readFile(settingsPath(userId), "utf-8");
-    const parsed = JSON.parse(raw) as Partial<AppSettings>;
-    return withSeededProfiles({
-      ...DEFAULT_SETTINGS,
-      ...parsed,
-      connection: { ...DEFAULT_CONNECTION, ...(parsed.connection ?? {}) },
-      connectionProfiles: parsed.connectionProfiles ?? [],
-      activeProfileId: parsed.activeProfileId ?? "",
-      recentModels: normalizeRecentModels(parsed.recentModels),
-      favoriteModels: normalizeModelRefs(parsed.favoriteModels),
-    });
-  } catch (err) {
-    if ((err as NodeJS.ErrnoException).code === "ENOENT")
-      return withSeededProfiles({ ...DEFAULT_SETTINGS });
-    throw err;
-  }
+  const parsed = await readDoc<Partial<AppSettings>>(USER_SETTINGS_TABLE, userId);
+  if (!parsed) return withSeededProfiles({ ...DEFAULT_SETTINGS });
+  return withSeededProfiles({
+    ...DEFAULT_SETTINGS,
+    ...parsed,
+    connection: { ...DEFAULT_CONNECTION, ...(parsed.connection ?? {}) },
+    connectionProfiles: parsed.connectionProfiles ?? [],
+    activeProfileId: parsed.activeProfileId ?? "",
+    recentModels: normalizeRecentModels(parsed.recentModels),
+    favoriteModels: normalizeModelRefs(parsed.favoriteModels),
+  });
 }
 
 export async function writeSettings(
@@ -553,10 +532,6 @@ export async function writeSettings(
   next.summaryThreshold = Math.max(4, Math.floor(next.summaryThreshold || 0));
   next.summaryKeepRecent = Math.max(2, Math.min(next.summaryThreshold - 2, Math.floor(next.summaryKeepRecent || 0)));
   next.authorsNoteDepth = Math.max(0, Math.floor(next.authorsNoteDepth || 0));
-  await ensureDir(userId);
-  const target = settingsPath(userId);
-  const tmp = `${target}.tmp`;
-  await fs.writeFile(tmp, JSON.stringify(next, null, 2), "utf-8");
-  await fs.rename(tmp, target);
+  await writeDoc(USER_SETTINGS_TABLE, userId, next);
   return next;
 }
