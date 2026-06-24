@@ -2,6 +2,9 @@
   "name": "char",
   "version": "0.1.0",
   "private": true,
+  "engines": {
+    "node": ">=20"
+  },
   "scripts": {
     "dev": "next dev",
     "build": "next build",
@@ -15,7 +18,6 @@
     "test:vectors": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import ./scripts/ts-register.mjs scripts/vector-tests.ts",
     "test:character-store": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import ./scripts/ts-register.mjs scripts/character-store-tests.ts",
     "test:characters-native": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import ./scripts/ts-register.mjs scripts/characters-native-tests.ts",
-    "db:backfill-stats": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import ./scripts/ts-register.mjs scripts/backfill-user-chat-stats.ts",
     "test:billing:pricing": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/billing-pricing-tests.ts",
     "test:billing:fake": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/billing-fake-inference-tests.ts",
     "test:billing:wallet": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import ./scripts/ts-register.mjs scripts/billing-wallet-tests.ts",
@@ -40,9 +42,12 @@
     "test:e2e:full": "node scripts/e2e-full.mjs",
     "test:lorebook-store": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import ./scripts/ts-register.mjs scripts/lorebook-store-tests.ts",
     "test:chat-store": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import ./scripts/ts-register.mjs scripts/chat-store-tests.ts",
-    "db:jsonb-checks": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import ./scripts/ts-register.mjs scripts/ensure-jsonb-checks.ts",
     "test:validation": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import ./scripts/ts-register.mjs scripts/validation-tests.ts",
-    "test:realchat": "node scripts/e2e-realchat.mjs"
+    "test:realchat": "node scripts/e2e-realchat.mjs",
+    "db:introspect": "drizzle-kit introspect",
+    "db:generate": "drizzle-kit generate",
+    "db:migrate": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import ./scripts/ts-register.mjs src/db/migrate.ts",
+    "db:studio": "drizzle-kit studio"
   },
   "overrides": {
     "kysely": "0.28.17"
@@ -57,6 +62,7 @@
     "better-auth": "^1.6.13",
     "class-variance-authority": "^0.7.0",
     "clsx": "^2.1.1",
+    "drizzle-orm": "^0.45.2",
     "js-tiktoken": "^1.0.21",
     "js-yaml": "^4.1.0",
     "llama-tokenizer-js": "^1.2.2",
@@ -76,8 +82,8 @@
     "sharp": "^0.33.5",
     "stripe": "^18.5.0",
     "tailwind-merge": "^2.5.4",
-    "zod": "^3.25.76",
-    "tailwindcss-animate": "^1.0.7"
+    "tailwindcss-animate": "^1.0.7",
+    "zod": "^3.25.76"
   },
   "devDependencies": {
     "@types/node": "^22.9.0",
@@ -85,6 +91,7 @@
     "@types/react": "^18.3.12",
     "@types/react-dom": "^18.3.1",
     "autoprefixer": "^10.4.20",
+    "drizzle-kit": "^0.31.10",
     "eslint": "^8.57.1",
     "eslint-config-next": "^14.2.35",
     "postcss": "^8.4.49",
