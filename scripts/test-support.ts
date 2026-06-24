@@ -18,8 +18,10 @@ export function ensureDatabaseUrl(): void {
 }
 
 // Doc-store tables keyed by `id` = userId.
-const ID_COL_TABLES = ["user_settings", "user_personas", "user_lorebooks"];
-// Normalized tables keyed by a `user_id` column.
+const ID_COL_TABLES = ["user_settings"];
+// Normalized tables keyed by a `user_id` column. lorebook deletes cascade to
+// lorebook_entry/lorebook_character; persona is deleted before persona_pref so
+// its FK SET NULL fires harmlessly.
 const USER_ID_COL_TABLES = [
   "user_secret",
   "character_pointer",
@@ -28,6 +30,9 @@ const USER_ID_COL_TABLES = [
   "chat_archive",
   "chat_deleted",
   "character_imported",
+  "persona_pref",
+  "persona",
+  "lorebook",
 ];
 
 interface MinimalPool {
