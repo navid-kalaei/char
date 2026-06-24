@@ -3,8 +3,10 @@ import { getSessionCookie } from "better-auth/cookies";
 
 /**
  * The first wall (defense in depth — every route handler/page ALSO validates
- * the session via lib/auth/current-user). This does two cheap, Edge-safe checks
- * with no DB round-trip:
+ * the session via lib/auth/current-user). This does two cheap checks with no DB
+ * round-trip. (Renamed from the deprecated `middleware` convention to `proxy` in
+ * Next 16; `proxy` runs on the Node.js runtime — fine here, the checks only read
+ * a signed cookie plus the Origin/Host headers.)
  *
  *   1. Auth gate: an optimistic session-cookie presence check. No cookie →
  *      redirect pages to /login, return 401 JSON for /api/*. The cookie is
@@ -43,7 +45,7 @@ function isPublic(pathname: string): boolean {
 
 const MUTATING = new Set(["POST", "PUT", "PATCH", "DELETE"]);
 
-export function middleware(req: NextRequest) {
+export function proxy(req: NextRequest) {
   const { pathname } = req.nextUrl;
   const isApi = pathname.startsWith("/api/");
 
@@ -83,7 +85,7 @@ export function middleware(req: NextRequest) {
 
 export const config = {
   // Run on everything except Next internals and static asset files. The auth
-  // pages/endpoints are allowed through inside the middleware (isPublic).
+  // pages/endpoints are allowed through inside the proxy (isPublic).
   matcher: [
     "/((?!_next/static|_next/image|favicon.ico|.*\\.(?:png|jpg|jpeg|gif|svg|webp|ico|css|js|woff2?)$).*)",
   ],
