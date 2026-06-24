@@ -63,21 +63,25 @@ export interface ChatSession {
   authorsNote: string;
 }
 
-// All chat storage is per-user in Postgres. A `chat` row holds the session
-// METADATA (title, summary, watermarks, …) as JSONB; the messages are normalized
-// into `chat_message` rows (one per turn, ordered by seq, FK ON DELETE CASCADE,
-// swipes kept as JSONB on the row). The per-character active-chat pointer is a
-// `chat_active(user_id, character_id, chat_id)` row. A user only ever passes
-// their own id (from the verified session), scoped by WHERE user_id, so one
-// user's chats are unreachable from another's.
+// All chat storage is per-user in Postgres, fully relational:
+//   chat          — session metadata in real columns (no JSONB)
+//   chat_message  — one row per turn, ordered by seq (FK ON DELETE CASCADE)
+//   message_swipe — alternate generations of a message, by idx (FK CASCADE)
+//   chat_active   — the per-character active-chat pointer
+// A user only ever passes their own id (from the verified session), scoped by
+// WHERE user_id, so one user's chats are unreachable from another's.
 const CREATE_CHAT = `
   CREATE TABLE IF NOT EXISTS chat (
-    id           TEXT   PRIMARY KEY,
-    user_id      TEXT   NOT NULL,
-    character_id TEXT   NOT NULL,
-    data         JSONB  NOT NULL,
-    created_at   BIGINT NOT NULL,
-    updated_at   BIGINT NOT NULL
+    id                    TEXT   PRIMARY KEY,
+    user_id               TEXT   NOT NULL,
+    character_id          TEXT   NOT NULL,
+    title                 TEXT   NOT NULL DEFAULT '',
+    summary               TEXT   NOT NULL DEFAULT '',
+    summarised_through    INT    NOT NULL DEFAULT 0,
+    vector_indexed_through INT   NOT NULL DEFAULT 0,
+    authors_note          TEXT   NOT NULL DEFAULT '',
+    created_at            BIGINT NOT NULL,
+    updated_at            BIGINT NOT NULL
   )`;
 const IDX_CHAT_USER = `CREATE INDEX IF NOT EXISTS chat_user_idx ON chat (user_id)`;
 const IDX_CHAT_CHAR = `CREATE INDEX IF NOT EXISTS chat_user_char_idx ON chat (user_id, character_id)`;
@@ -90,11 +94,17 @@ const CREATE_MESSAGE = `
     content  TEXT    NOT NULL,
     at       BIGINT  NOT NULL,
     hidden   BOOLEAN NOT NULL DEFAULT false,
-    swipes   JSONB,
     swipe_id INT,
     UNIQUE (chat_id, seq)
   )`;
 const IDX_MESSAGE_CHAT = `CREATE INDEX IF NOT EXISTS chat_message_chat_idx ON chat_message (chat_id)`;
+const CREATE_SWIPE = `
+  CREATE TABLE IF NOT EXISTS message_swipe (
+    message_id TEXT NOT NULL REFERENCES chat_message(id) ON DELETE CASCADE,
+    idx        INT  NOT NULL,
+    content    TEXT NOT NULL,
+    PRIMARY KEY (message_id, idx)
+  )`;
 const CREATE_ACTIVE = `
   CREATE TABLE IF NOT EXISTS chat_active (
     user_id      TEXT NOT NULL,
@@ -112,6 +122,7 @@ function ensureChatSchema(): Promise<void> {
       await pgPool.query(IDX_CHAT_CHAR);
       await pgPool.query(CREATE_MESSAGE);
       await pgPool.query(IDX_MESSAGE_CHAT);
+      await pgPool.query(CREATE_SWIPE);
       await pgPool.query(CREATE_ACTIVE);
     })().catch((err) => {
       chatSchema = null;
@@ -121,74 +132,104 @@ function ensureChatSchema(): Promise<void> {
   return chatSchema;
 }
 
+interface ChatRow {
+  id: string;
+  character_id: string;
+  title: string;
+  summary: string;
+  summarised_through: number;
+  vector_indexed_through: number;
+  authors_note: string;
+  created_at: string;
+  updated_at: string;
+}
+
+function rowToChat(r: ChatRow): ChatSession {
+  return {
+    id: r.id,
+    characterId: r.character_id,
+    title: r.title,
+    messages: [],
+    summary: r.summary,
+    summarisedThrough: r.summarised_through,
+    vectorIndexedThrough: r.vector_indexed_through,
+    createdAt: Number(r.created_at),
+    updatedAt: Number(r.updated_at),
+    archived: false,
+    authorsNote: r.authors_note,
+  };
+}
+
 interface MessageRow {
   id: string;
-  chat_id?: string;
+  chat_id: string;
   seq: number;
   role: string;
   content: string;
   at: string;
   hidden: boolean;
-  swipes: string[] | null;
   swipe_id: number | null;
 }
+interface SwipeRow {
+  message_id: string;
+  idx: number;
+  content: string;
+}
 
-function rowToMessage(r: MessageRow): ChatMessage {
+/** message_id -> its swipe contents in idx order. swipeRows must be ORDER BY idx. */
+function groupSwipes(swipeRows: SwipeRow[]): Map<string, string[]> {
+  const out = new Map<string, string[]>();
+  for (const s of swipeRows) {
+    const list = out.get(s.message_id) ?? [];
+    list.push(s.content);
+    out.set(s.message_id, list);
+  }
+  return out;
+}
+
+function toMessage(m: MessageRow, swipesByMsg: Map<string, string[]>): ChatMessage {
+  const swipes = swipesByMsg.get(m.id);
   return {
-    id: r.id,
-    role: r.role as ChatMessage["role"],
-    content: r.content,
-    at: Number(r.at),
-    ...(r.hidden ? { hidden: true } : {}),
-    ...(r.swipes ? { swipes: r.swipes, swipe_id: r.swipe_id ?? 0 } : {}),
+    id: m.id,
+    role: m.role as ChatMessage["role"],
+    content: m.content,
+    at: Number(m.at),
+    ...(m.hidden ? { hidden: true } : {}),
+    ...(swipes && swipes.length ? { swipes, swipe_id: m.swipe_id ?? 0 } : {}),
   };
 }
 
-/** Normalize a stored chat document into a full ChatSession. */
-function normalizeChat(parsed: Partial<ChatSession>, fallbackId: string): ChatSession | null {
-  if (!parsed.characterId) return null;
-  return {
-    id: parsed.id ?? fallbackId,
-    characterId: parsed.characterId,
-    title: parsed.title ?? "",
-    messages: Array.isArray(parsed.messages) ? parsed.messages : [],
-    summary: parsed.summary ?? "",
-    summarisedThrough: parsed.summarisedThrough ?? 0,
-    vectorIndexedThrough: parsed.vectorIndexedThrough ?? 0,
-    createdAt: parsed.createdAt ?? Date.now(),
-    updatedAt: parsed.updatedAt ?? Date.now(),
-    archived: false,
-    authorsNote: parsed.authorsNote ?? "",
-  };
-}
-
-/** All of a user's chats (raw, unfiltered), messages assembled in one batch. */
+/** All of a user's chats (raw, unfiltered), messages + swipes assembled in batches. */
 async function listChatRows(userId: string): Promise<ChatSession[]> {
   await ensureChatSchema();
-  const { rows } = await pgPool.query<{ id: string; data: Partial<ChatSession> }>(
-    `SELECT id, data FROM chat WHERE user_id = $1`,
-    [userId]
-  );
+  const { rows } = await pgPool.query<ChatRow>(`SELECT * FROM chat WHERE user_id = $1`, [userId]);
   if (rows.length === 0) return [];
   const ids = rows.map((r) => r.id);
-  const { rows: msgs } = await pgPool.query<MessageRow & { chat_id: string }>(
+  const { rows: msgs } = await pgPool.query<MessageRow>(
     `SELECT * FROM chat_message WHERE chat_id = ANY($1) ORDER BY chat_id, seq ASC`,
     [ids]
   );
+  const msgIds = msgs.map((m) => m.id);
+  const swipeRows = msgIds.length
+    ? (
+        await pgPool.query<SwipeRow>(
+          `SELECT message_id, idx, content FROM message_swipe WHERE message_id = ANY($1) ORDER BY message_id, idx ASC`,
+          [msgIds]
+        )
+      ).rows
+    : [];
+  const swipesByMsg = groupSwipes(swipeRows);
   const byChat = new Map<string, ChatMessage[]>();
   for (const m of msgs) {
     const list = byChat.get(m.chat_id) ?? [];
-    list.push(rowToMessage(m));
+    list.push(toMessage(m, swipesByMsg));
     byChat.set(m.chat_id, list);
   }
-  const out: ChatSession[] = [];
-  for (const r of rows) {
-    const chat = normalizeChat(r.data, r.id);
-    if (!chat) continue;
+  return rows.map((r) => {
+    const chat = rowToChat(r);
     chat.messages = byChat.get(r.id) ?? [];
-    out.push(chat);
-  }
-  return out;
+    return chat;
+  });
 }
 
 // ---- Per-key write serialization -------------------------------------------
@@ -376,20 +417,14 @@ function scheduleStatsRefresh(userId: string): void {
 }
 
 // ── Message-row helpers (targeted ops) ──────────────────────────────────────
-// chat_message column order: id, chat_id, seq, role, content, at, hidden, swipes,
-// swipe_id. swipes is JSONB (pass a JSON string; null when the message has none).
-function messageParams(chatId: string, seq: number, m: ChatMessage): unknown[] {
-  return [
-    m.id,
-    chatId,
-    seq,
-    m.role,
-    m.content,
-    m.at,
-    m.hidden ?? false,
-    m.swipes ? JSON.stringify(m.swipes) : null,
-    m.swipes ? m.swipe_id ?? 0 : null,
-  ];
+/** Write a message's swipe rows (caller has cleared any existing ones). */
+async function insertSwipes(client: PoolClient, messageId: string, swipes: string[]): Promise<void> {
+  for (let i = 0; i < swipes.length; i++) {
+    await client.query(
+      `INSERT INTO message_swipe (message_id, idx, content) VALUES ($1, $2, $3)`,
+      [messageId, i, swipes[i]]
+    );
+  }
 }
 
 async function insertMessageRow(
@@ -399,37 +434,38 @@ async function insertMessageRow(
   m: ChatMessage
 ): Promise<void> {
   await client.query(
-    `INSERT INTO chat_message (id, chat_id, seq, role, content, at, hidden, swipes, swipe_id)
-     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)`,
-    messageParams(chatId, seq, m)
+    `INSERT INTO chat_message (id, chat_id, seq, role, content, at, hidden, swipe_id)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`,
+    [m.id, chatId, seq, m.role, m.content, m.at, m.hidden ?? false, m.swipes ? m.swipe_id ?? 0 : null]
   );
+  if (m.swipes && m.swipes.length) await insertSwipes(client, m.id!, m.swipes);
 }
 
-/** Update the mutable fields of one existing message row, by id. */
+/** Update one message row + re-sync its (few) swipe rows, by id. */
 async function updateMessageRow(client: PoolClient, chatId: string, m: ChatMessage): Promise<void> {
   await client.query(
-    `UPDATE chat_message SET content = $3, hidden = $4, swipes = $5, swipe_id = $6
-     WHERE id = $1 AND chat_id = $2`,
-    [
-      m.id,
-      chatId,
-      m.content,
-      m.hidden ?? false,
-      m.swipes ? JSON.stringify(m.swipes) : null,
-      m.swipes ? m.swipe_id ?? 0 : null,
-    ]
+    `UPDATE chat_message SET content = $3, hidden = $4, swipe_id = $5 WHERE id = $1 AND chat_id = $2`,
+    [m.id, chatId, m.content, m.hidden ?? false, m.swipes ? m.swipe_id ?? 0 : null]
   );
+  await client.query(`DELETE FROM message_swipe WHERE message_id = $1`, [m.id]);
+  if (m.swipes && m.swipes.length) await insertSwipes(client, m.id!, m.swipes);
 }
 
-/** Upsert the chat METADATA row (messages stripped — they live in chat_message). */
+/** Upsert the chat METADATA row (its messages live in chat_message). */
 async function writeChatMeta(client: PoolClient, userId: string, chat: ChatSession): Promise<void> {
-  const metadata: ChatSession = { ...chat, messages: [] };
   await client.query(
-    `INSERT INTO chat (id, user_id, character_id, data, created_at, updated_at)
-     VALUES ($1, $2, $3, $4, $5, $6)
+    `INSERT INTO chat (id, user_id, character_id, title, summary, summarised_through,
+       vector_indexed_through, authors_note, created_at, updated_at)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)
      ON CONFLICT (id) DO UPDATE SET
-       character_id = EXCLUDED.character_id, data = EXCLUDED.data, updated_at = EXCLUDED.updated_at`,
-    [chat.id, userId, chat.characterId, JSON.stringify(metadata), chat.createdAt, chat.updatedAt]
+       character_id = EXCLUDED.character_id, title = EXCLUDED.title, summary = EXCLUDED.summary,
+       summarised_through = EXCLUDED.summarised_through,
+       vector_indexed_through = EXCLUDED.vector_indexed_through,
+       authors_note = EXCLUDED.authors_note, updated_at = EXCLUDED.updated_at`,
+    [
+      chat.id, userId, chat.characterId, chat.title, chat.summary, chat.summarisedThrough,
+      chat.vectorIndexedThrough, chat.authorsNote, chat.createdAt, chat.updatedAt,
+    ]
   );
 }
 
@@ -439,19 +475,11 @@ async function replaceMessages(
   chatId: string,
   messages: ChatMessage[]
 ): Promise<void> {
+  // CASCADE drops the message_swipe rows with the messages.
   await client.query(`DELETE FROM chat_message WHERE chat_id = $1`, [chatId]);
-  if (messages.length === 0) return;
-  const values: unknown[] = [];
-  const tuples = messages.map((m, i) => {
-    const b = i * 9;
-    values.push(...messageParams(chatId, i, m));
-    return `($${b + 1},$${b + 2},$${b + 3},$${b + 4},$${b + 5},$${b + 6},$${b + 7},$${b + 8},$${b + 9})`;
-  });
-  await client.query(
-    `INSERT INTO chat_message (id, chat_id, seq, role, content, at, hidden, swipes, swipe_id)
-     VALUES ${tuples.join(",")}`,
-    values
-  );
+  for (let i = 0; i < messages.length; i++) {
+    await insertMessageRow(client, chatId, i, messages[i]);
+  }
 }
 
 /**
@@ -504,18 +532,27 @@ export async function readChatById(
   chatId: string
 ): Promise<ChatSession | null> {
   await ensureChatSchema();
-  const { rows } = await pgPool.query<{ data: Partial<ChatSession> }>(
-    `SELECT data FROM chat WHERE id = $1 AND user_id = $2`,
+  const { rows } = await pgPool.query<ChatRow>(
+    `SELECT * FROM chat WHERE id = $1 AND user_id = $2`,
     [chatId, userId]
   );
   if (!rows[0]) return null;
-  const chat = normalizeChat(rows[0].data, chatId);
-  if (!chat) return null;
+  const chat = rowToChat(rows[0]);
   const { rows: msgs } = await pgPool.query<MessageRow>(
     `SELECT * FROM chat_message WHERE chat_id = $1 ORDER BY seq ASC`,
     [chatId]
   );
-  chat.messages = msgs.map(rowToMessage);
+  const msgIds = msgs.map((m) => m.id);
+  const swipeRows = msgIds.length
+    ? (
+        await pgPool.query<SwipeRow>(
+          `SELECT message_id, idx, content FROM message_swipe WHERE message_id = ANY($1) ORDER BY message_id, idx ASC`,
+          [msgIds]
+        )
+      ).rows
+    : [];
+  const swipesByMsg = groupSwipes(swipeRows);
+  chat.messages = msgs.map((m) => toMessage(m, swipesByMsg));
   return chat;
 }
 

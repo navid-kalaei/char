@@ -31,25 +31,12 @@ function check(name: string, cond: boolean, detail = "") {
 
 const now = 1_700_000_000_000;
 
-function chatFile(opts: {
+interface SeedOpts {
   id: string;
   characterId: string;
   title?: string;
   at: number;
   messages?: Array<{ role: "user" | "character"; content: string; at: number; hidden?: boolean }>;
-}) {
-  return JSON.stringify({
-    id: opts.id,
-    characterId: opts.characterId,
-    title: opts.title ?? "",
-    messages: opts.messages ?? [{ role: "character", content: "hi", at: opts.at }],
-    summary: "",
-    summarisedThrough: 0,
-    vectorIndexedThrough: 0,
-    createdAt: opts.at,
-    updatedAt: opts.at,
-    authorsNote: "",
-  });
 }
 
 async function main() {
@@ -73,13 +60,13 @@ async function main() {
   await wipeUsers(pgPool, [userA, userB]); // clean any prior run
   await listAllChatsForExport(userA); // triggers lazy `chat` table creation
 
-  // Seed chat rows directly. Post-N4 the `chat` row holds metadata in `data`
-  // (messages stripped) and messages live in `chat_message` rows, so seed both.
-  const seed = async (userId: string, opts: Parameters<typeof chatFile>[0]) => {
+  // Seed chat rows directly. The chat row holds metadata in real columns; the
+  // messages live in chat_message rows — seed both.
+  const seed = async (userId: string, opts: SeedOpts) => {
     await pgPool.query(
-      `INSERT INTO chat (id, user_id, character_id, data, created_at, updated_at)
+      `INSERT INTO chat (id, user_id, character_id, title, created_at, updated_at)
        VALUES ($1, $2, $3, $4, $5, $5)`,
-      [opts.id, userId, opts.characterId, chatFile(opts), opts.at]
+      [opts.id, userId, opts.characterId, opts.title ?? "", opts.at]
     );
     const messages = opts.messages ?? [{ role: "character", content: "hi", at: opts.at }];
     for (let i = 0; i < messages.length; i++) {

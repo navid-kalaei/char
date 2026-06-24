@@ -44,7 +44,7 @@ async function main() {
   });
   let got = await c.readChatById(userA, chat.id);
   check("seeded opener stored as a message row", got?.messages.length === 1 && got?.messages[0].content === "Hi");
-  check("greeting swipes round-trip via JSONB", JSON.stringify(got?.messages[0].swipes) === JSON.stringify(["Hi", "Hey", "Yo"]));
+  check("greeting swipes round-trip via message_swipe rows", JSON.stringify(got?.messages[0].swipes) === JSON.stringify(["Hi", "Hey", "Yo"]));
 
   // ctid is Postgres' physical row identity — it changes whenever a row is
   // rewritten (UPDATE, or DELETE+re-INSERT). Capture the seeded message's ctid,
