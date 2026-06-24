@@ -47,6 +47,7 @@ import {
 import {
   reserveForTurn,
   settleTurn,
+  recordSettleInputs,
   releaseReserve,
   debit as debitWallet,
 } from "@/lib/billing/wallet";
@@ -393,7 +394,10 @@ export const POST = withUser(async (req, _ctx, userId) => {
               baseCostMicro: sumBaseMicro,
               commissionPercent: 0,
             },
-          }).catch((e) => console.warn("[billing] summary debit failed (swallowed):", e));
+            // Reserve-less + small + idempotent on (source, refId), so a lost
+            // debit is a bounded leak (no sweep). Surface it (GlitchTip) rather
+            // than swallow, so a persistent failure is visible.
+          }).catch((e) => logUpstreamError("billing/summary-debit", null, e));
         }
       } catch (err) {
         console.warn("Summariser failed; carrying on without summary refresh", err);
@@ -758,7 +762,7 @@ export const POST = withUser(async (req, _ctx, userId) => {
     // reasoning tokens); otherwise estimate — prompt tokens are exact, completion
     // counts `assembled` (the raw text generated THIS call, not `cleaned` which
     // strips billed text, nor the continue base which isn't in `assembled`).
-    meterTurn({ assembled, cleaned, providerUsage, messageId, swipeId, ttftMs, durationMs }) {
+    async meterTurn({ assembled, cleaned, providerUsage, messageId, swipeId, ttftMs, durationMs }) {
       if (cleaned) {
         const promptTokens = providerUsage
           ? providerUsage.promptTokens
@@ -807,19 +811,30 @@ export const POST = withUser(async (req, _ctx, userId) => {
             providerUsage?.costUsd != null
               ? quoteFromProviderCostMicro(providerUsage.costUsd, 0).costMicro
               : quoteFromTokensMicro(realModel, promptTokens, completionTokens, 0).costMicro;
+          const settleMeta = {
+            model: charModel.id,
+            realModel,
+            credential: servedBackend?.credential ?? null,
+            chatId: chatIdForPersist,
+            characterId,
+            baseCostMicro: baseMicro,
+            commissionPercent: 0,
+          };
+          // Durable settle anchor FIRST (awaited): persist the actual charge +
+          // meta onto the reserve row so a failed/lost debit below can be
+          // finished exactly by reconcileUnsettledReserves. Best-effort — if even
+          // this write fails the sweep falls back to releasing the un-metered hold.
+          await recordSettleInputs({
+            userId,
+            reserveId,
+            actualCostMicro: actualMicro,
+            meta: settleMeta,
+          }).catch((e) => console.warn("[billing] settle-anchor write failed (swallowed):", e));
           void settleTurn({
             userId,
             reserveId,
             actualCostMicro: actualMicro,
-            meta: {
-              model: charModel.id,
-              realModel,
-              credential: servedBackend?.credential ?? null,
-              chatId: chatIdForPersist,
-              characterId,
-              baseCostMicro: baseMicro,
-              commissionPercent: 0,
-            },
+            meta: settleMeta,
           })
             .then(() => maybeNotifyLowBalance(userId))
             .catch((e) => console.warn("[billing] settle failed (swallowed):", e));

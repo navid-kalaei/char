@@ -77,6 +77,13 @@ export const walletReserve = pgTable(
     status: text().default("held").notNull(),
     createdAt: timestamp("created_at", { withTimezone: true, mode: "string" }).defaultNow().notNull(),
     settledAt: timestamp("settled_at", { withTimezone: true, mode: "string" }),
+    // The durable settle anchor (Priority 4 reconciliation). The metered actual
+    // charge + its ledger meta are written here in ONE awaited update BEFORE the
+    // fire-and-forget settleTurn, so if that debit never lands (post-stream DB
+    // hiccup, process restart) the sweep can finish the turn EXACTLY from these.
+    // Null until the turn is metered (errored/no-output turns stay null → released).
+    actualCostMicro: bigint("actual_cost_micro", { mode: "number" }),
+    settleMeta: jsonb("settle_meta").$type<Record<string, unknown>>(),
   },
   (table) => [
     index("wallet_reserve_held_idx").using(
@@ -84,6 +91,11 @@ export const walletReserve = pgTable(
       table.userId.asc().nullsLast(),
       table.status.asc().nullsLast(),
     ),
+    // Global sweep scan — every reserve never debited, oldest first. Partial so
+    // the index only carries the (small, transient) set of un-settled holds.
+    index("wallet_reserve_unsettled_idx")
+      .using("btree", table.status.asc().nullsLast(), table.createdAt.asc().nullsLast())
+      .where(sql`(settled_at IS NULL)`),
   ],
 );
 

@@ -723,6 +723,127 @@ export async function settleTurn(args: {
 }
 
 /**
+ * Persist the metered settle inputs onto the reserve row in ONE awaited write,
+ * to be called BEFORE the fire-and-forget settleTurn. This decouples "what to
+ * charge" (durable the instant it's known, committed on its own) from "perform
+ * the debit" (which may fail after the stream has already closed). If that debit
+ * never lands — a post-stream DB hiccup, a process restart — reconcileUnsettled-
+ * Reserves finishes the turn EXACTLY from these values rather than guessing.
+ *
+ * Scoped to a still-open reserve (held OR TTL-expired-but-not-settled); a no-op
+ * once the reserve has been settled/released. Cheap single-row update, no lock
+ * needed (it only writes columns the settle path reads, never the balance).
+ */
+export async function recordSettleInputs(args: {
+  userId: string;
+  reserveId: string;
+  actualCostMicro: number;
+  meta?: Record<string, unknown> | null;
+}): Promise<void> {
+  const { userId, reserveId, meta = null } = args;
+  const cost = Math.max(0, Math.round(args.actualCostMicro));
+  await ensureBillingTables();
+  await pgPool.query(
+    `UPDATE wallet_reserve
+        SET actual_cost_micro = $3, settle_meta = $4
+      WHERE id = $1 AND user_id = $2 AND status IN ('held', 'expired') AND settled_at IS NULL`,
+    [reserveId, userId, cost, meta ? JSON.stringify(meta) : null]
+  );
+}
+
+export interface ReconcileResult {
+  /** Un-settled holds past the grace window that were examined. */
+  scanned: number;
+  /** Leaked-but-metered turns finished via settleTurn (a debit landed). */
+  reconciled: number;
+  /** Un-metered (no output recorded) holds released without a charge. */
+  abandoned: number;
+  /** Total newly debited across reconciled turns, µUSD. */
+  debitedMicro: number;
+}
+
+/**
+ * Reconcile leaked reserves — the sweep that closes the fire-and-forget settle
+ * revenue hole (the in-process settle in chat/route.ts is `void`-fired after the
+ * stream closes, so a DB failure there bills nothing and nothing retries it).
+ *
+ *  - A hold with a recorded `actual_cost_micro` whose settle never debited is
+ *    finished via settleTurn (idempotent on the ledger's (source, ref_id), so a
+ *    settle that secretly half-succeeded — or a second sweep — never double-charges).
+ *  - A hold with NO recorded cost older than `abandonMinutes` left no metered
+ *    output (errored/aborted before meterTurn) → released without a charge and
+ *    logged, the only un-recoverable case (the rare double-write failure).
+ *
+ * `graceMinutes` must exceed the longest real turn (cf. RESERVE_TTL) so an
+ * in-flight stream is never reconciled out from under itself. All time math is
+ * DB-side (no app/DB clock-skew). Reads outside the per-user lock; settleTurn /
+ * the abandon update re-check status atomically, so a turn that settles
+ * concurrently just no-ops here.
+ */
+export async function reconcileUnsettledReserves(
+  opts: { graceMinutes?: number; abandonMinutes?: number; limit?: number } = {}
+): Promise<ReconcileResult> {
+  await ensureBillingTables();
+  const grace = Math.max(1, opts.graceMinutes ?? 15);
+  const abandon = Math.max(grace, opts.abandonMinutes ?? 60);
+  const limit = Math.min(1000, Math.max(1, opts.limit ?? 500));
+  const { rows } = await pgPool.query<{
+    id: string;
+    user_id: string;
+    actual_cost_micro: string | null;
+    settle_meta: Record<string, unknown> | null;
+    abandonable: boolean;
+  }>(
+    `SELECT id, user_id, actual_cost_micro, settle_meta,
+            (created_at < now() - make_interval(mins => $3)) AS abandonable
+       FROM wallet_reserve
+      WHERE status IN ('held', 'expired') AND settled_at IS NULL
+        AND created_at < now() - make_interval(mins => $2)
+      ORDER BY created_at ASC
+      LIMIT $1`,
+    [limit, grace, abandon]
+  );
+
+  let reconciled = 0;
+  let abandoned = 0;
+  let debitedMicro = 0;
+  for (const r of rows) {
+    if (r.actual_cost_micro != null) {
+      const cost = Number(r.actual_cost_micro);
+      const { debited } = await settleTurn({
+        userId: r.user_id,
+        reserveId: r.id,
+        actualCostMicro: cost,
+        meta: r.settle_meta,
+      });
+      if (debited) {
+        reconciled++;
+        debitedMicro += cost;
+        console.warn(
+          `[billing] reconciled leaked settle reserve=${r.id} user=${r.user_id} debited=${cost}µUSD`
+        );
+      }
+    } else if (r.abandonable) {
+      // No metered output ever recorded and well past the longest turn — mark
+      // terminal so it stops re-surfacing. Guarded on actual_cost_micro IS NULL
+      // so a metered turn that raced in is never abandoned.
+      const res = await pgPool.query(
+        `UPDATE wallet_reserve SET status = 'released', settled_at = now()
+          WHERE id = $1 AND status IN ('held', 'expired') AND actual_cost_micro IS NULL`,
+        [r.id]
+      );
+      if (res.rowCount && res.rowCount > 0) {
+        abandoned++;
+        console.warn(
+          `[billing] abandoned un-metered reserve=${r.id} user=${r.user_id} (no output recorded)`
+        );
+      }
+    }
+  }
+  return { scanned: rows.length, reconciled, abandoned, debitedMicro };
+}
+
+/**
  * Reserve-less debit — for managed inference that wasn't pre-flight gated on its
  * own (the summariser, which rides along with a turn the user already passed the
  * gate for). Idempotent on (source, refId). May take the balance slightly
