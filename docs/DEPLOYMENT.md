@@ -170,11 +170,36 @@ from the repo checkout — same result.)
 Verify: `docker compose -f docker-compose.prod.yml exec postgres psql -U char -d char -c '\dt'`
 should list `user`, `session`, `account`, `verification`.
 
-> Only the **auth** tables need this CLI step. The billing/usage tables — `wallet`,
-> `wallet_ledger`, `wallet_reserve`, `payment_*`, `usage_event`, `clawback_review`,
-> `chat_rate_hit` — are created **lazily and idempotently** on first use (there's no
-> migration framework), so they appear after the first relevant request. Don't look
-> for a separate billing migration; there isn't one.
+> Only the **auth** tables (`user`/`session`/`account`/`verification`/`rateLimit`)
+> need this CLI step — Better Auth owns them across upgrades.
+
+### Application tables — Drizzle migrations
+
+Every other table (chat tree, characters, lorebooks, personas, billing, usage,
+analytics, vector memory, the doc-store/id-set tables, plus the 5 extra `user`
+stat columns) is owned by **Drizzle migrations** in `migrations/`. The app
+**applies them automatically at boot** (`src/instrumentation.ts` →
+`src/db/migrate.ts`, advisory-locked + idempotent), so after the auth step above
+the first container start brings the schema fully up to date.
+
+If you prefer to migrate **before** the app boots (strict ordering), run the same
+one-off container pattern as section 4 with `npm run db:migrate` instead — it
+applies any pending migrations and exits (idempotent, no-op when up to date):
+
+```bash
+PGPW="$(grep '^POSTGRES_PASSWORD=' .env.production | cut -d= -f2-)"
+docker run --rm --network char_internal \
+  --env-file .env.production \
+  -e DATABASE_URL="postgres://char:${PGPW}@postgres:5432/char" \
+  -v "$PWD":/repo -w /repo \
+  node:20-alpine \
+  sh -c "npm ci --no-audit --no-fund && npm run db:migrate"
+```
+
+> Migrations never run at `npm run build` (no DB in the builder stage). The
+> standalone runtime image carries the `migrations/` SQL (copied in the
+> Dockerfile) but **not** drizzle-kit — the boot-time migrator uses drizzle-orm,
+> which is already bundled.
 
 > The one-off `npm ci` writes `node_modules/` into the repo checkout (owned by
 > root). Harmless; `rm -rf node_modules` if you want it gone.
@@ -408,8 +433,13 @@ docker compose --env-file .env.production -f docker-compose.prod.yml up -d --bui
 
 Rebuilding is required after code changes. The `NEXT_PUBLIC_*` flags
 (e.g. email-verification UI, Turnstile site key, PostHog key) are baked at build
-time, so changing them needs a rebuild, not just a restart. If an update ships
-an auth-schema change, re-run the migrate one-off from section 4 (idempotent).
+time, so changing them needs a rebuild, not just a restart.
+
+Schema changes apply themselves: any new Drizzle migration in `migrations/` runs
+automatically when the rebuilt app boots (idempotent, advisory-locked). To apply
+them strictly before boot, run the `npm run db:migrate` one-off from section 4
+first. Re-run the Better Auth migrate one-off only if a release note calls out an
+**auth**-schema change.
 
 > **If error monitoring (§9) is enabled**, this stack was brought up with *two* `-f`
 > files, so updates must use both too — otherwise Compose treats the GlitchTip
