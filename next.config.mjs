@@ -2,16 +2,20 @@ import { withSentryConfig } from "@sentry/nextjs";
 
 /** @type {import('next').NextConfig} */
 const nextConfig = {
-  // Enable the instrumentation hook (src/instrumentation.ts) — required on
-  // Next 14 to load the Sentry/GlitchTip server init at startup. Harmless when
-  // no DSN is configured (the init no-ops).
-  experimental: {
-    instrumentationHook: true,
-    // The local embedder (Phase 3 vectors) ships native onnxruntime-node binaries
-    // + WASM that must NOT be webpack-bundled — keep them external so they load
-    // from node_modules at runtime.
-    serverComponentsExternalPackages: ["@huggingface/transformers", "onnxruntime-node"],
-  },
+  // The instrumentation hook (src/instrumentation.ts) loads the Sentry/GlitchTip
+  // server init at startup. Stable since Next 15 — the `experimental.instrumentationHook`
+  // flag was removed, the hook is always on now. Harmless when no DSN is configured.
+
+  // The local embedder (Phase 3 vectors) ships native onnxruntime-node binaries
+  // + WASM that must NOT be bundled — keep them external so they load from
+  // node_modules at runtime. (Renamed from experimental.serverComponentsExternalPackages
+  // to the top-level serverExternalPackages in Next 15.)
+  serverExternalPackages: ["@huggingface/transformers", "onnxruntime-node"],
+
+  // React Compiler (stable in Next 16): auto-memoizes components, cutting
+  // needless re-renders with no manual useMemo/useCallback. Runs a Babel pass,
+  // so build/dev compile is slower — kept on deliberately (benchmarked).
+  reactCompiler: true,
 
   // Emit a self-contained server (.next/standalone) so the Docker image can run
   // `node server.js` without the full node_modules tree. Keeps the image small.
