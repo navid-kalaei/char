@@ -1,6 +1,8 @@
+import { z } from "zod";
 import { NextResponse } from "next/server";
 import { requireUserIdApi } from "@/lib/auth/current-user";
 import { publicErrorMessage } from "@/lib/upstream-error";
+import { readJsonBody } from "@/lib/validation";
 import {
   addSwipe,
   clearChat,
@@ -41,30 +43,27 @@ export async function GET(
   return NextResponse.json({ chat });
 }
 
-interface PatchBody {
-  title?: string;
-  clear?: boolean;
+const PatchBodySchema = z.object({
+  title: z.string().optional(),
+  clear: z.boolean().optional(),
   /** Per-chat author's note override; "" clears it so the settings default applies. */
-  authorsNote?: string;
+  authorsNote: z.string().optional(),
   /** Archive (true) or restore (false) the chat — reversible, char-side only. */
-  archived?: boolean;
+  archived: z.boolean().optional(),
   /** Replace the text of the message at `editIndex`. */
-  editIndex?: number;
-  editContent?: string;
+  editIndex: z.number().optional(),
+  editContent: z.string().optional(),
   /** Drop every message from this index onward (rewind / delete-from-here). */
-  truncateFrom?: number;
+  truncateFrom: z.number().optional(),
   /** Switch the active swipe of the character message at `index`. */
-  selectSwipe?: { index: number; swipeId: number };
+  selectSwipe: z.object({ index: z.number(), swipeId: z.number() }).optional(),
   /** Append a new swipe to the character message at `index` and activate it. */
-  addSwipe?: { index: number; content: string };
-  /** Replace the full swipe set of the character message at `index` (greeting
-   * hydration for chats that predate seeded greeting swipes). */
-  setSwipes?: { index: number; swipes: string[]; swipeId: number };
-  /** Toggle the hidden-from-prompt flag on the message at `index` (ST's
-   * "exclude message from prompt": still shown in the chat, invisible to the
-   * model). */
-  setHidden?: { index: number; hidden: boolean };
-}
+  addSwipe: z.object({ index: z.number(), content: z.string() }).optional(),
+  /** Replace the full swipe set of the character message at `index`. */
+  setSwipes: z.object({ index: z.number(), swipes: z.array(z.string()), swipeId: z.number() }).optional(),
+  /** Toggle the hidden-from-prompt flag on the message at `index`. */
+  setHidden: z.object({ index: z.number(), hidden: z.boolean() }).optional(),
+});
 
 export async function PATCH(
   req: Request,
@@ -76,12 +75,9 @@ export async function PATCH(
   } catch {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
-  let body: PatchBody;
-  try {
-    body = (await req.json()) as PatchBody;
-  } catch {
-    return NextResponse.json({ error: "Invalid JSON body" }, { status: 400 });
-  }
+  const parsed = await readJsonBody(req, PatchBodySchema);
+  if (!parsed.ok) return NextResponse.json({ error: parsed.error }, { status: parsed.status });
+  const body = parsed.data;
   const chatId = decodeURIComponent(params.chatId);
   try {
     if (typeof body.archived === "boolean") {

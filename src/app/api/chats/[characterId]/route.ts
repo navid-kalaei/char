@@ -1,6 +1,8 @@
+import { z } from "zod";
 import { NextResponse } from "next/server";
 import { requireUserIdApi } from "@/lib/auth/current-user";
 import { publicErrorMessage } from "@/lib/upstream-error";
+import { readJsonBody } from "@/lib/validation";
 import {
   getActiveChatId,
   getOrCreateActiveChat,
@@ -30,10 +32,10 @@ export async function GET(
   return NextResponse.json({ chats, activeId });
 }
 
-interface PostBody {
-  action?: "new" | "activate";
-  chatId?: string;
-}
+const PostBodySchema = z.object({
+  action: z.enum(["new", "activate"]).optional(),
+  chatId: z.string().optional(),
+});
 
 export async function POST(
   req: Request,
@@ -46,12 +48,10 @@ export async function POST(
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
   const characterId = decodeURIComponent(params.characterId);
-  let body: PostBody = {};
-  try {
-    body = (await req.json()) as PostBody;
-  } catch {
-    // body optional
-  }
+  // Body is optional here (a bare POST get-or-creates the active chat), so an
+  // empty/absent body is fine; only a present-but-malformed body is rejected.
+  const parsed = await readJsonBody(req, PostBodySchema);
+  const body = parsed.ok ? parsed.data : {};
   try {
     if (body.action === "new") {
       const character = await getCharacter(userId, characterId);
