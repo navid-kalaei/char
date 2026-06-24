@@ -28,9 +28,12 @@ export function ensureDocTable(table: string): Promise<void> {
   if (!ensured.has(t)) {
     const p = pgPool
       .query(
+        // The CHECK is a coarse DB-level backstop (the zod layer is the primary
+        // guard); its name matches db/jsonb-checks.ts so the retrofit won't
+        // double-add it on existing tables.
         `CREATE TABLE IF NOT EXISTS ${t} (
            id         TEXT   PRIMARY KEY,
-           data       JSONB  NOT NULL,
+           data       JSONB  NOT NULL CONSTRAINT ${t}_data_obj CHECK (jsonb_typeof(data) = 'object'),
            updated_at BIGINT NOT NULL
          )`
       )

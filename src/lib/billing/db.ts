@@ -37,7 +37,7 @@ const CREATE_LEDGER = `
     balance_after_micro BIGINT      NOT NULL,
     source              TEXT,
     ref_id              TEXT,
-    meta                JSONB,
+    meta                JSONB CONSTRAINT wallet_ledger_meta_obj CHECK (meta IS NULL OR jsonb_typeof(meta) = 'object'),
     created_at          TIMESTAMPTZ NOT NULL DEFAULT now()
   )`;
 const CREATE_LEDGER_USER_IDX = `

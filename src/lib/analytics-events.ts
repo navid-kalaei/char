@@ -48,7 +48,7 @@ const CREATE_TABLE = `
     ts       TIMESTAMPTZ NOT NULL DEFAULT now(),
     name     TEXT        NOT NULL,
     path     TEXT,
-    props    JSONB
+    props    JSONB CONSTRAINT analytics_event_props_obj CHECK (props IS NULL OR jsonb_typeof(props) = 'object')
   )`;
 const IDX_USER = `CREATE INDEX IF NOT EXISTS analytics_event_user_ts_idx ON analytics_event (user_id, ts DESC)`;
 const IDX_NAME = `CREATE INDEX IF NOT EXISTS analytics_event_name_ts_idx ON analytics_event (name, ts DESC)`;

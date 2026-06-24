@@ -79,7 +79,7 @@ export async function getAvatar(hash: string): Promise<Buffer | null> {
 const CREATE_CARD = `
   CREATE TABLE IF NOT EXISTS character_card (
     card_id     TEXT   PRIMARY KEY,
-    card        JSONB  NOT NULL,
+    card        JSONB  NOT NULL CONSTRAINT character_card_card_obj CHECK (jsonb_typeof(card) = 'object'),
     avatar_hash TEXT,
     created_at  BIGINT NOT NULL
   )`;
@@ -88,7 +88,7 @@ const CREATE_POINTER = `
     user_id       TEXT   NOT NULL,
     card_id       TEXT   NOT NULL,
     source        TEXT   NOT NULL,
-    tags_override JSONB,
+    tags_override JSONB  CONSTRAINT character_pointer_tags_arr CHECK (tags_override IS NULL OR jsonb_typeof(tags_override) = 'array'),
     added_at      BIGINT NOT NULL,
     PRIMARY KEY (user_id, card_id)
   )`;
