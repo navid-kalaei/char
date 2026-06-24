@@ -1,5 +1,7 @@
+import { z } from "zod";
 import { NextResponse } from "next/server";
 import { requireUserIdApi } from "@/lib/auth/current-user";
+import { readJsonBody } from "@/lib/validation";
 import { getProvider } from "@/lib/providers";
 import { readSettings, writeSettings, toggleFavoriteModel } from "@/lib/settings";
 
@@ -17,12 +19,12 @@ export async function POST(req: Request) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
-  let body: { source?: string; model?: string; pinned?: boolean };
-  try {
-    body = await req.json();
-  } catch {
-    return NextResponse.json({ error: "Invalid JSON body" }, { status: 400 });
-  }
+  const parsed = await readJsonBody(
+    req,
+    z.object({ source: z.string().optional(), model: z.string().optional(), pinned: z.boolean().optional() })
+  );
+  if (!parsed.ok) return NextResponse.json({ error: parsed.error }, { status: parsed.status });
+  const body = parsed.data;
 
   const source = typeof body.source === "string" ? body.source.trim() : "";
   const model = typeof body.model === "string" ? body.model.trim() : "";

@@ -1,5 +1,8 @@
+import { z } from "zod";
 import { NextResponse } from "next/server";
 import { requireUserIdApi } from "@/lib/auth/current-user";
+import { readJsonBody } from "@/lib/validation";
+import { ConnectionSchema } from "@/lib/settings-schema";
 import { getProvider } from "@/lib/providers";
 import { writeSecret, readSecretValue } from "@/lib/secrets";
 import { nativeListModels, nonStreamNativeGenerate } from "@/lib/inference";
@@ -16,11 +19,12 @@ import {
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-interface TestBody extends Partial<ConnectionSettings> {
-  /** When present, the key is written to ST before testing. */
-  apiKey?: string;
-  label?: string;
-}
+// Partial connection (only the fields the client sends) + an optional key/label.
+const TestBodySchema = ConnectionSchema.partial().extend({
+  /** When present, the key is written before testing. */
+  apiKey: z.string().optional(),
+  label: z.string().optional(),
+});
 
 export async function POST(req: Request) {
   let userId: string;
@@ -29,12 +33,9 @@ export async function POST(req: Request) {
   } catch {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
-  let body: TestBody;
-  try {
-    body = await req.json();
-  } catch {
-    return NextResponse.json({ error: "Invalid JSON body" }, { status: 400 });
-  }
+  const parsed = await readJsonBody(req, TestBodySchema);
+  if (!parsed.ok) return NextResponse.json({ error: parsed.error }, { status: parsed.status });
+  const body = parsed.data;
 
   const conn: ConnectionSettings = { ...DEFAULT_CONNECTION, ...body };
   const provider = getProvider(conn.source);

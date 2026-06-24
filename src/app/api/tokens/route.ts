@@ -1,5 +1,7 @@
+import { z } from "zod";
 import { NextResponse } from "next/server";
 import { requireUserIdApi } from "@/lib/auth/current-user";
+import { readJsonBody } from "@/lib/validation";
 import { readEffectiveSettings } from "@/lib/settings";
 import {
   activeTokenizer,
@@ -17,12 +19,12 @@ export const dynamic = "force-dynamic";
 const MAX_TEXTS = 64;
 const MAX_TOTAL_CHARS = 500_000;
 
-interface TokensRequest {
+const TokensRequestSchema = z.object({
   /** Texts to count. Counts come back in the same order. */
-  texts?: string[];
+  texts: z.array(z.string()).optional(),
   /** Optional model override; defaults to the active connection's model. */
-  model?: string;
-}
+  model: z.string().optional(),
+});
 
 /**
  * Count tokens for arbitrary texts under the active connection's model (or an
@@ -37,12 +39,9 @@ export async function POST(req: Request) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
-  let body: TokensRequest;
-  try {
-    body = (await req.json()) as TokensRequest;
-  } catch {
-    return NextResponse.json({ error: "Invalid JSON body" }, { status: 400 });
-  }
+  const parsed = await readJsonBody(req, TokensRequestSchema);
+  if (!parsed.ok) return NextResponse.json({ error: parsed.error }, { status: parsed.status });
+  const body = parsed.data;
 
   const texts = Array.isArray(body.texts) ? body.texts : null;
   if (!texts || texts.some((t) => typeof t !== "string")) {

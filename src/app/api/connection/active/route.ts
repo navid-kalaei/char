@@ -1,5 +1,7 @@
+import { z } from "zod";
 import { NextResponse } from "next/server";
 import { requireUserIdApi } from "@/lib/auth/current-user";
+import { readJsonBody } from "@/lib/validation";
 import { hasSecret } from "@/lib/secrets";
 import { getProvider } from "@/lib/providers";
 import {
@@ -25,11 +27,11 @@ export const dynamic = "force-dynamic";
 // from its source, so switching them together is the only correct way to pick a
 // model from a different provider than the active one. Whatever lands is recorded
 // in the recents list (same write) so the picker can surface it next time.
-interface ActiveBody {
-  profileId?: string;
-  source?: string;
-  model?: string;
-}
+const ActiveBodySchema = z.object({
+  profileId: z.string().optional(),
+  source: z.string().optional(),
+  model: z.string().optional(),
+});
 
 // Source-specific routing fields. When we point an ad-hoc connection at a new
 // source with no saved profile, these carried over from the OLD source and must
@@ -54,12 +56,9 @@ export async function POST(req: Request) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
-  let body: ActiveBody;
-  try {
-    body = await req.json();
-  } catch {
-    return NextResponse.json({ error: "Invalid JSON body" }, { status: 400 });
-  }
+  const parsed = await readJsonBody(req, ActiveBodySchema);
+  if (!parsed.ok) return NextResponse.json({ error: parsed.error }, { status: parsed.status });
+  const body = parsed.data;
 
   const settings = await readSettings(userId);
 

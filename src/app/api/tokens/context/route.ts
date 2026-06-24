@@ -1,5 +1,7 @@
+import { z } from "zod";
 import { NextResponse } from "next/server";
 import { requireUserIdApi } from "@/lib/auth/current-user";
+import { readJsonBody } from "@/lib/validation";
 import { getCharacter } from "@/lib/characters";
 import { isImported } from "@/lib/character-trust";
 import { readChatById, type ChatMessage } from "@/lib/chats";
@@ -12,13 +14,13 @@ import { getModelContextLimit, preloadTokenizer } from "@/lib/tokenizer";
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-interface ContextTokensRequest {
-  characterId?: string;
+const ContextTokensRequestSchema = z.object({
+  characterId: z.string().optional(),
   /** Chat whose history/summary to count. Omit for a fresh-chat preview. */
-  chatId?: string;
+  chatId: z.string().optional(),
   /** Unsent message draft — counted as the next user turn. */
-  draft?: string;
-}
+  draft: z.string().optional(),
+});
 
 /**
  * Live token count for the prompt the next turn would send: runs the same
@@ -39,12 +41,9 @@ export async function POST(req: Request) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
-  let body: ContextTokensRequest;
-  try {
-    body = (await req.json()) as ContextTokensRequest;
-  } catch {
-    return NextResponse.json({ error: "Invalid JSON body" }, { status: 400 });
-  }
+  const parsed = await readJsonBody(req, ContextTokensRequestSchema);
+  if (!parsed.ok) return NextResponse.json({ error: parsed.error }, { status: parsed.status });
+  const body = parsed.data;
   const { characterId, chatId } = body;
   if (!characterId) {
     return NextResponse.json({ error: "characterId required" }, { status: 400 });
