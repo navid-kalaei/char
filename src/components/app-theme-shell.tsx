@@ -100,7 +100,7 @@ function AdminThemeSwitcher({
   onReset: () => void;
 }) {
   return (
-    <div className="fixed bottom-4 left-4 z-50 flex items-center gap-2 rounded-full border border-border bg-card/95 px-3 py-2 shadow-lg backdrop-blur">
+    <div className="fixed bottom-4 left-4 z-50 flex items-center gap-2 rounded-full border border-border bg-card/95 px-3 py-2 shadow-lg backdrop-blur-sm">
       <span className="text-xs font-medium text-muted-foreground">Theme</span>
       {THEME_OPTIONS.map((t) => (
         <button

@@ -180,7 +180,7 @@ export function AppNav({
     pathname.startsWith("/chats");
 
   return (
-    <header className="sticky top-0 z-40 border-b border-border/60 bg-background/80 backdrop-blur supports-[backdrop-filter]:bg-background/60">
+    <header className="sticky top-0 z-40 border-b border-border/60 bg-background/80 backdrop-blur-sm supports-backdrop-filter:bg-background/60">
       <div className="container relative mx-auto flex h-14 items-center gap-3">
         {/* Phones/tablets: the full nav lives behind a hamburger — a
             sideways-scrolling link row read as clipped/broken. */}
@@ -190,7 +190,7 @@ export function AppNav({
             onClick={() => setNavOpen((o) => !o)}
             aria-expanded={navOpen}
             aria-label={navOpen ? "Close navigation" : "Open navigation"}
-            className="flex h-9 w-9 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-accent/60 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            className="flex h-9 w-9 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-accent/60 hover:text-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
           >
             {navOpen ? <X className="h-5 w-5" /> : <Menu className="h-5 w-5" />}
           </button>
@@ -248,7 +248,7 @@ export function AppNav({
           href="/"
           className="flex shrink-0 items-center gap-2 text-foreground transition-opacity hover:opacity-80"
         >
-          <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-gradient-to-br from-primary to-primary/70 text-primary-foreground shadow-sm shadow-primary/25">
+          <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-linear-to-br from-primary to-primary/70 text-primary-foreground shadow-xs shadow-primary/25">
             <MessagesSquare className="h-4 w-4" />
           </span>
           <span className="text-lg font-semibold tracking-tight">char</span>
@@ -256,7 +256,7 @@ export function AppNav({
 
         <nav
           aria-label="Primary"
-          className="hidden min-w-0 flex-1 items-center gap-1 overflow-x-auto px-1 [scrollbar-width:none] lg:flex [&::-webkit-scrollbar]:hidden"
+          className="hidden min-w-0 flex-1 items-center gap-1 overflow-x-auto px-1 scrollbar-none lg:flex [&::-webkit-scrollbar]:hidden"
         >
           {PRIMARY.map((item) => (
             <NavLink key={item.href} {...item} active={isActive(item.href)} />
@@ -301,7 +301,7 @@ export function AppNav({
             platform="discord"
             location="nav"
             label="Join the char Discord"
-            className="hidden h-9 shrink-0 items-center justify-center gap-1.5 rounded-md border border-[#5865F2]/50 bg-[#5865F2]/15 px-2.5 text-sm font-medium text-[#a5aef9] transition-colors hover:bg-[#5865F2]/30 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:flex"
+            className="hidden h-9 shrink-0 items-center justify-center gap-1.5 rounded-md border border-[#5865F2]/50 bg-[#5865F2]/15 px-2.5 text-sm font-medium text-[#a5aef9] transition-colors hover:bg-[#5865F2]/30 hover:text-white focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring sm:flex"
           >
             <DiscordIcon className="h-4 w-4 text-[#7984f5]" />
             <span className="hidden lg:inline">
@@ -342,7 +342,7 @@ export function AppNav({
               aria-haspopup="menu"
               aria-expanded={menuOpen}
               aria-label="Account menu"
-              className="flex items-center rounded-full ring-offset-background transition-opacity hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+              className="flex items-center rounded-full ring-offset-background transition-opacity hover:opacity-90 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
             >
               <Avatar className="h-8 w-8 border border-border">
                 <AvatarFallback className="bg-primary/15 text-xs font-semibold text-primary">

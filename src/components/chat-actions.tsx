@@ -119,8 +119,8 @@ export function ChatActions({
   if (layout === "icons") {
     // Grow to a 40px touch target on coarse pointers; mouse keeps the compact size.
     const sizeCls = compact
-      ? "h-8 w-8 [@media(pointer:coarse)]:h-10 [@media(pointer:coarse)]:w-10"
-      : "h-9 w-9 [@media(pointer:coarse)]:h-10 [@media(pointer:coarse)]:w-10";
+      ? "h-8 w-8 pointer-coarse:h-10 pointer-coarse:w-10"
+      : "h-9 w-9 pointer-coarse:h-10 pointer-coarse:w-10";
     return (
       <div className={cn("relative flex items-center gap-0.5", className)} onClick={stop}>
         <Button
@@ -170,7 +170,7 @@ export function ChatActions({
   return (
     <div
       className={cn(
-        "flex items-center gap-1 rounded-lg border bg-card/95 px-1 py-0.5 shadow-md backdrop-blur-sm",
+        "flex items-center gap-1 rounded-lg border bg-card/95 px-1 py-0.5 shadow-md backdrop-blur-xs",
         className
       )}
       onClick={stop}

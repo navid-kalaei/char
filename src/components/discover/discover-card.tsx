@@ -63,10 +63,10 @@ export function DiscoverCard({
   const chips = [...new Set([...tags, ...traits])].slice(0, 2);
 
   return (
-    <div className="group relative aspect-[3/4] overflow-hidden rounded-xl bg-muted shadow-md ring-1 ring-white/10 transition-all duration-300 ease-out hover:-translate-y-1.5 hover:shadow-2xl hover:shadow-primary/30 hover:ring-2 hover:ring-primary/60 focus-within:-translate-y-1.5 focus-within:ring-2 focus-within:ring-primary/60">
+    <div className="group relative aspect-3/4 overflow-hidden rounded-xl bg-muted shadow-md ring-1 ring-white/10 transition-all duration-300 ease-out hover:-translate-y-1.5 hover:shadow-2xl hover:shadow-primary/30 hover:ring-2 hover:ring-primary/60 focus-within:-translate-y-1.5 focus-within:ring-2 focus-within:ring-primary/60">
       {/* Artwork — zooms and warms on hover so the card reads as "live". */}
       {errored ? (
-        <div className="flex h-full w-full items-center justify-center bg-gradient-to-br from-muted to-accent text-3xl font-semibold text-muted-foreground">
+        <div className="flex h-full w-full items-center justify-center bg-linear-to-br from-muted to-accent text-3xl font-semibold text-muted-foreground">
           {name.slice(0, 2).toUpperCase()}
         </div>
       ) : (
@@ -87,13 +87,13 @@ export function DiscoverCard({
       {/* Sheen: a light streak that sweeps across once on hover-in. */}
       <div
         aria-hidden
-        className="pointer-events-none absolute inset-0 z-[1] -translate-x-full -skew-x-12 bg-gradient-to-r from-transparent via-white/20 to-transparent transition-transform duration-700 ease-out group-hover:translate-x-full motion-reduce:hidden"
+        className="pointer-events-none absolute inset-0 z-1 -translate-x-full -skew-x-12 bg-linear-to-r from-transparent via-white/20 to-transparent transition-transform duration-700 ease-out group-hover:translate-x-full motion-reduce:hidden"
       />
 
       {/* "After Dark" marker, top-left — a warm gradient pill, not a warning.
           Only present on cards revealed by the age gate. */}
       {nsfw ? (
-        <span className="absolute left-2 top-2 z-20 inline-flex items-center gap-1 rounded-full bg-gradient-to-r from-[hsl(var(--ad-from))] to-[hsl(var(--ad-to))] px-2 py-0.5 text-[11px] font-semibold text-white shadow-[0_4px_14px_-4px_hsl(var(--ad-to)/0.5)] backdrop-blur">
+        <span className="absolute left-2 top-2 z-20 inline-flex items-center gap-1 rounded-full bg-linear-to-r from-[hsl(var(--ad-from))] to-[hsl(var(--ad-to))] px-2 py-0.5 text-[11px] font-semibold text-white shadow-[0_4px_14px_-4px_hsl(var(--ad-to)/0.5)] backdrop-blur-sm">
           <Moon className="h-2.5 w-2.5 fill-current" />
           18+
         </span>
@@ -101,7 +101,7 @@ export function DiscoverCard({
 
       {/* Saved state, top-right (the common unsaved case shows nothing). */}
       {saved ? (
-        <span className="absolute right-2 top-2 z-20 inline-flex items-center gap-1 rounded-full bg-primary/90 px-2 py-0.5 text-[11px] font-medium text-primary-foreground shadow-sm backdrop-blur">
+        <span className="absolute right-2 top-2 z-20 inline-flex items-center gap-1 rounded-full bg-primary/90 px-2 py-0.5 text-[11px] font-medium text-primary-foreground shadow-xs backdrop-blur-sm">
           <Check className="h-3 w-3" />
           Saved
         </span>
@@ -121,7 +121,7 @@ export function DiscoverCard({
       <Link
         href={href}
         aria-label={`${saved ? "Continue chatting with" : "Start chatting with"} ${name}`}
-        className="absolute inset-0 z-10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+        className="absolute inset-0 z-10 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
       />
 
       {/* Copy stack on the bottom scrim. pointer-events-none lets every click
@@ -134,7 +134,7 @@ export function DiscoverCard({
         {blurb ? (
           // pr clears the ⓘ circle in the corner so the clamp ellipsis never
           // hides under it.
-          <p className={cn("line-clamp-1 text-xs leading-snug text-white/75 drop-shadow", peek && "pr-9")}>
+          <p className={cn("line-clamp-1 text-xs leading-snug text-white/75 drop-shadow-sm", peek && "pr-9")}>
             {blurb}
           </p>
         ) : null}
@@ -162,7 +162,7 @@ export function DiscoverCard({
             "group-hover:translate-y-0 group-hover:opacity-100 group-focus-within:translate-y-0 group-focus-within:opacity-100",
             // Touch devices have no hover — show the CTA at rest so the
             // affordance isn't invisible on phones.
-            "[@media(pointer:coarse)]:translate-y-0 [@media(pointer:coarse)]:opacity-100"
+            "pointer-coarse:translate-y-0 pointer-coarse:opacity-100"
           )}
         >
           {saved ? "Continue" : "Start chatting"}
@@ -176,7 +176,7 @@ export function DiscoverCard({
 // Compact enough that two ride one row on a shelf card; glass at rest so the
 // art leads, lighting up brand-primary on hover/when active.
 const TAG_PILL =
-  "rounded-full border px-2 py-[2px] text-[10px] font-semibold leading-4 backdrop-blur-sm transition-colors";
+  "rounded-full border px-2 py-[2px] text-[10px] font-semibold leading-4 backdrop-blur-xs transition-colors";
 const TAG_IDLE = "border-white/20 bg-black/50 text-white/90";
 
 /**
@@ -204,7 +204,7 @@ function TagAnchor({ label }: { label: string }) {
       className={cn(
         TAG_PILL,
         active
-          ? "border-primary bg-primary text-primary-foreground shadow-sm shadow-primary/40"
+          ? "border-primary bg-primary text-primary-foreground shadow-xs shadow-primary/40"
           : cn(TAG_IDLE, "hover:border-primary/70 hover:bg-primary/85 hover:text-primary-foreground")
       )}
     >

@@ -37,7 +37,7 @@ export function CharacterPortrait({
   return (
     <div className={cn("group/portrait relative overflow-hidden bg-muted", className)}>
       {errored ? (
-        <div className="flex h-full w-full items-center justify-center bg-gradient-to-br from-muted to-accent text-3xl font-semibold text-muted-foreground">
+        <div className="flex h-full w-full items-center justify-center bg-linear-to-br from-muted to-accent text-3xl font-semibold text-muted-foreground">
           {fallback}
         </div>
       ) : (
@@ -51,12 +51,12 @@ export function CharacterPortrait({
             className="h-full w-full object-cover object-top transition-transform duration-300 group-hover/portrait:scale-[1.03]"
           />
           {/* Subtle bottom scrim so overlaid text/controls stay legible. */}
-          <div className="pointer-events-none absolute inset-x-0 bottom-0 h-1/3 bg-gradient-to-t from-black/35 to-transparent opacity-0 transition-opacity group-hover/portrait:opacity-100" />
+          <div className="pointer-events-none absolute inset-x-0 bottom-0 h-1/3 bg-linear-to-t from-black/35 to-transparent opacity-0 transition-opacity group-hover/portrait:opacity-100" />
           <ZoomButton
             onClick={() => setOpen(true)}
             className={cn(
               // Touch screens can't hover-reveal — keep the control visible.
-              "absolute top-2 h-8 w-8 opacity-0 transition-opacity group-hover/portrait:opacity-100 focus-visible:opacity-100 [@media(pointer:coarse)]:opacity-100",
+              "absolute top-2 h-8 w-8 opacity-0 transition-opacity group-hover/portrait:opacity-100 focus-visible:opacity-100 pointer-coarse:opacity-100",
               // Sit left of the always-visible ⋯ menu when one is overlaid.
               reserveActionSlot ? "right-12" : "right-2"
             )}

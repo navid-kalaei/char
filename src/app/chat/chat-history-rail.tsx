@@ -112,7 +112,7 @@ export function ChatHistoryRail(props: Props) {
                 >
                   <Link
                     href={`/chat/${encodeURIComponent(characterId)}/${encodeURIComponent(c.id)}`}
-                    className="flex min-w-0 flex-1 flex-col justify-center py-2.5 pl-3 pr-1 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+                    className="flex min-w-0 flex-1 flex-col justify-center py-2.5 pl-3 pr-1 text-left focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
                   >
                     <span
                       className={
@@ -130,10 +130,10 @@ export function ChatHistoryRail(props: Props) {
                       buttons on hover/focus — same spot, no overlap, no shift.
                       Touch screens can't hover, so they always see the actions. */}
                   <div className="relative flex w-[68px] shrink-0 items-center justify-end pr-1.5">
-                    <span className="text-[10px] uppercase tracking-wide text-muted-foreground transition-opacity group-hover:opacity-0 group-focus-within:opacity-0 [@media(pointer:coarse)]:hidden">
+                    <span className="text-[10px] uppercase tracking-wide text-muted-foreground transition-opacity group-hover:opacity-0 group-focus-within:opacity-0 pointer-coarse:hidden">
                       {formatRelativeTime(c.updatedAt, { suffix: false })}
                     </span>
-                    <div className="absolute inset-y-0 right-1 flex items-center opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100 [@media(pointer:coarse)]:opacity-100">
+                    <div className="absolute inset-y-0 right-1 flex items-center opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100 pointer-coarse:opacity-100">
                       <ChatActions
                         chatId={c.id}
                         title={c.title || (c.isEmpty ? "Draft" : "New chat")}
@@ -153,7 +153,7 @@ export function ChatHistoryRail(props: Props) {
             {hiddenDrafts} unused draft{hiddenDrafts === 1 ? "" : "s"} hidden ·{" "}
             <Link
               href="/chats"
-              className="rounded underline hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-card"
+              className="rounded underline hover:text-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-card"
             >
               manage in chat history
             </Link>

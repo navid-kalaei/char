@@ -50,7 +50,7 @@ export function AgeGateModal({ open, onAdult, onMinor, onDismiss }: AgeGateModal
       aria-modal="true"
       aria-label="Age check"
       onClick={onDismiss}
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-sm animate-in fade-in duration-150"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-xs animate-in fade-in duration-150"
     >
       <div
         onClick={(e) => e.stopPropagation()}

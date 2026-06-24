@@ -241,7 +241,7 @@ export function AuthForm({
                     type="button"
                     onClick={onDiscord}
                     disabled={discordBusy || busy}
-                    className="w-full gap-2.5 bg-[#5865F2] text-white shadow-sm shadow-[#5865F2]/30 transition-colors hover:bg-[#4752c4] focus-visible:ring-[#5865F2]"
+                    className="w-full gap-2.5 bg-[#5865F2] text-white shadow-xs shadow-[#5865F2]/30 transition-colors hover:bg-[#4752c4] focus-visible:ring-[#5865F2]"
                   >
                     {discordBusy ? (
                       <ButtonSpinner label="Connecting to Discord…" />

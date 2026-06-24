@@ -80,13 +80,13 @@ const isNsfw = (c: Character) => c.tags.some((t) => normTag(t) === "nsfw");
 // (sign-out, per-user sections), so the public landing gets its own light bar.
 function PublicHeader({ discordOnline }: { discordOnline: number | null }) {
   return (
-    <header className="sticky top-0 z-40 border-b border-border/60 bg-background/80 backdrop-blur supports-[backdrop-filter]:bg-background/60">
+    <header className="sticky top-0 z-40 border-b border-border/60 bg-background/80 backdrop-blur-sm supports-backdrop-filter:bg-background/60">
       <div className="container mx-auto flex h-14 items-center gap-3">
         <Link
           href="/"
           className="flex shrink-0 items-center gap-2 text-foreground transition-opacity hover:opacity-80"
         >
-          <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-gradient-to-br from-primary to-primary/70 text-primary-foreground shadow-sm shadow-primary/25">
+          <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-linear-to-br from-primary to-primary/70 text-primary-foreground shadow-xs shadow-primary/25">
             <MessagesSquare className="h-4 w-4" />
           </span>
           <span className="text-lg font-semibold tracking-tight">char</span>
@@ -98,7 +98,7 @@ function PublicHeader({ discordOnline }: { discordOnline: number | null }) {
             platform="discord"
             location="nav"
             label="Join the char Discord"
-            className="flex h-9 shrink-0 items-center justify-center gap-1.5 rounded-md border border-[#5865F2]/50 bg-[#5865F2]/15 px-2.5 text-sm font-medium text-[#a5aef9] transition-colors hover:bg-[#5865F2]/30 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            className="flex h-9 shrink-0 items-center justify-center gap-1.5 rounded-md border border-[#5865F2]/50 bg-[#5865F2]/15 px-2.5 text-sm font-medium text-[#a5aef9] transition-colors hover:bg-[#5865F2]/30 hover:text-white focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
           >
             <DiscordIcon className="h-4 w-4 text-[#7984f5]" />
             <span className="hidden sm:inline">

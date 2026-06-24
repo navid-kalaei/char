@@ -108,7 +108,7 @@ export function AppFooter({
               href="/"
               className="inline-flex items-center gap-2 text-foreground transition-opacity hover:opacity-80"
             >
-              <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-gradient-to-br from-primary to-primary/70 text-primary-foreground shadow-sm shadow-primary/25">
+              <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-linear-to-br from-primary to-primary/70 text-primary-foreground shadow-xs shadow-primary/25">
                 <MessagesSquare className="h-4 w-4" />
               </span>
               <span className="text-lg font-semibold tracking-tight">char</span>
@@ -125,7 +125,7 @@ export function AppFooter({
                     platform={platform}
                     location="footer"
                     label={label}
-                    className="flex h-10 w-10 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-accent/60 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                    className="flex h-10 w-10 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-accent/60 hover:text-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
                   >
                     <Icon className="h-5 w-5" />
                   </SocialIconLink>

@@ -631,7 +631,7 @@ export function ChatPanel({
                       {characterName.slice(0, 2).toUpperCase()}
                     </AvatarFallback>
                   </Avatar>
-                  <div className="flex items-center gap-1 rounded-2xl border border-border/60 bg-chat-char-bg px-4 py-2.5 text-sm text-muted-foreground shadow-sm">
+                  <div className="flex items-center gap-1 rounded-2xl border border-border/60 bg-chat-char-bg px-4 py-2.5 text-sm text-muted-foreground shadow-xs">
                     <span className="sr-only">{characterName} is typing</span>
                     <span className="inline-block h-1.5 w-1.5 animate-pulse rounded-full bg-chat-em [animation-delay:-200ms]" />
                     <span className="inline-block h-1.5 w-1.5 animate-pulse rounded-full bg-chat-em [animation-delay:-100ms]" />
@@ -991,7 +991,7 @@ function ChatMenu({
  * instead of bare text links that were near-impossible to click precisely.
  * Grows to a 40px touch target on coarse pointers; mouse desktops keep 32px. */
 const ACTION_BTN =
-  "flex h-8 w-8 [@media(pointer:coarse)]:h-10 [@media(pointer:coarse)]:w-10 items-center justify-center rounded-md transition-colors hover:bg-muted hover:text-foreground disabled:pointer-events-none disabled:opacity-40";
+  "flex h-8 w-8 pointer-coarse:h-10 pointer-coarse:w-10 items-center justify-center rounded-md transition-colors hover:bg-muted hover:text-foreground disabled:pointer-events-none disabled:opacity-40";
 
 function MessageRow({
   message,
@@ -1060,7 +1060,7 @@ function MessageRow({
       <div className={cn("flex max-w-[75%] flex-col gap-1", isUser && "items-end")}>
         <div
           className={cn(
-            "rounded-2xl border px-4 py-2 shadow-sm",
+            "rounded-2xl border px-4 py-2 shadow-xs",
             isUser
               ? "border-chat-user-border bg-chat-user-bg text-chat-user-fg"
               : "border-chat-char-border bg-chat-char-bg text-chat-char-fg",
@@ -1138,7 +1138,7 @@ function MessageRow({
             ) : null}
             <div
               className={cn(
-                "flex items-center opacity-0 transition-opacity focus-within:opacity-100 group-hover:opacity-100 [@media(pointer:coarse)]:opacity-100",
+                "flex items-center opacity-0 transition-opacity focus-within:opacity-100 group-hover:opacity-100 pointer-coarse:opacity-100",
                 isUser && "flex-row-reverse"
               )}
             >

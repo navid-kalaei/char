@@ -98,7 +98,7 @@ export function CharacterDetails({ details }: { details: CharacterDetailsData })
               aria-modal="true"
               aria-label={`${d.name} — character details`}
               onClick={() => setOpen(false)}
-              className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-sm animate-in fade-in duration-150"
+              className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-xs animate-in fade-in duration-150"
             >
               <div
                 onClick={(e) => e.stopPropagation()}
@@ -115,7 +115,7 @@ export function CharacterDetails({ details }: { details: CharacterDetailsData })
                     type="button"
                     onClick={() => setOpen(false)}
                     aria-label="Close"
-                    className="rounded-md p-2 text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                    className="rounded-md p-2 text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
                   >
                     <X className="h-4 w-4" />
                   </button>
@@ -191,7 +191,7 @@ export function CharacterDetails({ details }: { details: CharacterDetailsData })
                           <Link
                             key={b.id}
                             href={`/lorebooks/${encodeURIComponent(b.id)}`}
-                            className="rounded-lg border bg-accent/20 p-3 transition-colors hover:bg-accent/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                            className="rounded-lg border bg-accent/20 p-3 transition-colors hover:bg-accent/40 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
                           >
                             <div className="flex items-center justify-between gap-2">
                               <span className="truncate text-sm font-medium">
@@ -301,7 +301,7 @@ function AuthorsNoteEditor({
             ? "Empty — using your default note from Settings (shown below)"
             : "Extra steering for this chat, e.g. “Keep the scene in the tavern.”"
         }
-        className="mt-1.5 w-full rounded-md border border-input bg-background px-3 py-2 text-sm ring-offset-background placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        className="mt-1.5 w-full rounded-md border border-input bg-background px-3 py-2 text-sm ring-offset-background placeholder:text-muted-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
       />
       {!note.trim() && defaultNote ? (
         <p className="mt-1 whitespace-pre-wrap text-xs text-muted-foreground">

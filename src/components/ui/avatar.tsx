@@ -6,7 +6,7 @@ export const Avatar = React.forwardRef<HTMLDivElement, React.HTMLAttributes<HTML
     <div
       ref={ref}
       className={cn(
-        "relative flex h-10 w-10 shrink-0 overflow-hidden rounded-full",
+        "relative flex size-10 shrink-0 overflow-hidden rounded-full",
         className
       )}
       {...props}
@@ -22,7 +22,7 @@ export const AvatarImage = React.forwardRef<
   // eslint-disable-next-line @next/next/no-img-element, jsx-a11y/alt-text
   <img
     ref={ref}
-    className={cn("aspect-square h-full w-full object-cover", className)}
+    className={cn("aspect-square size-full object-cover", className)}
     {...props}
   />
 ));
@@ -35,7 +35,7 @@ export const AvatarFallback = React.forwardRef<
   <div
     ref={ref}
     className={cn(
-      "flex h-full w-full items-center justify-center rounded-full bg-muted text-sm font-medium",
+      "flex size-full items-center justify-center rounded-full bg-muted text-sm font-medium",
       className
     )}
     {...props}

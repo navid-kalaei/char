@@ -16,7 +16,7 @@ export function GridSkeleton() {
       <ul className="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5">
         {Array.from({ length: 10 }).map((_, i) => (
           <li key={i} className="overflow-hidden rounded-xl border bg-card/40">
-            <div className="aspect-[3/4] w-full animate-pulse bg-muted" />
+            <div className="aspect-3/4 w-full animate-pulse bg-muted" />
             <div className="space-y-2 p-4">
               <div className="h-4 w-3/4 animate-pulse rounded bg-muted" />
               <div className="h-3 w-1/2 animate-pulse rounded bg-muted/70" />
@@ -37,7 +37,7 @@ function RowSkeleton() {
         {Array.from({ length: 6 }).map((_, i) => (
           <div key={i} className="w-40 shrink-0 sm:w-44">
             <div className="overflow-hidden rounded-xl border bg-card/40">
-              <div className="aspect-[3/4] w-full animate-pulse bg-muted" />
+              <div className="aspect-3/4 w-full animate-pulse bg-muted" />
               <div className="space-y-2 p-3">
                 <div className="h-4 w-3/4 animate-pulse rounded bg-muted" />
                 <div className="h-3 w-1/2 animate-pulse rounded bg-muted/70" />
@@ -61,7 +61,7 @@ export function DiscoverSkeleton() {
         <div className="h-8 w-48 animate-pulse rounded-md bg-muted" />
         <div className="h-4 w-72 animate-pulse rounded bg-muted/70" />
       </div>
-      <div className="aspect-[16/10] w-full animate-pulse rounded-2xl border bg-muted md:aspect-[5/2]" />
+      <div className="aspect-16/10 w-full animate-pulse rounded-2xl border bg-muted md:aspect-5/2" />
       <RowSkeleton />
       <RowSkeleton />
     </main>

@@ -10,7 +10,7 @@ interface ZoomableAvatarProps {
   name: string;
   /** Initials shown when no image is available. */
   fallback: string;
-  /** Size/shape classes for the Avatar (e.g. "h-9 w-9"). */
+  /** Size/shape classes for the Avatar (e.g. "size-9"). */
   className?: string;
 }
 
@@ -27,7 +27,7 @@ export function ZoomableAvatar({ src, name, fallback, className }: ZoomableAvata
         type="button"
         onClick={() => setOpen(true)}
         aria-label={`View ${name}'s image`}
-        className="shrink-0 rounded-full transition-transform hover:scale-105 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
+        className="shrink-0 rounded-full transition-transform hover:scale-105 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
       >
         <Avatar className={cn("ring-1 ring-border", className)}>
           <AvatarImage src={src} alt={name} />

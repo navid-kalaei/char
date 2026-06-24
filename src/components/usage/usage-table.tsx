@@ -213,7 +213,7 @@ export function UsageTable(props: UsageTableProps) {
 
       {/* Filters: one compact toolbar row (wraps gracefully on narrow screens). */}
       <div className="flex flex-wrap items-center gap-2">
-        <div className="relative min-w-[11rem] flex-1">
+        <div className="relative min-w-44 flex-1">
           <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
           <Input
             value={q}
@@ -238,7 +238,7 @@ export function UsageTable(props: UsageTableProps) {
             value={user}
             onChange={(e) => setUser(e.target.value)}
             aria-label="Filter by user"
-            className="w-auto max-w-[13rem]"
+            className="w-auto max-w-52"
           >
             <option value="">All users</option>
             {users.map((u) => (
@@ -252,7 +252,7 @@ export function UsageTable(props: UsageTableProps) {
           value={provider}
           onChange={(e) => setProvider(e.target.value)}
           aria-label="Filter by provider"
-          className="w-auto max-w-[11rem]"
+          className="w-auto max-w-44"
         >
           <option value="">All providers</option>
           {providers.map((p) => (
@@ -265,7 +265,7 @@ export function UsageTable(props: UsageTableProps) {
           value={model}
           onChange={(e) => setModel(e.target.value)}
           aria-label="Filter by model"
-          className="w-auto max-w-[13rem]"
+          className="w-auto max-w-52"
         >
           <option value="">All models</option>
           {models.map((m) => (
@@ -305,7 +305,7 @@ export function UsageTable(props: UsageTableProps) {
               onChange={(e) => setFrom(e.target.value)}
               onClick={(e) => openPicker(e.currentTarget)}
               aria-label="From date"
-              className="w-36 cursor-pointer [color-scheme:dark]"
+              className="w-36 cursor-pointer scheme-dark"
             />
             <span className="text-muted-foreground">–</span>
             <Input
@@ -314,7 +314,7 @@ export function UsageTable(props: UsageTableProps) {
               onChange={(e) => setTo(e.target.value)}
               onClick={(e) => openPicker(e.currentTarget)}
               aria-label="To date"
-              className="w-36 cursor-pointer [color-scheme:dark]"
+              className="w-36 cursor-pointer scheme-dark"
             />
           </div>
         )}

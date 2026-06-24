@@ -162,7 +162,7 @@ export function DiscoverRow({ title, icon, items, exploreTag }: DiscoverRowProps
           className={cn(
             "-mx-1 flex snap-x gap-4 overflow-x-auto px-1 pb-2",
             "cursor-grab active:cursor-grabbing select-none",
-            "[-ms-overflow-style:none] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden",
+            "[-ms-overflow-style:none] scrollbar-none [&::-webkit-scrollbar]:hidden",
             // Fade only the edge(s) that still have hidden content.
             !atStart && !atEnd && "edge-fade-both",
             atStart && !atEnd && "edge-fade-end",
@@ -209,9 +209,9 @@ function EdgeArrow({
       tabIndex={hidden ? -1 : 0}
       className={cn(
         "absolute top-1/2 z-10 hidden -translate-y-1/2 items-center justify-center sm:flex",
-        "h-11 w-11 rounded-full border border-border bg-background/80 text-foreground shadow-lg backdrop-blur",
+        "h-11 w-11 rounded-full border border-border bg-background/80 text-foreground shadow-lg backdrop-blur-sm",
         "transition-all duration-200 hover:scale-105 hover:bg-background hover:text-primary",
-        "focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+        "focus-visible:opacity-100 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring",
         // Sit just inside the shelf edge.
         side === "left" ? "left-1" : "right-1",
         // Visible when this edge has more to show; the row's hover brings it to

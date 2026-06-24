@@ -302,7 +302,7 @@ export function AdminChatViewer({
                             <span>· {m.swipes.length} swipes</span>
                           )}
                         </div>
-                        <div className="whitespace-pre-wrap break-words">{m.content}</div>
+                        <div className="whitespace-pre-wrap wrap-break-word">{m.content}</div>
                       </div>
                     </div>
                   </Fragment>

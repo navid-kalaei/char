@@ -59,12 +59,12 @@ export function DiscoverHero({
         {/* Keep the character's colour flooding the copy side: a light veil
             unifies the wash, a left→right ramp darkens just enough behind the
             text for legibility, and a bottom vignette adds depth. */}
-        <div className="absolute inset-0 bg-gradient-to-r from-background/20 via-background/40 to-background/70" />
-        <div className="absolute inset-0 bg-gradient-to-t from-background/60 via-transparent to-background/10" />
+        <div className="absolute inset-0 bg-linear-to-r from-background/20 via-background/40 to-background/70" />
+        <div className="absolute inset-0 bg-linear-to-t from-background/60 via-transparent to-background/10" />
       </div>
 
       <div className="grid md:grid-cols-2">
-        <div className="group/art relative aspect-[16/11] overflow-hidden md:aspect-auto md:min-h-[27rem]">
+        <div className="group/art relative aspect-16/11 overflow-hidden md:aspect-auto md:min-h-108">
           {/* The crisp portrait, masked at its trailing edge so it melts into
               the blurred backdrop (same art) — a lush dissolve, no hard seam. */}
           {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -76,11 +76,11 @@ export function DiscoverHero({
         </div>
 
         <div className="relative flex flex-col justify-center gap-4 p-6 md:p-10">
-          <div className="flex w-fit items-center gap-1.5 rounded-full border border-primary/40 bg-primary/15 px-3 py-1 text-xs font-semibold uppercase tracking-wide text-primary shadow-sm backdrop-blur">
+          <div className="flex w-fit items-center gap-1.5 rounded-full border border-primary/40 bg-primary/15 px-3 py-1 text-xs font-semibold uppercase tracking-wide text-primary shadow-xs backdrop-blur-sm">
             <Sparkles className="h-3.5 w-3.5" />
             Featured today
           </div>
-          <h2 className="text-4xl font-bold tracking-tight drop-shadow-sm md:text-6xl">
+          <h2 className="text-4xl font-bold tracking-tight drop-shadow-xs md:text-6xl">
             {name}
           </h2>
           {hook ? (
@@ -112,7 +112,7 @@ export function DiscoverHero({
               <CharacterPeekButton
                 peek={peek}
                 label="Full profile"
-                className="w-full border-white/15 bg-white/5 backdrop-blur hover:bg-white/15 sm:w-auto"
+                className="w-full border-white/15 bg-white/5 backdrop-blur-sm hover:bg-white/15 sm:w-auto"
               />
             ) : null}
             {saved ? (

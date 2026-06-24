@@ -60,7 +60,7 @@ export default async function ArchivedCharactersPage() {
                     src={c.avatarPath}
                     name={c.name}
                     fallback={c.name.slice(0, 2).toUpperCase()}
-                    className="aspect-[3/4] w-full opacity-70"
+                    className="aspect-3/4 w-full opacity-70"
                   />
                   <CardHeader className="gap-0.5 pb-2 pt-4">
                     <CardTitle className="truncate text-lg">{c.name}</CardTitle>

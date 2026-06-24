@@ -83,7 +83,7 @@ export function CharacterPeekButton({ peek, label, className }: Props) {
           onClick={show}
           aria-label={`About ${peek.name}`}
           className={cn(
-            "flex h-8 w-8 items-center justify-center rounded-full bg-black/55 text-white opacity-80 backdrop-blur-sm transition-all hover:bg-black/80 hover:opacity-100 focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/70",
+            "flex h-8 w-8 items-center justify-center rounded-full bg-black/55 text-white opacity-80 backdrop-blur-xs transition-all hover:bg-black/80 hover:opacity-100 focus-visible:opacity-100 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-white/70",
             className
           )}
         >
@@ -98,7 +98,7 @@ export function CharacterPeekButton({ peek, label, className }: Props) {
               aria-modal="true"
               aria-label={`${peek.name} — profile`}
               onClick={() => setOpen(false)}
-              className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-sm animate-in fade-in duration-150"
+              className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-xs animate-in fade-in duration-150"
             >
               <div
                 onClick={(e) => e.stopPropagation()}
@@ -118,7 +118,7 @@ export function CharacterPeekButton({ peek, label, className }: Props) {
                     type="button"
                     onClick={() => setOpen(false)}
                     aria-label="Close"
-                    className="rounded-md p-1 text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                    className="rounded-md p-1 text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
                   >
                     <X className="h-4 w-4" />
                   </button>

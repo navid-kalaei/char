@@ -46,15 +46,15 @@ export function ImageLightbox({ src, alt, open, onClose, caption }: ImageLightbo
       aria-modal="true"
       aria-label={caption ? `${caption} — full image` : "Full image"}
       onClick={onClose}
-      className="fixed inset-0 z-50 flex flex-col items-center justify-center bg-black/80 p-4 backdrop-blur-sm animate-in fade-in duration-150 sm:p-8"
+      className="fixed inset-0 z-50 flex flex-col items-center justify-center bg-black/80 p-4 backdrop-blur-xs animate-in fade-in duration-150 sm:p-8"
     >
       <button
         type="button"
         onClick={onClose}
         aria-label="Close"
-        className="absolute right-4 top-4 flex h-10 w-10 items-center justify-center rounded-full bg-white/10 text-white transition-colors hover:bg-white/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/70"
+        className="absolute right-4 top-4 flex size-10 items-center justify-center rounded-full bg-white/10 text-white transition-colors hover:bg-white/20 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-white/70"
       >
-        <X className="h-5 w-5" />
+        <X className="size-5" />
       </button>
       <figure
         onClick={(e) => e.stopPropagation()}
@@ -97,7 +97,7 @@ export const ZoomButton = React.forwardRef<HTMLButtonElement, ZoomButtonProps>(
         onClick?.(e);
       }}
       className={cn(
-        "flex items-center justify-center rounded-full bg-black/55 text-white backdrop-blur-sm transition-colors hover:bg-black/75 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/70",
+        "flex items-center justify-center rounded-full bg-black/55 text-white backdrop-blur-xs transition-colors hover:bg-black/75 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-white/70",
         className
       )}
       {...props}

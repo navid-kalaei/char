@@ -479,7 +479,7 @@ export function CharacterForm() {
         </div>
       ) : null}
 
-      <div className="sticky bottom-0 flex items-center justify-end gap-3 border-t bg-background/80 py-4 backdrop-blur">
+      <div className="sticky bottom-0 flex items-center justify-end gap-3 border-t bg-background/80 py-4 backdrop-blur-sm">
         <Link href="/library">
           <Button type="button" variant="ghost">
             Cancel

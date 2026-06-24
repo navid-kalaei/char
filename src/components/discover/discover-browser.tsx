@@ -383,7 +383,7 @@ export function DiscoverBrowser({
       <div className="space-y-8">
         {/* Sticky search + sort bar. Bleeds to the container edges (1rem
             gutters below lg, 2rem at lg) and sits just under the h-14 nav. */}
-        <div className="sticky top-14 z-30 -mx-4 border-b border-border/60 bg-background/85 px-4 py-3 backdrop-blur supports-[backdrop-filter]:bg-background/65 lg:-mx-8 lg:px-8">
+        <div className="sticky top-14 z-30 -mx-4 border-b border-border/60 bg-background/85 px-4 py-3 backdrop-blur-sm supports-backdrop-filter:bg-background/65 lg:-mx-8 lg:px-8">
           {/* Mobile: search gets its own full-width row, controls below — so
               the input isn't crushed to "Sear" next to the sort + buttons.
               sm+: everything back on one wrapping row (desktop unchanged). */}
@@ -446,7 +446,7 @@ export function DiscoverBrowser({
                 className={cn(
                   "group/dark h-10 gap-2 transition-all",
                   showNsfw
-                    ? "border-transparent bg-gradient-to-r from-[hsl(var(--ad-from))] to-[hsl(var(--ad-to))] text-white shadow-[0_4px_16px_-4px_hsl(var(--ad-to)/0.5)] hover:brightness-110 hover:text-white"
+                    ? "border-transparent bg-linear-to-r from-[hsl(var(--ad-from))] to-[hsl(var(--ad-to))] text-white shadow-[0_4px_16px_-4px_hsl(var(--ad-to)/0.5)] hover:brightness-110 hover:text-white"
                     : "border-[hsl(var(--ad-to)/0.4)] bg-[hsl(var(--ad-to)/0.06)] text-[hsl(var(--ad-to))] hover:border-[hsl(var(--ad-to)/0.7)] hover:bg-[hsl(var(--ad-to)/0.15)] hover:text-[hsl(var(--ad-to))]"
                 )}
                 title={showNsfw ? "Back to safe-for-work" : "Step into After Dark (18+)"}
@@ -479,7 +479,7 @@ export function DiscoverBrowser({
                       "rounded-full border px-3 py-1 text-xs font-medium transition-colors",
                       isNsfwChip
                         ? on
-                          ? "border-transparent bg-gradient-to-r from-[hsl(var(--ad-from))] to-[hsl(var(--ad-to))] text-white shadow-[0_2px_10px_-2px_hsl(var(--ad-to)/0.5)]"
+                          ? "border-transparent bg-linear-to-r from-[hsl(var(--ad-from))] to-[hsl(var(--ad-to))] text-white shadow-[0_2px_10px_-2px_hsl(var(--ad-to)/0.5)]"
                           : "border-[hsl(var(--ad-to)/0.4)] bg-[hsl(var(--ad-to)/0.1)] text-[hsl(var(--ad-to))] hover:bg-[hsl(var(--ad-to)/0.2)] hover:text-[hsl(var(--ad-to))]"
                         : on
                           ? "border-primary/60 bg-primary/20 text-primary"

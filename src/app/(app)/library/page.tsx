@@ -136,13 +136,13 @@ export default async function LibraryPage() {
                     peek={buildCharacterPeek(c, userName, { saved: true, href })}
                   />
                 </div>
-                <Link href={href} className="group block h-full focus-visible:outline-none">
+                <Link href={href} className="group block h-full focus-visible:outline-hidden">
                   <Card className="flex h-full flex-col overflow-hidden transition-all group-hover:-translate-y-0.5 group-hover:border-ring group-hover:shadow-lg group-focus-visible:ring-2 group-focus-visible:ring-ring group-focus-visible:ring-offset-2 group-focus-visible:ring-offset-background">
                     <CharacterPortrait
                       src={c.avatarPath}
                       name={c.name}
                       fallback={c.name.slice(0, 2).toUpperCase()}
-                      className="aspect-[3/4] w-full"
+                      className="aspect-3/4 w-full"
                       reserveActionSlot
                     />
                     <CardHeader className="gap-0.5 pb-2 pt-4">

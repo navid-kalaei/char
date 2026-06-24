@@ -31,7 +31,7 @@ export function ContinueStrip({ rows }: { rows: ContinueRow[] }) {
           <li key={r.chatId}>
             <Link
               href={`/chat/${encodeURIComponent(r.characterId)}/${encodeURIComponent(r.chatId)}`}
-              className="group block h-full focus-visible:outline-none"
+              className="group block h-full focus-visible:outline-hidden"
             >
               <Card className="flex h-full flex-row items-start gap-3 p-3 transition-all group-hover:-translate-y-0.5 group-hover:border-ring group-hover:shadow-lg group-focus-visible:ring-2 group-focus-visible:ring-ring group-focus-visible:ring-offset-2 group-focus-visible:ring-offset-background">
                 <Avatar className="h-12 w-12 shrink-0">

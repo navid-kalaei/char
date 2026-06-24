@@ -380,7 +380,7 @@ export function ModelPickerDialog({
       aria-modal="true"
       aria-label="Switch model"
       onClick={() => !busy && onClose()}
-      className="fixed inset-0 z-50 flex items-stretch justify-center bg-black/70 backdrop-blur-sm animate-in fade-in duration-150 sm:items-start sm:p-4 sm:pt-[10vh]"
+      className="fixed inset-0 z-50 flex items-stretch justify-center bg-black/70 backdrop-blur-xs animate-in fade-in duration-150 sm:items-start sm:p-4 sm:pt-[10vh]"
     >
       <div
         onClick={(e) => e.stopPropagation()}
@@ -398,7 +398,7 @@ export function ModelPickerDialog({
               setHighlight(0);
             }}
             placeholder="Search all models…"
-            className="h-12 w-full bg-transparent text-sm outline-none placeholder:text-muted-foreground"
+            className="h-12 w-full bg-transparent text-sm outline-hidden placeholder:text-muted-foreground"
           />
           <button
             type="button"
