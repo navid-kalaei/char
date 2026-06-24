@@ -184,11 +184,12 @@ function buildPopularTags(items: DiscoverItem[]): string[] {
 // a full catalog grid below. For signed-in viewers, cards they already own are
 // marked "Saved ✓" and link to their existing chat; everything else opens via
 // /start (clone-then-chat). The user's own characters live on /library.
-export default async function Home({
-  searchParams,
-}: {
-  searchParams: { tag?: string | string[]; q?: string | string[] };
-}) {
+export default async function Home(
+  props: {
+    searchParams: Promise<{ tag?: string | string[]; q?: string | string[] }>;
+  }
+) {
+  const searchParams = await props.searchParams;
   // A shared/refreshed link can carry a filter (?tag=, ?q=) so the page renders
   // already filtered; the client browser keeps it in sync from there.
   const firstParam = (v: string | string[] | undefined) =>
@@ -330,7 +331,7 @@ export default async function Home({
   //     "adult" → mature content is sent. Self-attested, but a "no" actually
   //     withholds the data rather than hiding it client-side. Chatting always
   //     requires login + adult birthdate (chat room/API enforce the real block).
-  const ageCookie = cookies().get("char_age")?.value;
+  const ageCookie = (await cookies()).get("char_age")?.value;
   const ageConfirmedAdult = ageCookie === "adult";
   const hideNsfw = user
     ? !isAdultBirthdate((user as { birthdate?: string | null }).birthdate)

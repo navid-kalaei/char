@@ -17,7 +17,7 @@ export default async function AdminBillingPage() {
   const adminId = await requireAdmin();
   const result = await auth.api.listUsers({
     query: { limit: 500, sortBy: "createdAt", sortDirection: "desc" },
-    headers: headers(),
+    headers: await headers(),
   });
   const users = result.users.map((u) => ({
     id: u.id,

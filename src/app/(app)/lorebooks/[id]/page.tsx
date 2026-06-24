@@ -8,7 +8,8 @@ import { LorebookEditor } from "./editor";
 
 export const dynamic = "force-dynamic";
 
-export default async function LorebookDetail({ params }: { params: { id: string } }) {
+export default async function LorebookDetail(props: { params: Promise<{ id: string }> }) {
+  const params = await props.params;
   const userId = await requireUserId();
   const book = await getLorebook(userId, params.id);
   if (!book) notFound();

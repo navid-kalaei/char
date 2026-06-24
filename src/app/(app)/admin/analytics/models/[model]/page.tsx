@@ -8,13 +8,14 @@ import { RANGES, rangeFromKey, firstParam, qs } from "../../ui";
 
 export const dynamic = "force-dynamic";
 
-export default async function ModelDetailPage({
-  params,
-  searchParams,
-}: {
-  params: { model: string };
-  searchParams: { range?: string | string[] };
-}) {
+export default async function ModelDetailPage(
+  props: {
+    params: Promise<{ model: string }>;
+    searchParams: Promise<{ range?: string | string[] }>;
+  }
+) {
+  const searchParams = await props.searchParams;
+  const params = await props.params;
   await requireAdmin();
   const model = decodeURIComponent(params.model);
   const rangeKey = RANGES.some((r) => r.key === firstParam(searchParams.range)) ? firstParam(searchParams.range) : "30d";

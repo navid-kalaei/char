@@ -19,7 +19,8 @@ export const dynamic = "force-dynamic";
  * Owned characters on the home grid link directly to /chat; this route only
  * handles the public / not-yet-owned case.
  */
-export default async function StartPage({ params }: { params: { id: string } }) {
+export default async function StartPage(props: { params: Promise<{ id: string }> }) {
+  const params = await props.params;
   const id = decodeURIComponent(params.id);
   const userId = await getUserId();
   if (!userId) {

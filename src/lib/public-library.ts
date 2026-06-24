@@ -156,7 +156,7 @@ export async function publishCharacter(
   await addPointer(libraryId, characterId, "public", Date.now());
   await removeFromArchive(libraryId, characterId).catch(() => {});
   await setPublished(adminUserId, characterId, characterId);
-  revalidateTag(PUBLIC_LIBRARY_TAG);
+  revalidateTag(PUBLIC_LIBRARY_TAG, "max");
   return { ok: true, publicId: characterId };
 }
 
@@ -180,7 +180,7 @@ export async function unpublishCharacter(
   }
 
   await archiveCharacter(libraryId, publicId);
-  revalidateTag(PUBLIC_LIBRARY_TAG);
+  revalidateTag(PUBLIC_LIBRARY_TAG, "max");
   return { ok: true, publicId };
 }
 
@@ -222,7 +222,7 @@ export async function editCharacterTags(
         console.warn("[edit-tags] published copy could not be updated", err);
       }
     }
-    revalidateTag(PUBLIC_LIBRARY_TAG);
+    revalidateTag(PUBLIC_LIBRARY_TAG, "max");
   }
 
   return { ok: true, tags };

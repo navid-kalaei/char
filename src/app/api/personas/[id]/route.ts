@@ -9,23 +9,25 @@ export const dynamic = "force-dynamic";
 
 export const GET = withUser(async (
   _req,
-  { params }: { params: { id: string } },
+  { params }: { params: Promise<{ id: string }> },
   userId
 ) => {
-  const persona = await getPersona(userId, params.id);
+  const { id } = await params;
+  const persona = await getPersona(userId, id);
   if (!persona) return NextResponse.json({ error: "Not found" }, { status: 404 });
   return NextResponse.json({ persona });
 });
 
 export const PUT = withUser(async (
   req,
-  { params }: { params: { id: string } },
+  { params }: { params: Promise<{ id: string }> },
   userId
 ) => {
+  const { id } = await params;
   const parsed = await readJsonBody(req, PersonaInputSchema);
   if (!parsed.ok) return NextResponse.json({ error: parsed.error }, { status: parsed.status });
   try {
-    const persona = await updatePersona(userId, params.id, parsed.data);
+    const persona = await updatePersona(userId, id, parsed.data);
     return NextResponse.json({ persona });
   } catch (err) {
     if (err instanceof PersonaError) {
@@ -37,11 +39,12 @@ export const PUT = withUser(async (
 
 export const DELETE = withUser(async (
   _req,
-  { params }: { params: { id: string } },
+  { params }: { params: Promise<{ id: string }> },
   userId
 ) => {
+  const { id } = await params;
   try {
-    await deletePersona(userId, params.id);
+    await deletePersona(userId, id);
     return NextResponse.json({ ok: true });
   } catch (err) {
     if (err instanceof PersonaError) {

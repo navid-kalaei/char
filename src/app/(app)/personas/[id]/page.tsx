@@ -7,11 +7,12 @@ import { PersonaForm } from "../persona-form";
 
 export const dynamic = "force-dynamic";
 
-export default async function EditPersonaPage({
-  params,
-}: {
-  params: { id: string };
-}) {
+export default async function EditPersonaPage(
+  props: {
+    params: Promise<{ id: string }>;
+  }
+) {
+  const params = await props.params;
   const userId = await requireUserId();
   const persona = await getPersona(userId, params.id);
   if (!persona) notFound();

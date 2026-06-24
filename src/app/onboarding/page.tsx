@@ -20,11 +20,12 @@ export const dynamic = "force-dynamic";
  * only place we can learn them. Lives outside the (app) route group on purpose,
  * so the layout gate that points here can't loop back on itself.
  */
-export default async function OnboardingPage({
-  searchParams,
-}: {
-  searchParams: { next?: string | string[] };
-}) {
+export default async function OnboardingPage(
+  props: {
+    searchParams: Promise<{ next?: string | string[] }>;
+  }
+) {
+  const searchParams = await props.searchParams;
   const session = await getSession();
   if (!session?.user) redirect("/login");
 

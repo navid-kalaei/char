@@ -16,11 +16,12 @@ export const dynamic = "force-dynamic";
  * read goes through the same buildUserChatExport path (per-user directory only).
  * Nothing here is mutable — an admin can read, never edit, another user's chats.
  */
-export default async function AdminUserChatsPage({
-  params,
-}: {
-  params: { userId: string };
-}) {
+export default async function AdminUserChatsPage(
+  props: {
+    params: Promise<{ userId: string }>;
+  }
+) {
+  const params = await props.params;
   const adminId = await requireAdmin();
   const targetId = params.userId;
 

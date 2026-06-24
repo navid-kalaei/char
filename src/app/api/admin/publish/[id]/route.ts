@@ -15,9 +15,9 @@ export const dynamic = "force-dynamic";
  */
 
 // POST — publish (or republish/update) card [id] from the admin's library.
-export const POST = withAdmin(async (_req, { params }: { params: { id: string } }, userId) => {
+export const POST = withAdmin(async (_req, { params }: { params: Promise<{ id: string }> }, userId) => {
   try {
-    const result = await publishCharacter(userId, params.id);
+    const result = await publishCharacter(userId, (await params).id);
     if (!result.ok) {
       return NextResponse.json({ error: result.error }, { status: result.status });
     }
@@ -29,9 +29,9 @@ export const POST = withAdmin(async (_req, { params }: { params: { id: string } 
 });
 
 // DELETE — unpublish: archive the public copy (reversible; mapping kept).
-export const DELETE = withAdmin(async (_req, { params }: { params: { id: string } }, userId) => {
+export const DELETE = withAdmin(async (_req, { params }: { params: Promise<{ id: string }> }, userId) => {
   try {
-    const result = await unpublishCharacter(userId, params.id);
+    const result = await unpublishCharacter(userId, (await params).id);
     if (!result.ok) {
       return NextResponse.json({ error: result.error }, { status: result.status });
     }

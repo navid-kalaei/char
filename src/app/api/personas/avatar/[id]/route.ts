@@ -6,10 +6,11 @@ export const runtime = "nodejs";
 
 export const GET = withUser(async (
   _req,
-  { params }: { params: { id: string } },
+  { params }: { params: Promise<{ id: string }> },
   userId
 ) => {
-  const buf = await readAvatar(userId, params.id);
+  const { id } = await params;
+  const buf = await readAvatar(userId, id);
   if (!buf) return new NextResponse("not found", { status: 404 });
   return new NextResponse(new Uint8Array(buf), {
     headers: {

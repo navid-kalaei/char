@@ -7,11 +7,12 @@ import { readJsonBody } from "@/lib/validation";
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-export const POST = withUser(async (req, { params }: { params: { id: string } }, userId) => {
+export const POST = withUser(async (req, { params }: { params: Promise<{ id: string }> }, userId) => {
+  const { id } = await params;
   const parsed = await readJsonBody(req, LorebookEntryInputSchema);
   if (!parsed.ok) return NextResponse.json({ error: parsed.error }, { status: parsed.status });
   try {
-    const entry = await addEntry(userId, params.id, parsed.data);
+    const entry = await addEntry(userId, id, parsed.data);
     return NextResponse.json({ entry }, { status: 201 });
   } catch (err) {
     if (err instanceof LorebookError) {

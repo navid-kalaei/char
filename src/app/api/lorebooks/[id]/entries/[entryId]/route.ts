@@ -9,13 +9,14 @@ export const dynamic = "force-dynamic";
 
 export const PUT = withUser(async (
   req,
-  { params }: { params: { id: string; entryId: string } },
+  { params }: { params: Promise<{ id: string; entryId: string }> },
   userId
 ) => {
+  const { id, entryId } = await params;
   const parsed = await readJsonBody(req, LorebookEntryInputSchema);
   if (!parsed.ok) return NextResponse.json({ error: parsed.error }, { status: parsed.status });
   try {
-    const entry = await updateEntry(userId, params.id, params.entryId, parsed.data);
+    const entry = await updateEntry(userId, id, entryId, parsed.data);
     return NextResponse.json({ entry });
   } catch (err) {
     if (err instanceof LorebookError) {
@@ -27,11 +28,12 @@ export const PUT = withUser(async (
 
 export const DELETE = withUser(async (
   _req,
-  { params }: { params: { id: string; entryId: string } },
+  { params }: { params: Promise<{ id: string; entryId: string }> },
   userId
 ) => {
+  const { id, entryId } = await params;
   try {
-    await deleteEntry(userId, params.id, params.entryId);
+    await deleteEntry(userId, id, entryId);
     return NextResponse.json({ ok: true });
   } catch (err) {
     if (err instanceof LorebookError) {

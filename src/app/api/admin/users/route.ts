@@ -29,7 +29,7 @@ const PostSchema = z.object({
 export const GET = withAdmin(async (_req, _ctx, _userId) => {
   const result = await auth.api.listUsers({
     query: { limit: 500, sortBy: "createdAt", sortDirection: "desc" },
-    headers: headers(),
+    headers: await headers(),
   });
   return NextResponse.json(result);
 });
@@ -54,7 +54,7 @@ export const POST = withAdmin(async (req, _ctx, _userId) => {
         : parsed.data.action;
 
   // An admin can't ban or force-logout themselves out of the panel.
-  const session = await auth.api.getSession({ headers: headers() });
+  const session = await auth.api.getSession({ headers: await headers() });
   if ((action === "ban" || action === "revoke") && session?.user?.id === userId) {
     return NextResponse.json({ error: "You can't do that to your own account." }, { status: 400 });
   }
@@ -67,14 +67,14 @@ export const POST = withAdmin(async (req, _ctx, _userId) => {
 
   try {
     if (action === "ban") {
-      await auth.api.banUser({ body: { userId, banReason, banExpiresIn }, headers: headers() });
+      await auth.api.banUser({ body: { userId, banReason, banExpiresIn }, headers: await headers() });
       // Ban only blocks new logins; kill existing sessions so it takes effect now.
-      await auth.api.revokeUserSessions({ body: { userId }, headers: headers() });
+      await auth.api.revokeUserSessions({ body: { userId }, headers: await headers() });
     } else if (action === "unban") {
-      await auth.api.unbanUser({ body: { userId }, headers: headers() });
+      await auth.api.unbanUser({ body: { userId }, headers: await headers() });
     } else {
       // revoke — force-logout without changing ban state.
-      await auth.api.revokeUserSessions({ body: { userId }, headers: headers() });
+      await auth.api.revokeUserSessions({ body: { userId }, headers: await headers() });
     }
     return NextResponse.json({ ok: true });
   } catch (err) {

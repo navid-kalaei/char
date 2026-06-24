@@ -5,10 +5,8 @@ import { fetchPublicAvatar } from "@/lib/public-library";
 // NO auth — logged-out visitors must see the public grid's portraits. The id is
 // validated and the source is the fixed PUBLIC_LIBRARY_USER_ID account (never
 // request-derived), so this can't be used to read another user's library.
-export async function GET(
-  _req: Request,
-  { params }: { params: { id: string } }
-) {
+export async function GET(_req: Request, props: { params: Promise<{ id: string }> }) {
+  const params = await props.params;
   const upstream = await fetchPublicAvatar(decodeURIComponent(params.id));
   if (!upstream) return new NextResponse("not found", { status: 404 });
   return new NextResponse(upstream.body, {

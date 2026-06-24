@@ -17,7 +17,7 @@ export default async function AdminUsagePage() {
   const [result, facets] = await Promise.all([
     auth.api.listUsers({
       query: { limit: 500, sortBy: "createdAt", sortDirection: "desc" },
-      headers: headers(),
+      headers: await headers(),
     }),
     usageFacets(),
   ]);

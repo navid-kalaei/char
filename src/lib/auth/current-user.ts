@@ -27,7 +27,7 @@ import { touchUser } from "../presence";
 // reads a signed cookie (with Better Auth's short-lived cookie cache), so the
 // per-call cost is negligible and correctness is absolute.
 export async function getSession() {
-  const session = await auth.api.getSession({ headers: headers() });
+  const session = await auth.api.getSession({ headers: await headers() });
   // Presence: stamp last-active for the resolved user. Throttled + fire-and-
   // forget inside touchUser, so this adds no latency to the request.
   if (session?.user?.id) touchUser(session.user.id);
@@ -68,7 +68,7 @@ export async function requireUserIdApi(): Promise<string> {
   return userId;
 }
 
-type RouteCtx = { params: Record<string, string | string[]> };
+type RouteCtx = { params: Promise<Record<string, string | string[]>> };
 type Handler<C extends RouteCtx = RouteCtx> = (
   req: Request,
   ctx: C,

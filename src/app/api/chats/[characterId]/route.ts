@@ -18,10 +18,10 @@ export const dynamic = "force-dynamic";
 
 export const GET = withUser(async (
   _req,
-  { params }: { params: { characterId: string } },
+  { params }: { params: Promise<{ characterId: string }> },
   userId
 ) => {
-  const characterId = decodeURIComponent(params.characterId);
+  const characterId = decodeURIComponent((await params).characterId);
   const chats = await listChatsForCharacter(userId, characterId);
   const activeId = await getActiveChatId(userId, characterId);
   return NextResponse.json({ chats, activeId });
@@ -34,10 +34,10 @@ const PostBodySchema = z.object({
 
 export const POST = withUser(async (
   req,
-  { params }: { params: { characterId: string } },
+  { params }: { params: Promise<{ characterId: string }> },
   userId
 ) => {
-  const characterId = decodeURIComponent(params.characterId);
+  const characterId = decodeURIComponent((await params).characterId);
   // Body is optional here (a bare POST get-or-creates the active chat), so an
   // empty/absent body is fine; only a present-but-malformed body is rejected.
   const parsed = await readJsonBody(req, PostBodySchema);

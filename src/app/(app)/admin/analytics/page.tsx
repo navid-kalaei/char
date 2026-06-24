@@ -345,11 +345,12 @@ async function ModelsTab({ range, rangeKey }: { range: Range; rangeKey: string }
 
 // ── Page ──────────────────────────────────────────────────────────────────────
 
-export default async function AdminAnalyticsPage({
-  searchParams,
-}: {
-  searchParams: { range?: string | string[]; tab?: string | string[] };
-}) {
+export default async function AdminAnalyticsPage(
+  props: {
+    searchParams: Promise<{ range?: string | string[]; tab?: string | string[] }>;
+  }
+) {
+  const searchParams = await props.searchParams;
   await requireAdmin();
 
   const rangeKey = RANGES.some((r) => r.key === firstParam(searchParams.range))

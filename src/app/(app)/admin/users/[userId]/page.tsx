@@ -117,7 +117,8 @@ function Field({ label, children }: { label: string; children: ReactNode }) {
   );
 }
 
-export default async function AdminUserPage({ params }: { params: { userId: string } }) {
+export default async function AdminUserPage(props: { params: Promise<{ userId: string }> }) {
+  const params = await props.params;
   const adminId = await requireAdmin();
 
   const [user, session] = await Promise.all([fetchUser(params.userId), fetchSession(params.userId)]);

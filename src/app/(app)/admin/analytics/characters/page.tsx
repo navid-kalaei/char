@@ -9,11 +9,12 @@ export const dynamic = "force-dynamic";
 const PAGE_SIZE = 30;
 const SORTS = new Set(["requests", "sessions", "users", "tokens", "name"]);
 
-export default async function CharactersListPage({
-  searchParams,
-}: {
-  searchParams: { range?: string | string[]; q?: string | string[]; sort?: string | string[]; dir?: string | string[]; page?: string | string[] };
-}) {
+export default async function CharactersListPage(
+  props: {
+    searchParams: Promise<{ range?: string | string[]; q?: string | string[]; sort?: string | string[]; dir?: string | string[]; page?: string | string[] }>;
+  }
+) {
+  const searchParams = await props.searchParams;
   await requireAdmin();
   const rangeKey = RANGES.some((r) => r.key === firstParam(searchParams.range)) ? firstParam(searchParams.range) : "30d";
   const { range } = rangeFromKey(rangeKey);

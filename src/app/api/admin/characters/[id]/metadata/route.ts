@@ -18,13 +18,13 @@ const MetaSchema = z.object({ tags: z.array(z.string()) });
  * invariant (see current-user.ts). editCharacterTags also syncs the published
  * Discover copy when one exists (see public-library.ts).
  */
-export const PATCH = withAdmin(async (req, { params }: { params: { id: string } }, userId) => {
+export const PATCH = withAdmin(async (req, { params }: { params: Promise<{ id: string }> }, userId) => {
   const parsed = await readJsonBody(req, MetaSchema);
   if (!parsed.ok) return NextResponse.json({ error: parsed.error }, { status: parsed.status });
   const tags = parsed.data.tags;
 
   try {
-    const result = await editCharacterTags(userId, params.id, tags);
+    const result = await editCharacterTags(userId, (await params).id, tags);
     if (!result.ok) {
       return NextResponse.json({ error: result.error }, { status: result.status });
     }

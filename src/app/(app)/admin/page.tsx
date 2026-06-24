@@ -135,19 +135,20 @@ function firstParam(v: string | string[] | undefined): string {
   return (Array.isArray(v) ? v[0] : v) ?? "";
 }
 
-export default async function AdminPage({
-  searchParams,
-}: {
-  searchParams: {
-    page?: string | string[];
-    q?: string | string[];
-    chats?: string | string[];
-    online?: string | string[];
-    size?: string | string[];
-    sort?: string | string[];
-    dir?: string | string[];
-  };
-}) {
+export default async function AdminPage(
+  props: {
+    searchParams: Promise<{
+      page?: string | string[];
+      q?: string | string[];
+      chats?: string | string[];
+      online?: string | string[];
+      size?: string | string[];
+      sort?: string | string[];
+      dir?: string | string[];
+    }>;
+  }
+) {
+  const searchParams = await props.searchParams;
   const adminId = await requireAdmin();
 
   const q = firstParam(searchParams.q).trim();

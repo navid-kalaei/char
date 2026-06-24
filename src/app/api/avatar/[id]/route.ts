@@ -4,10 +4,10 @@ import { fetchAvatar } from "@/lib/characters";
 
 export const GET = withUser(async (
   _req,
-  { params }: { params: { id: string } },
+  { params }: { params: Promise<{ id: string }> },
   _userId
 ) => {
-  const upstream = await fetchAvatar(decodeURIComponent(params.id));
+  const upstream = await fetchAvatar(decodeURIComponent((await params).id));
   if (!upstream) return new NextResponse("not found", { status: 404 });
   return new NextResponse(upstream.body, {
     headers: {

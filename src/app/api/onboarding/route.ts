@@ -38,7 +38,7 @@ export const POST = withUser(async (req, _ctx, _userId) => {
   try {
     await auth.api.updateUser({
       body: { birthdate: check.birthdate, gender: body.gender },
-      headers: headers(),
+      headers: await headers(),
     });
     return NextResponse.json({ ok: true });
   } catch (err) {

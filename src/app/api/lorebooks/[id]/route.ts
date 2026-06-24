@@ -7,17 +7,19 @@ import { readJsonBody } from "@/lib/validation";
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-export const GET = withUser(async (_req, { params }: { params: { id: string } }, userId) => {
-  const lorebook = await getLorebook(userId, params.id);
+export const GET = withUser(async (_req, { params }: { params: Promise<{ id: string }> }, userId) => {
+  const { id } = await params;
+  const lorebook = await getLorebook(userId, id);
   if (!lorebook) return NextResponse.json({ error: "Not found" }, { status: 404 });
   return NextResponse.json({ lorebook });
 });
 
-export const PUT = withUser(async (req, { params }: { params: { id: string } }, userId) => {
+export const PUT = withUser(async (req, { params }: { params: Promise<{ id: string }> }, userId) => {
+  const { id } = await params;
   const parsed = await readJsonBody(req, LorebookInputSchema);
   if (!parsed.ok) return NextResponse.json({ error: parsed.error }, { status: parsed.status });
   try {
-    const lorebook = await updateLorebook(userId, params.id, parsed.data);
+    const lorebook = await updateLorebook(userId, id, parsed.data);
     return NextResponse.json({ lorebook });
   } catch (err) {
     if (err instanceof LorebookError) {
@@ -27,9 +29,10 @@ export const PUT = withUser(async (req, { params }: { params: { id: string } }, 
   }
 });
 
-export const DELETE = withUser(async (_req, { params }: { params: { id: string } }, userId) => {
+export const DELETE = withUser(async (_req, { params }: { params: Promise<{ id: string }> }, userId) => {
+  const { id } = await params;
   try {
-    await deleteLorebook(userId, params.id);
+    await deleteLorebook(userId, id);
     return NextResponse.json({ ok: true });
   } catch (err) {
     if (err instanceof LorebookError) {

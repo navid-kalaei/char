@@ -10,13 +10,14 @@ export const dynamic = "force-dynamic";
 
 const AGE_ORDER = ["<18", "18-24", "25-34", "35-44", "45+", "unknown"];
 
-export default async function CharacterDetailPage({
-  params,
-  searchParams,
-}: {
-  params: { character: string };
-  searchParams: { range?: string | string[] };
-}) {
+export default async function CharacterDetailPage(
+  props: {
+    params: Promise<{ character: string }>;
+    searchParams: Promise<{ range?: string | string[] }>;
+  }
+) {
+  const searchParams = await props.searchParams;
+  const params = await props.params;
   await requireAdmin();
   const key = decodeURIComponent(params.character);
   const rangeKey = RANGES.some((r) => r.key === firstParam(searchParams.range)) ? firstParam(searchParams.range) : "30d";

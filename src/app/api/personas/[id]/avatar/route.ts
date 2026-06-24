@@ -25,9 +25,10 @@ function looksLikeImage(b: Uint8Array): boolean {
 
 export const POST = withUser(async (
   req,
-  { params }: { params: { id: string } },
+  { params }: { params: Promise<{ id: string }> },
   userId
 ) => {
+  const { id } = await params;
   let form: FormData;
   try {
     form = await req.formData();
@@ -55,7 +56,7 @@ export const POST = withUser(async (
     );
   }
   try {
-    const persona = await saveAvatar(userId, params.id, bytes);
+    const persona = await saveAvatar(userId, id, bytes);
     return NextResponse.json({ persona });
   } catch (err) {
     if (err instanceof PersonaError) {

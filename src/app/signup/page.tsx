@@ -6,11 +6,12 @@ import { safeNextPath } from "@/lib/auth/safe-redirect";
 
 export const dynamic = "force-dynamic";
 
-export default async function SignupPage({
-  searchParams,
-}: {
-  searchParams: { next?: string | string[]; error?: string | string[] };
-}) {
+export default async function SignupPage(
+  props: {
+    searchParams: Promise<{ next?: string | string[]; error?: string | string[] }>;
+  }
+) {
+  const searchParams = await props.searchParams;
   const next = safeNextPath(searchParams.next);
   if (await getUserId()) redirect(next);
   return (

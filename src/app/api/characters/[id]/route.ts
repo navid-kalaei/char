@@ -10,7 +10,7 @@ export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 interface Ctx {
-  params: { id: string };
+  params: Promise<{ id: string }>;
 }
 
 /**
@@ -18,7 +18,7 @@ interface Ctx {
  * Body: { archived: boolean }.
  */
 export const PATCH = withUser(async (req, { params }: Ctx, userId) => {
-  const id = decodeURIComponent(params.id);
+  const id = decodeURIComponent((await params).id);
   const parsed = await readJsonBody(req, z.object({ archived: z.boolean() }));
   if (!parsed.ok) return NextResponse.json({ error: parsed.error }, { status: parsed.status });
   const body = parsed.data;
@@ -40,7 +40,7 @@ export const PATCH = withUser(async (req, { params }: Ctx, userId) => {
  * chats unless ?deleteChats=false is passed.
  */
 export const DELETE = withUser(async (req, { params }: Ctx, userId) => {
-  const id = decodeURIComponent(params.id);
+  const id = decodeURIComponent((await params).id);
   const deleteChats = new URL(req.url).searchParams.get("deleteChats") !== "false";
   try {
     await deleteCharacterCard(userId, id, { deleteChats });
