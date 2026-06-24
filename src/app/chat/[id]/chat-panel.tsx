@@ -30,6 +30,7 @@ import { applyTemplating } from "@/lib/templating";
 import { recordMessageSent } from "@/lib/discord-funnel";
 import { track } from "@/lib/analytics-client";
 import { isConnectionFixable } from "@/lib/upstream-error";
+import { decodeLiveText, decodeError } from "@/lib/inference/protocol";
 import { useCoarsePointer } from "@/lib/hooks/use-coarse-pointer";
 import { cn } from "@/lib/utils";
 
@@ -84,14 +85,6 @@ function friendlyHttpError(status: number): string {
   return "The request couldn't be completed. Try again — if it keeps happening, check Connection settings.";
 }
 
-// Matches the server sentinel in src/app/api/chat/route.ts. Everything after
-// it is the canonical cleaned reply that replaces the raw streamed text.
-const FINAL_MARKER = "\u0000\u0000CHAR_FINAL\u0000\u0000";
-
-// Matches the server's mid-stream error sentinel: `code\u0000message`
-// follows it. Routed to the error bar, never rendered as character dialogue.
-const ERROR_MARKER = "\u0000\u0000CHAR_ERROR\u0000\u0000";
-const ERROR_SEP = "\u0000";
 
 interface ChatPanelProps {
   characterId: string;
@@ -305,44 +298,27 @@ export function ChatPanel({
         if (!chunk) continue;
         gotChunk = true;
         acc += chunk;
-        // The server streams raw deltas for live typing, then sends the
-        // canonical cleaned reply after FINAL_MARKER. Once we see it, everything
-        // after replaces what's shown so the screen matches what was stored. A
-        // partial marker (begins with NUL, which never appears in real text) is
-        // hidden until the full marker lands.
-        const markerIdx = acc.indexOf(FINAL_MARKER);
-        let next: string;
-        if (markerIdx !== -1) {
-          next = acc.slice(markerIdx + FINAL_MARKER.length);
-        } else {
-          const nulIdx = acc.indexOf("\u0000");
-          next = nulIdx === -1 ? acc : acc.slice(0, nulIdx);
-        }
+        const { text: next, finalReceived } = decodeLiveText(acc);
         lastShown = next;
         // Continue mode grows the existing reply: glue streamed text onto the
         // base until FINAL_MARKER carries the canonical joined whole.
         const display =
-          isContinue && markerIdx === -1
+          isContinue && !finalReceived
             ? next
               ? `${base.replace(/\s+$/, "")} ${next}`
               : base
             : next;
         setMessages((m) => withLastContent(m, display));
       }
-      // A mid-stream failure rides the error channel: ERROR_MARKER, then
-      // `code` + ERROR_SEP + a user-safe message. FINAL_MARKER may still follow
-      // when part of the reply arrived and was persisted.
-      const errIdx = acc.indexOf(ERROR_MARKER);
-      if (errIdx !== -1) {
-        const finalIdx = acc.indexOf(FINAL_MARKER, errIdx);
-        const payload = acc.slice(
-          errIdx + ERROR_MARKER.length,
-          finalIdx === -1 ? undefined : finalIdx
-        );
-        const sepIdx = payload.indexOf(ERROR_SEP);
-        const code = sepIdx === -1 ? undefined : payload.slice(0, sepIdx);
-        const msg = (sepIdx === -1 ? payload : payload.slice(sepIdx + 1)).trim();
-        setError({ message: msg || "The model returned an error. Try again.", code });
+      // A mid-stream failure rides the error channel (decodeError). A
+      // FINAL_MARKER may still follow when part of the reply arrived and was
+      // persisted, so the canonical text already replaced the bubble above.
+      const streamErr = decodeError(acc);
+      if (streamErr) {
+        setError({
+          message: streamErr.message || "The model returned an error. Try again.",
+          code: streamErr.code,
+        });
         // Nothing usable made it into the bubble — drop the placeholder.
         if (!lastShown) {
           rollback();
