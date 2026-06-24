@@ -1,6 +1,6 @@
 // Shared zod validation helpers — the one place "parse this JSON" is expressed.
 //
-// Policy (see docs/ZOD-VALIDATION-PLAN.md):
+// Policy (see docs/data/ZOD-VALIDATION-PLAN.md):
 //  - WRITES validate then throw (parseOrThrow): a malformed document can never be
 //    persisted, so every stored row is valid by construction.
 //  - READS validate then fall back (parseOrDefault): a malformed/legacy row logs
@@ -14,7 +14,7 @@ import type { z } from "zod";
 // schema built from `.default(...)` fields has an input type (all-optional) that
 // differs from its output type T — `z.ZodType<T>` (input=output=T) would reject
 // it. Typing by output only lets defaulted schemas satisfy the param.
-export type Schema<T> = z.ZodType<T, z.ZodTypeDef, unknown>;
+export type Schema<T> = z.ZodType<T, unknown>;
 
 export class ValidationError extends Error {
   ctx: string;

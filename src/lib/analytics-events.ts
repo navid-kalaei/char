@@ -18,27 +18,23 @@ export const CLIENT_EVENTS = new Set(["page_view", "character_opened", "app_hear
 export const SERVER_EVENTS = new Set(["chat_started"]);
 
 // Per-event props schemas, dispatched by event name (a discriminated union over
-// `name`, which lives in its own column alongside `props`). `.passthrough()`
+// `name`, which lives in its own column alongside `props`). `z.looseObject`
 // tolerates extra keys; unknown event names have no schema and store props
 // as-is. Validation is LENIENT (parseLenient) — telemetry must never throw on a
 // hot path, so a malformed prop is logged and stored rather than dropped.
 const EVENT_PROPS: Record<string, z.ZodType> = {
-  page_view: z.object({}).passthrough(),
-  app_heartbeat: z.object({}).passthrough(),
-  character_opened: z
-    .object({
-      character_id: z.string(),
-      character_name: z.string().optional(),
-      chat_id: z.string().optional(),
-    })
-    .passthrough(),
-  chat_started: z
-    .object({
-      mode: z.enum(["new", "resume"]).optional(),
-      character_id: z.string().optional(),
-      chat_id: z.string().optional(),
-    })
-    .passthrough(),
+  page_view: z.looseObject({}),
+  app_heartbeat: z.looseObject({}),
+  character_opened: z.looseObject({
+    character_id: z.string(),
+    character_name: z.string().optional(),
+    chat_id: z.string().optional(),
+  }),
+  chat_started: z.looseObject({
+    mode: z.enum(["new", "resume"]).optional(),
+    character_id: z.string().optional(),
+    chat_id: z.string().optional(),
+  }),
 };
 
 // Schema (analytics_event + indexes + props CHECK) is now owned by drizzle

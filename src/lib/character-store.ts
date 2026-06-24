@@ -1,7 +1,7 @@
 // Content-addressed character store. Structured data (card records + per-user
 // ownership pointers) lives in Postgres; the avatar IMAGES are content-addressed
 // blobs on disk (avatars/<sha256>.png) — blobs deliberately do NOT go in the DB
-// (see docs/DATA-STORAGE-BEST-PRACTICE.md §3). Realizes the ~200MB→~200KB win:
+// (see docs/data/DATA-STORAGE-BEST-PRACTICE.md §3). Realizes the ~200MB→~200KB win:
 // one shared, immutable card record + one avatar blob, with ownership as a
 // pointer row per user.
 //
@@ -18,21 +18,19 @@ import { parseOrThrow } from "./validation";
 // (already metadata-allowlisted at import by card-sanitizer); this only enforces
 // it's an object with string-typed known fields where present, and PRESERVES all
 // other/extension fields (.passthrough) for lossless round-trip on export.
-const CardSchema = z
-  .object({
-    name: z.string().optional(),
-    description: z.string().optional(),
-    personality: z.string().optional(),
-    scenario: z.string().optional(),
-    first_mes: z.string().optional(),
-    mes_example: z.string().optional(),
-    system_prompt: z.string().optional(),
-    post_history_instructions: z.string().optional(),
-    creator_notes: z.string().optional(),
-    tags: z.array(z.string()).optional(),
-    alternate_greetings: z.array(z.string()).optional(),
-  })
-  .passthrough();
+const CardSchema = z.looseObject({
+  name: z.string().optional(),
+  description: z.string().optional(),
+  personality: z.string().optional(),
+  scenario: z.string().optional(),
+  first_mes: z.string().optional(),
+  mes_example: z.string().optional(),
+  system_prompt: z.string().optional(),
+  post_history_instructions: z.string().optional(),
+  creator_notes: z.string().optional(),
+  tags: z.array(z.string()).optional(),
+  alternate_greetings: z.array(z.string()).optional(),
+});
 
 const TagsOverrideSchema = z.array(z.string());
 

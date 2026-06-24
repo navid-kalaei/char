@@ -20,7 +20,7 @@ import { ensureBillingTables } from "./db";
 
 // Ledger metadata is free-form per entry type (Stripe ids, model, admin note);
 // the backstop only enforces it's a JSON object, preserving all keys.
-const LedgerMetaSchema = z.record(z.unknown());
+const LedgerMetaSchema = z.record(z.string(), z.unknown());
 
 /** How long a held reserve may live before the lazy sweep expires it. Must be
  * comfortably longer than the longest possible turn so a real in-flight stream
