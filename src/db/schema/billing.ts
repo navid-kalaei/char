@@ -1,0 +1,162 @@
+import {
+  pgTable,
+  index,
+  uniqueIndex,
+  unique,
+  primaryKey,
+  check,
+  uuid,
+  text,
+  bigint,
+  jsonb,
+  timestamp,
+} from "drizzle-orm/pg-core";
+import { sql } from "drizzle-orm";
+
+// billing/db.ts — wallet + ledger + reserves + payments + webhook idempotency.
+// Raw-SQL features preserved in the query layer: FOR UPDATE row lock, partial-
+// arbiter ON CONFLICT, the partial indexes below.
+
+export const wallet = pgTable(
+  "wallet",
+  {
+    userId: text("user_id").primaryKey().notNull(),
+    balanceMicro: bigint("balance_micro", { mode: "number" }).default(0).notNull(),
+    currency: text().default("USD").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true, mode: "string" }).defaultNow().notNull(),
+    updatedAt: timestamp("updated_at", { withTimezone: true, mode: "string" }).defaultNow().notNull(),
+  },
+  (table) => [
+    // Partial index — overdrawn wallets only.
+    index("wallet_negative_idx")
+      .using("btree", table.balanceMicro.asc().nullsLast())
+      .where(sql`(balance_micro < 0)`),
+  ],
+);
+
+export const walletLedger = pgTable(
+  "wallet_ledger",
+  {
+    id: uuid().primaryKey().notNull(),
+    userId: text("user_id").notNull(),
+    kind: text().notNull(),
+    amountMicro: bigint("amount_micro", { mode: "number" }).notNull(),
+    balanceAfterMicro: bigint("balance_after_micro", { mode: "number" }).notNull(),
+    source: text(),
+    refId: text("ref_id"),
+    meta: jsonb().$type<Record<string, unknown>>(),
+    createdAt: timestamp("created_at", { withTimezone: true, mode: "string" }).defaultNow().notNull(),
+  },
+  (table) => [
+    // Partial UNIQUE — idempotency on (source, ref_id) when ref_id is set.
+    uniqueIndex("wallet_ledger_source_ref_idx")
+      .using(
+        "btree",
+        table.source.asc().nullsLast(),
+        table.refId.asc().nullsLast(),
+      )
+      .where(sql`(ref_id IS NOT NULL)`),
+    index("wallet_ledger_user_idx").using(
+      "btree",
+      table.userId.asc().nullsLast(),
+      table.createdAt.desc().nullsFirst(),
+    ),
+    // Unqualified column names — matches the DB-stored expression byte-for-byte.
+    check("wallet_ledger_meta_obj", sql`(meta IS NULL) OR (jsonb_typeof(meta) = 'object'::text)`),
+  ],
+);
+
+export const walletReserve = pgTable(
+  "wallet_reserve",
+  {
+    id: uuid().primaryKey().notNull(),
+    userId: text("user_id").notNull(),
+    amountMicro: bigint("amount_micro", { mode: "number" }).notNull(),
+    model: text(),
+    chatId: text("chat_id"),
+    status: text().default("held").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true, mode: "string" }).defaultNow().notNull(),
+    settledAt: timestamp("settled_at", { withTimezone: true, mode: "string" }),
+  },
+  (table) => [
+    index("wallet_reserve_held_idx").using(
+      "btree",
+      table.userId.asc().nullsLast(),
+      table.status.asc().nullsLast(),
+    ),
+  ],
+);
+
+export const paymentTopup = pgTable(
+  "payment_topup",
+  {
+    id: uuid().primaryKey().notNull(),
+    userId: text("user_id").notNull(),
+    provider: text().notNull(),
+    providerRef: text("provider_ref").notNull(),
+    amountMicro: bigint("amount_micro", { mode: "number" }).notNull(),
+    status: text().default("created").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true, mode: "string" }).defaultNow().notNull(),
+    updatedAt: timestamp("updated_at", { withTimezone: true, mode: "string" }).defaultNow().notNull(),
+  },
+  (table) => [
+    unique("payment_topup_provider_provider_ref_key").on(table.provider, table.providerRef),
+  ],
+);
+
+export const paymentCustomer = pgTable(
+  "payment_customer",
+  {
+    userId: text("user_id").notNull(),
+    provider: text().notNull(),
+    customerRef: text("customer_ref").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true, mode: "string" }).defaultNow().notNull(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.provider, table.userId], name: "payment_customer_pkey" }),
+  ],
+);
+
+export const webhookEvent = pgTable(
+  "webhook_event",
+  {
+    provider: text().notNull(),
+    eventId: text("event_id").notNull(),
+    type: text().notNull(),
+    receivedAt: timestamp("received_at", { withTimezone: true, mode: "string" }).defaultNow().notNull(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.eventId, table.provider], name: "webhook_event_pkey" }),
+  ],
+);
+
+export const clawbackReview = pgTable(
+  "clawback_review",
+  {
+    source: text().notNull(),
+    refId: text("ref_id").notNull(),
+    reviewedBy: text("reviewed_by").notNull(),
+    reviewedAt: timestamp("reviewed_at", { withTimezone: true, mode: "string" }).defaultNow().notNull(),
+    note: text(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.refId, table.source], name: "clawback_review_pkey" }),
+  ],
+);
+
+// billing/chat-rate-limit.ts — fixed-window limiter. Heap table, no PK; NOT yet
+// present in the dev DB (no rate-limit hit recorded), so absent from introspect.
+export const chatRateHit = pgTable(
+  "chat_rate_hit",
+  {
+    userId: text("user_id").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true, mode: "string" }).defaultNow().notNull(),
+  },
+  (table) => [
+    index("chat_rate_hit_user_created_idx").using(
+      "btree",
+      table.userId.asc().nullsLast(),
+      table.createdAt.desc().nullsFirst(),
+    ),
+  ],
+);

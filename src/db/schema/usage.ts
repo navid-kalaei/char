@@ -1,0 +1,40 @@
+import { pgTable, index, uuid, text, integer, boolean, numeric, timestamp } from "drizzle-orm/pg-core";
+
+// usage-log.ts — per-inference usage/cost ledger. The post-hoc ADD COLUMN
+// retrofits in the lib are folded into this single definition.
+
+export const usageEvent = pgTable(
+  "usage_event",
+  {
+    id: uuid().primaryKey().notNull(),
+    userId: text("user_id").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true, mode: "string" }).defaultNow().notNull(),
+    kind: text().notNull(),
+    provider: text().notNull(),
+    model: text().notNull(),
+    chatId: text("chat_id"),
+    messageId: text("message_id"),
+    swipeId: integer("swipe_id"),
+    characterId: text("character_id"),
+    characterName: text("character_name"),
+    promptTokens: integer("prompt_tokens").notNull(),
+    completionTokens: integer("completion_tokens").notNull(),
+    totalTokens: integer("total_tokens").notNull(),
+    tokenSource: text("token_source").notNull(),
+    ttftMs: integer("ttft_ms"),
+    generationDurationMs: integer("generation_duration_ms"),
+    costUsd: numeric("cost_usd", { precision: 12, scale: 6 }).notNull(),
+    priceKnown: boolean("price_known").default(true).notNull(),
+  },
+  (table) => [
+    index("usage_event_created_idx").using(
+      "btree",
+      table.createdAt.desc().nullsFirst(),
+    ),
+    index("usage_event_user_created_idx").using(
+      "btree",
+      table.userId.asc().nullsLast(),
+      table.createdAt.desc().nullsFirst(),
+    ),
+  ],
+);

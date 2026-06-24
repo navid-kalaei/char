@@ -1,0 +1,55 @@
+import {
+  pgTable,
+  index,
+  foreignKey,
+  text,
+  integer,
+  boolean,
+  bigint,
+} from "drizzle-orm/pg-core";
+
+// personas.ts — persona + per-user active/default pref (FK SET NULL).
+
+export const persona = pgTable(
+  "persona",
+  {
+    id: text().primaryKey().notNull(),
+    userId: text("user_id").notNull(),
+    name: text().notNull(),
+    description: text().default("").notNull(),
+    title: text().default("").notNull(),
+    position: integer().default(0).notNull(),
+    depth: integer().default(2).notNull(),
+    role: integer().default(0).notNull(),
+    lorebook: text().default("").notNull(),
+    lockToCharacter: boolean("lock_to_character").default(false).notNull(),
+    lockToChat: boolean("lock_to_chat").default(false).notNull(),
+    avatarPath: text("avatar_path"),
+    createdAt: bigint("created_at", { mode: "number" }).notNull(),
+    updatedAt: bigint("updated_at", { mode: "number" }).notNull(),
+  },
+  (table) => [
+    index("persona_user_idx").using("btree", table.userId.asc().nullsLast()),
+  ],
+);
+
+export const personaPref = pgTable(
+  "persona_pref",
+  {
+    userId: text("user_id").primaryKey().notNull(),
+    activeId: text("active_id"),
+    defaultId: text("default_id"),
+  },
+  (table) => [
+    foreignKey({
+      columns: [table.activeId],
+      foreignColumns: [persona.id],
+      name: "persona_pref_active_id_fkey",
+    }).onDelete("set null"),
+    foreignKey({
+      columns: [table.defaultId],
+      foreignColumns: [persona.id],
+      name: "persona_pref_default_id_fkey",
+    }).onDelete("set null"),
+  ],
+);

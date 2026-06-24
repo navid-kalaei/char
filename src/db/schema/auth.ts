@@ -1,0 +1,45 @@
+import { pgTable, index, text, boolean, integer, bigint, timestamp } from "drizzle-orm/pg-core";
+
+// TYPE MIRROR ONLY — the `user` table is Better-Auth-owned (Decision 1, Option B)
+// and EXCLUDED from drizzle-kit's diff via `tablesFilter: ["!user", …]` in
+// drizzle.config.ts. Declaring it here gives the Drizzle query builder a typed
+// handle; it does NOT make Drizzle manage the table's DDL.
+//
+// Columns split by owner:
+//   • id … gender  — Better Auth (base + `additionalFields` birthdate/gender),
+//     created/altered by `@better-auth/cli migrate`.
+//   • lastActiveAt … tokensReceived — app stat columns, created by migration
+//     0001_user_stat_columns.sql (NOT by Better Auth). Kept in sync by hand.
+//
+// session / account / verification / rateLimit are also Better-Auth-owned and
+// filtered out; they're not modelled here (nothing in the app reads them via db).
+
+export const user = pgTable(
+  "user",
+  {
+    id: text().primaryKey().notNull(),
+    name: text().notNull(),
+    email: text().notNull(),
+    emailVerified: boolean("emailVerified").notNull(),
+    image: text(),
+    createdAt: timestamp("createdAt", { withTimezone: true, mode: "string" }).notNull(),
+    updatedAt: timestamp("updatedAt", { withTimezone: true, mode: "string" }).notNull(),
+    role: text(),
+    banned: boolean(),
+    banReason: text("banReason"),
+    banExpires: timestamp("banExpires", { withTimezone: true, mode: "string" }),
+    birthdate: text(),
+    gender: text(),
+    // ── app stat columns (migration 0001) ──
+    lastActiveAt: timestamp("lastActiveAt", { withTimezone: true, mode: "string" }),
+    chatCount: integer("chatCount").default(0).notNull(),
+    messageCount: integer("messageCount").default(0).notNull(),
+    tokensSent: bigint("tokensSent", { mode: "number" }).default(0).notNull(),
+    tokensReceived: bigint("tokensReceived", { mode: "number" }).default(0).notNull(),
+  },
+  (table) => [
+    index("user_lastActiveAt_idx").on(table.lastActiveAt),
+    index("user_chatCount_idx").on(table.chatCount),
+    index("user_messageCount_idx").on(table.messageCount),
+  ],
+);

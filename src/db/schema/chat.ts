@@ -1,0 +1,92 @@
+import {
+  pgTable,
+  index,
+  foreignKey,
+  unique,
+  primaryKey,
+  text,
+  integer,
+  bigint,
+  boolean,
+} from "drizzle-orm/pg-core";
+
+// chats.ts — chat tree. FK CASCADE down chat → chat_message → message_swipe.
+
+export const chat = pgTable(
+  "chat",
+  {
+    id: text().primaryKey().notNull(),
+    userId: text("user_id").notNull(),
+    characterId: text("character_id").notNull(),
+    title: text().default("").notNull(),
+    summary: text().default("").notNull(),
+    summarisedThrough: integer("summarised_through").default(0).notNull(),
+    vectorIndexedThrough: integer("vector_indexed_through").default(0).notNull(),
+    authorsNote: text("authors_note").default("").notNull(),
+    createdAt: bigint("created_at", { mode: "number" }).notNull(),
+    updatedAt: bigint("updated_at", { mode: "number" }).notNull(),
+  },
+  (table) => [
+    index("chat_user_char_idx").using(
+      "btree",
+      table.userId.asc().nullsLast(),
+      table.characterId.asc().nullsLast(),
+    ),
+    index("chat_user_idx").using("btree", table.userId.asc().nullsLast()),
+  ],
+);
+
+export const chatMessage = pgTable(
+  "chat_message",
+  {
+    id: text().primaryKey().notNull(),
+    chatId: text("chat_id").notNull(),
+    seq: integer().notNull(),
+    role: text().notNull(),
+    content: text().notNull(),
+    at: bigint({ mode: "number" }).notNull(),
+    hidden: boolean().default(false).notNull(),
+    swipeId: integer("swipe_id"),
+  },
+  (table) => [
+    index("chat_message_chat_idx").using(
+      "btree",
+      table.chatId.asc().nullsLast(),
+    ),
+    foreignKey({
+      columns: [table.chatId],
+      foreignColumns: [chat.id],
+      name: "chat_message_chat_id_fkey",
+    }).onDelete("cascade"),
+    unique("chat_message_chat_id_seq_key").on(table.chatId, table.seq),
+  ],
+);
+
+export const messageSwipe = pgTable(
+  "message_swipe",
+  {
+    messageId: text("message_id").notNull(),
+    idx: integer().notNull(),
+    content: text().notNull(),
+  },
+  (table) => [
+    foreignKey({
+      columns: [table.messageId],
+      foreignColumns: [chatMessage.id],
+      name: "message_swipe_message_id_fkey",
+    }).onDelete("cascade"),
+    primaryKey({ columns: [table.idx, table.messageId], name: "message_swipe_pkey" }),
+  ],
+);
+
+export const chatActive = pgTable(
+  "chat_active",
+  {
+    userId: text("user_id").notNull(),
+    characterId: text("character_id").notNull(),
+    chatId: text("chat_id").notNull(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.characterId, table.userId], name: "chat_active_pkey" }),
+  ],
+);
