@@ -26,6 +26,7 @@ const USER_ID_COL_TABLES = [
   "user_secret",
   "character_pointer",
   "chat",
+  "chat_active",
   "character_archive",
   "chat_archive",
   "chat_deleted",
