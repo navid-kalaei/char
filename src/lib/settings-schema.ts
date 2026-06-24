@@ -1,0 +1,149 @@
+// Zod schemas for the settings documents (user_settings + app_settings). These
+// are the single source of truth: the TS types are inferred from them, and
+// DEFAULT_SETTINGS / DEFAULT_CONNECTION are produced by parsing `{}` — so the
+// defaults and the schema can never drift.
+//
+// Every field carries a `.default(...)`, which does two jobs: (1) read-tolerance
+// — a stored row missing a newly-added field fills the default instead of
+// failing to parse; (2) the inferred type has every field required (output of a
+// defaulted field is non-optional), matching the old hand-written interfaces.
+// Wrong-TYPED fields still fail validation (→ throw on write, fall back on read).
+// Numeric CLAMPING (bounds) stays imperative in settings.ts writeSettings.
+
+import { z } from "zod";
+import { PERSONA_POSITION, PERSONA_ROLE } from "./persona-types";
+
+const positionSchema = z
+  .union([z.literal(0), z.literal(1), z.literal(2), z.literal(3), z.literal(4), z.literal(9)])
+  .default(PERSONA_POSITION.AT_DEPTH);
+const roleSchema = z
+  .union([z.literal(0), z.literal(1), z.literal(2)])
+  .default(PERSONA_ROLE.SYSTEM);
+
+export const ConnectionSchema = z.object({
+  source: z.string().default(() => process.env.CHAR_DEFAULT_SOURCE ?? "openrouter"),
+  model: z.string().default(() => process.env.CHAR_DEFAULT_MODEL ?? "openai/gpt-4o-mini"),
+  // DEPRECATED legacy trigger — retained so old docs still parse; nothing reads it.
+  managed: z.boolean().optional(),
+  temperature: z.number().default(() => Number(process.env.CHAR_DEFAULT_TEMPERATURE ?? 0.9)),
+  maxTokens: z.number().default(() => Number(process.env.CHAR_DEFAULT_MAX_TOKENS ?? 300)),
+  topP: z.number().default(1),
+  frequencyPenalty: z.number().default(0),
+  presencePenalty: z.number().default(0),
+  reverseProxy: z.string().default(""),
+  proxyPassword: z.string().default(""),
+  customUrl: z.string().default(""),
+  customIncludeHeaders: z.string().default(""),
+  customIncludeBody: z.string().default(""),
+  azureBaseUrl: z.string().default(""),
+  azureDeploymentName: z.string().default(""),
+  azureApiVersion: z.string().default(""),
+  workersAiAccountId: z.string().default(""),
+});
+
+export const ModelRefSchema = z.object({
+  source: z.string(),
+  model: z.string(),
+});
+
+export const RecentModelSchema = ModelRefSchema.extend({
+  usedAt: z.number(),
+});
+
+export type ModelRef = z.infer<typeof ModelRefSchema>;
+export type RecentModel = z.infer<typeof RecentModelSchema>;
+
+/** Newest-first cap for the recents list. */
+export const MAX_RECENT_MODELS = 8;
+
+export const sameModelRef = (a: ModelRef, b: ModelRef) =>
+  a.source === b.source && a.model === b.model;
+
+/** Sanitise an untrusted ModelRef[]; drop anything missing source or model. */
+export function normalizeModelRefs(value: unknown): ModelRef[] {
+  if (!Array.isArray(value)) return [];
+  const out: ModelRef[] = [];
+  for (const entry of value) {
+    const source = typeof (entry as ModelRef)?.source === "string" ? (entry as ModelRef).source.trim() : "";
+    const model = typeof (entry as ModelRef)?.model === "string" ? (entry as ModelRef).model.trim() : "";
+    if (source && model && !out.some((o) => sameModelRef(o, { source, model }))) {
+      out.push({ source, model });
+    }
+  }
+  return out;
+}
+
+/** Sanitise + cap an untrusted RecentModel[], keeping newest-first order. */
+export function normalizeRecentModels(value: unknown): RecentModel[] {
+  if (!Array.isArray(value)) return [];
+  const out: RecentModel[] = [];
+  for (const entry of value) {
+    const source = typeof (entry as RecentModel)?.source === "string" ? (entry as RecentModel).source.trim() : "";
+    const model = typeof (entry as RecentModel)?.model === "string" ? (entry as RecentModel).model.trim() : "";
+    const usedAt = Number((entry as RecentModel)?.usedAt);
+    if (source && model && !out.some((o) => sameModelRef(o, { source, model }))) {
+      out.push({ source, model, usedAt: Number.isFinite(usedAt) ? usedAt : 0 });
+    }
+  }
+  return out.sort((a, b) => b.usedAt - a.usedAt).slice(0, MAX_RECENT_MODELS);
+}
+
+export const ConnectionProfileSchema = z.object({
+  id: z.string(),
+  name: z.string(),
+  connection: ConnectionSchema,
+});
+
+export const AppSettingsSchema = z.object({
+  systemPrompt: z
+    .string()
+    .default(
+      'You are a roleplay engine. Reply as {{char}} would, staying fully in character. Use *asterisks* for actions and reserved language for thoughts. Quote dialogue with "double quotes". Never break character, never describe yourself as an AI, never write {{user}}\'s actions or lines for them.'
+    ),
+  nsfwPrompt: z.string().default(""),
+  nsfwEnabled: z.boolean().default(false),
+  jailbreakPrompt: z.string().default(""),
+  jailbreakEnabled: z.boolean().default(false),
+  preferCardPrompts: z.boolean().default(true),
+  authorsNote: z.string().default(""),
+  authorsNotePosition: positionSchema,
+  authorsNoteDepth: z.number().default(4),
+  authorsNoteRole: roleSchema,
+  summaryEnabled: z.boolean().default(true),
+  summaryThreshold: z.number().default(20),
+  summaryKeepRecent: z.number().default(10),
+  summaryPrompt: z
+    .string()
+    .default(
+      "Summarise the roleplay so far in 4–8 bullet points. Preserve: key facts about {{char}} and {{user}}, the current scene/location, unresolved threads, emotional state, and any commitments made. Write in third person, present tense, no chit-chat."
+    ),
+  summaryModel: z.string().default(""),
+  trimIncompleteSentences: z.boolean().default(true),
+  collapseNewlines: z.boolean().default(false),
+  namesAsStopStrings: z.boolean().default(true),
+  customStopStrings: z.string().default(""),
+  connection: ConnectionSchema.default(() => ConnectionSchema.parse({})),
+  connectionProfiles: z.array(ConnectionProfileSchema).default([]),
+  activeProfileId: z.string().default(""),
+  // Element-wise sanitise (drop junk, dedupe, cap/sort) BEFORE validating, so a
+  // legacy/partly-malformed array is cleaned rather than failing the whole parse.
+  recentModels: z.preprocess(normalizeRecentModels, z.array(RecentModelSchema)).default([]),
+  favoriteModels: z.preprocess(normalizeModelRefs, z.array(ModelRefSchema)).default([]),
+  vectorMemoryEnabled: z.boolean().default(true),
+  vectorQueryMessageCount: z.number().default(3),
+  vectorRetrieveTopK: z.number().default(4),
+  vectorScoreThreshold: z.number().default(0.3),
+  vectorProtectRecent: z.number().default(6),
+  worldInfoBudgetTokens: z.number().default(0),
+  maxContextTokens: z.number().default(() => Number(process.env.CHAR_MAX_CONTEXT_TOKENS ?? 8192)),
+  commissionPercent: z.number().default(0),
+  managedInferenceEnabled: z.boolean().default(false),
+});
+
+export type ConnectionSettings = z.infer<typeof ConnectionSchema>;
+export type ConnectionProfile = z.infer<typeof ConnectionProfileSchema>;
+export type AppSettings = z.infer<typeof AppSettingsSchema>;
+
+// Defaults are the schema applied to an empty object — single source of truth.
+export const DEFAULT_CONNECTION: ConnectionSettings = ConnectionSchema.parse({});
+export const DEFAULT_SETTINGS: AppSettings = AppSettingsSchema.parse({});

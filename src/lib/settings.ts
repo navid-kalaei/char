@@ -1,110 +1,36 @@
-import { PERSONA_POSITION, PERSONA_ROLE, type PersonaPosition, type PersonaRole } from "./persona-types";
 import { readDoc, mutateDoc } from "./db/doc-store";
+import { parseOrDefault } from "./validation";
 import { defaultCatalogModelId } from "./billing/char-catalog";
+import {
+  AppSettingsSchema,
+  DEFAULT_CONNECTION,
+  DEFAULT_SETTINGS,
+  MAX_RECENT_MODELS,
+  sameModelRef,
+  type AppSettings,
+  type ConnectionSettings,
+  type ConnectionProfile,
+  type ModelRef,
+  type RecentModel,
+} from "./settings-schema";
+
+// Schema-derived types + defaults are the single source of truth — re-exported
+// here so existing `import { … } from "./settings"` call sites are unchanged.
+export {
+  AppSettingsSchema,
+  DEFAULT_CONNECTION,
+  DEFAULT_SETTINGS,
+  type AppSettings,
+  type ConnectionSettings,
+  type ConnectionProfile,
+  type ModelRef,
+  type RecentModel,
+};
 
 // Postgres doc tables: per-user settings + the admin-settings singleton.
 const USER_SETTINGS_TABLE = "user_settings";
 const APP_SETTINGS_TABLE = "app_settings";
 const APP_SETTINGS_KEY = "global";
-
-/**
- * The active LLM connection — provider, model, sampling, and the
- * SillyTavern-compatible connection fields. The API key itself is NOT stored
- * here; it lives server-side in SillyTavern's secrets store, keyed per source.
- */
-export interface ConnectionSettings {
-  /** ST `chat_completion_source` id (see lib/providers). */
-  source: string;
-  model: string;
-  /**
-   * DEPRECATED. The old per-connection managed trigger. Managed inference is now
-   * driven by selecting the "char" provider (source === "char"), whose branded
-   * model resolves in the admin catalog (lib/billing/char-catalog). Retained only
-   * so stored settings.json files with this field still parse; nothing reads it.
-   */
-  managed?: boolean;
-  // Sampling parameters.
-  temperature: number;
-  maxTokens: number;
-  topP: number;
-  frequencyPenalty: number;
-  presencePenalty: number;
-  // OpenAI-compatible reverse proxy override.
-  reverseProxy: string;
-  proxyPassword: string;
-  // Custom source (any OpenAI-compatible endpoint).
-  customUrl: string;
-  customIncludeHeaders: string;
-  customIncludeBody: string;
-  // Azure OpenAI.
-  azureBaseUrl: string;
-  azureDeploymentName: string;
-  azureApiVersion: string;
-  // Cloudflare Workers AI.
-  workersAiAccountId: string;
-}
-
-/**
- * A named, saved snapshot of a connection — a provider+model+sampling bundle the
- * user can switch to in one tap. The API key is NOT part of the profile; it lives
- * per-provider in SillyTavern's secrets store, so switching to a profile reuses
- * whatever key is already saved for that profile's `source`.
- */
-export interface ConnectionProfile {
-  id: string;
-  name: string;
-  connection: ConnectionSettings;
-}
-
-/**
- * A (source, model) pair the user has switched to or pinned. Source + model are
- * stored together so the chat-header picker can switch BOTH atomically — the
- * model alone is ambiguous (the same id can live on more than one provider, and
- * a model never makes sense detached from its source).
- */
-export interface ModelRef {
-  source: string;
-  model: string;
-}
-
-/** A recently-used connection, newest first. */
-export interface RecentModel extends ModelRef {
-  usedAt: number;
-}
-
-/** Newest-first cap for the recents list. */
-const MAX_RECENT_MODELS = 8;
-
-const sameModelRef = (a: ModelRef, b: ModelRef) => a.source === b.source && a.model === b.model;
-
-/** Sanitise an untrusted ModelRef[]; drop anything missing source or model. */
-function normalizeModelRefs(value: unknown): ModelRef[] {
-  if (!Array.isArray(value)) return [];
-  const out: ModelRef[] = [];
-  for (const entry of value) {
-    const source = typeof (entry as ModelRef)?.source === "string" ? (entry as ModelRef).source.trim() : "";
-    const model = typeof (entry as ModelRef)?.model === "string" ? (entry as ModelRef).model.trim() : "";
-    if (source && model && !out.some((o) => sameModelRef(o, { source, model }))) {
-      out.push({ source, model });
-    }
-  }
-  return out;
-}
-
-/** Sanitise + cap an untrusted RecentModel[], keeping newest-first order. */
-function normalizeRecentModels(value: unknown): RecentModel[] {
-  if (!Array.isArray(value)) return [];
-  const out: RecentModel[] = [];
-  for (const entry of value) {
-    const source = typeof (entry as RecentModel)?.source === "string" ? (entry as RecentModel).source.trim() : "";
-    const model = typeof (entry as RecentModel)?.model === "string" ? (entry as RecentModel).model.trim() : "";
-    const usedAt = Number((entry as RecentModel)?.usedAt);
-    if (source && model && !out.some((o) => sameModelRef(o, { source, model }))) {
-      out.push({ source, model, usedAt: Number.isFinite(usedAt) ? usedAt : 0 });
-    }
-  }
-  return out.sort((a, b) => b.usedAt - a.usedAt).slice(0, MAX_RECENT_MODELS);
-}
 
 /**
  * Fold a just-used connection into a recents list: dedupe, move to front, cap.
@@ -129,168 +55,6 @@ export function toggleFavoriteModel(
   return pinned ? [{ source: ref.source, model: ref.model }, ...rest] : rest;
 }
 
-export const DEFAULT_CONNECTION: ConnectionSettings = {
-  source: process.env.CHAR_DEFAULT_SOURCE ?? "openrouter",
-  model: process.env.CHAR_DEFAULT_MODEL ?? "openai/gpt-4o-mini",
-  temperature: Number(process.env.CHAR_DEFAULT_TEMPERATURE ?? 0.9),
-  // Default completion cap of 300. Anything tiny (e.g. 64) cuts replies off
-  // mid-sentence — the usual "left halfway" complaint.
-  maxTokens: Number(process.env.CHAR_DEFAULT_MAX_TOKENS ?? 300),
-  topP: 1,
-  frequencyPenalty: 0,
-  presencePenalty: 0,
-  reverseProxy: "",
-  proxyPassword: "",
-  customUrl: "",
-  customIncludeHeaders: "",
-  customIncludeBody: "",
-  azureBaseUrl: "",
-  azureDeploymentName: "",
-  azureApiVersion: "",
-  workersAiAccountId: "",
-};
-
-export interface AppSettings {
-  /** Top of system prompt — character-agnostic instructions. */
-  systemPrompt: string;
-  /** Optional NSFW addendum (appended after system prompt). */
-  nsfwPrompt: string;
-  nsfwEnabled: boolean;
-  /** Jailbreak — re-injected at the END of the conversation as a user-role nudge. */
-  jailbreakPrompt: string;
-  jailbreakEnabled: boolean;
-  /**
-   * Let a character card's own Main Prompt (`system_prompt`) and Post-History
-   * Instructions override the global system prompt / jailbreak — SillyTavern's
-   * `prefer_character_prompt` / `prefer_character_jailbreak` (both default on).
-   * The card's `{{original}}` macro expands to the global text it replaced.
-   */
-  preferCardPrompts: boolean;
-  /** Author's note — extra steering. */
-  authorsNote: string;
-  authorsNotePosition: PersonaPosition;
-  authorsNoteDepth: number;
-  authorsNoteRole: PersonaRole;
-  /** Summarisation. */
-  summaryEnabled: boolean;
-  /** Trigger summarisation when chat has more than this many raw messages. */
-  summaryThreshold: number;
-  /** Keep this many most-recent messages raw; everything before is folded into the summary. */
-  summaryKeepRecent: number;
-  /** Custom instructions for the summariser. */
-  summaryPrompt: string;
-  /** Override the model used for summarisation (defaults to the chat model). */
-  summaryModel: string;
-  // === Reply cleanup (SillyTavern parity — see lib/response-cleaner). ========
-  /** Trim a trailing incomplete sentence off finished replies. */
-  trimIncompleteSentences: boolean;
-  /** Collapse runs of blank lines into one. */
-  collapseNewlines: boolean;
-  /** Send `\n{{user}}:` etc. as stop strings so the model can't write the user's turn. */
-  namesAsStopStrings: boolean;
-  /** Extra stop strings, one per line (templating + {{char}}/{{user}} supported). */
-  customStopStrings: string;
-  /** Active LLM connection (provider, model, sampling). */
-  connection: ConnectionSettings;
-  /** Saved connections the user can switch between (the chat-header switcher). */
-  connectionProfiles: ConnectionProfile[];
-  /**
-   * Which saved profile `connection` currently mirrors. "" = ad-hoc — the live
-   * connection has been edited (e.g. a one-off model pick) and isn't tied to a
-   * saved profile.
-   */
-  activeProfileId: string;
-  /**
-   * Recently-used (source, model) pairs, newest first — powers the "Recent"
-   * section of the chat-header model picker so the common switch is one tap.
-   * Maintained automatically as connections are switched (see withRecentModel).
-   */
-  recentModels: RecentModel[];
-  /**
-   * Models the user has pinned (starred) in the picker. Always surfaced at the
-   * top regardless of provider, so a curated rotation never gets buried under a
-   * large BYOK catalog.
-   */
-  favoriteModels: ModelRef[];
-  // === Semantic memory (vector recall of earlier messages). ==================
-  /** Embed older messages and recall the relevant ones each turn (RAG).
-   *  Embeddings run on a local model (lib/embedder); no source/model config. */
-  vectorMemoryEnabled: boolean;
-  /** How many recent messages to concatenate as the recall query. */
-  vectorQueryMessageCount: number;
-  /** How many relevant memories to inject per turn. */
-  vectorRetrieveTopK: number;
-  /** Minimum similarity score (0–1) for a memory to be injected. */
-  vectorScoreThreshold: number;
-  /** Recent messages excluded from recall (already present verbatim). */
-  vectorProtectRecent: number;
-  /** Token cap on total injected world-info/lorebook content. 0 = unlimited. */
-  worldInfoBudgetTokens: number;
-  /**
-   * Max tokens the assembled prompt may occupy (system + summary + history).
-   * Acts as a hard ceiling so the request always fits the model's real context
-   * window — the provider never silently truncates our system prompt from the
-   * front. The generation budget (connection.maxTokens) is reserved on top.
-   */
-  maxContextTokens: number;
-  /**
-   * Global commission, in PERCENT, added on top of the provider's cost for
-   * metered (managed) inference. Uniform for all users. 0 = effective price ==
-   * OpenRouter exactly. Admin-only and instance-wide; it is the SINGLE place the
-   * markup lives — every wallet quote reads it through lib/usage-pricing. Change
-   * it here (no deploy) and every model's effective price moves with it.
-   */
-  commissionPercent: number;
-   /**
-   * Force MANAGED, metered inference instance-wide: every connection is flipped
-   * onto the Char catalog's DEFAULT branded model (char's own credentials +
-   * prepaid wallet), in readEffectiveSettings. No effect without a configured
-   * catalog (data/char-models.yaml) to bill against. Off = users keep their own
-   * choice — BYOK, or the "Char" provider if they pick it individually.
-   */
-  managedInferenceEnabled: boolean;
-}
-
-export const DEFAULT_SETTINGS: AppSettings = {
-  systemPrompt:
-    "You are a roleplay engine. Reply as {{char}} would, staying fully in character. Use *asterisks* for actions and reserved language for thoughts. Quote dialogue with \"double quotes\". Never break character, never describe yourself as an AI, never write {{user}}'s actions or lines for them.",
-  nsfwPrompt: "",
-  nsfwEnabled: false,
-  jailbreakPrompt: "",
-  jailbreakEnabled: false,
-  preferCardPrompts: true,
-  authorsNote: "",
-  authorsNotePosition: PERSONA_POSITION.AT_DEPTH,
-  authorsNoteDepth: 4,
-  authorsNoteRole: PERSONA_ROLE.SYSTEM,
-  summaryEnabled: true,
-  summaryThreshold: 20,
-  summaryKeepRecent: 10,
-  summaryPrompt:
-    "Summarise the roleplay so far in 4–8 bullet points. Preserve: key facts about {{char}} and {{user}}, the current scene/location, unresolved threads, emotional state, and any commitments made. Write in third person, present tense, no chit-chat.",
-  summaryModel: "",
-  trimIncompleteSentences: true,
-  collapseNewlines: false,
-  namesAsStopStrings: true,
-  customStopStrings: "",
-  connection: DEFAULT_CONNECTION,
-  connectionProfiles: [],
-  activeProfileId: "",
-  recentModels: [],
-  favoriteModels: [],
-  vectorMemoryEnabled: true,
-  vectorQueryMessageCount: 3,
-  vectorRetrieveTopK: 4,
-  vectorScoreThreshold: 0.3,
-  vectorProtectRecent: 6,
-  worldInfoBudgetTokens: 0,
-  // 8k is a safe floor across virtually every hosted model. A reliable 8k that
-  // always keeps system + summary + recent turns beats a nominal 32k that gets
-  // front-truncated by the provider. Raise it if your model serves more.
-  maxContextTokens: Number(process.env.CHAR_MAX_CONTEXT_TOKENS ?? 8192),
-  commissionPercent: 0,
-  managedInferenceEnabled: false,
-};
 
 /**
  * Instance-wide, admin-only settings. Two flavors of knob live here:
@@ -320,6 +84,20 @@ export const ADMIN_SETTING_KEYS = [
 export type AdminSettingKey = (typeof ADMIN_SETTING_KEYS)[number];
 export type AdminSettings = Pick<AppSettings, AdminSettingKey>;
 
+// The app_settings doc holds ONLY the admin keys — validate it with a picked
+// subset of the full schema (zod strips any stray non-admin keys, fills defaults).
+const AdminSettingsSchema = AppSettingsSchema.pick({
+  systemPrompt: true,
+  nsfwPrompt: true,
+  jailbreakPrompt: true,
+  jailbreakEnabled: true,
+  preferCardPrompts: true,
+  summaryModel: true,
+  maxContextTokens: true,
+  commissionPercent: true,
+  managedInferenceEnabled: true,
+});
+
 function pickAdminKeys(source: Partial<AppSettings>): Partial<AdminSettings> {
   const out: Partial<AdminSettings> = {};
   for (const key of ADMIN_SETTING_KEYS) {
@@ -334,8 +112,8 @@ export const DEFAULT_ADMIN_SETTINGS: AdminSettings = pickAdminKeys(
 ) as AdminSettings;
 
 export async function readAdminSettings(): Promise<AdminSettings> {
-  const parsed = await readDoc<Partial<AdminSettings>>(APP_SETTINGS_TABLE, APP_SETTINGS_KEY);
-  return { ...DEFAULT_ADMIN_SETTINGS, ...pickAdminKeys(parsed ?? {}) };
+  const parsed = await readDoc(APP_SETTINGS_TABLE, APP_SETTINGS_KEY, AdminSettingsSchema);
+  return { ...DEFAULT_ADMIN_SETTINGS, ...(parsed ?? {}) };
 }
 
 export async function writeAdminSettings(
@@ -360,7 +138,7 @@ export async function writeAdminSettings(
       Math.max(0, Number(next.commissionPercent) || 0)
     );
     return next;
-  });
+  }, AdminSettingsSchema); // validates the admin subset before persisting
 }
 
 /**
@@ -471,21 +249,20 @@ function withSeededProfiles(s: AppSettings): AppSettings {
   return { ...s, connectionProfiles: [seed], activeProfileId: seed.id };
 }
 
-function normalizeSettings(parsed: Partial<AppSettings> | null): AppSettings {
-  if (!parsed) return withSeededProfiles({ ...DEFAULT_SETTINGS });
-  return withSeededProfiles({
-    ...DEFAULT_SETTINGS,
-    ...parsed,
-    connection: { ...DEFAULT_CONNECTION, ...(parsed.connection ?? {}) },
-    connectionProfiles: parsed.connectionProfiles ?? [],
-    activeProfileId: parsed.activeProfileId ?? "",
-    recentModels: normalizeRecentModels(parsed.recentModels),
-    favoriteModels: normalizeModelRefs(parsed.favoriteModels),
-  });
+/**
+ * Turn a raw stored value (or null) into a complete, clean AppSettings.
+ * AppSettingsSchema fills missing fields with defaults and sanitises the
+ * recents/favorites arrays (z.preprocess); a wholly-unparseable value falls back
+ * to DEFAULT_SETTINGS. Then a default connection profile is seeded if none.
+ * Used both on read and to normalise the current doc inside writeSettings.
+ */
+function normalizeSettings(parsed: unknown): AppSettings {
+  const s = parseOrDefault(AppSettingsSchema, parsed ?? {}, { ...DEFAULT_SETTINGS }, "user_settings");
+  return withSeededProfiles(s);
 }
 
 export async function readSettings(userId: string): Promise<AppSettings> {
-  return normalizeSettings(await readDoc<Partial<AppSettings>>(USER_SETTINGS_TABLE, userId));
+  return normalizeSettings(await readDoc(USER_SETTINGS_TABLE, userId));
 }
 
 export async function writeSettings(
@@ -547,5 +324,5 @@ export async function writeSettings(
   next.summaryKeepRecent = Math.max(2, Math.min(next.summaryThreshold - 2, Math.floor(next.summaryKeepRecent || 0)));
     next.authorsNoteDepth = Math.max(0, Math.floor(next.authorsNoteDepth || 0));
     return next;
-  });
+  }, AppSettingsSchema); // validates the result before persisting (throws on malformed)
 }

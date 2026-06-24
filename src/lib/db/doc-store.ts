@@ -11,9 +11,8 @@
 // the unavoidable dynamic table name injection-safe.
 
 import type { PoolClient } from "pg";
-import type { z } from "zod";
 import { pgPool } from "../auth/db";
-import { parseOrThrow } from "../validation";
+import { parseOrThrow, type Schema } from "../validation";
 
 const SAFE_IDENT = /^[a-z_][a-z0-9_]*$/;
 function ident(name: string): string {
@@ -53,7 +52,7 @@ export function ensureDocTable(table: string): Promise<void> {
 export async function readDoc<T>(
   table: string,
   key: string,
-  schema?: z.ZodType<T>
+  schema?: Schema<T>
 ): Promise<T | null> {
   await ensureDocTable(table);
   const { rows } = await pgPool.query<{ data: unknown }>(
@@ -74,7 +73,7 @@ export async function writeDoc<T>(
   table: string,
   key: string,
   data: T,
-  schema?: z.ZodType<T>
+  schema?: Schema<T>
 ): Promise<void> {
   await ensureDocTable(table);
   const validated = schema ? parseOrThrow(schema, data, `${table}:${key}`) : data;
@@ -129,7 +128,7 @@ export async function mutateDoc<T>(
   table: string,
   key: string,
   mutator: (current: T | null) => T | Promise<T>,
-  schema?: z.ZodType<T>
+  schema?: Schema<T>
 ): Promise<T> {
   const t = ident(table);
   await ensureDocTable(t);
