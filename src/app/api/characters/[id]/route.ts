@@ -1,6 +1,8 @@
+import { z } from "zod";
 import { NextResponse } from "next/server";
 import { requireUserIdApi } from "@/lib/auth/current-user";
 import { publicErrorMessage } from "@/lib/upstream-error";
+import { readJsonBody } from "@/lib/validation";
 import { deleteCharacterCard } from "@/lib/characters";
 import { archiveCharacter, restoreCharacter } from "@/lib/character-archive";
 
@@ -23,18 +25,9 @@ export async function PATCH(req: Request, { params }: Ctx) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
   const id = decodeURIComponent(params.id);
-  let body: { archived?: boolean };
-  try {
-    body = (await req.json()) as { archived?: boolean };
-  } catch {
-    return NextResponse.json({ error: "Invalid JSON body" }, { status: 400 });
-  }
-  if (typeof body.archived !== "boolean") {
-    return NextResponse.json(
-      { error: "Body must include { archived: boolean }" },
-      { status: 400 }
-    );
-  }
+  const parsed = await readJsonBody(req, z.object({ archived: z.boolean() }));
+  if (!parsed.ok) return NextResponse.json({ error: parsed.error }, { status: parsed.status });
+  const body = parsed.data;
   try {
     if (body.archived) {
       await archiveCharacter(userId, id);

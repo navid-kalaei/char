@@ -1,5 +1,7 @@
+import { z } from "zod";
 import { NextResponse } from "next/server";
 import { requireUserIdApi, getSession } from "@/lib/auth/current-user";
+import { readJsonBody } from "@/lib/validation";
 import { checkChatRateLimit } from "@/lib/billing/chat-rate-limit";
 import { getCharacter, characterIsNsfw } from "@/lib/characters";
 import { viewerIsAdult } from "@/lib/auth/nsfw-gate";
@@ -119,32 +121,24 @@ function joinContinuation(base: string, next: string): string {
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-interface ChatRequest {
-  characterId?: string;
+const ChatRequestSchema = z.object({
+  characterId: z.string().optional(),
   /** Specific chat session to use. Defaults to the character's active chat. */
-  chatId?: string;
+  chatId: z.string().optional(),
   /** When provided we'll persist this as the next user turn. Pass null/empty
    * to "regenerate" — reuse the existing history without appending. */
-  message?: string;
-  userName?: string;
-  /** ST-style swipe: regenerate the LAST character reply as a new alternative.
-   * The prompt is composed without that reply, and the generated text is
-   * appended to its swipes (activating it) instead of replacing it or adding a
-   * new turn. Mutually exclusive with `message`. */
-  swipe?: boolean;
-  /** ST-style continue: extend the LAST character reply in place. The prompt
-   * keeps the full history (that reply included) plus a nudge to pick up where
-   * it left off; the generated text is glued onto the reply (and its active
-   * swipe), never appended as a new turn. Mutually exclusive with `message`
-   * and `swipe`. */
-  continue?: boolean;
+  message: z.string().optional(),
+  userName: z.string().optional(),
+  /** ST-style swipe: regenerate the LAST character reply as a new alternative. */
+  swipe: z.boolean().optional(),
+  /** ST-style continue: extend the LAST character reply in place. */
+  continue: z.boolean().optional(),
   /** Set true to return the composed prompt and skip the model call. */
-  dryRun?: boolean;
-  /** Dev/test only: synthetic usage for the fake-inference seam. Honoured ONLY
-   * when isFakeInferenceEnabled() (NODE_ENV !== "production" AND the flag set);
-   * completely ignored in production. Lets a test drive a precise debit. */
-  fakeInference?: FakeInferenceOverride;
-}
+  dryRun: z.boolean().optional(),
+  /** Dev/test only: synthetic usage for the fake-inference seam (honoured only
+   * when isFakeInferenceEnabled; ignored in prod). resolveFakeConfig validates it. */
+  fakeInference: z.custom<FakeInferenceOverride>().optional(),
+});
 
 interface SseDelta {
   choices?: Array<{
@@ -199,12 +193,9 @@ export async function POST(req: Request) {
   } catch {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
-  let body: ChatRequest;
-  try {
-    body = (await req.json()) as ChatRequest;
-  } catch {
-    return NextResponse.json({ error: "Invalid JSON body" }, { status: 400 });
-  }
+  const parsed = await readJsonBody(req, ChatRequestSchema);
+  if (!parsed.ok) return NextResponse.json({ error: parsed.error }, { status: parsed.status });
+  const body = parsed.data;
 
   const { characterId, chatId, message, dryRun } = body;
   const swipe = body.swipe === true;
