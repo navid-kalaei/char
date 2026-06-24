@@ -11,7 +11,11 @@ import { promises as fs } from "fs";
 import { createHash } from "crypto";
 import path from "path";
 import { z } from "zod";
-import { pgPool } from "./auth/db";
+import { and, desc, eq } from "drizzle-orm";
+// Relative + explicit /index (not "@/db"): this module is also loaded by the
+// strip-only script loader (scripts/ts-register.mjs), which honours neither the
+// "@/" alias nor a bare directory import.
+import { db, characterCard, characterPointer } from "../db/index";
 import { parseOrThrow } from "./validation";
 
 // Card validation backstop. The card is an EXTERNAL V2/V3 interchange document
@@ -74,12 +78,10 @@ export async function getAvatar(hash: string): Promise<Buffer | null> {
 }
 
 // ── Schema ───────────────────────────────────────────────────────────────────
-// character_card + character_pointer (+ CHECKs, index) are now owned by drizzle
-// migrations (migrations/0000_baseline.sql). No-op kept so call sites are
-// unchanged; the tables are guaranteed to exist by the boot-time migrator.
-function ensureSchema(): Promise<void> {
-  return Promise.resolve();
-}
+// character_card + character_pointer (+ CHECKs, index) are owned by drizzle
+// migrations (migrations/0000_baseline.sql); the tables are guaranteed to exist
+// by the boot-time migrator. The DB-side jsonb CHECK constraints
+// (character_card_card_obj, character_pointer_tags_arr) still enforce shape.
 
 // ── Card records (immutable, content-addressed) ──────────────────────────────
 
@@ -102,32 +104,33 @@ export async function putCard(
   avatarHash: string | null,
   createdAt: number
 ): Promise<string> {
-  await ensureSchema();
   // Backstop: card must be a well-formed object (throws if not). We store the
-  // ORIGINAL bytes — content-addressing hashes them, so validation must not
+  // ORIGINAL object — content-addressing hashes it, so validation must not
   // reorder/rewrite what gets persisted.
   parseOrThrow(CardSchema, card, "character_card.card");
   const cardId = computeCardId(card, avatarHash);
-  await pgPool.query(
-    `INSERT INTO character_card (card_id, card, avatar_hash, created_at)
-     VALUES ($1, $2, $3, $4) ON CONFLICT (card_id) DO NOTHING`,
-    [cardId, JSON.stringify(card), avatarHash, createdAt]
-  );
+  await db
+    .insert(characterCard)
+    .values({ cardId, card, avatarHash, createdAt })
+    .onConflictDoNothing({ target: characterCard.cardId });
   return cardId;
 }
 
 /** Read a card record by id, or null if absent. */
 export async function getCard(cardId: string): Promise<CardRecord | null> {
-  await ensureSchema();
-  const { rows } = await pgPool.query<{
-    card_id: string;
-    card: Record<string, unknown>;
-    avatar_hash: string | null;
-    created_at: string;
-  }>(`SELECT card_id, card, avatar_hash, created_at FROM character_card WHERE card_id = $1`, [cardId]);
+  const rows = await db
+    .select()
+    .from(characterCard)
+    .where(eq(characterCard.cardId, cardId))
+    .limit(1);
   const r = rows[0];
   return r
-    ? { cardId: r.card_id, card: r.card, avatarHash: r.avatar_hash, createdAt: Number(r.created_at) }
+    ? {
+        cardId: r.cardId,
+        card: r.card as Record<string, unknown>,
+        avatarHash: r.avatarHash,
+        createdAt: r.createdAt,
+      }
     : null;
 }
 
@@ -143,40 +146,45 @@ export interface OwnedCharacter {
   tagsOverride?: string[];
 }
 
-interface PointerRow {
-  card_id: string;
-  source: OwnedSource;
-  tags_override: string[] | null;
-  added_at: string;
-}
-function rowToOwned(r: PointerRow): OwnedCharacter {
+function rowToOwned(r: {
+  cardId: string;
+  source: string;
+  tagsOverride: string[] | null;
+  addedAt: number;
+}): OwnedCharacter {
   return {
-    cardId: r.card_id,
-    source: r.source,
-    addedAt: Number(r.added_at),
-    ...(r.tags_override ? { tagsOverride: r.tags_override } : {}),
+    cardId: r.cardId,
+    source: r.source as OwnedSource,
+    addedAt: r.addedAt,
+    ...(r.tagsOverride ? { tagsOverride: r.tagsOverride } : {}),
   };
 }
 
+// Pointer columns the owned-character views project.
+const pointerCols = {
+  cardId: characterPointer.cardId,
+  source: characterPointer.source,
+  tagsOverride: characterPointer.tagsOverride,
+  addedAt: characterPointer.addedAt,
+};
+
 /** The user's owned-character pointers (most-recent first). */
 export async function listOwned(userId: string): Promise<OwnedCharacter[]> {
-  await ensureSchema();
-  const { rows } = await pgPool.query<PointerRow>(
-    `SELECT card_id, source, tags_override, added_at FROM character_pointer
-     WHERE user_id = $1 ORDER BY added_at DESC`,
-    [userId]
-  );
+  const rows = await db
+    .select(pointerCols)
+    .from(characterPointer)
+    .where(eq(characterPointer.userId, userId))
+    .orderBy(desc(characterPointer.addedAt));
   return rows.map(rowToOwned);
 }
 
 /** A single owned pointer for a user, or null. */
 export async function getOwned(userId: string, cardId: string): Promise<OwnedCharacter | null> {
-  await ensureSchema();
-  const { rows } = await pgPool.query<PointerRow>(
-    `SELECT card_id, source, tags_override, added_at FROM character_pointer
-     WHERE user_id = $1 AND card_id = $2`,
-    [userId, cardId]
-  );
+  const rows = await db
+    .select(pointerCols)
+    .from(characterPointer)
+    .where(and(eq(characterPointer.userId, userId), eq(characterPointer.cardId, cardId)))
+    .limit(1);
   return rows[0] ? rowToOwned(rows[0]) : null;
 }
 
@@ -187,21 +195,17 @@ export async function addPointer(
   source: OwnedSource,
   addedAt: number
 ): Promise<void> {
-  await ensureSchema();
-  await pgPool.query(
-    `INSERT INTO character_pointer (user_id, card_id, source, added_at)
-     VALUES ($1, $2, $3, $4) ON CONFLICT (user_id, card_id) DO NOTHING`,
-    [userId, cardId, source, addedAt]
-  );
+  await db
+    .insert(characterPointer)
+    .values({ userId, cardId, source, addedAt })
+    .onConflictDoNothing({ target: [characterPointer.userId, characterPointer.cardId] });
 }
 
 /** Drop a user's pointer to a card (the shared record/blob are untouched). */
 export async function removePointer(userId: string, cardId: string): Promise<void> {
-  await ensureSchema();
-  await pgPool.query(`DELETE FROM character_pointer WHERE user_id = $1 AND card_id = $2`, [
-    userId,
-    cardId,
-  ]);
+  await db
+    .delete(characterPointer)
+    .where(and(eq(characterPointer.userId, userId), eq(characterPointer.cardId, cardId)));
 }
 
 /** Set (or clear, with undefined) a pointer's tag override. Keeps the card id stable. */
@@ -210,11 +214,10 @@ export async function setTagsOverride(
   cardId: string,
   tags: string[] | undefined
 ): Promise<void> {
-  await ensureSchema();
   // null = "no override" (use the card's own tags); [] = "override to no tags".
-  const value = tags === undefined ? null : JSON.stringify(parseOrThrow(TagsOverrideSchema, tags, "tags_override"));
-  await pgPool.query(
-    `UPDATE character_pointer SET tags_override = $3 WHERE user_id = $1 AND card_id = $2`,
-    [userId, cardId, value]
-  );
+  const value = tags === undefined ? null : parseOrThrow(TagsOverrideSchema, tags, "tags_override");
+  await db
+    .update(characterPointer)
+    .set({ tagsOverride: value })
+    .where(and(eq(characterPointer.userId, userId), eq(characterPointer.cardId, cardId)));
 }
