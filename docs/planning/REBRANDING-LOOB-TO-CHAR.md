@@ -87,7 +87,7 @@ In-repo (safe to edit; they're examples/defaults):
 - `.env.production.example` — `BETTER_AUTH_URL`, `BETTER_AUTH_TRUSTED_ORIGINS`, `EMAIL_FROM=loob <noreply@loob.chat>`, Discord callback comment, GlitchTip domain
 - `docker-compose.prod.yml` — `BETTER_AUTH_URL`/`TRUSTED_ORIGINS` defaults, header comments
 - `docker-compose.glitchtip.yml` — `GLITCHTIP_DOMAIN`, `DEFAULT_FROM_EMAIL`
-- `docs/DEPLOYMENT.md` — ~20 refs: nginx `server_name`, cert paths, callback/webhook URLs, examples
+- `docs/operations/DEPLOYMENT.md` — ~20 refs: nginx `server_name`, cert paths, callback/webhook URLs, examples
 
 **`EMAIL_FROM`**: also flip the display name — `loob <noreply@loob.chat>` → `char <noreply@char.chat>` (`src/lib/email/send.ts` reads this env; default fallback there too).
 

@@ -1,6 +1,6 @@
 # Decoupling — Phase 0 baseline
 
-> Companion to `docs/ST-DECOUPLING-AND-CHARACTER-STORAGE.md` §5c.
+> Companion to `docs/sillytavern-decoupling/ST-DECOUPLING-AND-CHARACTER-STORAGE.md` §5c.
 > Captured 2026-06-23 on branch `decouple/phase-0-foundations`.
 > This is the **safety net**: the known-good state every later phase diffs against.
 > Re-run the commands below at the end of each phase; nothing here may regress.

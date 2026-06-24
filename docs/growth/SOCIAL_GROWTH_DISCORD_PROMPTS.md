@@ -23,7 +23,7 @@ context — the spec document carries the decisions.
 ## Prompt 1 — PR 1: env + brand icons + navbar Discord icon + footer
 
 ```text
-Read docs/SOCIAL_GROWTH_DISCORD.md in full — it is the approved, already-reviewed
+Read docs/growth/SOCIAL_GROWTH_DISCORD.md in full — it is the approved, already-reviewed
 spec; do not re-litigate its decisions (§8 records them). Plan the implementation
 of rollout steps 2 and 3 only (§6): the env config, the navbar Discord icon
 (§2.1), and the app footer (§2.2). Do NOT include the modal, nudges, banner, or
@@ -67,7 +67,7 @@ cn() utility, comment density of neighboring files).
 ## Prompt 2 — PR 2: first-visit Discord modal
 
 ```text
-Read docs/SOCIAL_GROWTH_DISCORD.md in full — it is the approved spec; do not
+Read docs/growth/SOCIAL_GROWTH_DISCORD.md in full — it is the approved spec; do not
 re-litigate its decisions (§8). PR 1 (navbar icon, footer, BrandIcons component,
 NEXT_PUBLIC_DISCORD_INVITE_URL env) is already merged — find and reuse those
 pieces. Plan rollout step 4 only (§6): the first-visit Discord modal (§2.4).
@@ -108,7 +108,7 @@ the layout.
 ## Prompt 3 — PR 3: contextual nudges + community showcase
 
 ```text
-Read docs/SOCIAL_GROWTH_DISCORD.md in full — it is the approved spec; do not
+Read docs/growth/SOCIAL_GROWTH_DISCORD.md in full — it is the approved spec; do not
 re-litigate its decisions (§8). PRs 1–2 are merged (BrandIcons, nav icon,
 footer, invite-URL env, first-visit modal) — reuse their pieces. Plan rollout
 steps 5 and 6 (§6): contextual post-value nudges (§2.5) and the anonymous

@@ -97,7 +97,7 @@ webhook URLs use your real domain in place of `char.chat`.
 | **Discord login** ("Continue with Discord") | `DISCORD_CLIENT_ID`, `DISCORD_CLIENT_SECRET` (runtime) **+** `NEXT_PUBLIC_DISCORD_AUTH_ENABLED=1` (build) | both | [discord.com/developers](https://discord.com/developers/applications) → your app → OAuth2. Add redirect URI **exactly** `https://char.chat/api/auth/callback/discord`. Both server vars **and** the build flag must be set or the button won't render. |
 | **Discord community funnel** (Join buttons everywhere) | `NEXT_PUBLIC_DISCORD_INVITE_URL` (build) | build | Discord → server → **Invite People → Edit invite link → Expire: Never, Max uses: No limit → Copy**. Confirm it's live (not expired): `curl -s https://discord.com/api/v10/invites/<code>` returns the guild, not `Unknown Invite`. Blank = all Discord community surfaces self-hide. |
 | **Discord live online count** | `DISCORD_GUILD_ID` (runtime) | runtime | Discord → **Server Settings → Widget → Enable Server Widget**. Guild id is the first number in a `discord.com/channels/<guild>/<channel>` URL. Strip hides itself under 20 online. |
-| **Payments / wallet top-ups** | `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET` (runtime) | runtime | [dashboard.stripe.com](https://dashboard.stripe.com) → API keys (`sk_live_…`). Add a webhook → endpoint `https://char.chat/api/billing/webhook/stripe`, copy its signing secret (`whsec_…`). See `docs/FEATURE-PAYMENTS-BILLING.md`. |
+| **Payments / wallet top-ups** | `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET` (runtime) | runtime | [dashboard.stripe.com](https://dashboard.stripe.com) → API keys (`sk_live_…`). Add a webhook → endpoint `https://char.chat/api/billing/webhook/stripe`, copy its signing secret (`whsec_…`). See `docs/features/FEATURE-PAYMENTS-BILLING.md`. |
 | **Metered managed inference** | `OPENROUTER_MANAGED_KEY` (runtime) | runtime | An [OpenRouter](https://openrouter.ai/keys) key char uses to run turns and debit wallets. **Also** flip "Metered billing" ON in `/admin` — key and toggle are each inert alone. **Set a hard monthly spend limit on this key in the OpenRouter dashboard** — the wallet caps each user, nothing caps char's total bill. |
 | **Inference rate limit** | `CHAT_RATE_PER_MIN` (def 30), `CHAT_RATE_PER_DAY` (def 2000) (runtime) | runtime | None — per-user cap on `/api/chat`; admins exempt; window `0` disables. Defaults apply if blank. The only request-rate brake for BYOK users. |
 | **Secondary social links** | `NEXT_PUBLIC_SOCIAL_X_URL`, `…_REDDIT_URL`, `…_GITHUB_URL` (build) | build | None — just URLs. Shown in footer + Settings → Community; blank hides each. |
@@ -455,7 +455,7 @@ first. Re-run the Better Auth migrate one-off only if a release note calls out a
 ## 11. Backups
 
 Three things hold all state: the Postgres DB, the char data volume, and ST's
-data volume. (`docs/BACKUPS.md` covers the dev/local flow; in prod the data
+data volume. (`docs/operations/BACKUPS.md` covers the dev/local flow; in prod the data
 dirs live in named volumes, so back them up like this:)
 
 ```bash

@@ -2,7 +2,7 @@
 
 > **Status:** DONE — SillyTavern fully decoupled and removed (Phases 0–6).
 > Native is the only path; grep gate is 0; the ST service/env/modules/vendored
-> tree are deleted. See `docs/DECOUPLE-PHASE-0-BASELINE.md` for the per-phase log
+> tree are deleted. See `docs/sillytavern-decoupling/DECOUPLE-PHASE-0-BASELINE.md` for the per-phase log
 > and the operator cutover note. The analysis below is retained for history.
 > **Date:** 2026-06-09 (original analysis)
 > **Author:** Investigation with Claude Code (Opus 4.8)
@@ -138,7 +138,7 @@ API endpoints (+ `/csrf-token` + `/api/users/login`) across 22 files** (measured
 - **Auth & sessions** — Better Auth + Postgres; ST touched only for provisioning
 
 **Key observation:** char deliberately reimplemented the *intelligence* layer
-(see `docs/ST-DIVERGENCE.md`, `docs/ST-PARITY-PLAN.md`) because it wanted control
+(see `docs/sillytavern-decoupling/ST-DIVERGENCE.md`, `docs/sillytavern-decoupling/ST-PARITY-PLAN.md`) because it wanted control
 ST wouldn't give. ST's remaining role is shrinking toward "a provider proxy + a
 folder of PNGs + a secret store."
 
@@ -355,7 +355,7 @@ char's `connection.ts` already carries `source` / `model` / `reverseProxy` /
 > lives **now**, what the decouple must do to it, and **how to prove parity**.
 
 **The load-bearing fact that makes parity cheap:** char already reimplemented the
-*intelligence layer* server-side (`docs/ST-DIVERGENCE.md`, `ST-PARITY-PLAN.md`).
+*intelligence layer* server-side (`docs/sillytavern-decoupling/ST-DIVERGENCE.md`, `ST-PARITY-PLAN.md`).
 Everything that decides how a chat reads, remembers, and responds is char-owned
 TypeScript. ST is a *service backend* for four things only — inference HTTP,
 embedding generation, blob/secret storage, moderation. So parity work is concentrated
@@ -417,7 +417,7 @@ code change is expected.
 
 ### Parity acceptance gate (run before deleting ST)
 
-1. **Prompt-parity tests** (`docs/ST-PARITY-PLAN.md`) — composer output byte-identical
+1. **Prompt-parity tests** (`docs/sillytavern-decoupling/ST-PARITY-PLAN.md`) — composer output byte-identical
    pre/post (intelligence layer untouched → must not change).
 2. **Deterministic suites** — `test:lorebooks`, `test:personas`, `test:connection-picker`,
    `test:billing`, `test:chat-export`, swipes/continue (TEST 10), the
@@ -781,7 +781,7 @@ bypassed:
    return zero before deletion.
 3. Remove the `st` service from `docker-compose.prod.yml` (and `docker-compose.yml`)
    and the `ST_BASE_URL` / ST-related env.
-4. Verify with the prompt-parity tests (`docs/ST-PARITY-PLAN.md`) — the
+4. Verify with the prompt-parity tests (`docs/sillytavern-decoupling/ST-PARITY-PLAN.md`) — the
    intelligence layer is char-native, so parity output must be unchanged.
 
 ---
@@ -1042,5 +1042,5 @@ deletion, admin user list still work entirely from Better Auth + Postgres.
 
 **Deployment & related docs**
 - `docker-compose.prod.yml` — ST as an internal-only container
-- `docs/ST-DIVERGENCE.md`, `docs/ST-PARITY-PLAN.md` — prompt-parity tracking
-- `docs/DEPLOYMENT.md` — stack topology
+- `docs/sillytavern-decoupling/ST-DIVERGENCE.md`, `docs/sillytavern-decoupling/ST-PARITY-PLAN.md` — prompt-parity tracking
+- `docs/operations/DEPLOYMENT.md` — stack topology
