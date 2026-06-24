@@ -20,7 +20,7 @@ import { idSetStore } from "./db/id-set-store";
  * and thus treated as trusted; re-importing any card re-marks it.
  */
 
-const store = idSetStore("user_imported_characters", "importedIds");
+const store = idSetStore("character_imported");
 
 function isSafeId(id: string): boolean {
   return Boolean(id) && !id.includes("/") && !id.includes("\\") && !id.includes("..");

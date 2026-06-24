@@ -8,7 +8,7 @@ import { idSetStore } from "./db/id-set-store";
  * declutters the library. Permanent removal is a separate, explicit Delete.
  */
 
-const store = idSetStore("user_archived_characters", "archivedIds");
+const store = idSetStore("character_archive");
 
 function isSafeId(id: string): boolean {
   return Boolean(id) && !id.includes("/") && !id.includes("\\") && !id.includes("..");

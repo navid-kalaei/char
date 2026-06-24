@@ -1,10 +1,13 @@
-import { readDoc, mutateDoc } from "./db/doc-store";
+import { pgPool } from "./auth/db";
 
 /**
  * Persistent mapping from an admin's source card to its published copy in the
- * public-library account. Keys are `sourceUserId:sourceCharacterId`, values are
- * the public copy's character id — drives "Published" state and republish/
- * unpublish. A single global registry keyed by the library account id.
+ * public-library account — drives "Published" state and republish/unpublish.
+ *
+ * Normalized as one row per mapping: `published_character(source_user_id,
+ * source_character_id, public_id)`. set/remove are single-row upserts/deletes
+ * (no whole-map read-modify-write), so concurrent publish/unpublish can't
+ * clobber each other.
  */
 
 // Mirrors publicLibraryUserId() in public-library.ts — read directly from env
@@ -13,44 +16,53 @@ function libraryUserId(): string | null {
   return process.env.PUBLIC_LIBRARY_USER_ID || null;
 }
 
-const TABLE = "publish_map";
+const TABLE = "published_character";
 
-interface PublishMapStore {
-  /** `${sourceUserId}:${sourceCharacterId}` → public copy's character id */
-  published: Record<string, string>;
+let ensured: Promise<void> | null = null;
+function ensureTable(): Promise<void> {
+  if (!ensured) {
+    ensured = pgPool
+      .query(
+        `CREATE TABLE IF NOT EXISTS ${TABLE} (
+           source_user_id      TEXT   NOT NULL,
+           source_character_id TEXT   NOT NULL,
+           public_id           TEXT   NOT NULL,
+           published_at        BIGINT NOT NULL,
+           PRIMARY KEY (source_user_id, source_character_id)
+         )`
+      )
+      .then(() => undefined)
+      .catch((err) => {
+        ensured = null;
+        throw err;
+      });
+  }
+  return ensured;
 }
 
 function isSafeId(id: string): boolean {
   return Boolean(id) && !id.includes("/") && !id.includes("\\") && !id.includes("..");
 }
 
-function mapKey(sourceUserId: string, sourceCharacterId: string): string {
-  if (!isSafeId(sourceUserId) || !isSafeId(sourceCharacterId)) {
-    throw new Error("Invalid id");
-  }
-  return `${sourceUserId}:${sourceCharacterId}`;
+function assertIds(sourceUserId: string, sourceCharacterId: string): void {
+  if (!isSafeId(sourceUserId) || !isSafeId(sourceCharacterId)) throw new Error("Invalid id");
 }
 
-/** The full mapping. Empty when no library account is configured. */
+/**
+ * The full mapping as `${sourceUserId}:${sourceCharacterId}` → public id. Empty
+ * when no library account is configured. Shape preserved for existing callers.
+ */
 export async function readPublishMap(): Promise<Record<string, string>> {
-  const libUserId = libraryUserId();
-  if (!libUserId) return {};
-  const parsed = await readDoc<Partial<PublishMapStore>>(TABLE, libUserId);
-  return parsed?.published && typeof parsed.published === "object" ? parsed.published : {};
-}
-
-// Atomic read-modify-write of the global mapping, so two concurrent
-// publish/unpublish requests can't clobber each other's entries.
-function mutatePublishMap(
-  fn: (published: Record<string, string>) => Record<string, string>
-): Promise<void> {
-  const libUserId = libraryUserId();
-  if (!libUserId) throw new Error("Public library account is not configured");
-  return mutateDoc<PublishMapStore>(TABLE, libUserId, (cur) => {
-    const published =
-      cur?.published && typeof cur.published === "object" ? cur.published : {};
-    return { published: fn(published) };
-  }).then(() => undefined);
+  if (!libraryUserId()) return {};
+  await ensureTable();
+  const { rows } = await pgPool.query<{
+    source_user_id: string;
+    source_character_id: string;
+    public_id: string;
+  }>(`SELECT source_user_id, source_character_id, public_id FROM ${TABLE}`);
+  const out: Record<string, string> = {};
+  for (const r of rows) out[`${r.source_user_id}:${r.source_character_id}`] = r.public_id;
+  return out;
 }
 
 /** The published copy's id for a source card, or null when never published. */
@@ -58,8 +70,14 @@ export async function getPublishedId(
   sourceUserId: string,
   sourceCharacterId: string
 ): Promise<string | null> {
-  const map = await readPublishMap();
-  return map[mapKey(sourceUserId, sourceCharacterId)] ?? null;
+  assertIds(sourceUserId, sourceCharacterId);
+  if (!libraryUserId()) return null;
+  await ensureTable();
+  const { rows } = await pgPool.query<{ public_id: string }>(
+    `SELECT public_id FROM ${TABLE} WHERE source_user_id = $1 AND source_character_id = $2`,
+    [sourceUserId, sourceCharacterId]
+  );
+  return rows[0]?.public_id ?? null;
 }
 
 export async function setPublished(
@@ -67,18 +85,28 @@ export async function setPublished(
   sourceCharacterId: string,
   publicCharacterId: string
 ): Promise<void> {
+  assertIds(sourceUserId, sourceCharacterId);
   if (!isSafeId(publicCharacterId)) throw new Error("Invalid character id");
-  const key = mapKey(sourceUserId, sourceCharacterId);
-  await mutatePublishMap((map) => ({ ...map, [key]: publicCharacterId }));
+  if (!libraryUserId()) throw new Error("Public library account is not configured");
+  await ensureTable();
+  await pgPool.query(
+    `INSERT INTO ${TABLE} (source_user_id, source_character_id, public_id, published_at)
+     VALUES ($1, $2, $3, $4)
+     ON CONFLICT (source_user_id, source_character_id)
+       DO UPDATE SET public_id = EXCLUDED.public_id, published_at = EXCLUDED.published_at`,
+    [sourceUserId, sourceCharacterId, publicCharacterId, Date.now()]
+  );
 }
 
 export async function removePublished(
   sourceUserId: string,
   sourceCharacterId: string
 ): Promise<void> {
-  const key = mapKey(sourceUserId, sourceCharacterId);
-  await mutatePublishMap((map) => {
-    const { [key]: _removed, ...rest } = map;
-    return rest;
-  });
+  assertIds(sourceUserId, sourceCharacterId);
+  if (!libraryUserId()) throw new Error("Public library account is not configured");
+  await ensureTable();
+  await pgPool.query(
+    `DELETE FROM ${TABLE} WHERE source_user_id = $1 AND source_character_id = $2`,
+    [sourceUserId, sourceCharacterId]
+  );
 }

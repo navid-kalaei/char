@@ -17,18 +17,18 @@ export function ensureDatabaseUrl(): void {
   }
 }
 
-// Tables keyed by the user id, by their key column.
-const ID_COL_TABLES = [
-  "user_settings",
-  "user_personas",
-  "user_lorebooks",
-  "user_archived_characters",
-  "user_archived_chats",
-  "user_deleted_chats",
-  "user_imported_characters",
-  "publish_map",
+// Doc-store tables keyed by `id` = userId.
+const ID_COL_TABLES = ["user_settings", "user_personas", "user_lorebooks"];
+// Normalized tables keyed by a `user_id` column.
+const USER_ID_COL_TABLES = [
+  "user_secret",
+  "character_pointer",
+  "chat",
+  "character_archive",
+  "chat_archive",
+  "chat_deleted",
+  "character_imported",
 ];
-const USER_ID_COL_TABLES = ["user_secret", "character_pointer", "chat"];
 
 interface MinimalPool {
   query(sql: string, params?: unknown[]): Promise<unknown>;
@@ -42,4 +42,8 @@ export async function wipeUsers(pool: MinimalPool, userIds: string[]): Promise<v
   for (const t of USER_ID_COL_TABLES) {
     await pool.query(`DELETE FROM ${t} WHERE user_id = ANY($1)`, [userIds]).catch(() => {});
   }
+  // publish_map → published_character is keyed by the source user id.
+  await pool
+    .query(`DELETE FROM published_character WHERE source_user_id = ANY($1)`, [userIds])
+    .catch(() => {});
 }

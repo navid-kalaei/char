@@ -7,7 +7,7 @@ import { idSetStore } from "./db/id-set-store";
  * Delete (see deleteChat in chats.ts). Mirrors character-archive.ts.
  */
 
-const store = idSetStore("user_archived_chats", "archivedIds");
+const store = idSetStore("chat_archive");
 
 function isSafeId(id: string): boolean {
   return Boolean(id) && !id.includes("/") && !id.includes("\\") && !id.includes("..");

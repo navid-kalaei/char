@@ -1,14 +1,42 @@
-// A per-user registry of unique ids, stored as `{ [field]: string[] }` in a
-// doc-store table. archive / trash / trust are all this exact shape, so they
-// share one implementation — and one place where add/remove are made atomic.
-//
-// add/remove go through mutateDoc, so the read-modify-write is serialized by a
-// transaction-scoped advisory lock: concurrent writers (two tabs, a retry) can't
-// each read the same snapshot and drop the other's id. readSet/has are plain
-// reads. The `field` name keeps the stored JSON shape identical to the per-store
-// originals (archivedIds / deletedIds / importedIds).
+// A per-user registry of unique ids, stored as a JUNCTION TABLE:
+//   (user_id TEXT, item_id TEXT, added_at BIGINT, PRIMARY KEY (user_id, item_id))
+// archive / trash / trust are all this exact shape, so they share one
+// implementation. Membership is a real row, which is why this needs no advisory
+// lock: add is an idempotent INSERT, remove is a DELETE — concurrent writers
+// can't lose each other's ids (the lost-update class the old JSONB-array doc
+// store had). An index on item_id gives the reverse lookup ("who has X").
 
-import { readDoc, mutateDoc } from "./doc-store";
+import { pgPool } from "../auth/db";
+
+const SAFE_IDENT = /^[a-z_][a-z0-9_]*$/;
+function ident(name: string): string {
+  if (!SAFE_IDENT.test(name)) throw new Error(`unsafe SQL identifier: ${name}`);
+  return name;
+}
+
+const ensured = new Map<string, Promise<void>>();
+function ensureTable(table: string): Promise<void> {
+  const t = ident(table);
+  if (!ensured.has(t)) {
+    const p = pgPool
+      .query(
+        `CREATE TABLE IF NOT EXISTS ${t} (
+           user_id  TEXT   NOT NULL,
+           item_id  TEXT   NOT NULL,
+           added_at BIGINT NOT NULL,
+           PRIMARY KEY (user_id, item_id)
+         )`
+      )
+      .then(() => pgPool.query(`CREATE INDEX IF NOT EXISTS ${t}_item_idx ON ${t} (item_id)`))
+      .then(() => undefined)
+      .catch((err) => {
+        ensured.delete(t); // allow retry on a transient failure
+        throw err;
+      });
+    ensured.set(t, p);
+  }
+  return ensured.get(t)!;
+}
 
 export interface IdSetStore {
   readSet(userId: string): Promise<Set<string>>;
@@ -17,33 +45,38 @@ export interface IdSetStore {
   remove(userId: string, id: string): Promise<void>;
 }
 
-type Shape = Record<string, string[]>;
-
-export function idSetStore(table: string, field: string): IdSetStore {
-  const idsOf = (cur: Shape | null): string[] =>
-    Array.isArray(cur?.[field]) ? cur![field] : [];
-
-  const read = async (userId: string): Promise<string[]> =>
-    idsOf(await readDoc<Shape>(table, userId));
-
+export function idSetStore(table: string): IdSetStore {
   return {
     async readSet(userId) {
-      return new Set(await read(userId));
+      await ensureTable(table);
+      const { rows } = await pgPool.query<{ item_id: string }>(
+        `SELECT item_id FROM ${ident(table)} WHERE user_id = $1`,
+        [userId]
+      );
+      return new Set(rows.map((r) => r.item_id));
     },
     async has(userId, id) {
-      return (await read(userId)).includes(id);
+      await ensureTable(table);
+      const { rows } = await pgPool.query(
+        `SELECT 1 FROM ${ident(table)} WHERE user_id = $1 AND item_id = $2`,
+        [userId, id]
+      );
+      return rows.length > 0;
     },
     async add(userId, id) {
-      await mutateDoc<Shape>(table, userId, (cur) => {
-        const ids = idsOf(cur);
-        return { [field]: ids.includes(id) ? ids : [...ids, id] };
-      });
+      await ensureTable(table);
+      await pgPool.query(
+        `INSERT INTO ${ident(table)} (user_id, item_id, added_at) VALUES ($1, $2, $3)
+         ON CONFLICT (user_id, item_id) DO NOTHING`,
+        [userId, id, Date.now()]
+      );
     },
     async remove(userId, id) {
-      await mutateDoc<Shape>(table, userId, (cur) => {
-        const ids = idsOf(cur);
-        return { [field]: ids.filter((x) => x !== id) };
-      });
+      await ensureTable(table);
+      await pgPool.query(`DELETE FROM ${ident(table)} WHERE user_id = $1 AND item_id = $2`, [
+        userId,
+        id,
+      ]);
     },
   };
 }
