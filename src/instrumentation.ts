@@ -6,6 +6,19 @@ import * as Sentry from "@sentry/nextjs";
 export async function register() {
   if (process.env.NEXT_RUNTIME === "nodejs") {
     await import("../sentry.server.config");
+    // Apply pending Drizzle migrations at boot. This is the in-process schema
+    // mechanism for dev and a safety net in prod (the deploy can also run
+    // `npm run db:migrate` as a one-off before boot). Idempotent + advisory-locked
+    // (src/db/migrate.ts), so concurrent boots apply exactly once. Replaces the
+    // former ensureUserColumns() band-aid — those columns are now migration 0001.
+    try {
+      const { runMigrations } = await import("./db/migrate");
+      await runMigrations();
+    } catch (err) {
+      // Non-fatal (mirrors the old band-aid): log loudly and let the server boot
+      // so a transient DB hiccup doesn't crash-loop. Run db:migrate to recover.
+      console.error("[instrumentation] migrations failed at boot:", err);
+    }
   }
   if (process.env.NEXT_RUNTIME === "edge") {
     await import("../sentry.edge.config");
