@@ -1,5 +1,5 @@
 // Pure-unit tests for the Phase 2 inference seam's SSE/JSON synthesis
-// (docs/ST-DECOUPLING-AND-CHARACTER-STORAGE.md §5c). Tests the
+// (docs/sillytavern-decoupling/ST-DECOUPLING-AND-CHARACTER-STORAGE.md §5c). Tests the
 // provider-independent half — partsToSseResponse / partsToJsonResponse — by
 // feeding a mock GenPart stream. No AI SDK, no provider, no network. This is the
 // logic the chat route's reader + the summariser parser consume, so it must
@@ -7,7 +7,9 @@
 //
 //   npm run test:inference
 
-import { partsToSseResponse, partsToJsonResponse, type GenPart } from "../src/lib/inference/provider.ts";
+import { partsToSseResponse, partsToJsonResponse, fullStreamToParts, type GenPart } from "../src/lib/inference/provider.ts";
+import { streamText } from "ai";
+import { MockLanguageModelV3, simulateReadableStream } from "ai/test";
 
 let pass = 0;
 let fail = 0;
@@ -135,6 +137,79 @@ async function main() {
     check("json error: status 429", res.status === 429);
     const j = await res.json();
     check("json error: error.message present", j?.error?.message === "rate limited");
+  }
+
+  // --- AI SDK fullStream → GenPart translation (real streamText, mock model) -
+  // Guards the SDK-facing half of provider.ts against version drift: drives a
+  // mock LanguageModelV3 through real streamText and asserts fullStreamToParts
+  // maps text-delta→text, finish-step usage (inputTokens/outputTokens), and the
+  // OpenRouter cost in providerMetadata. No network, no real provider.
+  const mockModel = (chunks: unknown[]) =>
+    new MockLanguageModelV3({
+      doStream: async () => ({
+        stream: simulateReadableStream({ chunks: chunks as never[], initialDelayInMs: 0, chunkDelayInMs: 0 }),
+      }),
+    });
+  const drain = async (fullStream: AsyncIterable<unknown>) => {
+    const out: GenPart[] = [];
+    for await (const p of fullStreamToParts(fullStream as never)) out.push(p);
+    return out;
+  };
+
+  {
+    const result = streamText({
+      model: mockModel([
+        { type: "stream-start", warnings: [] },
+        { type: "text-start", id: "0" },
+        { type: "text-delta", id: "0", delta: "Hel" },
+        { type: "text-delta", id: "0", delta: "lo!" },
+        { type: "text-end", id: "0" },
+        {
+          type: "finish",
+          finishReason: "stop",
+          usage: {
+            inputTokens: { total: 42, noCache: 42, cacheRead: 0, cacheWrite: 0 },
+            outputTokens: { total: 7, text: 7, reasoning: 0 },
+          },
+          providerMetadata: { openrouter: { usage: { cost: 0.0009 } } },
+        },
+      ]),
+      prompt: "hi",
+    });
+    const parts = await drain(result.fullStream);
+    const text = parts.filter((p) => p.type === "text").map((p) => (p as { text: string }).text).join("");
+    const usage = parts.find((p) => p.type === "usage") as
+      | { promptTokens: number; completionTokens: number; costUsd: number | null }
+      | undefined;
+    check("sdk: text-delta parts assemble via .text", text === "Hello!", text);
+    check("sdk: finish-step usage maps inputTokens→promptTokens", usage?.promptTokens === 42);
+    check("sdk: finish-step usage maps outputTokens→completionTokens", usage?.completionTokens === 7);
+    check("sdk: openrouter cost extracted from providerMetadata", usage?.costUsd === 0.0009);
+  }
+
+  {
+    // No OpenRouter metadata → costUsd null (route falls back to token estimate).
+    const result = streamText({
+      model: mockModel([
+        { type: "stream-start", warnings: [] },
+        { type: "text-start", id: "0" },
+        { type: "text-delta", id: "0", delta: "ok" },
+        { type: "text-end", id: "0" },
+        {
+          type: "finish",
+          finishReason: "stop",
+          usage: {
+            inputTokens: { total: 5, noCache: 5, cacheRead: 0, cacheWrite: 0 },
+            outputTokens: { total: 1, text: 1, reasoning: 0 },
+          },
+        },
+      ]),
+      prompt: "hi",
+    });
+    const usage = (await drain(result.fullStream)).find((p) => p.type === "usage") as
+      | { costUsd: number | null }
+      | undefined;
+    check("sdk: no provider cost → costUsd null", usage?.costUsd === null);
   }
 
   console.log(`\n=== ${pass} passed, ${fail} failed ===`);

@@ -1,4 +1,4 @@
-import { streamText, type CoreMessage, type LanguageModelV1 } from "ai";
+import { streamText, type LanguageModel, type ModelMessage, type TextStreamPart, type ToolSet } from "ai";
 import { createOpenAI } from "@ai-sdk/openai";
 import { createAnthropic } from "@ai-sdk/anthropic";
 import { createOpenRouter } from "@openrouter/ai-sdk-provider";
@@ -51,28 +51,33 @@ interface GeneratePayload {
 }
 
 /** Build the AI SDK language model for one source + key + routing. */
-function buildModel(source: string, modelId: string, apiKey: string | null, p: GeneratePayload): LanguageModelV1 {
+function buildModel(source: string, modelId: string, apiKey: string | null, p: GeneratePayload): LanguageModel {
   // A reverse proxy (or the custom source) replaces the upstream base URL; its
   // password, when set, is the bearer the proxy expects instead of a provider key.
   const proxyUrl = p.reverse_proxy?.trim() || (source === "custom" ? p.custom_url?.trim() : "") || "";
   const key = (proxyUrl && p.proxy_password) ? p.proxy_password : apiKey ?? "";
 
   if (source === "openrouter") {
-    return createOpenRouter({ apiKey: key })(modelId) as unknown as LanguageModelV1;
+    // `usage: { include: true }` turns on OpenRouter's usage accounting so its
+    // billed cost rides back in providerMetadata.openrouter.usage.cost (captured
+    // below). All AI SDK v3 providers now share the LanguageModelV3 spec, so the
+    // historical `as unknown` cast this branch used to need is gone.
+    return createOpenRouter({ apiKey: key }).chat(modelId, { usage: { include: true } });
   }
   if (source === "claude") {
     return createAnthropic({ apiKey: key, ...(proxyUrl ? { baseURL: proxyUrl } : {}) })(modelId);
   }
   // Everything else is treated as OpenAI-compatible (openai + deepseek/xai/groq/
   // mistral/perplexity/gemini-compat/cohere-compat/custom/reverse-proxied).
+  // `.chat()` pins the Chat Completions API: the bare `openai(id)` callable now
+  // defaults to the Responses API (/responses), which third-party OpenAI-compatible
+  // endpoints don't implement — they only speak /chat/completions.
   const baseURL = proxyUrl || OPENAI_COMPAT_BASE[source];
   const openai = createOpenAI({
     apiKey: key,
     ...(baseURL ? { baseURL } : {}),
-    // 'compatible' avoids OpenAI-only request fields that third-party endpoints reject.
-    ...(source === "openai" && !proxyUrl ? {} : { compatibility: "compatible" as const }),
   });
-  return openai(modelId);
+  return openai.chat(modelId);
 }
 
 /** Map an AI SDK / provider error to an HTTP-ish status so the route can classify + fail over. */
@@ -109,7 +114,7 @@ export async function* generateParts(
   const source = payload.chat_completion_source ?? connection.source;
   const modelId = payload.model ?? connection.model;
   const isAnthropic = source === "claude";
-  let model: LanguageModelV1;
+  let model: LanguageModel;
   try {
     model = buildModel(source, modelId, apiKey, payload);
   } catch (err) {
@@ -119,9 +124,9 @@ export async function* generateParts(
 
   const result = streamText({
     model,
-    messages: payload.messages as CoreMessage[],
+    messages: payload.messages as ModelMessage[],
     temperature: payload.temperature,
-    maxTokens: payload.max_tokens,
+    maxOutputTokens: payload.max_tokens,
     topP: payload.top_p,
     // Anthropic rejects frequency/presence penalties — only send to OpenAI-style sources.
     ...(isAnthropic
@@ -131,11 +136,25 @@ export async function* generateParts(
     abortSignal: signal,
   });
 
+  yield* fullStreamToParts(result.fullStream);
+}
+
+/**
+ * Translate the AI SDK `fullStream` into our normalized {@link GenPart} stream —
+ * the single point that knows the SDK's part shapes, so the rest of the module
+ * (and the chat route) is insulated from SDK version churn. Exported so it can be
+ * unit-tested against a mock model with no live provider (see test:inference).
+ */
+export async function* fullStreamToParts<T extends ToolSet>(
+  fullStream: AsyncIterable<TextStreamPart<T>>
+): AsyncGenerator<GenPart> {
   try {
-    for await (const part of result.fullStream) {
+    for await (const part of fullStream) {
       if (part.type === "text-delta") {
-        if (part.textDelta) yield { type: "text", text: part.textDelta };
-      } else if (part.type === "finish") {
+        if (part.text) yield { type: "text", text: part.text };
+      } else if (part.type === "finish-step") {
+        // `finish-step` (not the top-level `finish`) carries both per-call usage and
+        // providerMetadata; we run single-step generations, so it fires exactly once.
         const u = part.usage;
         // OpenRouter surfaces its own billed cost via provider metadata; capture
         // it verbatim when present (exact), else leave null → route estimates.
@@ -145,8 +164,8 @@ export async function* generateParts(
         const cost = meta?.openrouter?.usage?.cost;
         yield {
           type: "usage",
-          promptTokens: Number.isFinite(u?.promptTokens) ? u.promptTokens : 0,
-          completionTokens: Number.isFinite(u?.completionTokens) ? u.completionTokens : 0,
+          promptTokens: Number.isFinite(u?.inputTokens) ? (u.inputTokens as number) : 0,
+          completionTokens: Number.isFinite(u?.outputTokens) ? (u.outputTokens as number) : 0,
           costUsd: typeof cost === "number" && Number.isFinite(cost) && cost >= 0 ? cost : null,
         };
       } else if (part.type === "error") {
