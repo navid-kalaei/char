@@ -1,3 +1,4 @@
+import { z } from "zod";
 import { writeDoc } from "../db/doc-store";
 
 /**
@@ -19,6 +20,13 @@ import { writeDoc } from "../db/doc-store";
  */
 const AUDIT_TABLE = "deleted_account_audit";
 
+const DeletedAccountSchema = z.object({
+  userId: z.string(),
+  email: z.string().nullable(),
+  name: z.string().nullable(),
+  deletedAt: z.string(),
+});
+
 export async function retireDeletedUser(user: {
   id: string;
   email?: string | null;
@@ -27,12 +35,17 @@ export async function retireDeletedUser(user: {
   // Tombstone: who owned this id, deleted when — an audit record that survives
   // the auth-row deletion.
   try {
-    await writeDoc(AUDIT_TABLE, user.id, {
-      userId: user.id,
-      email: user.email ?? null,
-      name: user.name ?? null,
-      deletedAt: new Date().toISOString(),
-    });
+    await writeDoc(
+      AUDIT_TABLE,
+      user.id,
+      {
+        userId: user.id,
+        email: user.email ?? null,
+        name: user.name ?? null,
+        deletedAt: new Date().toISOString(),
+      },
+      DeletedAccountSchema
+    );
   } catch (err) {
     console.error("[account] failed to write deletion tombstone for", user.id, err);
   }

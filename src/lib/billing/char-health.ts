@@ -17,6 +17,7 @@ import {
   type CharModel,
   type CharBackend,
 } from "./char-catalog";
+import { z } from "zod";
 import { buildGenerateBody, resolveBackendConnection } from "../connection";
 import { nonStreamNativeGenerate } from "../inference";
 import { DEFAULT_CONNECTION } from "../settings";
@@ -27,46 +28,54 @@ import { classifyUpstreamError, logUpstreamError } from "../upstream-error";
 const HEALTH_TABLE = "char_health";
 const HEALTH_KEY = "global";
 
+// Schemas are the source of truth (types are z.infer); the char_health doc is
+// validated on read/write. It's a server-written regenerable cache, so the
+// schema is mainly a backstop + type derivation.
+
 /** Health of one backend (a credential + real upstream model id). */
-export interface BackendHealth {
-  credential: string;
-  model: string;
-  priority: number;
+const BackendHealthSchema = z.object({
+  credential: z.string(),
+  model: z.string(),
+  priority: z.number(),
   /** The probe got a usable, non-error response. */
-  ok: boolean;
+  ok: z.boolean(),
   /** HTTP status from the provider, or null on a transport failure. */
-  status: number | null;
-  latencyMs: number;
+  status: z.number().nullable(),
+  latencyMs: z.number(),
   /** Classified error code when not ok (e.g. auth, rate_limit, backend_unreachable). */
-  code?: string;
+  code: z.string().optional(),
   /** Friendly, sanitized error message when not ok. */
-  error?: string;
-}
+  error: z.string().optional(),
+});
 
 /** Health of one branded model — available iff any backend answered. */
-export interface ModelHealth {
-  id: string;
-  name: string;
-  enabled: boolean;
-  showToUsers: boolean;
-  available: boolean;
-  backends: BackendHealth[];
-}
+const ModelHealthSchema = z.object({
+  id: z.string(),
+  name: z.string(),
+  enabled: z.boolean(),
+  showToUsers: z.boolean(),
+  available: z.boolean(),
+  backends: z.array(BackendHealthSchema),
+});
 
 /** A full catalog health snapshot, persisted to the char_health doc. */
-export interface HealthReport {
+const HealthReportSchema = z.object({
   /** ISO timestamp of when this check ran. */
-  checkedAt: string;
+  checkedAt: z.string(),
   /** Config loaded + validated. */
-  ok: boolean;
+  ok: z.boolean(),
   /** A config file exists at all (false = managed inference simply off). */
-  present: boolean;
+  present: z.boolean(),
   /** Config load/validation error, when ok is false. */
-  error?: string;
+  error: z.string().optional(),
   /** Wall-clock of the whole check. */
-  durationMs: number;
-  models: ModelHealth[];
-}
+  durationMs: z.number(),
+  models: z.array(ModelHealthSchema),
+});
+
+export type BackendHealth = z.infer<typeof BackendHealthSchema>;
+export type ModelHealth = z.infer<typeof ModelHealthSchema>;
+export type HealthReport = z.infer<typeof HealthReportSchema>;
 
 /** Probe ONE backend with a 1-token generate down the real managed path. */
 async function probeBackend(
@@ -177,12 +186,12 @@ export async function checkCatalogHealth(): Promise<HealthReport> {
 
 /** Persist the latest report (singleton doc in Postgres). */
 export async function writeHealthReport(report: HealthReport): Promise<void> {
-  await writeDoc(HEALTH_TABLE, HEALTH_KEY, report);
+  await writeDoc(HEALTH_TABLE, HEALTH_KEY, report, HealthReportSchema);
 }
 
 /** Read the last persisted report, or null if none has run yet. */
 export async function readHealthReport(): Promise<HealthReport | null> {
-  return readDoc<HealthReport>(HEALTH_TABLE, HEALTH_KEY);
+  return readDoc(HEALTH_TABLE, HEALTH_KEY, HealthReportSchema);
 }
 
 /** Run a live check and persist it — the shared entry point for the dashboard
