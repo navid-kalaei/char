@@ -29,7 +29,7 @@ export function SocialIconLink({
   children,
 }: {
   platform: SocialPlatform;
-  /** Which surface fired the click — per docs/SOCIAL_GROWTH_DISCORD.md §7. */
+  /** Which surface fired the click — per docs/growth/SOCIAL_GROWTH_DISCORD.md §7. */
   location: "nav" | "footer" | "settings";
   label: string;
   className?: string;

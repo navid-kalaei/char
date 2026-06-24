@@ -9,7 +9,7 @@ const INVITE_URL = process.env.NEXT_PUBLIC_DISCORD_INVITE_URL;
 
 /**
  * Fires `discord_showcase_shown` once per mount, only when the surface is
- * actually visible (docs/SOCIAL_GROWTH_DISCORD.md §2.3/§7).
+ * actually visible (docs/growth/SOCIAL_GROWTH_DISCORD.md §2.3/§7).
  */
 function useShowcaseShown(
   visible: boolean,

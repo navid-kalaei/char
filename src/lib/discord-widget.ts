@@ -1,5 +1,5 @@
 // Server-side fetch of Discord's public widget API for the community
-// showcase (docs/SOCIAL_GROWTH_DISCORD.md §2.3). Requires the server widget
+// showcase (docs/growth/SOCIAL_GROWTH_DISCORD.md §2.3). Requires the server widget
 // to be enabled in Discord's server settings.
 
 /** Hide the strip when the count would be embarrassing social proof. */

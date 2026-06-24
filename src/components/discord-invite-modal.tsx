@@ -23,7 +23,7 @@ const VALUE_PROPS = [
 ];
 
 /**
- * Discord invite ask for signed-in users (docs/SOCIAL_GROWTH_DISCORD.md §2.4).
+ * Discord invite ask for signed-in users (docs/growth/SOCIAL_GROWTH_DISCORD.md §2.4).
  * Self-gating: mount it unconditionally in the authenticated (app) shell and it
  * decides client-side — after first paint — whether to show. All gating lives
  * in `@/lib/discord-funnel`: a first-visit ask, then gentle re-asks once the

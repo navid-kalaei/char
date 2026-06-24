@@ -46,7 +46,7 @@ export function CharacterActions({
   const [alsoDeleteChats, setAlsoDeleteChats] = React.useState(true);
   const [busy, setBusy] = React.useState(false);
   const [error, setError] = React.useState<string | null>(null);
-  // Post-publish Discord nudge (docs/SOCIAL_GROWTH_DISCORD.md §2.5) — survives
+  // Post-publish Discord nudge (docs/growth/SOCIAL_GROWTH_DISCORD.md §2.5) — survives
   // the router.refresh() because client state is preserved across it.
   const [justPublished, setJustPublished] = React.useState(false);
   const menuRef = React.useRef<HTMLDivElement | null>(null);
