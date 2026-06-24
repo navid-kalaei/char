@@ -6,7 +6,7 @@
 #   docker compose down -v       # stop AND wipe the database
 #
 # char has no SillyTavern dependency — inference, vectors, secrets, and character
-# storage are all char-native (see docs/ST-DECOUPLING-AND-CHARACTER-STORAGE.md).
+# storage are all char-native (see docs/sillytavern-decoupling/ST-DECOUPLING-AND-CHARACTER-STORAGE.md).
 # This stack is just Postgres (with the pgvector extension for vector memory).
 services:
   postgres:

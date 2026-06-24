@@ -15,7 +15,7 @@
 # SENTRY_DSN (server, use the internal origin http://<key>@glitchtip-web:8080/<id>)
 # and NEXT_PUBLIC_SENTRY_DSN (browser, use the public https origin). The char
 # service deliberately does NOT depend on GlitchTip — if monitoring is down,
-# error reporting just no-ops; the app keeps serving. See docs/DEPLOYMENT.md.
+# error reporting just no-ops; the app keeps serving. See docs/operations/DEPLOYMENT.md.
 name: char
 
 services:
