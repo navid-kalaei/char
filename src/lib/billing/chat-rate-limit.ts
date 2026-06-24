@@ -14,27 +14,11 @@ import { pgPool } from "../auth/db";
 const PER_MIN = Number(process.env.CHAT_RATE_PER_MIN ?? 30);
 const PER_DAY = Number(process.env.CHAT_RATE_PER_DAY ?? 2000);
 
-const CREATE_TABLE = `
-  CREATE TABLE IF NOT EXISTS chat_rate_hit (
-    user_id    TEXT        NOT NULL,
-    created_at TIMESTAMPTZ NOT NULL DEFAULT now()
-  )`;
-const CREATE_IDX = `
-  CREATE INDEX IF NOT EXISTS chat_rate_hit_user_created_idx
-    ON chat_rate_hit (user_id, created_at DESC)`;
-
-let ensurePromise: Promise<void> | null = null;
+// chat_rate_hit (+ its index) is now owned by drizzle migrations
+// (migrations/0000_baseline.sql). No-op kept so call sites are unchanged; the
+// table is guaranteed to exist by the boot-time migrator.
 function ensureTable(): Promise<void> {
-  if (!ensurePromise) {
-    ensurePromise = (async () => {
-      await pgPool.query(CREATE_TABLE);
-      await pgPool.query(CREATE_IDX);
-    })().catch((err) => {
-      ensurePromise = null;
-      throw err;
-    });
-  }
-  return ensurePromise;
+  return Promise.resolve();
 }
 
 export type ChatRateResult =

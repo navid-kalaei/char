@@ -71,61 +71,12 @@ export interface UsageRow {
   priceKnown: boolean;
 }
 
-const CREATE_TABLE = `
-  CREATE TABLE IF NOT EXISTS usage_event (
-    id                UUID PRIMARY KEY,
-    user_id           TEXT          NOT NULL,
-    created_at        TIMESTAMPTZ   NOT NULL DEFAULT now(),
-    kind              TEXT          NOT NULL,
-    provider          TEXT          NOT NULL,
-    model             TEXT          NOT NULL,
-    chat_id           TEXT,
-    message_id        TEXT,
-    swipe_id          INTEGER,
-    character_id      TEXT,
-    character_name    TEXT,
-    prompt_tokens     INTEGER       NOT NULL,
-    completion_tokens INTEGER       NOT NULL,
-    total_tokens      INTEGER       NOT NULL,
-    token_source      TEXT          NOT NULL,
-    ttft_ms           INTEGER,
-    generation_duration_ms INTEGER,
-    cost_usd          NUMERIC(12,6) NOT NULL,
-    price_known       BOOLEAN       NOT NULL DEFAULT true
-  )`;
-const CREATE_USER_IDX = `
-  CREATE INDEX IF NOT EXISTS usage_event_user_created_idx
-    ON usage_event (user_id, created_at DESC)`;
-const CREATE_CREATED_IDX = `
-  CREATE INDEX IF NOT EXISTS usage_event_created_idx
-    ON usage_event (created_at DESC)`;
-
-// Memoize the PROMISE (not a boolean): concurrent first-requests await the same
-// DDL run instead of racing two CREATEs. On failure we reset the memo so a
-// transient error (DB not ready at boot) retries on the next call rather than
-// poisoning capture for the whole process lifetime.
-let ensurePromise: Promise<void> | null = null;
+// Schema (usage_event + its indexes + the post-ship column retrofits) is now
+// owned by drizzle migrations (migrations/0000_baseline.sql). This is a no-op
+// kept only so existing call sites need no change; the table is guaranteed to
+// exist by the boot-time migrator (src/db/migrate.ts).
 function ensureUsageTable(): Promise<void> {
-  if (!ensurePromise) {
-    ensurePromise = (async () => {
-      await pgPool.query(CREATE_TABLE);
-      await pgPool.query(CREATE_USER_IDX);
-      await pgPool.query(CREATE_CREATED_IDX);
-      // Added after the table shipped — backfill the columns onto existing DBs.
-      await pgPool.query(`ALTER TABLE usage_event ADD COLUMN IF NOT EXISTS character_name TEXT`);
-      // Per-message observability (message_id/swipe_id linkage + latency).
-      await pgPool.query(`ALTER TABLE usage_event ADD COLUMN IF NOT EXISTS message_id TEXT`);
-      await pgPool.query(`ALTER TABLE usage_event ADD COLUMN IF NOT EXISTS swipe_id INTEGER`);
-      await pgPool.query(`ALTER TABLE usage_event ADD COLUMN IF NOT EXISTS ttft_ms INTEGER`);
-      await pgPool.query(
-        `ALTER TABLE usage_event ADD COLUMN IF NOT EXISTS generation_duration_ms INTEGER`
-      );
-    })().catch((err) => {
-      ensurePromise = null;
-      throw err;
-    });
-  }
-  return ensurePromise;
+  return Promise.resolve();
 }
 
 /**

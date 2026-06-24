@@ -9,38 +9,15 @@
 // later if cross-collection scale ever matters; see §4a.
 
 import { pgPool } from "./auth/db";
-import { embed, embedMany, EMBED_DIM } from "./embedder";
+import { embed, embedMany } from "./embedder";
 import type { MemoryItem } from "./vector-memory";
 
-const CREATE_EXTENSION = `CREATE EXTENSION IF NOT EXISTS vector`;
-const CREATE_TABLE = `
-  CREATE TABLE IF NOT EXISTS vector_memory (
-    user_id       text NOT NULL,
-    collection_id text NOT NULL,
-    idx           integer NOT NULL,
-    hash          bigint NOT NULL,
-    content       text NOT NULL,
-    embedding     vector(${EMBED_DIM}) NOT NULL,
-    PRIMARY KEY (user_id, collection_id, hash)
-  )`;
-const CREATE_INDEX = `
-  CREATE INDEX IF NOT EXISTS vector_memory_scope_idx
-    ON vector_memory (user_id, collection_id)`;
-
-let ensurePromise: Promise<void> | null = null;
-/** Create the extension + table once per process (idempotent). */
+// Schema (the `vector` extension + vector_memory + its index) is now owned by
+// drizzle migrations (migrations/0000_baseline.sql creates the extension first).
+// No-op kept so call sites are unchanged; the table is guaranteed to exist by
+// the boot-time migrator.
 function ensureSchema(): Promise<void> {
-  if (!ensurePromise) {
-    ensurePromise = (async () => {
-      await pgPool.query(CREATE_EXTENSION);
-      await pgPool.query(CREATE_TABLE);
-      await pgPool.query(CREATE_INDEX);
-    })().catch((err) => {
-      ensurePromise = null; // allow a retry on a transient failure
-      throw err;
-    });
-  }
-  return ensurePromise;
+  return Promise.resolve();
 }
 
 /** Format a JS number[] as a pgvector literal, e.g. "[0.1,0.2]". */

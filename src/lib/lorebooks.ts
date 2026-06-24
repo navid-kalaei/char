@@ -29,66 +29,12 @@ function clampProbability(p: number | undefined): number {
 
 // Normalized: a `lorebook` row, its `lorebook_entry` children (FK ON DELETE
 // CASCADE), and a `lorebook_character` junction for the character bindings.
-let ensured: Promise<void> | null = null;
+// Schema (lorebook + lorebook_entry + lorebook_character, FK CASCADE, indexes)
+// is now owned by drizzle migrations (migrations/0000_baseline.sql). No-op kept
+// so call sites are unchanged; the tables are guaranteed to exist by the
+// boot-time migrator.
 function ensureSchema(): Promise<void> {
-  if (!ensured) {
-    ensured = pgPool
-      .query(
-        `CREATE TABLE IF NOT EXISTS lorebook (
-           id               TEXT    PRIMARY KEY,
-           user_id          TEXT    NOT NULL,
-           name             TEXT    NOT NULL,
-           description      TEXT    NOT NULL DEFAULT '',
-           globally_enabled BOOLEAN NOT NULL DEFAULT false,
-           created_at       BIGINT  NOT NULL,
-           updated_at       BIGINT  NOT NULL
-         )`
-      )
-      .then(() => pgPool.query(`CREATE INDEX IF NOT EXISTS lorebook_user_idx ON lorebook (user_id)`))
-      .then(() =>
-        pgPool.query(
-          `CREATE TABLE IF NOT EXISTS lorebook_entry (
-             id               TEXT    PRIMARY KEY,
-             lorebook_id      TEXT    NOT NULL REFERENCES lorebook(id) ON DELETE CASCADE,
-             title            TEXT    NOT NULL DEFAULT '',
-             keys             TEXT[]  NOT NULL DEFAULT '{}',
-             secondary_keys   TEXT[]  NOT NULL DEFAULT '{}',
-             selective_logic  INT     NOT NULL DEFAULT 0,
-             use_probability  BOOLEAN NOT NULL DEFAULT false,
-             probability      INT     NOT NULL DEFAULT 100,
-             content          TEXT    NOT NULL DEFAULT '',
-             constant         BOOLEAN NOT NULL DEFAULT false,
-             priority         INT     NOT NULL DEFAULT 100,
-             position         INT     NOT NULL DEFAULT 0,
-             depth            INT     NOT NULL DEFAULT 4,
-             scan_depth       INT     NOT NULL DEFAULT 4,
-             enabled          BOOLEAN NOT NULL DEFAULT true,
-             case_insensitive BOOLEAN NOT NULL DEFAULT true,
-             match_whole_word BOOLEAN NOT NULL DEFAULT true,
-             created_at       BIGINT  NOT NULL,
-             updated_at       BIGINT  NOT NULL
-           )`
-        )
-      )
-      .then(() =>
-        pgPool.query(`CREATE INDEX IF NOT EXISTS lorebook_entry_book_idx ON lorebook_entry (lorebook_id)`)
-      )
-      .then(() =>
-        pgPool.query(
-          `CREATE TABLE IF NOT EXISTS lorebook_character (
-             lorebook_id  TEXT NOT NULL REFERENCES lorebook(id) ON DELETE CASCADE,
-             character_id TEXT NOT NULL,
-             PRIMARY KEY (lorebook_id, character_id)
-           )`
-        )
-      )
-      .then(() => undefined)
-      .catch((err) => {
-        ensured = null;
-        throw err;
-      });
-  }
-  return ensured;
+  return Promise.resolve();
 }
 
 export class LorebookError extends Error {

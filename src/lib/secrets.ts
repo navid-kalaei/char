@@ -55,27 +55,12 @@ function maskKey(raw: string): string {
   return `••••••${tail}`;
 }
 
-// ── Schema (lazy, idempotent — mirrors analytics-events / billing/db) ────────
-const CREATE_TABLE = `
-  CREATE TABLE IF NOT EXISTS user_secret (
-    user_id     TEXT   NOT NULL,
-    secret_key  TEXT   NOT NULL,
-    entry_id    TEXT   NOT NULL,
-    value_enc   TEXT   NOT NULL,
-    label       TEXT   NOT NULL DEFAULT '',
-    updated_at  BIGINT NOT NULL,
-    PRIMARY KEY (user_id, secret_key)
-  )`;
-
-let ensurePromise: Promise<void> | null = null;
+// ── Schema ───────────────────────────────────────────────────────────────────
+// user_secret is now owned by drizzle migrations (migrations/0000_baseline.sql).
+// No-op kept so call sites are unchanged; the table is guaranteed to exist by
+// the boot-time migrator.
 function ensureTable(): Promise<void> {
-  if (!ensurePromise) {
-    ensurePromise = pgPool.query(CREATE_TABLE).then(() => undefined).catch((err) => {
-      ensurePromise = null; // allow a retry on a transient failure
-      throw err;
-    });
-  }
-  return ensurePromise;
+  return Promise.resolve();
 }
 
 interface SecretRow {

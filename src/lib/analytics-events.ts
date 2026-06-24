@@ -41,31 +41,11 @@ const EVENT_PROPS: Record<string, z.ZodType> = {
     .passthrough(),
 };
 
-const CREATE_TABLE = `
-  CREATE TABLE IF NOT EXISTS analytics_event (
-    id       UUID        PRIMARY KEY,
-    user_id  TEXT        NOT NULL,
-    ts       TIMESTAMPTZ NOT NULL DEFAULT now(),
-    name     TEXT        NOT NULL,
-    path     TEXT,
-    props    JSONB CONSTRAINT analytics_event_props_obj CHECK (props IS NULL OR jsonb_typeof(props) = 'object')
-  )`;
-const IDX_USER = `CREATE INDEX IF NOT EXISTS analytics_event_user_ts_idx ON analytics_event (user_id, ts DESC)`;
-const IDX_NAME = `CREATE INDEX IF NOT EXISTS analytics_event_name_ts_idx ON analytics_event (name, ts DESC)`;
-
-let ensurePromise: Promise<void> | null = null;
+// Schema (analytics_event + indexes + props CHECK) is now owned by drizzle
+// migrations (migrations/0000_baseline.sql). No-op kept so call sites are
+// unchanged; the table is guaranteed to exist by the boot-time migrator.
 function ensureTable(): Promise<void> {
-  if (!ensurePromise) {
-    ensurePromise = (async () => {
-      await pgPool.query(CREATE_TABLE);
-      await pgPool.query(IDX_USER);
-      await pgPool.query(IDX_NAME);
-    })().catch((err) => {
-      ensurePromise = null;
-      throw err;
-    });
-  }
-  return ensurePromise;
+  return Promise.resolve();
 }
 
 export interface EventInput {

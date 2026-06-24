@@ -34,45 +34,11 @@ const avatarDir = (userId: string) => userDataPath(userId, "persona-avatars");
 const VALID_POSITIONS = new Set<number>([0, 1, 2, 3, 4, 9]);
 const VALID_ROLES = new Set<number>([0, 1, 2]);
 
-let ensured: Promise<void> | null = null;
+// Schema (persona + persona_pref + index, FK SET NULL) is now owned by drizzle
+// migrations (migrations/0000_baseline.sql). No-op kept so call sites are
+// unchanged; the tables are guaranteed to exist by the boot-time migrator.
 function ensureSchema(): Promise<void> {
-  if (!ensured) {
-    ensured = pgPool
-      .query(
-        `CREATE TABLE IF NOT EXISTS persona (
-           id                TEXT    PRIMARY KEY,
-           user_id           TEXT    NOT NULL,
-           name              TEXT    NOT NULL,
-           description       TEXT    NOT NULL DEFAULT '',
-           title             TEXT    NOT NULL DEFAULT '',
-           position          INT     NOT NULL DEFAULT 0,
-           depth             INT     NOT NULL DEFAULT 2,
-           role              INT     NOT NULL DEFAULT 0,
-           lorebook          TEXT    NOT NULL DEFAULT '',
-           lock_to_character BOOLEAN NOT NULL DEFAULT false,
-           lock_to_chat      BOOLEAN NOT NULL DEFAULT false,
-           avatar_path       TEXT,
-           created_at        BIGINT  NOT NULL,
-           updated_at        BIGINT  NOT NULL
-         )`
-      )
-      .then(() => pgPool.query(`CREATE INDEX IF NOT EXISTS persona_user_idx ON persona (user_id)`))
-      .then(() =>
-        pgPool.query(
-          `CREATE TABLE IF NOT EXISTS persona_pref (
-             user_id    TEXT PRIMARY KEY,
-             active_id  TEXT REFERENCES persona(id) ON DELETE SET NULL,
-             default_id TEXT REFERENCES persona(id) ON DELETE SET NULL
-           )`
-        )
-      )
-      .then(() => undefined)
-      .catch((err) => {
-        ensured = null;
-        throw err;
-      });
-  }
-  return ensured;
+  return Promise.resolve();
 }
 
 interface PersonaRow {

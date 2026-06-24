@@ -18,26 +18,11 @@ function libraryUserId(): string | null {
 
 const TABLE = "published_character";
 
-let ensured: Promise<void> | null = null;
+// published_character is now owned by drizzle migrations
+// (migrations/0000_baseline.sql). No-op kept so call sites are unchanged; the
+// table is guaranteed to exist by the boot-time migrator.
 function ensureTable(): Promise<void> {
-  if (!ensured) {
-    ensured = pgPool
-      .query(
-        `CREATE TABLE IF NOT EXISTS ${TABLE} (
-           source_user_id      TEXT   NOT NULL,
-           source_character_id TEXT   NOT NULL,
-           public_id           TEXT   NOT NULL,
-           published_at        BIGINT NOT NULL,
-           PRIMARY KEY (source_user_id, source_character_id)
-         )`
-      )
-      .then(() => undefined)
-      .catch((err) => {
-        ensured = null;
-        throw err;
-      });
-  }
-  return ensured;
+  return Promise.resolve();
 }
 
 function isSafeId(id: string): boolean {

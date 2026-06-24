@@ -14,28 +14,15 @@ function ident(name: string): string {
   return name;
 }
 
-const ensured = new Map<string, Promise<void>>();
+// The id-set tables (character_archive, character_imported, chat_archive,
+// chat_deleted) + their item_id indexes are now owned by drizzle migrations
+// (migrations/0000_baseline.sql) — declared explicitly in src/db/schema since the
+// dynamic ${t} name can't be a Drizzle table. No-op kept so the call sites below
+// are unchanged; the boot-time migrator guarantees the tables exist. `ident()` is
+// still applied at every query site for injection safety.
 function ensureTable(table: string): Promise<void> {
-  const t = ident(table);
-  if (!ensured.has(t)) {
-    const p = pgPool
-      .query(
-        `CREATE TABLE IF NOT EXISTS ${t} (
-           user_id  TEXT   NOT NULL,
-           item_id  TEXT   NOT NULL,
-           added_at BIGINT NOT NULL,
-           PRIMARY KEY (user_id, item_id)
-         )`
-      )
-      .then(() => pgPool.query(`CREATE INDEX IF NOT EXISTS ${t}_item_idx ON ${t} (item_id)`))
-      .then(() => undefined)
-      .catch((err) => {
-        ensured.delete(t); // allow retry on a transient failure
-        throw err;
-      });
-    ensured.set(t, p);
-  }
-  return ensured.get(t)!;
+  ident(table); // validate identifier shape (callers pass non-user input)
+  return Promise.resolve();
 }
 
 export interface IdSetStore {

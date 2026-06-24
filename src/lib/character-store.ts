@@ -75,38 +75,12 @@ export async function getAvatar(hash: string): Promise<Buffer | null> {
   }
 }
 
-// ── Schema (lazy, idempotent) ────────────────────────────────────────────────
-const CREATE_CARD = `
-  CREATE TABLE IF NOT EXISTS character_card (
-    card_id     TEXT   PRIMARY KEY,
-    card        JSONB  NOT NULL CONSTRAINT character_card_card_obj CHECK (jsonb_typeof(card) = 'object'),
-    avatar_hash TEXT,
-    created_at  BIGINT NOT NULL
-  )`;
-const CREATE_POINTER = `
-  CREATE TABLE IF NOT EXISTS character_pointer (
-    user_id       TEXT   NOT NULL,
-    card_id       TEXT   NOT NULL,
-    source        TEXT   NOT NULL,
-    tags_override JSONB  CONSTRAINT character_pointer_tags_arr CHECK (tags_override IS NULL OR jsonb_typeof(tags_override) = 'array'),
-    added_at      BIGINT NOT NULL,
-    PRIMARY KEY (user_id, card_id)
-  )`;
-const IDX_POINTER = `CREATE INDEX IF NOT EXISTS character_pointer_user_idx ON character_pointer (user_id, added_at DESC)`;
-
-let ensurePromise: Promise<void> | null = null;
+// ── Schema ───────────────────────────────────────────────────────────────────
+// character_card + character_pointer (+ CHECKs, index) are now owned by drizzle
+// migrations (migrations/0000_baseline.sql). No-op kept so call sites are
+// unchanged; the tables are guaranteed to exist by the boot-time migrator.
 function ensureSchema(): Promise<void> {
-  if (!ensurePromise) {
-    ensurePromise = (async () => {
-      await pgPool.query(CREATE_CARD);
-      await pgPool.query(CREATE_POINTER);
-      await pgPool.query(IDX_POINTER);
-    })().catch((err) => {
-      ensurePromise = null;
-      throw err;
-    });
-  }
-  return ensurePromise;
+  return Promise.resolve();
 }
 
 // ── Card records (immutable, content-addressed) ──────────────────────────────

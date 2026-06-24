@@ -20,31 +20,17 @@ function ident(name: string): string {
   return name;
 }
 
-const ensured = new Map<string, Promise<void>>();
-
-/** Ensure a `(id TEXT PK, data JSONB, updated_at BIGINT)` doc table exists. */
+/**
+ * Doc tables (user_settings, app_settings, char_health, deleted_account_audit)
+ * and their `*_data_obj` CHECKs are now owned by drizzle migrations
+ * (migrations/0000_baseline.sql) — declared explicitly in src/db/schema since the
+ * dynamic ${t} name can't be a Drizzle table. No-op kept so the read/write/mutate
+ * call sites are unchanged; the boot-time migrator guarantees the tables exist.
+ * `ident()` is still applied at every query site below for injection safety.
+ */
 export function ensureDocTable(table: string): Promise<void> {
-  const t = ident(table);
-  if (!ensured.has(t)) {
-    const p = pgPool
-      .query(
-        // The CHECK is a coarse DB-level backstop (the zod layer is the primary
-        // guard); its name matches db/jsonb-checks.ts so the retrofit won't
-        // double-add it on existing tables.
-        `CREATE TABLE IF NOT EXISTS ${t} (
-           id         TEXT   PRIMARY KEY,
-           data       JSONB  NOT NULL CONSTRAINT ${t}_data_obj CHECK (jsonb_typeof(data) = 'object'),
-           updated_at BIGINT NOT NULL
-         )`
-      )
-      .then(() => undefined)
-      .catch((err) => {
-        ensured.delete(t); // allow retry on a transient failure
-        throw err;
-      });
-    ensured.set(t, p);
-  }
-  return ensured.get(t)!;
+  ident(table); // validate identifier shape (callers pass non-user input)
+  return Promise.resolve();
 }
 
 /**
