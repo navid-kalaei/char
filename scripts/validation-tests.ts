@@ -1,4 +1,4 @@
-// Proves the zod validation layer's guarantees (docs/ZOD-VALIDATION-PLAN.md):
+// Proves the zod validation layer's guarantees (docs/data/ZOD-VALIDATION-PLAN.md):
 //  - doc-store writes validate + THROW on malformed; reads of a malformed row
 //    fail safe to null.
 //  - character_card validates (throws on non-object) but PASSES THROUGH unknown

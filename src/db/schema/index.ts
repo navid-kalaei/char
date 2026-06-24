@@ -1,4 +1,4 @@
-// Barrel for the Drizzle schema. One file per domain (see docs/DRIZZLE-MIGRATION-PLAN.md §2).
+// Barrel for the Drizzle schema. One file per domain (see docs/data/DRIZZLE-MIGRATION-PLAN.md §2).
 //
 // NOTE: ./auth (the Better-Auth-owned `user` table) is INTENTIONALLY NOT exported
 // here. drizzle.config.ts points `schema` at this barrel, so excluding auth keeps
