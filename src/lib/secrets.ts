@@ -1,5 +1,9 @@
 import { randomBytes, randomUUID, scryptSync, createCipheriv, createDecipheriv } from "crypto";
-import { pgPool } from "./auth/db";
+import { and, eq } from "drizzle-orm";
+// Relative + explicit /index (not "@/db"): this module is also loaded by the
+// strip-only script loader (scripts/ts-register.mjs), which honours neither the
+// "@/" alias nor a bare directory import.
+import { db, userSecret } from "../db/index";
 
 /**
  * Provider API-key storage — char-owned, encrypted, in Postgres.
@@ -56,33 +60,27 @@ function maskKey(raw: string): string {
 }
 
 // ── Schema ───────────────────────────────────────────────────────────────────
-// user_secret is now owned by drizzle migrations (migrations/0000_baseline.sql).
-// No-op kept so call sites are unchanged; the table is guaranteed to exist by
-// the boot-time migrator.
-function ensureTable(): Promise<void> {
-  return Promise.resolve();
-}
-
-interface SecretRow {
-  secret_key: string;
-  entry_id: string;
-  value_enc: string;
-  label: string;
-}
+// user_secret is owned by drizzle migrations (migrations/0000_baseline.sql); the
+// table is guaranteed to exist by the boot-time migrator. Row types come from
+// the schema (userSecret.$inferSelect) — no hand-maintained row interface.
 
 // ── Public API (what the connection routes call) ─────────────────────────────
 
 /** Masked view of every saved secret, keyed by source's secret id. */
 export async function readMaskedSecrets(userId: string): Promise<Record<string, SecretState[]>> {
-  await ensureTable();
-  const { rows } = await pgPool.query<SecretRow>(
-    `SELECT secret_key, entry_id, value_enc, label FROM user_secret WHERE user_id = $1`,
-    [userId]
-  );
+  const rows = await db
+    .select({
+      secretKey: userSecret.secretKey,
+      entryId: userSecret.entryId,
+      valueEnc: userSecret.valueEnc,
+      label: userSecret.label,
+    })
+    .from(userSecret)
+    .where(eq(userSecret.userId, userId));
   const out: Record<string, SecretState[]> = {};
   for (const r of rows) {
-    out[r.secret_key] = [
-      { id: r.entry_id, value: maskKey(decrypt(r.value_enc)), label: r.label, active: true },
+    out[r.secretKey] = [
+      { id: r.entryId, value: maskKey(decrypt(r.valueEnc)), label: r.label, active: true },
     ];
   }
   return out;
@@ -91,23 +89,23 @@ export async function readMaskedSecrets(userId: string): Promise<Record<string, 
 /** Whether the user has a key saved for `secretKey`. */
 export async function hasSecret(userId: string, secretKey: string): Promise<boolean> {
   if (!secretKey) return false;
-  await ensureTable();
-  const { rowCount } = await pgPool.query(
-    `SELECT 1 FROM user_secret WHERE user_id = $1 AND secret_key = $2`,
-    [userId, secretKey]
-  );
-  return (rowCount ?? 0) > 0;
+  const rows = await db
+    .select({ entryId: userSecret.entryId })
+    .from(userSecret)
+    .where(and(eq(userSecret.userId, userId), eq(userSecret.secretKey, secretKey)))
+    .limit(1);
+  return rows.length > 0;
 }
 
 /** The RAW key for a source — for direct provider calls. Null when not stored. */
 export async function readSecretValue(userId: string, secretKey: string): Promise<string | null> {
   if (!secretKey) return null;
-  await ensureTable();
-  const { rows } = await pgPool.query<{ value_enc: string }>(
-    `SELECT value_enc FROM user_secret WHERE user_id = $1 AND secret_key = $2`,
-    [userId, secretKey]
-  );
-  return rows[0] ? decrypt(rows[0].value_enc) : null;
+  const rows = await db
+    .select({ valueEnc: userSecret.valueEnc })
+    .from(userSecret)
+    .where(and(eq(userSecret.userId, userId), eq(userSecret.secretKey, secretKey)))
+    .limit(1);
+  return rows[0] ? decrypt(rows[0].valueEnc) : null;
 }
 
 /** Save a key for a source (one row per source — upsert). Returns the entry id. */
@@ -117,31 +115,27 @@ export async function writeSecret(
   value: string,
   label: string
 ): Promise<{ id: string }> {
-  await ensureTable();
   const id = randomUUID();
-  await pgPool.query(
-    `INSERT INTO user_secret (user_id, secret_key, entry_id, value_enc, label, updated_at)
-     VALUES ($1, $2, $3, $4, $5, $6)
-     ON CONFLICT (user_id, secret_key)
-     DO UPDATE SET entry_id = EXCLUDED.entry_id, value_enc = EXCLUDED.value_enc,
-                   label = EXCLUDED.label, updated_at = EXCLUDED.updated_at`,
-    [userId, secretKey, id, encrypt(value), label, Date.now()]
-  );
+  const valueEnc = encrypt(value);
+  const updatedAt = Date.now();
+  await db
+    .insert(userSecret)
+    .values({ userId, secretKey, entryId: id, valueEnc, label, updatedAt })
+    .onConflictDoUpdate({
+      target: [userSecret.userId, userSecret.secretKey],
+      set: { entryId: id, valueEnc, label, updatedAt },
+    });
   return { id };
 }
 
 /** Remove a saved key. With an id, only deletes when it matches the stored entry. */
 export async function deleteSecret(userId: string, secretKey: string, id?: string): Promise<void> {
-  await ensureTable();
-  if (id) {
-    await pgPool.query(
-      `DELETE FROM user_secret WHERE user_id = $1 AND secret_key = $2 AND entry_id = $3`,
-      [userId, secretKey, id]
-    );
-  } else {
-    await pgPool.query(
-      `DELETE FROM user_secret WHERE user_id = $1 AND secret_key = $2`,
-      [userId, secretKey]
-    );
-  }
+  const where = id
+    ? and(
+        eq(userSecret.userId, userId),
+        eq(userSecret.secretKey, secretKey),
+        eq(userSecret.entryId, id)
+      )
+    : and(eq(userSecret.userId, userId), eq(userSecret.secretKey, secretKey));
+  await db.delete(userSecret).where(where);
 }
