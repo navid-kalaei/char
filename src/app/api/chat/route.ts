@@ -65,6 +65,7 @@ import {
 } from "@/lib/vector-memory";
 import { buildGenerateBody, resolveBackendConnection } from "@/lib/connection";
 import { streamNativeGenerate } from "@/lib/inference";
+import { pumpTurn } from "@/lib/inference/pump";
 import { readSecretValue } from "@/lib/secrets";
 import { getProvider } from "@/lib/providers";
 import { buildStopStrings, cleanResponse } from "@/lib/response-cleaner";
@@ -75,19 +76,6 @@ import {
   messageForCode,
 } from "@/lib/upstream-error";
 
-// Sentinel that separates the live stream from the canonical cleaned reply the
-// server emits once generation finishes. A NUL-delimited marker can't collide
-// with model text. The client swaps its displayed message to whatever follows,
-// so what the user ends up seeing matches exactly what we persist.
-const FINAL_MARKER = "\u0000\u0000CHAR_FINAL\u0000\u0000";
-
-// Sentinel for errors that surface MID-stream (the HTTP status is already 200
-// by then). Payload is `code\u0000message` — a classified, user-safe
-// message, never the provider's raw error text. The client routes it to its
-// error bar instead of rendering it as character dialogue.
-const ERROR_MARKER = "\u0000\u0000CHAR_ERROR\u0000\u0000";
-// Separates the code from the message inside an ERROR_MARKER payload.
-const ERROR_SEP = "\u0000";
 
 // ST-style continue nudge — the final user-role message in continue mode,
 // telling the model to extend its last reply rather than answer it.
@@ -140,51 +128,6 @@ const ChatRequestSchema = z.object({
   fakeInference: z.custom<FakeInferenceOverride>().optional(),
 });
 
-interface SseDelta {
-  choices?: Array<{
-    delta?: { content?: string };
-    message?: { content?: string };
-    text?: string;
-  }>;
-  // Final chunk when stream_options.include_usage is honoured: empty choices
-  // plus the provider's exact token accounting (includes hidden reasoning
-  // tokens for o-series/thinking models, which a text estimate can't see).
-  // `cost` is OpenRouter's own billed amount in USD (with usage:{include:true}).
-  usage?: {
-    prompt_tokens?: number;
-    completion_tokens?: number;
-    total_tokens?: number;
-    cost?: number;
-  };
-  error?: { message?: string };
-}
-
-/**
- * Provider-reported usage, when the source appended a usage chunk. `costUsd` is
- * present only when the provider reported its own billed cost (OpenRouter) — we
- * record that verbatim instead of estimating from the price table.
- */
-function extractUsage(
-  payload: SseDelta
-): { promptTokens: number; completionTokens: number; costUsd: number | null } | null {
-  const u = payload.usage;
-  if (!u) return null;
-  const p = u.prompt_tokens;
-  const c = u.completion_tokens;
-  if (typeof p !== "number" || typeof c !== "number") return null;
-  if (!Number.isFinite(p) || !Number.isFinite(c)) return null;
-  const costUsd =
-    typeof u.cost === "number" && Number.isFinite(u.cost) && u.cost >= 0
-      ? u.cost
-      : null;
-  return { promptTokens: p, completionTokens: c, costUsd };
-}
-
-function extractDeltaText(payload: SseDelta): string {
-  const choice = payload.choices?.[0];
-  if (!choice) return "";
-  return choice.delta?.content ?? choice.message?.content ?? choice.text ?? "";
-}
 
 export const POST = withUser(async (req, _ctx, userId) => {
   const parsed = await readJsonBody(req, ChatRequestSchema);
@@ -751,261 +694,140 @@ export const POST = withUser(async (req, _ctx, userId) => {
   const upstream: Response = upstreamResp;
 
   const chatIdForPersist = chat.id;
-  const stream = new ReadableStream<Uint8Array>({
-    async start(controller) {
-      const encoder = new TextEncoder();
-      const decoder = new TextDecoder();
-      const reader = upstream.body!.getReader();
-      // Server-observed generation timing. streamStart is "we began reading the
-      // model's response body" (headers already received), firstTokenAt is the
-      // first content delta, streamEnd is set in finally. TTFT = first − start
-      // captures the model's prefill wait; duration = end − start is total wall
-      // time. All best-effort observability — never gates the response.
-      const streamStart = Date.now();
-      let firstTokenAt: number | null = null;
-      let buffer = "";
-      let finished = false;
-      let assembled = "";
-      // Provider's exact token counts (and billed cost, on OpenRouter), if the
-      // source appended a usage chunk. Stays null for sources that don't honour
-      // stream_options.include_usage — we fall back to a tokenizer estimate.
-      let providerUsage:
-        | { promptTokens: number; completionTokens: number; costUsd: number | null }
-        | null = null;
-      // True once the client has disconnected. We stop forwarding bytes but
-      // keep draining the model stream so the FULL reply is still persisted.
-      let clientGone = false;
-
-      const emit = (text: string) => {
-        if (!text || clientGone) return;
-        try {
-          controller.enqueue(encoder.encode(text));
-        } catch {
-          // The client disconnected and the controller is closed. Don't abort
-          // — keep reading upstream below so the assistant turn is saved whole.
-          clientGone = true;
-        }
+  const stream = pumpTurn(upstream, {
+    // Cleanup the finished reply: cut where the model starts writing the user's
+    // turn, strip leaked speaker labels, drop a dangling half-sentence. Fall back
+    // to the raw text if cleanup somehow empties an otherwise non-empty reply.
+    cleanReply(assembled) {
+      return (
+        cleanResponse(assembled, {
+          charName: character.name,
+          userName: composed.userName,
+          trimIncompleteSentences: settings.trimIncompleteSentences,
+          collapseNewlines: settings.collapseNewlines,
+          stopStrings: stop,
+        }) || assembled.trim()
+      );
+    },
+    // Continue mode glues the new text onto the existing reply — the joined whole
+    // is what gets persisted and shown. Identity for ordinary turns / swipes.
+    finalize(cleaned) {
+      return continueTurn && continueBase
+        ? joinContinuation(continueBase.content, cleaned)
+        : cleaned;
+    },
+    // Swipe: the new text joins the existing reply's alternatives (and becomes
+    // active). Continue: rewrite the reply in place (editMessage keeps the active
+    // swipe in sync and invalidates derived summary/vector state). Otherwise:
+    // append a new character turn.
+    async persistReply({ cleaned, finalText }) {
+      const persist = swipe
+        ? addSwipe(userId, chatIdForPersist, swipeIndex, cleaned)
+        : continueTurn
+          ? editMessage(userId, chatIdForPersist, continueIndex, finalText)
+          : appendMessage(userId, chatIdForPersist, {
+              role: "character",
+              content: cleaned,
+            } as Omit<ChatMessage, "at">);
+      const persisted = await persist.catch((err) => {
+        console.warn("Failed to persist assistant turn:", err);
+        return null;
+      });
+      if (!persisted) return null;
+      // append → last message; swipe → swipeIndex; continue → continueIndex.
+      const idx = swipe ? swipeIndex : continueTurn ? continueIndex : persisted.messages.length - 1;
+      const m = persisted.messages[idx];
+      return { messageId: m?.id ?? null, swipeId: m?.swipe_id ?? 0 };
+    },
+    // Provider errors mid-stream carry raw text (key fragments, request ids).
+    // Log it; the client gets a classified message, not character dialogue.
+    classifyMidStreamError(rawMessage) {
+      logUpstreamError("chat/stream", null, rawMessage);
+      const friendly = classifyUpstreamError(null, rawMessage);
+      return { code: friendly.code, message: friendly.message };
+    },
+    classifyTransportError(err) {
+      logUpstreamError("chat/stream", null, err);
+      return {
+        code: "provider_down",
+        message: "The connection to the model was interrupted. Try regenerating the reply.",
       };
-
-      try {
-        while (!finished) {
-          const { value, done } = await reader.read();
-          if (done) break;
-          buffer += decoder.decode(value, { stream: true });
-
-          let sepIdx;
-          while ((sepIdx = buffer.indexOf("\n\n")) !== -1) {
-            const rawEvent = buffer.slice(0, sepIdx);
-            buffer = buffer.slice(sepIdx + 2);
-
-            const dataLines = rawEvent
-              .split("\n")
-              .filter((l) => l.startsWith("data:"))
-              .map((l) => l.slice(5).trimStart());
-            if (dataLines.length === 0) continue;
-            const data = dataLines.join("\n");
-            if (data === "[DONE]") {
-              finished = true;
-              break;
-            }
-            try {
-              const json = JSON.parse(data) as SseDelta;
-              if (json.error?.message) {
-                // Provider errors mid-stream carry raw text (key fragments,
-                // request IDs). Log it; send the client a classified message
-                // through the error channel, not as character dialogue.
-                logUpstreamError("chat/stream", null, json.error.message);
-                const friendly = classifyUpstreamError(null, json.error.message);
-                emit(ERROR_MARKER + friendly.code + ERROR_SEP + friendly.message);
-                finished = true;
-                break;
-              }
-              // The usage chunk arrives last with empty choices, so this never
-              // collides with a content delta. Take the latest if repeated.
-              const usage = extractUsage(json);
-              if (usage) providerUsage = usage;
-              const delta = extractDeltaText(json);
-              if (delta) {
-                if (firstTokenAt === null) firstTokenAt = Date.now();
-                assembled += delta;
-                emit(delta);
-              }
-            } catch {
-              // skip non-JSON heartbeats/comments
-            }
-          }
-        }
-      } catch (err) {
-        logUpstreamError("chat/stream", null, err);
-        emit(
-          ERROR_MARKER +
-            "provider_down" +
-            ERROR_SEP +
-            "The connection to the model was interrupted. Try regenerating the reply."
-        );
-      } finally {
-        const streamEnd = Date.now();
-        // Apply SillyTavern-style cleanup to the finished reply: cut the model
-        // off where it starts writing the user's turn, strip leaked speaker
-        // labels, drop a dangling half-sentence. Fall back to the raw text if
-        // cleanup somehow empties an otherwise non-empty reply.
-        const cleaned =
-          cleanResponse(assembled, {
-            charName: character.name,
-            userName: composed.userName,
-            trimIncompleteSentences: settings.trimIncompleteSentences,
-            collapseNewlines: settings.collapseNewlines,
-            stopStrings: stop,
-          }) || assembled.trim();
-
-        // Persist the assistant turn FIRST, before touching the controller. A
-        // disconnected client leaves the controller closed, so controller.close()
-        // throws here — doing it before the append would skip the append and
-        // silently drop the reply (the exact "messages not stored" bug).
-        // Continue mode glues the new text onto the existing reply — the
-        // joined whole is what gets persisted and what the client shows.
-        const finalText =
-          continueTurn && continueBase
-            ? joinContinuation(continueBase.content, cleaned)
-            : cleaned;
-        // The exact message + swipe slot this generation produced, derived from
-        // the persisted chat so the usage row can point back at it (per-message
-        // export). Null when persistence failed or the message predates ids.
-        let producedMessageId: string | null = null;
-        let producedSwipeId: number | null = null;
-        if (cleaned) {
-          // Swipe mode: the new text joins the existing reply's alternatives
-          // (and becomes active) instead of appending a new turn. Continue
-          // mode rewrites the reply in place (editMessage keeps the active
-          // swipe in sync and invalidates derived summary/vector state).
-          const persist = swipe
-            ? addSwipe(userId, chatIdForPersist, swipeIndex, cleaned)
-            : continueTurn
-              ? editMessage(userId, chatIdForPersist, continueIndex, finalText)
-              : appendMessage(userId, chatIdForPersist, {
-                  role: "character",
-                  content: cleaned,
-                } as Omit<ChatMessage, "at">);
-          const persisted = await persist.catch((err) => {
-            console.warn("Failed to persist assistant turn:", err);
-            return null;
-          });
-          if (persisted) {
-            // appendMessage → last message; swipe → swipeIndex; continue →
-            // continueIndex. swipe_id is the active slot this generation filled.
-            const idx = swipe
-              ? swipeIndex
-              : continueTurn
-                ? continueIndex
-                : persisted.messages.length - 1;
-            const m = persisted.messages[idx];
-            if (m) {
-              producedMessageId = m.id ?? null;
-              producedSwipeId = m.swipe_id ?? 0;
-            }
-          }
-          // Hand the client the canonical cleaned text so what stays on screen
-          // matches what we stored — no stale raw stream lingering until reload.
-          emit(FINAL_MARKER + finalText);
-        }
-        try {
-          if (!clientGone) controller.close();
-        } catch {
-          // controller already closed by a client disconnect — nothing to do.
-        }
-        try {
-          reader.releaseLock();
-        } catch {
-          // reader may already be released if upstream errored.
-        }
-
-        // === Usage capture — fire-and-forget, AFTER the client is released. ==
-        // No await: the stream is already closed above, so this can never delay
-        // close or the client. recordUsage swallows all errors internally.
-        // Runs on every termination path the finally reaches — including a
-        // client disconnect (clientGone), same as the assistant-turn persist.
-        if (cleaned) {
-          // Prefer the provider's exact counts when the source returned a usage
-          // chunk — that's the figure they bill, and the only source that sees
-          // hidden reasoning tokens (o-series / thinking models). Otherwise
-          // estimate: prompt tokens are exact (preloadTokenizer ran before
-          // compose; composed.messages is the array actually sent, continue
-          // nudge included), and completion counts `assembled` — the raw text
-          // the model generated THIS call (not `cleaned`, which strips text the
-          // provider still generated and billed; not the continue base, which
-          // isn't in `assembled`). This keeps the estimate close to the bill.
-          const promptTokens = providerUsage
-            ? providerUsage.promptTokens
-            : estimateMessagesTokens(composed.messages, model);
-          const completionTokens = providerUsage
-            ? providerUsage.completionTokens
-            : estimateTokens(assembled, model);
-          // Prefer the provider's OWN billed cost (OpenRouter usage.cost) — exact
-          // and inclusive of cache discounts / reasoning / tiers. Else estimate
-          // from the price table.
-          const cost =
-            providerUsage?.costUsd != null
-              ? { costUsd: providerUsage.costUsd, priceKnown: true }
-              : estimateCost(model, promptTokens, completionTokens);
-          void recordUsage({
-            userId,
-            kind: "chat",
-            // A catalog turn logs the BRANDED model under provider "char" so
-            // admin breakdowns group by branded model; BYOK logs the real source.
-            provider: charModel ? "char" : settings.connection.source,
-            model,
-            chatId: chatIdForPersist,
-            messageId: producedMessageId,
-            swipeId: producedSwipeId,
-            characterId,
-            characterName: character?.name ?? null,
+    },
+    // Usage capture + settle (fire-and-forget). Prefer the provider's exact
+    // counts (the figure they bill, and the only source that sees hidden
+    // reasoning tokens); otherwise estimate — prompt tokens are exact, completion
+    // counts `assembled` (the raw text generated THIS call, not `cleaned` which
+    // strips billed text, nor the continue base which isn't in `assembled`).
+    meterTurn({ assembled, cleaned, providerUsage, messageId, swipeId, ttftMs, durationMs }) {
+      if (cleaned) {
+        const promptTokens = providerUsage
+          ? providerUsage.promptTokens
+          : estimateMessagesTokens(composed.messages, model);
+        const completionTokens = providerUsage
+          ? providerUsage.completionTokens
+          : estimateTokens(assembled, model);
+        // Prefer the provider's OWN billed cost (OpenRouter usage.cost) — exact
+        // and inclusive of cache discounts / reasoning / tiers. Else estimate.
+        const cost =
+          providerUsage?.costUsd != null
+            ? { costUsd: providerUsage.costUsd, priceKnown: true }
+            : estimateCost(model, promptTokens, completionTokens);
+        void recordUsage({
+          userId,
+          kind: "chat",
+          // A catalog turn logs the BRANDED model under provider "char" so admin
+          // breakdowns group by branded model; BYOK logs the real source.
+          provider: charModel ? "char" : settings.connection.source,
+          model,
+          chatId: chatIdForPersist,
+          messageId,
+          swipeId,
+          characterId,
+          characterName: character?.name ?? null,
+          promptTokens,
+          completionTokens,
+          tokenSource: providerUsage ? "provider" : "estimated",
+          ttftMs,
+          generationDurationMs: durationMs,
+          costUsd: cost.costUsd,
+          priceKnown: cost.priceKnown,
+        });
+        // Managed: settle the reserve — debit the ACTUAL cost, release the unused
+        // hold. Idempotent on reserveId. Charge = BRANDED all-in price × tokens
+        // (decision A/B), independent of which backend served; base cost = char's
+        // REAL backend spend, so per-turn margin = actual − base stays exact.
+        if (charModel && reserveId) {
+          const actualMicro = quoteFromTokensPriceMicro(
+            charModel.price,
             promptTokens,
-            completionTokens,
-            tokenSource: providerUsage ? "provider" : "estimated",
-            ttftMs: firstTokenAt !== null ? firstTokenAt - streamStart : null,
-            generationDurationMs: streamEnd - streamStart,
-            costUsd: cost.costUsd,
-            priceKnown: cost.priceKnown,
-          });
-          // Managed: settle the reserve — debit the ACTUAL cost and release the
-          // unused portion of the hold. Idempotent on reserveId. The charge is
-          // the BRANDED all-in price × tokens (decision A/B), independent of
-          // which backend served; base cost = char's REAL backend spend (the
-          // provider's own billed figure when present), so per-turn margin =
-          // actual − base stays exact on the ledger row.
-          if (charModel && reserveId) {
-            const actualMicro = quoteFromTokensPriceMicro(
-              charModel.price,
-              promptTokens,
-              completionTokens
-            ).costMicro;
-            const realModel = servedBackend?.model ?? charModel.backends[0]?.model ?? charModel.id;
-            const baseMicro =
-              providerUsage?.costUsd != null
-                ? quoteFromProviderCostMicro(providerUsage.costUsd, 0).costMicro
-                : quoteFromTokensMicro(realModel, promptTokens, completionTokens, 0).costMicro;
-            void settleTurn({
-              userId,
-              reserveId,
-              actualCostMicro: actualMicro,
-              meta: {
-                model: charModel.id,
-                realModel,
-                credential: servedBackend?.credential ?? null,
-                chatId: chatIdForPersist,
-                characterId,
-                baseCostMicro: baseMicro,
-                commissionPercent: 0,
-              },
-            })
-              .then(() => maybeNotifyLowBalance(userId))
-              .catch((e) => console.warn("[billing] settle failed (swallowed):", e));
-          }
-        } else if (isManaged && reserveId) {
-          // No billable output (empty/aborted before any text) — release the
-          // hold so the reserved credit returns to available immediately.
-          void releaseReserve(userId, reserveId).catch(() => {});
+            completionTokens
+          ).costMicro;
+          const realModel = servedBackend?.model ?? charModel.backends[0]?.model ?? charModel.id;
+          const baseMicro =
+            providerUsage?.costUsd != null
+              ? quoteFromProviderCostMicro(providerUsage.costUsd, 0).costMicro
+              : quoteFromTokensMicro(realModel, promptTokens, completionTokens, 0).costMicro;
+          void settleTurn({
+            userId,
+            reserveId,
+            actualCostMicro: actualMicro,
+            meta: {
+              model: charModel.id,
+              realModel,
+              credential: servedBackend?.credential ?? null,
+              chatId: chatIdForPersist,
+              characterId,
+              baseCostMicro: baseMicro,
+              commissionPercent: 0,
+            },
+          })
+            .then(() => maybeNotifyLowBalance(userId))
+            .catch((e) => console.warn("[billing] settle failed (swallowed):", e));
         }
+      } else if (isManaged && reserveId) {
+        // No billable output (empty/aborted before any text) — release the hold
+        // so the reserved credit returns to available immediately.
+        void releaseReserve(userId, reserveId).catch(() => {});
       }
     },
   });
