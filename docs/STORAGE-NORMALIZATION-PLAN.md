@@ -225,6 +225,32 @@ integration tests: test:lorebook-store (14), test:chat-store (15); test:concurre
 + test:chat-export updated; e2e smoke green. The only relational data still in a
 JSONB blob is gone — what remains as JSONB is genuinely document-shaped.
 
+## N5 (2026-06-23) — second normalization pass on the remaining JSONB
+
+After review, the remaining JSONB columns were re-examined honestly: most *can*
+be normalized. Did the ones where the result is a clean relational table:
+
+- **N5a** ✅ `user_chat_active` doc → `chat_active(user_id, character_id, chat_id)`
+  junction (the last doc-store map).
+- **N5b** ✅ `chat.data` JSONB → real columns (title, summary, summarised_through,
+  vector_indexed_through, authors_note). The `chat` table is now fully columnar.
+- **N5c** ✅ `chat_message.swipes` JSONB → `message_swipe(message_id, idx, content)`
+  child table (FK CASCADE).
+
+**Deliberately left JSONB — normalizing would be *worse*, not impossible:**
+- `analytics_event.props`, `wallet_ledger.meta` — keys vary per row; the only
+  relational form is EAV (anti-pattern).
+- `character_card.card` — external V2/V3 interchange format; needs lossless
+  round-trip of unknown fields.
+- `user_settings.data`, `app_settings.data` — one document read/written
+  atomically; heterogeneous config bag.
+- `character_pointer.tags_override` — `null` ("use card tags") vs `[]` ("override
+  to none") is meaningful; a junction can't represent both without an extra flag
+  column, which is messier than the nullable array.
+
+JSONB columns went 9 → 6. Every survivor is schemaless, external, or a
+whole-document unit — the correct, idiomatic use of JSONB.
+
 ## Decisions (locked 2026-06-23)
 - **Existing data:** **data-loss cutover** — drop old doc tables, start fresh on
   the new schema. No backfill.

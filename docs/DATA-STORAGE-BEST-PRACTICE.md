@@ -10,10 +10,13 @@
 > the Status column and §7.
 >
 > **Follow-up — normalized (2026-06-23):** the stores that were relational data
-> in a JSONB doc (registries, publish map, personas, lorebooks, chat messages)
-> were later moved to proper relational tables. Only genuinely document-shaped
-> data (`user_settings`, `app_settings`, `char_health`) stays JSONB. See
-> `STORAGE-NORMALIZATION-PLAN.md`.
+> in a JSONB doc were moved to proper relational tables — registries, publish
+> map, personas, lorebooks, the active-chat pointer, chat metadata (now real
+> columns), chat messages, and message swipes. JSONB columns went 9 → 6; the
+> survivors are only the genuinely schemaless / external / whole-document ones:
+> `analytics_event.props`, `wallet_ledger.meta`, `character_card.card`,
+> `character_pointer.tags_override` (null-vs-empty semantics), `user_settings`,
+> `app_settings`. See `STORAGE-NORMALIZATION-PLAN.md`.
 
 ## 1. What was stored as raw files, and where it lives now
 
@@ -25,7 +28,7 @@
 | Lorebooks | `data/users/<id>/lorebooks.json` | structured | ✅ `lorebook` + `lorebook_entry` + `lorebook_character` (normalized) |
 | Character ownership pointers | `data/users/<id>/characters.json` | structured | ✅ `character_pointer` + `character_card` |
 | Archives / trash / trust registries | `archived-*.json`, `deleted-chats.json`, `imported-characters.json` | structured | ✅ junction tables `character_archive` / `chat_archive` / `chat_deleted` / `character_imported` |
-| Chats + messages | `data/users/<id>/chats/<chatId>.json`, `active-chats.json` | structured (large) | ✅ `chat` (metadata) + `chat_message` (rows) + `user_chat_active` |
+| Chats + messages | `data/users/<id>/chats/<chatId>.json`, `active-chats.json` | structured (large) | ✅ `chat` (columns) + `chat_message` + `message_swipe` + `chat_active` (all relational) |
 | Publish map (Discover) | `data/<lib>/published-map.json` | structured | ✅ `published_character` (normalized rows) |
 | Admin settings | `data/admin-settings.json` | config singleton | ✅ `app_settings` (singleton doc) |
 | Catalog health snapshot | `data/char-health.json` | ephemeral cache | ✅ `char_health` (singleton doc) |
