@@ -126,7 +126,20 @@ and let us delete the separate trust registry. Separate decision.
 
 ---
 
-## Phase 3 — Validation at the boundary (deliver the zod promise)
+## Phase 3 — Validation — ⏭️ RE-EVALUATED, SKIPPED (2026-06-23)
+
+> Inspection showed the original premise ("readDoc blind-casts, nothing is
+> validated") was overstated. Protection already exists at the right boundaries:
+> every doc store normalizes on read (`normalizeStore` / `normalizeSettings` /
+> `idsOf` — a malformed row degrades to defaults, which *is* the fail-safe policy
+> we locked), imported cards are sanitized at the write boundary (`card-sanitizer`:
+> PNG re-encode + metadata allowlist), and chats go through `normalizeChat`.
+> `getCard` returns `Record<string, unknown>` (honestly untyped, not a lying
+> cast). A blanket zod pass would formalize protection that already exists —
+> churn for modest gain — so it's deliberately skipped. Revisit only if a new
+> store skips the normalize-on-read convention. (Original plan retained below.)
+
+### (original plan — not executed)
 
 **3a. Add `zod` (currently absent).**
 **3b. Per-store schemas; validate in each store's read path.** Keep `doc-store`
@@ -154,7 +167,15 @@ Stores define and pass their schema (`PersonaStoreSchema`, `ChatSessionSchema`, 
 
 ---
 
-## Phase 4 — Schema management (single source + versioning)
+## Phase 4 — Schema management — ⏸️ DEFERRED (2026-06-23)
+
+> The near-term driver for a migration runner was P2's FK DDL, which was dropped
+> (retain-for-audit → no FKs). With no pending schema changes, the lazy
+> `CREATE TABLE IF NOT EXISTS` convention is adequate and consistent with the
+> rest of the codebase. Defer the homegrown runner until the first real schema
+> change needs it (then build it as that change's vehicle). (Original plan below.)
+
+### (original plan — deferred)
 
 **4a. Centralize.** Create `src/lib/db/schema.ts` exporting `ensureSchema()` that
 runs every `CREATE TABLE/INDEX` once (idempotent), called at app start and at the
@@ -171,7 +192,19 @@ and an ordered list of migration steps run inside one tx, skipping applied ones.
 
 ---
 
-## Phase 5 — Live end-to-end verification
+## Phase 5 — Live end-to-end verification — ✅ DONE (2026-06-23)
+
+**Shipped:** `scripts/e2e-smoke.mjs` (`npm run test:e2e:smoke`). Boots its OWN
+`next dev` on a separate port with an isolated `NEXT_DIST_DIR=.next-e2e` (the
+user's dev server + `.next` are never touched), captcha disabled for the child,
+signs up a throwaway user, and round-trips through the REAL HTTP routes → lib →
+Postgres: personas, settings, character create, chat-session create, and
+archive/restore — asserting each survives a reload (i.e. is in PG). Cleans up the
+throwaway user's rows at the end. If a server is already up, `CHAR_BASE=<url>`
+runs against it instead of booting. 12/12 green. (It also caught a wrong test
+assumption — archive is a flag, not list-exclusion — which sharpened the test.)
+
+### (original plan)
 
 A scripted smoke that exercises the real app **without touching the user's dev
 server** — separate port + `NEXT_DIST_DIR` (the trick `response-swipes` /
@@ -194,11 +227,26 @@ code: locking (P1), transactions/cascade (P2), validation (P3), migrations (P4).
 
 ---
 
-## Suggested order & total
+## Outcome (2026-06-23)
 
-1 → 2 → 3 → 5 → 4, with 6 trailing each. **~4–4.5 days.** Phase 1 alone closes the
-only item that's an actual correctness bug; everything after is hardening and
-should be sequenced by when you expect to scale past one instance.
+Executed in one sitting. The deeper each phase was inspected, the smaller its gap
+turned out to be — the codebase was in better shape than the initial evaluation
+implied. Final status:
+
+- **P1 — Concurrency:** ✅ DONE. The real bug. `mutateDoc` + advisory locks;
+  in-process mutex deleted; `test:concurrency` proves it.
+- **P2 — FKs/transactions:** ✅ RESOLVED. FK+cascade reversed (collided with the
+  retain-for-audit design, operator kept it); multi-table flows are intentionally
+  best-effort. Net: one real **security fix** (import trust fail-closed).
+- **P3 — Validation:** ⏭️ SKIPPED. Protection already exists at the boundaries
+  (normalize-on-read + card-sanitizer). Blanket zod = churn.
+- **P4 — Migrations:** ⏸️ DEFERRED. Its driver (P2 FKs) is gone; lazy ensure is
+  adequate until a real schema change needs a runner.
+- **P5 — Live e2e:** ✅ DONE. `test:e2e:smoke` round-trips storage through the
+  real routes against an isolated server.
+
+The two things that actually mattered — cross-instance lost updates and the
+import trust hole — are fixed and verified.
 
 ### Decisions (locked 2026-06-23)
 - **P2:** ~~adopt FKs + cascade~~ → **reversed**: keep retain-for-audit, no

@@ -20,6 +20,8 @@ data/char-models.yaml
 renders/
 .gstack/
 tsconfig.tsbuildinfo
+# Isolated build dir for the e2e smoke server (scripts/e2e-smoke.mjs).
+.next-e2e/
 screenshots/
 st/data/
 /backups

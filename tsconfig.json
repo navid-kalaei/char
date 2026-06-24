@@ -38,7 +38,8 @@
     ".next-tests/types/**/*.ts",
     ".next-footer-verify/types/**/*.ts",
     ".next-discord-verify/types/**/*.ts",
-    ".next-decouple/types/**/*.ts"
+    ".next-decouple/types/**/*.ts",
+    ".next-e2e/types/**/*.ts"
   ],
   "exclude": [
     "node_modules",

@@ -35,7 +35,8 @@
     "test:pipeline": "node scripts/test-pipeline.mjs",
     "test:public-library-native": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import ./scripts/ts-register.mjs scripts/public-library-native-tests.ts",
     "test:import-native": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import ./scripts/ts-register.mjs scripts/import-native-tests.ts",
-    "test:concurrency": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import ./scripts/ts-register.mjs scripts/concurrency-tests.ts"
+    "test:concurrency": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import ./scripts/ts-register.mjs scripts/concurrency-tests.ts",
+    "test:e2e:smoke": "node scripts/e2e-smoke.mjs"
   },
   "overrides": {
     "kysely": "0.28.17"

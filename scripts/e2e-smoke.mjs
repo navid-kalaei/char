@@ -1,0 +1,266 @@
+// Live end-to-end storage smoke test (hardening Phase 5).
+//
+// Proves the migrated stores round-trip through the REAL HTTP routes → lib →
+// Postgres, which the per-store integration tests don't cover (they call the lib
+// directly). It exercises personas, settings, character create, chat sessions,
+// and archive/restore, asserting each survives a reload (i.e. is actually in PG).
+//
+// Self-contained: it boots its OWN `next dev` on a separate port with an
+// isolated NEXT_DIST_DIR (.next-e2e), so the user's running dev server and its
+// .next dir are never touched. Captcha is disabled for the child (TURNSTILE
+// secret blank). No inference: this is a storage smoke, so it never calls
+// /api/chat. Cleans up the throwaway user's rows from Postgres at the end.
+//
+//   npm run test:e2e:smoke
+//
+// Reuses .env.local for DATABASE_URL / BETTER_AUTH_SECRET etc. If a server is
+// already running, set CHAR_BASE=<url> to skip the boot and run against it.
+
+import { spawn } from "node:child_process";
+import { readFileSync } from "node:fs";
+import pg from "pg";
+
+const PORT = Number(process.env.E2E_PORT ?? 3199);
+const EXTERNAL = process.env.CHAR_BASE ?? null;
+const BASE = EXTERNAL ?? `http://localhost:${PORT}`;
+const RUN = Date.now();
+const EMAIL = `e2e-${RUN}@local.dev`;
+const PASSWORD = "password12345";
+
+let pass = 0;
+let fail = 0;
+function check(name, cond, detail = "") {
+  if (cond) {
+    pass++;
+    console.log(`  \x1b[32m✓\x1b[0m ${name}`);
+  } else {
+    fail++;
+    console.log(`  \x1b[31m✗ ${name}\x1b[0m${detail ? ` — ${detail}` : ""}`);
+  }
+}
+
+/** Load KEY=VALUE lines from .env.local into process.env if not already set. */
+function loadEnvLocal() {
+  let raw = "";
+  try {
+    raw = readFileSync(".env.local", "utf8");
+  } catch {
+    return;
+  }
+  for (const line of raw.split("\n")) {
+    const m = /^\s*([A-Z0-9_]+)\s*=\s*(.*)$/.exec(line);
+    if (m && !process.env[m[1]]) process.env[m[1]] = m[2].trim().replace(/^["']|["']$/g, "");
+  }
+}
+
+// ── HTTP helpers (cookie jar, signin) — mirrors billing-tests.mjs ────────────
+function cookiesFrom(res, prev = "") {
+  const set = res.headers.getSetCookie?.() ?? [];
+  if (!set.length) return prev;
+  const jar = new Map(prev ? prev.split("; ").map((c) => [c.split("=")[0], c]) : []);
+  for (const c of set) {
+    const first = c.split(";")[0];
+    jar.set(first.split("=")[0], first);
+  }
+  return [...jar.values()].join("; ");
+}
+
+async function signIn(email, password, name) {
+  await fetch(`${BASE}/api/auth/sign-up/email`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Origin: BASE },
+    body: JSON.stringify({ email, password, name }),
+  }).catch(() => {});
+  const signin = await fetch(`${BASE}/api/auth/sign-in/email`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Origin: BASE },
+    body: JSON.stringify({ email, password }),
+  });
+  if (!signin.ok) throw new Error(`sign-in failed: ${signin.status} ${await signin.text()}`);
+  let cookie = cookiesFrom(signin);
+  const f = async (path, opts = {}) => {
+    const headers = { ...(opts.headers ?? {}), Cookie: cookie };
+    if (opts.method && opts.method !== "GET") headers.Origin = BASE;
+    const res = await fetch(`${BASE}${path}`, { ...opts, headers });
+    cookie = cookiesFrom(res, cookie);
+    return res;
+  };
+  return f;
+}
+
+const json = (body) => ({
+  method: "POST",
+  headers: { "Content-Type": "application/json" },
+  body: JSON.stringify(body),
+});
+
+// ── Server lifecycle ─────────────────────────────────────────────────────────
+async function waitForServer(timeoutMs = 180_000) {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    try {
+      const r = await fetch(`${BASE}/api/auth/get-session`);
+      if (r.status < 500) return true;
+    } catch {
+      /* not up yet */
+    }
+    await new Promise((r) => setTimeout(r, 1000));
+  }
+  return false;
+}
+
+function bootServer() {
+  console.log(`Booting isolated next dev on :${PORT} (NEXT_DIST_DIR=.next-e2e)…`);
+  const child = spawn(
+    "npx",
+    ["next", "dev", "-p", String(PORT)],
+    {
+      env: {
+        ...process.env,
+        NEXT_DIST_DIR: ".next-e2e",
+        PORT: String(PORT),
+        // Disable captcha for the child so sign-up works headless.
+        TURNSTILE_SECRET_KEY: "",
+        NEXT_PUBLIC_TURNSTILE_SITE_KEY: "",
+      },
+      detached: true,
+      stdio: ["ignore", "pipe", "pipe"],
+    }
+  );
+  child.stdout.on("data", () => {});
+  child.stderr.on("data", () => {});
+  return child;
+}
+
+async function cleanupUser() {
+  if (!process.env.DATABASE_URL) return;
+  const pool = new pg.Pool({ connectionString: process.env.DATABASE_URL, max: 2 });
+  try {
+    const { rows } = await pool.query(`SELECT id FROM "user" WHERE email = $1`, [EMAIL]);
+    const id = rows[0]?.id;
+    if (id) {
+      for (const t of [
+        "user_settings", "user_personas", "user_lorebooks",
+        "user_archived_characters", "user_archived_chats", "user_deleted_chats",
+        "user_imported_characters",
+      ]) {
+        await pool.query(`DELETE FROM ${t} WHERE id = $1`, [id]).catch(() => {});
+      }
+      for (const t of ["user_secret", "character_pointer", "chat"]) {
+        await pool.query(`DELETE FROM ${t} WHERE user_id = $1`, [id]).catch(() => {});
+      }
+      // account/session cascade off "user"; delete the user last.
+      await pool.query(`DELETE FROM "user" WHERE id = $1`, [id]).catch(() => {});
+    }
+  } finally {
+    await pool.end().catch(() => {});
+  }
+}
+
+async function runSmoke() {
+  console.log(`\nE2E storage smoke → ${BASE}\n`);
+  const f = await signIn(EMAIL, PASSWORD, "E2E Tester");
+  const session = await (await f("/api/auth/get-session")).json().catch(() => ({}));
+  check("signed in a throwaway user", typeof session?.user?.id === "string");
+
+  // ── Personas ───────────────────────────────────────────────────────────────
+  console.log("\nPersonas round-trip");
+  let p = await (await f("/api/personas")).json();
+  const before = Array.isArray(p.personas) ? p.personas.length : 0;
+  const created = await f("/api/personas", json({ name: "E2E Persona", description: "smoke" }));
+  check("POST /api/personas → 201", created.status === 201, `status ${created.status}`);
+  p = await (await f("/api/personas")).json();
+  check(
+    "persona persisted + readable after reload (from PG)",
+    p.personas.length === before + 1 && p.personas.some((x) => x.name === "E2E Persona")
+  );
+
+  // ── Settings ─────────────────────────────────────────────────────────────────
+  console.log("\nSettings round-trip");
+  const marker = `E2E-${RUN}`;
+  const put = await f("/api/settings", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ systemPrompt: marker }) });
+  check("PUT /api/settings → 200", put.status === 200, `status ${put.status}`);
+  const s = await (await f("/api/settings")).json();
+  check("setting persisted after reload (from PG)", s?.settings?.systemPrompt === marker, JSON.stringify(s?.settings?.systemPrompt));
+
+  // ── Character + chat session ────────────────────────────────────────────────
+  console.log("\nCharacter + chat round-trip");
+  const form = new FormData();
+  form.append("payload", JSON.stringify({ name: "E2E Char", firstMessage: "Hello from E2E." }));
+  const createChar = await f("/api/characters/create", { method: "POST", body: form });
+  const charBody = await createChar.json().catch(() => ({}));
+  const characterId = charBody.characterId;
+  check("POST /api/characters/create → characterId", createChar.ok && typeof characterId === "string", `status ${createChar.status} ${JSON.stringify(charBody)}`);
+
+  let chatId = null;
+  if (characterId) {
+    const newChat = await f(`/api/chats/${encodeURIComponent(characterId)}`, json({ action: "new" }));
+    const cb = await newChat.json().catch(() => ({}));
+    chatId = cb?.chat?.id ?? null;
+    check("POST /api/chats/:id {new} → chat created", newChat.status === 201 && typeof chatId === "string", `status ${newChat.status}`);
+
+    const listed = await (await f(`/api/chats/${encodeURIComponent(characterId)}`)).json();
+    check(
+      "chat persisted + listed after reload (from PG)",
+      Array.isArray(listed.chats) && listed.chats.some((c) => c.id === chatId) && listed.activeId === chatId
+    );
+  }
+
+  // ── Archive / restore ────────────────────────────────────────────────────────
+  if (chatId && characterId) {
+    console.log("\nArchive / restore round-trip");
+    // Archive is a flag, not exclusion: listChats still returns the chat but
+    // sets archived=true (the UI sections it). Assert the flag flips — that
+    // round-trips the migrated archive registry (idSetStore → readArchivedChatIds).
+    const arch = await f(`/api/chat-sessions/${encodeURIComponent(chatId)}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ archived: true }) });
+    check("PATCH archived:true → 200", arch.ok, `status ${arch.status}`);
+    let listed = await (await f(`/api/chats/${encodeURIComponent(characterId)}`)).json();
+    check("chat flagged archived=true after reload (from PG registry)", listed.chats.find((c) => c.id === chatId)?.archived === true);
+
+    const restore = await f(`/api/chat-sessions/${encodeURIComponent(chatId)}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ archived: false }) });
+    check("PATCH archived:false → 200", restore.ok, `status ${restore.status}`);
+    listed = await (await f(`/api/chats/${encodeURIComponent(characterId)}`)).json();
+    check("chat flagged archived=false after restore", listed.chats.find((c) => c.id === chatId)?.archived === false);
+  }
+}
+
+async function main() {
+  loadEnvLocal();
+  let server = null;
+  try {
+    if (!EXTERNAL) {
+      server = bootServer();
+      const up = await waitForServer();
+      if (!up) {
+        console.log("  \x1b[31m✗ server did not become ready in time\x1b[0m");
+        process.exitCode = 2;
+        return;
+      }
+    } else {
+      const up = await waitForServer(5000);
+      if (!up) {
+        console.log(`  \x1b[33m⊘ SKIP\x1b[0m no server reachable at ${BASE}`);
+        return;
+      }
+    }
+    await runSmoke();
+  } catch (e) {
+    console.error("harness error:", e);
+    process.exitCode = 2;
+  } finally {
+    await cleanupUser().catch((e) => console.error("cleanup failed:", e));
+    if (server?.pid) {
+      try {
+        process.kill(-server.pid, "SIGTERM");
+      } catch {
+        server.kill("SIGTERM");
+      }
+    }
+  }
+
+  const color = fail === 0 ? "\x1b[32m" : "\x1b[31m";
+  console.log(`\n${color}=== ${pass} passed, ${fail} failed ===\x1b[0m`);
+  process.exitCode = fail === 0 && pass > 0 ? 0 : 1;
+}
+
+main();
