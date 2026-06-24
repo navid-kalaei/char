@@ -63,6 +63,11 @@ RUN addgroup -S nodejs && adduser -S nextjs -G nodejs
 COPY --from=builder --chown=nextjs:nodejs /app/.next/standalone ./
 COPY --from=builder --chown=nextjs:nodejs /app/.next/static ./.next/static
 
+# Drizzle migration SQL — the standalone bundle includes the migrator code
+# (src/db/migrate.ts, imported by instrumentation) but not the .sql files, which
+# it reads from ./migrations at boot. drizzle-kit itself is NOT needed at runtime.
+COPY --chown=nextjs:nodejs migrations ./migrations
+
 # Per-user data lives here and is mounted as a volume in compose. Pre-create it
 # owned by the app user so writes succeed on a fresh volume.
 RUN mkdir -p data/users && chown -R nextjs:nodejs data
