@@ -10,7 +10,12 @@ import {
   type PersonaRole,
 } from "./persona-types";
 import { userDataPath } from "./user-paths";
-import { pgPool } from "./auth/db";
+import { and, asc, eq, sql } from "drizzle-orm";
+// Relative + explicit /index (not "@/db"): this module is also loaded by the
+// strip-only script loader (scripts/ts-register.mjs), which honours neither the
+// "@/" alias nor a bare directory import. `persona` is aliased to `personaTable`
+// to avoid colliding with local `persona` variables below.
+import { db, persona as personaTable, personaPref } from "../db/index";
 
 export {
   PERSONA_POSITION,
@@ -34,29 +39,12 @@ const avatarDir = (userId: string) => userDataPath(userId, "persona-avatars");
 const VALID_POSITIONS = new Set<number>([0, 1, 2, 3, 4, 9]);
 const VALID_ROLES = new Set<number>([0, 1, 2]);
 
-// Schema (persona + persona_pref + index, FK SET NULL) is now owned by drizzle
-// migrations (migrations/0000_baseline.sql). No-op kept so call sites are
-// unchanged; the tables are guaranteed to exist by the boot-time migrator.
-function ensureSchema(): Promise<void> {
-  return Promise.resolve();
-}
+// Schema (persona + persona_pref + index, FK SET NULL) is owned by drizzle
+// migrations (migrations/0000_baseline.sql); the tables are guaranteed to exist
+// by the boot-time migrator. Row types come from the schema
+// (personaTable.$inferSelect) — no hand-maintained row interface.
 
-interface PersonaRow {
-  id: string;
-  user_id: string;
-  name: string;
-  description: string;
-  title: string;
-  position: number;
-  depth: number;
-  role: number;
-  lorebook: string;
-  lock_to_character: boolean;
-  lock_to_chat: boolean;
-  avatar_path: string | null;
-  created_at: string;
-  updated_at: string;
-}
+type PersonaRow = typeof personaTable.$inferSelect;
 
 function rowToPersona(r: PersonaRow): Persona {
   return {
@@ -68,11 +56,11 @@ function rowToPersona(r: PersonaRow): Persona {
     depth: r.depth,
     role: r.role as PersonaRole,
     lorebook: r.lorebook,
-    lockToCharacter: r.lock_to_character,
-    lockToChat: r.lock_to_chat,
-    avatarPath: r.avatar_path,
-    createdAt: Number(r.created_at),
-    updatedAt: Number(r.updated_at),
+    lockToCharacter: r.lockToCharacter,
+    lockToChat: r.lockToChat,
+    avatarPath: r.avatarPath,
+    createdAt: r.createdAt,
+    updatedAt: r.updatedAt,
   };
 }
 
@@ -103,24 +91,31 @@ function makePersona(input: PersonaInput, id = randomUUID()): Persona {
 }
 
 async function insertPersona(userId: string, p: Persona): Promise<void> {
-  await pgPool.query(
-    `INSERT INTO persona
-       (id, user_id, name, description, title, position, depth, role, lorebook,
-        lock_to_character, lock_to_chat, avatar_path, created_at, updated_at)
-     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)`,
-    [
-      p.id, userId, p.name, p.description, p.title, p.position, p.depth, p.role,
-      p.lorebook, p.lockToCharacter, p.lockToChat, p.avatarPath, p.createdAt, p.updatedAt,
-    ]
-  );
+  await db.insert(personaTable).values({
+    id: p.id,
+    userId,
+    name: p.name,
+    description: p.description,
+    title: p.title,
+    position: p.position,
+    depth: p.depth,
+    role: p.role,
+    lorebook: p.lorebook,
+    lockToCharacter: p.lockToCharacter,
+    lockToChat: p.lockToChat,
+    avatarPath: p.avatarPath,
+    createdAt: p.createdAt,
+    updatedAt: p.updatedAt,
+  });
 }
 
 async function readPref(userId: string): Promise<{ activeId: string | null; defaultId: string | null }> {
-  const { rows } = await pgPool.query<{ active_id: string | null; default_id: string | null }>(
-    `SELECT active_id, default_id FROM persona_pref WHERE user_id = $1`,
-    [userId]
-  );
-  return { activeId: rows[0]?.active_id ?? null, defaultId: rows[0]?.default_id ?? null };
+  const rows = await db
+    .select({ activeId: personaPref.activeId, defaultId: personaPref.defaultId })
+    .from(personaPref)
+    .where(eq(personaPref.userId, userId))
+    .limit(1);
+  return { activeId: rows[0]?.activeId ?? null, defaultId: rows[0]?.defaultId ?? null };
 }
 
 export async function listPersonas(userId: string): Promise<{
@@ -128,35 +123,36 @@ export async function listPersonas(userId: string): Promise<{
   activeId: string | null;
   defaultId: string | null;
 }> {
-  await ensureSchema();
-  const [{ rows }, pref] = await Promise.all([
-    pgPool.query<PersonaRow>(`SELECT * FROM persona WHERE user_id = $1 ORDER BY created_at ASC`, [userId]),
+  const [rows, pref] = await Promise.all([
+    db
+      .select()
+      .from(personaTable)
+      .where(eq(personaTable.userId, userId))
+      .orderBy(asc(personaTable.createdAt)),
     readPref(userId),
   ]);
   return { personas: rows.map(rowToPersona), ...pref };
 }
 
 export async function getPersona(userId: string, id: string): Promise<Persona | null> {
-  await ensureSchema();
-  const { rows } = await pgPool.query<PersonaRow>(
-    `SELECT * FROM persona WHERE id = $1 AND user_id = $2`,
-    [id, userId]
-  );
+  const rows = await db
+    .select()
+    .from(personaTable)
+    .where(and(eq(personaTable.id, id), eq(personaTable.userId, userId)))
+    .limit(1);
   return rows[0] ? rowToPersona(rows[0]) : null;
 }
 
 export async function createPersona(userId: string, input: PersonaInput): Promise<Persona> {
   if (!input.name?.trim()) throw new PersonaError(400, "Persona name is required");
-  await ensureSchema();
   const persona = makePersona(input);
   await insertPersona(userId, persona);
   // First persona for this user becomes the active + default; later creates
   // no-op (ON CONFLICT) so concurrent first-creates can't fight over the pref.
-  await pgPool.query(
-    `INSERT INTO persona_pref (user_id, active_id, default_id) VALUES ($1, $2, $2)
-     ON CONFLICT (user_id) DO NOTHING`,
-    [userId, persona.id]
-  );
+  await db
+    .insert(personaPref)
+    .values({ userId, activeId: persona.id, defaultId: persona.id })
+    .onConflictDoNothing();
   return persona;
 }
 
@@ -165,7 +161,6 @@ export async function updatePersona(
   id: string,
   input: PersonaInput
 ): Promise<Persona> {
-  await ensureSchema();
   const existing = await getPersona(userId, id);
   if (!existing) throw new PersonaError(404, "Persona not found");
   const fields = normaliseInput({
@@ -181,38 +176,48 @@ export async function updatePersona(
   });
   if (!fields.name) throw new PersonaError(400, "Persona name is required");
   const updatedAt = Date.now();
-  await pgPool.query(
-    `UPDATE persona SET name=$3, description=$4, title=$5, position=$6, depth=$7,
-       role=$8, lorebook=$9, lock_to_character=$10, lock_to_chat=$11, updated_at=$12
-     WHERE id=$1 AND user_id=$2`,
-    [
-      id, userId, fields.name, fields.description, fields.title, fields.position,
-      fields.depth, fields.role, fields.lorebook, fields.lockToCharacter,
-      fields.lockToChat, updatedAt,
-    ]
-  );
+  await db
+    .update(personaTable)
+    .set({
+      name: fields.name,
+      description: fields.description,
+      title: fields.title,
+      position: fields.position,
+      depth: fields.depth,
+      role: fields.role,
+      lorebook: fields.lorebook,
+      lockToCharacter: fields.lockToCharacter,
+      lockToChat: fields.lockToChat,
+      updatedAt,
+    })
+    .where(and(eq(personaTable.id, id), eq(personaTable.userId, userId)));
   return { ...existing, ...fields, updatedAt };
 }
 
 export async function deletePersona(userId: string, id: string): Promise<void> {
-  await ensureSchema();
   // The first remaining persona (ordered as listPersonas does) inherits an
   // active/default slot the deleted persona held — matching the old behavior.
-  const { rows: remaining } = await pgPool.query<{ id: string }>(
-    `SELECT id FROM persona WHERE user_id = $1 AND id <> $2 ORDER BY created_at ASC LIMIT 1`,
-    [userId, id]
-  );
+  const remaining = await db
+    .select({ id: personaTable.id })
+    .from(personaTable)
+    .where(and(eq(personaTable.userId, userId), sql`${personaTable.id} <> ${id}`))
+    .orderBy(asc(personaTable.createdAt))
+    .limit(1);
   const fallback = remaining[0]?.id ?? null;
-  const del = await pgPool.query(`DELETE FROM persona WHERE id = $1 AND user_id = $2`, [id, userId]);
-  if (del.rowCount === 0) throw new PersonaError(404, "Persona not found");
+  const del = await db
+    .delete(personaTable)
+    .where(and(eq(personaTable.id, id), eq(personaTable.userId, userId)))
+    .returning({ id: personaTable.id });
+  if (del.length === 0) throw new PersonaError(404, "Persona not found");
   // The FK SET NULL already cleared any slot pointing at the deleted persona;
   // COALESCE re-points a now-null slot at the fallback (null if none remain).
-  await pgPool.query(
-    `UPDATE persona_pref
-       SET active_id = COALESCE(active_id, $2), default_id = COALESCE(default_id, $2)
-     WHERE user_id = $1`,
-    [userId, fallback]
-  );
+  await db
+    .update(personaPref)
+    .set({
+      activeId: sql`coalesce(${personaPref.activeId}, ${fallback})`,
+      defaultId: sql`coalesce(${personaPref.defaultId}, ${fallback})`,
+    })
+    .where(eq(personaPref.userId, userId));
   try {
     await fs.unlink(path.join(avatarDir(userId), `${id}.png`));
   } catch {
@@ -220,29 +225,35 @@ export async function deletePersona(userId: string, id: string): Promise<void> {
   }
 }
 
-async function setSlot(userId: string, slot: "active_id" | "default_id", id: string | null): Promise<void> {
-  await ensureSchema();
+async function setSlot(userId: string, slot: "active" | "default", id: string | null): Promise<void> {
   if (id !== null) {
     const exists = await getPersona(userId, id);
     if (!exists) throw new PersonaError(404, "Persona not found");
   }
-  await pgPool.query(
-    `INSERT INTO persona_pref (user_id, ${slot}) VALUES ($1, $2)
-     ON CONFLICT (user_id) DO UPDATE SET ${slot} = EXCLUDED.${slot}`,
-    [userId, id]
-  );
+  // Explicit per-slot branches (not a dynamic ${column}) so the upsert stays
+  // a typed, parameterised builder call.
+  if (slot === "active") {
+    await db
+      .insert(personaPref)
+      .values({ userId, activeId: id })
+      .onConflictDoUpdate({ target: personaPref.userId, set: { activeId: id } });
+  } else {
+    await db
+      .insert(personaPref)
+      .values({ userId, defaultId: id })
+      .onConflictDoUpdate({ target: personaPref.userId, set: { defaultId: id } });
+  }
 }
 
 export async function setActivePersona(userId: string, id: string | null): Promise<void> {
-  await setSlot(userId, "active_id", id);
+  await setSlot(userId, "active", id);
 }
 
 export async function setDefaultPersona(userId: string, id: string | null): Promise<void> {
-  await setSlot(userId, "default_id", id);
+  await setSlot(userId, "default", id);
 }
 
 export async function getActivePersona(userId: string): Promise<Persona | null> {
-  await ensureSchema();
   const { activeId } = await readPref(userId);
   return activeId ? getPersona(userId, activeId) : null;
 }
@@ -252,7 +263,6 @@ export async function saveAvatar(
   id: string,
   data: Uint8Array
 ): Promise<Persona> {
-  await ensureSchema();
   const existing = await getPersona(userId, id);
   if (!existing) throw new PersonaError(404, "Persona not found");
   await ensureDirs(userId);
@@ -261,12 +271,10 @@ export async function saveAvatar(
   // the old cached image (the route serves bytes as immutable for a year).
   const now = Date.now();
   const avatarPath = `/api/personas/avatar/${id}?v=${now}`;
-  await pgPool.query(`UPDATE persona SET avatar_path = $3, updated_at = $4 WHERE id = $1 AND user_id = $2`, [
-    id,
-    userId,
-    avatarPath,
-    now,
-  ]);
+  await db
+    .update(personaTable)
+    .set({ avatarPath, updatedAt: now })
+    .where(and(eq(personaTable.id, id), eq(personaTable.userId, userId)));
   return { ...existing, avatarPath, updatedAt: now };
 }
 
