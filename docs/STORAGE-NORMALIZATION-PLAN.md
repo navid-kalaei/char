@@ -149,7 +149,25 @@ signature. Whole-book reads do a 2-query load (book + its entries).
 
 ---
 
-## Phase N4 — chat → `chat` + `chat_message` (OPTIONAL, recommend defer)
+## Phase N4 — chat → `chat` + `chat_message` — ✅ DONE (2026-06-23)
+
+**Shipped.** Messages moved from `chat.data` JSONB to `chat_message` rows
+(seq-ordered, swipes JSONB on the row, FK ON DELETE CASCADE, UNIQUE(chat_id,seq)).
+The win was keeping the surface tiny: nearly every mutation funnels through
+`readChatById → mutate → persistChat`, so only those two functions changed —
+`persistChat` writes metadata to `chat.data` (messages stripped) + syncs message
+rows in one transaction; `readChatById`/`listChatRows` reassemble. The ~10
+message-mutating functions (append/edit/swipe/truncate/hidden/clear/…) are
+untouched. Metadata-only writes (summary, watermark, rename, author's note) pass
+`syncMessages:false` to skip the message rewrite.
+
+Trade-off accepted: message-changing writes replace-all the chat's rows (same
+O(n)-per-write the JSONB blob already had); a future optimization can make
+`appendMessage` a targeted INSERT. New `test:chat-store` (15 checks) covers
+append/edit/swipes/hidden/truncate/ordering/cascade/ownership; `test:chat-export`
+seeds message rows; e2e smoke exercises the full chat path via real routes.
+
+### (original notes)
 
 Lower ROI: chats are loaded whole to compose a prompt, so JSONB already fits the
 access pattern. Normalize only if you want SQL *inside* messages (search,

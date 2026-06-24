@@ -66,17 +66,22 @@ function cookiesFrom(res, prev = "") {
 }
 
 async function signIn(email, password, name) {
-  await fetch(`${BASE}/api/auth/sign-up/email`, {
+  const signup = await fetch(`${BASE}/api/auth/sign-up/email`, {
     method: "POST",
     headers: { "Content-Type": "application/json", Origin: BASE },
     body: JSON.stringify({ email, password, name }),
-  }).catch(() => {});
+  }).catch((e) => ({ ok: false, status: 0, text: async () => String(e) }));
   const signin = await fetch(`${BASE}/api/auth/sign-in/email`, {
     method: "POST",
     headers: { "Content-Type": "application/json", Origin: BASE },
     body: JSON.stringify({ email, password }),
   });
-  if (!signin.ok) throw new Error(`sign-in failed: ${signin.status} ${await signin.text()}`);
+  if (!signin.ok) {
+    // Surface the sign-up outcome too — a 429 here means the auth rate limit was
+    // hit (set AUTH_DISABLE_RATELIMIT on the server), not a storage bug.
+    const why = signup.ok ? "" : ` (sign-up was ${signup.status}: ${(await signup.text()).slice(0, 120)})`;
+    throw new Error(`sign-in failed: ${signin.status} ${await signin.text()}${why}`);
+  }
   let cookie = cookiesFrom(signin);
   const f = async (path, opts = {}) => {
     const headers = { ...(opts.headers ?? {}), Cookie: cookie };
@@ -122,6 +127,9 @@ function bootServer() {
         // Disable captcha for the child so sign-up works headless.
         TURNSTILE_SECRET_KEY: "",
         NEXT_PUBLIC_TURNSTILE_SITE_KEY: "",
+        // A test server must not rate-limit the test (5 sign-ups/hour/IP would
+        // trip after a few runs). Honored by auth.ts's rateLimit.enabled gate.
+        AUTH_DISABLE_RATELIMIT: "1",
       },
       detached: true,
       stdio: ["ignore", "pipe", "pipe"],

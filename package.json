@@ -37,7 +37,8 @@
     "test:import-native": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import ./scripts/ts-register.mjs scripts/import-native-tests.ts",
     "test:concurrency": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import ./scripts/ts-register.mjs scripts/concurrency-tests.ts",
     "test:e2e:smoke": "node scripts/e2e-smoke.mjs",
-    "test:lorebook-store": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import ./scripts/ts-register.mjs scripts/lorebook-store-tests.ts"
+    "test:lorebook-store": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import ./scripts/ts-register.mjs scripts/lorebook-store-tests.ts",
+    "test:chat-store": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import ./scripts/ts-register.mjs scripts/chat-store-tests.ts"
   },
   "overrides": {
     "kysely": "0.28.17"

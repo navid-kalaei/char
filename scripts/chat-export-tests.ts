@@ -73,13 +73,24 @@ async function main() {
   await wipeUsers(pgPool, [userA, userB]); // clean any prior run
   await listAllChatsForExport(userA); // triggers lazy `chat` table creation
 
-  // Seed chat rows directly (the `chat` table data column is the ChatSession JSON).
-  const seed = (userId: string, opts: Parameters<typeof chatFile>[0]) =>
-    pgPool.query(
+  // Seed chat rows directly. Post-N4 the `chat` row holds metadata in `data`
+  // (messages stripped) and messages live in `chat_message` rows, so seed both.
+  const seed = async (userId: string, opts: Parameters<typeof chatFile>[0]) => {
+    await pgPool.query(
       `INSERT INTO chat (id, user_id, character_id, data, created_at, updated_at)
        VALUES ($1, $2, $3, $4, $5, $5)`,
       [opts.id, userId, opts.characterId, chatFile(opts), opts.at]
     );
+    const messages = opts.messages ?? [{ role: "character", content: "hi", at: opts.at }];
+    for (let i = 0; i < messages.length; i++) {
+      const m = messages[i];
+      await pgPool.query(
+        `INSERT INTO chat_message (id, chat_id, seq, role, content, at, hidden)
+         VALUES ($1, $2, $3, $4, $5, $6, $7)`,
+        [`${opts.id}-m${i}`, opts.id, i, m.role, m.content, m.at, m.hidden ?? false]
+      );
+    }
+  };
 
   // userA: one normal, one archived, one soft-deleted.
   await seed(userA, {
