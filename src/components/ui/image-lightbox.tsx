@@ -77,7 +77,7 @@ export function ImageLightbox({ src, alt, open, onClose, caption }: ImageLightbo
   );
 }
 
-interface ZoomButtonProps extends React.ButtonHTMLAttributes<HTMLButtonElement> {
+interface ZoomButtonProps extends React.ComponentProps<"button"> {
   className?: string;
 }
 
@@ -85,10 +85,9 @@ interface ZoomButtonProps extends React.ButtonHTMLAttributes<HTMLButtonElement> 
  * Small "expand" affordance for overlaying on a thumbnail. Stops propagation so
  * it never triggers an enclosing link/card click.
  */
-export const ZoomButton = React.forwardRef<HTMLButtonElement, ZoomButtonProps>(
-  ({ className, onClick, ...props }, ref) => (
+export function ZoomButton({ className, onClick, ...props }: ZoomButtonProps) {
+  return (
     <button
-      ref={ref}
       type="button"
       aria-label="View full image"
       onClick={(e) => {
@@ -102,6 +101,5 @@ export const ZoomButton = React.forwardRef<HTMLButtonElement, ZoomButtonProps>(
       )}
       {...props}
     />
-  )
-);
-ZoomButton.displayName = "ZoomButton";
+  );
+}

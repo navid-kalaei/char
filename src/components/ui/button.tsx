@@ -26,18 +26,17 @@ const buttonVariants = cva(
 );
 
 export interface ButtonProps
-  extends React.ButtonHTMLAttributes<HTMLButtonElement>,
+  extends React.ComponentProps<"button">,
     VariantProps<typeof buttonVariants> {}
 
-export const Button = React.forwardRef<HTMLButtonElement, ButtonProps>(
-  ({ className, variant, size, ...props }, ref) => (
+// React 19: ref is a regular prop (spread via {...props}), so forwardRef is gone.
+export function Button({ className, variant, size, ...props }: ButtonProps) {
+  return (
     <button
-      ref={ref}
       className={cn(buttonVariants({ variant, size, className }))}
       {...props}
     />
-  )
-);
-Button.displayName = "Button";
+  );
+}
 
 export { buttonVariants };
