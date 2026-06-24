@@ -8,6 +8,12 @@
 > to Postgres. The only things left on disk are binary blobs (avatar PNGs) and
 > one operator config file (`char-models.yaml`) — both by design (§3, §4). See
 > the Status column and §7.
+>
+> **Follow-up — normalized (2026-06-23):** the stores that were relational data
+> in a JSONB doc (registries, publish map, personas, lorebooks, chat messages)
+> were later moved to proper relational tables. Only genuinely document-shaped
+> data (`user_settings`, `app_settings`, `char_health`) stays JSONB. See
+> `STORAGE-NORMALIZATION-PLAN.md`.
 
 ## 1. What was stored as raw files, and where it lives now
 
@@ -15,12 +21,12 @@
 |---|---|---|---|
 | Provider API keys | `data/users/<id>/secrets.json` | structured, **secret** | ✅ `user_secret` (AES-256-GCM `value_enc`) |
 | User settings | `data/users/<id>/settings.json` | structured | ✅ `user_settings` (JSONB doc) |
-| Personas | `data/users/<id>/personas.json` | structured | ✅ `user_personas` (JSONB doc) |
-| Lorebooks | `data/users/<id>/lorebooks.json` | structured | ✅ `user_lorebooks` (JSONB doc) |
+| Personas | `data/users/<id>/personas.json` | structured | ✅ `persona` + `persona_pref` (normalized rows) |
+| Lorebooks | `data/users/<id>/lorebooks.json` | structured | ✅ `lorebook` + `lorebook_entry` + `lorebook_character` (normalized) |
 | Character ownership pointers | `data/users/<id>/characters.json` | structured | ✅ `character_pointer` + `character_card` |
-| Archives / trash / trust registries | `archived-*.json`, `deleted-chats.json`, `imported-characters.json` | structured | ✅ `user_archived_characters` / `user_archived_chats` / `user_deleted_chats` / `user_imported_characters` |
-| Chats + messages | `data/users/<id>/chats/<chatId>.json`, `active-chats.json` | structured (large) | ✅ `chat` (row + messages JSONB) + `user_chat_active` |
-| Publish map (Discover) | `data/<lib>/published-map.json` | structured | ✅ `publish_map` |
+| Archives / trash / trust registries | `archived-*.json`, `deleted-chats.json`, `imported-characters.json` | structured | ✅ junction tables `character_archive` / `chat_archive` / `chat_deleted` / `character_imported` |
+| Chats + messages | `data/users/<id>/chats/<chatId>.json`, `active-chats.json` | structured (large) | ✅ `chat` (metadata) + `chat_message` (rows) + `user_chat_active` |
+| Publish map (Discover) | `data/<lib>/published-map.json` | structured | ✅ `published_character` (normalized rows) |
 | Admin settings | `data/admin-settings.json` | config singleton | ✅ `app_settings` (singleton doc) |
 | Catalog health snapshot | `data/char-health.json` | ephemeral cache | ✅ `char_health` (singleton doc) |
 | Account-deletion tombstone | `data/users/<id>/deleted-account.json` | audit record | ✅ `deleted_account_audit` |

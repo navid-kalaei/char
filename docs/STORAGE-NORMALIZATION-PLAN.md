@@ -197,7 +197,23 @@ This is the keystone (`chats.ts`, ~1000 lines) and the riskiest. Recommend
   `test:e2e:smoke` all green before the next phase. Each phase is its own commit.
 - **Verification of backfill:** assert old-doc count == new-row count before
   dropping the old table.
-- **Order:** N1 → N2 → N3, then stop. N4 only on demand.
+- **Order:** N1 → N2 → N3 → N4. All shipped.
+
+## Outcome (2026-06-23) — COMPLETE
+
+All four phases done; full scope including the chat keystone. Data-loss cutover
+(old doc tables dropped, new tables created lazily under new names).
+
+- **N1** ✅ registries + publish_map → junction tables; advisory-lock paths removed.
+- **N2** ✅ personas → persona + persona_pref (FK SET NULL for active/default).
+- **N3** ✅ lorebooks → lorebook + lorebook_entry + lorebook_character (cascade).
+- **N4** ✅ chat → chat + chat_message (seq-ordered, swipes JSONB, cascade).
+- **Stayed JSONB by design:** user_settings, app_settings, char_health.
+
+Every store kept its public API, so no routes/components changed. New
+integration tests: test:lorebook-store (14), test:chat-store (15); test:concurrency
++ test:chat-export updated; e2e smoke green. The only relational data still in a
+JSONB blob is gone — what remains as JSONB is genuinely document-shaped.
 
 ## Decisions (locked 2026-06-23)
 - **Existing data:** **data-loss cutover** — drop old doc tables, start fresh on
