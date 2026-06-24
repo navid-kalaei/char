@@ -1,12 +1,8 @@
 import { NextResponse } from "next/server";
 import { requireUserIdApi } from "@/lib/auth/current-user";
-import {
-  deletePersona,
-  getPersona,
-  PersonaError,
-  updatePersona,
-  type PersonaInput,
-} from "@/lib/personas";
+import { deletePersona, getPersona, PersonaError, updatePersona } from "@/lib/personas";
+import { PersonaInputSchema } from "@/lib/persona-types";
+import { readJsonBody } from "@/lib/validation";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -36,14 +32,10 @@ export async function PUT(
   } catch {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
-  let body: PersonaInput;
+  const parsed = await readJsonBody(req, PersonaInputSchema);
+  if (!parsed.ok) return NextResponse.json({ error: parsed.error }, { status: parsed.status });
   try {
-    body = (await req.json()) as PersonaInput;
-  } catch {
-    return NextResponse.json({ error: "Invalid JSON body" }, { status: 400 });
-  }
-  try {
-    const persona = await updatePersona(userId, params.id, body);
+    const persona = await updatePersona(userId, params.id, parsed.data);
     return NextResponse.json({ persona });
   } catch (err) {
     if (err instanceof PersonaError) {

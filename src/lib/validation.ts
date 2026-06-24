@@ -52,3 +52,31 @@ export function parseLenient<T>(schema: Schema<T>, value: T, ctx: string): T {
   console.warn(`[validation] ${ctx} failed (stored as-is)`, result.error.issues);
   return value;
 }
+
+export type BodyResult<T> = { ok: true; data: T } | { ok: false; status: number; error: string };
+
+/**
+ * Parse + validate a request JSON body against a schema at the API edge.
+ * Returns a discriminated result so the route can early-return a clean 400:
+ *
+ *   const parsed = await readJsonBody(req, Schema);
+ *   if (!parsed.ok) return NextResponse.json({ error: parsed.error }, { status: parsed.status });
+ *   const body = parsed.data;
+ *
+ * Never throws on bad input — malformed JSON and schema failures both become a 400.
+ */
+export async function readJsonBody<T>(req: Request, schema: Schema<T>): Promise<BodyResult<T>> {
+  let raw: unknown;
+  try {
+    raw = await req.json();
+  } catch {
+    return { ok: false, status: 400, error: "Invalid JSON body" };
+  }
+  const result = schema.safeParse(raw);
+  if (result.success) return { ok: true, data: result.data };
+  const error =
+    result.error.issues
+      .map((i) => `${i.path.join(".") || "body"}: ${i.message}`)
+      .join("; ") || "Invalid request body";
+  return { ok: false, status: 400, error };
+}

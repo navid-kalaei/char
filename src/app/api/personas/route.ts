@@ -1,6 +1,8 @@
 import { NextResponse } from "next/server";
 import { requireUserIdApi } from "@/lib/auth/current-user";
-import { createPersona, listPersonas, PersonaError, type PersonaInput } from "@/lib/personas";
+import { createPersona, listPersonas, PersonaError } from "@/lib/personas";
+import { PersonaInputSchema } from "@/lib/persona-types";
+import { readJsonBody } from "@/lib/validation";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -23,14 +25,10 @@ export async function POST(req: Request) {
   } catch {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
-  let body: PersonaInput;
+  const parsed = await readJsonBody(req, PersonaInputSchema);
+  if (!parsed.ok) return NextResponse.json({ error: parsed.error }, { status: parsed.status });
   try {
-    body = (await req.json()) as PersonaInput;
-  } catch {
-    return NextResponse.json({ error: "Invalid JSON body" }, { status: 400 });
-  }
-  try {
-    const persona = await createPersona(userId, body);
+    const persona = await createPersona(userId, parsed.data);
     return NextResponse.json({ persona }, { status: 201 });
   } catch (err) {
     if (err instanceof PersonaError) {

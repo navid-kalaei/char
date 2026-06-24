@@ -1,6 +1,8 @@
 import { NextResponse } from "next/server";
 import { requireUserIdApi } from "@/lib/auth/current-user";
-import { createLorebook, listLorebooks, LorebookError, type LorebookInput } from "@/lib/lorebooks";
+import { createLorebook, listLorebooks, LorebookError } from "@/lib/lorebooks";
+import { LorebookInputSchema } from "@/lib/lorebook-types";
+import { readJsonBody } from "@/lib/validation";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -23,14 +25,10 @@ export async function POST(req: Request) {
   } catch {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
-  let body: LorebookInput;
+  const parsed = await readJsonBody(req, LorebookInputSchema);
+  if (!parsed.ok) return NextResponse.json({ error: parsed.error }, { status: parsed.status });
   try {
-    body = (await req.json()) as LorebookInput;
-  } catch {
-    return NextResponse.json({ error: "Invalid JSON body" }, { status: 400 });
-  }
-  try {
-    const lorebook = await createLorebook(userId, body);
+    const lorebook = await createLorebook(userId, parsed.data);
     return NextResponse.json({ lorebook }, { status: 201 });
   } catch (err) {
     if (err instanceof LorebookError) {

@@ -1,5 +1,7 @@
 // Shared types — safe to import from client components (no Node-only deps).
 
+import { z } from "zod";
+
 export const ENTRY_POSITION = {
   BEFORE_CHAR: 0,
   AFTER_CHAR: 1,
@@ -102,6 +104,34 @@ export type LorebookEntryInput = Partial<
 export type LorebookInput = Partial<
   Pick<Lorebook, "name" | "description" | "globallyEnabled" | "characterIds">
 >;
+
+// Request-body schemas for the lorebook endpoints. All fields optional (the lib
+// applies defaults + enforces "name required"); numeric enums (selectiveLogic /
+// position) accept numbers, clamped by the lib. Edge type-validation only.
+export const LorebookInputSchema = z.object({
+  name: z.string().optional(),
+  description: z.string().optional(),
+  globallyEnabled: z.boolean().optional(),
+  characterIds: z.array(z.string()).optional(),
+});
+
+export const LorebookEntryInputSchema = z.object({
+  title: z.string().optional(),
+  keys: z.array(z.string()).optional(),
+  secondaryKeys: z.array(z.string()).optional(),
+  selectiveLogic: z.nativeEnum(SELECTIVE_LOGIC).optional(),
+  useProbability: z.boolean().optional(),
+  probability: z.number().optional(),
+  content: z.string().optional(),
+  constant: z.boolean().optional(),
+  priority: z.number().optional(),
+  position: z.nativeEnum(ENTRY_POSITION).optional(),
+  depth: z.number().optional(),
+  scanDepth: z.number().optional(),
+  enabled: z.boolean().optional(),
+  caseInsensitive: z.boolean().optional(),
+  matchWholeWord: z.boolean().optional(),
+});
 
 /**
  * Merge a persona-bound lorebook into the set already active for a character

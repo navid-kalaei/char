@@ -1,6 +1,8 @@
 import { NextResponse } from "next/server";
 import { requireUserIdApi } from "@/lib/auth/current-user";
-import { deleteEntry, LorebookError, updateEntry, type LorebookEntryInput } from "@/lib/lorebooks";
+import { deleteEntry, LorebookError, updateEntry } from "@/lib/lorebooks";
+import { LorebookEntryInputSchema } from "@/lib/lorebook-types";
+import { readJsonBody } from "@/lib/validation";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -15,14 +17,10 @@ export async function PUT(
   } catch {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
-  let body: LorebookEntryInput;
+  const parsed = await readJsonBody(req, LorebookEntryInputSchema);
+  if (!parsed.ok) return NextResponse.json({ error: parsed.error }, { status: parsed.status });
   try {
-    body = (await req.json()) as LorebookEntryInput;
-  } catch {
-    return NextResponse.json({ error: "Invalid JSON body" }, { status: 400 });
-  }
-  try {
-    const entry = await updateEntry(userId, params.id, params.entryId, body);
+    const entry = await updateEntry(userId, params.id, params.entryId, parsed.data);
     return NextResponse.json({ entry });
   } catch (err) {
     if (err instanceof LorebookError) {

@@ -1,6 +1,8 @@
 // Shared types and enums for personas — safe to import from client components.
 // Keep this file free of Node-only imports (fs, path, crypto, etc.).
 
+import { z } from "zod";
+
 export const PERSONA_POSITION = {
   IN_PROMPT: 0,
   AFTER_CHAR: 1,
@@ -51,3 +53,19 @@ export type PersonaInput = Partial<
     | "lockToChat"
   >
 >;
+
+// Request-body schema for the persona create/update endpoints. All fields are
+// optional (the lib applies defaults + enforces "name required"); this only
+// rejects wrong TYPES at the API edge. position/role are validated as numbers —
+// the lib clamps them to the valid enum.
+export const PersonaInputSchema = z.object({
+  name: z.string().optional(),
+  description: z.string().optional(),
+  title: z.string().optional(),
+  position: z.nativeEnum(PERSONA_POSITION).optional(),
+  depth: z.number().optional(),
+  role: z.nativeEnum(PERSONA_ROLE).optional(),
+  lorebook: z.string().optional(),
+  lockToCharacter: z.boolean().optional(),
+  lockToChat: z.boolean().optional(),
+});
