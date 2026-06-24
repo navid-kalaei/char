@@ -11,7 +11,9 @@
 // the unavoidable dynamic table name injection-safe.
 
 import type { PoolClient } from "pg";
+import type { z } from "zod";
 import { pgPool } from "../auth/db";
+import { parseOrThrow } from "../validation";
 
 const SAFE_IDENT = /^[a-z_][a-z0-9_]*$/;
 function ident(name: string): string {
@@ -43,23 +45,43 @@ export function ensureDocTable(table: string): Promise<void> {
   return ensured.get(t)!;
 }
 
-/** Read a document by key, or null if absent. */
-export async function readDoc<T>(table: string, key: string): Promise<T | null> {
+/**
+ * Read a document by key, or null if absent. When `schema` is given, the stored
+ * value is validated; an invalid/legacy row logs and is treated as absent
+ * (null) so the caller falls back to its default shape (fail-safe read).
+ */
+export async function readDoc<T>(
+  table: string,
+  key: string,
+  schema?: z.ZodType<T>
+): Promise<T | null> {
   await ensureDocTable(table);
-  const { rows } = await pgPool.query<{ data: T }>(
+  const { rows } = await pgPool.query<{ data: unknown }>(
     `SELECT data FROM ${ident(table)} WHERE id = $1`,
     [key]
   );
-  return rows[0]?.data ?? null;
+  if (!rows[0]) return null;
+  if (!schema) return rows[0].data as T;
+  const result = schema.safeParse(rows[0].data);
+  if (result.success) return result.data;
+  console.warn(`[doc-store] ${table}:${key} failed validation on read; treating as absent`, result.error.issues);
+  return null;
 }
 
-/** Upsert a document by key. */
-export async function writeDoc<T>(table: string, key: string, data: T): Promise<void> {
+/** Upsert a document by key. When `schema` is given, the value is validated and
+ *  a malformed write THROWS (never persisted). */
+export async function writeDoc<T>(
+  table: string,
+  key: string,
+  data: T,
+  schema?: z.ZodType<T>
+): Promise<void> {
   await ensureDocTable(table);
+  const validated = schema ? parseOrThrow(schema, data, `${table}:${key}`) : data;
   await pgPool.query(
     `INSERT INTO ${ident(table)} (id, data, updated_at) VALUES ($1, $2, $3)
      ON CONFLICT (id) DO UPDATE SET data = EXCLUDED.data, updated_at = EXCLUDED.updated_at`,
-    [key, JSON.stringify(data), Date.now()]
+    [key, JSON.stringify(validated), Date.now()]
   );
 }
 
@@ -106,7 +128,8 @@ export async function withTransaction<T>(fn: (client: PoolClient) => Promise<T>)
 export async function mutateDoc<T>(
   table: string,
   key: string,
-  mutator: (current: T | null) => T | Promise<T>
+  mutator: (current: T | null) => T | Promise<T>,
+  schema?: z.ZodType<T>
 ): Promise<T> {
   const t = ident(table);
   await ensureDocTable(t);
@@ -117,11 +140,13 @@ export async function mutateDoc<T>(
       [key]
     );
     const next = await mutator(rows[0]?.data ?? null);
+    // The result is validated before it can be persisted (throws on malformed).
+    const validated = schema ? parseOrThrow(schema, next, `${t}:${key}`) : next;
     await client.query(
       `INSERT INTO ${t} (id, data, updated_at) VALUES ($1, $2, $3)
        ON CONFLICT (id) DO UPDATE SET data = EXCLUDED.data, updated_at = EXCLUDED.updated_at`,
-      [key, JSON.stringify(next), Date.now()]
+      [key, JSON.stringify(validated), Date.now()]
     );
-    return next;
+    return validated;
   });
 }
