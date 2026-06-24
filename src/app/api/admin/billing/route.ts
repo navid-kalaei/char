@@ -10,9 +10,10 @@ export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 const PostSchema = z.object({
-  userId: z.string().optional(),
-  amountUsd: z.number().optional(),
-  note: z.string().optional(),
+  userId: z.string().min(1),
+  // A signed grant/correction — finite and non-zero (a zero adjustment is a no-op).
+  amountUsd: z.number().finite().refine((n) => n !== 0, "must be non-zero"),
+  note: z.string().max(500).optional(),
 });
 
 /**
@@ -63,15 +64,7 @@ export const GET = withAdmin(async (req, _ctx, _userId) => {
 export const POST = withAdmin(async (req, _ctx, _userId) => {
   const parsed = await readJsonBody(req, PostSchema);
   if (!parsed.ok) return NextResponse.json({ error: parsed.error }, { status: parsed.status });
-  const body = parsed.data;
-  const { userId } = body;
-  const amountUsd = Number(body.amountUsd);
-  if (!userId || !Number.isFinite(amountUsd) || amountUsd === 0) {
-    return NextResponse.json(
-      { error: "Expected { userId, amountUsd (non-zero), note? }" },
-      { status: 400 }
-    );
-  }
+  const { userId, amountUsd, note } = parsed.data;
   const amountMicro = Math.round(amountUsd * MICRO_PER_USD);
   const res = await adjust({
     userId,
@@ -79,7 +72,7 @@ export const POST = withAdmin(async (req, _ctx, _userId) => {
     kind: "adjustment",
     source: "admin",
     refId: randomUUID(), // each admin action is a distinct ledger entry
-    meta: { note: body.note ?? null, kind: "admin_adjustment" },
+    meta: { note: note ?? null, kind: "admin_adjustment" },
   });
   return NextResponse.json({
     ok: res.applied,

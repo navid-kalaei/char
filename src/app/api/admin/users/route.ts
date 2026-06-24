@@ -10,10 +10,11 @@ export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 const PostSchema = z.object({
-  action: z.string().optional(),
-  userId: z.string().optional(),
-  reason: z.string().optional(),
-  expiresInDays: z.number().optional(),
+  // disable/enable are legacy aliases (still sent by risk-review) for ban/unban.
+  action: z.enum(["ban", "unban", "revoke", "disable", "enable"]),
+  userId: z.string().min(1),
+  reason: z.string().max(500).optional(),
+  expiresInDays: z.number().positive().finite().optional(), // omit = permanent
 });
 
 /**
@@ -43,17 +44,14 @@ const MAX_REASON_LEN = 500;
 export const POST = withAdmin(async (req, _ctx, _userId) => {
   const parsed = await readJsonBody(req, PostSchema);
   if (!parsed.ok) return NextResponse.json({ error: parsed.error }, { status: parsed.status });
-  const body = parsed.data;
-  const { userId, reason, expiresInDays } = body;
-  // Accept the legacy disable/enable labels (still sent by risk-review) as aliases.
+  const { userId, reason, expiresInDays } = parsed.data;
+  // Map the legacy disable/enable labels onto ban/unban.
   const action =
-    body.action === "disable" ? "ban" : body.action === "enable" ? "unban" : body.action;
-  if (!userId || (action !== "ban" && action !== "unban" && action !== "revoke")) {
-    return NextResponse.json(
-      { error: "Expected { action: 'ban'|'unban'|'revoke', userId }" },
-      { status: 400 }
-    );
-  }
+    parsed.data.action === "disable"
+      ? "ban"
+      : parsed.data.action === "enable"
+        ? "unban"
+        : parsed.data.action;
 
   // An admin can't ban or force-logout themselves out of the panel.
   const session = await auth.api.getSession({ headers: headers() });
@@ -61,14 +59,10 @@ export const POST = withAdmin(async (req, _ctx, _userId) => {
     return NextResponse.json({ error: "You can't do that to your own account." }, { status: 400 });
   }
 
-  // expiresInDays → seconds for Better Auth's banExpiresIn; reject junk, omit = permanent.
-  let banExpiresIn: number | undefined;
-  if (expiresInDays != null) {
-    if (!Number.isFinite(expiresInDays) || expiresInDays <= 0) {
-      return NextResponse.json({ error: "expiresInDays must be a positive number." }, { status: 400 });
-    }
-    banExpiresIn = Math.round(expiresInDays * 24 * 60 * 60);
-  }
+  // expiresInDays → seconds for Better Auth's banExpiresIn (schema guarantees a
+  // positive finite number when present); omit = permanent.
+  const banExpiresIn =
+    expiresInDays != null ? Math.round(expiresInDays * 24 * 60 * 60) : undefined;
   const banReason = typeof reason === "string" ? reason.trim().slice(0, MAX_REASON_LEN) || undefined : undefined;
 
   try {

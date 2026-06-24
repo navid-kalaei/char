@@ -1,5 +1,4 @@
 import { NextResponse } from "next/server";
-import { z } from "zod";
 import { getSession } from "@/lib/auth/current-user";
 import { readJsonBody } from "@/lib/validation";
 import {
@@ -13,11 +12,20 @@ import {
   secretFlags,
   type AppSettings,
 } from "@/lib/settings";
+import { AppSettingsSchema, ConnectionSchema } from "@/lib/settings-schema";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-const PutSchema = z.record(z.unknown());
+// A settings save is a PARTIAL update — every top-level key optional, and the
+// nested `connection` ALSO deep-partial (NOT the full ConnectionSchema, whose
+// per-field `.default()`s would otherwise resurrect dropped fields and let a
+// single changed knob silently reset the user's saved model/source/proxy via the
+// merge in writeSettings). Unknown keys are stripped; a wrong-TYPED value 400s at
+// the edge instead of throwing a 500 deep inside writeSettings' parseOrThrow.
+const PutSchema = AppSettingsSchema.partial().extend({
+  connection: ConnectionSchema.partial().optional(),
+});
 
 /**
  * Per-user settings, with the admin-only keys split out to the instance-wide

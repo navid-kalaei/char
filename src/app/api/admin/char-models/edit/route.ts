@@ -13,7 +13,20 @@ import {
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-const EditSchema = z.record(z.unknown());
+// One variant per structural edit — the discriminator carries exactly the fields
+// that action needs, so the handler reads typed values (no String()/Number()
+// coercion) and an unknown action or a missing/ill-typed field 400s at the edge.
+const EditSchema = z.discriminatedUnion("action", [
+  z.object({ action: z.literal("setDefault"), modelId: z.string().min(1) }),
+  z.object({ action: z.literal("setEnabled"), modelId: z.string().min(1), enabled: z.boolean() }),
+  z.object({ action: z.literal("moveModel"), modelId: z.string().min(1), dir: z.enum(["up", "down"]).default("down") }),
+  z.object({
+    action: z.literal("moveBackend"),
+    modelId: z.string().min(1),
+    index: z.number().int().min(0),
+    dir: z.enum(["up", "down"]).default("down"),
+  }),
+]);
 
 /**
  * Admin-only structural edits to data/char-models.yaml — set the default model,
@@ -26,24 +39,21 @@ export const POST = withAdmin(async (req, _ctx, _userId) => {
   if (!parsed.ok) return NextResponse.json({ error: parsed.error }, { status: parsed.status });
   const body = parsed.data;
 
-  const dir = body.dir === "up" ? "up" : "down";
   try {
     let view: AdminCatalogView;
     switch (body.action) {
       case "setDefault":
-        view = await adminSetDefaultModel(String(body.modelId));
+        view = await adminSetDefaultModel(body.modelId);
         break;
       case "setEnabled":
-        view = await adminSetModelEnabled(String(body.modelId), Boolean(body.enabled));
+        view = await adminSetModelEnabled(body.modelId, body.enabled);
         break;
       case "moveModel":
-        view = await adminMoveModel(String(body.modelId), dir);
+        view = await adminMoveModel(body.modelId, body.dir);
         break;
       case "moveBackend":
-        view = await adminMoveBackend(String(body.modelId), Number(body.index), dir);
+        view = await adminMoveBackend(body.modelId, body.index, body.dir);
         break;
-      default:
-        return NextResponse.json({ error: "Unknown action" }, { status: 400 });
     }
     return NextResponse.json({ view });
   } catch (err) {

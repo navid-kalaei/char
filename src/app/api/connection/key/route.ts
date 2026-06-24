@@ -32,8 +32,9 @@ export const GET = withUser(async (_req, _ctx, userId) => {
 
 // POST — save a key for a provider. Body: { source, value, label? }
 const PostSchema = z.object({
-  source: z.string().optional(),
-  value: z.string().optional(),
+  source: z.string().min(1),
+  // .trim() so a whitespace-only key is rejected at the edge; output is trimmed.
+  value: z.string().trim().min(1),
   label: z.string().optional(),
 });
 
@@ -42,22 +43,19 @@ export const POST = withUser(async (req, _ctx, userId) => {
   if (!parsed.ok) return NextResponse.json({ error: parsed.error }, { status: parsed.status });
   const body = parsed.data;
 
-  const provider = body.source ? getProvider(body.source) : undefined;
+  const provider = getProvider(body.source);
   if (!provider) {
     return NextResponse.json({ error: "Unknown provider" }, { status: 400 });
   }
   if (!provider.secretKey) {
     return NextResponse.json({ error: "This provider does not use an API key" }, { status: 400 });
   }
-  if (typeof body.value !== "string" || !body.value.trim()) {
-    return NextResponse.json({ error: "Key value required" }, { status: 400 });
-  }
 
   try {
     const { id } = await writeSecret(
       userId,
       provider.secretKey,
-      body.value.trim(),
+      body.value,
       body.label?.trim() || `${provider.label} (Char)`
     );
     return NextResponse.json({ ok: true, id });
@@ -72,7 +70,7 @@ export const POST = withUser(async (req, _ctx, userId) => {
 
 // DELETE — remove a saved key. Body: { source, id? }
 const DeleteSchema = z.object({
-  source: z.string().optional(),
+  source: z.string().min(1),
   id: z.string().optional(),
 });
 
@@ -81,7 +79,7 @@ export const DELETE = withUser(async (req, _ctx, userId) => {
   if (!parsed.ok) return NextResponse.json({ error: parsed.error }, { status: parsed.status });
   const body = parsed.data;
 
-  const provider = body.source ? getProvider(body.source) : undefined;
+  const provider = getProvider(body.source);
   if (!provider?.secretKey) {
     return NextResponse.json({ error: "Unknown provider" }, { status: 400 });
   }
