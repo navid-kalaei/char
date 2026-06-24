@@ -7,13 +7,39 @@
 // table is created lazily + idempotently on first write.
 
 import { randomUUID } from "crypto";
+import { z } from "zod";
 import { pgPool } from "./auth/db";
+import { parseLenient } from "./validation";
 import type { Range } from "./admin-analytics";
 
 /** Allowlisted event names — the client POST endpoint rejects anything else. */
 export const CLIENT_EVENTS = new Set(["page_view", "character_opened", "app_heartbeat"]);
 /** Server-emitted events (not acceptable from the client endpoint). */
 export const SERVER_EVENTS = new Set(["chat_started"]);
+
+// Per-event props schemas, dispatched by event name (a discriminated union over
+// `name`, which lives in its own column alongside `props`). `.passthrough()`
+// tolerates extra keys; unknown event names have no schema and store props
+// as-is. Validation is LENIENT (parseLenient) — telemetry must never throw on a
+// hot path, so a malformed prop is logged and stored rather than dropped.
+const EVENT_PROPS: Record<string, z.ZodType> = {
+  page_view: z.object({}).passthrough(),
+  app_heartbeat: z.object({}).passthrough(),
+  character_opened: z
+    .object({
+      character_id: z.string(),
+      character_name: z.string().optional(),
+      chat_id: z.string().optional(),
+    })
+    .passthrough(),
+  chat_started: z
+    .object({
+      mode: z.enum(["new", "resume"]).optional(),
+      character_id: z.string().optional(),
+      chat_id: z.string().optional(),
+    })
+    .passthrough(),
+};
 
 const CREATE_TABLE = `
   CREATE TABLE IF NOT EXISTS analytics_event (
@@ -53,6 +79,9 @@ export interface EventInput {
 export async function recordEvent(e: EventInput): Promise<void> {
   try {
     await ensureTable();
+    // Validate props against the event's schema (lenient — log + store on miss).
+    const schema = EVENT_PROPS[e.name];
+    const props = e.props && schema ? parseLenient(schema, e.props, `event:${e.name}`) : e.props;
     await pgPool.query(
       `INSERT INTO analytics_event (id, user_id, name, path, props)
        VALUES ($1,$2,$3,$4,$5)`,
@@ -61,7 +90,7 @@ export async function recordEvent(e: EventInput): Promise<void> {
         e.userId,
         e.name.slice(0, 64),
         e.path ? e.path.slice(0, 256) : null,
-        e.props ? JSON.stringify(e.props).slice(0, 4000) : null,
+        props ? JSON.stringify(props).slice(0, 4000) : null,
       ]
     );
   } catch (err) {

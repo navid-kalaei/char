@@ -12,9 +12,15 @@
 // balance. A started stream is therefore never cut off mid-way.
 
 import { randomUUID } from "crypto";
+import { z } from "zod";
 import type { PoolClient } from "pg";
 import { pgPool } from "../auth/db";
+import { parseOrThrow } from "../validation";
 import { ensureBillingTables } from "./db";
+
+// Ledger metadata is free-form per entry type (Stripe ids, model, admin note);
+// the backstop only enforces it's a JSON object, preserving all keys.
+const LedgerMetaSchema = z.record(z.unknown());
 
 /** How long a held reserve may live before the lazy sweep expires it. Must be
  * comfortably longer than the longest possible turn so a real in-flight stream
@@ -116,7 +122,7 @@ async function applyLedger(
       newBalance,
       opts.source ?? null,
       opts.refId ?? null,
-      opts.meta ? JSON.stringify(opts.meta) : null,
+      opts.meta ? JSON.stringify(parseOrThrow(LedgerMetaSchema, opts.meta, "wallet_ledger.meta")) : null,
     ]
   );
   if (inserted.rowCount === 0) {

@@ -10,7 +10,31 @@
 import { promises as fs } from "fs";
 import { createHash } from "crypto";
 import path from "path";
+import { z } from "zod";
 import { pgPool } from "./auth/db";
+import { parseOrThrow } from "./validation";
+
+// Card validation backstop. The card is an EXTERNAL V2/V3 interchange document
+// (already metadata-allowlisted at import by card-sanitizer); this only enforces
+// it's an object with string-typed known fields where present, and PRESERVES all
+// other/extension fields (.passthrough) for lossless round-trip on export.
+const CardSchema = z
+  .object({
+    name: z.string().optional(),
+    description: z.string().optional(),
+    personality: z.string().optional(),
+    scenario: z.string().optional(),
+    first_mes: z.string().optional(),
+    mes_example: z.string().optional(),
+    system_prompt: z.string().optional(),
+    post_history_instructions: z.string().optional(),
+    creator_notes: z.string().optional(),
+    tags: z.array(z.string()).optional(),
+    alternate_greetings: z.array(z.string()).optional(),
+  })
+  .passthrough();
+
+const TagsOverrideSchema = z.array(z.string());
 
 // ── Avatar blobs (content-addressed files; NOT the DB) ───────────────────────
 const AVATAR_DIR = path.join(process.cwd(), "data", "char-store", "avatars");
@@ -107,6 +131,10 @@ export async function putCard(
   createdAt: number
 ): Promise<string> {
   await ensureSchema();
+  // Backstop: card must be a well-formed object (throws if not). We store the
+  // ORIGINAL bytes — content-addressing hashes them, so validation must not
+  // reorder/rewrite what gets persisted.
+  parseOrThrow(CardSchema, card, "character_card.card");
   const cardId = computeCardId(card, avatarHash);
   await pgPool.query(
     `INSERT INTO character_card (card_id, card, avatar_hash, created_at)
@@ -211,8 +239,10 @@ export async function setTagsOverride(
   tags: string[] | undefined
 ): Promise<void> {
   await ensureSchema();
+  // null = "no override" (use the card's own tags); [] = "override to no tags".
+  const value = tags === undefined ? null : JSON.stringify(parseOrThrow(TagsOverrideSchema, tags, "tags_override"));
   await pgPool.query(
     `UPDATE character_pointer SET tags_override = $3 WHERE user_id = $1 AND card_id = $2`,
-    [userId, cardId, tags === undefined ? null : JSON.stringify(tags)]
+    [userId, cardId, value]
   );
 }
