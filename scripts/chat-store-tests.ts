@@ -46,12 +46,26 @@ async function main() {
   check("seeded opener stored as a message row", got?.messages.length === 1 && got?.messages[0].content === "Hi");
   check("greeting swipes round-trip via JSONB", JSON.stringify(got?.messages[0].swipes) === JSON.stringify(["Hi", "Hey", "Yo"]));
 
+  // ctid is Postgres' physical row identity — it changes whenever a row is
+  // rewritten (UPDATE, or DELETE+re-INSERT). Capture the seeded message's ctid,
+  // then append: a TARGETED insert must leave the existing row untouched. (The
+  // old replace-all-on-write would have changed every ctid.)
+  const seededId = (await c.readChatById(userA, chat.id))!.messages[0].id!;
+  const ctidBefore = (
+    await pgPool.query<{ ctid: string }>(`SELECT ctid FROM chat_message WHERE id = $1`, [seededId])
+  ).rows[0].ctid;
+
   // Append a user turn + a character reply.
   await c.appendMessage(userA, chat.id, { role: "user", content: "hello there" });
   await c.appendMessage(userA, chat.id, { role: "character", content: "reply one" });
   got = await c.readChatById(userA, chat.id);
   check("appends are ordered by seq", got?.messages.map((m) => m.content).join("|") === "Hi|hello there|reply one");
   check("title derived from first user turn", got?.title === "hello there");
+
+  const ctidAfter = (
+    await pgPool.query<{ ctid: string }>(`SELECT ctid FROM chat_message WHERE id = $1`, [seededId])
+  ).rows[0].ctid;
+  check("append does NOT rewrite untouched rows (O(1), targeted insert)", ctidBefore === ctidAfter, `${ctidBefore} → ${ctidAfter}`);
 
   // Edit the user turn.
   await c.editMessage(userA, chat.id, 1, "edited turn");

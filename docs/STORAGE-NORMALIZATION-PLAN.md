@@ -161,10 +161,20 @@ message-mutating functions (append/edit/swipe/truncate/hidden/clear/…) are
 untouched. Metadata-only writes (summary, watermark, rename, author's note) pass
 `syncMessages:false` to skip the message rewrite.
 
-Trade-off accepted: message-changing writes replace-all the chat's rows (same
-O(n)-per-write the JSONB blob already had); a future optimization can make
-`appendMessage` a targeted INSERT. New `test:chat-store` (15 checks) covers
-append/edit/swipes/hidden/truncate/ordering/cascade/ownership; `test:chat-export`
+**Targeted row ops (the efficient version — landed).** Initially every mutation
+went through a whole-session `persistChat` (replace-all), kept only to make the
+N4 change small. That's now fixed: each mutation writes only the row(s) it
+touches, atomically with a metadata bump (`commitMessageChange` + `withTransaction`):
+- `appendMessage` → one `INSERT` (no rewrite of prior turns) — so extending an
+  N-message chat is O(1)/turn, not O(N). The whole conversation is O(N), not O(N²).
+- `editMessage`/`setMessageHidden`/`addSwipe`/`selectSwipe`/`setSwipes` → one
+  `UPDATE … WHERE id`.
+- `truncateMessages` → `DELETE … WHERE seq >= n`; `clearChat` → `DELETE … WHERE chat_id`.
+- Whole-session `persistChat`/`replaceMessages` is kept only for new-chat seeding.
+
+`test:chat-store` (16 checks) covers append/edit/swipes/hidden/truncate/ordering/
+cascade/ownership AND proves append doesn't rewrite untouched rows (asserts the
+seeded message's Postgres `ctid` is unchanged after an append). `test:chat-export`
 seeds message rows; e2e smoke exercises the full chat path via real routes.
 
 ### (original notes)
