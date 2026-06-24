@@ -1,4 +1,8 @@
-import { pgPool } from "./auth/db";
+import { and, eq } from "drizzle-orm";
+// Relative + explicit /index (not "@/db"): this module is also loaded by the
+// strip-only script loader (scripts/ts-register.mjs), which honours neither the
+// "@/" alias nor a bare directory import.
+import { db, publishedCharacter } from "../db/index";
 
 /**
  * Persistent mapping from an admin's source card to its published copy in the
@@ -16,14 +20,8 @@ function libraryUserId(): string | null {
   return process.env.PUBLIC_LIBRARY_USER_ID || null;
 }
 
-const TABLE = "published_character";
-
-// published_character is now owned by drizzle migrations
-// (migrations/0000_baseline.sql). No-op kept so call sites are unchanged; the
-// table is guaranteed to exist by the boot-time migrator.
-function ensureTable(): Promise<void> {
-  return Promise.resolve();
-}
+// published_character is owned by drizzle migrations (migrations/0000_baseline.sql);
+// the table is guaranteed to exist by the boot-time migrator.
 
 function isSafeId(id: string): boolean {
   return Boolean(id) && !id.includes("/") && !id.includes("\\") && !id.includes("..");
@@ -39,14 +37,15 @@ function assertIds(sourceUserId: string, sourceCharacterId: string): void {
  */
 export async function readPublishMap(): Promise<Record<string, string>> {
   if (!libraryUserId()) return {};
-  await ensureTable();
-  const { rows } = await pgPool.query<{
-    source_user_id: string;
-    source_character_id: string;
-    public_id: string;
-  }>(`SELECT source_user_id, source_character_id, public_id FROM ${TABLE}`);
+  const rows = await db
+    .select({
+      sourceUserId: publishedCharacter.sourceUserId,
+      sourceCharacterId: publishedCharacter.sourceCharacterId,
+      publicId: publishedCharacter.publicId,
+    })
+    .from(publishedCharacter);
   const out: Record<string, string> = {};
-  for (const r of rows) out[`${r.source_user_id}:${r.source_character_id}`] = r.public_id;
+  for (const r of rows) out[`${r.sourceUserId}:${r.sourceCharacterId}`] = r.publicId;
   return out;
 }
 
@@ -57,12 +56,17 @@ export async function getPublishedId(
 ): Promise<string | null> {
   assertIds(sourceUserId, sourceCharacterId);
   if (!libraryUserId()) return null;
-  await ensureTable();
-  const { rows } = await pgPool.query<{ public_id: string }>(
-    `SELECT public_id FROM ${TABLE} WHERE source_user_id = $1 AND source_character_id = $2`,
-    [sourceUserId, sourceCharacterId]
-  );
-  return rows[0]?.public_id ?? null;
+  const rows = await db
+    .select({ publicId: publishedCharacter.publicId })
+    .from(publishedCharacter)
+    .where(
+      and(
+        eq(publishedCharacter.sourceUserId, sourceUserId),
+        eq(publishedCharacter.sourceCharacterId, sourceCharacterId)
+      )
+    )
+    .limit(1);
+  return rows[0]?.publicId ?? null;
 }
 
 export async function setPublished(
@@ -73,14 +77,18 @@ export async function setPublished(
   assertIds(sourceUserId, sourceCharacterId);
   if (!isSafeId(publicCharacterId)) throw new Error("Invalid character id");
   if (!libraryUserId()) throw new Error("Public library account is not configured");
-  await ensureTable();
-  await pgPool.query(
-    `INSERT INTO ${TABLE} (source_user_id, source_character_id, public_id, published_at)
-     VALUES ($1, $2, $3, $4)
-     ON CONFLICT (source_user_id, source_character_id)
-       DO UPDATE SET public_id = EXCLUDED.public_id, published_at = EXCLUDED.published_at`,
-    [sourceUserId, sourceCharacterId, publicCharacterId, Date.now()]
-  );
+  await db
+    .insert(publishedCharacter)
+    .values({
+      sourceUserId,
+      sourceCharacterId,
+      publicId: publicCharacterId,
+      publishedAt: Date.now(),
+    })
+    .onConflictDoUpdate({
+      target: [publishedCharacter.sourceUserId, publishedCharacter.sourceCharacterId],
+      set: { publicId: publicCharacterId, publishedAt: Date.now() },
+    });
 }
 
 export async function removePublished(
@@ -89,9 +97,12 @@ export async function removePublished(
 ): Promise<void> {
   assertIds(sourceUserId, sourceCharacterId);
   if (!libraryUserId()) throw new Error("Public library account is not configured");
-  await ensureTable();
-  await pgPool.query(
-    `DELETE FROM ${TABLE} WHERE source_user_id = $1 AND source_character_id = $2`,
-    [sourceUserId, sourceCharacterId]
-  );
+  await db
+    .delete(publishedCharacter)
+    .where(
+      and(
+        eq(publishedCharacter.sourceUserId, sourceUserId),
+        eq(publishedCharacter.sourceCharacterId, sourceCharacterId)
+      )
+    );
 }
