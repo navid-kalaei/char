@@ -38,6 +38,16 @@ async function main() {
   console.log("\nValidation — doc-store schema");
   const S = z.object({ n: z.number() });
   const TABLE = "validation_test_doc";
+  // ensureDocTable no longer self-creates (tables are owned by migrations now).
+  // This is a throwaway scratch table for the test, so create it here with the
+  // exact doc-table shape + named CHECK the doc-store assumes (dropped below).
+  await pgPool.query(
+    `CREATE TABLE IF NOT EXISTS ${TABLE} (
+       id         TEXT   PRIMARY KEY,
+       data       JSONB  NOT NULL CONSTRAINT ${TABLE}_data_obj CHECK (jsonb_typeof(data) = 'object'),
+       updated_at BIGINT NOT NULL
+     )`
+  );
   await writeDoc(TABLE, "ok", { n: 1 }, S);
   check("valid write + read round-trips", (await readDoc(TABLE, "ok", S))?.n === 1);
 
