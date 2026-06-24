@@ -85,27 +85,44 @@ instance-count-independent.
 
 ---
 
-## Phase 2 — Transactional integrity + referential integrity
+## Phase 2 — Transactional / referential integrity — ✅ RESOLVED (2026-06-23)
 
-**2a. Wrap multi-table mutations in `withTransaction`.**
-- `characters.ts deleteCharacterCard`: pointer removal + chat cleanup in one tx.
-- account deletion hook (`auth.ts` → `retireDeletedUser` + any per-user purge).
-- publish/unpublish if it touches more than one row.
+> **Decision reversed by a discovered conflict.** The locked "FK + cascade"
+> choice collided with the *actual* account-deletion design: `auth.ts`'s
+> `deleteUser` hook RETIRES (not purges) — a deleted user's content is
+> deliberately retained and admin-inspectable, with an audit tombstone. An FK
+> with `ON DELETE CASCADE` would auto-purge all of it the moment the `user` row
+> is deleted, and an FK *without* cascade would block Better Auth's own deletion.
+> On re-decision, the operator chose **keep retain-for-audit → no content FKs**.
+> So the rows are orphans *by design*; FKs, cascade, and the orphan sweep are
+> dropped. (Better Auth's own `account`/`session` keep their cascade FKs.)
 
-**2b. Add FKs with `ON DELETE CASCADE` from the Better Auth `user(id)` parent.**
-Add `user_id … REFERENCES "user"(id) ON DELETE CASCADE` to `user_secret`,
-`character_pointer`, `chat`, and the per-user doc tables. Then account deletion is
-a single `DELETE FROM "user"` cascade instead of manual cleanup, and orphan rows
-become impossible. Also FK `character_pointer.card_id → character_card(card_id)`.
+**2b (FKs): dropped** per the above.
 
-> **Decision (locked): adopt FKs + cascade.** FK creation fails if orphan rows
-> already exist, so a one-time orphan sweep runs first (cheap; data loss already
-> accepted), then the constraints go on.
+**2a (transactions): reviewed, mostly no-op — and that's correct.** The
+multi-table flows are deliberately "one authoritative write + best-effort /
+self-healing follow-ups", which is a valid pattern. Forcing a cross-module
+transaction would be *wrong* in several cases:
+- `deleteCharacterCard`: `removePointer` is authoritative; the archive/trust/chat
+  cleanups are explicitly best-effort (`.catch(() => {})`, "a failure here
+  shouldn't fail the delete"). A transaction would let a cleanup hiccup roll back
+  the actual delete. Left as-is.
+- `unpublishCharacter`: single write. `publishCharacter` has a retry-self-healing
+  window (admin-only, republish re-syncs). Not worth cross-module tx plumbing.
 
-**Verify:** extend `test:chat-export` / a new `test:cascade` — create a user with
-secrets + pointers + chats, `DELETE FROM "user"`, assert all child rows gone.
+**Real fix shipped — a security finding, not just integrity:** the import path
+marked imported cards untrusted *best-effort* (`markImported(...).catch(() =>
+{})`). A swallowed failure leaves an imported card absent from the trust registry
+→ treated as **trusted** → its `system_prompt`/PHI can hijack the operator prompt
+(the exact thing `character-trust.ts` prevents). Now **fail-closed**: if the trust
+mark can't be written, the pointer is rolled back and the import errors. Covers
+both file and URL imports (URL delegates to `importCardFile`).
 
-**Effort:** ~half day (plus the orphan sweep).
+**Known follow-up (out of scope, flagged):** public clones (`addPointer(…,
+"public")` in `public-library.ts`) are never `markImported`, so a cloned-from-
+Discover card is treated as trusted. Lower risk (Discover cards are admin-vetted),
+but deriving trust from the pointer `source` column would close this whole class
+and let us delete the separate trust registry. Separate decision.
 
 ---
 
@@ -184,6 +201,8 @@ only item that's an actual correctness bug; everything after is hardening and
 should be sequenced by when you expect to scale past one instance.
 
 ### Decisions (locked 2026-06-23)
-- **P2:** adopt FKs + `ON DELETE CASCADE` (orphan sweep first).
+- **P2:** ~~adopt FKs + cascade~~ → **reversed**: keep retain-for-audit, no
+  content FKs (the cascade would purge admin-inspectable data on account
+  deletion). P2 became the import trust-marking security fix.
 - **P3:** read-failure policy = fail safe to default (log + null); writes throw.
 - **P4:** migration tooling = homegrown runner (no new dep).

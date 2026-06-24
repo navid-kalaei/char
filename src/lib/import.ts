@@ -8,7 +8,7 @@ import {
 import { moderateCardText } from "./card-moderation";
 import { markImported } from "./character-trust";
 import { readEffectiveSettings } from "./settings";
-import { putAvatar, putCard, addPointer } from "./character-store";
+import { putAvatar, putCard, addPointer, removePointer } from "./character-store";
 import { checkPublicUrl } from "./ssrf";
 
 // PNG and JSON cards go through the sanitizer (re-encoded image + rebuilt
@@ -159,8 +159,18 @@ export async function importCardFile(
   const cardId = await putCard(sanitized.card, avatarHash, now);
   await addPointer(userId, cardId, "imported", now);
   // Imported cards are untrusted for prompt overrides — record so the composer
-  // demotes their system_prompt/PHI (see character-trust.ts). Best-effort.
-  await markImported(userId, cardId).catch(() => {});
+  // demotes their system_prompt/PHI (see character-trust.ts). This is a SECURITY
+  // invariant, so fail CLOSED: if the trust mark can't be written, undo the
+  // pointer rather than leave an imported card the composer would treat as
+  // trusted (and let its system_prompt hijack the operator prompt). The shared
+  // card/avatar blob stay — they're harmless without a pointer (GC reclaims).
+  try {
+    await markImported(userId, cardId);
+  } catch (err) {
+    await removePointer(userId, cardId).catch(() => {});
+    logUpstreamError("import/trust", null, err);
+    return { ok: false, status: 500, error: "Import failed — please try again." };
+  }
   return { ok: true, fileName: `${cardId}.png`, characterId: cardId };
 }
 
