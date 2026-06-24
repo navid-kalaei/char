@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { NextResponse } from "next/server";
-import { requireUserIdApi } from "@/lib/auth/current-user";
+import { withUser } from "@/lib/auth/current-user";
 import { publicErrorMessage } from "@/lib/upstream-error";
 import { readJsonBody } from "@/lib/validation";
 import {
@@ -23,16 +23,11 @@ import { purgeChat } from "@/lib/vector-memory";
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-export async function GET(
-  _req: Request,
-  { params }: { params: { chatId: string } }
-) {
-  let userId: string;
-  try {
-    userId = await requireUserIdApi();
-  } catch {
-    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-  }
+export const GET = withUser(async (
+  _req,
+  { params }: { params: { chatId: string } },
+  userId
+) => {
   const chatId = decodeURIComponent(params.chatId);
   // Soft-deleted chats are permanently hidden — never serve one even by id.
   if (await isChatDeleted(userId, chatId)) {
@@ -41,7 +36,7 @@ export async function GET(
   const chat = await readChatById(userId, chatId);
   if (!chat) return NextResponse.json({ error: "Not found" }, { status: 404 });
   return NextResponse.json({ chat });
-}
+});
 
 const PatchBodySchema = z.object({
   title: z.string().optional(),
@@ -65,16 +60,11 @@ const PatchBodySchema = z.object({
   setHidden: z.object({ index: z.number(), hidden: z.boolean() }).optional(),
 });
 
-export async function PATCH(
-  req: Request,
-  { params }: { params: { chatId: string } }
-) {
-  let userId: string;
-  try {
-    userId = await requireUserIdApi();
-  } catch {
-    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-  }
+export const PATCH = withUser(async (
+  req,
+  { params }: { params: { chatId: string } },
+  userId
+) => {
   const parsed = await readJsonBody(req, PatchBodySchema);
   if (!parsed.ok) return NextResponse.json({ error: parsed.error }, { status: parsed.status });
   const body = parsed.data;
@@ -161,20 +151,15 @@ export async function PATCH(
       { status: 400 }
     );
   }
-}
+});
 
-export async function DELETE(
-  _req: Request,
-  { params }: { params: { chatId: string } }
-) {
-  let userId: string;
-  try {
-    userId = await requireUserIdApi();
-  } catch {
-    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-  }
+export const DELETE = withUser(async (
+  _req,
+  { params }: { params: { chatId: string } },
+  userId
+) => {
   const chatId = decodeURIComponent(params.chatId);
   await deleteChat(userId, chatId);
   await purgeChat(userId, chatId);
   return NextResponse.json({ ok: true });
-}
+});

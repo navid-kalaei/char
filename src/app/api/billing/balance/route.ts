@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { requireUserIdApi } from "@/lib/auth/current-user";
+import { withUser } from "@/lib/auth/current-user";
 import { getBalance } from "@/lib/billing/wallet";
 import { MICRO_PER_USD } from "@/lib/usage-pricing";
 import { isCharCatalogEnabled } from "@/lib/billing/char-catalog";
@@ -13,14 +13,7 @@ export const dynamic = "force-dynamic";
  * never a value from the request. Returns both µUSD (authoritative) and USD
  * (for display). `available` already subtracts in-flight reserves.
  */
-export async function GET() {
-  let userId: string;
-  try {
-    userId = await requireUserIdApi();
-  } catch {
-    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-  }
-
+export const GET = withUser(async (_req, _ctx, userId) => {
   const b = await getBalance(userId);
   return NextResponse.json({
     currency: b.currency,
@@ -32,4 +25,4 @@ export async function GET() {
     managedEnabled: await isCharCatalogEnabled(),
     topupEnabled: isStripeConfigured(),
   });
-}
+});

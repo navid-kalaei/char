@@ -1,24 +1,30 @@
 import { NextResponse } from "next/server";
 import { randomUUID } from "crypto";
-import { requireAdminApi } from "@/lib/auth/current-user";
+import { z } from "zod";
+import { withAdmin } from "@/lib/auth/current-user";
+import { readJsonBody } from "@/lib/validation";
 import { getBalance, getLedger, getLedgerStats, adjust } from "@/lib/billing/wallet";
 import { MICRO_PER_USD } from "@/lib/usage-pricing";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
+const PostSchema = z.object({
+  userId: z.string().optional(),
+  amountUsd: z.number().optional(),
+  note: z.string().optional(),
+});
+
 /**
  * Admin billing: inspect any user's balance + ledger and comp/correct credit.
- * Admin-gated (requireAdminApi). The TARGET user id comes from the request here
+ * Admin-gated (withAdmin). The TARGET user id comes from the request here
  * (an admin acting ON another account) — that's the one deliberate exception to
  * "userId only from session", and it's allowed solely because the caller is a
  * verified admin. The admin's own identity is never the target.
  */
 
 // GET ?userId=… — that user's balance + recent ledger.
-export async function GET(req: Request) {
-  const denied = await requireAdminApi();
-  if (denied) return denied;
+export const GET = withAdmin(async (req, _ctx, _userId) => {
   const userId = new URL(req.url).searchParams.get("userId");
   if (!userId) {
     return NextResponse.json({ error: "userId required" }, { status: 400 });
@@ -51,18 +57,13 @@ export async function GET(req: Request) {
       meta: e.meta,
     })),
   });
-}
+});
 
 // POST { userId, amountUsd, note } — signed adjustment (grant or correction).
-export async function POST(req: Request) {
-  const denied = await requireAdminApi();
-  if (denied) return denied;
-  let body: { userId?: string; amountUsd?: number; note?: string };
-  try {
-    body = (await req.json()) as typeof body;
-  } catch {
-    return NextResponse.json({ error: "Invalid JSON body" }, { status: 400 });
-  }
+export const POST = withAdmin(async (req, _ctx, _userId) => {
+  const parsed = await readJsonBody(req, PostSchema);
+  if (!parsed.ok) return NextResponse.json({ error: parsed.error }, { status: parsed.status });
+  const body = parsed.data;
   const { userId } = body;
   const amountUsd = Number(body.amountUsd);
   if (!userId || !Number.isFinite(amountUsd) || amountUsd === 0) {
@@ -84,4 +85,4 @@ export async function POST(req: Request) {
     ok: res.applied,
     balanceUsd: res.balanceMicro / MICRO_PER_USD,
   });
-}
+});

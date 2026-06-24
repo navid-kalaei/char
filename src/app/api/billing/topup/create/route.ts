@@ -1,5 +1,7 @@
 import { NextResponse } from "next/server";
+import { z } from "zod";
 import { getSession } from "@/lib/auth/current-user";
+import { readJsonBody } from "@/lib/validation";
 import {
   createTopupCheckout,
   isStripeConfigured,
@@ -11,6 +13,8 @@ import { logPaymentError, publicPaymentMessage } from "@/lib/payment-error";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
+
+const BodySchema = z.object({ amountUsd: z.unknown().optional() });
 
 // Light in-process throttle to absorb duplicate top-up clicks. IP-scoped
 // rate limiting belongs at the proxy; this just stops a double-submit from
@@ -49,16 +53,14 @@ export async function POST(req: Request) {
   }
   lastCreate.set(userId, now);
 
-  let amountUsd: number;
-  try {
-    const body = (await req.json()) as { amountUsd?: number };
-    amountUsd = Number(body.amountUsd);
-  } catch {
+  const parsed = await readJsonBody(req, BodySchema);
+  if (!parsed.ok) {
     return NextResponse.json(
       { error: publicPaymentMessage("invalid_amount"), code: "invalid_amount" },
       { status: 400 }
     );
   }
+  const amountUsd = Number(parsed.data.amountUsd);
   if (!Number.isFinite(amountUsd) || amountUsd <= 0) {
     return NextResponse.json(
       { error: publicPaymentMessage("invalid_amount"), code: "invalid_amount" },

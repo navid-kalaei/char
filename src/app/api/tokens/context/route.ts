@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { NextResponse } from "next/server";
-import { requireUserIdApi } from "@/lib/auth/current-user";
+import { withUser } from "@/lib/auth/current-user";
 import { readJsonBody } from "@/lib/validation";
 import { getCharacter } from "@/lib/characters";
 import { isImported } from "@/lib/character-trust";
@@ -33,14 +33,7 @@ const ContextTokensRequestSchema = z.object({
  * Returns ONLY numbers and tokenizer metadata — never prompt text, so it is
  * safe without the CHAR_PROMPT_INSPECTOR gate that protects dry-run.
  */
-export async function POST(req: Request) {
-  let userId: string;
-  try {
-    userId = await requireUserIdApi();
-  } catch {
-    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-  }
-
+export const POST = withUser(async (req, _ctx, userId) => {
   const parsed = await readJsonBody(req, ContextTokensRequestSchema);
   if (!parsed.ok) return NextResponse.json({ error: parsed.error }, { status: parsed.status });
   const body = parsed.data;
@@ -129,4 +122,4 @@ export async function POST(req: Request) {
       composed.budget.droppedForBudget > 0 ||
       (Boolean(chat?.summary.trim()) && (chat?.summarisedThrough ?? 0) > 0),
   });
-}
+});

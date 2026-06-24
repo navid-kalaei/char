@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { NextResponse } from "next/server";
-import { requireUserIdApi } from "@/lib/auth/current-user";
+import { withUser } from "@/lib/auth/current-user";
 import { readJsonBody } from "@/lib/validation";
 import { hasSecret } from "@/lib/secrets";
 import { getProvider } from "@/lib/providers";
@@ -48,14 +48,7 @@ const ROUTING_FIELDS = [
   "workersAiAccountId",
 ] as const;
 
-export async function POST(req: Request) {
-  let userId: string;
-  try {
-    userId = await requireUserIdApi();
-  } catch {
-    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-  }
-
+export const POST = withUser(async (req, _ctx, userId) => {
   const parsed = await readJsonBody(req, ActiveBodySchema);
   if (!parsed.ok) return NextResponse.json({ error: parsed.error }, { status: parsed.status });
   const body = parsed.data;
@@ -110,7 +103,7 @@ export async function POST(req: Request) {
     model: next.connection.model,
     activeProfileId: next.activeProfileId,
   });
-}
+});
 
 /**
  * Build the connection for a cross-source { source, model } pick:

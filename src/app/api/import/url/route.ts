@@ -1,10 +1,14 @@
 import { NextResponse } from "next/server";
+import { z } from "zod";
 import { importCardFromUrl } from "@/lib/import";
 import { getSession } from "@/lib/auth/current-user";
+import { readJsonBody } from "@/lib/validation";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
+
+const BodySchema = z.object({ url: z.string().optional() });
 
 export async function POST(req: Request) {
   // Open to every signed-in user — the downloaded card goes through the same
@@ -16,12 +20,9 @@ export async function POST(req: Request) {
   }
   const userId = session.user.id;
   const isAdmin = (session.user as { role?: string }).role === "admin";
-  let body: { url?: string };
-  try {
-    body = (await req.json()) as { url?: string };
-  } catch {
-    return NextResponse.json({ error: "Invalid JSON body" }, { status: 400 });
-  }
+  const parsed = await readJsonBody(req, BodySchema);
+  if (!parsed.ok) return NextResponse.json({ error: parsed.error }, { status: parsed.status });
+  const body = parsed.data;
   const url = (body.url ?? "").trim();
   if (!url) {
     return NextResponse.json({ error: "url is required" }, { status: 400 });

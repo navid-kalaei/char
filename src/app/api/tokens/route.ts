@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { NextResponse } from "next/server";
-import { requireUserIdApi } from "@/lib/auth/current-user";
+import { withUser } from "@/lib/auth/current-user";
 import { readJsonBody } from "@/lib/validation";
 import { readEffectiveSettings } from "@/lib/settings";
 import {
@@ -31,14 +31,7 @@ const TokensRequestSchema = z.object({
  * explicit override). Returns only numbers + tokenizer metadata — used by the
  * character/lorebook editors' per-field counters and the chat UI.
  */
-export async function POST(req: Request) {
-  let userId: string;
-  try {
-    userId = await requireUserIdApi();
-  } catch {
-    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-  }
-
+export const POST = withUser(async (req, _ctx, userId) => {
   const parsed = await readJsonBody(req, TokensRequestSchema);
   if (!parsed.ok) return NextResponse.json({ error: parsed.error }, { status: parsed.status });
   const body = parsed.data;
@@ -78,4 +71,4 @@ export async function POST(req: Request) {
     contextLimit: getModelContextLimit(model),
     counts: texts.map((t) => estimateTokens(t, model)),
   });
-}
+});

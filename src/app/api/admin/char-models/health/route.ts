@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { requireAdminApi } from "@/lib/auth/current-user";
+import { withAdmin } from "@/lib/auth/current-user";
 import { readHealthReport, runAndStoreHealth } from "@/lib/billing/char-health";
 
 export const runtime = "nodejs";
@@ -11,14 +11,10 @@ export const dynamic = "force-dynamic";
  * page can show status on load. POST runs a fresh LIVE check (one 1-token
  * generate per backend, billed as ~nothing) and persists it.
  */
-export async function GET() {
-  const denied = await requireAdminApi();
-  if (denied) return denied;
+export const GET = withAdmin(async (_req, _ctx, _userId) => {
   return NextResponse.json({ report: await readHealthReport() });
-}
+});
 
-export async function POST() {
-  const denied = await requireAdminApi();
-  if (denied) return denied;
+export const POST = withAdmin(async (_req, _ctx, _userId) => {
   return NextResponse.json({ report: await runAndStoreHealth() });
-}
+});

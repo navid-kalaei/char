@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { getUserId, requireAdminApi } from "@/lib/auth/current-user";
+import { withAdmin } from "@/lib/auth/current-user";
 import { publishCharacter, unpublishCharacter } from "@/lib/public-library";
 import { publicErrorMessage } from "@/lib/upstream-error";
 
@@ -15,12 +15,7 @@ export const dynamic = "force-dynamic";
  */
 
 // POST — publish (or republish/update) card [id] from the admin's library.
-export async function POST(_req: Request, { params }: { params: { id: string } }) {
-  const denied = await requireAdminApi();
-  if (denied) return denied;
-  const userId = await getUserId();
-  if (!userId) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-
+export const POST = withAdmin(async (_req, { params }: { params: { id: string } }, userId) => {
   try {
     const result = await publishCharacter(userId, params.id);
     if (!result.ok) {
@@ -31,15 +26,10 @@ export async function POST(_req: Request, { params }: { params: { id: string } }
     const message = publicErrorMessage(err, "Publish failed. Try again.");
     return NextResponse.json({ error: message }, { status: 502 });
   }
-}
+});
 
 // DELETE — unpublish: archive the public copy (reversible; mapping kept).
-export async function DELETE(_req: Request, { params }: { params: { id: string } }) {
-  const denied = await requireAdminApi();
-  if (denied) return denied;
-  const userId = await getUserId();
-  if (!userId) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-
+export const DELETE = withAdmin(async (_req, { params }: { params: { id: string } }, userId) => {
   try {
     const result = await unpublishCharacter(userId, params.id);
     if (!result.ok) {
@@ -50,4 +40,4 @@ export async function DELETE(_req: Request, { params }: { params: { id: string }
     const message = publicErrorMessage(err, "Unpublish failed. Try again.");
     return NextResponse.json({ error: message }, { status: 502 });
   }
-}
+});

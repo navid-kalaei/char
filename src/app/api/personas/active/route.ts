@@ -1,28 +1,21 @@
 import { NextResponse } from "next/server";
-import { requireUserIdApi } from "@/lib/auth/current-user";
+import { z } from "zod";
+import { withUser } from "@/lib/auth/current-user";
+import { readJsonBody } from "@/lib/validation";
 import { PersonaError, setActivePersona, setDefaultPersona } from "@/lib/personas";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-interface Body {
-  activeId?: string | null;
-  defaultId?: string | null;
-}
+const BodySchema = z.object({
+  activeId: z.string().nullable().optional(),
+  defaultId: z.string().nullable().optional(),
+});
 
-export async function POST(req: Request) {
-  let userId: string;
-  try {
-    userId = await requireUserIdApi();
-  } catch {
-    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-  }
-  let body: Body;
-  try {
-    body = (await req.json()) as Body;
-  } catch {
-    return NextResponse.json({ error: "Invalid JSON body" }, { status: 400 });
-  }
+export const POST = withUser(async (req, _ctx, userId) => {
+  const parsed = await readJsonBody(req, BodySchema);
+  if (!parsed.ok) return NextResponse.json({ error: parsed.error }, { status: parsed.status });
+  const body = parsed.data;
   try {
     if ("activeId" in body) await setActivePersona(userId, body.activeId ?? null);
     if ("defaultId" in body) await setDefaultPersona(userId, body.defaultId ?? null);
@@ -33,4 +26,4 @@ export async function POST(req: Request) {
     }
     throw err;
   }
-}
+});

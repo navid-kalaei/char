@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { requireUserIdApi } from "@/lib/auth/current-user";
+import { withUser } from "@/lib/auth/current-user";
 import { getPublicCatalog } from "@/lib/billing/char-catalog";
 
 export const runtime = "nodejs";
@@ -11,12 +11,7 @@ export const dynamic = "force-dynamic";
  * (getPublicCatalog is the projection that strips them) — keys stay server-side.
  * The connection form renders these when the user picks the "char" provider.
  */
-export async function GET() {
-  try {
-    await requireUserIdApi();
-  } catch {
-    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-  }
+export const GET = withUser(async (_req, _ctx, _userId) => {
   try {
     return NextResponse.json({ models: await getPublicCatalog() });
   } catch (err) {
@@ -24,4 +19,4 @@ export async function GET() {
     console.warn("[char-models] catalog load failed:", err);
     return NextResponse.json({ models: [], error: "catalog_unavailable" }, { status: 200 });
   }
-}
+});

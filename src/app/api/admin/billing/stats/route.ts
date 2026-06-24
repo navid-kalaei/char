@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { requireAdminApi } from "@/lib/auth/current-user";
+import { withAdmin } from "@/lib/auth/current-user";
 import { getPlatformStats, getUserBreakdown, type Breakdown } from "@/lib/billing/wallet";
 import { MICRO_PER_USD } from "@/lib/usage-pricing";
 
@@ -11,10 +11,7 @@ const ALLOWED_DAYS = new Set([7, 30, 90, 0]);
 /** Platform-wide billing observability for admins: money in, spend, COGS,
  * margin, outstanding liability, a daily series, and top models/characters by
  * revenue. `?days=7|30|90|0` windows the flow stats (0 = all time). Admin-gated. */
-export async function GET(req: Request) {
-  const denied = await requireAdminApi();
-  if (denied) return denied;
-
+export const GET = withAdmin(async (req, _ctx, _userId) => {
   const raw = Number(new URL(req.url).searchParams.get("days") ?? 30);
   const days = ALLOWED_DAYS.has(raw) ? raw : 30;
 
@@ -57,4 +54,4 @@ export async function GET(req: Request) {
       balanceUsd: usd(u.balanceMicro),
     })),
   });
-}
+});

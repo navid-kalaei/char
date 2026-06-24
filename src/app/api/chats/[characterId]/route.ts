@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { NextResponse } from "next/server";
-import { requireUserIdApi } from "@/lib/auth/current-user";
+import { withUser } from "@/lib/auth/current-user";
 import { publicErrorMessage } from "@/lib/upstream-error";
 import { readJsonBody } from "@/lib/validation";
 import {
@@ -16,37 +16,27 @@ import { recordEvent } from "@/lib/analytics-events";
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-export async function GET(
-  _req: Request,
-  { params }: { params: { characterId: string } }
-) {
-  let userId: string;
-  try {
-    userId = await requireUserIdApi();
-  } catch {
-    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-  }
+export const GET = withUser(async (
+  _req,
+  { params }: { params: { characterId: string } },
+  userId
+) => {
   const characterId = decodeURIComponent(params.characterId);
   const chats = await listChatsForCharacter(userId, characterId);
   const activeId = await getActiveChatId(userId, characterId);
   return NextResponse.json({ chats, activeId });
-}
+});
 
 const PostBodySchema = z.object({
   action: z.enum(["new", "activate"]).optional(),
   chatId: z.string().optional(),
 });
 
-export async function POST(
-  req: Request,
-  { params }: { params: { characterId: string } }
-) {
-  let userId: string;
-  try {
-    userId = await requireUserIdApi();
-  } catch {
-    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-  }
+export const POST = withUser(async (
+  req,
+  { params }: { params: { characterId: string } },
+  userId
+) => {
   const characterId = decodeURIComponent(params.characterId);
   // Body is optional here (a bare POST get-or-creates the active chat), so an
   // empty/absent body is fine; only a present-but-malformed body is rejected.
@@ -87,4 +77,4 @@ export async function POST(
       { status: 400 }
     );
   }
-}
+});

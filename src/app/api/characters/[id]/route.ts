@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { NextResponse } from "next/server";
-import { requireUserIdApi } from "@/lib/auth/current-user";
+import { withUser } from "@/lib/auth/current-user";
 import { publicErrorMessage } from "@/lib/upstream-error";
 import { readJsonBody } from "@/lib/validation";
 import { deleteCharacterCard } from "@/lib/characters";
@@ -17,13 +17,7 @@ interface Ctx {
  * Archive or restore a character (reversible, char-side only).
  * Body: { archived: boolean }.
  */
-export async function PATCH(req: Request, { params }: Ctx) {
-  let userId: string;
-  try {
-    userId = await requireUserIdApi();
-  } catch {
-    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-  }
+export const PATCH = withUser(async (req, { params }: Ctx, userId) => {
   const id = decodeURIComponent(params.id);
   const parsed = await readJsonBody(req, z.object({ archived: z.boolean() }));
   if (!parsed.ok) return NextResponse.json({ error: parsed.error }, { status: parsed.status });
@@ -39,19 +33,13 @@ export async function PATCH(req: Request, { params }: Ctx) {
     const message = publicErrorMessage(err, "Failed to update the character. Try again.");
     return NextResponse.json({ error: message }, { status: 400 });
   }
-}
+});
 
 /**
  * Permanently delete a character (irreversible). Also clears its char-side
  * chats unless ?deleteChats=false is passed.
  */
-export async function DELETE(req: Request, { params }: Ctx) {
-  let userId: string;
-  try {
-    userId = await requireUserIdApi();
-  } catch {
-    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-  }
+export const DELETE = withUser(async (req, { params }: Ctx, userId) => {
   const id = decodeURIComponent(params.id);
   const deleteChats = new URL(req.url).searchParams.get("deleteChats") !== "false";
   try {
@@ -61,4 +49,4 @@ export async function DELETE(req: Request, { params }: Ctx) {
     const message = publicErrorMessage(err, "Failed to delete the character. Try again.");
     return NextResponse.json({ error: message }, { status: 502 });
   }
-}
+});

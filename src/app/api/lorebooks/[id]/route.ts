@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { requireUserIdApi } from "@/lib/auth/current-user";
+import { withUser } from "@/lib/auth/current-user";
 import { deleteLorebook, getLorebook, LorebookError, updateLorebook } from "@/lib/lorebooks";
 import { LorebookInputSchema } from "@/lib/lorebook-types";
 import { readJsonBody } from "@/lib/validation";
@@ -7,25 +7,13 @@ import { readJsonBody } from "@/lib/validation";
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-export async function GET(_req: Request, { params }: { params: { id: string } }) {
-  let userId: string;
-  try {
-    userId = await requireUserIdApi();
-  } catch {
-    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-  }
+export const GET = withUser(async (_req, { params }: { params: { id: string } }, userId) => {
   const lorebook = await getLorebook(userId, params.id);
   if (!lorebook) return NextResponse.json({ error: "Not found" }, { status: 404 });
   return NextResponse.json({ lorebook });
-}
+});
 
-export async function PUT(req: Request, { params }: { params: { id: string } }) {
-  let userId: string;
-  try {
-    userId = await requireUserIdApi();
-  } catch {
-    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-  }
+export const PUT = withUser(async (req, { params }: { params: { id: string } }, userId) => {
   const parsed = await readJsonBody(req, LorebookInputSchema);
   if (!parsed.ok) return NextResponse.json({ error: parsed.error }, { status: parsed.status });
   try {
@@ -37,15 +25,9 @@ export async function PUT(req: Request, { params }: { params: { id: string } }) 
     }
     throw err;
   }
-}
+});
 
-export async function DELETE(_req: Request, { params }: { params: { id: string } }) {
-  let userId: string;
-  try {
-    userId = await requireUserIdApi();
-  } catch {
-    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-  }
+export const DELETE = withUser(async (_req, { params }: { params: { id: string } }, userId) => {
   try {
     await deleteLorebook(userId, params.id);
     return NextResponse.json({ ok: true });
@@ -55,4 +37,4 @@ export async function DELETE(_req: Request, { params }: { params: { id: string }
     }
     throw err;
   }
-}
+});

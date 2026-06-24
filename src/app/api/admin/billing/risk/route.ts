@@ -1,5 +1,7 @@
 import { NextResponse } from "next/server";
-import { requireAdminApi, getSession } from "@/lib/auth/current-user";
+import { z } from "zod";
+import { withAdmin } from "@/lib/auth/current-user";
+import { readJsonBody } from "@/lib/validation";
 import {
   getNegativeWallets,
   getClawbackEvents,
@@ -11,6 +13,12 @@ import { MICRO_PER_USD } from "@/lib/usage-pricing";
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
+const PostSchema = z.object({
+  source: z.string().optional(),
+  refId: z.string().optional(),
+  note: z.string().optional(),
+});
+
 /**
  * Admin risk surface: negative-balance wallets (debt from chargebacks/refunds on
  * already-spent credit) and a refund/chargeback triage queue. Admin-gated. The
@@ -18,10 +26,7 @@ export const dynamic = "force-dynamic";
  * clawback reviewed (the only write — to the separate clawback_review log, never
  * the immutable ledger).
  */
-export async function GET() {
-  const denied = await requireAdminApi();
-  if (denied) return denied;
-
+export const GET = withAdmin(async (_req, _ctx, _userId) => {
   const [counts, negativeWallets, clawbacks] = await Promise.all([
     getRiskCounts(),
     getNegativeWallets(100),
@@ -60,26 +65,17 @@ export async function GET() {
       reviewNote: c.reviewNote,
     })),
   });
-}
+});
 
 // POST { source, refId, note? } — mark a clawback reviewed (reviewer = admin session).
-export async function POST(req: Request) {
-  const denied = await requireAdminApi();
-  if (denied) return denied;
-  const session = await getSession();
-  const reviewedBy = session?.user?.id;
-  if (!reviewedBy) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-
-  let body: { source?: string; refId?: string; note?: string };
-  try {
-    body = (await req.json()) as typeof body;
-  } catch {
-    return NextResponse.json({ error: "Invalid JSON body" }, { status: 400 });
-  }
+export const POST = withAdmin(async (req, _ctx, reviewedBy) => {
+  const parsed = await readJsonBody(req, PostSchema);
+  if (!parsed.ok) return NextResponse.json({ error: parsed.error }, { status: parsed.status });
+  const body = parsed.data;
   const { source, refId } = body;
   if (!source || !refId) {
     return NextResponse.json({ error: "Expected { source, refId, note? }" }, { status: 400 });
   }
   const res = await markClawbackReviewed({ source, refId, reviewedBy, note: body.note ?? null });
   return NextResponse.json(res);
-}
+});

@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { NextResponse } from "next/server";
-import { requireUserIdApi } from "@/lib/auth/current-user";
+import { withUser } from "@/lib/auth/current-user";
 import { readJsonBody } from "@/lib/validation";
 import { ConnectionSchema } from "@/lib/settings-schema";
 import { getProvider } from "@/lib/providers";
@@ -26,13 +26,7 @@ const TestBodySchema = ConnectionSchema.partial().extend({
   label: z.string().optional(),
 });
 
-export async function POST(req: Request) {
-  let userId: string;
-  try {
-    userId = await requireUserIdApi();
-  } catch {
-    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-  }
+export const POST = withUser(async (req, _ctx, userId) => {
   const parsed = await readJsonBody(req, TestBodySchema);
   if (!parsed.ok) return NextResponse.json({ error: parsed.error }, { status: parsed.status });
   const body = parsed.data;
@@ -142,4 +136,4 @@ export async function POST(req: Request) {
       { status: 502 }
     );
   }
-}
+});

@@ -1,5 +1,7 @@
 import { NextResponse } from "next/server";
-import { requireAdminApi } from "@/lib/auth/current-user";
+import { z } from "zod";
+import { withAdmin } from "@/lib/auth/current-user";
+import { readJsonBody } from "@/lib/validation";
 import {
   adminSetDefaultModel,
   adminSetModelEnabled,
@@ -11,22 +13,18 @@ import {
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
+const EditSchema = z.record(z.unknown());
+
 /**
  * Admin-only structural edits to data/char-models.yaml — set the default model,
  * enable/disable, reorder models, reorder a model's failover backends. Each
  * re-validates, atomically rewrites the file, and hot-reloads, then returns the
  * fresh admin view. No restart. A bad edit returns 400 and never reaches disk.
  */
-export async function POST(req: Request) {
-  const denied = await requireAdminApi();
-  if (denied) return denied;
-
-  let body: Record<string, unknown>;
-  try {
-    body = (await req.json()) as Record<string, unknown>;
-  } catch {
-    return NextResponse.json({ error: "Invalid JSON body" }, { status: 400 });
-  }
+export const POST = withAdmin(async (req, _ctx, _userId) => {
+  const parsed = await readJsonBody(req, EditSchema);
+  if (!parsed.ok) return NextResponse.json({ error: parsed.error }, { status: parsed.status });
+  const body = parsed.data;
 
   const dir = body.dir === "up" ? "up" : "down";
   try {
@@ -54,4 +52,4 @@ export async function POST(req: Request) {
       { status: 400 }
     );
   }
-}
+});

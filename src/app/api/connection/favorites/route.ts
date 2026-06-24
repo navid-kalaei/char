@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { NextResponse } from "next/server";
-import { requireUserIdApi } from "@/lib/auth/current-user";
+import { withUser } from "@/lib/auth/current-user";
 import { readJsonBody } from "@/lib/validation";
 import { getProvider } from "@/lib/providers";
 import { readSettings, writeSettings, toggleFavoriteModel } from "@/lib/settings";
@@ -11,14 +11,7 @@ export const dynamic = "force-dynamic";
 // Pin / unpin a (source, model) pair in the chat-header model picker.
 // Body: { source, model, pinned } — pinned:true adds it, false removes it.
 // Favorites are a per-user convenience list (no secrets), kept in settings.json.
-export async function POST(req: Request) {
-  let userId: string;
-  try {
-    userId = await requireUserIdApi();
-  } catch {
-    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-  }
-
+export const POST = withUser(async (req, _ctx, userId) => {
   const parsed = await readJsonBody(
     req,
     z.object({ source: z.string().optional(), model: z.string().optional(), pinned: z.boolean().optional() })
@@ -40,4 +33,4 @@ export async function POST(req: Request) {
   );
   const next = await writeSettings(userId, { favoriteModels });
   return NextResponse.json({ favoriteModels: next.favoriteModels });
-}
+});

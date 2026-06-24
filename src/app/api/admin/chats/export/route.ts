@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { requireAdminApi, getSession } from "@/lib/auth/current-user";
+import { withAdmin, getSession } from "@/lib/auth/current-user";
 import { pgPool } from "@/lib/auth/db";
 import { buildUserChatExport, exportFilename, type ExportedUser } from "@/lib/chat-export";
 import { publicErrorMessage } from "@/lib/upstream-error";
@@ -11,7 +11,7 @@ export const dynamic = "force-dynamic";
  * Admin-only export of a single user's complete chat history as a JSON
  * download. Security is the whole point of this route:
  *
- *   1. requireAdminApi gates it — a non-admin gets 403 and never reaches the
+ *   1. withAdmin gates it — a non-admin gets 403 and never reaches the
  *      read. This is the ONLY route where the chat-read target userId comes off
  *      the request (the `?user=` param) rather than the session, mirroring the
  *      already-blessed /api/admin/usage pattern. Normal users have no export
@@ -22,10 +22,7 @@ export const dynamic = "force-dynamic";
  *      that isn't [A-Za-z0-9_-]+ as defence-in-depth against traversal.
  *   3. Every privileged export is audit-logged with the acting admin's id.
  */
-export async function GET(req: Request) {
-  const denied = await requireAdminApi();
-  if (denied) return denied;
-
+export const GET = withAdmin(async (req, _ctx, _userId) => {
   const url = new URL(req.url);
   const targetId = url.searchParams.get("user")?.trim();
   if (!targetId) {
@@ -84,4 +81,4 @@ export async function GET(req: Request) {
       { status: 500 }
     );
   }
-}
+});

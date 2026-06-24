@@ -1,11 +1,20 @@
 import { NextResponse } from "next/server";
 import { headers } from "next/headers";
+import { z } from "zod";
 import { auth } from "@/lib/auth/auth";
-import { requireAdminApi } from "@/lib/auth/current-user";
+import { withAdmin } from "@/lib/auth/current-user";
+import { readJsonBody } from "@/lib/validation";
 import { publicErrorMessage } from "@/lib/upstream-error";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
+
+const PostSchema = z.object({
+  action: z.string().optional(),
+  userId: z.string().optional(),
+  reason: z.string().optional(),
+  expiresInDays: z.number().optional(),
+});
 
 /**
  * Admin user management. Better Auth is the authority for identity/role/ban;
@@ -16,15 +25,13 @@ export const dynamic = "force-dynamic";
  */
 
 // GET — list all users (for the admin table / client refresh).
-export async function GET() {
-  const denied = await requireAdminApi();
-  if (denied) return denied;
+export const GET = withAdmin(async (_req, _ctx, _userId) => {
   const result = await auth.api.listUsers({
     query: { limit: 500, sortBy: "createdAt", sortDirection: "desc" },
     headers: headers(),
   });
   return NextResponse.json(result);
-}
+});
 
 const MAX_REASON_LEN = 500;
 
@@ -33,16 +40,10 @@ const MAX_REASON_LEN = 500;
 //                            Optional `reason` and `expiresInDays` (omit = permanent).
 //   unban (alias: enable)  — lift the ban and re-enable the ST account.
 //   revoke                 — force-logout only; no ban (kills a lingering/stolen session).
-export async function POST(req: Request) {
-  const denied = await requireAdminApi();
-  if (denied) return denied;
-
-  let body: { action?: string; userId?: string; reason?: string; expiresInDays?: number };
-  try {
-    body = await req.json();
-  } catch {
-    return NextResponse.json({ error: "Invalid JSON body" }, { status: 400 });
-  }
+export const POST = withAdmin(async (req, _ctx, _userId) => {
+  const parsed = await readJsonBody(req, PostSchema);
+  if (!parsed.ok) return NextResponse.json({ error: parsed.error }, { status: parsed.status });
+  const body = parsed.data;
   const { userId, reason, expiresInDays } = body;
   // Accept the legacy disable/enable labels (still sent by risk-review) as aliases.
   const action =
@@ -86,4 +87,4 @@ export async function POST(req: Request) {
     const message = publicErrorMessage(err, "Action failed. Try again.");
     return NextResponse.json({ error: message }, { status: 400 });
   }
-}
+});

@@ -1,9 +1,13 @@
 import { NextResponse } from "next/server";
+import { z } from "zod";
 import { withUser } from "@/lib/auth/current-user";
+import { readJsonBody } from "@/lib/validation";
 import { recordEvent, CLIENT_EVENTS } from "@/lib/analytics-events";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
+
+const EventSchema = z.object({ name: z.unknown(), path: z.unknown(), props: z.unknown() });
 
 /**
  * Client behavioral-event sink. The userId is taken from the verified session
@@ -12,12 +16,9 @@ export const dynamic = "force-dynamic";
  * recordEvent. Always 204 (best-effort; the client never blocks on this).
  */
 export const POST = withUser(async (req, _ctx, userId) => {
-  let body: { name?: unknown; path?: unknown; props?: unknown };
-  try {
-    body = await req.json();
-  } catch {
-    return new NextResponse(null, { status: 204 });
-  }
+  const parsed = await readJsonBody(req, EventSchema);
+  if (!parsed.ok) return new NextResponse(null, { status: 204 });
+  const body = parsed.data;
   const name = typeof body.name === "string" ? body.name : "";
   if (!CLIENT_EVENTS.has(name)) {
     return new NextResponse(null, { status: 204 });

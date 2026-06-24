@@ -1,16 +1,12 @@
 import { NextResponse } from "next/server";
-import { requireUserIdApi } from "@/lib/auth/current-user";
+import { withUser } from "@/lib/auth/current-user";
 import { fetchAvatar } from "@/lib/characters";
 
-export async function GET(
-  _req: Request,
-  { params }: { params: { id: string } }
-) {
-  try {
-    await requireUserIdApi(); // gate to logged-in users; avatars are content-addressed
-  } catch {
-    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-  }
+export const GET = withUser(async (
+  _req,
+  { params }: { params: { id: string } },
+  _userId
+) => {
   const upstream = await fetchAvatar(decodeURIComponent(params.id));
   if (!upstream) return new NextResponse("not found", { status: 404 });
   return new NextResponse(upstream.body, {
@@ -26,4 +22,4 @@ export async function GET(
       "Cache-Control": "public, max-age=3600, stale-while-revalidate=86400",
     },
   });
-}
+});

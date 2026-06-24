@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { NextResponse } from "next/server";
-import { requireUserIdApi, getSession } from "@/lib/auth/current-user";
+import { withUser, getSession } from "@/lib/auth/current-user";
 import { readJsonBody } from "@/lib/validation";
 import { checkChatRateLimit } from "@/lib/billing/chat-rate-limit";
 import { getCharacter, characterIsNsfw } from "@/lib/characters";
@@ -186,13 +186,7 @@ function extractDeltaText(payload: SseDelta): string {
   return choice.delta?.content ?? choice.message?.content ?? choice.text ?? "";
 }
 
-export async function POST(req: Request) {
-  let userId: string;
-  try {
-    userId = await requireUserIdApi();
-  } catch {
-    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-  }
+export const POST = withUser(async (req, _ctx, userId) => {
   const parsed = await readJsonBody(req, ChatRequestSchema);
   if (!parsed.ok) return NextResponse.json({ error: parsed.error }, { status: parsed.status });
   const body = parsed.data;
@@ -1023,4 +1017,4 @@ export async function POST(req: Request) {
       "X-Accel-Buffering": "no",
     },
   });
-}
+});

@@ -1,5 +1,7 @@
 import { NextResponse } from "next/server";
+import { z } from "zod";
 import { getSession } from "@/lib/auth/current-user";
+import { readJsonBody } from "@/lib/validation";
 import {
   ADMIN_SETTING_KEYS,
   readAdminSettings,
@@ -14,6 +16,8 @@ import {
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
+
+const PutSchema = z.record(z.unknown());
 
 /**
  * Per-user settings, with the admin-only keys split out to the instance-wide
@@ -45,12 +49,9 @@ export async function GET() {
 export async function PUT(req: Request) {
   const who = await requireUser();
   if (!who) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-  let body: Partial<AppSettings>;
-  try {
-    body = (await req.json()) as Partial<AppSettings>;
-  } catch {
-    return NextResponse.json({ error: "Invalid JSON body" }, { status: 400 });
-  }
+  const parsed = await readJsonBody(req, PutSchema);
+  if (!parsed.ok) return NextResponse.json({ error: parsed.error }, { status: parsed.status });
+  const body = parsed.data as Partial<AppSettings>;
   // Admin-only keys never enter the per-user file; admins route them to the
   // instance-wide config instead.
   const personal: Partial<AppSettings> = { ...body };

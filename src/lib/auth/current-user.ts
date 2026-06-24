@@ -13,7 +13,8 @@ import { touchUser } from "../presence";
  * Usage:
  *   - Server components / pages:  const userId = await requireUserId()
  *   - Route handlers:             wrap with withUser, or await requireUserIdApi()
- *   - Admin-only:                 const userId = await requireAdmin()
+ *   - Admin-only route handlers:  wrap with withAdmin
+ *   - Admin-only pages:           const userId = await requireAdmin()
  *
  * Every lib function that touches user data takes this `userId` as its first
  * argument (explicit threading — greppable + type-checked).
@@ -67,22 +68,6 @@ export async function requireUserIdApi(): Promise<string> {
   return userId;
 }
 
-/**
- * Admin guard for route handlers: returns a Response to short-circuit with
- * (401 if unauthenticated, 403 if not an admin), or null when the caller is an
- * admin and the handler should proceed.
- */
-export async function requireAdminApi(): Promise<NextResponse | null> {
-  const session = await getSession();
-  if (!session?.user) {
-    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-  }
-  if ((session.user as { role?: string }).role !== "admin") {
-    return NextResponse.json({ error: "Forbidden" }, { status: 403 });
-  }
-  return null;
-}
-
 type RouteCtx = { params: Record<string, string | string[]> };
 type Handler<C extends RouteCtx = RouteCtx> = (
   req: Request,
@@ -108,5 +93,25 @@ export function withUser<C extends RouteCtx = RouteCtx>(handler: Handler<C>) {
       throw err;
     }
     return handler(req, ctx, userId);
+  };
+}
+
+/**
+ * Like {@link withUser}, but the caller must also be an admin. Unauthenticated
+ * → 401, authenticated-but-not-admin → 403.
+ * The verified admin's `userId` is passed as the third arg.
+ *
+ *   export const POST = withAdmin(async (req, { params }, userId) => { ... });
+ */
+export function withAdmin<C extends RouteCtx = RouteCtx>(handler: Handler<C>) {
+  return async (req: Request, ctx: C): Promise<Response> => {
+    const session = await getSession();
+    if (!session?.user) {
+      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+    }
+    if ((session.user as { role?: string }).role !== "admin") {
+      return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+    }
+    return handler(req, ctx, session.user.id);
   };
 }

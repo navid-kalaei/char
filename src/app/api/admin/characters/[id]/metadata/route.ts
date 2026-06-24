@@ -1,10 +1,14 @@
 import { NextResponse } from "next/server";
-import { getUserId, requireAdminApi } from "@/lib/auth/current-user";
+import { z } from "zod";
+import { withAdmin } from "@/lib/auth/current-user";
+import { readJsonBody } from "@/lib/validation";
 import { editCharacterTags } from "@/lib/public-library";
 import { publicErrorMessage } from "@/lib/upstream-error";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
+
+const MetaSchema = z.object({ tags: z.array(z.string()) });
 
 /**
  * Admin-only character metadata edit. Currently scoped to tags (which is how
@@ -14,25 +18,13 @@ export const dynamic = "force-dynamic";
  * invariant (see current-user.ts). editCharacterTags also syncs the published
  * Discover copy when one exists (see public-library.ts).
  */
-export async function PATCH(req: Request, { params }: { params: { id: string } }) {
-  const denied = await requireAdminApi();
-  if (denied) return denied;
-  const userId = await getUserId();
-  if (!userId) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-
-  let body: unknown;
-  try {
-    body = await req.json();
-  } catch {
-    return NextResponse.json({ error: "Invalid JSON body." }, { status: 400 });
-  }
-  const tags = (body as { tags?: unknown })?.tags;
-  if (!Array.isArray(tags) || !tags.every((t) => typeof t === "string")) {
-    return NextResponse.json({ error: "Expected { tags: string[] }." }, { status: 400 });
-  }
+export const PATCH = withAdmin(async (req, { params }: { params: { id: string } }, userId) => {
+  const parsed = await readJsonBody(req, MetaSchema);
+  if (!parsed.ok) return NextResponse.json({ error: parsed.error }, { status: parsed.status });
+  const tags = parsed.data.tags;
 
   try {
-    const result = await editCharacterTags(userId, params.id, tags as string[]);
+    const result = await editCharacterTags(userId, params.id, tags);
     if (!result.ok) {
       return NextResponse.json({ error: result.error }, { status: result.status });
     }
@@ -41,4 +33,4 @@ export async function PATCH(req: Request, { params }: { params: { id: string } }
     const message = publicErrorMessage(err, "Could not update tags. Try again.");
     return NextResponse.json({ error: message }, { status: 502 });
   }
-}
+});

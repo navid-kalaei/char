@@ -1,19 +1,14 @@
 import { NextResponse } from "next/server";
-import { requireUserIdApi } from "@/lib/auth/current-user";
+import { withUser } from "@/lib/auth/current-user";
 import { readAvatar } from "@/lib/personas";
 
 export const runtime = "nodejs";
 
-export async function GET(
-  _req: Request,
-  { params }: { params: { id: string } }
-) {
-  let userId: string;
-  try {
-    userId = await requireUserIdApi();
-  } catch {
-    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-  }
+export const GET = withUser(async (
+  _req,
+  { params }: { params: { id: string } },
+  userId
+) => {
   const buf = await readAvatar(userId, params.id);
   if (!buf) return new NextResponse("not found", { status: 404 });
   return new NextResponse(new Uint8Array(buf), {
@@ -25,4 +20,4 @@ export async function GET(
       "Cache-Control": "public, max-age=31536000, immutable",
     },
   });
-}
+});

@@ -5,7 +5,7 @@ import { chatUsageRowsForUser, type ChatUsageRow } from "./usage-log";
 /**
  * Admin-side export of one user's entire chat history. This is the only path
  * that reads chats for a user other than the requester, so it is reachable ONLY
- * from the admin route (requireAdminApi) — the target userId is never derived
+ * from the admin route (withAdmin) — the target userId is never derived
  * from a non-admin session. Everything here takes the target userId explicitly
  * and never trusts client-supplied content.
  */

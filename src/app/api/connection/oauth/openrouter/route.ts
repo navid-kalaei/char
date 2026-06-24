@@ -1,10 +1,17 @@
 import { NextResponse } from "next/server";
-import { requireUserIdApi } from "@/lib/auth/current-user";
+import { z } from "zod";
+import { withUser } from "@/lib/auth/current-user";
+import { readJsonBody } from "@/lib/validation";
 import { writeSecret } from "@/lib/secrets";
 import { logUpstreamError, messageForCode } from "@/lib/upstream-error";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
+
+const PostSchema = z.object({
+  code: z.string().optional(),
+  codeVerifier: z.string().optional(),
+});
 
 /**
  * Completes OpenRouter's OAuth (PKCE) flow. The browser sends the `code` it got
@@ -12,19 +19,10 @@ export const dynamic = "force-dynamic";
  * redirect. We exchange them for a real API key and store it server-side in
  * SillyTavern's secrets — the minted key never lingers in client code.
  */
-export async function POST(req: Request) {
-  let userId: string;
-  try {
-    userId = await requireUserIdApi();
-  } catch {
-    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-  }
-  let body: { code?: string; codeVerifier?: string };
-  try {
-    body = await req.json();
-  } catch {
-    return NextResponse.json({ error: "Invalid JSON body" }, { status: 400 });
-  }
+export const POST = withUser(async (req, _ctx, userId) => {
+  const parsed = await readJsonBody(req, PostSchema);
+  if (!parsed.ok) return NextResponse.json({ error: parsed.error }, { status: parsed.status });
+  const body = parsed.data;
 
   if (!body.code || !body.codeVerifier) {
     return NextResponse.json({ error: "Missing authorization code or verifier" }, { status: 400 });
@@ -73,4 +71,4 @@ export async function POST(req: Request) {
   }
 
   return NextResponse.json({ ok: true });
-}
+});

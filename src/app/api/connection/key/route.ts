@@ -1,20 +1,13 @@
 import { NextResponse } from "next/server";
+import { z } from "zod";
 import { getProvider } from "@/lib/providers";
-import { requireUserIdApi } from "@/lib/auth/current-user";
+import { withUser } from "@/lib/auth/current-user";
+import { readJsonBody } from "@/lib/validation";
 import { logUpstreamError, messageForCode } from "@/lib/upstream-error";
 import { readMaskedSecrets, writeSecret, deleteSecret } from "@/lib/secrets";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
-
-// Resolve the requesting user id, or a 401 short-circuit when unauthenticated.
-async function resolveUser(): Promise<{ userId: string } | { error: NextResponse }> {
-  try {
-    return { userId: await requireUserIdApi() };
-  } catch {
-    return { error: NextResponse.json({ error: "Unauthorized" }, { status: 401 }) };
-  }
-}
 
 /**
  * API-key management. Keys are stored via the secret seam (`@/lib/secrets`),
@@ -24,11 +17,9 @@ async function resolveUser(): Promise<{ userId: string } | { error: NextResponse
  */
 
 // GET — which providers have a key saved (masked), keyed by source id.
-export async function GET() {
-  const auth = await resolveUser();
-  if ("error" in auth) return auth.error;
+export const GET = withUser(async (_req, _ctx, userId) => {
   try {
-    const keys = await readMaskedSecrets(auth.userId);
+    const keys = await readMaskedSecrets(userId);
     return NextResponse.json({ keys });
   } catch (err) {
     logUpstreamError("connection/key-read", null, err);
@@ -37,18 +28,19 @@ export async function GET() {
       { status: 502 }
     );
   }
-}
+});
 
 // POST — save a key for a provider. Body: { source, value, label? }
-export async function POST(req: Request) {
-  const auth = await resolveUser();
-  if ("error" in auth) return auth.error;
-  let body: { source?: string; value?: string; label?: string };
-  try {
-    body = await req.json();
-  } catch {
-    return NextResponse.json({ error: "Invalid JSON body" }, { status: 400 });
-  }
+const PostSchema = z.object({
+  source: z.string().optional(),
+  value: z.string().optional(),
+  label: z.string().optional(),
+});
+
+export const POST = withUser(async (req, _ctx, userId) => {
+  const parsed = await readJsonBody(req, PostSchema);
+  if (!parsed.ok) return NextResponse.json({ error: parsed.error }, { status: parsed.status });
+  const body = parsed.data;
 
   const provider = body.source ? getProvider(body.source) : undefined;
   if (!provider) {
@@ -63,7 +55,7 @@ export async function POST(req: Request) {
 
   try {
     const { id } = await writeSecret(
-      auth.userId,
+      userId,
       provider.secretKey,
       body.value.trim(),
       body.label?.trim() || `${provider.label} (Char)`
@@ -76,24 +68,25 @@ export async function POST(req: Request) {
       { status: 502 }
     );
   }
-}
+});
 
 // DELETE — remove a saved key. Body: { source, id? }
-export async function DELETE(req: Request) {
-  const auth = await resolveUser();
-  if ("error" in auth) return auth.error;
-  let body: { source?: string; id?: string };
-  try {
-    body = await req.json();
-  } catch {
-    return NextResponse.json({ error: "Invalid JSON body" }, { status: 400 });
-  }
+const DeleteSchema = z.object({
+  source: z.string().optional(),
+  id: z.string().optional(),
+});
+
+export const DELETE = withUser(async (req, _ctx, userId) => {
+  const parsed = await readJsonBody(req, DeleteSchema);
+  if (!parsed.ok) return NextResponse.json({ error: parsed.error }, { status: parsed.status });
+  const body = parsed.data;
+
   const provider = body.source ? getProvider(body.source) : undefined;
   if (!provider?.secretKey) {
     return NextResponse.json({ error: "Unknown provider" }, { status: 400 });
   }
   try {
-    await deleteSecret(auth.userId, provider.secretKey, body.id);
+    await deleteSecret(userId, provider.secretKey, body.id);
     return NextResponse.json({ ok: true });
   } catch (err) {
     logUpstreamError("connection/key-delete", null, err);
@@ -102,4 +95,4 @@ export async function DELETE(req: Request) {
       { status: 502 }
     );
   }
-}
+});

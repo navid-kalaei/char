@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { requireUserIdApi } from "@/lib/auth/current-user";
+import { withUser } from "@/lib/auth/current-user";
 import { publicErrorMessage } from "@/lib/upstream-error";
 import { PersonaError, saveAvatar } from "@/lib/personas";
 
@@ -23,16 +23,11 @@ function looksLikeImage(b: Uint8Array): boolean {
   return false;
 }
 
-export async function POST(
-  req: Request,
-  { params }: { params: { id: string } }
-) {
-  let userId: string;
-  try {
-    userId = await requireUserIdApi();
-  } catch {
-    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-  }
+export const POST = withUser(async (
+  req,
+  { params }: { params: { id: string } },
+  userId
+) => {
   let form: FormData;
   try {
     form = await req.formData();
@@ -68,4 +63,4 @@ export async function POST(
     }
     throw err;
   }
-}
+});

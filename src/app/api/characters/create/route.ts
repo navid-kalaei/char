@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { requireUserIdApi } from "@/lib/auth/current-user";
+import { withUser } from "@/lib/auth/current-user";
 import { publicErrorMessage } from "@/lib/upstream-error";
 import { createCharacterCard } from "@/lib/characters";
 import { normalizeCharacterCard, type CharacterCardInput } from "@/lib/character-card";
@@ -18,13 +18,7 @@ const MAX_AVATAR_BYTES = 10 * 1024 * 1024;
  * The card is forwarded to SillyTavern, which embeds it in a PNG and returns
  * the saved filename. We hand the derived character id back to the client.
  */
-export async function POST(req: Request) {
-  let userId: string;
-  try {
-    userId = await requireUserIdApi();
-  } catch {
-    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-  }
+export const POST = withUser(async (req, _ctx, userId) => {
   let form: FormData;
   try {
     form = await req.formData();
@@ -72,4 +66,4 @@ export async function POST(req: Request) {
     const message = publicErrorMessage(err, "Failed to create the character. Try again.");
     return NextResponse.json({ error: message }, { status: 502 });
   }
-}
+});

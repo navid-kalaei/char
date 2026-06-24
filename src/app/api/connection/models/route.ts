@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { requireUserIdApi } from "@/lib/auth/current-user";
+import { withUser } from "@/lib/auth/current-user";
 import { getProvider } from "@/lib/providers";
 import { DEFAULT_CONNECTION, readSettings, type ConnectionSettings } from "@/lib/settings";
 import { nativeListModels } from "@/lib/inference";
@@ -22,14 +22,7 @@ export const dynamic = "force-dynamic";
 // For sources ST can enumerate we ask /status; the managed "char" source comes
 // from the admin catalog; everything else hands back curated suggestedModels (no
 // probe-generate cost, unlike the connection-test route).
-export async function GET(req: Request) {
-  let userId: string;
-  try {
-    userId = await requireUserIdApi();
-  } catch {
-    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-  }
-
+export const GET = withUser(async (req, _ctx, userId) => {
   const requested = new URL(req.url).searchParams.get("source")?.trim() || "";
   const settings = await readSettings(userId);
   const sourceId = requested || settings.connection.source;
@@ -72,7 +65,7 @@ export async function GET(req: Request) {
     logUpstreamError("connection/models", null, err);
     return NextResponse.json({ source: sourceId, models: suggested, listed: false });
   }
-}
+});
 
 /** Pick the ConnectionSettings to enumerate a given source with (see GET). */
 function connectionForSource(

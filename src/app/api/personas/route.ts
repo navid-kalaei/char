@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { requireUserIdApi } from "@/lib/auth/current-user";
+import { withUser } from "@/lib/auth/current-user";
 import { createPersona, listPersonas, PersonaError } from "@/lib/personas";
 import { PersonaInputSchema } from "@/lib/persona-types";
 import { readJsonBody } from "@/lib/validation";
@@ -7,24 +7,12 @@ import { readJsonBody } from "@/lib/validation";
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-export async function GET() {
-  let userId: string;
-  try {
-    userId = await requireUserIdApi();
-  } catch {
-    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-  }
+export const GET = withUser(async (_req, _ctx, userId) => {
   const store = await listPersonas(userId);
   return NextResponse.json(store);
-}
+});
 
-export async function POST(req: Request) {
-  let userId: string;
-  try {
-    userId = await requireUserIdApi();
-  } catch {
-    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-  }
+export const POST = withUser(async (req, _ctx, userId) => {
   const parsed = await readJsonBody(req, PersonaInputSchema);
   if (!parsed.ok) return NextResponse.json({ error: parsed.error }, { status: parsed.status });
   try {
@@ -36,4 +24,4 @@ export async function POST(req: Request) {
     }
     throw err;
   }
-}
+});

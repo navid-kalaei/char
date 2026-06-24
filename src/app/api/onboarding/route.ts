@@ -1,7 +1,9 @@
 import { NextResponse } from "next/server";
+import { z } from "zod";
 import { headers } from "next/headers";
 import { auth } from "@/lib/auth/auth";
-import { requireUserIdApi, Unauthorized } from "@/lib/auth/current-user";
+import { withUser } from "@/lib/auth/current-user";
+import { readJsonBody } from "@/lib/validation";
 import { isValidGender, validateBirthdate } from "@/lib/auth/demographics";
 import { publicErrorMessage } from "@/lib/upstream-error";
 
@@ -18,22 +20,12 @@ export const dynamic = "force-dynamic";
  * past date with age in [MIN_AGE, MAX_AGE], gender must be one of the known
  * values. The 18+ floor is enforced here, not just hinted in the UI.
  */
-export async function POST(req: Request) {
-  try {
-    await requireUserIdApi();
-  } catch (err) {
-    if (err instanceof Unauthorized) {
-      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-    }
-    throw err;
-  }
+const BodySchema = z.object({ birthdate: z.unknown(), gender: z.unknown() });
 
-  let body: { birthdate?: unknown; gender?: unknown };
-  try {
-    body = await req.json();
-  } catch {
-    return NextResponse.json({ error: "Invalid JSON body" }, { status: 400 });
-  }
+export const POST = withUser(async (req, _ctx, _userId) => {
+  const parsed = await readJsonBody(req, BodySchema);
+  if (!parsed.ok) return NextResponse.json({ error: parsed.error }, { status: parsed.status });
+  const body = parsed.data;
 
   const check = validateBirthdate(body.birthdate);
   if (!check.ok) {
@@ -53,4 +45,4 @@ export async function POST(req: Request) {
     const message = publicErrorMessage(err, "Couldn't save. Try again.");
     return NextResponse.json({ error: message }, { status: 400 });
   }
-}
+});
