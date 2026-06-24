@@ -9,7 +9,11 @@ import {
   type LorebookInput,
 } from "./lorebook-types";
 import { estimateTokens } from "./tokens";
-import { pgPool } from "./auth/db";
+import { and, asc, eq, getTableColumns, inArray, or, sql } from "drizzle-orm";
+// Relative + explicit /index (not "@/db"): this module is also loaded by the
+// strip-only script loader (scripts/ts-register.mjs), which honours neither the
+// "@/" alias nor a bare directory import.
+import { db, lorebook, lorebookCharacter, lorebookEntry } from "../db/index";
 
 export {
   ENTRY_POSITION,
@@ -29,13 +33,8 @@ function clampProbability(p: number | undefined): number {
 
 // Normalized: a `lorebook` row, its `lorebook_entry` children (FK ON DELETE
 // CASCADE), and a `lorebook_character` junction for the character bindings.
-// Schema (lorebook + lorebook_entry + lorebook_character, FK CASCADE, indexes)
-// is now owned by drizzle migrations (migrations/0000_baseline.sql). No-op kept
-// so call sites are unchanged; the tables are guaranteed to exist by the
-// boot-time migrator.
-function ensureSchema(): Promise<void> {
-  return Promise.resolve();
-}
+// Schema is owned by drizzle migrations (migrations/0000_baseline.sql); the
+// tables are guaranteed to exist by the boot-time migrator.
 
 export class LorebookError extends Error {
   status: number;
@@ -70,57 +69,30 @@ function defaultEntry(input: LorebookEntryInput): LorebookEntry {
 }
 
 // ── Row mappers ────────────────────────────────────────────────────────────
-interface LorebookRow {
-  id: string;
-  user_id: string;
-  name: string;
-  description: string;
-  globally_enabled: boolean;
-  created_at: string;
-  updated_at: string;
-}
-interface EntryRow {
-  id: string;
-  lorebook_id: string;
-  title: string;
-  keys: string[];
-  secondary_keys: string[];
-  selective_logic: number;
-  use_probability: boolean;
-  probability: number;
-  content: string;
-  constant: boolean;
-  priority: number;
-  position: number;
-  depth: number;
-  scan_depth: number;
-  enabled: boolean;
-  case_insensitive: boolean;
-  match_whole_word: boolean;
-  created_at: string;
-  updated_at: string;
-}
+// Row types derive from the schema — no hand-maintained interfaces.
+type LorebookRow = typeof lorebook.$inferSelect;
+type EntryRow = typeof lorebookEntry.$inferSelect;
 
 function rowToEntry(r: EntryRow): LorebookEntry {
   return {
     id: r.id,
     title: r.title,
     keys: r.keys,
-    secondaryKeys: r.secondary_keys,
-    selectiveLogic: r.selective_logic as LorebookEntry["selectiveLogic"],
-    useProbability: r.use_probability,
+    secondaryKeys: r.secondaryKeys,
+    selectiveLogic: r.selectiveLogic as LorebookEntry["selectiveLogic"],
+    useProbability: r.useProbability,
     probability: r.probability,
     content: r.content,
     constant: r.constant,
     priority: r.priority,
     position: r.position as LorebookEntry["position"],
     depth: r.depth,
-    scanDepth: r.scan_depth,
+    scanDepth: r.scanDepth,
     enabled: r.enabled,
-    caseInsensitive: r.case_insensitive,
-    matchWholeWord: r.match_whole_word,
-    createdAt: Number(r.created_at),
-    updatedAt: Number(r.updated_at),
+    caseInsensitive: r.caseInsensitive,
+    matchWholeWord: r.matchWholeWord,
+    createdAt: r.createdAt,
+    updatedAt: r.updatedAt,
   };
 }
 
@@ -129,108 +101,124 @@ async function assemble(books: LorebookRow[]): Promise<Lorebook[]> {
   if (books.length === 0) return [];
   const ids = books.map((b) => b.id);
   const [entries, links] = await Promise.all([
-    pgPool.query<EntryRow>(
-      `SELECT * FROM lorebook_entry WHERE lorebook_id = ANY($1) ORDER BY created_at ASC`,
-      [ids]
-    ),
-    pgPool.query<{ lorebook_id: string; character_id: string }>(
-      `SELECT lorebook_id, character_id FROM lorebook_character WHERE lorebook_id = ANY($1)`,
-      [ids]
-    ),
+    db
+      .select()
+      .from(lorebookEntry)
+      .where(inArray(lorebookEntry.lorebookId, ids))
+      .orderBy(asc(lorebookEntry.createdAt)),
+    db
+      .select({
+        lorebookId: lorebookCharacter.lorebookId,
+        characterId: lorebookCharacter.characterId,
+      })
+      .from(lorebookCharacter)
+      .where(inArray(lorebookCharacter.lorebookId, ids)),
   ]);
   const entriesByBook = new Map<string, LorebookEntry[]>();
-  for (const e of entries.rows) {
-    const list = entriesByBook.get(e.lorebook_id) ?? [];
+  for (const e of entries) {
+    const list = entriesByBook.get(e.lorebookId) ?? [];
     list.push(rowToEntry(e));
-    entriesByBook.set(e.lorebook_id, list);
+    entriesByBook.set(e.lorebookId, list);
   }
   const charsByBook = new Map<string, string[]>();
-  for (const l of links.rows) {
-    const list = charsByBook.get(l.lorebook_id) ?? [];
-    list.push(l.character_id);
-    charsByBook.set(l.lorebook_id, list);
+  for (const l of links) {
+    const list = charsByBook.get(l.lorebookId) ?? [];
+    list.push(l.characterId);
+    charsByBook.set(l.lorebookId, list);
   }
   return books.map((b) => ({
     id: b.id,
     name: b.name,
     description: b.description,
-    globallyEnabled: b.globally_enabled,
+    globallyEnabled: b.globallyEnabled,
     characterIds: charsByBook.get(b.id) ?? [],
     entries: entriesByBook.get(b.id) ?? [],
-    createdAt: Number(b.created_at),
-    updatedAt: Number(b.updated_at),
+    createdAt: b.createdAt,
+    updatedAt: b.updatedAt,
   }));
 }
 
 /** Confirm a book belongs to the user; returns its row or throws 404. */
 async function ownedBook(userId: string, id: string): Promise<LorebookRow> {
-  const { rows } = await pgPool.query<LorebookRow>(
-    `SELECT * FROM lorebook WHERE id = $1 AND user_id = $2`,
-    [id, userId]
-  );
+  const rows = await db
+    .select()
+    .from(lorebook)
+    .where(and(eq(lorebook.id, id), eq(lorebook.userId, userId)))
+    .limit(1);
   if (!rows[0]) throw new LorebookError(404, "Lorebook not found");
   return rows[0];
 }
 
 async function setCharacterLinks(lorebookId: string, characterIds: string[]): Promise<void> {
-  await pgPool.query(`DELETE FROM lorebook_character WHERE lorebook_id = $1`, [lorebookId]);
+  await db.delete(lorebookCharacter).where(eq(lorebookCharacter.lorebookId, lorebookId));
   for (const cid of characterIds) {
-    await pgPool.query(
-      `INSERT INTO lorebook_character (lorebook_id, character_id) VALUES ($1, $2)
-       ON CONFLICT DO NOTHING`,
-      [lorebookId, cid]
-    );
+    await db
+      .insert(lorebookCharacter)
+      .values({ lorebookId, characterId: cid })
+      .onConflictDoNothing();
   }
 }
 
 async function insertEntry(lorebookId: string, e: LorebookEntry): Promise<void> {
-  await pgPool.query(
-    `INSERT INTO lorebook_entry
-       (id, lorebook_id, title, keys, secondary_keys, selective_logic, use_probability,
-        probability, content, constant, priority, position, depth, scan_depth, enabled,
-        case_insensitive, match_whole_word, created_at, updated_at)
-     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19)`,
-    [
-      e.id, lorebookId, e.title, e.keys, e.secondaryKeys, e.selectiveLogic, e.useProbability,
-      e.probability, e.content, e.constant, e.priority, e.position, e.depth, e.scanDepth,
-      e.enabled, e.caseInsensitive, e.matchWholeWord, e.createdAt, e.updatedAt,
-    ]
-  );
+  await db.insert(lorebookEntry).values({
+    id: e.id,
+    lorebookId,
+    title: e.title,
+    keys: e.keys,
+    secondaryKeys: e.secondaryKeys,
+    selectiveLogic: e.selectiveLogic,
+    useProbability: e.useProbability,
+    probability: e.probability,
+    content: e.content,
+    constant: e.constant,
+    priority: e.priority,
+    position: e.position,
+    depth: e.depth,
+    scanDepth: e.scanDepth,
+    enabled: e.enabled,
+    caseInsensitive: e.caseInsensitive,
+    matchWholeWord: e.matchWholeWord,
+    createdAt: e.createdAt,
+    updatedAt: e.updatedAt,
+  });
 }
 
 async function touchBook(id: string): Promise<void> {
-  await pgPool.query(`UPDATE lorebook SET updated_at = $2 WHERE id = $1`, [id, Date.now()]);
+  await db.update(lorebook).set({ updatedAt: Date.now() }).where(eq(lorebook.id, id));
 }
 
 export async function listLorebooks(userId: string): Promise<Lorebook[]> {
-  await ensureSchema();
-  const { rows } = await pgPool.query<LorebookRow>(
-    `SELECT * FROM lorebook WHERE user_id = $1 ORDER BY created_at ASC`,
-    [userId]
-  );
+  const rows = await db
+    .select()
+    .from(lorebook)
+    .where(eq(lorebook.userId, userId))
+    .orderBy(asc(lorebook.createdAt));
   return assemble(rows);
 }
 
 export async function getLorebook(userId: string, id: string): Promise<Lorebook | null> {
-  await ensureSchema();
-  const { rows } = await pgPool.query<LorebookRow>(
-    `SELECT * FROM lorebook WHERE id = $1 AND user_id = $2`,
-    [id, userId]
-  );
+  const rows = await db
+    .select()
+    .from(lorebook)
+    .where(and(eq(lorebook.id, id), eq(lorebook.userId, userId)))
+    .limit(1);
   return rows[0] ? (await assemble(rows))[0] : null;
 }
 
 export async function createLorebook(userId: string, input: LorebookInput): Promise<Lorebook> {
   if (!input.name?.trim()) throw new LorebookError(400, "Lorebook name is required");
-  await ensureSchema();
   const now = Date.now();
   const id = randomUUID();
   const characterIds = Array.isArray(input.characterIds) ? [...input.characterIds] : [];
-  await pgPool.query(
-    `INSERT INTO lorebook (id, user_id, name, description, globally_enabled, created_at, updated_at)
-     VALUES ($1,$2,$3,$4,$5,$6,$6)`,
-    [id, userId, input.name.trim(), input.description?.trim() ?? "", Boolean(input.globallyEnabled), now]
-  );
+  await db.insert(lorebook).values({
+    id,
+    userId,
+    name: input.name.trim(),
+    description: input.description?.trim() ?? "",
+    globallyEnabled: Boolean(input.globallyEnabled),
+    createdAt: now,
+    updatedAt: now,
+  });
   await setCharacterLinks(id, characterIds);
   return {
     id,
@@ -249,29 +237,29 @@ export async function updateLorebook(
   id: string,
   input: LorebookInput
 ): Promise<Lorebook> {
-  await ensureSchema();
   const existing = await ownedBook(userId, id);
   const name = input.name?.trim() ?? existing.name;
   if (!name) throw new LorebookError(400, "Lorebook name is required");
-  await pgPool.query(
-    `UPDATE lorebook SET name=$3, description=$4, globally_enabled=$5, updated_at=$6
-     WHERE id=$1 AND user_id=$2`,
-    [
-      id, userId, name,
-      input.description?.trim() ?? existing.description,
-      input.globallyEnabled ?? existing.globally_enabled,
-      Date.now(),
-    ]
-  );
+  await db
+    .update(lorebook)
+    .set({
+      name,
+      description: input.description?.trim() ?? existing.description,
+      globallyEnabled: input.globallyEnabled ?? existing.globallyEnabled,
+      updatedAt: Date.now(),
+    })
+    .where(and(eq(lorebook.id, id), eq(lorebook.userId, userId)));
   if (Array.isArray(input.characterIds)) await setCharacterLinks(id, input.characterIds);
   const updated = await getLorebook(userId, id);
   return updated!;
 }
 
 export async function deleteLorebook(userId: string, id: string): Promise<void> {
-  await ensureSchema();
-  const del = await pgPool.query(`DELETE FROM lorebook WHERE id = $1 AND user_id = $2`, [id, userId]);
-  if (del.rowCount === 0) throw new LorebookError(404, "Lorebook not found");
+  const del = await db
+    .delete(lorebook)
+    .where(and(eq(lorebook.id, id), eq(lorebook.userId, userId)))
+    .returning({ id: lorebook.id });
+  if (del.length === 0) throw new LorebookError(404, "Lorebook not found");
   // entries + character links cascade.
 }
 
@@ -280,7 +268,6 @@ export async function addEntry(
   bookId: string,
   input: LorebookEntryInput
 ): Promise<LorebookEntry> {
-  await ensureSchema();
   await ownedBook(userId, bookId);
   const entry = defaultEntry(input);
   await insertEntry(bookId, entry);
@@ -294,12 +281,12 @@ export async function updateEntry(
   entryId: string,
   input: LorebookEntryInput
 ): Promise<LorebookEntry> {
-  await ensureSchema();
   await ownedBook(userId, bookId);
-  const { rows } = await pgPool.query<EntryRow>(
-    `SELECT * FROM lorebook_entry WHERE id = $1 AND lorebook_id = $2`,
-    [entryId, bookId]
-  );
+  const rows = await db
+    .select()
+    .from(lorebookEntry)
+    .where(and(eq(lorebookEntry.id, entryId), eq(lorebookEntry.lorebookId, bookId)))
+    .limit(1);
   if (!rows[0]) throw new LorebookError(404, "Entry not found");
   const existing = rowToEntry(rows[0]);
   const merged = defaultEntry({
@@ -322,19 +309,27 @@ export async function updateEntry(
   merged.id = existing.id;
   merged.createdAt = existing.createdAt;
   merged.updatedAt = Date.now();
-  await pgPool.query(
-    `UPDATE lorebook_entry SET title=$3, keys=$4, secondary_keys=$5, selective_logic=$6,
-       use_probability=$7, probability=$8, content=$9, constant=$10, priority=$11,
-       position=$12, depth=$13, scan_depth=$14, enabled=$15, case_insensitive=$16,
-       match_whole_word=$17, updated_at=$18
-     WHERE id=$1 AND lorebook_id=$2`,
-    [
-      entryId, bookId, merged.title, merged.keys, merged.secondaryKeys, merged.selectiveLogic,
-      merged.useProbability, merged.probability, merged.content, merged.constant, merged.priority,
-      merged.position, merged.depth, merged.scanDepth, merged.enabled, merged.caseInsensitive,
-      merged.matchWholeWord, merged.updatedAt,
-    ]
-  );
+  await db
+    .update(lorebookEntry)
+    .set({
+      title: merged.title,
+      keys: merged.keys,
+      secondaryKeys: merged.secondaryKeys,
+      selectiveLogic: merged.selectiveLogic,
+      useProbability: merged.useProbability,
+      probability: merged.probability,
+      content: merged.content,
+      constant: merged.constant,
+      priority: merged.priority,
+      position: merged.position,
+      depth: merged.depth,
+      scanDepth: merged.scanDepth,
+      enabled: merged.enabled,
+      caseInsensitive: merged.caseInsensitive,
+      matchWholeWord: merged.matchWholeWord,
+      updatedAt: merged.updatedAt,
+    })
+    .where(and(eq(lorebookEntry.id, entryId), eq(lorebookEntry.lorebookId, bookId)));
   await touchBook(bookId);
   return merged;
 }
@@ -344,13 +339,12 @@ export async function deleteEntry(
   bookId: string,
   entryId: string
 ): Promise<void> {
-  await ensureSchema();
   await ownedBook(userId, bookId);
-  const del = await pgPool.query(
-    `DELETE FROM lorebook_entry WHERE id = $1 AND lorebook_id = $2`,
-    [entryId, bookId]
-  );
-  if (del.rowCount === 0) throw new LorebookError(404, "Entry not found");
+  const del = await db
+    .delete(lorebookEntry)
+    .where(and(eq(lorebookEntry.id, entryId), eq(lorebookEntry.lorebookId, bookId)))
+    .returning({ id: lorebookEntry.id });
+  if (del.length === 0) throw new LorebookError(404, "Entry not found");
   await touchBook(bookId);
 }
 
@@ -362,14 +356,17 @@ export async function lorebooksForCharacter(
   userId: string,
   characterId: string
 ): Promise<Lorebook[]> {
-  await ensureSchema();
-  const { rows } = await pgPool.query<LorebookRow>(
-    `SELECT DISTINCT l.* FROM lorebook l
-       LEFT JOIN lorebook_character lc ON lc.lorebook_id = l.id
-     WHERE l.user_id = $1 AND (l.globally_enabled OR lc.character_id = $2)
-     ORDER BY l.created_at ASC`,
-    [userId, characterId]
-  );
+  const rows = await db
+    .selectDistinct(getTableColumns(lorebook))
+    .from(lorebook)
+    .leftJoin(lorebookCharacter, eq(lorebookCharacter.lorebookId, lorebook.id))
+    .where(
+      and(
+        eq(lorebook.userId, userId),
+        or(eq(lorebook.globallyEnabled, true), eq(lorebookCharacter.characterId, characterId))
+      )
+    )
+    .orderBy(asc(lorebook.createdAt));
   return assemble(rows);
 }
 
@@ -385,13 +382,19 @@ export async function lorebookByRef(
 ): Promise<Lorebook | null> {
   const wanted = ref?.trim();
   if (!wanted) return null;
-  await ensureSchema();
   const name = wanted.toLowerCase().replace(/\.json$/, "");
-  const { rows } = await pgPool.query<LorebookRow>(
-    `SELECT * FROM lorebook WHERE user_id = $1 AND (id = $2 OR lower(name) = $3)
-     ORDER BY (id = $2) DESC, created_at ASC LIMIT 1`,
-    [userId, wanted, name]
-  );
+  const rows = await db
+    .select()
+    .from(lorebook)
+    .where(
+      and(
+        eq(lorebook.userId, userId),
+        or(eq(lorebook.id, wanted), eq(sql`lower(${lorebook.name})`, name))
+      )
+    )
+    // Exact-id match wins over a name match; then oldest first.
+    .orderBy(sql`(${lorebook.id} = ${wanted}) desc`, asc(lorebook.createdAt))
+    .limit(1);
   return rows[0] ? (await assemble(rows))[0] : null;
 }
 
