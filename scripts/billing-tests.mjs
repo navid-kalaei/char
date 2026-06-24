@@ -104,7 +104,7 @@ const json = (body) => ({
 
 // Build + sign a synthetic Stripe event and POST it to the webhook.
 function makeStripe() {
-  return new Stripe(STRIPE_SECRET || "sk_test_dummy", { apiVersion: "2025-08-27.basil" });
+  return new Stripe(STRIPE_SECRET || "sk_test_dummy", { apiVersion: "2026-05-27.dahlia" });
 }
 async function postWebhook(stripe, event, { badSig = false } = {}) {
   const payload = JSON.stringify(event);

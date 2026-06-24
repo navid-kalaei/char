@@ -136,13 +136,14 @@ Mechanical but wide — consider doing it file-group by file-group within the br
 
 ---
 
-## Phase 5 — Stripe 22 (1 PR, 11 files)
+## Phase 5 — Stripe 22 (1 PR, 11 files) ✅ DONE (2026-06-24)
 
 Stripe SDK majors pin a new API version.
 
-- [ ] Bump SDK; update the `apiVersion` string
-- [ ] Read the changelog for the pinned-version param delta
-- [ ] `npm run test:billing:*` + webhook signature test
+- [x] Bump SDK 18 → 22.2.3; update the `apiVersion` string (`2025-08-27.basil` → `2026-05-27.dahlia`) in `src/lib/billing/stripe.ts` + `scripts/billing-tests.mjs`
+- [x] Read the changelog for the pinned-version param delta — v19–v22 breaking changes (ES6 class, decimal_string→Decimal, V2 parse rename) don't touch our surface (Checkout.Session/Charge/Dispute/Event, `constructEvent`); `amount_total`/`amount_refunded`/`dispute.amount` are plain `number`, not decimal_string
+- [x] `npm run test:billing:*` (pricing 22, wallet 34, reconcile 20 — all pass) + webhook signature/verify/credit/idempotency verified end-to-end against the v22 SDK; `tsc --noEmit` + lint clean
+- No client-side `@stripe/stripe-js` to bump (hosted Checkout redirect)
 
 ---
 
