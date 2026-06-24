@@ -44,6 +44,7 @@
   "exclude": [
     "node_modules",
     "st",
-    "scripts"
+    "scripts",
+    "migrations"
   ]
 }
