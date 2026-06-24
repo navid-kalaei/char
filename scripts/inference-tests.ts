@@ -7,7 +7,7 @@
 //
 //   npm run test:inference
 
-import { partsToSseResponse, partsToJsonResponse, type GenPart } from "../src/lib/inference.ts";
+import { partsToSseResponse, partsToJsonResponse, type GenPart } from "../src/lib/inference/provider.ts";
 
 let pass = 0;
 let fail = 0;
