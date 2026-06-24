@@ -17,6 +17,12 @@
 > `analytics_event.props`, `wallet_ledger.meta`, `character_card.card`,
 > `character_pointer.tags_override` (null-vs-empty semantics), `user_settings`,
 > `app_settings`. See `STORAGE-NORMALIZATION-PLAN.md`.
+>
+> **Follow-up — validated (2026-06-23):** every remaining JSONB column now has a
+> zod schema (types derive from it via `z.infer`). The repository seam validates
+> — throw on write / fail-safe on read / lenient for telemetry — and a coarse
+> Postgres CHECK constraint backstops each column. So JSONB here is typed,
+> validated, and consistent, not opaque. See `ZOD-VALIDATION-PLAN.md`.
 
 ## 1. What was stored as raw files, and where it lives now
 

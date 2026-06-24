@@ -120,6 +120,25 @@ can't insert malformed JSONB.
 - Per phase: tsc + lint + full unit suite + e2e green; each its own commit.
 - **Order:** Z1 → Z2 → Z3 → Z4 → Z5. ~2.5–3.5 days total.
 
+## Outcome (2026-06-23) — COMPLETE
+
+All phases shipped. Every JSONB column now has a zod schema; the doc-store seam
+validates (throw on write / fail-safe on read), and a DB CHECK backstops it.
+
+- **Z1** ✅ `validation.ts` (parseOrThrow / parseOrDefault / parseLenient + the
+  `Schema<T>` output-typed alias); doc-store `readDoc`/`writeDoc`/`mutateDoc` take
+  an optional schema.
+- **Z2** ✅ `settings-schema.ts` — `AppSettingsSchema` etc.; types are `z.infer`,
+  `DEFAULT_*` are `Schema.parse({})`; recents/favorites cleaned via `z.preprocess`.
+- **Z3** ✅ `char_health` + `deleted_account_audit` schemas.
+- **Z4** ✅ `character_card.card` (passthrough), `tags_override`, `wallet_ledger.meta`,
+  and `analytics_event.props` (per-event schemas, lenient).
+- **Z5** ✅ `db/jsonb-checks.ts` — coarse CHECK constraints (inline in CREATE +
+  idempotent retrofit `npm run db:jsonb-checks`).
+
+Guarantees proven by `npm run test:validation` (8 checks). Types derive from
+schemas everywhere (locked decision) with zero codebase fallout.
+
 ## Decisions (locked 2026-06-23)
 - **Type source:** **derive from zod** (`type X = z.infer<typeof XSchema>`) — the
   schema is the single source; hand-written interfaces get replaced.
