@@ -1,6 +1,18 @@
 import { randomUUID } from "crypto";
 import type { PoolClient } from "pg";
+import { and, asc, eq, inArray } from "drizzle-orm";
 import { pgPool } from "./auth/db";
+// Relative + explicit /index (not "@/db"): this module is also loaded by the
+// strip-only script loader (scripts/ts-register.mjs), which honours neither the
+// "@/" alias nor a bare directory import. Tables are aliased with a `Table`
+// suffix to avoid colliding with the pervasive local `chat` variable.
+import {
+  db,
+  chat as chatTable,
+  chatMessage as chatMessageTable,
+  messageSwipe as messageSwipeTable,
+  chatActive as chatActiveTable,
+} from "../db/index";
 import { withTransaction } from "./db/doc-store";
 import { readArchivedChatIds, removeFromArchive } from "./chat-archive";
 import { markChatDeleted, readDeletedChatIds, removeFromTrash } from "./chat-trash";
@@ -70,119 +82,44 @@ export interface ChatSession {
 //   chat_active   — the per-character active-chat pointer
 // A user only ever passes their own id (from the verified session), scoped by
 // WHERE user_id, so one user's chats are unreachable from another's.
-const CREATE_CHAT = `
-  CREATE TABLE IF NOT EXISTS chat (
-    id                    TEXT   PRIMARY KEY,
-    user_id               TEXT   NOT NULL,
-    character_id          TEXT   NOT NULL,
-    title                 TEXT   NOT NULL DEFAULT '',
-    summary               TEXT   NOT NULL DEFAULT '',
-    summarised_through    INT    NOT NULL DEFAULT 0,
-    vector_indexed_through INT   NOT NULL DEFAULT 0,
-    authors_note          TEXT   NOT NULL DEFAULT '',
-    created_at            BIGINT NOT NULL,
-    updated_at            BIGINT NOT NULL
-  )`;
-const IDX_CHAT_USER = `CREATE INDEX IF NOT EXISTS chat_user_idx ON chat (user_id)`;
-const IDX_CHAT_CHAR = `CREATE INDEX IF NOT EXISTS chat_user_char_idx ON chat (user_id, character_id)`;
-const CREATE_MESSAGE = `
-  CREATE TABLE IF NOT EXISTS chat_message (
-    id       TEXT    PRIMARY KEY,
-    chat_id  TEXT    NOT NULL REFERENCES chat(id) ON DELETE CASCADE,
-    seq      INT     NOT NULL,
-    role     TEXT    NOT NULL,
-    content  TEXT    NOT NULL,
-    at       BIGINT  NOT NULL,
-    hidden   BOOLEAN NOT NULL DEFAULT false,
-    swipe_id INT,
-    UNIQUE (chat_id, seq)
-  )`;
-const IDX_MESSAGE_CHAT = `CREATE INDEX IF NOT EXISTS chat_message_chat_idx ON chat_message (chat_id)`;
-const CREATE_SWIPE = `
-  CREATE TABLE IF NOT EXISTS message_swipe (
-    message_id TEXT NOT NULL REFERENCES chat_message(id) ON DELETE CASCADE,
-    idx        INT  NOT NULL,
-    content    TEXT NOT NULL,
-    PRIMARY KEY (message_id, idx)
-  )`;
-const CREATE_ACTIVE = `
-  CREATE TABLE IF NOT EXISTS chat_active (
-    user_id      TEXT NOT NULL,
-    character_id TEXT NOT NULL,
-    chat_id      TEXT NOT NULL,
-    PRIMARY KEY (user_id, character_id)
-  )`;
+//
+// The chat tree (chat / chat_message / message_swipe / chat_active, with FK
+// CASCADE and the UNIQUE(chat_id, seq) constraint) is owned by drizzle
+// migrations (migrations/0000_baseline.sql); the tables are guaranteed to exist
+// by the boot-time migrator. Read paths and the pointer/active/count ops below
+// use the Drizzle query builder; the transactional message-row writers
+// (writeChatMeta/replaceMessages/insertMessageRow/updateMessageRow) stay on the
+// shared withTransaction(PoolClient) seam, and refreshUserChatStats stays raw
+// because it touches the Better-Auth-owned `user` table.
 
-let chatSchema: Promise<void> | null = null;
-function ensureChatSchema(): Promise<void> {
-  if (!chatSchema) {
-    chatSchema = (async () => {
-      await pgPool.query(CREATE_CHAT);
-      await pgPool.query(IDX_CHAT_USER);
-      await pgPool.query(IDX_CHAT_CHAR);
-      await pgPool.query(CREATE_MESSAGE);
-      await pgPool.query(IDX_MESSAGE_CHAT);
-      await pgPool.query(CREATE_SWIPE);
-      await pgPool.query(CREATE_ACTIVE);
-    })().catch((err) => {
-      chatSchema = null;
-      throw err;
-    });
-  }
-  return chatSchema;
-}
-
-interface ChatRow {
-  id: string;
-  character_id: string;
-  title: string;
-  summary: string;
-  summarised_through: number;
-  vector_indexed_through: number;
-  authors_note: string;
-  created_at: string;
-  updated_at: string;
-}
+// Read-row types derive from the schema — no hand-maintained interfaces.
+type ChatRow = typeof chatTable.$inferSelect;
+type MessageRow = typeof chatMessageTable.$inferSelect;
+type SwipeRow = typeof messageSwipeTable.$inferSelect;
 
 function rowToChat(r: ChatRow): ChatSession {
   return {
     id: r.id,
-    characterId: r.character_id,
+    characterId: r.characterId,
     title: r.title,
     messages: [],
     summary: r.summary,
-    summarisedThrough: r.summarised_through,
-    vectorIndexedThrough: r.vector_indexed_through,
-    createdAt: Number(r.created_at),
-    updatedAt: Number(r.updated_at),
+    summarisedThrough: r.summarisedThrough,
+    vectorIndexedThrough: r.vectorIndexedThrough,
+    createdAt: r.createdAt,
+    updatedAt: r.updatedAt,
     archived: false,
-    authorsNote: r.authors_note,
+    authorsNote: r.authorsNote,
   };
 }
 
-interface MessageRow {
-  id: string;
-  chat_id: string;
-  seq: number;
-  role: string;
-  content: string;
-  at: string;
-  hidden: boolean;
-  swipe_id: number | null;
-}
-interface SwipeRow {
-  message_id: string;
-  idx: number;
-  content: string;
-}
-
-/** message_id -> its swipe contents in idx order. swipeRows must be ORDER BY idx. */
+/** message id -> its swipe contents in idx order. swipeRows must be ORDER BY idx. */
 function groupSwipes(swipeRows: SwipeRow[]): Map<string, string[]> {
   const out = new Map<string, string[]>();
   for (const s of swipeRows) {
-    const list = out.get(s.message_id) ?? [];
+    const list = out.get(s.messageId) ?? [];
     list.push(s.content);
-    out.set(s.message_id, list);
+    out.set(s.messageId, list);
   }
   return out;
 }
@@ -193,37 +130,43 @@ function toMessage(m: MessageRow, swipesByMsg: Map<string, string[]>): ChatMessa
     id: m.id,
     role: m.role as ChatMessage["role"],
     content: m.content,
-    at: Number(m.at),
+    at: m.at,
     ...(m.hidden ? { hidden: true } : {}),
-    ...(swipes && swipes.length ? { swipes, swipe_id: m.swipe_id ?? 0 } : {}),
+    ...(swipes && swipes.length ? { swipes, swipe_id: m.swipeId ?? 0 } : {}),
   };
 }
 
+// Swipe columns the read paths project (idx order is applied by the caller).
+const swipeReadCols = {
+  messageId: messageSwipeTable.messageId,
+  idx: messageSwipeTable.idx,
+  content: messageSwipeTable.content,
+};
+
 /** All of a user's chats (raw, unfiltered), messages + swipes assembled in batches. */
 async function listChatRows(userId: string): Promise<ChatSession[]> {
-  await ensureChatSchema();
-  const { rows } = await pgPool.query<ChatRow>(`SELECT * FROM chat WHERE user_id = $1`, [userId]);
+  const rows = await db.select().from(chatTable).where(eq(chatTable.userId, userId));
   if (rows.length === 0) return [];
   const ids = rows.map((r) => r.id);
-  const { rows: msgs } = await pgPool.query<MessageRow>(
-    `SELECT * FROM chat_message WHERE chat_id = ANY($1) ORDER BY chat_id, seq ASC`,
-    [ids]
-  );
+  const msgs = await db
+    .select()
+    .from(chatMessageTable)
+    .where(inArray(chatMessageTable.chatId, ids))
+    .orderBy(asc(chatMessageTable.chatId), asc(chatMessageTable.seq));
   const msgIds = msgs.map((m) => m.id);
   const swipeRows = msgIds.length
-    ? (
-        await pgPool.query<SwipeRow>(
-          `SELECT message_id, idx, content FROM message_swipe WHERE message_id = ANY($1) ORDER BY message_id, idx ASC`,
-          [msgIds]
-        )
-      ).rows
+    ? await db
+        .select(swipeReadCols)
+        .from(messageSwipeTable)
+        .where(inArray(messageSwipeTable.messageId, msgIds))
+        .orderBy(asc(messageSwipeTable.messageId), asc(messageSwipeTable.idx))
     : [];
   const swipesByMsg = groupSwipes(swipeRows);
   const byChat = new Map<string, ChatMessage[]>();
   for (const m of msgs) {
-    const list = byChat.get(m.chat_id) ?? [];
+    const list = byChat.get(m.chatId) ?? [];
     list.push(toMessage(m, swipesByMsg));
-    byChat.set(m.chat_id, list);
+    byChat.set(m.chatId, list);
   }
   return rows.map((r) => {
     const chat = rowToChat(r);
@@ -296,29 +239,28 @@ function assertSafeId(id: string): string {
 // startNewChat is still serialized by withLock(POINTERS_KEY); these are the
 // individual row reads/writes underneath.
 async function readActivePointer(userId: string, characterId: string): Promise<string | null> {
-  await ensureChatSchema();
-  const { rows } = await pgPool.query<{ chat_id: string }>(
-    `SELECT chat_id FROM chat_active WHERE user_id = $1 AND character_id = $2`,
-    [userId, characterId]
-  );
-  return rows[0]?.chat_id ?? null;
+  const rows = await db
+    .select({ chatId: chatActiveTable.chatId })
+    .from(chatActiveTable)
+    .where(and(eq(chatActiveTable.userId, userId), eq(chatActiveTable.characterId, characterId)))
+    .limit(1);
+  return rows[0]?.chatId ?? null;
 }
 
 async function setActivePointer(userId: string, characterId: string, chatId: string): Promise<void> {
-  await ensureChatSchema();
-  await pgPool.query(
-    `INSERT INTO chat_active (user_id, character_id, chat_id) VALUES ($1, $2, $3)
-     ON CONFLICT (user_id, character_id) DO UPDATE SET chat_id = EXCLUDED.chat_id`,
-    [userId, characterId, chatId]
-  );
+  await db
+    .insert(chatActiveTable)
+    .values({ userId, characterId, chatId })
+    .onConflictDoUpdate({
+      target: [chatActiveTable.userId, chatActiveTable.characterId],
+      set: { chatId },
+    });
 }
 
 async function clearActivePointer(userId: string, characterId: string): Promise<void> {
-  await ensureChatSchema();
-  await pgPool.query(`DELETE FROM chat_active WHERE user_id = $1 AND character_id = $2`, [
-    userId,
-    characterId,
-  ]);
+  await db
+    .delete(chatActiveTable)
+    .where(and(eq(chatActiveTable.userId, userId), eq(chatActiveTable.characterId, characterId)));
 }
 
 function newChatShell(characterId: string): ChatSession {
@@ -493,7 +435,6 @@ async function persistChat(
   chat: ChatSession,
   opts: { syncMessages?: boolean } = {}
 ): Promise<ChatSession> {
-  await ensureChatSchema();
   assertSafeId(chat.id);
   const syncMessages = opts.syncMessages ?? true;
   const messages = chat.messages.map((m) => (m.id ? m : { ...m, id: randomUUID() }));
@@ -517,7 +458,6 @@ async function commitMessageChange(
   chat: ChatSession,
   write: (client: PoolClient) => Promise<void>
 ): Promise<ChatSession> {
-  await ensureChatSchema();
   const next: ChatSession = { ...chat, updatedAt: Date.now() };
   await withTransaction(async (client) => {
     await write(client);
@@ -531,25 +471,25 @@ export async function readChatById(
   userId: string,
   chatId: string
 ): Promise<ChatSession | null> {
-  await ensureChatSchema();
-  const { rows } = await pgPool.query<ChatRow>(
-    `SELECT * FROM chat WHERE id = $1 AND user_id = $2`,
-    [chatId, userId]
-  );
+  const rows = await db
+    .select()
+    .from(chatTable)
+    .where(and(eq(chatTable.id, chatId), eq(chatTable.userId, userId)))
+    .limit(1);
   if (!rows[0]) return null;
   const chat = rowToChat(rows[0]);
-  const { rows: msgs } = await pgPool.query<MessageRow>(
-    `SELECT * FROM chat_message WHERE chat_id = $1 ORDER BY seq ASC`,
-    [chatId]
-  );
+  const msgs = await db
+    .select()
+    .from(chatMessageTable)
+    .where(eq(chatMessageTable.chatId, chatId))
+    .orderBy(asc(chatMessageTable.seq));
   const msgIds = msgs.map((m) => m.id);
   const swipeRows = msgIds.length
-    ? (
-        await pgPool.query<SwipeRow>(
-          `SELECT message_id, idx, content FROM message_swipe WHERE message_id = ANY($1) ORDER BY message_id, idx ASC`,
-          [msgIds]
-        )
-      ).rows
+    ? await db
+        .select(swipeReadCols)
+        .from(messageSwipeTable)
+        .where(inArray(messageSwipeTable.messageId, msgIds))
+        .orderBy(asc(messageSwipeTable.messageId), asc(messageSwipeTable.idx))
     : [];
   const swipesByMsg = groupSwipes(swipeRows);
   chat.messages = msgs.map((m) => toMessage(m, swipesByMsg));
@@ -1036,13 +976,12 @@ export async function listChatsForCharacter(
 }
 
 export async function getActiveChatMap(userId: string): Promise<Record<string, string>> {
-  await ensureChatSchema();
-  const { rows } = await pgPool.query<{ character_id: string; chat_id: string }>(
-    `SELECT character_id, chat_id FROM chat_active WHERE user_id = $1`,
-    [userId]
-  );
+  const rows = await db
+    .select({ characterId: chatActiveTable.characterId, chatId: chatActiveTable.chatId })
+    .from(chatActiveTable)
+    .where(eq(chatActiveTable.userId, userId));
   const out: Record<string, string> = {};
-  for (const r of rows) out[r.character_id] = r.chat_id;
+  for (const r of rows) out[r.characterId] = r.chatId;
   return out;
 }
 
@@ -1053,11 +992,11 @@ export async function getActiveChatMap(userId: string): Promise<Record<string, s
  * chats are excluded to match what the user themselves would see.
  */
 export async function countChatsForUser(userId: string): Promise<number> {
-  await ensureChatSchema();
   const deletedIds = await readDeletedChatIds(userId);
-  const { rows } = await pgPool.query<{ id: string }>(`SELECT id FROM chat WHERE user_id = $1`, [
-    userId,
-  ]);
+  const rows = await db
+    .select({ id: chatTable.id })
+    .from(chatTable)
+    .where(eq(chatTable.userId, userId));
   return rows.filter((r) => !deletedIds.has(r.id)).length;
 }
 
@@ -1066,9 +1005,8 @@ export async function countChatsForUser(userId: string): Promise<number> {
  * chats" filter to narrow the SQL user query. A single SELECT DISTINCT.
  */
 export async function userIdsWithChats(): Promise<Set<string>> {
-  await ensureChatSchema();
-  const { rows } = await pgPool.query<{ user_id: string }>(`SELECT DISTINCT user_id FROM chat`);
-  return new Set(rows.map((r) => r.user_id));
+  const rows = await db.selectDistinct({ userId: chatTable.userId }).from(chatTable);
+  return new Set(rows.map((r) => r.userId));
 }
 
 /** Batch {userId -> visible chat count}; per-user failures degrade to 0. */
@@ -1130,15 +1068,14 @@ export async function deleteChatsForCharacter(
   userId: string,
   characterId: string
 ): Promise<void> {
-  await ensureChatSchema();
-  const { rows } = await pgPool.query<{ id: string }>(
-    `SELECT id FROM chat WHERE user_id = $1 AND character_id = $2`,
-    [userId, characterId]
-  );
-  await pgPool.query(`DELETE FROM chat WHERE user_id = $1 AND character_id = $2`, [
-    userId,
-    characterId,
-  ]);
+  const rows = await db
+    .select({ id: chatTable.id })
+    .from(chatTable)
+    .where(and(eq(chatTable.userId, userId), eq(chatTable.characterId, characterId)));
+  // chat_message + message_swipe cascade from the chat delete.
+  await db
+    .delete(chatTable)
+    .where(and(eq(chatTable.userId, userId), eq(chatTable.characterId, characterId)));
   await Promise.all(rows.map((r) => removeFromArchive(userId, r.id)));
   await Promise.all(rows.map((r) => removeFromTrash(userId, r.id)));
   await withLock(lockKey(userId, POINTERS_KEY), async () => {
