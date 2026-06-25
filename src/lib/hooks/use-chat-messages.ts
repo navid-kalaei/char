@@ -1,0 +1,170 @@
+"use client";
+
+import type { useRouter } from "next/navigation";
+import { apiSend } from "@/lib/api-client";
+import { type ChatError, type Message, greetingFallback } from "@/lib/chat-message";
+
+/** PATCH /api/chat-sessions/{chatId} with a JSON body (the chat mutation API). */
+function patchSession(chatId: string, body: unknown): Promise<unknown> {
+  return apiSend("PATCH", `/api/chat-sessions/${encodeURIComponent(chatId)}`, body);
+}
+
+/**
+ * The per-message operations on the live thread: regenerate (swipe), cycle
+ * alternatives, continue-in-place, hide-from-prompt, delete-from-here, persist
+ * an inline edit, and the recovery "generate reply" when the thread ends on a
+ * user turn. Optimistic-update-then-PATCH; the streaming ones defer to
+ * `streamReply`. The form owns messages/error/pending; this hook owns the ops.
+ */
+export function useChatMessages({
+  chatId,
+  messages,
+  setMessages,
+  setError,
+  pending,
+  streamReply,
+  router,
+  allGreetings,
+}: {
+  chatId: string;
+  messages: Message[];
+  setMessages: React.Dispatch<React.SetStateAction<Message[]>>;
+  setError: React.Dispatch<React.SetStateAction<ChatError | null>>;
+  pending: boolean;
+  streamReply: (message?: string, opts?: { swipe?: boolean; continueBase?: string }) => Promise<void>;
+  router: ReturnType<typeof useRouter>;
+  allGreetings: string[];
+}) {
+  // Generate the missing reply when the chat ends on a user turn. A failed
+  // generation leaves the thread this way (the user message persists, the
+  // reply never lands) — and since swipe/regenerate controls only attach to a
+  // trailing character reply, this is the only way back without typing a new
+  // message. `/api/chat` with no `message` composes from history as-is.
+  async function retryReply() {
+    if (pending || messages.length === 0) return;
+    if (messages[messages.length - 1].role !== "user") return;
+    setError(null);
+    setMessages((m) => [...m, { role: "character", content: "" }]);
+    await streamReply(undefined);
+  }
+
+  // Re-roll the last character reply as a NEW swipe: the previous version
+  // stays as an alternative; the prompt is composed without it server-side.
+  async function swipeNew() {
+    if (pending || messages.length === 0) return;
+    const lastIdx = messages.length - 1;
+    const m = greetingFallback(messages[lastIdx], lastIdx, messages.length, allGreetings);
+    if (m.role !== "character") return;
+    setError(null);
+    const base = m.swipes ?? [m.content];
+    // Legacy greeting carousel: persist the full greeting set before the
+    // generated text joins it, so server and client indices line up.
+    if (!messages[lastIdx].swipes?.length && base.length > 1) {
+      try {
+        await patchSession(chatId, {
+          setSwipes: { index: lastIdx, swipes: base, swipeId: m.swipeId ?? 0 },
+        });
+      } catch {
+        setError({ message: "Could not prepare the swipe — try again." });
+        return;
+      }
+    }
+    // swipeId === swipes.length marks "generating a new alternative" — the
+    // stream folds the finished text into the array when it settles.
+    setMessages((prev) => {
+      const copy = [...prev];
+      copy[lastIdx] = { role: "character", content: "", swipes: base, swipeId: base.length };
+      return copy;
+    });
+    await streamReply(undefined, { swipe: true });
+  }
+
+  // Show another version of the last character reply; swiping right past the
+  // newest one generates a fresh alternative.
+  async function swipeTo(targetId: number) {
+    if (pending || messages.length === 0 || targetId < 0) return;
+    const lastIdx = messages.length - 1;
+    const m = greetingFallback(messages[lastIdx], lastIdx, messages.length, allGreetings);
+    if (m.role !== "character") return;
+    const swipes = m.swipes ?? [m.content];
+    if (targetId >= swipes.length) {
+      await swipeNew();
+      return;
+    }
+    setError(null);
+    setMessages((prev) => {
+      const copy = [...prev];
+      copy[lastIdx] = { ...m, content: swipes[targetId], swipes, swipeId: targetId };
+      return copy;
+    });
+    // Persist: selectSwipe when the server already has the swipe set; otherwise
+    // (greeting fallback on a legacy chat) sync the whole set in one shot.
+    const body = messages[lastIdx].swipes?.length
+      ? { selectSwipe: { index: lastIdx, swipeId: targetId } }
+      : { setSwipes: { index: lastIdx, swipes, swipeId: targetId } };
+    try {
+      await patchSession(chatId, body);
+    } catch {
+      /* best-effort; optimistic swap already updated the view */
+    }
+  }
+
+  // ST-style continue: extend the last character reply in place. The server
+  // composes with the full history plus a continue nudge and glues the new
+  // text onto the reply (and its active swipe) — never a new turn.
+  async function continueReply() {
+    if (pending || messages.length === 0) return;
+    const last = messages[messages.length - 1];
+    if (last.role !== "character" || last.hidden || !last.content) return;
+    setError(null);
+    await streamReply(undefined, { continueBase: last.content });
+  }
+
+  // Toggle ST's "exclude message from prompt": the message stays in the chat
+  // (greyed out) but becomes invisible to the model.
+  async function toggleHidden(index: number) {
+    if (pending) return;
+    const hidden = !messages[index].hidden;
+    setError(null);
+    setMessages((m) => {
+      const copy = [...m];
+      copy[index] = { ...copy[index], hidden };
+      return copy;
+    });
+    try {
+      await patchSession(chatId, { setHidden: { index, hidden } });
+    } finally {
+      router.refresh();
+    }
+  }
+
+  // Delete this message and everything after it (rewind the scene).
+  async function deleteFrom(index: number) {
+    if (pending) return;
+    if (!confirm("Delete this message and everything after it?")) return;
+    setError(null);
+    setMessages((m) => m.slice(0, index));
+    try {
+      await patchSession(chatId, { truncateFrom: index });
+    } finally {
+      router.refresh();
+    }
+  }
+
+  // Persist an inline edit (the optimistic update + the PATCH). The edit UI
+  // state lives in useInlineEdit, which calls this on save.
+  async function saveMessageEdit(index: number, content: string) {
+    setMessages((m) => {
+      const copy = [...m];
+      copy[index] = { ...copy[index], content };
+      return copy;
+    });
+    try {
+      await patchSession(chatId, { editIndex: index, editContent: content });
+    } finally {
+      router.refresh();
+    }
+  }
+
+  return { retryReply, swipeNew, swipeTo, continueReply, toggleHidden, deleteFrom, saveMessageEdit };
+}

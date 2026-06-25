@@ -30,8 +30,10 @@ import { applyTemplating } from "@/lib/templating";
 import { recordMessageSent } from "@/lib/discord-funnel";
 import { track } from "@/lib/analytics-client";
 import { isConnectionFixable } from "@/lib/upstream-error";
-import { type ChatError, type Message } from "@/lib/chat-message";
+import { type Message, greetingFallback } from "@/lib/chat-message";
 import { useMessageStreaming } from "@/lib/hooks/use-message-streaming";
+import { useChatMessages } from "@/lib/hooks/use-chat-messages";
+import { useInlineEdit } from "@/lib/hooks/use-inline-edit";
 import { useCoarsePointer } from "@/lib/hooks/use-coarse-pointer";
 import { cn } from "@/lib/utils";
 
@@ -99,20 +101,22 @@ export function ChatPanel({
     setMessages,
     router,
   });
-  const [editingIndex, setEditingIndex] = useState<number | null>(null);
-  const [editDraft, setEditDraft] = useState("");
-
   const allGreetings = firstMessage ? [firstMessage, ...alternateGreetings] : alternateGreetings;
 
-  // A chat still on its opener whose stored message predates seeded greeting
-  // swipes: synthesize the greeting set as swipes, so the opener cycles through
-  // the exact same swipe mechanism as regenerated replies (no parallel path).
-  function withGreetingFallback(m: Message, i: number): Message {
-    if (m.swipes?.length || i !== 0 || m.role !== "character") return m;
-    if (messages.length !== 1 || allGreetings.length < 2) return m;
-    const idx = allGreetings.indexOf(m.content);
-    return { ...m, swipes: allGreetings, swipeId: idx === -1 ? 0 : idx };
-  }
+  // Per-message operations (regenerate/swipe/continue/hide/delete/edit-persist).
+  const { retryReply, swipeNew, swipeTo, continueReply, toggleHidden, deleteFrom, saveMessageEdit } =
+    useChatMessages({
+      chatId,
+      messages,
+      setMessages,
+      setError,
+      pending,
+      streamReply,
+      router,
+      allGreetings,
+    });
+  const edit = useInlineEdit({ onSave: saveMessageEdit });
+
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const inputRef = useRef<HTMLTextAreaElement | null>(null);
   const hasScrolledOnce = useRef(false);
@@ -211,164 +215,6 @@ export function ChatPanel({
     // Keep focus so the next message can be fired without reaching for the mouse.
     inputRef.current?.focus();
     await streamReply(text);
-  }
-
-  // Generate the missing reply when the chat ends on a user turn. A failed
-  // generation leaves the thread this way (the user message persists, the
-  // reply never lands) — and since swipe/regenerate controls only attach to a
-  // trailing character reply, this is the only way back without typing a new
-  // message. `/api/chat` with no `message` composes from history as-is.
-  async function retryReply() {
-    if (pending || messages.length === 0) return;
-    if (messages[messages.length - 1].role !== "user") return;
-    setError(null);
-    setMessages((m) => [...m, { role: "character", content: "" }]);
-    await streamReply(undefined);
-  }
-
-  // Re-roll the last character reply as a NEW swipe: the previous version
-  // stays as an alternative; the prompt is composed without it server-side.
-  async function swipeNew() {
-    if (pending || messages.length === 0) return;
-    const lastIdx = messages.length - 1;
-    const m = withGreetingFallback(messages[lastIdx], lastIdx);
-    if (m.role !== "character") return;
-    setError(null);
-    const base = m.swipes ?? [m.content];
-    // Legacy greeting carousel: persist the full greeting set before the
-    // generated text joins it, so server and client indices line up.
-    if (!messages[lastIdx].swipes?.length && base.length > 1) {
-      try {
-        await fetch(`/api/chat-sessions/${encodeURIComponent(chatId)}`, {
-          method: "PATCH",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            setSwipes: { index: lastIdx, swipes: base, swipeId: m.swipeId ?? 0 },
-          }),
-        });
-      } catch {
-        setError({ message: "Could not prepare the swipe — try again." });
-        return;
-      }
-    }
-    // swipeId === swipes.length marks "generating a new alternative" — the
-    // stream folds the finished text into the array when it settles.
-    setMessages((prev) => {
-      const copy = [...prev];
-      copy[lastIdx] = { role: "character", content: "", swipes: base, swipeId: base.length };
-      return copy;
-    });
-    await streamReply(undefined, { swipe: true });
-  }
-
-  // Show another version of the last character reply; swiping right past the
-  // newest one generates a fresh alternative.
-  async function swipeTo(targetId: number) {
-    if (pending || messages.length === 0 || targetId < 0) return;
-    const lastIdx = messages.length - 1;
-    const m = withGreetingFallback(messages[lastIdx], lastIdx);
-    if (m.role !== "character") return;
-    const swipes = m.swipes ?? [m.content];
-    if (targetId >= swipes.length) {
-      await swipeNew();
-      return;
-    }
-    setError(null);
-    setMessages((prev) => {
-      const copy = [...prev];
-      copy[lastIdx] = { ...m, content: swipes[targetId], swipes, swipeId: targetId };
-      return copy;
-    });
-    // Persist: selectSwipe when the server already has the swipe set; otherwise
-    // (greeting fallback on a legacy chat) sync the whole set in one shot.
-    const body = messages[lastIdx].swipes?.length
-      ? { selectSwipe: { index: lastIdx, swipeId: targetId } }
-      : { setSwipes: { index: lastIdx, swipes, swipeId: targetId } };
-    try {
-      await fetch(`/api/chat-sessions/${encodeURIComponent(chatId)}`, {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(body),
-      });
-    } catch {
-      /* best-effort; optimistic swap already updated the view */
-    }
-  }
-
-  // ST-style continue: extend the last character reply in place. The server
-  // composes with the full history plus a continue nudge and glues the new
-  // text onto the reply (and its active swipe) — never a new turn.
-  async function continueReply() {
-    if (pending || messages.length === 0) return;
-    const last = messages[messages.length - 1];
-    if (last.role !== "character" || last.hidden || !last.content) return;
-    setError(null);
-    await streamReply(undefined, { continueBase: last.content });
-  }
-
-  // Toggle ST's "exclude message from prompt": the message stays in the chat
-  // (greyed out) but becomes invisible to the model.
-  async function toggleHidden(index: number) {
-    if (pending) return;
-    const hidden = !messages[index].hidden;
-    setError(null);
-    setMessages((m) => {
-      const copy = [...m];
-      copy[index] = { ...copy[index], hidden };
-      return copy;
-    });
-    try {
-      await fetch(`/api/chat-sessions/${encodeURIComponent(chatId)}`, {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ setHidden: { index, hidden } }),
-      });
-    } finally {
-      router.refresh();
-    }
-  }
-
-  // Delete this message and everything after it (rewind the scene).
-  async function deleteFrom(index: number) {
-    if (pending) return;
-    if (!confirm("Delete this message and everything after it?")) return;
-    setError(null);
-    setMessages((m) => m.slice(0, index));
-    try {
-      await fetch(`/api/chat-sessions/${encodeURIComponent(chatId)}`, {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ truncateFrom: index }),
-      });
-    } finally {
-      router.refresh();
-    }
-  }
-
-  function beginEdit(index: number) {
-    setEditingIndex(index);
-    setEditDraft(messages[index].content);
-  }
-
-  async function saveEdit() {
-    if (editingIndex === null) return;
-    const index = editingIndex;
-    const content = editDraft;
-    setMessages((m) => {
-      const copy = [...m];
-      copy[index] = { ...copy[index], content };
-      return copy;
-    });
-    setEditingIndex(null);
-    try {
-      await fetch(`/api/chat-sessions/${encodeURIComponent(chatId)}`, {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ editIndex: index, editContent: content }),
-      });
-    } finally {
-      router.refresh();
-    }
   }
 
   function onKeyDown(e: React.KeyboardEvent<HTMLTextAreaElement>) {
@@ -474,7 +320,7 @@ export function ChatPanel({
             // swiping right past the newest one generates a fresh reply.
             const swipeCtl = (() => {
               if (!isLast || m.role !== "character") return undefined;
-              const mm = withGreetingFallback(m, i);
+              const mm = greetingFallback(m, i, messages.length, allGreetings);
               const swipes = mm.swipes ?? [mm.content];
               const rawId = mm.swipeId ?? 0;
               const generating = rawId >= swipes.length;
@@ -502,12 +348,12 @@ export function ChatPanel({
                 characterName={characterName}
                 personaName={personaName}
                 personaAvatarPath={personaAvatarPath}
-                editing={editingIndex === i}
-                editDraft={editDraft}
-                onEditDraftChange={setEditDraft}
-                onBeginEdit={() => beginEdit(i)}
-                onSaveEdit={saveEdit}
-                onCancelEdit={() => setEditingIndex(null)}
+                editing={edit.editingIndex === i}
+                editDraft={edit.editDraft}
+                onEditDraftChange={edit.setEditDraft}
+                onBeginEdit={() => edit.beginEdit(i, messages[i].content)}
+                onSaveEdit={edit.save}
+                onCancelEdit={edit.cancel}
                 onDeleteFrom={() => deleteFrom(i)}
                 onRegenerate={
                   isLast && m.role === "character" ? swipeNew : undefined
