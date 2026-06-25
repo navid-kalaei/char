@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef } from "react";
+import { useEffect, useEffectEvent, useRef } from "react";
 
 /**
  * Cloudflare Turnstile widget. Pairs with the server-side `captcha` plugin in
@@ -69,13 +69,10 @@ function loadScript(): Promise<void> {
 export function Turnstile({ onToken }: { onToken: (token: string | null) => void }) {
   const containerRef = useRef<HTMLDivElement>(null);
   const widgetIdRef = useRef<string | null>(null);
-  // Keep the latest callback without making it an effect dependency, so the
-  // widget mounts exactly once and isn't torn down on every parent re-render.
-  // Updated in an effect (not during render) so render stays free of ref writes.
-  const onTokenRef = useRef(onToken);
-  useEffect(() => {
-    onTokenRef.current = onToken;
-  });
+  // An Effect Event: always sees the latest `onToken` without being an effect
+  // dependency, so the widget mounts exactly once and isn't torn down on every
+  // parent re-render — and with no ref bookkeeping.
+  const emitToken = useEffectEvent((token: string | null) => onToken(token));
 
   useEffect(() => {
     if (!SITE_KEY) return;
@@ -88,13 +85,13 @@ export function Turnstile({ onToken }: { onToken: (token: string | null) => void
         widgetIdRef.current = window.turnstile.render(containerRef.current, {
           sitekey: SITE_KEY,
           theme: "auto",
-          callback: (token: string) => onTokenRef.current(token),
-          "expired-callback": () => onTokenRef.current(null),
-          "error-callback": () => onTokenRef.current(null),
+          callback: (token: string) => emitToken(token),
+          "expired-callback": () => emitToken(null),
+          "error-callback": () => emitToken(null),
         });
       })
       .catch(() => {
-        if (!cancelled) onTokenRef.current(null);
+        if (!cancelled) emitToken(null);
       });
 
     return () => {
