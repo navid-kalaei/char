@@ -29,7 +29,9 @@ A refactor that is purely structural (moving code, no behavior change) should le
 
 ---
 
-## Wave 0 — Quick wins (clear the noise) · ~half a day
+## Wave 0 — Quick wins (clear the noise) · ~half a day · ✅ COMPLETE
+
+> **Status (2026-06-25):** Landed on `refactor/drizzle-query-builder-crud`. QW-1/3/4 done; QW-2 was already done (commit `e94d32fae`, the Next 16/React 19 upgrade). Gate green: lint warnings 55→50, knip unused exports → 0.
 
 Do these first. They're near-zero risk, make the `/health` gate trustworthy, and build momentum. None depend on anything else.
 
@@ -67,22 +69,22 @@ Do these first. They're near-zero risk, make the `/health` gate trustworthy, and
 
 Backend god-files are lower-risk than the frontend ones (pure functions, no render lifecycle) and splitting them **unblocks unit-testing the money paths**. Extract the shared helpers first, then split the files that use them.
 
-### BE-1 · Extract `withTx` transaction helper — ⊘ SKIPPED
+### BE-1 · Extract `withTx` transaction helper — ⏭️ SKIPPED
 - **Severity:** Med · **Effort:** half a day · **Risk:** low
 - **Where:** ~~identical `db.transaction(async (tx) => …)` in `chats.ts` (3×) and `wallet.ts` (6+×)~~. **Re-verified:** `chats.ts` has **2** (`persistChat`, `commitMessageChange`) and `wallet.ts` has **1** (already inside `withWalletLock`). Only 3 sites, not identical.
 - **Decision:** Skipped. A generic `withTx(fn)` only wraps `db.transaction(fn)` with no dedup payoff; wallet's lone tx is already abstracted, and BE-4 absorbs the two `chats.ts` ones. Recorded per the "leave a seam, not a framework" principle.
 
-### BE-2 · Extract upstream-error handling — ☑ DONE
+### BE-2 · Extract upstream-error handling — ✅ DONE
 - **Severity:** High · **Effort:** half a day · **Risk:** low
 - **Where:** ~~`logUpstreamError` + `classifyUpstreamError` copy-pasted across the **5** proxy routes~~. **Re-verified:** only **2** routes (`api/chat`, `connection/test`) actually log→classify; `connection/key`, `connection/models`, `connection/oauth/openrouter` only `logUpstreamError` and return hardcoded text.
 - **Done:** Added `handleUpstreamError(scope, status, body)` to `lib/upstream-error.ts` and converted the **4** sites that log+classify the same status+body (chat BYOK generate, chat mid-stream, connection/test status-listing, connection/test probe). Left as explicit log+classify: the chat failover loop (logs before the failover `continue`, classifies only on the terminal branch) and the connection/test JSON-error probe (logs the full envelope, classifies the inner message). `ERROR_MARKER` contract + sanitization unchanged. _(commit `f94daaaaa`)_
 
-### BE-3 · Standardize row-mapping — ☑ DONE
+### BE-3 · Standardize row-mapping — ✅ DONE
 - **Severity:** Med · **Effort:** half a day · **Risk:** low
 - **Where:** hand-written row→object mapping in `usage-log.ts`, `admin-analytics.ts`, `chats.ts`, `lorebooks.ts`. (`chats.ts`/`lorebooks.ts` already mapped via `$inferSelect` — left as the model to follow.)
 - **Done:** Added `src/db/coerce.ts` (`asStr`/`asStrOrNull`/`asNum`/`asNumOrNull`/`asNumOr0`/`asBool`/`asIso` + `reqNum`) for raw-`db.execute` rows. `usage-log.rowFrom` and `admin-analytics`'s `num` now use it; `reqNum` (BE-5's drift guard) lives here too. _(commit `38a8d8753`)_
 
-### BE-4 · Split `chats.ts` + collapse the mutations — ☑ DONE
+### BE-4 · Split `chats.ts` + collapse the mutations — ✅ DONE
 - **Severity:** High · **Effort:** 1–1.5 days · **Risk:** med · ~~**Depends on:** BE-1~~ (BE-1 skipped; no longer a dependency)
 - **Where:** `src/lib/chats.ts` (1072 LOC, **17** mutators — not 11).
 - **Done (two commits):**
@@ -90,17 +92,17 @@ Backend god-files are lower-risk than the frontend ones (pure functions, no rend
   - **6b** `7ff1d33e4` — `mutateChat(userId, chatId, fn)` captures the shared lock→read→throw-not-found prefix; the **11** message/metadata mutators became thin wrappers. Left hand-written by design: `setVectorIndexed` (no-ops on a missing chat) and the pointer/delete ops (`getOrCreateActiveChat`, `startNewChat`, `setActiveChat`, `deleteChat`, `deleteChatsForCharacter`).
   - Result: **1072 → 974 LOC**; chat-store / concurrency / chat-export / vectors suites green.
 
-### BE-5 · Split `wallet.ts` (core + analytics) — ☑ DONE
+### BE-5 · Split `wallet.ts` (core + analytics) — ✅ DONE
 - **Severity:** High · **Effort:** 1 day · **Risk:** med · ~~**Depends on:** BE-1~~ (BE-1 skipped)
 - **Where:** `src/lib/billing/wallet.ts` (1030 LOC). _(Note: `getPlatformStats` uses plain `SUM(...) FILTER (...)` aggregates — no window functions, contrary to the earlier estimate.)_
 - **Done:** Moved the read-only money dashboards — `getNegativeWallets`, `getClawbackEvents`, `getRiskCounts`, `getUserBreakdown`, `getPlatformStats` (+ their types) — into **`wallet-analytics.ts`** verbatim (raw `db.execute` only, so it needs just `{ db, sql, reqNum }`). `wallet.ts` keeps mutations, reserve/settle, per-user reads (`getBalance`/`getLedger`/`getLedgerStats`), and the `markClawbackReviewed` write. Importers (stats + risk routes) + test scripts re-pointed. **1030 → 679 LOC**; all billing + analytics suites green. _(commit `7afb73789`)_
 
-### BE-6 · Ledger-kind constants — ☑ DONE
+### BE-6 · Ledger-kind constants — ✅ DONE
 - **Severity:** Low · **Effort:** 30 min · **Risk:** low · **Do with:** BE-5
 - **Where:** ledger-kind literals in `wallet.ts`.
 - **Done:** Added `LEDGER_KIND` const with the `LedgerKind` union **derived from it** (single source of truth), used at the 4 JS-expression sites. The ~25 occurrences inside raw-SQL `FILTER (WHERE kind='debit')` predicates and type-position literals stay by design — a const can't substitute into query text, and writes are already type-checked through the union. Const is module-private (no external consumer). _(commit `ffb317617`)_
 
-### BE-7 · Make `admin-analytics.ts` SQL-consistent — ◑ CORE DONE (tail deferred)
+### BE-7 · Make `admin-analytics.ts` SQL-consistent — 🟡 CORE DONE (tail deferred)
 - **Severity:** Med · **Effort:** 1 day · **Risk:** med — correctness + perf
 - **Where:** `src/lib/admin-analytics.ts` (733).
 - **Done (the priority — the N+1):** `chatRunStats` looped every user and loaded each one's full chat tree (N queries, scaling with user count). Replaced with **one bounded SQL query** over `chat_message` — per non-deleted chat (`chat_deleted` is a real junction table) with ≥2 messages, `(last message's at by seq) − (first by seq)`, positive only — the exact old rule. `userChatRuns` shares the same helper (now scoped in SQL). Dropped the dead `durationsOf` + `userIdsWithChats`. New `scripts/analytics-chatrun-tests.ts` (`npm run test:analytics-chatrun`) seeds known timestamps and asserts exact buckets/count/median/avg + exclusions + scoping + cap (17/17). _(commit `1319b0a2d`)_
@@ -269,32 +271,32 @@ Wave 5  Primitives, splitting ────► polish + bundle wins              
 
 | ID | Task | Wave | Sev | Effort | Done |
 | --- | --- | --- | --- | --- | --- |
-| QW-1 | Dead eslint-disable + anon default export | 0 | Low | 15m | ☑ |
-| QW-2 | Drop `forwardRef` in `button.tsx` | 0 | Low | 20m | ☑ (already done) |
-| QW-3 | `knip.json` with real entry points | 0 | Low | 1h | ☑ |
-| QW-4 | Prune unused exports | 0 | Low | 1–2h | ☑ |
-| BE-1 | `withTx` helper | 1 | Med | ½d | ⊘ skipped — only 3 tx sites, none identical; wallet already wraps via `withWalletLock` (no dedup payoff) |
-| BE-2 | Extract upstream-error handling | 1 | High | ½d | ☑ (`handleUpstreamError`, 4 real log→classify sites) |
-| BE-3 | Standardize row-mapping | 1 | Med | ½d | ☑ (`src/db/coerce.ts`) |
-| BE-4 | Split `chats.ts` + `mutateChat` | 1 | High | 1–1.5d | ☑ (→ `chat-locks.ts` + `chat-stats.ts`; 1072→974) |
-| BE-5 | Split `wallet.ts` (analytics out) | 1 | High | 1d | ☑ (→ `wallet-analytics.ts`; 1030→679) |
-| BE-6 | Ledger-kind constants | 1 | Low | 30m | ☑ (`LEDGER_KIND` + derived union) |
-| BE-7 | `admin-analytics.ts` SQL-consistent | 1 | Med | 1d | ◑ `chatRunStats`/`userChatRuns` → bounded SQL (N+1 killed) + seeded test; `modelPerCharacter`/`userChatModels`/`chatModelTimelines` deferred |
-| BE-8 | Slim `api/chat/route.ts` | 2 | High | 2d | ☐ |
-| BE-9 | Flatten chat-sessions PATCH (opt) | 2 | Med | ½d | ☐ |
-| BE-10 | Split `prompt-composer.compose()` (opt) | 2 | Med | 1d | ☐ |
-| FE-1 | `api-client` + validators + SWR hook | 3 | High | 2d | ☐ |
-| FE-2 | `useAsyncAction` | 3 | Med | ½d | ☐ |
-| FE-3 | `useUrlSearchState` | 3 | Med | ½d | ☐ |
-| FE-4 | `useInlineEdit` | 3 | Low | ½d | ☐ |
-| FE-5 | Decompose `chat-panel.tsx` | 4 | High | 2d | ☐ |
-| FE-6 | Decompose `connection-form.tsx` | 4 | High | 1.5d | ☐ |
-| FE-7 | Decompose `discover-browser.tsx` | 4 | Med | 1d | ☐ |
-| FE-8 | UI primitives (`IconButton` etc.) | 5 | Low | 1d | ☐ |
-| FE-9 | `next/dynamic` code-splitting | 5 | Med | ½d | ☐ |
-| FE-10 | `SortKey` unions + kill casts | 5 | Low | 2h | ☐ |
-| FE-11 | Finish React 19 hooks sweep | 5 | Med | — | ☐ |
-| FE-12 | Prefetch model lists server-side | 5 | Low-Med | ½d | ☐ |
+| QW-1 | Dead eslint-disable + anon default export | 0 | Low | 15m | ✅ |
+| QW-2 | Drop `forwardRef` in `button.tsx` | 0 | Low | 20m | ✅ (already done) |
+| QW-3 | `knip.json` with real entry points | 0 | Low | 1h | ✅ |
+| QW-4 | Prune unused exports | 0 | Low | 1–2h | ✅ |
+| BE-1 | `withTx` helper | 1 | Med | ½d | ⏭️ skipped — only 3 tx sites, none identical; wallet already wraps via `withWalletLock` (no dedup payoff) |
+| BE-2 | Extract upstream-error handling | 1 | High | ½d | ✅ (`handleUpstreamError`, 4 real log→classify sites) |
+| BE-3 | Standardize row-mapping | 1 | Med | ½d | ✅ (`src/db/coerce.ts`) |
+| BE-4 | Split `chats.ts` + `mutateChat` | 1 | High | 1–1.5d | ✅ (→ `chat-locks.ts` + `chat-stats.ts`; 1072→974) |
+| BE-5 | Split `wallet.ts` (analytics out) | 1 | High | 1d | ✅ (→ `wallet-analytics.ts`; 1030→679) |
+| BE-6 | Ledger-kind constants | 1 | Low | 30m | ✅ (`LEDGER_KIND` + derived union) |
+| BE-7 | `admin-analytics.ts` SQL-consistent | 1 | Med | 1d | 🟡 `chatRunStats`/`userChatRuns` → bounded SQL (N+1 killed) + seeded test; `modelPerCharacter`/`userChatModels`/`chatModelTimelines` deferred |
+| BE-8 | Slim `api/chat/route.ts` | 2 | High | 2d | ⬜ |
+| BE-9 | Flatten chat-sessions PATCH (opt) | 2 | Med | ½d | ⬜ |
+| BE-10 | Split `prompt-composer.compose()` (opt) | 2 | Med | 1d | ⬜ |
+| FE-1 | `api-client` + validators + SWR hook | 3 | High | 2d | ⬜ |
+| FE-2 | `useAsyncAction` | 3 | Med | ½d | ⬜ |
+| FE-3 | `useUrlSearchState` | 3 | Med | ½d | ⬜ |
+| FE-4 | `useInlineEdit` | 3 | Low | ½d | ⬜ |
+| FE-5 | Decompose `chat-panel.tsx` | 4 | High | 2d | ⬜ |
+| FE-6 | Decompose `connection-form.tsx` | 4 | High | 1.5d | ⬜ |
+| FE-7 | Decompose `discover-browser.tsx` | 4 | Med | 1d | ⬜ |
+| FE-8 | UI primitives (`IconButton` etc.) | 5 | Low | 1d | ⬜ |
+| FE-9 | `next/dynamic` code-splitting | 5 | Med | ½d | ⬜ |
+| FE-10 | `SortKey` unions + kill casts | 5 | Low | 2h | ⬜ |
+| FE-11 | Finish React 19 hooks sweep | 5 | Med | — | ⬜ |
+| FE-12 | Prefetch model lists server-side | 5 | Low-Med | ½d | ⬜ |
 
 **Target end-state signal metrics** (update the audit table as you go):
 
