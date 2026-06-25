@@ -15,9 +15,18 @@ export async function register() {
       const { runMigrations } = await import("./db/migrate");
       await runMigrations();
     } catch (err) {
-      // Non-fatal (mirrors the old band-aid): log loudly and let the server boot
-      // so a transient DB hiccup doesn't crash-loop. Run db:migrate to recover.
-      console.error("[instrumentation] migrations failed at boot:", err);
+      // FAIL FAST: never serve traffic against an unmigrated/partial schema (a
+      // half-applied migration, or a fresh DB not yet bootstrapped). Crash the
+      // boot so the orchestrator restarts — recovering a transient DB hiccup, and
+      // keeping a genuinely-broken migration visibly DOWN instead of silently
+      // serving a broken schema. The clean prod path is `npm run db:setup` (or
+      // db:migrate) as a one-off BEFORE boot. Escape hatch: CHAR_MIGRATE_NONFATAL=1.
+      console.error("[instrumentation] migrations failed at boot — refusing to start:", err);
+      if (process.env.CHAR_MIGRATE_NONFATAL === "1") {
+        console.error("[instrumentation] CHAR_MIGRATE_NONFATAL=1 — booting anyway (unsafe).");
+      } else {
+        throw err;
+      }
     }
     // Optional in-process wallet-settle reconciliation. OFF by default — prod can
     // instead run `npm run billing:reconcile` from external cron. Lives in a
