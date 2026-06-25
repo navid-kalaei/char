@@ -16,6 +16,43 @@ const DEFAULT_PAGE_SIZE = 25;
 export type AdminSortKey = "joined" | "name" | "chats" | "messages" | "tokens" | "active";
 const DEFAULT_SORT: AdminSortKey = "joined";
 
+/** A sortable column header. Hoisted to module scope (not nested in the table
+ *  component) so it isn't a fresh component type on every render — the current
+ *  sort/dir and the click handler come in as props. */
+function SortHeader({
+  label,
+  col,
+  align = "left",
+  sort,
+  dir,
+  onSort,
+}: {
+  label: string;
+  col: AdminSortKey;
+  align?: "left" | "right";
+  sort: AdminSortKey;
+  dir: "asc" | "desc";
+  onSort: (col: AdminSortKey) => void;
+}) {
+  const active = sort === col;
+  return (
+    <th className={`px-4 py-3 font-medium ${align === "right" ? "text-right" : "text-left"}`}>
+      <button
+        type="button"
+        onClick={() => onSort(col)}
+        className={`inline-flex items-center gap-1 hover:text-foreground ${
+          active ? "text-foreground" : ""
+        }`}
+      >
+        {label}
+        <span className="text-[10px] leading-none">
+          {active ? (dir === "asc" ? "▲" : "▼") : "↕"}
+        </span>
+      </button>
+    </th>
+  );
+}
+
 export interface AdminUser {
   id: string;
   name: string | null;
@@ -117,9 +154,13 @@ export function AdminUsersTable({
   const [q, setQ] = useState(query);
 
   // Keep the input in sync if the URL changes from under us (back/forward).
-  useEffect(() => {
+  // Adjusted during render (the blessed alternative to a prop→state sync effect)
+  // so it never triggers a synchronous setState in an effect.
+  const [prevQuery, setPrevQuery] = useState(query);
+  if (prevQuery !== query) {
+    setPrevQuery(query);
     setQ(query);
-  }, [query]);
+  }
 
   function go(next: {
     q?: string;
@@ -182,34 +223,6 @@ export function AdminUsersTable({
   const totalPages = Math.max(1, Math.ceil(total / pageSize));
   const from = total === 0 ? 0 : (page - 1) * pageSize + 1;
   const to = Math.min(page * pageSize, total);
-
-  function SortHeader({
-    label,
-    col,
-    align = "left",
-  }: {
-    label: string;
-    col: AdminSortKey;
-    align?: "left" | "right";
-  }) {
-    const active = sort === col;
-    return (
-      <th className={`px-4 py-3 font-medium ${align === "right" ? "text-right" : "text-left"}`}>
-        <button
-          type="button"
-          onClick={() => onSort(col)}
-          className={`inline-flex items-center gap-1 hover:text-foreground ${
-            active ? "text-foreground" : ""
-          }`}
-        >
-          {label}
-          <span className="text-[10px] leading-none">
-            {active ? (dir === "asc" ? "▲" : "▼") : "↕"}
-          </span>
-        </button>
-      </th>
-    );
-  }
 
   return (
     <div className="space-y-3">
@@ -325,13 +338,13 @@ export function AdminUsersTable({
         <table className="w-full min-w-[820px] text-sm">
           <thead className="bg-muted/40 text-left text-xs uppercase tracking-wide text-muted-foreground">
             <tr>
-              <SortHeader label="User" col="name" />
+              <SortHeader label="User" col="name" sort={sort} dir={dir} onSort={onSort} />
               <th className="px-4 py-3 font-medium">Role</th>
-              <SortHeader label="Chats" col="chats" align="right" />
-              <SortHeader label="Messages" col="messages" align="right" />
-              <SortHeader label="Tokens (↑in ↓out)" col="tokens" align="right" />
+              <SortHeader label="Chats" col="chats" align="right" sort={sort} dir={dir} onSort={onSort} />
+              <SortHeader label="Messages" col="messages" align="right" sort={sort} dir={dir} onSort={onSort} />
+              <SortHeader label="Tokens (↑in ↓out)" col="tokens" align="right" sort={sort} dir={dir} onSort={onSort} />
               <th className="px-4 py-3 font-medium">Status</th>
-              <SortHeader label="Last active" col="active" />
+              <SortHeader label="Last active" col="active" sort={sort} dir={dir} onSort={onSort} />
             </tr>
           </thead>
           <tbody className="divide-y">
