@@ -158,12 +158,19 @@ Rationale for reordering vs. the audit: BE-1 was a prerequisite for BE-4/BE-5, b
 
 | ID | Task | Risk | Effort | Status |
 | --- | --- | --- | --- | --- |
-| BE-3 | Row-mapping boundary helpers | low | ½d | ☐ |
-| BE-6 | Ledger-kind constants | low | ½h | ☐ |
-| BE-2 | Upstream-error helper (2 sites) | low | ½d | ☐ |
-| BE-1 | `withTx` (reduced/skip — decide) | low | ¼d | ☐ |
-| BE-5 | Split `wallet.ts` | med | 1d | ☐ |
-| BE-4 | Split `chats.ts` + `mutateChat` | med | 1–1.5d | ☐ |
-| BE-7 | `admin-analytics.ts` SQL-consistent | med | 1d | ☐ |
+| BE-3 | Row-mapping boundary helpers (`src/db/coerce.ts`) | low | ½d | ☑ |
+| BE-6 | Ledger-kind constants (`LEDGER_KIND`, derived union) | low | ½h | ☑ |
+| BE-2 | Upstream-error helper (`handleUpstreamError`, 4 sites) | low | ½d | ☑ |
+| BE-1 | `withTx` | low | ¼d | ⊘ skipped — only 3 transaction sites, none identical, wallet already wraps via `withWalletLock`; no dedup payoff |
+| BE-5 | Split `wallet.ts` → `wallet-analytics.ts` (1030 → 679) | med | 1d | ☑ |
+| BE-4 | Split `chats.ts` (→ `chat-locks` + `chat-stats`) + `mutateChat` (1072 → 974) | med | 1–1.5d | ☑ |
+| BE-7 | `chatRunStats`/`userChatRuns` → bounded SQL (N+1 killed) + seeded numeric test | med | 1d | ◑ core done; deferred `modelPerCharacter`/`userChatModels`/`chatModelTimelines` (single-query JS-grouping, not N+1) |
+
+**Landed commits** (branch `refactor/drizzle-query-builder-crud`):
+`38a8d8753` BE-3 · `ffb317617` BE-6 · `f94daaaaa` BE-2 · `7afb73789` BE-5 · `9947b8ce7` BE-4(6a) · `7ff1d33e4` BE-4(6b) · `1319b0a2d` BE-7.
+
+**New files:** `src/db/coerce.ts`, `src/lib/billing/wallet-analytics.ts`, `src/lib/chat-locks.ts`, `src/lib/chat-stats.ts`, `scripts/analytics-chatrun-tests.ts`.
+
+**Follow-up (a small Wave-1 tail):** push `modelPerCharacter` (top-model-per-character), `userChatModels`, and `chatModelTimelines` grouping into SQL. These are single-query-then-group-in-JS (memory/style, not the N+1 perf class), so they were deferred to keep this wave's correctness risk bounded.
 
 **Prereq for the suite:** `docker compose up -d` (Postgres on `127.0.0.1:55432`), `DATABASE_URL` in `.env.local`. Don't run `next build` while `next dev` is live (shared `.next`).
