@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { cookies } from "next/headers";
+import { nowMs } from "@/lib/now";
 import { MessagesSquare } from "lucide-react";
 import { getSession } from "@/lib/auth/current-user";
 import { isAdultBirthdate } from "@/lib/auth/demographics";
@@ -287,7 +288,7 @@ export default async function Home(
     .slice()
     .sort((a, b) => a.character.id.localeCompare(b.character.id));
   const heroItem = heroPool.length
-    ? heroPool[Math.floor(Date.now() / DAY_MS) % heroPool.length]
+    ? heroPool[Math.floor(nowMs() / DAY_MS) % heroPool.length]
     : null;
   const hero: DiscoverHeroData | null = heroItem
     ? {
@@ -404,7 +405,7 @@ export default async function Home(
       .slice()
       .sort((a, b) => a.character.id.localeCompare(b.character.id));
     const offset = ordered.length
-      ? Math.floor(Date.now() / DAY_MS) % ordered.length
+      ? Math.floor(nowMs() / DAY_MS) % ordered.length
       : 0;
     matchedSegmentCards = [...ordered.slice(offset), ...ordered.slice(0, offset)]
       .slice(0, FALLBACK_TARGET)

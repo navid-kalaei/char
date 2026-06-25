@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { count, gt, inArray, sql, type SQL } from "drizzle-orm";
+import { nowMs } from "@/lib/now";
 import { db } from "@/db/index";
 import { user, session } from "@/db/schema/auth";
 import { requireAdmin } from "@/lib/auth/current-user";
@@ -189,7 +190,7 @@ export default async function AdminPage(
 
   // Single "now" reference for this render so the count, the row badges, and the
   // online filter all agree on the same cutoff.
-  const onlineSince = new Date(Date.now() - ONLINE_WINDOW_MS);
+  const onlineSince = new Date(nowMs() - ONLINE_WINDOW_MS);
 
   const [{ rows, total }, onlineCount] = await Promise.all([
     fetchUsersPage({

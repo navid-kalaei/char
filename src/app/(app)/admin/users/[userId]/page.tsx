@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
+import { nowMs } from "@/lib/now";
 import { eq } from "drizzle-orm";
 import { requireAdmin } from "@/lib/auth/current-user";
 import { db } from "@/db/index";
@@ -170,7 +171,7 @@ export default async function AdminUserPage(props: { params: Promise<{ userId: s
   const isSelf = user.id === adminId;
   const age = ageFromBirthdate(user.birthdate);
   const gender = genderLabel(user.gender);
-  const online = user.lastActiveAt != null && Date.now() - new Date(user.lastActiveAt).getTime() < ONLINE_WINDOW_MS;
+  const online = user.lastActiveAt != null && nowMs() - new Date(user.lastActiveAt).getTime() < ONLINE_WINDOW_MS;
 
   const accountTab = (
     <div className="space-y-6">

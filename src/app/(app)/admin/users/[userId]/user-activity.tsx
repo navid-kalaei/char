@@ -8,6 +8,7 @@ import {
   type Range,
 } from "@/lib/admin-analytics";
 import { userBehavior, sessionize } from "@/lib/analytics-events";
+import { nowMs } from "@/lib/now";
 import { StatusBadge } from "@/components/ui/status-badge";
 import {
   Card,
@@ -58,7 +59,7 @@ export async function UserActivitySection({
     userChatModels(userId),
   ]);
 
-  const memberDays = Math.max(0, Math.floor((Date.now() - new Date(createdAt).getTime()) / 86_400_000));
+  const memberDays = Math.max(0, Math.floor((nowMs() - new Date(createdAt).getTime()) / 86_400_000));
   const resumePct =
     behavior.resumeCount + behavior.newCount > 0
       ? Math.round((behavior.resumeCount / (behavior.resumeCount + behavior.newCount)) * 100)

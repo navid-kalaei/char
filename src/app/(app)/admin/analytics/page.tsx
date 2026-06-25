@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { requireAdmin } from "@/lib/auth/current-user";
+import { nowMs } from "@/lib/now";
 import {
   getOverview,
   topCharacters,
@@ -357,7 +358,7 @@ export default async function AdminAnalyticsPage(
     ? firstParam(searchParams.range)
     : "30d";
   const days = RANGES.find((r) => r.key === rangeKey)!.days;
-  const range: Range = { from: days ? new Date(Date.now() - days * 86_400_000) : null, to: null };
+  const range: Range = { from: days ? new Date(nowMs() - days * 86_400_000) : null, to: null };
 
   const tab = TABS.some((t) => t.key === firstParam(searchParams.tab))
     ? firstParam(searchParams.tab)
