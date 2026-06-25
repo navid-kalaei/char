@@ -3,7 +3,7 @@
 import * as React from "react";
 import { Moon } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { useStorageString } from "@/lib/hooks/use-web-storage";
+import { useSessionStorage } from "usehooks-ts";
 import { DiscoverCard, type DiscoverCardData } from "./discover-card";
 import { DiscoverRow } from "./discover-row";
 import type { DiscoverBrowserItem } from "./discover-browser";
@@ -109,20 +109,26 @@ function Feed({ items }: { items: DiscoverBrowserItem[] }) {
   const sentinelRef = React.useRef<HTMLDivElement | null>(null);
 
   // The revealed count lives in sessionStorage so back-navigation rebuilds the
-  // feed to its previous height. Backed by useStorageString: SSR always renders
-  // the first page (server snapshot null → FEED_INITIAL), then the stored count
-  // is read after hydration.
-  const [storedCount, setStoredCount] = useStorageString("session", FEED_COUNT_KEY, null);
+  // feed to its previous height. Backed by usehooks-ts useSessionStorage with
+  // `initializeWithValue: false`, so SSR + first client render show the first
+  // page ("" → FEED_INITIAL), then the stored count is read after hydration.
+  const [storedCount, setStoredCount] = useSessionStorage(FEED_COUNT_KEY, "", {
+    serializer: (v) => v,
+    deserializer: (v) => v,
+    initializeWithValue: false,
+  });
   const parsedCount = Number(storedCount);
   const visible =
     Number.isFinite(parsedCount) && parsedCount > FEED_INITIAL ? parsedCount : FEED_INITIAL;
 
   const reveal = React.useCallback(() => {
-    // Read the current count from the store (the source of truth) so the bump is
-    // correct even though this callback's identity is stable across renders.
-    const cur = Number(window.sessionStorage.getItem(FEED_COUNT_KEY));
-    const base = Number.isFinite(cur) && cur > FEED_INITIAL ? cur : FEED_INITIAL;
-    setStoredCount(String(base + FEED_STEP));
+    // Bump via the functional updater so the callback stays referentially stable
+    // (it's an IntersectionObserver-effect dependency).
+    setStoredCount((prev) => {
+      const cur = Number(prev);
+      const base = Number.isFinite(cur) && cur > FEED_INITIAL ? cur : FEED_INITIAL;
+      return String(base + FEED_STEP);
+    });
   }, [setStoredCount]);
 
   const shown = items.slice(0, visible);

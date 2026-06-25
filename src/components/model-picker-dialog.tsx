@@ -8,7 +8,7 @@ import { PROVIDERS, getProvider } from "@/lib/providers";
 import { cn } from "@/lib/utils";
 import { apiGet, apiSend } from "@/lib/api-client";
 import { useApiQuery } from "@/lib/hooks/use-api-query";
-import { useIsClient } from "@/lib/hooks/use-is-client";
+import { useIsClient } from "usehooks-ts";
 import {
   ConnectionKeysSchema,
   ModelsResponseSchema,

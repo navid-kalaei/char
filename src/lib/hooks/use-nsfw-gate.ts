@@ -2,7 +2,7 @@
 
 import * as React from "react";
 import type { useRouter } from "next/navigation";
-import { useStorageString } from "@/lib/hooks/use-web-storage";
+import { useLocalStorage } from "usehooks-ts";
 
 // NSFW gate persistence. localStorage (not user settings) because Discover also
 // serves logged-out visitors, and the age confirmation is a soft client gate.
@@ -57,11 +57,16 @@ export function useNsfwGate({
   const [ageOpen, setAgeOpen] = React.useState(false);
 
   // The toggle preference lives in localStorage (the source of truth, via
-  // useStorageString): SSR + first client render see it off (no hydration
-  // mismatch), then the stored value is read after hydration. We AND it with
-  // `hasNsfw` so a leftover flag never lights up dead After Dark UI (chip/shelf)
-  // for a viewer the server sent no NSFW content to.
-  const [storedShow, setStoredShow] = useStorageString("local", SHOW_NSFW_KEY, null);
+  // usehooks-ts useLocalStorage with `initializeWithValue: false`): SSR + first
+  // client render see it off (no hydration mismatch), then the stored value is
+  // read after hydration. We AND it with `hasNsfw` so a leftover flag never
+  // lights up dead After Dark UI (chip/shelf) for a viewer the server sent no
+  // NSFW content to.
+  const [storedShow, setStoredShow] = useLocalStorage(SHOW_NSFW_KEY, "0", {
+    serializer: (v) => v,
+    deserializer: (v) => v,
+    initializeWithValue: false,
+  });
   const showNsfw = hasNsfw && storedShow === "1";
   const nsfwUnlocked = showNsfw && hasNsfw;
 

@@ -9,7 +9,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Info } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { useStorageString } from "@/lib/hooks/use-web-storage";
+import { useLocalStorage } from "usehooks-ts";
 
 interface TokenCountsState {
   /** Token counts aligned with the input texts; null until the first response. */
@@ -132,11 +132,11 @@ export function ContextInfoButton({
   // Per-chat "the condensed note was acknowledged" flag, backed by localStorage.
   // Server + first client render see "1" (dismissed → no dot), then the real
   // stored value is read after hydration. Re-keys automatically on chat switch.
-  const [condensedSeen, setCondensedSeen] = useStorageString(
-    "local",
-    condensedSeenKey(chatId),
-    "1",
-  );
+  const [condensedSeen, setCondensedSeen] = useLocalStorage(condensedSeenKey(chatId), "1", {
+    serializer: (v) => v,
+    deserializer: (v) => v,
+    initializeWithValue: false,
+  });
   const pillDismissed = condensedSeen === "1";
   const seq = useRef(0);
   // Read at fetch time, so draft edits never re-trigger the turn effect. Synced

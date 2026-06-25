@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, type ReactNode } from "react";
-import { useStorageString } from "@/lib/hooks/use-web-storage";
+import { useLocalStorage } from "usehooks-ts";
 
 /**
  * Carries the accent-theme scope for the authenticated app, and — for admins
@@ -45,13 +45,18 @@ export function AppThemeShell({
   isAdmin: boolean;
   children: ReactNode;
 }) {
-  // null = no override (use the server/gender class). A string key = admin
+  // "" = no override (use the server/gender class). A string key = admin
   // override, persisted in localStorage so it survives navigation. Backed by
-  // useStorageString: server + first client render see null (no hydration
-  // mismatch), then the stored value is read after hydration. Non-admins ignore
-  // any stored value entirely.
-  const [stored, setStored] = useStorageString("local", STORAGE_KEY, null);
-  const overrideKey = isAdmin ? stored : null;
+  // usehooks-ts useLocalStorage with `initializeWithValue: false`, so server +
+  // first client render see "" (no hydration mismatch), then the stored value is
+  // read after hydration. Identity (de)serializers keep the raw key string.
+  // Non-admins ignore any stored value entirely.
+  const [stored, setStored, removeStored] = useLocalStorage(STORAGE_KEY, "", {
+    serializer: (v) => v,
+    deserializer: (v) => v,
+    initializeWithValue: false,
+  });
+  const overrideKey = isAdmin && stored ? stored : null;
 
   const overrideCls =
     overrideKey != null
@@ -73,7 +78,7 @@ export function AppThemeShell({
     setStored(key);
   }
   function reset() {
-    setStored(null);
+    removeStored();
   }
 
   return (

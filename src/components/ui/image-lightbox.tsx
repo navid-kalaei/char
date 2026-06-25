@@ -2,7 +2,7 @@
 
 import * as React from "react";
 import { createPortal } from "react-dom";
-import { useIsClient } from "@/lib/hooks/use-is-client";
+import { useIsClient } from "usehooks-ts";
 import { X } from "lucide-react";
 import { cn } from "@/lib/utils";
 

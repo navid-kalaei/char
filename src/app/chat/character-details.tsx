@@ -2,7 +2,7 @@
 
 import * as React from "react";
 import { createPortal } from "react-dom";
-import { useIsClient } from "@/lib/hooks/use-is-client";
+import { useIsClient } from "usehooks-ts";
 import Link from "next/link";
 import { BookOpen, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
