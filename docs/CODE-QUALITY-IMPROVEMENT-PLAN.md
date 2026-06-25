@@ -61,66 +61,57 @@ Do these first. They're near-zero risk, make the `/health` gate trustworthy, and
 
 ---
 
-## Wave 1 — Backend foundations (isolated, unblocks testing) · ~3–4 days
+## Wave 1 — Backend foundations (isolated, unblocks testing) · ~3–4 days · ✅ COMPLETE
+
+> **Status (2026-06-25):** Landed on `refactor/drizzle-query-builder-crud`. BE-2/3/4/5/6 done, BE-1 skipped (verified no payoff), BE-7 core (the N+1) done with the 3 JS-grouping metrics deferred. Per-task detail + verified premise corrections in [WAVE-1-PLAN.md](./WAVE-1-PLAN.md). Gate green throughout: `tsc` 0 errors, `eslint` 0 errors / 50 warnings (baseline), `knip` clean, 12 PG suites green.
 
 Backend god-files are lower-risk than the frontend ones (pure functions, no render lifecycle) and splitting them **unblocks unit-testing the money paths**. Extract the shared helpers first, then split the files that use them.
 
-### BE-1 · Extract `withTx` transaction helper
+### BE-1 · Extract `withTx` transaction helper — ⊘ SKIPPED
 - **Severity:** Med · **Effort:** half a day · **Risk:** low
-- **Where:** identical `db.transaction(async (tx) => …)` in `chats.ts` (3×) and `wallet.ts` (6+×).
-- **Do:** Add `withTx<T>(fn: (tx) => Promise<T>): Promise<T>` to a db util module. Convert call sites. Pure mechanical.
-- **Done when:** no raw `db.transaction(` remains in `chats.ts`/`wallet.ts`; behavior identical; tests green.
+- **Where:** ~~identical `db.transaction(async (tx) => …)` in `chats.ts` (3×) and `wallet.ts` (6+×)~~. **Re-verified:** `chats.ts` has **2** (`persistChat`, `commitMessageChange`) and `wallet.ts` has **1** (already inside `withWalletLock`). Only 3 sites, not identical.
+- **Decision:** Skipped. A generic `withTx(fn)` only wraps `db.transaction(fn)` with no dedup payoff; wallet's lone tx is already abstracted, and BE-4 absorbs the two `chats.ts` ones. Recorded per the "leave a seam, not a framework" principle.
 
-### BE-2 · Extract upstream-error handling
+### BE-2 · Extract upstream-error handling — ☑ DONE
 - **Severity:** High · **Effort:** half a day · **Risk:** low
-- **Where:** `logUpstreamError` + `classifyUpstreamError` copy-pasted across the **5** proxy routes: `api/chat`, `connection/test`, `connection/key`, `connection/models`, `connection/oauth/openrouter`. _(Audit corrected the earlier "20+" claim to 5.)_
-- **Do:** Add `handleUpstreamError(scope, status, detail)` to `lib/upstream-error.ts` (the classifier already lives there per the error-sanitization memory). Route handlers call the one helper. Preserve the `ERROR_MARKER` stream channel contract — don't leak raw provider/ST bodies.
-- **Done when:** all 5 routes call the shared helper; sanitization behavior unchanged; new proxy routes have an obvious thing to call.
+- **Where:** ~~`logUpstreamError` + `classifyUpstreamError` copy-pasted across the **5** proxy routes~~. **Re-verified:** only **2** routes (`api/chat`, `connection/test`) actually log→classify; `connection/key`, `connection/models`, `connection/oauth/openrouter` only `logUpstreamError` and return hardcoded text.
+- **Done:** Added `handleUpstreamError(scope, status, body)` to `lib/upstream-error.ts` and converted the **4** sites that log+classify the same status+body (chat BYOK generate, chat mid-stream, connection/test status-listing, connection/test probe). Left as explicit log+classify: the chat failover loop (logs before the failover `continue`, classifies only on the terminal branch) and the connection/test JSON-error probe (logs the full envelope, classifies the inner message). `ERROR_MARKER` contract + sanitization unchanged. _(commit `f94daaaaa`)_
 
-### BE-3 · Standardize row-mapping
+### BE-3 · Standardize row-mapping — ☑ DONE
 - **Severity:** Med · **Effort:** half a day · **Risk:** low
-- **Where:** hand-written row→object mapping in `usage-log.ts` (156–182), `admin-analytics.ts` (104–109), `chats.ts` (100–114), `lorebooks.ts` (76–97).
-- **Do:** Lean on Drizzle `$inferSelect` and a small mapper per table so a schema column change touches one place. Where raw SQL returns loose JSON (`String(x.model)`, `Number(r.cost_usd)`), add a single boundary-validation mapper instead of scattered casts.
-- **Done when:** column changes are single-site; no bare `String(x.…)`/`Number(r.…)` casts scattered across analytics.
+- **Where:** hand-written row→object mapping in `usage-log.ts`, `admin-analytics.ts`, `chats.ts`, `lorebooks.ts`. (`chats.ts`/`lorebooks.ts` already mapped via `$inferSelect` — left as the model to follow.)
+- **Done:** Added `src/db/coerce.ts` (`asStr`/`asStrOrNull`/`asNum`/`asNumOrNull`/`asNumOr0`/`asBool`/`asIso` + `reqNum`) for raw-`db.execute` rows. `usage-log.rowFrom` and `admin-analytics`'s `num` now use it; `reqNum` (BE-5's drift guard) lives here too. _(commit `38a8d8753`)_
 
-### BE-4 · Split `chats.ts` (1104 → ~3 files) + collapse the 11 mutations
-- **Severity:** High · **Effort:** 1–1.5 days · **Risk:** med · **Depends on:** BE-1
-- **Where:** `src/lib/chats.ts`.
-  - `withLock`/`writeChains` locking (~178–210) → **`chat-locks.ts`**
-  - throttled stats refresh + timers (293–356) → **`chat-stats.ts`**
-  - the **11 mutation functions** repeating read → validate → mutate → commit-under-lock (672–914) → collapse into one **`mutateChat(userId, chatId, fn)`**.
-- **Do:** Move locking and stats out first (mechanical). Then introduce `mutateChat` and rewrite the 11 functions as thin wrappers passing a mutator `fn`. Each rewrite is individually verifiable against existing chat tests.
-- **Done when:** `chats.ts` is core read/write only; the 11 functions share one lock-mutate path; `STATS_THROTTLE_MS` lives in `chat-stats.ts`; all chat tests green.
+### BE-4 · Split `chats.ts` + collapse the mutations — ☑ DONE
+- **Severity:** High · **Effort:** 1–1.5 days · **Risk:** med · ~~**Depends on:** BE-1~~ (BE-1 skipped; no longer a dependency)
+- **Where:** `src/lib/chats.ts` (1072 LOC, **17** mutators — not 11).
+- **Done (two commits):**
+  - **6a** `9947b8ce7` — `withLock`/`lockKey`/`POINTERS_KEY` → **`chat-locks.ts`**; throttled stats (`STATS_THROTTLE_MS`, scheduler, `computeUserChatStats`/`refreshUserChatStats`) → **`chat-stats.ts`**. chat-stats↔chats is a deliberate runtime-safe import cycle (cross-bindings used only inside function bodies). Dropped the now-unused `user` table import.
+  - **6b** `7ff1d33e4` — `mutateChat(userId, chatId, fn)` captures the shared lock→read→throw-not-found prefix; the **11** message/metadata mutators became thin wrappers. Left hand-written by design: `setVectorIndexed` (no-ops on a missing chat) and the pointer/delete ops (`getOrCreateActiveChat`, `startNewChat`, `setActiveChat`, `deleteChat`, `deleteChatsForCharacter`).
+  - Result: **1072 → 974 LOC**; chat-store / concurrency / chat-export / vectors suites green.
 
-### BE-5 · Split `wallet.ts` (1029 → core + analytics)
-- **Severity:** High · **Effort:** 1 day · **Risk:** med · **Depends on:** BE-1
-- **Where:** `src/lib/billing/wallet.ts`.
-  - Read-only analytics — `getNegativeWallets` (256–291), `getClawbackEvents` (311–352), `getPlatformStats`'s 5 window-function queries (519–616) → **`wallet-analytics.ts`**.
-  - Mutations (`withWalletLock` + the 12+ writers, 76–96) stay in `wallet.ts`.
-- **Do:** Move the read-only query builders to the new module; they become independently cacheable and the mutation file stays focused on the ledger.
-- **Done when:** `wallet.ts` is mutations + reserve/settle only; analytics dashboards import from `wallet-analytics.ts`; billing tests green. (Pairs naturally with QW-4 pruning `ReserveOk`/`ReserveBlocked`.)
+### BE-5 · Split `wallet.ts` (core + analytics) — ☑ DONE
+- **Severity:** High · **Effort:** 1 day · **Risk:** med · ~~**Depends on:** BE-1~~ (BE-1 skipped)
+- **Where:** `src/lib/billing/wallet.ts` (1030 LOC). _(Note: `getPlatformStats` uses plain `SUM(...) FILTER (...)` aggregates — no window functions, contrary to the earlier estimate.)_
+- **Done:** Moved the read-only money dashboards — `getNegativeWallets`, `getClawbackEvents`, `getRiskCounts`, `getUserBreakdown`, `getPlatformStats` (+ their types) — into **`wallet-analytics.ts`** verbatim (raw `db.execute` only, so it needs just `{ db, sql, reqNum }`). `wallet.ts` keeps mutations, reserve/settle, per-user reads (`getBalance`/`getLedger`/`getLedgerStats`), and the `markClawbackReviewed` write. Importers (stats + risk routes) + test scripts re-pointed. **1030 → 679 LOC**; all billing + analytics suites green. _(commit `7afb73789`)_
 
-### BE-6 · Export ledger-kind constants
+### BE-6 · Ledger-kind constants — ☑ DONE
 - **Severity:** Low · **Effort:** 30 min · **Risk:** low · **Do with:** BE-5
-- **Where:** magic strings `"debit"`/`"credit"`/`"chargeback"`/`"inference"` in `wallet.ts` (10+ sites).
-- **Do:** Export a `const LEDGER_KIND = { … } as const` + union type; replace string literals.
-- **Done when:** no bare ledger-kind string literals in `wallet.ts`.
+- **Where:** ledger-kind literals in `wallet.ts`.
+- **Done:** Added `LEDGER_KIND` const with the `LedgerKind` union **derived from it** (single source of truth), used at the 4 JS-expression sites. The ~25 occurrences inside raw-SQL `FILTER (WHERE kind='debit')` predicates and type-position literals stay by design — a const can't substitute into query text, and writes are already type-checked through the union. Const is module-private (no external consumer). _(commit `ffb317617`)_
 
-### BE-7 · Make `admin-analytics.ts` SQL-consistent
+### BE-7 · Make `admin-analytics.ts` SQL-consistent — ◑ CORE DONE (tail deferred)
 - **Severity:** Med · **Effort:** 1 day · **Risk:** med — correctness + perf
-- **Where:** `src/lib/admin-analytics.ts` (733). Inconsistent: some metrics aggregate in SQL, others load all rows and `GROUP BY` in JS.
-  - `modelPerCharacter` loads all rows then reduces in JS (146–176)
-  - `chatRunStats` loops all users and loads full chat files per user (335–355) — the worst offender, scales with user count
-  - `userModels` mixes query builder with raw SQL (363–387)
-- **Do:** Push grouping into SQL (`GROUP BY`, window functions) in a dedicated `analytics-sql.ts`. `chatRunStats` is the priority — it's an N-query-per-user pattern. Validate each rewritten metric returns identical numbers against current output before swapping.
-- **Done when:** no "load all rows, group in JS" remains; analytics page numbers match pre-refactor; query count is bounded, not per-user.
+- **Where:** `src/lib/admin-analytics.ts` (733).
+- **Done (the priority — the N+1):** `chatRunStats` looped every user and loaded each one's full chat tree (N queries, scaling with user count). Replaced with **one bounded SQL query** over `chat_message` — per non-deleted chat (`chat_deleted` is a real junction table) with ≥2 messages, `(last message's at by seq) − (first by seq)`, positive only — the exact old rule. `userChatRuns` shares the same helper (now scoped in SQL). Dropped the dead `durationsOf` + `userIdsWithChats`. New `scripts/analytics-chatrun-tests.ts` (`npm run test:analytics-chatrun`) seeds known timestamps and asserts exact buckets/count/median/avg + exclusions + scoping + cap (17/17). _(commit `1319b0a2d`)_
+- **Deferred (lower priority — single-query JS-grouping, NOT the N+1 class):** `modelPerCharacter`, `userChatModels`, `chatModelTimelines`. Each is one query then a JS `Map` reduce (memory/style, bounded query count), so they were left to keep this wave's correctness risk contained. See the follow-up note in [WAVE-1-PLAN.md](./WAVE-1-PLAN.md).
 
 ---
 
 ## Wave 2 — Slim `api/chat/route.ts` (the 6× outlier) · ~2 days
 
 ### BE-8 · Decompose `api/chat/route.ts` (857 → thin orchestrator)
-- **Severity:** High · **Effort:** 2 days · **Risk:** med-high (the money + streaming path) · **Depends on:** BE-2, BE-5
+- **Severity:** High · **Effort:** 2 days · **Risk:** med-high (the money + streaming path) · **Depends on:** BE-2 ✅, BE-5 ✅ → **unblocked**
 - **Where:** `src/app/api/chat/route.ts` — entire pipeline inline in one POST.
   - Summarisation: token budgeting, cost calc, debit (312–406) → **`chat-summarisation.ts`**
   - Vector memory: embed, recall, RRF fusion (408–463) → **`chat-memory.ts`**
@@ -282,13 +273,13 @@ Wave 5  Primitives, splitting ────► polish + bundle wins              
 | QW-2 | Drop `forwardRef` in `button.tsx` | 0 | Low | 20m | ☑ (already done) |
 | QW-3 | `knip.json` with real entry points | 0 | Low | 1h | ☑ |
 | QW-4 | Prune unused exports | 0 | Low | 1–2h | ☑ |
-| BE-1 | `withTx` helper | 1 | Med | ½d | ☐ |
-| BE-2 | Extract upstream-error handling | 1 | High | ½d | ☐ |
-| BE-3 | Standardize row-mapping | 1 | Med | ½d | ☐ |
-| BE-4 | Split `chats.ts` + `mutateChat` | 1 | High | 1–1.5d | ☐ |
-| BE-5 | Split `wallet.ts` (analytics out) | 1 | High | 1d | ☐ |
-| BE-6 | Ledger-kind constants | 1 | Low | 30m | ☐ |
-| BE-7 | `admin-analytics.ts` SQL-consistent | 1 | Med | 1d | ☐ |
+| BE-1 | `withTx` helper | 1 | Med | ½d | ⊘ skipped — only 3 tx sites, none identical; wallet already wraps via `withWalletLock` (no dedup payoff) |
+| BE-2 | Extract upstream-error handling | 1 | High | ½d | ☑ (`handleUpstreamError`, 4 real log→classify sites) |
+| BE-3 | Standardize row-mapping | 1 | Med | ½d | ☑ (`src/db/coerce.ts`) |
+| BE-4 | Split `chats.ts` + `mutateChat` | 1 | High | 1–1.5d | ☑ (→ `chat-locks.ts` + `chat-stats.ts`; 1072→974) |
+| BE-5 | Split `wallet.ts` (analytics out) | 1 | High | 1d | ☑ (→ `wallet-analytics.ts`; 1030→679) |
+| BE-6 | Ledger-kind constants | 1 | Low | 30m | ☑ (`LEDGER_KIND` + derived union) |
+| BE-7 | `admin-analytics.ts` SQL-consistent | 1 | Med | 1d | ◑ `chatRunStats`/`userChatRuns` → bounded SQL (N+1 killed) + seeded test; `modelPerCharacter`/`userChatModels`/`chatModelTimelines` deferred |
 | BE-8 | Slim `api/chat/route.ts` | 2 | High | 2d | ☐ |
 | BE-9 | Flatten chat-sessions PATCH (opt) | 2 | Med | ½d | ☐ |
 | BE-10 | Split `prompt-composer.compose()` (opt) | 2 | Med | 1d | ☐ |
@@ -310,7 +301,7 @@ Wave 5  Primitives, splitting ────► polish + bundle wins              
 | Metric | Now | Target |
 | --- | --- | --- |
 | Largest source file | `chat-panel.tsx` 1210 | < 400 |
-| God files (>1000 LOC) | 3 | 0 |
+| God files (>1000 LOC) | ~~3~~ → backend cleared (`chats.ts` 1072→974, `wallet.ts` 1030→679); frontend `chat-panel`/`connection-form` remain (Wave 4) | 0 |
 | `api/chat/route.ts` | 857 | < 300 |
 | Raw `fetch()` in components | 69 / 27 files | routed through `api-client` |
 | Max `useState` in one component | 22 (`connection-form`) | < 8 |
