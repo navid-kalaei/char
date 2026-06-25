@@ -49,6 +49,7 @@
     "test:chat-store": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import ./scripts/ts-register.mjs scripts/chat-store-tests.ts",
     "test:validation": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import ./scripts/ts-register.mjs scripts/validation-tests.ts",
     "test:validators": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import ./scripts/ts-register.mjs scripts/validators-tests.ts",
+    "test:url-search-state": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import ./scripts/ts-register.mjs scripts/url-search-state-tests.ts",
     "test:realchat": "node scripts/e2e-realchat.mjs",
     "db:introspect": "drizzle-kit introspect",
     "db:generate": "drizzle-kit generate",

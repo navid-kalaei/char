@@ -1,9 +1,10 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
+import { buildSearchParams, useDebouncedValue } from "@/lib/hooks/use-url-search-state";
 
 // Mirror of the server's DEFAULT_PAGE_SIZE / DEFAULT_SORT: a URL with no ?size=
 // /?sort=/?dir= means these, so we omit those params when the selection equals
@@ -132,15 +133,27 @@ export function AdminUsersTable({
     const nSize = next.size ?? pageSize;
     const nSort = next.sort ?? sort;
     const nDir = next.dir ?? dir;
-    const params = new URLSearchParams();
-    if (nq) params.set("q", nq);
-    if (nHasChats) params.set("chats", "1");
-    if (nOnline) params.set("online", "1");
-    if (nSort !== DEFAULT_SORT) params.set("sort", nSort);
-    if (nDir !== "desc") params.set("dir", nDir);
-    if (nPage > 1) params.set("page", String(nPage));
-    if (nSize !== DEFAULT_PAGE_SIZE) params.set("size", String(nSize));
-    const qs = params.toString();
+    // Omit any param equal to its default so the canonical /admin URL stays clean.
+    const qs = buildSearchParams(
+      [
+        { key: "q" },
+        { key: "chats", default: false, serialize: () => "1" },
+        { key: "online", default: false, serialize: () => "1" },
+        { key: "sort", default: DEFAULT_SORT },
+        { key: "dir", default: "desc" },
+        { key: "page", default: 1 },
+        { key: "size", default: DEFAULT_PAGE_SIZE },
+      ],
+      {
+        q: nq,
+        chats: nHasChats,
+        online: nOnline,
+        sort: nSort,
+        dir: nDir,
+        page: nPage,
+        size: nSize,
+      },
+    );
     router.push(qs ? `/admin?${qs}` : "/admin");
   }
 
@@ -154,19 +167,13 @@ export function AdminUsersTable({
     }
   }
 
-  // Debounce text search → URL.
-  const first = useRef(true);
+  // Debounce text search → URL. On mount debouncedQ === query, so the guard
+  // below no-ops (no initial push) — no first-render ref needed.
+  const debouncedQ = useDebouncedValue(q, 350);
   useEffect(() => {
-    if (first.current) {
-      first.current = false;
-      return;
-    }
-    const t = setTimeout(() => {
-      if (q.trim() !== query) go({ q, page: 1 });
-    }, 350);
-    return () => clearTimeout(t);
+    if (debouncedQ.trim() !== query) go({ q: debouncedQ, page: 1 });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [q]);
+  }, [debouncedQ]);
 
   const totalPages = Math.max(1, Math.ceil(total / pageSize));
   const from = total === 0 ? 0 : (page - 1) * pageSize + 1;

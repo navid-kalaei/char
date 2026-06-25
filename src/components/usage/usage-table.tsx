@@ -8,6 +8,7 @@ import { Select } from "@/components/ui/select";
 import { Button } from "@/components/ui/button";
 import { getProvider } from "@/lib/providers";
 import { useApiQuery } from "@/lib/hooks/use-api-query";
+import { buildSearchParams, useDebouncedValue } from "@/lib/hooks/use-url-search-state";
 import { UsageResultSchema } from "@/lib/validators";
 
 export interface UsageTableProps {
@@ -100,11 +101,7 @@ export function UsageTable(props: UsageTableProps) {
   }, [users]);
 
   // Debounce the free-text box so we don't fire a request per keystroke.
-  const [debouncedQ, setDebouncedQ] = useState("");
-  useEffect(() => {
-    const t = setTimeout(() => setDebouncedQ(q), 300);
-    return () => clearTimeout(t);
-  }, [q]);
+  const debouncedQ = useDebouncedValue(q, 300);
 
   // Any filter change resets to page 1.
   useEffect(() => {
@@ -115,21 +112,30 @@ export function UsageTable(props: UsageTableProps) {
   // concurrent requests and ignores out-of-order responses (replacing the manual
   // reqId guard). keepPreviousData keeps the prior page visible while the next loads.
   const queryUrl = useMemo(() => {
-    const params = new URLSearchParams();
-    if (debouncedQ) params.set("q", debouncedQ);
-    if (provider) params.set("provider", provider);
-    if (model) params.set("model", model);
-    if (mode === "admin" && user) params.set("user", user);
-    if (range === "custom") {
-      if (from) params.set("from", from);
-      // `to` is exclusive; push it to end-of-day so the picked day is included.
-      if (to) params.set("to", `${to}T23:59:59.999`);
-    } else {
-      const f = presetFrom(range);
-      if (f) params.set("from", f);
-    }
-    params.set("page", String(page));
-    return `${endpoint}?${params.toString()}`;
+    // `to` is exclusive; push a custom end date to end-of-day so it's included.
+    const fromValue = range === "custom" ? from : (presetFrom(range) ?? "");
+    const toValue = range === "custom" && to ? `${to}T23:59:59.999` : "";
+    const qs = buildSearchParams(
+      [
+        { key: "q" },
+        { key: "provider" },
+        { key: "model" },
+        { key: "user" },
+        { key: "from" },
+        { key: "to" },
+        { key: "page" }, // no default → always emitted (client fetch, not a canonical URL)
+      ],
+      {
+        q: debouncedQ,
+        provider,
+        model,
+        user: mode === "admin" ? user : "",
+        from: fromValue,
+        to: toValue,
+        page,
+      },
+    );
+    return `${endpoint}?${qs}`;
   }, [endpoint, mode, debouncedQ, provider, model, user, range, from, to, page]);
 
   const { data, error, isLoading, isValidating } = useApiQuery(queryUrl, UsageResultSchema, {
