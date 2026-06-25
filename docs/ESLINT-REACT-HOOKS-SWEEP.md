@@ -10,6 +10,12 @@ Compiler ruleset — without a single `eslint-disable`._
 - **Approach:** Real refactors that satisfy each rule's _intent_ — never `eslint-disable`.
 - **Net diff:** +303 / −202 across 29 existing files + 3 new shared helpers.
 
+> **Follow-up (library-backed simplification).** After the initial sweep, the
+> hand-rolled pieces were replaced with idiomatic, off-the-shelf solutions (see
+> "Follow-up" section at the end). The patterns below describe the original sweep;
+> the current code uses libraries for Patterns B/C/D/E. Lint stayed at **0**
+> throughout.
+
 ---
 
 ## 1. Where the warnings came from
@@ -418,3 +424,48 @@ micro-changes:
   to pause).
 - **`onboarding-form` day-clamp** is preserved via prev-tracking on the valid-day
   count, so an impossible day (31 → Feb) is still cleared exactly as before.
+
+---
+
+## 8. Follow-up: library-backed simplification
+
+The initial sweep was deliberately minimal and hand-rolled. A follow-up pass
+replaced the least-idiomatic pieces with established, reliable solutions — all
+**zero new `eslint-disable`** and lint staying at **0**. Environment confirmed
+React **19.2.7** (stable `useEffectEvent`), SWR **2.4.2**. `@tanstack/react-query`
+was evaluated and **not** adopted — the existing SWR setup (`useApiQuery`) is
+mature and Next-integrated, so we consolidated onto it.
+
+Done in three independent commits (lowest→highest risk):
+
+**Phase 3 — `useEffectEvent` (Pattern E refs).** `turnstile.tsx`'s `onTokenRef` +
+ref-syncing effect → `const emitToken = useEffectEvent((t) => onToken(t))`. Removes
+the ref and the updater effect. (`token-count` `draftRef` / `discover-feed`
+`autoModeRef` left as effect-writes — they're read in async/observer callbacks, not
+effect events.)
+
+**Phase 2 — `usehooks-ts` (Patterns B + C).** Added the dependency and:
+- `useIsClient` (6 portal files) → `usehooks-ts` `useIsClient`.
+- storage (`use-nsfw-gate`, `app-theme-shell`, `token-count`, `discover-feed`) →
+  `useLocalStorage` / `useSessionStorage` with **identity serializers**
+  (`{ serializer: (v)=>v, deserializer: (v)=>v, initializeWithValue: false }`) so
+  existing raw-string values in users' browsers keep working with no format
+  migration, and SSR stays mismatch-free.
+- **Deleted** the two custom helpers `src/lib/hooks/use-is-client.ts` and
+  `src/lib/hooks/use-web-storage.ts`.
+
+**Phase 1 — SWR `useApiQuery` (Pattern D).** The read-shaped fetch effects (and
+their IIFE wraps) → `useApiQuery<T>(url, undefined, { revalidateOnFocus:false })`,
+keyed by input so SWR swaps data automatically (deleting the reset-on-change
+logic). Write-then-refresh uses the query's `mutate()` (the repo's existing idiom
+via `char-models-view`, not `useSWRMutation`). Files: `platform-overview`
+(`keepPreviousData`), `admin-billing` (`mutate()` after adjustment), `risk-review`
+(`mutate()` for manual Refresh + `isLoading`/`isValidating`; optimistic ban/review
+overlays kept), `billing-form` (two queries; post-Checkout polling via `mutate()`).
+Left as-is (not GET reads): `use-openrouter-oauth` (one-shot POST), `use-connection-test`
+(POST probe), `discord-invite-modal` (no network), `account-form` (Better Auth client).
+
+**Net effect:** the IIFE wraps and both custom helper files are gone; data fetching
+is standard SWR; the latest-callback ref is a standard Effect Event. Pattern A
+(prop→state `prev`-tracking), the `SortHeader` hoist, and `nowMs()` were left as-is
+— they're already the React-recommended forms and no library improves them.
