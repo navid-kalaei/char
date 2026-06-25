@@ -65,6 +65,9 @@ export const walletLedger = pgTable(
     ),
     // Unqualified column names — matches the DB-stored expression byte-for-byte.
     check("wallet_ledger_meta_obj", sql`(meta IS NULL) OR (jsonb_typeof(meta) = 'object'::text)`),
+    // DB-level enforcement of the closed set (the column's `enum` is TS-only).
+    // Keep in sync with LedgerKind in lib/billing/wallet.ts.
+    check("wallet_ledger_kind_chk", sql`kind IN ('credit','debit','refund','chargeback','adjustment')`),
   ],
 );
 
@@ -98,6 +101,8 @@ export const walletReserve = pgTable(
     index("wallet_reserve_unsettled_idx")
       .using("btree", table.status.asc().nullsLast(), table.createdAt.asc().nullsLast())
       .where(sql`(settled_at IS NULL)`),
+    // DB-level enforcement of the closed set (the column's `enum` is TS-only).
+    check("wallet_reserve_status_chk", sql`status IN ('held','expired','settled','released')`),
   ],
 );
 

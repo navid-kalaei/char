@@ -1,4 +1,5 @@
-import { pgTable, index, uuid, text, integer, boolean, numeric, timestamp } from "drizzle-orm/pg-core";
+import { pgTable, index, check, uuid, text, integer, boolean, numeric, timestamp } from "drizzle-orm/pg-core";
+import { sql } from "drizzle-orm";
 
 // usage-log.ts — per-inference usage/cost ledger. The post-hoc ADD COLUMN
 // retrofits in the lib are folded into this single definition.
@@ -37,5 +38,8 @@ export const usageEvent = pgTable(
       table.userId.asc().nullsLast(),
       table.createdAt.desc().nullsFirst(),
     ),
+    // DB-level enforcement of the closed sets (the columns' `enum` is TS-only).
+    check("usage_event_kind_chk", sql`kind IN ('chat','summary')`),
+    check("usage_event_token_source_chk", sql`token_source IN ('provider','estimated')`),
   ],
 );
