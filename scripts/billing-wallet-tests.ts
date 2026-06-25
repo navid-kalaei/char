@@ -56,9 +56,11 @@ async function main() {
 
   const {
     reserveForTurn, settleTurn, releaseReserve, clawbackForCharge, getBalance, adjust,
-    getNegativeWallets, getClawbackEvents, getRiskCounts, markClawbackReviewed,
-    verifyBalanceInvariant,
+    markClawbackReviewed, verifyBalanceInvariant,
   } = await import("../src/lib/billing/wallet.ts");
+  const {
+    getNegativeWallets, getClawbackEvents, getRiskCounts,
+  } = await import("../src/lib/billing/wallet-analytics.ts");
   // Tables are owned by the boot-time migrator (migrations own the schema).
 
   const cleanup = async () => {

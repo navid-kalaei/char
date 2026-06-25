@@ -2,12 +2,12 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { withAdmin } from "@/lib/auth/current-user";
 import { readJsonBody } from "@/lib/validation";
+import { markClawbackReviewed } from "@/lib/billing/wallet";
 import {
   getNegativeWallets,
   getClawbackEvents,
   getRiskCounts,
-  markClawbackReviewed,
-} from "@/lib/billing/wallet";
+} from "@/lib/billing/wallet-analytics";
 import { MICRO_PER_USD } from "@/lib/usage-pricing";
 
 export const runtime = "nodejs";

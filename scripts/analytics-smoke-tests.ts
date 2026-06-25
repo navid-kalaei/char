@@ -57,6 +57,7 @@ async function main() {
   const A = await import("../src/lib/admin-analytics.ts");
   const E = await import("../src/lib/analytics-events.ts");
   const W = await import("../src/lib/billing/wallet.ts");
+  const WA = await import("../src/lib/billing/wallet-analytics.ts");
   // Discover rankings live one-per-file; bundle them so a missing module just
   // skips that block rather than failing the suite.
   const D = await (async () => {
@@ -118,11 +119,11 @@ async function main() {
   await run("getBalance", () => W.getBalance(UID), isObj);
   await run("getLedger", () => W.getLedger(UID), isArr);
   await run("getLedgerStats", () => W.getLedgerStats(UID), isObj);
-  await run("getNegativeWallets", () => W.getNegativeWallets(), isArr);
-  await run("getClawbackEvents", () => W.getClawbackEvents(), isArr);
-  await run("getRiskCounts", () => W.getRiskCounts(), isObj);
-  await run("getUserBreakdown", () => W.getUserBreakdown(), isArr);
-  await run("getPlatformStats", () => W.getPlatformStats(), isObj);
+  await run("getNegativeWallets", () => WA.getNegativeWallets(), isArr);
+  await run("getClawbackEvents", () => WA.getClawbackEvents(), isArr);
+  await run("getRiskCounts", () => WA.getRiskCounts(), isObj);
+  await run("getUserBreakdown", () => WA.getUserBreakdown(), isArr);
+  await run("getPlatformStats", () => WA.getPlatformStats(), isObj);
   await run("verifyBalanceInvariant", () => W.verifyBalanceInvariant(UID), isObj);
 
   if (D) {

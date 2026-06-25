@@ -35,3 +35,19 @@ export const asBool = (v: unknown): boolean => Boolean(v);
  * timestamps to Date) or an already-stringified value. */
 export const asIso = (v: unknown): string =>
   v instanceof Date ? v.toISOString() : String(v);
+
+/**
+ * Coerce a money/count aggregate to a finite number, THROWING on a missing or
+ * non-numeric value. Headline figures from raw-SQL aggregates (FILTER / SUM /
+ * window) have asserted, not compiler-checked, row types — so a renamed or
+ * dropped column would otherwise read back as undefined → NaN → a silent 0 on a
+ * money dashboard. This turns that drift into a loud failure; `field` names the
+ * column in the error.
+ */
+export const reqNum = (v: unknown, field: string): number => {
+  const n = Number(v);
+  if (!Number.isFinite(n)) {
+    throw new Error(`aggregate "${field}" is not a finite number (${String(v)})`);
+  }
+  return n;
+};
