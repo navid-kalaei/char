@@ -906,15 +906,6 @@ export async function getActiveChatMap(userId: string): Promise<Record<string, s
   return out;
 }
 
-/**
- * The set of user ids that have at least one chat — used by the admin "Has
- * chats" filter to narrow the SQL user query. A single SELECT DISTINCT.
- */
-export async function userIdsWithChats(): Promise<Set<string>> {
-  const rows = await db.selectDistinct({ userId: chatTable.userId }).from(chatTable);
-  return new Set(rows.map((r) => r.userId));
-}
-
 /** A chat session plus its registry-derived lifecycle flags, for export. */
 export type ChatSessionForExport = ChatSession & { deleted: boolean };
 

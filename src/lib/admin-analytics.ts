@@ -8,7 +8,6 @@
 import { and, asc, eq, isNotNull, sql, type SQL } from "drizzle-orm";
 import { db, usageEvent } from "../db/index";
 import { asNumOr0 as num } from "../db/coerce";
-import { listAllChatsForExport, lastActivityAt, userIdsWithChats } from "./chats";
 
 export interface Range {
   from: Date | null;
@@ -309,14 +308,32 @@ const DURATION_BUCKETS: { label: string; maxMs: number }[] = [
   { label: "2h+", maxMs: Infinity },
 ];
 
-function durationsOf(chats: Awaited<ReturnType<typeof listAllChatsForExport>>): number[] {
-  const out: number[] = [];
-  for (const c of chats) {
-    if (c.deleted || c.messages.length < 2) continue;
-    const d = lastActivityAt(c) - c.messages[0].at;
-    if (d > 0) out.push(d);
-  }
-  return out;
+/**
+ * All qualifying chat-run durations (ms) in ONE bounded query — the duration of
+ * a chat is (its last message's `at`, by seq) − (its first message's `at`, by
+ * seq). Mirrors the old per-chat rule exactly: non-deleted chats only, ≥2
+ * messages, strictly-positive duration. `userId` null = platform-wide; a number
+ * caps the qualifying chats (the platform sweep's safety bound — only changes
+ * results above the cap, which the JS version bounded too). Replaces the old
+ * N-queries-per-user chat-tree load.
+ */
+async function chatRunDurations(userId: string | null, maxChats?: number): Promise<number[]> {
+  const scope = userId ? sql` AND c.user_id = ${userId}` : sql``;
+  const limit = maxChats != null ? sql` LIMIT ${maxChats}` : sql``;
+  const { rows } = await db.execute<{ duration: string }>(sql`
+    SELECT (array_agg(cm.at ORDER BY cm.seq DESC))[1]
+         - (array_agg(cm.at ORDER BY cm.seq ASC))[1] AS duration
+      FROM chat_message cm
+      JOIN chat c ON c.id = cm.chat_id
+     WHERE NOT EXISTS (
+             SELECT 1 FROM chat_deleted d
+              WHERE d.user_id = c.user_id AND d.item_id = c.id
+           )${scope}
+     GROUP BY cm.chat_id
+    HAVING count(*) >= 2
+       AND (array_agg(cm.at ORDER BY cm.seq DESC))[1]
+         - (array_agg(cm.at ORDER BY cm.seq ASC))[1] > 0${limit}`);
+  return rows.map((r) => Number(r.duration));
 }
 
 function bucketDurations(durations: number[]): ChatRunStats {
@@ -332,22 +349,17 @@ function bucketDurations(durations: number[]): ChatRunStats {
 }
 
 export async function chatRunStats(maxChats = 5000): Promise<ChatRunStats> {
-  const durations: number[] = [];
-  for (const id of await userIdsWithChats()) {
-    if (durations.length >= maxChats) break;
-    try {
-      durations.push(...durationsOf(await listAllChatsForExport(id)));
-    } catch {
-      /* skip a user whose chats fail to load */
-    }
+  try {
+    return bucketDurations(await chatRunDurations(null, maxChats));
+  } catch {
+    return bucketDurations([]);
   }
-  return bucketDurations(durations);
 }
 
 /** Chat-run duration stats for ONE user (per-user Activity tab). */
 export async function userChatRuns(userId: string): Promise<ChatRunStats> {
   try {
-    return bucketDurations(durationsOf(await listAllChatsForExport(userId)));
+    return bucketDurations(await chatRunDurations(userId));
   } catch {
     return bucketDurations([]);
   }
