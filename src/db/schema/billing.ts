@@ -13,7 +13,7 @@ import {
 } from "drizzle-orm/pg-core";
 import { sql } from "drizzle-orm";
 
-// billing/db.ts — wallet + ledger + reserves + payments + webhook idempotency.
+// Billing domain — wallet + ledger + reserves + payments + webhook idempotency.
 // Raw-SQL features preserved in the query layer: FOR UPDATE row lock, partial-
 // arbiter ON CONFLICT, the partial indexes below.
 
@@ -39,7 +39,9 @@ export const walletLedger = pgTable(
   {
     id: uuid().primaryKey().notNull(),
     userId: text("user_id").notNull(),
-    kind: text().notNull(),
+    // Closed set — `enum` is TS-only metadata (the column stays plain `text`, so
+    // drizzle-kit emits no migration); gives the query builder the union type.
+    kind: text({ enum: ["credit", "debit", "refund", "chargeback", "adjustment"] }).notNull(),
     amountMicro: bigint("amount_micro", { mode: "number" }).notNull(),
     balanceAfterMicro: bigint("balance_after_micro", { mode: "number" }).notNull(),
     source: text(),
@@ -74,7 +76,7 @@ export const walletReserve = pgTable(
     amountMicro: bigint("amount_micro", { mode: "number" }).notNull(),
     model: text(),
     chatId: text("chat_id"),
-    status: text().default("held").notNull(),
+    status: text({ enum: ["held", "expired", "settled", "released"] }).default("held").notNull(),
     createdAt: timestamp("created_at", { withTimezone: true, mode: "string" }).defaultNow().notNull(),
     settledAt: timestamp("settled_at", { withTimezone: true, mode: "string" }),
     // The durable settle anchor (Priority 4 reconciliation). The metered actual

@@ -9,7 +9,8 @@ export const usageEvent = pgTable(
     id: uuid().primaryKey().notNull(),
     userId: text("user_id").notNull(),
     createdAt: timestamp("created_at", { withTimezone: true, mode: "string" }).defaultNow().notNull(),
-    kind: text().notNull(),
+    // `enum` is TS-only metadata (column stays plain `text`, no migration diff).
+    kind: text({ enum: ["chat", "summary"] }).notNull(),
     provider: text().notNull(),
     model: text().notNull(),
     chatId: text("chat_id"),
@@ -20,7 +21,7 @@ export const usageEvent = pgTable(
     promptTokens: integer("prompt_tokens").notNull(),
     completionTokens: integer("completion_tokens").notNull(),
     totalTokens: integer("total_tokens").notNull(),
-    tokenSource: text("token_source").notNull(),
+    tokenSource: text("token_source", { enum: ["provider", "estimated"] }).notNull(),
     ttftMs: integer("ttft_ms"),
     generationDurationMs: integer("generation_duration_ms"),
     costUsd: numeric("cost_usd", { precision: 12, scale: 6 }).notNull(),

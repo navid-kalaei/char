@@ -11,8 +11,9 @@ import { pgTable, index, text, boolean, integer, bigint, timestamp } from "drizz
 //   • lastActiveAt … tokensReceived — app stat columns, created by migration
 //     0001_user_stat_columns.sql (NOT by Better Auth). Kept in sync by hand.
 //
-// session / account / verification / rateLimit are also Better-Auth-owned and
-// filtered out; they're not modelled here (nothing in the app reads them via db).
+// account / verification / rateLimit are also Better-Auth-owned and filtered
+// out; not modelled here (nothing reads them via db). `session` IS modelled
+// below because the admin views read it — same type-mirror treatment as `user`.
 
 export const user = pgTable(
   "user",
@@ -43,3 +44,17 @@ export const user = pgTable(
     index("user_messageCount_idx").on(table.messageCount),
   ],
 );
+
+// TYPE MIRROR ONLY — Better-Auth-owned, excluded from drizzle-kit's diff (like
+// `user`). Modelled so the admin session views use the type-checked query
+// builder. Columns are Better Auth's defaults (camelCase, quoted in SQL).
+export const session = pgTable("session", {
+  id: text().primaryKey().notNull(),
+  expiresAt: timestamp("expiresAt", { withTimezone: true, mode: "string" }).notNull(),
+  token: text().notNull(),
+  createdAt: timestamp("createdAt", { withTimezone: true, mode: "string" }).notNull(),
+  updatedAt: timestamp("updatedAt", { withTimezone: true, mode: "string" }).notNull(),
+  ipAddress: text("ipAddress"),
+  userAgent: text("userAgent"),
+  userId: text("userId").notNull(),
+});
