@@ -14,6 +14,7 @@ import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { MessageContent } from "@/components/message-content";
+import { IconButton } from "@/components/ui/icon-button";
 import type { Message } from "@/lib/chat-message";
 import { cn } from "@/lib/utils";
 
@@ -25,12 +26,6 @@ export interface SwipeControl {
   onPrev: () => void;
   onNext: () => void;
 }
-
-/** Per-message action buttons: a real ~32px hit target with hover feedback,
- * instead of bare text links that were near-impossible to click precisely.
- * Grows to a 40px touch target on coarse pointers; mouse desktops keep 32px. */
-const ACTION_BTN =
-  "flex h-8 w-8 pointer-coarse:h-10 pointer-coarse:w-10 items-center justify-center rounded-md transition-colors hover:bg-muted hover:text-foreground disabled:pointer-events-none disabled:opacity-40";
 
 /** The action row under a message: swipe controls, the always-visible
  * hidden-from-prompt marker, and the hover group (edit/regenerate/continue/
@@ -65,30 +60,28 @@ function MessageActions({
     >
       {swipe ? (
         <div className="flex items-center" data-testid="swipe-controls">
-          <button
+          <IconButton
             aria-label="Previous version"
             title="Previous version"
-            className={ACTION_BTN}
             onClick={swipe.onPrev}
             disabled={disabled || swipe.idx === 0}
           >
             <ChevronLeft className="h-4 w-4" />
-          </button>
+          </IconButton>
           <span
             className="min-w-9 px-0.5 text-center text-[11px] tabular-nums"
             data-testid="swipe-counter"
           >
             {swipe.idx + 1} / {swipe.count}
           </span>
-          <button
+          <IconButton
             aria-label="Next version"
             title="Next version"
-            className={ACTION_BTN}
             onClick={swipe.onNext}
             disabled={disabled}
           >
             <ChevronRight className="h-4 w-4" />
-          </button>
+          </IconButton>
         </div>
       ) : null}
       {message.hidden ? (
@@ -108,46 +101,37 @@ function MessageActions({
           isUser && "flex-row-reverse"
         )}
       >
-        <button
-          aria-label="Edit"
-          title="Edit"
-          className={ACTION_BTN}
-          onClick={onBeginEdit}
-          disabled={disabled}
-        >
+        <IconButton aria-label="Edit" title="Edit" onClick={onBeginEdit} disabled={disabled}>
           <Pencil className="h-3.5 w-3.5" />
-        </button>
+        </IconButton>
         {onRegenerate ? (
-          <button
+          <IconButton
             aria-label="Regenerate"
             title="Regenerate"
-            className={ACTION_BTN}
             onClick={onRegenerate}
             disabled={disabled}
           >
             <RefreshCw className="h-3.5 w-3.5" />
-          </button>
+          </IconButton>
         ) : null}
         {onContinue ? (
-          <button
+          <IconButton
             aria-label="Continue"
             title="Continue the reply"
-            className={ACTION_BTN}
             onClick={onContinue}
             disabled={disabled}
             data-testid="continue-reply"
           >
             <StepForward className="h-3.5 w-3.5" />
-          </button>
+          </IconButton>
         ) : null}
-        <button
+        <IconButton
           aria-label={message.hidden ? "Include in prompt" : "Exclude from prompt"}
           title={
             message.hidden
               ? "Include in prompt again"
               : "Exclude from prompt (the model won't see this message)"
           }
-          className={ACTION_BTN}
           onClick={onToggleHidden}
           disabled={disabled}
           data-testid="toggle-hidden"
@@ -157,16 +141,16 @@ function MessageActions({
           ) : (
             <EyeOff className="h-3.5 w-3.5" />
           )}
-        </button>
-        <button
+        </IconButton>
+        <IconButton
           aria-label="Delete from here"
           title="Delete from here"
-          className={cn(ACTION_BTN, "hover:bg-destructive/10 hover:text-destructive")}
+          className="hover:bg-destructive/10 hover:text-destructive"
           onClick={onDeleteFrom}
           disabled={disabled}
         >
           <Trash2 className="h-3.5 w-3.5" />
-        </button>
+        </IconButton>
       </div>
     </div>
   );

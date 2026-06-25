@@ -4,6 +4,7 @@ import * as React from "react";
 import { useRouter } from "next/navigation";
 import { Archive, Globe, MoreVertical, RefreshCw, RotateCcw, Tag, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { IconButton } from "@/components/ui/icon-button";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { DiscordNudge } from "@/components/discord-nudge";
 import { EditTagsDialog } from "@/components/edit-tags-dialog";
@@ -227,8 +228,8 @@ export function CharacterActions({
       className={cn("absolute right-2 top-2 z-10", className)}
       onClick={stop}
     >
-      <button
-        type="button"
+      <IconButton
+        variant="glass"
         aria-label={`Actions for ${name}`}
         aria-haspopup="menu"
         aria-expanded={open}
@@ -238,10 +239,9 @@ export function CharacterActions({
           setJustPublished(false);
           setOpen((v) => !v);
         }}
-        className="flex h-8 w-8 items-center justify-center rounded-full bg-black/55 text-white opacity-80 backdrop-blur-xs transition-all hover:bg-black/80 hover:opacity-100 focus-visible:opacity-100 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-white/70"
       >
         <MoreVertical className="h-4 w-4" />
-      </button>
+      </IconButton>
 
       {open ? (
         <div

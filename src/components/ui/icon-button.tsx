@@ -1,0 +1,30 @@
+import { cn } from "@/lib/utils";
+
+// The square icon button, hand-rolled as the `ACTION_BTN` constant (chat) and as
+// a byte-identical "glass" overlay in two discover components. One source: pick
+// a `variant`. Forwards all native button props; the icon is the child.
+//
+//   <IconButton variant="muted" aria-label="Edit" onClick={…}><Pencil /></IconButton>
+
+type Variant = "muted" | "glass";
+
+const BASE =
+  "flex items-center justify-center disabled:pointer-events-none disabled:opacity-40";
+
+const VARIANT: Record<Variant, string> = {
+  // The chat message-row action button (32px, 40px on coarse pointers).
+  muted:
+    "h-8 w-8 pointer-coarse:h-10 pointer-coarse:w-10 rounded-md transition-colors hover:bg-muted hover:text-foreground",
+  // The translucent overlay button on discover cards.
+  glass:
+    "h-8 w-8 rounded-full bg-black/55 text-white opacity-80 backdrop-blur-xs transition-all hover:bg-black/80 hover:opacity-100 focus-visible:opacity-100 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-white/70",
+};
+
+export function IconButton({
+  variant = "muted",
+  className,
+  type = "button",
+  ...props
+}: React.ButtonHTMLAttributes<HTMLButtonElement> & { variant?: Variant }) {
+  return <button type={type} className={cn(BASE, VARIANT[variant], className)} {...props} />;
+}

@@ -5,6 +5,7 @@ import { createPortal } from "react-dom";
 import Link from "next/link";
 import { ArrowRight, Check, Info, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { IconButton } from "@/components/ui/icon-button";
 import { cn } from "@/lib/utils";
 
 // Everything the peek dialog shows, pre-templated on the server. Built by
@@ -78,17 +79,9 @@ export function CharacterPeekButton({ peek, label, className }: Props) {
           {label}
         </Button>
       ) : (
-        <button
-          type="button"
-          onClick={show}
-          aria-label={`About ${peek.name}`}
-          className={cn(
-            "flex h-8 w-8 items-center justify-center rounded-full bg-black/55 text-white opacity-80 backdrop-blur-xs transition-all hover:bg-black/80 hover:opacity-100 focus-visible:opacity-100 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-white/70",
-            className
-          )}
-        >
+        <IconButton variant="glass" onClick={show} aria-label={`About ${peek.name}`} className={className}>
           <Info className="h-4 w-4" />
-        </button>
+        </IconButton>
       )}
 
       {mounted && open
