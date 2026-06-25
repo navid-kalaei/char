@@ -11,7 +11,12 @@ import type { PublicCharModel } from "@/lib/connection-types";
  * mount effects + their cancel-flags and the race between them. Load-once
  * semantics preserved via `revalidateOnFocus: false`.
  */
-export function useConnectionSettings(isChar: boolean): {
+export function useConnectionSettings(
+  isChar: boolean,
+  /** Server-prefetched seed (FE-12): renders the catalog/balance on first paint
+   *  with no client mount fetch; SWR still revalidates in the background. */
+  initial?: { models: PublicCharModel[]; availableUsd: number | null },
+): {
   charModels: PublicCharModel[];
   loadingChar: boolean;
   balanceUsd: number | null;
@@ -19,12 +24,16 @@ export function useConnectionSettings(isChar: boolean): {
   const catalog = useApiQuery(
     isChar ? "/api/char-models" : null,
     CharModelsResponseSchema,
-    { revalidateOnFocus: false },
+    { revalidateOnFocus: false, fallbackData: initial ? { models: initial.models } : undefined },
   );
   const balance = useApiQuery(
     isChar ? "/api/billing/balance" : null,
     BalanceResponseSchema,
-    { revalidateOnFocus: false },
+    {
+      revalidateOnFocus: false,
+      fallbackData:
+        initial && initial.availableUsd != null ? { availableUsd: initial.availableUsd } : undefined,
+    },
   );
 
   return {

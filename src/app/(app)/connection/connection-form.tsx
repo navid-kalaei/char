@@ -9,7 +9,7 @@ import { Select } from "@/components/ui/select";
 import { ModelSelect } from "@/components/ui/model-select";
 import { PROVIDERS, getProvider } from "@/lib/providers";
 import type { ConnectionProfile, ConnectionSettings } from "@/lib/settings";
-import type { ModelInfo, SecretState } from "@/lib/connection-types";
+import type { ModelInfo, PublicCharModel, SecretState } from "@/lib/connection-types";
 import { apiSend, ApiError } from "@/lib/api-client";
 import { useOpenRouterOAuth } from "@/lib/hooks/use-openrouter-oauth";
 import { useConnectionTest } from "@/lib/hooks/use-connection-test";
@@ -25,6 +25,7 @@ export function ConnectionForm({
   activeProfileId: initialActiveProfileId,
   keyState,
   proxyPasswordSet = false,
+  initialChar,
 }: {
   initial: ConnectionSettings;
   profiles: ConnectionProfile[];
@@ -32,6 +33,9 @@ export function ConnectionForm({
   keyState: Record<string, SecretState[] | null>;
   /** A proxy password is stored server-side (never sent here). Show "saved". */
   proxyPasswordSet?: boolean;
+  /** Server-prefetched Char catalog + balance when the active source is managed
+   *  (FE-12) — seeds useConnectionSettings so it renders without a mount fetch. */
+  initialChar?: { models: PublicCharModel[]; availableUsd: number | null };
 }) {
   const router = useRouter();
   const [form, setForm] = useState<ConnectionSettings>(initial);
@@ -49,7 +53,7 @@ export function ConnectionForm({
 
   // Char managed catalog: the branded models + the user's spendable balance,
   // loaded (via SWR) only when the "char" (managed) provider is selected.
-  const { charModels, loadingChar, balanceUsd } = useConnectionSettings(isChar);
+  const { charModels, loadingChar, balanceUsd } = useConnectionSettings(isChar, initialChar);
 
   // OpenRouter OAuth (PKCE) flow — generate/stash a verifier, bounce to the
   // authorize page, and exchange the returned ?code= for a server-side key.
