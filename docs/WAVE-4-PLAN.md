@@ -160,9 +160,9 @@ FE-5  chat-panel        (1210 → <400)  streaming + money + CRUD; 9 fetches mig
 
 | ID | Task | New files | Risk | Effort | Status |
 | --- | --- | --- | --- | --- | --- |
-| FE-7a | `useNsfwGate` | `lib/hooks/use-nsfw-gate.ts` | low | — | ⬜ |
-| FE-7b | `useDiscoverFilters` (history machine) | `lib/hooks/use-discover-filters.ts` | low-med | — | ⬜ |
-| FE-7c | `<DiscoverFeed>` | `components/discover/discover-feed.tsx` | low | — | ⬜ |
+| FE-7a | `useNsfwGate` | `lib/hooks/use-nsfw-gate.ts` | low | — | ☑ `f6197951c` |
+| FE-7b | `useDiscoverFilters` (history machine) | `lib/hooks/use-discover-filters.ts` | low-med | — | ☑ `164773f84` |
+| FE-7c | `<DiscoverFeed>` | `components/discover/discover-feed.tsx` | low | — | ☑ `035bbcfb3` (767 → 369 LOC) |
 | FE-6a | `useOpenRouterOAuth` | `lib/hooks/use-openrouter-oauth.ts` | low | — | ⬜ |
 | FE-6b | Consolidate writes (`useAsyncAction`) + migrate fetches | — | med | — | ⬜ |
 | FE-6c | `useConnectionTest` + migrate | `lib/hooks/use-connection-test.ts` | med | — | ⬜ |
@@ -186,3 +186,8 @@ FE-5  chat-panel        (1210 → <400)  streaming + money + CRUD; 9 fetches mig
 **Carries into Wave 5:** the extracted hooks/components are the units FE-8 (UI primitives — `IconButton`/`StatusBadge` already duplicated across these files), FE-9 (`next/dynamic` the now-smaller `chat-panel`/`connection-form`/`discover-browser` + model-picker modal), FE-10 (`SortKey` union — discover's `as SortKey`), FE-11 (the remaining 27 `set-state-in-effect`), and FE-12 (server-prefetch model lists via SWR `fallbackData` into `useConnectionSettings`) operate on.
 
 **Verification note:** no React test harness exists; hooks/components are verified by `tsc` + `eslint` (no warning increase) + `knip` + new pure node-tests for any added validators/serializers + a live `/browse` QA pass per the per-component checklists above before the branch ships. The streaming/money path (FE-5) additionally validates against the isolated fake-inference e2e.
+
+### Premise corrections found during execution
+
+- **FE-7 — kept `urlFor`, did not reuse `buildSearchParams`.** The plan flagged reuse as optional ("may reuse"); the bespoke `urlFor` (bare `/` vs `/?…` prefix) is already correct and node-tested-by-use, and translating it onto `buildSearchParams`'s spec/default model risked drifting the bookmarkable URL for zero LOC gain. Chose behavior-preservation. `useDebouncedValue` not needed either — discover's history machine already coalesces via push/replace, no per-keystroke debounce.
+- **FE-7 result: 767 → 369 LOC** (target was ~450). The escape-hatch effect (clear an active NSFW tag when the gate locks) stayed in the orchestrator as a composition concern over both hooks, rather than coupling the two hooks. eslint 49 → 48 (a `set-state-in-effect` cleared when the `popstate` listener moved into `useDiscoverFilters`).
