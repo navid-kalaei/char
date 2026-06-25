@@ -34,6 +34,40 @@ export const AppliedConnectionSchema = z.object({
   activeProfileId: z.string(),
 });
 
+/** POST /api/connection/test — probe result (200 even on a logical `ok:false`). */
+export const ConnectionTestResponseSchema = z.object({
+  ok: z.boolean().optional(),
+  models: z.array(ModelInfoSchema).optional(),
+  listed: z.boolean().optional(),
+  error: z.string().optional(),
+  detail: z.string().optional(),
+});
+
+/** POST /api/connection/oauth/openrouter — code-exchange result. */
+export const OAuthExchangeSchema = z.object({
+  ok: z.boolean().optional(),
+  error: z.string().optional(),
+});
+
+const PublicCharModelSchema = z.object({
+  id: z.string(),
+  name: z.string(),
+  description: z.string(),
+  inputPerMillion: z.number(),
+  outputPerMillion: z.number(),
+  contextWindow: z.number().optional(),
+});
+
+/** GET /api/char-models — the keys-stripped branded catalog projection. */
+export const CharModelsResponseSchema = z.object({
+  models: z.array(PublicCharModelSchema).optional(),
+});
+
+/** GET /api/billing/balance — the viewer's spendable µUSD balance, in dollars. */
+export const BalanceResponseSchema = z.object({
+  availableUsd: z.number().optional(),
+});
+
 // ── usage log ────────────────────────────────────────────────────────────────
 
 const UsageRowSchema = z.object({

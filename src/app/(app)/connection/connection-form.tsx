@@ -10,65 +10,9 @@ import { ModelSelect } from "@/components/ui/model-select";
 import { Textarea } from "@/components/ui/textarea";
 import { PROVIDERS, getProvider, type ProviderField } from "@/lib/providers";
 import type { ConnectionProfile, ConnectionSettings } from "@/lib/settings";
+import type { ModelInfo, PublicCharModel, SecretState, TestState } from "@/lib/connection-types";
+import { useOpenRouterOAuth } from "@/lib/hooks/use-openrouter-oauth";
 import { cn } from "@/lib/utils";
-
-interface SecretState {
-  id: string;
-  value: string;
-  label: string;
-  active: boolean;
-}
-
-interface ModelInfo {
-  id: string;
-  name?: string;
-}
-
-/** A branded Char catalog model as served by GET /api/char-models (no backends/keys). */
-interface PublicCharModel {
-  id: string;
-  name: string;
-  description: string;
-  inputPerMillion: number;
-  outputPerMillion: number;
-  contextWindow?: number;
-}
-
-type TestState =
-  | { kind: "idle" }
-  | { kind: "testing" }
-  | { kind: "ok"; count: number; listed: boolean }
-  | { kind: "error"; message: string; detail?: string };
-
-type OAuthState =
-  | { kind: "idle" }
-  | { kind: "redirecting" }
-  | { kind: "exchanging" }
-  | { kind: "ok" }
-  | { kind: "error"; message: string };
-
-const VERIFIER_STORAGE_KEY = "char_openrouter_code_verifier";
-
-/** PKCE: a high-entropy random verifier (base64url, ~43 chars). */
-function generateCodeVerifier(): string {
-  const bytes = new Uint8Array(32);
-  crypto.getRandomValues(bytes);
-  return base64UrlEncode(bytes.buffer);
-}
-
-/** PKCE S256 challenge: base64url(SHA-256(verifier)). */
-async function generateCodeChallenge(verifier: string): Promise<string> {
-  const data = new TextEncoder().encode(verifier);
-  const digest = await crypto.subtle.digest("SHA-256", data);
-  return base64UrlEncode(digest);
-}
-
-function base64UrlEncode(buffer: ArrayBuffer): string {
-  const bytes = new Uint8Array(buffer);
-  let str = "";
-  for (const b of bytes) str += String.fromCharCode(b);
-  return btoa(str).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
-}
 
 export function ConnectionForm({
   initial,
@@ -105,7 +49,6 @@ export function ConnectionForm({
   const [saved, setSaved] = useState<"live" | "no-key" | null>(null);
   const [savedKeys, setSavedKeys] = useState(keyState);
   const [showAdvanced, setShowAdvanced] = useState(false);
-  const [oauth, setOauth] = useState<OAuthState>({ kind: "idle" });
   // Char managed catalog: the branded models + the user's spendable balance,
   // loaded when the "char" (managed) provider is selected.
   const [charModels, setCharModels] = useState<PublicCharModel[]>([]);
@@ -114,6 +57,16 @@ export function ConnectionForm({
 
   const provider = getProvider(form.source) ?? PROVIDERS[0];
   const isChar = provider.managed === true;
+
+  // OpenRouter OAuth (PKCE) flow — generate/stash a verifier, bounce to the
+  // authorize page, and exchange the returned ?code= for a server-side key.
+  const { oauth, authorize } = useOpenRouterOAuth({
+    isOpenRouter: provider.oauth === "openrouter",
+    onAuthorized: (keys) => {
+      setForm((prev) => ({ ...prev, source: "openrouter" }));
+      if (keys) setSavedKeys(keys);
+    },
+  });
 
   // Is a key already stored server-side for this provider?
   const activeSecret = useMemo(() => {
@@ -471,68 +424,6 @@ export function ConnectionForm({
       });
     }
   }
-
-  // Kick off the OAuth (PKCE) flow — generate a verifier, stash it, and bounce
-  // to the provider's authorize page. On return we land back here with ?code=.
-  async function authorize() {
-    if (provider.oauth !== "openrouter") return;
-    try {
-      setOauth({ kind: "redirecting" });
-      const verifier = generateCodeVerifier();
-      const challenge = await generateCodeChallenge(verifier);
-      window.localStorage.setItem(VERIFIER_STORAGE_KEY, verifier);
-      const callbackUrl = `${window.location.origin}/connection`;
-      window.location.href =
-        `https://openrouter.ai/auth?callback_url=${encodeURIComponent(callbackUrl)}` +
-        `&code_challenge=${challenge}&code_challenge_method=S256`;
-    } catch (err) {
-      setOauth({ kind: "error", message: err instanceof Error ? err.message : "Could not start authorization" });
-    }
-  }
-
-  // On return from the provider, exchange the ?code= for a real key (server-side).
-  useEffect(() => {
-    const params = new URLSearchParams(window.location.search);
-    const code = params.get("code");
-    if (!code) return;
-    const verifier = window.localStorage.getItem(VERIFIER_STORAGE_KEY);
-    // Clean the URL right away so a refresh can't replay the exchange.
-    window.history.replaceState({}, "", window.location.pathname);
-    if (!verifier) {
-      setOauth({ kind: "error", message: "Authorization session expired — please try again." });
-      return;
-    }
-    setOauth({ kind: "exchanging" });
-    fetch("/api/connection/oauth/openrouter", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ code, codeVerifier: verifier }),
-    })
-      .then((r) => r.json())
-      .then(async (data: { ok?: boolean; error?: string }) => {
-        window.localStorage.removeItem(VERIFIER_STORAGE_KEY);
-        if (!data.ok) {
-          setOauth({ kind: "error", message: data.error ?? "Authorization failed" });
-          return;
-        }
-        setOauth({ kind: "ok" });
-        setForm((prev) => ({ ...prev, source: "openrouter" }));
-        // Reflect the freshly-minted key (and trigger model auto-load).
-        try {
-          const ks = await fetch("/api/connection/key").then((r) => r.json());
-          if (ks.keys) setSavedKeys(ks.keys);
-        } catch {
-          /* non-fatal: the badge just won't refresh until reload */
-        }
-      })
-      .catch(() => {
-        window.localStorage.removeItem(VERIFIER_STORAGE_KEY);
-        setOauth({
-          kind: "error",
-          message: "Couldn't finish the authorization — check your connection and try again.",
-        });
-      });
-  }, []);
 
   const popular = PROVIDERS.filter((p) => p.popular);
   const others = PROVIDERS.filter((p) => !p.popular);
