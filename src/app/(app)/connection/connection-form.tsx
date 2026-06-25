@@ -532,7 +532,6 @@ export function ConnectionForm({
           message: "Couldn't finish the authorization — check your connection and try again.",
         });
       });
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   const popular = PROVIDERS.filter((p) => p.popular);

@@ -60,7 +60,6 @@ const MAX_PNG_CHUNKS = 10_000;
 
 // C0 control characters except \t \n \r, plus DEL. These have no legitimate
 // use in card text and are a common smuggling vector for terminal/log abuse.
-// eslint-disable-next-line no-control-regex
 const CONTROL_CHARS = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g;
 
 function cleanString(value: unknown, maxLen: number): string {
