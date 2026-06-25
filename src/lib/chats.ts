@@ -11,11 +11,14 @@ import {
   messageSwipe as messageSwipeTable,
   chatActive as chatActiveTable,
 } from "../db/index";
-// `user` is Better-Auth-owned (excluded from the schema barrel) but still has a
-// typed handle for the query builder.
-import { user } from "../db/schema/auth";
 import { readArchivedChatIds, removeFromArchive } from "./chat-archive";
 import { markChatDeleted, readDeletedChatIds, removeFromTrash } from "./chat-trash";
+// Per-key write serialization for every read-modify-write below.
+import { POINTERS_KEY, lockKey, withLock } from "./chat-locks";
+// Throttled denormalized-stats refresh, scheduled after each write. NOTE: a
+// deliberate runtime-safe import cycle — chat-stats imports listAllChatsForExport
+// from here, and neither binding is used at module-eval time.
+import { scheduleStatsRefresh } from "./chat-stats";
 
 export interface ChatMessage {
   /**
@@ -175,40 +178,6 @@ async function listChatRows(userId: string): Promise<ChatSession[]> {
   });
 }
 
-// ---- Per-key write serialization -------------------------------------------
-// Every chat/pointer mutation is a read-modify-write against a single JSON
-// file. Without serialization two concurrent requests for the same chat read
-// the same base and then race their writes — the second clobbers the first and
-// a message is silently lost. The built-in offender lives in chat/route.ts: the
-// user turn is appended (awaited) while the assistant turn is appended
-// fire-and-forget from the stream's finally; a second user message arriving
-// mid-stream races the assistant append. A per-key async mutex makes each
-// read-modify-write cycle atomic. Single-process only, which matches how this
-// app runs (one Next.js node instance).
-//
-// Lock keys are namespaced by userId so user A's lock on chat X never serializes
-// against — or worse, is mistaken for — user B's chat X. The map is process
-// global; the userId prefix keeps each tenant's locks disjoint.
-const POINTERS_KEY = "\0pointers";
-const writeChains = new Map<string, Promise<unknown>>();
-
-function lockKey(userId: string, key: string): string {
-  return `${userId} ${key}`;
-}
-
-function withLock<T>(key: string, fn: () => Promise<T>): Promise<T> {
-  const prior = (writeChains.get(key) ?? Promise.resolve()).catch(() => {});
-  const run = prior.then(fn);
-  const tail = run.catch(() => {});
-  writeChains.set(key, tail);
-  // Drop the entry once settled so the map can't grow without bound — but only
-  // if we're still the latest link (a newer waiter may already own the slot).
-  void tail.then(() => {
-    if (writeChains.get(key) === tail) writeChains.delete(key);
-  });
-  return run;
-}
-
 /**
  * Timestamp used to order chats: the last message's time, or createdAt for a
  * chat with no messages. Deliberately NOT updatedAt — summarising or renaming a
@@ -288,71 +257,6 @@ function deriveTitle(chat: ChatSession): string {
     return clean.length > 60 ? clean.slice(0, 57) + "…" : clean;
   }
   return "New chat";
-}
-
-// ---- Denormalized chat stats (Postgres as source of truth for the admin) ----
-// chatCount/messageCount are mirrored onto the user row so the admin list can
-// sort + paginate by them in SQL without touching the filesystem. The chat
-// files remain the source of truth for content; these columns are a derived
-// projection kept fresh on every write (and re-buildable via the backfill
-// script). This is the first slice of moving chat metadata into the DB.
-
-/** Compute a user's visible chat + message totals straight from disk. */
-async function computeUserChatStats(
-  userId: string
-): Promise<{ chatCount: number; messageCount: number }> {
-  const chats = await listAllChatsForExport(userId);
-  let chatCount = 0;
-  let messageCount = 0;
-  for (const c of chats) {
-    if (c.deleted) continue; // match the count the user themselves sees
-    chatCount++;
-    messageCount += c.messages.length;
-  }
-  return { chatCount, messageCount };
-}
-
-/** Recompute and persist a user's stats onto their user row. */
-async function refreshUserChatStats(userId: string): Promise<void> {
-  const { chatCount, messageCount } = await computeUserChatStats(userId);
-  await db.update(user).set({ chatCount, messageCount }).where(eq(user.id, userId));
-}
-
-// Fire-and-forget, throttled refresh so a burst of writes (streaming a reply,
-// cycling swipes) collapses to at most one recompute per window, with a
-// trailing run so the final state is always captured. Never awaited by callers
-// — stale-by-seconds admin counts are fine; a failed refresh just retries on
-// the next write (and the backfill script fixes any drift).
-const STATS_THROTTLE_MS = 4000;
-const statsState = new Map<string, { last: number; timer: NodeJS.Timeout | null }>();
-
-function runStatsRefresh(userId: string): void {
-  void refreshUserChatStats(userId).catch((err) =>
-    console.warn("[chat-stats] refresh failed", userId, err?.message ?? err)
-  );
-}
-
-function scheduleStatsRefresh(userId: string): void {
-  const now = Date.now();
-  const st = statsState.get(userId) ?? { last: 0, timer: null };
-  if (now - st.last >= STATS_THROTTLE_MS) {
-    st.last = now;
-    statsState.set(userId, st);
-    runStatsRefresh(userId);
-  } else if (!st.timer) {
-    // Within the cooldown — schedule one trailing run at the window's end.
-    st.timer = setTimeout(() => {
-      const s = statsState.get(userId);
-      if (s) {
-        s.timer = null;
-        s.last = Date.now();
-      }
-      runStatsRefresh(userId);
-    }, STATS_THROTTLE_MS - (now - st.last));
-    st.timer.unref?.(); // don't keep the process alive for a stats write
-    statsState.set(userId, st);
-  }
-  // else: a trailing run is already pending and will cover this write too.
 }
 
 // ── Message-row helpers (targeted ops) ──────────────────────────────────────
