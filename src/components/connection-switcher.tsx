@@ -1,13 +1,17 @@
 "use client";
 
 import { useState } from "react";
+import dynamic from "next/dynamic";
 import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
-import {
-  ModelPickerDialog,
-  type AppliedConnection,
-  type ModelRef,
-} from "@/components/model-picker-dialog";
+import type { AppliedConnection, ModelRef } from "@/components/model-picker-dialog";
+
+// The command-palette model picker is ~536 LOC and only opens on a header tap —
+// lazy-load it so it isn't in the chat route's initial JS (FE-9).
+const ModelPickerDialog = dynamic(
+  () => import("@/components/model-picker-dialog").then((m) => m.ModelPickerDialog),
+  { ssr: false },
+);
 
 export interface SwitcherProfile {
   id: string;
