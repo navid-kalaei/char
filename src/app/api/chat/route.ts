@@ -40,8 +40,6 @@ import { summariseSlice } from "@/lib/summariser";
 import {
   resolveCatalogModel,
   isCharCatalogEnabled,
-  getCredentialFrom,
-  loadCharConfig,
   type CharModel,
 } from "@/lib/billing/char-catalog";
 import {
@@ -52,21 +50,12 @@ import {
   debit as debitWallet,
 } from "@/lib/billing/wallet";
 import { maybeNotifyLowBalance } from "@/lib/billing/notify";
-import {
-  isFakeInferenceEnabled,
-  resolveFakeConfig,
-  fakeChatStreamResponse,
-  type FakeInferenceOverride,
-} from "@/lib/billing/fake-inference";
-import { buildGenerateBody, resolveBackendConnection } from "@/lib/connection";
-import { streamNativeGenerate } from "@/lib/inference";
+import { type FakeInferenceOverride } from "@/lib/billing/fake-inference";
+import { resolveUpstream } from "@/lib/chat-inference";
 import { pumpTurn } from "@/lib/inference/pump";
-import { readSecretValue } from "@/lib/secrets";
-import { getProvider } from "@/lib/providers";
 import { buildStopStrings, cleanResponse } from "@/lib/response-cleaner";
 import { applyTemplating } from "@/lib/templating";
 import {
-  classifyUpstreamError,
   handleUpstreamError,
   logUpstreamError,
   messageForCode,
@@ -79,19 +68,6 @@ const CONTINUE_NUDGE =
   "[Continue your last message. Do not repeat any part of it — pick up " +
   "exactly where it left off, with capitalization and punctuation as if the " +
   "new text were part of the same message.]";
-
-/**
- * Whether a failed Char-catalog backend attempt is worth failing over to the
- * next backend (decision: infra + auth + rate-limit). 5xx / 408 / 429 are
- * transient infra; 401 / 403 mean THIS credential's key is bad, so a different
- * credential may work. A 400-class request-shape error is identical on every
- * backend → fail fast (terminal), don't burn more paid attempts. Mid-stream
- * failures are never failed over — the user has already seen partial text.
- */
-function isFailoverWorthy(status: number): boolean {
-  if (status >= 500) return true;
-  return status === 408 || status === 429 || status === 401 || status === 403;
-}
 
 /** Glue a continuation onto the existing reply: a single space, unless the new
  * text opens with punctuation that binds to the previous word. */
@@ -528,112 +504,18 @@ export const POST = withUser(async (req, _ctx, userId) => {
   // Resolve the upstream streaming response. A Char-catalog turn tries its
   // backends in priority order with FAILOVER (before any byte streams, so it's
   // transparent); BYOK is a single attempt on the user's own account. Either
-  // way we end with a streamable 200 in `upstreamResp`, or `terminalError` set.
-  let upstreamResp: Response | null = null;
-  let terminalError: { message: string; code: string; status: number } | null = null;
-  // Which catalog backend actually served (after failover) — for the ledger's
-  // COGS attribution. Null for BYOK.
-  let servedBackend: { model: string; credential: string } | null = null;
-
-  if (charModel) {
-    const config = isFakeInferenceEnabled() ? null : await loadCharConfig();
-    const backends = charModel.backends;
-    for (let i = 0; i < backends.length; i++) {
-      const backend = backends[i];
-      const hasNext = i < backends.length - 1;
-      const tag = `chat/generate[char:${charModel.id}#${i}]`;
-      let resp: Response;
-      try {
-        if (isFakeInferenceEnabled()) {
-          // Dev/test seam: fake ONLY the provider HTTP response, per attempt —
-          // the first `failFirst` attempts come back non-ok so the REAL fallback
-          // loop runs. The reserve/settle/ledger/pricing all run for real. Skips
-          // the managed credential key comes from char-models.yaml.
-          resp = fakeChatStreamResponse(resolveFakeConfig(body.fakeInference), i);
-        } else {
-          const cred = getCredentialFrom(config!, backend.credential);
-          const attemptConn = resolveBackendConnection(
-            settings.connection,
-            cred,
-            backend,
-            effMaxTokens,
-            charModel.defaultSampling
-          );
-          const payload = buildGenerateBody(attemptConn, {
-            messages: composed.messages,
-            stream: true,
-            stop,
-          });
-          // Call the provider directly. The managed key lives in the catalog
-          // credential (char-models.yaml). No abort signal: the route drains the
-          // stream to persist the full reply even after a client disconnect.
-          resp = await streamNativeGenerate(attemptConn, payload, cred.apiKey);
-        }
-      } catch (err) {
-        // Transport failure (DNS/timeout/reset, or a credential that failed to
-        // provision) — worth failing over to the next backend.
-        logUpstreamError(tag, null, err);
-        if (hasNext) continue;
-        terminalError = {
-          message: messageForCode("backend_unreachable"),
-          code: "backend_unreachable",
-          status: 502,
-        };
-        break;
-      }
-      if (!resp.ok || !resp.body) {
-        const detail = await resp.text().catch(() => "");
-        logUpstreamError(tag, resp.status, detail);
-        if (isFailoverWorthy(resp.status) && hasNext) continue;
-        const friendly = classifyUpstreamError(resp.status, detail);
-        terminalError = {
-          message: friendly.message,
-          code: friendly.code,
-          status: resp.status === 200 ? 502 : resp.status,
-        };
-        break;
-      }
-      upstreamResp = resp; // streamable 200 — done
-      servedBackend = { model: backend.model, credential: backend.credential };
-      break;
-    }
-  } else {
-    // BYOK: the user's own key, single attempt (no failover).
-    const genConnection = { ...settings.connection, maxTokens: effMaxTokens };
-    const generatePayload = buildGenerateBody(genConnection, {
+  // way we get a streamable 200 in `upstream`, or `terminalError` set. No wallet
+  // state is touched here — the reserve below is released on failure.
+  const { upstream: upstreamResp, terminalError, servedBackend } =
+    await resolveUpstream({
+      userId,
+      charModel,
+      connection: settings.connection,
       messages: composed.messages,
-      stream: true,
       stop,
+      effMaxTokens,
+      fakeOverride: body.fakeInference,
     });
-    try {
-      // Call the provider directly with the user's own key, read raw from the
-      // char secret store. Null for keyless/proxied sources. No abort signal —
-      // drain-to-persist must outlive the client connection.
-      const secretKey = getProvider(genConnection.source)?.secretKey ?? "";
-      const apiKey = secretKey ? await readSecretValue(userId, secretKey) : null;
-      const resp = await streamNativeGenerate(genConnection, generatePayload, apiKey);
-      if (!resp.ok || !resp.body) {
-        const detail = await resp.text().catch(() => "");
-        const friendly = handleUpstreamError("chat/generate", resp.status, detail);
-        terminalError = {
-          message: friendly.message,
-          code: friendly.code,
-          status: resp.status === 200 ? 502 : resp.status,
-        };
-      } else {
-        upstreamResp = resp;
-      }
-    } catch (err) {
-      // The raw error names internal hosts/ports — log it, tell the user the
-      // backend is unreachable without describing the plumbing.
-      logUpstreamError("chat/generate", null, err);
-      terminalError = {
-        message: messageForCode("backend_unreachable"),
-        code: "backend_unreachable",
-        status: 502,
-      };
-    }
-  }
 
   if (!upstreamResp) {
     // No backend produced a streamable response. Nothing streamed, so the hold

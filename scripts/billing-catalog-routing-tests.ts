@@ -73,12 +73,6 @@ async function parseStream(res: Response) {
   return { text, usage };
 }
 
-// The route's failover taxonomy (kept in lockstep with route.ts isFailoverWorthy).
-function isFailoverWorthy(status: number): boolean {
-  if (status >= 500) return true;
-  return status === 408 || status === 429 || status === 401 || status === 403;
-}
-
 const FIXTURE = `
 credentials:
   or-primary: { provider: openrouter, apiKey: sk-or-AAA }
@@ -119,6 +113,11 @@ async function main() {
   const { isFakeInferenceEnabled, resolveFakeConfig, fakeChatStreamResponse } = await import(
     "../src/lib/billing/fake-inference.ts"
   );
+  // Import the REAL failover taxonomy from the route's inference module so this
+  // test can never drift from production (no hand-maintained copy). The loop
+  // below stays local only because it counts attempts / served index, which
+  // resolveUpstream deliberately doesn't expose.
+  const { isFailoverWorthy } = await import("../src/lib/chat-inference.ts");
 
   check("fake-inference seam is enabled (non-prod + flag)", isFakeInferenceEnabled() === true);
 

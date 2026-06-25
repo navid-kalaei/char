@@ -1,0 +1,196 @@
+// Upstream resolution for a chat turn — produce a streamable provider response.
+//
+// Lifted verbatim (behavior-preserving) out of src/app/api/chat/route.ts's
+// inline backend loop. Owns the INFERENCE policy: a managed (Char-catalog) turn
+// tries its backends in priority order with transparent FAILOVER before any byte
+// streams; a BYOK turn is a single attempt on the user's own key. It returns a
+// streamable 200 OR a terminal error — and deliberately touches NO wallet state
+// (the route owns reserve/release around this), so the failover taxonomy is
+// independently testable. scripts/billing-catalog-routing-tests.ts imports
+// isFailoverWorthy from here to stay in lockstep with the real route.
+//
+// Invariants preserved: no abort signal on the fetch (drain-to-persist must
+// outlive a client disconnect); 200-but-unstreamable normalises to 502;
+// mid-stream failures are never failed over (the user has seen partial text).
+
+import { buildGenerateBody, resolveBackendConnection, type StMessage } from "./connection";
+import {
+  getCredentialFrom,
+  loadCharConfig,
+  type CharModel,
+} from "./billing/char-catalog";
+import {
+  fakeChatStreamResponse,
+  isFakeInferenceEnabled,
+  resolveFakeConfig,
+  type FakeInferenceOverride,
+} from "./billing/fake-inference";
+import { streamNativeGenerate } from "./inference";
+import { getProvider } from "./providers";
+import { readSecretValue } from "./secrets";
+import type { ConnectionSettings } from "./settings-schema";
+import {
+  classifyUpstreamError,
+  handleUpstreamError,
+  logUpstreamError,
+  messageForCode,
+} from "./upstream-error";
+
+/**
+ * Whether a failed Char-catalog backend attempt is worth failing over to the
+ * next backend (decision: infra + auth + rate-limit). 5xx / 408 / 429 are
+ * transient infra; 401 / 403 mean THIS credential's key is bad, so a different
+ * credential may work. A 400-class request-shape error is identical on every
+ * backend → fail fast (terminal), don't burn more paid attempts. Mid-stream
+ * failures are never failed over — the user has already seen partial text.
+ */
+export function isFailoverWorthy(status: number): boolean {
+  if (status >= 500) return true;
+  return status === 408 || status === 429 || status === 401 || status === 403;
+}
+
+/** Which catalog backend actually served (after failover) — for the ledger's
+ * COGS attribution. Null for BYOK. */
+interface ServedBackend {
+  model: string;
+  credential: string;
+}
+
+export interface UpstreamResolution {
+  /** A streamable 200, or null if every attempt failed. */
+  upstream: Response | null;
+  /** Set iff `upstream` is null — the user-safe error to return. */
+  terminalError: { message: string; code: string; status: number } | null;
+  servedBackend: ServedBackend | null;
+}
+
+export interface ResolveUpstreamArgs {
+  userId: string;
+  /** The resolved catalog model for a managed turn; null for BYOK. */
+  charModel: CharModel | null;
+  /** The active connection settings (BYOK source/key/sampling). */
+  connection: ConnectionSettings;
+  /** The composed prompt messages. */
+  messages: StMessage[];
+  /** Built stop strings for this turn. */
+  stop: string[];
+  /** Completion cap (clamped to the context budget). */
+  effMaxTokens: number;
+  /** Dev/test fake-inference override (body.fakeInference). */
+  fakeOverride?: FakeInferenceOverride;
+}
+
+/**
+ * Resolve the upstream streaming response for one turn. Either ends with a
+ * streamable 200 (`upstream`) or a `terminalError`; never both. Touches no
+ * wallet state — the caller reserves/releases around this.
+ */
+export async function resolveUpstream(args: ResolveUpstreamArgs): Promise<UpstreamResolution> {
+  const { userId, charModel, connection, messages, stop, effMaxTokens } = args;
+
+  let upstreamResp: Response | null = null;
+  let terminalError: { message: string; code: string; status: number } | null = null;
+  let servedBackend: ServedBackend | null = null;
+
+  if (charModel) {
+    const config = isFakeInferenceEnabled() ? null : await loadCharConfig();
+    const backends = charModel.backends;
+    for (let i = 0; i < backends.length; i++) {
+      const backend = backends[i];
+      const hasNext = i < backends.length - 1;
+      const tag = `chat/generate[char:${charModel.id}#${i}]`;
+      let resp: Response;
+      try {
+        if (isFakeInferenceEnabled()) {
+          // Dev/test seam: fake ONLY the provider HTTP response, per attempt —
+          // the first `failFirst` attempts come back non-ok so the REAL fallback
+          // loop runs. The reserve/settle/ledger/pricing all run for real. Skips
+          // the managed credential key comes from char-models.yaml.
+          resp = fakeChatStreamResponse(resolveFakeConfig(args.fakeOverride), i);
+        } else {
+          const cred = getCredentialFrom(config!, backend.credential);
+          const attemptConn = resolveBackendConnection(
+            connection,
+            cred,
+            backend,
+            effMaxTokens,
+            charModel.defaultSampling
+          );
+          const payload = buildGenerateBody(attemptConn, {
+            messages,
+            stream: true,
+            stop,
+          });
+          // Call the provider directly. The managed key lives in the catalog
+          // credential (char-models.yaml). No abort signal: the route drains the
+          // stream to persist the full reply even after a client disconnect.
+          resp = await streamNativeGenerate(attemptConn, payload, cred.apiKey);
+        }
+      } catch (err) {
+        // Transport failure (DNS/timeout/reset, or a credential that failed to
+        // provision) — worth failing over to the next backend.
+        logUpstreamError(tag, null, err);
+        if (hasNext) continue;
+        terminalError = {
+          message: messageForCode("backend_unreachable"),
+          code: "backend_unreachable",
+          status: 502,
+        };
+        break;
+      }
+      if (!resp.ok || !resp.body) {
+        const detail = await resp.text().catch(() => "");
+        logUpstreamError(tag, resp.status, detail);
+        if (isFailoverWorthy(resp.status) && hasNext) continue;
+        const friendly = classifyUpstreamError(resp.status, detail);
+        terminalError = {
+          message: friendly.message,
+          code: friendly.code,
+          status: resp.status === 200 ? 502 : resp.status,
+        };
+        break;
+      }
+      upstreamResp = resp; // streamable 200 — done
+      servedBackend = { model: backend.model, credential: backend.credential };
+      break;
+    }
+  } else {
+    // BYOK: the user's own key, single attempt (no failover).
+    const genConnection = { ...connection, maxTokens: effMaxTokens };
+    const generatePayload = buildGenerateBody(genConnection, {
+      messages,
+      stream: true,
+      stop,
+    });
+    try {
+      // Call the provider directly with the user's own key, read raw from the
+      // char secret store. Null for keyless/proxied sources. No abort signal —
+      // drain-to-persist must outlive the client connection.
+      const secretKey = getProvider(genConnection.source)?.secretKey ?? "";
+      const apiKey = secretKey ? await readSecretValue(userId, secretKey) : null;
+      const resp = await streamNativeGenerate(genConnection, generatePayload, apiKey);
+      if (!resp.ok || !resp.body) {
+        const detail = await resp.text().catch(() => "");
+        const friendly = handleUpstreamError("chat/generate", resp.status, detail);
+        terminalError = {
+          message: friendly.message,
+          code: friendly.code,
+          status: resp.status === 200 ? 502 : resp.status,
+        };
+      } else {
+        upstreamResp = resp;
+      }
+    } catch (err) {
+      // The raw error names internal hosts/ports — log it, tell the user the
+      // backend is unreachable without describing the plumbing.
+      logUpstreamError("chat/generate", null, err);
+      terminalError = {
+        message: messageForCode("backend_unreachable"),
+        code: "backend_unreachable",
+        status: 502,
+      };
+    }
+  }
+
+  return { upstream: upstreamResp, terminalError, servedBackend };
+}

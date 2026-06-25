@@ -16,8 +16,13 @@ export async function resolve(specifier, context, next) {
   const hasExt = /\.[a-zA-Z0-9]+$/.test(specifier);
   if (relative && !hasExt && context.parentURL) {
     try {
+      // Plain `.ts` sibling (e.g. `../auth/db` → `../auth/db.ts`).
       const tsUrl = new URL(specifier + ".ts", context.parentURL);
       if (existsSync(fileURLToPath(tsUrl))) return next(specifier + ".ts", context);
+      // Barrel directory (e.g. `./inference` → `./inference/index.ts`), which
+      // Node's ESM resolver rejects but webpack/tsc resolve fine.
+      const indexUrl = new URL(specifier + "/index.ts", context.parentURL);
+      if (existsSync(fileURLToPath(indexUrl))) return next(specifier + "/index.ts", context);
     } catch {
       /* fall through to default resolution */
     }
