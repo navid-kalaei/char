@@ -7,14 +7,13 @@
 
 import { and, asc, eq, isNotNull, sql, type SQL } from "drizzle-orm";
 import { db, usageEvent } from "../db/index";
+import { asNumOr0 as num } from "../db/coerce";
 import { listAllChatsForExport, lastActivityAt, userIdsWithChats } from "./chats";
 
 export interface Range {
   from: Date | null;
   to: Date | null;
 }
-
-const num = (v: unknown): number => Number(v ?? 0);
 
 /** created_at range predicate as a bound SQL fragment (defaults to `true`).
  * `col` is a trusted column reference (never user input). */

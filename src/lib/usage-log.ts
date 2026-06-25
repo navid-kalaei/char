@@ -13,6 +13,7 @@
 import { randomUUID } from "crypto";
 import { and, asc, eq, isNotNull, sql, type SQL } from "drizzle-orm";
 import { db, usageEvent } from "../db/index";
+import { asStr, asStrOrNull, asNum, asNumOrNull, asBool, asIso } from "../db/coerce";
 // `user` is Better-Auth-owned (excluded from the schema barrel) but still has a
 // typed handle here for the query builder.
 import { user } from "../db/schema/auth";
@@ -155,29 +156,25 @@ const MAX_PAGE_SIZE = 200;
 
 function rowFrom(r: Record<string, unknown>): UsageRow {
   return {
-    id: String(r.id),
-    userId: String(r.user_id),
-    createdAt:
-      r.created_at instanceof Date
-        ? r.created_at.toISOString()
-        : String(r.created_at),
-    kind: String(r.kind),
-    provider: String(r.provider),
-    model: String(r.model),
-    chatId: r.chat_id == null ? null : String(r.chat_id),
-    messageId: r.message_id == null ? null : String(r.message_id),
-    swipeId: r.swipe_id == null ? null : Number(r.swipe_id),
-    characterId: r.character_id == null ? null : String(r.character_id),
-    characterName: r.character_name == null ? null : String(r.character_name),
-    promptTokens: Number(r.prompt_tokens),
-    completionTokens: Number(r.completion_tokens),
-    totalTokens: Number(r.total_tokens),
-    tokenSource: String(r.token_source),
-    ttftMs: r.ttft_ms == null ? null : Number(r.ttft_ms),
-    generationDurationMs:
-      r.generation_duration_ms == null ? null : Number(r.generation_duration_ms),
-    costUsd: Number(r.cost_usd),
-    priceKnown: Boolean(r.price_known),
+    id: asStr(r.id),
+    userId: asStr(r.user_id),
+    createdAt: asIso(r.created_at),
+    kind: asStr(r.kind),
+    provider: asStr(r.provider),
+    model: asStr(r.model),
+    chatId: asStrOrNull(r.chat_id),
+    messageId: asStrOrNull(r.message_id),
+    swipeId: asNumOrNull(r.swipe_id),
+    characterId: asStrOrNull(r.character_id),
+    characterName: asStrOrNull(r.character_name),
+    promptTokens: asNum(r.prompt_tokens),
+    completionTokens: asNum(r.completion_tokens),
+    totalTokens: asNum(r.total_tokens),
+    tokenSource: asStr(r.token_source),
+    ttftMs: asNumOrNull(r.ttft_ms),
+    generationDurationMs: asNumOrNull(r.generation_duration_ms),
+    costUsd: asNum(r.cost_usd),
+    priceKnown: asBool(r.price_known),
   };
 }
 
