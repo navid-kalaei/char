@@ -7,15 +7,16 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select } from "@/components/ui/select";
 import { ModelSelect } from "@/components/ui/model-select";
-import { Textarea } from "@/components/ui/textarea";
-import { PROVIDERS, getProvider, type ProviderField } from "@/lib/providers";
+import { PROVIDERS, getProvider } from "@/lib/providers";
 import type { ConnectionProfile, ConnectionSettings } from "@/lib/settings";
-import type { ModelInfo, SecretState, TestState } from "@/lib/connection-types";
+import type { ModelInfo, SecretState } from "@/lib/connection-types";
 import { apiSend, ApiError } from "@/lib/api-client";
 import { useOpenRouterOAuth } from "@/lib/hooks/use-openrouter-oauth";
 import { useConnectionTest } from "@/lib/hooks/use-connection-test";
 import { useConnectionSettings } from "@/lib/hooks/use-connection-settings";
 import { useConnectionProfiles } from "@/lib/hooks/use-connection-profiles";
+import { SavedConnections } from "./connection-saved";
+import { Field, NumberField, ProviderFieldInput, StatusPill } from "./connection-form-fields";
 import { cn } from "@/lib/utils";
 
 export function ConnectionForm({
@@ -81,24 +82,7 @@ export function ConnectionForm({
 
   // Saved connections (the roster + switch/rename/delete). Loading a switched or
   // fallback profile resets the live form/key/probe state via onActivate.
-  const {
-    profiles,
-    activeId,
-    setProfiles,
-    setActiveId,
-    switching,
-    naming,
-    setNaming,
-    newName,
-    setNewName,
-    renamingId,
-    setRenamingId,
-    renameValue,
-    setRenameValue,
-    switchToProfile,
-    renameProfile,
-    deleteProfile,
-  } = useConnectionProfiles({
+  const profilesApi = useConnectionProfiles({
     initialProfiles,
     initialActiveId: initialActiveProfileId,
     router,
@@ -111,6 +95,7 @@ export function ConnectionForm({
     onClearSaved: () => setSaved(null),
     onError: (message) => setTest({ kind: "error", message }),
   });
+  const { profiles, activeId, setProfiles, setActiveId, setNaming, setNewName } = profilesApi;
 
   // Models to offer: live results first, then any curated suggestions.
   const modelOptions = useMemo(() => {
@@ -257,128 +242,13 @@ export function ConnectionForm({
 
   return (
     <div className="space-y-6">
-      {/* Saved connections */}
-      <section className="space-y-4 rounded-xl border bg-card p-6">
-        <header className="space-y-1">
-          <h2 className="text-lg font-semibold">Saved connections</h2>
-          <p className="text-sm text-muted-foreground">
-            Save a provider + model as a named connection, then switch between them in one
-            tap — here or from the model picker in the chat header.
-          </p>
-        </header>
-        <div className="space-y-2">
-          {profiles.map((p) => {
-            const active = p.id === activeId;
-            const prov = getProvider(p.connection.source);
-            if (renamingId === p.id) {
-              return (
-                <form
-                  key={p.id}
-                  className="flex items-center gap-2 rounded-md border px-3 py-2"
-                  onSubmit={(e) => {
-                    e.preventDefault();
-                    renameProfile(p.id, renameValue);
-                  }}
-                >
-                  <Input
-                    value={renameValue}
-                    autoFocus
-                    onChange={(e) => setRenameValue(e.target.value)}
-                  />
-                  <Button type="submit" size="sm">
-                    Save
-                  </Button>
-                  <Button type="button" variant="ghost" size="sm" onClick={() => setRenamingId(null)}>
-                    Cancel
-                  </Button>
-                </form>
-              );
-            }
-            return (
-              <div
-                key={p.id}
-                className={cn(
-                  "flex items-center gap-2 rounded-md border px-3 py-2",
-                  active && "border-primary/50 bg-primary/5"
-                )}
-              >
-                <button
-                  type="button"
-                  onClick={() => switchToProfile(p)}
-                  disabled={switching === p.id || active}
-                  className="flex min-w-0 flex-1 items-center gap-2 text-left disabled:cursor-default"
-                >
-                  <span className="truncate text-sm font-medium">{p.name}</span>
-                  <span className="truncate text-xs text-muted-foreground">
-                    {prov?.label ?? p.connection.source} · {p.connection.model}
-                  </span>
-                  {active ? (
-                    <span className="shrink-0 rounded-full border border-primary/40 bg-primary/10 px-2 py-0.5 text-[11px] text-primary">
-                      Active
-                    </span>
-                  ) : switching === p.id ? (
-                    <span className="shrink-0 text-[11px] text-muted-foreground">Switching…</span>
-                  ) : null}
-                </button>
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="sm"
-                  onClick={() => {
-                    setRenamingId(p.id);
-                    setRenameValue(p.name);
-                  }}
-                >
-                  Rename
-                </Button>
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="sm"
-                  onClick={() => deleteProfile(p.id)}
-                  disabled={profiles.length === 1}
-                >
-                  Delete
-                </Button>
-              </div>
-            );
-          })}
-        </div>
-        {naming ? (
-          <form
-            className="flex items-center gap-2"
-            onSubmit={(e) => {
-              e.preventDefault();
-              save({ asNewProfileName: newName });
-            }}
-          >
-            <Input
-              value={newName}
-              autoFocus
-              placeholder={profileLabel(form)}
-              onChange={(e) => setNewName(e.target.value)}
-            />
-            <Button type="submit" size="sm" disabled={saving || !form.model.trim()}>
-              {saving ? "Saving…" : "Save as new"}
-            </Button>
-            <Button
-              type="button"
-              variant="ghost"
-              size="sm"
-              onClick={() => {
-                setNaming(false);
-                setNewName("");
-              }}
-            >
-              Cancel
-            </Button>
-          </form>
-        ) : (
-          <Button type="button" variant="outline" size="sm" onClick={() => setNaming(true)}>
-            + Save current as a new connection
-          </Button>
-        )}
-      </section>
+      <SavedConnections
+        profiles={profilesApi}
+        saving={saving}
+        canSave={Boolean(form.model.trim())}
+        namePlaceholder={profileLabel(form)}
+        onSaveNew={(name) => save({ asNewProfileName: name })}
+      />
 
       {/* Provider */}
       <section className="space-y-4 rounded-xl border bg-card p-6">
@@ -648,100 +518,6 @@ export function ConnectionForm({
         </Button>
       </div>
     </div>
-  );
-}
-
-function StatusPill({ test }: { test: TestState }) {
-  if (test.kind === "idle") return null;
-  if (test.kind === "testing") {
-    return <span className="text-sm text-muted-foreground">Reaching the provider…</span>;
-  }
-  if (test.kind === "ok") {
-    return (
-      <span className="inline-flex items-center gap-2 rounded-full border border-emerald-500/40 bg-emerald-500/10 px-3 py-1 text-sm text-emerald-300">
-        ✓ Connected{test.listed ? ` — ${test.count} models` : " — credentials valid"}
-      </span>
-    );
-  }
-  return (
-    <span className="inline-flex items-center gap-2 rounded-full border border-destructive/40 bg-destructive/10 px-3 py-1 text-sm text-destructive">
-      ✕ {test.message}
-    </span>
-  );
-}
-
-function ProviderFieldInput({
-  field,
-  value,
-  onChange,
-  placeholderOverride,
-}: {
-  field: ProviderField;
-  value: string;
-  onChange: (v: string) => void;
-  placeholderOverride?: string;
-}) {
-  return (
-    <Field label={field.label}>
-      {field.type === "textarea" ? (
-        <Textarea
-          value={value}
-          rows={3}
-          placeholder={placeholderOverride ?? field.placeholder}
-          onChange={(e) => onChange(e.target.value)}
-        />
-      ) : (
-        <Input
-          type={field.type === "password" ? "password" : "text"}
-          value={value}
-          placeholder={placeholderOverride ?? field.placeholder}
-          autoComplete="off"
-          onChange={(e) => onChange(e.target.value)}
-        />
-      )}
-      {field.help ? <span className="text-xs text-muted-foreground">{field.help}</span> : null}
-    </Field>
-  );
-}
-
-function Field({ label, children }: { label: string; children: React.ReactNode }) {
-  return (
-    <label className="flex flex-col gap-1.5 text-sm">
-      <Label>{label}</Label>
-      {children}
-    </label>
-  );
-}
-
-function NumberField({
-  label,
-  value,
-  onChange,
-  step,
-  min,
-  max,
-  hint,
-}: {
-  label: string;
-  value: number;
-  onChange: (v: number) => void;
-  step?: number;
-  min?: number;
-  max?: number;
-  hint?: string;
-}) {
-  return (
-    <Field label={label}>
-      <Input
-        type="number"
-        step={step}
-        min={min}
-        max={max}
-        value={value}
-        onChange={(e) => onChange(Number(e.target.value))}
-      />
-      {hint ? <p className="mt-1 text-xs text-muted-foreground">{hint}</p> : null}
-    </Field>
   );
 }
 
