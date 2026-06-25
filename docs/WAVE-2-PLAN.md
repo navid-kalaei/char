@@ -149,20 +149,27 @@ Each helper takes a **plain context object** and returns a result (or mutates th
 
 | ID | Task | New file | Risk | Effort | Status |
 | --- | --- | --- | --- | --- | --- |
-| BE-8a | Extract semantic recall | `chat-memory.ts` | low | ½d | ⬜ |
-| BE-8b | Extract upstream resolution + failover; re-point routing test | `chat-inference.ts` | low-med | ¾d | ⬜ |
-| BE-8c | Extract summarisation + summary debit | `chat-summarisation.ts` | med | ½d | ⬜ |
-| BE-8d | Extract reserve gate + settle math | `chat-billing.ts` | med-high | ¾d | ⬜ |
-| BE-8e | Extract request-context builder (lands <300) | `prepare-chat-turn.ts` | low | ½d | ⬜ |
-| BE-9 | PATCH dispatch map (optional) | — | med | ½d | ⬜ |
-| BE-10 | Split `compose()` (optional, defer-able) | `compose-{system,budget,memory}.ts` | med | 1d | ⬜ |
+| BE-8a | Extract semantic recall | `chat-memory.ts` | low | ½d | ☑ |
+| BE-8b | Extract upstream resolution + failover; re-point routing test | `chat-inference.ts` | low-med | ¾d | ☑ |
+| BE-8c | Extract summarisation + summary debit | `chat-summarisation.ts` | med | ½d | ☑ |
+| BE-8d | Extract reserve gate + settle math | `chat-billing.ts` | med-high | ¾d | ☑ |
+| BE-8e | Extract request-context builder | `prepare-chat-turn.ts` | low | ½d | ☑ |
+| BE-9 | PATCH dispatch map (optional) | — | med | ½d | ⬜ pending decision |
+| BE-10 | Split `compose()` (optional, defer-able) | `compose-{system,budget,memory}.ts` | med | 1d | ⬜ deferred (recommended) |
 
-**Target signal metrics (update the audit/parent tables as files land):**
+**Landed commits** (branch `refactor/drizzle-query-builder-crud`):
+`bd61d7fe0` BE-8a · `41af538bf` BE-8b · `4cf345bac` BE-8c · `2dd31f958` BE-8d · `7ccc94bdc` BE-8e.
 
-| Metric | Now | After PR1–4 | After PR5 | Target |
+**New files:** `src/lib/chat-memory.ts`, `src/lib/chat-inference.ts`, `src/lib/chat-summarisation.ts`, `src/lib/chat-billing.ts`, `src/lib/prepare-chat-turn.ts`. Also: `scripts/ts-resolve-hook.mjs` now resolves barrel directory imports.
+
+**Signal metrics (actual):**
+
+| Metric | Before | After BE-8 | Target | Note |
 | --- | --- | --- | --- | --- |
-| `api/chat/route.ts` LOC | 856 | ~330–360 | < 300 | < 300 |
-| Money path unit-testable in isolation | no | partial | yes | yes |
-| `route.ts ↔ routing-test` failover duplication | copy kept in lockstep | **deleted** (test imports real code) | — | none |
+| `api/chat/route.ts` LOC | 856 | **384** | < 300 | residual is the pump-hook closures (clean/finalize/persist/meter wiring) the plan keeps in-route; a hard <300 needs a `buildTurnHooks` factory — not done (would touch the delicate stream protocol). |
+| Money/memory/summarisation/inference unit-testable in isolation | no | **yes** | yes | each is an importable module with a plain-data seam. |
+| `route.ts ↔ routing-test` failover duplication | copy kept in lockstep | **deleted** | none | `billing-catalog-routing-tests.ts` imports the real `isFailoverWorthy`. |
 
-**Net:** BE-8 is the only non-optional item and is the whole point of the wave (testable money paths + a sub-300 orchestrator). The pump mechanism is already external, so BE-8 is orchestration-glue extraction, not stream surgery. BE-9/BE-10 are genuinely optional — recommend BE-9 as a pure single-op refactor and **deferring BE-10** unless time remains.
+**Verification:** full money gate green after every PR — tsc 0, eslint 0err/50warn, knip clean, and the in-process suites (billing pricing/fake/catalog/routing/wallet/reconcile, pump, inference, vectors, chat-store). The whole route was re-validated end-to-end on `test:e2e:full` (isolated fake-inference server: managed turn → ~$0.02 debit → ledger entry → 402 at zero balance) and `test:e2e:smoke` (persona/settings/chat/archive round-trips) — 13/13 each.
+
+**Net:** BE-8 (the only non-optional item, the whole point of the wave) is complete and validated end-to-end. Route is a thin orchestrator at 384 LOC (-55%); money/memory/summarisation/inference are independently importable. The route didn't reach a hard <300 because the pump-hook closures stay in-route by design (extracting them would mean surgery on the FINAL_MARKER/ERROR_MARKER stream wiring for ~85 LOC of cosmetic gain). BE-9/BE-10 remain optional with real tradeoffs.
