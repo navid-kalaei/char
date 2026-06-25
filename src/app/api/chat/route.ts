@@ -29,10 +29,6 @@ import { estimateMessagesTokens, estimateTokens } from "@/lib/tokens";
 import { recordUsage } from "@/lib/usage-log";
 import {
   estimateCost,
-  quoteFromProviderCostMicro,
-  quoteFromTokensMicro,
-  quoteMaxFromPriceMicro,
-  quoteFromTokensPriceMicro,
   effectiveMaxCompletion,
   MICRO_PER_USD,
 } from "@/lib/usage-pricing";
@@ -41,15 +37,10 @@ import {
   isCharCatalogEnabled,
   type CharModel,
 } from "@/lib/billing/char-catalog";
-import {
-  reserveForTurn,
-  settleTurn,
-  recordSettleInputs,
-  releaseReserve,
-} from "@/lib/billing/wallet";
-import { maybeNotifyLowBalance } from "@/lib/billing/notify";
+import { releaseReserve } from "@/lib/billing/wallet";
 import { type FakeInferenceOverride } from "@/lib/billing/fake-inference";
 import { resolveUpstream } from "@/lib/chat-inference";
+import { reserveTurn, settleMeteredTurn } from "@/lib/chat-billing";
 import { pumpTurn } from "@/lib/inference/pump";
 import { buildStopStrings, cleanResponse } from "@/lib/response-cleaner";
 import { applyTemplating } from "@/lib/templating";
@@ -377,34 +368,28 @@ export const POST = withUser(async (req, _ctx, userId) => {
   // against the wallet. If available credit can't cover the ceiling, BLOCK the
   // request before any stream starts. Reserving the ceiling guarantees a started
   // stream can always finish; the unused reserve is released at settle.
-  let reserveId: string | null = null;
-  if (isManaged && charModel) {
-    const promptTokens = estimateMessagesTokens(composed.messages, model);
-    // Reserve the MAXIMUM at the BRANDED all-in price (decision A/B: the user
-    // pays the catalog price regardless of which backend serves, so the hold is
-    // backend-independent). priceKnown is always true — the admin set the price.
-    const maxQuote = quoteMaxFromPriceMicro(charModel.price, promptTokens, effMaxTokens);
-    const reservation = await reserveForTurn({
-      userId,
-      maxCostMicro: maxQuote.costMicro,
-      priceKnown: maxQuote.priceKnown,
-      model,
-      chatId: chat.id,
-    });
-    if (!reservation.ok) {
-      return NextResponse.json(
-        {
-          error:
-            "You don't have enough credit to run this turn. Add funds to continue.",
-          code: "insufficient_credit",
-          requiredUsd: reservation.requiredMicro / MICRO_PER_USD,
-          availableUsd: Math.max(0, reservation.availableMicro) / MICRO_PER_USD,
-        },
-        { status: 402 }
-      );
-    }
-    reserveId = reservation.reserveId;
+  const reservation = await reserveTurn({
+    userId,
+    charModel,
+    isManaged,
+    messages: composed.messages,
+    model,
+    effMaxTokens,
+    chatId: chat.id,
+  });
+  if (!reservation.ok) {
+    return NextResponse.json(
+      {
+        error:
+          "You don't have enough credit to run this turn. Add funds to continue.",
+        code: "insufficient_credit",
+        requiredUsd: reservation.requiredMicro / MICRO_PER_USD,
+        availableUsd: Math.max(0, reservation.availableMicro) / MICRO_PER_USD,
+      },
+      { status: 402 }
+    );
   }
+  const reserveId = reservation.reserveId;
 
   // Stop strings keep the model from rolling on into the user's turn — the
   // usual cause of rambling/repetitive replies. Build them from the resolved
@@ -547,52 +532,37 @@ export const POST = withUser(async (req, _ctx, userId) => {
           priceKnown: cost.priceKnown,
         });
         // Managed: settle the reserve — debit the ACTUAL cost, release the unused
-        // hold. Idempotent on reserveId. Charge = BRANDED all-in price × tokens
-        // (decision A/B), independent of which backend served; base cost = char's
-        // REAL backend spend, so per-turn margin = actual − base stays exact.
-        if (charModel && reserveId) {
-          const actualMicro = quoteFromTokensPriceMicro(
-            charModel.price,
-            promptTokens,
-            completionTokens
-          ).costMicro;
-          const realModel = servedBackend?.model ?? charModel.backends[0]?.model ?? charModel.id;
-          const baseMicro =
-            providerUsage?.costUsd != null
-              ? quoteFromProviderCostMicro(providerUsage.costUsd, 0).costMicro
-              : quoteFromTokensMicro(realModel, promptTokens, completionTokens, 0).costMicro;
-          const settleMeta = {
-            model: charModel.id,
-            realModel,
-            credential: servedBackend?.credential ?? null,
-            chatId: chatIdForPersist,
-            characterId,
-            baseCostMicro: baseMicro,
-            commissionPercent: 0,
-          };
-          // Durable settle anchor FIRST (awaited): persist the actual charge +
-          // meta onto the reserve row so a failed/lost debit below can be
-          // finished exactly by reconcileUnsettledReserves. Best-effort — if even
-          // this write fails the sweep falls back to releasing the un-metered hold.
-          await recordSettleInputs({
-            userId,
-            reserveId,
-            actualCostMicro: actualMicro,
-            meta: settleMeta,
-          }).catch((e) => console.warn("[billing] settle-anchor write failed (swallowed):", e));
-          void settleTurn({
-            userId,
-            reserveId,
-            actualCostMicro: actualMicro,
-            meta: settleMeta,
-          })
-            .then(() => maybeNotifyLowBalance(userId))
-            .catch((e) => console.warn("[billing] settle failed (swallowed):", e));
-        }
-      } else if (isManaged && reserveId) {
+        // hold (idempotent on reserveId; durable anchor written first). No-op for
+        // BYOK. Branded all-in charge + REAL-backend base cost for margin.
+        await settleMeteredTurn({
+          userId,
+          charModel,
+          isManaged,
+          reserveId,
+          billable: true,
+          promptTokens,
+          completionTokens,
+          providerCostUsd: providerUsage?.costUsd ?? null,
+          servedBackend,
+          chatId: chatIdForPersist,
+          characterId,
+        });
+      } else {
         // No billable output (empty/aborted before any text) — release the hold
         // so the reserved credit returns to available immediately.
-        void releaseReserve(userId, reserveId).catch(() => {});
+        await settleMeteredTurn({
+          userId,
+          charModel,
+          isManaged,
+          reserveId,
+          billable: false,
+          promptTokens: 0,
+          completionTokens: 0,
+          providerCostUsd: null,
+          servedBackend: null,
+          chatId: chatIdForPersist,
+          characterId,
+        });
       }
     },
   });
