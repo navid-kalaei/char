@@ -2,6 +2,8 @@
 
 import { useRouter } from "next/navigation";
 import { useState } from "react";
+import { apiSend } from "@/lib/api-client";
+import { useAsyncAction } from "@/lib/hooks/use-async-action";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -34,31 +36,18 @@ export function LorebookEditor({ book, characters }: Props) {
   const [description, setDescription] = useState(book.description);
   const [globallyEnabled, setGloballyEnabled] = useState(book.globallyEnabled);
   const [characterIds, setCharacterIds] = useState<string[]>(book.characterIds);
-  const [bookBusy, setBookBusy] = useState(false);
-  const [bookError, setBookError] = useState<string | null>(null);
   const [bookSaved, setBookSaved] = useState(false);
 
-  async function saveBook() {
-    setBookBusy(true);
-    setBookError(null);
-    try {
-      const res = await fetch(`/api/lorebooks/${book.id}`, {
-        method: "PUT",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ name, description, globallyEnabled, characterIds }),
-      });
-      if (!res.ok) {
-        const data = (await res.json().catch(() => ({}))) as { error?: string };
-        throw new Error(data.error ?? `Save failed (${res.status})`);
-      }
-      setBookSaved(true);
-      router.refresh();
-    } catch (err) {
-      setBookError(err instanceof Error ? err.message : "Network error");
-    } finally {
-      setBookBusy(false);
-    }
-  }
+  const saveBook = useAsyncAction(async () => {
+    await apiSend("PUT", `/api/lorebooks/${book.id}`, {
+      name,
+      description,
+      globallyEnabled,
+      characterIds,
+    });
+    setBookSaved(true);
+    router.refresh();
+  });
 
   function toggleCharacter(id: string) {
     setBookSaved(false);
@@ -127,17 +116,17 @@ export function LorebookEditor({ book, characters }: Props) {
               </ul>
             </div>
           ) : null}
-          {bookError ? (
+          {saveBook.error ? (
             <div className="rounded-md border border-destructive/40 bg-destructive/10 px-4 py-3 text-sm text-destructive">
-              {bookError}
+              {saveBook.error}
             </div>
           ) : null}
           <div className="flex justify-end gap-3">
             {bookSaved ? (
               <span className="self-center text-sm text-muted-foreground">Saved.</span>
             ) : null}
-            <Button onClick={saveBook} disabled={bookBusy}>
-              {bookBusy ? "Saving…" : "Save lorebook"}
+            <Button onClick={() => saveBook.run()} disabled={saveBook.busy}>
+              {saveBook.busy ? "Saving…" : "Save lorebook"}
             </Button>
           </div>
         </CardContent>
@@ -183,15 +172,7 @@ function AddEntryButton({ bookId }: { bookId: string }) {
   async function add() {
     setBusy(true);
     try {
-      const res = await fetch(`/api/lorebooks/${bookId}/entries`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ title: "New entry" }),
-      });
-      if (!res.ok) {
-        const data = (await res.json().catch(() => ({}))) as { error?: string };
-        throw new Error(data.error ?? `Failed (${res.status})`);
-      }
+      await apiSend("POST", `/api/lorebooks/${bookId}/entries`, { title: "New entry" });
       router.refresh();
     } catch (err) {
       alert(err instanceof Error ? err.message : "Failed");
@@ -226,8 +207,7 @@ function EntryRow({ bookId, entry }: { bookId: string; entry: LorebookEntry }) {
     caseInsensitive: entry.caseInsensitive,
     matchWholeWord: entry.matchWholeWord,
   });
-  const [busy, setBusy] = useState<"save" | "delete" | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const [removing, setRemoving] = useState(false);
   const [saved, setSaved] = useState(false);
   // Count only while the entry is expanded — a big book would otherwise fire
   // one request per entry on page load for counts nobody is looking at.
@@ -241,62 +221,43 @@ function EntryRow({ bookId, entry }: { bookId: string; entry: LorebookEntry }) {
     setDraft((d) => ({ ...d, [key]: value }));
   }
 
-  async function save() {
-    setBusy("save");
-    setError(null);
-    try {
-      const payload = {
-        ...draft,
-        keys: draft.keys.split(",").map((k) => k.trim()).filter(Boolean),
-        secondaryKeys: draft.secondaryKeys
-          .split(",")
-          .map((k) => k.trim())
-          .filter(Boolean),
-        priority: Number(draft.priority),
-        depth: Number(draft.depth),
-        scanDepth: Number(draft.scanDepth),
-        position: Number(draft.position) as EntryPosition,
-        selectiveLogic: Number(draft.selectiveLogic) as SelectiveLogic,
-        useProbability: draft.useProbability,
-        probability: Number(draft.probability),
-      };
-      const res = await fetch(
-        `/api/lorebooks/${bookId}/entries/${entry.id}`,
-        {
-          method: "PUT",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(payload),
-        }
-      );
-      if (!res.ok) {
-        const data = (await res.json().catch(() => ({}))) as { error?: string };
-        throw new Error(data.error ?? `Save failed (${res.status})`);
-      }
-      setSaved(true);
-      router.refresh();
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Network error");
-    } finally {
-      setBusy(null);
-    }
-  }
+  const saveAction = useAsyncAction(async () => {
+    const payload = {
+      ...draft,
+      keys: draft.keys.split(",").map((k) => k.trim()).filter(Boolean),
+      secondaryKeys: draft.secondaryKeys
+        .split(",")
+        .map((k) => k.trim())
+        .filter(Boolean),
+      priority: Number(draft.priority),
+      depth: Number(draft.depth),
+      scanDepth: Number(draft.scanDepth),
+      position: Number(draft.position) as EntryPosition,
+      selectiveLogic: Number(draft.selectiveLogic) as SelectiveLogic,
+      useProbability: draft.useProbability,
+      probability: Number(draft.probability),
+    };
+    await apiSend("PUT", `/api/lorebooks/${bookId}/entries/${entry.id}`, payload);
+    setSaved(true);
+    router.refresh();
+  });
 
+  // Delete keeps its confirm + alert error surface (unchanged), so it stays a
+  // manual handler with its own busy flag rather than useAsyncAction.
   async function remove() {
     if (!confirm("Delete this entry?")) return;
-    setBusy("delete");
+    setRemoving(true);
     try {
-      const res = await fetch(
-        `/api/lorebooks/${bookId}/entries/${entry.id}`,
-        { method: "DELETE" }
-      );
-      if (!res.ok) throw new Error(`Delete failed (${res.status})`);
+      await apiSend("DELETE", `/api/lorebooks/${bookId}/entries/${entry.id}`);
       router.refresh();
     } catch (err) {
       alert(err instanceof Error ? err.message : "Failed");
     } finally {
-      setBusy(null);
+      setRemoving(false);
     }
   }
+
+  const busy = saveAction.busy || removing;
 
   return (
     <li className="rounded-xl border bg-card p-4">
@@ -434,25 +395,25 @@ function EntryRow({ bookId, entry }: { bookId: string; entry: LorebookEntry }) {
           <p className="text-xs text-muted-foreground">
             Tip: a key wrapped like <code>/lord \w+/i</code> is treated as a regex.
           </p>
-          {error ? (
+          {saveAction.error ? (
             <div className="rounded-md border border-destructive/40 bg-destructive/10 px-4 py-2 text-sm text-destructive">
-              {error}
+              {saveAction.error}
             </div>
           ) : null}
           <div className="flex flex-wrap items-center justify-end gap-3">
             {saved ? (
               <span className="text-xs text-muted-foreground">Saved.</span>
             ) : null}
-            <Button onClick={save} disabled={busy !== null}>
-              {busy === "save" ? "Saving…" : "Save entry"}
+            <Button onClick={() => saveAction.run()} disabled={busy}>
+              {saveAction.busy ? "Saving…" : "Save entry"}
             </Button>
             <Button
               variant="ghost"
               onClick={remove}
-              disabled={busy !== null}
+              disabled={busy}
               className="text-destructive hover:bg-destructive/10 hover:text-destructive"
             >
-              {busy === "delete" ? "…" : "Delete"}
+              {removing ? "…" : "Delete"}
             </Button>
           </div>
         </div>

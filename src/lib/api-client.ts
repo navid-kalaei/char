@@ -84,3 +84,25 @@ export function apiSend<T>(
 ): Promise<T> {
   return request<T>(method, url, { body, schema, ...opts });
 }
+
+/**
+ * GET a binary body (downloads). Returns the blob + the filename parsed from
+ * Content-Disposition (caller drives the `<a download>` click). Throws ApiError
+ * on a non-2xx, reading the JSON `{ error }` the server sends on failure.
+ */
+export async function apiBlob(
+  url: string,
+  opts?: ApiOptions,
+): Promise<{ blob: Blob; filename: string | null }> {
+  const res = await fetch(url, {
+    method: "GET",
+    headers: { Accept: "application/json", ...opts?.headers },
+    signal: opts?.signal,
+    cache: opts?.cache,
+  });
+  if (!res.ok) {
+    throw new ApiError(res.status, messageFromBody(await parseJson(res), res.statusText || "Download failed"));
+  }
+  const filename = res.headers.get("Content-Disposition")?.match(/filename="?([^"]+)"?/)?.[1] ?? null;
+  return { blob: await res.blob(), filename };
+}

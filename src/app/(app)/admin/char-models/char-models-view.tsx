@@ -1,10 +1,12 @@
 "use client";
 
-import { useCallback, useState } from "react";
+import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import type { AdminCatalogView } from "@/lib/billing/char-catalog";
 import type { HealthReport, ModelHealth } from "@/lib/billing/char-health";
+import { apiSend } from "@/lib/api-client";
 import { useApiQuery } from "@/lib/hooks/use-api-query";
+import { useAsyncAction } from "@/lib/hooks/use-async-action";
 import { CharHealthResponseSchema } from "@/lib/validators";
 
 function Price({ inputPerMillion, outputPerMillion }: { inputPerMillion: number; outputPerMillion: number }) {
@@ -28,8 +30,6 @@ function relativeTime(iso: string): string {
 
 export function CharModelsView({ initial }: { initial: AdminCatalogView }) {
   const [view, setView] = useState<AdminCatalogView>(initial);
-  const [reloading, setReloading] = useState(false);
-  const [checking, setChecking] = useState(false);
 
   // Show the last persisted report (from the poller or a prior button press) on
   // load — no probing, so it's instant. SWR reads it once and caches it; the
@@ -41,51 +41,27 @@ export function CharModelsView({ initial }: { initial: AdminCatalogView }) {
   );
   const health: HealthReport | null = healthData?.report ?? null;
 
-  async function reload() {
-    setReloading(true);
-    try {
-      const res = await fetch("/api/admin/char-models/reload", { method: "POST" });
-      if (res.ok) setView((await res.json()) as AdminCatalogView);
-    } finally {
-      setReloading(false);
-    }
-  }
+  const reload = useAsyncAction(async () => {
+    setView(await apiSend<AdminCatalogView>("POST", "/api/admin/char-models/reload"));
+  });
 
-  const runHealthCheck = useCallback(async () => {
-    setChecking(true);
-    try {
-      const res = await fetch("/api/admin/char-models/health", { method: "POST" });
-      if (res.ok) {
-        const d = (await res.json()) as { report: HealthReport };
-        // Push the fresh report into the SWR cache (no refetch).
-        await mutateHealth({ report: d.report }, { revalidate: false });
-      }
-    } finally {
-      setChecking(false);
-    }
-  }, [mutateHealth]);
-
-  const [busy, setBusy] = useState(false);
-  const [editErr, setEditErr] = useState<string | null>(null);
+  const runHealthCheck = useAsyncAction(async () => {
+    const d = await apiSend<{ report: HealthReport }>("POST", "/api/admin/char-models/health");
+    // Push the fresh report into the SWR cache (no refetch).
+    await mutateHealth({ report: d.report }, { revalidate: false });
+  });
 
   // Apply a structural edit (default/enable/reorder); the server rewrites the
   // YAML, hot-reloads, and returns the fresh view so the list re-renders live.
-  const edit = useCallback(async (action: Record<string, unknown>) => {
-    setBusy(true);
-    setEditErr(null);
-    try {
-      const res = await fetch("/api/admin/char-models/edit", {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify(action),
-      });
-      const d = (await res.json().catch(() => ({}))) as { view?: AdminCatalogView; error?: string };
-      if (res.ok && d.view) setView(d.view);
-      else setEditErr(d.error ?? "Edit failed");
-    } finally {
-      setBusy(false);
-    }
-  }, []);
+  const edit = useAsyncAction(async (action: Record<string, unknown>) => {
+    const d = await apiSend<{ view?: AdminCatalogView; error?: string }>(
+      "POST",
+      "/api/admin/char-models/edit",
+      action,
+    );
+    if (d.view) setView(d.view);
+    else throw new Error(d.error ?? "Edit failed");
+  });
 
   const credByName = new Map(view.credentials.map((c) => [c.name, c]));
   const healthByModel = new Map<string, ModelHealth>(
@@ -111,12 +87,12 @@ export function CharModelsView({ initial }: { initial: AdminCatalogView }) {
         </div>
         <div className="flex items-center gap-2">
           {view.ok && (
-            <Button variant="outline" size="sm" onClick={runHealthCheck} disabled={checking}>
-              {checking ? "Checking…" : "Health check"}
+            <Button variant="outline" size="sm" onClick={() => runHealthCheck.run()} disabled={runHealthCheck.busy}>
+              {runHealthCheck.busy ? "Checking…" : "Health check"}
             </Button>
           )}
-          <Button variant="outline" size="sm" onClick={reload} disabled={reloading}>
-            {reloading ? "Reloading…" : "Reload config"}
+          <Button variant="outline" size="sm" onClick={() => reload.run()} disabled={reload.busy}>
+            {reload.busy ? "Reloading…" : "Reload config"}
           </Button>
         </div>
       </div>
@@ -128,7 +104,7 @@ export function CharModelsView({ initial }: { initial: AdminCatalogView }) {
         </div>
       )}
 
-      {editErr && <div className="text-sm text-red-600 dark:text-red-500">✗ {editErr}</div>}
+      {edit.error && <div className="text-sm text-red-600 dark:text-red-500">✗ {edit.error}</div>}
 
       {view.ok && (
         <>
@@ -181,8 +157,8 @@ export function CharModelsView({ initial }: { initial: AdminCatalogView }) {
                   <Button
                     size="sm"
                     variant="ghost"
-                    disabled={busy || mi === 0}
-                    onClick={() => edit({ action: "moveModel", modelId: m.id, dir: "up" })}
+                    disabled={edit.busy || mi === 0}
+                    onClick={() => edit.run({ action: "moveModel", modelId: m.id, dir: "up" })}
                     title="Move up"
                   >
                     ↑
@@ -190,8 +166,8 @@ export function CharModelsView({ initial }: { initial: AdminCatalogView }) {
                   <Button
                     size="sm"
                     variant="ghost"
-                    disabled={busy || mi === view.catalog.length - 1}
-                    onClick={() => edit({ action: "moveModel", modelId: m.id, dir: "down" })}
+                    disabled={edit.busy || mi === view.catalog.length - 1}
+                    onClick={() => edit.run({ action: "moveModel", modelId: m.id, dir: "down" })}
                     title="Move down"
                   >
                     ↓
@@ -199,8 +175,8 @@ export function CharModelsView({ initial }: { initial: AdminCatalogView }) {
                   <Button
                     size="sm"
                     variant="ghost"
-                    disabled={busy}
-                    onClick={() => edit({ action: "setEnabled", modelId: m.id, enabled: !m.enabled })}
+                    disabled={edit.busy}
+                    onClick={() => edit.run({ action: "setEnabled", modelId: m.id, enabled: !m.enabled })}
                   >
                     {m.enabled ? "Disable" : "Enable"}
                   </Button>
@@ -208,8 +184,8 @@ export function CharModelsView({ initial }: { initial: AdminCatalogView }) {
                     <Button
                       size="sm"
                       variant="ghost"
-                      disabled={busy}
-                      onClick={() => edit({ action: "setDefault", modelId: m.id })}
+                      disabled={edit.busy}
+                      onClick={() => edit.run({ action: "setDefault", modelId: m.id })}
                     >
                       Set default
                     </Button>
@@ -245,8 +221,8 @@ export function CharModelsView({ initial }: { initial: AdminCatalogView }) {
                             <Button
                               size="sm"
                               variant="ghost"
-                              disabled={busy || i === 0}
-                              onClick={() => edit({ action: "moveBackend", modelId: m.id, index: i, dir: "up" })}
+                              disabled={edit.busy || i === 0}
+                              onClick={() => edit.run({ action: "moveBackend", modelId: m.id, index: i, dir: "up" })}
                               title="Try earlier"
                             >
                               ↑
@@ -254,8 +230,8 @@ export function CharModelsView({ initial }: { initial: AdminCatalogView }) {
                             <Button
                               size="sm"
                               variant="ghost"
-                              disabled={busy || i === m.backends.length - 1}
-                              onClick={() => edit({ action: "moveBackend", modelId: m.id, index: i, dir: "down" })}
+                              disabled={edit.busy || i === m.backends.length - 1}
+                              onClick={() => edit.run({ action: "moveBackend", modelId: m.id, index: i, dir: "down" })}
                               title="Try later"
                             >
                               ↓

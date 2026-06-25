@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
+import { ApiError, apiSend, apiBlob } from "@/lib/api-client";
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 
@@ -32,20 +33,12 @@ export function AdminUserActions({ user, isSelf }: { user: ActionUser; isSelf: b
     setError(null);
     setBusy(true);
     try {
-      const res = await fetch("/api/admin/users", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ userId: user.id, ...payload }),
-      });
-      if (!res.ok) {
-        const j = await res.json().catch(() => ({}));
-        setError(j.error ?? fallback);
-        return false;
-      }
+      await apiSend("POST", "/api/admin/users", { userId: user.id, ...payload });
       router.refresh();
       return true;
-    } catch {
-      setError("Network error");
+    } catch (err) {
+      // ApiError carries the server's `{ error }`; anything else is a network fault.
+      setError(err instanceof ApiError ? err.message : fallback);
       return false;
     } finally {
       setBusy(false);
@@ -56,28 +49,19 @@ export function AdminUserActions({ user, isSelf }: { user: ActionUser; isSelf: b
     setError(null);
     setBusy(true);
     try {
-      const res = await fetch(`/api/admin/chats/export?user=${encodeURIComponent(user.id)}`, {
-        headers: { Accept: "application/json" },
-      });
-      if (!res.ok) {
-        const j = await res.json().catch(() => ({}));
-        setError(j.error ?? "Failed to export chats");
-        return;
-      }
-      const blob = await res.blob();
-      const name =
-        res.headers.get("Content-Disposition")?.match(/filename="?([^"]+)"?/)?.[1] ??
-        `char-chats-${user.id}.json`;
+      const { blob, filename } = await apiBlob(
+        `/api/admin/chats/export?user=${encodeURIComponent(user.id)}`,
+      );
       const href = URL.createObjectURL(blob);
       const a = document.createElement("a");
       a.href = href;
-      a.download = name;
+      a.download = filename ?? `char-chats-${user.id}.json`;
       document.body.appendChild(a);
       a.click();
       a.remove();
       URL.revokeObjectURL(href);
-    } catch {
-      setError("Network error");
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : "Network error");
     } finally {
       setBusy(false);
     }
