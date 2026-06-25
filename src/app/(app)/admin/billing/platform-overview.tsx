@@ -2,6 +2,7 @@
 
 import * as React from "react";
 import { Button } from "@/components/ui/button";
+import { useApiQuery } from "@/lib/hooks/use-api-query";
 
 interface DailyPoint {
   day: string;
@@ -277,25 +278,13 @@ export function PlatformOverview({ users }: { users: UserOption[] }) {
     return (id: string) => map.get(id) ?? id;
   }, [users]);
   const [days, setDays] = React.useState(30);
-  const [stats, setStats] = React.useState<Stats | null>(null);
-  const [error, setError] = React.useState(false);
-
-  React.useEffect(() => {
-    let alive = true;
-    // Reset + fetch run inside the async boundary so the loading-state resets
-    // land after the effect commits rather than as a synchronous in-effect set.
-    (async () => {
-      setStats(null);
-      setError(false);
-      const res = await fetch(`/api/admin/billing/stats?days=${days}`, { cache: "no-store" });
-      if (!alive) return;
-      if (res.ok) setStats((await res.json()) as Stats);
-      else setError(true);
-    })();
-    return () => {
-      alive = false;
-    };
-  }, [days]);
+  // SWR keys on the range, so switching `days` swaps the data automatically (no
+  // reset effect); keepPreviousData avoids flashing "Counting…" on a range switch.
+  const { data: stats, error } = useApiQuery<Stats>(
+    `/api/admin/billing/stats?days=${days}`,
+    undefined,
+    { revalidateOnFocus: false, keepPreviousData: true },
+  );
 
   return (
     <section className="space-y-5 rounded-xl border bg-card p-6">

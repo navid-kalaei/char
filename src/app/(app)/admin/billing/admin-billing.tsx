@@ -4,6 +4,7 @@ import * as React from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { useApiQuery } from "@/lib/hooks/use-api-query";
 
 interface UserOption {
   id: string;
@@ -224,7 +225,6 @@ function Section({
 
 export function AdminBilling({ users }: { users: UserOption[] }) {
   const [userId, setUserId] = React.useState<string>(users[0]?.id ?? "");
-  const [detail, setDetail] = React.useState<Detail | null>(null);
   const [amount, setAmount] = React.useState<string>("");
   const [note, setNote] = React.useState<string>("");
   const [busy, setBusy] = React.useState(false);
@@ -233,14 +233,13 @@ export function AdminBilling({ users }: { users: UserOption[] }) {
 
   const selected = users.find((u) => u.id === userId) ?? null;
 
-  const load = React.useCallback(async (id: string) => {
-    if (!id) return;
-    setDetail(null);
-    const res = await fetch(`/api/admin/billing?userId=${encodeURIComponent(id)}`, {
-      cache: "no-store",
-    });
-    if (res.ok) setDetail((await res.json()) as Detail);
-  }, []);
+  // SWR keys on the selected user, so switching swaps the detail automatically;
+  // `mutate()` refreshes it after an adjustment.
+  const { data: detail, mutate } = useApiQuery<Detail>(
+    userId ? `/api/admin/billing?userId=${encodeURIComponent(userId)}` : null,
+    undefined,
+    { revalidateOnFocus: false },
+  );
 
   // Clear any prior adjustment message when the selected user changes (done
   // during render — the alternative to a synchronous setState in an effect).
@@ -249,13 +248,6 @@ export function AdminBilling({ users }: { users: UserOption[] }) {
     setPrevUserId(userId);
     setMsg(null);
   }
-  // Load the selected user's billing detail. The fetch is kicked off inside an
-  // async boundary so the load's state updates land after the effect commits.
-  React.useEffect(() => {
-    void (async () => {
-      await load(userId);
-    })();
-  }, [userId, load]);
 
   async function applyAdjustment() {
     setMsg(null);
@@ -281,7 +273,7 @@ export function AdminBilling({ users }: { users: UserOption[] }) {
         });
         setAmount("");
         setNote("");
-        await load(userId);
+        await mutate();
       }
     } finally {
       setBusy(false);

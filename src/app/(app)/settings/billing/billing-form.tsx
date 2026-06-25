@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { track } from "@/lib/analytics-client";
+import { useApiQuery } from "@/lib/hooks/use-api-query";
 
 /**
  * Funding surface. Balance + ledger are read from /api/billing/*; top-ups go
@@ -63,31 +64,21 @@ function usd(n: number): string {
 
 export function BillingForm() {
   const params = useSearchParams();
-  const [balance, setBalance] = React.useState<Balance | null>(null);
-  const [ledger, setLedger] = React.useState<LedgerEntry[]>([]);
+  const { data: balance, mutate: mutateBalance } = useApiQuery<Balance>(
+    "/api/billing/balance",
+    undefined,
+    { revalidateOnFocus: false },
+  );
+  const { data: ledgerData, mutate: mutateLedger } = useApiQuery<{ entries: LedgerEntry[] }>(
+    "/api/billing/ledger?limit=20",
+    undefined,
+    { revalidateOnFocus: false },
+  );
+  const ledger = ledgerData?.entries ?? [];
   const [amount, setAmount] = React.useState<string>("25");
   const [busy, setBusy] = React.useState(false);
   const [error, setError] = React.useState<string | null>(null);
   const [banner, setBanner] = React.useState<string | null>(null);
-
-  const loadBalance = React.useCallback(async () => {
-    const res = await fetch("/api/billing/balance", { cache: "no-store" });
-    if (res.ok) setBalance((await res.json()) as Balance);
-  }, []);
-
-  const loadLedger = React.useCallback(async () => {
-    const res = await fetch("/api/billing/ledger?limit=20", { cache: "no-store" });
-    if (res.ok) {
-      const data = (await res.json()) as { entries: LedgerEntry[] };
-      setLedger(data.entries);
-    }
-  }, []);
-
-  React.useEffect(() => {
-    void (async () => {
-      await Promise.all([loadBalance(), loadLedger()]);
-    })();
-  }, [loadBalance, loadLedger]);
 
   // Returning from Checkout: the webhook may lag the redirect, so poll the
   // balance a few times before settling on what it shows.
@@ -101,8 +92,7 @@ export function BillingForm() {
         setBanner("Payment received — your balance will update momentarily.");
         let tries = 0;
         const tick = async () => {
-          await loadBalance();
-          await loadLedger();
+          await Promise.all([mutateBalance(), mutateLedger()]);
           if (++tries < 5) setTimeout(tick, 1500);
         };
         await tick();

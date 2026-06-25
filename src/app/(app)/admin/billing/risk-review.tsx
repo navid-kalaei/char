@@ -3,6 +3,7 @@
 import * as React from "react";
 import { Button } from "@/components/ui/button";
 import { StatusBadge } from "@/components/ui/status-badge";
+import { useApiQuery } from "@/lib/hooks/use-api-query";
 
 interface UserOption {
   id: string;
@@ -72,9 +73,15 @@ function Stat({ label, value, hint, tone }: { label: string; value: string; hint
 
 export function RiskReview({ users, currentAdminId }: { users: UserOption[]; currentAdminId: string }) {
   const emailFor = React.useMemo(() => new Map(users.map((u) => [u.id, u.email])), [users]);
-  const [data, setData] = React.useState<RiskData | null>(null);
-  const [error, setError] = React.useState<string | null>(null);
-  const [loading, setLoading] = React.useState(true);
+  // SWR owns the read; `mutate()` backs the manual Refresh. Mutation errors keep
+  // their own local string, surfaced together with any load error.
+  const { data, error: loadError, isLoading, isValidating, mutate } = useApiQuery<RiskData>(
+    "/api/admin/billing/risk",
+    undefined,
+    { revalidateOnFocus: false },
+  );
+  const [actionError, setActionError] = React.useState<string | null>(null);
+  const error = actionError ?? (loadError ? "Couldn't load risk data." : null);
   const [busy, setBusy] = React.useState<string | null>(null);
   const [showReviewed, setShowReviewed] = React.useState(false);
   // Local ban state so a suspend/unsuspend reflects immediately without a full reload.
@@ -84,33 +91,10 @@ export function RiskReview({ users, currentAdminId }: { users: UserOption[]; cur
   // Local reviewed overrides for clawbacks just marked.
   const [reviewedIds, setReviewedIds] = React.useState<Set<string>>(new Set());
 
-  const load = React.useCallback(async () => {
-    setLoading(true);
-    setError(null);
-    try {
-      const res = await fetch("/api/admin/billing/risk");
-      if (!res.ok) {
-        setError(`Failed to load risk data (${res.status})`);
-        return;
-      }
-      setData(await res.json());
-    } catch {
-      setError("Network error");
-    } finally {
-      setLoading(false);
-    }
-  }, []);
-
-  React.useEffect(() => {
-    void (async () => {
-      await load();
-    })();
-  }, [load]);
-
   async function toggleBan(userId: string) {
     const banned = bannedById[userId];
     setBusy(`ban:${userId}`);
-    setError(null);
+    setActionError(null);
     try {
       const res = await fetch("/api/admin/users", {
         method: "POST",
@@ -119,12 +103,12 @@ export function RiskReview({ users, currentAdminId }: { users: UserOption[]; cur
       });
       if (!res.ok) {
         const j = await res.json().catch(() => ({}));
-        setError(j.error ?? "Failed to update user");
+        setActionError(j.error ?? "Failed to update user");
         return;
       }
       setBannedById((m) => ({ ...m, [userId]: !banned }));
     } catch {
-      setError("Network error");
+      setActionError("Network error");
     } finally {
       setBusy(null);
     }
@@ -133,7 +117,7 @@ export function RiskReview({ users, currentAdminId }: { users: UserOption[]; cur
   async function markReviewed(c: Clawback) {
     if (!c.source || !c.refId) return;
     setBusy(`rev:${c.id}`);
-    setError(null);
+    setActionError(null);
     try {
       const res = await fetch("/api/admin/billing/risk", {
         method: "POST",
@@ -142,12 +126,12 @@ export function RiskReview({ users, currentAdminId }: { users: UserOption[]; cur
       });
       if (!res.ok) {
         const j = await res.json().catch(() => ({}));
-        setError(j.error ?? "Failed to mark reviewed");
+        setActionError(j.error ?? "Failed to mark reviewed");
         return;
       }
       setReviewedIds((s) => new Set(s).add(c.id));
     } catch {
-      setError("Network error");
+      setActionError("Network error");
     } finally {
       setBusy(null);
     }
@@ -165,13 +149,13 @@ export function RiskReview({ users, currentAdminId }: { users: UserOption[]; cur
             refund/chargeback review queue. Suspending blocks access but does not erase the debt.
           </p>
         </div>
-        <Button variant="outline" size="sm" onClick={() => void load()} disabled={loading}>
-          {loading ? "Refreshing…" : "Refresh"}
+        <Button variant="outline" size="sm" onClick={() => void mutate()} disabled={isValidating}>
+          {isValidating ? "Refreshing…" : "Refresh"}
         </Button>
       </div>
 
       {error ? <p className="mb-3 text-sm text-destructive" role="alert">{error}</p> : null}
-      {!data && loading ? <p className="text-sm text-muted-foreground">Loading…</p> : null}
+      {!data && isLoading ? <p className="text-sm text-muted-foreground">Loading…</p> : null}
 
       {data ? (
         <>
