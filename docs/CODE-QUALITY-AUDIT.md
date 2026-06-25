@@ -2,6 +2,8 @@
 
 _Generated 2026-06-24. Scope: `src/lib/**`, `src/app/api/**` (backend) and `src/components/**` + `src/app/**/*.tsx` (frontend). Read-only analysis — no code was changed._
 
+_Extended 2026-06-24 with a tool-verified pass: the `/health` gate (`tsc`, `eslint`, `knip`) plus an audit against Vercel's React/Next.js performance guidelines and composition patterns. Every original signal metric was re-checked against the working tree — see [Verified health signals](#verified-health-signals-2026-06-24) and [React & Next.js architecture](#react--nextjs-architecture-vercel-guidelines-2026-06-24). Two findings were corrected (upstream-error route count; `(public)/page.tsx` already a server component)._
+
 ## Verdict
 
 This is **not a sloppy codebase**. Hygiene is genuinely strong:
@@ -12,6 +14,9 @@ This is **not a sloppy codebase**. Hygiene is genuinely strong:
 - Drizzle-inferred types (`$inferSelect`) throughout
 - Route auth + body parsing already factored into shared `withUser`/`withAdmin` + `readJsonBody` helpers (40 and 28 routes respectively)
 - Only 17 `eslint-disable` lines, almost all `react-hooks/exhaustive-deps` and `no-img-element`
+- `tsc --noEmit` and `eslint` both exit `0` — no type errors, no lint errors
+
+Two automated caveats temper that hygiene, both surfaced by the tool pass in [Verified health signals](#verified-health-signals-2026-06-24) below: **53 lint warnings** (the deferred React 19 `react-hooks` sweep) and **knip dead-code** (88 unused exports/types + 2 unused script files). Neither blocks a build; both are tracked, not new debt.
 
 The "bloat" is **concentrated structural debt** in a handful of god-files, plus **missing client-side abstractions** that get re-hand-rolled across the UI. Fixing ~5 things removes most of the pain.
 
@@ -24,7 +29,37 @@ The "bloat" is **concentrated structural debt** in a handful of god-files, plus 
 | `api/chat/route.ts` vs next-largest route | 857 vs 165 lines (6× outlier) |
 | Raw `fetch()` call sites in components | 69 across 27 files, **no shared API client** |
 | `useState` in `connection-form.tsx` | 22 in one component |
-| `"use client"` components | 65 of 131 `.tsx` files |
+| `"use client"` components | 64 of 131 `.tsx` files |
+
+---
+
+## Verified health signals (2026-06-24)
+
+Ran the project's own quality tools (the `/health` gate) and re-verified every signal metric above against the working tree on `refactor/drizzle-query-builder-crud`. All file-size, raw-`fetch`, and `useState` counts above reproduced exactly. Tool results:
+
+| Category | Tool | Result | Score |
+| --- | --- | --- | --- |
+| Type check | `tsc --noEmit` | 0 errors (exit 0) | 10/10 |
+| Lint (errors) | `eslint .` | 0 errors (exit 0) | 10/10 |
+| Lint (warnings) | `eslint .` | **53 warnings** | low — see below |
+| Dead code | `knip` | 2 files, 58 exports, 28 types | low — caveated |
+| Tests | `test:*` scripts | not run here (Postgres-backed; covered by CI database job) | n/a |
+| Shell lint | shellcheck | no `.sh` files | n/a |
+
+**The 53 lint warnings are one thing: the React 19 `react-hooks` sweep.** They are not scattered debt — the rule family was switched on by the Next 16 / React 19 upgrade and the cleanup was explicitly deferred. Breakdown:
+
+| Rule | Count |
+| --- | --- |
+| `react-hooks/set-state-in-effect` | 36 |
+| `react-hooks/purity` | 6 |
+| `react-hooks/static-components` | 5 |
+| `react-hooks/refs` | 3 |
+| `import/no-anonymous-default-export` | 1 |
+| unused `eslint-disable` directive (`card-sanitizer.ts:63`) | 1 |
+
+`set-state-in-effect` dominates and clusters in the same components this audit already flags for hook extraction (`usage-table.tsx`, `model-select.tsx`, `image-lightbox.tsx`). Fixing the god-component decomposition (refactor #4) and the URL-sync hook (`useUrlSearchState`) clears most of these as a side effect. The one quick win that stands alone: delete the dead `eslint-disable` on `card-sanitizer.ts:63` and fix `import/no-anonymous-default-export`.
+
+**Dead code (knip).** knip has no config in this repo, so treat the counts as an upper bound — it doesn't know every Next.js entry point. The 2 "unused files" (`scripts/novita-mock.mjs`, `scripts/reset-password.mjs`) are standalone CLI/dev tools, not imports, so they're expected false positives. The unused-export signal is more real: ~58 exports + 28 exported types with no importer, including types like `ReserveOk`/`ReserveBlocked` (`wallet.ts`), `ComposedMessage`/`Role` (`prompt-composer.ts`), and `CardSummary`/`CharacterNote` (`characters.ts`). Worth a `knip.json` with proper entry points so this becomes a trustworthy gate rather than noise.
 
 ---
 
@@ -61,7 +96,7 @@ Some metrics use raw SQL; others load all rows and `GROUP BY` in JS.
 ### 3. Cross-file duplication
 
 - **Row-mapping boilerplate** hand-written in `usage-log.ts` (156-182), `admin-analytics.ts` (104-109), `chats.ts` (100-114), `lorebooks.ts` (76-97). Schema column changes mean editing 4+ places.
-- **Upstream error handling** (`logUpstreamError` + `classifyUpstreamError`) copy-pasted across 20+ routes. Extract `handleUpstreamError(scope, status, detail)`.
+- **Upstream error handling** (`logUpstreamError` + `classifyUpstreamError`) copy-pasted across the 5 proxy routes that talk to providers/ST (`chat`, `connection/test`, `connection/key`, `connection/models`, `connection/oauth/openrouter`). _(Corrected 2026-06-24: an earlier draft said "20+ routes" — the helpers only appear in these 5.)_ Extract `handleUpstreamError(scope, status, detail)`.
 - **Transaction wrapping** — identical `db.transaction(async (tx) => …)` structure in `chats.ts` (3 places) and `wallet.ts` (6+ places). Extract `withTx`.
 
 ### 4. Mixed concerns / large handlers
@@ -113,8 +148,8 @@ Some metrics use raw SQL; others load all rows and `GROUP BY` in JS.
 
 ### 5. Server/client boundary
 
-- `(public)/page.tsx` (575) is `"use client"` but mostly renders server-fetched data; interactivity is already isolated in `<DiscoverBrowser>`. The page wrapper could be a server component.
-- `connection-form` and `model-picker-dialog` fetch model lists client-side on mount/open — could be prefetched server-side and passed as props.
+- ~~`(public)/page.tsx` (575) is `"use client"`~~ **Corrected 2026-06-24: it is already a server component** (`async`, imports `next/headers` `cookies`, `getSession`, and the segment data loaders). Interactivity is correctly isolated in `<DiscoverBrowser>`. No change needed — this finding was wrong.
+- `connection-form` and `model-picker-dialog` fetch model lists client-side on mount/open — could be prefetched server-side and passed as props. (Confirmed: 14 components fetch in `useEffect`; see the Vercel-guidelines section for the systemic version of this.)
 
 ### 6. Weak typing in components
 
@@ -123,11 +158,32 @@ Some metrics use raw SQL; others load all rows and `GROUP BY` in JS.
 
 ---
 
+## React & Next.js architecture (Vercel guidelines, 2026-06-24)
+
+Audited against Vercel's React performance rules (`async-`/`bundle-`/`server-`/`client-`/`rerender-` families) and the composition patterns. **The architecture is sound — better than the god-files suggest.** The gaps are a short, concrete list, not a rewrite.
+
+### What's already right (don't touch)
+
+- **Server-first rendering.** 38 of 40 route segments are `async` **server** components; only `forgot-password` and `reset-password` (pure auth forms) are `"use client"`. Client interactivity is pushed to leaf components (`<DiscoverBrowser>`, the chat panel), which is exactly the recommended boundary.
+- **Parallel data fetching is understood.** 16 files in `src/app` use `Promise.all`. `admin/page.tsx` is the model: independent queries run parallel (`:191`), and the one genuinely dependent fetch (`fetchSessionInfo(rows.map(u.id))`) is correctly sequenced after (`:204`). The high per-page `await` counts are mostly legit dependent chains, **not** naive waterfalls (`server-parallel-fetching` largely satisfied).
+- **`reactCompiler: true`** (`next.config`). The compiler auto-memoizes, which is why there's little manual `useMemo`/`useCallback` — that absence is intentional, not a gap.
+- **`serverExternalPackages`** correctly externalizes the native embedder binaries so they don't get bundled/traced.
+
+### Gaps against the rules
+
+1. **[bundle-dynamic-imports — CRITICAL category] Zero `next/dynamic` in the entire app.** The heavy client components — `chat-panel.tsx` (1210), `connection-form.tsx` (1040), `discover-browser.tsx` (767) — ship in their route's initial JS with no lazy boundary. Beyond Next's automatic per-route splitting there is no intentional code-splitting. Lazy-load the connection form, the model-picker modal, and any below-the-fold discover modes. _This compounds the god-component problem: every line added to `chat-panel` is initial-bundle weight._
+2. **[client-swr-dedup — MEDIUM-HIGH] No SWR / react-query anywhere.** 14 components fetch inside `useEffect` (part of the 69 raw `fetch` calls). No request dedup, no caching, no revalidation, and only `usage-table.tsx` has a request-race guard (`reqId`) — the rest can render a stale response if inputs change mid-flight. **This reframes refactor #1:** the planned `lib/api-client.ts` should sit behind SWR (or a minimal dedup/cache hook), not just centralize `fetch` plumbing. Centralizing without dedup leaves the perf problem on the table.
+3. **[React Compiler interaction — raises the lint stakes] The 53 `react-hooks` warnings are load-bearing, not cosmetic.** With `reactCompiler: true`, `set-state-in-effect` (36×) and `purity` (6×) violations can make the compiler bail out of memoizing those components, or surface as cascading re-renders — silently undoing the optimization the config is paying a slower build for. The deferred React 19 sweep (see Verified health signals) is the thing that makes the compiler actually deliver.
+4. **[react19-no-forwardref — LOW] `button.tsx` still uses `forwardRef`.** React 19 takes `ref` as a normal prop; drop the wrapper. One file.
+5. **[architecture-avoid-boolean-props — LOW] Composition is mostly fine.** Boolean-prop proliferation is mild (`character-actions.tsx` has 5; nothing else ≥4). The real composition debt is the mixed-concern god-components already covered above — decomposing them into hooks (refactor #4) is the right composition move, not a compound-component rework.
+
+---
+
 ## Prioritized refactors
 
 Do these five and the codebase stops feeling bloated:
 
-1. **Introduce `lib/api-client.ts` + `useAsyncAction`/`useFetchState` hooks.** Kills ~500 lines of fetch/loading/error duplication across the whole UI and adds response validation. _Highest leverage, touches the most files, lowest risk._
+1. **Introduce `lib/api-client.ts` + a fetch hook, backed by SWR-style dedup.** Kills ~500 lines of fetch/loading/error duplication across the whole UI, adds response validation, and (per the Vercel `client-swr-dedup` rule) gives request dedup + caching + race-safety the hand-rolled `useEffect` fetches lack today. Build the hook on SWR rather than a bare `useFetchState`, or the perf half of the problem stays unsolved. _Highest leverage, touches the most files, lowest risk._
 2. **Slim `api/chat/route.ts`.** Extract billing + memory + summarisation into lib modules; make the route a thin orchestrator. Unblocks testing the money paths in isolation.
 3. **Split `chats.ts`** into core + `chat-locks.ts` + `chat-stats.ts`, and collapse the 11 repeated lock-mutation functions into one `mutateChat` helper.
 4. **Decompose `chat-panel.tsx` and `connection-form.tsx`** into hooks (`useChatMessages`/`useMessageStreaming`; `useConnectionTest`/`useOpenRouterOAuth`) — the two worst god-components.
@@ -139,7 +195,11 @@ Do these five and the codebase stops feeling bloated:
 - Extract UI primitives: `<IconButton>`, `<StatusBadge>`, `<ResponsiveGrid>`, `<FormActions>`, `<ErrorAlert>`
 - Standardize row-mapping and a `withTx` transaction helper on the backend
 - Export ledger-kind constants; consider a unified `config.ts` for limits
-- Make `(public)/page.tsx` a server component
+- ~~Make `(public)/page.tsx` a server component~~ — already is one (see corrected finding above)
+- Lazy-load the heavy client components with `next/dynamic` (connection form, model-picker modal, below-the-fold discover modes) — `bundle-dynamic-imports`
+- Drop `forwardRef` in `button.tsx` (React 19 ref-as-prop) — `react19-no-forwardref`
+- Land the deferred React 19 `react-hooks` sweep (53 warnings) — most clear as a by-product of refactor #4 (hook extraction); two stand alone: delete the dead `eslint-disable` at `card-sanitizer.ts:63` and fix `import/no-anonymous-default-export`
+- Add a `knip.json` with real entry points so dead-code detection becomes a trustworthy gate instead of noise
 
 ---
 
@@ -153,5 +213,11 @@ Do these five and the codebase stops feeling bloated:
 | useState sprawl | Medium | `connection-form.tsx` (22), `chat-panel.tsx` (12) |
 | Duplicated URL-sync / async-action / row-mapping | Medium | tables, forms, lib stores |
 | JS-side grouping in analytics | Medium | `admin-analytics.ts` |
+| Lint warnings (React 19 `react-hooks` sweep) | Medium | 53 warnings, mostly `usage-table`/`model-select`/`image-lightbox` — load-bearing for `reactCompiler` |
+| No code-splitting (`next/dynamic`) | Medium | heavy client components ship in initial bundle |
+| Client fetch without dedup/cache (no SWR) | Medium | 14 `useEffect` fetches, only `usage-table` is race-safe |
+| Dead code (knip, unconfigured) | Low | ~58 unused exports + 28 types; 2 dev-script false positives |
 | Tailwind class soup | Low | multiple components |
 | Magic strings (ledger kinds) | Low | `wallet.ts` |
+
+_Tooling note: verified with `tsc --noEmit` (0 errors), `eslint .` (0 errors / 53 warnings), and `knip` (no config) on 2026-06-24. Tests are Postgres-backed and run in CI's database job, not in this read-only pass._
