@@ -139,6 +139,8 @@ Backend god-files are lower-risk than the frontend ones (pure functions, no rend
 
 ## Wave 3 — Frontend foundation (highest cross-cutting leverage) · ~3–4 days
 
+> **Execution plan:** [WAVE-3-PLAN.md](./WAVE-3-PLAN.md) (re-verified 2026-06-25). Decision locked: **SWR** backs the read hook. Key premise corrections there: proof migrations target non-god-component callers (`connection-form`/`chat-panel` fetches defer to Wave 4 to avoid double-touch); FE-3's "150 dup lines" is overstated (two tables use different load strategies — only ~60 LOC of param/debounce truly overlap); FE-4 is low-value (divergent save bodies) and recommended folded into FE-5; no React test harness exists, so verification = node-tests for pure pieces + `/browse` QA.
+
 This is the audit's **#1 refactor** and the prerequisite for cleanly decomposing the god-components. Build the shared layer; migrate a few high-traffic callers to prove it; leave the rest as incremental follow-up.
 
 ### FE-1 · `lib/api-client.ts` + a fetch hook, backed by SWR-style dedup
