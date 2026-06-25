@@ -73,6 +73,7 @@ import { buildStopStrings, cleanResponse } from "@/lib/response-cleaner";
 import { applyTemplating } from "@/lib/templating";
 import {
   classifyUpstreamError,
+  handleUpstreamError,
   logUpstreamError,
   messageForCode,
 } from "@/lib/upstream-error";
@@ -662,8 +663,7 @@ export const POST = withUser(async (req, _ctx, userId) => {
       const resp = await streamNativeGenerate(genConnection, generatePayload, apiKey);
       if (!resp.ok || !resp.body) {
         const detail = await resp.text().catch(() => "");
-        logUpstreamError("chat/generate", resp.status, detail);
-        const friendly = classifyUpstreamError(resp.status, detail);
+        const friendly = handleUpstreamError("chat/generate", resp.status, detail);
         terminalError = {
           message: friendly.message,
           code: friendly.code,
@@ -746,8 +746,7 @@ export const POST = withUser(async (req, _ctx, userId) => {
     // Provider errors mid-stream carry raw text (key fragments, request ids).
     // Log it; the client gets a classified message, not character dialogue.
     classifyMidStreamError(rawMessage) {
-      logUpstreamError("chat/stream", null, rawMessage);
-      const friendly = classifyUpstreamError(null, rawMessage);
+      const friendly = handleUpstreamError("chat/stream", null, rawMessage);
       return { code: friendly.code, message: friendly.message };
     },
     classifyTransportError(err) {

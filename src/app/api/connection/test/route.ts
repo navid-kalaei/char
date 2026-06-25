@@ -10,6 +10,7 @@ import { DEFAULT_CONNECTION, readSettings, type ConnectionSettings } from "@/lib
 import { buildGenerateBody } from "@/lib/connection";
 import {
   classifyUpstreamError,
+  handleUpstreamError,
   logUpstreamError,
   messageForCode,
   redactSecrets,
@@ -73,8 +74,7 @@ export const POST = withUser(async (req, _ctx, userId) => {
     try {
       const listed = await nativeListModels(conn, nativeKey);
       if (!listed.ok && listed.models.length === 0) {
-        logUpstreamError("connection/status", listed.status, (listed.detail ?? "").slice(0, 500));
-        const friendly = classifyUpstreamError(listed.status || null, listed.detail ?? "");
+        const friendly = handleUpstreamError("connection/status", listed.status || null, listed.detail ?? "");
         return NextResponse.json({
           ok: false,
           error:
@@ -104,10 +104,9 @@ export const POST = withUser(async (req, _ctx, userId) => {
     const res = await nonStreamNativeGenerate(conn, probeBody, nativeKey);
     if (!res.ok) {
       const raw = await res.text().catch(() => "");
-      logUpstreamError("connection/probe", res.status, raw);
       // Classified summary up top; the provider's own (sanitized) message as
       // the detail line — that's the part that says "key expired" in plain words.
-      const friendly = classifyUpstreamError(res.status, raw);
+      const friendly = handleUpstreamError("connection/probe", res.status, raw);
       return NextResponse.json({
         ok: false,
         error: friendly.message,

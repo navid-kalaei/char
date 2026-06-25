@@ -117,6 +117,24 @@ export function classifyUpstreamError(
   return { code, message: MESSAGES[code] };
 }
 
+/**
+ * The common proxy-route pattern: log the raw upstream failure server-side,
+ * then classify it into a friendly, non-leaky error for the client. Use this
+ * wherever a route logs-then-classifies with the SAME status + body. Routes
+ * that log and classify different payloads (e.g. log the full JSON envelope but
+ * classify only its inner message), or that must log before a failover decision
+ * and classify only after, call `logUpstreamError` + `classifyUpstreamError`
+ * separately instead.
+ */
+export function handleUpstreamError(
+  scope: string,
+  status: number | null,
+  rawBody: string
+): UpstreamError {
+  logUpstreamError(scope, status, rawBody);
+  return classifyUpstreamError(status, rawBody);
+}
+
 /** Mask anything that looks like a credential before text can reach a client. */
 export function redactSecrets(text: string): string {
   return text
