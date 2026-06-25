@@ -1,6 +1,8 @@
 import { NextResponse } from "next/server";
+import { eq } from "drizzle-orm";
 import { withAdmin, getSession } from "@/lib/auth/current-user";
-import { pgPool } from "@/lib/auth/db";
+import { db } from "@/db/index";
+import { user } from "@/db/schema/auth";
 import { buildUserChatExport, exportFilename, type ExportedUser } from "@/lib/chat-export";
 import { publicErrorMessage } from "@/lib/upstream-error";
 
@@ -41,10 +43,11 @@ export const GET = withAdmin(async (req, _ctx, _userId) => {
   // touch the filesystem with an unknown id.
   let target: ExportedUser;
   try {
-    const { rows } = await pgPool.query<{ id: string; email: string | null; name: string | null }>(
-      `SELECT "id", "email", "name" FROM "user" WHERE "id" = $1 LIMIT 1`,
-      [targetId]
-    );
+    const rows = await db
+      .select({ id: user.id, email: user.email, name: user.name })
+      .from(user)
+      .where(eq(user.id, targetId))
+      .limit(1);
     if (rows.length === 0) {
       return NextResponse.json({ error: "User not found." }, { status: 404 });
     }

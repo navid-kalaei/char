@@ -8,17 +8,10 @@
 // higher-recall than an approximate index. An ivfflat/hnsw index can be added
 // later if cross-collection scale ever matters; see §4a.
 
-import { pgPool } from "./auth/db";
+import { and, eq, sql } from "drizzle-orm";
+import { db, vectorMemory } from "../db/index";
 import { embed, embedMany } from "./embedder";
 import type { MemoryItem } from "./vector-memory";
-
-// Schema (the `vector` extension + vector_memory + its index) is now owned by
-// drizzle migrations (migrations/0000_baseline.sql creates the extension first).
-// No-op kept so call sites are unchanged; the table is guaranteed to exist by
-// the boot-time migrator.
-function ensureSchema(): Promise<void> {
-  return Promise.resolve();
-}
 
 /** Format a JS number[] as a pgvector literal, e.g. "[0.1,0.2]". */
 function toVectorLiteral(v: number[]): string {
@@ -32,29 +25,23 @@ export async function nativeInsert(
   items: { hash: number; text: string; index: number }[]
 ): Promise<boolean> {
   if (items.length === 0) return true;
-  await ensureSchema();
   const vectors = await embedMany(items.map((it) => it.text));
-  // One multi-row INSERT … ON CONFLICT DO NOTHING (6 columns per row).
-  const placeholders = items
-    .map((_, i) => {
-      const b = i * 6;
-      return `($${b + 1}, $${b + 2}, $${b + 3}, $${b + 4}, $${b + 5}, $${b + 6}::vector)`;
-    })
-    .join(", ");
-  const params = items.flatMap((it, i) => [
-    userId,
-    collectionId,
-    it.index,
-    it.hash,
-    it.text,
-    toVectorLiteral(vectors[i]),
-  ]);
-  await pgPool.query(
-    `INSERT INTO vector_memory (user_id, collection_id, idx, hash, content, embedding)
-     VALUES ${placeholders}
-     ON CONFLICT (user_id, collection_id, hash) DO NOTHING`,
-    params
-  );
+  // Drizzle's `vector` column serializes the number[] to the pgvector literal,
+  // so the multi-row insert is the plain query builder. (Only the `<=>` KNN
+  // query below still needs raw SQL — there's no builder operator for it.)
+  await db
+    .insert(vectorMemory)
+    .values(
+      items.map((it, i) => ({
+        userId,
+        collectionId,
+        idx: it.index,
+        hash: it.hash,
+        content: it.text,
+        embedding: vectors[i],
+      }))
+    )
+    .onConflictDoNothing();
   return true;
 }
 
@@ -67,17 +54,15 @@ export async function nativeQuery(
   threshold: number
 ): Promise<MemoryItem[]> {
   if (!queryText.trim() || topK <= 0) return [];
-  await ensureSchema();
   const q = await embed(queryText);
   // `<=>` is cosine DISTANCE (0 = identical). similarity = 1 - distance; keep
   // rows whose similarity >= threshold, best first.
-  const { rows } = await pgPool.query<{ idx: number; content: string; distance: number }>(
-    `SELECT idx, content, (embedding <=> $1::vector) AS distance
-       FROM vector_memory
-      WHERE user_id = $2 AND collection_id = $3
-      ORDER BY distance ASC
-      LIMIT $4`,
-    [toVectorLiteral(q), userId, collectionId, topK]
+  const { rows } = await db.execute<{ idx: number; content: string; distance: number }>(
+    sql`SELECT idx, content, (embedding <=> ${toVectorLiteral(q)}::vector) AS distance
+          FROM vector_memory
+         WHERE user_id = ${userId} AND collection_id = ${collectionId}
+         ORDER BY distance ASC
+         LIMIT ${topK}`
   );
   return rows
     .filter((r) => 1 - Number(r.distance) >= threshold)
@@ -86,9 +71,7 @@ export async function nativeQuery(
 
 /** Drop a chat's whole collection (on delete / clear / truncate). */
 export async function nativePurge(userId: string, collectionId: string): Promise<void> {
-  await ensureSchema();
-  await pgPool.query(`DELETE FROM vector_memory WHERE user_id = $1 AND collection_id = $2`, [
-    userId,
-    collectionId,
-  ]);
+  await db
+    .delete(vectorMemory)
+    .where(and(eq(vectorMemory.userId, userId), eq(vectorMemory.collectionId, collectionId)));
 }

@@ -11,7 +11,11 @@
 // raw-pgPool pattern in lib/auth/auth.ts.
 
 import { randomUUID } from "crypto";
-import { pgPool } from "./auth/db";
+import { and, asc, eq, isNotNull, sql, type SQL } from "drizzle-orm";
+import { db, usageEvent } from "../db/index";
+// `user` is Better-Auth-owned (excluded from the schema barrel) but still has a
+// typed handle here for the query builder.
+import { user } from "../db/schema/auth";
 
 export interface UsageEvent {
   userId: string;
@@ -71,64 +75,48 @@ export interface UsageRow {
   priceKnown: boolean;
 }
 
-// Schema (usage_event + its indexes + the post-ship column retrofits) is now
-// owned by drizzle migrations (migrations/0000_baseline.sql). This is a no-op
-// kept only so existing call sites need no change; the table is guaranteed to
-// exist by the boot-time migrator (src/db/migrate.ts).
-function ensureUsageTable(): Promise<void> {
-  return Promise.resolve();
-}
-
 /**
  * Record one inference. Fire-and-forget: best-effort, swallows every error.
  * Call as `void recordUsage(...)` — never await it on a hot/stream path.
  */
 export async function recordUsage(e: UsageEvent): Promise<void> {
   try {
-    await ensureUsageTable();
     const prompt = Math.max(0, Math.round(e.promptTokens));
     const completion = Math.max(0, Math.round(e.completionTokens));
     const total = prompt + completion;
-    await pgPool.query(
-      `INSERT INTO usage_event
-         (id, user_id, kind, provider, model, chat_id, message_id, swipe_id,
-          character_id, character_name,
-          prompt_tokens, completion_tokens, total_tokens,
-          token_source, ttft_ms, generation_duration_ms, cost_usd, price_known)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18)`,
-      [
-        randomUUID(),
-        e.userId,
-        e.kind,
-        e.provider,
-        e.model,
-        e.chatId ?? null,
-        e.messageId ?? null,
-        e.swipeId ?? null,
-        e.characterId ?? null,
-        e.characterName ?? null,
-        prompt,
-        completion,
-        total,
-        e.tokenSource,
-        e.ttftMs ?? null,
-        e.generationDurationMs ?? null,
-        e.costUsd,
-        e.priceKnown,
-      ]
-    );
+    await db.insert(usageEvent).values({
+      id: randomUUID(),
+      userId: e.userId,
+      kind: e.kind,
+      provider: e.provider,
+      model: e.model,
+      chatId: e.chatId ?? null,
+      messageId: e.messageId ?? null,
+      swipeId: e.swipeId ?? null,
+      characterId: e.characterId ?? null,
+      characterName: e.characterName ?? null,
+      promptTokens: prompt,
+      completionTokens: completion,
+      totalTokens: total,
+      tokenSource: e.tokenSource,
+      ttftMs: e.ttftMs ?? null,
+      generationDurationMs: e.generationDurationMs ?? null,
+      // numeric column → string in Drizzle.
+      costUsd: String(e.costUsd),
+      priceKnown: e.priceKnown,
+    });
     // Keep the denormalized lifetime totals on the user row fresh (admin list
     // reads/sorts these as columns). Incremental += — no recompute. Separate,
     // still best-effort: a missing user row or column just no-ops/logs, and the
     // usage_event INSERT above already persisted, so the backfill script can
     // always reconcile. "sent" = prompt/input, "received" = completion/output.
-    await pgPool.query(
-      `UPDATE "user"
-         SET "tokensSent" = "tokensSent" + $2,
-             "tokensReceived" = "tokensReceived" + $3
-       WHERE "id" = $1`,
-      [e.userId, prompt, completion]
-    );
+    await db
+      .update(user)
+      .set({
+        tokensSent: sql`${user.tokensSent} + ${prompt}`,
+        tokensReceived: sql`${user.tokensReceived} + ${completion}`,
+      })
+      .where(eq(user.id, e.userId));
   } catch (err) {
     console.warn("[usage-log] recordUsage failed (swallowed):", err);
   }
@@ -221,78 +209,81 @@ export interface ChatUsageRow {
  * userId being the intended target.
  */
 export async function chatUsageRowsForUser(userId: string): Promise<ChatUsageRow[]> {
-  await ensureUsageTable();
-  const { rows } = await pgPool.query(
-    `SELECT chat_id, message_id, swipe_id, model, provider,
-            extract(epoch FROM created_at) * 1000 AS at_ms,
-            prompt_tokens, completion_tokens, total_tokens,
-            token_source, ttft_ms, generation_duration_ms
-       FROM usage_event
-      WHERE user_id = $1 AND kind = 'chat' AND chat_id IS NOT NULL AND model IS NOT NULL
-      ORDER BY created_at ASC`,
-    [userId]
-  );
+  const rows = await db
+    .select({
+      chatId: usageEvent.chatId,
+      messageId: usageEvent.messageId,
+      swipeId: usageEvent.swipeId,
+      model: usageEvent.model,
+      provider: usageEvent.provider,
+      atMs: sql<number>`extract(epoch FROM ${usageEvent.createdAt}) * 1000`,
+      promptTokens: usageEvent.promptTokens,
+      completionTokens: usageEvent.completionTokens,
+      totalTokens: usageEvent.totalTokens,
+      tokenSource: usageEvent.tokenSource,
+      ttftMs: usageEvent.ttftMs,
+      generationDurationMs: usageEvent.generationDurationMs,
+    })
+    .from(usageEvent)
+    .where(
+      and(
+        eq(usageEvent.userId, userId),
+        eq(usageEvent.kind, "chat"),
+        isNotNull(usageEvent.chatId),
+        isNotNull(usageEvent.model)
+      )
+    )
+    .orderBy(asc(usageEvent.createdAt));
   return rows.map((r) => ({
-    chatId: String(r.chat_id),
-    messageId: r.message_id == null ? null : String(r.message_id),
-    swipeId: r.swipe_id == null ? null : Number(r.swipe_id),
-    model: String(r.model),
-    provider: String(r.provider),
-    atMs: Number(r.at_ms),
-    promptTokens: Number(r.prompt_tokens),
-    completionTokens: Number(r.completion_tokens),
-    totalTokens: Number(r.total_tokens),
-    tokenSource: String(r.token_source),
-    ttftMs: r.ttft_ms == null ? null : Number(r.ttft_ms),
-    generationDurationMs:
-      r.generation_duration_ms == null ? null : Number(r.generation_duration_ms),
+    chatId: r.chatId ?? "", // non-null by the WHERE filter above
+    messageId: r.messageId,
+    swipeId: r.swipeId,
+    model: r.model,
+    provider: r.provider,
+    atMs: Number(r.atMs),
+    promptTokens: r.promptTokens,
+    completionTokens: r.completionTokens,
+    totalTokens: r.totalTokens,
+    tokenSource: r.tokenSource,
+    ttftMs: r.ttftMs,
+    generationDurationMs: r.generationDurationMs,
   }));
 }
 
 /**
  * Filtered, paginated usage query shared by the user and admin routes. All
- * inputs go through $n placeholders — no string interpolation into SQL. The
- * caller is responsible for the isolation guard: the user route MUST pass its
- * session userId; the admin route passes one only when filtering.
+ * inputs go through bound `sql` parameters — no string interpolation into SQL.
+ * The caller is responsible for the isolation guard: the user route MUST pass
+ * its session userId; the admin route passes one only when filtering.
  */
 export async function queryUsage(query: UsageQuery): Promise<UsageResult> {
-  await ensureUsageTable();
 
-  const where: string[] = [];
-  const params: unknown[] = [];
-  const add = (clause: string, value: unknown) => {
-    params.push(value);
-    where.push(clause.replace("$?", `$${params.length}`));
-  };
-
-  if (query.userId) add("user_id = $?", query.userId);
-  if (query.from) add("created_at >= $?", query.from);
-  if (query.to) add("created_at < $?", query.to);
-  if (query.provider) add("provider = $?", query.provider);
-  if (query.model) add("model = $?", query.model);
-  if (query.characterId) add("character_id = $?", query.characterId);
-  if (query.chatId) add("chat_id = $?", query.chatId);
+  const conds: SQL[] = [];
+  if (query.userId) conds.push(sql`user_id = ${query.userId}`);
+  if (query.from) conds.push(sql`created_at >= ${query.from}`);
+  if (query.to) conds.push(sql`created_at < ${query.to}`);
+  if (query.provider) conds.push(sql`provider = ${query.provider}`);
+  if (query.model) conds.push(sql`model = ${query.model}`);
+  if (query.characterId) conds.push(sql`character_id = ${query.characterId}`);
+  if (query.chatId) conds.push(sql`chat_id = ${query.chatId}`);
   if (query.q && query.q.trim()) {
     const needle = `%${query.q.trim()}%`;
-    params.push(needle);
-    const p = `$${params.length}`;
-    where.push(
-      `(model ILIKE ${p} OR provider ILIKE ${p} OR character_id ILIKE ${p} OR chat_id ILIKE ${p})`
+    conds.push(
+      sql`(model ILIKE ${needle} OR provider ILIKE ${needle} OR character_id ILIKE ${needle} OR chat_id ILIKE ${needle})`
     );
   }
 
-  const whereSql = where.length ? `WHERE ${where.join(" AND ")}` : "";
+  const whereSql = conds.length ? sql` WHERE ${sql.join(conds, sql` AND `)}` : sql``;
 
-  const totalsRes = await pgPool.query<{
+  const totalsRes = await db.execute<{
     requests: string;
     tokens: string | null;
     cost: string | null;
   }>(
-    `SELECT count(*) AS requests,
-            coalesce(sum(total_tokens), 0) AS tokens,
-            coalesce(sum(cost_usd), 0) AS cost
-       FROM usage_event ${whereSql}`,
-    params
+    sql`SELECT count(*) AS requests,
+               coalesce(sum(total_tokens), 0) AS tokens,
+               coalesce(sum(cost_usd), 0) AS cost
+          FROM usage_event${whereSql}`
   );
   const totalsRow = totalsRes.rows[0];
   const total = Number(totalsRow?.requests ?? 0);
@@ -304,11 +295,10 @@ export async function queryUsage(query: UsageQuery): Promise<UsageResult> {
   );
   const offset = (page - 1) * pageSize;
 
-  const rowsRes = await pgPool.query(
-    `SELECT * FROM usage_event ${whereSql}
-       ORDER BY created_at DESC
-       LIMIT $${params.length + 1} OFFSET $${params.length + 2}`,
-    [...params, pageSize, offset]
+  const rowsRes = await db.execute(
+    sql`SELECT * FROM usage_event${whereSql}
+          ORDER BY created_at DESC
+          LIMIT ${pageSize} OFFSET ${offset}`
   );
 
   return {
@@ -356,21 +346,13 @@ export function parseUsageParams(url: URL): Omit<UsageQuery, "userId"> {
 export async function usageFacets(
   userId?: string
 ): Promise<{ providers: string[]; models: string[] }> {
-  await ensureUsageTable();
-  const where = userId ? "WHERE user_id = $1" : "";
-  const params = userId ? [userId] : [];
+  const where = userId ? eq(usageEvent.userId, userId) : undefined;
   const [provRes, modelRes] = await Promise.all([
-    pgPool.query<{ provider: string }>(
-      `SELECT DISTINCT provider FROM usage_event ${where} ORDER BY provider`,
-      params
-    ),
-    pgPool.query<{ model: string }>(
-      `SELECT DISTINCT model FROM usage_event ${where} ORDER BY model`,
-      params
-    ),
+    db.selectDistinct({ provider: usageEvent.provider }).from(usageEvent).where(where).orderBy(usageEvent.provider),
+    db.selectDistinct({ model: usageEvent.model }).from(usageEvent).where(where).orderBy(usageEvent.model),
   ]);
   return {
-    providers: provRes.rows.map((r) => r.provider),
-    models: modelRes.rows.map((r) => r.model),
+    providers: provRes.map((r) => r.provider),
+    models: modelRes.map((r) => r.model),
   };
 }

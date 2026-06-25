@@ -15,7 +15,8 @@
 // (public)/page.tsx).
 
 import { unstable_cache } from "next/cache";
-import { pgPool } from "./auth/db";
+import { sql } from "drizzle-orm";
+import { db } from "../db/index";
 
 // Depth is only meaningful once a handful of distinct people have actually
 // chatted — this floor keeps a single heavy user from spiking a character onto
@@ -36,17 +37,16 @@ interface EngagingRow {
  *  nice-to-have, never a reason to 500 the home page. */
 async function queryEngaging(): Promise<string[]> {
   try {
-    const { rows } = await pgPool.query<EngagingRow>(
-      `SELECT ue.character_id AS character_id,
-              count(*) AS messages,
-              count(DISTINCT ue.user_id) AS users
-         FROM usage_event ue
-        WHERE ue.kind = 'chat'
-          AND ue.character_id IS NOT NULL
-          AND ue.character_id <> ''
-        GROUP BY ue.character_id
-       HAVING count(DISTINCT ue.user_id) >= $1`,
-      [MIN_USERS]
+    const { rows } = await db.execute(
+      sql`SELECT ue.character_id AS character_id,
+                 count(*) AS messages,
+                 count(DISTINCT ue.user_id) AS users
+            FROM usage_event ue
+           WHERE ue.kind = 'chat'
+             AND ue.character_id IS NOT NULL
+             AND ue.character_id <> ''
+           GROUP BY ue.character_id
+          HAVING count(DISTINCT ue.user_id) >= ${MIN_USERS}`
     );
 
     const scored = rows.map((r) => {

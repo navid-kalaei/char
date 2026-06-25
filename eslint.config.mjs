@@ -31,4 +31,36 @@ export default defineConfig([
       "react-hooks/refs": "warn",
     },
   },
+
+  // All DB access funnels through the single Drizzle client (`db`): the query
+  // builder where it reads cleanly, or db.execute(sql`…`) / db.transaction(…)
+  // for genuinely-raw SQL (analytics aggregations, pgvector, FOR UPDATE locks,
+  // dynamic table names). Direct pgPool.query / pgPool.connect in app code
+  // bypasses that single seam, so flag it.
+  {
+    files: ["src/**/*.ts", "src/**/*.tsx"],
+    rules: {
+      "no-restricted-properties": [
+        "error",
+        {
+          object: "pgPool",
+          property: "query",
+          message:
+            "Route DB access through the Drizzle client `db`: db.execute(sql`…`) for raw SQL, or the query builder. Direct pgPool.query bypasses the single client seam.",
+        },
+        {
+          object: "pgPool",
+          property: "connect",
+          message:
+            "Use db.transaction(async (tx) => …) instead of a raw pooled connection. A session-pinned pgPool.connect is reserved for boot infra (src/db, src/instrumentation-node).",
+        },
+      ],
+    },
+  },
+  // The db client itself, Better Auth's pool, the migrator, and the boot-time
+  // reconciliation lock legitimately hold/own the raw pool.
+  {
+    files: ["src/lib/auth/**", "src/lib/db/**", "src/db/**", "src/instrumentation-node.ts"],
+    rules: { "no-restricted-properties": "off" },
+  },
 ]);

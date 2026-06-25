@@ -1,7 +1,9 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
+import { eq } from "drizzle-orm";
 import { requireAdmin } from "@/lib/auth/current-user";
-import { pgPool } from "@/lib/auth/db";
+import { db } from "@/db/index";
+import { user } from "@/db/schema/auth";
 import { Button } from "@/components/ui/button";
 import { buildUserChatExport, type ExportedUser } from "@/lib/chat-export";
 import { chatModelTimelines } from "@/lib/admin-analytics";
@@ -27,10 +29,11 @@ export default async function AdminUserChatsPage(
 
   // Resolve the target against the identity store (404 on unknown id so the
   // path can't be used to probe the filesystem).
-  const { rows } = await pgPool.query<{ id: string; email: string | null; name: string | null }>(
-    `SELECT "id", "email", "name" FROM "user" WHERE "id" = $1 LIMIT 1`,
-    [targetId]
-  );
+  const rows = await db
+    .select({ id: user.id, email: user.email, name: user.name })
+    .from(user)
+    .where(eq(user.id, targetId))
+    .limit(1);
   if (rows.length === 0) notFound();
   const target: ExportedUser = { id: rows[0].id, email: rows[0].email, name: rows[0].name };
 

@@ -8,7 +8,8 @@
 
 import { randomUUID } from "crypto";
 import { z } from "zod";
-import { pgPool } from "./auth/db";
+import { sql, type SQL } from "drizzle-orm";
+import { db } from "../db/index";
 import { parseLenient } from "./validation";
 import type { Range } from "./admin-analytics";
 
@@ -37,13 +38,6 @@ const EVENT_PROPS: Record<string, z.ZodType> = {
   }),
 };
 
-// Schema (analytics_event + indexes + props CHECK) is now owned by drizzle
-// migrations (migrations/0000_baseline.sql). No-op kept so call sites are
-// unchanged; the table is guaranteed to exist by the boot-time migrator.
-function ensureTable(): Promise<void> {
-  return Promise.resolve();
-}
-
 export interface EventInput {
   userId: string;
   name: string;
@@ -54,20 +48,17 @@ export interface EventInput {
 /** Record one behavioral event. Best-effort, swallows every error. */
 export async function recordEvent(e: EventInput): Promise<void> {
   try {
-    await ensureTable();
     // Validate props against the event's schema (lenient — log + store on miss).
     const schema = EVENT_PROPS[e.name];
     const props = e.props && schema ? parseLenient(schema, e.props, `event:${e.name}`) : e.props;
-    await pgPool.query(
-      `INSERT INTO analytics_event (id, user_id, name, path, props)
-       VALUES ($1,$2,$3,$4,$5)`,
-      [
-        randomUUID(),
-        e.userId,
-        e.name.slice(0, 64),
-        e.path ? e.path.slice(0, 256) : null,
-        props ? JSON.stringify(props).slice(0, 4000) : null,
-      ]
+    // props bound as a (size-capped) JSON string, cast to jsonb by the column —
+    // kept raw so the 4000-char guard is preserved (the query builder would
+    // serialize the whole object). Routed through the Drizzle client.
+    await db.execute(
+      sql`INSERT INTO analytics_event (id, user_id, name, path, props)
+          VALUES (${randomUUID()}, ${e.userId}, ${e.name.slice(0, 64)},
+                  ${e.path ? e.path.slice(0, 256) : null},
+                  ${props ? JSON.stringify(props).slice(0, 4000) : null})`
     );
   } catch (err) {
     console.warn("[analytics-event] recordEvent failed (swallowed):", err);
@@ -76,17 +67,11 @@ export async function recordEvent(e: EventInput): Promise<void> {
 
 const num = (v: unknown): number => Number(v ?? 0);
 
-function rangeSql(params: unknown[], r: Range, col = "ts"): string {
-  const parts: string[] = [];
-  if (r.from) {
-    params.push(r.from);
-    parts.push(`${col} >= $${params.length}`);
-  }
-  if (r.to) {
-    params.push(r.to);
-    parts.push(`${col} < $${params.length}`);
-  }
-  return parts.length ? parts.join(" AND ") : "true";
+function rangeSql(r: Range, col: SQL = sql`ts`): SQL {
+  const parts: SQL[] = [];
+  if (r.from) parts.push(sql`${col} >= ${r.from}`);
+  if (r.to) parts.push(sql`${col} < ${r.to}`);
+  return parts.length ? sql.join(parts, sql` AND `) : sql`true`;
 }
 
 // ── Queries for the dashboard ────────────────────────────────────────────────
@@ -99,19 +84,16 @@ export interface BehavioralOverview {
 }
 
 export async function behavioralOverview(r: Range): Promise<BehavioralOverview> {
-  await ensureTable();
-  const params: unknown[] = [];
-  const where = rangeSql(params, r);
-  const { rows } = await pgPool.query<{
+  const where = rangeSql(r);
+  const { rows } = await db.execute<{
     visitors: string;
     pageviews: string;
     events: string;
   }>(
-    `SELECT count(DISTINCT user_id) FILTER (WHERE name = 'page_view') AS visitors,
-            count(*) FILTER (WHERE name = 'page_view') AS pageviews,
-            count(*) AS events
-       FROM analytics_event WHERE ${where}`,
-    params
+    sql`SELECT count(DISTINCT user_id) FILTER (WHERE name = 'page_view') AS visitors,
+               count(*) FILTER (WHERE name = 'page_view') AS pageviews,
+               count(*) AS events
+          FROM analytics_event WHERE ${where}`
   );
   const x = rows[0];
   return {
@@ -123,32 +105,25 @@ export async function behavioralOverview(r: Range): Promise<BehavioralOverview> 
 }
 
 export async function topPages(r: Range, limit = 12): Promise<{ path: string; views: number; visitors: number }[]> {
-  await ensureTable();
-  const params: unknown[] = [];
-  const where = rangeSql(params, r);
-  params.push(limit);
-  const { rows } = await pgPool.query(
-    `SELECT coalesce(path, '(unknown)') AS path,
-            count(*) AS views,
-            count(DISTINCT user_id) AS visitors
-       FROM analytics_event
-      WHERE ${where} AND name = 'page_view'
-      GROUP BY 1 ORDER BY views DESC LIMIT $${params.length}`,
-    params
+  const where = rangeSql(r);
+  const { rows } = await db.execute(
+    sql`SELECT coalesce(path, '(unknown)') AS path,
+               count(*) AS views,
+               count(DISTINCT user_id) AS visitors
+          FROM analytics_event
+         WHERE ${where} AND name = 'page_view'
+         GROUP BY 1 ORDER BY views DESC LIMIT ${limit}`
   );
   return rows.map((x) => ({ path: String(x.path), views: num(x.views), visitors: num(x.visitors) }));
 }
 
 export async function resumeVsNew(r: Range): Promise<{ mode: string; count: number }[]> {
-  await ensureTable();
-  const params: unknown[] = [];
-  const where = rangeSql(params, r);
-  const { rows } = await pgPool.query(
-    `SELECT coalesce(props->>'mode', 'unknown') AS mode, count(*) AS count
-       FROM analytics_event
-      WHERE ${where} AND name = 'chat_started'
-      GROUP BY 1 ORDER BY count DESC`,
-    params
+  const where = rangeSql(r);
+  const { rows } = await db.execute(
+    sql`SELECT coalesce(props->>'mode', 'unknown') AS mode, count(*) AS count
+          FROM analytics_event
+         WHERE ${where} AND name = 'chat_started'
+         GROUP BY 1 ORDER BY count DESC`
   );
   return rows.map((x) => ({ mode: String(x.mode), count: num(x.count) }));
 }
@@ -160,19 +135,16 @@ export interface OpenStats {
 }
 
 export async function openStats(r: Range): Promise<OpenStats> {
-  await ensureTable();
-  const params: unknown[] = [];
-  const where = rangeSql(params, r);
-  const { rows } = await pgPool.query<{
+  const where = rangeSql(r);
+  const { rows } = await db.execute<{
     opens: string;
     chars: string;
     starts: string;
   }>(
-    `SELECT count(*) FILTER (WHERE name = 'character_opened') AS opens,
-            count(DISTINCT props->>'character_id') FILTER (WHERE name = 'character_opened') AS chars,
-            count(*) FILTER (WHERE name = 'chat_started') AS starts
-       FROM analytics_event WHERE ${where}`,
-    params
+    sql`SELECT count(*) FILTER (WHERE name = 'character_opened') AS opens,
+               count(DISTINCT props->>'character_id') FILTER (WHERE name = 'character_opened') AS chars,
+               count(*) FILTER (WHERE name = 'chat_started') AS starts
+          FROM analytics_event WHERE ${where}`
   );
   const x = rows[0];
   return {
@@ -197,11 +169,10 @@ export interface UserBehavior {
 }
 
 export async function userBehavior(userId: string, r: Range): Promise<UserBehavior> {
-  await ensureTable();
-  const cp: unknown[] = [userId];
-  const cw = `user_id = $1 AND ${rangeSql(cp, r)}`;
+  const cw = sql`user_id = ${userId} AND ${rangeSql(r)}`;
+  const pvWhere = sql`user_id = ${userId} AND name='page_view' AND ${rangeSql(r)}`;
   const [counts, pages, byDay] = await Promise.all([
-    pgPool.query<{
+    db.execute<{
       pv: string;
       co: string;
       dc: string;
@@ -209,33 +180,22 @@ export async function userBehavior(userId: string, r: Range): Promise<UserBehavi
       rc: string;
       nc: string;
     }>(
-      `SELECT count(*) FILTER (WHERE name='page_view') AS pv,
-              count(*) FILTER (WHERE name='character_opened') AS co,
-              count(DISTINCT props->>'character_id') FILTER (WHERE name='character_opened') AS dc,
-              count(*) FILTER (WHERE name='chat_started') AS cs,
-              count(*) FILTER (WHERE name='chat_started' AND props->>'mode'='resume') AS rc,
-              count(*) FILTER (WHERE name='chat_started' AND props->>'mode'='new') AS nc
-         FROM analytics_event WHERE ${cw}`,
-      cp
+      sql`SELECT count(*) FILTER (WHERE name='page_view') AS pv,
+                 count(*) FILTER (WHERE name='character_opened') AS co,
+                 count(DISTINCT props->>'character_id') FILTER (WHERE name='character_opened') AS dc,
+                 count(*) FILTER (WHERE name='chat_started') AS cs,
+                 count(*) FILTER (WHERE name='chat_started' AND props->>'mode'='resume') AS rc,
+                 count(*) FILTER (WHERE name='chat_started' AND props->>'mode'='new') AS nc
+            FROM analytics_event WHERE ${cw}`
     ),
-    (async () => {
-      const p: unknown[] = [userId];
-      const w = `user_id = $1 AND name='page_view' AND ${rangeSql(p, r)}`;
-      return pgPool.query(
-        `SELECT coalesce(path,'(unknown)') AS path, count(*) AS views
-           FROM analytics_event WHERE ${w} GROUP BY 1 ORDER BY views DESC LIMIT 8`,
-        p
-      );
-    })(),
-    (async () => {
-      const p: unknown[] = [userId];
-      const w = `user_id = $1 AND name='page_view' AND ${rangeSql(p, r)}`;
-      return pgPool.query(
-        `SELECT to_char(date_trunc('day', ts),'YYYY-MM-DD') AS day, count(*) AS visits
-           FROM analytics_event WHERE ${w} GROUP BY 1 ORDER BY 1`,
-        p
-      );
-    })(),
+    db.execute(
+      sql`SELECT coalesce(path,'(unknown)') AS path, count(*) AS views
+            FROM analytics_event WHERE ${pvWhere} GROUP BY 1 ORDER BY views DESC LIMIT 8`
+    ),
+    db.execute(
+      sql`SELECT to_char(date_trunc('day', ts),'YYYY-MM-DD') AS day, count(*) AS visits
+            FROM analytics_event WHERE ${pvWhere} GROUP BY 1 ORDER BY 1`
+    ),
   ]);
   const c = counts.rows[0];
   return {
@@ -270,12 +230,9 @@ export async function sessionize(
   r: Range,
   gapMs = 30 * 60_000
 ): Promise<SessionStats> {
-  await ensureTable();
-  const params: unknown[] = [userId];
-  const where = `user_id = $1 AND name IN ('page_view','app_heartbeat') AND ${rangeSql(params, r)}`;
-  const { rows } = await pgPool.query<{ ts: Date }>(
-    `SELECT ts FROM analytics_event WHERE ${where} ORDER BY ts ASC`,
-    params
+  const where = sql`user_id = ${userId} AND name IN ('page_view','app_heartbeat') AND ${rangeSql(r)}`;
+  const { rows } = await db.execute<{ ts: Date }>(
+    sql`SELECT ts FROM analytics_event WHERE ${where} ORDER BY ts ASC`
   );
   if (rows.length === 0) return { sessions: 0, totalMs: 0, avgMs: 0, activeDays: 0, lastAt: null };
   const times = rows.map((x) => new Date(x.ts).getTime());
@@ -304,16 +261,13 @@ export async function sessionize(
 }
 
 export async function visitorsPerDay(r: Range): Promise<{ day: string; visitors: number }[]> {
-  await ensureTable();
-  const params: unknown[] = [];
-  const where = rangeSql(params, r);
-  const { rows } = await pgPool.query(
-    `SELECT to_char(date_trunc('day', ts), 'YYYY-MM-DD') AS day,
-            count(DISTINCT user_id) AS visitors
-       FROM analytics_event
-      WHERE ${where} AND name = 'page_view'
-      GROUP BY 1 ORDER BY 1`,
-    params
+  const where = rangeSql(r);
+  const { rows } = await db.execute(
+    sql`SELECT to_char(date_trunc('day', ts), 'YYYY-MM-DD') AS day,
+               count(DISTINCT user_id) AS visitors
+          FROM analytics_event
+         WHERE ${where} AND name = 'page_view'
+         GROUP BY 1 ORDER BY 1`
   );
   return rows.map((x) => ({ day: String(x.day), visitors: num(x.visitors) }));
 }

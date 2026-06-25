@@ -13,10 +13,22 @@
 
 import { randomUUID } from "crypto";
 import { z } from "zod";
-import type { PoolClient } from "pg";
-import { pgPool } from "../auth/db";
+import { sql, and, desc, eq, lt, inArray, isNull, type SQL } from "drizzle-orm";
+// Relative + explicit /index (not "@/db"): also loaded by the strip-only script
+// loader (scripts/ts-register.mjs), which honours neither alias nor dir import.
+import {
+  db,
+  wallet as walletTable,
+  walletLedger,
+  walletReserve,
+  clawbackReview,
+} from "../../db/index";
 import { parseOrThrow } from "../validation";
-import { ensureBillingTables } from "./db";
+
+// Drizzle transaction handle — the query-builder surface scoped to the open
+// transaction. Derived from db.transaction's callback so we don't depend on
+// drizzle-orm's internal generic types.
+type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
 
 // Ledger metadata is free-form per entry type (Stripe ids, model, admin note);
 // the backstop only enforces it's a JSON object, preserving all keys.
@@ -68,31 +80,19 @@ export type ReserveResult = ReserveOk | ReserveBlocked;
  * client and the current balance (µUSD). */
 async function withWalletLock<T>(
   userId: string,
-  fn: (client: PoolClient, balanceMicro: number) => Promise<T>
+  fn: (tx: Tx, balanceMicro: number) => Promise<T>
 ): Promise<T> {
-  await ensureBillingTables();
-  const client = await pgPool.connect();
-  try {
-    await client.query("BEGIN");
+  // db.transaction handles BEGIN / COMMIT / ROLLBACK + connection release.
+  return db.transaction(async (tx) => {
     // Create the wallet row if this is the user's first touch, then lock it.
-    await client.query(
-      `INSERT INTO wallet (user_id) VALUES ($1) ON CONFLICT (user_id) DO NOTHING`,
-      [userId]
-    );
-    const { rows } = await client.query<{ balance_micro: string }>(
-      `SELECT balance_micro FROM wallet WHERE user_id = $1 FOR UPDATE`,
-      [userId]
+    await tx.insert(walletTable).values({ userId }).onConflictDoNothing();
+    // FOR UPDATE row lock has no query-builder form — kept raw, run via the tx.
+    const { rows } = await tx.execute<{ balance_micro: string }>(
+      sql`SELECT balance_micro FROM wallet WHERE user_id = ${userId} FOR UPDATE`
     );
     const balanceMicro = Number(rows[0]?.balance_micro ?? 0);
-    const result = await fn(client, balanceMicro);
-    await client.query("COMMIT");
-    return result;
-  } catch (err) {
-    await client.query("ROLLBACK").catch(() => {});
-    throw err;
-  } finally {
-    client.release();
-  }
+    return fn(tx, balanceMicro);
+  });
 }
 
 /** Insert one ledger entry and bump the balance cache, INSIDE an existing locked
@@ -100,7 +100,7 @@ async function withWalletLock<T>(
  * row, this is a no-op and returns applied:false (the caller already credited/
  * debited for this event). `currentBalance` must be the locked balance. */
 async function applyLedger(
-  client: PoolClient,
+  tx: Tx,
   userId: string,
   currentBalance: number,
   kind: LedgerKind,
@@ -108,50 +108,65 @@ async function applyLedger(
   opts: { source?: string | null; refId?: string | null; meta?: Record<string, unknown> | null }
 ): Promise<{ applied: boolean; newBalance: number }> {
   const newBalance = currentBalance + amountMicro;
-  const inserted = await client.query<{ id: string }>(
-    `INSERT INTO wallet_ledger
-       (id, user_id, kind, amount_micro, balance_after_micro, source, ref_id, meta)
-     VALUES ($1,$2,$3,$4,$5,$6,$7,$8)
-     ON CONFLICT (source, ref_id) WHERE ref_id IS NOT NULL DO NOTHING
-     RETURNING id`,
-    [
-      randomUUID(),
+  const inserted = await tx
+    .insert(walletLedger)
+    .values({
+      id: randomUUID(),
       userId,
       kind,
       amountMicro,
-      newBalance,
-      opts.source ?? null,
-      opts.refId ?? null,
-      opts.meta ? JSON.stringify(parseOrThrow(LedgerMetaSchema, opts.meta, "wallet_ledger.meta")) : null,
-    ]
-  );
-  if (inserted.rowCount === 0) {
+      balanceAfterMicro: newBalance,
+      source: opts.source ?? null,
+      refId: opts.refId ?? null,
+      // jsonb column — Drizzle serializes the object (no manual JSON.stringify).
+      meta: opts.meta ? parseOrThrow(LedgerMetaSchema, opts.meta, "wallet_ledger.meta") : null,
+    })
+    // Partial-arbiter idempotency: ON CONFLICT (source, ref_id) WHERE ref_id IS NOT NULL.
+    .onConflictDoNothing({
+      target: [walletLedger.source, walletLedger.refId],
+      where: sql`ref_id IS NOT NULL`,
+    })
+    .returning({ id: walletLedger.id });
+  if (inserted.length === 0) {
     // (source, refId) already applied — leave the balance untouched.
     return { applied: false, newBalance: currentBalance };
   }
-  await client.query(
-    `UPDATE wallet SET balance_micro = $2, updated_at = now() WHERE user_id = $1`,
-    [userId, newBalance]
-  );
+  await tx
+    .update(walletTable)
+    .set({ balanceMicro: newBalance, updatedAt: sql`now()` })
+    .where(eq(walletTable.userId, userId));
   return { applied: true, newBalance };
 }
 
 // --- reads ------------------------------------------------------------------
 
+/**
+ * Coerce a money/count aggregate to a finite number, THROWING on a missing or
+ * non-numeric value. The headline figures below come from raw-SQL aggregates
+ * (FILTER / SUM / window) whose row types are asserted, not compiler-checked — so
+ * a renamed/dropped column would otherwise read back as undefined → NaN → a
+ * silent 0 on the admin money dashboards. This turns that drift into a loud fail.
+ */
+function reqNum(v: unknown, field: string): number {
+  const n = Number(v);
+  if (!Number.isFinite(n)) {
+    throw new Error(`wallet: aggregate "${field}" is not a finite number (${String(v)})`);
+  }
+  return n;
+}
+
 export async function getBalance(userId: string): Promise<BalanceView> {
-  await ensureBillingTables();
-  const wallet = await pgPool.query<{ balance_micro: string; currency: string }>(
-    `SELECT balance_micro, currency FROM wallet WHERE user_id = $1`,
-    [userId]
-  );
-  const balanceMicro = Number(wallet.rows[0]?.balance_micro ?? 0);
-  const currency = wallet.rows[0]?.currency ?? "USD";
-  const held = await pgPool.query<{ held: string }>(
-    `SELECT COALESCE(SUM(amount_micro), 0) AS held
-       FROM wallet_reserve WHERE user_id = $1 AND status = 'held'`,
-    [userId]
-  );
-  const heldMicro = Number(held.rows[0]?.held ?? 0);
+  const walletRows = await db
+    .select({ balanceMicro: walletTable.balanceMicro, currency: walletTable.currency })
+    .from(walletTable)
+    .where(eq(walletTable.userId, userId));
+  const balanceMicro = Number(walletRows[0]?.balanceMicro ?? 0);
+  const currency = walletRows[0]?.currency ?? "USD";
+  const heldRows = await db
+    .select({ held: sql<string>`COALESCE(SUM(amount_micro), 0)` })
+    .from(walletReserve)
+    .where(and(eq(walletReserve.userId, userId), eq(walletReserve.status, "held")));
+  const heldMicro = Number(heldRows[0]?.held ?? 0);
   return { balanceMicro, heldMicro, availableMicro: balanceMicro - heldMicro, currency };
 }
 
@@ -159,28 +174,27 @@ export async function getLedger(
   userId: string,
   opts: { limit?: number; offset?: number } = {}
 ): Promise<LedgerEntry[]> {
-  await ensureBillingTables();
   const limit = Math.min(200, Math.max(1, opts.limit ?? 50));
   const offset = Math.max(0, opts.offset ?? 0);
-  const { rows } = await pgPool.query(
-    `SELECT id, user_id, kind, amount_micro, balance_after_micro, source, ref_id, meta, created_at
-       FROM wallet_ledger WHERE user_id = $1
-       ORDER BY created_at DESC, id DESC
-       LIMIT $2 OFFSET $3`,
-    [userId, limit, offset]
-  );
+  const rows = await db
+    .select()
+    .from(walletLedger)
+    .where(eq(walletLedger.userId, userId))
+    .orderBy(desc(walletLedger.createdAt), desc(walletLedger.id))
+    .limit(limit)
+    .offset(offset);
   return rows.map(
     (r): LedgerEntry => ({
       id: r.id,
-      userId: r.user_id,
+      userId: r.userId,
       kind: r.kind,
-      amountMicro: Number(r.amount_micro),
-      balanceAfterMicro: Number(r.balance_after_micro),
+      amountMicro: r.amountMicro,
+      balanceAfterMicro: r.balanceAfterMicro,
       source: r.source,
-      refId: r.ref_id,
+      refId: r.refId,
       meta: r.meta,
-      createdAt:
-        r.created_at instanceof Date ? r.created_at.toISOString() : String(r.created_at),
+      // created_at is string-mode in the schema.
+      createdAt: r.createdAt,
     })
   );
 }
@@ -201,29 +215,27 @@ export interface LedgerStats {
 /** Lifetime totals for a user, aggregated across ALL ledger rows (not just a
  * page). Buckets by kind so the UI can show added / spent / clawed-back. */
 export async function getLedgerStats(userId: string): Promise<LedgerStats> {
-  await ensureBillingTables();
-  const { rows } = await pgPool.query<{
+  const { rows } = await db.execute<{
     added: string;
     spent: string;
     clawed: string;
     count: string;
     last_at: Date | null;
   }>(
-    `SELECT
-       COALESCE(SUM(amount_micro) FILTER (WHERE kind IN ('credit','adjustment') AND amount_micro > 0), 0) AS added,
-       COALESCE(-SUM(amount_micro) FILTER (WHERE kind = 'debit'), 0) AS spent,
-       COALESCE(-SUM(amount_micro) FILTER (WHERE amount_micro < 0 AND kind <> 'debit'), 0) AS clawed,
-       COUNT(*) AS count,
-       MAX(created_at) AS last_at
-     FROM wallet_ledger WHERE user_id = $1`,
-    [userId]
+    sql`SELECT
+          COALESCE(SUM(amount_micro) FILTER (WHERE kind IN ('credit','adjustment') AND amount_micro > 0), 0) AS added,
+          COALESCE(-SUM(amount_micro) FILTER (WHERE kind = 'debit'), 0) AS spent,
+          COALESCE(-SUM(amount_micro) FILTER (WHERE amount_micro < 0 AND kind <> 'debit'), 0) AS clawed,
+          COUNT(*) AS count,
+          MAX(created_at) AS last_at
+        FROM wallet_ledger WHERE user_id = ${userId}`
   );
   const r = rows[0];
   return {
-    addedMicro: Number(r?.added ?? 0),
-    spentMicro: Number(r?.spent ?? 0),
-    clawedBackMicro: Number(r?.clawed ?? 0),
-    count: Number(r?.count ?? 0),
+    addedMicro: reqNum(r?.added, "added"),
+    spentMicro: reqNum(r?.spent, "spent"),
+    clawedBackMicro: reqNum(r?.clawed, "clawed"),
+    count: reqNum(r?.count, "count"),
     lastAt: r?.last_at ? (r.last_at instanceof Date ? r.last_at.toISOString() : String(r.last_at)) : null,
   };
 }
@@ -242,30 +254,28 @@ export interface NegativeWallet {
 /** Users whose wallet is negative — a debt, usually a refund/chargeback on
  * already-spent credit (or a single over-cost turn). Most-negative first. */
 export async function getNegativeWallets(limit = 100): Promise<NegativeWallet[]> {
-  await ensureBillingTables();
   const lim = Math.min(500, Math.max(1, limit));
-  const { rows } = await pgPool.query<{
+  const { rows } = await db.execute<{
     user_id: string;
     balance_micro: string;
     chargebacks: string;
     refunds: string;
     last_clawback: Date | null;
   }>(
-    `SELECT w.user_id, w.balance_micro,
-            COALESCE(c.chargebacks, 0) AS chargebacks,
-            COALESCE(c.refunds, 0) AS refunds,
-            c.last_clawback
-       FROM wallet w
-       LEFT JOIN LATERAL (
-         SELECT COUNT(*) FILTER (WHERE kind = 'chargeback') AS chargebacks,
-                COUNT(*) FILTER (WHERE kind = 'refund') AS refunds,
-                MAX(created_at) FILTER (WHERE kind IN ('chargeback','refund')) AS last_clawback
-           FROM wallet_ledger l WHERE l.user_id = w.user_id
-       ) c ON true
-      WHERE w.balance_micro < 0
-      ORDER BY w.balance_micro ASC
-      LIMIT $1`,
-    [lim]
+    sql`SELECT w.user_id, w.balance_micro,
+               COALESCE(c.chargebacks, 0) AS chargebacks,
+               COALESCE(c.refunds, 0) AS refunds,
+               c.last_clawback
+          FROM wallet w
+          LEFT JOIN LATERAL (
+            SELECT COUNT(*) FILTER (WHERE kind = 'chargeback') AS chargebacks,
+                   COUNT(*) FILTER (WHERE kind = 'refund') AS refunds,
+                   MAX(created_at) FILTER (WHERE kind IN ('chargeback','refund')) AS last_clawback
+              FROM wallet_ledger l WHERE l.user_id = w.user_id
+          ) c ON true
+         WHERE w.balance_micro < 0
+         ORDER BY w.balance_micro ASC
+         LIMIT ${lim}`
   );
   return rows.map((r) => ({
     userId: r.user_id,
@@ -299,9 +309,8 @@ export interface ClawbackEvent {
 /** Recent refund/chargeback ledger entries, newest first, LEFT JOINed with the
  * admin review log so the UI can show reviewed vs. needs-review. */
 export async function getClawbackEvents(opts: { limit?: number } = {}): Promise<ClawbackEvent[]> {
-  await ensureBillingTables();
   const limit = Math.min(500, Math.max(1, opts.limit ?? 200));
-  const { rows } = await pgPool.query<{
+  const { rows } = await db.execute<{
     id: string;
     user_id: string;
     kind: "refund" | "chargeback";
@@ -314,14 +323,13 @@ export async function getClawbackEvents(opts: { limit?: number } = {}): Promise<
     reviewed_at: Date | null;
     note: string | null;
   }>(
-    `SELECT l.id, l.user_id, l.kind, l.amount_micro, l.source, l.ref_id, l.meta, l.created_at,
-            r.reviewed_by, r.reviewed_at, r.note
-       FROM wallet_ledger l
-       LEFT JOIN clawback_review r ON r.source = l.source AND r.ref_id = l.ref_id
-      WHERE l.kind IN ('refund','chargeback')
-      ORDER BY l.created_at DESC, l.id DESC
-      LIMIT $1`,
-    [limit]
+    sql`SELECT l.id, l.user_id, l.kind, l.amount_micro, l.source, l.ref_id, l.meta, l.created_at,
+               r.reviewed_by, r.reviewed_at, r.note
+          FROM wallet_ledger l
+          LEFT JOIN clawback_review r ON r.source = l.source AND r.ref_id = l.ref_id
+         WHERE l.kind IN ('refund','chargeback')
+         ORDER BY l.created_at DESC, l.id DESC
+         LIMIT ${limit}`
   );
   return rows.map((r) => ({
     id: r.id,
@@ -356,33 +364,32 @@ export interface RiskCounts {
 
 /** Headline risk numbers for the admin dashboard. */
 export async function getRiskCounts(): Promise<RiskCounts> {
-  await ensureBillingTables();
   const [wallets, claw] = await Promise.all([
-    pgPool.query<{ n: string; debt: string }>(
-      `SELECT COUNT(*) AS n, COALESCE(-SUM(balance_micro), 0) AS debt
-         FROM wallet WHERE balance_micro < 0`
+    db.execute<{ n: string; debt: string }>(
+      sql`SELECT COUNT(*) AS n, COALESCE(-SUM(balance_micro), 0) AS debt
+            FROM wallet WHERE balance_micro < 0`
     ),
-    pgPool.query<{ cb_amt: string; rf_amt: string; cb_n: string; rf_n: string; unreviewed: string }>(
-      `SELECT
-         COALESCE(-SUM(l.amount_micro) FILTER (WHERE l.kind='chargeback' AND l.created_at > now() - interval '30 days'), 0) AS cb_amt,
-         COALESCE(-SUM(l.amount_micro) FILTER (WHERE l.kind='refund' AND l.created_at > now() - interval '30 days'), 0) AS rf_amt,
-         COUNT(*) FILTER (WHERE l.kind='chargeback' AND l.created_at > now() - interval '30 days') AS cb_n,
-         COUNT(*) FILTER (WHERE l.kind='refund' AND l.created_at > now() - interval '30 days') AS rf_n,
-         COUNT(*) FILTER (WHERE l.kind IN ('refund','chargeback') AND r.ref_id IS NULL) AS unreviewed
-       FROM wallet_ledger l
-       LEFT JOIN clawback_review r ON r.source = l.source AND r.ref_id = l.ref_id`
+    db.execute<{ cb_amt: string; rf_amt: string; cb_n: string; rf_n: string; unreviewed: string }>(
+      sql`SELECT
+            COALESCE(-SUM(l.amount_micro) FILTER (WHERE l.kind='chargeback' AND l.created_at > now() - interval '30 days'), 0) AS cb_amt,
+            COALESCE(-SUM(l.amount_micro) FILTER (WHERE l.kind='refund' AND l.created_at > now() - interval '30 days'), 0) AS rf_amt,
+            COUNT(*) FILTER (WHERE l.kind='chargeback' AND l.created_at > now() - interval '30 days') AS cb_n,
+            COUNT(*) FILTER (WHERE l.kind='refund' AND l.created_at > now() - interval '30 days') AS rf_n,
+            COUNT(*) FILTER (WHERE l.kind IN ('refund','chargeback') AND r.ref_id IS NULL) AS unreviewed
+          FROM wallet_ledger l
+          LEFT JOIN clawback_review r ON r.source = l.source AND r.ref_id = l.ref_id`
     ),
   ]);
   const w = wallets.rows[0];
   const c = claw.rows[0];
   return {
-    negativeWalletCount: Number(w?.n ?? 0),
-    outstandingDebtMicro: Number(w?.debt ?? 0),
-    chargebacks30dMicro: Number(c?.cb_amt ?? 0),
-    refunds30dMicro: Number(c?.rf_amt ?? 0),
-    chargebacks30dCount: Number(c?.cb_n ?? 0),
-    refunds30dCount: Number(c?.rf_n ?? 0),
-    unreviewedClawbacks: Number(c?.unreviewed ?? 0),
+    negativeWalletCount: reqNum(w?.n, "n"),
+    outstandingDebtMicro: reqNum(w?.debt, "debt"),
+    chargebacks30dMicro: reqNum(c?.cb_amt, "cb_amt"),
+    refunds30dMicro: reqNum(c?.rf_amt, "rf_amt"),
+    chargebacks30dCount: reqNum(c?.cb_n, "cb_n"),
+    refunds30dCount: reqNum(c?.rf_n, "rf_n"),
+    unreviewedClawbacks: reqNum(c?.unreviewed, "unreviewed"),
   };
 }
 
@@ -394,14 +401,13 @@ export async function markClawbackReviewed(args: {
   reviewedBy: string;
   note?: string | null;
 }): Promise<{ ok: boolean }> {
-  await ensureBillingTables();
-  await pgPool.query(
-    `INSERT INTO clawback_review (source, ref_id, reviewed_by, note)
-       VALUES ($1, $2, $3, $4)
-     ON CONFLICT (source, ref_id)
-       DO UPDATE SET reviewed_by = EXCLUDED.reviewed_by, reviewed_at = now(), note = EXCLUDED.note`,
-    [args.source, args.refId, args.reviewedBy, args.note ?? null]
-  );
+  await db
+    .insert(clawbackReview)
+    .values({ source: args.source, refId: args.refId, reviewedBy: args.reviewedBy, note: args.note ?? null })
+    .onConflictDoUpdate({
+      target: [clawbackReview.source, clawbackReview.refId],
+      set: { reviewedBy: args.reviewedBy, reviewedAt: sql`now()`, note: args.note ?? null },
+    });
   return { ok: true };
 }
 
@@ -467,10 +473,8 @@ export interface UserSpendRow {
  * surface; the client can re-sort among them. Emails are resolved by the caller
  * (this layer only knows user ids). */
 export async function getUserBreakdown(sinceDays = 30): Promise<UserSpendRow[]> {
-  await ensureBillingTables();
-  const win = sinceDays > 0 ? `AND l.created_at >= now() - make_interval(days => $1)` : "";
-  const args = sinceDays > 0 ? [sinceDays] : [];
-  const { rows } = await pgPool.query<{
+  const win = sinceDays > 0 ? sql` AND l.created_at >= now() - make_interval(days => ${sinceDays})` : sql``;
+  const { rows } = await db.execute<{
     user_id: string;
     topups: string;
     comped: string;
@@ -479,24 +483,23 @@ export async function getUserBreakdown(sinceDays = 30): Promise<UserSpendRow[]> 
     turns: string;
     balance: string;
   }>(
-    `SELECT l.user_id,
-       COALESCE( SUM(l.amount_micro) FILTER (WHERE l.amount_micro > 0 AND l.source IN ('stripe','paypal')), 0) AS topups,
-       COALESCE( SUM(l.amount_micro) FILTER (WHERE l.amount_micro > 0 AND l.source = 'admin'), 0) AS comped,
-       COALESCE(-SUM(l.amount_micro) FILTER (WHERE l.kind = 'debit'), 0) AS spent,
-       COALESCE(-SUM(l.amount_micro) FILTER (WHERE l.kind = 'debit' AND l.meta ? 'baseCostMicro'), 0)
-         - COALESCE( SUM((l.meta->>'baseCostMicro')::bigint) FILTER (WHERE l.kind = 'debit' AND l.meta ? 'baseCostMicro'), 0) AS margin,
-       COUNT(*) FILTER (WHERE l.kind = 'debit') AS turns,
-       COALESCE(MAX(w.balance_micro), 0) AS balance
-     FROM wallet_ledger l
-     LEFT JOIN wallet w ON w.user_id = l.user_id
-     WHERE TRUE ${win}
-     GROUP BY l.user_id
-     ORDER BY (
-       COALESCE( SUM(l.amount_micro) FILTER (WHERE l.amount_micro > 0 AND l.source IN ('stripe','paypal')), 0)
-       - SUM(l.amount_micro) FILTER (WHERE l.kind = 'debit')
-     ) DESC NULLS LAST
-     LIMIT 100`,
-    args
+    sql`SELECT l.user_id,
+          COALESCE( SUM(l.amount_micro) FILTER (WHERE l.amount_micro > 0 AND l.source IN ('stripe','paypal')), 0) AS topups,
+          COALESCE( SUM(l.amount_micro) FILTER (WHERE l.amount_micro > 0 AND l.source = 'admin'), 0) AS comped,
+          COALESCE(-SUM(l.amount_micro) FILTER (WHERE l.kind = 'debit'), 0) AS spent,
+          COALESCE(-SUM(l.amount_micro) FILTER (WHERE l.kind = 'debit' AND l.meta ? 'baseCostMicro'), 0)
+            - COALESCE( SUM((l.meta->>'baseCostMicro')::bigint) FILTER (WHERE l.kind = 'debit' AND l.meta ? 'baseCostMicro'), 0) AS margin,
+          COUNT(*) FILTER (WHERE l.kind = 'debit') AS turns,
+          COALESCE(MAX(w.balance_micro), 0) AS balance
+        FROM wallet_ledger l
+        LEFT JOIN wallet w ON w.user_id = l.user_id
+        WHERE TRUE${win}
+        GROUP BY l.user_id
+        ORDER BY (
+          COALESCE( SUM(l.amount_micro) FILTER (WHERE l.amount_micro > 0 AND l.source IN ('stripe','paypal')), 0)
+          - SUM(l.amount_micro) FILTER (WHERE l.kind = 'debit')
+        ) DESC NULLS LAST
+        LIMIT 100`
   );
   return rows.map((r) => ({
     userId: r.user_id,
@@ -514,14 +517,12 @@ export async function getUserBreakdown(sinceDays = 30): Promise<UserSpendRow[]> 
  * stats, daily series, and breakdowns (0 = all time); liability is always the
  * current point-in-time snapshot. */
 export async function getPlatformStats(sinceDays = 30): Promise<PlatformStats> {
-  await ensureBillingTables();
 
   // Windowed rows share one predicate. make_interval keeps the bound parameterised.
-  const win = sinceDays > 0 ? `AND created_at >= now() - make_interval(days => $1)` : "";
-  const winOnly = sinceDays > 0 ? `WHERE created_at >= now() - make_interval(days => $1)` : "";
-  const args = sinceDays > 0 ? [sinceDays] : [];
+  const win = sinceDays > 0 ? sql` AND created_at >= now() - make_interval(days => ${sinceDays})` : sql``;
+  const winOnly = sinceDays > 0 ? sql` WHERE created_at >= now() - make_interval(days => ${sinceDays})` : sql``;
 
-  const totalsQ = pgPool.query<{
+  const totalsQ = db.execute<{
     topups: string;
     comped: string;
     spent: string;
@@ -529,47 +530,44 @@ export async function getPlatformStats(sinceDays = 30): Promise<PlatformStats> {
     revenue_with_base: string;
     refunded: string;
   }>(
-    `SELECT
-       COALESCE( SUM(amount_micro) FILTER (WHERE amount_micro > 0 AND source IN ('stripe','paypal')), 0) AS topups,
-       COALESCE( SUM(amount_micro) FILTER (WHERE amount_micro > 0 AND source = 'admin'), 0) AS comped,
-       COALESCE(-SUM(amount_micro) FILTER (WHERE kind = 'debit'), 0) AS spent,
-       COALESCE( SUM((meta->>'baseCostMicro')::bigint) FILTER (WHERE kind = 'debit' AND meta ? 'baseCostMicro'), 0) AS provider_cost,
-       COALESCE(-SUM(amount_micro) FILTER (WHERE kind = 'debit' AND meta ? 'baseCostMicro'), 0) AS revenue_with_base,
-       COALESCE(-SUM(amount_micro) FILTER (WHERE kind IN ('refund','chargeback')), 0) AS refunded
-     FROM wallet_ledger WHERE TRUE ${win}`,
-    args
+    sql`SELECT
+          COALESCE( SUM(amount_micro) FILTER (WHERE amount_micro > 0 AND source IN ('stripe','paypal')), 0) AS topups,
+          COALESCE( SUM(amount_micro) FILTER (WHERE amount_micro > 0 AND source = 'admin'), 0) AS comped,
+          COALESCE(-SUM(amount_micro) FILTER (WHERE kind = 'debit'), 0) AS spent,
+          COALESCE( SUM((meta->>'baseCostMicro')::bigint) FILTER (WHERE kind = 'debit' AND meta ? 'baseCostMicro'), 0) AS provider_cost,
+          COALESCE(-SUM(amount_micro) FILTER (WHERE kind = 'debit' AND meta ? 'baseCostMicro'), 0) AS revenue_with_base,
+          COALESCE(-SUM(amount_micro) FILTER (WHERE kind IN ('refund','chargeback')), 0) AS refunded
+        FROM wallet_ledger WHERE TRUE${win}`
   );
 
   // Liability is a current snapshot — never windowed.
-  const liabilityQ = pgPool.query<{ liability: string; funded: string }>(
-    `SELECT COALESCE(SUM(balance_micro), 0) AS liability,
-            COUNT(*) FILTER (WHERE balance_micro > 0) AS funded
-     FROM wallet`
+  const liabilityQ = db.execute<{ liability: string; funded: string }>(
+    sql`SELECT COALESCE(SUM(balance_micro), 0) AS liability,
+               COUNT(*) FILTER (WHERE balance_micro > 0) AS funded
+        FROM wallet`
   );
 
-  const dailyQ = pgPool.query<{ day: Date; added: string; spent: string; margin: string }>(
-    `SELECT date_trunc('day', created_at) AS day,
-       COALESCE( SUM(amount_micro) FILTER (WHERE amount_micro > 0 AND source IN ('stripe','paypal')), 0) AS added,
-       COALESCE(-SUM(amount_micro) FILTER (WHERE kind = 'debit'), 0) AS spent,
-       COALESCE(-SUM(amount_micro) FILTER (WHERE kind = 'debit' AND meta ? 'baseCostMicro'), 0)
-         - COALESCE( SUM((meta->>'baseCostMicro')::bigint) FILTER (WHERE kind = 'debit' AND meta ? 'baseCostMicro'), 0) AS margin
-     FROM wallet_ledger ${winOnly}
-     GROUP BY 1 ORDER BY 1`,
-    args
+  const dailyQ = db.execute<{ day: Date; added: string; spent: string; margin: string }>(
+    sql`SELECT date_trunc('day', created_at) AS day,
+          COALESCE( SUM(amount_micro) FILTER (WHERE amount_micro > 0 AND source IN ('stripe','paypal')), 0) AS added,
+          COALESCE(-SUM(amount_micro) FILTER (WHERE kind = 'debit'), 0) AS spent,
+          COALESCE(-SUM(amount_micro) FILTER (WHERE kind = 'debit' AND meta ? 'baseCostMicro'), 0)
+            - COALESCE( SUM((meta->>'baseCostMicro')::bigint) FILTER (WHERE kind = 'debit' AND meta ? 'baseCostMicro'), 0) AS margin
+        FROM wallet_ledger${winOnly}
+        GROUP BY 1 ORDER BY 1`
   );
 
-  // Breakdowns: group inference debits by a meta key. revenue = charged amount,
-  // cost = recorded base cost, margin = revenue − cost.
+  // Breakdowns: group inference debits by a meta key (bound as a param — it's a
+  // fixed internal key, never user input). revenue = charged, cost = base cost.
   const breakdown = (metaKey: string) =>
-    pgPool.query<{ key: string; revenue: string; cost: string; turns: string }>(
-      `SELECT meta->>'${metaKey}' AS key,
-         COALESCE(-SUM(amount_micro), 0) AS revenue,
-         COALESCE( SUM((meta->>'baseCostMicro')::bigint) FILTER (WHERE meta ? 'baseCostMicro'), 0) AS cost,
-         COUNT(*) AS turns
-       FROM wallet_ledger
-       WHERE kind = 'debit' AND meta ? '${metaKey}' ${win}
-       GROUP BY 1 ORDER BY revenue DESC LIMIT 20`,
-      args
+    db.execute<{ key: string; revenue: string; cost: string; turns: string }>(
+      sql`SELECT meta->>${metaKey} AS key,
+            COALESCE(-SUM(amount_micro), 0) AS revenue,
+            COALESCE( SUM((meta->>'baseCostMicro')::bigint) FILTER (WHERE meta ? 'baseCostMicro'), 0) AS cost,
+            COUNT(*) AS turns
+          FROM wallet_ledger
+          WHERE kind = 'debit' AND meta ? ${metaKey}${win}
+          GROUP BY 1 ORDER BY revenue DESC LIMIT 20`
     );
 
   const [totals, liability, daily, models, characters] = await Promise.all([
@@ -581,8 +579,8 @@ export async function getPlatformStats(sinceDays = 30): Promise<PlatformStats> {
   ]);
 
   const t = totals.rows[0];
-  const providerCostMicro = Number(t?.provider_cost ?? 0);
-  const revenueWithBase = Number(t?.revenue_with_base ?? 0);
+  const providerCostMicro = reqNum(t?.provider_cost, "provider_cost");
+  const revenueWithBase = reqNum(t?.revenue_with_base, "revenue_with_base");
   const toBreakdown = (rows: Array<{ key: string; revenue: string; cost: string; turns: string }>): Breakdown[] =>
     rows.map((r) => {
       const revenueMicro = Number(r.revenue);
@@ -598,14 +596,14 @@ export async function getPlatformStats(sinceDays = 30): Promise<PlatformStats> {
 
   return {
     sinceDays,
-    topupsMicro: Number(t?.topups ?? 0),
-    compedMicro: Number(t?.comped ?? 0),
-    spentMicro: Number(t?.spent ?? 0),
+    topupsMicro: reqNum(t?.topups, "topups"),
+    compedMicro: reqNum(t?.comped, "comped"),
+    spentMicro: reqNum(t?.spent, "spent"),
     providerCostMicro,
     marginMicro: revenueWithBase - providerCostMicro,
-    refundedMicro: Number(t?.refunded ?? 0),
-    liabilityMicro: Number(liability.rows[0]?.liability ?? 0),
-    fundedWallets: Number(liability.rows[0]?.funded ?? 0),
+    refundedMicro: reqNum(t?.refunded, "refunded"),
+    liabilityMicro: reqNum(liability.rows[0]?.liability, "liability"),
+    fundedWallets: reqNum(liability.rows[0]?.funded, "funded"),
     daily: daily.rows.map((r) => ({
       day: (r.day instanceof Date ? r.day : new Date(r.day)).toISOString().slice(0, 10),
       addedMicro: Number(r.added),
@@ -639,15 +637,19 @@ export async function reserveForTurn(args: {
   chatId?: string | null;
 }): Promise<ReserveResult> {
   const { userId, maxCostMicro, model = null, chatId = null } = args;
-  return withWalletLock(userId, async (client, balanceMicro) => {
+  return withWalletLock(userId, async (tx, balanceMicro) => {
     // Lazy crash-recovery: expire holds older than the TTL so a process that
     // died mid-turn doesn't lock funds forever. Runs under the wallet lock.
-    await client.query(
-      `UPDATE wallet_reserve SET status = 'expired'
-         WHERE user_id = $1 AND status = 'held'
-           AND created_at < now() - interval '${RESERVE_TTL}'`,
-      [userId]
-    );
+    await tx
+      .update(walletReserve)
+      .set({ status: "expired" })
+      .where(
+        and(
+          eq(walletReserve.userId, userId),
+          eq(walletReserve.status, "held"),
+          lt(walletReserve.createdAt, sql`now() - ${RESERVE_TTL}::interval`)
+        )
+      );
     if (args.unpriced) {
       return {
         ok: false as const,
@@ -656,12 +658,11 @@ export async function reserveForTurn(args: {
         availableMicro: 0,
       };
     }
-    const held = await client.query<{ held: string }>(
-      `SELECT COALESCE(SUM(amount_micro), 0) AS held
-         FROM wallet_reserve WHERE user_id = $1 AND status = 'held'`,
-      [userId]
-    );
-    const heldMicro = Number(held.rows[0]?.held ?? 0);
+    const held = await tx
+      .select({ held: sql<string>`COALESCE(SUM(amount_micro), 0)` })
+      .from(walletReserve)
+      .where(and(eq(walletReserve.userId, userId), eq(walletReserve.status, "held")));
+    const heldMicro = Number(held[0]?.held ?? 0);
     const availableMicro = balanceMicro - heldMicro;
     if (availableMicro < maxCostMicro) {
       return {
@@ -672,11 +673,14 @@ export async function reserveForTurn(args: {
       };
     }
     const reserveId = randomUUID();
-    await client.query(
-      `INSERT INTO wallet_reserve (id, user_id, amount_micro, model, chat_id, status)
-       VALUES ($1,$2,$3,$4,$5,'held')`,
-      [reserveId, userId, maxCostMicro, model, chatId]
-    );
+    await tx.insert(walletReserve).values({
+      id: reserveId,
+      userId,
+      amountMicro: maxCostMicro,
+      model,
+      chatId,
+      status: "held",
+    });
     return { ok: true as const, reserveId, maxCostMicro };
   });
 }
@@ -701,19 +705,25 @@ export async function settleTurn(args: {
   meta?: Record<string, unknown> | null;
 }): Promise<{ debited: boolean }> {
   const { userId, reserveId, actualCostMicro, meta = null } = args;
-  return withWalletLock(userId, async (client, balanceMicro) => {
-    const upd = await client.query(
-      `UPDATE wallet_reserve SET status = 'settled', settled_at = now()
-         WHERE id = $1 AND user_id = $2 AND status IN ('held', 'expired')`,
-      [reserveId, userId]
-    );
-    if (upd.rowCount === 0) {
+  return withWalletLock(userId, async (tx, balanceMicro) => {
+    const upd = await tx
+      .update(walletReserve)
+      .set({ status: "settled", settledAt: sql`now()` })
+      .where(
+        and(
+          eq(walletReserve.id, reserveId),
+          eq(walletReserve.userId, userId),
+          inArray(walletReserve.status, ["held", "expired"])
+        )
+      )
+      .returning({ id: walletReserve.id });
+    if (upd.length === 0) {
       // Reserve already settled or intentionally released → no debit.
       return { debited: false };
     }
     const cost = Math.max(0, Math.round(actualCostMicro));
     if (cost === 0) return { debited: false };
-    const { applied } = await applyLedger(client, userId, balanceMicro, "debit", -cost, {
+    const { applied } = await applyLedger(tx, userId, balanceMicro, "debit", -cost, {
       source: "inference",
       refId: reserveId,
       meta,
@@ -742,13 +752,18 @@ export async function recordSettleInputs(args: {
 }): Promise<void> {
   const { userId, reserveId, meta = null } = args;
   const cost = Math.max(0, Math.round(args.actualCostMicro));
-  await ensureBillingTables();
-  await pgPool.query(
-    `UPDATE wallet_reserve
-        SET actual_cost_micro = $3, settle_meta = $4
-      WHERE id = $1 AND user_id = $2 AND status IN ('held', 'expired') AND settled_at IS NULL`,
-    [reserveId, userId, cost, meta ? JSON.stringify(meta) : null]
-  );
+  await db
+    .update(walletReserve)
+    // settle_meta is jsonb — Drizzle serializes the object (no manual stringify).
+    .set({ actualCostMicro: cost, settleMeta: meta })
+    .where(
+      and(
+        eq(walletReserve.id, reserveId),
+        eq(walletReserve.userId, userId),
+        inArray(walletReserve.status, ["held", "expired"]),
+        isNull(walletReserve.settledAt)
+      )
+    );
 }
 
 export interface ReconcileResult {
@@ -783,25 +798,23 @@ export interface ReconcileResult {
 export async function reconcileUnsettledReserves(
   opts: { graceMinutes?: number; abandonMinutes?: number; limit?: number } = {}
 ): Promise<ReconcileResult> {
-  await ensureBillingTables();
   const grace = Math.max(1, opts.graceMinutes ?? 15);
   const abandon = Math.max(grace, opts.abandonMinutes ?? 60);
   const limit = Math.min(1000, Math.max(1, opts.limit ?? 500));
-  const { rows } = await pgPool.query<{
+  const { rows } = await db.execute<{
     id: string;
     user_id: string;
     actual_cost_micro: string | null;
     settle_meta: Record<string, unknown> | null;
     abandonable: boolean;
   }>(
-    `SELECT id, user_id, actual_cost_micro, settle_meta,
-            (created_at < now() - make_interval(mins => $3)) AS abandonable
-       FROM wallet_reserve
-      WHERE status IN ('held', 'expired') AND settled_at IS NULL
-        AND created_at < now() - make_interval(mins => $2)
-      ORDER BY created_at ASC
-      LIMIT $1`,
-    [limit, grace, abandon]
+    sql`SELECT id, user_id, actual_cost_micro, settle_meta,
+               (created_at < now() - make_interval(mins => ${abandon})) AS abandonable
+          FROM wallet_reserve
+         WHERE status IN ('held', 'expired') AND settled_at IS NULL
+           AND created_at < now() - make_interval(mins => ${grace})
+         ORDER BY created_at ASC
+         LIMIT ${limit}`
   );
 
   let reconciled = 0;
@@ -827,12 +840,18 @@ export async function reconcileUnsettledReserves(
       // No metered output ever recorded and well past the longest turn — mark
       // terminal so it stops re-surfacing. Guarded on actual_cost_micro IS NULL
       // so a metered turn that raced in is never abandoned.
-      const res = await pgPool.query(
-        `UPDATE wallet_reserve SET status = 'released', settled_at = now()
-          WHERE id = $1 AND status IN ('held', 'expired') AND actual_cost_micro IS NULL`,
-        [r.id]
-      );
-      if (res.rowCount && res.rowCount > 0) {
+      const res = await db
+        .update(walletReserve)
+        .set({ status: "released", settledAt: sql`now()` })
+        .where(
+          and(
+            eq(walletReserve.id, r.id),
+            inArray(walletReserve.status, ["held", "expired"]),
+            isNull(walletReserve.actualCostMicro)
+          )
+        )
+        .returning({ id: walletReserve.id });
+      if (res.length > 0) {
         abandoned++;
         console.warn(
           `[billing] abandoned un-metered reserve=${r.id} user=${r.user_id} (no output recorded)`
@@ -858,10 +877,10 @@ export async function debit(args: {
 }): Promise<{ applied: boolean; balanceMicro: number }> {
   const { userId, source, refId, meta = null } = args;
   const cost = Math.max(0, Math.round(args.amountMicro));
-  return withWalletLock(userId, async (client, balanceMicro) => {
+  return withWalletLock(userId, async (tx, balanceMicro) => {
     if (cost === 0) return { applied: false, balanceMicro };
     const { applied, newBalance } = await applyLedger(
-      client,
+      tx,
       userId,
       balanceMicro,
       "debit",
@@ -875,12 +894,17 @@ export async function debit(args: {
 /** Release a hold without debiting — for a managed turn that errored before it
  * produced (or billed) any output. Idempotent. */
 export async function releaseReserve(userId: string, reserveId: string): Promise<void> {
-  await withWalletLock(userId, async (client) => {
-    await client.query(
-      `UPDATE wallet_reserve SET status = 'released', settled_at = now()
-         WHERE id = $1 AND user_id = $2 AND status = 'held'`,
-      [reserveId, userId]
-    );
+  await withWalletLock(userId, async (tx) => {
+    await tx
+      .update(walletReserve)
+      .set({ status: "released", settledAt: sql`now()` })
+      .where(
+        and(
+          eq(walletReserve.id, reserveId),
+          eq(walletReserve.userId, userId),
+          eq(walletReserve.status, "held")
+        )
+      );
   });
 }
 
@@ -901,9 +925,9 @@ export async function credit(args: {
 }): Promise<{ applied: boolean; balanceMicro: number }> {
   const { userId, source, refId, kind = "credit", meta = null } = args;
   const amount = Math.max(0, Math.round(args.amountMicro));
-  return withWalletLock(userId, async (client, balanceMicro) => {
+  return withWalletLock(userId, async (tx, balanceMicro) => {
     const { applied, newBalance } = await applyLedger(
-      client,
+      tx,
       userId,
       balanceMicro,
       kind,
@@ -929,9 +953,9 @@ export async function adjust(args: {
 }): Promise<{ applied: boolean; balanceMicro: number }> {
   const { userId, kind, source, refId, meta = null } = args;
   const amount = Math.round(args.amountMicro);
-  return withWalletLock(userId, async (client, balanceMicro) => {
+  return withWalletLock(userId, async (tx, balanceMicro) => {
     const { applied, newBalance } = await applyLedger(
-      client,
+      tx,
       userId,
       balanceMicro,
       kind,
@@ -962,20 +986,23 @@ export async function clawbackForCharge(args: {
 }): Promise<{ applied: boolean; clawedMicro: number; balanceMicro: number }> {
   const { userId, chargeId, kind, source, refId, meta = null } = args;
   const cumulative = Math.max(0, Math.round(args.cumulativeClawMicro));
-  return withWalletLock(userId, async (client, balanceMicro) => {
-    const prior = await client.query<{ clawed: string }>(
-      `SELECT COALESCE(-SUM(amount_micro), 0) AS clawed
-         FROM wallet_ledger
-        WHERE user_id = $1
-          AND kind IN ('refund', 'chargeback')
-          AND meta->>'chargeId' = $2`,
-      [userId, chargeId]
-    );
-    const priorMicro = Number(prior.rows[0]?.clawed ?? 0);
+  return withWalletLock(userId, async (tx, balanceMicro) => {
+    // meta->>'chargeId' JSON extraction kept as a raw sql predicate.
+    const prior = await tx
+      .select({ clawed: sql<string>`COALESCE(-SUM(amount_micro), 0)` })
+      .from(walletLedger)
+      .where(
+        and(
+          eq(walletLedger.userId, userId),
+          inArray(walletLedger.kind, ["refund", "chargeback"]),
+          sql`meta->>'chargeId' = ${chargeId}`
+        )
+      );
+    const priorMicro = Number(prior[0]?.clawed ?? 0);
     const deltaMicro = cumulative - priorMicro;
     if (deltaMicro <= 0) return { applied: false, clawedMicro: 0, balanceMicro };
     const { applied, newBalance } = await applyLedger(
-      client,
+      tx,
       userId,
       balanceMicro,
       kind,
@@ -991,12 +1018,10 @@ export async function clawbackForCharge(args: {
 export async function verifyBalanceInvariant(
   userId: string
 ): Promise<{ ok: boolean; cached: number; summed: number }> {
-  await ensureBillingTables();
-  const { rows } = await pgPool.query<{ cached: string | null; summed: string | null }>(
-    `SELECT w.balance_micro AS cached,
-            (SELECT COALESCE(SUM(amount_micro),0) FROM wallet_ledger l WHERE l.user_id = w.user_id) AS summed
-       FROM wallet w WHERE w.user_id = $1`,
-    [userId]
+  const { rows } = await db.execute<{ cached: string | null; summed: string | null }>(
+    sql`SELECT w.balance_micro AS cached,
+               (SELECT COALESCE(SUM(amount_micro),0) FROM wallet_ledger l WHERE l.user_id = w.user_id) AS summed
+          FROM wallet w WHERE w.user_id = ${userId}`
   );
   const cached = Number(rows[0]?.cached ?? 0);
   const summed = Number(rows[0]?.summed ?? 0);

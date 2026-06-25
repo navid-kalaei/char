@@ -1,7 +1,12 @@
 import { betterAuth } from "better-auth";
 import { admin, captcha } from "better-auth/plugins";
 import { nextCookies } from "better-auth/next-js";
+import { count } from "drizzle-orm";
 import { pgPool } from "./db";
+import { db } from "../../db/index";
+// `user` is Better-Auth-owned (excluded from the schema barrel) but still has a
+// typed handle here for the query builder.
+import { user } from "../../db/schema/auth";
 import { retireDeletedUser } from "./account-cleanup";
 import { sendEmail } from "../email/send";
 import { resetPasswordEmail, verificationEmail } from "../email/templates";
@@ -207,12 +212,10 @@ export const auth = betterAuth({
         // First registrant is the admin; everyone else is a normal user.
         // (Low-concurrency bootstrap moment — a simultaneous double-signup race
         // is acceptable for a self-hosted instance; promote/demote at /admin.)
-        before: async (user) => {
-          const { rows } = await pgPool.query<{ count: string }>(
-            'SELECT count(*)::text AS count FROM "user"'
-          );
-          const isFirst = (rows[0]?.count ?? "0") === "0";
-          return { data: { ...user, role: isFirst ? "admin" : "user" } };
+        before: async (newUser) => {
+          const [{ n }] = await db.select({ n: count() }).from(user);
+          const isFirst = n === 0;
+          return { data: { ...newUser, role: isFirst ? "admin" : "user" } };
         },
       },
     },

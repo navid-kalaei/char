@@ -11,7 +11,8 @@
 // the source id), so the counts map straight onto the catalog.
 
 import { unstable_cache } from "next/cache";
-import { pgPool } from "./auth/db";
+import { sql } from "drizzle-orm";
+import { db } from "../db/index";
 
 interface PopularityRow {
   character_id: string;
@@ -24,14 +25,14 @@ interface PopularityRow {
  *  tie-break, never a 500. */
 async function queryPopularity(): Promise<Record<string, number>> {
   try {
-    const { rows } = await pgPool.query<PopularityRow>(
-      `SELECT ue.character_id AS character_id,
-              count(DISTINCT ue.user_id) AS users
-         FROM usage_event ue
-        WHERE ue.kind = 'chat'
-          AND ue.character_id IS NOT NULL
-          AND ue.character_id <> ''
-        GROUP BY ue.character_id`
+    const { rows } = await db.execute(
+      sql`SELECT ue.character_id AS character_id,
+                 count(DISTINCT ue.user_id) AS users
+            FROM usage_event ue
+           WHERE ue.kind = 'chat'
+             AND ue.character_id IS NOT NULL
+             AND ue.character_id <> ''
+           GROUP BY ue.character_id`
     );
     const map: Record<string, number> = {};
     for (const r of rows) map[String(r.character_id)] = Number(r.users);

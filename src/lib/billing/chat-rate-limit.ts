@@ -9,17 +9,16 @@
 // the limit — acceptable for an abuse/infra brake (the wallet is the hard money
 // gate). Mirrors the lazy CREATE-TABLE pattern in lib/usage-log.ts.
 
-import { pgPool } from "../auth/db";
+import { and, eq, lt, sql } from "drizzle-orm";
+// Relative + explicit /index (not "@/db"): also loaded by the strip-only script
+// loader (scripts/ts-register.mjs), which honours neither alias nor dir import.
+import { db, chatRateHit } from "../../db/index";
 
 const PER_MIN = Number(process.env.CHAT_RATE_PER_MIN ?? 30);
 const PER_DAY = Number(process.env.CHAT_RATE_PER_DAY ?? 2000);
 
-// chat_rate_hit (+ its index) is now owned by drizzle migrations
-// (migrations/0000_baseline.sql). No-op kept so call sites are unchanged; the
-// table is guaranteed to exist by the boot-time migrator.
-function ensureTable(): Promise<void> {
-  return Promise.resolve();
-}
+// chat_rate_hit (+ its index) is owned by drizzle migrations
+// (migrations/0000_baseline.sql); the boot-time migrator guarantees it exists.
 
 export type ChatRateResult =
   | { ok: true }
@@ -37,24 +36,22 @@ export async function checkChatRateLimit(userId: string): Promise<ChatRateResult
   const dayOn = PER_DAY > 0;
   if (!minOn && !dayOn) return { ok: true };
   try {
-    await ensureTable();
     // Keep the table bounded: drop this user's rows older than the day window.
-    await pgPool.query(
-      `DELETE FROM chat_rate_hit WHERE user_id = $1 AND created_at < now() - interval '1 day'`,
-      [userId]
-    );
-    const { rows } = await pgPool.query<{ minute: number; day: number }>(
-      `SELECT
-         COUNT(*) FILTER (WHERE created_at > now() - interval '1 minute')::int AS minute,
-         COUNT(*)::int AS day
-       FROM chat_rate_hit WHERE user_id = $1`,
-      [userId]
-    );
+    await db
+      .delete(chatRateHit)
+      .where(and(eq(chatRateHit.userId, userId), lt(chatRateHit.createdAt, sql`now() - interval '1 day'`)));
+    const rows = await db
+      .select({
+        minute: sql<number>`COUNT(*) FILTER (WHERE created_at > now() - interval '1 minute')::int`,
+        day: sql<number>`COUNT(*)::int`,
+      })
+      .from(chatRateHit)
+      .where(eq(chatRateHit.userId, userId));
     const minute = rows[0]?.minute ?? 0;
     const day = rows[0]?.day ?? 0;
     if (minOn && minute >= PER_MIN) return { ok: false, scope: "minute", limit: PER_MIN, retryAfterSec: 60 };
     if (dayOn && day >= PER_DAY) return { ok: false, scope: "day", limit: PER_DAY, retryAfterSec: 3600 };
-    await pgPool.query(`INSERT INTO chat_rate_hit (user_id) VALUES ($1)`, [userId]);
+    await db.insert(chatRateHit).values({ userId });
     return { ok: true };
   } catch (err) {
     console.warn("[rate-limit] check failed (allowing):", err);

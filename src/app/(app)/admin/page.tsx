@@ -1,5 +1,7 @@
 import Link from "next/link";
-import { pgPool } from "@/lib/auth/db";
+import { count, gt, inArray, sql, type SQL } from "drizzle-orm";
+import { db } from "@/db/index";
+import { user, session } from "@/db/schema/auth";
 import { requireAdmin } from "@/lib/auth/current-user";
 import { ONLINE_WINDOW_MS } from "@/lib/presence";
 import { Button } from "@/components/ui/button";
@@ -14,17 +16,19 @@ const DEFAULT_PAGE_SIZE = 25;
 // Sort key -> fixed SQL ORDER BY expression. Whitelisted (never interpolate the
 // raw param) so the sort dropdown can't inject SQL. Keys are the values the
 // client sends in ?sort=.
-const SORT_SQL: Record<string, string> = {
-  joined: `"createdAt"`,
-  name: `lower(coalesce("name", "email"))`,
-  chats: `"chatCount"`,
-  messages: `"messageCount"`,
-  tokens: `("tokensSent" + "tokensReceived")`,
-  active: `"lastActiveAt"`,
+const SORT_SQL: Record<string, SQL> = {
+  joined: sql`"createdAt"`,
+  name: sql`lower(coalesce("name", "email"))`,
+  chats: sql`"chatCount"`,
+  messages: sql`"messageCount"`,
+  tokens: sql`("tokensSent" + "tokensReceived")`,
+  active: sql`"lastActiveAt"`,
 };
 const DEFAULT_SORT = "joined";
 
-interface UserRow {
+// `type` (not `interface`) so it satisfies db.execute's Record<string, unknown>
+// row-type constraint via the implicit index signature.
+type UserRow = {
   id: string;
   name: string | null;
   email: string;
@@ -67,34 +71,35 @@ async function fetchUsersPage(opts: {
 }): Promise<{ rows: UserRow[]; total: number }> {
   const search = opts.q ? likePattern(opts.q) : null;
   const col = SORT_SQL[opts.sort] ?? SORT_SQL[DEFAULT_SORT];
-  const dir = opts.dir === "asc" ? "ASC" : "DESC";
+  const dir = opts.dir === "asc" ? sql`ASC` : sql`DESC`;
   // NULLS LAST keeps never-active / zero rows out of the way when sorting desc
   // or asc; "id" is the final stable tiebreak so equal rows never reshuffle.
-  const orderBy = `${col} ${dir} NULLS LAST, "id" ASC`;
+  const orderBy = sql`${col} ${dir} NULLS LAST, "id" ASC`;
 
-  const { rows } = await pgPool.query<UserRow>(
-    `SELECT "id","name","email","emailVerified","role","banned","banReason",
-            "banExpires","birthdate","gender","createdAt","lastActiveAt",
-            "chatCount","messageCount","tokensSent","tokensReceived",
-            count(*) OVER() AS "total"
-     FROM "user"
-     WHERE ($1::text IS NULL OR "email" ILIKE $1 OR "name" ILIKE $1 OR "id" ILIKE $1)
-       AND ($2::boolean IS NOT TRUE OR "chatCount" > 0)
-       AND ($3::timestamptz IS NULL OR "lastActiveAt" > $3)
-     ORDER BY ${orderBy}
-     LIMIT $4 OFFSET $5`,
-    [search, opts.hasChats, opts.onlineSince, opts.limit, opts.offset]
+  // `user` is Better-Auth-owned (not in the Drizzle schema barrel) → raw SQL,
+  // routed through the Drizzle client.
+  const { rows } = await db.execute<UserRow>(
+    sql`SELECT "id","name","email","emailVerified","role","banned","banReason",
+               "banExpires","birthdate","gender","createdAt","lastActiveAt",
+               "chatCount","messageCount","tokensSent","tokensReceived",
+               count(*) OVER() AS "total"
+        FROM "user"
+        WHERE (${search}::text IS NULL OR "email" ILIKE ${search} OR "name" ILIKE ${search} OR "id" ILIKE ${search})
+          AND (${opts.hasChats}::boolean IS NOT TRUE OR "chatCount" > 0)
+          AND (${opts.onlineSince}::timestamptz IS NULL OR "lastActiveAt" > ${opts.onlineSince})
+        ORDER BY ${orderBy}
+        LIMIT ${opts.limit} OFFSET ${opts.offset}`
   );
   return { rows, total: rows.length > 0 ? Number(rows[0].total) : 0 };
 }
 
 /** How many users are online right now (active within ONLINE_WINDOW_MS). */
 async function countOnline(since: Date): Promise<number> {
-  const { rows } = await pgPool.query<{ n: string }>(
-    `SELECT count(*) AS n FROM "user" WHERE "lastActiveAt" > $1`,
-    [since]
-  );
-  return Number(rows[0]?.n ?? 0);
+  const rows = await db
+    .select({ n: count() })
+    .from(user)
+    .where(gt(user.lastActiveAt, since.toISOString()));
+  return rows[0]?.n ?? 0;
 }
 
 /** Latest session per user, scoped to the page's user ids. */
@@ -102,31 +107,50 @@ async function fetchSessionInfo(
   userIds: string[]
 ): Promise<Map<string, { lastSeenAt: Date; ipAddress: string | null; userAgent: string | null; activeSessions: number }>> {
   if (userIds.length === 0) return new Map();
-  const { rows } = await pgPool.query<{
-    userId: string;
-    ipAddress: string | null;
-    userAgent: string | null;
-    updatedAt: Date;
-    activeSessions: string;
-  }>(
-    `SELECT DISTINCT ON ("userId")
-       "userId", "ipAddress", "userAgent", "updatedAt",
-       count(*) FILTER (WHERE "expiresAt" > now())
-         OVER (PARTITION BY "userId") AS "activeSessions"
-     FROM "session"
-     WHERE "userId" = ANY($1::text[])
-     ORDER BY "userId", "updatedAt" DESC`,
-    [userIds]
-  );
-  return new Map(
-    rows.map((r) => [
-      r.userId,
-      {
-        lastSeenAt: r.updatedAt,
+  // Fetch this page's sessions and reduce in JS: per user, the latest session's
+  // device info + a count of their still-active sessions. (Replaces a DISTINCT ON
+  // + windowed FILTER, neither of which the query builder expresses.)
+  const nowMs = Date.now();
+  const rows = await db
+    .select({
+      userId: session.userId,
+      ipAddress: session.ipAddress,
+      userAgent: session.userAgent,
+      updatedAt: session.updatedAt,
+      expiresAt: session.expiresAt,
+    })
+    .from(session)
+    .where(inArray(session.userId, userIds));
+  const acc = new Map<
+    string,
+    { lastSeenAt: Date; ipAddress: string | null; userAgent: string | null; activeSessions: number; latestMs: number }
+  >();
+  for (const r of rows) {
+    const updatedMs = new Date(r.updatedAt).getTime();
+    const active = new Date(r.expiresAt).getTime() > nowMs;
+    const cur = acc.get(r.userId);
+    if (!cur) {
+      acc.set(r.userId, {
+        lastSeenAt: new Date(r.updatedAt),
         ipAddress: r.ipAddress,
         userAgent: r.userAgent,
-        activeSessions: Number(r.activeSessions),
-      },
+        activeSessions: active ? 1 : 0,
+        latestMs: updatedMs,
+      });
+    } else {
+      if (active) cur.activeSessions += 1;
+      if (updatedMs > cur.latestMs) {
+        cur.latestMs = updatedMs;
+        cur.lastSeenAt = new Date(r.updatedAt);
+        cur.ipAddress = r.ipAddress;
+        cur.userAgent = r.userAgent;
+      }
+    }
+  }
+  return new Map(
+    [...acc].map(([id, v]) => [
+      id,
+      { lastSeenAt: v.lastSeenAt, ipAddress: v.ipAddress, userAgent: v.userAgent, activeSessions: v.activeSessions },
     ])
   );
 }

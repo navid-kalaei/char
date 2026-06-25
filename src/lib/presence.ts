@@ -1,4 +1,8 @@
-import { pgPool } from "./auth/db";
+import { eq, sql } from "drizzle-orm";
+import { db } from "../db/index";
+// `user` is Better-Auth-owned (excluded from the schema barrel + drizzle-kit's
+// diff) but still has a typed handle here for the query builder.
+import { user } from "../db/schema/auth";
 
 /**
  * Lightweight user presence ("online now"). `touchUser` is called from the
@@ -31,8 +35,10 @@ export function touchUser(userId: string): void {
     }
   }
 
-  void pgPool
-    .query(`UPDATE "user" SET "lastActiveAt" = now() WHERE "id" = $1`, [userId])
+  void db
+    .update(user)
+    .set({ lastActiveAt: sql`now()` })
+    .where(eq(user.id, userId))
     .catch((err) => {
       // Roll back the throttle stamp so the next request retries the write.
       lastWrite.delete(userId);

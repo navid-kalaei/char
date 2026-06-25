@@ -9,8 +9,13 @@
 
 import Stripe from "stripe";
 import { randomUUID } from "crypto";
-import { pgPool } from "../auth/db";
-import { ensureBillingTables } from "./db";
+import { and, eq, sql } from "drizzle-orm";
+// Relative + explicit /index (not "@/db"): also loaded by the strip-only script
+// loader (scripts/ts-register.mjs), which honours neither alias nor dir import.
+import { db, paymentCustomer, paymentTopup, webhookEvent } from "../../db/index";
+// `user` is Better-Auth-owned (excluded from the schema barrel) but still has a
+// typed handle here for the query builder.
+import { user } from "../../db/schema/auth";
 import { credit, clawbackForCharge, getBalance } from "./wallet";
 import { MICRO_PER_USD } from "../usage-pricing";
 import { sendEmail } from "../email/send";
@@ -49,10 +54,7 @@ function appBaseUrl(origin?: string): string {
  * (the webhook has no session). Returns null if unknown. */
 export async function emailForUser(userId: string): Promise<string | null> {
   try {
-    const { rows } = await pgPool.query<{ email: string }>(
-      `SELECT email FROM "user" WHERE id = $1`,
-      [userId]
-    );
+    const rows = await db.select({ email: user.email }).from(user).where(eq(user.id, userId));
     return rows[0]?.email ?? null;
   } catch {
     return null;
@@ -62,38 +64,35 @@ export async function emailForUser(userId: string): Promise<string | null> {
 // --- customer mapping -------------------------------------------------------
 
 async function storedCustomer(userId: string): Promise<string | null> {
-  const { rows } = await pgPool.query<{ customer_ref: string }>(
-    `SELECT customer_ref FROM payment_customer WHERE user_id = $1 AND provider = $2`,
-    [userId, PROVIDER]
-  );
-  return rows[0]?.customer_ref ?? null;
+  const rows = await db
+    .select({ customerRef: paymentCustomer.customerRef })
+    .from(paymentCustomer)
+    .where(and(eq(paymentCustomer.userId, userId), eq(paymentCustomer.provider, PROVIDER)));
+  return rows[0]?.customerRef ?? null;
 }
 
 async function userIdForCustomer(customerRef: string): Promise<string | null> {
-  const { rows } = await pgPool.query<{ user_id: string }>(
-    `SELECT user_id FROM payment_customer WHERE provider = $1 AND customer_ref = $2`,
-    [PROVIDER, customerRef]
-  );
-  return rows[0]?.user_id ?? null;
+  const rows = await db
+    .select({ userId: paymentCustomer.userId })
+    .from(paymentCustomer)
+    .where(and(eq(paymentCustomer.provider, PROVIDER), eq(paymentCustomer.customerRef, customerRef)));
+  return rows[0]?.userId ?? null;
 }
 
 export async function getOrCreateStripeCustomer(
   userId: string,
   email: string | null
 ): Promise<string> {
-  await ensureBillingTables();
   const existing = await storedCustomer(userId);
   if (existing) return existing;
   const customer = await getStripe().customers.create({
     email: email ?? undefined,
     metadata: { userId },
   });
-  await pgPool.query(
-    `INSERT INTO payment_customer (user_id, provider, customer_ref)
-     VALUES ($1,$2,$3)
-     ON CONFLICT (user_id, provider) DO NOTHING`,
-    [userId, PROVIDER, customer.id]
-  );
+  await db
+    .insert(paymentCustomer)
+    .values({ userId, provider: PROVIDER, customerRef: customer.id })
+    .onConflictDoNothing();
   // Re-read in case of a concurrent insert race.
   return (await storedCustomer(userId)) ?? customer.id;
 }
@@ -112,7 +111,6 @@ export async function createTopupCheckout(args: {
   amountMicro: number;
   origin?: string;
 }): Promise<{ url: string }> {
-  await ensureBillingTables();
   const cents = Math.round(args.amountMicro / MICRO_PER_CENT);
   const creditMicro = cents * MICRO_PER_CENT;
   if (!Number.isFinite(cents) || creditMicro < MIN_TOPUP_MICRO) {
@@ -140,12 +138,17 @@ export async function createTopupCheckout(args: {
     success_url: `${base}/settings/billing?topup=success`,
     cancel_url: `${base}/settings/billing?topup=cancelled`,
   });
-  await pgPool.query(
-    `INSERT INTO payment_topup (id, user_id, provider, provider_ref, amount_micro, status)
-     VALUES ($1, $2, $3, $4, $5, 'created')
-     ON CONFLICT (provider, provider_ref) DO NOTHING`,
-    [randomUUID(), args.userId, PROVIDER, session.id, creditMicro]
-  );
+  await db
+    .insert(paymentTopup)
+    .values({
+      id: randomUUID(),
+      userId: args.userId,
+      provider: PROVIDER,
+      providerRef: session.id,
+      amountMicro: creditMicro,
+      status: "created",
+    })
+    .onConflictDoNothing();
   if (!session.url) throw new Error("Stripe did not return a Checkout URL");
   return { url: session.url };
 }
@@ -171,13 +174,10 @@ export function verifyStripeEvent(rawBody: string, signature: string): Stripe.Ev
  * event.id. Recorded AFTER processing so a mid-failure + Stripe retry still
  * re-runs the (idempotent) credit rather than being blocked as "already seen". */
 async function recordEventForAudit(event: Stripe.Event): Promise<void> {
-  await pgPool
-    .query(
-      `INSERT INTO webhook_event (provider, event_id, type)
-       VALUES ($1,$2,$3)
-       ON CONFLICT (provider, event_id) DO NOTHING`,
-      [PROVIDER, event.id, event.type]
-    )
+  await db
+    .insert(webhookEvent)
+    .values({ provider: PROVIDER, eventId: event.id, type: event.type })
+    .onConflictDoNothing()
     .catch(() => {});
 }
 
@@ -190,7 +190,6 @@ async function recordEventForAudit(event: Stripe.Event): Promise<void> {
 export async function handleStripeEvent(
   event: Stripe.Event
 ): Promise<{ handled: boolean; applied: boolean }> {
-  await ensureBillingTables();
   const result = await dispatchStripeEvent(event);
   await recordEventForAudit(event);
   return result;
@@ -217,12 +216,10 @@ async function dispatchStripeEvent(
         refId: event.id, // idempotent: one credit per event
         meta: { sessionId: session.id, kind: "topup" },
       });
-      await pgPool
-        .query(
-          `UPDATE payment_topup SET status = 'succeeded', updated_at = now()
-             WHERE provider = $1 AND provider_ref = $2`,
-          [PROVIDER, session.id]
-        )
+      await db
+        .update(paymentTopup)
+        .set({ status: "succeeded", updatedAt: sql`now()` })
+        .where(and(eq(paymentTopup.provider, PROVIDER), eq(paymentTopup.providerRef, session.id)))
         .catch(() => {});
       // Best-effort receipt.
       if (res.applied) {

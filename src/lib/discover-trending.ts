@@ -12,7 +12,8 @@
 // so the ranked ids map straight onto the catalog (see (public)/page.tsx).
 
 import { unstable_cache } from "next/cache";
-import { pgPool } from "./auth/db";
+import { sql } from "drizzle-orm";
+import { db } from "../db/index";
 
 // The "now" window vs the prior window it is measured against. A character is
 // trending when its recent per-day pace outruns its baseline per-day pace.
@@ -40,25 +41,24 @@ interface TrendRow {
  *  reason to 500 the home page. */
 async function queryTrending(): Promise<string[]> {
   try {
-    const { rows } = await pgPool.query<TrendRow>(
-      `SELECT ue.character_id AS character_id,
-              count(DISTINCT ue.user_id) FILTER (
-                WHERE ue.created_at >= now() - make_interval(days => $1::int)
-              ) AS recent_users,
-              count(DISTINCT ue.user_id) FILTER (
-                WHERE ue.created_at <  now() - make_interval(days => $1::int)
-                  AND ue.created_at >= now() - make_interval(days => ($1 + $2)::int)
-              ) AS prior_users
-         FROM usage_event ue
-        WHERE ue.kind = 'chat'
-          AND ue.character_id IS NOT NULL
-          AND ue.character_id <> ''
-          AND ue.created_at >= now() - make_interval(days => ($1 + $2)::int)
-        GROUP BY ue.character_id
-       HAVING count(DISTINCT ue.user_id) FILTER (
-                WHERE ue.created_at >= now() - make_interval(days => $1::int)
-              ) >= $3`,
-      [RECENT_DAYS, BASELINE_DAYS, MIN_RECENT_USERS]
+    const { rows } = await db.execute(
+      sql`SELECT ue.character_id AS character_id,
+                 count(DISTINCT ue.user_id) FILTER (
+                   WHERE ue.created_at >= now() - make_interval(days => ${RECENT_DAYS}::int)
+                 ) AS recent_users,
+                 count(DISTINCT ue.user_id) FILTER (
+                   WHERE ue.created_at <  now() - make_interval(days => ${RECENT_DAYS}::int)
+                     AND ue.created_at >= now() - make_interval(days => (${RECENT_DAYS} + ${BASELINE_DAYS})::int)
+                 ) AS prior_users
+            FROM usage_event ue
+           WHERE ue.kind = 'chat'
+             AND ue.character_id IS NOT NULL
+             AND ue.character_id <> ''
+             AND ue.created_at >= now() - make_interval(days => (${RECENT_DAYS} + ${BASELINE_DAYS})::int)
+           GROUP BY ue.character_id
+          HAVING count(DISTINCT ue.user_id) FILTER (
+                   WHERE ue.created_at >= now() - make_interval(days => ${RECENT_DAYS}::int)
+                 ) >= ${MIN_RECENT_USERS}`
     );
 
     const scored = rows.map((r) => {

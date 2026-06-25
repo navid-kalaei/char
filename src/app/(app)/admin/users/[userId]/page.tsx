@@ -1,8 +1,10 @@
 import type { ReactNode } from "react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
+import { eq } from "drizzle-orm";
 import { requireAdmin } from "@/lib/auth/current-user";
-import { pgPool } from "@/lib/auth/db";
+import { db } from "@/db/index";
+import { user, session } from "@/db/schema/auth";
 import { buildUserChatExport, type ExportedUser } from "@/lib/chat-export";
 import { chatModelTimelines } from "@/lib/admin-analytics";
 import { ageFromBirthdate, genderLabel } from "@/lib/auth/demographics";
@@ -15,7 +17,9 @@ import { UserActivitySection } from "./user-activity";
 
 export const dynamic = "force-dynamic";
 
-interface UserRow {
+// `type` (not `interface`) so it satisfies db.execute's Record<string, unknown>
+// row-type constraint via the implicit index signature.
+type UserRow = {
   id: string;
   name: string | null;
   email: string;
@@ -75,36 +79,68 @@ function describeAgent(ua?: string | null): string {
 }
 
 async function fetchUser(id: string): Promise<UserRow | null> {
-  const { rows } = await pgPool.query<UserRow>(
-    `SELECT "id","name","email","emailVerified","role","banned","banReason",
-            "banExpires","birthdate","gender","createdAt","lastActiveAt",
-            "tokensSent","tokensReceived"
-     FROM "user" WHERE "id" = $1 LIMIT 1`,
-    [id]
-  );
-  return rows[0] ?? null;
+  const rows = await db
+    .select({
+      id: user.id,
+      name: user.name,
+      email: user.email,
+      emailVerified: user.emailVerified,
+      role: user.role,
+      banned: user.banned,
+      banReason: user.banReason,
+      banExpires: user.banExpires,
+      birthdate: user.birthdate,
+      gender: user.gender,
+      createdAt: user.createdAt,
+      lastActiveAt: user.lastActiveAt,
+      tokensSent: user.tokensSent,
+      tokensReceived: user.tokensReceived,
+    })
+    .from(user)
+    .where(eq(user.id, id))
+    .limit(1);
+  const r = rows[0];
+  if (!r) return null;
+  // Normalize to the page's view model: timestamp columns are string-mode in the
+  // schema, the bigint stat columns number-mode — map back to the Date/string
+  // shape the render expects so nothing downstream changes.
+  return {
+    ...r,
+    createdAt: new Date(r.createdAt),
+    lastActiveAt: r.lastActiveAt ? new Date(r.lastActiveAt) : null,
+    banExpires: r.banExpires ? new Date(r.banExpires) : null,
+    tokensSent: String(r.tokensSent),
+    tokensReceived: String(r.tokensReceived),
+  };
 }
 
 async function fetchSession(id: string): Promise<SessionRow> {
-  const { rows } = await pgPool.query<{
-    ipAddress: string | null;
-    userAgent: string | null;
-    updatedAt: Date;
-    activeSessions: string;
-  }>(
-    `SELECT DISTINCT ON ("userId")
-       "ipAddress", "userAgent", "updatedAt",
-       count(*) FILTER (WHERE "expiresAt" > now()) OVER (PARTITION BY "userId") AS "activeSessions"
-     FROM "session" WHERE "userId" = $1
-     ORDER BY "userId", "updatedAt" DESC`,
-    [id]
-  );
-  const r = rows[0];
+  // Latest session's device info + a count of still-active sessions, reduced in
+  // JS (replaces a DISTINCT ON + windowed FILTER the query builder can't express).
+  const nowMs = Date.now();
+  const rows = await db
+    .select({
+      ipAddress: session.ipAddress,
+      userAgent: session.userAgent,
+      updatedAt: session.updatedAt,
+      expiresAt: session.expiresAt,
+    })
+    .from(session)
+    .where(eq(session.userId, id));
+  if (rows.length === 0) {
+    return { lastSeenAt: null, ipAddress: null, userAgent: null, activeSessions: 0 };
+  }
+  let latest = rows[0];
+  let activeSessions = 0;
+  for (const r of rows) {
+    if (new Date(r.expiresAt).getTime() > nowMs) activeSessions += 1;
+    if (new Date(r.updatedAt).getTime() > new Date(latest.updatedAt).getTime()) latest = r;
+  }
   return {
-    lastSeenAt: r?.updatedAt ?? null,
-    ipAddress: r?.ipAddress ?? null,
-    userAgent: r?.userAgent ?? null,
-    activeSessions: r ? Number(r.activeSessions) : 0,
+    lastSeenAt: new Date(latest.updatedAt),
+    ipAddress: latest.ipAddress,
+    userAgent: latest.userAgent,
+    activeSessions,
   };
 }
 

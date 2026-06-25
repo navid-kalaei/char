@@ -11,7 +11,8 @@
 // id — see (public)/page.tsx), so the ranked ids map straight onto the catalog.
 
 import { unstable_cache } from "next/cache";
-import { pgPool } from "./auth/db";
+import { sql } from "drizzle-orm";
+import { db } from "../db/index";
 
 export interface DiscoverSegment {
   /** The user.gender value that both powers AND is shown this shelf. */
@@ -44,19 +45,18 @@ const SEGMENT_CAP = 40;
  *  swallows a missing usage_event table (fresh DB, no inference yet). */
 async function querySegment(gender: string): Promise<string[]> {
   try {
-    const { rows } = await pgPool.query<{ character_id: string }>(
-      `SELECT ue.character_id AS character_id,
-              count(DISTINCT ue.user_id) AS users
-         FROM usage_event ue
-         JOIN "user" u ON u.id = ue.user_id
-        WHERE u.gender = $1
-          AND ue.character_id IS NOT NULL
-          AND ue.character_id <> ''
-        GROUP BY ue.character_id
-       HAVING count(DISTINCT ue.user_id) >= $2
-        ORDER BY users DESC, ue.character_id ASC
-        LIMIT $3`,
-      [gender, MIN_USERS, SEGMENT_CAP]
+    const { rows } = await db.execute<{ character_id: string }>(
+      sql`SELECT ue.character_id AS character_id,
+                 count(DISTINCT ue.user_id) AS users
+            FROM usage_event ue
+            JOIN "user" u ON u.id = ue.user_id
+           WHERE u.gender = ${gender}
+             AND ue.character_id IS NOT NULL
+             AND ue.character_id <> ''
+           GROUP BY ue.character_id
+          HAVING count(DISTINCT ue.user_id) >= ${MIN_USERS}
+           ORDER BY users DESC, ue.character_id ASC
+           LIMIT ${SEGMENT_CAP}`
     );
     return rows.map((r) => String(r.character_id));
   } catch {

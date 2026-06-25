@@ -1,7 +1,5 @@
 import { randomUUID } from "crypto";
-import type { PoolClient } from "pg";
-import { and, asc, eq, inArray } from "drizzle-orm";
-import { pgPool } from "./auth/db";
+import { and, asc, eq, gte, inArray } from "drizzle-orm";
 // Relative + explicit /index (not "@/db"): this module is also loaded by the
 // strip-only script loader (scripts/ts-register.mjs), which honours neither the
 // "@/" alias nor a bare directory import. Tables are aliased with a `Table`
@@ -13,7 +11,9 @@ import {
   messageSwipe as messageSwipeTable,
   chatActive as chatActiveTable,
 } from "../db/index";
-import { withTransaction } from "./db/doc-store";
+// `user` is Better-Auth-owned (excluded from the schema barrel) but still has a
+// typed handle for the query builder.
+import { user } from "../db/schema/auth";
 import { readArchivedChatIds, removeFromArchive } from "./chat-archive";
 import { markChatDeleted, readDeletedChatIds, removeFromTrash } from "./chat-trash";
 
@@ -86,11 +86,11 @@ export interface ChatSession {
 // The chat tree (chat / chat_message / message_swipe / chat_active, with FK
 // CASCADE and the UNIQUE(chat_id, seq) constraint) is owned by drizzle
 // migrations (migrations/0000_baseline.sql); the tables are guaranteed to exist
-// by the boot-time migrator. Read paths and the pointer/active/count ops below
-// use the Drizzle query builder; the transactional message-row writers
-// (writeChatMeta/replaceMessages/insertMessageRow/updateMessageRow) stay on the
-// shared withTransaction(PoolClient) seam, and refreshUserChatStats stays raw
-// because it touches the Better-Auth-owned `user` table.
+// by the boot-time migrator. Read paths, the pointer/active/count ops, and the
+// transactional message-row writers (persistChat / commitMessageChange wrap
+// writeChatMeta/replaceMessages/insertMessageRow/updateMessageRow in a single
+// db.transaction) all use the Drizzle query builder. refreshUserChatStats runs
+// raw SQL via db.execute because it touches the Better-Auth-owned `user` table.
 
 // Read-row types derive from the schema — no hand-maintained interfaces.
 type ChatRow = typeof chatTable.$inferSelect;
@@ -315,10 +315,7 @@ export async function computeUserChatStats(
 /** Recompute and persist a user's stats onto their user row. */
 export async function refreshUserChatStats(userId: string): Promise<void> {
   const { chatCount, messageCount } = await computeUserChatStats(userId);
-  await pgPool.query(
-    `UPDATE "user" SET "chatCount" = $2, "messageCount" = $3 WHERE "id" = $1`,
-    [userId, chatCount, messageCount]
-  );
+  await db.update(user).set({ chatCount, messageCount }).where(eq(user.id, userId));
 }
 
 // Fire-and-forget, throttled refresh so a burst of writes (streaming a reply,
@@ -359,68 +356,88 @@ function scheduleStatsRefresh(userId: string): void {
 }
 
 // ── Message-row helpers (targeted ops) ──────────────────────────────────────
+// Drizzle transaction handle — same query-builder surface as `db`, scoped to the
+// open transaction. Derived from db.transaction's callback so we don't depend on
+// drizzle-orm's internal generic types.
+type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
+
 /** Write a message's swipe rows (caller has cleared any existing ones). */
-async function insertSwipes(client: PoolClient, messageId: string, swipes: string[]): Promise<void> {
-  for (let i = 0; i < swipes.length; i++) {
-    await client.query(
-      `INSERT INTO message_swipe (message_id, idx, content) VALUES ($1, $2, $3)`,
-      [messageId, i, swipes[i]]
-    );
-  }
+async function insertSwipes(tx: Tx, messageId: string, swipes: string[]): Promise<void> {
+  if (!swipes.length) return;
+  await tx
+    .insert(messageSwipeTable)
+    .values(swipes.map((content, idx) => ({ messageId, idx, content })));
 }
 
 async function insertMessageRow(
-  client: PoolClient,
+  tx: Tx,
   chatId: string,
   seq: number,
   m: ChatMessage
 ): Promise<void> {
-  await client.query(
-    `INSERT INTO chat_message (id, chat_id, seq, role, content, at, hidden, swipe_id)
-     VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`,
-    [m.id, chatId, seq, m.role, m.content, m.at, m.hidden ?? false, m.swipes ? m.swipe_id ?? 0 : null]
-  );
-  if (m.swipes && m.swipes.length) await insertSwipes(client, m.id!, m.swipes);
+  await tx.insert(chatMessageTable).values({
+    id: m.id!,
+    chatId,
+    seq,
+    role: m.role,
+    content: m.content,
+    at: m.at,
+    hidden: m.hidden ?? false,
+    swipeId: m.swipes ? m.swipe_id ?? 0 : null,
+  });
+  if (m.swipes && m.swipes.length) await insertSwipes(tx, m.id!, m.swipes);
 }
 
 /** Update one message row + re-sync its (few) swipe rows, by id. */
-async function updateMessageRow(client: PoolClient, chatId: string, m: ChatMessage): Promise<void> {
-  await client.query(
-    `UPDATE chat_message SET content = $3, hidden = $4, swipe_id = $5 WHERE id = $1 AND chat_id = $2`,
-    [m.id, chatId, m.content, m.hidden ?? false, m.swipes ? m.swipe_id ?? 0 : null]
-  );
-  await client.query(`DELETE FROM message_swipe WHERE message_id = $1`, [m.id]);
-  if (m.swipes && m.swipes.length) await insertSwipes(client, m.id!, m.swipes);
+async function updateMessageRow(tx: Tx, chatId: string, m: ChatMessage): Promise<void> {
+  await tx
+    .update(chatMessageTable)
+    .set({ content: m.content, hidden: m.hidden ?? false, swipeId: m.swipes ? m.swipe_id ?? 0 : null })
+    .where(and(eq(chatMessageTable.id, m.id!), eq(chatMessageTable.chatId, chatId)));
+  await tx.delete(messageSwipeTable).where(eq(messageSwipeTable.messageId, m.id!));
+  if (m.swipes && m.swipes.length) await insertSwipes(tx, m.id!, m.swipes);
 }
 
 /** Upsert the chat METADATA row (its messages live in chat_message). */
-async function writeChatMeta(client: PoolClient, userId: string, chat: ChatSession): Promise<void> {
-  await client.query(
-    `INSERT INTO chat (id, user_id, character_id, title, summary, summarised_through,
-       vector_indexed_through, authors_note, created_at, updated_at)
-     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)
-     ON CONFLICT (id) DO UPDATE SET
-       character_id = EXCLUDED.character_id, title = EXCLUDED.title, summary = EXCLUDED.summary,
-       summarised_through = EXCLUDED.summarised_through,
-       vector_indexed_through = EXCLUDED.vector_indexed_through,
-       authors_note = EXCLUDED.authors_note, updated_at = EXCLUDED.updated_at`,
-    [
-      chat.id, userId, chat.characterId, chat.title, chat.summary, chat.summarisedThrough,
-      chat.vectorIndexedThrough, chat.authorsNote, chat.createdAt, chat.updatedAt,
-    ]
-  );
+async function writeChatMeta(tx: Tx, userId: string, chat: ChatSession): Promise<void> {
+  await tx
+    .insert(chatTable)
+    .values({
+      id: chat.id,
+      userId,
+      characterId: chat.characterId,
+      title: chat.title,
+      summary: chat.summary,
+      summarisedThrough: chat.summarisedThrough,
+      vectorIndexedThrough: chat.vectorIndexedThrough,
+      authorsNote: chat.authorsNote,
+      createdAt: chat.createdAt,
+      updatedAt: chat.updatedAt,
+    })
+    .onConflictDoUpdate({
+      target: chatTable.id,
+      set: {
+        characterId: chat.characterId,
+        title: chat.title,
+        summary: chat.summary,
+        summarisedThrough: chat.summarisedThrough,
+        vectorIndexedThrough: chat.vectorIndexedThrough,
+        authorsNote: chat.authorsNote,
+        updatedAt: chat.updatedAt,
+      },
+    });
 }
 
 /** Replace ALL of a chat's message rows (only the whole-session write path). */
 async function replaceMessages(
-  client: PoolClient,
+  tx: Tx,
   chatId: string,
   messages: ChatMessage[]
 ): Promise<void> {
   // CASCADE drops the message_swipe rows with the messages.
-  await client.query(`DELETE FROM chat_message WHERE chat_id = $1`, [chatId]);
+  await tx.delete(chatMessageTable).where(eq(chatMessageTable.chatId, chatId));
   for (let i = 0; i < messages.length; i++) {
-    await insertMessageRow(client, chatId, i, messages[i]);
+    await insertMessageRow(tx, chatId, i, messages[i]);
   }
 }
 
@@ -439,9 +456,9 @@ async function persistChat(
   const syncMessages = opts.syncMessages ?? true;
   const messages = chat.messages.map((m) => (m.id ? m : { ...m, id: randomUUID() }));
   const next: ChatSession = { ...chat, messages, updatedAt: Date.now() };
-  await withTransaction(async (client) => {
-    await writeChatMeta(client, userId, next);
-    if (syncMessages) await replaceMessages(client, next.id, messages);
+  await db.transaction(async (tx) => {
+    await writeChatMeta(tx, userId, next);
+    if (syncMessages) await replaceMessages(tx, next.id, messages);
   });
   scheduleStatsRefresh(userId);
   return next;
@@ -456,12 +473,12 @@ async function persistChat(
 async function commitMessageChange(
   userId: string,
   chat: ChatSession,
-  write: (client: PoolClient) => Promise<void>
+  write: (tx: Tx) => Promise<void>
 ): Promise<ChatSession> {
   const next: ChatSession = { ...chat, updatedAt: Date.now() };
-  await withTransaction(async (client) => {
-    await write(client);
-    await writeChatMeta(client, userId, next);
+  await db.transaction(async (tx) => {
+    await write(tx);
+    await writeChatMeta(tx, userId, next);
   });
   scheduleStatsRefresh(userId);
   return next;
@@ -867,8 +884,10 @@ export async function truncateMessages(
     }
     if (fromIndex < chat.vectorIndexedThrough) chat.vectorIndexedThrough = fromIndex;
     // Delete only the dropped rows (seq is the message index).
-    return commitMessageChange(userId, chat, async (c) => {
-      await c.query(`DELETE FROM chat_message WHERE chat_id = $1 AND seq >= $2`, [chat.id, fromIndex]);
+    return commitMessageChange(userId, chat, async (tx) => {
+      await tx
+        .delete(chatMessageTable)
+        .where(and(eq(chatMessageTable.chatId, chat.id), gte(chatMessageTable.seq, fromIndex)));
     });
   });
 }
@@ -942,8 +961,8 @@ export async function clearChat(userId: string, chatId: string): Promise<ChatSes
     chat.summarisedThrough = 0;
     chat.vectorIndexedThrough = 0;
     chat.title = "";
-    return commitMessageChange(userId, chat, async (c) => {
-      await c.query(`DELETE FROM chat_message WHERE chat_id = $1`, [chat.id]);
+    return commitMessageChange(userId, chat, async (tx) => {
+      await tx.delete(chatMessageTable).where(eq(chatMessageTable.chatId, chat.id));
     });
   });
 }

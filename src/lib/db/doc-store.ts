@@ -3,34 +3,29 @@
 //
 // Each table is `(<keyCol> TEXT PRIMARY KEY, data JSONB NOT NULL, updated_at
 // BIGINT)`. For per-user documents the key is the userId; for a singleton (e.g.
-// admin settings) use a fixed key like "global". Tables are created lazily +
-// idempotently (matching the analytics-events / billing/db convention).
+// admin settings) use a fixed key like "global". Tables are owned by drizzle
+// migrations; the boot-time migrator guarantees they exist.
 //
 // Repositories (lib/secrets, lib/settings, lib/personas, …) call these; nothing
 // else touches SQL directly. Identifiers are validated (not user input) to keep
 // the unavoidable dynamic table name injection-safe.
 
-import type { PoolClient } from "pg";
-import { pgPool } from "../auth/db";
+import { sql } from "drizzle-orm";
+// Relative + explicit /index (not "@/db"): this module is also loaded by the
+// strip-only script loader (scripts/ts-register.mjs), which honours neither the
+// "@/" alias nor a bare directory import.
+import { db } from "../../db/index";
 import { parseOrThrow, type Schema } from "../validation";
 
+// Doc tables (user_settings, app_settings, char_health, deleted_account_audit)
+// are owned by drizzle migrations (migrations/0000_baseline.sql) — declared in
+// src/db/schema since the dynamic ${t} name can't be a Drizzle table; the
+// boot-time migrator guarantees they exist. The dynamic table name is non-user
+// input but still validated by ident() at every query site (injection safety).
 const SAFE_IDENT = /^[a-z_][a-z0-9_]*$/;
 function ident(name: string): string {
   if (!SAFE_IDENT.test(name)) throw new Error(`unsafe SQL identifier: ${name}`);
   return name;
-}
-
-/**
- * Doc tables (user_settings, app_settings, char_health, deleted_account_audit)
- * and their `*_data_obj` CHECKs are now owned by drizzle migrations
- * (migrations/0000_baseline.sql) — declared explicitly in src/db/schema since the
- * dynamic ${t} name can't be a Drizzle table. No-op kept so the read/write/mutate
- * call sites are unchanged; the boot-time migrator guarantees the tables exist.
- * `ident()` is still applied at every query site below for injection safety.
- */
-export function ensureDocTable(table: string): Promise<void> {
-  ident(table); // validate identifier shape (callers pass non-user input)
-  return Promise.resolve();
 }
 
 /**
@@ -43,10 +38,8 @@ export async function readDoc<T>(
   key: string,
   schema?: Schema<T>
 ): Promise<T | null> {
-  await ensureDocTable(table);
-  const { rows } = await pgPool.query<{ data: unknown }>(
-    `SELECT data FROM ${ident(table)} WHERE id = $1`,
-    [key]
+  const { rows } = await db.execute<{ data: unknown }>(
+    sql`SELECT data FROM ${sql.identifier(ident(table))} WHERE id = ${key}`
   );
   if (!rows[0]) return null;
   if (!schema) return rows[0].data as T;
@@ -64,39 +57,17 @@ export async function writeDoc<T>(
   data: T,
   schema?: Schema<T>
 ): Promise<void> {
-  await ensureDocTable(table);
   const validated = schema ? parseOrThrow(schema, data, `${table}:${key}`) : data;
-  await pgPool.query(
-    `INSERT INTO ${ident(table)} (id, data, updated_at) VALUES ($1, $2, $3)
-     ON CONFLICT (id) DO UPDATE SET data = EXCLUDED.data, updated_at = EXCLUDED.updated_at`,
-    [key, JSON.stringify(validated), Date.now()]
+  await db.execute(
+    sql`INSERT INTO ${sql.identifier(ident(table))} (id, data, updated_at)
+        VALUES (${key}, ${JSON.stringify(validated)}, ${Date.now()})
+        ON CONFLICT (id) DO UPDATE SET data = EXCLUDED.data, updated_at = EXCLUDED.updated_at`
   );
 }
 
 /** Delete a document by key (no-op if absent). */
 export async function deleteDoc(table: string, key: string): Promise<void> {
-  await ensureDocTable(table);
-  await pgPool.query(`DELETE FROM ${ident(table)} WHERE id = $1`, [key]);
-}
-
-/**
- * Run `fn` inside a single transaction on a dedicated connection. Commits on
- * success, rolls back on throw, always releases the client. Mirrors the
- * BEGIN / COMMIT / ROLLBACK pattern in billing/wallet.ts.
- */
-export async function withTransaction<T>(fn: (client: PoolClient) => Promise<T>): Promise<T> {
-  const client = await pgPool.connect();
-  try {
-    await client.query("BEGIN");
-    const result = await fn(client);
-    await client.query("COMMIT");
-    return result;
-  } catch (err) {
-    await client.query("ROLLBACK").catch(() => {});
-    throw err;
-  } finally {
-    client.release();
-  }
+  await db.execute(sql`DELETE FROM ${sql.identifier(ident(table))} WHERE id = ${key}`);
 }
 
 /**
@@ -120,20 +91,18 @@ export async function mutateDoc<T>(
   schema?: Schema<T>
 ): Promise<T> {
   const t = ident(table);
-  await ensureDocTable(t);
-  return withTransaction(async (client) => {
-    await client.query(`SELECT pg_advisory_xact_lock(hashtextextended($1, 0))`, [`${t}:${key}`]);
-    const { rows } = await client.query<{ data: T }>(
-      `SELECT data FROM ${t} WHERE id = $1`,
-      [key]
+  return db.transaction(async (tx) => {
+    await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtextextended(${`${t}:${key}`}, 0))`);
+    const { rows } = await tx.execute<{ data: T }>(
+      sql`SELECT data FROM ${sql.identifier(t)} WHERE id = ${key}`
     );
     const next = await mutator(rows[0]?.data ?? null);
     // The result is validated before it can be persisted (throws on malformed).
     const validated = schema ? parseOrThrow(schema, next, `${t}:${key}`) : next;
-    await client.query(
-      `INSERT INTO ${t} (id, data, updated_at) VALUES ($1, $2, $3)
-       ON CONFLICT (id) DO UPDATE SET data = EXCLUDED.data, updated_at = EXCLUDED.updated_at`,
-      [key, JSON.stringify(validated), Date.now()]
+    await tx.execute(
+      sql`INSERT INTO ${sql.identifier(t)} (id, data, updated_at)
+          VALUES (${key}, ${JSON.stringify(validated)}, ${Date.now()})
+          ON CONFLICT (id) DO UPDATE SET data = EXCLUDED.data, updated_at = EXCLUDED.updated_at`
     );
     return validated;
   });
