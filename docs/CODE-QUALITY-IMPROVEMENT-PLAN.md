@@ -110,29 +110,30 @@ Backend god-files are lower-risk than the frontend ones (pure functions, no rend
 
 ---
 
-## Wave 2 — Slim `api/chat/route.ts` (the 6× outlier) · ~2 days
+## Wave 2 — Slim `api/chat/route.ts` (the 6× outlier) · ~2 days · ✅ COMPLETE
 
-### BE-8 · Decompose `api/chat/route.ts` (857 → thin orchestrator)
-- **Severity:** High · **Effort:** 2 days · **Risk:** med-high (the money + streaming path) · **Depends on:** BE-2 ✅, BE-5 ✅ → **unblocked**
-- **Where:** `src/app/api/chat/route.ts` — entire pipeline inline in one POST.
-  - Summarisation: token budgeting, cost calc, debit (312–406) → **`chat-summarisation.ts`**
-  - Vector memory: embed, recall, RRF fusion (408–463) → **`chat-memory.ts`**
-  - Pre-flight reserve + upstream failover loop + BYOK fallback (528–685) → **`chat-billing.ts`** (reserve/settle)
-  - Stream pump + fire-and-forget settle (700–857) → keep in route or **`chat-stream.ts`**
-- **Do:** Extract one concern per PR if you can (memory → billing → summarisation), re-running the gated HTTP chat→debit test after each. The route should end as a thin orchestrator that wires these together. This is what makes the money paths unit-testable in isolation (the whole point).
-- **Risk note:** this path carries the fake-inference billing seam and provider-failover. Lean on `LOOB_FAKE_INFERENCE` deterministic tests; verify reserve→settle still debits correctly after each extraction.
-- **Done when:** `route.ts` is well under 300 lines and reads as orchestration; billing/memory/summarisation are independently importable and tested; failover + BYOK fallback behavior unchanged.
+> **Status (2026-06-25):** Landed on `refactor/drizzle-query-builder-crud`. BE-8 done in 5 atomic PRs; BE-9 skipped (verified indirection, no payoff) and BE-10 deferred (lowest-urgency, ST-parity prompt risk). Per-PR detail + verified premise corrections in [WAVE-2-PLAN.md](./WAVE-2-PLAN.md). Gate green throughout: `tsc` 0, `eslint` 0err/50warn, `knip` clean, in-process money suites + `test:e2e:full`/`test:e2e:smoke` 13/13 each.
 
-### BE-9 · (Optional, same wave) flatten the `chat-sessions/[chatId]` PATCH cascade
+### BE-8 · Decompose `api/chat/route.ts` (857 → thin orchestrator) — ✅ DONE
+- **Severity:** High · **Effort:** 2 days · **Risk:** med-high (the money + streaming path) · **Depends on:** BE-2 ✅, BE-5 ✅
+- **Premise correction:** the stream pump was **already** extracted (`pumpTurn` in `lib/inference/pump.ts`); only the POLICY closures + the upstream pipeline were inline. So BE-8 was orchestration-glue extraction, and reserve/failover/BYOK split into **two** modules, not one.
+- **Done (5 PRs):**
+  - **8a** `bd61d7fe0` — semantic recall → **`chat-memory.ts`** (`recallMemories`).
+  - **8b** `41af538bf` — upstream resolution + failover + BYOK → **`chat-inference.ts`** (`resolveUpstream` + `isFailoverWorthy`). Also re-pointed `billing-catalog-routing-tests.ts` to import the real `isFailoverWorthy`, deleting the "kept in lockstep" copy; taught `ts-resolve-hook.mjs` to resolve barrel-directory imports.
+  - **8c** `4cf345bac` — summarisation + summary debit → **`chat-summarisation.ts`** (`maybeSummarise`).
+  - **8d** `2dd31f958` — reserve gate + settle math → **`chat-billing.ts`** (`reserveTurn` + `settleMeteredTurn`).
+  - **8e** `7ccc94bdc` — parse/validate/auth/load preamble → **`prepare-chat-turn.ts`** (`prepareChatTurn`, discriminated-union result).
+  - Result: **856 → 384 LOC**; money/memory/summarisation/inference independently importable. Did **not** reach a hard <300 — the residual ~85 LOC are the `pumpTurn` hook closures, kept in-route by design (extracting them = surgery on the FINAL_MARKER/ERROR_MARKER wiring for cosmetic gain). Validated end-to-end on the isolated fake-inference e2e (managed turn → ~$0.02 debit → ledger → 402 gate).
+
+### BE-9 · flatten the `chat-sessions/[chatId]` PATCH cascade — ⏭️ SKIPPED
 - **Severity:** Med · **Effort:** half a day · **Risk:** med
-- **Where:** `chat-sessions/[chatId]` PATCH (63–154), a 7-branch if/else that can't batch.
-- **Do:** Convert to a dispatch map keyed by operation; allow batched ops. Also move the inline secret-write in `connection/test/route.ts` (49–64) out of validation into an explicit step.
-- **Done when:** PATCH dispatches by operation; no side-effecting writes buried inside validation branches.
+- **Where:** `chat-sessions/[chatId]` PATCH, an 8-branch if/else. **Re-verified:** the `connection/test` secret-write the parent plan cited is *already* a discrete commented step, not buried in validation — that half is moot.
+- **Decision:** Skipped. As a pure single-op refactor the dispatch map is indirection with no functional gain (each branch has bespoke validation + purge semantics); the only real win — batched ops — is speculative and unused by the frontend. Recorded per "leave a seam, not a framework." Revisit only if batched PATCH ops become a real need.
 
-### BE-10 · (Optional) split `prompt-composer.ts` `compose()`
+### BE-10 · split `prompt-composer.ts` `compose()` — ⏭️ DEFERRED
 - **Severity:** Med · **Effort:** 1 day · **Risk:** med
-- **Where:** `compose()` (151–470) does lorebook filtering + system-block assembly + budget calc + history trimming + depth injection in one pass.
-- **Do:** Extract `compose-system.ts` / `compose-budget.ts` / `compose-memory.ts`. Defer if Wave 2 has drained your risk budget — this one is lower-urgency.
+- **Where:** `compose()` (~151–632) does lorebook filtering + system-block assembly + budget calc + history trimming + depth injection in one pass.
+- **Decision:** Deferred. Lowest-urgency item in the wave, touching the most load-bearing ST-parity prompt contract for cosmetic gain. Revisit with a golden-output (byte-identical `compose()`) assertion if/when `compose()` needs further change.
 
 ---
 
@@ -282,9 +283,9 @@ Wave 5  Primitives, splitting ────► polish + bundle wins              
 | BE-5 | Split `wallet.ts` (analytics out) | 1 | High | 1d | ✅ (→ `wallet-analytics.ts`; 1030→679) |
 | BE-6 | Ledger-kind constants | 1 | Low | 30m | ✅ (`LEDGER_KIND` + derived union) |
 | BE-7 | `admin-analytics.ts` SQL-consistent | 1 | Med | 1d | 🟡 `chatRunStats`/`userChatRuns` → bounded SQL (N+1 killed) + seeded test; `modelPerCharacter`/`userChatModels`/`chatModelTimelines` deferred |
-| BE-8 | Slim `api/chat/route.ts` | 2 | High | 2d | ⬜ |
-| BE-9 | Flatten chat-sessions PATCH (opt) | 2 | Med | ½d | ⬜ |
-| BE-10 | Split `prompt-composer.compose()` (opt) | 2 | Med | 1d | ⬜ |
+| BE-8 | Slim `api/chat/route.ts` | 2 | High | 2d | ✅ (→ `chat-memory`/`chat-inference`/`chat-summarisation`/`chat-billing`/`prepare-chat-turn`; 856→384) |
+| BE-9 | Flatten chat-sessions PATCH (opt) | 2 | Med | ½d | ⏭️ skipped — pure indirection; batching speculative/unused |
+| BE-10 | Split `prompt-composer.compose()` (opt) | 2 | Med | 1d | ⏭️ deferred — lowest-urgency, ST-parity prompt risk |
 | FE-1 | `api-client` + validators + SWR hook | 3 | High | 2d | ⬜ |
 | FE-2 | `useAsyncAction` | 3 | Med | ½d | ⬜ |
 | FE-3 | `useUrlSearchState` | 3 | Med | ½d | ⬜ |
@@ -304,7 +305,7 @@ Wave 5  Primitives, splitting ────► polish + bundle wins              
 | --- | --- | --- |
 | Largest source file | `chat-panel.tsx` 1210 | < 400 |
 | God files (>1000 LOC) | ~~3~~ → backend cleared (`chats.ts` 1072→974, `wallet.ts` 1030→679); frontend `chat-panel`/`connection-form` remain (Wave 4) | 0 |
-| `api/chat/route.ts` | 857 | < 300 |
+| `api/chat/route.ts` | ~~857~~ 384 (Wave 2 done) | < 300 (residual = in-route pump hooks, by design) |
 | Raw `fetch()` in components | 69 / 27 files | routed through `api-client` |
 | Max `useState` in one component | 22 (`connection-form`) | < 8 |
 | `eslint .` warnings | ~~55~~ 50 (Wave 0 done) | 0 |
