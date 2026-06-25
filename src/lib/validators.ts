@@ -18,16 +18,13 @@ import { z } from "zod";
 export const ConnectionKeysSchema = z.object({
   keys: z.record(z.string(), z.array(z.unknown()).nullable()).optional(),
 });
-export type ConnectionKeys = z.infer<typeof ConnectionKeysSchema>;
 
 const ModelInfoSchema = z.object({ id: z.string(), name: z.string().optional() });
-export type ModelInfo = z.infer<typeof ModelInfoSchema>;
 
 /** GET /api/connection/models?source=… — the listable models for one source. */
 export const ModelsResponseSchema = z.object({
   models: z.array(ModelInfoSchema).optional(),
 });
-export type ModelsResponse = z.infer<typeof ModelsResponseSchema>;
 
 /** POST /api/connection/active — the resolved connection after an atomic switch. */
 export const AppliedConnectionSchema = z.object({
@@ -36,7 +33,6 @@ export const AppliedConnectionSchema = z.object({
   model: z.string(),
   activeProfileId: z.string(),
 });
-export type AppliedConnection = z.infer<typeof AppliedConnectionSchema>;
 
 // ── usage log ────────────────────────────────────────────────────────────────
 
@@ -56,7 +52,6 @@ const UsageRowSchema = z.object({
   costUsd: z.number(),
   priceKnown: z.boolean(),
 });
-export type UsageRow = z.infer<typeof UsageRowSchema>;
 
 /** GET /api/usage (+ admin variant) — paginated usage rows + totals. */
 export const UsageResultSchema = z.object({
@@ -66,7 +61,6 @@ export const UsageResultSchema = z.object({
   pageSize: z.number(),
   total: z.number(),
 });
-export type UsageResult = z.infer<typeof UsageResultSchema>;
 
 // ── managed-catalog health ─────────────────────────────────────────────────
 // Mirrors the (server-only) HealthReport from char-health.ts. Re-declared here
@@ -93,7 +87,7 @@ const ModelHealthSchema = z.object({
   backends: z.array(BackendHealthSchema),
 });
 
-export const HealthReportSchema = z.object({
+const HealthReportSchema = z.object({
   checkedAt: z.string(),
   ok: z.boolean(),
   present: z.boolean(),
@@ -101,8 +95,6 @@ export const HealthReportSchema = z.object({
   durationMs: z.number(),
   models: z.array(ModelHealthSchema),
 });
-export type HealthReport = z.infer<typeof HealthReportSchema>;
 
 /** GET /api/admin/char-models/health — the last persisted health snapshot. */
 export const CharHealthResponseSchema = z.object({ report: HealthReportSchema.optional() });
-export type CharHealthResponse = z.infer<typeof CharHealthResponseSchema>;

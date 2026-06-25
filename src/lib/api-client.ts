@@ -9,7 +9,11 @@
 
 import type { ZodType } from "zod";
 
-/** A failed HTTP response, normalized to a status + a human-usable message. */
+/**
+ * A failed HTTP response, normalized to a status + a human-usable message.
+ * @public — thrown by every api-client call; callers narrow on `instanceof`
+ * (e.g. a 402 paywall) and `useAsyncAction` surfaces `.message`.
+ */
 export class ApiError extends Error {
   readonly status: number;
   constructor(status: number, message: string) {

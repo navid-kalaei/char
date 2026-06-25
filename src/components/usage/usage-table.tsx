@@ -1,37 +1,14 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Search, X } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
 import { Button } from "@/components/ui/button";
 import { getProvider } from "@/lib/providers";
-
-interface UsageRow {
-  id: string;
-  userId: string;
-  createdAt: string;
-  kind: string;
-  provider: string;
-  model: string;
-  chatId: string | null;
-  characterId: string | null;
-  promptTokens: number;
-  completionTokens: number;
-  totalTokens: number;
-  tokenSource: string;
-  costUsd: number;
-  priceKnown: boolean;
-}
-
-interface UsageResult {
-  totals: { requests: number; tokens: number; costUsd: number };
-  rows: UsageRow[];
-  page: number;
-  pageSize: number;
-  total: number;
-}
+import { useApiQuery } from "@/lib/hooks/use-api-query";
+import { UsageResultSchema } from "@/lib/validators";
 
 export interface UsageTableProps {
   /** "admin" adds the User column + user filter; "user" shows character/chat labels. */
@@ -104,10 +81,6 @@ export function UsageTable(props: UsageTableProps) {
   const [to, setTo] = useState("");
   const [page, setPage] = useState(1);
 
-  const [data, setData] = useState<UsageResult | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
-
   // Chrome only opens the calendar from the tiny indicator icon; make the whole
   // field open it. showPicker() needs a user gesture and isn't universal, so
   // fall back to plain focus.
@@ -138,11 +111,10 @@ export function UsageTable(props: UsageTableProps) {
     setPage(1);
   }, [debouncedQ, provider, model, user, range, from, to]);
 
-  const reqId = useRef(0);
-  const load = useCallback(async () => {
-    const id = ++reqId.current;
-    setLoading(true);
-    setError(null);
+  // The request URL fully encodes the filter state; SWR keys on it, so it dedupes
+  // concurrent requests and ignores out-of-order responses (replacing the manual
+  // reqId guard). keepPreviousData keeps the prior page visible while the next loads.
+  const queryUrl = useMemo(() => {
     const params = new URLSearchParams();
     if (debouncedQ) params.set("q", debouncedQ);
     if (provider) params.set("provider", provider);
@@ -157,27 +129,13 @@ export function UsageTable(props: UsageTableProps) {
       if (f) params.set("from", f);
     }
     params.set("page", String(page));
-    try {
-      const res = await fetch(`${endpoint}?${params.toString()}`, {
-        cache: "no-store",
-      });
-      if (!res.ok) {
-        if (id === reqId.current) setError("Failed to load usage.");
-        return;
-      }
-      const json = (await res.json()) as UsageResult;
-      // Ignore out-of-order responses (a newer request already supersedes us).
-      if (id === reqId.current) setData(json);
-    } catch {
-      if (id === reqId.current) setError("Network error.");
-    } finally {
-      if (id === reqId.current) setLoading(false);
-    }
+    return `${endpoint}?${params.toString()}`;
   }, [endpoint, mode, debouncedQ, provider, model, user, range, from, to, page]);
 
-  useEffect(() => {
-    void load();
-  }, [load]);
+  const { data, error, isLoading, isValidating } = useApiQuery(queryUrl, UsageResultSchema, {
+    keepPreviousData: true,
+  });
+  const loading = isLoading || isValidating;
 
   const totals = data?.totals;
   const rows = data?.rows ?? [];
@@ -339,7 +297,7 @@ export function UsageTable(props: UsageTableProps) {
 
       {error && (
         <p className="text-sm text-destructive" role="alert">
-          {error}
+          Failed to load usage.
         </p>
       )}
 

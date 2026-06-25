@@ -6,6 +6,13 @@ import Link from "next/link";
 import { Check, Search, Star } from "lucide-react";
 import { PROVIDERS, getProvider } from "@/lib/providers";
 import { cn } from "@/lib/utils";
+import { apiGet, apiSend } from "@/lib/api-client";
+import { useApiQuery } from "@/lib/hooks/use-api-query";
+import {
+  ConnectionKeysSchema,
+  ModelsResponseSchema,
+  AppliedConnectionSchema,
+} from "@/lib/validators";
 
 export interface PickerProfile {
   id: string;
@@ -101,26 +108,26 @@ export function ModelPickerDialog({
     [favorites]
   );
 
-  // Which sources to enumerate: Char's managed catalog + the active source +
-  // every provider the user has a key for + every saved profile's source. Keys
-  // for all providers coexist server-side, so listing a non-active source reuses
-  // its saved key. Computed once per open.
-  const loadModels = useCallback(async () => {
-    setLoadedOnce(true);
-    let configured: string[] = [];
-    try {
-      const res = await fetch("/api/connection/key");
-      const data = (await res.json().catch(() => ({}))) as {
-        keys?: Record<string, unknown[] | null>;
-      };
-      const keys = data.keys ?? {};
-      configured = PROVIDERS.filter(
-        (p) => p.secretKey && Array.isArray(keys[p.secretKey]) && (keys[p.secretKey]?.length ?? 0) > 0
-      ).map((p) => p.id);
-    } catch {
-      // Key listing failed — still load Char + active + profile sources below.
-    }
+  // The set of providers the user has a stored key for — drives which non-active
+  // sources we enumerate. Loaded once per open and cached across re-opens by SWR
+  // (keys for all providers coexist server-side, so listing a non-active source
+  // reuses its saved key).
+  const { data: keyData, error: keyError } = useApiQuery(
+    open ? "/api/connection/key" : null,
+    ConnectionKeysSchema,
+    { revalidateOnFocus: false }
+  );
+  const configured = useMemo(() => {
+    const keys = keyData?.keys ?? {};
+    return PROVIDERS.filter(
+      (p) => p.secretKey && Array.isArray(keys[p.secretKey]) && (keys[p.secretKey]?.length ?? 0) > 0
+    ).map((p) => p.id);
+  }, [keyData]);
 
+  // Which sources to enumerate: Char's managed catalog + the active source +
+  // every configured provider + every saved profile's source. Fetched per source
+  // (progressively, so each section fills in as it resolves).
+  const loadModels = useCallback(async () => {
     const sources = Array.from(
       new Set<string>([
         "char",
@@ -137,8 +144,10 @@ export function ModelPickerDialog({
     await Promise.all(
       sources.map(async (source) => {
         try {
-          const res = await fetch(`/api/connection/models?source=${encodeURIComponent(source)}`);
-          const data = (await res.json().catch(() => ({}))) as { models?: ModelInfo[] };
+          const data = await apiGet(
+            `/api/connection/models?source=${encodeURIComponent(source)}`,
+            ModelsResponseSchema
+          );
           const models = Array.isArray(data.models) ? data.models : [];
           setBySource((prev) => ({ ...prev, [source]: { models, loading: false, error: false } }));
         } catch {
@@ -146,11 +155,18 @@ export function ModelPickerDialog({
         }
       })
     );
-  }, [activeSource, profiles]);
+  }, [activeSource, profiles, configured]);
 
+  // Load sources once the key listing has settled (resolved OR failed), so BYOK
+  // provider sections aren't dropped by racing ahead of the key list — exactly
+  // the sequential order the single combined fetch used to guarantee.
+  const keysSettled = keyData !== undefined || keyError !== undefined;
   useEffect(() => {
-    if (open && !loadedOnce) loadModels();
-  }, [open, loadedOnce, loadModels]);
+    if (open && !loadedOnce && keysSettled) {
+      setLoadedOnce(true);
+      void loadModels();
+    }
+  }, [open, loadedOnce, keysSettled, loadModels]);
 
   useEffect(() => {
     if (open) {
@@ -308,13 +324,12 @@ export function ModelPickerDialog({
       if (busy) return;
       setBusy(true);
       try {
-        const res = await fetch("/api/connection/active", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(payload),
-        });
-        if (!res.ok) throw new Error();
-        const data = (await res.json()) as AppliedConnection;
+        const data = await apiSend(
+          "POST",
+          "/api/connection/active",
+          payload,
+          AppliedConnectionSchema
+        );
         onApplied(data);
         onClose();
       } catch {
@@ -341,11 +356,7 @@ export function ModelPickerDialog({
         pinned ? [ref, ...prev.filter((f) => !sameRef(f, ref))] : prev.filter((f) => !sameRef(f, ref))
       );
       try {
-        await fetch("/api/connection/favorites", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ ...ref, pinned }),
-        });
+        await apiSend("POST", "/api/connection/favorites", { ...ref, pinned });
       } catch {
         // Revert on failure.
         setFavorites((prev) =>

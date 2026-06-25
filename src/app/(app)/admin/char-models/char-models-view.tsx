@@ -1,9 +1,11 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useState } from "react";
 import { Button } from "@/components/ui/button";
 import type { AdminCatalogView } from "@/lib/billing/char-catalog";
 import type { HealthReport, ModelHealth } from "@/lib/billing/char-health";
+import { useApiQuery } from "@/lib/hooks/use-api-query";
+import { CharHealthResponseSchema } from "@/lib/validators";
 
 function Price({ inputPerMillion, outputPerMillion }: { inputPerMillion: number; outputPerMillion: number }) {
   return (
@@ -27,23 +29,17 @@ function relativeTime(iso: string): string {
 export function CharModelsView({ initial }: { initial: AdminCatalogView }) {
   const [view, setView] = useState<AdminCatalogView>(initial);
   const [reloading, setReloading] = useState(false);
-  const [health, setHealth] = useState<HealthReport | null>(null);
   const [checking, setChecking] = useState(false);
 
   // Show the last persisted report (from the poller or a prior button press) on
-  // load — no probing, so it's instant.
-  useEffect(() => {
-    let live = true;
-    fetch("/api/admin/char-models/health")
-      .then((r) => (r.ok ? r.json() : null))
-      .then((d) => {
-        if (live && d?.report) setHealth(d.report as HealthReport);
-      })
-      .catch(() => {});
-    return () => {
-      live = false;
-    };
-  }, []);
+  // load — no probing, so it's instant. SWR reads it once and caches it; the
+  // health-check button below refreshes the cache in place via mutateHealth.
+  const { data: healthData, mutate: mutateHealth } = useApiQuery(
+    "/api/admin/char-models/health",
+    CharHealthResponseSchema,
+    { revalidateOnFocus: false },
+  );
+  const health: HealthReport | null = healthData?.report ?? null;
 
   async function reload() {
     setReloading(true);
@@ -61,12 +57,13 @@ export function CharModelsView({ initial }: { initial: AdminCatalogView }) {
       const res = await fetch("/api/admin/char-models/health", { method: "POST" });
       if (res.ok) {
         const d = (await res.json()) as { report: HealthReport };
-        setHealth(d.report);
+        // Push the fresh report into the SWR cache (no refetch).
+        await mutateHealth({ report: d.report }, { revalidate: false });
       }
     } finally {
       setChecking(false);
     }
-  }, []);
+  }, [mutateHealth]);
 
   const [busy, setBusy] = useState(false);
   const [editErr, setEditErr] = useState<string | null>(null);
