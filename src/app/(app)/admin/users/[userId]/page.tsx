@@ -10,6 +10,7 @@ import { chatModelTimelines } from "@/lib/admin-analytics";
 import { ageFromBirthdate, genderLabel } from "@/lib/auth/demographics";
 import { ONLINE_WINDOW_MS } from "@/lib/presence";
 import { Button } from "@/components/ui/button";
+import { StatusBadge } from "@/components/ui/status-badge";
 import { AdminUserActions } from "./admin-user-actions";
 import { AdminUserDetail, type DetailTab } from "./admin-user-detail";
 import { AdminChatViewer } from "./chats/admin-chat-viewer";
@@ -260,25 +261,16 @@ export default async function AdminUserPage(props: { params: Promise<{ userId: s
         <div className="min-w-0 space-y-1">
           <h1 className="flex items-center gap-2 text-2xl font-semibold tracking-tight">
             <span className="truncate">{user.name || user.email}</span>
-            {user.role === "admin" && (
-              <span className="rounded-full border border-primary/20 bg-primary/10 px-2 py-0.5 text-xs font-medium text-primary">
-                admin
-              </span>
-            )}
+            {user.role === "admin" && <StatusBadge variant="info">admin</StatusBadge>}
             {user.banned ? (
-              <span className="rounded-full border border-destructive/30 bg-destructive/10 px-2 py-0.5 text-xs font-medium text-destructive">
-                banned
-              </span>
+              <StatusBadge variant="error">banned</StatusBadge>
             ) : (
-              <span className="rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2 py-0.5 text-xs font-medium text-emerald-600 dark:text-emerald-400">
-                active
-              </span>
+              <StatusBadge variant="active">active</StatusBadge>
             )}
             {online && (
-              <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2 py-0.5 text-xs font-medium text-emerald-600 dark:text-emerald-400">
-                <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-emerald-500" />
+              <StatusBadge variant="active" dot>
                 online
-              </span>
+              </StatusBadge>
             )}
           </h1>
           <p className="text-sm text-muted-foreground">

@@ -8,6 +8,7 @@ import {
   type Range,
 } from "@/lib/admin-analytics";
 import { userBehavior, sessionize } from "@/lib/analytics-events";
+import { StatusBadge } from "@/components/ui/status-badge";
 import {
   Card,
   StatCard,
@@ -185,9 +186,9 @@ export async function UserActivitySection({
                             </span>
                           ))}
                           {c.switched && (
-                            <span className="ml-1 rounded-full border border-amber-500/30 bg-amber-500/10 px-1.5 py-px text-[10px] font-medium text-amber-600 dark:text-amber-400">
+                            <StatusBadge variant="warning" size="xs" className="ml-1">
                               switched
-                            </span>
+                            </StatusBadge>
                           )}
                         </div>
                       </td>

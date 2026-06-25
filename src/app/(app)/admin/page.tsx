@@ -6,6 +6,7 @@ import { requireAdmin } from "@/lib/auth/current-user";
 import { ONLINE_WINDOW_MS } from "@/lib/presence";
 import { Button } from "@/components/ui/button";
 import { AdminUsersTable, type AdminUser, type AdminSortKey } from "./admin-users-table";
+import { StatusBadge } from "@/components/ui/status-badge";
 import { AdminTabs } from "./admin-tabs";
 
 export const dynamic = "force-dynamic";
@@ -243,10 +244,9 @@ export default async function AdminPage(
         <h1 className="flex items-center gap-3 text-3xl font-semibold tracking-tight">
           Users
           {onlineCount > 0 && (
-            <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-0.5 text-sm font-medium text-emerald-600 dark:text-emerald-400">
-              <span className="h-2 w-2 animate-pulse rounded-full bg-emerald-500" />
+            <StatusBadge variant="active" size="md" dot>
               {onlineCount} online
-            </span>
+            </StatusBadge>
           )}
         </h1>
         <p className="text-sm text-muted-foreground">

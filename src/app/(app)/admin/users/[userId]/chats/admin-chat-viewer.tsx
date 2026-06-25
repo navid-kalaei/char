@@ -3,6 +3,7 @@
 import { Fragment, useEffect, useMemo, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { cn } from "@/lib/utils";
+import { StatusBadge } from "@/components/ui/status-badge";
 import type { ExportedChat } from "@/lib/chat-export";
 import type { ModelTimeline } from "@/lib/admin-analytics";
 
@@ -115,16 +116,16 @@ function chatLabel(chat: ExportedChat): string {
 function StateBadge({ chat }: { chat: ExportedChat }) {
   if (chat.deleted) {
     return (
-      <span className="rounded-full border border-destructive/30 bg-destructive/10 px-1.5 py-px text-[10px] font-medium text-destructive">
+      <StatusBadge variant="error" size="xs">
         deleted
-      </span>
+      </StatusBadge>
     );
   }
   if (chat.archived) {
     return (
-      <span className="rounded-full border border-amber-500/30 bg-amber-500/10 px-1.5 py-px text-[10px] font-medium text-amber-600 dark:text-amber-400">
+      <StatusBadge variant="warning" size="xs">
         archived
-      </span>
+      </StatusBadge>
     );
   }
   return null;

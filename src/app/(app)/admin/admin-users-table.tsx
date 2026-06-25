@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import { buildSearchParams, useDebouncedValue } from "@/lib/hooks/use-url-search-state";
+import { StatusBadge } from "@/components/ui/status-badge";
 
 // Mirror of the server's DEFAULT_PAGE_SIZE / DEFAULT_SORT: a URL with no ?size=
 // /?sort=/?dir= means these, so we omit those params when the selection equals
@@ -269,9 +270,9 @@ export function AdminUsersTable({
                     <span className="text-xs font-normal text-muted-foreground">(you)</span>
                   )}
                   {u.role === "admin" && (
-                    <span className="ml-auto shrink-0 rounded-full border border-primary/20 bg-primary/10 px-2 py-0.5 text-xs font-medium text-primary">
+                    <StatusBadge variant="info" className="ml-auto shrink-0">
                       admin
-                    </span>
+                    </StatusBadge>
                   )}
                 </div>
                 {u.name && (
@@ -371,9 +372,7 @@ export function AdminUsersTable({
                   </td>
                   <td className="px-4 py-3">
                     {u.role === "admin" ? (
-                      <span className="rounded-full border border-primary/20 bg-primary/10 px-2 py-0.5 text-xs font-medium text-primary">
-                        admin
-                      </span>
+                      <StatusBadge variant="info">admin</StatusBadge>
                     ) : (
                       <span className="text-muted-foreground">user</span>
                     )}

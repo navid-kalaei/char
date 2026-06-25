@@ -2,6 +2,7 @@
 
 import * as React from "react";
 import { Button } from "@/components/ui/button";
+import { StatusBadge } from "@/components/ui/status-badge";
 
 interface UserOption {
   id: string;
@@ -214,9 +215,9 @@ export function RiskReview({ users, currentAdminId }: { users: UserOption[]; cur
                     <div className="flex items-center gap-2">
                       <span className="break-all font-medium">{emailFor.get(w.userId) ?? w.userId}</span>
                       {banned ? (
-                        <span className="rounded-full border border-destructive/30 bg-destructive/10 px-1.5 py-px text-[10px] font-medium text-destructive">
+                        <StatusBadge variant="error" size="xs">
                           suspended
-                        </span>
+                        </StatusBadge>
                       ) : null}
                     </div>
                     <dl className="mt-3 grid grid-cols-2 gap-x-4 gap-y-1.5 text-sm">
@@ -274,18 +275,18 @@ export function RiskReview({ users, currentAdminId }: { users: UserOption[]; cur
                         <td className="px-4 py-2">
                           <span className="break-all">{emailFor.get(w.userId) ?? w.userId}</span>
                           {banned ? (
-                            <span className="ml-2 rounded-full border border-destructive/30 bg-destructive/10 px-1.5 py-px text-[10px] font-medium text-destructive">
+                            <StatusBadge variant="error" size="xs" className="ml-2">
                               suspended
-                            </span>
+                            </StatusBadge>
                           ) : null}
                         </td>
                         <td className="px-4 py-2 text-right tabular-nums text-destructive">{usd(w.balanceUsd)}</td>
                         <td className="px-4 py-2 text-right tabular-nums">
                           {w.chargebackCount}
                           {w.chargebackCount >= 2 ? (
-                            <span className="ml-1.5 rounded-full border border-destructive/30 bg-destructive/10 px-1.5 py-px text-[10px] font-medium text-destructive">
+                            <StatusBadge variant="error" size="xs" className="ml-1.5">
                               repeat
-                            </span>
+                            </StatusBadge>
                           ) : null}
                         </td>
                         <td className="px-4 py-2 text-right tabular-nums">{w.refundCount}</td>
