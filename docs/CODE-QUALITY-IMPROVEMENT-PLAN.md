@@ -176,7 +176,9 @@ This is the audit's **#1 refactor** and the prerequisite for cleanly decomposing
 
 ---
 
-## Wave 4 — Decompose the god-components · ~4–5 days
+## Wave 4 — Decompose the god-components · ~4–5 days · ✅ COMPLETE
+
+> **Status (2026-06-25):** Landed on `refactor/drizzle-query-builder-crud`, merged to `main`. FE-5/6/7 all done in 12 atomic PRs. Per-PR detail + verified premise corrections in [WAVE-4-PLAN.md](./WAVE-4-PLAN.md). Results: `discover-browser` 767→369, `connection-form` 1039→533 (22→7 useState, 11→0 fetch), `chat-panel` 1210→461 (9→0 fetch). **God files (>1000 LOC): 2 → 0.** Gate green throughout: `tsc` 0, `eslint` 0err/49→47warn, `knip` clean. **Premise correction:** the "clears most of the 36 set-state-in-effect" claim was overstated — the three components held only 8 of 35; the rest is FE-11 (Wave 5) across ~24 files.
 
 Now that the hooks exist, the three worst components break apart into hooks + presentational pieces. **This wave clears most of the 36 `react-hooks/set-state-in-effect` warnings as a by-product** — and with `reactCompiler: true`, fixing them lets the compiler actually memoize these components instead of bailing out.
 
@@ -208,7 +210,9 @@ Now that the hooks exist, the three worst components break apart into hooks + pr
 
 ---
 
-## Wave 5 — UI primitives, code-splitting, finish line · ~2–3 days
+## Wave 5 — UI primitives, code-splitting, finish line · ~2–3 days · 🟡 IN PROGRESS
+
+> **Status (2026-06-25):** Verified execution plan in [WAVE-5-PLAN.md](./WAVE-5-PLAN.md) (line refs below are pre-Wave-4 and stale — use that doc). **Done:** FE-10a (`AdminSortKey` union), FE-8a (`<StatusBadge>` + 12 sites), FE-8b (`<IconButton>` + glass-pair dedup + message-row), FE-9 (`ModelPickerDialog` → first `next/dynamic`), FE-12 connection-page half (Char catalog/balance → SWR `fallbackData`). **Remaining:** FE-10b (migrate 26 response casts — verified larger than "2hr"), FE-11 (eslint 47→0, ~24 files — do after the test harness), FE-12 chat-picker half, optional FE-8c. **Recommended addition (T-1):** a test harness (Vitest + RTL + MSW + Playwright) — Waves 1–4 have zero automated behavior coverage; highest-leverage next move, prerequisite for trusting FE-11.
 
 ### FE-8 · Extract UI primitives
 - **Severity:** Low · **Effort:** 1 day · **Risk:** low
@@ -294,24 +298,27 @@ Wave 5  Primitives, splitting ────► polish + bundle wins              
 | FE-2 | `useAsyncAction` | 3 | Med | ½d | ✅ (5 write sites; admin-user-actions → `apiSend`/`apiBlob`) |
 | FE-3 | `useUrlSearchState` | 3 | Med | ½d | ✅ (decomposed → `buildSearchParams` + `useDebouncedValue`; 2 tables) |
 | FE-4 | `useInlineEdit` | 3 | Low | ½d | ⏭️ deferred to FE-5 (divergent save bodies; built then reworked = churn) |
-| FE-5 | Decompose `chat-panel.tsx` | 4 | High | 2d | ⬜ |
-| FE-6 | Decompose `connection-form.tsx` | 4 | High | 1.5d | ⬜ |
-| FE-7 | Decompose `discover-browser.tsx` | 4 | Med | 1d | ⬜ |
-| FE-8 | UI primitives (`IconButton` etc.) | 5 | Low | 1d | ⬜ |
-| FE-9 | `next/dynamic` code-splitting | 5 | Med | ½d | ⬜ |
-| FE-10 | `SortKey` unions + kill casts | 5 | Low | 2h | ⬜ |
-| FE-11 | Finish React 19 hooks sweep | 5 | Med | — | ⬜ |
-| FE-12 | Prefetch model lists server-side | 5 | Low-Med | ½d | ⬜ |
+| FE-5 | Decompose `chat-panel.tsx` | 4 | High | 2d | ✅ (1210→461; 9→0 fetch; → `use-message-streaming`/`use-chat-messages`/`use-inline-edit` + `message-row`/`chat-menu`) |
+| FE-6 | Decompose `connection-form.tsx` | 4 | High | 1.5d | ✅ (1039→533; 22→7 useState; 11→0 fetch; 5 hooks + `connection-saved`/`connection-form-fields`) |
+| FE-7 | Decompose `discover-browser.tsx` | 4 | Med | 1d | ✅ (767→369; → `use-nsfw-gate`/`use-discover-filters` + `discover-feed`) |
+| FE-8 | UI primitives (`StatusBadge`/`IconButton`) | 5 | Low | 1d | ✅ FE-8a/8b (12 badge sites + glass-pair + message-row); FE-8c grid/form-actions optional ⬜ |
+| FE-9 | `next/dynamic` code-splitting | 5 | Med | ½d | ✅ (`ModelPickerDialog`; /benchmark pending) |
+| FE-10 | `SortKey` unions + kill casts | 5 | Low | 2h | 🟡 FE-10a done (`AdminSortKey`); FE-10b ⬜ (26 casts → `apiSend`) |
+| FE-11 | Finish React 19 hooks sweep | 5 | Med | — | ⬜ (47→0; do after T-1) |
+| FE-12 | Prefetch model lists server-side | 5 | Low-Med | ½d | 🟡 connection page done; chat model-picker ⬜ |
+| T-1 | Test harness (Vitest + RTL + MSW + Playwright) | 5 | High | 1–2d | ⬜ recommended (no automated behavior coverage exists) |
 
 **Target end-state signal metrics** (update the audit table as you go):
 
-| Metric | Now | Target |
+| Metric | Now (2026-06-25, post-Wave-4 + Wave-5-partial) | Target |
 | --- | --- | --- |
-| Largest source file | `chat-panel.tsx` 1210 | < 400 |
-| God files (>1000 LOC) | ~~3~~ → backend cleared (`chats.ts` 1072→974, `wallet.ts` 1030→679); frontend `chat-panel`/`connection-form` remain (Wave 4) | 0 |
-| `api/chat/route.ts` | ~~857~~ 384 (Wave 2 done) | < 300 (residual = in-route pump hooks, by design) |
-| Raw `fetch()` in components | ~~69 / 27 files~~ → `api-client`/`useApiQuery` layer built + 6 callers migrated (Wave 3); ~21 non-god-component sites tracked as follow-up; `connection-form`/`chat-panel` fetches migrate in Wave 4 | routed through `api-client` |
-| Max `useState` in one component | 22 (`connection-form`) | < 8 |
-| `eslint .` warnings | ~~55~~ ~~50~~ 49 (Wave 0 + Wave 3) | 0 |
-| knip unused exports | ~~58 + 28 types~~ 0 (Wave 0 done) | ~0 (intentional only) |
-| `next/dynamic` boundaries | 0 | heavy/modal/below-fold |
+| Largest source file | ~~`chat-panel.tsx` 1210~~ → `character-form.tsx` 542 / `connection-form.tsx` 533 (god components decomposed) | < 400 |
+| God files (>1000 LOC) | ~~3–4~~ → **0** (`chats.ts` 974, `wallet.ts` 679, `chat-panel` 461, `connection-form` 533, `chat/route` 384) | 0 |
+| `api/chat/route.ts` | ~~857~~ 384 (Wave 2) | < 300 (residual = in-route pump hooks, by design) |
+| Raw `fetch()` in components | ~~69 / 27 files~~ → layer built (Wave 3) + god-component fetches migrated (Wave 4: `connection-form` 11→0, `chat-panel` 9→0); **~26 cast sites remain (FE-10b)** | routed through `api-client` |
+| Max `useState` in one component | ~~22~~ → 7 (`connection-form`) / 8 (`chat-panel`) | < 8 |
+| `eslint .` warnings | ~~55~~ ~~50~~ ~~49~~ **47** (Wave 0/3/4) | 0 (FE-11) |
+| knip unused exports | ~~58 + 28 types~~ 0 (Wave 0) | ~0 (intentional only) |
+| `next/dynamic` boundaries | ~~0~~ → 1 (`ModelPickerDialog`, FE-9) | heavy/modal/below-fold |
+| Shared UI primitives | ~~none~~ → `StatusBadge`, `IconButton` (FE-8) | + optional grid/form-actions |
+| Automated component/behavior tests | **none** (pure-logic node scripts only) | Vitest + RTL on Wave 4 hooks (T-1) |

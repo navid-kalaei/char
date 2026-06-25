@@ -4,6 +4,15 @@ _Generated 2026-06-24. Scope: `src/lib/**`, `src/app/api/**` (backend) and `src/
 
 _Extended 2026-06-24 with a tool-verified pass: the `/health` gate (`tsc`, `eslint`, `knip`) plus an audit against Vercel's React/Next.js performance guidelines and composition patterns. Every original signal metric was re-checked against the working tree — see [Verified health signals](#verified-health-signals-2026-06-24) and [React & Next.js architecture](#react--nextjs-architecture-vercel-guidelines-2026-06-24). Two findings were corrected (upstream-error route count; `(public)/page.tsx` already a server component)._
 
+> **STATUS UPDATE (2026-06-25) — this is the original 2026-06-24 diagnosis; most of it is now FIXED.** The findings below describe what *was* wrong; the [CODE-QUALITY-IMPROVEMENT-PLAN](./CODE-QUALITY-IMPROVEMENT-PLAN.md) executed against them (Waves 0–4 complete, Wave 5 in progress) — all landed on `main`. Snapshot of the original signal metrics now:
+> - **God files (>1000 LOC): 3–4 → 0** (`chats.ts` 974, `wallet.ts` 679, `chat/route.ts` 384, `chat-panel.tsx` 461, `connection-form.tsx` 533).
+> - **Largest source file: 1210 → 542** (`character-form.tsx`; the decomposed god components are 461/533).
+> - **`useState` in `connection-form`: 22 → 7.**
+> - **Raw `fetch()` in components:** shared `api-client` + `useApiQuery` (SWR) layer built; god-component fetches migrated (~26 cast sites remain → FE-10b).
+> - **Lint warnings: 53 → 47** (the React 19 sweep, FE-11, is the remaining tail). **knip: 88 unused → 0.**
+> - **New:** `next/dynamic` 0→1 (FE-9); shared `StatusBadge`/`IconButton` primitives (FE-8).
+> - **Still open:** FE-10b (26 casts), FE-11 (47→0 warnings), and a genuine gap the audit didn't call out — **no automated component/behavior test harness** (recommended as Wave 5 T-1). The "Now" columns in the tables below carry these numbers.
+
 ## Verdict
 
 This is **not a sloppy codebase**. Hygiene is genuinely strong:
@@ -22,14 +31,14 @@ The "bloat" is **concentrated structural debt** in a handful of god-files, plus 
 
 ### Signal metrics
 
-| Metric | Value |
-| --- | --- |
-| Largest source file | `chat-panel.tsx` — 1210 lines |
-| God files (>1000 LOC) | 3 (`chats.ts`, `wallet.ts`, `chat-panel.tsx`) |
-| `api/chat/route.ts` vs next-largest route | 857 vs 165 lines (6× outlier) |
-| Raw `fetch()` call sites in components | 69 across 27 files, **no shared API client** |
-| `useState` in `connection-form.tsx` | 22 in one component |
-| `"use client"` components | 64 of 131 `.tsx` files |
+| Metric | Value (2026-06-24) | Now (2026-06-25) |
+| --- | --- | --- |
+| Largest source file | `chat-panel.tsx` — 1210 lines | `character-form.tsx` 542 (god components decomposed) |
+| God files (>1000 LOC) | 3 (`chats.ts`, `wallet.ts`, `chat-panel.tsx`) | **0** |
+| `api/chat/route.ts` vs next-largest route | 857 vs 165 lines (6× outlier) | 384 (Wave 2) |
+| Raw `fetch()` call sites in components | 69 across 27 files, **no shared API client** | `api-client`/`useApiQuery` layer + god-component fetches migrated; ~26 cast sites remain (FE-10b) |
+| `useState` in `connection-form.tsx` | 22 in one component | **7** |
+| `"use client"` components | 64 of 131 `.tsx` files | ~same (structural, not a target) |
 
 ---
 
@@ -41,8 +50,8 @@ Ran the project's own quality tools (the `/health` gate) and re-verified every s
 | --- | --- | --- | --- |
 | Type check | `tsc --noEmit` | 0 errors (exit 0) | 10/10 |
 | Lint (errors) | `eslint .` | 0 errors (exit 0) | 10/10 |
-| Lint (warnings) | `eslint .` | **53 warnings** | low — see below |
-| Dead code | `knip` | 2 files, 58 exports, 28 types | low — caveated |
+| Lint (warnings) | `eslint .` | **53 warnings** (now **47** — FE-11 tail) | low — see below |
+| Dead code | `knip` | 2 files, 58 exports, 28 types (now **0** — Wave 0) | low — caveated |
 | Tests | `test:*` scripts | not run here (Postgres-backed; covered by CI database job) | n/a |
 | Shell lint | shellcheck | no `.sh` files | n/a |
 
@@ -205,19 +214,20 @@ Do these five and the codebase stops feeling bloated:
 
 ## Summary table
 
-| Issue | Severity | Where |
-| --- | --- | --- |
-| God files (>1000 LOC) | High | `chats.ts`, `wallet.ts`, `chat-panel.tsx`, `chat/route.ts` |
-| No shared API client (69 raw fetches) | High | 27 components |
-| Mixed concerns in API routes | High | `chat/route.ts`, `connection/test` |
-| useState sprawl | Medium | `connection-form.tsx` (22), `chat-panel.tsx` (12) |
-| Duplicated URL-sync / async-action / row-mapping | Medium | tables, forms, lib stores |
-| JS-side grouping in analytics | Medium | `admin-analytics.ts` |
-| Lint warnings (React 19 `react-hooks` sweep) | Medium | 53 warnings, mostly `usage-table`/`model-select`/`image-lightbox` — load-bearing for `reactCompiler` |
-| No code-splitting (`next/dynamic`) | Medium | heavy client components ship in initial bundle |
-| Client fetch without dedup/cache (no SWR) | Medium | 14 `useEffect` fetches, only `usage-table` is race-safe |
-| Dead code (knip, unconfigured) | Low | ~58 unused exports + 28 types; 2 dev-script false positives |
-| Tailwind class soup | Low | multiple components |
-| Magic strings (ledger kinds) | Low | `wallet.ts` |
+| Issue | Severity | Where | Status (2026-06-25) |
+| --- | --- | --- | --- |
+| God files (>1000 LOC) | High | `chats.ts`, `wallet.ts`, `chat-panel.tsx`, `chat/route.ts` | ✅ all 0 (Waves 1/2/4) |
+| No shared API client (69 raw fetches) | High | 27 components | 🟡 layer built (Wave 3) + god-component fetches migrated (Wave 4); ~26 cast sites left (FE-10b) |
+| Mixed concerns in API routes | High | `chat/route.ts`, `connection/test` | ✅ Wave 2 (BE-8); `connection/test` migrated in Wave 4 |
+| useState sprawl | Medium | `connection-form.tsx` (22), `chat-panel.tsx` (12) | ✅ 22→7 / 12→8 (Wave 4) |
+| Duplicated URL-sync / async-action / row-mapping | Medium | tables, forms, lib stores | ✅ Wave 1 (`coerce`) + Wave 3 (`useAsyncAction`/`buildSearchParams`) |
+| JS-side grouping in analytics | Medium | `admin-analytics.ts` | 🟡 N+1 killed (BE-7); 3 JS-grouping metrics deferred |
+| Lint warnings (React 19 `react-hooks` sweep) | Medium | 53 warnings | 🟡 53→47; FE-11 (→0) pending, do after test harness |
+| No code-splitting (`next/dynamic`) | Medium | heavy client components ship in initial bundle | 🟡 first boundary (`ModelPickerDialog`, FE-9); more candidates open |
+| Client fetch without dedup/cache (no SWR) | Medium | 14 `useEffect` fetches, only `usage-table` is race-safe | ✅ SWR via `useApiQuery` (Wave 3) |
+| Dead code (knip, unconfigured) | Low | ~58 unused exports + 28 types | ✅ `knip.json` + pruned → 0 (Wave 0) |
+| Tailwind class soup | Low | multiple components | 🟡 `StatusBadge`/`IconButton` (FE-8); grid/form-actions optional |
+| Magic strings (ledger kinds) | Low | `wallet.ts` | ✅ `LEDGER_KIND` const (BE-6) |
+| **No automated component/behavior tests** (gap not in original audit) | Med | whole app | ⬜ recommended Wave 5 T-1 (Vitest + RTL + MSW + Playwright) |
 
-_Tooling note: verified with `tsc --noEmit` (0 errors), `eslint .` (0 errors / 53 warnings), and `knip` (no config) on 2026-06-24. Tests are Postgres-backed and run in CI's database job, not in this read-only pass._
+_Tooling note: verified with `tsc --noEmit` (0 errors), `eslint .` (0 errors / 53 warnings), and `knip` (no config) on 2026-06-24. **Re-verified 2026-06-25: `tsc` 0, `eslint` 0 errors / 47 warnings, `knip` clean.** Tests are Postgres-backed and run in CI's database job, not in this read-only pass._
