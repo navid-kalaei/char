@@ -20,9 +20,9 @@ import {
   getOrCreateActiveChat,
   readChatById,
   setSummary,
-  setVectorIndexed,
   type ChatMessage,
 } from "@/lib/chats";
+import { recallMemories } from "@/lib/chat-memory";
 import { compose } from "@/lib/prompt-composer";
 import { preloadTokenizer } from "@/lib/tokenizer";
 import { estimateMessagesTokens, estimateTokens } from "@/lib/tokens";
@@ -58,12 +58,6 @@ import {
   fakeChatStreamResponse,
   type FakeInferenceOverride,
 } from "@/lib/billing/fake-inference";
-import {
-  insertMessages,
-  queryMemory,
-  fuseByRRF,
-  type MemoryItem,
-} from "@/lib/vector-memory";
 import { buildGenerateBody, resolveBackendConnection } from "@/lib/connection";
 import { streamNativeGenerate } from "@/lib/inference";
 import { pumpTurn } from "@/lib/inference/pump";
@@ -407,61 +401,18 @@ export const POST = withUser(async (req, _ctx, userId) => {
   }
 
   // === Semantic memory: embed aged-out turns, recall the relevant ones. =====
-  // Best-effort throughout — any failure here leaves `retrievedMemories` empty
-  // and the chat proceeds on summary + verbatim history alone.
-  let retrievedMemories: MemoryItem[] = [];
-  if (settings.vectorMemoryEnabled) {
-    const total = history.length;
-    // Keep the most-recent turns out of the store until they age past the
-    // protect window — they're always in context verbatim, so embedding them
-    // now would just waste work and pollute recall with near-duplicates.
-    const indexTarget = Math.max(0, total - settings.vectorProtectRecent);
-    const userLabel = (persona?.name ?? body.userName ?? "User").trim() || "User";
-    if (!dryRun && indexTarget > chat.vectorIndexedThrough) {
-      const toIndex: MemoryItem[] = history
-        .slice(chat.vectorIndexedThrough, indexTarget)
-        .map((m, i) => ({ m, index: chat.vectorIndexedThrough + i }))
-        // Hidden messages stay out of the vector store — recall would
-        // resurface what "exclude from prompt" promised to keep out.
-        .filter(({ m }) => !m.hidden)
-        .map(({ m, index }) => ({
-          index,
-          // Embed with the speaker so recall preserves who said what.
-          text: `${m.role === "user" ? userLabel : character.name}: ${m.content}`,
-        }));
-      const ok = await insertMessages(userId, chat.id, toIndex);
-      if (ok) await setVectorIndexed(userId, chat.id, indexTarget).catch(() => {});
-    }
-
-    if (settings.vectorRetrieveTopK > 0) {
-      // Hybrid recall: fuse two searches so the conversation never drifts out of
-      // context. Query A = the recent window (keeps recall anchored to what's
-      // happening now, and lets surrounding turns disambiguate a vague last
-      // line like "what about that?"). Query B = the latest user message alone
-      // (guarantees a topic pivot back to an earlier thread is surfaced even
-      // when the recent turns are off-topic). RRF merges them by rank.
-      const visibleHistory = history.filter((m) => !m.hidden);
-      const contextQuery = visibleHistory
-        .slice(-settings.vectorQueryMessageCount)
-        .map((m) => m.content)
-        .join("\n");
-      const lastUser = [...visibleHistory].reverse().find((m) => m.role === "user");
-      const queries = [contextQuery];
-      if (lastUser?.content.trim() && lastUser.content !== contextQuery) {
-        queries.push(lastUser.content);
-      }
-      const perQuery = settings.vectorRetrieveTopK * 2;
-      const lists = await Promise.all(
-        queries.map((q) =>
-          queryMemory(userId, chat.id, q, perQuery, settings.vectorScoreThreshold)
-        )
-      );
-      const recallCutoff = total - settings.vectorProtectRecent;
-      retrievedMemories = fuseByRRF(lists)
-        .filter((m) => m.index < recallCutoff)
-        .slice(0, settings.vectorRetrieveTopK);
-    }
-  }
+  // Best-effort throughout — any failure leaves recall empty and the chat
+  // proceeds on summary + verbatim history alone.
+  const retrievedMemories = await recallMemories({
+    userId,
+    chat,
+    history,
+    settings,
+    characterName: character.name,
+    personaName: persona?.name,
+    userNameFallback: body.userName,
+    dryRun: dryRun === true,
+  });
 
   // Load the real tokenizer for the active model so the composer's budget
   // math is exact (unknown models keep the char/4 heuristic).
