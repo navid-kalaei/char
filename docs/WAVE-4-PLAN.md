@@ -168,10 +168,10 @@ FE-5  chat-panel        (1210 → <400)  streaming + money + CRUD; 9 fetches mig
 | FE-6c | `useConnectionSettings` (SWR) | `lib/hooks/use-connection-settings.ts` | med | — | ☑ `029369746` |
 | FE-6d | `useConnectionProfiles` + migrate writes | `lib/hooks/use-connection-profiles.ts` | med | — | ☑ `a05670519` (22 → 7 useState, 11 → 0 fetch) |
 | FE-6e | extract presentational pieces | `connection-saved.tsx`, `connection-form-fields.tsx` | low | — | ☑ `2c3877e50` (1039 → 533 LOC) |
-| FE-5a | `useMessageStreaming` (+ stream caveat) | `lib/hooks/use-message-streaming.ts` | med-high | — | ⬜ |
-| FE-5b | `useChatMessages` (5 CRUD) + migrate | `lib/hooks/use-chat-messages.ts` | med | — | ⬜ |
-| FE-5c | `useInlineEdit` + `<MessageActions>` + `ChatMenu` migrate | `lib/hooks/use-inline-edit.ts`, `components/chat/message-actions.tsx` | low-med | — | ⬜ |
-| FE-5d | Orchestrator slim-down | — | low | — | ⬜ |
+| FE-5a | `useMessageStreaming` (raw streaming fetch kept) | `lib/hooks/use-message-streaming.ts`, `lib/chat-message.ts` | med-high | — | ☑ `1b5df0fb9` |
+| FE-5b | `useChatMessages` (5 CRUD) + `useInlineEdit` + migrate | `lib/hooks/use-chat-messages.ts`, `lib/hooks/use-inline-edit.ts` | med | — | ☑ `9c2fb479d` |
+| FE-5c | `ChatMenu` → own file + migrate 3 fetches | `chat/[id]/chat-menu.tsx` | low-med | — | ☑ `6cdbd663b` |
+| FE-5d | `<MessageRow>`/`<MessageActions>` + slim orchestrator | `chat/[id]/message-row.tsx` | low | — | ☑ `6f773cb2c` (1210 → 461 LOC) |
 
 **Signal-metric targets (update the audit table as PRs land):**
 
@@ -199,3 +199,24 @@ FE-5  chat-panel        (1210 → <400)  streaming + money + CRUD; 9 fetches mig
 - **Hit `<8 useState` only by also extracting `useConnectionProfiles`.** The parent plan listed OAuth/test/settings hooks but not a profiles hook; without it the 7 profile states floor the count at ~14. So FE-6d extracts the saved-connections roster (state + switch/rename/delete/putProfiles) behind `onActivate`/`onClearSaved`/`onError` callbacks. Result: **22 → 7 useState**.
 - **LOC landed at 533, not `<450`.** The state/effect/fetch concentration (the actual god-component debt) is fully resolved — 5 hooks + 2 presentational components extracted, 11 → 0 raw fetches, 3 racey model-load effects → SWR. The residual 533 is cohesive presentational JSX (provider/model/advanced sections); the `<450` aspirational target would need extracting those sections too (deferred — diminishing returns, prop-threading risk on the money-adjacent form with no React test harness). 1039 → 533 is a 49% cut.
 - **One `set-state-in-effect` cleared** (the Char-catalog effect → SWR). eslint 48 → 47.
+
+### Premise corrections found during execution (FE-5)
+
+- **Kept the `/api/chat` fetch raw — no `apiStream` escape hatch.** `useMessageStreaming` reads `res.body` as a stream; routing through api-client would break it. The escape hatch wasn't worth it for a single call site, so the streaming fetch stays raw inside the hook (the other 8 PATCH/DELETE calls — 5 in `useChatMessages`, 3 in `ChatMenu` — migrated to `apiSend`). FINAL_MARKER/ERROR_MARKER decode untouched.
+- **`useMessageStreaming` + `useChatMessages` split cleanly (non-circular) by keeping `messages` in the orchestrator.** Streaming owns `pending`/`error` and only writes messages via the passed `setMessages` (functional updates, no `messages` dependency); CRUD depends on `streamReply` but streaming doesn't depend on CRUD. The `messages` spine stays a `useState` in the orchestrator. A `reset()` from the streaming hook replaces the inline `setPending(false)`/`setError(null)` on chat switch (no new effect, no new warning).
+- **`useInlineEdit` shipped as the generic minimal seam** (`{ editingIndex, editDraft, beginEdit(i, initial), cancel, save }`); the persist is `useChatMessages.saveMessageEdit`, so the hook stays presentation-agnostic and reusable (the deferred FE-4).
+- **Two presentational extractions beyond the hooks** (`ChatMenu` → `chat-menu.tsx`, `MessageRow`+`MessageActions` → `message-row.tsx`) plus the shared `lib/chat-message.ts` (Message + pure swipe helpers) took the orchestrator **1210 → 461 LOC** (62%). 461 is "mostly composition" (render + send + scroll + hook wiring); the lone `set-state-in-effect` (the chatId reset effect, intentional `exhaustive-deps` disable) remains. `<400` would need extracting the composer + message-list render too — deferred (prop-threading risk on the streaming path, no React test harness), consistent with FE-6 landing at 533.
+
+## Wave 4 outcome
+
+All three god-components decomposed. Final gate green throughout (`tsc` 0 errors, `eslint` 0 errors / **47** warnings — down from 49; `knip` clean). New deps: none (SWR already present from Wave 3).
+
+| File | Before | After | useState | fetch() |
+| --- | --- | --- | --- | --- |
+| `discover-browser.tsx` | 767 | 369 | 6 → 3 | 0 (n/a) |
+| `connection-form.tsx` | 1039 | 533 | 22 → 7 | 11 → 0 |
+| `chat-panel.tsx` | 1210 | 461 | 12 → 8 (7 ChatPanel + 1 atBottom; rest in hooks) | 9 → 0 |
+
+**God files (>1000 LOC): 2 → 0.** New hooks: `use-nsfw-gate`, `use-discover-filters`, `use-openrouter-oauth`, `use-connection-test`, `use-connection-settings`, `use-connection-profiles`, `use-message-streaming`, `use-chat-messages`, `use-inline-edit`. New components/modules: `discover-feed`, `connection-saved`, `connection-form-fields`, `connection-types`, `chat-menu`, `message-row`, `chat-message`. 20 deferred fetches (connection-form 11 + chat-panel 9) now route through `api-client` (one streaming fetch stays raw, by design).
+
+**Verification:** tsc + eslint + knip green after every sub-PR; no React test harness, so the 14 migrated/decomposed flows still want a live `/browse` QA pass before the branch ships (discover browse/search/back-button/age-gate; connection BYOK-test/save/profile-switch/OAuth/Char-catalog; chat send/stream/swipe/continue/edit/delete/hide/menu) — gate-green proves type/shape integrity, not rendered behavior. The chat money path additionally warrants the fake-inference e2e.
