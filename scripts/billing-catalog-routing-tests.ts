@@ -114,13 +114,11 @@ async function main() {
 
   const { reserveForTurn, settleTurn, releaseReserve, getBalance, adjust, verifyBalanceInvariant } =
     await import("../src/lib/billing/wallet.ts");
-  const { ensureBillingTables } = await import("../src/lib/billing/db.ts");
   const { quoteMaxFromPriceMicro, quoteFromTokensPriceMicro } = await import("../src/lib/usage-pricing.ts");
   const { resolveCatalogModel } = await import("../src/lib/billing/char-catalog.ts");
   const { isFakeInferenceEnabled, resolveFakeConfig, fakeChatStreamResponse } = await import(
     "../src/lib/billing/fake-inference.ts"
   );
-  await ensureBillingTables();
 
   check("fake-inference seam is enabled (non-prod + flag)", isFakeInferenceEnabled() === true);
 

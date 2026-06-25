@@ -58,8 +58,7 @@ async function main() {
     reserveForTurn, settleTurn, recordSettleInputs, reconcileUnsettledReserves,
     adjust, getBalance, verifyBalanceInvariant,
   } = await import("../src/lib/billing/wallet.ts");
-  const { ensureBillingTables } = await import("../src/lib/billing/db.ts");
-  await ensureBillingTables();
+  // Tables are owned by the boot-time migrator (migrations own the schema).
 
   const cleanup = async () => {
     await pool.query("DELETE FROM wallet_ledger WHERE user_id=$1", [USER]);

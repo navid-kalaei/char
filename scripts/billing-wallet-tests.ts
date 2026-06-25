@@ -59,8 +59,7 @@ async function main() {
     getNegativeWallets, getClawbackEvents, getRiskCounts, markClawbackReviewed,
     verifyBalanceInvariant,
   } = await import("../src/lib/billing/wallet.ts");
-  const { ensureBillingTables } = await import("../src/lib/billing/db.ts");
-  await ensureBillingTables(); // create tables before cleanup touches them
+  // Tables are owned by the boot-time migrator (migrations own the schema).
 
   const cleanup = async () => {
     for (const u of [USER, USER2]) {
