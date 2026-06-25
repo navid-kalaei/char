@@ -39,7 +39,20 @@ const LedgerMetaSchema = z.record(z.string(), z.unknown());
  * is never swept out from under itself. */
 const RESERVE_TTL = "10 minutes";
 
-export type LedgerKind = "credit" | "debit" | "refund" | "chargeback" | "adjustment";
+/** The kinds a `wallet_ledger` row can take. Single source of truth — the
+ * `LedgerKind` union is derived from these values. Use these at JS expression
+ * sites (e.g. `applyLedger(..., LEDGER_KIND.DEBIT, ...)`). Note: raw-SQL
+ * `FILTER (WHERE kind = 'debit')` predicates keep the literal in the SQL text —
+ * a const can't substitute into a query string, and the column is already
+ * type-checked at every write through this union. */
+const LEDGER_KIND = {
+  CREDIT: "credit",
+  DEBIT: "debit",
+  REFUND: "refund",
+  CHARGEBACK: "chargeback",
+  ADJUSTMENT: "adjustment",
+} as const;
+export type LedgerKind = (typeof LEDGER_KIND)[keyof typeof LEDGER_KIND];
 
 export interface LedgerEntry {
   id: string;
@@ -723,7 +736,7 @@ export async function settleTurn(args: {
     }
     const cost = Math.max(0, Math.round(actualCostMicro));
     if (cost === 0) return { debited: false };
-    const { applied } = await applyLedger(tx, userId, balanceMicro, "debit", -cost, {
+    const { applied } = await applyLedger(tx, userId, balanceMicro, LEDGER_KIND.DEBIT, -cost, {
       source: "inference",
       refId: reserveId,
       meta,
@@ -883,7 +896,7 @@ export async function debit(args: {
       tx,
       userId,
       balanceMicro,
-      "debit",
+      LEDGER_KIND.DEBIT,
       -cost,
       { source, refId, meta }
     );
@@ -923,7 +936,7 @@ export async function credit(args: {
   kind?: Extract<LedgerKind, "credit" | "adjustment">;
   meta?: Record<string, unknown> | null;
 }): Promise<{ applied: boolean; balanceMicro: number }> {
-  const { userId, source, refId, kind = "credit", meta = null } = args;
+  const { userId, source, refId, kind = LEDGER_KIND.CREDIT, meta = null } = args;
   const amount = Math.max(0, Math.round(args.amountMicro));
   return withWalletLock(userId, async (tx, balanceMicro) => {
     const { applied, newBalance } = await applyLedger(
@@ -994,7 +1007,7 @@ export async function clawbackForCharge(args: {
       .where(
         and(
           eq(walletLedger.userId, userId),
-          inArray(walletLedger.kind, ["refund", "chargeback"]),
+          inArray(walletLedger.kind, [LEDGER_KIND.REFUND, LEDGER_KIND.CHARGEBACK]),
           sql`meta->>'chargeId' = ${chargeId}`
         )
       );
