@@ -11,9 +11,11 @@ import { Textarea } from "@/components/ui/textarea";
 import { PROVIDERS, getProvider, type ProviderField } from "@/lib/providers";
 import type { ConnectionProfile, ConnectionSettings } from "@/lib/settings";
 import type { ModelInfo, SecretState, TestState } from "@/lib/connection-types";
+import { apiSend, ApiError } from "@/lib/api-client";
 import { useOpenRouterOAuth } from "@/lib/hooks/use-openrouter-oauth";
 import { useConnectionTest } from "@/lib/hooks/use-connection-test";
 import { useConnectionSettings } from "@/lib/hooks/use-connection-settings";
+import { useConnectionProfiles } from "@/lib/hooks/use-connection-profiles";
 import { cn } from "@/lib/utils";
 
 export function ConnectionForm({
@@ -32,14 +34,6 @@ export function ConnectionForm({
 }) {
   const router = useRouter();
   const [form, setForm] = useState<ConnectionSettings>(initial);
-  // Saved connections the user switches between (also surfaced in the chat header).
-  const [profiles, setProfiles] = useState<ConnectionProfile[]>(initialProfiles);
-  const [activeId, setActiveId] = useState(initialActiveProfileId);
-  const [switching, setSwitching] = useState<string | null>(null);
-  const [naming, setNaming] = useState(false);
-  const [newName, setNewName] = useState("");
-  const [renamingId, setRenamingId] = useState<string | null>(null);
-  const [renameValue, setRenameValue] = useState("");
   const [apiKey, setApiKey] = useState("");
   const [showKey, setShowKey] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -83,6 +77,39 @@ export function ConnectionForm({
     setSavedKeys,
     setModel: (id) => update("model", id),
     clearSaved: () => setSaved(null),
+  });
+
+  // Saved connections (the roster + switch/rename/delete). Loading a switched or
+  // fallback profile resets the live form/key/probe state via onActivate.
+  const {
+    profiles,
+    activeId,
+    setProfiles,
+    setActiveId,
+    switching,
+    naming,
+    setNaming,
+    newName,
+    setNewName,
+    renamingId,
+    setRenamingId,
+    renameValue,
+    setRenameValue,
+    switchToProfile,
+    renameProfile,
+    deleteProfile,
+  } = useConnectionProfiles({
+    initialProfiles,
+    initialActiveId: initialActiveProfileId,
+    router,
+    onActivate: (connection) => {
+      setForm(connection);
+      setApiKey("");
+      setModels([]);
+      setTest({ kind: "idle" });
+    },
+    onClearSaved: () => setSaved(null),
+    onError: (message) => setTest({ kind: "error", message }),
   });
 
   // Models to offer: live results first, then any curated suggestions.
@@ -152,15 +179,7 @@ export function ConnectionForm({
     try {
       // Persist a newly-entered key first, so it's never lost on save.
       if (apiKey.trim() && provider.secretKey) {
-        const kr = await fetch("/api/connection/key", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ source: form.source, value: apiKey.trim() }),
-        });
-        if (!kr.ok) {
-          const d = (await kr.json().catch(() => ({}))) as { error?: string };
-          throw new Error(d.error ?? "Could not save API key");
-        }
+        await apiSend("POST", "/api/connection/key", { source: form.source, value: apiKey.trim() });
         setSavedKeys((prev) => ({
           ...prev,
           [provider.secretKey]: [
@@ -186,19 +205,11 @@ export function ConnectionForm({
           p.id === activeId ? { ...p, connection: form } : p
         );
       }
-      const res = await fetch("/api/settings", {
-        method: "PUT",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          connection: form,
-          connectionProfiles: nextProfiles,
-          activeProfileId: nextActiveId,
-        }),
+      await apiSend("PUT", "/api/settings", {
+        connection: form,
+        connectionProfiles: nextProfiles,
+        activeProfileId: nextActiveId,
       });
-      if (!res.ok) {
-        const d = (await res.json().catch(() => ({}))) as { error?: string };
-        throw new Error(d.error ?? `Save failed (${res.status})`);
-      }
       setProfiles(nextProfiles);
       setActiveId(nextActiveId);
       if (opts?.asNewProfileName !== undefined) {
@@ -220,107 +231,23 @@ export function ConnectionForm({
     }
   }
 
-  // Switch the live connection to a saved profile and load it into the form for
-  // editing. Mirrors the chat-header switcher — clicking a profile here makes it
-  // active immediately (server-side), no separate Save needed to switch.
-  async function switchToProfile(p: ConnectionProfile) {
-    setSwitching(p.id);
-    try {
-      const res = await fetch("/api/connection/active", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ profileId: p.id }),
-      });
-      if (!res.ok) throw new Error();
-      setForm(p.connection);
-      setActiveId(p.id);
-      setApiKey("");
-      setModels([]);
-      setTest({ kind: "idle" });
-      setSaved(null);
-    } catch {
-      setTest({ kind: "error", message: "Couldn't switch connection. Try again in a moment." });
-    } finally {
-      setSwitching(null);
-    }
-  }
-
-  // Persist a profile-list change (rename/delete) without touching the live
-  // connection — unless the active profile was removed (then switch to a fallback).
-  async function putProfiles(nextProfiles: ConnectionProfile[], nextActiveId: string, connection?: ConnectionSettings) {
-    const res = await fetch("/api/settings", {
-      method: "PUT",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        connectionProfiles: nextProfiles,
-        activeProfileId: nextActiveId,
-        ...(connection ? { connection } : {}),
-      }),
-    });
-    if (!res.ok) {
-      const d = (await res.json().catch(() => ({}))) as { error?: string };
-      throw new Error(d.error ?? `Save failed (${res.status})`);
-    }
-    setProfiles(nextProfiles);
-    setActiveId(nextActiveId);
-  }
-
-  async function renameProfile(id: string, name: string) {
-    const next = profiles.map((p) => (p.id === id ? { ...p, name: name.trim() || p.name } : p));
-    try {
-      await putProfiles(next, activeId);
-      setRenamingId(null);
-    } catch {
-      setTest({ kind: "error", message: "Couldn't rename the connection. Try again." });
-    }
-  }
-
-  async function deleteProfile(id: string) {
-    const next = profiles.filter((p) => p.id !== id);
-    // Deleting the active connection: fall back to the first remaining one and
-    // make it live so the chat is never left pointing at a deleted profile.
-    const fallback = id === activeId ? next[0] ?? null : null;
-    const nextActiveId = id === activeId ? fallback?.id ?? "" : activeId;
-    try {
-      await putProfiles(next, nextActiveId, fallback?.connection);
-      if (fallback) {
-        setForm(fallback.connection);
-        setApiKey("");
-        setModels([]);
-        setTest({ kind: "idle" });
-      }
-      router.refresh();
-    } catch {
-      setTest({ kind: "error", message: "Couldn't delete the connection. Try again." });
-    }
-  }
-
   async function clearKey() {
     if (!activeSecret) return;
     try {
-      const res = await fetch("/api/connection/key", {
-        method: "DELETE",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ source: form.source }),
-      });
-      if (!res.ok) {
-        const d = (await res.json().catch(() => ({}))) as { error?: string };
-        setTest({
-          kind: "error",
-          message: d.error ?? "Could not remove the key. Try again in a moment.",
-        });
-        return;
-      }
+      await apiSend("DELETE", "/api/connection/key", { source: form.source });
       // Only reflect removal once the server confirmed it — an optimistic
       // clear here used to mask failed deletes until the next page load.
       setSavedKeys((prev) => ({ ...prev, [provider.secretKey]: null }));
       setTest({ kind: "idle" });
       // Any "connection is live" claim is stale now that the key is gone.
       setSaved(null);
-    } catch {
+    } catch (err) {
       setTest({
         kind: "error",
-        message: "Couldn't reach the server — check your internet connection and try again.",
+        message:
+          err instanceof ApiError
+            ? err.message
+            : "Couldn't reach the server — check your internet connection and try again.",
       });
     }
   }
