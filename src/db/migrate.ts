@@ -11,6 +11,9 @@
 import "./load-env";
 import { migrate } from "drizzle-orm/node-postgres/migrator";
 import { fileURLToPath } from "node:url";
+import { readFileSync } from "node:fs";
+import path from "node:path";
+import type { PoolClient } from "pg";
 import { db } from "./index";
 import { pgPool } from "../lib/auth/db";
 
@@ -25,6 +28,31 @@ const ADVISORY_LOCK_KEY = 4915_2026;
 
 let ran: Promise<void> | null = null;
 
+/**
+ * Tags of migrations not yet recorded as applied — computed the same way Drizzle
+ * resumes: journal entries whose `when` exceeds the high-water-mark `created_at`
+ * in drizzle.__drizzle_migrations. Best-effort, for logging only.
+ */
+async function pendingTags(client: PoolClient): Promise<string[]> {
+  let watermark = -1;
+  try {
+    const { rows } = await client.query<{ created_at: string }>(
+      "SELECT created_at FROM drizzle.__drizzle_migrations ORDER BY created_at DESC LIMIT 1"
+    );
+    if (rows[0]) watermark = Number(rows[0].created_at);
+  } catch {
+    /* tracking table not created yet → everything is pending */
+  }
+  try {
+    const journal = JSON.parse(
+      readFileSync(path.join(MIGRATIONS_FOLDER, "meta", "_journal.json"), "utf8")
+    ) as { entries?: Array<{ when: number; tag: string }> };
+    return (journal.entries ?? []).filter((e) => Number(e.when) > watermark).map((e) => e.tag);
+  } catch {
+    return [];
+  }
+}
+
 /** Idempotent; memoised so concurrent callers in one process share one run. */
 export function runMigrations(): Promise<void> {
   if (!ran) {
@@ -32,7 +60,18 @@ export function runMigrations(): Promise<void> {
       const client = await pgPool.connect();
       try {
         await client.query("SELECT pg_advisory_lock($1)", [ADVISORY_LOCK_KEY]);
+        // Audit log: surface exactly which migrations this run will apply BEFORE
+        // it runs, so a failure (logged with the offending SQL) is pinned to a
+        // known set, and a hung migration is identifiable. They apply in one
+        // transaction (all-or-nothing).
+        const pending = await pendingTags(client);
+        if (pending.length === 0) {
+          console.log("[db:migrate] schema up to date — no pending migrations");
+        } else {
+          console.log(`[db:migrate] applying ${pending.length} migration(s): ${pending.join(", ")}`);
+        }
         await migrate(db, { migrationsFolder: MIGRATIONS_FOLDER });
+        if (pending.length > 0) console.log(`[db:migrate] applied: ${pending.join(", ")}`);
       } finally {
         await client.query("SELECT pg_advisory_unlock($1)", [ADVISORY_LOCK_KEY]).catch(() => {});
         client.release();
