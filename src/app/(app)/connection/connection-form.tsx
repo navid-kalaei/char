@@ -12,6 +12,7 @@ import { PROVIDERS, getProvider, type ProviderField } from "@/lib/providers";
 import type { ConnectionProfile, ConnectionSettings } from "@/lib/settings";
 import type { ModelInfo, PublicCharModel, SecretState, TestState } from "@/lib/connection-types";
 import { useOpenRouterOAuth } from "@/lib/hooks/use-openrouter-oauth";
+import { useConnectionTest } from "@/lib/hooks/use-connection-test";
 import { cn } from "@/lib/utils";
 
 export function ConnectionForm({
@@ -40,9 +41,6 @@ export function ConnectionForm({
   const [renameValue, setRenameValue] = useState("");
   const [apiKey, setApiKey] = useState("");
   const [showKey, setShowKey] = useState(false);
-  const [models, setModels] = useState<ModelInfo[]>([]);
-  const [loadingModels, setLoadingModels] = useState(false);
-  const [test, setTest] = useState<TestState>({ kind: "idle" });
   const [saving, setSaving] = useState(false);
   // "live" only when the saved connection actually has usable credentials —
   // claiming "live" right after the user removed their key is a lie.
@@ -73,6 +71,19 @@ export function ConnectionForm({
     const arr = savedKeys[provider.secretKey];
     return Array.isArray(arr) ? arr.find((s) => s.active) ?? null : null;
   }, [savedKeys, provider.secretKey]);
+  const hasSavedKey = Boolean(activeSecret);
+
+  // BYOK connection test/probe + auto-loaded model list (POST /api/connection/test).
+  const { models, setModels, loadingModels, test, setTest, runTest } = useConnectionTest({
+    form,
+    apiKey,
+    provider,
+    hasSavedKey,
+    setApiKey,
+    setSavedKeys,
+    setModel: (id) => update("model", id),
+    clearSaved: () => setSaved(null),
+  });
 
   // Models to offer: live results first, then any curated suggestions.
   const modelOptions = useMemo(() => {
@@ -99,44 +110,6 @@ export function ConnectionForm({
     if (!form.model || modelOptions.some((m) => m.id === form.model)) return modelOptions;
     return [{ id: form.model }, ...modelOptions];
   }, [modelOptions, form.model]);
-
-  // Auto-load the live model list on page load and whenever the provider
-  // changes, so the dropdown is populated without a manual "Test" click. Only
-  // for sources that enumerate models (free /status call) and that have usable
-  // credentials — never auto-probe non-listing sources (that costs tokens).
-  const hasSavedKey = Boolean(activeSecret);
-  useEffect(() => {
-    if (!provider.listsModels) return;
-    const ready =
-      hasSavedKey ||
-      provider.id === "pollinations" ||
-      (provider.id === "custom" && form.customUrl.trim().length > 0);
-    if (!ready) return;
-
-    let cancelled = false;
-    setLoadingModels(true);
-    fetch("/api/connection/test", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(form),
-    })
-      .then((r) => r.json())
-      .then((data: { ok?: boolean; models?: ModelInfo[] }) => {
-        if (!cancelled && data.ok && Array.isArray(data.models)) {
-          setModels(data.models);
-        }
-      })
-      .catch(() => {})
-      .finally(() => {
-        if (!cancelled) setLoadingModels(false);
-      });
-    return () => {
-      cancelled = true;
-    };
-    // Re-fetch on provider switch or once a key becomes available. Intentionally
-    // not depending on the whole form to avoid refetching on every keystroke.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [provider.id, hasSavedKey]);
 
   // When the Char (managed) provider is selected, load the branded catalog and
   // the spendable balance. No key, no /status probe — models come from the
@@ -191,52 +164,6 @@ export function ConnectionForm({
       // Snap to a sensible default model for the new provider.
       model: next.suggestedModels?.[0] ?? "",
     }));
-  }
-
-  async function runTest() {
-    setTest({ kind: "testing" });
-    setSaved(null);
-    try {
-      const res = await fetch("/api/connection/test", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ ...form, apiKey: apiKey.trim() || undefined }),
-      });
-      const data = (await res.json()) as {
-        ok?: boolean;
-        models?: ModelInfo[];
-        listed?: boolean;
-        error?: string;
-        detail?: string;
-      };
-      if (!data.ok) {
-        setTest({ kind: "error", message: data.error ?? "Connection failed", detail: data.detail });
-        return;
-      }
-      const found = data.models ?? [];
-      setModels(found);
-      // If the saved model isn't in a freshly-fetched list, pick the first.
-      if (found.length > 0 && !found.some((m) => m.id === form.model)) {
-        update("model", found[0].id);
-      }
-      setTest({ kind: "ok", count: found.length, listed: Boolean(data.listed) });
-      // The key was just written server-side — reflect that and clear the input.
-      if (apiKey.trim()) {
-        setSavedKeys((prev) => ({
-          ...prev,
-          [provider.secretKey]: [
-            { id: "new", value: maskKey(apiKey.trim()), label: `${provider.label} (Char)`, active: true },
-          ],
-        }));
-        setApiKey("");
-      }
-    } catch {
-      // A throw here is browser plumbing ("Failed to fetch") — not actionable.
-      setTest({
-        kind: "error",
-        message: "Couldn't reach the server — check your internet connection and try again.",
-      });
-    }
   }
 
   async function save(opts?: { asNewProfileName?: string }) {
