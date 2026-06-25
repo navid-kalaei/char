@@ -417,6 +417,26 @@ export async function readChatById(
   return chat;
 }
 
+/**
+ * The shared read-modify-write prefix for the message/metadata mutators below:
+ * take the chat's per-key write lock, read it fresh, throw "Chat not found" if
+ * it's missing (or isn't this user's), then run `fn` against the in-memory
+ * session. `fn` is responsible for the commit (persistChat / commitMessageChange).
+ * Mutators that no-op on a missing chat (setVectorIndexed) or lock on the pointer
+ * key (get-or-create / start-new / set-active / delete) don't use this.
+ */
+async function mutateChat<T>(
+  userId: string,
+  chatId: string,
+  fn: (chat: ChatSession) => Promise<T>
+): Promise<T> {
+  return withLock(lockKey(userId, chatId), async () => {
+    const chat = await readChatById(userId, chatId);
+    if (!chat) throw new Error("Chat not found");
+    return fn(chat);
+  });
+}
+
 interface GetOrCreateOpts {
   /** Character's opening line (first_mes) — seeded as the first character
    * message when a brand-new chat session is created. Has no effect when an
@@ -573,9 +593,7 @@ export async function appendMessage(
   chatId: string,
   message: Omit<ChatMessage, "at">
 ): Promise<ChatSession> {
-  return withLock(lockKey(userId, chatId), async () => {
-    const chat = await readChatById(userId, chatId);
-    if (!chat) throw new Error("Chat not found");
+  return mutateChat(userId, chatId, async (chat) => {
     // Assign a stable id unless the caller supplied one. New messages always get
     // an id; this is what later lets a usage_event row point back at this exact
     // message for per-message token/latency export.
@@ -595,9 +613,7 @@ export async function setSummary(
   summary: string,
   coveredThrough: number
 ): Promise<ChatSession> {
-  return withLock(lockKey(userId, chatId), async () => {
-    const chat = await readChatById(userId, chatId);
-    if (!chat) throw new Error("Chat not found");
+  return mutateChat(userId, chatId, async (chat) => {
     chat.summary = summary;
     chat.summarisedThrough = coveredThrough;
     return persistChat(userId, chat, { syncMessages: false });
@@ -638,9 +654,7 @@ export async function editMessage(
   index: number,
   content: string
 ): Promise<ChatSession> {
-  return withLock(lockKey(userId, chatId), async () => {
-    const chat = await readChatById(userId, chatId);
-    if (!chat) throw new Error("Chat not found");
+  return mutateChat(userId, chatId, async (chat) => {
     if (index < 0 || index >= chat.messages.length) {
       throw new Error("Message index out of range");
     }
@@ -666,9 +680,7 @@ export async function setMessageHidden(
   index: number,
   hidden: boolean
 ): Promise<ChatSession> {
-  return withLock(lockKey(userId, chatId), async () => {
-    const chat = await readChatById(userId, chatId);
-    if (!chat) throw new Error("Chat not found");
+  return mutateChat(userId, chatId, async (chat) => {
     if (index < 0 || index >= chat.messages.length) {
       throw new Error("Message index out of range");
     }
@@ -705,9 +717,7 @@ export async function addSwipe(
   index: number,
   content: string
 ): Promise<ChatSession> {
-  return withLock(lockKey(userId, chatId), async () => {
-    const chat = await readChatById(userId, chatId);
-    if (!chat) throw new Error("Chat not found");
+  return mutateChat(userId, chatId, async (chat) => {
     const msg = swipeTarget(chat, index);
     const swipes = [...(msg.swipes ?? [msg.content]), content];
     chat.messages[index] = { ...msg, content, swipes, swipe_id: swipes.length - 1 };
@@ -723,9 +733,7 @@ export async function selectSwipe(
   index: number,
   swipeId: number
 ): Promise<ChatSession> {
-  return withLock(lockKey(userId, chatId), async () => {
-    const chat = await readChatById(userId, chatId);
-    if (!chat) throw new Error("Chat not found");
+  return mutateChat(userId, chatId, async (chat) => {
     const msg = swipeTarget(chat, index);
     if (!msg.swipes || swipeId < 0 || swipeId >= msg.swipes.length) {
       throw new Error("Swipe index out of range");
@@ -748,9 +756,7 @@ export async function setSwipes(
   swipes: string[],
   swipeId: number
 ): Promise<ChatSession> {
-  return withLock(lockKey(userId, chatId), async () => {
-    const chat = await readChatById(userId, chatId);
-    if (!chat) throw new Error("Chat not found");
+  return mutateChat(userId, chatId, async (chat) => {
     const msg = swipeTarget(chat, index);
     const cleaned = swipes.filter((s) => typeof s === "string" && s.trim().length > 0);
     if (cleaned.length === 0 || swipeId < 0 || swipeId >= cleaned.length) {
@@ -777,9 +783,7 @@ export async function truncateMessages(
   chatId: string,
   fromIndex: number
 ): Promise<ChatSession> {
-  return withLock(lockKey(userId, chatId), async () => {
-    const chat = await readChatById(userId, chatId);
-    if (!chat) throw new Error("Chat not found");
+  return mutateChat(userId, chatId, async (chat) => {
     if (fromIndex < 0) throw new Error("Bad index");
     chat.messages = chat.messages.slice(0, fromIndex);
     if (fromIndex <= chat.summarisedThrough) {
@@ -801,9 +805,7 @@ export async function renameChat(
   chatId: string,
   title: string
 ): Promise<ChatSession> {
-  return withLock(lockKey(userId, chatId), async () => {
-    const chat = await readChatById(userId, chatId);
-    if (!chat) throw new Error("Chat not found");
+  return mutateChat(userId, chatId, async (chat) => {
     chat.title = title.trim();
     return persistChat(userId, chat, { syncMessages: false });
   });
@@ -815,9 +817,7 @@ export async function setAuthorsNote(
   chatId: string,
   note: string
 ): Promise<ChatSession> {
-  return withLock(lockKey(userId, chatId), async () => {
-    const chat = await readChatById(userId, chatId);
-    if (!chat) throw new Error("Chat not found");
+  return mutateChat(userId, chatId, async (chat) => {
     chat.authorsNote = note.trim();
     return persistChat(userId, chat, { syncMessages: false });
   });
@@ -857,9 +857,7 @@ export async function deleteChat(userId: string, chatId: string): Promise<void> 
  * the user is not yanked to a new URL).
  */
 export async function clearChat(userId: string, chatId: string): Promise<ChatSession> {
-  return withLock(lockKey(userId, chatId), async () => {
-    const chat = await readChatById(userId, chatId);
-    if (!chat) throw new Error("Chat not found");
+  return mutateChat(userId, chatId, async (chat) => {
     chat.messages = [];
     chat.summary = "";
     chat.summarisedThrough = 0;
