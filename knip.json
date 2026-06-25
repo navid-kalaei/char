@@ -1,0 +1,12 @@
+{
+  "$schema": "https://unpkg.com/knip@6/schema.json",
+  "entry": [
+    "src/app/**/{page,layout,route,template,loading,error,not-found,default,global-error}.{ts,tsx}",
+    "src/instrumentation.ts",
+    "next.config.mjs",
+    "drizzle.config.ts",
+    "src/db/migrate.ts",
+    "scripts/*.mjs",
+    "scripts/*.ts"
+  ]
+}
