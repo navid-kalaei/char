@@ -5,7 +5,7 @@ import { user, session } from "@/db/schema/auth";
 import { requireAdmin } from "@/lib/auth/current-user";
 import { ONLINE_WINDOW_MS } from "@/lib/presence";
 import { Button } from "@/components/ui/button";
-import { AdminUsersTable, type AdminUser } from "./admin-users-table";
+import { AdminUsersTable, type AdminUser, type AdminSortKey } from "./admin-users-table";
 import { AdminTabs } from "./admin-tabs";
 
 export const dynamic = "force-dynamic";
@@ -16,7 +16,7 @@ const DEFAULT_PAGE_SIZE = 25;
 // Sort key -> fixed SQL ORDER BY expression. Whitelisted (never interpolate the
 // raw param) so the sort dropdown can't inject SQL. Keys are the values the
 // client sends in ?sort=.
-const SORT_SQL: Record<string, SQL> = {
+const SORT_SQL: Record<AdminSortKey, SQL> = {
   joined: sql`"createdAt"`,
   name: sql`lower(coalesce("name", "email"))`,
   chats: sql`"chatCount"`,
@@ -24,7 +24,8 @@ const SORT_SQL: Record<string, SQL> = {
   tokens: sql`("tokensSent" + "tokensReceived")`,
   active: sql`"lastActiveAt"`,
 };
-const DEFAULT_SORT = "joined";
+const DEFAULT_SORT: AdminSortKey = "joined";
+const isSortKey = (s: string): s is AdminSortKey => s in SORT_SQL;
 
 // `type` (not `interface`) so it satisfies db.execute's Record<string, unknown>
 // row-type constraint via the implicit index signature.
@@ -64,7 +65,7 @@ async function fetchUsersPage(opts: {
   q: string;
   hasChats: boolean;
   onlineSince: Date | null;
-  sort: string;
+  sort: AdminSortKey;
   dir: "asc" | "desc";
   limit: number;
   offset: number;
@@ -181,7 +182,8 @@ export default async function AdminPage(
   const page = Math.max(1, parseInt(firstParam(searchParams.page), 10) || 1);
   const sizeParam = parseInt(firstParam(searchParams.size), 10);
   const pageSize = PAGE_SIZES.includes(sizeParam) ? sizeParam : DEFAULT_PAGE_SIZE;
-  const sort = SORT_SQL[firstParam(searchParams.sort)] ? firstParam(searchParams.sort) : DEFAULT_SORT;
+  const sortParam = firstParam(searchParams.sort);
+  const sort: AdminSortKey = isSortKey(sortParam) ? sortParam : DEFAULT_SORT;
   const dir: "asc" | "desc" = firstParam(searchParams.dir) === "asc" ? "asc" : "desc";
 
   // Single "now" reference for this render so the count, the row badges, and the

@@ -10,7 +10,10 @@ import { buildSearchParams, useDebouncedValue } from "@/lib/hooks/use-url-search
 // /?sort=/?dir= means these, so we omit those params when the selection equals
 // the default (keeps the default URL clean).
 const DEFAULT_PAGE_SIZE = 25;
-const DEFAULT_SORT = "joined";
+/** The sortable columns — the values the client sends in ?sort= (mirrors the
+ *  server's SORT_SQL allowlist in page.tsx). */
+export type AdminSortKey = "joined" | "name" | "chats" | "messages" | "tokens" | "active";
+const DEFAULT_SORT: AdminSortKey = "joined";
 
 export interface AdminUser {
   id: string;
@@ -106,7 +109,7 @@ export function AdminUsersTable({
   query: string;
   hasChats: boolean;
   online: boolean;
-  sort: string;
+  sort: AdminSortKey;
   dir: "asc" | "desc";
 }) {
   const router = useRouter();
@@ -123,7 +126,7 @@ export function AdminUsersTable({
     online?: boolean;
     page?: number;
     size?: number;
-    sort?: string;
+    sort?: AdminSortKey;
     dir?: "asc" | "desc";
   }) {
     const nq = (next.q ?? q).trim();
@@ -159,7 +162,7 @@ export function AdminUsersTable({
 
   // Click a column: toggle direction if already sorted by it, else switch to it
   // (text columns default to ascending, counts/dates to descending).
-  function onSort(col: string) {
+  function onSort(col: AdminSortKey) {
     if (sort === col) {
       go({ dir: dir === "asc" ? "desc" : "asc", page: 1 });
     } else {
@@ -185,7 +188,7 @@ export function AdminUsersTable({
     align = "left",
   }: {
     label: string;
-    col: string;
+    col: AdminSortKey;
     align?: "left" | "right";
   }) {
     const active = sort === col;
