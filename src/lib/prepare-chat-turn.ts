@@ -1,0 +1,315 @@
+// Request-context builder for a chat turn — parse, authorise, load, and resolve
+// everything the turn needs BEFORE composing/inferring. Lifted verbatim
+// (behavior-preserving) out of the top of api/chat/route.ts's POST.
+//
+// Unlike the other chat-* modules this one is deliberately HTTP-coupled: it owns
+// every can-fail precondition (validation, rate limit, dry-run gate, NSFW gate,
+// managed misconfig, chat ownership, swipe/continue guards) and returns the
+// user-facing error response for each. The route stays a thin orchestrator:
+//   const prep = await prepareChatTurn(req, userId);
+//   if (!prep.ok) return prep.response;
+//   const { ... } = prep.ctx;   // run the turn
+//
+// All side effects of the original preamble are preserved: the per-chat
+// author's-note override, the persisted (or dry-run-only) user-turn append, and
+// the swipe/continue history setup.
+
+import { z } from "zod";
+import { NextResponse } from "next/server";
+import { getSession } from "./auth/current-user";
+import { viewerIsAdult } from "./auth/nsfw-gate";
+import { checkChatRateLimit } from "./billing/chat-rate-limit";
+import {
+  resolveCatalogModel,
+  isCharCatalogEnabled,
+  type CharModel,
+} from "./billing/char-catalog";
+import { type FakeInferenceOverride } from "./billing/fake-inference";
+import { getCharacter, characterIsNsfw, type Character } from "./characters";
+import {
+  appendMessage,
+  getOrCreateActiveChat,
+  readChatById,
+  type ChatMessage,
+  type ChatSession,
+} from "./chats";
+import {
+  lorebookByRef,
+  lorebooksForCharacter,
+  mergePersonaLorebook,
+} from "./lorebooks";
+import { type Lorebook } from "./lorebook-types";
+import { getActivePersona } from "./personas";
+import { type Persona } from "./persona-types";
+import { readEffectiveSettings, type AppSettings } from "./settings";
+import { messageForCode } from "./upstream-error";
+import { readJsonBody } from "./validation";
+
+const ChatRequestSchema = z.object({
+  characterId: z.string().optional(),
+  /** Specific chat session to use. Defaults to the character's active chat. */
+  chatId: z.string().optional(),
+  /** When provided we'll persist this as the next user turn. Pass null/empty
+   * to "regenerate" — reuse the existing history without appending. */
+  message: z.string().optional(),
+  userName: z.string().optional(),
+  /** ST-style swipe: regenerate the LAST character reply as a new alternative. */
+  swipe: z.boolean().optional(),
+  /** ST-style continue: extend the LAST character reply in place. */
+  continue: z.boolean().optional(),
+  /** Set true to return the composed prompt and skip the model call. */
+  dryRun: z.boolean().optional(),
+  /** Dev/test only: synthetic usage for the fake-inference seam (honoured only
+   * when isFakeInferenceEnabled; ignored in prod). resolveFakeConfig validates it. */
+  fakeInference: z.custom<FakeInferenceOverride>().optional(),
+});
+
+type ChatRequestBody = z.infer<typeof ChatRequestSchema>;
+
+/** Everything the turn pipeline needs once the request is validated + loaded. */
+interface ChatTurnContext {
+  body: ChatRequestBody;
+  characterId: string;
+  dryRun: boolean;
+  swipe: boolean;
+  continueTurn: boolean;
+  character: Character;
+  persona: Persona | null;
+  settings: AppSettings;
+  lorebooks: Lorebook[];
+  chat: ChatSession;
+  charModel: CharModel | null;
+  isManaged: boolean;
+  /** The history the prompt is composed against (swipe drops the last reply). */
+  history: ChatMessage[];
+  swipeIndex: number;
+  continueIndex: number;
+  continueBase: ChatMessage | null;
+}
+
+export type PrepareResult =
+  | { ok: false; response: NextResponse }
+  | { ok: true; ctx: ChatTurnContext };
+
+/** Validate, authorise, and load a chat turn. Returns the populated context or
+ * the user-facing error response for the first failing precondition. */
+export async function prepareChatTurn(req: Request, userId: string): Promise<PrepareResult> {
+  const parsed = await readJsonBody(req, ChatRequestSchema);
+  if (!parsed.ok) return { ok: false, response: NextResponse.json({ error: parsed.error }, { status: parsed.status }) };
+  const body = parsed.data;
+
+  const { characterId, chatId, message } = body;
+  const dryRun = body.dryRun === true;
+  const swipe = body.swipe === true;
+  const continueTurn = body.continue === true;
+  if (!characterId) {
+    return { ok: false, response: NextResponse.json({ error: "characterId required" }, { status: 400 }) };
+  }
+  if (swipe && continueTurn) {
+    return {
+      ok: false,
+      response: NextResponse.json({ error: "swipe and continue are mutually exclusive" }, { status: 400 }),
+    };
+  }
+
+  // Per-user rate limit on inference. The wallet caps managed SPEND, but nothing
+  // else caps request RATE (and BYOK users have no wallet brake) — so a single
+  // account could hammer the provider/infra. Admins are exempt; the dry-run
+  // prompt inspector is exempt (dev/test surface, fires in bulk from harnesses).
+  if (!dryRun) {
+    const session = await getSession();
+    if ((session?.user as { role?: string } | undefined)?.role !== "admin") {
+      const rl = await checkChatRateLimit(userId);
+      if (!rl.ok) {
+        const msg =
+          rl.scope === "day"
+            ? "You've reached today's message limit. Please try again later."
+            : "You're sending messages too fast — wait a moment and try again.";
+        return {
+          ok: false,
+          response: NextResponse.json(
+            { error: msg, code: "rate_limited", retryAfterSec: rl.retryAfterSec },
+            { status: 429, headers: { "Retry-After": String(rl.retryAfterSec) } }
+          ),
+        };
+      }
+    }
+  }
+
+  // The dry-run path returns the FULLY composed prompt — system prompt,
+  // jailbreak, persona, character internals, recalled memories. That's an
+  // authoring/debug surface, not something the chat UI needs, so it's off
+  // unless explicitly enabled. Without this gate any caller could dump every
+  // character's hidden prompt by POSTing {dryRun:true}.
+  if (dryRun && process.env.CHAR_PROMPT_INSPECTOR !== "1") {
+    return {
+      ok: false,
+      response: NextResponse.json(
+        { error: "Prompt inspector is disabled. Set CHAR_PROMPT_INSPECTOR=1 to enable." },
+        { status: 403 }
+      ),
+    };
+  }
+
+  const [character, persona, settings, characterBooks] = await Promise.all([
+    getCharacter(userId, characterId),
+    getActivePersona(userId),
+    readEffectiveSettings(userId),
+    lorebooksForCharacter(userId, characterId),
+  ]);
+
+  if (!character) {
+    return { ok: false, response: NextResponse.json({ error: "Character not found" }, { status: 404 }) };
+  }
+
+  // NSFW age gate: chatting with an 18+ character requires a verified-adult
+  // session (derived from the stored birthdate, never the request). This is the
+  // authoritative block — the Discover/chat-page UI hides these from minors, but
+  // a hand-crafted POST still can't get a reply for a mature character.
+  if (characterIsNsfw(character) && !(await viewerIsAdult())) {
+    return {
+      ok: false,
+      response: NextResponse.json(
+        { error: "This character is marked 18+ and isn't available on your account.", code: "nsfw_age_restricted" },
+        { status: 403 }
+      ),
+    };
+  }
+
+  // Managed inference (Char catalog: char's own server-side credentials +
+  // prepaid wallet) vs BYOK. A turn is managed iff the user picked the "char"
+  // provider AND the chosen branded model resolves in the admin catalog — all
+  // server-resolved, never from the request body. When managed we gate on the
+  // wallet, route through the catalog's backends, and bill at the branded price;
+  // BYOK skips all of that. A "char" source whose model is unknown/disabled, or
+  // a catalog that isn't configured, is a misconfiguration → 503.
+  const charModel: CharModel | null =
+    settings.connection.source === "char"
+      ? await resolveCatalogModel(settings.connection.model)
+      : null;
+  const isManaged = charModel !== null;
+  if (settings.connection.source === "char" && !charModel && !dryRun) {
+    const code = (await isCharCatalogEnabled()) ? "managed_model_unavailable" : "managed_unconfigured";
+    return {
+      ok: false,
+      response: NextResponse.json({ error: messageForCode("backend_unreachable"), code }, { status: 503 }),
+    };
+  }
+
+  // The active persona may reference a lorebook by name or id (ST's
+  // persona→world binding). Merge it into the scan set — entries still go
+  // through the same keyword matching and WI token budget as every other book —
+  // unless character linkage / global-enable already pulled it in.
+  const personaBook = await lorebookByRef(userId, persona?.lorebook);
+  const { lorebooks } = mergePersonaLorebook(characterBooks, personaBook);
+
+  // Resolve the chat session: explicit chatId wins, otherwise active chat.
+  let chat = chatId
+    ? await readChatById(userId, chatId)
+    : await getOrCreateActiveChat(userId, characterId);
+  if (!chat) {
+    return { ok: false, response: NextResponse.json({ error: "Chat session not found" }, { status: 404 }) };
+  }
+  if (chat.characterId !== characterId) {
+    return {
+      ok: false,
+      response: NextResponse.json({ error: "Chat session does not belong to this character" }, { status: 400 }),
+    };
+  }
+
+  // Per-chat author's note wins over the settings default (ST parity: the note
+  // travels with the chat; settings only provide the fallback). Position/depth/
+  // role still come from settings either way.
+  if (chat.authorsNote.trim()) {
+    settings.authorsNote = chat.authorsNote;
+  }
+
+  // Append the new user turn before composing — so it's part of the history.
+  // Dry-run requests don't mutate the persisted chat — they only preview.
+  if (message && message.trim()) {
+    if (swipe || continueTurn) {
+      return {
+        ok: false,
+        response: NextResponse.json({ error: "swipe/continue cannot include a new message" }, { status: 400 }),
+      };
+    }
+    if (dryRun) {
+      chat.messages.push({ role: "user", content: message.trim(), at: Date.now() });
+    } else {
+      chat = await appendMessage(userId, chat.id, {
+        role: "user",
+        content: message.trim(),
+      });
+    }
+  }
+
+  // Swipe mode regenerates the LAST character reply as a new alternative: the
+  // prompt must be composed as if that reply hadn't been written yet, so every
+  // downstream consumer (summariser, vector memory, composer) works off the
+  // history WITHOUT it. The reply being swiped keeps its place in the file —
+  // the generated text lands as a new swipe on it, never as a new turn.
+  const swipeIndex = chat.messages.length - 1;
+  if (swipe) {
+    const last = chat.messages[swipeIndex];
+    if (!last || last.role !== "character") {
+      return {
+        ok: false,
+        response: NextResponse.json(
+          { error: "Nothing to swipe — the last message is not a character reply" },
+          { status: 400 }
+        ),
+      };
+    }
+  }
+  const history = swipe ? chat.messages.slice(0, swipeIndex) : chat.messages;
+
+  // Continue mode extends the LAST character reply in place: the prompt keeps
+  // the full history (reply included) plus a final nudge to pick up where it
+  // left off, and the generated text is glued onto that reply — never a new
+  // turn. Capture the base text now so the persist step appends to exactly
+  // what was composed against.
+  const continueIndex = chat.messages.length - 1;
+  const continueBase = continueTurn ? chat.messages[continueIndex] : null;
+  if (continueTurn) {
+    if (!continueBase || continueBase.role !== "character") {
+      return {
+        ok: false,
+        response: NextResponse.json(
+          { error: "Nothing to continue — the last message is not a character reply" },
+          { status: 400 }
+        ),
+      };
+    }
+    if (continueBase.hidden) {
+      return {
+        ok: false,
+        response: NextResponse.json(
+          { error: "Cannot continue a message that is hidden from the prompt" },
+          { status: 400 }
+        ),
+      };
+    }
+  }
+
+  return {
+    ok: true,
+    ctx: {
+      body,
+      characterId,
+      dryRun,
+      swipe,
+      continueTurn,
+      character,
+      persona,
+      settings,
+      lorebooks,
+      chat,
+      charModel,
+      isManaged,
+      history,
+      swipeIndex,
+      continueIndex,
+      continueBase,
+    },
+  };
+}
