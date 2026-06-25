@@ -155,9 +155,14 @@ export function AdminChatViewer({
   const initialId =
     wantedChat && sorted.some((c) => c.id === wantedChat) ? wantedChat : sorted[0]?.id ?? "";
   const [selectedId, setSelectedId] = useState<string>(initialId);
-  useEffect(() => {
+  // Follow the ?chat= deep-link if it changes after mount (client nav from the
+  // Activity table). Adjusted during render — the prop→state alternative to a
+  // sync effect — so there's no synchronous setState in an effect.
+  const [prevWanted, setPrevWanted] = useState(wantedChat);
+  if (prevWanted !== wantedChat) {
+    setPrevWanted(wantedChat);
     if (wantedChat && sorted.some((c) => c.id === wantedChat)) setSelectedId(wantedChat);
-  }, [wantedChat, sorted]);
+  }
   const [query, setQuery] = useState("");
 
   const filtered = useMemo(() => {

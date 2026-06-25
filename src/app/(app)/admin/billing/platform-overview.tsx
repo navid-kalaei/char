@@ -282,9 +282,11 @@ export function PlatformOverview({ users }: { users: UserOption[] }) {
 
   React.useEffect(() => {
     let alive = true;
-    setStats(null);
-    setError(false);
+    // Reset + fetch run inside the async boundary so the loading-state resets
+    // land after the effect commits rather than as a synchronous in-effect set.
     (async () => {
+      setStats(null);
+      setError(false);
       const res = await fetch(`/api/admin/billing/stats?days=${days}`, { cache: "no-store" });
       if (!alive) return;
       if (res.ok) setStats((await res.json()) as Stats);

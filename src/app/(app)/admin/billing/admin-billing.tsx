@@ -242,9 +242,19 @@ export function AdminBilling({ users }: { users: UserOption[] }) {
     if (res.ok) setDetail((await res.json()) as Detail);
   }, []);
 
-  React.useEffect(() => {
+  // Clear any prior adjustment message when the selected user changes (done
+  // during render — the alternative to a synchronous setState in an effect).
+  const [prevUserId, setPrevUserId] = React.useState(userId);
+  if (prevUserId !== userId) {
+    setPrevUserId(userId);
     setMsg(null);
-    void load(userId);
+  }
+  // Load the selected user's billing detail. The fetch is kicked off inside an
+  // async boundary so the load's state updates land after the effect commits.
+  React.useEffect(() => {
+    void (async () => {
+      await load(userId);
+    })();
   }, [userId, load]);
 
   async function applyAdjustment() {

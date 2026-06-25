@@ -102,7 +102,9 @@ export function RiskReview({ users, currentAdminId }: { users: UserOption[]; cur
   }, []);
 
   React.useEffect(() => {
-    void load();
+    void (async () => {
+      await load();
+    })();
   }, [load]);
 
   async function toggleBan(userId: string) {
