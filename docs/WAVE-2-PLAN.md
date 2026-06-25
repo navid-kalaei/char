@@ -154,8 +154,8 @@ Each helper takes a **plain context object** and returns a result (or mutates th
 | BE-8c | Extract summarisation + summary debit | `chat-summarisation.ts` | med | ½d | ☑ |
 | BE-8d | Extract reserve gate + settle math | `chat-billing.ts` | med-high | ¾d | ☑ |
 | BE-8e | Extract request-context builder | `prepare-chat-turn.ts` | low | ½d | ☑ |
-| BE-9 | PATCH dispatch map (optional) | — | med | ½d | ⬜ pending decision |
-| BE-10 | Split `compose()` (optional, defer-able) | `compose-{system,budget,memory}.ts` | med | 1d | ⬜ deferred (recommended) |
+| BE-9 | PATCH dispatch map (optional) | — | med | ½d | ⊘ skipped — as a pure single-op refactor it's indirection with no functional gain (the plan keeps single-op; batching is speculative and unused by the frontend). "Leave a seam, not a framework." Revisit only if batched PATCH ops become a real need. |
+| BE-10 | Split `compose()` (optional, defer-able) | `compose-{system,budget,memory}.ts` | med | 1d | ⊘ deferred — lowest-urgency item, touches the most load-bearing ST-parity prompt contract for cosmetic gain. Revisit with a golden-output assertion if `compose()` needs further change. |
 
 **Landed commits** (branch `refactor/drizzle-query-builder-crud`):
 `bd61d7fe0` BE-8a · `41af538bf` BE-8b · `4cf345bac` BE-8c · `2dd31f958` BE-8d · `7ccc94bdc` BE-8e.
