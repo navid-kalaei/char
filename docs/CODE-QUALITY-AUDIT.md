@@ -11,7 +11,7 @@ _Extended 2026-06-24 with a tool-verified pass: the `/health` gate (`tsc`, `esli
 > - **Raw `fetch()` in components:** shared `api-client` + `useApiQuery` (SWR) layer built; god-component fetches migrated (~26 cast sites remain → FE-10b).
 > - **Lint warnings: 53 → 47** (the React 19 sweep, FE-11, is the remaining tail). **knip: 88 unused → 0.**
 > - **New:** `next/dynamic` 0→1 (FE-9); shared `StatusBadge`/`IconButton` primitives (FE-8).
-> - **Still open:** FE-10b (26 casts), FE-11 (47→0 warnings), and a genuine gap the audit didn't call out — **no automated component/behavior test harness** (recommended as Wave 5 T-1). The "Now" columns in the tables below carry these numbers.
+> - **Still open — now tracked as [Wave 6](./CODE-QUALITY-IMPROVEMENT-PLAN.md#wave-6--test-harness--finish-line--34-days--next):** a test harness (W6-1, the genuine gap this audit didn't call out — **no automated component/behavior coverage**), eslint 47→0 (W6-2), and the 26 cast migrations (W6-3). The "Now" columns in the tables below carry these numbers.
 
 ## Verdict
 

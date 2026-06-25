@@ -210,9 +210,9 @@ Now that the hooks exist, the three worst components break apart into hooks + pr
 
 ---
 
-## Wave 5 — UI primitives, code-splitting, finish line · ~2–3 days · 🟡 IN PROGRESS
+## Wave 5 — UI primitives, code-splitting, finish line · ~2–3 days · ✅ CORE DONE
 
-> **Status (2026-06-25):** Verified execution plan in [WAVE-5-PLAN.md](./WAVE-5-PLAN.md) (line refs below are pre-Wave-4 and stale — use that doc). **Done:** FE-10a (`AdminSortKey` union), FE-8a (`<StatusBadge>` + 12 sites), FE-8b (`<IconButton>` + glass-pair dedup + message-row), FE-9 (`ModelPickerDialog` → first `next/dynamic`), FE-12 connection-page half (Char catalog/balance → SWR `fallbackData`). **Remaining:** FE-10b (migrate 26 response casts — verified larger than "2hr"), FE-11 (eslint 47→0, ~24 files — do after the test harness), FE-12 chat-picker half, optional FE-8c. **Recommended addition (T-1):** a test harness (Vitest + RTL + MSW + Playwright) — Waves 1–4 have zero automated behavior coverage; highest-leverage next move, prerequisite for trusting FE-11.
+> **Status (2026-06-25):** Verified execution plan in [WAVE-5-PLAN.md](./WAVE-5-PLAN.md) (line refs below are pre-Wave-4 and stale — use that doc). **Done & merged:** FE-10a (`AdminSortKey` union), FE-8a (`<StatusBadge>` + 12 sites), FE-8b (`<IconButton>` + glass-pair dedup + message-row), FE-9 (`ModelPickerDialog` → first `next/dynamic`), FE-12 connection-page half (Char catalog/balance → SWR `fallbackData`). **Remainder promoted to [Wave 6](#wave-6--test-harness--finish-line--34-days--next):** FE-10b (26 response casts), FE-11 (eslint 47→0), and the new T-1 test-harness recommendation. The chat-picker prefetch (FE-12 half) and FE-8c are **de-scoped** there (marginal).
 
 ### FE-8 · Extract UI primitives
 - **Severity:** Low · **Effort:** 1 day · **Risk:** low
@@ -259,6 +259,35 @@ Now that the hooks exist, the three worst components break apart into hooks + pr
 
 ---
 
+## Wave 6 — Test harness + finish line · ~3–4 days · 🔜 NEXT
+
+> **Premise (2026-06-25):** Waves 0–5 cleared the audit's structural debt — **god files 0, useState sprawl fixed, shared API/hook layer built, dead code 0, mixed-concern routes split.** What remains *worth doing* is the safety net the audit never called out, plus two finish-line items. The marginal leftovers are explicitly de-scoped at the bottom — don't keep polishing a codebase that's already structurally sound. Order: **W6-1 first** (it makes W6-2 safe); W6-3 is background.
+
+### W6-1 · Test harness (Vitest + RTL + MSW + Playwright) — _was the T-1 recommendation_
+- **Severity:** High · **Effort:** 1–2 d · **Risk:** low (additive). **The highest-leverage item left in the whole plan.**
+- **Why:** five waves of behavior-preserving refactors on a **money-handling app**, verified only by `tsc`/`eslint` + manual review. No automated component/behavior coverage exists (only `tsx` node scripts for pure logic). This protects every prior wave and is a prerequisite for doing W6-2 safely.
+- **Do:** add `vitest` + `@testing-library/react` + `jsdom`/`happy-dom` + `msw` (mock `fetch`) + `playwright`. First targets — the Wave 4 hooks carrying wire-contract/money logic: `use-message-streaming` (FINAL_MARKER/ERROR_MARKER decode + rollback), `use-chat-messages` (swipe invariants, optimistic + rollback), `use-discover-filters` (push/replace/pop), `use-connection-test`. Playwright covers the fake-inference chat→debit→402 path (replacing the hand-rolled `tsx` e2e scripts).
+- **Done when:** `npm test` runs Vitest; ≥1 real test per Wave 4 hook; Playwright covers the money path.
+
+### W6-2 · eslint 47 → 0 (the React 19 `react-hooks` sweep) — _was FE-11_
+- **Severity:** Med · **Effort:** variable (~24 files) · **Depends on:** W6-1 (so the refactors are verifiable).
+- **Why it's not just neatness:** with `reactCompiler: true`, the 33 `set-state-in-effect` warnings can make the compiler **bail out of memoizing** those components — a real (invisible) perf cost in exactly the components that re-render most.
+- **Do:** per-rule triage. `set-state-in-effect`: refactor to derive-in-render / `key`-remount / event-handler, or keep with a precise annotated `eslint-disable` + a one-line why (several are legit post-SSR hydration / prop-sync). `purity`/`static-components`/`refs`: targeted fixes (memoize, hoist nested components, stop reading refs in render). One PR per file cluster; update the signal table as it drops.
+- **Done when:** `eslint .` reports **0 warnings**; every remaining disable is annotated.
+
+### W6-3 · Migrate the 26 remaining response casts → `apiSend` + validators — _was FE-10b_
+- **Severity:** Low · **Effort:** 2–3 PRs · incremental hygiene, no urgency.
+- **Do:** ~16 simple `as { error?: string }` write-actions → `apiSend` (the cast disappears; catch `ApiError`); ~10 complex bodies → tolerant zod schemas in `validators.ts`. Verified site list in [WAVE-5-PLAN.md](./WAVE-5-PLAN.md) (FE-10b). Best done while already touching each file.
+- **Done when:** no client `await res.json() … as` casts remain (grep/knip clean).
+
+### De-scoped (don't do unless a concrete trigger appears)
+- **FE-12 chat-picker prefetch** — perf micro-opt, and the *hard* (progressive multi-source) half; the connection half already shipped. Revisit only if `/benchmark` flags picker-open latency.
+- **FE-8c (`<ResponsiveGrid>`/`<FormActions>`)** — one real dup pair + otherwise-trivial CSS. Opportunistic only.
+- **BE-7 tail (3 JS-grouping analytics metrics) / BE-10 (`prompt-composer.compose()` split)** — deliberately deferred (bounded query count; load-bearing ST-parity prompt contract). Revisit only if those files change for another reason.
+- **`character-actions` boolean props / `config.ts`** — the audit itself concluded these aren't worth it. Leave them.
+
+---
+
 ## Recommended sequencing & rationale
 
 ```
@@ -268,6 +297,7 @@ Wave 2  Slim chat/route.ts ───────► depends on BE-2, BE-5       
 Wave 3  API client + hooks ───────► #1 leverage; prereq for Wave 4      (3–4 d)
 Wave 4  Decompose components ─────► clears 36 lint warns as side effect (4–5 d)
 Wave 5  Primitives, splitting ────► polish + bundle wins               (2–3 d)
+Wave 6  Test harness + finish ────► safety net, compiler perf, 0 warns (3–4 d)
 ```
 
 **Why this order, not the audit's "#1 = API client first":** the audit ranks by *leverage*, which is correct — but the API client touches the most files and is most valuable when the god-components consume it. Doing Wave 1 (isolated backend) first lets you build the muscle on low-risk PRs and get the money paths testable, *then* tackle the high-surface frontend foundation, *then* the decomposition that depends on it. If you'd rather lead with the headline leverage item, FE-1 can run in parallel with Wave 1 — they don't touch the same files.
@@ -303,10 +333,12 @@ Wave 5  Primitives, splitting ────► polish + bundle wins              
 | FE-7 | Decompose `discover-browser.tsx` | 4 | Med | 1d | ✅ (767→369; → `use-nsfw-gate`/`use-discover-filters` + `discover-feed`) |
 | FE-8 | UI primitives (`StatusBadge`/`IconButton`) | 5 | Low | 1d | ✅ FE-8a/8b (12 badge sites + glass-pair + message-row); FE-8c grid/form-actions optional ⬜ |
 | FE-9 | `next/dynamic` code-splitting | 5 | Med | ½d | ✅ (`ModelPickerDialog`; /benchmark pending) |
-| FE-10 | `SortKey` unions + kill casts | 5 | Low | 2h | 🟡 FE-10a done (`AdminSortKey`); FE-10b ⬜ (26 casts → `apiSend`) |
-| FE-11 | Finish React 19 hooks sweep | 5 | Med | — | ⬜ (47→0; do after T-1) |
-| FE-12 | Prefetch model lists server-side | 5 | Low-Med | ½d | 🟡 connection page done; chat model-picker ⬜ |
-| T-1 | Test harness (Vitest + RTL + MSW + Playwright) | 5 | High | 1–2d | ⬜ recommended (no automated behavior coverage exists) |
+| FE-10a | `AdminSortKey` union | 5 | Low | 15m | ✅ |
+| FE-12 | Prefetch model lists server-side | 5 | Low-Med | ½d | 🟡 connection page done; chat half de-scoped → Wave 6 |
+| W6-1 (T-1) | Test harness (Vitest + RTL + MSW + Playwright) | 6 | High | 1–2d | ⬜ **next — highest leverage** |
+| W6-2 (FE-11) | React 19 hooks sweep, eslint 47→0 | 6 | Med | var. | ⬜ after W6-1 (reactCompiler perf) |
+| W6-3 (FE-10b) | Migrate 26 response casts → `apiSend` | 6 | Low | 2–3 PRs | ⬜ incremental |
+| — | _De-scoped: FE-12 chat-half, FE-8c, BE-7 tail, BE-10, char-actions booleans, config.ts_ | 6 | — | — | ⊘ not worth it (see Wave 6) |
 
 **Target end-state signal metrics** (update the audit table as you go):
 
