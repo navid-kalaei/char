@@ -51,12 +51,16 @@ export function ModelSelect({
     };
   }, [open]);
 
+  // Clear the search when the panel opens. Adjusted during render (the alternative
+  // to a sync effect) so the reset isn't a synchronous setState in an effect.
+  const [prevOpen, setPrevOpen] = useState(open);
+  if (open !== prevOpen) {
+    setPrevOpen(open);
+    if (open) setQuery("");
+  }
+  // Focus the search box once the panel renders (a real DOM side effect).
   useEffect(() => {
-    if (open) {
-      setQuery("");
-      // Focus the search box once the panel renders.
-      requestAnimationFrame(() => searchRef.current?.focus());
-    }
+    if (open) requestAnimationFrame(() => searchRef.current?.focus());
   }, [open]);
 
   const filtered = useMemo(() => {

@@ -2,6 +2,7 @@
 
 import * as React from "react";
 import { createPortal } from "react-dom";
+import { useIsClient } from "@/lib/hooks/use-is-client";
 import { X } from "lucide-react";
 import { cn } from "@/lib/utils";
 
@@ -20,8 +21,7 @@ interface ImageLightboxProps {
  * Closes on Escape, on backdrop click, or via the close button.
  */
 export function ImageLightbox({ src, alt, open, onClose, caption }: ImageLightboxProps) {
-  const [mounted, setMounted] = React.useState(false);
-  React.useEffect(() => setMounted(true), []);
+  const mounted = useIsClient();
 
   React.useEffect(() => {
     if (!open) return;

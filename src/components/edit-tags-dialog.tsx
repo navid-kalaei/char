@@ -35,14 +35,18 @@ export function EditTagsDialog({ open, characterId, name, tags, onClose }: EditT
   const [busy, setBusy] = React.useState(false);
   const [error, setError] = React.useState<string | null>(null);
 
-  // Reset the working set whenever the dialog (re)opens for a character.
-  React.useEffect(() => {
+  // Reset the working set whenever the dialog (re)opens for a character. Adjusted
+  // during render (the alternative to a sync effect) when `open` or the incoming
+  // tags change, so there's no synchronous setState in an effect.
+  const [prevKey, setPrevKey] = React.useState({ open, tags });
+  if (prevKey.open !== open || prevKey.tags !== tags) {
+    setPrevKey({ open, tags });
     if (open) {
       setWorking(tags);
       setDraft("");
       setError(null);
     }
-  }, [open, tags]);
+  }
 
   const chips = working.filter((t) => !isNsfw(t));
   const nsfwOn = working.some(isNsfw);

@@ -103,10 +103,14 @@ export function UsageTable(props: UsageTableProps) {
   // Debounce the free-text box so we don't fire a request per keystroke.
   const debouncedQ = useDebouncedValue(q, 300);
 
-  // Any filter change resets to page 1.
-  useEffect(() => {
+  // Any filter change resets to page 1. Adjusted during render (the alternative to
+  // a sync effect) so it never sets state synchronously inside one.
+  const filterKey = `${debouncedQ}|${provider}|${model}|${user}|${range}|${from}|${to}`;
+  const [prevFilterKey, setPrevFilterKey] = useState(filterKey);
+  if (prevFilterKey !== filterKey) {
+    setPrevFilterKey(filterKey);
     setPage(1);
-  }, [debouncedQ, provider, model, user, range, from, to]);
+  }
 
   // The request URL fully encodes the filter state; SWR keys on it, so it dedupes
   // concurrent requests and ignores out-of-order responses (replacing the manual

@@ -8,6 +8,7 @@ import { PROVIDERS, getProvider } from "@/lib/providers";
 import { cn } from "@/lib/utils";
 import { apiGet, apiSend } from "@/lib/api-client";
 import { useApiQuery } from "@/lib/hooks/use-api-query";
+import { useIsClient } from "@/lib/hooks/use-is-client";
 import {
   ConnectionKeysSchema,
   ModelsResponseSchema,
@@ -88,19 +89,26 @@ export function ModelPickerDialog({
   initialRecents: ModelRef[];
   onApplied: (data: AppliedConnection) => void;
 }) {
-  const [mounted, setMounted] = useState(false);
+  const mounted = useIsClient();
   const [query, setQuery] = useState("");
   const [busy, setBusy] = useState(false);
   const [highlight, setHighlight] = useState(0);
   const [favorites, setFavorites] = useState<ModelRef[]>(initialFavorites);
   const [bySource, setBySource] = useState<Record<string, SourceState>>({});
-  const [loadedOnce, setLoadedOnce] = useState(false);
+  // Latch so the model list loads only once per open (not state — a ref avoids a
+  // synchronous setState in the load effect below).
+  const loadedOnceRef = useRef(false);
 
   const searchRef = useRef<HTMLInputElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
 
-  useEffect(() => setMounted(true), []);
-  useEffect(() => setFavorites(initialFavorites), [initialFavorites]);
+  // Re-seed favorites when the server prop changes (during render — the
+  // alternative to a prop→state sync effect).
+  const [prevInitialFavorites, setPrevInitialFavorites] = useState(initialFavorites);
+  if (prevInitialFavorites !== initialFavorites) {
+    setPrevInitialFavorites(initialFavorites);
+    setFavorites(initialFavorites);
+  }
 
   const sameRef = (a: ModelRef, b: ModelRef) => a.source === b.source && a.model === b.model;
   const isFavorite = useCallback(
@@ -162,18 +170,25 @@ export function ModelPickerDialog({
   // the sequential order the single combined fetch used to guarantee.
   const keysSettled = keyData !== undefined || keyError !== undefined;
   useEffect(() => {
-    if (open && !loadedOnce && keysSettled) {
-      setLoadedOnce(true);
+    if (open && !loadedOnceRef.current && keysSettled) {
+      loadedOnceRef.current = true;
       void loadModels();
     }
-  }, [open, loadedOnce, keysSettled, loadModels]);
+  }, [open, keysSettled, loadModels]);
 
-  useEffect(() => {
+  // Reset the search + selection when the palette opens (during render — the
+  // alternative to a sync effect); focusing the input is a DOM side effect and
+  // stays in the effect.
+  const [prevOpen, setPrevOpen] = useState(open);
+  if (open !== prevOpen) {
+    setPrevOpen(open);
     if (open) {
       setQuery("");
       setHighlight(0);
-      requestAnimationFrame(() => searchRef.current?.focus());
     }
+  }
+  useEffect(() => {
+    if (open) requestAnimationFrame(() => searchRef.current?.focus());
   }, [open]);
 
   // Escape to close + lock body scroll while open.
@@ -314,10 +329,10 @@ export function ModelPickerDialog({
 
   const flatRows = useMemo(() => sections.flatMap((s) => s.rows), [sections]);
 
-  // Keep the highlighted row in range and scrolled into view.
-  useEffect(() => {
-    if (highlight >= flatRows.length) setHighlight(flatRows.length ? flatRows.length - 1 : 0);
-  }, [flatRows.length, highlight]);
+  // Clamp the highlighted index into range as a derived value (the alternative to
+  // an effect that setState's when the result list shrinks). The stored index can
+  // run past the end after a query narrows the list; reads use the clamped value.
+  const clampedHighlight = flatRows.length ? Math.min(highlight, flatRows.length - 1) : 0;
 
   const apply = useCallback(
     async (payload: { profileId: string } | { source: string; model: string }) => {
@@ -370,13 +385,13 @@ export function ModelPickerDialog({
   const onListKeyDown = (e: React.KeyboardEvent) => {
     if (e.key === "ArrowDown") {
       e.preventDefault();
-      setHighlight((h) => Math.min(flatRows.length - 1, h + 1));
+      setHighlight(Math.min(flatRows.length - 1, clampedHighlight + 1));
     } else if (e.key === "ArrowUp") {
       e.preventDefault();
-      setHighlight((h) => Math.max(0, h - 1));
+      setHighlight(Math.max(0, clampedHighlight - 1));
     } else if (e.key === "Enter") {
       e.preventDefault();
-      const row = flatRows[highlight];
+      const row = flatRows[clampedHighlight];
       if (row) selectRow(row);
     }
   };
@@ -450,7 +465,7 @@ export function ModelPickerDialog({
                       key={row.key}
                       row={row}
                       active={active}
-                      highlighted={idx === highlight}
+                      highlighted={idx === clampedHighlight}
                       favorite={fav}
                       onSelect={() => selectRow(row)}
                       onHover={() => setHighlight(idx)}

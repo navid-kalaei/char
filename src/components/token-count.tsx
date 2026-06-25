@@ -9,6 +9,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Info } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { useStorageString } from "@/lib/hooks/use-web-storage";
 
 interface TokenCountsState {
   /** Token counts aligned with the input texts; null until the first response. */
@@ -33,10 +34,9 @@ export function useTokenCounts(texts: string[]): TokenCountsState {
   useEffect(() => {
     const mySeq = ++seq.current;
     const parsed = JSON.parse(key) as string[];
-    if (parsed.length === 0) {
-      setState(IDLE);
-      return;
-    }
+    // Nothing to count — the hook returns IDLE directly (see below), so the
+    // effect just bumps the sequence to drop any in-flight response and bails.
+    if (parsed.length === 0) return;
     const timer = setTimeout(async () => {
       try {
         const res = await fetch("/api/tokens", {
@@ -60,7 +60,8 @@ export function useTokenCounts(texts: string[]): TokenCountsState {
     return () => clearTimeout(timer);
   }, [key]);
 
-  return state;
+  // Paused (no texts) → IDLE without routing through an effect setState.
+  return texts.length === 0 ? IDLE : state;
 }
 
 /** Small "123 tokens" badge ("≈" prefix when the count is heuristic). */
@@ -128,15 +129,22 @@ export function ContextInfoButton({
 }) {
   const [data, setData] = useState<ContextTokens | null>(null);
   const [open, setOpen] = useState(false);
-  const [pillDismissed, setPillDismissed] = useState(true);
+  // Per-chat "the condensed note was acknowledged" flag, backed by localStorage.
+  // Server + first client render see "1" (dismissed → no dot), then the real
+  // stored value is read after hydration. Re-keys automatically on chat switch.
+  const [condensedSeen, setCondensedSeen] = useStorageString(
+    "local",
+    condensedSeenKey(chatId),
+    "1",
+  );
+  const pillDismissed = condensedSeen === "1";
   const seq = useRef(0);
-  // Read at fetch time, so draft edits never re-trigger the turn effect.
+  // Read at fetch time, so draft edits never re-trigger the turn effect. Synced
+  // in an effect (not during render) so render stays free of ref writes.
   const draftRef = useRef(draft);
-  draftRef.current = draft;
-
   useEffect(() => {
-    setPillDismissed(localStorage.getItem(condensedSeenKey(chatId)) === "1");
-  }, [chatId]);
+    draftRef.current = draft;
+  });
 
   async function refresh(withDraft: boolean) {
     const mySeq = ++seq.current;
@@ -173,8 +181,7 @@ export function ContextInfoButton({
   }, [open]);
 
   function dismissPill() {
-    setPillDismissed(true);
-    localStorage.setItem(condensedSeenKey(chatId), "1");
+    setCondensedSeen("1");
   }
 
   const windowTokens = data ? (data.modelContextLimit ?? data.budgetLimit) : 0;
