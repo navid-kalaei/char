@@ -163,10 +163,11 @@ FE-5  chat-panel        (1210 → <400)  streaming + money + CRUD; 9 fetches mig
 | FE-7a | `useNsfwGate` | `lib/hooks/use-nsfw-gate.ts` | low | — | ☑ `f6197951c` |
 | FE-7b | `useDiscoverFilters` (history machine) | `lib/hooks/use-discover-filters.ts` | low-med | — | ☑ `164773f84` |
 | FE-7c | `<DiscoverFeed>` | `components/discover/discover-feed.tsx` | low | — | ☑ `035bbcfb3` (767 → 369 LOC) |
-| FE-6a | `useOpenRouterOAuth` | `lib/hooks/use-openrouter-oauth.ts` | low | — | ⬜ |
-| FE-6b | Consolidate writes (`useAsyncAction`) + migrate fetches | — | med | — | ⬜ |
-| FE-6c | `useConnectionTest` + migrate | `lib/hooks/use-connection-test.ts` | med | — | ⬜ |
-| FE-6d | `useConnectionSettings` (SWR) + shell | `lib/hooks/use-connection-settings.ts` | med | — | ⬜ |
+| FE-6a | `useOpenRouterOAuth` | `lib/hooks/use-openrouter-oauth.ts` | low | — | ☑ `765c3fcd4` |
+| FE-6b | `useConnectionTest` + migrate fetches | `lib/hooks/use-connection-test.ts` | med | — | ☑ `3a05a0959` |
+| FE-6c | `useConnectionSettings` (SWR) | `lib/hooks/use-connection-settings.ts` | med | — | ☑ `029369746` |
+| FE-6d | `useConnectionProfiles` + migrate writes | `lib/hooks/use-connection-profiles.ts` | med | — | ☑ `a05670519` (22 → 7 useState, 11 → 0 fetch) |
+| FE-6e | extract presentational pieces | `connection-saved.tsx`, `connection-form-fields.tsx` | low | — | ☑ `2c3877e50` (1039 → 533 LOC) |
 | FE-5a | `useMessageStreaming` (+ stream caveat) | `lib/hooks/use-message-streaming.ts` | med-high | — | ⬜ |
 | FE-5b | `useChatMessages` (5 CRUD) + migrate | `lib/hooks/use-chat-messages.ts` | med | — | ⬜ |
 | FE-5c | `useInlineEdit` + `<MessageActions>` + `ChatMenu` migrate | `lib/hooks/use-inline-edit.ts`, `components/chat/message-actions.tsx` | low-med | — | ⬜ |
@@ -191,3 +192,10 @@ FE-5  chat-panel        (1210 → <400)  streaming + money + CRUD; 9 fetches mig
 
 - **FE-7 — kept `urlFor`, did not reuse `buildSearchParams`.** The plan flagged reuse as optional ("may reuse"); the bespoke `urlFor` (bare `/` vs `/?…` prefix) is already correct and node-tested-by-use, and translating it onto `buildSearchParams`'s spec/default model risked drifting the bookmarkable URL for zero LOC gain. Chose behavior-preservation. `useDebouncedValue` not needed either — discover's history machine already coalesces via push/replace, no per-keystroke debounce.
 - **FE-7 result: 767 → 369 LOC** (target was ~450). The escape-hatch effect (clear an active NSFW tag when the gate locks) stayed in the orchestrator as a composition concern over both hooks, rather than coupling the two hooks. eslint 49 → 48 (a `set-state-in-effect` cleared when the `popstate` listener moved into `useDiscoverFilters`).
+
+### Premise corrections found during execution (FE-6)
+
+- **The write functions are an `apiSend` adoption, not `useAsyncAction`.** Every write (save/switch/rename/delete/clearKey) routes errors to `setTest`/the StatusPill — a bespoke shared error surface, not a generic per-action `error`. Per the Wave 3 FE-2 precedent (admin-user-actions), `useAsyncAction` would have changed that surface, so the win was migrating all 11 fetches to `apiSend` (killing the manual headers/json/`.catch(()=>({}))`/`as {error}` casts) while keeping each function's structure + `saving`/`switching` flags. Behavior-preserving: HTTP errors throw `ApiError` (server `{error}` → message; the outer catches already use `err.message`), network errors stay `TypeError` → generic message.
+- **Hit `<8 useState` only by also extracting `useConnectionProfiles`.** The parent plan listed OAuth/test/settings hooks but not a profiles hook; without it the 7 profile states floor the count at ~14. So FE-6d extracts the saved-connections roster (state + switch/rename/delete/putProfiles) behind `onActivate`/`onClearSaved`/`onError` callbacks. Result: **22 → 7 useState**.
+- **LOC landed at 533, not `<450`.** The state/effect/fetch concentration (the actual god-component debt) is fully resolved — 5 hooks + 2 presentational components extracted, 11 → 0 raw fetches, 3 racey model-load effects → SWR. The residual 533 is cohesive presentational JSX (provider/model/advanced sections); the `<450` aspirational target would need extracting those sections too (deferred — diminishing returns, prop-threading risk on the money-adjacent form with no React test harness). 1039 → 533 is a 49% cut.
+- **One `set-state-in-effect` cleared** (the Char-catalog effect → SWR). eslint 48 → 47.
