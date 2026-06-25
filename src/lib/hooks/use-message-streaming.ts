@@ -1,0 +1,168 @@
+"use client";
+
+import { useState } from "react";
+import type { useRouter } from "next/navigation";
+import { track } from "@/lib/analytics-client";
+import { decodeLiveText, decodeError } from "@/lib/inference/protocol";
+import {
+  type ChatError,
+  type Message,
+  friendlyHttpError,
+  settleSwipe,
+  withLastContent,
+} from "@/lib/chat-message";
+
+/**
+ * The streaming reply pump. Owns `pending`/`error`; streams a reply into the
+ * trailing placeholder the caller pushed. Kept on a raw `fetch` (not api-client)
+ * because it reads `res.body` as a stream — the FINAL_MARKER/ERROR_MARKER decode
+ * path (decodeLiveText/decodeError) is a wire contract and is left untouched.
+ *
+ * `message` is a new user turn, or omitted to regenerate from history.
+ * `opts.swipe` regenerates the last reply as a new alternative (ST swipe).
+ * `opts.continueBase` extends the existing last reply in place (ST continue):
+ * streamed text is glued onto the given base until FINAL_MARKER delivers the
+ * canonical joined whole.
+ */
+export function useMessageStreaming({
+  characterId,
+  chatId,
+  setMessages,
+  router,
+}: {
+  characterId: string;
+  chatId: string;
+  setMessages: React.Dispatch<React.SetStateAction<Message[]>>;
+  router: ReturnType<typeof useRouter>;
+}): {
+  pending: boolean;
+  error: ChatError | null;
+  setError: React.Dispatch<React.SetStateAction<ChatError | null>>;
+  /** Clear pending+error, e.g. when the parent switches to a different chat. */
+  reset: () => void;
+  streamReply: (message?: string, opts?: { swipe?: boolean; continueBase?: string }) => Promise<void>;
+} {
+  const [pending, setPending] = useState(false);
+  const [error, setError] = useState<ChatError | null>(null);
+
+  function reset() {
+    setPending(false);
+    setError(null);
+  }
+
+  async function streamReply(
+    message?: string,
+    opts: { swipe?: boolean; continueBase?: string } = {},
+  ) {
+    const isSwipe = opts.swipe === true;
+    const isContinue = opts.continueBase !== undefined;
+    const base = opts.continueBase ?? "";
+    // On failure: drop a brand-new placeholder turn, roll a swipe back to its
+    // previous alternative, or restore a continued reply to its base text —
+    // never destroy the existing reply.
+    const rollback = () =>
+      setMessages((m) =>
+        isContinue ? withLastContent(m, base) : isSwipe ? settleSwipe(m) : m.slice(0, -1),
+      );
+    setPending(true);
+    try {
+      const res = await fetch("/api/chat", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          characterId,
+          chatId,
+          message,
+          swipe: isSwipe || undefined,
+          continue: isContinue || undefined,
+        }),
+      });
+      if (!res.ok) {
+        const errBody = await res
+          .json()
+          .catch(() => ({}) as { error?: string; code?: string });
+        if (errBody.code === "insufficient_credit") {
+          track("balance_exhausted");
+        }
+        setError({
+          message: errBody.error ?? friendlyHttpError(res.status),
+          code: errBody.code,
+        });
+        rollback();
+        return;
+      }
+      if (!res.body) {
+        setError({ message: "The server sent an empty reply. Try again." });
+        rollback();
+        return;
+      }
+
+      const reader = res.body.getReader();
+      const decoder = new TextDecoder();
+      let acc = "";
+      let gotChunk = false;
+      let lastShown = "";
+      while (true) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        const chunk = decoder.decode(value, { stream: true });
+        if (!chunk) continue;
+        gotChunk = true;
+        acc += chunk;
+        const { text: next, finalReceived } = decodeLiveText(acc);
+        lastShown = next;
+        // Continue mode grows the existing reply: glue streamed text onto the
+        // base until FINAL_MARKER carries the canonical joined whole.
+        const display =
+          isContinue && !finalReceived
+            ? next
+              ? `${base.replace(/\s+$/, "")} ${next}`
+              : base
+            : next;
+        setMessages((m) => withLastContent(m, display));
+      }
+      // A mid-stream failure rides the error channel (decodeError). A
+      // FINAL_MARKER may still follow when part of the reply arrived and was
+      // persisted, so the canonical text already replaced the bubble above.
+      const streamErr = decodeError(acc);
+      if (streamErr) {
+        setError({
+          message: streamErr.message || "The model returned an error. Try again.",
+          code: streamErr.code,
+        });
+        // Nothing usable made it into the bubble — drop the placeholder.
+        if (!lastShown) {
+          rollback();
+          return;
+        }
+      }
+      if (!gotChunk) {
+        setError({ message: "No response from the model. Try again." });
+        rollback();
+      } else {
+        // Fold a freshly generated swipe into its message's alternatives.
+        setMessages(settleSwipe);
+      }
+    } catch {
+      // The raw error here is browser plumbing ("Failed to fetch") — say
+      // something the user can act on instead.
+      setError({
+        message: "The connection was interrupted — check your internet connection and try again.",
+      });
+      setMessages((m) => {
+        if (isContinue) return m; // partial text stays; the server persists the whole reply
+        if (isSwipe) return settleSwipe(m);
+        return m.length && m[m.length - 1].content === "" ? m.slice(0, -1) : m;
+      });
+    } finally {
+      setPending(false);
+      // Re-fetch the server components (history rail, sibling list) so the
+      // chat's new activity bumps it to the top in the correct order. The
+      // message view keeps its optimistic state (the effect is keyed on
+      // chatId, which hasn't changed), so this doesn't disturb the thread.
+      router.refresh();
+    }
+  }
+
+  return { pending, error, setError, reset, streamReply };
+}

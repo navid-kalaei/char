@@ -30,7 +30,8 @@ import { applyTemplating } from "@/lib/templating";
 import { recordMessageSent } from "@/lib/discord-funnel";
 import { track } from "@/lib/analytics-client";
 import { isConnectionFixable } from "@/lib/upstream-error";
-import { decodeLiveText, decodeError } from "@/lib/inference/protocol";
+import { type ChatError, type Message } from "@/lib/chat-message";
+import { useMessageStreaming } from "@/lib/hooks/use-message-streaming";
 import { useCoarsePointer } from "@/lib/hooks/use-coarse-pointer";
 import { cn } from "@/lib/utils";
 
@@ -41,50 +42,6 @@ interface SiblingChatRef {
   updatedAt: number;
   isActive: boolean;
 }
-
-interface Message {
-  role: "user" | "character";
-  content: string;
-  /** ST-style swipes: every alternative version of a character reply,
-   * including the active one (content === swipes[swipeId]). A swipeId equal to
-   * swipes.length marks a NEW alternative currently being generated. */
-  swipes?: string[];
-  swipeId?: number;
-  /** Hidden from the prompt (ST's "exclude message from prompt"): still shown
-   * in the chat, greyed out, but invisible to the model. */
-  hidden?: boolean;
-}
-
-/** Replace the last message's content, keeping its active swipe in sync
- * (content === swipes[swipeId] invariant). A swipe-in-progress (swipeId ===
- * swipes.length) is left alone — its text isn't in the array yet. */
-function withLastContent(m: Message[], content: string): Message[] {
-  if (m.length === 0) return m;
-  const copy = [...m];
-  const last = copy[copy.length - 1];
-  const swipes =
-    last.swipes && (last.swipeId ?? 0) < last.swipes.length
-      ? last.swipes.map((s, si) => (si === last.swipeId ? content : s))
-      : last.swipes;
-  copy[copy.length - 1] = { ...last, content, ...(swipes ? { swipes } : {}) };
-  return copy;
-}
-
-interface ChatError {
-  message: string;
-  /** Classified upstream error code (e.g. "auth") — drives the settings link. */
-  code?: string;
-}
-
-// Fallback when an error response carries no JSON body (proxy HTML pages,
-// dropped connections). Status-class buckets only — nothing upstream-specific.
-function friendlyHttpError(status: number): string {
-  if (status === 401) return "Your session has expired — refresh the page and sign in again.";
-  if (status === 429) return "Too many requests right now — wait a moment and try again.";
-  if (status >= 500) return "The server hit a problem generating a reply. Try again in a moment.";
-  return "The request couldn't be completed. Try again — if it keeps happening, check Connection settings.";
-}
-
 
 interface ChatPanelProps {
   characterId: string;
@@ -136,8 +93,12 @@ export function ChatPanel({
         : []
   );
   const [draft, setDraft] = useState("");
-  const [pending, setPending] = useState(false);
-  const [error, setError] = useState<ChatError | null>(null);
+  const { pending, error, setError, reset: resetStreaming, streamReply } = useMessageStreaming({
+    characterId,
+    chatId,
+    setMessages,
+    router,
+  });
   const [editingIndex, setEditingIndex] = useState<number | null>(null);
   const [editDraft, setEditDraft] = useState("");
 
@@ -191,8 +152,7 @@ export function ChatPanel({
           : []
     );
     setDraft("");
-    setError(null);
-    setPending(false);
+    resetStreaming();
     hasScrolledOnce.current = false;
     if (!coarse) inputRef.current?.focus();
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -220,138 +180,6 @@ export function ChatPanel({
     });
     hasScrolledOnce.current = true;
   }, [messages, pending]);
-
-  // Resolve a swipe-in-progress on the last message (swipeId === swipes.length):
-  // fold the streamed text in as the newest alternative, or roll back to the
-  // previous one if nothing arrived. No-op for ordinary turns.
-  function settleSwipe(m: Message[]): Message[] {
-    const last = m[m.length - 1];
-    if (!last?.swipes || last.swipeId !== last.swipes.length) return m;
-    const settled: Message = last.content
-      ? { ...last, swipes: [...last.swipes, last.content], swipeId: last.swipes.length }
-      : { ...last, content: last.swipes[last.swipes.length - 1], swipeId: last.swipes.length - 1 };
-    return [...m.slice(0, -1), settled];
-  }
-
-  // Stream a reply into the trailing empty placeholder (caller pushes it first).
-  // `message` is a new user turn, or omitted to regenerate from history.
-  // `opts.swipe` regenerates the last reply as a new alternative (ST swipe).
-  // `opts.continueBase` extends the existing last reply in place (ST continue):
-  // streamed text is glued onto the given base until FINAL_MARKER delivers the
-  // canonical joined whole.
-  async function streamReply(
-    message?: string,
-    opts: { swipe?: boolean; continueBase?: string } = {}
-  ) {
-    const isSwipe = opts.swipe === true;
-    const isContinue = opts.continueBase !== undefined;
-    const base = opts.continueBase ?? "";
-    // On failure: drop a brand-new placeholder turn, roll a swipe back to its
-    // previous alternative, or restore a continued reply to its base text —
-    // never destroy the existing reply.
-    const rollback = () =>
-      setMessages((m) =>
-        isContinue ? withLastContent(m, base) : isSwipe ? settleSwipe(m) : m.slice(0, -1)
-      );
-    setPending(true);
-    try {
-      const res = await fetch("/api/chat", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          characterId,
-          chatId,
-          message,
-          swipe: isSwipe || undefined,
-          continue: isContinue || undefined,
-        }),
-      });
-      if (!res.ok) {
-        const errBody = await res
-          .json()
-          .catch(() => ({}) as { error?: string; code?: string });
-        if (errBody.code === "insufficient_credit") {
-          track("balance_exhausted");
-        }
-        setError({
-          message: errBody.error ?? friendlyHttpError(res.status),
-          code: errBody.code,
-        });
-        rollback();
-        return;
-      }
-      if (!res.body) {
-        setError({ message: "The server sent an empty reply. Try again." });
-        rollback();
-        return;
-      }
-
-      const reader = res.body.getReader();
-      const decoder = new TextDecoder();
-      let acc = "";
-      let gotChunk = false;
-      let lastShown = "";
-      while (true) {
-        const { value, done } = await reader.read();
-        if (done) break;
-        const chunk = decoder.decode(value, { stream: true });
-        if (!chunk) continue;
-        gotChunk = true;
-        acc += chunk;
-        const { text: next, finalReceived } = decodeLiveText(acc);
-        lastShown = next;
-        // Continue mode grows the existing reply: glue streamed text onto the
-        // base until FINAL_MARKER carries the canonical joined whole.
-        const display =
-          isContinue && !finalReceived
-            ? next
-              ? `${base.replace(/\s+$/, "")} ${next}`
-              : base
-            : next;
-        setMessages((m) => withLastContent(m, display));
-      }
-      // A mid-stream failure rides the error channel (decodeError). A
-      // FINAL_MARKER may still follow when part of the reply arrived and was
-      // persisted, so the canonical text already replaced the bubble above.
-      const streamErr = decodeError(acc);
-      if (streamErr) {
-        setError({
-          message: streamErr.message || "The model returned an error. Try again.",
-          code: streamErr.code,
-        });
-        // Nothing usable made it into the bubble — drop the placeholder.
-        if (!lastShown) {
-          rollback();
-          return;
-        }
-      }
-      if (!gotChunk) {
-        setError({ message: "No response from the model. Try again." });
-        rollback();
-      } else {
-        // Fold a freshly generated swipe into its message's alternatives.
-        setMessages(settleSwipe);
-      }
-    } catch {
-      // The raw error here is browser plumbing ("Failed to fetch") — say
-      // something the user can act on instead.
-      setError({
-        message: "The connection was interrupted — check your internet connection and try again.",
-      });
-      setMessages((m) => {
-        if (isContinue) return m; // partial text stays; the server persists the whole reply
-        if (isSwipe) return settleSwipe(m);
-        return m.length && m[m.length - 1].content === "" ? m.slice(0, -1) : m;
-      });
-    } finally {
-      setPending(false);
-      // Re-fetch the server components (history rail, sibling list) so the
-      // chat's new activity bumps it to the top in the correct order. The
-      // message view keeps its optimistic state (the effect is keyed on
-      // chatId, which hasn't changed), so this doesn't disturb the thread.
-      router.refresh();
-    }
-  }
 
   async function send() {
     const text = draft.trim();
