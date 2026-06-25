@@ -16,8 +16,6 @@ import { and, asc, eq, getTableColumns, inArray, or, sql } from "drizzle-orm";
 import { db, lorebook, lorebookCharacter, lorebookEntry } from "../db/index";
 
 export {
-  ENTRY_POSITION,
-  SELECTIVE_LOGIC,
   mergePersonaLorebook,
   type Lorebook,
   type LorebookEntry,

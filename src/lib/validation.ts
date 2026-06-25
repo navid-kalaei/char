@@ -16,7 +16,7 @@ import type { z } from "zod";
 // it. Typing by output only lets defaulted schemas satisfy the param.
 export type Schema<T> = z.ZodType<T, unknown>;
 
-export class ValidationError extends Error {
+class ValidationError extends Error {
   ctx: string;
   issues: z.ZodIssue[];
   constructor(ctx: string, issues: z.ZodIssue[]) {

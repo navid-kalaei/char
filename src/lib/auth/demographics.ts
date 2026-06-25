@@ -60,7 +60,7 @@ export function genderLabel(value: string | null | undefined): string | null {
 // content. Signup itself is open to all ages (we collect age, we don't block on
 // it) — this threshold only gates mature content, enforced server-side. Adjust
 // here if the product decision changes.
-export const ADULT_AGE = 18;
+const ADULT_AGE = 18;
 // A sane upper bound to reject typos / garbage dates (e.g. year 1850).
 const MAX_AGE = 120;
 

@@ -34,7 +34,7 @@ import { decodeLiveText, decodeError } from "@/lib/inference/protocol";
 import { useCoarsePointer } from "@/lib/hooks/use-coarse-pointer";
 import { cn } from "@/lib/utils";
 
-export interface SiblingChatRef {
+interface SiblingChatRef {
   id: string;
   title: string;
   messageCount: number;

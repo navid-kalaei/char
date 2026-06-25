@@ -550,7 +550,7 @@ export async function modelList(
   };
 }
 
-export interface UserSlice {
+interface UserSlice {
   userId: string;
   email: string | null;
   requests: number;

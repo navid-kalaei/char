@@ -50,7 +50,7 @@ function baseModelName(model: string): string {
 }
 
 /** Which real tokenizer (if any) a model id resolves to. */
-export function resolveTokenizerId(
+function resolveTokenizerId(
   model: string | null | undefined
 ): TokenizerId | null {
   if (!model || !model.trim()) return null;

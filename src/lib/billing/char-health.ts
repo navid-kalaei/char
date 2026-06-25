@@ -73,7 +73,7 @@ const HealthReportSchema = z.object({
   models: z.array(ModelHealthSchema),
 });
 
-export type BackendHealth = z.infer<typeof BackendHealthSchema>;
+type BackendHealth = z.infer<typeof BackendHealthSchema>;
 export type ModelHealth = z.infer<typeof ModelHealthSchema>;
 export type HealthReport = z.infer<typeof HealthReportSchema>;
 
@@ -137,7 +137,7 @@ async function probeBackend(
 
 /** Probe the whole catalog. Models run concurrently; backends within a model
  * run concurrently too — a model is available if ANY backend answers. */
-export async function checkCatalogHealth(): Promise<HealthReport> {
+async function checkCatalogHealth(): Promise<HealthReport> {
   const started = Date.now();
   let cfg: CharConfig | null;
   try {
@@ -185,7 +185,7 @@ export async function checkCatalogHealth(): Promise<HealthReport> {
 }
 
 /** Persist the latest report (singleton doc in Postgres). */
-export async function writeHealthReport(report: HealthReport): Promise<void> {
+async function writeHealthReport(report: HealthReport): Promise<void> {
   await writeDoc(HEALTH_TABLE, HEALTH_KEY, report, HealthReportSchema);
 }
 

@@ -9,8 +9,6 @@
 // The `model` parameter is the active connection's model id. Callers on a hot
 // path should `await preloadTokenizer(model)` once at request entry so these
 // sync counts are exact rather than heuristic.
-
-import type { StMessage } from "./connection";
 import { countTokens } from "./tokenizer";
 
 /** Per-message framing overhead (role tag, separators) charged by chat APIs. */
@@ -22,7 +20,7 @@ export function estimateTokens(text: string, model?: string | null): number {
 }
 
 /** Tokens for one chat message, including framing overhead. */
-export function estimateMessageTokens(
+function estimateMessageTokens(
   message: { content: string },
   model?: string | null
 ): number {
@@ -38,5 +36,3 @@ export function estimateMessagesTokens(
   for (const m of messages) total += estimateMessageTokens(m, model);
   return total;
 }
-
-export type { StMessage };

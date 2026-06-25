@@ -9,8 +9,7 @@
 // id ever changes, every stored vector must be reindexed (vectorIndexedThrough
 // drives lazy re-embedding) — see §4a.
 
-export const EMBED_MODEL = "Xenova/all-MiniLM-L6-v2";
-export const EMBED_DIM = 384;
+const EMBED_MODEL = "Xenova/all-MiniLM-L6-v2";
 
 // The pipeline is heavy to construct (loads/initialises the ONNX model), so it's
 // built once and reused. `unknown` typing avoids leaking the lib's types across

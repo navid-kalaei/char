@@ -18,12 +18,8 @@ import { and, asc, eq, sql } from "drizzle-orm";
 import { db, persona as personaTable, personaPref } from "../db/index";
 
 export {
-  PERSONA_POSITION,
-  PERSONA_ROLE,
   type Persona,
   type PersonaInput,
-  type PersonaPosition,
-  type PersonaRole,
 };
 
 // Mirrors SillyTavern's persona model.

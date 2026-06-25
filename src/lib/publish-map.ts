@@ -90,19 +90,3 @@ export async function setPublished(
       set: { publicId: publicCharacterId, publishedAt: Date.now() },
     });
 }
-
-export async function removePublished(
-  sourceUserId: string,
-  sourceCharacterId: string
-): Promise<void> {
-  assertIds(sourceUserId, sourceCharacterId);
-  if (!libraryUserId()) throw new Error("Public library account is not configured");
-  await db
-    .delete(publishedCharacter)
-    .where(
-      and(
-        eq(publishedCharacter.sourceUserId, sourceUserId),
-        eq(publishedCharacter.sourceCharacterId, sourceCharacterId)
-      )
-    );
-}

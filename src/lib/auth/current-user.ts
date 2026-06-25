@@ -54,7 +54,7 @@ export async function requireAdmin(): Promise<string> {
 }
 
 /** Thrown by the API-side guard; mapped to a 401 by withUser. */
-export class Unauthorized extends Error {
+class Unauthorized extends Error {
   constructor() {
     super("Unauthorized");
     this.name = "Unauthorized";
@@ -62,7 +62,7 @@ export class Unauthorized extends Error {
 }
 
 /** Route handlers: returns the user id or throws Unauthorized (→ 401). */
-export async function requireUserIdApi(): Promise<string> {
+async function requireUserIdApi(): Promise<string> {
   const userId = await getUserId();
   if (!userId) throw new Unauthorized();
   return userId;

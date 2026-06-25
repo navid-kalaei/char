@@ -23,9 +23,9 @@ import {
 import { estimateTokens } from "./tokens";
 import type { MemoryItem } from "./vector-memory";
 
-export type Role = "system" | "user" | "assistant";
+type Role = "system" | "user" | "assistant";
 
-export interface ComposedMessage {
+interface ComposedMessage {
   role: Role;
   content: string;
   /** Where this slice came from — handy for debugging / inspection. */

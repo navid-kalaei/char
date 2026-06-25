@@ -10,7 +10,7 @@ import { ChatActions } from "@/components/chat-actions";
 import { formatRelativeTime } from "@/lib/relative-time";
 import { cn } from "@/lib/utils";
 
-export interface ChatRow {
+interface ChatRow {
   chatId: string;
   characterId: string;
   characterName: string;

@@ -71,7 +71,7 @@ function storage(): Storage | null {
  * `lastShownAt` from it so an existing user falls straight into the re-ask path
  * instead of getting a fresh first-visit pop.
  */
-export function readState(): FunnelState {
+function readState(): FunnelState {
   const ls = storage();
   if (!ls) return defaultState();
 

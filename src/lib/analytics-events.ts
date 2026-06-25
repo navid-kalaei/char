@@ -15,8 +15,6 @@ import type { Range } from "./admin-analytics";
 
 /** Allowlisted event names — the client POST endpoint rejects anything else. */
 export const CLIENT_EVENTS = new Set(["page_view", "character_opened", "app_heartbeat"]);
-/** Server-emitted events (not acceptable from the client endpoint). */
-export const SERVER_EVENTS = new Set(["chat_started"]);
 
 // Per-event props schemas, dispatched by event name (a discriminated union over
 // `name`, which lives in its own column alongside `props`). `z.looseObject`

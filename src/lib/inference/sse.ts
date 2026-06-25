@@ -48,7 +48,7 @@ export function extractUsage(
   return { promptTokens: p, completionTokens: c, costUsd };
 }
 
-export function extractDeltaText(payload: SseDelta): string {
+function extractDeltaText(payload: SseDelta): string {
   const choice = payload.choices?.[0];
   if (!choice) return "";
   return choice.delta?.content ?? choice.message?.content ?? choice.text ?? "";

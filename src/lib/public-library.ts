@@ -12,7 +12,7 @@ import { getPublishedId, readPublishMap, setPublished } from "./publish-map";
 import { addPointer } from "./character-store";
 
 /** Cache tag for the public library; revalidate with revalidateTag(PUBLIC_LIBRARY_TAG). */
-export const PUBLIC_LIBRARY_TAG = "public-library";
+const PUBLIC_LIBRARY_TAG = "public-library";
 
 /**
  * The PUBLIC library.
@@ -37,7 +37,7 @@ export const PUBLIC_LIBRARY_TAG = "public-library";
  */
 
 /** The configured public-library account id, or null when unconfigured. */
-export function publicLibraryUserId(): string | null {
+function publicLibraryUserId(): string | null {
   return process.env.PUBLIC_LIBRARY_USER_ID || null;
 }
 

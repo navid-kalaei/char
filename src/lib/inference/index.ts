@@ -4,11 +4,7 @@
 // subpaths (`@/lib/inference/protocol` is client-safe; see that file).
 
 export {
-  generateParts,
-  partsToSseResponse,
-  partsToJsonResponse,
   streamNativeGenerate,
   nonStreamNativeGenerate,
   nativeListModels,
-  type GenPart,
 } from "./provider";

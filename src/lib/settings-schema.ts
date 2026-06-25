@@ -41,12 +41,12 @@ export const ConnectionSchema = z.object({
   workersAiAccountId: z.string().default(""),
 });
 
-export const ModelRefSchema = z.object({
+const ModelRefSchema = z.object({
   source: z.string(),
   model: z.string(),
 });
 
-export const RecentModelSchema = ModelRefSchema.extend({
+const RecentModelSchema = ModelRefSchema.extend({
   usedAt: z.number(),
 });
 
@@ -60,7 +60,7 @@ export const sameModelRef = (a: ModelRef, b: ModelRef) =>
   a.source === b.source && a.model === b.model;
 
 /** Sanitise an untrusted ModelRef[]; drop anything missing source or model. */
-export function normalizeModelRefs(value: unknown): ModelRef[] {
+function normalizeModelRefs(value: unknown): ModelRef[] {
   if (!Array.isArray(value)) return [];
   const out: ModelRef[] = [];
   for (const entry of value) {
@@ -74,7 +74,7 @@ export function normalizeModelRefs(value: unknown): ModelRef[] {
 }
 
 /** Sanitise + cap an untrusted RecentModel[], keeping newest-first order. */
-export function normalizeRecentModels(value: unknown): RecentModel[] {
+function normalizeRecentModels(value: unknown): RecentModel[] {
   if (!Array.isArray(value)) return [];
   const out: RecentModel[] = [];
   for (const entry of value) {
@@ -88,7 +88,7 @@ export function normalizeRecentModels(value: unknown): RecentModel[] {
   return out.sort((a, b) => b.usedAt - a.usedAt).slice(0, MAX_RECENT_MODELS);
 }
 
-export const ConnectionProfileSchema = z.object({
+const ConnectionProfileSchema = z.object({
   id: z.string(),
   name: z.string(),
   connection: ConnectionSchema,

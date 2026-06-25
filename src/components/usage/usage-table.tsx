@@ -8,7 +8,7 @@ import { Select } from "@/components/ui/select";
 import { Button } from "@/components/ui/button";
 import { getProvider } from "@/lib/providers";
 
-export interface UsageRow {
+interface UsageRow {
   id: string;
   userId: string;
   createdAt: string;

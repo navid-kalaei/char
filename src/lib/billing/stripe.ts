@@ -16,12 +16,12 @@ import { db, paymentCustomer, paymentTopup, webhookEvent } from "../../db/index"
 // `user` is Better-Auth-owned (excluded from the schema barrel) but still has a
 // typed handle here for the query builder.
 import { user } from "../../db/schema/auth";
-import { credit, clawbackForCharge, getBalance } from "./wallet";
+import { credit, clawbackForCharge } from "./wallet";
 import { MICRO_PER_USD } from "../usage-pricing";
 import { sendEmail } from "../email/send";
 import { topupReceiptEmail } from "../email/templates";
 
-export const MICRO_PER_CENT = 10_000;
+const MICRO_PER_CENT = 10_000;
 /** Minimum top-up: $10.00. Enforced SERVER-SIDE. */
 export const MIN_TOPUP_MICRO = 10 * MICRO_PER_USD;
 const PROVIDER = "stripe";
@@ -32,7 +32,7 @@ export function isStripeConfigured(): boolean {
   return !!process.env.STRIPE_SECRET_KEY;
 }
 
-export function getStripe(): Stripe {
+function getStripe(): Stripe {
   if (!stripeSingleton) {
     const key = process.env.STRIPE_SECRET_KEY;
     if (!key) throw new Error("STRIPE_SECRET_KEY is not set");
@@ -79,7 +79,7 @@ async function userIdForCustomer(customerRef: string): Promise<string | null> {
   return rows[0]?.userId ?? null;
 }
 
-export async function getOrCreateStripeCustomer(
+async function getOrCreateStripeCustomer(
   userId: string,
   email: string | null
 ): Promise<string> {
@@ -313,5 +313,3 @@ async function sendReceipt(
     console.warn("[billing] receipt email failed (swallowed):", err);
   }
 }
-
-export { getBalance };

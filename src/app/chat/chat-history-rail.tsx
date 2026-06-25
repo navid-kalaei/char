@@ -8,7 +8,7 @@ import {
   type CharacterDetailsData,
 } from "./character-details";
 
-export interface RailChatRef {
+interface RailChatRef {
   id: string;
   title: string;
   /** Last activity timestamp — last message's `at`, falls back to updatedAt. */

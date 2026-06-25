@@ -26,9 +26,9 @@
  */
 
 export const DEPTH_PROMPT_ROLES = ["system", "user", "assistant"] as const;
-export type DepthPromptRole = (typeof DEPTH_PROMPT_ROLES)[number];
+type DepthPromptRole = (typeof DEPTH_PROMPT_ROLES)[number];
 
-export interface DepthPrompt {
+interface DepthPrompt {
   /** Text injected at a fixed depth in the chat (a.k.a. "Character's Note"). */
   prompt: string;
   /** How many messages from the end to inject at. ST default is 4. */
@@ -59,10 +59,10 @@ export interface CharacterCardInput {
   depthPrompt: DepthPrompt;
 }
 
-export const DEPTH_PROMPT_DEPTH_DEFAULT = 4;
-export const TALKATIVENESS_DEFAULT = 0.5;
+const DEPTH_PROMPT_DEPTH_DEFAULT = 4;
+const TALKATIVENESS_DEFAULT = 0.5;
 
-export function emptyDepthPrompt(): DepthPrompt {
+function emptyDepthPrompt(): DepthPrompt {
   return { prompt: "", depth: DEPTH_PROMPT_DEPTH_DEFAULT, role: "system" };
 }
 

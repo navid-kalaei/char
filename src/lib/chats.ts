@@ -298,7 +298,7 @@ function deriveTitle(chat: ChatSession): string {
 // script). This is the first slice of moving chat metadata into the DB.
 
 /** Compute a user's visible chat + message totals straight from disk. */
-export async function computeUserChatStats(
+async function computeUserChatStats(
   userId: string
 ): Promise<{ chatCount: number; messageCount: number }> {
   const chats = await listAllChatsForExport(userId);
@@ -313,7 +313,7 @@ export async function computeUserChatStats(
 }
 
 /** Recompute and persist a user's stats onto their user row. */
-export async function refreshUserChatStats(userId: string): Promise<void> {
+async function refreshUserChatStats(userId: string): Promise<void> {
   const { chatCount, messageCount } = await computeUserChatStats(userId);
   await db.update(user).set({ chatCount, messageCount }).where(eq(user.id, userId));
 }
@@ -1005,44 +1005,12 @@ export async function getActiveChatMap(userId: string): Promise<Record<string, s
 }
 
 /**
- * Cheap count of a user's visible (non-deleted) chats. Just a readdir + the
- * deleted registry — no per-file parse — so the admin user list can show a
- * chats column for every user without paying the full read cost. Soft-deleted
- * chats are excluded to match what the user themselves would see.
- */
-export async function countChatsForUser(userId: string): Promise<number> {
-  const deletedIds = await readDeletedChatIds(userId);
-  const rows = await db
-    .select({ id: chatTable.id })
-    .from(chatTable)
-    .where(eq(chatTable.userId, userId));
-  return rows.filter((r) => !deletedIds.has(r.id)).length;
-}
-
-/**
  * The set of user ids that have at least one chat — used by the admin "Has
  * chats" filter to narrow the SQL user query. A single SELECT DISTINCT.
  */
 export async function userIdsWithChats(): Promise<Set<string>> {
   const rows = await db.selectDistinct({ userId: chatTable.userId }).from(chatTable);
   return new Set(rows.map((r) => r.userId));
-}
-
-/** Batch {userId -> visible chat count}; per-user failures degrade to 0. */
-export async function chatCountsForUsers(
-  userIds: string[]
-): Promise<Record<string, number>> {
-  const out: Record<string, number> = {};
-  await Promise.all(
-    userIds.map(async (id) => {
-      try {
-        out[id] = await countChatsForUser(id);
-      } catch {
-        out[id] = 0;
-      }
-    })
-  );
-  return out;
 }
 
 /** A chat session plus its registry-derived lifecycle flags, for export. */

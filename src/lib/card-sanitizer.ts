@@ -235,7 +235,7 @@ function sanitizeCardExtensions(raw: unknown): Record<string, unknown> {
  * Rebuild an untrusted card object (V1 flat, V2, or V3) as a clean V2 card.
  * Every output field is freshly constructed; nothing is copied wholesale.
  */
-export function sanitizeCardObject(raw: unknown): Record<string, unknown> {
+function sanitizeCardObject(raw: unknown): Record<string, unknown> {
   const top = asRecord(raw);
   // V2/V3 keep fields under `data`; V1 cards are flat. Merge with `data`
   // winning so partial/hybrid cards still import.
@@ -529,12 +529,4 @@ export function sanitizeCardJson(input: Uint8Array): SanitizedCard {
     name: card.name as string,
     moderationText: moderationTextFromCard(card),
   };
-}
-
-/** Strip path components / control chars from an upload filename. */
-export function sanitizeImportFilename(filename: string, fallbackExt: string): string {
-  const base = filename.split(/[/\\]/).pop() ?? "";
-  const cleaned = base.replace(CONTROL_CHARS, "").trim().slice(0, 128);
-  if (!cleaned || cleaned.startsWith(".")) return `imported-card.${fallbackExt}`;
-  return cleaned;
 }

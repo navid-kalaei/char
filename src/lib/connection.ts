@@ -149,11 +149,3 @@ export function resolveBackendConnection(
     proxyPassword: proxy && cred.proxyPassword ? cred.proxyPassword : "",
   };
 }
-
-/** Build the body for ST `/api/backends/chat-completions/status`. */
-export function buildStatusBody(c: ConnectionSettings): Record<string, unknown> {
-  return {
-    chat_completion_source: c.source,
-    ...connectionFields(c),
-  };
-}

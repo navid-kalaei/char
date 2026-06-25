@@ -27,7 +27,7 @@ export function fmtDuration(ms: number): string {
 }
 
 /** Coarse "x ago" for a ms timestamp (0/absent → "—"). */
-export function fmtAgo(ms: number): string {
+function fmtAgo(ms: number): string {
   if (!ms) return "—";
   const diff = Date.now() - ms;
   if (diff < 60_000) return "just now";

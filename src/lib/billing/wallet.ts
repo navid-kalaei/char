@@ -60,12 +60,12 @@ export interface BalanceView {
   currency: string;
 }
 
-export interface ReserveOk {
+interface ReserveOk {
   ok: true;
   reserveId: string;
   maxCostMicro: number;
 }
-export interface ReserveBlocked {
+interface ReserveBlocked {
   ok: false;
   reason: "insufficient_credit" | "unpriced_model";
   requiredMicro: number;

@@ -41,7 +41,7 @@ const TagsOverrideSchema = z.array(z.string());
 // ── Avatar blobs (content-addressed files; NOT the DB) ───────────────────────
 const AVATAR_DIR = path.join(process.cwd(), "data", "char-store", "avatars");
 
-export function sha256(bytes: Buffer | string): string {
+function sha256(bytes: Buffer | string): string {
   return createHash("sha256").update(bytes).digest("hex");
 }
 
@@ -94,7 +94,7 @@ export interface CardRecord {
 }
 
 /** Deterministic id for a card: hash of its content + avatar. Identical cards collapse. */
-export function computeCardId(card: Record<string, unknown>, avatarHash: string | null): string {
+function computeCardId(card: Record<string, unknown>, avatarHash: string | null): string {
   return sha256(`${JSON.stringify(card)}|${avatarHash ?? ""}`).slice(0, 32);
 }
 

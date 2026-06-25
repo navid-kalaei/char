@@ -65,11 +65,6 @@ export async function writeDoc<T>(
   );
 }
 
-/** Delete a document by key (no-op if absent). */
-export async function deleteDoc(table: string, key: string): Promise<void> {
-  await db.execute(sql`DELETE FROM ${sql.identifier(ident(table))} WHERE id = ${key}`);
-}
-
 /**
  * Atomic read-modify-write of one document, serialized across ALL instances.
  *

@@ -11,7 +11,7 @@ import * as cstore from "./character-store";
  * `Character` shape below via `toCharacter`.
  */
 
-export interface CardSummary {
+interface CardSummary {
   /** Clean prose preview with card syntax stripped. May be "". */
   blurb: string;
   /** A few personality keywords, for chips. May be empty. */
@@ -19,7 +19,7 @@ export interface CardSummary {
 }
 
 /** Card "Character's Note" (`data.extensions.depth_prompt`) — injected at depth. */
-export interface CharacterNote {
+interface CharacterNote {
   prompt: string;
   depth: number;
   role: string;
@@ -166,7 +166,7 @@ const HAS_SPACE = /\s/;
  * a handful of personality traits for chips — and drop brackets, key labels,
  * quotes, dialogue examples, and {{template}} turns.
  */
-export function parseCardSummary(raw: string): CardSummary {
+function parseCardSummary(raw: string): CardSummary {
   const text = (raw ?? "").trim();
   if (!text) return { blurb: "", traits: [] };
 
@@ -394,7 +394,7 @@ export async function deleteCharacterCard(
  * modeled as a tag (not a separate field) so it rides the existing data.tags
  * plumbing and the Discover tag stoplist; "marking NSFW" is just adding it.
  */
-export const NSFW_TAG = "nsfw";
+const NSFW_TAG = "nsfw";
 
 /** Normalized comparison form for a tag — lowercase, alphanumerics only. */
 function normTagKey(t: string): string {
@@ -402,7 +402,7 @@ function normTagKey(t: string): string {
 }
 
 /** True when a tag is the reserved NSFW marker, in any casing/punctuation. */
-export function isNsfwTag(tag: string): boolean {
+function isNsfwTag(tag: string): boolean {
   return normTagKey(tag) === NSFW_TAG;
 }
 

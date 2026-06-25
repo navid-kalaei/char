@@ -17,9 +17,7 @@ import {
 // Schema-derived types + defaults are the single source of truth — re-exported
 // here so existing `import { … } from "./settings"` call sites are unchanged.
 export {
-  AppSettingsSchema,
   DEFAULT_CONNECTION,
-  DEFAULT_SETTINGS,
   type AppSettings,
   type ConnectionSettings,
   type ConnectionProfile,
@@ -81,7 +79,7 @@ export const ADMIN_SETTING_KEYS = [
   "commissionPercent",
   "managedInferenceEnabled",
 ] as const;
-export type AdminSettingKey = (typeof ADMIN_SETTING_KEYS)[number];
+type AdminSettingKey = (typeof ADMIN_SETTING_KEYS)[number];
 export type AdminSettings = Pick<AppSettings, AdminSettingKey>;
 
 // The app_settings doc holds ONLY the admin keys — validate it with a picked
@@ -107,7 +105,7 @@ function pickAdminKeys(source: Partial<AppSettings>): Partial<AdminSettings> {
   return out;
 }
 
-export const DEFAULT_ADMIN_SETTINGS: AdminSettings = pickAdminKeys(
+const DEFAULT_ADMIN_SETTINGS: AdminSettings = pickAdminKeys(
   DEFAULT_SETTINGS
 ) as AdminSettings;
 
@@ -221,7 +219,7 @@ function clamp(value: number, min: number, max: number, fallback: number): numbe
 }
 
 /** A human label for a connection when the user hasn't named it: "source · model". */
-export function deriveProfileName(c: ConnectionSettings): string {
+function deriveProfileName(c: ConnectionSettings): string {
   const model = c.model?.trim() || "default";
   return c.source ? `${c.source} · ${model}` : model;
 }

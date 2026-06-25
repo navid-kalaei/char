@@ -24,10 +24,6 @@ const resend = apiKey ? new Resend(apiKey) : null;
 
 let warnedDisabled = false;
 
-export function isEmailConfigured(): boolean {
-  return resend !== null;
-}
-
 export async function sendEmail(message: EmailMessage): Promise<void> {
   if (!resend) {
     if (!warnedDisabled) {

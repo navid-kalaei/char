@@ -53,7 +53,7 @@ export interface UsageEvent {
   priceKnown: boolean;
 }
 
-export interface UsageRow {
+interface UsageRow {
   id: string;
   userId: string;
   createdAt: string;

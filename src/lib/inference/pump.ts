@@ -15,7 +15,7 @@ import { parseSseStream } from "./sse";
 
 /** Provider-reported token counts (+ billed cost on OpenRouter), if the source
  * appended a usage chunk; null otherwise → caller estimates. */
-export interface ProviderUsage {
+interface ProviderUsage {
   promptTokens: number;
   completionTokens: number;
   costUsd: number | null;

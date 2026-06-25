@@ -287,21 +287,21 @@ export async function defaultCatalogModelId(): Promise<string | null> {
 
 // --- admin view (no keys) ---------------------------------------------------
 
-export interface AdminCredentialView {
+interface AdminCredentialView {
   name: string;
   provider: string;
   /** Whether an API key is present (the key itself is NEVER returned). */
   hasKey: boolean;
   hasReverseProxy: boolean;
 }
-export interface AdminBackendView {
+interface AdminBackendView {
   credential: string;
   model: string;
   priority: number;
   /** False when this backend references a credential that doesn't exist. */
   credentialResolved: boolean;
 }
-export interface AdminModelView {
+interface AdminModelView {
   id: string;
   name: string;
   description: string;

@@ -6,7 +6,7 @@ import Link from "next/link";
 import { BookOpen, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 
-export interface LorebookSummary {
+interface LorebookSummary {
   id: string;
   name: string;
   description: string;

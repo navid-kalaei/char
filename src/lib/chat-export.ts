@@ -34,7 +34,7 @@ export interface ExportedMessageGeneration {
   generationDurationMs: number | null;
 }
 
-export interface ExportedChatMessage {
+interface ExportedChatMessage {
   /** Stable message id; absent on messages created before message-ids shipped. */
   id?: string;
   role: "user" | "character";

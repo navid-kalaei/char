@@ -104,7 +104,7 @@ function errorMessage(err: unknown): string {
  * `streamNativeGenerate` decides which become a non-ok Response (failover) vs an
  * inline SSE error chunk (terminal mid-stream), matching ST's behavior.
  */
-export async function* generateParts(
+async function* generateParts(
   connection: ConnectionSettings,
   rawPayload: Record<string, unknown>,
   apiKey: string | null,

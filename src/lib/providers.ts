@@ -8,7 +8,7 @@
 //
 // This module is shared by client and server — keep it dependency-free.
 
-export type ConnectionFieldKey =
+type ConnectionFieldKey =
   | "reverseProxy"
   | "proxyPassword"
   | "customUrl"

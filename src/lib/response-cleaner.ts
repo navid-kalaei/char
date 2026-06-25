@@ -32,7 +32,7 @@ function escapeRegex(s: string): string {
  *
  * @example trimToEndSentence("Hello, world! I am from") // "Hello, world!"
  */
-export function trimToEndSentence(input: string): string {
+function trimToEndSentence(input: string): string {
   if (!input) return "";
 
   const isEmoji = (x: string) =>
@@ -63,7 +63,7 @@ export function trimToEndSentence(input: string): string {
 }
 
 /** Collapse consecutive newlines into a single one (ST `collapseNewlines`). */
-export function collapseNewlines(x: string): string {
+function collapseNewlines(x: string): string {
   return x.replaceAll(/\n+/g, "\n");
 }
 
