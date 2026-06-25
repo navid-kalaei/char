@@ -127,7 +127,12 @@ export function ChatPanel({
   // When the parent re-renders with a different chat session — e.g. after the
   // user picks "+ New chat" or switches sibling chats — replace local message
   // state with the freshly hydrated history instead of stranding the old turns.
-  useEffect(() => {
+  // The state swap is done during render (the alternative to a synchronous
+  // setState in an effect); the DOM side effects (focus, scroll latch) stay in
+  // the effect below.
+  const [prevChatId, setPrevChatId] = useState(chatId);
+  if (prevChatId !== chatId) {
+    setPrevChatId(chatId);
     setMessages(
       initialMessages.length > 0
         ? initialMessages
@@ -137,6 +142,8 @@ export function ChatPanel({
     );
     setDraft("");
     resetStreaming();
+  }
+  useEffect(() => {
     hasScrolledOnce.current = false;
     if (!coarse) inputRef.current?.focus();
     // eslint-disable-next-line react-hooks/exhaustive-deps

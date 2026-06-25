@@ -54,10 +54,14 @@ export function OnboardingForm({ next }: { next: string }) {
   );
 
   // If the selected day no longer exists after a month/year change (e.g. 31 → Feb),
-  // clear it so we never submit an impossible date or show a stale value.
-  useEffect(() => {
+  // clear it so we never submit an impossible date or show a stale value. Adjusted
+  // during render (the derived-state alternative to a sync effect) when the valid
+  // day count shrinks below the current selection.
+  const [prevMaxDay, setPrevMaxDay] = useState(maxDay);
+  if (prevMaxDay !== maxDay) {
+    setPrevMaxDay(maxDay);
     if (day && Number(day) > maxDay) setDay("");
-  }, [day, maxDay]);
+  }
 
   // Compose the ISO YYYY-MM-DD the API expects; empty until all three are set.
   const birthdate =
