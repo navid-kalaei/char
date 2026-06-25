@@ -131,11 +131,24 @@ Rationale: split FE-1 into **foundation (PR1)** and **hook + migrations (PR2)** 
 
 | ID | Task | New file | Risk | Effort | Status |
 | --- | --- | --- | --- | --- | --- |
-| FE-1a | `api-client` + `validators` (+ node test) | `lib/api-client.ts`, `lib/validators.ts` | low | ¾d | ⬜ |
-| FE-1b | `useApiQuery` (SWR) + migrate 3 callers | `lib/hooks/use-api-query.ts` | low-med | 1d | ⬜ |
-| FE-2 | `useAsyncAction` + migrate ≥3 write sites | `lib/hooks/use-async-action.ts` | low | ½d | ⬜ |
-| FE-3 | `useUrlSearchState` (re-scoped) + 2 tables | `lib/hooks/use-url-search-state.ts` | low-med | ½d | ⬜ |
-| FE-4 | `useInlineEdit` (minimal) | `lib/hooks/use-inline-edit.ts` | low | ½d | ⊘ optional — recommend folding into FE-5 (divergent save bodies; ~20–30 LOC) |
+| FE-1a | `api-client` + `validators` (+ node test) | `lib/api-client.ts`, `lib/validators.ts` | low | ¾d | ☑ `d36e9537e` |
+| FE-1b | `useApiQuery` (SWR) + migrate 3 callers | `lib/hooks/use-api-query.ts` | low-med | 1d | ☑ `e878fef15` |
+| FE-2 | `useAsyncAction` + migrate write sites | `lib/hooks/use-async-action.ts` | low | ½d | ☑ `f335c22c7` |
+| FE-3 | param serializer + debounce (re-scoped) + 2 tables | `lib/hooks/use-url-search-state.ts` | low-med | ½d | ☑ `f92025d8e` |
+| FE-4 | `useInlineEdit` (minimal) | `lib/hooks/use-inline-edit.ts` | low | ½d | ⊘ deferred to FE-5 (divergent save bodies; ~20–30 LOC) |
+
+### Premise corrections found during execution (verified by building it)
+
+- **FE-1b — model-picker is an api-client adoption + one `useApiQuery`, not a full SWR rewrite.** Its load is a progressive multi-source fan-out (fetch key list → derive a dynamic source set → parallel-load each into a `Record`, filling sections as they resolve). That doesn't fit single-key SWR, and forcing it would regress the progressive UX. So: `useApiQuery` for the clean `/api/connection/key` GET (cached across opens; the source-load is gated on keys settling so BYOK sections aren't dropped), `apiSend` for the apply/favorites POSTs, and the progressive orchestration kept. `useApiQuery` proven on **3** readers (usage-table, char-models-view, model-picker's key list); `api-client` on all 3 + the FE-2/FE-3 sites.
+- **FE-2 — admin-user-actions is an `apiSend`/`apiBlob` adoption, not `useAsyncAction`.** Its `post()` returns a boolean to drive dialog-closing and shares one `busy` across a blob download — control flow `useAsyncAction` doesn't model. `useAsyncAction` landed on the clean fits instead: lorebook `saveBook` + entry `save`, and char-models `reload`/`runHealthCheck`/`edit` (5 sites). Added `apiBlob()` to api-client (deferred from FE-1a) for the export download. The lorebook `"save"|"delete"|null` busy union became `saveAction.busy || removing` (delete kept its confirm/alert surface).
+- **FE-3 — the unified stateful hook was decomposed into two honest pieces.** Verified the two tables serialize *differently* (usage-table always emits `page`; admin-users-table omits defaults for a clean bookmarkable URL), so a one-size `useUrlSearchState` would be a leaky abstraction. Shipped instead: `buildSearchParams` (pure, per-spec defaults express both rules, node-tested 9/9) + `useDebouncedValue` (both tables; let admin drop its first-render ref hack). Real dedup (~60 LOC), no forced framework.
+- **No new eslint warnings; one cleared.** Baseline 50 → **49** (char-models-view's buggy `live = true` cleanup effect + a `useState` removed). The bulk of the 35 remaining `set-state-in-effect` clear in Wave 4 as the god-components decompose onto these hooks.
+
+**Landed commits** (branch `refactor/drizzle-query-builder-crud`): plan `53cf848a4` · FE-1a `d36e9537e` · FE-1b `e878fef15` · FE-2 `f335c22c7` · FE-3 `f92025d8e`.
+
+**New files:** `src/lib/api-client.ts`, `src/lib/validators.ts`, `src/lib/hooks/use-api-query.ts`, `src/lib/hooks/use-async-action.ts`, `src/lib/hooks/use-url-search-state.ts`. New deps: `swr`. New tests: `test:validators` (13/13), `test:url-search-state` (9/9).
+
+**Verification note:** there is no React test harness in the repo, so hooks/components are verified by `tsc` + `eslint` (0 errors, no warning increase) + `knip` (clean) + the two pure node-tests. The 6 migrated callers still need a live `/browse` QA pass (model picker open/list/switch; usage + admin tables filter/paginate/race; lorebook save/delete; char-models health/reload/edit; admin ban/revoke/export) before this branch ships — gate-green proves type/shape integrity, not rendered behavior.
 
 **Proof-migration callers (this wave):** `model-picker-dialog`, `usage-table`, `char-models-view`, lorebook `editor`, `admin-users-table`, `admin-user-actions`. **Explicitly deferred to Wave 4:** all `connection-form.tsx` (11) + `chat-panel.tsx` (9) fetches — they migrate during FE-5/FE-6 decomposition. **Follow-up issue:** convert the remaining ~22 non-god-component fetch sites to `api-client`/`useApiQuery` incrementally.
 

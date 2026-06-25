@@ -137,8 +137,10 @@ Backend god-files are lower-risk than the frontend ones (pure functions, no rend
 
 ---
 
-## Wave 3 — Frontend foundation (highest cross-cutting leverage) · ~3–4 days
+## Wave 3 — Frontend foundation (highest cross-cutting leverage) · ~3–4 days · ✅ COMPLETE
 
+> **Status (2026-06-25):** Landed on `refactor/drizzle-query-builder-crud` in 4 PRs (FE-1a/1b/2/3). FE-4 deferred into FE-5. Per-PR detail + verified premise corrections (model-picker progressive-load, admin-user-actions control-flow, FE-3 decomposition) in [WAVE-3-PLAN.md](./WAVE-3-PLAN.md). Gate green throughout: `tsc` 0, `eslint` 0err/50→49warn, `knip` clean, new pure node-tests `test:validators` (13/13) + `test:url-search-state` (9/9). The 6 migrated callers still want a live `/browse` QA pass before the branch ships.
+>
 > **Execution plan:** [WAVE-3-PLAN.md](./WAVE-3-PLAN.md) (re-verified 2026-06-25). Decision locked: **SWR** backs the read hook. Key premise corrections there: proof migrations target non-god-component callers (`connection-form`/`chat-panel` fetches defer to Wave 4 to avoid double-touch); FE-3's "150 dup lines" is overstated (two tables use different load strategies — only ~60 LOC of param/debounce truly overlap); FE-4 is low-value (divergent save bodies) and recommended folded into FE-5; no React test harness exists, so verification = node-tests for pure pieces + `/browse` QA.
 
 This is the audit's **#1 refactor** and the prerequisite for cleanly decomposing the god-components. Build the shared layer; migrate a few high-traffic callers to prove it; leave the rest as incremental follow-up.
@@ -288,10 +290,10 @@ Wave 5  Primitives, splitting ────► polish + bundle wins              
 | BE-8 | Slim `api/chat/route.ts` | 2 | High | 2d | ✅ (→ `chat-memory`/`chat-inference`/`chat-summarisation`/`chat-billing`/`prepare-chat-turn`; 856→384) |
 | BE-9 | Flatten chat-sessions PATCH (opt) | 2 | Med | ½d | ⏭️ skipped — pure indirection; batching speculative/unused |
 | BE-10 | Split `prompt-composer.compose()` (opt) | 2 | Med | 1d | ⏭️ deferred — lowest-urgency, ST-parity prompt risk |
-| FE-1 | `api-client` + validators + SWR hook | 3 | High | 2d | ⬜ |
-| FE-2 | `useAsyncAction` | 3 | Med | ½d | ⬜ |
-| FE-3 | `useUrlSearchState` | 3 | Med | ½d | ⬜ |
-| FE-4 | `useInlineEdit` | 3 | Low | ½d | ⬜ |
+| FE-1 | `api-client` + validators + SWR hook | 3 | High | 2d | ✅ (`api-client`/`validators`/`useApiQuery`; 3 readers migrated) |
+| FE-2 | `useAsyncAction` | 3 | Med | ½d | ✅ (5 write sites; admin-user-actions → `apiSend`/`apiBlob`) |
+| FE-3 | `useUrlSearchState` | 3 | Med | ½d | ✅ (decomposed → `buildSearchParams` + `useDebouncedValue`; 2 tables) |
+| FE-4 | `useInlineEdit` | 3 | Low | ½d | ⏭️ deferred to FE-5 (divergent save bodies; built then reworked = churn) |
 | FE-5 | Decompose `chat-panel.tsx` | 4 | High | 2d | ⬜ |
 | FE-6 | Decompose `connection-form.tsx` | 4 | High | 1.5d | ⬜ |
 | FE-7 | Decompose `discover-browser.tsx` | 4 | Med | 1d | ⬜ |
@@ -308,8 +310,8 @@ Wave 5  Primitives, splitting ────► polish + bundle wins              
 | Largest source file | `chat-panel.tsx` 1210 | < 400 |
 | God files (>1000 LOC) | ~~3~~ → backend cleared (`chats.ts` 1072→974, `wallet.ts` 1030→679); frontend `chat-panel`/`connection-form` remain (Wave 4) | 0 |
 | `api/chat/route.ts` | ~~857~~ 384 (Wave 2 done) | < 300 (residual = in-route pump hooks, by design) |
-| Raw `fetch()` in components | 69 / 27 files | routed through `api-client` |
+| Raw `fetch()` in components | ~~69 / 27 files~~ → `api-client`/`useApiQuery` layer built + 6 callers migrated (Wave 3); ~21 non-god-component sites tracked as follow-up; `connection-form`/`chat-panel` fetches migrate in Wave 4 | routed through `api-client` |
 | Max `useState` in one component | 22 (`connection-form`) | < 8 |
-| `eslint .` warnings | ~~55~~ 50 (Wave 0 done) | 0 |
+| `eslint .` warnings | ~~55~~ ~~50~~ 49 (Wave 0 + Wave 3) | 0 |
 | knip unused exports | ~~58 + 28 types~~ 0 (Wave 0 done) | ~0 (intentional only) |
 | `next/dynamic` boundaries | 0 | heavy/modal/below-fold |
