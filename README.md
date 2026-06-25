@@ -80,12 +80,15 @@ Requires Docker (for Postgres + SillyTavern) and Node ≥ 20.
 ```bash
 cp .env.local.example .env.local      # fill in secrets (see the file's inline docs)
 docker compose up -d                  # Postgres on 127.0.0.1:55432 + SillyTavern on :8000
-npx @better-auth/cli migrate --config src/lib/auth/auth.ts --yes   # one-time: auth tables
+npm run db:setup                      # one-time: Better Auth tables, THEN Drizzle migrations (in order)
 npm run dev                           # http://localhost:3000 — first signup = admin
 ```
 
-Billing/usage tables (`wallet`, `wallet_ledger`, `payment_*`, `usage_event`,
-`clawback_review`, `chat_rate_hit`, …) are created **lazily on first use** — no migration step.
+All app tables — including billing/usage (`wallet`, `wallet_ledger`, `payment_*`,
+`usage_event`, `clawback_review`, `chat_rate_hit`, …) — are owned by **Drizzle
+migrations** in `migrations/`, applied by `db:setup` (and at boot, fail-fast).
+See [docs/operations/DB-MIGRATIONS.md](docs/operations/DB-MIGRATIONS.md) for the
+bootstrap order, rollback, and status commands.
 
 ## Quality gates & tests
 

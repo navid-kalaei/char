@@ -26,12 +26,20 @@ was `…/data`. Get this right or the container won't boot.
 
 ## How the schema rebuilds on the empty DB
 
-1. **pgvector extension** — `vector-store.ts` runs `CREATE EXTENSION IF NOT EXISTS
-   vector` on first vector use (the image ships it).
-2. **Better Auth tables** — one idempotent CLI command (step 5).
-3. **App tables** — `CREATE TABLE IF NOT EXISTS` lazily on first use (analytics,
-   usage log, vector_memory, billing, rate-limit, catalog).
-4. **First sign-up becomes admin** again (fresh `user` table).
+Run **`npm run db:setup`** — it bootstraps the empty DB in the required order
+(Better Auth tables, then Drizzle migrations). Concretely:
+
+1. **Better Auth tables** (`user`/`session`/`account`/…) — created by the
+   `@better-auth/cli migrate` step that `db:setup` runs first.
+2. **pgvector extension + all app tables** — created by the **Drizzle migrations**
+   (`migrations/`), which `db:setup` runs second. Migration `0000` does
+   `CREATE EXTENSION IF NOT EXISTS vector` and creates every app table; later
+   migrations `ALTER` the `user` table (hence the order — auth first).
+3. **First sign-up becomes admin** again (fresh `user` table).
+
+> Nothing is created lazily anymore — if you skip `db:setup`, the app **fails
+> fast at boot** instead of self-creating tables. Verify with
+> `npm run db:migrate:status` (no pending) before serving traffic.
 
 ## Steps (dev) — set `<PG>` to the target tag (e.g. `pg18`)
 
@@ -56,12 +64,12 @@ docker run -d --name loob-postgres --restart unless-stopped \
 # 4. Wait for readiness.
 until docker exec loob-postgres pg_isready -U loob -d loob; do sleep 1; done
 
-# 5. Create the Better Auth tables (idempotent).
+# 5. Bootstrap the empty DB (Better Auth tables + Drizzle migrations, in order).
 DATABASE_URL=postgresql://loob:loob_dev_password@127.0.0.1:55432/loob \
-  npx --yes @better-auth/cli@latest migrate --config src/lib/auth/auth.ts --yes
+  npm run db:setup
 
-# 6. Restart the dev app (:3001). First sign-up = admin; app tables + the vector
-#    extension create on first use.
+# 6. Restart the dev app (:3001). First sign-up = admin. (Schema is already
+#    fully built by step 5; boot fails fast if anything is unmigrated.)
 ```
 
 ### Verify
@@ -78,11 +86,12 @@ npm run test:vectors                                                            
 Bump the image (and the `/var/lib/postgresql` mount) in `docker-compose.prod.yml`,
 recreate the `postgres` service on a fresh volume
 (`docker compose -f docker-compose.prod.yml up -d --force-recreate postgres`
-after `docker volume rm`), then run the one-time Better Auth migrate
-(`docs/operations/DEPLOYMENT.md §4`). App + pgvector schema self-create on first use.
+after `docker volume rm`), then run **`npm run db:setup`** as a one-off
+(`docs/operations/DEPLOYMENT.md §4`) to rebuild the full schema (Better Auth +
+all Drizzle migrations + the pgvector extension) before the app serves traffic.
 
 ## Rollback
 
 Data-loss mode has nothing to restore. To drop back a major: stop/remove the
 container + volume, revert the compose image tag (and the mount path back to
-`…/data` for ≤17), recreate, re-run the Better Auth migrate.
+`…/data` for ≤17), recreate, and re-run `npm run db:setup`.

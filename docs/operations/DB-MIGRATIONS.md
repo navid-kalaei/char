@@ -33,12 +33,17 @@ This is idempotent; run it on a fresh DB or to bring an existing one current.
 | `npm run db:migrate:status` | Show applied vs pending; **exits non-zero if any pending** (use as a deploy/CI gate). Flags applied rows with no journal entry (drift). |
 | `npm run db:rollback -- --yes` | Roll back the latest migration atomically (`--steps=N` for more). Refuses without `--yes`; refuses in prod without `--force-prod`. |
 | `npm run test:schema-drift` | Assert the `user`/`session` Drizzle mirror matches the live Better-Auth tables. |
+| `ALLOW_ROLLBACK_TEST=1 npm run test:rollback` | Rollback round-trip check (rollback→status→re-apply keeps tracking consistent). Destructive; throwaway/CI DB only. |
+| `npx drizzle-kit check` | Validate migration files for conflicts/collisions (run in CI before merge). |
 
 ## Tracking, rollback, and fail-fast
 
 - **Tracking.** Drizzle records applied migrations in `drizzle.__drizzle_migrations`
-  (keyed by the journal `when` timestamp). `db:migrate:status` reconciles that
-  against `migrations/meta/_journal.json`.
+  (keyed by the journal `when` timestamp; resume is a high-water-mark by that
+  timestamp, not a per-migration ledger). `db:migrate:status` reconciles that
+  against `migrations/meta/_journal.json`. The migrator also **logs the pending
+  set before applying** and the applied set after, so a failure (which carries the
+  offending SQL) is pinned to a known migration list.
 - **Atomic apply.** The migrator (`src/db/migrate.ts`) uses drizzle's official
   `migrate()` and serializes across processes/instances with a Postgres
   **advisory lock**, so concurrent boots apply each migration exactly once, in
@@ -56,26 +61,36 @@ This is idempotent; run it on a fresh DB or to bring an existing one current.
   visibly down. Escape hatch: `CHAR_MIGRATE_NONFATAL=1` (unsafe). The clean prod
   path is to run `db:setup`/`db:migrate` as a one-off step *before* booting.
 
+## CI (`.github/workflows/ci.yml`)
+
+Two jobs run on every push/PR:
+
+- **static** (no DB): `drizzle-kit check` (migration conflict/collision guard),
+  `tsc --noEmit`, `eslint`.
+- **database** (Postgres `pgvector` service, matching prod): `db:setup` →
+  `db:migrate:status` (no-pending gate) → `test:schema-drift` → `test:rollback`
+  (round-trip) → the storage/ORM/billing suites → `test:vectors`. This proves the
+  whole migration + ORM stack from an **empty** database on every change.
+
 ## Verification done
 
 Bootstrapped a clean database from empty and proved the whole pipeline:
 `db:setup` (Better Auth → drizzle) → 37 tables, all migrations tracked → the full
 rollback↔re-migrate cycle (single + multi-step) keeps schema and tracking
-consistent → `test:schema-drift` passes → and the real suites (secrets,
-concurrency, chat-store, billing wallet, analytics) all pass against the
-freshly-bootstrapped schema.
+consistent → `test:schema-drift` passes → the enum `CHECK` constraints **reject a
+bad value at the DB** → and the real suites (secrets, concurrency, chat-store,
+billing wallet, analytics) all pass against the freshly-bootstrapped schema. The
+full CI sequence (both jobs) was simulated locally end-to-end.
 
-## Residual best-practice notes (not yet addressed)
+## Residual best-practice notes
 
 - **Auth mirror can still drift** — `user`/`session` Drizzle definitions are
   hand-maintained mirrors of Better-Auth-owned tables. `test:schema-drift` guards
-  it, but that test must actually be run (wire it into CI — see below).
-- **Not yet in CI.** `test:schema-drift` and `db:migrate:status` should run in CI
-  / a pre-deploy gate; today they're manual.
-- **Enums are type-only.** The `text({ enum })` columns (`wallet_ledger.kind`,
-  `wallet_reserve.status`, `usage_event.kind`/`token_source`) are checked by
-  TypeScript but **not** enforced by the DB. For DB-level enforcement add a
-  `CHECK` constraint (or `pgEnum`) in a migration.
+  it and now runs in CI; the mirror itself is still hand-maintained (could be
+  regenerated from `drizzle-kit introspect`).
+- **No checksum validation of applied migrations.** `drizzle-kit check` validates
+  migration files against each other, not against what's recorded as applied — an
+  edit to an already-applied migration won't be caught. Enforced by discipline.
 - **Money as `bigint` mode `number`.** Exact only to 2^53 (~$9B in µUSD) — fine at
   current scale; revisit (bigint-as-string / numeric) if cross-wallet sums could
   approach that.

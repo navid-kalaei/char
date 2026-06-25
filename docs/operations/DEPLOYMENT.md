@@ -176,15 +176,38 @@ should list `user`, `session`, `account`, `verification`.
 ### Application tables — Drizzle migrations
 
 Every other table (chat tree, characters, lorebooks, personas, billing, usage,
-analytics, vector memory, the doc-store/id-set tables, plus the 5 extra `user`
+analytics, vector memory, the doc-store/id-set tables, plus the extra `user`
 stat columns) is owned by **Drizzle migrations** in `migrations/`. The app
-**applies them automatically at boot** (`src/instrumentation.ts` →
-`src/db/migrate.ts`, advisory-locked + idempotent), so after the auth step above
-the first container start brings the schema fully up to date.
+applies them at boot (`src/instrumentation.ts` → `src/db/migrate.ts`,
+advisory-locked + idempotent), logging the pending set before applying.
 
-If you prefer to migrate **before** the app boots (strict ordering), run the same
-one-off container pattern as section 4 with `npm run db:migrate` instead — it
-applies any pending migrations and exits (idempotent, no-op when up to date):
+> **Boot now FAILS FAST.** If migrations fail at boot, the server **refuses to
+> start** (it no longer limps on with a broken schema) — so the orchestrator
+> restart recovers a transient hiccup, and a genuinely-broken migration or an
+> un-bootstrapped DB stays visibly down. Because of the ordering dependency
+> (migration `0001` `ALTER`s the Better-Auth `user` table), **a fresh DB that
+> hasn't had the auth step will crash the boot.** Escape hatch (unsafe):
+> `CHAR_MIGRATE_NONFATAL=1`.
+
+**Recommended: migrate before the app boots.** Run the ordered bootstrap as a
+one-off (Better Auth → Drizzle, in the required order) — this replaces doing
+section 4 and the Drizzle step separately:
+
+```bash
+PGPW="$(grep '^POSTGRES_PASSWORD=' .env.production | cut -d= -f2-)"
+docker run --rm --network char_internal \
+  --env-file .env.production \
+  -e DATABASE_URL="postgres://char:${PGPW}@postgres:5432/char" \
+  -v "$PWD":/repo -w /repo \
+  node:20-alpine \
+  sh -c "npm ci --no-audit --no-fund && npm run db:setup"
+```
+
+Then verify before/after starting the app:
+`docker run … npm run db:migrate:status` (exits non-zero if anything is pending).
+
+To apply only the Drizzle migrations (auth already done), use `npm run db:migrate`
+instead of `db:setup`:
 
 ```bash
 PGPW="$(grep '^POSTGRES_PASSWORD=' .env.production | cut -d= -f2-)"
@@ -435,11 +458,15 @@ Rebuilding is required after code changes. The `NEXT_PUBLIC_*` flags
 (e.g. email-verification UI, Turnstile site key, PostHog key) are baked at build
 time, so changing them needs a rebuild, not just a restart.
 
-Schema changes apply themselves: any new Drizzle migration in `migrations/` runs
-automatically when the rebuilt app boots (idempotent, advisory-locked). To apply
-them strictly before boot, run the `npm run db:migrate` one-off from section 4
-first. Re-run the Better Auth migrate one-off only if a release note calls out an
-**auth**-schema change.
+Schema changes: any new Drizzle migration in `migrations/` runs when the rebuilt
+app boots (idempotent, advisory-locked) — but **boot now fails fast**, so a
+migration that errors keeps the new container down rather than serving a broken
+schema. **Safest upgrade order: run the `npm run db:migrate` one-off (section 4)
+*before* starting the new app**, and gate on `npm run db:migrate:status` (exits
+non-zero if anything is still pending). Re-run the Better Auth migrate one-off
+only if a release note calls out an **auth**-schema change. To revert a bad
+migration, `npm run db:rollback -- --yes`. Full reference + rollback details:
+[DB-MIGRATIONS.md](DB-MIGRATIONS.md).
 
 > **If error monitoring (§9) is enabled**, this stack was brought up with *two* `-f`
 > files, so updates must use both too — otherwise Compose treats the GlitchTip
