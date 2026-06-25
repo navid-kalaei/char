@@ -84,27 +84,32 @@ export function BillingForm() {
   }, []);
 
   React.useEffect(() => {
-    void loadBalance();
-    void loadLedger();
+    void (async () => {
+      await Promise.all([loadBalance(), loadLedger()]);
+    })();
   }, [loadBalance, loadLedger]);
 
   // Returning from Checkout: the webhook may lag the redirect, so poll the
   // balance a few times before settling on what it shows.
   React.useEffect(() => {
     const status = params.get("topup");
-    if (status === "success") {
-      track("topup_succeeded");
-      setBanner("Payment received — your balance will update momentarily.");
-      let tries = 0;
-      const tick = async () => {
-        await loadBalance();
-        await loadLedger();
-        if (++tries < 5) setTimeout(tick, 1500);
-      };
-      void tick();
-    } else if (status === "cancelled") {
-      setBanner("Top-up cancelled — no charge was made.");
-    }
+    if (status !== "success" && status !== "cancelled") return;
+    // Inside an async boundary so the banner update lands after the effect commits.
+    void (async () => {
+      if (status === "success") {
+        track("topup_succeeded");
+        setBanner("Payment received — your balance will update momentarily.");
+        let tries = 0;
+        const tick = async () => {
+          await loadBalance();
+          await loadLedger();
+          if (++tries < 5) setTimeout(tick, 1500);
+        };
+        await tick();
+      } else {
+        setBanner("Top-up cancelled — no charge was made.");
+      }
+    })();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [params]);
 

@@ -127,7 +127,9 @@ export function AccountForm({ email }: { email: string }) {
   }, []);
 
   React.useEffect(() => {
-    void loadSessions();
+    void (async () => {
+      await loadSessions();
+    })();
   }, [loadSessions]);
 
   async function onRevoke(token: string) {
