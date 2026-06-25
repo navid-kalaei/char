@@ -2,6 +2,7 @@
 
 import * as React from "react";
 import { createPortal } from "react-dom";
+import { useIsClient } from "@/lib/hooks/use-is-client";
 import Link from "next/link";
 import { ArrowRight, Check, Info, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -40,8 +41,7 @@ interface Props {
  */
 export function CharacterPeekButton({ peek, label, className }: Props) {
   const [open, setOpen] = React.useState(false);
-  const [mounted, setMounted] = React.useState(false);
-  React.useEffect(() => setMounted(true), []);
+  const mounted = useIsClient();
 
   React.useEffect(() => {
     if (!open) return;

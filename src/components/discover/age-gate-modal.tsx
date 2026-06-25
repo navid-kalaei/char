@@ -2,6 +2,7 @@
 
 import * as React from "react";
 import { createPortal } from "react-dom";
+import { useIsClient } from "@/lib/hooks/use-is-client";
 import { Button } from "@/components/ui/button";
 
 interface AgeGateModalProps {
@@ -25,8 +26,7 @@ interface AgeGateModalProps {
  * sales pitch — we don't want to nudge a minor into misreporting their age.
  */
 export function AgeGateModal({ open, onAdult, onMinor, onDismiss }: AgeGateModalProps) {
-  const [mounted, setMounted] = React.useState(false);
-  React.useEffect(() => setMounted(true), []);
+  const mounted = useIsClient();
 
   React.useEffect(() => {
     if (!open) return;

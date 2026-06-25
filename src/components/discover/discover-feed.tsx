@@ -3,6 +3,7 @@
 import * as React from "react";
 import { Moon } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { useStorageString } from "@/lib/hooks/use-web-storage";
 import { DiscoverCard, type DiscoverCardData } from "./discover-card";
 import { DiscoverRow } from "./discover-row";
 import type { DiscoverBrowserItem } from "./discover-browser";
@@ -105,31 +106,24 @@ export function DiscoverFeed({
  *  first FEED_AUTO_STEPS sweeps, then falls back to an explicit show-more
  *  button — frictionless grazing up top, a reachable end of page below. */
 function Feed({ items }: { items: DiscoverBrowserItem[] }) {
-  const [visible, setVisible] = React.useState(FEED_INITIAL);
   const sentinelRef = React.useRef<HTMLDivElement | null>(null);
 
-  // Hydrate the revealed count after mount (SSR always renders the first
-  // page), so back-navigation rebuilds the feed to its previous height.
-  React.useEffect(() => {
-    try {
-      const stored = Number(window.sessionStorage.getItem(FEED_COUNT_KEY));
-      if (Number.isFinite(stored) && stored > FEED_INITIAL) setVisible(stored);
-    } catch {
-      /* private mode / storage disabled — feed still works for this view */
-    }
-  }, []);
+  // The revealed count lives in sessionStorage so back-navigation rebuilds the
+  // feed to its previous height. Backed by useStorageString: SSR always renders
+  // the first page (server snapshot null → FEED_INITIAL), then the stored count
+  // is read after hydration.
+  const [storedCount, setStoredCount] = useStorageString("session", FEED_COUNT_KEY, null);
+  const parsedCount = Number(storedCount);
+  const visible =
+    Number.isFinite(parsedCount) && parsedCount > FEED_INITIAL ? parsedCount : FEED_INITIAL;
 
   const reveal = React.useCallback(() => {
-    setVisible((v) => {
-      const next = v + FEED_STEP;
-      try {
-        window.sessionStorage.setItem(FEED_COUNT_KEY, String(next));
-      } catch {
-        /* see above */
-      }
-      return next;
-    });
-  }, []);
+    // Read the current count from the store (the source of truth) so the bump is
+    // correct even though this callback's identity is stable across renders.
+    const cur = Number(window.sessionStorage.getItem(FEED_COUNT_KEY));
+    const base = Number.isFinite(cur) && cur > FEED_INITIAL ? cur : FEED_INITIAL;
+    setStoredCount(String(base + FEED_STEP));
+  }, [setStoredCount]);
 
   const shown = items.slice(0, visible);
   const remaining = items.length - shown.length;
@@ -142,7 +136,9 @@ function Feed({ items }: { items: DiscoverBrowserItem[] }) {
   // already left auto mode (e.g. the restored count arrives while a callback
   // is queued) — the ref keeps such stale firings from over-revealing.
   const autoModeRef = React.useRef(autoMode);
-  autoModeRef.current = autoMode;
+  React.useEffect(() => {
+    autoModeRef.current = autoMode;
+  });
 
   React.useEffect(() => {
     if (!autoMode) return;
