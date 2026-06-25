@@ -150,14 +150,14 @@ The rounded-full colored pill is hand-rolled in **15+ places** with drifting spa
 | ID | Task | New file(s) | Sev | Effort | Status |
 | --- | --- | --- | --- | --- | --- |
 | T-1 | Test harness (Vitest + RTL + MSW + Playwright) | `vitest.config.ts`, `*.test.tsx` | High | 1–2d | ⬜ recommended (decision) |
-| FE-10a | `AdminSortKey` union | — | Low | 15m | ⬜ |
-| FE-8a | `<StatusBadge variant size>` | `ui/status-badge.tsx` | Low | ¾d | ⬜ |
-| FE-8b | `<IconButton variant size>` | `ui/icon-button.tsx` | Low | ½d | ⬜ |
-| FE-9 | `next/dynamic` the modals (model-picker first) | — | Med | ½d | ⬜ |
-| FE-12 | server-prefetch model lists → `fallbackData` (×2) | — | Low-Med | 1d | ⬜ |
-| FE-10b | migrate 26 response casts → `apiSend` + validators | (extend `validators.ts`) | Low | 2–3 PRs | ⬜ |
-| FE-11 | eslint 47 → 0 | — | Med | var. | ⬜ |
-| FE-8c | `<ResponsiveGrid>` + `<FormActions>` (opt) | `ui/responsive-grid.tsx`, `ui/form-actions.tsx` | Low | ½d | ⬜ |
+| FE-10a | `AdminSortKey` union | — | Low | 15m | ☑ `edaa19b4d` |
+| FE-8a | `<StatusBadge variant size>` + 12 sites | `ui/status-badge.tsx` | Low | ¾d | ☑ `02fd3b519` |
+| FE-8b | `<IconButton variant>` + glass-pair dedup + message-row | `ui/icon-button.tsx` | Low | ½d | ☑ `5beef71d8` |
+| FE-9 | `next/dynamic` ModelPickerDialog | — | Med | ½d | ☑ `3b4d01081` (/benchmark pending) |
+| FE-12 | server-prefetch Char catalog/balance → `fallbackData` | — | Low-Med | 1d | 🟡 `9c084cea5` (connection page done; chat model-picker deferred) |
+| FE-10b | migrate 26 response casts → `apiSend` + validators | (extend `validators.ts`) | Low | 2–3 PRs | ⬜ not started |
+| FE-11 | eslint 47 → 0 | — | Med | var. | ⬜ not started (do after T-1) |
+| FE-8c | `<ResponsiveGrid>` + `<FormActions>` (opt) | `ui/responsive-grid.tsx`, `ui/form-actions.tsx` | Low | ½d | ⬜ optional |
 
 **Signal-metric targets:**
 
