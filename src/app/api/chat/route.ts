@@ -19,10 +19,10 @@ import {
   editMessage,
   getOrCreateActiveChat,
   readChatById,
-  setSummary,
   type ChatMessage,
 } from "@/lib/chats";
 import { recallMemories } from "@/lib/chat-memory";
+import { maybeSummarise } from "@/lib/chat-summarisation";
 import { compose } from "@/lib/prompt-composer";
 import { preloadTokenizer } from "@/lib/tokenizer";
 import { estimateMessagesTokens, estimateTokens } from "@/lib/tokens";
@@ -36,7 +36,6 @@ import {
   effectiveMaxCompletion,
   MICRO_PER_USD,
 } from "@/lib/usage-pricing";
-import { summariseSlice } from "@/lib/summariser";
 import {
   resolveCatalogModel,
   isCharCatalogEnabled,
@@ -47,7 +46,6 @@ import {
   settleTurn,
   recordSettleInputs,
   releaseReserve,
-  debit as debitWallet,
 } from "@/lib/billing/wallet";
 import { maybeNotifyLowBalance } from "@/lib/billing/notify";
 import { type FakeInferenceOverride } from "@/lib/billing/fake-inference";
@@ -281,100 +279,20 @@ export const POST = withUser(async (req, _ctx, userId) => {
   }
 
   // === Summarise older messages if we've grown past the threshold. =========
-  if (
-    !dryRun &&
-    settings.summaryEnabled &&
-    history.length - chat.summarisedThrough > settings.summaryThreshold
-  ) {
-    const total = history.length;
-    const keepFrom = Math.max(chat.summarisedThrough, total - settings.summaryKeepRecent);
-    // Hidden messages are excluded from the prompt — keep them out of the
-    // summary too, or their content would leak back in through it.
-    const slice = history
-      .slice(chat.summarisedThrough, keepFrom)
-      .filter((m) => !m.hidden);
-    if (slice.length > 0) {
-      try {
-        const summary = await summariseSlice({
-          userId,
-          characterName: character.name,
-          userName: persona?.name ?? body.userName ?? "User",
-          promptTemplate: settings.summaryPrompt,
-          previousSummary: chat.summary,
-          messages: slice,
-          connection: settings.connection,
-          model: settings.summaryModel || undefined,
-          charModel: charModel ?? undefined,
-        });
-        await setSummary(userId, chat.id, summary.text, keepFrom);
-        chat.summary = summary.text;
-        chat.summarisedThrough = keepFrom;
-
-        // Usage-log model + provider: a catalog turn records the BRANDED model id
-        // under provider "char" (so admin breakdowns group by branded model);
-        // BYOK records the real source/model. The real backend model only
-        // matters for char's COGS, captured on the ledger base cost below.
-        const sumModel = charModel ? charModel.id : settings.summaryModel || settings.connection.model;
-        // Record the summariser inference (fire-and-forget, best-effort).
-        // Prefer the provider's own billed cost (OpenRouter) over the estimate.
-        const sumCost =
-          summary.costUsd != null
-            ? { costUsd: summary.costUsd, priceKnown: true }
-            : estimateCost(sumModel, summary.promptTokens, summary.completionTokens);
-        void recordUsage({
-          userId,
-          kind: "summary",
-          provider: charModel ? "char" : settings.connection.source,
-          model: sumModel,
-          chatId: chat.id,
-          characterId,
-          characterName: character?.name ?? null,
-          promptTokens: summary.promptTokens,
-          completionTokens: summary.completionTokens,
-          tokenSource: summary.tokenSource,
-          costUsd: sumCost.costUsd,
-          priceKnown: sumCost.priceKnown,
-        });
-        // Managed: debit the wallet for the summary too (not gated — it rides
-        // along with the turn the user already passed the gate for). The charge
-        // is the BRANDED price × tokens (decision A/B: all-in, no commission);
-        // base cost = char's REAL backend spend, for margin. Idempotent on the
-        // (chat, summarisedThrough) point so a retry can't double-charge.
-        if (charModel) {
-          const sumMicro = quoteFromTokensPriceMicro(
-            charModel.price,
-            summary.promptTokens,
-            summary.completionTokens
-          ).costMicro;
-          const realModel = charModel.backends[0]?.model ?? charModel.id;
-          const sumBaseMicro =
-            summary.costUsd != null
-              ? quoteFromProviderCostMicro(summary.costUsd, 0).costMicro
-              : quoteFromTokensMicro(realModel, summary.promptTokens, summary.completionTokens, 0)
-                  .costMicro;
-          void debitWallet({
-            userId,
-            amountMicro: sumMicro,
-            source: "summary",
-            refId: `${chat.id}:${keepFrom}`,
-            meta: {
-              kind: "summary",
-              model: charModel.id,
-              realModel,
-              characterId,
-              baseCostMicro: sumBaseMicro,
-              commissionPercent: 0,
-            },
-            // Reserve-less + small + idempotent on (source, refId), so a lost
-            // debit is a bounded leak (no sweep). Surface it (GlitchTip) rather
-            // than swallow, so a persistent failure is visible.
-          }).catch((e) => logUpstreamError("billing/summary-debit", null, e));
-        }
-      } catch (err) {
-        console.warn("Summariser failed; carrying on without summary refresh", err);
-      }
-    }
-  }
+  // Mutates chat.summary / chat.summarisedThrough in place; best-effort (a
+  // failure carries on without a refresh). Managed turns debit the summary too.
+  await maybeSummarise({
+    userId,
+    chat,
+    history,
+    settings,
+    characterName: character.name,
+    characterId,
+    personaName: persona?.name,
+    userNameFallback: body.userName,
+    charModel,
+    dryRun: dryRun === true,
+  });
 
   // === Semantic memory: embed aged-out turns, recall the relevant ones. =====
   // Best-effort throughout — any failure leaves recall empty and the chat
