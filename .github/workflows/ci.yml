@@ -1,0 +1,101 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+# Cancel superseded runs on the same ref.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  # Fast, no database — types, lint, and migration-file consistency. drizzle-kit
+  # check catches migration collisions/conflicts (e.g. two branches both adding
+  # the next migration index) before they merge — the main guard for the
+  # timestamp-watermark model under parallel development.
+  static:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Migration consistency (drizzle-kit check)
+        run: npx drizzle-kit check
+      - name: Type check
+        run: npx tsc --noEmit
+      - name: Lint
+        run: npm run lint
+
+  # Full database pipeline against a fresh Postgres (pgvector image, matching prod):
+  # ordered bootstrap → status gate → auth-mirror drift guard → rollback round-trip
+  # → the integration suites. Proves the whole migration + ORM stack from empty.
+  database:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: pgvector/pgvector:pg18
+        env:
+          POSTGRES_USER: ci
+          POSTGRES_PASSWORD: ci
+          POSTGRES_DB: ci
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U ci"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+    env:
+      DATABASE_URL: postgresql://ci:ci@localhost:5432/ci
+      # Better Auth needs a secret to construct its instance (the CLI loads auth.ts).
+      BETTER_AUTH_SECRET: ci-not-a-real-secret-ci-not-a-real-secret
+      NODE_ENV: test
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+
+      # Ordered bootstrap from empty: Better Auth tables, THEN drizzle migrations.
+      - name: Bootstrap schema (db:setup)
+        run: npm run db:setup
+      # Gate: assert there are no pending migrations after setup.
+      - name: Migration status (no pending)
+        run: npm run db:migrate:status
+      # Auth-table mirror must match the live Better-Auth schema.
+      - name: Auth-mirror drift guard
+        run: npm run test:schema-drift
+      # Down migrations + db:rollback + re-apply keep tracking consistent.
+      - name: Rollback round-trip
+        env:
+          ALLOW_ROLLBACK_TEST: "1"
+        run: npm run test:rollback
+
+      # Integration suites that exercise the ORM against the bootstrapped schema.
+      # (HTTP/e2e suites that boot a server are intentionally excluded here.)
+      - name: Storage + ORM suites
+        run: |
+          npm run test:secrets
+          npm run test:concurrency
+          npm run test:chat-store
+          npm run test:chat-export
+          npm run test:lorebooks
+          npm run test:lorebook-store
+          npm run test:character-store
+          npm run test:validation
+          npm run test:analytics
+      - name: Billing suites
+        run: |
+          npm run test:billing:wallet
+          npm run test:billing:reconcile
+      # Heaviest (downloads the embedding model) — last so a slow/flaky model
+      # fetch doesn't block the cheaper signal above.
+      - name: Vector memory (pgvector)
+        run: npm run test:vectors
