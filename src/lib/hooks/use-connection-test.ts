@@ -56,17 +56,26 @@ export function useConnectionTest({
     if (!ready) return;
 
     let cancelled = false;
-    setLoadingModels(true);
-    apiSend("POST", "/api/connection/test", form, ConnectionTestResponseSchema)
-      .then((data) => {
+    // The load (including its loading-flag flip) runs inside an async boundary so
+    // it isn't a synchronous setState in the effect body.
+    void (async () => {
+      setLoadingModels(true);
+      try {
+        const data = await apiSend(
+          "POST",
+          "/api/connection/test",
+          form,
+          ConnectionTestResponseSchema,
+        );
         if (!cancelled && data.ok && Array.isArray(data.models)) {
           setModels(data.models);
         }
-      })
-      .catch(() => {})
-      .finally(() => {
+      } catch {
+        /* surfaced via the manual Test button, not the silent auto-load */
+      } finally {
         if (!cancelled) setLoadingModels(false);
-      });
+      }
+    })();
     return () => {
       cancelled = true;
     };

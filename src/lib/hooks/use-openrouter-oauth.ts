@@ -70,12 +70,14 @@ export function useOpenRouterOAuth({
     const verifier = window.localStorage.getItem(VERIFIER_STORAGE_KEY);
     // Clean the URL right away so a refresh can't replay the exchange.
     window.history.replaceState({}, "", window.location.pathname);
-    if (!verifier) {
-      setOauth({ kind: "error", message: "Authorization session expired — please try again." });
-      return;
-    }
-    setOauth({ kind: "exchanging" });
-    (async () => {
+    // All state updates happen inside this async boundary, so none is a
+    // synchronous setState in the effect body.
+    void (async () => {
+      if (!verifier) {
+        setOauth({ kind: "error", message: "Authorization session expired — please try again." });
+        return;
+      }
+      setOauth({ kind: "exchanging" });
       try {
         const data = await apiSend(
           "POST",

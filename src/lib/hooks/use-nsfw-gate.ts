@@ -2,6 +2,7 @@
 
 import * as React from "react";
 import type { useRouter } from "next/navigation";
+import { useStorageString } from "@/lib/hooks/use-web-storage";
 
 // NSFW gate persistence. localStorage (not user settings) because Discover also
 // serves logged-out visitors, and the age confirmation is a soft client gate.
@@ -53,31 +54,23 @@ export function useNsfwGate({
   needsAgeConfirm: boolean;
   router: ReturnType<typeof useRouter>;
 }): NsfwGate {
-  const [showNsfw, setShowNsfw] = React.useState(false);
   const [ageOpen, setAgeOpen] = React.useState(false);
+
+  // The toggle preference lives in localStorage (the source of truth, via
+  // useStorageString): SSR + first client render see it off (no hydration
+  // mismatch), then the stored value is read after hydration. We AND it with
+  // `hasNsfw` so a leftover flag never lights up dead After Dark UI (chip/shelf)
+  // for a viewer the server sent no NSFW content to.
+  const [storedShow, setStoredShow] = useStorageString("local", SHOW_NSFW_KEY, null);
+  const showNsfw = hasNsfw && storedShow === "1";
   const nsfwUnlocked = showNsfw && hasNsfw;
 
-  // Hydrate the toggle from localStorage after mount (SSR renders it off). Only
-  // when the server actually sent NSFW content — otherwise a leftover flag would
-  // light up dead After Dark UI (chip/shelf) for a viewer with nothing to show.
-  React.useEffect(() => {
-    if (
-      hasNsfw &&
-      typeof window !== "undefined" &&
-      window.localStorage.getItem(SHOW_NSFW_KEY) === "1"
-    ) {
-      setShowNsfw(true);
-    }
-  }, [hasNsfw]);
-
-  const setShowNsfwPersisted = React.useCallback((next: boolean) => {
-    setShowNsfw(next);
-    try {
-      window.localStorage.setItem(SHOW_NSFW_KEY, next ? "1" : "0");
-    } catch {
-      /* private mode / storage disabled — toggle still works for this session */
-    }
-  }, []);
+  const setShowNsfwPersisted = React.useCallback(
+    (next: boolean) => {
+      setStoredShow(next ? "1" : "0");
+    },
+    [setStoredShow],
+  );
 
   // Turning NSFW on the first time triggers the one-time age confirmation;
   // once confirmed (persisted) it toggles immediately. Turning off is free.
@@ -105,10 +98,16 @@ export function useNsfwGate({
   // First-visit age check (logged-out only). Mounted client-side so it animates
   // in and never causes an SSR/CSR mismatch. Closing without answering leaves the
   // catalog SFW and re-asks next visit — we never record a non-answer as adult.
-  const [ageGateOpen, setAgeGateOpen] = React.useState(false);
-  React.useEffect(() => {
+  // Open on first render when the server says confirmation is needed, and again
+  // if that flips true later — tracked during render (the alternative to a sync
+  // effect). The portaled AgeGateModal guards its own mount, so initializing
+  // `true` here causes no SSR/CSR mismatch.
+  const [ageGateOpen, setAgeGateOpen] = React.useState(needsAgeConfirm);
+  const [prevNeeds, setPrevNeeds] = React.useState(needsAgeConfirm);
+  if (prevNeeds !== needsAgeConfirm) {
+    setPrevNeeds(needsAgeConfirm);
     if (needsAgeConfirm) setAgeGateOpen(true);
-  }, [needsAgeConfirm]);
+  }
 
   const onAgeAdult = React.useCallback(() => {
     setAgeCookie("adult");
