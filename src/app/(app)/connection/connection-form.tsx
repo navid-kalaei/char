@@ -10,9 +10,10 @@ import { ModelSelect } from "@/components/ui/model-select";
 import { Textarea } from "@/components/ui/textarea";
 import { PROVIDERS, getProvider, type ProviderField } from "@/lib/providers";
 import type { ConnectionProfile, ConnectionSettings } from "@/lib/settings";
-import type { ModelInfo, PublicCharModel, SecretState, TestState } from "@/lib/connection-types";
+import type { ModelInfo, SecretState, TestState } from "@/lib/connection-types";
 import { useOpenRouterOAuth } from "@/lib/hooks/use-openrouter-oauth";
 import { useConnectionTest } from "@/lib/hooks/use-connection-test";
+import { useConnectionSettings } from "@/lib/hooks/use-connection-settings";
 import { cn } from "@/lib/utils";
 
 export function ConnectionForm({
@@ -47,14 +48,13 @@ export function ConnectionForm({
   const [saved, setSaved] = useState<"live" | "no-key" | null>(null);
   const [savedKeys, setSavedKeys] = useState(keyState);
   const [showAdvanced, setShowAdvanced] = useState(false);
-  // Char managed catalog: the branded models + the user's spendable balance,
-  // loaded when the "char" (managed) provider is selected.
-  const [charModels, setCharModels] = useState<PublicCharModel[]>([]);
-  const [loadingChar, setLoadingChar] = useState(false);
-  const [balanceUsd, setBalanceUsd] = useState<number | null>(null);
 
   const provider = getProvider(form.source) ?? PROVIDERS[0];
   const isChar = provider.managed === true;
+
+  // Char managed catalog: the branded models + the user's spendable balance,
+  // loaded (via SWR) only when the "char" (managed) provider is selected.
+  const { charModels, loadingChar, balanceUsd } = useConnectionSettings(isChar);
 
   // OpenRouter OAuth (PKCE) flow — generate/stash a verifier, bounce to the
   // authorize page, and exchange the returned ?code= for a server-side key.
@@ -110,33 +110,6 @@ export function ConnectionForm({
     if (!form.model || modelOptions.some((m) => m.id === form.model)) return modelOptions;
     return [{ id: form.model }, ...modelOptions];
   }, [modelOptions, form.model]);
-
-  // When the Char (managed) provider is selected, load the branded catalog and
-  // the spendable balance. No key, no /status probe — models come from the
-  // admin catalog (GET /api/char-models is the keys-stripped projection).
-  useEffect(() => {
-    if (!isChar) return;
-    let cancelled = false;
-    setLoadingChar(true);
-    fetch("/api/char-models")
-      .then((r) => r.json())
-      .then((d: { models?: PublicCharModel[] }) => {
-        if (!cancelled && Array.isArray(d.models)) setCharModels(d.models);
-      })
-      .catch(() => {})
-      .finally(() => {
-        if (!cancelled) setLoadingChar(false);
-      });
-    fetch("/api/billing/balance")
-      .then((r) => r.json())
-      .then((d: { availableUsd?: number }) => {
-        if (!cancelled && typeof d.availableUsd === "number") setBalanceUsd(d.availableUsd);
-      })
-      .catch(() => {});
-    return () => {
-      cancelled = true;
-    };
-  }, [isChar]);
 
   // Default the selection to the first branded model once the catalog loads (the
   // user picked "Char" but hasn't chosen a model, or their saved model is gone).
