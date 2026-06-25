@@ -45,9 +45,13 @@ export function DiscordInviteModal() {
     if (pathname?.startsWith("/chat")) return;
     const { show, trigger } = evaluateModal();
     if (!show) return;
-    markShown();
-    setOpen(true);
-    track("discord_modal_shown", { trigger });
+    // Reveal inside an async boundary so the open isn't a synchronous setState in
+    // the effect body; markShown()/track() ride along with it.
+    void (async () => {
+      markShown();
+      setOpen(true);
+      track("discord_modal_shown", { trigger });
+    })();
   }, [pathname, open]);
 
   const dismiss = React.useCallback(

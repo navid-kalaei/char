@@ -71,8 +71,11 @@ export function Turnstile({ onToken }: { onToken: (token: string | null) => void
   const widgetIdRef = useRef<string | null>(null);
   // Keep the latest callback without making it an effect dependency, so the
   // widget mounts exactly once and isn't torn down on every parent re-render.
+  // Updated in an effect (not during render) so render stays free of ref writes.
   const onTokenRef = useRef(onToken);
-  onTokenRef.current = onToken;
+  useEffect(() => {
+    onTokenRef.current = onToken;
+  });
 
   useEffect(() => {
     if (!SITE_KEY) return;

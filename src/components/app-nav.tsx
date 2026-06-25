@@ -110,10 +110,13 @@ export function AppNav({
   const menuRef = useRef<HTMLDivElement>(null);
   const navRef = useRef<HTMLDivElement>(null);
 
-  // Navigating anywhere closes the mobile nav panel.
-  useEffect(() => {
+  // Navigating anywhere closes the mobile nav panel. Adjusted during render (the
+  // alternative to a sync effect) so it never sets state synchronously in one.
+  const [prevPath, setPrevPath] = useState(pathname);
+  if (prevPath !== pathname) {
+    setPrevPath(pathname);
     setNavOpen(false);
-  }, [pathname]);
+  }
 
   // Close the mobile nav on outside click or Escape (same contract as the
   // account menu below).

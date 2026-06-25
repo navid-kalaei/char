@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, type ReactNode } from "react";
+import { useStorageString } from "@/lib/hooks/use-web-storage";
 
 /**
  * Carries the accent-theme scope for the authenticated app, and — for admins
@@ -44,16 +45,13 @@ export function AppThemeShell({
   isAdmin: boolean;
   children: ReactNode;
 }) {
-  // null = no override (use the server/gender class). A string key = admin override.
-  // Starts null on both server and client first render → no hydration mismatch;
-  // the stored override is applied in the effect below.
-  const [overrideKey, setOverrideKey] = useState<string | null>(null);
-
-  useEffect(() => {
-    if (!isAdmin) return;
-    const stored = window.localStorage.getItem(STORAGE_KEY);
-    if (stored) setOverrideKey(stored);
-  }, [isAdmin]);
+  // null = no override (use the server/gender class). A string key = admin
+  // override, persisted in localStorage so it survives navigation. Backed by
+  // useStorageString: server + first client render see null (no hydration
+  // mismatch), then the stored value is read after hydration. Non-admins ignore
+  // any stored value entirely.
+  const [stored, setStored] = useStorageString("local", STORAGE_KEY, null);
+  const overrideKey = isAdmin ? stored : null;
 
   const overrideCls =
     overrideKey != null
@@ -72,12 +70,10 @@ export function AppThemeShell({
   }, [themeClass]);
 
   function choose(key: string) {
-    setOverrideKey(key);
-    window.localStorage.setItem(STORAGE_KEY, key);
+    setStored(key);
   }
   function reset() {
-    setOverrideKey(null);
-    window.localStorage.removeItem(STORAGE_KEY);
+    setStored(null);
   }
 
   return (
