@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useEffectEvent, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
@@ -215,9 +215,13 @@ export function AdminUsersTable({
   // Debounce text search → URL. On mount debouncedQ === query, so the guard
   // below no-ops (no initial push) — no first-render ref needed.
   const debouncedQ = useDebouncedValue(q, 350);
+  // Reads the latest query/go (effect event) so it triggers only on the
+  // debounced value, not on every URL change.
+  const pushQuery = useEffectEvent((next: string) => {
+    if (next.trim() !== query) go({ q: next, page: 1 });
+  });
   useEffect(() => {
-    if (debouncedQ.trim() !== query) go({ q: debouncedQ, page: 1 });
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    pushQuery(debouncedQ);
   }, [debouncedQ]);
 
   const totalPages = Math.max(1, Math.ceil(total / pageSize));

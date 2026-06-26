@@ -82,10 +82,11 @@ export function BillingForm() {
 
   // Returning from Checkout: the webhook may lag the redirect, so poll the
   // balance a few times before settling on what it shows.
-  React.useEffect(() => {
-    const status = params.get("topup");
-    if (status !== "success" && status !== "cancelled") return;
-    // Inside an async boundary so the banner update lands after the effect commits.
+  // The post-checkout banner + balance/ledger refetch. Reads the latest
+  // track/setBanner/mutate* (effect event) so it triggers only on the URL params.
+  const onTopupReturn = React.useEffectEvent((status: "success" | "cancelled") => {
+    // Inside an async boundary so the banner setState lands after the effect
+    // commits (avoids a synchronous setState in the effect path).
     void (async () => {
       if (status === "success") {
         track("topup_succeeded");
@@ -100,7 +101,10 @@ export function BillingForm() {
         setBanner("Top-up cancelled — no charge was made.");
       }
     })();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+  });
+  React.useEffect(() => {
+    const status = params.get("topup");
+    if (status === "success" || status === "cancelled") onTopupReturn(status);
   }, [params]);
 
   async function startTopup() {
