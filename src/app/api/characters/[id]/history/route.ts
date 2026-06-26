@@ -1,0 +1,35 @@
+import { z } from "zod";
+import { NextResponse } from "next/server";
+import { withUser } from "@/lib/auth/current-user";
+import { publicErrorMessage } from "@/lib/upstream-error";
+import { readJsonBody } from "@/lib/validation";
+import { listCharacterHistory, revertCharacter } from "@/lib/characters";
+
+export const runtime = "nodejs";
+export const dynamic = "force-dynamic";
+
+interface Ctx {
+  params: Promise<{ id: string }>;
+}
+
+/** The character's quiet edit history (newest-first). [id] = lineageId. */
+export const GET = withUser(async (_req, { params }: Ctx, userId) => {
+  const lineageId = decodeURIComponent((await params).id);
+  const entries = await listCharacterHistory(userId, lineageId);
+  return NextResponse.json({ entries });
+});
+
+/** Revert to an earlier snapshot. Body: { cardId }. Linear + append-only —
+ *  nothing is destroyed, and existing chats stay pinned (applies to new chats). */
+export const POST = withUser(async (req, { params }: Ctx, userId) => {
+  const lineageId = decodeURIComponent((await params).id);
+  const parsed = await readJsonBody(req, z.object({ cardId: z.string().min(1) }));
+  if (!parsed.ok) return NextResponse.json({ error: parsed.error }, { status: parsed.status });
+  try {
+    const result = await revertCharacter(userId, lineageId, parsed.data.cardId);
+    return NextResponse.json(result);
+  } catch (err) {
+    const message = publicErrorMessage(err, "Failed to revert. Try again.");
+    return NextResponse.json({ error: message }, { status: 400 });
+  }
+});

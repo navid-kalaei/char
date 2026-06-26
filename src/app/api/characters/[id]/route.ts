@@ -3,15 +3,87 @@ import { NextResponse } from "next/server";
 import { withUser } from "@/lib/auth/current-user";
 import { publicErrorMessage } from "@/lib/upstream-error";
 import { readJsonBody } from "@/lib/validation";
-import { deleteCharacterCard } from "@/lib/characters";
+import {
+  deleteCharacterCard,
+  updateCharacterCard,
+  CharacterEditConflict,
+} from "@/lib/characters";
+import { normalizeCharacterCard, type CharacterCardInput } from "@/lib/character-card";
 import { archiveCharacter, restoreCharacter } from "@/lib/character-archive";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
+export const maxDuration = 60;
+
+const MAX_AVATAR_BYTES = 10 * 1024 * 1024;
 
 interface Ctx {
   params: Promise<{ id: string }>;
 }
+
+/**
+ * Edit a character the user owns ([id] = lineageId). Saves a NEW immutable
+ * snapshot and moves the lineage's current pointer (history appended). Existing
+ * chats stay pinned to their own snapshot. Mirrors the create endpoint's
+ * multipart contract:
+ *   - `payload`:    JSON-encoded CharacterCardInput
+ *   - `avatar`:     optional image File (unchanged avatar reuses the old blob)
+ *   - `baseCardId`: the snapshot the edit was based on (optimistic concurrency)
+ * A base that no longer matches the lineage's current snapshot → 409.
+ */
+export const PUT = withUser(async (req, { params }: Ctx, userId) => {
+  const lineageId = decodeURIComponent((await params).id);
+
+  let form: FormData;
+  try {
+    form = await req.formData();
+  } catch (err) {
+    return NextResponse.json({ error: publicErrorMessage(err, "Invalid form data") }, { status: 400 });
+  }
+
+  const rawPayload = form.get("payload");
+  if (typeof rawPayload !== "string") {
+    return NextResponse.json({ error: "Missing 'payload' field (JSON character data)" }, { status: 400 });
+  }
+  let parsed: Partial<CharacterCardInput>;
+  try {
+    parsed = JSON.parse(rawPayload) as Partial<CharacterCardInput>;
+  } catch {
+    return NextResponse.json({ error: "Invalid JSON in 'payload'" }, { status: 400 });
+  }
+  const input = normalizeCharacterCard(parsed);
+  if (!input.name) {
+    return NextResponse.json({ error: "Name is required." }, { status: 400 });
+  }
+
+  const baseCardId = form.get("baseCardId");
+  if (typeof baseCardId !== "string" || !baseCardId) {
+    return NextResponse.json({ error: "Missing 'baseCardId' (the edited snapshot)." }, { status: 400 });
+  }
+
+  const avatarField = form.get("avatar");
+  let avatar: File | null = null;
+  if (avatarField instanceof File && avatarField.size > 0) {
+    if (avatarField.size > MAX_AVATAR_BYTES) {
+      return NextResponse.json(
+        { error: `Avatar exceeds ${Math.round(MAX_AVATAR_BYTES / 1024 / 1024)} MB limit` },
+        { status: 413 }
+      );
+    }
+    avatar = avatarField;
+  }
+
+  try {
+    const result = await updateCharacterCard(userId, lineageId, input, avatar, baseCardId);
+    return NextResponse.json(result);
+  } catch (err) {
+    if (err instanceof CharacterEditConflict) {
+      return NextResponse.json({ error: err.message, code: "edit_conflict" }, { status: 409 });
+    }
+    const message = publicErrorMessage(err, "Failed to save the character. Try again.");
+    return NextResponse.json({ error: message }, { status: 502 });
+  }
+});
 
 /**
  * Archive or restore a character (reversible, char-side only).

@@ -1,0 +1,147 @@
+// Integration tests for character EDITING (v1): the lineage edit lifecycle —
+// edit → new snapshot + history, revert, optimistic-concurrency conflict,
+// unchanged-avatar blob reuse, identical-content no-op, chat pinning + "use
+// latest", sticky-untrusted across edits, and clone-to-edit of a public char.
+// Postgres-backed; needs DATABASE_URL.
+//
+//   npm run test:character-edit
+
+import { ensureDatabaseUrl, wipeUsers } from "./test-support.ts";
+import { emptyCharacterCard } from "../src/lib/character-card.ts";
+process.env.PUBLIC_LIBRARY_USER_ID = "charedit-library";
+ensureDatabaseUrl();
+
+let pass = 0;
+let fail = 0;
+function check(name: string, cond: boolean, detail = "") {
+  if (cond) {
+    pass++;
+    console.log(`  \x1b[32m✓\x1b[0m ${name}`);
+  } else {
+    fail++;
+    console.log(`  \x1b[31m✗ ${name}\x1b[0m${detail ? ` — ${detail}` : ""}`);
+  }
+}
+
+const LIB = "charedit-library";
+const ADMIN = "charedit-admin";
+const USER = "charedit-user";
+const USERS = [LIB, ADMIN, USER];
+
+async function tolerant<T>(p: Promise<T>): Promise<T | null> {
+  try {
+    return await p;
+  } catch {
+    return null;
+  }
+}
+
+async function main() {
+  if (!process.env.DATABASE_URL) {
+    console.log("  \x1b[33m⊘ SKIP\x1b[0m DATABASE_URL not set / .env.local not found");
+    return;
+  }
+  const {
+    createCharacterCard,
+    updateCharacterCard,
+    revertCharacter,
+    getCharacter,
+    getCharacterSnapshot,
+    listCharacterHistory,
+    CharacterEditConflict,
+  } = await import("../src/lib/characters.ts");
+  const { getOrCreateActiveChat, setChatToCurrentSnapshot, readChatById } = await import(
+    "../src/lib/chats.ts"
+  );
+  const { isImported, markImported } = await import("../src/lib/character-trust.ts");
+  const { clonePublicCharacter, publishCharacter } = await import("../src/lib/public-library.ts");
+  const { getCard, findLineagesByCurrentCard } = await import("../src/lib/character-store.ts");
+  const { pgPool } = await import("../src/lib/auth/db.ts");
+  await wipeUsers(pgPool, USERS);
+
+  const base = emptyCharacterCard();
+  base.name = "Aria";
+  base.description = "A wandering bard.";
+  base.firstMessage = "*strums a lute* Care for a song?";
+  const avatar = new File([Buffer.from("AVATAR-V1")], "aria.png", { type: "image/png" });
+  const created = await createCharacterCard(USER, base, avatar);
+  const L = created.lineageId;
+  const C1 = created.cardId;
+
+  // --- edit → new snapshot, lineage moves, history grows --------------------
+  const edited = { ...base, description: "A wandering bard with a silver lute." };
+  const r1 = await updateCharacterCard(USER, L, edited, null, C1);
+  const C2 = r1.cardId;
+  check("edit: new immutable snapshot (cardId changes)", C2 !== C1);
+  check("edit: lineage id is stable", r1.lineageId === L);
+  check("edit: getCharacter resolves the NEW snapshot", (await getCharacter(USER, L))?.cardId === C2);
+  let hist = await listCharacterHistory(USER, L);
+  check("edit: history has 2 snapshots, newest first + flagged current", hist.length === 2 && hist[0].cardId === C2 && hist[0].isCurrent);
+
+  // --- unchanged avatar reuses the same content-addressed blob --------------
+  check(
+    "edit: unchanged avatar reuses the same blob (no PNG copy)",
+    (await getCard(C1))?.avatarHash === (await getCard(C2))?.avatarHash &&
+      (await getCard(C2))?.avatarHash !== null
+  );
+
+  // --- identical content → no new snapshot (dedup) --------------------------
+  const r1b = await updateCharacterCard(USER, L, edited, null, C2);
+  check("edit: identical content is a no-op (same cardId, no history growth)", r1b.cardId === C2);
+  check("edit: history unchanged after no-op", (await listCharacterHistory(USER, L)).length === 2);
+
+  // --- optimistic concurrency: stale base is rejected -----------------------
+  let conflict = false;
+  try {
+    await updateCharacterCard(USER, L, { ...edited, description: "race" }, null, C1 /* stale */);
+  } catch (e) {
+    conflict = e instanceof CharacterEditConflict;
+  }
+  check("edit: stale baseCardId → CharacterEditConflict", conflict);
+
+  // --- chat pinning + "use latest" ------------------------------------------
+  // A chat started before this point would have pinned C1; start one now (pins
+  // the current C2), then edit again to C3 and confirm it stays on C2.
+  const chat = await getOrCreateActiveChat(USER, L, C2, { seedFirstMessage: base.firstMessage });
+  check("chat: pinned to the current snapshot at creation", chat.characterId === C2);
+  const r2 = await updateCharacterCard(USER, L, { ...edited, description: "Now with a new song." }, null, C2);
+  const C3 = r2.cardId;
+  const afterEdit = await readChatById(USER, chat.id);
+  check("chat: stays pinned to its snapshot after an edit", afterEdit?.characterId === C2);
+  check("chat: pinned snapshot still resolves its OWN bytes", (await getCharacterSnapshot(USER, L, C2))?.cardId === C2);
+  check("chat: current lineage snapshot has moved on", (await getCharacter(USER, L))?.cardId === C3);
+  await setChatToCurrentSnapshot(USER, chat.id, C3);
+  check('chat: "use latest" re-pins to the current snapshot', (await readChatById(USER, chat.id))?.characterId === C3);
+
+  // --- revert: linear, append-only ------------------------------------------
+  const rev = await revertCharacter(USER, L, C1);
+  check("revert: lineage current back to the chosen snapshot", rev.cardId === C1 && (await getCharacter(USER, L))?.cardId === C1);
+  hist = await listCharacterHistory(USER, L);
+  check("revert: appends a new history row (nothing destroyed)", hist.length === 4 && hist[0].cardId === C1 && hist[0].isCurrent);
+
+  // --- imported lineage stays sticky-untrusted across edits -----------------
+  const imp = await createCharacterCard(USER, { ...base, name: "Imported" }, null);
+  await markImported(USER, imp.lineageId); // trust is keyed by lineageId
+  await updateCharacterCard(USER, imp.lineageId, { ...base, name: "Imported", description: "edited" }, null, imp.cardId);
+  check("trust: imported lineage stays untrusted after an edit", (await isImported(USER, imp.lineageId)) === true);
+
+  // --- clone-to-edit: public char forks to a private, independent lineage ----
+  const pub = await createCharacterCard(ADMIN, { ...base, name: "Public Aria" }, null);
+  await tolerant(publishCharacter(ADMIN, pub.lineageId));
+  const libLin = (await findLineagesByCurrentCard(LIB, pub.cardId))[0];
+  const cloneId = await clonePublicCharacter(USER, libLin!.id);
+  check("clone-to-edit: a new lineage owned by the user", !!cloneId && cloneId !== libLin!.id && cloneId !== pub.lineageId);
+  await updateCharacterCard(USER, cloneId!, { ...base, name: "My Aria", description: "mine now" }, null, pub.cardId);
+  check("clone-to-edit: editing the copy moves only the copy", (await getCharacter(USER, cloneId!))?.name === "My Aria");
+  check("clone-to-edit: the public original is untouched", (await getCharacter(ADMIN, pub.lineageId))?.cardId === pub.cardId);
+
+  await wipeUsers(pgPool, USERS);
+  await pgPool.end().catch(() => {});
+  console.log(`\n=== ${pass} passed, ${fail} failed ===`);
+  if (fail > 0) process.exit(1);
+}
+
+main().catch((err) => {
+  console.error(err);
+  process.exit(1);
+});
