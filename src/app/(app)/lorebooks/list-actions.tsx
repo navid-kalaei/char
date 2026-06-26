@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
+import { apiSend } from "@/lib/api-client";
 import { Button } from "@/components/ui/button";
 
 export function LorebookListActions({ id }: { id: string }) {
@@ -13,11 +14,7 @@ export function LorebookListActions({ id }: { id: string }) {
     if (!confirm("Delete this lorebook and all its entries?")) return;
     setBusy(true);
     try {
-      const res = await fetch(`/api/lorebooks/${id}`, { method: "DELETE" });
-      if (!res.ok) {
-        const data = (await res.json().catch(() => ({}))) as { error?: string };
-        throw new Error(data.error ?? `Delete failed (${res.status})`);
-      }
+      await apiSend("DELETE", `/api/lorebooks/${id}`);
       router.refresh();
     } catch (err) {
       alert(err instanceof Error ? err.message : "Failed");

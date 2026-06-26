@@ -3,6 +3,7 @@
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { useState } from "react";
+import { ApiError, apiSend } from "@/lib/api-client";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Select } from "@/components/ui/select";
 import type { Persona } from "@/lib/persona-types";
@@ -15,17 +16,17 @@ interface PersonaPickerProps {
 export function PersonaPicker({ personas, activeId }: PersonaPickerProps) {
   const router = useRouter();
   const [pending, setPending] = useState(false);
+  const [error, setError] = useState<string | null>(null);
   const active = personas.find((p) => p.id === activeId) ?? null;
 
   async function change(id: string) {
     setPending(true);
+    setError(null);
     try {
-      await fetch("/api/personas/active", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ activeId: id || null }),
-      });
+      await apiSend("POST", "/api/personas/active", { activeId: id || null });
       router.refresh();
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : "Couldn't switch persona.");
     } finally {
       setPending(false);
     }
@@ -43,6 +44,7 @@ export function PersonaPicker({ personas, activeId }: PersonaPickerProps) {
   }
 
   return (
+    <div className="flex flex-col gap-1">
     <div className="flex items-center gap-2">
       <Avatar className="h-8 w-8">
         {active?.avatarPath ? (
@@ -72,6 +74,8 @@ export function PersonaPicker({ personas, activeId }: PersonaPickerProps) {
       >
         manage
       </Link>
+    </div>
+      {error ? <p className="text-xs text-destructive">{error}</p> : null}
     </div>
   );
 }

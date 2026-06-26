@@ -3,6 +3,7 @@
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { useState } from "react";
+import { apiSend } from "@/lib/api-client";
 import { Button } from "@/components/ui/button";
 
 export function PersonaListActions({
@@ -17,22 +18,10 @@ export function PersonaListActions({
   const router = useRouter();
   const [busy, setBusy] = useState<null | "activate" | "default" | "delete">(null);
 
-  async function call(path: string, body: unknown) {
-    const res = await fetch(path, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(body),
-    });
-    if (!res.ok) {
-      const data = (await res.json().catch(() => ({}))) as { error?: string };
-      throw new Error(data.error ?? `Request failed (${res.status})`);
-    }
-  }
-
   async function makeActive() {
     setBusy("activate");
     try {
-      await call("/api/personas/active", { activeId: id });
+      await apiSend("POST", "/api/personas/active", { activeId: id });
       router.refresh();
     } catch (err) {
       alert(err instanceof Error ? err.message : "Failed");
@@ -44,7 +33,7 @@ export function PersonaListActions({
   async function makeDefault() {
     setBusy("default");
     try {
-      await call("/api/personas/active", { defaultId: id });
+      await apiSend("POST", "/api/personas/active", { defaultId: id });
       router.refresh();
     } catch (err) {
       alert(err instanceof Error ? err.message : "Failed");
@@ -57,11 +46,7 @@ export function PersonaListActions({
     if (!confirm("Delete this persona?")) return;
     setBusy("delete");
     try {
-      const res = await fetch(`/api/personas/${id}`, { method: "DELETE" });
-      if (!res.ok) {
-        const data = (await res.json().catch(() => ({}))) as { error?: string };
-        throw new Error(data.error ?? `Request failed (${res.status})`);
-      }
+      await apiSend("DELETE", `/api/personas/${id}`);
       router.refresh();
     } catch (err) {
       alert(err instanceof Error ? err.message : "Failed");

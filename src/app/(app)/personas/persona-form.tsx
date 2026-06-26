@@ -3,6 +3,7 @@
 import { useRouter } from "next/navigation";
 import { useRef, useState } from "react";
 import Link from "next/link";
+import { ApiError, apiSend } from "@/lib/api-client";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -95,17 +96,9 @@ export function PersonaForm({ persona, isDefault }: PersonaFormProps) {
       };
       const url = isEdit ? `/api/personas/${persona!.id}` : "/api/personas";
       const method = isEdit ? "PUT" : "POST";
-      const res = await fetch(url, {
-        method,
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(payload),
-      });
-      const data = (await res.json()) as {
-        persona?: Persona;
-        error?: string;
-      };
-      if (!res.ok || !data.persona) {
-        setError(data.error ?? `Request failed (${res.status})`);
+      const data = await apiSend<{ persona?: Persona; error?: string }>(method, url, payload);
+      if (!data.persona) {
+        setError(data.error ?? "Request failed");
         return;
       }
       const saved = data.persona;
@@ -113,38 +106,24 @@ export function PersonaForm({ persona, isDefault }: PersonaFormProps) {
       if (avatarFile) {
         const fd = new FormData();
         fd.append("avatar", avatarFile);
-        const avatarRes = await fetch(`/api/personas/${saved.id}/avatar`, {
-          method: "POST",
-          body: fd,
-        });
-        if (!avatarRes.ok) {
-          const aData = (await avatarRes
-            .json()
-            .catch(() => ({}))) as { error?: string };
-          setError(aData.error ?? "Avatar upload failed");
-          return;
-        }
+        await apiSend("POST", `/api/personas/${saved.id}/avatar`, fd);
       }
 
+      // Best-effort activation — never block navigation on it.
       if (makeDefault) {
-        await fetch("/api/personas/active", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ defaultId: saved.id, activeId: saved.id }),
-        });
+        await apiSend("POST", "/api/personas/active", {
+          defaultId: saved.id,
+          activeId: saved.id,
+        }).catch(() => {});
       } else if (!isEdit) {
         // On first create, activate it so the user sees an effect immediately.
-        await fetch("/api/personas/active", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ activeId: saved.id }),
-        });
+        await apiSend("POST", "/api/personas/active", { activeId: saved.id }).catch(() => {});
       }
 
       router.push("/personas");
       router.refresh();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Network error");
+      setError(err instanceof ApiError ? err.message : "Network error");
     } finally {
       setSubmitting(false);
     }

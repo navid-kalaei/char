@@ -2,6 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { useState } from "react";
+import { ApiError, apiSend } from "@/lib/api-client";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -25,20 +26,15 @@ export function NewLorebookForm() {
     setBusy(true);
     setError(null);
     try {
-      const res = await fetch("/api/lorebooks", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ name, description, globallyEnabled }),
+      const data = await apiSend<{ lorebook: Lorebook }>("POST", "/api/lorebooks", {
+        name,
+        description,
+        globallyEnabled,
       });
-      if (!res.ok) {
-        const data = (await res.json().catch(() => ({}))) as { error?: string };
-        throw new Error(data.error ?? `Create failed (${res.status})`);
-      }
-      const data = (await res.json()) as { lorebook: Lorebook };
       router.push(`/lorebooks/${data.lorebook.id}`);
       router.refresh();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Network error");
+      setError(err instanceof ApiError ? err.message : "Network error");
     } finally {
       setBusy(false);
     }
