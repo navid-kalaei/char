@@ -3,10 +3,7 @@
 import { useEffect, useEffectEvent, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
 import { Select } from "@/components/ui/select";
-import { ModelSelect } from "@/components/ui/model-select";
 import { PROVIDERS, getProvider } from "@/lib/providers";
 import type { ConnectionProfile, ConnectionSettings } from "@/lib/settings";
 import type { ModelInfo, PublicCharModel, SecretState } from "@/lib/connection-types";
@@ -17,8 +14,8 @@ import { useConnectionTest } from "@/lib/hooks/use-connection-test";
 import { useConnectionSettings } from "@/lib/hooks/use-connection-settings";
 import { useConnectionProfiles } from "@/lib/hooks/use-connection-profiles";
 import { SavedConnections } from "./connection-saved";
-import { Field, NumberField, ProviderFieldInput, StatusPill } from "./connection-form-fields";
-import { cn } from "@/lib/utils";
+import { Field, NumberField, ProviderFieldInput } from "./connection-form-fields";
+import { ApiKeyField, ByokModelPicker, CharModelPicker } from "./connection-form-sections";
 
 export function ConnectionForm({
   initial,
@@ -286,92 +283,17 @@ export function ConnectionForm({
 
         {/* API key */}
         {provider.secretKey ? (
-          <div className="space-y-2">
-            <div className="flex items-center justify-between">
-              <Label>API key</Label>
-              {provider.keyUrl ? (
-                <a
-                  href={provider.keyUrl}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="text-xs text-primary hover:underline"
-                >
-                  Get a key ↗
-                </a>
-              ) : null}
-            </div>
-            {provider.oauth ? (
-              <div className="space-y-2">
-                <Button
-                  type="button"
-                  onClick={authorize}
-                  disabled={oauth.kind === "redirecting" || oauth.kind === "exchanging"}
-                  className="w-full"
-                >
-                  {oauth.kind === "redirecting"
-                    ? "Redirecting…"
-                    : oauth.kind === "exchanging"
-                      ? "Finishing authorization…"
-                      : activeSecret
-                        ? `Re-authorize with ${provider.label}`
-                        : `Authorize with ${provider.label}`}
-                </Button>
-                {oauth.kind === "ok" ? (
-                  <p className="text-xs text-emerald-300">
-                    ✓ Authorized — a key was minted and saved automatically.
-                  </p>
-                ) : oauth.kind === "error" ? (
-                  <p className="text-xs text-destructive">{oauth.message}</p>
-                ) : (
-                  <p className="text-xs text-muted-foreground">
-                    One click — approve on {provider.label}, then you’re bounced back with a key
-                    minted for Char. No copy-paste.
-                  </p>
-                )}
-                <div className="flex items-center gap-3 py-1 text-[11px] uppercase tracking-wide text-muted-foreground">
-                  <span className="h-px flex-1 bg-border" />
-                  or paste a key
-                  <span className="h-px flex-1 bg-border" />
-                </div>
-              </div>
-            ) : null}
-            {activeSecret && !apiKey ? (
-              <div className="flex items-center justify-between gap-3 rounded-md border border-emerald-500/30 bg-emerald-500/10 px-3 py-2 text-sm">
-                <span className="flex min-w-0 flex-1 items-center gap-2 text-emerald-300">
-                  <span aria-hidden>🔑</span>
-                  <span className="block min-w-0 truncate">
-                    Saved key <code className="text-emerald-200">{activeSecret.value}</code>
-                    <span className="ml-1 text-muted-foreground">({activeSecret.label})</span>
-                  </span>
-                </span>
-                <div className="flex items-center gap-1">
-                  <Button type="button" variant="ghost" size="sm" onClick={() => setApiKey(" ")}>
-                    Replace
-                  </Button>
-                  <Button type="button" variant="ghost" size="sm" onClick={clearKey}>
-                    Remove
-                  </Button>
-                </div>
-              </div>
-            ) : (
-              <div className="flex min-w-0 gap-2">
-                <Input
-                  type={showKey ? "text" : "password"}
-                  value={apiKey}
-                  autoComplete="off"
-                  spellCheck={false}
-                  placeholder={activeSecret ? "Enter a new key…" : "sk-…"}
-                  onChange={(e) => setApiKey(e.target.value)}
-                />
-                <Button type="button" variant="outline" size="sm" onClick={() => setShowKey((s) => !s)}>
-                  {showKey ? "Hide" : "Show"}
-                </Button>
-              </div>
-            )}
-            <p className="text-xs text-muted-foreground">
-              Stored securely on the server, not in your browser. Optional for local endpoints.
-            </p>
-          </div>
+          <ApiKeyField
+            provider={provider}
+            oauth={oauth}
+            onAuthorize={authorize}
+            activeSecret={activeSecret}
+            apiKey={apiKey}
+            setApiKey={setApiKey}
+            showKey={showKey}
+            onToggleShowKey={() => setShowKey((s) => !s)}
+            onClearKey={clearKey}
+          />
         ) : null}
 
         {/* Provider-specific fields */}
@@ -402,91 +324,24 @@ export function ConnectionForm({
         </header>
 
         {isChar ? (
-          <div className="space-y-3">
-            {balanceUsd !== null ? (
-              <p className="text-sm text-muted-foreground">
-                Spendable balance: <span className="font-medium text-foreground">${balanceUsd.toFixed(2)}</span>
-              </p>
-            ) : null}
-            {loadingChar ? (
-              <p className="text-sm text-muted-foreground">Loading models…</p>
-            ) : charModels.length === 0 ? (
-              <p className="text-sm text-amber-300">
-                No Char models are available right now. Ask an administrator to configure the catalog.
-              </p>
-            ) : (
-              <div className="space-y-2" role="radiogroup" aria-label="Char models">
-                {charModels.map((m) => {
-                  const selected = form.model === m.id;
-                  return (
-                    <button
-                      key={m.id}
-                      type="button"
-                      role="radio"
-                      aria-checked={selected}
-                      onClick={() => update("model", m.id)}
-                      className={cn(
-                        "flex w-full flex-col gap-1 rounded-lg border p-4 text-left transition-colors",
-                        selected
-                          ? "border-primary bg-primary/5 ring-1 ring-primary"
-                          : "border-border hover:border-primary/50"
-                      )}
-                    >
-                      <div className="flex items-baseline justify-between gap-3">
-                        <span className="font-medium">{m.name}</span>
-                        <span className="shrink-0 text-xs tabular-nums text-muted-foreground">
-                          ${m.inputPerMillion.toFixed(2)} in / ${m.outputPerMillion.toFixed(2)} out per 1M
-                        </span>
-                      </div>
-                      {m.description ? (
-                        <span className="text-sm text-muted-foreground">{m.description}</span>
-                      ) : null}
-                    </button>
-                  );
-                })}
-              </div>
-            )}
-          </div>
+          <CharModelPicker
+            balanceUsd={balanceUsd}
+            loading={loadingChar}
+            models={charModels}
+            selectedModel={form.model}
+            onSelect={(id) => update("model", id)}
+          />
         ) : (
-          <>
-            <div className="flex flex-wrap items-center gap-3">
-              <Button type="button" variant="outline" onClick={runTest} disabled={test.kind === "testing"}>
-                {test.kind === "testing" ? "Testing…" : "Test connection"}
-              </Button>
-              <StatusPill test={test} />
-            </div>
-
-            {test.kind === "error" && test.detail ? (
-              <pre className="max-h-32 overflow-auto rounded-md border border-destructive/40 bg-destructive/5 p-3 text-xs text-destructive">
-                {test.detail}
-              </pre>
-            ) : null}
-
-            <Field label="Model">
-              <ModelSelect
-                value={form.model}
-                options={selectableModels}
-                onChange={(id) => update("model", id)}
-                disabled={loadingModels && selectableModels.length === 0}
-                placeholder={
-                  loadingModels
-                    ? "Loading models…"
-                    : provider.listsModels && models.length === 0
-                      ? "Test the connection to load models…"
-                      : "Select a model…"
-                }
-              />
-              {loadingModels ? (
-                <span className="text-xs text-muted-foreground">Loading available models…</span>
-              ) : selectableModels.length > 0 ? (
-                <span className="text-xs text-muted-foreground">
-                  {models.length > 0
-                    ? `${models.length} model${models.length === 1 ? "" : "s"} available.`
-                    : "Suggested models for this provider."}
-                </span>
-              ) : null}
-            </Field>
-          </>
+          <ByokModelPicker
+            test={test}
+            onTest={runTest}
+            model={form.model}
+            selectableModels={selectableModels}
+            onSelectModel={(id) => update("model", id)}
+            loadingModels={loadingModels}
+            listsModels={Boolean(provider.listsModels)}
+            liveModelCount={models.length}
+          />
         )}
       </section>
 
