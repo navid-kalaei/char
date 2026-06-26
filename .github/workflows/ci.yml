@@ -103,8 +103,15 @@ jobs:
           npm run test:lorebooks
           npm run test:lorebook-store
           npm run test:character-store
+          npm run test:characters-native
+          npm run test:character-edit
+          npm run test:public-library-native
+          npm run test:import-native
           npm run test:validation
           npm run test:analytics
+      # Lineage backfill: self-managed scratch DB (skips if the role lacks CREATEDB).
+      - name: Lineage migration + backfill
+        run: npm run test:lineage-migration
       - name: Billing suites
         run: |
           npm run test:billing:wallet

@@ -56,8 +56,15 @@ async function main() {
 
   const admin = new Pool({ connectionString: base });
   // Recreate a clean scratch DB (FORCE drops any lingering connections, PG13+).
-  await admin.query(`DROP DATABASE IF EXISTS ${SCRATCH_DB} WITH (FORCE)`);
-  await admin.query(`CREATE DATABASE ${SCRATCH_DB}`);
+  // Needs CREATEDB; skip cleanly where the role can't create databases.
+  try {
+    await admin.query(`DROP DATABASE IF EXISTS ${SCRATCH_DB} WITH (FORCE)`);
+    await admin.query(`CREATE DATABASE ${SCRATCH_DB}`);
+  } catch (err) {
+    console.log(`  \x1b[33m⊘ SKIP\x1b[0m cannot create a scratch database (${(err as Error).message})`);
+    await admin.end();
+    return;
+  }
 
   const url = scratchUrl(base);
   // Bootstrap the FULL schema (Better Auth → drizzle 0000..0005) on the scratch DB.
