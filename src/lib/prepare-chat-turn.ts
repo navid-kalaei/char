@@ -163,17 +163,20 @@ export async function prepareChatTurn(req: Request, userId: string): Promise<Pre
 
   // characterId from the client is a lineageId (the character identity). `current`
   // resolves the lineage's live snapshot; the chat may be PINNED to an older one.
-  const [current, persona, settings, characterBooks] = await Promise.all([
+  const [current, persona, settings] = await Promise.all([
     getCharacter(userId, characterId),
     getActivePersona(userId),
     readEffectiveSettings(userId),
-    lorebooksForCharacter(userId, characterId),
   ]);
 
   if (!current) {
     return { ok: false, response: NextResponse.json({ error: "Character not found" }, { status: 404 }) };
   }
+  // Resolve the lineageId from `current` (getCharacter is tolerant of legacy
+  // cardId values): lorebook attachments are re-keyed to lineageId, so querying
+  // by the raw client id would miss them for a bare-cardId caller.
   const lineageId = current.id;
+  const characterBooks = await lorebooksForCharacter(userId, lineageId);
 
   // NSFW age gate: chatting with an 18+ character requires a verified-adult
   // session (derived from the stored birthdate, never the request). This is the

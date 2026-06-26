@@ -44,15 +44,19 @@ export const POST = withUser(async (req, _ctx, userId) => {
 
   // characterId is a lineageId; `current` is its live snapshot. A given chat is
   // counted against its PINNED snapshot (set below) for an accurate preview.
-  const [current, persona, settings, characterBooks] = await Promise.all([
+  const [current, persona, settings] = await Promise.all([
     getCharacter(userId, characterId),
     getActivePersona(userId),
     readEffectiveSettings(userId),
-    lorebooksForCharacter(userId, characterId),
   ]);
   if (!current) {
     return NextResponse.json({ error: "Character not found" }, { status: 404 });
   }
+  // Resolve the lineageId from `current` (getCharacter tolerates legacy cardId
+  // values). Lorebook attachments, chat grouping, snapshot entitlement and trust
+  // are all lineageId-keyed, so use it — not the raw client id — throughout.
+  const lineageId = current.id;
+  const characterBooks = await lorebooksForCharacter(userId, lineageId);
 
   // Same persona→lorebook merge as the chat route, so the counted prompt
   // matches what generation will actually assemble.
@@ -63,12 +67,12 @@ export const POST = withUser(async (req, _ctx, userId) => {
       : characterBooks;
 
   const chat = chatId ? await readChatById(userId, chatId) : null;
-  if (chatId && (!chat || chat.lineageId !== characterId)) {
+  if (chatId && (!chat || chat.lineageId !== lineageId)) {
     return NextResponse.json({ error: "Chat session not found" }, { status: 404 });
   }
   // Count against the chat's pinned snapshot when one exists; else the current.
   const character = chat
-    ? (await getCharacterSnapshot(userId, characterId, chat.characterId)) ?? current
+    ? (await getCharacterSnapshot(userId, lineageId, chat.characterId)) ?? current
     : current;
 
   // Per-chat author's note wins over the settings default (chat-route parity).
@@ -85,7 +89,7 @@ export const POST = withUser(async (req, _ctx, userId) => {
 
   // Mirror the chat route: imported cards' overrides are demoted, so the counted
   // prompt matches what generation will actually assemble.
-  const cardOverridesTrusted = !(await isImported(userId, characterId));
+  const cardOverridesTrusted = !(await isImported(userId, lineageId));
 
   const composed = compose({
     character,
