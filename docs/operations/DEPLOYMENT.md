@@ -5,19 +5,18 @@ terminate TLS). `char.chat` is used as the example domain throughout —
 substitute your real domain everywhere it appears (nginx `server_name`,
 `BETTER_AUTH_URL`, `BETTER_AUTH_TRUSTED_ORIGINS`, smoke-test URLs).
 
-The stack runs three containers on a private network:
+The stack runs two containers on a private network:
 
 | Container | Role | Exposure |
 | --- | --- | --- |
-| `char-app` | Next.js app | **127.0.0.1:3000** only (host nginx proxies to it) |
-| `char-st` | SillyTavern engine | **internal network only** — never published |
-| `char-postgres` | Auth + user store | **internal network only** — never published |
+| `char-app` | Next.js app (inference, secrets, characters, vectors — all native) | **127.0.0.1:3000** only (host nginx proxies to it) |
+| `char-postgres` | Auth + billing/usage + pgvector vector memory | **internal network only** — never published |
 
-`https://char.chat` → host nginx → `127.0.0.1:3000` → char → (internal) ST + Postgres.
+`https://char.chat` → host nginx → `127.0.0.1:3000` → char → (internal) Postgres.
 
-Persistent data lives in named Docker volumes: `char-pgdata`, `char-data`
-(per-user app data + instance admin settings), `char-st-data`, `char-st-plugins`,
-`char-st-extensions`.
+Persistent data lives in named Docker volumes: `char-pgdata` (Postgres) and
+`char-data` (per-user filesystem data — encrypted BYOK secrets, the content-addressed
+character store, and instance admin settings).
 
 **Deploy order at a glance** (each step is a section below):
 
@@ -25,14 +24,13 @@ Persistent data lives in named Docker volumes: `char-pgdata`, `char-data`
 2. `docker compose ... up -d --build`
 3. Create the auth tables (one-time `better-auth` migrate)
 4. Point host nginx at `127.0.0.1:3000`
-5. Set the ST admin password (one-time)
-6. Register yourself first → you're the admin
-7. Optional: admin settings, public library, backups, error monitoring (§9)
+5. Register yourself first → you're the admin
+6. Optional: admin settings, public library, backups, error monitoring (§8)
 
 > **One compose file unless told otherwise.** Every command in this guide uses
-> `-f docker-compose.prod.yml` and nothing else. Error monitoring (§9) is the *only*
+> `-f docker-compose.prod.yml` and nothing else. Error monitoring (§8) is the *only*
 > opt-in that adds a second file (`docker-compose.glitchtip.yml`). If you weren't asked
-> to set up monitoring, skip §9 entirely and never reference that file — the deploy is
+> to set up monitoring, skip §8 entirely and never reference that file — the deploy is
 > complete without it.
 
 ---
@@ -55,10 +53,10 @@ Generate the secrets:
 
 ```bash
 openssl rand -base64 32   # BETTER_AUTH_SECRET
-openssl rand -hex 32      # ST_USER_SECRET
+openssl rand -hex 32      # CHAR_SECRETS_KEY  (optional — encrypts BYOK keys at rest;
+                          #   falls back to BETTER_AUTH_SECRET. Keep stable once set.)
 openssl rand -hex 24      # POSTGRES_PASSWORD  (hex, NOT base64 — it's spliced
                           #   into DATABASE_URL; '/', '+', '=' would break the URL)
-openssl rand -hex 24      # ST_ADMIN_PASSWORD
 ```
 
 `.env.production` is gitignored — keep it on the server only.
@@ -66,7 +64,7 @@ openssl rand -hex 24      # ST_ADMIN_PASSWORD
 The full set of values and what each does is documented inline in
 `.env.production.example`. The minimum that MUST be changed from the example:
 `POSTGRES_PASSWORD`, `BETTER_AUTH_SECRET`, `BETTER_AUTH_URL`,
-`BETTER_AUTH_TRUSTED_ORIGINS`, `ST_ADMIN_PASSWORD`, `ST_USER_SECRET`.
+`BETTER_AUTH_TRUSTED_ORIGINS`.
 Strongly recommended for a public instance: Turnstile keys (bot protection),
 `RESEND_API_KEY` + `EMAIL_FROM` (password reset), and
 `REQUIRE_EMAIL_VERIFICATION=1` (both flags).
@@ -102,9 +100,9 @@ webhook URLs use your real domain in place of `char.chat`.
 | **Inference rate limit** | `CHAT_RATE_PER_MIN` (def 30), `CHAT_RATE_PER_DAY` (def 2000) (runtime) | runtime | None — per-user cap on `/api/chat`; admins exempt; window `0` disables. Defaults apply if blank. The only request-rate brake for BYOK users. |
 | **Secondary social links** | `NEXT_PUBLIC_SOCIAL_X_URL`, `…_REDDIT_URL`, `…_GITHUB_URL` (build) | build | None — just URLs. Shown in footer + Settings → Community; blank hides each. |
 | **Product analytics** | `NEXT_PUBLIC_POSTHOG_KEY`, `NEXT_PUBLIC_POSTHOG_HOST` (build) | build | [posthog.com](https://posthog.com) → Project API Key. Blank = analytics never load. |
-| **Error monitoring** (self-hosted GlitchTip) | `SENTRY_DSN` (runtime) **+** `NEXT_PUBLIC_SENTRY_DSN` (build, optional) | both | Bring up the GlitchTip overlay and copy a project DSN — see [§9 Error monitoring](#error-monitoring-glitchtip) below. Both blank = reporting off (errors go to container logs only). Server DSN alone = server errors only; add the public client DSN for browser errors too. |
+| **Error monitoring** (self-hosted GlitchTip) | `SENTRY_DSN` (runtime) **+** `NEXT_PUBLIC_SENTRY_DSN` (build, optional) | both | Bring up the GlitchTip overlay and copy a project DSN — see [§8 Error monitoring](#error-monitoring-glitchtip) below. Both blank = reporting off (errors go to container logs only). Server DSN alone = server errors only; add the public client DSN for browser errors too. |
 
-> LLM model defaults (`ST_MODEL`, `ST_COMPLETION_SOURCE`, temperature, context
+> LLM model defaults (default model, completion source, temperature, context
 > budget, etc.) are **not** set here — they have code defaults and are managed in
 > `/admin` settings (persisted in the `char-data` volume). End users connect
 > their own provider key (BYOK) in the app; nothing to set server-side for that.
@@ -129,9 +127,9 @@ container used in step 4.
 docker compose --env-file .env.production -f docker-compose.prod.yml up -d --build
 ```
 
-This **one command is the complete standard deploy** — it brings up all three containers
-(`char-app`, `char-st`, `char-postgres`). Do **not** add `-f docker-compose.glitchtip.yml`
-here unless you were explicitly asked to set up error monitoring (that's §9, optional).
+This **one command is the complete standard deploy** — it brings up both containers
+(`char-app`, `char-postgres`). Do **not** add `-f docker-compose.glitchtip.yml`
+here unless you were explicitly asked to set up error monitoring (that's §8, optional).
 
 Check status / logs:
 
@@ -279,35 +277,7 @@ the app must see the request as `https://char.chat`.
 
 Reload nginx: `nginx -t && systemctl reload nginx`.
 
-## 6. SillyTavern admin bootstrap (one-time)
-
-char signs into ST as the admin account named by `ST_ADMIN_HANDLE` /
-`ST_ADMIN_PASSWORD` to provision per-user ST accounts. On a fresh ST volume, ST
-auto-creates one admin account, **`default-user`**, with no password — so keep
-`ST_ADMIN_HANDLE=default-user` and you only need to set its password once to
-match `ST_ADMIN_PASSWORD`. ST ships a CLI for exactly this (`recover.js`), so
-no UI access is needed:
-
-```bash
-STPW="$(grep '^ST_ADMIN_PASSWORD=' .env.production | cut -d= -f2-)"
-docker compose -f docker-compose.prod.yml exec st node recover.js default-user "$STPW"
-docker compose -f docker-compose.prod.yml restart st   # drop any cached session state
-```
-
-Expected output: `Setting new password...` / `User recovered.` (If it prints
-`User "default-user" not found.`, the st container hasn't finished its first
-boot yet — wait for `docker compose -f docker-compose.prod.yml ps` to show it
-healthy and re-run.)
-
-After that, new char signups are provisioned automatically. (If provisioning
-ever fails, the lazy fallback in `st-provision.ts` retries on the user's first
-ST touch.)
-
-> If you ever need the ST UI itself (debugging), temporarily publish it on
-> loopback with a compose override (`ports: ["127.0.0.1:9779:9779"]` on the
-> `st` service) and SSH-tunnel to it — never publish it publicly.
-
-## 7. First user = admin
+## 6. First user = admin
 
 The **first account to register** on `https://char.chat/signup` becomes the char
 admin and can manage users at `/admin`. Register yourself first — do it
@@ -317,12 +287,12 @@ immediately after the stack is public.
 > be), signup cannot be scripted with curl — a human (or a real browser session)
 > must do this step.
 
-## 8. Smoke test
+## 7. Smoke test
 
 Concrete pass/fail checks, in order:
 
 ```bash
-# All three containers up; postgres + st healthy
+# Both containers up; postgres healthy
 docker compose -f docker-compose.prod.yml ps
 
 # App answers locally (200 or a redirect — NOT 502/500)
@@ -331,10 +301,9 @@ curl -sI http://127.0.0.1:3000 | head -1
 # Auth schema exists (lists user/session/account/verification)
 docker compose -f docker-compose.prod.yml exec postgres psql -U char -d char -c '\dt'
 
-# char can log into ST as admin: from the app container's network, the st
-# bridge works end-to-end once a user signs up — check the app logs for
-# provisioning errors after the first signup:
-docker compose -f docker-compose.prod.yml logs char | grep -i "provision\|st-provision" | tail
+# pgvector extension is available (the app CREATE EXTENSIONs it on first use)
+docker compose -f docker-compose.prod.yml exec postgres psql -U char -d char \
+  -c "SELECT extname FROM pg_extension WHERE extname='vector';"
 
 # Public origin serves over TLS with the right host
 curl -sI https://char.chat | head -1
@@ -343,7 +312,7 @@ curl -sI https://char.chat | head -1
 Then in a browser: sign up (first account = admin), open `/admin`, create a
 character, send a chat message (requires connecting a provider key in settings).
 
-## 9. Post-deploy configuration (optional)
+## 8. Post-deploy configuration (optional)
 
 - **Admin settings** — `/admin` exposes instance-wide settings (policy prompts,
   model/embedding overrides, context budget). They persist in
@@ -447,7 +416,7 @@ never has to set its vars.
    key, which routes through `logUpstreamError`) and confirm an issue appears in the
    GlitchTip project. `docker compose ... logs glitchtip-web` shows ingest activity.
 
-## 10. Updates
+## 9. Updates
 
 ```bash
 git pull
@@ -468,7 +437,7 @@ only if a release note calls out an **auth**-schema change. To revert a bad
 migration, `npm run db:rollback -- --yes`. Full reference + rollback details:
 [DB-MIGRATIONS.md](DB-MIGRATIONS.md).
 
-> **If error monitoring (§9) is enabled**, this stack was brought up with *two* `-f`
+> **If error monitoring (§8) is enabled**, this stack was brought up with *two* `-f`
 > files, so updates must use both too — otherwise Compose treats the GlitchTip
 > containers as orphans:
 > ```bash
@@ -479,11 +448,13 @@ migration, `npm run db:rollback -- --yes`. Full reference + rollback details:
 > running — it will delete the monitoring containers. If monitoring is **not** enabled,
 > use the single-file command above as-is.
 
-## 11. Backups
+## 10. Backups
 
-Three things hold all state: the Postgres DB, the char data volume, and ST's
-data volume. (`docs/operations/BACKUPS.md` covers the dev/local flow; in prod the data
-dirs live in named volumes, so back them up like this:)
+Two things hold all state: the Postgres DB (auth, billing/usage, chats, personas,
+lorebooks, vector memory) and the char data volume (encrypted BYOK secrets, the
+content-addressed character store, admin settings). (`docs/operations/BACKUPS.md`
+covers the dev/local flow; in prod the data dirs live in named volumes, so back
+them up like this:)
 
 ```bash
 mkdir -p ~/char-backups && cd ~/char-backups
@@ -491,20 +462,16 @@ mkdir -p ~/char-backups && cd ~/char-backups
 # 1. Postgres (custom format — restorable with pg_restore)
 docker exec char-postgres pg_dump -U char -d char -Fc > char-db-$(date +%F).dump
 
-# 2. char data volume (per-user files + admin settings)
+# 2. char data volume (per-user secrets + character store + admin settings)
 docker run --rm -v char_char-data:/data -v "$PWD":/out alpine \
   tar czf /out/char-data-$(date +%F).tar.gz -C /data .
-
-# 3. ST data volume (per-user ST accounts, character cards, BYOK secrets)
-docker run --rm -v char_char-st-data:/data -v "$PWD":/out alpine \
-  tar czf /out/char-st-data-$(date +%F).tar.gz -C /data .
 ```
 
 Run it from cron and ship the archives off-box. To restore: stop the stack,
 restore the volumes with the inverse `tar xzf` runs, `pg_restore` the dump into
 a fresh DB, then `up -d`.
 
-## 12. Common operations
+## 11. Common operations
 
 ```bash
 # Stop (data kept)
@@ -512,5 +479,5 @@ docker compose -f docker-compose.prod.yml down
 # Stop AND wipe ALL data (destructive)
 docker compose -f docker-compose.prod.yml down -v
 # Tail one service
-docker compose -f docker-compose.prod.yml logs -f st
+docker compose -f docker-compose.prod.yml logs -f char
 ```

@@ -1,8 +1,9 @@
 # char
 
-Multi-user, self-hosted character-chat app. Next.js front end + a SillyTavern engine
-for inference + Postgres for auth/billing. Users chat with AI characters using their own
-provider key (BYOK) or char's metered managed inference (prepaid wallet).
+Multi-user, self-hosted character-chat app. A self-contained Next.js app backed by
+Postgres — inference, secrets, vector memory, and character storage are all char-native
+(no external engine). Users chat with AI characters using their own provider key (BYOK)
+or char's metered managed inference (prepaid wallet).
 
 > **This README is written for AI coding/deploying agents.** It's a map: read the
 > golden rules, then jump to the doc for your task. Don't infer process from code when a
@@ -20,7 +21,7 @@ provider key (BYOK) or char's metered managed inference (prepaid wallet).
 | Run/develop locally | "Local development" below + `docs/features/MULTIUSER_AUTH.md` (§8 Running it) |
 | Understand billing/payments | `docs/features/FEATURE-PAYMENTS-BILLING.md` + `npm run test:billing` |
 | Change env / config | `.env.local.example` (dev) / `.env.production.example` (prod) — every var is documented inline |
-| Back up / restore | `docs/operations/BACKUPS.md` + `docs/operations/DEPLOYMENT.md` §11 |
+| Back up / restore | `docs/operations/BACKUPS.md` + `docs/operations/DEPLOYMENT.md` §10 |
 
 **Golden rules (violating these breaks things):**
 
@@ -48,19 +49,21 @@ provider key (BYOK) or char's metered managed inference (prepaid wallet).
 ## Architecture
 
 ```
-client ──► host nginx (TLS) ──► char-app (Next.js, :3000) ──► char-st (SillyTavern, internal)
-                                          └──► char-postgres (auth + billing + usage, internal)
+client ──► host nginx (TLS) ──► char-app (Next.js, :3000) ──► char-postgres (auth + billing + usage + vectors, internal)
 ```
 
-- **char-app** — Next.js (App Router). The only publicly exposed container.
-- **char-st** — SillyTavern, the inference engine/provider proxy. Internal only. char
-  provisions a per-user ST account; managed inference runs on a dedicated `char-managed`
-  account holding char's OpenRouter key.
-- **char-postgres** — Better Auth tables + the billing/usage tables. Internal only.
-- **Per-user data**: filesystem under `data/users/<userId>/` (+ instance config in
-  `data/admin-settings.json`); cards/secrets in the ST data volume.
+- **char-app** — Next.js (App Router). The only publicly exposed container, and the
+  whole application: it runs inference directly against providers (Vercel AI SDK), holds
+  the encrypted BYOK secret store, the content-addressed character store, and the local
+  embedder for vector memory. Managed metered inference uses char's own OpenRouter key.
+- **char-postgres** — Better Auth tables + billing/usage tables + pgvector vector memory.
+  Internal only.
+- **Per-user data**: encrypted BYOK secrets + the content-addressed character store (cards
+  + sha256-keyed avatar blobs) live on the filesystem under `data/` (+ instance config in
+  `data/admin-settings.json`). Relational app data (chats, personas, lorebooks, billing,
+  usage, vector memory) lives in Postgres.
 
-State lives in: Postgres, the `char-data` volume, and the ST data volume. Back up all three.
+State lives in: Postgres and the `char-data` volume. Back up both.
 
 ## Repo layout
 
@@ -75,11 +78,11 @@ State lives in: Postgres, the `char-data` volume, and the ST data volume. Back u
 
 ## Local development
 
-Requires Docker (for Postgres + SillyTavern) and Node ≥ 20.
+Requires Docker (for Postgres, on the `pgvector` image) and Node ≥ 20.
 
 ```bash
 cp .env.local.example .env.local      # fill in secrets (see the file's inline docs)
-docker compose up -d                  # Postgres on 127.0.0.1:55432 + SillyTavern on :8000
+docker compose up -d                  # Postgres (pgvector) on 127.0.0.1:55432
 npm run db:setup                      # one-time: Better Auth tables, THEN Drizzle migrations (in order)
 npm run dev                           # http://localhost:3000 — first signup = admin
 ```
@@ -111,11 +114,11 @@ specific env (see each script's header comment).
 cp .env.production.example .env.production   # fill EVERY CHANGE_ME
 npm run check:env                            # MUST pass (fix all ✗) before building
 docker compose --env-file .env.production -f docker-compose.prod.yml up -d --build
-# then: one-time auth migrate, point nginx at 127.0.0.1:3000, set ST admin pw, first signup = admin
+# then: one-time auth migrate, point nginx at 127.0.0.1:3000, first signup = admin
 ```
 
 The command above is the **complete** standard deploy — one compose file, no monitoring.
-Error monitoring is optional and self-contained in `docs/operations/DEPLOYMENT.md` §9 (golden rule 7);
+Error monitoring is optional and self-contained in `docs/operations/DEPLOYMENT.md` §8 (golden rule 7);
 don't add it unless asked.
 
 **If metered billing is on**, also: set a **hard monthly spend cap on the OpenRouter key**
@@ -125,15 +128,15 @@ don't add it unless asked.
 ## Key environment variables
 
 Full inline docs in the `.example` files. Required for any deploy: `POSTGRES_PASSWORD`,
-`BETTER_AUTH_SECRET`, `BETTER_AUTH_URL`, `BETTER_AUTH_TRUSTED_ORIGINS`, `ST_ADMIN_PASSWORD`,
-`ST_USER_SECRET`. Notable optional ones:
+`BETTER_AUTH_SECRET`, `BETTER_AUTH_URL`, `BETTER_AUTH_TRUSTED_ORIGINS`. Notable optional ones:
 
 | Var | Purpose |
 | --- | --- |
+| `CHAR_SECRETS_KEY` | Encrypts BYOK provider keys at rest (`openssl rand -hex 32`). Falls back to `BETTER_AUTH_SECRET`; keep stable or stored keys become undecryptable |
 | `STRIPE_SECRET_KEY` / `STRIPE_WEBHOOK_SECRET` | Wallet top-ups (live keys in prod) |
 | `OPENROUTER_MANAGED_KEY` + admin "Metered billing" toggle | Managed metered inference |
 | `CHAT_RATE_PER_MIN` / `CHAT_RATE_PER_DAY` | Per-user `/api/chat` rate limit (def 30 / 2000; admins exempt) |
 | `TURNSTILE_*`, `RESEND_API_KEY` / `EMAIL_FROM`, `DISCORD_*`, `NEXT_PUBLIC_POSTHOG_*` | Bot protection, email, Discord login/funnel, analytics |
-| `SENTRY_DSN` / `NEXT_PUBLIC_SENTRY_DSN`, `GLITCHTIP_*` | Optional self-hosted error monitoring (GlitchTip overlay). Blank = off. See `docs/operations/DEPLOYMENT.md` §9 |
+| `SENTRY_DSN` / `NEXT_PUBLIC_SENTRY_DSN`, `GLITCHTIP_*` | Optional self-hosted error monitoring (GlitchTip overlay). Blank = off. See `docs/operations/DEPLOYMENT.md` §8 |
 
 See `docs/` for everything else.
