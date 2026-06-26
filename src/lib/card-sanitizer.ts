@@ -228,6 +228,24 @@ function sanitizeCardExtensions(raw: unknown): Record<string, unknown> {
       role: DEPTH_ROLES.has(dp.role as string) ? dp.role : "system",
     };
   }
+  // Per-character creativity override. Only carry fields the card actually sets,
+  // clamped to safe ranges; drop the key entirely when nothing valid remains so
+  // an inheriting character stays clean.
+  const samp = asRecord(src.sampling);
+  const sampField = (v: unknown, min: number, max: number): number | undefined =>
+    typeof v === "number" && Number.isFinite(v)
+      ? cleanNumber(v, { min, max, fallback: v })
+      : undefined;
+  const sampling: Record<string, number> = {};
+  const sTemp = sampField(samp.temperature, 0, 2);
+  if (sTemp !== undefined) sampling.temperature = sTemp;
+  const sTopP = sampField(samp.topP, 0, 1);
+  if (sTopP !== undefined) sampling.topP = sTopP;
+  const sFreq = sampField(samp.frequencyPenalty, -2, 2);
+  if (sFreq !== undefined) sampling.frequencyPenalty = sFreq;
+  const sPres = sampField(samp.presencePenalty, -2, 2);
+  if (sPres !== undefined) sampling.presencePenalty = sPres;
+  if (Object.keys(sampling).length) out.sampling = sampling;
   return out;
 }
 

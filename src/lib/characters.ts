@@ -1,4 +1,5 @@
-import type { CharacterCardInput } from "./character-card";
+import type { CharacterCardInput, CharacterSampling } from "./character-card";
+import { clampCharacterSampling } from "./character-card";
 import { readArchivedIds, removeFromArchive } from "./character-archive";
 import { removeFromImported } from "./character-trust";
 import { deleteChatsForCharacter } from "./chats";
@@ -52,6 +53,9 @@ export interface Character {
   world?: string;
   /** Character's Note (depth prompt), when set on the card. */
   characterNote?: CharacterNote;
+  /** Per-character creativity override (`data.extensions.sampling`); undefined =
+   *  inherit the user's connection sampling. */
+  sampling?: CharacterSampling;
   avatarPath: string;
   /** Card tags (admin/creator set, e.g. "Fantasy"), for themed rows. May be empty. */
   tags: string[];
@@ -95,6 +99,12 @@ interface StCharacterEntry {
       fav?: boolean;
       world?: string;
       depth_prompt?: { prompt?: string; depth?: number; role?: string };
+      sampling?: {
+        temperature?: number;
+        topP?: number;
+        frequencyPenalty?: number;
+        presencePenalty?: number;
+      };
     };
   };
 }
@@ -262,6 +272,7 @@ function toCharacter(entry: StCharacterEntry, archived = false): Character {
           role: d.extensions.depth_prompt.role ?? "system",
         }
       : undefined,
+    sampling: clampCharacterSampling(d.extensions?.sampling),
     avatarPath: `/api/avatar/${encodeURIComponent(id)}`,
     tags: pickTags(d.tags, entry.tags),
     favorite: Boolean(entry.fav ?? d.extensions?.fav),
@@ -276,6 +287,9 @@ function toCharacter(entry: StCharacterEntry, archived = false): Character {
  *  create/edit form input. Canonical fields live under `data`; a couple of
  *  top-level mirrors match what `toCharacter` falls back to. */
 function buildCardJson(input: CharacterCardInput): Record<string, unknown> {
+  // Omit sampling entirely when the character inherits — a clean card with no
+  // creativity override, so export/import round-trips identically.
+  const sampling = clampCharacterSampling(input.sampling);
   const data = {
     name: input.name,
     description: input.description,
@@ -299,6 +313,7 @@ function buildCardJson(input: CharacterCardInput): Record<string, unknown> {
         depth: input.depthPrompt.depth,
         role: input.depthPrompt.role,
       },
+      ...(sampling ? { sampling } : {}),
     },
   };
   return {

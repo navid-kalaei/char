@@ -25,8 +25,17 @@
  *   depthPrompt.*           -> depth_prompt_prompt / _depth / _role (Character's Note)
  */
 
+import type { SamplingOverride } from "./sampling";
+
 export const DEPTH_PROMPT_ROLES = ["system", "user", "assistant"] as const;
 type DepthPromptRole = (typeof DEPTH_PROMPT_ROLES)[number];
+
+/**
+ * Per-character creative "sampling" — the chaos dial. Optional: absent means the
+ * character inherits the user's connection sampling. Only the fields the author
+ * sets override; ranges are clamped on normalize (temp 0–2, topP 0–1, ±2 pens).
+ */
+export type CharacterSampling = SamplingOverride;
 
 interface DepthPrompt {
   /** Text injected at a fixed depth in the chat (a.k.a. "Character's Note"). */
@@ -57,6 +66,8 @@ export interface CharacterCardInput {
   /** Name of a linked world info / lorebook (character book). Optional. */
   world: string;
   depthPrompt: DepthPrompt;
+  /** Per-character creativity override; undefined = inherit the connection. */
+  sampling?: CharacterSampling;
 }
 
 const DEPTH_PROMPT_DEPTH_DEFAULT = 4;
@@ -85,7 +96,30 @@ export function emptyCharacterCard(): CharacterCardInput {
     fav: false,
     world: "",
     depthPrompt: emptyDepthPrompt(),
+    sampling: undefined,
   };
+}
+
+/** Clamp a raw sampling override to safe ranges, dropping unset/invalid fields.
+ *  Returns undefined when nothing valid remains (→ the character inherits). */
+export function clampCharacterSampling(
+  raw: CharacterSampling | undefined
+): CharacterSampling | undefined {
+  if (!raw || typeof raw !== "object") return undefined;
+  const clamp = (v: unknown, min: number, max: number): number | undefined => {
+    const n = Number(v);
+    return Number.isFinite(n) ? Math.min(max, Math.max(min, n)) : undefined;
+  };
+  const out: CharacterSampling = {};
+  const temperature = clamp(raw.temperature, 0, 2);
+  if (temperature !== undefined) out.temperature = temperature;
+  const topP = clamp(raw.topP, 0, 1);
+  if (topP !== undefined) out.topP = topP;
+  const frequencyPenalty = clamp(raw.frequencyPenalty, -2, 2);
+  if (frequencyPenalty !== undefined) out.frequencyPenalty = frequencyPenalty;
+  const presencePenalty = clamp(raw.presencePenalty, -2, 2);
+  if (presencePenalty !== undefined) out.presencePenalty = presencePenalty;
+  return Object.keys(out).length ? out : undefined;
 }
 
 /** Normalise/clamp a raw form object into a clean, ST-ready card input. */
@@ -120,5 +154,6 @@ export function normalizeCharacterCard(
         ? (depthRaw.role as DepthPromptRole)
         : "system",
     },
+    sampling: clampCharacterSampling(raw.sampling),
   };
 }
