@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useEffectEvent, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -129,11 +129,15 @@ export function ConnectionForm({
 
   // Default the selection to the first branded model once the catalog loads (the
   // user picked "Char" but hasn't chosen a model, or their saved model is gone).
-  useEffect(() => {
-    if (isChar && charModels.length > 0 && !charModels.some((m) => m.id === form.model)) {
+  // Reads the latest form.model/update (effect event) so it triggers only on the
+  // catalog loading, not on every form edit.
+  const selectDefaultModel = useEffectEvent(() => {
+    if (!charModels.some((m) => m.id === form.model)) {
       update("model", charModels[0].id);
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+  });
+  useEffect(() => {
+    if (isChar && charModels.length > 0) selectDefaultModel();
   }, [isChar, charModels]);
 
   function update<K extends keyof ConnectionSettings>(key: K, value: ConnectionSettings[K]) {
