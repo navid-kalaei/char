@@ -53,6 +53,7 @@ async function main() {
   const { getOrCreateActiveChat, setChatToCurrentSnapshot, readChatById } = await import(
     "../src/lib/chats.ts"
   );
+  const { buildUserChatExport } = await import("../src/lib/chat-export.ts");
   const { isImported, markImported } = await import("../src/lib/character-trust.ts");
   const { clonePublicCharacter, publishCharacter } = await import("../src/lib/public-library.ts");
   const { getCard, findLineagesByCurrentCard } = await import("../src/lib/character-store.ts");
@@ -118,6 +119,23 @@ async function main() {
   check("revert: lineage current back to the chosen snapshot", rev.cardId === C1 && (await getCharacter(USER, L))?.cardId === C1);
   hist = await listCharacterHistory(USER, L);
   check("revert: appends a new history row (nothing destroyed)", hist.length === 4 && hist[0].cardId === C1 && hist[0].isCurrent);
+
+  // --- chat-export resolves the pinned name after an edit/revert ------------
+  // The chat above is pinned to C3, but the lineage has since reverted to C1, so
+  // C3 is a historical snapshot that no lineage's currentCardId equals. Resolving
+  // by the pinned cardId (the old behavior) would return null; resolving by the
+  // chat's lineageId → its pinned snapshot recovers the exact name.
+  const exportDoc = await buildUserChatExport(
+    { id: USER, email: null, name: null },
+    { id: ADMIN, email: null, name: null },
+    "2026-06-26T00:00:00.000Z"
+  );
+  const exportedChat = exportDoc.chats.find((c) => c.id === chat.id);
+  check(
+    "export: chat name resolves to the pinned snapshot after edit+revert",
+    exportedChat?.characterId === C3 && exportedChat?.characterName === "Aria",
+    `got name=${exportedChat?.characterName ?? "null"}`
+  );
 
   // --- imported lineage stays sticky-untrusted across edits -----------------
   const imp = await createCharacterCard(USER, { ...base, name: "Imported" }, null);

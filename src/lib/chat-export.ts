@@ -1,4 +1,4 @@
-import { getCharacter } from "./characters";
+import { getCharacter, getCharacterSnapshot } from "./characters";
 import { listAllChatsForExport, type ChatSessionForExport } from "./chats";
 import { chatUsageRowsForUser, type ChatUsageRow } from "./usage-log";
 
@@ -215,17 +215,30 @@ export async function buildUserChatExport(
   const segmentsByChat = modelSegmentsByChat(usageRows);
   const genByMessage = generationsByMessage(usageRows);
 
+  // Resolve names by the chat's IDENTITY (lineageId) → its PINNED snapshot, not
+  // by the pinned cardId (which is snapshot-grained and not a key into the now
+  // lineage-keyed getCharacter; after an edit/revert it's a historical cardId
+  // that no lineage's currentCardId equals → would always resolve null). The
+  // pinned snapshot gives the exact name the chat composes against. Orphaned
+  // chats (null lineageId, owner no longer has the character) fall back to the
+  // tolerant cardId shim, best-effort. Cached per (lineageId, cardId).
   const nameCache = new Map<string, string | null>();
-  async function characterName(characterId: string): Promise<string | null> {
-    if (nameCache.has(characterId)) return nameCache.get(characterId)!;
+  async function characterName(
+    lineageId: string | null,
+    cardId: string
+  ): Promise<string | null> {
+    const key = `${lineageId ?? ""}:${cardId}`;
+    if (nameCache.has(key)) return nameCache.get(key)!;
     let name: string | null = null;
     try {
-      const c = await getCharacter(targetUser.id, characterId);
+      const c = lineageId
+        ? await getCharacterSnapshot(targetUser.id, lineageId, cardId)
+        : await getCharacter(targetUser.id, cardId);
       name = c?.name ?? null;
     } catch {
       name = null;
     }
-    nameCache.set(characterId, name);
+    nameCache.set(key, name);
     return name;
   }
 
@@ -235,7 +248,7 @@ export async function buildUserChatExport(
     exported.push({
       id: chat.id,
       characterId: chat.characterId,
-      characterName: await characterName(chat.characterId),
+      characterName: await characterName(chat.lineageId, chat.characterId),
       title: chat.title,
       createdAt: chat.createdAt,
       updatedAt: chat.updatedAt,
