@@ -4,23 +4,18 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import Link from "next/link";
 import { Check, Search, Star } from "lucide-react";
-import { PROVIDERS, getProvider } from "@/lib/providers";
+import { getProvider } from "@/lib/providers";
 import { cn } from "@/lib/utils";
-import { apiGet, apiSend } from "@/lib/api-client";
-import { useApiQuery } from "@/lib/hooks/use-api-query";
+import { apiSend } from "@/lib/api-client";
+import { useModelSources } from "@/lib/hooks/use-model-sources";
 import { useIsClient } from "usehooks-ts";
-import {
-  ConnectionKeysSchema,
-  ModelsResponseSchema,
-  AppliedConnectionSchema,
-} from "@/lib/validators";
+import { AppliedConnectionSchema } from "@/lib/validators";
 import {
   buildSections,
   type ModelRef,
   type PickerProfile,
   type Row,
   type Section,
-  type SourceState,
 } from "./model-picker-sections";
 
 // Re-exported: the chat panel and connection switcher still import these here.
@@ -69,10 +64,7 @@ export function ModelPickerDialog({
   const [busy, setBusy] = useState(false);
   const [highlight, setHighlight] = useState(0);
   const [favorites, setFavorites] = useState<ModelRef[]>(initialFavorites);
-  const [bySource, setBySource] = useState<Record<string, SourceState>>({});
-  // Latch so the model list loads only once per open (not state — a ref avoids a
-  // synchronous setState in the load effect below).
-  const loadedOnceRef = useRef(false);
+  const { bySource, anyLoading } = useModelSources(open, activeSource, profiles);
 
   const searchRef = useRef<HTMLInputElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
@@ -90,66 +82,6 @@ export function ModelPickerDialog({
     (ref: ModelRef) => favorites.some((f) => sameRef(f, ref)),
     [favorites]
   );
-
-  // The set of providers the user has a stored key for — drives which non-active
-  // sources we enumerate. Loaded once per open and cached across re-opens by SWR
-  // (keys for all providers coexist server-side, so listing a non-active source
-  // reuses its saved key).
-  const { data: keyData, error: keyError } = useApiQuery(
-    open ? "/api/connection/key" : null,
-    ConnectionKeysSchema,
-    { revalidateOnFocus: false }
-  );
-  const configured = useMemo(() => {
-    const keys = keyData?.keys ?? {};
-    return PROVIDERS.filter(
-      (p) => p.secretKey && Array.isArray(keys[p.secretKey]) && (keys[p.secretKey]?.length ?? 0) > 0
-    ).map((p) => p.id);
-  }, [keyData]);
-
-  // Which sources to enumerate: Char's managed catalog + the active source +
-  // every configured provider + every saved profile's source. Fetched per source
-  // (progressively, so each section fills in as it resolves).
-  const loadModels = useCallback(async () => {
-    const sources = Array.from(
-      new Set<string>([
-        "char",
-        activeSource,
-        ...configured,
-        ...profiles.map((p) => p.source),
-      ])
-    ).filter(Boolean);
-
-    setBySource(
-      Object.fromEntries(sources.map((s) => [s, { models: [], loading: true, error: false }]))
-    );
-
-    await Promise.all(
-      sources.map(async (source) => {
-        try {
-          const data = await apiGet(
-            `/api/connection/models?source=${encodeURIComponent(source)}`,
-            ModelsResponseSchema
-          );
-          const models = Array.isArray(data.models) ? data.models : [];
-          setBySource((prev) => ({ ...prev, [source]: { models, loading: false, error: false } }));
-        } catch {
-          setBySource((prev) => ({ ...prev, [source]: { models: [], loading: false, error: true } }));
-        }
-      })
-    );
-  }, [activeSource, profiles, configured]);
-
-  // Load sources once the key listing has settled (resolved OR failed), so BYOK
-  // provider sections aren't dropped by racing ahead of the key list — exactly
-  // the sequential order the single combined fetch used to guarantee.
-  const keysSettled = keyData !== undefined || keyError !== undefined;
-  useEffect(() => {
-    if (open && !loadedOnceRef.current && keysSettled) {
-      loadedOnceRef.current = true;
-      void loadModels();
-    }
-  }, [open, keysSettled, loadModels]);
 
   // Reset the search + selection when the palette opens (during render — the
   // alternative to a sync effect); focusing the input is a DOM side effect and
@@ -187,13 +119,6 @@ export function ModelPickerDialog({
   );
 
   const flatRows = useMemo(() => sections.flatMap((s) => s.rows), [sections]);
-
-  // True while any enumerated source is still resolving — distinguishes a genuine
-  // "nothing to show" empty state from a list that just hasn't loaded yet.
-  const anyLoading = useMemo(
-    () => Object.values(bySource).some((s) => s.loading),
-    [bySource]
-  );
 
   // Clamp the highlighted index into range as a derived value (the alternative to
   // an effect that setState's when the result list shrinks). The stored index can
