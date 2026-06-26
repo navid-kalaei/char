@@ -3,7 +3,7 @@
 > **Current: Postgres 18** (`pgvector/pgvector:pg18`). This runbook was used for
 > the 16 → 17 → 18 upgrades. **Mode: data-loss-accepted** — it recreates the DB on
 > a fresh volume and rebuilds the schema empty. To KEEP data, use a `pg_dump` →
-> restore instead (see `docs/operations/BACKUPS.md`).
+> restore instead (see `docs/operations/backups.md`).
 
 ## Why a major upgrade isn't just a tag swap
 
@@ -87,7 +87,7 @@ Bump the image (and the `/var/lib/postgresql` mount) in `docker-compose.prod.yml
 recreate the `postgres` service on a fresh volume
 (`docker compose -f docker-compose.prod.yml up -d --force-recreate postgres`
 after `docker volume rm`), then run **`npm run db:setup`** as a one-off
-(`docs/operations/DEPLOYMENT.md §4`) to rebuild the full schema (Better Auth +
+(`docs/operations/deployment.md §4`) to rebuild the full schema (Better Auth +
 all Drizzle migrations + the pgvector extension) before the app serves traffic.
 
 ## Rollback

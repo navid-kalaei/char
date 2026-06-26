@@ -1,5 +1,5 @@
 // Pure-unit tests for the Phase 2 inference seam's SSE/JSON synthesis
-// (docs/sillytavern-decoupling/ST-DECOUPLING-AND-CHARACTER-STORAGE.md §5c). Tests the
+// (docs/archive/sillytavern-decoupling/st-decoupling-and-character-storage.md §5c). Tests the
 // provider-independent half — partsToSseResponse / partsToJsonResponse — by
 // feeding a mock GenPart stream. No AI SDK, no provider, no network. This is the
 // logic the chat route's reader + the summariser parser consume, so it must

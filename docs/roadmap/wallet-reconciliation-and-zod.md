@@ -1,6 +1,6 @@
 # Priority 4 — Wallet-settle reconciliation + zod on remaining mutating routes
 
-**Source:** `docs/planning/CODE-QUALITY-ASSESSMENT.md` §Priority 4
+**Source:** `docs/archive/code-quality/assessment.md` §Priority 4
 **Effort:** zod ~0.5 day · reconciliation ~1–1.5 day · **Risk:** low (additive — no change to the happy-path settle)
 **Type:** revenue-leak hardening (durable settle anchor + sweep) + schema tightening. **No user-facing behavior change.**
 

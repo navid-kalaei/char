@@ -1,5 +1,5 @@
 // pgvector-backed vector store — Phase 3 of the SillyTavern decoupling
-// (docs/sillytavern-decoupling/ST-DECOUPLING-AND-CHARACTER-STORAGE.md §5c). Replaces ST's vectra file
+// (docs/archive/sillytavern-decoupling/st-decoupling-and-character-storage.md §5c). Replaces ST's vectra file
 // store. Embeddings come from the local model (embedder.ts); storage + cosine
 // search live in the existing Postgres via the `vector` extension.
 //

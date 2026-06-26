@@ -19,7 +19,7 @@ const COPY: Record<NudgeContext, string> = {
 };
 
 /**
- * Contextual post-value Discord nudge (docs/growth/SOCIAL_GROWTH_DISCORD.md §2.5).
+ * Contextual post-value Discord nudge (docs/features/discord-growth.md §2.5).
  * Self-gating: renders nothing when the invite URL is unconfigured, so call
  * sites can mount it unconditionally. Fires `discord_nudge_shown` once per
  * mount — "shown" means "this appearance", so a banner that remounts on a

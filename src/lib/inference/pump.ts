@@ -8,7 +8,7 @@
 //
 // Lifted verbatim (behavior-preserving) out of src/app/api/chat/route.ts's
 // inline `ReadableStream.start`. The load-bearing invariants are called out
-// inline — see docs/planning/PRIORITY-3-STREAM-PUMP-EXTRACTION.md.
+// inline — see docs/archive/code-quality/priority-3-stream-pump-extraction.md.
 
 import { FINAL_MARKER, encodeError } from "./protocol";
 import { parseSseStream } from "./sse";

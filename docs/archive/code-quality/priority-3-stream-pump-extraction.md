@@ -1,6 +1,6 @@
 # Priority 3 — Extract the chat stream pump out of `chat/route.ts`
 
-**Source:** `docs/planning/CODE-QUALITY-ASSESSMENT.md` §Priority 3
+**Source:** `docs/archive/code-quality/assessment.md` §Priority 3
 **Effort:** ~2–3 days · **Risk:** medium (hot path — land Priority 1 CI first)
 **Type:** behavior-preserving refactor + protocol dedup + isolated tests. **No behavior change.**
 

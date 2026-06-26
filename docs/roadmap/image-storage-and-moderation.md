@@ -10,7 +10,7 @@
 
 All image **bytes live on the filesystem under `data/`**; Postgres stores only
 references (hashes or URL paths), never the blob. This is deliberate and
-correct — see `docs/data/DATA-STORAGE-BEST-PRACTICE.md`.
+correct — see `docs/architecture/data-storage.md`.
 
 | Image type | On disk | DB reference | Code |
 | --- | --- | --- | --- |

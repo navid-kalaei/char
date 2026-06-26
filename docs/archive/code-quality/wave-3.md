@@ -1,6 +1,6 @@
 # Wave 3 — Frontend Foundation: Execution Plan
 
-_Derived from [CODE-QUALITY-IMPROVEMENT-PLAN.md](./CODE-QUALITY-IMPROVEMENT-PLAN.md) Wave 3 (FE-1/2/3/4). Re-verified against `refactor/drizzle-query-builder-crud` on 2026-06-25 by reading the actual files. **Several of the audit's premises were stale or overstated — this plan corrects them and re-scopes accordingly.** Where this plan and the audit/parent plan disagree, this plan is the verified one. Same convention as [WAVE-1-PLAN.md](./WAVE-1-PLAN.md) / [WAVE-2-PLAN.md](./WAVE-2-PLAN.md)._
+_Derived from [improvement-plan.md](./improvement-plan.md) Wave 3 (FE-1/2/3/4). Re-verified against `refactor/drizzle-query-builder-crud` on 2026-06-25 by reading the actual files. **Several of the audit's premises were stale or overstated — this plan corrects them and re-scopes accordingly.** Where this plan and the audit/parent plan disagree, this plan is the verified one. Same convention as [wave-1.md](./wave-1.md) / [wave-2.md](./wave-2.md)._
 
 This is the audit's **#1 leverage item**: the shared read/write/url/edit layer that Wave 4 consumes to decompose the god-components. The mandate (parent plan, principle 2) is **build the seam + migrate a few loud callers to prove it; leave the rest as tracked follow-up.** Do not gate any PR on converting all 27 files.
 

@@ -1,5 +1,5 @@
 // Pure-unit tests for the extracted chat stream pump (Priority 3 —
-// docs/planning/PRIORITY-3-STREAM-PUMP-EXTRACTION.md). Drives pumpTurn with a
+// docs/archive/code-quality/priority-3-stream-pump-extraction.md). Drives pumpTurn with a
 // canned SSE upstream + spy hooks, and parseSseStream with a canned byte stream.
 // No provider, no network, no DB. These pin the load-bearing invariants the pump
 // used to enforce only via inline comments inside route.ts.

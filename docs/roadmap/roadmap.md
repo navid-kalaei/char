@@ -50,7 +50,7 @@ Postgres + per-user file data have no documented backup/restore; one bad disk lo
 every user's characters and chats.
 
 ```
-/goal A working backup-and-restore story exists: a script (e.g. scripts/backup.sh or .mjs) produces a single timestamped archive covering both the Postgres database (pg_dump) and the per-user file data under data/, a matching restore script restores it, and docs/operations/BACKUPS.md documents how to run both plus a suggested cron schedule. Proven in the transcript by actually running a backup, restoring it into a temporary directory/scratch database, and showing a diff or row-count comparison confirming the restored data matches the original. No production data is deleted or overwritten at any point — restores go to a scratch target only. Stop after 12 turns if not achieved.
+/goal A working backup-and-restore story exists: a script (e.g. scripts/backup.sh or .mjs) produces a single timestamped archive covering both the Postgres database (pg_dump) and the per-user file data under data/, a matching restore script restores it, and docs/operations/backups.md documents how to run both plus a suggested cron schedule. Proven in the transcript by actually running a backup, restoring it into a temporary directory/scratch database, and showing a diff or row-count comparison confirming the restored data matches the original. No production data is deleted or overwritten at any point — restores go to a scratch target only. Stop after 12 turns if not achieved.
 ```
 
 ### 4. Self-service account settings *(customer success)*

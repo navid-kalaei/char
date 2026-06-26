@@ -1,6 +1,6 @@
 # Wave 2 — Slim `api/chat/route.ts`: Execution Plan
 
-_Derived from [CODE-QUALITY-IMPROVEMENT-PLAN.md](./CODE-QUALITY-IMPROVEMENT-PLAN.md) Wave 2 (BE-8/9/10). Re-verified against `refactor/drizzle-query-builder-crud` on 2026-06-25 by reading the actual files. **Several of the audit's premises were stale — this plan corrects them and re-scopes accordingly.** Where this plan and the audit/parent plan disagree, this plan is the verified one. Same convention as [WAVE-1-PLAN.md](./WAVE-1-PLAN.md)._
+_Derived from [improvement-plan.md](./improvement-plan.md) Wave 2 (BE-8/9/10). Re-verified against `refactor/drizzle-query-builder-crud` on 2026-06-25 by reading the actual files. **Several of the audit's premises were stale — this plan corrects them and re-scopes accordingly.** Where this plan and the audit/parent plan disagree, this plan is the verified one. Same convention as [wave-1.md](./wave-1.md)._
 
 ## Premise corrections (read first)
 

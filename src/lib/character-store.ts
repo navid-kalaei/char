@@ -1,7 +1,7 @@
 // Content-addressed character store. Structured data (card records + per-user
 // ownership pointers) lives in Postgres; the avatar IMAGES are content-addressed
 // blobs on disk (avatars/<sha256>.png) — blobs deliberately do NOT go in the DB
-// (see docs/data/DATA-STORAGE-BEST-PRACTICE.md §3). Realizes the ~200MB→~200KB win:
+// (see docs/architecture/data-storage.md §3). Realizes the ~200MB→~200KB win:
 // one shared, immutable card record + one avatar blob, with ownership as a
 // pointer row per user.
 //

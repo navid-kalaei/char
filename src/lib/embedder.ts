@@ -1,5 +1,5 @@
 // Local embedding model — Phase 3 of the SillyTavern decoupling
-// (docs/sillytavern-decoupling/ST-DECOUPLING-AND-CHARACTER-STORAGE.md §5c). Runs in-process via
+// (docs/archive/sillytavern-decoupling/st-decoupling-and-character-storage.md §5c). Runs in-process via
 // @huggingface/transformers (ONNX), so embeddings need no API key and no extra
 // service — matching ST's on-by-default local embedder. The model is downloaded
 // once on first use and cached on disk by the library.

@@ -1,5 +1,5 @@
 // Client-side state + gating for the Discord invite modal funnel
-// (docs/growth/SOCIAL_GROWTH_DISCORD.md). Single source of truth shared by the modal
+// (docs/features/discord-growth.md). Single source of truth shared by the modal
 // and every Discord invite surface.
 //
 // We can't detect a real Discord join, so any click on an invite link (modal,

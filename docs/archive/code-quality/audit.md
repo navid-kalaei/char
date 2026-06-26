@@ -4,14 +4,14 @@ _Generated 2026-06-24. Scope: `src/lib/**`, `src/app/api/**` (backend) and `src/
 
 _Extended 2026-06-24 with a tool-verified pass: the `/health` gate (`tsc`, `eslint`, `knip`) plus an audit against Vercel's React/Next.js performance guidelines and composition patterns. Every original signal metric was re-checked against the working tree — see [Verified health signals](#verified-health-signals-2026-06-24) and [React & Next.js architecture](#react--nextjs-architecture-vercel-guidelines-2026-06-24). Two findings were corrected (upstream-error route count; `(public)/page.tsx` already a server component)._
 
-> **STATUS UPDATE (2026-06-25) — this is the original 2026-06-24 diagnosis; most of it is now FIXED.** The findings below describe what *was* wrong; the [CODE-QUALITY-IMPROVEMENT-PLAN](./CODE-QUALITY-IMPROVEMENT-PLAN.md) executed against them (Waves 0–4 complete, Wave 5 in progress) — all landed on `main`. Snapshot of the original signal metrics now:
+> **STATUS UPDATE (2026-06-25) — this is the original 2026-06-24 diagnosis; most of it is now FIXED.** The findings below describe what *was* wrong; the [CODE-QUALITY-IMPROVEMENT-PLAN](./improvement-plan.md) executed against them (Waves 0–4 complete, Wave 5 in progress) — all landed on `main`. Snapshot of the original signal metrics now:
 > - **God files (>1000 LOC): 3–4 → 0** (`chats.ts` 974, `wallet.ts` 679, `chat/route.ts` 384, `chat-panel.tsx` 461, `connection-form.tsx` 533).
 > - **Largest source file: 1210 → 542** (`character-form.tsx`; the decomposed god components are 461/533).
 > - **`useState` in `connection-form`: 22 → 7.**
 > - **Raw `fetch()` in components:** shared `api-client` + `useApiQuery` (SWR) layer built; god-component fetches migrated (~26 cast sites remain → FE-10b).
 > - **Lint warnings: 53 → 47** (the React 19 sweep, FE-11, is the remaining tail). **knip: 88 unused → 0.**
 > - **New:** `next/dynamic` 0→1 (FE-9); shared `StatusBadge`/`IconButton` primitives (FE-8).
-> - **Still open — now tracked as [Wave 6](./CODE-QUALITY-IMPROVEMENT-PLAN.md#wave-6--test-harness--finish-line--34-days--next):** a test harness (W6-1, the genuine gap this audit didn't call out — **no automated component/behavior coverage**), eslint 47→0 (W6-2), and the 26 cast migrations (W6-3). The "Now" columns in the tables below carry these numbers.
+> - **Still open — now tracked as [Wave 6](./improvement-plan.md#wave-6--test-harness--finish-line--34-days--next):** a test harness (W6-1, the genuine gap this audit didn't call out — **no automated component/behavior coverage**), eslint 47→0 (W6-2), and the 26 cast migrations (W6-3). The "Now" columns in the tables below carry these numbers.
 
 ## Verdict
 

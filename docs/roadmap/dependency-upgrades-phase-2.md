@@ -1,6 +1,6 @@
 # Phase 2 — Isolated Leaf Majors (detailed execution plan)
 
-_Last updated: 2026-06-24. Companion to [DEPENDENCY-UPGRADE-PLAN.md](./DEPENDENCY-UPGRADE-PLAN.md)._
+_Last updated: 2026-06-24. Companion to [dependency-upgrades.md](./dependency-upgrades.md)._
 
 Five major-version bumps with small, isolated blast radius. Each is researched
 against this repo's **actual call sites** (not generic changelogs), so the

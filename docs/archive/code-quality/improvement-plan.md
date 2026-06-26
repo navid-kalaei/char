@@ -1,6 +1,6 @@
 # Code Quality Improvement Plan
 
-_Working playbook derived from [CODE-QUALITY-AUDIT.md](./CODE-QUALITY-AUDIT.md) (2026-06-24). The audit says **what** is wrong; this doc says **in what order, how, and how to know you're done**. Numbers re-verified against `refactor/drizzle-query-builder-crud` on 2026-06-24: file sizes exact, 69 `fetch()` across 27 components, ~55 lint warnings._
+_Working playbook derived from [audit.md](./audit.md) (2026-06-24). The audit says **what** is wrong; this doc says **in what order, how, and how to know you're done**. Numbers re-verified against `refactor/drizzle-query-builder-crud` on 2026-06-24: file sizes exact, 69 `fetch()` across 27 components, ~55 lint warnings._
 
 ## How to use this document
 
@@ -65,7 +65,7 @@ Do these first. They're near-zero risk, make the `/health` gate trustworthy, and
 
 ## Wave 1 — Backend foundations (isolated, unblocks testing) · ~3–4 days · ✅ COMPLETE
 
-> **Status (2026-06-25):** Landed on `refactor/drizzle-query-builder-crud`. BE-2/3/4/5/6 done, BE-1 skipped (verified no payoff), BE-7 core (the N+1) done with the 3 JS-grouping metrics deferred. Per-task detail + verified premise corrections in [WAVE-1-PLAN.md](./WAVE-1-PLAN.md). Gate green throughout: `tsc` 0 errors, `eslint` 0 errors / 50 warnings (baseline), `knip` clean, 12 PG suites green.
+> **Status (2026-06-25):** Landed on `refactor/drizzle-query-builder-crud`. BE-2/3/4/5/6 done, BE-1 skipped (verified no payoff), BE-7 core (the N+1) done with the 3 JS-grouping metrics deferred. Per-task detail + verified premise corrections in [wave-1.md](./wave-1.md). Gate green throughout: `tsc` 0 errors, `eslint` 0 errors / 50 warnings (baseline), `knip` clean, 12 PG suites green.
 
 Backend god-files are lower-risk than the frontend ones (pure functions, no render lifecycle) and splitting them **unblocks unit-testing the money paths**. Extract the shared helpers first, then split the files that use them.
 
@@ -106,13 +106,13 @@ Backend god-files are lower-risk than the frontend ones (pure functions, no rend
 - **Severity:** Med · **Effort:** 1 day · **Risk:** med — correctness + perf
 - **Where:** `src/lib/admin-analytics.ts` (733).
 - **Done (the priority — the N+1):** `chatRunStats` looped every user and loaded each one's full chat tree (N queries, scaling with user count). Replaced with **one bounded SQL query** over `chat_message` — per non-deleted chat (`chat_deleted` is a real junction table) with ≥2 messages, `(last message's at by seq) − (first by seq)`, positive only — the exact old rule. `userChatRuns` shares the same helper (now scoped in SQL). Dropped the dead `durationsOf` + `userIdsWithChats`. New `scripts/analytics-chatrun-tests.ts` (`npm run test:analytics-chatrun`) seeds known timestamps and asserts exact buckets/count/median/avg + exclusions + scoping + cap (17/17). _(commit `1319b0a2d`)_
-- **Deferred (lower priority — single-query JS-grouping, NOT the N+1 class):** `modelPerCharacter`, `userChatModels`, `chatModelTimelines`. Each is one query then a JS `Map` reduce (memory/style, bounded query count), so they were left to keep this wave's correctness risk contained. See the follow-up note in [WAVE-1-PLAN.md](./WAVE-1-PLAN.md).
+- **Deferred (lower priority — single-query JS-grouping, NOT the N+1 class):** `modelPerCharacter`, `userChatModels`, `chatModelTimelines`. Each is one query then a JS `Map` reduce (memory/style, bounded query count), so they were left to keep this wave's correctness risk contained. See the follow-up note in [wave-1.md](./wave-1.md).
 
 ---
 
 ## Wave 2 — Slim `api/chat/route.ts` (the 6× outlier) · ~2 days · ✅ COMPLETE
 
-> **Status (2026-06-25):** Landed on `refactor/drizzle-query-builder-crud`. BE-8 done in 5 atomic PRs; BE-9 skipped (verified indirection, no payoff) and BE-10 deferred (lowest-urgency, ST-parity prompt risk). Per-PR detail + verified premise corrections in [WAVE-2-PLAN.md](./WAVE-2-PLAN.md). Gate green throughout: `tsc` 0, `eslint` 0err/50warn, `knip` clean, in-process money suites + `test:e2e:full`/`test:e2e:smoke` 13/13 each.
+> **Status (2026-06-25):** Landed on `refactor/drizzle-query-builder-crud`. BE-8 done in 5 atomic PRs; BE-9 skipped (verified indirection, no payoff) and BE-10 deferred (lowest-urgency, ST-parity prompt risk). Per-PR detail + verified premise corrections in [wave-2.md](./wave-2.md). Gate green throughout: `tsc` 0, `eslint` 0err/50warn, `knip` clean, in-process money suites + `test:e2e:full`/`test:e2e:smoke` 13/13 each.
 
 ### BE-8 · Decompose `api/chat/route.ts` (857 → thin orchestrator) — ✅ DONE
 - **Severity:** High · **Effort:** 2 days · **Risk:** med-high (the money + streaming path) · **Depends on:** BE-2 ✅, BE-5 ✅
@@ -139,9 +139,9 @@ Backend god-files are lower-risk than the frontend ones (pure functions, no rend
 
 ## Wave 3 — Frontend foundation (highest cross-cutting leverage) · ~3–4 days · ✅ COMPLETE
 
-> **Status (2026-06-25):** Landed on `refactor/drizzle-query-builder-crud` in 4 PRs (FE-1a/1b/2/3). FE-4 deferred into FE-5. Per-PR detail + verified premise corrections (model-picker progressive-load, admin-user-actions control-flow, FE-3 decomposition) in [WAVE-3-PLAN.md](./WAVE-3-PLAN.md). Gate green throughout: `tsc` 0, `eslint` 0err/50→49warn, `knip` clean, new pure node-tests `test:validators` (13/13) + `test:url-search-state` (9/9). The 6 migrated callers still want a live `/browse` QA pass before the branch ships.
+> **Status (2026-06-25):** Landed on `refactor/drizzle-query-builder-crud` in 4 PRs (FE-1a/1b/2/3). FE-4 deferred into FE-5. Per-PR detail + verified premise corrections (model-picker progressive-load, admin-user-actions control-flow, FE-3 decomposition) in [wave-3.md](./wave-3.md). Gate green throughout: `tsc` 0, `eslint` 0err/50→49warn, `knip` clean, new pure node-tests `test:validators` (13/13) + `test:url-search-state` (9/9). The 6 migrated callers still want a live `/browse` QA pass before the branch ships.
 >
-> **Execution plan:** [WAVE-3-PLAN.md](./WAVE-3-PLAN.md) (re-verified 2026-06-25). Decision locked: **SWR** backs the read hook. Key premise corrections there: proof migrations target non-god-component callers (`connection-form`/`chat-panel` fetches defer to Wave 4 to avoid double-touch); FE-3's "150 dup lines" is overstated (two tables use different load strategies — only ~60 LOC of param/debounce truly overlap); FE-4 is low-value (divergent save bodies) and recommended folded into FE-5; no React test harness exists, so verification = node-tests for pure pieces + `/browse` QA.
+> **Execution plan:** [wave-3.md](./wave-3.md) (re-verified 2026-06-25). Decision locked: **SWR** backs the read hook. Key premise corrections there: proof migrations target non-god-component callers (`connection-form`/`chat-panel` fetches defer to Wave 4 to avoid double-touch); FE-3's "150 dup lines" is overstated (two tables use different load strategies — only ~60 LOC of param/debounce truly overlap); FE-4 is low-value (divergent save bodies) and recommended folded into FE-5; no React test harness exists, so verification = node-tests for pure pieces + `/browse` QA.
 
 This is the audit's **#1 refactor** and the prerequisite for cleanly decomposing the god-components. Build the shared layer; migrate a few high-traffic callers to prove it; leave the rest as incremental follow-up.
 
@@ -178,7 +178,7 @@ This is the audit's **#1 refactor** and the prerequisite for cleanly decomposing
 
 ## Wave 4 — Decompose the god-components · ~4–5 days · ✅ COMPLETE
 
-> **Status (2026-06-25):** Landed on `refactor/drizzle-query-builder-crud`, merged to `main`. FE-5/6/7 all done in 12 atomic PRs. Per-PR detail + verified premise corrections in [WAVE-4-PLAN.md](./WAVE-4-PLAN.md). Results: `discover-browser` 767→369, `connection-form` 1039→533 (22→7 useState, 11→0 fetch), `chat-panel` 1210→461 (9→0 fetch). **God files (>1000 LOC): 2 → 0.** Gate green throughout: `tsc` 0, `eslint` 0err/49→47warn, `knip` clean. **Premise correction:** the "clears most of the 36 set-state-in-effect" claim was overstated — the three components held only 8 of 35; the rest is FE-11 (Wave 5) across ~24 files.
+> **Status (2026-06-25):** Landed on `refactor/drizzle-query-builder-crud`, merged to `main`. FE-5/6/7 all done in 12 atomic PRs. Per-PR detail + verified premise corrections in [wave-4.md](./wave-4.md). Results: `discover-browser` 767→369, `connection-form` 1039→533 (22→7 useState, 11→0 fetch), `chat-panel` 1210→461 (9→0 fetch). **God files (>1000 LOC): 2 → 0.** Gate green throughout: `tsc` 0, `eslint` 0err/49→47warn, `knip` clean. **Premise correction:** the "clears most of the 36 set-state-in-effect" claim was overstated — the three components held only 8 of 35; the rest is FE-11 (Wave 5) across ~24 files.
 
 Now that the hooks exist, the three worst components break apart into hooks + presentational pieces. **This wave clears most of the 36 `react-hooks/set-state-in-effect` warnings as a by-product** — and with `reactCompiler: true`, fixing them lets the compiler actually memoize these components instead of bailing out.
 
@@ -212,7 +212,7 @@ Now that the hooks exist, the three worst components break apart into hooks + pr
 
 ## Wave 5 — UI primitives, code-splitting, finish line · ~2–3 days · ✅ CORE DONE
 
-> **Status (2026-06-25):** Verified execution plan in [WAVE-5-PLAN.md](./WAVE-5-PLAN.md) (line refs below are pre-Wave-4 and stale — use that doc). **Done & merged:** FE-10a (`AdminSortKey` union), FE-8a (`<StatusBadge>` + 12 sites), FE-8b (`<IconButton>` + glass-pair dedup + message-row), FE-9 (`ModelPickerDialog` → first `next/dynamic`), FE-12 connection-page half (Char catalog/balance → SWR `fallbackData`). **Remainder promoted to [Wave 6](#wave-6--test-harness--finish-line--34-days--next):** FE-10b (26 response casts), FE-11 (eslint 47→0), and the new T-1 test-harness recommendation. The chat-picker prefetch (FE-12 half) and FE-8c are **de-scoped** there (marginal).
+> **Status (2026-06-25):** Verified execution plan in [wave-5.md](./wave-5.md) (line refs below are pre-Wave-4 and stale — use that doc). **Done & merged:** FE-10a (`AdminSortKey` union), FE-8a (`<StatusBadge>` + 12 sites), FE-8b (`<IconButton>` + glass-pair dedup + message-row), FE-9 (`ModelPickerDialog` → first `next/dynamic`), FE-12 connection-page half (Char catalog/balance → SWR `fallbackData`). **Remainder promoted to [Wave 6](#wave-6--test-harness--finish-line--34-days--next):** FE-10b (26 response casts), FE-11 (eslint 47→0), and the new T-1 test-harness recommendation. The chat-picker prefetch (FE-12 half) and FE-8c are **de-scoped** there (marginal).
 
 ### FE-8 · Extract UI primitives
 - **Severity:** Low · **Effort:** 1 day · **Risk:** low
@@ -277,7 +277,7 @@ Now that the hooks exist, the three worst components break apart into hooks + pr
 
 ### W6-3 · Migrate the 26 remaining response casts → `apiSend` + validators — _was FE-10b_
 - **Severity:** Low · **Effort:** 2–3 PRs · incremental hygiene, no urgency.
-- **Do:** ~16 simple `as { error?: string }` write-actions → `apiSend` (the cast disappears; catch `ApiError`); ~10 complex bodies → tolerant zod schemas in `validators.ts`. Verified site list in [WAVE-5-PLAN.md](./WAVE-5-PLAN.md) (FE-10b). Best done while already touching each file.
+- **Do:** ~16 simple `as { error?: string }` write-actions → `apiSend` (the cast disappears; catch `ApiError`); ~10 complex bodies → tolerant zod schemas in `validators.ts`. Verified site list in [wave-5.md](./wave-5.md) (FE-10b). Best done while already touching each file.
 - **Done when:** no client `await res.json() … as` casts remain (grep/knip clean).
 
 ### De-scoped (don't do unless a concrete trigger appears)

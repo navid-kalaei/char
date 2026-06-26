@@ -139,5 +139,5 @@ prepaid** (strictest, no subsidy); enable the bounded allowance if friction in c
 - **Conversion rate** (the dominant revenue driver) → from PostHog / `/admin/analytics` post-launch.
 - **Competitor prices** → verify live before committing.
 
-_See `docs/features/MEMORY-AND-DYNAMIC-CHARACTERS.md` §12 for the full monetization rationale, unit
+_See `docs/roadmap/memory-and-dynamic-characters.md` §12 for the full monetization rationale, unit
 economics, and privacy-axis analysis._

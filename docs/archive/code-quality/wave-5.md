@@ -1,6 +1,6 @@
 # Wave 5 — UI Primitives, Code-Splitting, Finish Line: Execution Plan
 
-_Derived from [CODE-QUALITY-IMPROVEMENT-PLAN.md](./CODE-QUALITY-IMPROVEMENT-PLAN.md) Wave 5 (FE-8…FE-12). Re-verified against `main` on 2026-06-25 (post-Wave-4 merge) by reading the actual files + two structural sweeps. **The parent plan's Wave 5 line references all predate the Wave 4 refactor and are stale** — every `file:line` below is freshly verified. Same convention as [WAVE-1](./WAVE-1-PLAN.md)/[2](./WAVE-2-PLAN.md)/[3](./WAVE-3-PLAN.md)/[4](./WAVE-4-PLAN.md)-PLAN.md._
+_Derived from [improvement-plan.md](./improvement-plan.md) Wave 5 (FE-8…FE-12). Re-verified against `main` on 2026-06-25 (post-Wave-4 merge) by reading the actual files + two structural sweeps. **The parent plan's Wave 5 line references all predate the Wave 4 refactor and are stale** — every `file:line` below is freshly verified. Same convention as [WAVE-1](./wave-1.md)/[2](./wave-2.md)/[3](./wave-3.md)/[4](./wave-4.md)-PLAN.md._
 
 Wave 5 is the polish wave: extract the duplicated Tailwind class strings into primitives (FE-8), lazy-load the heavy interaction-triggered components (FE-9), finish typing + boundary validation (FE-10), drive eslint to 0 warnings (FE-11), and remove the first-paint client fetches (FE-12). Lower-risk than Wave 4 — but two of the tasks (FE-10b, FE-11) are *broader* than the parent plan implies.
 

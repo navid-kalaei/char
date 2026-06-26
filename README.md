@@ -17,11 +17,11 @@ or char's metered managed inference (prepaid wallet).
 
 | If you're asked to… | Read / run |
 | --- | --- |
-| **Deploy to production** | **`docs/operations/DEPLOYMENT.md`** (authoritative, step-by-step). Validate first: `npm run check:env`. |
-| Run/develop locally | "Local development" below + `docs/features/MULTIUSER_AUTH.md` (§8 Running it) |
-| Understand billing/payments | `docs/features/FEATURE-PAYMENTS-BILLING.md` + `npm run test:billing` |
+| **Deploy to production** | **`docs/operations/deployment.md`** (authoritative, step-by-step). Validate first: `npm run check:env`. |
+| Run/develop locally | "Local development" below + `docs/architecture/auth.md` (§8 Running it) |
+| Understand billing/payments | `docs/architecture/payments-billing.md` + `npm run test:billing` |
 | Change env / config | `.env.local.example` (dev) / `.env.production.example` (prod) — every var is documented inline |
-| Back up / restore | `docs/operations/BACKUPS.md` + `docs/operations/DEPLOYMENT.md` §10 |
+| Back up / restore | `docs/operations/backups.md` + `docs/operations/deployment.md` §10 |
 
 **Golden rules (violating these breaks things):**
 
@@ -73,7 +73,7 @@ State lives in: Postgres and the `char-data` volume. Back up both.
 | `src/lib/` | Core logic: `auth/`, `billing/` (wallet, stripe, pricing, rate limit), `usage-log.ts`, prompt composer, settings |
 | `src/middleware.ts` | Auth gate + CSRF — the security perimeter; new public routes must be allowlisted here |
 | `scripts/` | Dev/test/ops scripts (tests, `check-env.mjs`) |
-| `docs/` | All long-form docs, grouped by topic — see [`docs/README.md`](docs/README.md) (operations, data, features, sillytavern-decoupling, growth, planning, characters) |
+| `docs/` | All long-form docs, grouped by status & topic — see [`docs/README.md`](docs/README.md) (operations, architecture, features, roadmap, characters, archive) |
 | `docker-compose.prod.yml`, `Dockerfile` | Production stack |
 
 ## Local development
@@ -90,7 +90,7 @@ npm run dev                           # http://localhost:3000 — first signup =
 All app tables — including billing/usage (`wallet`, `wallet_ledger`, `payment_*`,
 `usage_event`, `clawback_review`, `chat_rate_hit`, …) — are owned by **Drizzle
 migrations** in `migrations/`, applied by `db:setup` (and at boot, fail-fast).
-See [docs/operations/DB-MIGRATIONS.md](docs/operations/DB-MIGRATIONS.md) for the
+See [docs/operations/db-migrations.md](docs/operations/db-migrations.md) for the
 bootstrap order, rollback, and status commands.
 
 ## Quality gates & tests
@@ -108,7 +108,7 @@ npm run check:env         # validate .env.production before deploy
 `npm run audit:billing` and the `*-tests.mjs` HTTP suites need a running dev server and
 specific env (see each script's header comment).
 
-## Deployment (summary — full guide in `docs/operations/DEPLOYMENT.md`)
+## Deployment (summary — full guide in `docs/operations/deployment.md`)
 
 ```bash
 cp .env.production.example .env.production   # fill EVERY CHANGE_ME
@@ -118,7 +118,7 @@ docker compose --env-file .env.production -f docker-compose.prod.yml up -d --bui
 ```
 
 The command above is the **complete** standard deploy — one compose file, no monitoring.
-Error monitoring is optional and self-contained in `docs/operations/DEPLOYMENT.md` §8 (golden rule 7);
+Error monitoring is optional and self-contained in `docs/operations/deployment.md` §8 (golden rule 7);
 don't add it unless asked.
 
 **If metered billing is on**, also: set a **hard monthly spend cap on the OpenRouter key**
@@ -137,6 +137,6 @@ Full inline docs in the `.example` files. Required for any deploy: `POSTGRES_PAS
 | `OPENROUTER_MANAGED_KEY` + admin "Metered billing" toggle | Managed metered inference |
 | `CHAT_RATE_PER_MIN` / `CHAT_RATE_PER_DAY` | Per-user `/api/chat` rate limit (def 30 / 2000; admins exempt) |
 | `TURNSTILE_*`, `RESEND_API_KEY` / `EMAIL_FROM`, `DISCORD_*`, `NEXT_PUBLIC_POSTHOG_*` | Bot protection, email, Discord login/funnel, analytics |
-| `SENTRY_DSN` / `NEXT_PUBLIC_SENTRY_DSN`, `GLITCHTIP_*` | Optional self-hosted error monitoring (GlitchTip overlay). Blank = off. See `docs/operations/DEPLOYMENT.md` §8 |
+| `SENTRY_DSN` / `NEXT_PUBLIC_SENTRY_DSN`, `GLITCHTIP_*` | Optional self-hosted error monitoring (GlitchTip overlay). Blank = off. See `docs/operations/deployment.md` §8 |
 
 See `docs/` for everything else.

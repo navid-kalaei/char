@@ -1,6 +1,6 @@
 // Shared zod validation helpers — the one place "parse this JSON" is expressed.
 //
-// Policy (see docs/data/ZOD-VALIDATION-PLAN.md):
+// Policy (see docs/architecture/zod-validation.md):
 //  - WRITES validate then throw (parseOrThrow): a malformed document can never be
 //    persisted, so every stored row is valid by construction.
 //  - READS validate then fall back (parseOrDefault): a malformed/legacy row logs

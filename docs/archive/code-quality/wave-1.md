@@ -1,6 +1,6 @@
 # Wave 1 — Backend Foundations: Execution Plan
 
-_Derived from [CODE-QUALITY-IMPROVEMENT-PLAN.md](./CODE-QUALITY-IMPROVEMENT-PLAN.md) Wave 1. Re-verified against `refactor/drizzle-query-builder-crud` on 2026-06-25 by reading the actual files. **Several of the audit's premises were stale — this plan corrects them and re-scopes the tasks accordingly.** Where this plan and the audit disagree, this plan is the verified one._
+_Derived from [improvement-plan.md](./improvement-plan.md) Wave 1. Re-verified against `refactor/drizzle-query-builder-crud` on 2026-06-25 by reading the actual files. **Several of the audit's premises were stale — this plan corrects them and re-scopes the tasks accordingly.** Where this plan and the audit disagree, this plan is the verified one._
 
 ## Premise corrections (read first)
 

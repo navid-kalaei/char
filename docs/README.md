@@ -1,47 +1,58 @@
 # Documentation
 
-Long-form docs for **char** (formerly loob), grouped by topic. Start with
-[`operations/DEPLOYMENT.md`](operations/DEPLOYMENT.md) to ship, or
-[`planning/ROADMAP.md`](planning/ROADMAP.md) for what's next.
+Long-form docs for **char**, organized so it's obvious what is **current truth**
+vs. **planned** vs. **finished history**.
 
-## operations/ — running the service in production
-- [DEPLOYMENT.md](operations/DEPLOYMENT.md) — authoritative, step-by-step deploy guide (env, Docker, migrations, error monitoring)
-- [BACKUPS.md](operations/BACKUPS.md) — one-archive backup + scratch-only restore, verify & cron recipe
-- [POSTGRES-MAJOR-UPGRADE.md](operations/POSTGRES-MAJOR-UPGRADE.md) — major-version Postgres upgrade procedure
+- **Building or operating the live system?** Read `operations/` + `architecture/`.
+- **Want to know how a shipped feature works?** Read `features/`.
+- **Planning what's next?** Read `roadmap/`.
+- **`archive/` is completed/historical** — kept for the record, **not** a description
+  of the current system. Don't treat it as current truth.
 
-## data/ — storage architecture & schema migrations
-- [DATA-STORAGE-BEST-PRACTICE.md](data/DATA-STORAGE-BEST-PRACTICE.md) — what lives in Postgres vs. on disk, and why
-- [DRIZZLE-MIGRATION-PLAN.md](data/DRIZZLE-MIGRATION-PLAN.md) — Drizzle/drizzle-kit own the schema; how to add a table
-- [STORAGE-NORMALIZATION-PLAN.md](data/STORAGE-NORMALIZATION-PLAN.md) — JSON doc-store → relational tables
-- [STORAGE-HARDENING-PLAN.md](data/STORAGE-HARDENING-PLAN.md) — durability/consistency hardening
-- [ZOD-VALIDATION-PLAN.md](data/ZOD-VALIDATION-PLAN.md) — the zod validation layer's guarantees
+New here? Start with [`operations/deployment.md`](operations/deployment.md) to ship,
+or [`roadmap/roadmap.md`](roadmap/roadmap.md) for what's next.
 
-## sillytavern-decoupling/ — removing the SillyTavern dependency
-- [ST-DECOUPLING-AND-CHARACTER-STORAGE.md](sillytavern-decoupling/ST-DECOUPLING-AND-CHARACTER-STORAGE.md) — master plan: decouple inference & character storage from ST
-- [DECOUPLE-PHASE-0-BASELINE.md](sillytavern-decoupling/DECOUPLE-PHASE-0-BASELINE.md) — pre-decoupling baseline measurements
-- [DECOUPLING-COMPLETE.md](sillytavern-decoupling/DECOUPLING-COMPLETE.md) — completion record
-- [ST-PARITY-PLAN.md](sillytavern-decoupling/ST-PARITY-PLAN.md) — reaching feature parity with ST
-- [ST-FEATURE-GAPS.md](sillytavern-decoupling/ST-FEATURE-GAPS.md) — remaining gaps vs. ST
-- [ST-DIVERGENCE.md](sillytavern-decoupling/ST-DIVERGENCE.md) — where char intentionally diverges from ST
+---
 
-## features/ — feature plans & specs
-- [MULTIUSER_AUTH.md](features/MULTIUSER_AUTH.md) — multi-user auth (also §8: running it locally)
-- [FEATURE-PAYMENTS-BILLING.md](features/FEATURE-PAYMENTS-BILLING.md) — prepaid wallet, metering, Stripe top-ups
-- [PRICING-PLAN.md](features/PRICING-PLAN.md) — pricing & commission model
-- [MEMORY-AND-DYNAMIC-CHARACTERS.md](features/MEMORY-AND-DYNAMIC-CHARACTERS.md) — long-RP memory, scene state, self-writing lorebook
-- [RECALL_BENCHMARK.md](features/RECALL_BENCHMARK.md) — recall & context benchmark
-- [analytics-dashboard-plan.md](features/analytics-dashboard-plan.md) — /admin/analytics dashboard
-- [HOMEPAGE_DISCOVERY_UX.md](features/HOMEPAGE_DISCOVERY_UX.md) — discover/homepage UX
-- [PUBLISH_TO_DISCOVER_SPEC.md](features/PUBLISH_TO_DISCOVER_SPEC.md) — publishing characters to Discover
+## operations/ — running the service in production *(current truth)*
+- [deployment.md](operations/deployment.md) — authoritative, step-by-step deploy guide (env, Docker, migrations, error monitoring)
+- [backups.md](operations/backups.md) — one-archive backup + scratch-only restore, verify & cron recipe
+- [db-migrations.md](operations/db-migrations.md) — how migrations are owned (Better Auth + Drizzle), bootstrapped, verified, rolled back
+- [postgres-major-upgrade.md](operations/postgres-major-upgrade.md) — major-version Postgres upgrade procedure
 
-## growth/ — marketing & community
-- [SOCIAL_GROWTH_DISCORD.md](growth/SOCIAL_GROWTH_DISCORD.md) — Discord social-growth strategy
-- [SOCIAL_GROWTH_DISCORD_PROMPTS.md](growth/SOCIAL_GROWTH_DISCORD_PROMPTS.md) — ready-to-run prompts for the above
+## architecture/ — how the system works today *(current truth)*
+- [data-storage.md](architecture/data-storage.md) — what lives in Postgres vs. on disk, and why
+- [storage-guarantees.md](architecture/storage-guarantees.md) — durability/consistency guarantees the storage layer actually makes
+- [zod-validation.md](architecture/zod-validation.md) — the zod validation layer at the JSONB boundary (write/read policy)
+- [auth.md](architecture/auth.md) — multi-user auth (Better Auth, per-user isolation); §8 covers running it locally
+- [payments-billing.md](architecture/payments-billing.md) — prepaid wallet, metering, Stripe top-ups (spec-of-record for the live system)
 
-## planning/ — roadmap & cross-cutting initiatives
-- [ROADMAP.md](planning/ROADMAP.md) — ordered priority list for what to build next
-- [REBRANDING-LOOB-TO-CHAR.md](planning/REBRANDING-LOOB-TO-CHAR.md) — the loob → char rename
+## features/ — how shipped product features work *(current truth)*
+- [analytics-dashboard.md](features/analytics-dashboard.md) — /admin/analytics dashboard (Phase 0 live; Phase 1 behavioral events pending)
+- [publish-to-discover.md](features/publish-to-discover.md) — admin publish/unpublish of characters to the public library
+- [recall-benchmark.md](features/recall-benchmark.md) — measured recall behavior of the shipped memory system
+- [discord-growth.md](features/discord-growth.md) — the live Discord community funnel (navbar, modal, nudges, showcase)
+- [discord-growth-prompts.md](features/discord-growth-prompts.md) — phased implementation prompts used to build the funnel
 
 ## characters/ — character content & curation
-- [character-card-audit-prompt.md](characters/character-card-audit-prompt.md) — prompt to audit/sanitize ST character cards for import
-- [char_links.md](characters/char_links.md) — curated source links for characters
+- [character-card-audit-prompt.md](characters/character-card-audit-prompt.md) — reusable prompt to audit/sanitize untrusted character cards before import
+
+## roadmap/ — planned, not-yet-built work *(proposals, not current truth)*
+- [roadmap.md](roadmap/roadmap.md) — ordered priority list for what to build next
+- [pricing.md](roadmap/pricing.md) — proposed pricing tiers & monetization model
+- [memory-and-dynamic-characters.md](roadmap/memory-and-dynamic-characters.md) — long-RP memory, scene state, self-writing lorebook (design)
+- [homepage-discovery-ux.md](roadmap/homepage-discovery-ux.md) — proposed Discover/homepage redesign
+- [image-storage-and-moderation.md](roadmap/image-storage-and-moderation.md) — image storage architecture + moderation hardening (design)
+- [wallet-reconciliation-and-zod.md](roadmap/wallet-reconciliation-and-zod.md) — wallet-settle reconciliation + zod on remaining mutating routes
+- [dependency-upgrades.md](roadmap/dependency-upgrades.md) — sequenced dependency-upgrade plan
+- [dependency-upgrades-phase-2.md](roadmap/dependency-upgrades-phase-2.md) — research for the Phase 2 isolated major bumps
+- **sillytavern-parity/** — remaining behavioral gaps vs. SillyTavern (ST is already removed; these are feature gaps, not a dependency)
+  - [st-parity-plan.md](roadmap/sillytavern-parity/st-parity-plan.md) — ordered plan to close parity gaps (card field injection, swipes, continue, …)
+  - [st-feature-gaps.md](roadmap/sillytavern-parity/st-feature-gaps.md) — checklist of ST features char still lacks
+  - [st-divergence.md](roadmap/sillytavern-parity/st-divergence.md) — where/why char's prompt composition diverges from ST
+
+## archive/ — completed & historical *(NOT current truth — see [archive/README.md](archive/README.md))*
+Finished refactor waves, executed migration plans, the SillyTavern decoupling record,
+the loob→char rebrand, and superseded notes. Kept for engineering history; an agent
+should consult `architecture/`, `operations/`, and `features/` for how the system
+actually works today.

@@ -1,6 +1,6 @@
 # Priority 2 — Finish adopting `withUser` + `readJsonBody`
 
-**Source:** `docs/planning/CODE-QUALITY-ASSESSMENT.md` → Action item #2
+**Source:** `docs/archive/code-quality/assessment.md` → Action item #2
 **Effort:** ~0.5 day (mechanical) · **Risk:** low · **Prereq:** Priority 1 (CI + aggregate test runner) should land first so the migration is regression-guarded.
 **Goal:** Make auth and body-validation pass through one chokepoint each, so a route can't silently drift (forget the 401, skip validation, leak a parse error).
 
