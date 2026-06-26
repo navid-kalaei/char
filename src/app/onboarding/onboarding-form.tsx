@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
+import { ApiError, apiSend } from "@/lib/api-client";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { Select } from "@/components/ui/select";
@@ -79,21 +80,12 @@ export function OnboardingForm({ next }: { next: string }) {
 
     setBusy(true);
     try {
-      const res = await fetch("/api/onboarding", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ birthdate, gender }),
-      });
-      if (!res.ok) {
-        const j = await res.json().catch(() => ({}));
-        setError(j.error ?? "Couldn't save. Try again.");
-        return;
-      }
+      await apiSend("POST", "/api/onboarding", { birthdate, gender });
       // Full navigation so the server layout re-reads the updated session.
       router.refresh();
       router.replace(next);
-    } catch {
-      setError("Network error. Try again.");
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : "Network error. Try again.");
     } finally {
       setBusy(false);
     }

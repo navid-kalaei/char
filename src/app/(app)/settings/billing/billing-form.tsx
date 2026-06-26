@@ -5,6 +5,7 @@ import { useSearchParams } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { ApiError, apiSend } from "@/lib/api-client";
 import { track } from "@/lib/analytics-client";
 import { useApiQuery } from "@/lib/hooks/use-api-query";
 
@@ -117,20 +118,19 @@ export function BillingForm() {
     setBusy(true);
     track("topup_started", { amountUsd: value });
     try {
-      const res = await fetch("/api/billing/topup/create", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ amountUsd: value }),
-      });
-      const data = (await res.json()) as { url?: string; error?: string };
-      if (!res.ok || !data.url) {
+      const data = await apiSend<{ url?: string; error?: string }>(
+        "POST",
+        "/api/billing/topup/create",
+        { amountUsd: value },
+      );
+      if (!data.url) {
         setError(data.error ?? "Couldn't start the payment.");
         setBusy(false);
         return;
       }
       window.location.href = data.url; // hosted Checkout
-    } catch {
-      setError("Couldn't start the payment.");
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : "Couldn't start the payment.");
       setBusy(false);
     }
   }

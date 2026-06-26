@@ -2,6 +2,8 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
+import { apiSend } from "@/lib/api-client";
+import { useAsyncAction } from "@/lib/hooks/use-async-action";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -23,8 +25,6 @@ import type { AppSettings } from "@/lib/settings";
 export function SettingsForm({ initial, isAdmin }: { initial: AppSettings; isAdmin: boolean }) {
   const router = useRouter();
   const [form, setForm] = useState<AppSettings>(initial);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
 
   function update<K extends keyof AppSettings>(key: K, value: AppSettings[K]) {
@@ -32,29 +32,12 @@ export function SettingsForm({ initial, isAdmin }: { initial: AppSettings; isAdm
     setForm((prev) => ({ ...prev, [key]: value }));
   }
 
-  async function save() {
-    setBusy(true);
-    setError(null);
-    try {
-      const res = await fetch("/api/settings", {
-        method: "PUT",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(form),
-      });
-      if (!res.ok) {
-        const data = (await res.json().catch(() => ({}))) as { error?: string };
-        throw new Error(data.error ?? `Save failed (${res.status})`);
-      }
-      const data = (await res.json()) as { settings: AppSettings };
-      setForm(data.settings);
-      setSaved(true);
-      router.refresh();
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Network error");
-    } finally {
-      setBusy(false);
-    }
-  }
+  const save = useAsyncAction(async () => {
+    const data = await apiSend<{ settings: AppSettings }>("PUT", "/api/settings", form);
+    setForm(data.settings);
+    setSaved(true);
+    router.refresh();
+  });
 
   return (
     <div className="space-y-8">
@@ -362,9 +345,9 @@ export function SettingsForm({ initial, isAdmin }: { initial: AppSettings; isAdm
         ) : null}
       </Section>
 
-      {error ? (
+      {save.error ? (
         <div className="rounded-md border border-destructive/40 bg-destructive/10 px-4 py-3 text-sm text-destructive">
-          {error}
+          {save.error}
         </div>
       ) : null}
 
@@ -372,8 +355,8 @@ export function SettingsForm({ initial, isAdmin }: { initial: AppSettings; isAdm
         {saved ? (
           <span className="text-sm text-muted-foreground">Saved.</span>
         ) : null}
-        <Button onClick={save} disabled={busy}>
-          {busy ? "Saving…" : "Save settings"}
+        <Button onClick={() => save.run()} disabled={save.busy}>
+          {save.busy ? "Saving…" : "Save settings"}
         </Button>
       </div>
     </div>

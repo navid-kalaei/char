@@ -1,6 +1,7 @@
 "use client";
 
 import * as React from "react";
+import { ApiError, apiSend } from "@/lib/api-client";
 import { Button } from "@/components/ui/button";
 import { StatusBadge } from "@/components/ui/status-badge";
 import { useApiQuery } from "@/lib/hooks/use-api-query";
@@ -96,19 +97,10 @@ export function RiskReview({ users, currentAdminId }: { users: UserOption[]; cur
     setBusy(`ban:${userId}`);
     setActionError(null);
     try {
-      const res = await fetch("/api/admin/users", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ action: banned ? "enable" : "disable", userId }),
-      });
-      if (!res.ok) {
-        const j = await res.json().catch(() => ({}));
-        setActionError(j.error ?? "Failed to update user");
-        return;
-      }
+      await apiSend("POST", "/api/admin/users", { action: banned ? "enable" : "disable", userId });
       setBannedById((m) => ({ ...m, [userId]: !banned }));
-    } catch {
-      setActionError("Network error");
+    } catch (err) {
+      setActionError(err instanceof ApiError ? err.message : "Network error");
     } finally {
       setBusy(null);
     }
@@ -119,19 +111,10 @@ export function RiskReview({ users, currentAdminId }: { users: UserOption[]; cur
     setBusy(`rev:${c.id}`);
     setActionError(null);
     try {
-      const res = await fetch("/api/admin/billing/risk", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ source: c.source, refId: c.refId }),
-      });
-      if (!res.ok) {
-        const j = await res.json().catch(() => ({}));
-        setActionError(j.error ?? "Failed to mark reviewed");
-        return;
-      }
+      await apiSend("POST", "/api/admin/billing/risk", { source: c.source, refId: c.refId });
       setReviewedIds((s) => new Set(s).add(c.id));
-    } catch {
-      setActionError("Network error");
+    } catch (err) {
+      setActionError(err instanceof ApiError ? err.message : "Network error");
     } finally {
       setBusy(null);
     }

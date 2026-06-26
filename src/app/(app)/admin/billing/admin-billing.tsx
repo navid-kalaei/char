@@ -1,6 +1,7 @@
 "use client";
 
 import * as React from "react";
+import { ApiError, apiSend } from "@/lib/api-client";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -258,13 +259,12 @@ export function AdminBilling({ users }: { users: UserOption[] }) {
     }
     setBusy(true);
     try {
-      const res = await fetch("/api/admin/billing", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ userId, amountUsd: value, note: note || undefined }),
-      });
-      const data = (await res.json()) as { ok?: boolean; balanceUsd?: number; error?: string };
-      if (!res.ok || !data.ok) {
+      const data = await apiSend<{ ok?: boolean; balanceUsd?: number; error?: string }>(
+        "POST",
+        "/api/admin/billing",
+        { userId, amountUsd: value, note: note || undefined },
+      );
+      if (!data.ok) {
         setMsg({ kind: "err", text: data.error ?? "Adjustment failed." });
       } else {
         setMsg({
@@ -275,6 +275,8 @@ export function AdminBilling({ users }: { users: UserOption[] }) {
         setNote("");
         await mutate();
       }
+    } catch (err) {
+      setMsg({ kind: "err", text: err instanceof ApiError ? err.message : "Adjustment failed." });
     } finally {
       setBusy(false);
     }
