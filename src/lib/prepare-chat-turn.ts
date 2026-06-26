@@ -42,6 +42,7 @@ import { type Lorebook } from "./lorebook-types";
 import { getActivePersona } from "./personas";
 import { type Persona } from "./persona-types";
 import { readEffectiveSettings, type AppSettings } from "./settings";
+import { resolveEffectiveSampling } from "./sampling";
 import { messageForCode } from "./upstream-error";
 import { readJsonBody } from "./validation";
 
@@ -223,6 +224,17 @@ export async function prepareChatTurn(req: Request, userId: string): Promise<Pre
   if (chat.authorsNote.trim()) {
     settings.authorsNote = chat.authorsNote;
   }
+
+  // Effective generation sampling, resolved once here where the connection, the
+  // character, and the chat are all in scope. Precedence (weakest → strongest):
+  // connection (already carries the seeded managed-model default) → character
+  // card → per-chat override (future). Only fields a layer sets override. Baked
+  // into settings.connection so the rest of the pipeline — and both the managed
+  // and BYOK inference paths — read a single resolved value.
+  settings.connection = {
+    ...settings.connection,
+    ...resolveEffectiveSampling(settings.connection, character.sampling),
+  };
 
   // Append the new user turn before composing — so it's part of the history.
   // Dry-run requests don't mutate the persisted chat — they only preview.
