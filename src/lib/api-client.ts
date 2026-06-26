@@ -54,8 +54,11 @@ async function request<T>(
   { body, schema, signal, headers, cache }: RequestInternals<T> = {},
 ): Promise<T> {
   const h: Record<string, string> = { ...headers };
-  let payload: string | undefined;
-  if (body !== undefined) {
+  let payload: BodyInit | undefined;
+  if (body instanceof FormData) {
+    // Let the browser set multipart/form-data + the boundary; never JSON-encode.
+    payload = body;
+  } else if (body !== undefined) {
     h["Content-Type"] = "application/json";
     payload = JSON.stringify(body);
   }
