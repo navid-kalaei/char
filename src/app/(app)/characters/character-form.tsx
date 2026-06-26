@@ -11,11 +11,36 @@ import { Select } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { TokenBadge, useTokenCounts } from "@/components/token-count";
+import { cn } from "@/lib/utils";
 import {
   DEPTH_PROMPT_ROLES,
   emptyCharacterCard,
   type CharacterCardInput,
+  type CharacterSampling,
 } from "@/lib/character-card";
+
+// Plain-language "creativity" presets → the sampling bundles they map to. Most
+// users pick one of these; the Advanced fields below expose the raw values.
+const CREATIVITY_PRESETS: Record<
+  "focused" | "balanced" | "chaotic",
+  { label: string; blurb: string; values: CharacterSampling }
+> = {
+  focused: {
+    label: "Focused",
+    blurb: "Stays consistent and in-character. Predictable and coherent.",
+    values: { temperature: 0.6, topP: 0.9 },
+  },
+  balanced: {
+    label: "Balanced",
+    blurb: "A natural mix of consistency and spontaneity. Good for most characters.",
+    values: { temperature: 0.9, topP: 1.0 },
+  },
+  chaotic: {
+    label: "Chaotic",
+    blurb: "Wild, surprising, spontaneous — great for eccentric characters; can occasionally wander.",
+    values: { temperature: 1.25, topP: 1.0, presencePenalty: 0.2 },
+  },
+};
 
 export function CharacterForm() {
   const router = useRouter();
@@ -25,6 +50,7 @@ export function CharacterForm() {
   const [avatarPreview, setAvatarPreview] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [showSamplingAdvanced, setShowSamplingAdvanced] = useState(false);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   function update<K extends keyof CharacterCardInput>(key: K, value: CharacterCardInput[K]) {
@@ -59,6 +85,35 @@ export function CharacterForm() {
       alternateGreetings: prev.alternateGreetings.filter((_, i) => i !== index),
     }));
   }
+
+  // Per-character creativity (sampling). `form.sampling` undefined = inherit the
+  // user's connection. Toggling on seeds the Balanced preset; toggling off clears.
+  const samplingOn = form.sampling != null;
+  function toggleSampling(on: boolean) {
+    setShowSamplingAdvanced(false);
+    update("sampling", on ? { ...CREATIVITY_PRESETS.balanced.values } : undefined);
+  }
+  function applyPreset(key: keyof typeof CREATIVITY_PRESETS) {
+    update("sampling", { ...CREATIVITY_PRESETS[key].values });
+  }
+  function updateSampling<K extends keyof CharacterSampling>(key: K, value: number) {
+    setForm((prev) => {
+      const next: CharacterSampling = { ...(prev.sampling ?? {}) };
+      if (Number.isNaN(value)) delete next[key];
+      else next[key] = value;
+      return { ...prev, sampling: next };
+    });
+  }
+  // Which preset (if any) the current values exactly match — for chip highlight.
+  const activePreset = (Object.keys(CREATIVITY_PRESETS) as Array<keyof typeof CREATIVITY_PRESETS>).find(
+    (k) => {
+      const v = CREATIVITY_PRESETS[k].values;
+      const s = form.sampling;
+      if (!s) return false;
+      const keys = Object.keys(v) as Array<keyof CharacterSampling>;
+      return keys.length === Object.keys(s).length && keys.every((f) => s[f] === v[f]);
+    }
+  );
 
   const initials = useMemo(
     () => form.name.trim().slice(0, 2).toUpperCase() || "?",
@@ -411,6 +466,124 @@ export function CharacterForm() {
             </Field>
           </div>
         </div>
+      </section>
+
+      {/* Creativity & style */}
+      <section className="space-y-4 rounded-xl border bg-card p-6">
+        <h2 className="text-lg font-semibold">Creativity &amp; style</h2>
+        <p className="text-sm text-muted-foreground">
+          How predictable or wild this character&apos;s replies feel. Leave this off to use your own
+          default settings for every character.
+        </p>
+
+        <Checkbox
+          label="Give this character its own creativity settings"
+          checked={samplingOn}
+          onChange={toggleSampling}
+        />
+
+        {samplingOn ? (
+          <div className="space-y-4">
+            <div className="flex flex-col gap-2 sm:flex-row">
+              {(Object.keys(CREATIVITY_PRESETS) as Array<keyof typeof CREATIVITY_PRESETS>).map((k) => {
+                const p = CREATIVITY_PRESETS[k];
+                const active = activePreset === k;
+                return (
+                  <button
+                    key={k}
+                    type="button"
+                    onClick={() => applyPreset(k)}
+                    aria-pressed={active}
+                    className={cn(
+                      "flex-1 rounded-lg border px-3 py-2 text-left transition",
+                      active ? "border-primary bg-primary/10" : "hover:bg-accent"
+                    )}
+                  >
+                    <span className="text-sm font-medium">{p.label}</span>
+                    <span className="mt-0.5 block text-xs text-muted-foreground">{p.blurb}</span>
+                  </button>
+                );
+              })}
+            </div>
+
+            <button
+              type="button"
+              onClick={() => setShowSamplingAdvanced((s) => !s)}
+              className="text-sm text-muted-foreground underline-offset-2 hover:underline"
+            >
+              {showSamplingAdvanced ? "▾ Hide advanced" : "▸ Advanced (fine-tune the exact values)"}
+            </button>
+
+            {showSamplingAdvanced ? (
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                <Field
+                  label="Creativity (temperature)"
+                  hint="0–2. ~0.5 = focused & predictable · ~0.9 = balanced · 1.3+ = wild & surprising (can lose coherence)."
+                >
+                  <Input
+                    type="number"
+                    step={0.05}
+                    min={0}
+                    max={2}
+                    value={form.sampling?.temperature ?? ""}
+                    onChange={(e) =>
+                      updateSampling("temperature", e.target.value === "" ? NaN : Number(e.target.value))
+                    }
+                    placeholder="e.g. 0.9"
+                  />
+                </Field>
+                <Field
+                  label="Word variety (top_p)"
+                  hint="0–1. Lower sticks to safe, common words; 1 uses the full vocabulary."
+                >
+                  <Input
+                    type="number"
+                    step={0.01}
+                    min={0}
+                    max={1}
+                    value={form.sampling?.topP ?? ""}
+                    onChange={(e) =>
+                      updateSampling("topP", e.target.value === "" ? NaN : Number(e.target.value))
+                    }
+                    placeholder="e.g. 1.0"
+                  />
+                </Field>
+                <Field
+                  label="Repetition control (frequency penalty)"
+                  hint="−2 to 2. Higher discourages repeating the same words and phrases."
+                >
+                  <Input
+                    type="number"
+                    step={0.05}
+                    min={-2}
+                    max={2}
+                    value={form.sampling?.frequencyPenalty ?? ""}
+                    onChange={(e) =>
+                      updateSampling("frequencyPenalty", e.target.value === "" ? NaN : Number(e.target.value))
+                    }
+                    placeholder="0"
+                  />
+                </Field>
+                <Field
+                  label="Topic freshness (presence penalty)"
+                  hint="−2 to 2. Higher nudges the character toward new topics and words."
+                >
+                  <Input
+                    type="number"
+                    step={0.05}
+                    min={-2}
+                    max={2}
+                    value={form.sampling?.presencePenalty ?? ""}
+                    onChange={(e) =>
+                      updateSampling("presencePenalty", e.target.value === "" ? NaN : Number(e.target.value))
+                    }
+                    placeholder="0"
+                  />
+                </Field>
+              </div>
+            ) : null}
+          </div>
+        ) : null}
       </section>
 
       {/* Metadata & behaviour */}
