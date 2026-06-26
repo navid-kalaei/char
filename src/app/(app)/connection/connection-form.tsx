@@ -11,6 +11,7 @@ import { PROVIDERS, getProvider } from "@/lib/providers";
 import type { ConnectionProfile, ConnectionSettings } from "@/lib/settings";
 import type { ModelInfo, PublicCharModel, SecretState } from "@/lib/connection-types";
 import { apiSend, ApiError } from "@/lib/api-client";
+import { useAsyncAction } from "@/lib/hooks/use-async-action";
 import { useOpenRouterOAuth } from "@/lib/hooks/use-openrouter-oauth";
 import { useConnectionTest } from "@/lib/hooks/use-connection-test";
 import { useConnectionSettings } from "@/lib/hooks/use-connection-settings";
@@ -41,7 +42,6 @@ export function ConnectionForm({
   const [form, setForm] = useState<ConnectionSettings>(initial);
   const [apiKey, setApiKey] = useState("");
   const [showKey, setShowKey] = useState(false);
-  const [saving, setSaving] = useState(false);
   // "live" only when the saved connection actually has usable credentials —
   // claiming "live" right after the user removed their key is a lie.
   const [saved, setSaved] = useState<"live" | "no-key" | null>(null);
@@ -159,8 +159,7 @@ export function ConnectionForm({
     }));
   }
 
-  async function save(opts?: { asNewProfileName?: string }) {
-    setSaving(true);
+  const save = useAsyncAction(async (opts?: { asNewProfileName?: string }) => {
     setTest((t) => (t.kind === "error" ? { kind: "idle" } : t));
     // Will this connection have usable credentials once saved? Captured up
     // front because the key input is cleared after a successful write.
@@ -212,6 +211,8 @@ export function ConnectionForm({
       setSaved(hasKey || keyless ? "live" : "no-key");
       router.refresh();
     } catch (err) {
+      // Surface failures through the shared StatusPill (test state) with a
+      // connection-specific message rather than useAsyncAction's generic line.
       // Deliberate throws above carry a user-facing message; a TypeError means
       // the fetch itself failed and its message is browser plumbing.
       const message =
@@ -219,10 +220,8 @@ export function ConnectionForm({
           ? err.message
           : "Couldn't reach the server — check your internet connection and try again.";
       setTest({ kind: "error", message });
-    } finally {
-      setSaving(false);
     }
-  }
+  });
 
   async function clearKey() {
     if (!activeSecret) return;
@@ -252,10 +251,10 @@ export function ConnectionForm({
     <div className="space-y-6">
       <SavedConnections
         profiles={profilesApi}
-        saving={saving}
+        saving={save.busy}
         canSave={Boolean(form.model.trim())}
         namePlaceholder={profileLabel(form)}
-        onSaveNew={(name) => save({ asNewProfileName: name })}
+        onSaveNew={(name) => save.run({ asNewProfileName: name })}
       />
 
       {/* Provider */}
@@ -521,8 +520,8 @@ export function ConnectionForm({
             above.
           </span>
         ) : null}
-        <Button onClick={() => save()} disabled={saving || !form.model.trim()}>
-          {saving ? "Saving…" : "Save connection"}
+        <Button onClick={() => save.run()} disabled={save.busy || !form.model.trim()}>
+          {save.busy ? "Saving…" : "Save connection"}
         </Button>
       </div>
     </div>

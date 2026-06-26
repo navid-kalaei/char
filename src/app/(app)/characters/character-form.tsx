@@ -3,7 +3,8 @@
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
-import { ApiError, apiGet, apiSend } from "@/lib/api-client";
+import { apiGet, apiSend } from "@/lib/api-client";
+import { useAsyncAction } from "@/lib/hooks/use-async-action";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -80,22 +81,42 @@ function CharacterFormShell({
   const [tagsText, setTagsText] = useState(initialTagsText);
   const [avatarFile, setAvatarFile] = useState<File | null>(null);
   const [avatarPreview, setAvatarPreview] = useState<string | null>(initialAvatarUrl);
-  const [submitting, setSubmitting] = useState(false);
-  const [error, setError] = useState<string | null>(null);
   const [showSamplingAdvanced, setShowSamplingAdvanced] = useState(false);
   const [dirty, setDirty] = useState(false);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
+  // Validate, build the payload, and run the variant's submit. Throws surface in
+  // `save.error`; on failure we re-arm the dirty guard. (See `submit` below.)
+  const save = useAsyncAction(async () => {
+    if (!form.name.trim()) throw new Error("Name is required.");
+    const payload: CharacterCardInput = {
+      ...form,
+      name: form.name.trim(),
+      tags: tagsText
+        .split(",")
+        .map((t) => t.trim())
+        .filter(Boolean),
+      alternateGreetings: form.alternateGreetings.filter((g) => g.trim()),
+    };
+    setDirty(false); // about to navigate on success; don't trip the guard
+    try {
+      await onSubmit(payload, avatarFile);
+    } catch (err) {
+      setDirty(true); // stay dirty so the unsaved-changes guard re-arms
+      throw err; // re-throw so useAsyncAction surfaces the message
+    }
+  });
+
   // Unsaved-changes guard: warn before a hard reload/close once the form is dirty.
   useEffect(() => {
-    if (!dirty || submitting) return;
+    if (!dirty || save.busy) return;
     const handler = (e: BeforeUnloadEvent) => {
       e.preventDefault();
       e.returnValue = "";
     };
     window.addEventListener("beforeunload", handler);
     return () => window.removeEventListener("beforeunload", handler);
-  }, [dirty, submitting]);
+  }, [dirty, save.busy]);
 
   function update<K extends keyof CharacterCardInput>(key: K, value: CharacterCardInput[K]) {
     setForm((prev) => ({ ...prev, [key]: value }));
@@ -183,32 +204,9 @@ function CharacterFormShell({
       ? [0, 1, 2, 3, 5, 6, 7].reduce((sum, i) => sum + (counts[i] ?? 0), 0)
       : null;
 
-  async function submit(e: React.FormEvent) {
+  function submit(e: React.FormEvent) {
     e.preventDefault();
-    setError(null);
-    if (!form.name.trim()) {
-      setError("Name is required.");
-      return;
-    }
-    setSubmitting(true);
-    try {
-      const payload: CharacterCardInput = {
-        ...form,
-        name: form.name.trim(),
-        tags: tagsText
-          .split(",")
-          .map((t) => t.trim())
-          .filter(Boolean),
-        alternateGreetings: form.alternateGreetings.filter((g) => g.trim()),
-      };
-      setDirty(false); // about to navigate on success; don't trip the guard
-      await onSubmit(payload, avatarFile);
-    } catch (err) {
-      setDirty(true);
-      setError(err instanceof ApiError || err instanceof Error ? err.message : "Network error");
-    } finally {
-      setSubmitting(false);
-    }
+    void save.run();
   }
 
   return (
@@ -681,9 +679,9 @@ function CharacterFormShell({
 
       {belowForm}
 
-      {error ? (
+      {save.error ? (
         <div className="rounded-md border border-destructive/40 bg-destructive/10 px-4 py-3 text-sm text-destructive">
-          {error}
+          {save.error}
         </div>
       ) : null}
 
@@ -693,8 +691,8 @@ function CharacterFormShell({
             Cancel
           </Button>
         </Link>
-        <Button type="submit" disabled={submitting}>
-          {submitting ? submittingLabel : submitLabel}
+        <Button type="submit" disabled={save.busy}>
+          {save.busy ? submittingLabel : submitLabel}
         </Button>
       </div>
     </form>
@@ -816,43 +814,34 @@ function CharacterHistory({ lineageId }: { lineageId: string }) {
   const router = useRouter();
   const [open, setOpen] = useState(false);
   const [entries, setEntries] = useState<HistoryEntry[] | null>(null);
-  const [loading, setLoading] = useState(false);
-  const [busy, setBusy] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  // Which entry is mid-revert — drives the per-row "Reverting…" label (the
+  // boolean `revert.busy` disables every row at once).
+  const [revertingId, setRevertingId] = useState<string | null>(null);
 
-  async function load() {
-    setLoading(true);
-    setError(null);
+  const load = useAsyncAction(async () => {
+    const data = await apiGet<{ entries: HistoryEntry[] }>(
+      `/api/characters/${encodeURIComponent(lineageId)}/history`
+    );
+    setEntries(data.entries);
+  });
+
+  const revert = useAsyncAction(async (cardId: string) => {
+    setRevertingId(cardId);
     try {
-      const data = await apiGet<{ entries: HistoryEntry[] }>(
-        `/api/characters/${encodeURIComponent(lineageId)}/history`
-      );
-      setEntries(data.entries);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not load history.");
+      await apiSend("POST", `/api/characters/${encodeURIComponent(lineageId)}/history`, { cardId });
+      await load.run();
+      router.refresh();
     } finally {
-      setLoading(false);
+      setRevertingId(null);
     }
-  }
+  });
+
+  const error = load.error ?? revert.error;
 
   function toggle() {
     const next = !open;
     setOpen(next);
-    if (next && entries === null) void load();
-  }
-
-  async function revert(cardId: string) {
-    setBusy(cardId);
-    setError(null);
-    try {
-      await apiSend("POST", `/api/characters/${encodeURIComponent(lineageId)}/history`, { cardId });
-      await load();
-      router.refresh();
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not revert.");
-    } finally {
-      setBusy(null);
-    }
+    if (next && entries === null) void load.run();
   }
 
   return (
@@ -869,7 +858,7 @@ function CharacterHistory({ lineageId }: { lineageId: string }) {
 
       {open ? (
         <div className="mt-3 space-y-2">
-          {loading && entries === null ? (
+          {load.busy && entries === null ? (
             <p className="text-sm text-muted-foreground">Loading…</p>
           ) : entries && entries.length > 0 ? (
             <ul className="divide-y rounded-md border">
@@ -890,10 +879,10 @@ function CharacterHistory({ lineageId }: { lineageId: string }) {
                       type="button"
                       variant="outline"
                       size="sm"
-                      disabled={busy !== null}
-                      onClick={() => revert(e.cardId)}
+                      disabled={revert.busy}
+                      onClick={() => void revert.run(e.cardId)}
                     >
-                      {busy === e.cardId ? "Reverting…" : "Revert"}
+                      {revertingId === e.cardId ? "Reverting…" : "Revert"}
                     </Button>
                   )}
                 </li>
