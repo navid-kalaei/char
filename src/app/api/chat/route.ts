@@ -60,6 +60,7 @@ export const POST = withUser(async (req, _ctx, userId) => {
   const {
     body,
     characterId,
+    lineageId,
     dryRun,
     swipe,
     continueTurn,
@@ -113,7 +114,10 @@ export const POST = withUser(async (req, _ctx, userId) => {
   // Imported cards are untrusted for prompt overrides — the composer demotes
   // their system_prompt/PHI so they can't replace the operator prompt or take
   // the jailbreak slot. Cards authored here aren't in the registry → trusted.
-  const cardOverridesTrusted = !(await isImported(userId, characterId));
+  // Trust is keyed by lineage: an imported lineage stays sticky-untrusted across
+  // edits (every snapshot demoted), so the card's system_prompt/PHI can't take
+  // the operator/jailbreak slots.
+  const cardOverridesTrusted = !(await isImported(userId, lineageId));
 
   // Completion cap for this turn: a user's maxTokens has no hard upper bound, so
   // clamp it to the context budget. Used for the reply reservation, the reserve

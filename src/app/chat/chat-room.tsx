@@ -1,7 +1,7 @@
 import { notFound } from "next/navigation";
 import { requireUserId } from "@/lib/auth/current-user";
 import { viewerIsAdult } from "@/lib/auth/nsfw-gate";
-import { getCharacter, characterIsNsfw } from "@/lib/characters";
+import { getCharacter, getCharacterSnapshot, characterIsNsfw } from "@/lib/characters";
 import { listPersonas } from "@/lib/personas";
 import {
   getOrCreateActiveChat,
@@ -31,6 +31,7 @@ import { TrackCharacterOpen } from "@/components/track-character-open";
 import { NsfwRestricted } from "@/components/nsfw-restricted";
 
 interface ChatRoomProps {
+  /** A lineageId (the character identity). Tolerant of legacy cardId values. */
   characterId: string;
   /** When given, that exact chat session is loaded and marked active. */
   requestedChatId?: string;
@@ -38,13 +39,15 @@ interface ChatRoomProps {
 
 export async function ChatRoom({ characterId, requestedChatId }: ChatRoomProps) {
   const userId = await requireUserId();
-  const character = await getCharacter(userId, characterId);
-  if (!character) notFound();
+  // `current` resolves the lineage's live snapshot; `lineageId` is its identity.
+  const current = await getCharacter(userId, characterId);
+  if (!current) notFound();
+  const lineageId = current.id;
 
   // NSFW age gate: an 18+ character won't open for a non-adult session. The chat
   // API enforces the same rule, so this is the matching UI — a clear message
   // rather than a broken/empty room (or a notFound that looks like a bug).
-  if (characterIsNsfw(character) && !(await viewerIsAdult())) {
+  if (characterIsNsfw(current) && !(await viewerIsAdult())) {
     return <NsfwRestricted />;
   }
 
@@ -54,11 +57,11 @@ export async function ChatRoom({ characterId, requestedChatId }: ChatRoomProps) 
     // or hand-typed URL must 404 rather than resurrect the conversation.
     if (await isChatDeleted(userId, requestedChatId)) notFound();
     chat = await readChatById(userId, requestedChatId);
-    if (!chat || chat.characterId !== characterId) notFound();
+    if (!chat || chat.lineageId !== lineageId) notFound();
     // Promote the explicitly-opened chat to be the active one so the
     // bare /chat/[id] URL also lands here next time.
     try {
-      await setActiveChat(userId, characterId, chat.id);
+      await setActiveChat(userId, lineageId, chat.id);
     } catch {
       // race-safe: ignore if chat was deleted between read and activate
     }
@@ -66,26 +69,33 @@ export async function ChatRoom({ characterId, requestedChatId }: ChatRoomProps) 
     // Bare /chat/[id]: resume the latest conversation by activity rather than
     // the "active" pointer, which tracks last-opened and goes stale the moment
     // you view an older chat. Falls back to get-or-create (seeds the opener)
-    // only when the character has no chats yet.
-    const resumeId = await getResumeChatId(userId, characterId);
+    // only when the character has no chats yet. A new chat pins to the CURRENT
+    // snapshot.
+    const resumeId = await getResumeChatId(userId, lineageId);
     const resumed = resumeId ? await readChatById(userId, resumeId) : null;
     if (resumed) {
       chat = resumed;
       // Keep the pointer in sync so the "active" badge on /chats agrees.
-      await setActiveChat(userId, characterId, resumed.id).catch(() => {});
+      await setActiveChat(userId, lineageId, resumed.id).catch(() => {});
     } else {
-      chat = await getOrCreateActiveChat(userId, characterId, {
-        seedFirstMessage: character.firstMessage ?? null,
-        seedGreetings: character.alternateGreetings ?? [],
+      chat = await getOrCreateActiveChat(userId, lineageId, current.cardId, {
+        seedFirstMessage: current.firstMessage ?? null,
+        seedGreetings: current.alternateGreetings ?? [],
       });
     }
   }
 
+  // The chat composes/displays against its PINNED snapshot, not the current one,
+  // so an edit never changes a running chat. (The passive "use latest" chip,
+  // shown when chat.characterId !== current.cardId, is wired in a later step.)
+  const character =
+    (await getCharacterSnapshot(userId, lineageId, chat.characterId)) ?? current;
+
   const [{ personas, activeId }, allSiblingChats, lorebooks, settings] =
     await Promise.all([
       listPersonas(userId),
-      listChatsForCharacter(userId, characterId),
-      lorebooksForCharacter(userId, characterId),
+      listChatsForCharacter(userId, lineageId),
+      lorebooksForCharacter(userId, lineageId),
       readEffectiveSettings(userId),
     ]);
   // Archived chats are hidden from the rail and the in-chat switcher; they're
@@ -162,7 +172,7 @@ export async function ChatRoom({ characterId, requestedChatId }: ChatRoomProps) 
     // content behavior via lg: overrides.
     <main className="container mx-auto flex h-dvh flex-col py-3 max-lg:pt-[max(0.75rem,env(safe-area-inset-top))] lg:h-auto lg:min-h-dvh lg:py-6">
       <TrackCharacterOpen
-        characterId={character.id}
+        characterId={character.cardId}
         characterName={character.name}
         chatId={chat.id}
       />
@@ -198,6 +208,7 @@ export async function ChatRoom({ characterId, requestedChatId }: ChatRoomProps) 
         panel={
           <ChatPanel
             characterId={character.id}
+            cardId={character.cardId}
             chatId={chat.id}
             characterName={character.name}
             avatarPath={character.avatarPath}

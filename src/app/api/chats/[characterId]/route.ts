@@ -16,14 +16,20 @@ import { recordEvent } from "@/lib/analytics-events";
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
+// The [characterId] route segment is a lineageId (the character identity).
+// getCharacter is tolerant of legacy cardId values and resolves both to the
+// lineage; character.id is the lineageId, character.cardId the current snapshot.
+
 export const GET = withUser(async (
   _req,
   { params }: { params: Promise<{ characterId: string }> },
   userId
 ) => {
-  const characterId = decodeURIComponent((await params).characterId);
-  const chats = await listChatsForCharacter(userId, characterId);
-  const activeId = await getActiveChatId(userId, characterId);
+  const id = decodeURIComponent((await params).characterId);
+  const character = await getCharacter(userId, id);
+  const lineageId = character?.id ?? id;
+  const chats = await listChatsForCharacter(userId, lineageId);
+  const activeId = await getActiveChatId(userId, lineageId);
   return NextResponse.json({ chats, activeId });
 });
 
@@ -37,38 +43,41 @@ export const POST = withUser(async (
   { params }: { params: Promise<{ characterId: string }> },
   userId
 ) => {
-  const characterId = decodeURIComponent((await params).characterId);
+  const id = decodeURIComponent((await params).characterId);
   // Body is optional here (a bare POST get-or-creates the active chat), so an
   // empty/absent body is fine; only a present-but-malformed body is rejected.
   const parsed = await readJsonBody(req, PostBodySchema);
   const body = parsed.ok ? parsed.data : {};
   try {
+    const character = await getCharacter(userId, id);
+    if (!character) {
+      return NextResponse.json({ error: "Character not found." }, { status: 404 });
+    }
+    const lineageId = character.id;
     if (body.action === "new") {
-      const character = await getCharacter(userId, characterId);
-      const chat = await startNewChat(userId, characterId, {
-        seedFirstMessage: character?.firstMessage ?? null,
-        seedGreetings: character?.alternateGreetings ?? [],
+      const chat = await startNewChat(userId, lineageId, character.cardId, {
+        seedFirstMessage: character.firstMessage ?? null,
+        seedGreetings: character.alternateGreetings ?? [],
       });
       void recordEvent({
         userId,
         name: "chat_started",
-        props: { mode: "new", character_id: characterId, chat_id: chat.id },
+        props: { mode: "new", character_id: character.cardId, chat_id: chat.id },
       });
       return NextResponse.json({ chat }, { status: 201 });
     }
     if (body.action === "activate" && body.chatId) {
-      await setActiveChat(userId, characterId, body.chatId);
+      await setActiveChat(userId, lineageId, body.chatId);
       void recordEvent({
         userId,
         name: "chat_started",
-        props: { mode: "resume", character_id: characterId, chat_id: body.chatId },
+        props: { mode: "resume", character_id: character.cardId, chat_id: body.chatId },
       });
       return NextResponse.json({ ok: true });
     }
-    const character = await getCharacter(userId, characterId);
-    const chat = await getOrCreateActiveChat(userId, characterId, {
-      seedFirstMessage: character?.firstMessage ?? null,
-      seedGreetings: character?.alternateGreetings ?? [],
+    const chat = await getOrCreateActiveChat(userId, lineageId, character.cardId, {
+      seedFirstMessage: character.firstMessage ?? null,
+      seedGreetings: character.alternateGreetings ?? [],
     });
     return NextResponse.json({ chat });
   } catch (err) {

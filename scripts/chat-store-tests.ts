@@ -32,16 +32,18 @@ async function main() {
 
   const userA = "chatUserA0";
   const userB = "chatUserB0";
-  const charId = "char-1";
+  const lineageId = "lin-1"; // character identity (groups chats)
+  const cardId = "card-1"; // the pinned snapshot the chat composes against
   await wipeUsers(pgPool, [userA, userB]);
 
   console.log("\nChat store — messages as rows");
 
   // Seed with greeting swipes.
-  const chat = await c.getOrCreateActiveChat(userA, charId, {
+  const chat = await c.getOrCreateActiveChat(userA, lineageId, cardId, {
     seedFirstMessage: "Hi",
     seedGreetings: ["Hey", "Yo"],
   });
+  check("new chat groups by lineage + pins the snapshot", chat.lineageId === lineageId && chat.characterId === cardId);
   let got = await c.readChatById(userA, chat.id);
   check("seeded opener stored as a message row", got?.messages.length === 1 && got?.messages[0].content === "Hi");
   check("greeting swipes round-trip via message_swipe rows", JSON.stringify(got?.messages[0].swipes) === JSON.stringify(["Hi", "Hey", "Yo"]));
@@ -106,11 +108,11 @@ async function main() {
   check("readChatById is user-scoped (B can't read A's)", (await c.readChatById(userB, chat.id)) === null);
 
   // listChatsForCharacter assembles messages.
-  const list = await c.listChatsForCharacter(userA, charId);
+  const list = await c.listChatsForCharacter(userA, lineageId);
   check("listChatsForCharacter assembles messages", list.length === 1 && list[0].messages.length === 2);
 
   // Delete the character's chats → chat_message cascades.
-  await c.deleteChatsForCharacter(userA, charId);
+  await c.deleteChatsForCharacter(userA, lineageId);
   check("deleteChatsForCharacter removes the chat", (await c.readChatById(userA, chat.id)) === null);
   const orphans = await pgPool.query(`SELECT 1 FROM chat_message WHERE chat_id = $1`, [chat.id]);
   check("ON DELETE CASCADE removed the message rows", orphans.rows.length === 0);

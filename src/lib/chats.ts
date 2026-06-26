@@ -54,7 +54,13 @@ export interface ChatMessage {
 
 export interface ChatSession {
   id: string;
+  /** The PINNED snapshot this chat composes against (immutable cardId). Editing
+   *  the character never disturbs a running chat — it stays on this snapshot. */
   characterId: string;
+  /** Which character (identity), stable across edits. Groups the character's
+   *  chats and drives "use latest". Null for legacy chats whose owner no longer
+   *  has the character (best-effort backfill). */
+  lineageId: string | null;
   title: string;
   messages: ChatMessage[];
   summary: string;
@@ -104,6 +110,7 @@ function rowToChat(r: ChatRow): ChatSession {
   return {
     id: r.id,
     characterId: r.characterId,
+    lineageId: r.lineageId,
     title: r.title,
     messages: [],
     summary: r.summary,
@@ -207,36 +214,42 @@ function assertSafeId(id: string): string {
 // Active-chat pointer ops (chat_active table). The create-race for getOrCreate /
 // startNewChat is still serialized by withLock(POINTERS_KEY); these are the
 // individual row reads/writes underneath.
-async function readActivePointer(userId: string, characterId: string): Promise<string | null> {
+// NOTE: chat_active.character_id holds a LINEAGE id (the active chat is per
+// character-identity, not per snapshot, so it survives edits). Params named
+// `lineageId` for clarity.
+async function readActivePointer(userId: string, lineageId: string): Promise<string | null> {
   const rows = await db
     .select({ chatId: chatActiveTable.chatId })
     .from(chatActiveTable)
-    .where(and(eq(chatActiveTable.userId, userId), eq(chatActiveTable.characterId, characterId)))
+    .where(and(eq(chatActiveTable.userId, userId), eq(chatActiveTable.characterId, lineageId)))
     .limit(1);
   return rows[0]?.chatId ?? null;
 }
 
-async function setActivePointer(userId: string, characterId: string, chatId: string): Promise<void> {
+async function setActivePointer(userId: string, lineageId: string, chatId: string): Promise<void> {
   await db
     .insert(chatActiveTable)
-    .values({ userId, characterId, chatId })
+    .values({ userId, characterId: lineageId, chatId })
     .onConflictDoUpdate({
       target: [chatActiveTable.userId, chatActiveTable.characterId],
       set: { chatId },
     });
 }
 
-async function clearActivePointer(userId: string, characterId: string): Promise<void> {
+async function clearActivePointer(userId: string, lineageId: string): Promise<void> {
   await db
     .delete(chatActiveTable)
-    .where(and(eq(chatActiveTable.userId, userId), eq(chatActiveTable.characterId, characterId)));
+    .where(and(eq(chatActiveTable.userId, userId), eq(chatActiveTable.characterId, lineageId)));
 }
 
-function newChatShell(characterId: string): ChatSession {
+/** A fresh chat shell pinned to `characterId` (the current snapshot cardId) and
+ *  grouped under `lineageId` (the character identity). */
+function newChatShell(characterId: string, lineageId: string | null): ChatSession {
   const now = Date.now();
   return {
     id: randomUUID(),
     characterId,
+    lineageId,
     title: "",
     messages: [],
     summary: "",
@@ -310,6 +323,7 @@ async function writeChatMeta(tx: Tx, userId: string, chat: ChatSession): Promise
       id: chat.id,
       userId,
       characterId: chat.characterId,
+      lineageId: chat.lineageId,
       title: chat.title,
       summary: chat.summary,
       summarisedThrough: chat.summarisedThrough,
@@ -322,6 +336,7 @@ async function writeChatMeta(tx: Tx, userId: string, chat: ChatSession): Promise
       target: chatTable.id,
       set: {
         characterId: chat.characterId,
+        lineageId: chat.lineageId,
         title: chat.title,
         summary: chat.summary,
         summarisedThrough: chat.summarisedThrough,
@@ -466,39 +481,41 @@ function seedOpener(shell: ChatSession, opts: GetOrCreateOpts): void {
 }
 
 /**
- * Get-or-create the active chat for a character. If the legacy single-file
- * format (data/chats/<characterId>.json) exists for this character we migrate
- * it to a uuid-keyed file and point at it.
+ * Get-or-create the active chat for a character (by lineageId). New chats are
+ * PINNED to `currentCardId` (the lineage's live snapshot) so a later edit never
+ * disturbs them.
  */
 export async function getOrCreateActiveChat(
   userId: string,
-  characterId: string,
+  lineageId: string,
+  currentCardId: string,
   opts: GetOrCreateOpts = {}
 ): Promise<ChatSession> {
   return withLock(lockKey(userId, POINTERS_KEY), async () => {
-    const activeId = await readActivePointer(userId, characterId);
+    const activeId = await readActivePointer(userId, lineageId);
     if (activeId) {
       const existing = await readChatById(userId, activeId);
       if (existing) return existing;
     }
 
-    const shell = newChatShell(characterId);
+    const shell = newChatShell(currentCardId, lineageId);
     seedOpener(shell, opts);
     await persistChat(userId, shell);
-    await setActivePointer(userId, characterId, shell.id);
+    await setActivePointer(userId, lineageId, shell.id);
     return shell;
   });
 }
 
 export async function startNewChat(
   userId: string,
-  characterId: string,
+  lineageId: string,
+  currentCardId: string,
   opts: GetOrCreateOpts = {}
 ): Promise<ChatSession> {
   return withLock(lockKey(userId, POINTERS_KEY), async () => {
     // If the current active chat is an empty draft (no user turns), reuse it
     // instead of piling up identical empty seed sessions.
-    const activeId = await readActivePointer(userId, characterId);
+    const activeId = await readActivePointer(userId, lineageId);
     if (activeId) {
       const current = await readChatById(userId, activeId);
       if (current && !current.messages.some((m) => m.role === "user")) {
@@ -506,32 +523,48 @@ export async function startNewChat(
       }
     }
 
-    const shell = newChatShell(characterId);
+    const shell = newChatShell(currentCardId, lineageId);
     seedOpener(shell, opts);
     await persistChat(userId, shell);
-    await setActivePointer(userId, characterId, shell.id);
+    await setActivePointer(userId, lineageId, shell.id);
     return shell;
   });
 }
 
 export async function setActiveChat(
   userId: string,
-  characterId: string,
+  lineageId: string,
   chatId: string
 ): Promise<void> {
   const chat = await readChatById(userId, chatId);
   if (!chat) throw new Error("Chat not found");
-  if (chat.characterId !== characterId) throw new Error("Chat belongs to a different character");
+  if (chat.lineageId !== lineageId) throw new Error("Chat belongs to a different character");
   await withLock(lockKey(userId, POINTERS_KEY), async () => {
-    await setActivePointer(userId, characterId, chatId);
+    await setActivePointer(userId, lineageId, chatId);
   });
 }
 
 export async function getActiveChatId(
   userId: string,
-  characterId: string
+  lineageId: string
 ): Promise<string | null> {
-  return readActivePointer(userId, characterId);
+  return readActivePointer(userId, lineageId);
+}
+
+/**
+ * "Use latest": re-pin an existing chat to the lineage's current snapshot. Only
+ * changes which immutable card the chat composes against going forward; messages
+ * are untouched. Returns the updated session.
+ */
+export async function setChatToCurrentSnapshot(
+  userId: string,
+  chatId: string,
+  currentCardId: string
+): Promise<ChatSession> {
+  return mutateChat(userId, chatId, async (chat) => {
+    chat.characterId = currentCardId;
+    return commitMessageChange(userId, chat, async () => {});
+  });
 }
 
 function hasUserTurn(chat: ChatSession): boolean {
@@ -547,33 +580,35 @@ function hasUserTurn(chat: ChatSession): boolean {
  */
 export async function getResumeChatId(
   userId: string,
-  characterId: string
+  lineageId: string
 ): Promise<string | null> {
   // Archived chats are hidden from the UI, so never resume into one.
-  const chats = (await listChatsForCharacter(userId, characterId)).filter((c) => !c.archived);
+  const chats = (await listChatsForCharacter(userId, lineageId)).filter((c) => !c.archived);
   if (chats.length === 0) return null;
   return (chats.find(hasUserTurn) ?? chats[0]).id;
 }
 
 /**
- * Resume target per character, for list views (home page). Real conversations
- * win over empty drafts; among equals, the most recent by activity wins.
+ * Resume target per character (keyed by lineageId), for list views (home page).
+ * Real conversations win over empty drafts; among equals, the most recent by
+ * activity wins. Chats with no lineage (orphaned) are skipped.
  */
 export async function getResumeChatMap(userId: string): Promise<Record<string, string>> {
   const chats = (await listChats(userId)).filter((c) => !c.archived); // recent activity first
   const anyPick: Record<string, string> = {};
   const realPick: Record<string, string> = {};
   for (const c of chats) {
-    if (!(c.characterId in anyPick)) anyPick[c.characterId] = c.id;
-    if (hasUserTurn(c) && !(c.characterId in realPick)) realPick[c.characterId] = c.id;
+    if (!c.lineageId) continue;
+    if (!(c.lineageId in anyPick)) anyPick[c.lineageId] = c.id;
+    if (hasUserTurn(c) && !(c.lineageId in realPick)) realPick[c.lineageId] = c.id;
   }
   return { ...anyPick, ...realPick }; // real conversations take precedence
 }
 
 /**
- * Per-character last-activity timestamp, for "recently used" ordering on list
- * views (the Discover sort). Mirrors getResumeChatMap — non-archived chats,
- * keyed by character — but exposes the most-recent activity time instead of a
+ * Per-character last-activity timestamp (keyed by lineageId), for "recently
+ * used" ordering on list views (the Discover sort). Mirrors getResumeChatMap —
+ * non-archived chats — but exposes the most-recent activity time instead of a
  * chat id. Characters with no chats simply don't appear (treat as 0).
  */
 export async function getCharacterActivityMap(
@@ -582,8 +617,9 @@ export async function getCharacterActivityMap(
   const chats = (await listChats(userId)).filter((c) => !c.archived);
   const out: Record<string, number> = {};
   for (const c of chats) {
+    if (!c.lineageId) continue;
     const at = lastActivityAt(c);
-    if (at > (out[c.characterId] ?? 0)) out[c.characterId] = at;
+    if (at > (out[c.lineageId] ?? 0)) out[c.lineageId] = at;
   }
   return out;
 }
@@ -841,11 +877,14 @@ export async function deleteChat(userId: string, chatId: string): Promise<void> 
     return existing;
   });
   if (!chat) return;
-  await withLock(lockKey(userId, POINTERS_KEY), async () => {
-    if ((await readActivePointer(userId, chat.characterId)) === chatId) {
-      await clearActivePointer(userId, chat.characterId);
-    }
-  });
+  if (chat.lineageId) {
+    const lineageId = chat.lineageId;
+    await withLock(lockKey(userId, POINTERS_KEY), async () => {
+      if ((await readActivePointer(userId, lineageId)) === chatId) {
+        await clearActivePointer(userId, lineageId);
+      }
+    });
+  }
   // A deleted chat is no longer "archived" — drop any archive entry so the two
   // registries stay disjoint and the chat can't reappear under either toggle.
   await removeFromArchive(userId, chatId);
@@ -888,21 +927,24 @@ export async function listChats(userId: string): Promise<ChatSession[]> {
   return out;
 }
 
+/** All of a character's chats (by lineageId), most-recent first. */
 export async function listChatsForCharacter(
   userId: string,
-  characterId: string
+  lineageId: string
 ): Promise<ChatSession[]> {
   const all = await listChats(userId);
-  return all.filter((c) => c.characterId === characterId);
+  return all.filter((c) => c.lineageId === lineageId);
 }
 
+/** Active-chat id per character, keyed by lineageId (chat_active.character_id
+ *  holds the lineageId). */
 export async function getActiveChatMap(userId: string): Promise<Record<string, string>> {
   const rows = await db
-    .select({ characterId: chatActiveTable.characterId, chatId: chatActiveTable.chatId })
+    .select({ lineageId: chatActiveTable.characterId, chatId: chatActiveTable.chatId })
     .from(chatActiveTable)
     .where(eq(chatActiveTable.userId, userId));
   const out: Record<string, string> = {};
-  for (const r of rows) out[r.characterId] = r.chatId;
+  for (const r of rows) out[r.lineageId] = r.chatId;
   return out;
 }
 
@@ -946,20 +988,20 @@ export async function listAllChatsForExport(
  */
 export async function deleteChatsForCharacter(
   userId: string,
-  characterId: string
+  lineageId: string
 ): Promise<void> {
   const rows = await db
     .select({ id: chatTable.id })
     .from(chatTable)
-    .where(and(eq(chatTable.userId, userId), eq(chatTable.characterId, characterId)));
+    .where(and(eq(chatTable.userId, userId), eq(chatTable.lineageId, lineageId)));
   // chat_message + message_swipe cascade from the chat delete.
   await db
     .delete(chatTable)
-    .where(and(eq(chatTable.userId, userId), eq(chatTable.characterId, characterId)));
+    .where(and(eq(chatTable.userId, userId), eq(chatTable.lineageId, lineageId)));
   await Promise.all(rows.map((r) => removeFromArchive(userId, r.id)));
   await Promise.all(rows.map((r) => removeFromTrash(userId, r.id)));
   await withLock(lockKey(userId, POINTERS_KEY), async () => {
-    await clearActivePointer(userId, characterId);
+    await clearActivePointer(userId, lineageId);
   });
   scheduleStatsRefresh(userId);
 }

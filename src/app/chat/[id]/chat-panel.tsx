@@ -26,7 +26,10 @@ import { ChatMenu, type SiblingChatRef } from "./chat-menu";
 import { MessageRow } from "./message-row";
 
 interface ChatPanelProps {
+  /** lineageId — the character identity, used for routing + the inference call. */
   characterId: string;
+  /** The pinned snapshot cardId, used only for snapshot-grained analytics. */
+  cardId: string;
   chatId: string;
   characterName: string;
   avatarPath: string;
@@ -48,6 +51,7 @@ interface ChatPanelProps {
 
 export function ChatPanel({
   characterId,
+  cardId,
   chatId,
   characterName,
   avatarPath,
@@ -197,7 +201,7 @@ export function ChatPanel({
     // Drives the context/summary/vector-memory architecture decision post-launch.
     track("message_sent", {
       chat_id: chatId,
-      character_id: characterId,
+      character_id: cardId,
       // Real messages after this user turn (greeting + prior turns + this one);
       // the empty character placeholder isn't counted until it streams in.
       message_count: messages.length + 1,

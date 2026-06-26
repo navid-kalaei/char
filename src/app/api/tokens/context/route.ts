@@ -2,7 +2,7 @@ import { z } from "zod";
 import { NextResponse } from "next/server";
 import { withUser } from "@/lib/auth/current-user";
 import { readJsonBody } from "@/lib/validation";
-import { getCharacter } from "@/lib/characters";
+import { getCharacter, getCharacterSnapshot } from "@/lib/characters";
 import { isImported } from "@/lib/character-trust";
 import { readChatById, type ChatMessage } from "@/lib/chats";
 import { lorebookByRef, lorebooksForCharacter } from "@/lib/lorebooks";
@@ -42,13 +42,15 @@ export const POST = withUser(async (req, _ctx, userId) => {
     return NextResponse.json({ error: "characterId required" }, { status: 400 });
   }
 
-  const [character, persona, settings, characterBooks] = await Promise.all([
+  // characterId is a lineageId; `current` is its live snapshot. A given chat is
+  // counted against its PINNED snapshot (set below) for an accurate preview.
+  const [current, persona, settings, characterBooks] = await Promise.all([
     getCharacter(userId, characterId),
     getActivePersona(userId),
     readEffectiveSettings(userId),
     lorebooksForCharacter(userId, characterId),
   ]);
-  if (!character) {
+  if (!current) {
     return NextResponse.json({ error: "Character not found" }, { status: 404 });
   }
 
@@ -61,9 +63,13 @@ export const POST = withUser(async (req, _ctx, userId) => {
       : characterBooks;
 
   const chat = chatId ? await readChatById(userId, chatId) : null;
-  if (chatId && (!chat || chat.characterId !== characterId)) {
+  if (chatId && (!chat || chat.lineageId !== characterId)) {
     return NextResponse.json({ error: "Chat session not found" }, { status: 404 });
   }
+  // Count against the chat's pinned snapshot when one exists; else the current.
+  const character = chat
+    ? (await getCharacterSnapshot(userId, characterId, chat.characterId)) ?? current
+    : current;
 
   // Per-chat author's note wins over the settings default (chat-route parity).
   if (chat?.authorsNote.trim()) {

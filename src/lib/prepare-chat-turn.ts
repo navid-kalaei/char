@@ -25,7 +25,12 @@ import {
   type CharModel,
 } from "./billing/char-catalog";
 import { type FakeInferenceOverride } from "./billing/fake-inference";
-import { getCharacter, characterIsNsfw, type Character } from "./characters";
+import {
+  getCharacter,
+  getCharacterSnapshot,
+  characterIsNsfw,
+  type Character,
+} from "./characters";
 import {
   appendMessage,
   getOrCreateActiveChat,
@@ -70,7 +75,11 @@ type ChatRequestBody = z.infer<typeof ChatRequestSchema>;
 /** Everything the turn pipeline needs once the request is validated + loaded. */
 interface ChatTurnContext {
   body: ChatRequestBody;
+  /** The PINNED snapshot cardId the turn composes against (also what usage is
+   *  logged under, keeping analytics snapshot-grained). */
   characterId: string;
+  /** The character identity. Used for trust (isImported is keyed by lineage). */
+  lineageId: string;
   dryRun: boolean;
   swipe: boolean;
   continueTurn: boolean;
@@ -152,22 +161,25 @@ export async function prepareChatTurn(req: Request, userId: string): Promise<Pre
     };
   }
 
-  const [character, persona, settings, characterBooks] = await Promise.all([
+  // characterId from the client is a lineageId (the character identity). `current`
+  // resolves the lineage's live snapshot; the chat may be PINNED to an older one.
+  const [current, persona, settings, characterBooks] = await Promise.all([
     getCharacter(userId, characterId),
     getActivePersona(userId),
     readEffectiveSettings(userId),
     lorebooksForCharacter(userId, characterId),
   ]);
 
-  if (!character) {
+  if (!current) {
     return { ok: false, response: NextResponse.json({ error: "Character not found" }, { status: 404 }) };
   }
+  const lineageId = current.id;
 
   // NSFW age gate: chatting with an 18+ character requires a verified-adult
   // session (derived from the stored birthdate, never the request). This is the
   // authoritative block — the Discover/chat-page UI hides these from minors, but
   // a hand-crafted POST still can't get a reply for a mature character.
-  if (characterIsNsfw(character) && !(await viewerIsAdult())) {
+  if (characterIsNsfw(current) && !(await viewerIsAdult())) {
     return {
       ok: false,
       response: NextResponse.json(
@@ -204,19 +216,25 @@ export async function prepareChatTurn(req: Request, userId: string): Promise<Pre
   const personaBook = await lorebookByRef(userId, persona?.lorebook);
   const { lorebooks } = mergePersonaLorebook(characterBooks, personaBook);
 
-  // Resolve the chat session: explicit chatId wins, otherwise active chat.
+  // Resolve the chat session: explicit chatId wins, otherwise the active chat
+  // (created/pinned to the lineage's current snapshot if none exists yet).
   let chat = chatId
     ? await readChatById(userId, chatId)
-    : await getOrCreateActiveChat(userId, characterId);
+    : await getOrCreateActiveChat(userId, lineageId, current.cardId);
   if (!chat) {
     return { ok: false, response: NextResponse.json({ error: "Chat session not found" }, { status: 404 }) };
   }
-  if (chat.characterId !== characterId) {
+  if (chat.lineageId !== lineageId) {
     return {
       ok: false,
       response: NextResponse.json({ error: "Chat session does not belong to this character" }, { status: 400 }),
     };
   }
+
+  // Compose against the chat's PINNED snapshot — editing the character never
+  // disturbs a running chat. Falls back to the current snapshot for legacy chats.
+  const character =
+    (await getCharacterSnapshot(userId, lineageId, chat.characterId)) ?? current;
 
   // Per-chat author's note wins over the settings default (ST parity: the note
   // travels with the chat; settings only provide the fallback). Position/depth/
@@ -307,7 +325,10 @@ export async function prepareChatTurn(req: Request, userId: string): Promise<Pre
     ok: true,
     ctx: {
       body,
-      characterId,
+      // Usage/analytics log under the pinned snapshot cardId (snapshot-grained);
+      // trust uses the lineageId.
+      characterId: chat.characterId,
+      lineageId,
       dryRun,
       swipe,
       continueTurn,
