@@ -2,6 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { useState } from "react";
+import { apiSend } from "@/lib/api-client";
 import { Button } from "@/components/ui/button";
 
 export function ChatHistoryRailActions({ characterId }: { characterId: string }) {
@@ -11,16 +12,11 @@ export function ChatHistoryRailActions({ characterId }: { characterId: string })
   async function newChat() {
     setBusy(true);
     try {
-      const res = await fetch(`/api/chats/${encodeURIComponent(characterId)}`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ action: "new" }),
-      });
-      if (!res.ok) {
-        alert("Failed to start a new chat");
-        return;
-      }
-      const data = (await res.json()) as { chat?: { id?: string } };
+      const data = await apiSend<{ chat?: { id?: string } }>(
+        "POST",
+        `/api/chats/${encodeURIComponent(characterId)}`,
+        { action: "new" },
+      );
       const newId = data.chat?.id;
       if (newId) {
         router.push(
@@ -29,6 +25,8 @@ export function ChatHistoryRailActions({ characterId }: { characterId: string })
       } else {
         router.refresh();
       }
+    } catch {
+      alert("Failed to start a new chat");
     } finally {
       setBusy(false);
     }

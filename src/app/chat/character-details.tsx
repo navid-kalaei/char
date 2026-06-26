@@ -5,6 +5,7 @@ import { createPortal } from "react-dom";
 import { useIsClient } from "usehooks-ts";
 import Link from "next/link";
 import { BookOpen, X } from "lucide-react";
+import { ApiError, apiSend } from "@/lib/api-client";
 import { Button } from "@/components/ui/button";
 
 interface LorebookSummary {
@@ -271,19 +272,11 @@ function AuthorsNoteEditor({
     setBusy(true);
     setError(null);
     try {
-      const res = await fetch(`/api/chat-sessions/${encodeURIComponent(chatId)}`, {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ authorsNote: note }),
-      });
-      if (!res.ok) {
-        const data = (await res.json().catch(() => ({}))) as { error?: string };
-        throw new Error(data.error ?? `Save failed (${res.status})`);
-      }
+      await apiSend("PATCH", `/api/chat-sessions/${encodeURIComponent(chatId)}`, { authorsNote: note });
       setSavedNote(note.trim());
       setNote(note.trim());
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Network error");
+      setError(err instanceof ApiError ? err.message : "Network error");
     } finally {
       setBusy(false);
     }

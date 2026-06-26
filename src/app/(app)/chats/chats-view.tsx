@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useMemo, useState } from "react";
+import { apiSend } from "@/lib/api-client";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -94,10 +95,10 @@ export function ChatsView({ rows }: Props) {
                     rows
                       .filter((r) => r.isEmpty && !r.isActive && !r.archived)
                       .map((r) =>
-                        fetch(
-                          `/api/chat-sessions/${encodeURIComponent(r.chatId)}`,
-                          { method: "DELETE" }
-                        )
+                        apiSend(
+                          "DELETE",
+                          `/api/chat-sessions/${encodeURIComponent(r.chatId)}`
+                        ).catch(() => {})
                       )
                   );
                   router.refresh();

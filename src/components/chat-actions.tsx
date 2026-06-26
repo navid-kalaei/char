@@ -3,6 +3,7 @@
 import * as React from "react";
 import { useRouter } from "next/navigation";
 import { Archive, RotateCcw, Trash2 } from "lucide-react";
+import { ApiError, apiSend } from "@/lib/api-client";
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { cn } from "@/lib/utils";
@@ -52,18 +53,10 @@ export function ChatActions({
     setBusy(true);
     setError(null);
     try {
-      const res = await fetch(`/api/chat-sessions/${encodeURIComponent(chatId)}`, {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ archived: next }),
-      });
-      if (!res.ok) {
-        const data = (await res.json().catch(() => ({}))) as { error?: string };
-        throw new Error(data.error ?? `Request failed (${res.status})`);
-      }
+      await apiSend("PATCH", `/api/chat-sessions/${encodeURIComponent(chatId)}`, { archived: next });
       router.refresh();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Network error");
+      setError(err instanceof ApiError ? err.message : "Network error");
     } finally {
       setBusy(false);
     }
@@ -73,17 +66,11 @@ export function ChatActions({
     setBusy(true);
     setError(null);
     try {
-      const res = await fetch(`/api/chat-sessions/${encodeURIComponent(chatId)}`, {
-        method: "DELETE",
-      });
-      if (!res.ok) {
-        const data = (await res.json().catch(() => ({}))) as { error?: string };
-        throw new Error(data.error ?? `Request failed (${res.status})`);
-      }
+      await apiSend("DELETE", `/api/chat-sessions/${encodeURIComponent(chatId)}`);
       setConfirmDelete(false);
       router.refresh();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Network error");
+      setError(err instanceof ApiError ? err.message : "Network error");
     } finally {
       setBusy(false);
     }

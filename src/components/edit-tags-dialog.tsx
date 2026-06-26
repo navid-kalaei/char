@@ -3,6 +3,7 @@
 import * as React from "react";
 import { useRouter } from "next/navigation";
 import { X } from "lucide-react";
+import { ApiError, apiSend } from "@/lib/api-client";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { Input } from "@/components/ui/input";
 
@@ -81,19 +82,13 @@ export function EditTagsDialog({ open, characterId, name, tags, onClose }: EditT
     setBusy(true);
     setError(null);
     try {
-      const res = await fetch(`/api/admin/characters/${encodeURIComponent(characterId)}/metadata`, {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ tags: working }),
+      await apiSend("PATCH", `/api/admin/characters/${encodeURIComponent(characterId)}/metadata`, {
+        tags: working,
       });
-      if (!res.ok) {
-        const data = (await res.json().catch(() => ({}))) as { error?: string };
-        throw new Error(data.error ?? `Request failed (${res.status})`);
-      }
       onClose();
       router.refresh();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Network error");
+      setError(err instanceof ApiError ? err.message : "Network error");
     } finally {
       setBusy(false);
     }

@@ -3,6 +3,7 @@
 import * as React from "react";
 import { useRouter } from "next/navigation";
 import { Archive, Globe, MoreVertical, RefreshCw, RotateCcw, Tag, Trash2 } from "lucide-react";
+import { ApiError, apiSend } from "@/lib/api-client";
 import { Button } from "@/components/ui/button";
 import { IconButton } from "@/components/ui/icon-button";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
@@ -90,19 +91,11 @@ export function CharacterActions({
     setBusy(true);
     setError(null);
     try {
-      const res = await fetch(`/api/characters/${encodeURIComponent(characterId)}`, {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ archived: next }),
-      });
-      if (!res.ok) {
-        const data = (await res.json().catch(() => ({}))) as { error?: string };
-        throw new Error(data.error ?? `Request failed (${res.status})`);
-      }
+      await apiSend("PATCH", `/api/characters/${encodeURIComponent(characterId)}`, { archived: next });
       setOpen(false);
       router.refresh();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Network error");
+      setError(err instanceof ApiError ? err.message : "Network error");
     } finally {
       setBusy(false);
     }
@@ -113,13 +106,7 @@ export function CharacterActions({
     setBusy(true);
     setError(null);
     try {
-      const res = await fetch(`/api/admin/publish/${encodeURIComponent(characterId)}`, {
-        method,
-      });
-      if (!res.ok) {
-        const data = (await res.json().catch(() => ({}))) as { error?: string };
-        throw new Error(data.error ?? `Request failed (${res.status})`);
-      }
+      await apiSend(method, `/api/admin/publish/${encodeURIComponent(characterId)}`);
       // Nudge only on the first publish — "Announce it" makes no sense for
       // updates or unpublish.
       setJustPublished(method === "POST" && publish ? !publish.published : false);
@@ -137,19 +124,12 @@ export function CharacterActions({
     setError(null);
     try {
       const qs = alsoDeleteChats ? "" : "?deleteChats=false";
-      const res = await fetch(
-        `/api/characters/${encodeURIComponent(characterId)}${qs}`,
-        { method: "DELETE" }
-      );
-      if (!res.ok) {
-        const data = (await res.json().catch(() => ({}))) as { error?: string };
-        throw new Error(data.error ?? `Request failed (${res.status})`);
-      }
+      await apiSend("DELETE", `/api/characters/${encodeURIComponent(characterId)}${qs}`);
       setConfirmDelete(false);
       setOpen(false);
       router.refresh();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Network error");
+      setError(err instanceof ApiError ? err.message : "Network error");
     } finally {
       setBusy(false);
     }
