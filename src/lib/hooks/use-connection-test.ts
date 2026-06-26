@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useEffectEvent, useState } from "react";
 import { apiSend, ApiError } from "@/lib/api-client";
 import { ConnectionTestResponseSchema } from "@/lib/validators";
 import type { ProviderDef } from "@/lib/providers";
@@ -43,17 +43,14 @@ export function useConnectionTest({
   const [loadingModels, setLoadingModels] = useState(false);
   const [test, setTest] = useState<TestState>({ kind: "idle" });
 
-  // Auto-load the live model list on page load and whenever the provider
-  // changes, so the dropdown is populated without a manual "Test" click. Only
-  // for sources that enumerate models (free /status call) and that have usable
-  // credentials — never auto-probe non-listing sources (that costs tokens).
-  useEffect(() => {
-    if (!provider.listsModels) return;
-    const ready =
-      hasSavedKey ||
-      provider.id === "pollinations" ||
-      (provider.id === "custom" && form.customUrl.trim().length > 0);
-    if (!ready) return;
+  // The actual load, reading the *latest* form at trigger time. Kept out of the
+  // effect's reactive surface (via useEffectEvent) so typing in the form never
+  // re-fetches — only a provider switch / key becoming available does. Returns
+  // the cancel cleanup the effect hands back.
+  const loadModels = useEffectEvent(() => {
+    // `custom` can't list until it has a base URL; the effect already gated on
+    // credentials for the other listing sources.
+    if (provider.id === "custom" && form.customUrl.trim().length === 0) return;
 
     let cancelled = false;
     // The load (including its loading-flag flip) runs inside an async boundary so
@@ -79,10 +76,19 @@ export function useConnectionTest({
     return () => {
       cancelled = true;
     };
-    // Re-fetch on provider switch or once a key becomes available. Intentionally
-    // not depending on the whole form to avoid refetching on every keystroke.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [provider.id, hasSavedKey]);
+  });
+
+  // Auto-load the live model list on page load and whenever the provider
+  // changes, so the dropdown is populated without a manual "Test" click. Only
+  // for sources that enumerate models (free /status call) and that have usable
+  // credentials — never auto-probe non-listing sources (that costs tokens).
+  useEffect(() => {
+    if (!provider.listsModels) return;
+    const ready =
+      hasSavedKey || provider.id === "pollinations" || provider.id === "custom";
+    if (!ready) return;
+    return loadModels();
+  }, [provider.id, hasSavedKey, provider.listsModels]);
 
   async function runTest() {
     setTest({ kind: "testing" });

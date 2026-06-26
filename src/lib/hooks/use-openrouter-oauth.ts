@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useEffectEvent, useState } from "react";
 import { apiGet, apiSend } from "@/lib/api-client";
 import { ConnectionKeysSchema, OAuthExchangeSchema } from "@/lib/validators";
 import type { KeyState, OAuthState } from "@/lib/connection-types";
@@ -63,7 +63,9 @@ export function useOpenRouterOAuth({
   }
 
   // On return from the provider, exchange the ?code= for a real key (server-side).
-  useEffect(() => {
+  // The exchange is keyed off the URL ?code=, not props, so it runs once on mount;
+  // `onAuthorized` is read latest (via useEffectEvent) without becoming a trigger.
+  const runExchange = useEffectEvent(() => {
     const params = new URLSearchParams(window.location.search);
     const code = params.get("code");
     if (!code) return;
@@ -108,8 +110,10 @@ export function useOpenRouterOAuth({
         });
       }
     })();
-    // Run once on mount — the exchange is keyed off the URL ?code=, not props.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+  });
+
+  useEffect(() => {
+    runExchange();
   }, []);
 
   return { oauth, authorize };
