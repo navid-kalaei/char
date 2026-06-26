@@ -429,7 +429,10 @@ export async function getCharacter(userId: string, id: string): Promise<Characte
 }
 
 /** Best-effort lineage for a bare cardId (compat shim): a lineage whose current
- *  snapshot is that card. */
+ *  snapshot is that card. cardId→lineage is NOT a function (the store dedups, so
+ *  a user can own >1 lineage on the same snapshot); this is only reached for
+ *  legacy `/chat/<cardId>` URLs, where we deterministically pick the most-recent
+ *  (findLineagesByCurrentCard orders by addedAt desc) and accept the ambiguity. */
 async function lineageForCard(userId: string, cardId: string): Promise<cstore.Lineage | null> {
   const lins = await cstore.findLineagesByCurrentCard(userId, cardId);
   return lins[0] ?? null;

@@ -136,7 +136,10 @@ export async function clonePublicCharacter(
   const source = await getCharacter(publicId, id);
   if (!source || source.archived) return null;
   // Idempotent: if the user already has an un-edited public clone of this exact
-  // snapshot, reuse it rather than piling up duplicate library entries.
+  // snapshot, reuse it rather than piling up duplicate library entries. cardId is
+  // not unique across a user's lineages (the store dedups), so filter to a
+  // `public`-sourced one and take the most-recent (findLineagesByCurrentCard
+  // orders by addedAt desc) — a deterministic, good-enough idempotency key.
   const existing = (await findLineagesByCurrentCard(userId, source.cardId)).find(
     (l) => l.source === "public"
   );
@@ -221,6 +224,11 @@ export async function unpublishCharacter(
   if (!publicCard) {
     return { ok: false, status: 404, error: "This character is not published." };
   }
+  // TODO(review #6): libraryLineageForCard matches on CURRENT snapshot only, so
+  // if the library lineage's currentCardId moved off `publicCard` (a republish
+  // that wasn't re-mapped, or a lost row) this 404s and the character stays live
+  // on Discover with no way to pull it here. A robust fix needs to find the
+  // library lineage by a HISTORICAL snapshot (no store query for that yet).
   const libLineage = await libraryLineageForCard(libraryId, publicCard);
   if (!libLineage) {
     return { ok: false, status: 404, error: "This character is not published." };
