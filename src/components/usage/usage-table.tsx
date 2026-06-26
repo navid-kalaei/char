@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useMemo, useState } from "react";
 import { Search, X } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { Input } from "@/components/ui/input";
@@ -70,16 +70,43 @@ function presetFrom(range: RangePreset): string | null {
   return hours === null ? null : new Date(Date.now() - hours * 3_600_000).toISOString();
 }
 
+interface UsageFilters {
+  q: string;
+  provider: string;
+  model: string;
+  user: string;
+  range: RangePreset;
+  from: string;
+  to: string;
+}
+
+const EMPTY_FILTERS: UsageFilters = {
+  q: "",
+  provider: "",
+  model: "",
+  user: "",
+  range: "all",
+  from: "",
+  to: "",
+};
+
+/** The usage-table filter bar's state as one object (was 7 separate useStates). */
+function useUsageFilters() {
+  const [filters, setFilters] = useState<UsageFilters>(EMPTY_FILTERS);
+  const setFilter = useCallback(
+    <K extends keyof UsageFilters>(key: K, value: UsageFilters[K]) =>
+      setFilters((f) => ({ ...f, [key]: value })),
+    [],
+  );
+  const reset = useCallback(() => setFilters(EMPTY_FILTERS), []);
+  return { filters, setFilter, reset };
+}
+
 export function UsageTable(props: UsageTableProps) {
   const { mode, endpoint, providers, models, characterNames, chatTitles, users } = props;
 
-  const [q, setQ] = useState("");
-  const [provider, setProvider] = useState("");
-  const [model, setModel] = useState("");
-  const [user, setUser] = useState("");
-  const [range, setRange] = useState<RangePreset>("all");
-  const [from, setFrom] = useState("");
-  const [to, setTo] = useState("");
+  const { filters, setFilter, reset } = useUsageFilters();
+  const { q, provider, model, user, range, from, to } = filters;
   const [page, setPage] = useState(1);
 
   // Chrome only opens the calendar from the tiny indicator icon; make the whole
@@ -185,7 +212,7 @@ export function UsageTable(props: UsageTableProps) {
           <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
           <Input
             value={q}
-            onChange={(e) => setQ(e.target.value)}
+            onChange={(e) => setFilter("q", e.target.value)}
             placeholder="Search model, provider, character…"
             aria-label="Search usage"
             className="pl-9 pr-8"
@@ -193,7 +220,7 @@ export function UsageTable(props: UsageTableProps) {
           {q && (
             <button
               type="button"
-              onClick={() => setQ("")}
+              onClick={() => setFilter("q", "")}
               aria-label="Clear search"
               className="absolute right-2 top-1/2 -translate-y-1/2 rounded p-1 text-muted-foreground transition-colors hover:text-foreground"
             >
@@ -204,7 +231,7 @@ export function UsageTable(props: UsageTableProps) {
         {mode === "admin" && users && users.length > 0 && (
           <Select
             value={user}
-            onChange={(e) => setUser(e.target.value)}
+            onChange={(e) => setFilter("user", e.target.value)}
             aria-label="Filter by user"
             className="w-auto max-w-52"
           >
@@ -218,7 +245,7 @@ export function UsageTable(props: UsageTableProps) {
         )}
         <Select
           value={provider}
-          onChange={(e) => setProvider(e.target.value)}
+          onChange={(e) => setFilter("provider", e.target.value)}
           aria-label="Filter by provider"
           className="w-auto max-w-44"
         >
@@ -231,7 +258,7 @@ export function UsageTable(props: UsageTableProps) {
         </Select>
         <Select
           value={model}
-          onChange={(e) => setModel(e.target.value)}
+          onChange={(e) => setFilter("model", e.target.value)}
           aria-label="Filter by model"
           className="w-auto max-w-52"
         >
@@ -253,7 +280,7 @@ export function UsageTable(props: UsageTableProps) {
               type="button"
               role="radio"
               aria-checked={range === r.value}
-              onClick={() => setRange(r.value)}
+              onClick={() => setFilter("range", r.value)}
               className={cn(
                 "rounded-sm px-2.5 py-1 text-xs font-medium transition-colors",
                 range === r.value
@@ -270,7 +297,7 @@ export function UsageTable(props: UsageTableProps) {
             <Input
               type="date"
               value={from}
-              onChange={(e) => setFrom(e.target.value)}
+              onChange={(e) => setFilter("from", e.target.value)}
               onClick={(e) => openPicker(e.currentTarget)}
               aria-label="From date"
               className="w-36 cursor-pointer scheme-dark"
@@ -279,7 +306,7 @@ export function UsageTable(props: UsageTableProps) {
             <Input
               type="date"
               value={to}
-              onChange={(e) => setTo(e.target.value)}
+              onChange={(e) => setFilter("to", e.target.value)}
               onClick={(e) => openPicker(e.currentTarget)}
               aria-label="To date"
               className="w-36 cursor-pointer scheme-dark"
@@ -290,15 +317,7 @@ export function UsageTable(props: UsageTableProps) {
           <Button
             variant="ghost"
             size="sm"
-            onClick={() => {
-              setQ("");
-              setProvider("");
-              setModel("");
-              setUser("");
-              setRange("all");
-              setFrom("");
-              setTo("");
-            }}
+            onClick={reset}
           >
             Reset
           </Button>
