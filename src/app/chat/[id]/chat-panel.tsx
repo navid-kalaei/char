@@ -2,7 +2,7 @@
 
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 import Link from "next/link";
-import { ArrowUp, ChevronDown, Loader2 } from "lucide-react";
+import { ArrowUp, ChevronDown, Loader2, Sparkles } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { ZoomableAvatar } from "@/components/ui/zoomable-avatar";
@@ -12,6 +12,7 @@ import { DiscordNudge } from "@/components/discord-nudge";
 import { ContextInfoButton } from "@/components/token-count";
 import { ConnectionSwitcher, type SwitcherProfile } from "@/components/connection-switcher";
 import type { ModelRef } from "@/components/model-picker-dialog";
+import { apiSend } from "@/lib/api-client";
 import { applyTemplating } from "@/lib/templating";
 import { recordMessageSent } from "@/lib/discord-funnel";
 import { track } from "@/lib/analytics-client";
@@ -30,6 +31,9 @@ interface ChatPanelProps {
   characterId: string;
   /** The pinned snapshot cardId, used only for snapshot-grained analytics. */
   cardId: string;
+  /** True when the character was edited after this chat started — surfaces the
+   *  passive "use latest" chip. State-derived, not an event. */
+  newerSnapshotAvailable: boolean;
   chatId: string;
   characterName: string;
   avatarPath: string;
@@ -52,6 +56,7 @@ interface ChatPanelProps {
 export function ChatPanel({
   characterId,
   cardId,
+  newerSnapshotAvailable,
   chatId,
   characterName,
   avatarPath,
@@ -79,6 +84,22 @@ export function ChatPanel({
         : []
   );
   const [draft, setDraft] = useState("");
+  // Passive "use latest" chip — dismissable; re-pins the chat to the current
+  // snapshot. After success router.refresh() clears newerSnapshotAvailable.
+  const [updateDismissed, setUpdateDismissed] = useState(false);
+  const [updating, setUpdating] = useState(false);
+  async function useLatestSnapshot() {
+    setUpdating(true);
+    try {
+      await apiSend("POST", `/api/chats/${encodeURIComponent(characterId)}`, {
+        action: "use_latest",
+        chatId,
+      });
+      router.refresh();
+    } catch {
+      setUpdating(false);
+    }
+  }
   const { pending, error, setError, reset: resetStreaming, streamReply } = useMessageStreaming({
     characterId,
     chatId,
@@ -265,6 +286,28 @@ export function ChatPanel({
           />
         </div>
       </header>
+      {newerSnapshotAvailable && !updateDismissed ? (
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 border-b bg-primary/5 px-4 py-2 text-xs">
+          <Sparkles className="h-3.5 w-3.5 text-primary" />
+          <span className="text-muted-foreground">
+            A newer version of {characterName} is available.
+          </span>
+          <div className="ml-auto flex items-center gap-1">
+            <Button type="button" variant="outline" size="sm" disabled={updating} onClick={useLatestSnapshot}>
+              {updating ? "Updating…" : "Use latest"}
+            </Button>
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              onClick={() => setUpdateDismissed(true)}
+              aria-label="Dismiss"
+            >
+              Dismiss
+            </Button>
+          </div>
+        </div>
+      ) : null}
       {summary ? (
         <details className="border-b bg-muted/40 px-4 py-2 text-xs text-muted-foreground">
           <summary className="cursor-pointer font-medium">

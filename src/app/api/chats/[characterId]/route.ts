@@ -8,6 +8,7 @@ import {
   getOrCreateActiveChat,
   listChatsForCharacter,
   setActiveChat,
+  setChatToCurrentSnapshot,
   startNewChat,
 } from "@/lib/chats";
 import { getCharacter } from "@/lib/characters";
@@ -34,7 +35,7 @@ export const GET = withUser(async (
 });
 
 const PostBodySchema = z.object({
-  action: z.enum(["new", "activate"]).optional(),
+  action: z.enum(["new", "activate", "use_latest"]).optional(),
   chatId: z.string().optional(),
 });
 
@@ -74,6 +75,11 @@ export const POST = withUser(async (
         props: { mode: "resume", character_id: character.cardId, chat_id: body.chatId },
       });
       return NextResponse.json({ ok: true });
+    }
+    if (body.action === "use_latest" && body.chatId) {
+      // Re-pin an existing chat to the lineage's current snapshot ("use latest").
+      const chat = await setChatToCurrentSnapshot(userId, body.chatId, character.cardId);
+      return NextResponse.json({ chat });
     }
     const chat = await getOrCreateActiveChat(userId, lineageId, character.cardId, {
       seedFirstMessage: character.firstMessage ?? null,

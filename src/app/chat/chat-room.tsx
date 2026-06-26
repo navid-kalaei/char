@@ -86,10 +86,11 @@ export async function ChatRoom({ characterId, requestedChatId }: ChatRoomProps) 
   }
 
   // The chat composes/displays against its PINNED snapshot, not the current one,
-  // so an edit never changes a running chat. (The passive "use latest" chip,
-  // shown when chat.characterId !== current.cardId, is wired in a later step.)
+  // so an edit never changes a running chat. The passive "use latest" chip shows
+  // when the lineage's current snapshot has moved past what this chat is pinned to.
   const character =
     (await getCharacterSnapshot(userId, lineageId, chat.characterId)) ?? current;
+  const newerSnapshotAvailable = chat.characterId !== current.cardId;
 
   const [{ personas, activeId }, allSiblingChats, lorebooks, settings] =
     await Promise.all([
@@ -209,6 +210,7 @@ export async function ChatRoom({ characterId, requestedChatId }: ChatRoomProps) 
           <ChatPanel
             characterId={character.id}
             cardId={character.cardId}
+            newerSnapshotAvailable={newerSnapshotAvailable}
             chatId={chat.id}
             characterName={character.name}
             avatarPath={character.avatarPath}

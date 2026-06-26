@@ -1,9 +1,9 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
-import { ApiError, apiSend } from "@/lib/api-client";
+import { ApiError, apiGet, apiSend } from "@/lib/api-client";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -42,16 +42,60 @@ const CREATIVITY_PRESETS: Record<
   },
 };
 
-export function CharacterForm() {
-  const router = useRouter();
-  const [form, setForm] = useState<CharacterCardInput>(() => emptyCharacterCard());
-  const [tagsText, setTagsText] = useState("");
+/**
+ * The shared character form (every field, token counts, validation). Behaviour
+ * that differs between creating and editing — the initial values, the submit
+ * action, button labels, and any banner/footer extras — is injected by the thin
+ * `CharacterForm` (create) and `EditCharacterForm` (edit) variants below, so the
+ * form body is written once. (Composition over a boolean `mode` prop.)
+ */
+interface CharacterFormShellProps {
+  initial: CharacterCardInput;
+  initialTagsText: string;
+  /** Existing avatar to show as the preview (edit); null for a fresh form. */
+  initialAvatarUrl: string | null;
+  submitLabel: string;
+  submittingLabel: string;
+  cancelHref: string;
+  /** Optional banner above the form (e.g. the edit "applies to new chats" note). */
+  banner?: React.ReactNode;
+  /** Optional content below the form, above the footer (e.g. edit History). */
+  belowForm?: React.ReactNode;
+  /** Variant-specific submit: build the request + navigate. Throw to surface an error. */
+  onSubmit: (payload: CharacterCardInput, avatarFile: File | null) => Promise<void>;
+}
+
+function CharacterFormShell({
+  initial,
+  initialTagsText,
+  initialAvatarUrl,
+  submitLabel,
+  submittingLabel,
+  cancelHref,
+  banner,
+  belowForm,
+  onSubmit,
+}: CharacterFormShellProps) {
+  const [form, setForm] = useState<CharacterCardInput>(() => initial);
+  const [tagsText, setTagsText] = useState(initialTagsText);
   const [avatarFile, setAvatarFile] = useState<File | null>(null);
-  const [avatarPreview, setAvatarPreview] = useState<string | null>(null);
+  const [avatarPreview, setAvatarPreview] = useState<string | null>(initialAvatarUrl);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [showSamplingAdvanced, setShowSamplingAdvanced] = useState(false);
+  const [dirty, setDirty] = useState(false);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+
+  // Unsaved-changes guard: warn before a hard reload/close once the form is dirty.
+  useEffect(() => {
+    if (!dirty || submitting) return;
+    const handler = (e: BeforeUnloadEvent) => {
+      e.preventDefault();
+      e.returnValue = "";
+    };
+    window.addEventListener("beforeunload", handler);
+    return () => window.removeEventListener("beforeunload", handler);
+  }, [dirty, submitting]);
 
   function update<K extends keyof CharacterCardInput>(key: K, value: CharacterCardInput[K]) {
     setForm((prev) => ({ ...prev, [key]: value }));
@@ -157,31 +201,19 @@ export function CharacterForm() {
           .filter(Boolean),
         alternateGreetings: form.alternateGreetings.filter((g) => g.trim()),
       };
-
-      const fd = new FormData();
-      fd.append("payload", JSON.stringify(payload));
-      if (avatarFile) fd.append("avatar", avatarFile);
-
-      const data = await apiSend<{ characterId?: string; error?: string }>(
-        "POST",
-        "/api/characters/create",
-        fd,
-      );
-      if (!data.characterId) {
-        setError(data.error ?? "Request failed");
-        return;
-      }
-      router.push(`/chat/${encodeURIComponent(data.characterId)}`);
-      router.refresh();
+      setDirty(false); // about to navigate on success; don't trip the guard
+      await onSubmit(payload, avatarFile);
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : "Network error");
+      setDirty(true);
+      setError(err instanceof ApiError || err instanceof Error ? err.message : "Network error");
     } finally {
       setSubmitting(false);
     }
   }
 
   return (
-    <form onSubmit={submit} className="space-y-8">
+    <form onSubmit={submit} onChange={() => setDirty(true)} className="space-y-8">
+      {banner}
       {/* Identity */}
       <section className="space-y-4 rounded-xl border bg-card p-6">
         <h2 className="text-lg font-semibold">Identity</h2>
@@ -647,6 +679,8 @@ export function CharacterForm() {
         />
       </section>
 
+      {belowForm}
+
       {error ? (
         <div className="rounded-md border border-destructive/40 bg-destructive/10 px-4 py-3 text-sm text-destructive">
           {error}
@@ -654,16 +688,224 @@ export function CharacterForm() {
       ) : null}
 
       <div className="sticky bottom-0 flex items-center justify-end gap-3 border-t bg-background/80 py-4 backdrop-blur-sm">
-        <Link href="/library">
+        <Link href={cancelHref}>
           <Button type="button" variant="ghost">
             Cancel
           </Button>
         </Link>
         <Button type="submit" disabled={submitting}>
-          {submitting ? "Creating…" : "Create character"}
+          {submitting ? submittingLabel : submitLabel}
         </Button>
       </div>
     </form>
+  );
+}
+
+/** Create variant: a blank form that POSTs a new character and opens its chat. */
+export function CharacterForm() {
+  const router = useRouter();
+  return (
+    <CharacterFormShell
+      initial={emptyCharacterCard()}
+      initialTagsText=""
+      initialAvatarUrl={null}
+      submitLabel="Create character"
+      submittingLabel="Creating…"
+      cancelHref="/library"
+      onSubmit={async (payload, avatarFile) => {
+        const fd = new FormData();
+        fd.append("payload", JSON.stringify(payload));
+        if (avatarFile) fd.append("avatar", avatarFile);
+        const data = await apiSend<{ characterId?: string; error?: string }>(
+          "POST",
+          "/api/characters/create",
+          fd
+        );
+        if (!data.characterId) throw new Error(data.error ?? "Request failed");
+        router.push(`/chat/${encodeURIComponent(data.characterId)}`);
+        router.refresh();
+      }}
+    />
+  );
+}
+
+/**
+ * Edit variant: the same form pre-populated from an existing snapshot. Saving
+ * stores a NEW snapshot (the lineage's current pointer moves); existing chats
+ * stay pinned to their own snapshot until the chat's "use latest" chip is tapped.
+ * `isCopy` shows the clone-to-edit messaging for a just-forked public character.
+ */
+export function EditCharacterForm({
+  lineageId,
+  initial,
+  initialTagsText,
+  initialAvatarUrl,
+  baseCardId,
+  isCopy = false,
+}: {
+  lineageId: string;
+  initial: CharacterCardInput;
+  initialTagsText: string;
+  initialAvatarUrl: string | null;
+  baseCardId: string;
+  isCopy?: boolean;
+}) {
+  const router = useRouter();
+  return (
+    <CharacterFormShell
+      initial={initial}
+      initialTagsText={initialTagsText}
+      initialAvatarUrl={initialAvatarUrl}
+      submitLabel="Save changes"
+      submittingLabel="Saving…"
+      cancelHref="/library"
+      banner={<EditBanner isCopy={isCopy} />}
+      belowForm={<CharacterHistory lineageId={lineageId} />}
+      onSubmit={async (payload, avatarFile) => {
+        const fd = new FormData();
+        fd.append("payload", JSON.stringify(payload));
+        fd.append("baseCardId", baseCardId);
+        if (avatarFile) fd.append("avatar", avatarFile);
+        const data = await apiSend<{ characterId?: string; error?: string }>(
+          "PUT",
+          `/api/characters/${encodeURIComponent(lineageId)}`,
+          fd
+        );
+        if (!data.characterId) throw new Error(data.error ?? "Save failed");
+        router.push("/library");
+        router.refresh();
+      }}
+    />
+  );
+}
+
+function EditBanner({ isCopy }: { isCopy: boolean }) {
+  return (
+    <div className="rounded-lg border border-primary/30 bg-primary/5 px-4 py-3 text-sm">
+      {isCopy ? (
+        <>
+          <span className="font-medium">Editing your private copy.</span> The original public
+          character is unchanged — your changes are saved to your library only.
+        </>
+      ) : (
+        <>
+          <span className="font-medium">Changes apply to new chats.</span> Your existing chats
+          stay on the version they started with — open one and tap{" "}
+          <span className="font-medium">“Use latest”</span> to update it.
+        </>
+      )}
+    </div>
+  );
+}
+
+interface HistoryEntry {
+  cardId: string;
+  seq: number;
+  at: number;
+  name: string;
+  isCurrent: boolean;
+}
+
+/**
+ * The quiet edit history: a low-prominence, collapsed-by-default list of
+ * previous saves with a per-entry "Revert". Loaded lazily on first open — most
+ * users never touch it (the Google-Docs model). Revert is itself a save, so the
+ * chain stays linear and nothing is destroyed; it applies to new chats only.
+ */
+function CharacterHistory({ lineageId }: { lineageId: string }) {
+  const router = useRouter();
+  const [open, setOpen] = useState(false);
+  const [entries, setEntries] = useState<HistoryEntry[] | null>(null);
+  const [loading, setLoading] = useState(false);
+  const [busy, setBusy] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  async function load() {
+    setLoading(true);
+    setError(null);
+    try {
+      const data = await apiGet<{ entries: HistoryEntry[] }>(
+        `/api/characters/${encodeURIComponent(lineageId)}/history`
+      );
+      setEntries(data.entries);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not load history.");
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  function toggle() {
+    const next = !open;
+    setOpen(next);
+    if (next && entries === null) void load();
+  }
+
+  async function revert(cardId: string) {
+    setBusy(cardId);
+    setError(null);
+    try {
+      await apiSend("POST", `/api/characters/${encodeURIComponent(lineageId)}/history`, { cardId });
+      await load();
+      router.refresh();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not revert.");
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  return (
+    <section className="rounded-xl border bg-card/50 p-4">
+      <button
+        type="button"
+        onClick={toggle}
+        aria-expanded={open}
+        className="flex w-full items-center justify-between text-sm text-muted-foreground hover:text-foreground"
+      >
+        <span>{open ? "▾" : "▸"} History &amp; revert</span>
+        <span className="text-xs">Previous saves of this character</span>
+      </button>
+
+      {open ? (
+        <div className="mt-3 space-y-2">
+          {loading && entries === null ? (
+            <p className="text-sm text-muted-foreground">Loading…</p>
+          ) : entries && entries.length > 0 ? (
+            <ul className="divide-y rounded-md border">
+              {entries.map((e) => (
+                <li key={e.seq} className="flex items-center justify-between gap-3 px-3 py-2 text-sm">
+                  <span className="flex items-center gap-2">
+                    <time dateTime={new Date(e.at).toISOString()} className="text-muted-foreground">
+                      {new Date(e.at).toLocaleString()}
+                    </time>
+                    {e.isCurrent ? (
+                      <span className="rounded-full bg-primary/10 px-2 py-0.5 text-xs text-primary">
+                        Current
+                      </span>
+                    ) : null}
+                  </span>
+                  {e.isCurrent ? null : (
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      disabled={busy !== null}
+                      onClick={() => revert(e.cardId)}
+                    >
+                      {busy === e.cardId ? "Reverting…" : "Revert"}
+                    </Button>
+                  )}
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p className="text-sm text-muted-foreground">No previous saves yet.</p>
+          )}
+          {error ? <p className="text-sm text-destructive">{error}</p> : null}
+        </div>
+      ) : null}
+    </section>
   );
 }
 

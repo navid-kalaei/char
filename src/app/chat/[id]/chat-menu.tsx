@@ -162,6 +162,14 @@ export function ChatMenu({
               <>
                 <button
                   className="block w-full px-3 py-2 text-left text-sm hover:bg-accent"
+                  onClick={() => router.push(`/characters/${encodeURIComponent(characterId)}/edit`)}
+                  disabled={busy}
+                >
+                  Edit character
+                </button>
+                <div className="border-t" />
+                <button
+                  className="block w-full px-3 py-2 text-left text-sm hover:bg-accent"
                   onClick={startRename}
                   disabled={busy}
                 >

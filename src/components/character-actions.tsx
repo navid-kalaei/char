@@ -2,7 +2,7 @@
 
 import * as React from "react";
 import { useRouter } from "next/navigation";
-import { Archive, Globe, MoreVertical, RefreshCw, RotateCcw, Tag, Trash2 } from "lucide-react";
+import { Archive, Globe, MoreVertical, Pencil, RefreshCw, RotateCcw, Tag, Trash2 } from "lucide-react";
 import { ApiError, apiSend } from "@/lib/api-client";
 import { Button } from "@/components/ui/button";
 import { IconButton } from "@/components/ui/icon-button";
@@ -228,6 +228,15 @@ export function CharacterActions({
           role="menu"
           className="absolute right-0 top-10 w-44 max-w-[calc(100vw-1rem)] overflow-hidden rounded-lg border bg-card p-1 text-card-foreground shadow-xl animate-in fade-in zoom-in-95 duration-100"
         >
+          {archived ? null : (
+            <MenuItem
+              icon={<Pencil className="h-4 w-4" />}
+              onClick={() => router.push(`/characters/${encodeURIComponent(characterId)}/edit`)}
+              disabled={busy}
+            >
+              Edit
+            </MenuItem>
+          )}
           {archived ? (
             <MenuItem icon={<RotateCcw className="h-4 w-4" />} onClick={() => setArchived(false)} disabled={busy}>
               Restore

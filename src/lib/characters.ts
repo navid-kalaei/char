@@ -1,5 +1,5 @@
 import type { CharacterCardInput, CharacterSampling } from "./character-card";
-import { clampCharacterSampling } from "./character-card";
+import { clampCharacterSampling, normalizeCharacterCard } from "./character-card";
 import { readArchivedIds, removeFromArchive } from "./character-archive";
 import { removeFromImported } from "./character-trust";
 import { deleteChatsForCharacter } from "./chats";
@@ -60,6 +60,8 @@ export interface Character {
   /** Per-character creativity override (`data.extensions.sampling`); undefined =
    *  inherit the user's connection sampling. */
   sampling?: CharacterSampling;
+  /** Group-chat eagerness (`data.extensions.talkativeness`, 0–1). Default 0.5. */
+  talkativeness: number;
   avatarPath: string;
   /** Card tags (admin/creator set, e.g. "Fantasy"), for themed rows. May be empty. */
   tags: string[];
@@ -104,6 +106,7 @@ interface StCharacterEntry {
     extensions?: {
       fav?: boolean;
       world?: string;
+      talkativeness?: number;
       depth_prompt?: { prompt?: string; depth?: number; role?: string };
       sampling?: {
         temperature?: number;
@@ -280,6 +283,7 @@ function toCharacter(entry: StCharacterEntry, archived = false): Character {
         }
       : undefined,
     sampling: clampCharacterSampling(d.extensions?.sampling),
+    talkativeness: typeof d.extensions?.talkativeness === "number" ? d.extensions.talkativeness : 0.5,
     avatarPath: `/api/avatar/${encodeURIComponent(id)}`,
     tags: pickTags(d.tags, entry.tags),
     favorite: Boolean(entry.fav ?? d.extensions?.fav),
@@ -333,6 +337,34 @@ function buildCardJson(input: CharacterCardInput): Record<string, unknown> {
     tags: input.tags,
     data,
   };
+}
+
+/** Map a resolved Character back into the form's CharacterCardInput shape, for
+ *  pre-populating the edit form. Inverse of buildCardJson (lossy only on
+ *  fields the form doesn't expose). */
+export function characterToCardInput(c: Character): CharacterCardInput {
+  return normalizeCharacterCard({
+    name: c.name,
+    description: c.description,
+    personality: c.personality ?? "",
+    scenario: c.scenario ?? "",
+    firstMessage: c.firstMessage ?? "",
+    messageExample: c.messageExample ?? "",
+    alternateGreetings: c.alternateGreetings,
+    systemPrompt: c.systemPrompt ?? "",
+    postHistoryInstructions: c.postHistoryInstructions ?? "",
+    creatorNotes: c.creatorNotes ?? "",
+    creator: c.creator ?? "",
+    characterVersion: c.characterVersion ?? "",
+    tags: c.tags,
+    talkativeness: c.talkativeness,
+    fav: c.favorite,
+    world: c.world ?? "",
+    depthPrompt: c.characterNote
+      ? { prompt: c.characterNote.prompt, depth: c.characterNote.depth, role: c.characterNote.role as CharacterCardInput["depthPrompt"]["role"] }
+      : undefined,
+    sampling: c.sampling,
+  });
 }
 
 /** Map a stored card record + its lineage to the Character shape, reusing

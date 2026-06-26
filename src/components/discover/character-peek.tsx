@@ -3,10 +3,12 @@
 import * as React from "react";
 import { createPortal } from "react-dom";
 import { useIsClient } from "usehooks-ts";
+import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { ArrowRight, Check, Info, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { IconButton } from "@/components/ui/icon-button";
+import { apiSend } from "@/lib/api-client";
 import { cn } from "@/lib/utils";
 
 // Everything the peek dialog shows, pre-templated on the server. Built by
@@ -14,6 +16,8 @@ import { cn } from "@/lib/utils";
 // surface that renders a character can offer the full profile.
 export interface CharacterPeekData {
   name: string;
+  /** The character identity (lineageId) — used for "make a copy to edit". */
+  lineageId: string;
   avatarPath: string;
   /** Trait + tag chips, deduped. */
   chips: string[];
@@ -40,8 +44,27 @@ interface Props {
  * strands the viewer. Portal/Escape/backdrop behavior mirrors ConfirmDialog.
  */
 export function CharacterPeekButton({ peek, label, className }: Props) {
+  const router = useRouter();
   const [open, setOpen] = React.useState(false);
+  const [copying, setCopying] = React.useState(false);
   const mounted = useIsClient();
+
+  // "Make a copy to edit": fork the public character into the user's library,
+  // then open its (private) edit form. The public original is untouched (§6).
+  async function copyToEdit() {
+    setCopying(true);
+    try {
+      const data = await apiSend<{ lineageId?: string }>(
+        "POST",
+        `/api/characters/${encodeURIComponent(peek.lineageId)}/clone`
+      );
+      if (data.lineageId) {
+        router.push(`/characters/${encodeURIComponent(data.lineageId)}/edit?copied=1`);
+      }
+    } finally {
+      setCopying(false);
+    }
+  }
 
   React.useEffect(() => {
     if (!open) return;
@@ -155,12 +178,19 @@ export function CharacterPeekButton({ peek, label, className }: Props) {
                   ) : (
                     <span />
                   )}
-                  <Link href={peek.href}>
-                    <Button className="gap-1.5">
-                      {peek.saved ? "Continue chatting" : "Start chatting"}
-                      <ArrowRight className="h-4 w-4" />
-                    </Button>
-                  </Link>
+                  <div className="flex items-center gap-2">
+                    {peek.saved ? null : (
+                      <Button variant="outline" disabled={copying} onClick={copyToEdit}>
+                        {copying ? "Copying…" : "Make a copy to edit"}
+                      </Button>
+                    )}
+                    <Link href={peek.href}>
+                      <Button className="gap-1.5">
+                        {peek.saved ? "Continue chatting" : "Start chatting"}
+                        <ArrowRight className="h-4 w-4" />
+                      </Button>
+                    </Link>
+                  </div>
                 </footer>
               </div>
             </div>,
