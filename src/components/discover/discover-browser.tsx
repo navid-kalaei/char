@@ -2,18 +2,14 @@
 
 import * as React from "react";
 import { useRouter } from "next/navigation";
-import { Moon, Search, Shuffle, X } from "lucide-react";
-import { cn } from "@/lib/utils";
-import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
-import { Input } from "@/components/ui/input";
-import { Select } from "@/components/ui/select";
 import { useCoarsePointer } from "@/lib/hooks/use-coarse-pointer";
 import { useNsfwGate } from "@/lib/hooks/use-nsfw-gate";
 import { useDiscoverFilters } from "@/lib/hooks/use-discover-filters";
 import { type DiscoverCardData } from "./discover-card";
 import { DiscoverFilterContext } from "./discover-filter-context";
 import { DiscoverFeed } from "./discover-feed";
+import { DiscoverToolbar, type SortKey } from "./discover-toolbar";
 import { AgeGateModal } from "./age-gate-modal";
 
 // One catalog entry: the pre-resolved card plus the metadata the client needs
@@ -31,15 +27,6 @@ export interface DiscoverBrowserItem {
   /** Marked NSFW — hidden from the feed/search until the age gate is passed. */
   nsfw: boolean;
 }
-
-type SortKey = "recent" | "popular" | "newest" | "az";
-
-const SORTS: { key: SortKey; label: string }[] = [
-  { key: "recent", label: "Recently used" },
-  { key: "popular", label: "Most popular" },
-  { key: "newest", label: "Newest" },
-  { key: "az", label: "A–Z" },
-];
 
 interface Props {
   items: DiscoverBrowserItem[];
@@ -200,135 +187,25 @@ export function DiscoverBrowser({
   return (
     <DiscoverFilterContext.Provider value={filterApi}>
       <div className="space-y-8">
-        {/* Sticky search + sort bar. Bleeds to the container edges (1rem
-            gutters below lg, 2rem at lg) and sits just under the h-14 nav. */}
-        <div className="sticky top-14 z-30 -mx-4 border-b border-border/60 bg-background/85 px-4 py-3 backdrop-blur-sm supports-backdrop-filter:bg-background/65 lg:-mx-8 lg:px-8">
-          {/* Mobile: search gets its own full-width row, controls below — so
-              the input isn't crushed to "Sear" next to the sort + buttons.
-              sm+: everything back on one wrapping row (desktop unchanged). */}
-          <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center">
-            <div className="relative w-full min-w-0 sm:w-auto sm:flex-1 sm:min-w-[240px]">
-              <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-              <Input
-                value={query}
-                onChange={(e) => commit(activeTag, e.target.value)}
-                placeholder={
-                  coarse
-                    ? "Search characters…"
-                    : `Search ${items.length} characters — try “detective”, “space”, “cozy”…`
-                }
-                aria-label="Search characters"
-                className="pl-9 pr-9"
-              />
-              {query ? (
-                <button
-                  type="button"
-                  onClick={clearText}
-                  aria-label="Clear search text"
-                  className="absolute right-2 top-1/2 -translate-y-1/2 rounded p-1 text-muted-foreground transition-colors hover:text-foreground"
-                >
-                  <X className="h-4 w-4" />
-                </button>
-              ) : null}
-            </div>
-            {/* Controls share the second mobile row; sort grows to fill the
-                space the icon buttons leave. */}
-            <div className="flex items-center gap-3">
-            <Select
-              value={sort}
-              onChange={(e) => setSort(e.target.value as SortKey)}
-              aria-label="Sort characters"
-              className="h-10 min-w-0 flex-1 sm:w-auto sm:flex-none sm:min-w-[150px]"
-            >
-              {SORTS.map((s) => (
-                <option key={s.key} value={s.key}>
-                  {s.label}
-                </option>
-              ))}
-            </Select>
-            <Button
-              type="button"
-              variant="outline"
-              onClick={surprise}
-              className="group/surprise h-10 gap-2"
-              title="Open a random character"
-            >
-              <Shuffle className="h-4 w-4 transition-transform group-hover/surprise:rotate-12" />
-              <span className="hidden sm:inline">Surprise me</span>
-            </Button>
-            {hasNsfw ? (
-              <Button
-                type="button"
-                variant="outline"
-                onClick={requestToggleNsfw}
-                aria-pressed={showNsfw}
-                className={cn(
-                  "group/dark h-10 gap-2 transition-all",
-                  showNsfw
-                    ? "border-transparent bg-linear-to-r from-[hsl(var(--ad-from))] to-[hsl(var(--ad-to))] text-white shadow-[0_4px_16px_-4px_hsl(var(--ad-to)/0.5)] hover:brightness-110 hover:text-white"
-                    : "border-[hsl(var(--ad-to)/0.4)] bg-[hsl(var(--ad-to)/0.06)] text-[hsl(var(--ad-to))] hover:border-[hsl(var(--ad-to)/0.7)] hover:bg-[hsl(var(--ad-to)/0.15)] hover:text-[hsl(var(--ad-to))]"
-                )}
-                title={showNsfw ? "Back to safe-for-work" : "Step into After Dark (18+)"}
-              >
-                <Moon
-                  className={cn(
-                    "h-4 w-4 transition-transform group-hover/dark:-rotate-12",
-                    showNsfw && "fill-current"
-                  )}
-                />
-                <span className="hidden sm:inline">After Dark</span>
-              </Button>
-            ) : null}
-            </div>
-          </div>
-
-          {displaySuggestions.length ? (
-            <div className="mt-3 flex flex-wrap items-center gap-2">
-              <span className="text-xs text-muted-foreground">Popular:</span>
-              {displaySuggestions.map((s) => {
-                const on = tag === s.toLowerCase();
-                const isNsfwChip = s.toLowerCase() === NSFW_TAG;
-                return (
-                  <button
-                    key={s}
-                    type="button"
-                    aria-pressed={on}
-                    onClick={() => toggleTag(s)}
-                    className={cn(
-                      "rounded-full border px-3 py-1 text-xs font-medium transition-colors",
-                      isNsfwChip
-                        ? on
-                          ? "border-transparent bg-linear-to-r from-[hsl(var(--ad-from))] to-[hsl(var(--ad-to))] text-white shadow-[0_2px_10px_-2px_hsl(var(--ad-to)/0.5)]"
-                          : "border-[hsl(var(--ad-to)/0.4)] bg-[hsl(var(--ad-to)/0.1)] text-[hsl(var(--ad-to))] hover:bg-[hsl(var(--ad-to)/0.2)] hover:text-[hsl(var(--ad-to))]"
-                        : on
-                          ? "border-primary/60 bg-primary/20 text-primary"
-                          : "border-border bg-muted/40 text-muted-foreground hover:border-primary/40 hover:text-foreground"
-                    )}
-                  >
-                    {isNsfwChip ? (
-                      <span className="inline-flex items-center gap-1">
-                        <Moon className="h-3 w-3 fill-current" />
-                        After Dark
-                      </span>
-                    ) : (
-                      s
-                    )}
-                  </button>
-                );
-              })}
-              {filtering ? (
-                <button
-                  type="button"
-                  onClick={clear}
-                  className="ml-1 inline-flex items-center gap-1 rounded-full px-2 py-1 text-xs text-muted-foreground transition-colors hover:text-foreground"
-                >
-                  <X className="h-3 w-3" />
-                  Clear
-                </button>
-              ) : null}
-            </div>
-          ) : null}
-        </div>
+        <DiscoverToolbar
+          query={query}
+          onSearchChange={(v) => commit(activeTag, v)}
+          onClearText={clearText}
+          searchCount={items.length}
+          coarse={coarse}
+          sort={sort}
+          onSortChange={setSort}
+          onSurprise={surprise}
+          hasNsfw={hasNsfw}
+          showNsfw={showNsfw}
+          onToggleNsfw={requestToggleNsfw}
+          suggestions={displaySuggestions}
+          tag={tag}
+          nsfwTag={NSFW_TAG}
+          onToggleTag={toggleTag}
+          filtering={filtering}
+          onClear={clear}
+        />
 
         <DiscoverFeed
           filtering={filtering}
