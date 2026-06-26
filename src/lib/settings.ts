@@ -1,7 +1,8 @@
 import { readDoc, mutateDoc } from "./db/doc-store";
 import { parseOrDefault } from "./validation";
-import { defaultCatalogModelId } from "./billing/char-catalog";
+import { defaultCatalogModel, defaultCatalogModelId } from "./billing/char-catalog";
 import { hasAnySecret } from "./secrets";
+import { seedManagedSampling } from "./sampling";
 import {
   AppSettingsSchema,
   DEFAULT_CONNECTION,
@@ -249,11 +250,11 @@ function isUnconfiguredConnection(c: ConnectionSettings): boolean {
   );
 }
 
-/** defaultCatalogModelId() that never throws — a malformed catalog must not break
+/** defaultCatalogModel() that never throws — a malformed catalog must not break
  *  every settings read; on any failure treat it as "no managed catalog". */
-async function safeDefaultCatalogModelId(): Promise<string | null> {
+async function safeDefaultCatalogModel(): Promise<Awaited<ReturnType<typeof defaultCatalogModel>>> {
   try {
-    return await defaultCatalogModelId();
+    return await defaultCatalogModel();
   } catch {
     return null;
   }
@@ -265,9 +266,9 @@ async function safeDefaultCatalogModelId(): Promise<string | null> {
  *
  *  1. Brand-new user (untouched default connection AND no saved provider key)
  *     AND a managed Char catalog exists → steer them onto our managed default
- *     model (source "char"). They can chat on managed inference immediately, and
- *     the picker never surfaces a BYOK provider (e.g. OpenRouter) they have no
- *     key for.
+ *     model (source "char"), labelled with the model's branded catalog name (e.g.
+ *     "Char Prime"). They can chat on managed inference immediately, and the
+ *     picker never surfaces a BYOK provider (e.g. OpenRouter) they have no key for.
  *  2. Brand-new user AND no managed catalog → seed NOTHING. The picker shows its
  *     "bring your own key" empty state instead of a hollow OpenRouter profile
  *     that looks ready but can't actually send a message.
@@ -285,10 +286,21 @@ async function seedProfilesForRead(userId: string, s: AppSettings): Promise<AppS
   // Only a user with the factory-default connection AND no saved key anywhere is
   // a true first-run user we may steer; anyone else gets their connection mirrored.
   if (isUnconfiguredConnection(s.connection) && !(await hasAnySecret(userId))) {
-    const managedId = await safeDefaultCatalogModelId();
-    if (!managedId) return s; // case 2 — nothing managed to offer, no phantom seed
-    const connection: ConnectionSettings = { ...s.connection, source: "char", model: managedId };
-    const seed = mirrorProfile(connection);
+    const managed = await safeDefaultCatalogModel();
+    if (!managed) return s; // case 2 — nothing managed to offer, no phantom seed
+    // Seed the model's tuned default sampling into the connection (temp/topP),
+    // so a brand-new managed user runs at the model's intended defaults until
+    // they (or a character) override it.
+    const seededSampling = seedManagedSampling(s.connection, managed.defaultSampling, DEFAULT_CONNECTION);
+    const connection: ConnectionSettings = {
+      ...s.connection,
+      ...seededSampling,
+      source: "char",
+      model: managed.id,
+    };
+    // Label the seed with the model's BRANDED catalog name (e.g. "Char Prime"),
+    // not the mechanical "char · <id>" deriveProfileName would produce.
+    const seed: ConnectionProfile = { id: SEED_PROFILE_ID, name: managed.name, connection };
     return { ...s, connection, connectionProfiles: [seed], activeProfileId: seed.id };
   }
   const seed = mirrorProfile(s.connection); // case 3

@@ -285,6 +285,19 @@ export async function defaultCatalogModelId(): Promise<string | null> {
   return cfg.catalog.find((m) => m.enabled && m.showToUsers)?.id ?? null;
 }
 
+/** The default branded model's id + display NAME (e.g. "Char Prime") + its tuned
+ *  defaultSampling, or null — used to label and seed a new user's connection. */
+export async function defaultCatalogModel(): Promise<
+  { id: string; name: string; defaultSampling?: { temperature?: number; topP?: number } } | null
+> {
+  const cfg = await loadCharConfig();
+  if (!cfg) return null;
+  const id = cfg.defaultModelId ?? cfg.catalog.find((m) => m.enabled && m.showToUsers)?.id;
+  if (!id) return null;
+  const m = cfg.catalog.find((x) => x.id === id && x.enabled);
+  return m ? { id: m.id, name: m.name, defaultSampling: m.defaultSampling } : null;
+}
+
 // --- admin view (no keys) ---------------------------------------------------
 
 interface AdminCredentialView {

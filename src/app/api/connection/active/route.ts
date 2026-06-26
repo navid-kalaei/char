@@ -4,6 +4,8 @@ import { withUser } from "@/lib/auth/current-user";
 import { readJsonBody } from "@/lib/validation";
 import { hasSecret } from "@/lib/secrets";
 import { getProvider } from "@/lib/providers";
+import { resolveCatalogModel } from "@/lib/billing/char-catalog";
+import { seedManagedSampling } from "@/lib/sampling";
 import {
   DEFAULT_CONNECTION,
   readSettings,
@@ -152,5 +154,11 @@ async function resolveSourceModel(
     managed: undefined,
   };
   for (const f of ROUTING_FIELDS) connection[f] = DEFAULT_CONNECTION[f];
+  // Adopting a managed model with no prior profile: seed its tuned sampling
+  // (temp/topP) into the connection for fields the user hasn't customized.
+  if (provider.managed) {
+    const m = await resolveCatalogModel(model);
+    Object.assign(connection, seedManagedSampling(connection, m?.defaultSampling, DEFAULT_CONNECTION));
+  }
   return { update: { connection, activeProfileId: "" } };
 }

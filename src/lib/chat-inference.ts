@@ -109,13 +109,11 @@ export async function resolveUpstream(args: ResolveUpstreamArgs): Promise<Upstre
           resp = fakeChatStreamResponse(resolveFakeConfig(args.fakeOverride), i);
         } else {
           const cred = getCredentialFrom(config!, backend.credential);
-          const attemptConn = resolveBackendConnection(
-            connection,
-            cred,
-            backend,
-            effMaxTokens,
-            charModel.defaultSampling
-          );
+          // Don't pass the model's defaultSampling here: the effective sampling
+          // (model default → user connection → character → chat) is already
+          // resolved into `connection` upstream (prepare-chat-turn + adoption
+          // seeding), so the connection's value must win — not be re-overridden.
+          const attemptConn = resolveBackendConnection(connection, cred, backend, effMaxTokens);
           const payload = buildGenerateBody(attemptConn, {
             messages,
             stream: true,
