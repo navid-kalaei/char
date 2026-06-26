@@ -1,0 +1,121 @@
+# Image Storage & Moderation — Feature Reference
+
+> Status: reference / design notes. Captures how images are stored today, an
+> honest security assessment, and the prioritized work to make storage
+> production-grade and platform-responsible.
+>
+> Last updated: 2026-06-26
+
+## 1. How images are stored today
+
+All image **bytes live on the filesystem under `data/`**; Postgres stores only
+references (hashes or URL paths), never the blob. This is deliberate and
+correct — see `docs/data/DATA-STORAGE-BEST-PRACTICE.md`.
+
+| Image type | On disk | DB reference | Code |
+| --- | --- | --- | --- |
+| Character avatars (PNG cards) | `data/char-store/avatars/<sha256>.png` (content-addressed, deduped) | `character_card.avatarHash` (SHA256) | `src/lib/character-store.ts:42-78` (`putAvatar`/`getAvatar`), served by `src/app/api/avatar/[id]/route.ts` |
+| Persona avatars (user uploads) | `data/users/<userId>/persona-avatars/<personaId>.png` (user-scoped) | `persona.avatarPath` (versioned URL, e.g. `/api/personas/avatar/{id}?v=<ts>`) | `src/lib/personas.ts:257-292` (`saveAvatar`/`readAvatar`), upload `src/app/api/personas/[id]/avatar/route.ts`, serve `src/app/api/personas/avatar/[id]/route.ts` |
+| OAuth / profile image | — (not stored locally) | `user.image` (external URL string) | `src/db/schema/auth.ts:25` (Better Auth) |
+| Generated images (novita / image-director) | Not wired into the app | — | standalone `scripts/` tools only |
+
+**No image data is stored in Postgres BYTEA columns.** Avatar blobs + the
+`char-models.yaml` stay on disk; everything structured is in Postgres.
+
+## 2. Honest security assessment
+
+### The storage medium is NOT the problem
+Files-on-disk with references-in-DB is the industry-recommended pattern, not a
+smell. Blobs in the DB bloat `pg_dump`, hurt the row cache, and can't be CDN'd.
+"Object storage / filesystem for bytes, DB for metadata" is the default 2025
+posture.
+
+### What the code already does right
+- **`api/avatar/[id]`** forces `Content-Type: image/png` + `X-Content-Type-Options: nosniff`
+  + `Content-Disposition: inline` — never echoes the upstream type. Defeats
+  MIME-sniffing execution (OWASP guidance).
+- **Persona upload** validates **magic bytes** (not the attacker-controlled MIME),
+  caps at 5 MB, rejects empty files.
+- **Path traversal** is blocked by a UUID/`SAFE_ID` allowlist plus
+  `path.resolve` confinement to the user's avatar dir.
+- **Content-addressing** (`<sha256>.png`) dedupes identical blobs across users.
+
+This is already ahead of most apps. The real gaps are narrower:
+
+## 3. Gaps & prioritized recommendations
+
+### P0 — Content moderation / CSAM scanning (launch blocker)
+We are an NSFW-capable, age-gated platform that accepts user image uploads
+(persona avatars, imported character cards).
+
+- **Legal exposure:** In the US, once a platform *knows* CSAM is present,
+  failure to report is a federal crime (18 U.S.C. § 2258A — up to $150k first
+  offense). NCMEC reports require **human review** to be admissible
+  (9th Cir. 2021). No obligation to proactively scan, but exposure begins the
+  moment a user uploads.
+- **Action:** Add an upload-time scan pipeline:
+  1. **Hash-matching** against known-CSAM databases — free options exist
+     (Cloudflare CSAM Scanning Tool; PhotoDNA; Thorn Safer).
+  2. **AI classifier** in addition — AI-generated CSAM produces novel content
+     that defeats hash-matching alone (Hive, Thorn).
+  3. On hit: quarantine the blob, block the response, route to a **human**
+     reviewer, file the NCMEC report.
+- Also consider a general NSFW/abuse classifier for policy enforcement
+  (separate from the CSAM path).
+
+### P1 — Re-encode uploaded bytes (strip EXIF, kill polyglots)
+`saveAvatar` (`src/lib/personas.ts:265`) writes user bytes **verbatim**.
+
+- Magic-byte validation stops naive attacks but NOT **polyglot files** (valid
+  PNG header + appended payload) and does nothing about **EXIF/GPS PII** baked
+  into the upload.
+- **Action:** Re-render persona uploads through `sharp` before writing:
+  `sharp(bytes).rotate().png()` (or `.webp()`). This strips metadata + embedded
+  scripts and yields clean, pixel-only output.
+- **Caveat — do NOT re-encode character-card PNGs.** Character cards embed their
+  V2/V3 JSON in PNG `tEXt`/`zTXt` chunks; re-encoding destroys the card.
+  Sanitize **persona avatars only**; leave card import/storage as-is.
+
+### P2 — Object storage for durability & horizontal scale
+Local `data/` dies with the node, can't be shared across replicas, and forces
+vertical disk scaling.
+
+- **Action:** Move blobs to S3-compatible object storage + CDN, served via
+  signed URLs or the existing auth'd app endpoint. **Cloudflare R2** is the best
+  fit for our cost model (S3 API, zero egress, built-in CDN).
+- Content-addressing ports to object keys 1:1, so this is mostly a backend swap
+  in `putAvatar`/`getAvatar`. **Abstract the store behind an interface now** so
+  the swap is one file later.
+- Not urgent on a single host; becomes critical the day we add a second replica
+  or lose a disk.
+
+### P3 — Minor hardening
+- **AV scan** (ClamAV) on uploads if accepted types ever broaden.
+- The character-avatar route auths *any* logged-in user (correct for a shared
+  catalog) — confirm that's intentional vs. per-owner. Persona route is
+  correctly user-scoped.
+- **Rate-limit** upload endpoints (DoS via large/many uploads; 5 MB size cap
+  already in place).
+
+### Explicitly NOT recommended
+- Don't move images into Postgres BYTEA.
+- Don't add SSRF/IP-block gymnastics — doesn't fit our threat model
+  (see the local-model threat model in the security notes).
+
+## 4. Suggested sequencing
+1. **P1 (sharp re-encode for persona avatars)** — contained, low-risk, do first.
+2. **P0 (CSAM/moderation hook)** — design the quarantine + human-review +
+   NCMEC-report flow; treat as a launch gate.
+3. **P2 (object storage abstraction)** — introduce the store interface; defer the
+   R2 backend until multi-host.
+4. **P3** — fold in opportunistically.
+
+## 5. References
+- DB vs filesystem: https://www.codegenes.net/blog/storing-images-in-a-database-versus-a-filesystem/
+- File-upload security (ManageEngine): https://www.manageengine.com/data-security/best-practices/file-upload-security.html
+- Image polyglot attacks: https://a42.tech/blog/en/the-image-that-steals
+- S3 presigned URLs (AWS): https://docs.aws.amazon.com/AmazonS3/latest/userguide/using-presigned-url.html
+- CSAM reporting obligations: https://jere.my/how-your-platform-can-find-report-csam/
+- AI CSAM & hash-matching limits: https://casescan.com/blog/ai-content-moderation-csam-detection-platforms/
+- Cloudflare CSAM Scanning Tool: https://blog.cloudflare.com/the-csam-scanning-tool/
+- Block vs object vs file storage: https://datastorage.com/articles/block-storage-vs-object-storage-vs-file-storage-which-one-does-your-workload-need/
