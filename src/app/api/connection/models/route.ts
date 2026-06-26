@@ -51,10 +51,23 @@ export const GET = withUser(async (req, _ctx, userId) => {
   // profile's connection (so custom/Azure/Workers sources can still be listed
   // via their saved config), else a bare default pointed at the source.
   const conn = connectionForSource(settings, sourceId);
+  const apiKey = provider.secretKey ? await readSecretValue(userId, provider.secretKey) : null;
+
+  // Never probe a BYOK provider's model list without credentials for it. Some
+  // providers (notably OpenRouter) expose a PUBLIC /models endpoint, so a keyless
+  // request would otherwise surface their entire catalog to a user who can't use
+  // it — exactly the "I see models I never configured" trap. Alternative routing
+  // (reverse proxy / custom URL / Azure resource) counts as configured even with
+  // no stored key; without either, fall back to curated suggestions only.
+  const hasAltRouting = Boolean(
+    conn.reverseProxy?.trim() || conn.customUrl?.trim() || conn.azureBaseUrl?.trim()
+  );
+  if (!apiKey && !hasAltRouting) {
+    return NextResponse.json({ source: sourceId, models: suggested, listed: false });
+  }
 
   try {
     // Enumerate the provider's own /models with the user's key.
-    const apiKey = provider.secretKey ? await readSecretValue(userId, provider.secretKey) : null;
     const models = (await nativeListModels(conn, apiKey)).models;
     // Fall back to suggestions if the live listing came back empty (no key for
     // this source yet, provider hiccup) — never show an empty section.
