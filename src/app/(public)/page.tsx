@@ -236,20 +236,26 @@ export default async function Home(
     personaStore?.personas.find((p) => p.id === personaStore.activeId) ?? null;
   const userName = activePersona?.name ?? user?.name ?? "User";
 
-  // A saved-from-public character keeps the source card's id (clone imports the
-  // same avatar filename), so a plain id-set dedupe matches owned vs public.
-  const ownIds = new Set(own.filter((c) => !c.archived).map((c) => c.id));
+  // A user "has" a public character when they own a lineage over the SAME
+  // immutable snapshot — the clone shares the cardId, but it's a DIFFERENT
+  // lineage (identity is per-user, §3.1). So dedupe by cardId, never by lineageId,
+  // and resolve chat links against the viewer's OWN lineage (the clone).
+  const ownByCard = new Map(
+    own.filter((c) => !c.archived).map((c) => [c.cardId, c])
+  );
 
   const items: DiscoverItem[] = publicCharacters.map((c) => {
-    const saved = ownIds.has(c.id);
+    const ownedClone = ownByCard.get(c.cardId);
+    const saved = ownedClone != null;
     let href: string;
-    if (saved) {
-      const resumeChatId = resumeChatMap[c.id] ?? null;
+    if (ownedClone) {
+      const resumeChatId = resumeChatMap[ownedClone.id] ?? null;
       href = resumeChatId
-        ? `/chat/${encodeURIComponent(c.id)}/${encodeURIComponent(resumeChatId)}`
-        : `/chat/${encodeURIComponent(c.id)}`;
+        ? `/chat/${encodeURIComponent(ownedClone.id)}/${encodeURIComponent(resumeChatId)}`
+        : `/chat/${encodeURIComponent(ownedClone.id)}`;
     } else {
-      // /start clones the card into the viewer's library (or bounces to /login).
+      // /start clones the public character (by its lineage id) into the viewer's
+      // library (or bounces to /login).
       href = `/start/${encodeURIComponent(c.id)}`;
     }
     return {
@@ -367,13 +373,16 @@ export default async function Home(
         [
           ...item.character.summary.traits,
           ...item.character.tags,
-          ...(segmentTokensById.get(item.character.id) ?? []),
+          // Segment rankings come from usage_event → keyed by cardId (snapshot).
+          ...(segmentTokensById.get(item.character.cardId) ?? []),
         ].map((t) => t.toLowerCase())
       ),
     ],
     createdAt: item.character.createdAt,
-    lastUsedAt: activityMap[item.character.id] ?? 0,
-    popularity: popularityMap[item.character.id] ?? 0,
+    // The viewer's recent-use is keyed by their OWN lineage (the clone); usage
+    // popularity is global and keyed by the shared snapshot cardId.
+    lastUsedAt: activityMap[ownByCard.get(item.character.cardId)?.id ?? ""] ?? 0,
+    popularity: popularityMap[item.character.cardId] ?? 0,
     nsfw: isNsfw(item.character),
   }));
 
@@ -383,7 +392,9 @@ export default async function Home(
   const viewerGender = (user as { gender?: string | null } | null)?.gender ?? null;
   const matchedSegment =
     DISCOVER_SEGMENTS.find((s) => s.gender === viewerGender) ?? null;
-  const sfwCardById = new Map(sfwItems.map((i) => [i.character.id, i.card]));
+  // Trending / engaging / segment rankings are usage-derived → keyed by the
+  // snapshot cardId, so index public cards by cardId (not the lineage id).
+  const sfwCardById = new Map(sfwItems.map((i) => [i.character.cardId, i.card]));
   const matchedRealCards = matchedSegment
     ? (segmentRankings[matchedSegment.gender] ?? [])
         .map((id) => sfwCardById.get(id))

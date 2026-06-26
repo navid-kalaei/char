@@ -42,12 +42,15 @@ export default async function ChatsPage() {
   const userName = activePersona?.name ?? "User";
 
   const rows: ChatRow[] = chats.map((chat) => {
-    const char = charById.get(chat.characterId);
-    const characterName = char?.name ?? chat.characterId;
+    // Chats group + navigate by character identity (lineageId). Fall back to the
+    // pinned cardId for legacy chats with no lineage (the route shim resolves it).
+    const lineageId = chat.lineageId ?? chat.characterId;
+    const char = charById.get(lineageId);
+    const characterName = char?.name ?? "Unknown character";
     const { preview, isEmpty } = previewFor(chat, characterName, userName);
     return {
       chatId: chat.id,
-      characterId: chat.characterId,
+      characterId: lineageId,
       characterName,
       characterAvatar: char?.avatarPath ?? "",
       title: chat.title || (isEmpty ? "Draft" : "New chat"),
@@ -55,7 +58,7 @@ export default async function ChatsPage() {
       messageCount: chat.messages.length,
       updatedAt: chat.updatedAt,
       activityAt: lastActivityAt(chat),
-      isActive: activeMap[chat.characterId] === chat.id,
+      isActive: activeMap[lineageId] === chat.id,
       isEmpty,
       archived: chat.archived,
     };

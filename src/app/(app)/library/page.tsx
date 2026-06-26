@@ -42,11 +42,12 @@ export default async function LibraryPage() {
     personaStore.personas.find((p) => p.id === personaStore.activeId) ?? null;
   const userName = activePersona?.name ?? "User";
 
-  // Real chat counts (chats with at least one user message).
+  // Real chat counts (chats with at least one user message), keyed by character
+  // identity (lineageId) — chats group by lineage, not by pinned snapshot.
   const realChatCounts = new Map<string, number>();
   for (const chat of allChats) {
-    if (chat.messages.some((m) => m.role === "user")) {
-      realChatCounts.set(chat.characterId, (realChatCounts.get(chat.characterId) ?? 0) + 1);
+    if (chat.lineageId && chat.messages.some((m) => m.role === "user")) {
+      realChatCounts.set(chat.lineageId, (realChatCounts.get(chat.lineageId) ?? 0) + 1);
     }
   }
 
@@ -59,11 +60,11 @@ export default async function LibraryPage() {
   const continueRows: ContinueRow[] = [];
   for (const chat of allChats) {
     if (continueRows.length >= 4) break;
-    const char = ownedById.get(chat.characterId);
+    const char = chat.lineageId ? ownedById.get(chat.lineageId) : undefined;
     if (!char) continue;
     if (!chat.messages.some((m) => m.role === "user")) continue;
     continueRows.push({
-      characterId: chat.characterId,
+      characterId: char.id,
       chatId: chat.id,
       characterName: char.name,
       avatarPath: char.avatarPath,
