@@ -353,17 +353,38 @@ export async function findLineagesByCurrentCard(
   return rows.map(rowToLineage);
 }
 
-/** Move a lineage's current snapshot and append a history row (edit/revert). */
+/**
+ * Move a lineage's current snapshot and append a history row (edit/revert), as a
+ * SINGLE transaction. Atomicity matters: the seq is a read-max-then-insert, so on
+ * a concurrent edit the history-PK `(lineageId, seq)` is the backstop — the loser
+ * hits a unique violation, and the transaction rolls back the `currentCardId`
+ * move with it (no pointer moved without its history row). The caller maps that
+ * violation to a 409 (characters.ts treats it as an edit conflict).
+ */
 export async function setLineageCurrent(
   lineageId: string,
   cardId: string,
   at: number
 ): Promise<void> {
-  await db
-    .update(characterLineage)
-    .set({ currentCardId: cardId })
-    .where(eq(characterLineage.id, lineageId));
-  await appendLineageHistory(lineageId, cardId, at);
+  await db.transaction(async (tx) => {
+    await tx
+      .update(characterLineage)
+      .set({ currentCardId: cardId })
+      .where(eq(characterLineage.id, lineageId));
+    const rows = await tx
+      .select({ m: max(characterLineageHistory.seq) })
+      .from(characterLineageHistory)
+      .where(eq(characterLineageHistory.lineageId, lineageId));
+    const m = rows[0]?.m;
+    const seq = m === null || m === undefined ? 0 : m + 1;
+    await tx.insert(characterLineageHistory).values({ lineageId, cardId, seq, at });
+  });
+}
+
+/** True when an error is a Postgres unique-violation (23505) — e.g. two
+ *  concurrent edits racing the same history seq on the `(lineageId, seq)` PK. */
+export function isUniqueViolation(err: unknown): boolean {
+  return typeof err === "object" && err !== null && "code" in err && (err as { code?: string }).code === "23505";
 }
 
 /** A lineage's snapshot history, oldest-first. */

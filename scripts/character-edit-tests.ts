@@ -100,6 +100,31 @@ async function main() {
   }
   check("edit: stale baseCardId → CharacterEditConflict", conflict);
 
+  // --- concurrent edits: exactly one wins, the loser is a clean 409 ---------
+  // Two edits off the same base (two tabs / double-click Save) are serialized by
+  // the per-lineage lock; the loser sees a moved current snapshot and surfaces a
+  // CharacterEditConflict (mapped to 409) — never a raw unique-violation (502).
+  const conc = await createCharacterCard(USER, { ...base, name: "Race" }, null);
+  const cResults = await Promise.allSettled([
+    updateCharacterCard(USER, conc.lineageId, { ...base, name: "Race", description: "tab A" }, null, conc.cardId),
+    updateCharacterCard(USER, conc.lineageId, { ...base, name: "Race", description: "tab B" }, null, conc.cardId),
+  ]);
+  const fulfilled = cResults.filter((r) => r.status === "fulfilled");
+  const rejected = cResults.filter((r) => r.status === "rejected");
+  check(
+    "edit: concurrent edits → exactly one succeeds",
+    fulfilled.length === 1 && rejected.length === 1
+  );
+  check(
+    "edit: the losing concurrent edit is a CharacterEditConflict (409), not a raw error",
+    rejected.length === 1 &&
+      (rejected[0] as PromiseRejectedResult).reason instanceof CharacterEditConflict
+  );
+  check(
+    "edit: concurrent race leaves a consistent single history append",
+    (await listCharacterHistory(USER, conc.lineageId)).length === 2
+  );
+
   // --- chat pinning + "use latest" ------------------------------------------
   // A chat started before this point would have pinned C1; start one now (pins
   // the current C2), then edit again to C3 and confirm it stays on C2.

@@ -4,6 +4,7 @@ import { readArchivedIds, removeFromArchive } from "./character-archive";
 import { removeFromImported } from "./character-trust";
 import { deleteChatsForCharacter } from "./chats";
 import * as cstore from "./character-store";
+import { lockKey, withLock } from "./chat-locks";
 
 /**
  * Characters live in the char-owned, content-addressed store (character-store.ts):
@@ -594,23 +595,46 @@ export async function updateCharacterCard(
   avatar: File | null,
   baseCardId: string
 ): Promise<CharacterMutationResult> {
-  const lineage = await cstore.getLineage(userId, lineageId);
-  if (!lineage) throw new Error("Character not found");
-  if (baseCardId !== lineage.currentCardId) throw new CharacterEditConflict();
+  // Serialize edits/reverts of the same lineage (two tabs / double-click Save):
+  // the optimistic `baseCardId` check + snapshot move is a read-modify-write, so
+  // without the lock both racers pass the check and race the history seq. The
+  // unique-violation backstop (mapped below) covers any cross-process race.
+  return withLock(lockKey(userId, lineageId), async () => {
+    const lineage = await cstore.getLineage(userId, lineageId);
+    if (!lineage) throw new Error("Character not found");
+    if (baseCardId !== lineage.currentCardId) throw new CharacterEditConflict();
 
-  const currentRec = await cstore.getCard(lineage.currentCardId);
-  let avatarHash: string | null = currentRec?.avatarHash ?? null;
-  if (avatar) {
-    avatarHash = await cstore.putAvatar(Buffer.from(await avatar.arrayBuffer()));
+    const currentRec = await cstore.getCard(lineage.currentCardId);
+    let avatarHash: string | null = currentRec?.avatarHash ?? null;
+    if (avatar) {
+      avatarHash = await cstore.putAvatar(Buffer.from(await avatar.arrayBuffer()));
+    }
+    const now = Date.now();
+    const newCardId = await cstore.putCard(buildCardJson(input), avatarHash, now);
+    // Identical content+avatar → same cardId (dedup): nothing changed, no new save.
+    if (newCardId !== lineage.currentCardId) {
+      await moveLineageCurrent(userId, lineage, newCardId, now);
+    }
+    return { characterId: lineageId, lineageId, cardId: newCardId, avatarFile: `${newCardId}.png` };
+  });
+}
+
+/** Move a lineage to a new current snapshot (+ entitlement pointer), translating
+ *  a racing history-seq unique violation into the 409 the edit conflict path
+ *  already speaks. */
+async function moveLineageCurrent(
+  userId: string,
+  lineage: cstore.Lineage,
+  cardId: string,
+  now: number
+): Promise<void> {
+  try {
+    await cstore.setLineageCurrent(lineage.id, cardId, now);
+  } catch (err) {
+    if (cstore.isUniqueViolation(err)) throw new CharacterEditConflict();
+    throw err;
   }
-  const now = Date.now();
-  const newCardId = await cstore.putCard(buildCardJson(input), avatarHash, now);
-  // Identical content+avatar → same cardId (dedup): nothing changed, no new save.
-  if (newCardId !== lineage.currentCardId) {
-    await cstore.setLineageCurrent(lineageId, newCardId, now);
-    await cstore.addPointer(userId, newCardId, lineage.source, now);
-  }
-  return { characterId: lineageId, lineageId, cardId: newCardId, avatarFile: `${newCardId}.png` };
+  await cstore.addPointer(userId, cardId, lineage.source, now);
 }
 
 /**
@@ -623,22 +647,22 @@ export async function revertCharacter(
   lineageId: string,
   targetCardId: string
 ): Promise<CharacterMutationResult> {
-  const lineage = await cstore.getLineage(userId, lineageId);
-  if (!lineage) throw new Error("Character not found");
-  if (!(await cstore.lineageOwnsCard(lineageId, targetCardId))) {
-    throw new Error("Snapshot is not part of this character's history");
-  }
-  if (targetCardId !== lineage.currentCardId) {
-    const now = Date.now();
-    await cstore.setLineageCurrent(lineageId, targetCardId, now);
-    await cstore.addPointer(userId, targetCardId, lineage.source, now);
-  }
-  return {
-    characterId: lineageId,
-    lineageId,
-    cardId: targetCardId,
-    avatarFile: `${targetCardId}.png`,
-  };
+  return withLock(lockKey(userId, lineageId), async () => {
+    const lineage = await cstore.getLineage(userId, lineageId);
+    if (!lineage) throw new Error("Character not found");
+    if (!(await cstore.lineageOwnsCard(lineageId, targetCardId))) {
+      throw new Error("Snapshot is not part of this character's history");
+    }
+    if (targetCardId !== lineage.currentCardId) {
+      await moveLineageCurrent(userId, lineage, targetCardId, Date.now());
+    }
+    return {
+      characterId: lineageId,
+      lineageId,
+      cardId: targetCardId,
+      avatarFile: `${targetCardId}.png`,
+    };
+  });
 }
 
 /** One entry in a character's quiet edit history (newest-first), for the
