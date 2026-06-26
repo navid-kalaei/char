@@ -329,6 +329,13 @@ export function ModelPickerDialog({
 
   const flatRows = useMemo(() => sections.flatMap((s) => s.rows), [sections]);
 
+  // True while any enumerated source is still resolving — distinguishes a genuine
+  // "nothing to show" empty state from a list that just hasn't loaded yet.
+  const anyLoading = useMemo(
+    () => Object.values(bySource).some((s) => s.loading),
+    [bySource]
+  );
+
   // Clamp the highlighted index into range as a derived value (the alternative to
   // an effect that setState's when the result list shrinks). The stored index can
   // run past the end after a query narrows the list; reads use the clamped value.
@@ -438,9 +445,31 @@ export function ModelPickerDialog({
         {/* Results */}
         <div ref={listRef} className="min-h-0 flex-1 overflow-y-auto py-1">
           {flatRows.length === 0 ? (
-            <p className="px-4 py-8 text-center text-sm text-muted-foreground">
-              {query.trim() ? `No models match “${query.trim()}”.` : "Loading models…"}
-            </p>
+            query.trim() ? (
+              <p className="px-4 py-8 text-center text-sm text-muted-foreground">
+                No models match “{query.trim()}”.
+              </p>
+            ) : anyLoading ? (
+              <p className="px-4 py-8 text-center text-sm text-muted-foreground">
+                Loading models…
+              </p>
+            ) : (
+              // No managed catalog and no configured providers — point the user at
+              // the one action that unlocks chatting: bring your own key.
+              <div className="px-6 py-10 text-center">
+                <p className="text-sm font-medium">No models available yet</p>
+                <p className="mt-1 text-sm text-muted-foreground">
+                  Add your own provider API key to start chatting.
+                </p>
+                <Link
+                  href="/connection"
+                  onClick={onClose}
+                  className="mt-4 inline-block rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:opacity-90"
+                >
+                  Bring your own key →
+                </Link>
+              </div>
+            )
           ) : (
             sections.map((section) => (
               <div key={section.key} className="py-1">
