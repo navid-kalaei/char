@@ -6,7 +6,7 @@
 // bundle. Everything here debounces and drops stale responses, so typing
 // stays smooth and counts never regress to an older keystroke.
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { Info } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useLocalStorage } from "usehooks-ts";
@@ -146,38 +146,40 @@ export function ContextInfoButton({
     draftRef.current = draft;
   });
 
-  async function refresh(withDraft: boolean) {
+  // The fetch, reading the latest character/chat and (optionally) the draft via
+  // its ref. Kept off the effects' reactive surface (useEffectEvent) so the two
+  // effects below trigger on their own signals, not on this function's identity.
+  const loadContext = useEffectEvent((withDraft: boolean) => {
     const mySeq = ++seq.current;
-    try {
-      const res = await fetch("/api/tokens/context", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          characterId,
-          chatId,
-          draft: withDraft ? draftRef.current : "",
-        }),
-      });
-      if (!res.ok) return;
-      const d = (await res.json()) as ContextTokens;
-      if (seq.current !== mySeq) return;
-      setData(d);
-    } catch {
-      // Keep the last good reading.
-    }
-  }
+    void (async () => {
+      try {
+        const res = await fetch("/api/tokens/context", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            characterId,
+            chatId,
+            draft: withDraft ? draftRef.current : "",
+          }),
+        });
+        if (!res.ok) return;
+        const d = (await res.json()) as ContextTokens;
+        if (seq.current !== mySeq) return;
+        setData(d);
+      } catch {
+        // Keep the last good reading.
+      }
+    })();
+  });
 
   // Refresh once per landed turn — the cheap signal that drives the pill.
   useEffect(() => {
-    if (paused) return;
-    void refresh(false);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    if (!paused) loadContext(false);
   }, [characterId, chatId, messageCount, paused]);
 
   // Fresh numbers (including the unsent draft) when the popover opens.
   useEffect(() => {
-    if (open) void refresh(true);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    if (open) loadContext(true);
   }, [open]);
 
   function dismissPill() {
