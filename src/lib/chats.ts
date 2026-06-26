@@ -599,7 +599,10 @@ export async function getResumeChatId(
 /**
  * Resume target per character (keyed by lineageId), for list views (home page).
  * Real conversations win over empty drafts; among equals, the most recent by
- * activity wins. Chats with no lineage (orphaned) are skipped.
+ * activity wins. A null lineageId is skipped: runtime chats always carry one
+ * (set at creation), so the only nulls are legacy pre-lineage chats that the
+ * 0005 backfill couldn't map (their character was already gone) — there's no
+ * character to resume into, and the map is keyed by lineageId regardless.
  */
 export async function getResumeChatMap(userId: string): Promise<Record<string, string>> {
   const chats = (await listChats(userId)).filter((c) => !c.archived); // recent activity first
@@ -616,8 +619,9 @@ export async function getResumeChatMap(userId: string): Promise<Record<string, s
 /**
  * Per-character last-activity timestamp (keyed by lineageId), for "recently
  * used" ordering on list views (the Discover sort). Mirrors getResumeChatMap —
- * non-archived chats — but exposes the most-recent activity time instead of a
- * chat id. Characters with no chats simply don't appear (treat as 0).
+ * non-archived chats, same null-lineage skip (legacy backfill artifact only) —
+ * but exposes the most-recent activity time instead of a chat id. Characters
+ * with no chats simply don't appear (treat as 0).
  */
 export async function getCharacterActivityMap(
   userId: string
