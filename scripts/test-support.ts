@@ -25,6 +25,7 @@ const ID_COL_TABLES = ["user_settings"];
 const USER_ID_COL_TABLES = [
   "user_secret",
   "character_pointer",
+  "character_lineage",
   "chat",
   "chat_active",
   "character_archive",
@@ -42,6 +43,14 @@ interface MinimalPool {
 
 /** Delete all rows for the given user ids across the app's per-user tables. */
 export async function wipeUsers(pool: MinimalPool, userIds: string[]): Promise<void> {
+  // Lineage history is keyed by lineage_id; clear it before its lineages go.
+  await pool
+    .query(
+      `DELETE FROM character_lineage_history WHERE lineage_id IN
+         (SELECT id FROM character_lineage WHERE user_id = ANY($1))`,
+      [userIds]
+    )
+    .catch(() => {});
   for (const t of ID_COL_TABLES) {
     await pool.query(`DELETE FROM ${t} WHERE id = ANY($1)`, [userIds]).catch(() => {});
   }

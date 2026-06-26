@@ -8,14 +8,20 @@
 // Consumed by characters.ts (CRUD), public-library.ts (publish/clone), import.ts.
 
 import { promises as fs } from "fs";
-import { createHash } from "crypto";
+import { createHash, randomUUID } from "crypto";
 import path from "path";
 import { z } from "zod";
-import { and, desc, eq } from "drizzle-orm";
+import { and, asc, desc, eq, max } from "drizzle-orm";
 // Relative + explicit /index (not "@/db"): this module is also loaded by the
 // strip-only script loader (scripts/ts-register.mjs), which honours neither the
 // "@/" alias nor a bare directory import.
-import { db, characterCard, characterPointer } from "../db/index";
+import {
+  db,
+  characterCard,
+  characterPointer,
+  characterLineage,
+  characterLineageHistory,
+} from "../db/index";
 import { parseOrThrow } from "./validation";
 
 // Card validation backstop. The card is an EXTERNAL V2/V3 interchange document
@@ -220,4 +226,186 @@ export async function setTagsOverride(
     .update(characterPointer)
     .set({ tagsOverride: value })
     .where(and(eq(characterPointer.userId, userId), eq(characterPointer.cardId, cardId)));
+}
+
+// ── Lineage: the stable per-user identity of "this character" ─────────────────
+// A lineage survives edits: it owns a `currentCardId` (the live snapshot) plus an
+// append-only history chain. lineageId = identity; cardId = bytes. Pointers
+// (above) stay as the per-snapshot entitlement layer. See character.ts schema.
+
+export interface Lineage {
+  id: string;
+  userId: string;
+  currentCardId: string;
+  source: OwnedSource;
+  tagsOverride?: string[];
+  addedAt: number;
+}
+
+export interface LineageHistoryEntry {
+  cardId: string;
+  seq: number;
+  at: number;
+}
+
+const lineageCols = {
+  id: characterLineage.id,
+  userId: characterLineage.userId,
+  currentCardId: characterLineage.currentCardId,
+  source: characterLineage.source,
+  tagsOverride: characterLineage.tagsOverride,
+  addedAt: characterLineage.addedAt,
+};
+
+function rowToLineage(r: {
+  id: string;
+  userId: string;
+  currentCardId: string;
+  source: string;
+  tagsOverride: string[] | null;
+  addedAt: number;
+}): Lineage {
+  return {
+    id: r.id,
+    userId: r.userId,
+    currentCardId: r.currentCardId,
+    source: r.source as OwnedSource,
+    addedAt: r.addedAt,
+    ...(r.tagsOverride ? { tagsOverride: r.tagsOverride } : {}),
+  };
+}
+
+/** Next history seq for a lineage (0 if none yet). */
+async function nextSeq(lineageId: string): Promise<number> {
+  const rows = await db
+    .select({ m: max(characterLineageHistory.seq) })
+    .from(characterLineageHistory)
+    .where(eq(characterLineageHistory.lineageId, lineageId));
+  const m = rows[0]?.m;
+  return m === null || m === undefined ? 0 : m + 1;
+}
+
+/** Append a snapshot to a lineage's history (next seq). */
+export async function appendLineageHistory(
+  lineageId: string,
+  cardId: string,
+  at: number
+): Promise<void> {
+  await db
+    .insert(characterLineageHistory)
+    .values({ lineageId, cardId, seq: await nextSeq(lineageId), at });
+}
+
+/** Create a new lineage (random surrogate id) seeded at `currentCardId`, with its
+ *  first history row. The card record + a pointer must be created by the caller. */
+export async function createLineage(
+  userId: string,
+  currentCardId: string,
+  source: OwnedSource,
+  addedAt: number,
+  tagsOverride?: string[]
+): Promise<string> {
+  const id = randomUUID();
+  await db.insert(characterLineage).values({
+    id,
+    userId,
+    currentCardId,
+    source,
+    tagsOverride: tagsOverride ?? null,
+    addedAt,
+  });
+  await appendLineageHistory(id, currentCardId, addedAt);
+  return id;
+}
+
+/** A user's owned lineages (most-recent first). */
+export async function listLineages(userId: string): Promise<Lineage[]> {
+  const rows = await db
+    .select(lineageCols)
+    .from(characterLineage)
+    .where(eq(characterLineage.userId, userId))
+    .orderBy(desc(characterLineage.addedAt));
+  return rows.map(rowToLineage);
+}
+
+/** A single lineage scoped to its owner, or null. */
+export async function getLineage(userId: string, lineageId: string): Promise<Lineage | null> {
+  const rows = await db
+    .select(lineageCols)
+    .from(characterLineage)
+    .where(and(eq(characterLineage.userId, userId), eq(characterLineage.id, lineageId)))
+    .limit(1);
+  return rows[0] ? rowToLineage(rows[0]) : null;
+}
+
+/** The lineage(s) whose CURRENT snapshot is `cardId`, for the owner. Used only by
+ *  the route-compat shim (old cardId URLs). Most-recent first; may be >1 because
+ *  the store dedups identical cards, so this is NOT an identity lookup. */
+export async function findLineagesByCurrentCard(
+  userId: string,
+  cardId: string
+): Promise<Lineage[]> {
+  const rows = await db
+    .select(lineageCols)
+    .from(characterLineage)
+    .where(and(eq(characterLineage.userId, userId), eq(characterLineage.currentCardId, cardId)))
+    .orderBy(desc(characterLineage.addedAt));
+  return rows.map(rowToLineage);
+}
+
+/** Move a lineage's current snapshot and append a history row (edit/revert). */
+export async function setLineageCurrent(
+  lineageId: string,
+  cardId: string,
+  at: number
+): Promise<void> {
+  await db
+    .update(characterLineage)
+    .set({ currentCardId: cardId })
+    .where(eq(characterLineage.id, lineageId));
+  await appendLineageHistory(lineageId, cardId, at);
+}
+
+/** A lineage's snapshot history, oldest-first. */
+export async function listLineageHistory(lineageId: string): Promise<LineageHistoryEntry[]> {
+  const rows = await db
+    .select({ cardId: characterLineageHistory.cardId, seq: characterLineageHistory.seq, at: characterLineageHistory.at })
+    .from(characterLineageHistory)
+    .where(eq(characterLineageHistory.lineageId, lineageId))
+    .orderBy(asc(characterLineageHistory.seq));
+  return rows;
+}
+
+/** True if `cardId` appears anywhere in the lineage's history (entitlement). */
+export async function lineageOwnsCard(lineageId: string, cardId: string): Promise<boolean> {
+  const rows = await db
+    .select({ seq: characterLineageHistory.seq })
+    .from(characterLineageHistory)
+    .where(and(eq(characterLineageHistory.lineageId, lineageId), eq(characterLineageHistory.cardId, cardId)))
+    .limit(1);
+  return rows.length > 0;
+}
+
+/** Set (or clear) a lineage's tag override. Keeps the card records immutable. */
+export async function setLineageTags(
+  userId: string,
+  lineageId: string,
+  tags: string[] | undefined
+): Promise<void> {
+  const value = tags === undefined ? null : parseOrThrow(TagsOverrideSchema, tags, "tags_override");
+  await db
+    .update(characterLineage)
+    .set({ tagsOverride: value })
+    .where(and(eq(characterLineage.userId, userId), eq(characterLineage.id, lineageId)));
+}
+
+/** Delete a lineage + its history (the user's identity record). Shared card
+ *  records/avatar blobs and entitlement pointers are left for a later GC sweep. */
+export async function deleteLineage(userId: string, lineageId: string): Promise<void> {
+  await db
+    .delete(characterLineageHistory)
+    .where(eq(characterLineageHistory.lineageId, lineageId));
+  await db
+    .delete(characterLineage)
+    .where(and(eq(characterLineage.userId, userId), eq(characterLineage.id, lineageId)));
 }

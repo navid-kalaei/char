@@ -27,7 +27,11 @@ interface CharacterNote {
 }
 
 export interface Character {
+  /** Identity = lineageId. Stable across edits; what routes/library/chat use. */
   id: string;
+  /** The snapshot bytes this view resolves to (current snapshot, or the pinned
+   *  one for a chat). Used for avatar serving + prompt compose. */
+  cardId: string;
   avatarFile: string;
   name: string;
   description: string;
@@ -65,6 +69,8 @@ export interface Character {
   createdAt: number;
   /** Hidden from the main library grid (char-side only). See character-archive. */
   archived: boolean;
+  /** Provenance of the lineage: created here, imported, or a public clone. */
+  source: cstore.OwnedSource;
 }
 
 interface StCharacterEntry {
@@ -247,6 +253,7 @@ function toCharacter(entry: StCharacterEntry, archived = false): Character {
     NO_DESCRIPTION;
   return {
     id,
+    cardId: id,
     avatarFile: entry.avatar,
     name: entry.name,
     description,
@@ -278,6 +285,7 @@ function toCharacter(entry: StCharacterEntry, archived = false): Character {
     favorite: Boolean(entry.fav ?? d.extensions?.fav),
     createdAt: typeof entry.date_added === "number" ? entry.date_added : 0,
     archived,
+    source: "created",
   };
 }
 
@@ -327,40 +335,44 @@ function buildCardJson(input: CharacterCardInput): Record<string, unknown> {
   };
 }
 
-/** Map a stored card record (+ the owner's pointer) to the Character shape,
- *  reusing `toCharacter` via a synthetic ST-style entry. The card id is the
- *  store's cardId; `archived` comes from the same char-side archive registry the
- *  ST path uses (so archive/restore + unpublish stay uniform); a pointer
- *  tagsOverride wins over the card's own tags. */
+/** Map a stored card record + its lineage to the Character shape, reusing
+ *  `toCharacter` via a synthetic ST-style entry. Identity is the lineageId; the
+ *  resolved snapshot bytes are `record.cardId` (current snapshot, or the pinned
+ *  one for a chat). `archived` comes from the char-side archive registry (now
+ *  keyed by lineageId); a lineage tagsOverride wins over the card's own tags. */
 function recordToCharacter(
   record: cstore.CardRecord,
-  owned: cstore.OwnedCharacter | null,
+  lineage: cstore.Lineage,
   archived: boolean
 ): Character {
   const entry: StCharacterEntry = {
     ...(record.card as unknown as StCharacterEntry),
     avatar: `${record.cardId}.png`,
-    date_added: record.createdAt,
+    date_added: lineage.addedAt,
   };
   const ch = toCharacter(entry, archived);
-  if (owned?.tagsOverride) ch.tags = owned.tagsOverride;
+  ch.id = lineage.id; // identity = lineageId (toCharacter set it to the cardId)
+  ch.cardId = record.cardId; // the snapshot bytes this view resolves to
+  ch.source = lineage.source;
+  if (lineage.tagsOverride) ch.tags = lineage.tagsOverride;
   return ch;
 }
 
 /**
- * Every character from ST, each annotated with its archived flag. Callers
- * decide what to show: the library grid hides archived ones, the archived
- * view shows only those, and the chats list keeps all so history resolves.
+ * Every character a user owns (one per lineage), each annotated with its
+ * archived flag. Callers decide what to show: the library grid hides archived
+ * ones, the archived view shows only those, the chats list keeps all so history
+ * resolves. Each lineage resolves to its CURRENT snapshot.
  */
 export async function listCharacters(userId: string): Promise<Character[]> {
-  const [owned, archivedIds] = await Promise.all([
-    cstore.listOwned(userId),
+  const [lineages, archivedIds] = await Promise.all([
+    cstore.listLineages(userId),
     readArchivedIds(userId),
   ]);
   const chars = await Promise.all(
-    owned.map(async (o) => {
-      const rec = await cstore.getCard(o.cardId);
-      return rec ? recordToCharacter(rec, o, archivedIds.has(o.cardId)) : null;
+    lineages.map(async (lin) => {
+      const rec = await cstore.getCard(lin.currentCardId);
+      return rec ? recordToCharacter(rec, lin, archivedIds.has(lin.id)) : null;
     })
   );
   return chars
@@ -368,39 +380,69 @@ export async function listCharacters(userId: string): Promise<Character[]> {
     .sort((a, b) => a.name.localeCompare(b.name));
 }
 
+/**
+ * Resolve a character by IDENTITY (lineageId) → its current snapshot. Tolerant
+ * shim: if `id` isn't a lineage the user owns, fall back to treating it as a
+ * cardId in one of the user's lineages (keeps old `/chat/<cardId>` links and
+ * any not-yet-migrated callers working).
+ */
 export async function getCharacter(userId: string, id: string): Promise<Character | null> {
-  const rec = await cstore.getCard(id);
+  const lineage = (await cstore.getLineage(userId, id)) ?? (await lineageForCard(userId, id));
+  if (!lineage) return null;
+  const rec = await cstore.getCard(lineage.currentCardId);
   if (!rec) return null;
-  // Isolation: a user only resolves a card they own a pointer to (created,
-  // imported, or a public clone-as-pointer).
-  const owned = await cstore.getOwned(userId, id);
-  if (!owned) return null;
-  const archived = (await readArchivedIds(userId)).has(id);
-  return recordToCharacter(rec, owned, archived);
+  const archived = (await readArchivedIds(userId)).has(lineage.id);
+  return recordToCharacter(rec, lineage, archived);
+}
+
+/** Best-effort lineage for a bare cardId (compat shim): a lineage whose current
+ *  snapshot is that card. */
+async function lineageForCard(userId: string, cardId: string): Promise<cstore.Lineage | null> {
+  const lins = await cstore.findLineagesByCurrentCard(userId, cardId);
+  return lins[0] ?? null;
 }
 
 /**
- * Permanently delete a character from SillyTavern. This unlinks the card PNG
- * (irreversible) and, by default, also clears its char-side chat sessions and
- * archive entry so nothing dangles. Pass deleteChats=false to keep ST-side
- * chat files.
+ * Resolve the exact PINNED snapshot a chat composes against: the card bytes
+ * `cardId` under lineage `lineageId`. Editing the character never disturbs this
+ * — the chat stays on its snapshot. Entitlement: the cardId must be in the
+ * lineage's history (or owned via a pointer, for legacy chats).
+ */
+export async function getCharacterSnapshot(
+  userId: string,
+  lineageId: string,
+  cardId: string
+): Promise<Character | null> {
+  const lineage = await cstore.getLineage(userId, lineageId);
+  if (!lineage) return null;
+  const entitled =
+    (await cstore.lineageOwnsCard(lineageId, cardId)) ||
+    (await cstore.getOwned(userId, cardId)) !== null;
+  if (!entitled) return null;
+  const rec = await cstore.getCard(cardId);
+  if (!rec) return null;
+  const archived = (await readArchivedIds(userId)).has(lineage.id);
+  return recordToCharacter(rec, lineage, archived);
+}
+
+/**
+ * Permanently delete a character (by lineageId). Drops the lineage + its history
+ * and, by default, also clears its char-side chat sessions, archive and trust
+ * entries so nothing dangles. The shared, immutable card records / avatar blobs
+ * and entitlement pointers stay (other lineages may share a deduped card; a
+ * later GC sweep reclaims true orphans). Pass deleteChats=false to keep chats.
  */
 export async function deleteCharacterCard(
   userId: string,
-  id: string,
+  lineageId: string,
   { deleteChats = true }: { deleteChats?: boolean } = {}
 ): Promise<void> {
-  if (id.includes("/") || id.includes("\\") || id.includes("..")) {
-    throw new Error("Invalid character id");
-  }
-  // Drop the user's pointer; the shared record/avatar blob stay (other owners
-  // may still point at them — a later GC sweep can reclaim orphans).
-  await cstore.removePointer(userId, id);
+  await cstore.deleteLineage(userId, lineageId);
   // Best-effort local cleanup — a failure here shouldn't fail the delete.
   await Promise.all([
-    removeFromArchive(userId, id).catch(() => {}),
-    removeFromImported(userId, id).catch(() => {}),
-    deleteChats ? deleteChatsForCharacter(userId, id).catch(() => {}) : Promise.resolve(),
+    removeFromArchive(userId, lineageId).catch(() => {}),
+    removeFromImported(userId, lineageId).catch(() => {}),
+    deleteChats ? deleteChatsForCharacter(userId, lineageId).catch(() => {}) : Promise.resolve(),
   ]);
 }
 
@@ -447,42 +489,156 @@ export function normalizeTags(tags: string[]): string[] {
 }
 
 /**
- * Overwrite a single character's tags. Card records are immutable +
- * content-addressed, so tag curation rides the user's pointer (a `tagsOverride`)
- * — keeping the id stable instead of forking on every edit. `name` is accepted
+ * Overwrite a single character's tags (by lineageId). Card records are immutable
+ * + content-addressed, so tag curation rides the lineage's `tagsOverride` —
+ * keeping snapshots stable instead of forking on every edit. `name` is accepted
  * for signature compatibility; `tags` should already be normalized.
  */
 export async function writeCharacterTags(
   userId: string,
-  id: string,
+  lineageId: string,
   name: string,
   tags: string[]
 ): Promise<void> {
   void name;
-  if (id.includes("/") || id.includes("\\") || id.includes("..")) {
-    throw new Error("Invalid character id");
-  }
-  await cstore.setTagsOverride(userId, id, tags);
+  await cstore.setLineageTags(userId, lineageId, tags);
+}
+
+/** The result every create/edit/clone path returns. `characterId` is the
+ *  navigation id (the lineageId); `cardId` is the new snapshot bytes. */
+export interface CharacterMutationResult {
+  /** lineageId — what the client navigates with (/chat/<characterId>). */
+  characterId: string;
+  /** The lineageId (alias of characterId, for clarity at call sites). */
+  lineageId: string;
+  /** The resolved snapshot bytes (current snapshot). */
+  cardId: string;
+  avatarFile: string;
 }
 
 /**
- * Create a brand-new character card. Stores the avatar image blob
- * (content-addressed) + the card JSON record, then points the user at it. No
- * PNG-embedding — the record holds the card.
+ * Create a brand-new character. Stores the avatar blob (content-addressed) + the
+ * card JSON record, mints a new lineage seeded at that snapshot, and adds an
+ * entitlement pointer. No PNG-embedding — the record holds the card.
  */
 export async function createCharacterCard(
   userId: string,
   input: CharacterCardInput,
   avatar: File | null
-): Promise<{ characterId: string; avatarFile: string }> {
+): Promise<CharacterMutationResult> {
   let avatarHash: string | null = null;
   if (avatar) {
     avatarHash = await cstore.putAvatar(Buffer.from(await avatar.arrayBuffer()));
   }
   const now = Date.now();
   const cardId = await cstore.putCard(buildCardJson(input), avatarHash, now);
+  const lineageId = await cstore.createLineage(userId, cardId, "created", now);
   await cstore.addPointer(userId, cardId, "created", now);
-  return { characterId: cardId, avatarFile: `${cardId}.png` };
+  return { characterId: lineageId, lineageId, cardId, avatarFile: `${cardId}.png` };
+}
+
+/** Raised when an edit's base snapshot is no longer the lineage's current one
+ *  (a concurrent edit from another tab/device). The endpoint maps it to 409. */
+export class CharacterEditConflict extends Error {
+  constructor() {
+    super("This character was changed elsewhere. Reload and try again.");
+    this.name = "CharacterEditConflict";
+  }
+}
+
+/**
+ * Edit a character the user owns: store a new immutable snapshot and move the
+ * lineage's current pointer to it (history row appended). Existing chats stay
+ * pinned to their own snapshot. An unchanged avatar reuses the same
+ * content-addressed blob (no PNG copy). Optimistic concurrency: `baseCardId`
+ * must equal the lineage's current snapshot, else CharacterEditConflict.
+ * Imported lineages stay sticky-untrusted automatically (trust is keyed by
+ * lineageId, which doesn't change on edit).
+ */
+export async function updateCharacterCard(
+  userId: string,
+  lineageId: string,
+  input: CharacterCardInput,
+  avatar: File | null,
+  baseCardId: string
+): Promise<CharacterMutationResult> {
+  const lineage = await cstore.getLineage(userId, lineageId);
+  if (!lineage) throw new Error("Character not found");
+  if (baseCardId !== lineage.currentCardId) throw new CharacterEditConflict();
+
+  const currentRec = await cstore.getCard(lineage.currentCardId);
+  let avatarHash: string | null = currentRec?.avatarHash ?? null;
+  if (avatar) {
+    avatarHash = await cstore.putAvatar(Buffer.from(await avatar.arrayBuffer()));
+  }
+  const now = Date.now();
+  const newCardId = await cstore.putCard(buildCardJson(input), avatarHash, now);
+  // Identical content+avatar → same cardId (dedup): nothing changed, no new save.
+  if (newCardId !== lineage.currentCardId) {
+    await cstore.setLineageCurrent(lineageId, newCardId, now);
+    await cstore.addPointer(userId, newCardId, lineage.source, now);
+  }
+  return { characterId: lineageId, lineageId, cardId: newCardId, avatarFile: `${newCardId}.png` };
+}
+
+/**
+ * Revert a lineage's current snapshot to an earlier one from its history. Linear
+ * and append-only: this moves the current pointer and appends a NEW history row
+ * (nothing is destroyed). Applies to new chats only — running chats stay pinned.
+ */
+export async function revertCharacter(
+  userId: string,
+  lineageId: string,
+  targetCardId: string
+): Promise<CharacterMutationResult> {
+  const lineage = await cstore.getLineage(userId, lineageId);
+  if (!lineage) throw new Error("Character not found");
+  if (!(await cstore.lineageOwnsCard(lineageId, targetCardId))) {
+    throw new Error("Snapshot is not part of this character's history");
+  }
+  if (targetCardId !== lineage.currentCardId) {
+    const now = Date.now();
+    await cstore.setLineageCurrent(lineageId, targetCardId, now);
+    await cstore.addPointer(userId, targetCardId, lineage.source, now);
+  }
+  return {
+    characterId: lineageId,
+    lineageId,
+    cardId: targetCardId,
+    avatarFile: `${targetCardId}.png`,
+  };
+}
+
+/** One entry in a character's quiet edit history (newest-first), for the
+ *  History·revert UI. `isCurrent` marks the live snapshot. */
+export interface CharacterHistoryEntry {
+  cardId: string;
+  seq: number;
+  at: number;
+  name: string;
+  isCurrent: boolean;
+}
+
+/** A character's snapshot history (newest-first), enriched with each snapshot's
+ *  name for display. Owner-scoped via the lineage. */
+export async function listCharacterHistory(
+  userId: string,
+  lineageId: string
+): Promise<CharacterHistoryEntry[]> {
+  const lineage = await cstore.getLineage(userId, lineageId);
+  if (!lineage) return [];
+  const entries = await cstore.listLineageHistory(lineageId);
+  // The highest-seq row is always the live snapshot (setLineageCurrent appends);
+  // compare by seq, not cardId, since revert can repeat a cardId in the chain.
+  const maxSeq = entries.reduce((m, e) => Math.max(m, e.seq), -1);
+  const enriched = await Promise.all(
+    entries.map(async (e) => {
+      const rec = await cstore.getCard(e.cardId);
+      const name = (rec?.card?.name as string | undefined) ?? "";
+      return { cardId: e.cardId, seq: e.seq, at: e.at, name, isCurrent: e.seq === maxSeq };
+    })
+  );
+  return enriched.reverse(); // newest-first
 }
 
 /** Stream a character's avatar PNG from the content-addressed store, or null.

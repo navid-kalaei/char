@@ -68,7 +68,7 @@ async function main() {
     check("map: characterNote depth_prompt", ch.characterNote?.prompt === "Seraphina is bound to the forest.");
     check("map: tags", ch.tags.includes("Fantasy") && ch.tags.includes("OC"));
     check("map: summary parsed (blurb or traits)", ch.summary.blurb.length > 0 || ch.summary.traits.length > 0);
-    check("map: avatarPath points at the avatar route", ch.avatarPath === `/api/avatar/${characterId}`);
+    check("map: avatarPath points at the avatar route", ch.avatarPath === `/api/avatar/${ch.cardId}`);
     check("map: not archived", ch.archived === false);
   }
 
