@@ -1,6 +1,7 @@
 import { readDoc, mutateDoc } from "./db/doc-store";
 import { parseOrDefault } from "./validation";
 import { defaultCatalogModelId } from "./billing/char-catalog";
+import { hasAnySecret } from "./secrets";
 import {
   AppSettingsSchema,
   DEFAULT_CONNECTION,
@@ -224,26 +225,73 @@ function deriveProfileName(c: ConnectionSettings): string {
   return c.source ? `${c.source} · ${model}` : model;
 }
 
-/**
- * Existing users have only `connection` and no `connectionProfiles`. On first
- * read, seed one profile mirroring their current connection so the chat-header
- * switcher always has at least the active connection to show — and so nothing
- * about their saved setup is lost.
- *
- * The seed id is a fixed sentinel, NOT a random uuid: seeding happens on every
- * read until the profiles are persisted, and a fresh id each time would make
- * the chat page's id disagree with the one /api/connection/active re-derives
- * (→ "unknown profile"). New profiles the user creates get real uuids.
- */
 const SEED_PROFILE_ID = "default";
 
-function withSeededProfiles(s: AppSettings): AppSettings {
+/** Build the fixed-sentinel mirror profile for a connection (see seedProfilesForRead). */
+function mirrorProfile(connection: ConnectionSettings): ConnectionProfile {
+  return { id: SEED_PROFILE_ID, name: deriveProfileName(connection), connection: { ...connection } };
+}
+
+/**
+ * Is this connection still the untouched factory default? A brand-new user who
+ * has configured nothing has source/model equal to the schema defaults and no
+ * routing overrides. An existing user is distinguished by a deliberately-picked
+ * source/model or saved routing — API keys live in the secrets store, NOT here,
+ * so a configured BYOK user is detected by those, never by a stored key.
+ */
+function isUnconfiguredConnection(c: ConnectionSettings): boolean {
+  return (
+    c.source === DEFAULT_CONNECTION.source &&
+    c.model === DEFAULT_CONNECTION.model &&
+    !c.reverseProxy.trim() &&
+    !c.customUrl.trim() &&
+    !c.azureBaseUrl.trim()
+  );
+}
+
+/** defaultCatalogModelId() that never throws — a malformed catalog must not break
+ *  every settings read; on any failure treat it as "no managed catalog". */
+async function safeDefaultCatalogModelId(): Promise<string | null> {
+  try {
+    return await defaultCatalogModelId();
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Give the chat-header switcher a sensible profile to show — WITHOUT fabricating a
+ * dead placeholder. When the user has no saved profiles yet:
+ *
+ *  1. Brand-new user (untouched default connection AND no saved provider key)
+ *     AND a managed Char catalog exists → steer them onto our managed default
+ *     model (source "char"). They can chat on managed inference immediately, and
+ *     the picker never surfaces a BYOK provider (e.g. OpenRouter) they have no
+ *     key for.
+ *  2. Brand-new user AND no managed catalog → seed NOTHING. The picker shows its
+ *     "bring your own key" empty state instead of a hollow OpenRouter profile
+ *     that looks ready but can't actually send a message.
+ *  3. A configured connection (deliberate source/model, saved routing, OR any
+ *     saved provider key) → mirror the current connection into a profile so
+ *     nothing about their setup is lost and we never silently re-route a BYOK
+ *     user onto managed billing.
+ *
+ * The seed id is a fixed sentinel, not a uuid: seeding is recomputed on every
+ * read (writeSettings never persists it), and a fresh id each time would make the
+ * chat page's id disagree with the one /api/connection/active re-derives.
+ */
+async function seedProfilesForRead(userId: string, s: AppSettings): Promise<AppSettings> {
   if (s.connectionProfiles.length > 0) return s;
-  const seed: ConnectionProfile = {
-    id: SEED_PROFILE_ID,
-    name: deriveProfileName(s.connection),
-    connection: { ...s.connection },
-  };
+  // Only a user with the factory-default connection AND no saved key anywhere is
+  // a true first-run user we may steer; anyone else gets their connection mirrored.
+  if (isUnconfiguredConnection(s.connection) && !(await hasAnySecret(userId))) {
+    const managedId = await safeDefaultCatalogModelId();
+    if (!managedId) return s; // case 2 — nothing managed to offer, no phantom seed
+    const connection: ConnectionSettings = { ...s.connection, source: "char", model: managedId };
+    const seed = mirrorProfile(connection);
+    return { ...s, connection, connectionProfiles: [seed], activeProfileId: seed.id };
+  }
+  const seed = mirrorProfile(s.connection); // case 3
   return { ...s, connectionProfiles: [seed], activeProfileId: seed.id };
 }
 
@@ -251,16 +299,16 @@ function withSeededProfiles(s: AppSettings): AppSettings {
  * Turn a raw stored value (or null) into a complete, clean AppSettings.
  * AppSettingsSchema fills missing fields with defaults and sanitises the
  * recents/favorites arrays (z.preprocess); a wholly-unparseable value falls back
- * to DEFAULT_SETTINGS. Then a default connection profile is seeded if none.
- * Used both on read and to normalise the current doc inside writeSettings.
+ * to DEFAULT_SETTINGS. Profile seeding is deliberately NOT done here — it is a
+ * read-time presentation concern (seedProfilesForRead) and must never be
+ * persisted by writeSettings.
  */
-function normalizeSettings(parsed: unknown): AppSettings {
-  const s = parseOrDefault(AppSettingsSchema, parsed ?? {}, { ...DEFAULT_SETTINGS }, "user_settings");
-  return withSeededProfiles(s);
+function parseSettings(parsed: unknown): AppSettings {
+  return parseOrDefault(AppSettingsSchema, parsed ?? {}, { ...DEFAULT_SETTINGS }, "user_settings");
 }
 
 export async function readSettings(userId: string): Promise<AppSettings> {
-  return normalizeSettings(await readDoc(USER_SETTINGS_TABLE, userId));
+  return seedProfilesForRead(userId, parseSettings(await readDoc(USER_SETTINGS_TABLE, userId)));
 }
 
 export async function writeSettings(
@@ -270,8 +318,8 @@ export async function writeSettings(
   // Atomic read-merge-write: the advisory lock in mutateDoc serializes
   // concurrent writers (a settings save racing a recents/favorites update from
   // a model switch) so neither silently clobbers the other's partial.
-  return mutateDoc<AppSettings>(USER_SETTINGS_TABLE, userId, (cur) => {
-    const current = normalizeSettings(cur);
+  const saved = await mutateDoc<AppSettings>(USER_SETTINGS_TABLE, userId, (cur) => {
+    const current = parseSettings(cur);
     const next: AppSettings = {
       ...current,
       ...partial,
@@ -323,4 +371,7 @@ export async function writeSettings(
     next.authorsNoteDepth = Math.max(0, Math.floor(next.authorsNoteDepth || 0));
     return next;
   }, AppSettingsSchema); // validates the result before persisting (throws on malformed)
+  // Seed the RETURNED value (never the persisted doc) so callers rendering the
+  // result still see at least the mirror/managed profile — same shape as a read.
+  return seedProfilesForRead(userId, saved);
 }
