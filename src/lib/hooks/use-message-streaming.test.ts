@@ -1,0 +1,104 @@
+import { act, renderHook } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import type { useRouter } from "next/navigation";
+import type { Message } from "@/lib/chat-message";
+import { errorChunk, finalChunk, streamResponse } from "@/test/sse";
+import { useMessageStreaming } from "./use-message-streaming";
+
+// track() would reach for PostHog; stub it so we can assert the balance event.
+vi.mock("@/lib/analytics-client", () => ({ track: vi.fn() }));
+import { track } from "@/lib/analytics-client";
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.clearAllMocks();
+});
+
+/** Drive the hook with a stateful messages array we can assert against. */
+function setup(initial: Message[]) {
+  const box = { messages: initial };
+  const setMessages = vi.fn((u: React.SetStateAction<Message[]>) => {
+    box.messages = typeof u === "function" ? (u as (m: Message[]) => Message[])(box.messages) : u;
+  });
+  const refresh = vi.fn();
+  const router = { refresh } as unknown as ReturnType<typeof useRouter>;
+  const { result } = renderHook(() =>
+    useMessageStreaming({ characterId: "c1", chatId: "ch1", setMessages, router }),
+  );
+  const last = () => box.messages[box.messages.length - 1];
+  return { result, box, last, refresh };
+}
+
+const placeholder = (): Message[] => [
+  { role: "user", content: "hi" },
+  { role: "character", content: "" },
+];
+
+describe("useMessageStreaming", () => {
+  it("streams to the FINAL_MARKER canonical text and settles", async () => {
+    const { result, last, refresh } = setup(placeholder());
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(streamResponse(["Hel", "lo", finalChunk("Hello!")])));
+
+    await act(async () => {
+      await result.current.streamReply("hi");
+    });
+
+    expect(last().content).toBe("Hello!");
+    expect(result.current.pending).toBe(false);
+    expect(result.current.error).toBeNull();
+    expect(refresh).toHaveBeenCalledOnce();
+  });
+
+  it("surfaces an HTTP error, fires balance_exhausted, and rolls back the placeholder", async () => {
+    const { result, box } = setup(placeholder());
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue(
+        new Response(JSON.stringify({ error: "no credit", code: "insufficient_credit" }), {
+          status: 402,
+          headers: { "content-type": "application/json" },
+        }),
+      ),
+    );
+
+    await act(async () => {
+      await result.current.streamReply("hi");
+    });
+
+    expect(result.current.error).toEqual({ message: "no credit", code: "insufficient_credit" });
+    expect(track).toHaveBeenCalledWith("balance_exhausted");
+    // placeholder dropped → only the user turn remains
+    expect(box.messages).toHaveLength(1);
+    expect(box.messages[0].role).toBe("user");
+  });
+
+  it("routes a mid-stream ERROR_MARKER to the error channel and drops an empty bubble", async () => {
+    const { result, box } = setup(placeholder());
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(streamResponse([errorChunk("bad", "model failed")])));
+
+    await act(async () => {
+      await result.current.streamReply("hi");
+    });
+
+    expect(result.current.error).toEqual({ message: "model failed", code: "bad" });
+    expect(box.messages).toHaveLength(1); // empty placeholder rolled back
+  });
+
+  it("reverts a swipe-in-progress to its previous alternative when the connection drops", async () => {
+    // last reply is generating a NEW swipe (swipeId === swipes.length)
+    const initial: Message[] = [
+      { role: "user", content: "hi" },
+      { role: "character", content: "", swipes: ["A"], swipeId: 1 },
+    ];
+    const { result, last } = setup(initial);
+    vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new Error("Failed to fetch")));
+
+    await act(async () => {
+      await result.current.streamReply(undefined, { swipe: true });
+    });
+
+    expect(result.current.error?.message).toMatch(/connection was interrupted/i);
+    // settleSwipe rolled back to the existing alternative
+    expect(last()).toMatchObject({ content: "A", swipeId: 0, swipes: ["A"] });
+  });
+});

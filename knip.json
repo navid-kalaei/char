@@ -3,6 +3,7 @@
   "entry": [
     "src/app/**/{page,layout,route,template,loading,error,not-found,default,global-error}.{ts,tsx}",
     "scripts/*.mjs",
-    "scripts/*.ts"
+    "scripts/*.ts",
+    "src/**/*.test.{ts,tsx}"
   ]
 }

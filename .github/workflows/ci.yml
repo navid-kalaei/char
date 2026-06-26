@@ -31,6 +31,20 @@ jobs:
       - name: Lint
         run: npm run lint
 
+  # React-layer behavior tests (Vitest + jsdom). No database, no server boot —
+  # complements the DB-backed `database` job and the HTTP e2e scripts.
+  unit-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Unit tests (vitest)
+        run: npm test
+
   # Full database pipeline against a fresh Postgres (pgvector image, matching prod):
   # ordered bootstrap → status gate → auth-mirror drift guard → rollback round-trip
   # → the integration suites. Proves the whole migration + ORM stack from empty.
