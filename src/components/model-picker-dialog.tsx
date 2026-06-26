@@ -14,42 +14,17 @@ import {
   ModelsResponseSchema,
   AppliedConnectionSchema,
 } from "@/lib/validators";
+import {
+  buildSections,
+  type ModelRef,
+  type PickerProfile,
+  type Row,
+  type Section,
+  type SourceState,
+} from "./model-picker-sections";
 
-export interface PickerProfile {
-  id: string;
-  name: string;
-  source: string;
-  model: string;
-}
-
-export interface ModelRef {
-  source: string;
-  model: string;
-}
-
-interface ModelInfo {
-  id: string;
-  name?: string;
-}
-
-interface SourceState {
-  models: ModelInfo[];
-  loading: boolean;
-  error: boolean;
-}
-
-/** A keyboard-navigable result row. Either a saved profile or a (source, model) pick. */
-type Row =
-  | { kind: "model"; key: string; source: string; model: string; name: string }
-  | { kind: "profile"; key: string; profileId: string; source: string; model: string; name: string };
-
-interface Section {
-  key: string;
-  label: string;
-  /** Right-aligned hint (e.g. count) shown next to the section header. */
-  hint?: string;
-  rows: Row[];
-}
+// Re-exported: the chat panel and connection switcher still import these here.
+export type { ModelRef, PickerProfile };
 
 export interface AppliedConnection {
   source: string;
@@ -206,126 +181,10 @@ export function ModelPickerDialog({
     };
   }, [open, busy, onClose]);
 
-  const nameFor = useCallback(
-    (source: string, model: string) =>
-      bySource[source]?.models.find((m) => m.id === model)?.name || model,
-    [bySource]
+  const sections = useMemo<Section[]>(
+    () => buildSections({ query, bySource, favorites, recents: initialRecents, profiles }),
+    [query, bySource, favorites, initialRecents, profiles]
   );
-
-  // Build the section list (curated first, then one group per provider). When a
-  // query is present, everything collapses into a single ranked "Results" group.
-  const sections = useMemo<Section[]>(() => {
-    const q = query.trim().toLowerCase();
-
-    const modelRow = (source: string, m: ModelInfo): Row => ({
-      kind: "model",
-      key: `m:${source}:${m.id}`,
-      source,
-      model: m.id,
-      name: m.name || m.id,
-    });
-
-    if (q) {
-      // Flatten every loaded model + every profile into one matched list, ranked
-      // so favorites and the managed catalog float above a big BYOK provider.
-      const matches: { row: Row; rank: number }[] = [];
-      const matchText = (text: string, label: string) =>
-        text.toLowerCase().includes(q) || label.toLowerCase().includes(q);
-
-      for (const [source, state] of Object.entries(bySource)) {
-        const label = getProvider(source)?.label ?? source;
-        for (const m of state.models) {
-          if (!matchText(`${m.id} ${m.name ?? ""}`, label)) continue;
-          const fav = isFavorite({ source, model: m.id });
-          const rank = (fav ? 0 : 2) + (source === "char" ? 0 : 1);
-          matches.push({ row: modelRow(source, m), rank });
-        }
-      }
-      for (const p of profiles) {
-        const label = getProvider(p.source)?.label ?? p.source;
-        if (!matchText(`${p.name} ${p.model}`, label)) continue;
-        matches.push({
-          row: { kind: "profile", key: `p:${p.id}`, profileId: p.id, source: p.source, model: p.model, name: p.name },
-          rank: -1,
-        });
-      }
-      // De-dupe identical (source, model) model rows that appear via two sources.
-      const seen = new Set<string>();
-      const rows = matches
-        .sort((a, b) => a.rank - b.rank)
-        .filter(({ row }) => (seen.has(row.key) ? false : (seen.add(row.key), true)))
-        .map((m) => m.row);
-      const CAP = 60;
-      return [
-        {
-          key: "results",
-          label: "Results",
-          hint: rows.length > CAP ? `showing ${CAP} of ${rows.length} — refine search` : undefined,
-          rows: rows.slice(0, CAP),
-        },
-      ];
-    }
-
-    const out: Section[] = [];
-
-    if (favorites.length) {
-      out.push({
-        key: "favorites",
-        label: "Favorites",
-        rows: favorites.map((f) => modelRow(f.source, { id: f.model, name: nameFor(f.source, f.model) })),
-      });
-    }
-
-    const recents = initialRecents.filter((r) => !isFavorite(r));
-    if (recents.length) {
-      out.push({
-        key: "recent",
-        label: "Recent",
-        rows: recents.map((r) => modelRow(r.source, { id: r.model, name: nameFor(r.source, r.model) })),
-      });
-    }
-
-    const char = bySource["char"];
-    if (char && (char.loading || char.models.length)) {
-      out.push({
-        key: "char",
-        label: "Char — managed",
-        hint: char.loading ? "loading…" : undefined,
-        rows: char.models.map((m) => modelRow("char", m)),
-      });
-    }
-
-    if (profiles.length) {
-      out.push({
-        key: "profiles",
-        label: "Saved connections",
-        rows: profiles.map((p) => ({
-          kind: "profile" as const,
-          key: `p:${p.id}`,
-          profileId: p.id,
-          source: p.source,
-          model: p.model,
-          name: p.name,
-        })),
-      });
-    }
-
-    // One section per other configured provider, in catalog order (char handled
-    // above; popular providers already sort first in PROVIDERS).
-    for (const provider of PROVIDERS) {
-      if (provider.id === "char") continue;
-      const state = bySource[provider.id];
-      if (!state || (!state.loading && state.models.length === 0)) continue;
-      out.push({
-        key: `src:${provider.id}`,
-        label: provider.label,
-        hint: state.loading ? "loading…" : state.models.length > 1 ? `${state.models.length}` : undefined,
-        rows: state.models.map((m) => modelRow(provider.id, m)),
-      });
-    }
-
-    return out;
-  }, [query, bySource, favorites, initialRecents, profiles, isFavorite, nameFor]);
 
   const flatRows = useMemo(() => sections.flatMap((s) => s.rows), [sections]);
 
