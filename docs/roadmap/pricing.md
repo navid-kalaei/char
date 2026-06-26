@@ -37,6 +37,7 @@ or BYOK. So the platform never fronts uncovered model cost.
 - Chat **free with your own key**, or use our models with **pay-as-you-go credits**
 - Remembers the recent conversation (short-term memory only)
 - A handful of characters
+- Edit your characters — **current version only** (no saved revision history)
 - Baseline privacy: never trained on, never sold, encrypted, deletable
 
 ### Plus — $9.99/mo
@@ -45,6 +46,7 @@ Everything in Free, plus:
 - Your **cast of characters**, kept consistent
 - **Pin** facts that must never be forgotten
 - Turn anyone you meet into a **saved character**
+- Keep **3 saved revisions** per character — revert a bad edit, branch a personality
 - Far richer memory in every reply (larger context)
 
 ### Premium — $19.99/mo
@@ -52,6 +54,7 @@ Everything in Plus, plus:
 - Remembers you **across every chat** (cross-chat / persistent companion memory)
 - The **deepest memory** offered (largest context)
 - **Unlimited** characters remembered
+- Keep **10 saved revisions** per character — a creator's deep iteration trail
 - **Privacy Pack included**
 - Priority on everything
 
@@ -73,6 +76,60 @@ Everything in Plus, plus:
 > **Note:** the Privacy Pack covers memory-compatible privacy only. True end-to-end / on-device
 > privacy conflicts with server-side memory (embeddings/summaries need plaintext) and is a
 > separate "maximum privacy" mode with a stated trade-off — never bundled here.
+
+---
+
+## Character revisions (version history)
+
+When you edit a character, every save is kept as a restorable **revision** — so you can
+revert a bad edit or branch a personality. How many we keep is tiered:
+
+| Plan | Revisions kept per character | What it feels like |
+|---|---|---|
+| **Free** | **1** (current only — no restore points) | Edit freely, but no undo trail |
+| **Plus** | **3** | A safety net: revert recent mistakes |
+| **Premium** | **10** | A creator's workbench: iterate deeply |
+
+> **Naming note:** this gates the *automatic* save history (depth-capped), **not** the
+> deferred Phase-2 *named* revisions. See `docs/roadmap/character-editing-and-revisions.md`.
+
+### Server-cost impact: effectively zero
+Revisions are **not a meaningful cost**, and gating them is **not a cost-recovery lever** —
+it's pure value segmentation. Why:
+- **No inference.** A revision is a stored character card, not an LLM call. The only metered
+  cost on this platform is inference (credits/BYOK); revisions never touch it. 1 vs 3 vs 10
+  vs unlimited all cost the same $0 of compute.
+- **Storage is rounding-error.** Cards are content-addressed text (~2–15 KB each) and
+  avatars are deduplicated — an edit that doesn't change the avatar adds **zero** image
+  bytes (`src/lib/character-store.ts`). Ten text revisions ≈ tens of KB; at cloud
+  block-storage rates (~$0.10–0.25/GB-mo) that is **far under $0.001/user/year**.
+- **The cap doesn't even reclaim storage.** Snapshots are immutable and each chat pins to
+  the exact one it ran against, so old snapshots can't be deleted anyway. The "limit" caps
+  how many restore points a user can *reach*, not bytes on disk.
+
+**Conclusion:** allowing 10 vs 3 vs unlimited revisions costs us ≈ $0. So price revisions
+for *willingness to pay and ladder differentiation*, never to recover COGS.
+
+### User impact
+- **Free (1):** can edit, but a bad edit is unrecoverable — a small, on-brand "short memory"
+  limit. ⚠️ Trade-off: v1 already ships invisible history + revert to *everyone*, so this
+  *removes* a built safety net from free users and may raise "I ruined my character" support
+  load. Milder option: give Free a single undo (revert last edit only).
+- **Plus (3):** comfortable safety net for normal editing; enough to A/B a couple of
+  personality tweaks.
+- **Premium (10):** the power-creator tier — heavy iteration, a deep trail. Reinforces
+  Premium as the "serious about your characters" plan.
+
+### Bundle it — don't sell it as a plugin
+**Decision: include revision depth in the plans; do not offer it as a separate add-on.**
+- **It costs nothing**, so there's no COGS to recover via an add-on — the only reason an
+  add-on (the Privacy Pack) exists is to sell an *orthogonal* axis.
+- **It's on the core axis.** Our one principle is *you pay for memory/depth* — a character's
+  revision history *is* depth. Bundling adds another concrete bullet to Plus/Premium and
+  strengthens the ladder; a standalone "revisions plugin" would fragment the value prop and
+  add SKU/billing complexity for a free-to-serve feature.
+- Contrast with the **Privacy Pack**, which *is* an add-on precisely because privacy is
+  orthogonal to memory. Revisions are not — they belong **inside** the ladder.
 
 ---
 
@@ -117,6 +174,8 @@ prepaid** (strictest, no subsidy); enable the bounded allowance if friction in c
 3. **First-touch:** BYOK-only free chat (zero cost) vs a tiny one-time welcome credit (better
    conversion, fixed small cost).
 4. **Regional pricing** — high geographic elasticity in this category.
+5. **Revision caps (1 / 3 / 10)** — free to serve, so tune for behavior not cost: raise
+   Free toward 1-undo if support load spikes; raise Premium if creators ask.
 
 ---
 

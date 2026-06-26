@@ -33,6 +33,14 @@ breaking the platform's simplicity. The content-addressed store lets us deliver 
 **Decision (2026-06-26): build Tier 1. Defer Tier 2 until real users ask for it.** Named
 checkpoints are a feature designers love and users rarely touch; promote only on demand.
 
+> **Pricing gate (added 2026-06-26):** the number of restorable history snapshots is
+> **tier-gated** — Free 1 (current only), Plus 3, Premium 10 — per `docs/roadmap/pricing.md`
+> § "Character revisions (version history)". Enforcement = cap the History list + revert
+> reachability to the tier depth; it does **not** delete snapshots (chats pin to them and the
+> store dedups), so it is a value lever, not a storage one — near-zero COGS either way. This
+> gates the *automatic* history depth; Phase-2 *named* revisions (§10) stay separate.
+> Note this **tightens** v1, which currently surfaces history + revert to all users.
+
 ---
 
 ## 1. The ask (and how v1 meets it)
