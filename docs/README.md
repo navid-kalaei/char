@@ -41,6 +41,7 @@ or [`roadmap/roadmap.md`](roadmap/roadmap.md) for what's next.
 - [roadmap.md](roadmap/roadmap.md) — ordered priority list for what to build next
 - [pricing.md](roadmap/pricing.md) — proposed pricing tiers & monetization model
 - [memory-and-dynamic-characters.md](roadmap/memory-and-dynamic-characters.md) — long-RP memory, scene state, self-writing lorebook (design)
+- [character-editing-and-revisions.md](roadmap/character-editing-and-revisions.md) — user-editable characters: v1 = simple edit + automatic invisible history, read-only public cards (clone-to-edit), per-chat snapshot pinning; named revisions deferred to Phase 2 (design)
 - [homepage-discovery-ux.md](roadmap/homepage-discovery-ux.md) — proposed Discover/homepage redesign
 - [image-storage-and-moderation.md](roadmap/image-storage-and-moderation.md) — image storage architecture + moderation hardening (design)
 - [wallet-reconciliation-and-zod.md](roadmap/wallet-reconciliation-and-zod.md) — wallet-settle reconciliation + zod on remaining mutating routes
