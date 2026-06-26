@@ -111,8 +111,24 @@ async function main() {
   check("chat: stays pinned to its snapshot after an edit", afterEdit?.characterId === C2);
   check("chat: pinned snapshot still resolves its OWN bytes", (await getCharacterSnapshot(USER, L, C2))?.cardId === C2);
   check("chat: current lineage snapshot has moved on", (await getCharacter(USER, L))?.cardId === C3);
-  await setChatToCurrentSnapshot(USER, chat.id, C3);
+  await setChatToCurrentSnapshot(USER, L, chat.id, C3);
   check('chat: "use latest" re-pins to the current snapshot', (await readChatById(USER, chat.id))?.characterId === C3);
+
+  // "use latest" is guarded by the caller's lineageId: re-pinning chat from
+  // lineage L under a DIFFERENT lineage must be rejected (no cross-character
+  // re-pin), mirroring setActiveChat. Use a second character to supply a foreign
+  // lineageId + snapshot.
+  const other = await createCharacterCard(USER, { ...base, name: "Other" }, null);
+  let crossGuard = false;
+  try {
+    await setChatToCurrentSnapshot(USER, other.lineageId, chat.id, other.cardId);
+  } catch {
+    crossGuard = true;
+  }
+  check(
+    'chat: "use latest" rejects re-pinning across characters',
+    crossGuard && (await readChatById(USER, chat.id))?.characterId === C3
+  );
 
   // --- revert: linear, append-only ------------------------------------------
   const rev = await revertCharacter(USER, L, C1);

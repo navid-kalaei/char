@@ -555,13 +555,21 @@ export async function getActiveChatId(
  * "Use latest": re-pin an existing chat to the lineage's current snapshot. Only
  * changes which immutable card the chat composes against going forward; messages
  * are untouched. Returns the updated session.
+ *
+ * Guarded by `lineageId` (the caller's resolved character identity): re-pinning
+ * to a snapshot from a *different* character is rejected, mirroring
+ * `setActiveChat`. Without this a `use_latest` on lineage A carrying lineage B's
+ * chatId would point chat-B at A's snapshot (wrong persona/greeting/avatar) while
+ * it stays grouped under B.
  */
 export async function setChatToCurrentSnapshot(
   userId: string,
+  lineageId: string,
   chatId: string,
   currentCardId: string
 ): Promise<ChatSession> {
   return mutateChat(userId, chatId, async (chat) => {
+    if (chat.lineageId !== lineageId) throw new Error("Chat belongs to a different character");
     chat.characterId = currentCardId;
     return commitMessageChange(userId, chat, async () => {});
   });

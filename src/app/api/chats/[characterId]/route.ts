@@ -78,7 +78,7 @@ export const POST = withUser(async (
     }
     if (body.action === "use_latest" && body.chatId) {
       // Re-pin an existing chat to the lineage's current snapshot ("use latest").
-      const chat = await setChatToCurrentSnapshot(userId, body.chatId, character.cardId);
+      const chat = await setChatToCurrentSnapshot(userId, lineageId, body.chatId, character.cardId);
       return NextResponse.json({ chat });
     }
     const chat = await getOrCreateActiveChat(userId, lineageId, character.cardId, {
