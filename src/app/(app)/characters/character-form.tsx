@@ -3,6 +3,7 @@
 import { useRouter } from "next/navigation";
 import { useMemo, useRef, useState } from "react";
 import Link from "next/link";
+import { ApiError, apiSend } from "@/lib/api-client";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -106,19 +107,19 @@ export function CharacterForm() {
       fd.append("payload", JSON.stringify(payload));
       if (avatarFile) fd.append("avatar", avatarFile);
 
-      const res = await fetch("/api/characters/create", { method: "POST", body: fd });
-      const data = (await res.json().catch(() => ({}))) as {
-        characterId?: string;
-        error?: string;
-      };
-      if (!res.ok || !data.characterId) {
-        setError(data.error ?? `Request failed (${res.status})`);
+      const data = await apiSend<{ characterId?: string; error?: string }>(
+        "POST",
+        "/api/characters/create",
+        fd,
+      );
+      if (!data.characterId) {
+        setError(data.error ?? "Request failed");
         return;
       }
       router.push(`/chat/${encodeURIComponent(data.characterId)}`);
       router.refresh();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Network error");
+      setError(err instanceof ApiError ? err.message : "Network error");
     } finally {
       setSubmitting(false);
     }

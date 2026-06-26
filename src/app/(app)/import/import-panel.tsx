@@ -2,11 +2,18 @@
 
 import { useRef, useState } from "react";
 import { useRouter } from "next/navigation";
+import { ApiError, apiSend } from "@/lib/api-client";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { DiscordNudge } from "@/components/discord-nudge";
 import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
+
+interface ImportResult {
+  characterId?: string;
+  fileName?: string;
+  error?: string;
+}
 
 const SAFE_EXTS = [".png", ".json"];
 const ADMIN_EXTS = [".yaml", ".yml", ".charx", ".byaf"];
@@ -31,17 +38,9 @@ export function ImportPanel({ allowUnsafeFormats = false }: { allowUnsafeFormats
     const form = new FormData();
     form.append("file", file);
     try {
-      const res = await fetch("/api/import/upload", { method: "POST", body: form });
-      const data = (await res.json()) as {
-        characterId?: string;
-        fileName?: string;
-        error?: string;
-      };
-      if (!res.ok || !data.characterId) {
-        setStatus({
-          kind: "error",
-          message: data.error ?? `Upload failed (${res.status})`,
-        });
+      const data = await apiSend<ImportResult>("POST", "/api/import/upload", form);
+      if (!data.characterId) {
+        setStatus({ kind: "error", message: data.error ?? "Upload failed" });
         return;
       }
       setStatus({
@@ -53,7 +52,7 @@ export function ImportPanel({ allowUnsafeFormats = false }: { allowUnsafeFormats
     } catch (err) {
       setStatus({
         kind: "error",
-        message: err instanceof Error ? err.message : "Network error",
+        message: err instanceof ApiError ? err.message : "Network error",
       });
     }
   }
@@ -63,21 +62,9 @@ export function ImportPanel({ allowUnsafeFormats = false }: { allowUnsafeFormats
     if (!target) return;
     setStatus({ kind: "uploading", label: `Fetching ${target}…` });
     try {
-      const res = await fetch("/api/import/url", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ url: target }),
-      });
-      const data = (await res.json()) as {
-        characterId?: string;
-        fileName?: string;
-        error?: string;
-      };
-      if (!res.ok || !data.characterId) {
-        setStatus({
-          kind: "error",
-          message: data.error ?? `Import failed (${res.status})`,
-        });
+      const data = await apiSend<ImportResult>("POST", "/api/import/url", { url: target });
+      if (!data.characterId) {
+        setStatus({ kind: "error", message: data.error ?? "Import failed" });
         return;
       }
       setStatus({
@@ -90,7 +77,7 @@ export function ImportPanel({ allowUnsafeFormats = false }: { allowUnsafeFormats
     } catch (err) {
       setStatus({
         kind: "error",
-        message: err instanceof Error ? err.message : "Network error",
+        message: err instanceof ApiError ? err.message : "Network error",
       });
     }
   }
