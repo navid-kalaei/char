@@ -110,6 +110,8 @@ async function main() {
     `got ${read.connectionProfiles.length}`);
   check("catalog: seeded profile is the 'default' sentinel + char source",
     read.connectionProfiles[0]?.id === "default" && read.connectionProfiles[0]?.connection.source === "char");
+  check("catalog: profile uses the branded catalog name, not 'char · id'",
+    read.connectionProfiles[0]?.name === "Char Default", `got ${read.connectionProfiles[0]?.name}`);
   check("catalog: activeProfileId points at the seed", read.activeProfileId === "default");
 
   // --- Case 3: configured BYOK user (has a key) is NOT steered -------------
