@@ -1,14 +1,11 @@
 "use client";
 
 import { useEffect, useEffectEvent, useRef, useState } from "react";
-import Link from "next/link";
 import { ArrowUp, ChevronDown, Loader2, Sparkles } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { ZoomableAvatar } from "@/components/ui/zoomable-avatar";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
-import { DiscordNudge } from "@/components/discord-nudge";
 import { ContextInfoButton } from "@/components/token-count";
 import { ConnectionSwitcher, type SwitcherProfile } from "@/components/connection-switcher";
 import type { ModelRef } from "@/components/model-picker-dialog";
@@ -16,15 +13,16 @@ import { apiSend } from "@/lib/api-client";
 import { applyTemplating } from "@/lib/templating";
 import { recordMessageSent } from "@/lib/discord-funnel";
 import { track } from "@/lib/analytics-client";
-import { isConnectionFixable } from "@/lib/upstream-error";
 import { type Message, greetingFallback } from "@/lib/chat-message";
 import { useMessageStreaming } from "@/lib/hooks/use-message-streaming";
 import { useChatMessages } from "@/lib/hooks/use-chat-messages";
 import { useInlineEdit } from "@/lib/hooks/use-inline-edit";
+import { useChatScroll } from "@/lib/hooks/use-chat-scroll";
 import { useCoarsePointer } from "@/lib/hooks/use-coarse-pointer";
-import { cn } from "@/lib/utils";
 import { ChatMenu, type SiblingChatRef } from "./chat-menu";
 import { MessageRow } from "./message-row";
+import { ChatErrorBanner } from "./chat-error-banner";
+import { TypingIndicator } from "./typing-indicator";
 
 interface ChatPanelProps {
   /** lineageId — the character identity, used for routing + the inference call. */
@@ -122,29 +120,12 @@ export function ChatPanel({
     });
   const edit = useInlineEdit({ onSave: saveMessageEdit });
 
-  const scrollRef = useRef<HTMLDivElement | null>(null);
   const inputRef = useRef<HTMLTextAreaElement | null>(null);
-  const hasScrolledOnce = useRef(false);
-  // Whether the message list is pinned to the bottom. Drives the auto-scroll
-  // (don't yank a reader back down mid-stream) and the jump-to-latest button.
-  // Ref mirrors state so the scroll effect reads the live value without
-  // re-running when it flips.
-  const [atBottom, setAtBottom] = useState(true);
-  const atBottomRef = useRef(true);
-  function onScroll() {
-    const el = scrollRef.current;
-    if (!el) return;
-    const v = el.scrollHeight - el.scrollTop - el.clientHeight < 80;
-    atBottomRef.current = v;
-    setAtBottom(v);
-  }
-  function jumpToLatest() {
-    const el = scrollRef.current;
-    if (!el) return;
-    el.scrollTo({ top: el.scrollHeight, behavior: "smooth" });
-    atBottomRef.current = true;
-    setAtBottom(true);
-  }
+  const { scrollRef, atBottom, onScroll, jumpToLatest, pinToBottom } = useChatScroll({
+    messages,
+    pending,
+    chatId,
+  });
   // Touch screens: Enter must insert a newline (mobile keyboards have no
   // Shift+Enter), and auto-focusing would pop the keyboard over the chat.
   const coarse = useCoarsePointer();
@@ -168,10 +149,10 @@ export function ChatPanel({
     setDraft("");
     resetStreaming();
   }
-  // Reset the scroll latch and focus the composer on chat switch. `coarse` is
-  // read latest (effect event) so it doesn't make this a pointer-type trigger.
+  // Focus the composer on chat switch (the scroll latch reset lives in
+  // useChatScroll). `coarse` is read latest (effect event) so it doesn't make
+  // this a pointer-type trigger.
   const onChatSwitch = useEffectEvent(() => {
-    hasScrolledOnce.current = false;
     if (!coarse) inputRef.current?.focus();
   });
   useEffect(() => {
@@ -188,26 +169,12 @@ export function ChatPanel({
     el.style.height = `${Math.min(el.scrollHeight, 160)}px`;
   }, [draft]);
 
-  useEffect(() => {
-    const el = scrollRef.current;
-    if (!el) return;
-    // Don't drag a reader back down if they've scrolled up (e.g. re-reading
-    // while a reply streams in). The first render always pins to the bottom.
-    if (hasScrolledOnce.current && !atBottomRef.current) return;
-    el.scrollTo({
-      top: el.scrollHeight,
-      behavior: hasScrolledOnce.current ? "smooth" : "auto",
-    });
-    hasScrolledOnce.current = true;
-  }, [messages, pending]);
-
   async function send() {
     const text = draft.trim();
     if (!text || pending) return;
     setError(null);
     // Sending always re-pins to the bottom so you follow your own turn.
-    atBottomRef.current = true;
-    setAtBottom(true);
+    pinToBottom();
     setMessages([
       ...messages,
       { role: "user", content: text },
@@ -335,22 +302,7 @@ export function ChatPanel({
             const isStreamingPlaceholder =
               pending && i === messages.length - 1 && m.role === "character" && m.content === "";
             if (isStreamingPlaceholder) {
-              return (
-                <div key={i} className="flex items-center gap-3">
-                  <Avatar className="h-8 w-8">
-                    <AvatarImage src={avatarPath} alt={characterName} />
-                    <AvatarFallback>
-                      {characterName.slice(0, 2).toUpperCase()}
-                    </AvatarFallback>
-                  </Avatar>
-                  <div className="flex items-center gap-1 rounded-2xl border border-border/60 bg-chat-char-bg px-4 py-2.5 text-sm text-muted-foreground shadow-xs">
-                    <span className="sr-only">{characterName} is typing</span>
-                    <span className="inline-block h-1.5 w-1.5 animate-pulse rounded-full bg-chat-em [animation-delay:-200ms]" />
-                    <span className="inline-block h-1.5 w-1.5 animate-pulse rounded-full bg-chat-em [animation-delay:-100ms]" />
-                    <span className="inline-block h-1.5 w-1.5 animate-pulse rounded-full bg-chat-em" />
-                  </div>
-                </div>
-              );
+              return <TypingIndicator key={i} avatarPath={avatarPath} name={characterName} />;
             }
             const isLast = i === messages.length - 1;
             // Swipe controls live on the last character reply: arrows cycle
@@ -439,33 +391,7 @@ export function ChatPanel({
         ) : null}
       </div>
 
-      {error ? (
-        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 border-t border-destructive/30 bg-destructive/10 px-4 py-2 text-xs text-destructive">
-          <span>{error.message}</span>
-          {error.code === "insufficient_credit" ? (
-            <Link
-              href="/settings/billing"
-              className="font-medium underline underline-offset-2 hover:opacity-80"
-            >
-              Add funds →
-            </Link>
-          ) : error.code === "rate_limited" ? (
-            // Self-resolving (just wait) — the message says it; no link/nudge.
-            null
-          ) : isConnectionFixable(error.code) ? (
-            <Link
-              href="/connection"
-              className="font-medium underline underline-offset-2 hover:opacity-80"
-            >
-              Check Connection settings →
-            </Link>
-          ) : (
-            // One ask per screen: Discord help only when there's no
-            // self-serve fix to point at instead.
-            <DiscordNudge context="error" variant="link" />
-          )}
-        </div>
-      ) : null}
+      {error ? <ChatErrorBanner error={error} /> : null}
 
       {/* pb clears the home indicator on notched phones; env() is 0 on desktop
           so this stays exactly p-3 (0.75rem) there. */}
