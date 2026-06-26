@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
 import Link from "next/link";
 import { ArrowUp, ChevronDown, Loader2 } from "lucide-react";
 import { useRouter } from "next/navigation";
@@ -143,10 +143,14 @@ export function ChatPanel({
     setDraft("");
     resetStreaming();
   }
-  useEffect(() => {
+  // Reset the scroll latch and focus the composer on chat switch. `coarse` is
+  // read latest (effect event) so it doesn't make this a pointer-type trigger.
+  const onChatSwitch = useEffectEvent(() => {
     hasScrolledOnce.current = false;
     if (!coarse) inputRef.current?.focus();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+  });
+  useEffect(() => {
+    onChatSwitch();
   }, [chatId]);
 
   // Auto-grow the composer: start at one row and expand with content up to a
