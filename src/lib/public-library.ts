@@ -289,14 +289,23 @@ export async function listPublishedSourceIds(adminUserId: string): Promise<Set<s
     listLineages(libraryId),
   ]);
   // publish map values are published cardIds (public_id); archive is keyed by the
-  // library lineageId — bridge the two via the library account's lineages.
-  const cardToLineage = new Map(libLineages.map((l) => [l.currentCardId, l.id]));
+  // library lineageId — bridge the two via the library account's lineages. A
+  // cardId is NOT unique across lineages (the store dedups), so map to the LIST
+  // of library lineages sharing that snapshot, not a single one — else two
+  // published library lineages on the same snapshot collapse and one source
+  // shows the wrong "Published ✓" badge.
+  const cardToLineages = new Map<string, string[]>();
+  for (const l of libLineages) {
+    const list = cardToLineages.get(l.currentCardId);
+    if (list) list.push(l.id);
+    else cardToLineages.set(l.currentCardId, [l.id]);
+  }
   const prefix = `${adminUserId}:`;
   const live = new Set<string>();
   for (const [key, publicCard] of Object.entries(map)) {
     if (!key.startsWith(prefix)) continue;
-    const libLineageId = cardToLineage.get(publicCard);
-    if (libLineageId && !archived.has(libLineageId)) {
+    const libLineageIds = cardToLineages.get(publicCard) ?? [];
+    if (libLineageIds.some((id) => !archived.has(id))) {
       live.add(key.slice(prefix.length)); // the admin's source lineageId
     }
   }

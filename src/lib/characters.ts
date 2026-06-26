@@ -605,6 +605,12 @@ export async function updateCharacterCard(
     if (baseCardId !== lineage.currentCardId) throw new CharacterEditConflict();
 
     const currentRec = await cstore.getCard(lineage.currentCardId);
+    // A missing current record (orphaned/GC'd snapshot) is a corrupt lineage:
+    // without a new upload we'd carry avatarHash=null and silently drop the
+    // character's image. Fail loudly instead of saving a damaged snapshot.
+    if (!currentRec && !avatar) {
+      throw new Error("Character's current snapshot is missing; cannot edit without re-uploading an avatar.");
+    }
     let avatarHash: string | null = currentRec?.avatarHash ?? null;
     if (avatar) {
       avatarHash = await cstore.putAvatar(Buffer.from(await avatar.arrayBuffer()));
