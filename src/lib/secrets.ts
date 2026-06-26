@@ -86,6 +86,16 @@ export async function readMaskedSecrets(userId: string): Promise<Record<string, 
   return out;
 }
 
+/** Whether the user has ANY provider key saved (i.e. is a configured BYOK user). */
+export async function hasAnySecret(userId: string): Promise<boolean> {
+  const rows = await db
+    .select({ entryId: userSecret.entryId })
+    .from(userSecret)
+    .where(eq(userSecret.userId, userId))
+    .limit(1);
+  return rows.length > 0;
+}
+
 /** Whether the user has a key saved for `secretKey`. */
 export async function hasSecret(userId: string, secretKey: string): Promise<boolean> {
   if (!secretKey) return false;
