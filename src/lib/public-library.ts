@@ -9,7 +9,24 @@ import {
 } from "./characters";
 import { archiveCharacter, readArchivedIds, removeFromArchive } from "./character-archive";
 import { getPublishedId, readPublishMap, setPublished } from "./publish-map";
-import { addPointer } from "./character-store";
+import {
+  addPointer,
+  createLineage,
+  findLineagesByCurrentCard,
+  listLineages,
+  setLineageCurrent,
+  type Lineage,
+} from "./character-store";
+
+/** The library lineage whose CURRENT snapshot is `cardId` (the publish map stores
+ *  the published cardId as public_id; we resolve it to the lineage at runtime via
+ *  the env-pinned library account). Null if none. */
+async function libraryLineageForCard(
+  libraryId: string,
+  cardId: string
+): Promise<Lineage | null> {
+  return (await findLineagesByCurrentCard(libraryId, cardId))[0] ?? null;
+}
 
 /** Cache tag for the public library; revalidate with revalidateTag(PUBLIC_LIBRARY_TAG). */
 const PUBLIC_LIBRARY_TAG = "public-library";
@@ -60,8 +77,9 @@ async function buildPublicCharacters(): Promise<Character[]> {
       ...c,
       // The default /api/avatar route serves the *viewer's* library and is
       // auth-gated; public cards must resolve against the shared account and
-      // be reachable while logged out.
-      avatarPath: `/api/public-avatar/${encodeURIComponent(c.id)}`,
+      // be reachable while logged out. Avatars are content-addressed bytes →
+      // keyed by the snapshot cardId, not the lineage id.
+      avatarPath: `/api/public-avatar/${encodeURIComponent(c.cardId)}`,
     }));
 }
 
@@ -86,21 +104,26 @@ export const listPublicCharacters = unstable_cache(
  * must mean the card is no longer publicly reachable — not just hidden from
  * the grid.
  */
-export async function fetchPublicAvatar(id: string): Promise<Response | null> {
-  const publicId = publicLibraryUserId();
-  if (!publicId) return null;
-  const archived = await readArchivedIds(publicId);
-  if (archived.has(id)) return null;
-  return fetchAvatar(id);
+export async function fetchPublicAvatar(cardId: string): Promise<Response | null> {
+  const libraryId = publicLibraryUserId();
+  if (!libraryId) return null;
+  // Withhold if the library lineage for this snapshot is archived (unpublished).
+  // archived is keyed by lineageId now, so map the cardId → its library lineage.
+  const lineage = await libraryLineageForCard(libraryId, cardId);
+  if (lineage) {
+    const archived = await readArchivedIds(libraryId);
+    if (archived.has(lineage.id)) return null;
+  }
+  return fetchAvatar(cardId);
 }
 
 /**
  * Give a user a public character so they can chat with it.
  *
- * The public card is ONE shared, content-addressed record; "cloning" just points
- * the user at the same cardId — no PNG/metadata copy. 1,000 users on one
- * character = 1,000 pointers + 1 record + 1 avatar blob. Returns the cardId, or
- * null if it isn't a live public character.
+ * The public card is ONE shared, content-addressed record; the clone shares that
+ * cardId (no PNG/metadata copy) but gets its OWN new lineage so the user can edit
+ * it independently of the public original. `id` is the public lineageId; returns
+ * the user's new lineageId, or null if it isn't a live public character.
  */
 export async function clonePublicCharacter(
   userId: string,
@@ -112,8 +135,15 @@ export async function clonePublicCharacter(
   // link must not remain a side door for new acquisitions.
   const source = await getCharacter(publicId, id);
   if (!source || source.archived) return null;
-  await addPointer(userId, id, "public", Date.now());
-  return id;
+  // Idempotent: if the user already has an un-edited public clone of this exact
+  // snapshot, reuse it rather than piling up duplicate library entries.
+  const existing = (await findLineagesByCurrentCard(userId, source.cardId)).find(
+    (l) => l.source === "public"
+  );
+  if (existing) return existing.id;
+  const now = Date.now();
+  await addPointer(userId, source.cardId, "public", now);
+  return createLineage(userId, source.cardId, "public", now);
 }
 
 /**
@@ -142,22 +172,35 @@ const LIBRARY_UNCONFIGURED: PublishOutcome = {
  */
 export async function publishCharacter(
   adminUserId: string,
-  characterId: string
+  lineageId: string
 ): Promise<PublishOutcome> {
   const libraryId = publicLibraryUserId();
   if (!libraryId) return LIBRARY_UNCONFIGURED;
 
-  // Confirm the source card really exists in the admin's own library.
-  const source = await getCharacter(adminUserId, characterId);
+  // Confirm the source lineage exists in the admin's own library; publish its
+  // CURRENT snapshot (adopt §11: republish publishes what I have now).
+  const source = await getCharacter(adminUserId, lineageId);
   if (!source) {
     return { ok: false, status: 404, error: "Character not found in your library." };
   }
+  const cardId = source.cardId;
+  const now = Date.now();
+  await addPointer(libraryId, cardId, "public", now);
 
-  await addPointer(libraryId, characterId, "public", Date.now());
-  await removeFromArchive(libraryId, characterId).catch(() => {});
-  await setPublished(adminUserId, characterId, characterId);
+  // Reuse the existing library lineage (so republish updates one Discover entry
+  // rather than creating duplicates); else create one. The publish map stores the
+  // published cardId as public_id, resolved back to the lineage at runtime.
+  const prevPublicCard = await getPublishedId(adminUserId, lineageId);
+  const existing = prevPublicCard ? await libraryLineageForCard(libraryId, prevPublicCard) : null;
+  if (existing) {
+    if (existing.currentCardId !== cardId) await setLineageCurrent(existing.id, cardId, now);
+    await removeFromArchive(libraryId, existing.id).catch(() => {});
+  } else {
+    await createLineage(libraryId, cardId, "public", now);
+  }
+  await setPublished(adminUserId, lineageId, cardId);
   revalidateTag(PUBLIC_LIBRARY_TAG, "max");
-  return { ok: true, publicId: characterId };
+  return { ok: true, publicId: cardId };
 }
 
 /**
@@ -169,19 +212,22 @@ export async function publishCharacter(
  */
 export async function unpublishCharacter(
   adminUserId: string,
-  characterId: string
+  lineageId: string
 ): Promise<PublishOutcome> {
   const libraryId = publicLibraryUserId();
   if (!libraryId) return LIBRARY_UNCONFIGURED;
 
-  const publicId = await getPublishedId(adminUserId, characterId);
-  if (!publicId) {
+  const publicCard = await getPublishedId(adminUserId, lineageId);
+  if (!publicCard) {
     return { ok: false, status: 404, error: "This character is not published." };
   }
-
-  await archiveCharacter(libraryId, publicId);
+  const libLineage = await libraryLineageForCard(libraryId, publicCard);
+  if (!libLineage) {
+    return { ok: false, status: 404, error: "This character is not published." };
+  }
+  await archiveCharacter(libraryId, libLineage.id);
   revalidateTag(PUBLIC_LIBRARY_TAG, "max");
-  return { ok: true, publicId };
+  return { ok: true, publicId: publicCard };
 }
 
 export type EditTagsOutcome =
@@ -199,25 +245,25 @@ export type EditTagsOutcome =
  */
 export async function editCharacterTags(
   adminUserId: string,
-  characterId: string,
+  lineageId: string,
   rawTags: string[]
 ): Promise<EditTagsOutcome> {
   const tags = normalizeTags(rawTags);
 
-  const source = await getCharacter(adminUserId, characterId);
+  const source = await getCharacter(adminUserId, lineageId);
   if (!source) {
     return { ok: false, status: 404, error: "Character not found in your library." };
   }
-  await writeCharacterTags(adminUserId, characterId, source.name, tags);
+  await writeCharacterTags(adminUserId, lineageId, source.name, tags);
 
   // Best-effort sync of the published copy, when one exists.
   const libraryId = publicLibraryUserId();
   if (libraryId) {
-    const publicId = await getPublishedId(adminUserId, characterId);
-    if (publicId) {
+    const publicCard = await getPublishedId(adminUserId, lineageId);
+    const libLineage = publicCard ? await libraryLineageForCard(libraryId, publicCard) : null;
+    if (libLineage) {
       try {
-        const copy = await getCharacter(libraryId, publicId);
-        if (copy) await writeCharacterTags(libraryId, publicId, copy.name, tags);
+        await writeCharacterTags(libraryId, libLineage.id, source.name, tags);
       } catch (err) {
         console.warn("[edit-tags] published copy could not be updated", err);
       }
@@ -237,15 +283,21 @@ export async function editCharacterTags(
 export async function listPublishedSourceIds(adminUserId: string): Promise<Set<string>> {
   const libraryId = publicLibraryUserId();
   if (!libraryId) return new Set();
-  const [map, archived] = await Promise.all([
+  const [map, archived, libLineages] = await Promise.all([
     readPublishMap(),
     readArchivedIds(libraryId),
+    listLineages(libraryId),
   ]);
+  // publish map values are published cardIds (public_id); archive is keyed by the
+  // library lineageId — bridge the two via the library account's lineages.
+  const cardToLineage = new Map(libLineages.map((l) => [l.currentCardId, l.id]));
   const prefix = `${adminUserId}:`;
   const live = new Set<string>();
-  for (const [key, publicId] of Object.entries(map)) {
-    if (key.startsWith(prefix) && !archived.has(publicId)) {
-      live.add(key.slice(prefix.length));
+  for (const [key, publicCard] of Object.entries(map)) {
+    if (!key.startsWith(prefix)) continue;
+    const libLineageId = cardToLineage.get(publicCard);
+    if (libLineageId && !archived.has(libLineageId)) {
+      live.add(key.slice(prefix.length)); // the admin's source lineageId
     }
   }
   return live;

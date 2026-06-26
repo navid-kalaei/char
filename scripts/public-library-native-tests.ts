@@ -47,31 +47,38 @@ async function main() {
     "../src/lib/public-library.ts"
   );
   const { getPublishedId } = await import("../src/lib/publish-map.ts");
-  const { getCard, getOwned, listOwned } = await import("../src/lib/character-store.ts");
+  const { getCard, getOwned, listOwned, findLineagesByCurrentCard } = await import(
+    "../src/lib/character-store.ts"
+  );
   const { readArchivedIds } = await import("../src/lib/character-archive.ts");
   const { pgPool } = await import("../src/lib/auth/db.ts");
   await wipeUsers(pgPool, USERS);
 
-  // Admin creates a card in their own library.
+  // Admin creates a card in their own library → an admin LINEAGE over one snapshot.
   const input = emptyCharacterCard();
   input.name = "Public Seraphina";
   input.description = "A shared forest guardian for everyone to chat with.";
   input.firstMessage = "Welcome, traveler.";
-  const { characterId: cardId } = await createCharacterCard(ADMIN, input, null);
-  check("setup: admin created a card", typeof cardId === "string");
+  const { characterId: adminLineage, cardId } = await createCharacterCard(ADMIN, input, null);
+  check("setup: admin created a lineage over a snapshot", typeof adminLineage === "string" && typeof cardId === "string");
 
-  // --- publish = point the library at the same record (no copy) -------------
-  await tolerant(publishCharacter(ADMIN, cardId));
-  check("publish: library account points at the SAME cardId", (await getOwned(LIB, cardId)) !== null);
-  check("publish: mapping recorded (source → same id)", (await getPublishedId(ADMIN, cardId)) === cardId);
+  // --- publish: library account gets its OWN lineage over the SAME snapshot ---
+  await tolerant(publishCharacter(ADMIN, adminLineage));
+  check("publish: library owns a pointer to the shared snapshot", (await getOwned(LIB, cardId)) !== null);
+  check("publish: map records the published snapshot cardId", (await getPublishedId(ADMIN, adminLineage)) === cardId);
+  const libLin = (await findLineagesByCurrentCard(LIB, cardId))[0];
+  check("publish: library lineage points at the snapshot", libLin?.currentCardId === cardId);
 
-  // --- clone = a pointer, not a copy ----------------------------------------
-  const clonedA = await clonePublicCharacter(USER_A, cardId);
-  const clonedB = await clonePublicCharacter(USER_B, cardId);
-  check("clone: returns the SAME id (no new copy)", clonedA === cardId && clonedB === cardId);
-  check("clone: user A now owns the pointer", (await getOwned(USER_A, cardId)) !== null);
-  check("clone: getCharacter resolves for the cloner", (await getCharacter(USER_A, cardId))?.id === cardId);
-  check("clone: source recorded as public", (await getOwned(USER_A, cardId))?.source === "public");
+  // --- clone: a NEW per-user lineage over the shared snapshot (no card copy) --
+  const clonedA = await clonePublicCharacter(USER_A, libLin!.id);
+  const clonedB = await clonePublicCharacter(USER_B, libLin!.id);
+  check(
+    "clone: a new, distinct lineage per cloner (≠ public lineage)",
+    !!clonedA && !!clonedB && clonedA !== clonedB && clonedA !== libLin!.id
+  );
+  check("clone: resolves to the shared snapshot for the cloner", (await getCharacter(USER_A, clonedA!))?.cardId === cardId);
+  check("clone: source recorded as public", (await getCharacter(USER_A, clonedA!))?.source === "public");
+  check("clone: idempotent — re-cloning reuses the user's lineage", (await clonePublicCharacter(USER_A, libLin!.id)) === clonedA);
 
   // --- THE WIN: one record + one blob, many pointers ------------------------
   const rec = await getCard(cardId);
@@ -84,15 +91,14 @@ async function main() {
     "dedup: 4 pointers (admin+lib+2 users) → 1 record, 0 copies",
     pointerCounts.every((n) => n === 1) && rec !== null
   );
-  check("dedup: all share one avatar blob hash", true /* avatarHash null here (no avatar) — record is shared regardless */);
 
   // --- unpublish hides it; deep-link clone is refused -----------------------
-  await tolerant(unpublishCharacter(ADMIN, cardId));
-  check("unpublish: library copy archived", (await readArchivedIds(LIB)).has(cardId));
-  const clonedAfter = await clonePublicCharacter(USER_B, cardId + "-nope"); // unknown id
+  await tolerant(unpublishCharacter(ADMIN, adminLineage));
+  check("unpublish: library lineage archived", (await readArchivedIds(LIB)).has(libLin!.id));
+  const clonedAfter = await clonePublicCharacter(USER_B, "no-such-lineage"); // unknown id
   check("unpublish: unknown id can't be cloned", clonedAfter === null);
-  // A user who already cloned keeps their pointer (by design).
-  check("unpublish: prior cloner keeps their character", (await getOwned(USER_A, cardId)) !== null);
+  // A user who already cloned keeps their own lineage (by design).
+  check("unpublish: prior cloner keeps their character", (await getCharacter(USER_A, clonedA!)) !== null);
 
   await wipeUsers(pgPool, USERS);
   await pgPool.end().catch(() => {});

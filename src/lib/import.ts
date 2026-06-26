@@ -8,7 +8,14 @@ import {
 import { moderateCardText } from "./card-moderation";
 import { markImported } from "./character-trust";
 import { readEffectiveSettings } from "./settings";
-import { putAvatar, putCard, addPointer, removePointer } from "./character-store";
+import {
+  putAvatar,
+  putCard,
+  addPointer,
+  removePointer,
+  createLineage,
+  deleteLineage,
+} from "./character-store";
 import { checkPublicUrl } from "./ssrf";
 
 // PNG and JSON cards go through the sanitizer (re-encoded image + rebuilt
@@ -157,21 +164,23 @@ export async function importCardFile(
   const avatarHash = inferred === "png" ? await putAvatar(Buffer.from(sanitized.bytes)) : null;
   const now = Date.now();
   const cardId = await putCard(sanitized.card, avatarHash, now);
+  const lineageId = await createLineage(userId, cardId, "imported", now);
   await addPointer(userId, cardId, "imported", now);
   // Imported cards are untrusted for prompt overrides — record so the composer
-  // demotes their system_prompt/PHI (see character-trust.ts). This is a SECURITY
+  // demotes their system_prompt/PHI (see character-trust.ts). Trust is keyed by
+  // LINEAGE, so the demotion is sticky across edits. This is a SECURITY
   // invariant, so fail CLOSED: if the trust mark can't be written, undo the
-  // pointer rather than leave an imported card the composer would treat as
-  // trusted (and let its system_prompt hijack the operator prompt). The shared
-  // card/avatar blob stay — they're harmless without a pointer (GC reclaims).
+  // lineage + pointer rather than leave an imported card the composer would
+  // treat as trusted. The shared card/avatar blob stay (GC reclaims).
   try {
-    await markImported(userId, cardId);
+    await markImported(userId, lineageId);
   } catch (err) {
+    await deleteLineage(userId, lineageId).catch(() => {});
     await removePointer(userId, cardId).catch(() => {});
     logUpstreamError("import/trust", null, err);
     return { ok: false, status: 500, error: "Import failed — please try again." };
   }
-  return { ok: true, fileName: `${cardId}.png`, characterId: cardId };
+  return { ok: true, fileName: `${cardId}.png`, characterId: lineageId };
 }
 
 export async function importCardFromUrl(
