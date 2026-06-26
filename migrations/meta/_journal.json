@@ -29,6 +29,13 @@
       "when": 1782359017470,
       "tag": "0003_enum_check_constraints",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1782483032076,
+      "tag": "0004_shocking_wrecker",
+      "breakpoints": true
     }
   ]
 }

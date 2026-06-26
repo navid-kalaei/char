@@ -17,7 +17,14 @@ export const chat = pgTable(
   {
     id: text().primaryKey().notNull(),
     userId: text("user_id").notNull(),
+    // The PINNED snapshot this chat composes against (immutable cardId). Editing
+    // the character never disturbs a running chat — it stays on this snapshot.
     characterId: text("character_id").notNull(),
+    // Which character (identity), stable across edits. Groups a character's chats
+    // and drives "use latest" (shown when characterId !== lineage.currentCardId).
+    // Nullable: backfilled best-effort; null when the owner no longer has the
+    // character.
+    lineageId: text("lineage_id"),
     title: text().default("").notNull(),
     summary: text().default("").notNull(),
     summarisedThrough: integer("summarised_through").default(0).notNull(),
@@ -79,6 +86,9 @@ export const messageSwipe = pgTable(
   ],
 );
 
+// The per-character active-chat pointer. NOTE: `character_id` now holds a
+// LINEAGE id (the active chat is per character-identity, not per snapshot, so it
+// survives edits). Column name kept to avoid an interactive rename.
 export const chatActive = pgTable(
   "chat_active",
   {
