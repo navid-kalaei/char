@@ -11,7 +11,7 @@ import {
   setChatToCurrentSnapshot,
   startNewChat,
 } from "@/lib/chats";
-import { getCharacter } from "@/lib/characters";
+import { getCharacter, getCharacterSnapshot } from "@/lib/characters";
 import { recordEvent } from "@/lib/analytics-events";
 
 export const runtime = "nodejs";
@@ -37,6 +37,9 @@ export const GET = withUser(async (
 const PostBodySchema = z.object({
   action: z.enum(["new", "activate", "use_latest"]).optional(),
   chatId: z.string().optional(),
+  // Pin a NEW chat to a specific (historical) version instead of the current
+  // snapshot. Only honoured with action: "new".
+  cardId: z.string().min(1).optional(),
 });
 
 export const POST = withUser(async (
@@ -56,14 +59,24 @@ export const POST = withUser(async (
     }
     const lineageId = character.id;
     if (body.action === "new") {
-      const chat = await startNewChat(userId, lineageId, character.cardId, {
-        seedFirstMessage: character.firstMessage ?? null,
-        seedGreetings: character.alternateGreetings ?? [],
+      // Optionally pin to a specific historical version. getCharacterSnapshot
+      // validates the cardId belongs to this lineage's history and yields THAT
+      // version's greeting/first-message (so the chat opens with the right seed).
+      const pinned =
+        body.cardId && body.cardId !== character.cardId
+          ? await getCharacterSnapshot(userId, lineageId, body.cardId)
+          : character;
+      if (!pinned) {
+        return NextResponse.json({ error: "Version not found." }, { status: 404 });
+      }
+      const chat = await startNewChat(userId, lineageId, pinned.cardId, {
+        seedFirstMessage: pinned.firstMessage ?? null,
+        seedGreetings: pinned.alternateGreetings ?? [],
       });
       void recordEvent({
         userId,
         name: "chat_started",
-        props: { mode: "new", character_id: character.cardId, chat_id: chat.id },
+        props: { mode: "new", character_id: pinned.cardId, chat_id: chat.id },
       });
       return NextResponse.json({ chat }, { status: 201 });
     }
