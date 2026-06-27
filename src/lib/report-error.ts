@@ -31,3 +31,33 @@ export function reportError(
 ): void {
   Sentry.captureException(err, { tags: { scope }, extra });
 }
+
+/** Alert on a MONEY anomaly that must never pass silently — a clawback that
+ * can't resolve its user, a non-USD event, a settle that exceeded its reserve.
+ * Tagged `kind:payment_anomaly` so the error backend can route/alert on it.
+ * Fire-and-forget; never throws (a broken alert must not break billing). The
+ * `extra` is scrubbed by Sentry.init's beforeSend before it leaves the process. */
+export function alertPaymentAnomaly(
+  scope: string,
+  detail: Record<string, unknown>
+): void {
+  // ALWAYS log to the container (traceable even with no error backend / DSN) —
+  // a money anomaly must never be silent. The `extra` here is NOT scrubbed (logs
+  // are server-side), so keep payloads to ids/amounts, never secrets.
+  try {
+    console.error(`[payment-anomaly] ${scope}`, JSON.stringify(detail));
+  } catch {
+    /* ignore */
+  }
+  // AND push to Sentry/GlitchTip when a DSN is configured (→ email/Slack alerts).
+  // No-ops without a DSN; scrubbed by Sentry.init's beforeSend.
+  try {
+    Sentry.captureMessage(`payment-anomaly:${scope}`, {
+      level: "error",
+      tags: { scope, kind: "payment_anomaly" },
+      extra: detail,
+    });
+  } catch {
+    /* never let alerting break the money path */
+  }
+}

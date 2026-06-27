@@ -149,6 +149,28 @@ async function applyLedger(
     .update(walletTable)
     .set({ balanceMicro: newBalance, updatedAt: sql`now()` })
     .where(eq(walletTable.userId, userId));
+  // Money-anomaly alert: a balance-reducing event that left the wallet in the RED
+  // (crossed into negative, or pushed an already-negative wallet deeper). The
+  // payload carries the CAUSE (kind/source/refId/amount) so the alert IS the
+  // trace — chargeback/refund clawbacks on already-spent credit, an over-cost
+  // settle, or a negative admin adjust. Lazy import keeps Sentry out of the
+  // type-stripped test runner; never throws (alerting must not break billing).
+  if (newBalance < 0 && amountMicro < 0) {
+    void import("../report-error")
+      .then((m) =>
+        m.alertPaymentAnomaly("wallet-went-negative", {
+          userId,
+          kind,
+          source: opts.source ?? null,
+          refId: opts.refId ?? null,
+          amountMicro,
+          previousBalanceMicro: currentBalance,
+          newBalanceMicro: newBalance,
+          crossedZero: currentBalance >= 0,
+        })
+      )
+      .catch(() => {});
+  }
   return { applied: true, newBalance };
 }
 
@@ -366,12 +388,24 @@ export async function settleTurn(args: {
           inArray(walletReserve.status, ["held", "expired"])
         )
       )
-      .returning({ id: walletReserve.id });
+      .returning({ id: walletReserve.id, reservedMicro: walletReserve.amountMicro });
     if (upd.length === 0) {
       // Reserve already settled or intentionally released → no debit.
       return { debited: false };
     }
     const cost = Math.max(0, Math.round(actualCostMicro));
+    const reservedMicro = Number(upd[0]?.reservedMicro ?? 0);
+    if (cost > reservedMicro) {
+      // The settled charge exceeded the pre-flight reserve — the gate authorized
+      // less than the final cost (e.g. a prompt-token estimate that under-counted
+      // vs the provider's real count). Bounded per-turn and the resulting negative
+      // balance then locks the gate, but never silent: flag it so the reserve pad
+      // (chat-billing RESERVE_PROMPT_PAD) can be tuned. Log-only, lazy import so
+      // the Sentry SDK never loads in the type-stripped test runner.
+      void import("../report-error")
+        .then((m) => m.alertPaymentAnomaly("settle-exceeds-reserve", { userId, reserveId, reservedMicro, settledMicro: cost }))
+        .catch(() => {});
+    }
     if (cost === 0) return { debited: false };
     const { applied } = await applyLedger(tx, userId, balanceMicro, LEDGER_KIND.DEBIT, -cost, {
       source: "inference",

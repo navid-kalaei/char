@@ -25,6 +25,8 @@ if (!process.env.DATABASE_URL) {
 
 const USER = "audit-wallet-test-user";
 const USER2 = "audit-wallet-conc-user"; // isolated user for the concurrency sections
+const USER3 = "audit-wallet-summary-user"; // isolated user for the reserve-less debit section
+const USER4 = "audit-wallet-negalert-user"; // isolated user for the negative-balance alert section
 const CHARGE = "ch_audit_test";
 
 let pass = 0;
@@ -55,7 +57,7 @@ async function main() {
   }
 
   const {
-    reserveForTurn, settleTurn, releaseReserve, clawbackForCharge, getBalance, adjust,
+    reserveForTurn, settleTurn, releaseReserve, clawbackForCharge, getBalance, adjust, debit,
     markClawbackReviewed, verifyBalanceInvariant,
   } = await import("../src/lib/billing/wallet.ts");
   const {
@@ -64,7 +66,7 @@ async function main() {
   // Tables are owned by the boot-time migrator (migrations own the schema).
 
   const cleanup = async () => {
-    for (const u of [USER, USER2]) {
+    for (const u of [USER, USER2, USER3, USER4]) {
       await pool.query("DELETE FROM wallet_ledger WHERE user_id=$1", [u]);
       await pool.query("DELETE FROM wallet_reserve WHERE user_id=$1", [u]);
       await pool.query("DELETE FROM wallet WHERE user_id=$1", [u]);
@@ -221,6 +223,89 @@ async function main() {
       const negBal = await bal2(USER2);
       check("clawback+settle on thin balance → negative, bounded", negBal === 100_000 - 200_000 - 80_000, `${negBal}µ`);
       check("invariant holds even when negative", (await verifyBalanceInvariant(USER2)).ok);
+    }
+
+    // ── Summarizer: reserve-less debit() (no pre-flight hold) ──────────────────
+    // The auto-summariser bills via debit() directly — no reserve/settle pair.
+    // Must be idempotent on (source, refId), drop the balance by exactly the
+    // amount, keep the invariant, and not lose updates under concurrency.
+    console.log("\nSummarizer reserve-less debit");
+    {
+      const ledgerRow = async (source: string, refId: string) =>
+        (await pool.query<{ amount_micro: string; kind: string }>(
+          `SELECT amount_micro, kind FROM wallet_ledger WHERE user_id=$1 AND source=$2 AND ref_id=$3`,
+          [USER3, source, refId]
+        )).rows[0] ?? null;
+
+      await adjust({ userId: USER3, amountMicro: 1_000_000, kind: "adjustment", source: "test", refId: "sum-seed" });
+      check("seed balance = $1.00", (await bal2(USER3)) === 1_000_000, `${await bal2(USER3)}µ`);
+
+      const d1 = await debit({ userId: USER3, amountMicro: 50_000, source: "summary", refId: "sum-1", meta: { chatId: "c" } });
+      check("reserve-less debit applied", d1.applied === true && d1.balanceMicro === 950_000, `${d1.balanceMicro}µ`);
+      check("balance dropped by exactly $0.05", (await bal2(USER3)) === 950_000, `${await bal2(USER3)}µ`);
+      const row = await ledgerRow("summary", "sum-1");
+      check("debit ledger row written (kind=debit, −$0.05)", row?.kind === "debit" && Number(row?.amount_micro) === -50_000, JSON.stringify(row));
+      check("invariant holds after reserve-less debit", (await verifyBalanceInvariant(USER3)).ok);
+
+      // Idempotency: replaying (source, refId) is a no-op.
+      const d2 = await debit({ userId: USER3, amountMicro: 50_000, source: "summary", refId: "sum-1" });
+      check("replay same (source, refId) → not applied", d2.applied === false);
+      check("balance unchanged after replay", (await bal2(USER3)) === 950_000, `${await bal2(USER3)}µ`);
+
+      // Concurrency: N debits with DISTINCT refIds all apply (no lost updates).
+      const N = 8, AMT = 10_000;
+      const distinct = await Promise.all(
+        Array.from({ length: N }, (_, i) => debit({ userId: USER3, amountMicro: AMT, source: "summary", refId: `sum-conc-${i}` }))
+      );
+      check(`all ${N} distinct-refId debits applied`, distinct.every((d) => d.applied), `${distinct.filter((d) => d.applied).length}/${N}`);
+      check("balance dropped by exactly N×$0.01 (no lost updates)", (await bal2(USER3)) === 950_000 - N * AMT, `${await bal2(USER3)}µ`);
+      check("invariant holds after concurrent distinct debits", (await verifyBalanceInvariant(USER3)).ok);
+
+      // Concurrency: N debits with the SAME refId → exactly one applies.
+      const before = await bal2(USER3);
+      const same = await Promise.all(
+        Array.from({ length: N }, () => debit({ userId: USER3, amountMicro: AMT, source: "summary", refId: "sum-same" }))
+      );
+      check("exactly one of N same-refId debits applied", same.filter((d) => d.applied).length === 1, `${same.filter((d) => d.applied).length} applied`);
+      check("balance dropped by exactly one $0.01 (idempotent under race)", (await bal2(USER3)) === before - AMT, `${await bal2(USER3)}µ`);
+      check("invariant holds after concurrent same-refId debits", (await verifyBalanceInvariant(USER3)).ok);
+    }
+
+    // ── Negative-balance anomaly alert (applyLedger → wallet-went-negative) ─────
+    // Every balance-reducing event that leaves the wallet in the RED must emit a
+    // `[payment-anomaly] wallet-went-negative` alert so a negative wallet is never
+    // silent and IS traceable (the alert payload is the trace). We assert against
+    // the always-on console.error path (what production logs), captured here — this
+    // also exercises the lazy import("../report-error") chain the alert relies on.
+    console.log("\nNegative-balance anomaly alert");
+    {
+      const captured: string[] = [];
+      const orig = console.error;
+      console.error = (...args: unknown[]) => {
+        captured.push(args.map((a) => (typeof a === "string" ? a : String(a))).join(" "));
+      };
+      try {
+        await adjust({ userId: USER4, amountMicro: 300_000, kind: "adjustment", source: "test", refId: "neg-seed" });
+        // (a) balance-reducing but STAYS positive (300k → 200k) → must NOT alert.
+        await debit({ userId: USER4, amountMicro: 100_000, source: "summary", refId: "neg-pos", meta: { chatId: "c" } });
+        // (b) chargeback CROSSES into negative (200k → −300k) → alert, crossedZero:true.
+        await clawbackForCharge({ userId: USER4, chargeId: "ch_negalert", cumulativeClawMicro: 500_000, kind: "chargeback", source: "stripe", refId: "evt_negalert" });
+        // (c) further negative adjust while ALREADY negative → alert, crossedZero:false.
+        await adjust({ userId: USER4, amountMicro: -50_000, kind: "adjustment", source: "test", refId: "neg-deeper" });
+        // The alert is fire-and-forget (lazy import + .then) — let it resolve.
+        await new Promise((r) => setTimeout(r, 600));
+      } finally {
+        console.error = orig;
+      }
+      const anomalies = captured.filter((l) => l.includes("[payment-anomaly] wallet-went-negative"));
+      const crossing = anomalies.find((l) => l.includes("evt_negalert"));
+      const deeper = anomalies.find((l) => l.includes("neg-deeper"));
+      check("crossing into negative emits the wallet-went-negative alert", !!crossing, JSON.stringify(anomalies));
+      check("crossing alert carries crossedZero:true + the cause (chargeback/stripe)", !!crossing && crossing.includes('"crossedZero":true') && crossing.includes('"kind":"chargeback"') && crossing.includes('"newBalanceMicro":-300000'), crossing ?? "(no crossing alert)");
+      check("a deeper debit while already negative alerts with crossedZero:false", !!deeper && deeper.includes('"crossedZero":false'), deeper ?? "(no deeper alert)");
+      check("a balance-reducing event that STAYS positive does NOT alert", !anomalies.some((l) => l.includes('"refId":"neg-pos"')), JSON.stringify(anomalies));
+      check("final balance is −$0.35 (300k −100k −500k −50k)", (await bal2(USER4)) === -350_000, `${await bal2(USER4)}µ`);
+      check("invariant holds while negative", (await verifyBalanceInvariant(USER4)).ok);
     }
 
     // ── Invariant ──────────────────────────────────────────────────────────────
