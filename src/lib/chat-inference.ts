@@ -161,12 +161,22 @@ export async function resolveUpstream(args: ResolveUpstreamArgs): Promise<Upstre
       stop,
     });
     try {
-      // Call the provider directly with the user's own key, read raw from the
-      // char secret store. Null for keyless/proxied sources. No abort signal —
-      // drain-to-persist must outlive the client connection.
-      const secretKey = getProvider(genConnection.source)?.secretKey ?? "";
-      const apiKey = secretKey ? await readSecretValue(userId, secretKey) : null;
-      const resp = await streamNativeGenerate(genConnection, generatePayload, apiKey);
+      // Dev/test seam: fake ONLY the provider HTTP response (single attempt — BYOK
+      // has no failover). The route still runs for real; BYOK does zero wallet
+      // mutations either way, so this lets a BYOK turn stream deterministically
+      // (and the test prove "0 ledger rows") without a real key or spend. Guarded
+      // by NODE_ENV !== production && CHAR_FAKE_INFERENCE, so prod is untouched.
+      let resp: Response;
+      if (isFakeInferenceEnabled()) {
+        resp = fakeChatStreamResponse(resolveFakeConfig(args.fakeOverride), 0);
+      } else {
+        // Call the provider directly with the user's own key, read raw from the
+        // char secret store. Null for keyless/proxied sources. No abort signal —
+        // drain-to-persist must outlive the client connection.
+        const secretKey = getProvider(genConnection.source)?.secretKey ?? "";
+        const apiKey = secretKey ? await readSecretValue(userId, secretKey) : null;
+        resp = await streamNativeGenerate(genConnection, generatePayload, apiKey);
+      }
       if (!resp.ok || !resp.body) {
         const detail = await resp.text().catch(() => "");
         const friendly = handleUpstreamError("chat/generate", resp.status, detail);

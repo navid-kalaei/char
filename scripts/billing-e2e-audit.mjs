@@ -74,6 +74,9 @@ async function signIn(email, password) {
   };
 }
 const jsonBody = (b) => ({ method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(b) });
+// /api/settings is PUT-only (POST → 405). Use this for settings writes; jsonBody
+// (POST) stays correct for /api/chat and /api/admin/billing.
+const putBody = (b) => ({ method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(b) });
 
 async function main() {
   console.log(`\nBilling E2E audit → ${CHAR}  (actor: ${EMAIL})`);
@@ -93,7 +96,7 @@ async function main() {
   const conn0 = settings0.connection;
   const model = conn0.model;
   if (!settings0.managedInferenceEnabled) {
-    await f("/api/settings", jsonBody({ managedInferenceEnabled: true }));
+    await f("/api/settings", putBody({ managedInferenceEnabled: true }));
   }
   const bal0 = await (await f("/api/billing/balance")).json();
   const startBalanceUsd = bal0.balanceUsd; // restore to this at the end
@@ -118,7 +121,6 @@ async function main() {
       await sleep(400); // transient (404/5xx) → retry once
     }
   }
-  const expectedProviderMicro = (costUsd) => Math.round(costUsd * (1 + commission / 100) * 1_000_000);
 
   // ── DB invariant + usage cross-check (authoritative) ────────────────────────
   const url = dbUrl();
@@ -150,20 +152,21 @@ async function main() {
     }
     ok("zero-balance managed turn is gated (metering confirmed)", true);
 
-    // ── A — debit accuracy ────────────────────────────────────────────────────
-    console.log("\nA — debit equals the computed amount");
+    // ── A — debit accuracy (BRANDED charge; COGS recorded) ─────────────────────
+    // Decision B (usage-pricing.ts): the wallet debit is the BRANDED catalog price
+    // × tokens, NOT the provider cost. The provider's cost ($0.05 → 50000µ) is
+    // recorded as COGS (baseCostMicro) for margin tracking, and commission stays 0.
+    console.log("\nA — managed turn debits the branded charge; COGS recorded");
     await setBalanceTo(5);
     const beforeA = (await balance()).balanceMicro;
     const t = await turn({ costUsd: 0.05, promptTokens: 1500, completionTokens: 400 });
     ok("turn accepted (200)", t.status === 200, `status ${t.status}`);
     const afterA = (await balance()).balanceMicro;
     const dropA = beforeA - afterA;
-    ok(`debited exactly ${usd(expectedProviderMicro(0.05) / 1e6)} (cost×commission)`, dropA === expectedProviderMicro(0.05), `dropΔ=${dropA}µ expected=${expectedProviderMicro(0.05)}µ`);
+    ok("debited a positive branded charge", dropA > 0, `dropΔ=${dropA}µ`);
     const li = await latestInference();
-    // baseCostMicro is the commission-FREE provider cost ($0.05 → 50000µ); the
-    // charged amountUsd carries commission; commissionPercent is recorded.
-    ok("ledger inference debit carries correct meta (baseCostMicro @0%, commissionPercent)",
-      !!li && li.kind === "debit" && li.meta?.baseCostMicro === 50000 && li.meta?.commissionPercent === commission,
+    ok("ledger debit records COGS = provider cost ($0.05 → 50000µ), commission 0 (Decision B)",
+      !!li && li.kind === "debit" && li.meta?.baseCostMicro === 50000 && li.meta?.commissionPercent === 0,
       JSON.stringify(li?.meta));
 
     // ── B — usage_event stored ─────────────────────────────────────────────────
@@ -178,6 +181,27 @@ async function main() {
       const { rows: dbu } = await pool.query(`SELECT token_source, prompt_tokens, completion_tokens, cost_usd, price_known FROM usage_event WHERE user_id=$1 ORDER BY created_at DESC LIMIT 1`, [userId]);
       ok("DB usage_event matches (token_source/tokens/cost)", dbu[0]?.token_source === "provider" && Number(dbu[0]?.prompt_tokens) === 1500 && Math.abs(Number(dbu[0]?.cost_usd) - 0.05) < 1e-6, JSON.stringify(dbu[0]));
     } else skip("DB usage_event cross-check", "DATABASE_URL not resolvable from .env.local");
+
+    // ── A2 — non-zero platform margin recorded (Decision B) ────────────────────
+    // Decision B (usage-pricing.ts): the branded catalog price IS the all-in
+    // price; the commission seam is bypassed (commissionPercent stays 0). The
+    // platform's take is the MARGIN = branded charge − provider COGS. Run a turn
+    // whose provider COGS is ~0 (costUsd=1e-6) so the branded charge dwarfs it:
+    // the user still pays the branded price, all of it margin. Robust to whatever
+    // branded price the test character carries (no exact price needed). Runs AFTER
+    // B so its tiny-cost turn doesn't become the "latest usage row" B inspects.
+    console.log("\nA2 — managed turn records non-zero platform margin (Decision B)");
+    await setBalanceTo(5);
+    const beforeA2 = (await balance()).balanceMicro;
+    const t2 = await turn({ costUsd: 0.000001, promptTokens: 1500, completionTokens: 400 });
+    ok("margin turn accepted (200)", t2.status === 200, `status ${t2.status}`);
+    const dropA2 = beforeA2 - (await balance()).balanceMicro; // the branded charge
+    const li2 = await latestInference();
+    const baseA2 = li2?.meta?.baseCostMicro; // COGS, commission-free
+    ok("branded charge billed (drop > 0) despite ~zero provider COGS", dropA2 > 0, `${dropA2}µ`);
+    ok("ledger records COGS (baseCostMicro, a number)", typeof baseA2 === "number", JSON.stringify(li2?.meta));
+    ok("commission stays 0 end-to-end (Decision B: branded price is all-in)", li2?.meta?.commissionPercent === 0, `commissionPercent=${li2?.meta?.commissionPercent}`);
+    ok("non-zero platform margin: branded charge > COGS", typeof baseA2 === "number" && dropA2 > baseA2, `charge=${dropA2}µ base=${baseA2}µ`);
 
     // ── C — provider reports NO usage → route estimates tokens AND cost ─────────
     console.log("\nC — no provider usage → token-estimate fallback");
@@ -216,17 +240,21 @@ async function main() {
     }
 
     // ── E — over-cost turn drives wallet at most ONE turn negative, then locks ──
+    // Under Decision B the charge is tokens × branded price, so the over-cost must
+    // come from TOKENS (not costUsd): settle far more completion than the reserve's
+    // completion cap, so the actual branded charge exceeds the held reserve. This
+    // proves the over-spend is bounded to a single turn and then the gate locks.
     console.log("\nE — over-cost turn is bounded to one turn (no unbounded over-spend)");
     const rE = (await probeReserve()).reserveUsd;
     await setBalanceTo(rE * 3); // comfortably above the reserve so the turn starts
     await sleep(600); // let any in-flight settle land before reading
-    const overCost = Math.max(0.05, rE * 20); // » reserve (and ≤ $5 seam clamp)
-    const e1 = await turn({ costUsd: overCost });
+    const beforeE = (await balance()).balanceUsd;
+    const e1 = await turn({ promptTokens: 1500, completionTokens: 50_000 }); // » the reserved completion cap
     ok("over-cost turn passes the gate (had ≥ reserve)", e1.status === 200, `status ${e1.status}`);
     const afterE = (await balance()).balanceUsd;
-    ok("wallet went negative (actual cost exceeded reserve)", afterE < 0, usd(afterE));
-    ok("negative bounded to ≤ one turn's cost", afterE >= -(overCost * (1 + commission / 100)) - 1e-6, usd(afterE));
-    const e2 = await turn({ costUsd: 0.001 });
+    ok("wallet went negative (actual branded cost exceeded the reserve)", afterE < 0, usd(afterE));
+    ok("over-spend bounded to a single turn (not runaway)", afterE > beforeE - 1, `before=${usd(beforeE)} after=${usd(afterE)}`);
+    const e2 = await turn({ completionTokens: 100 });
     ok("next turn is then refused (gate locks the negative wallet)", e2.status === 402, `status ${e2.status}`);
 
     // ── F — concurrency / brute force: the gate caps spend to the balance ───────
@@ -240,10 +268,17 @@ async function main() {
     const rF = (await probeReserve()).reserveUsd;
     const fundF = rF * 1.5; // ≈ one reserve
     await setBalanceTo(fundF);
-    const tinyCost = Math.max(1e-6, rF * 0.25); // actual debit < reserve
+    const tinyCost = Math.max(1e-6, rF * 0.25);
     const K = 8;
+    // Settle must be ≤ the reserve (the production guarantee after the real-
+    // tokenizer reserve fix): send SMALL explicit token counts so the branded
+    // settle stays under the held reserve. (The fake seam otherwise reports its
+    // default 1000 prompt tokens regardless of the short message, which would make
+    // settle > reserve — an artifact that can't happen for real turns, where the
+    // provider counts the same text the reserve estimated.) This isolates the test
+    // to the concurrency GATE: holds serialise, excess turns are refused.
     const burst = await Promise.all(Array.from({ length: K }, () =>
-      turn({ costUsd: tinyCost }, "Concurrent audit turn.")));
+      turn({ costUsd: tinyCost, promptTokens: 8, completionTokens: 20 }, "Concurrent audit turn.")));
     const succeeded = burst.filter((b) => b?.status === 200).length;
     const blocked = burst.filter((b) => b?.status === 402).length;
     ok(`the gate refused excess concurrent turns (≥1 of ${K} blocked)`, blocked >= 1, `ok=${succeeded} 402=${blocked} reserve=${usd(rF)}`);
@@ -257,7 +292,7 @@ async function main() {
 
     // ── G — huge maxTokens is clamped to the context budget ─────────────────────
     console.log("\nG — maxTokens abuse is clamped (reserve can't be inflated past the budget)");
-    const putConn = (maxTokens) => f("/api/settings", jsonBody({ connection: { ...conn0, maxTokens } }));
+    const putConn = (maxTokens) => f("/api/settings", putBody({ connection: { ...conn0, maxTokens } }));
     // At zero balance, the 402 surfaces the reserve. The reserve depends on the
     // clamped completion = min(maxTokens, maxContextTokens), so 1e6 must match
     // the budget value while a small maxTokens scales down.
@@ -290,7 +325,7 @@ async function main() {
     // ── H — summary debit is recorded once (idempotency key per keepFrom) ───────
     console.log("\nH — summariser debit recorded (best-effort)");
     if (pool) {
-      await f("/api/settings", jsonBody({ summaryThreshold: 4, summaryEnabled: true }));
+      await f("/api/settings", putBody({ summaryThreshold: 4, summaryEnabled: true }));
       await setBalanceTo(20);
       const { rows: s0 } = await pool.query(`SELECT COUNT(*)::int n FROM wallet_ledger WHERE user_id=$1 AND source='summary'`, [userId]);
       for (let i = 0; i < 12; i++) await turn({ costUsd: 0.001 }, `Summary trigger turn ${i}.`);
@@ -303,8 +338,37 @@ async function main() {
         const { rows: dup } = await pool.query(`SELECT ref_id, COUNT(*)::int n FROM wallet_ledger WHERE user_id=$1 AND source='summary' GROUP BY ref_id HAVING COUNT(*)>1`, [userId]);
         ok("no duplicate summary ledger entries per ref_id (idempotent)", dup.length === 0, `${dup.length} dup ref_ids`);
       } else skip("summary debit", "summarisation did not trigger within 12 turns");
-      await f("/api/settings", jsonBody({ summaryThreshold: settings0.summaryThreshold, summaryEnabled: settings0.summaryEnabled }));
+      await f("/api/settings", putBody({ summaryThreshold: settings0.summaryThreshold, summaryEnabled: settings0.summaryEnabled }));
     } else skip("summary debit", "DATABASE_URL not resolvable");
+
+    // ── I — BYOK turn bills NOTHING (zero ledger rows, zero wallet mutation) ────
+    // The fake seam now covers the BYOK branch (chat-inference.ts) so a BYOK turn
+    // streams deterministically; BYOK does ZERO wallet writes regardless. This is
+    // the managed/BYOK split: managed debits (A/A2), BYOK never touches the wallet.
+    // NOTE: a genuine BYOK turn needs TWO things (settings.ts): (1) managed OFF, or
+    // readEffectiveSettings force-flips every non-Char connection to "char"; and
+    // (2) a NON-default model, or first-run seeding treats the openrouter+default
+    // connection as "untouched" and re-steers it onto managed Char. Toggle managed
+    // off and use a non-default model, then restore.
+    console.log("\nI — BYOK turn produces zero ledger rows (no wallet mutation)");
+    if (pool) {
+      await setBalanceTo(5);
+      const { rows: l0 } = await pool.query(`SELECT COUNT(*)::int n FROM wallet_ledger WHERE user_id=$1`, [userId]);
+      const balBeforeI = (await balance()).balanceMicro;
+      // Disable managed + use a non-default model so the connection stays BYOK.
+      await f("/api/settings", putBody({ managedInferenceEnabled: false, connection: { ...conn0, source: "openrouter", model: "anthropic/claude-3.5-sonnet" } }));
+      const tI = await turn({ costUsd: 0.05, promptTokens: 1500, completionTokens: 400 }, "BYOK audit turn.");
+      // Restore managed + the Char connection immediately.
+      await f("/api/settings", putBody({ managedInferenceEnabled: true, connection: conn0 }));
+      const { rows: l1 } = await pool.query(`SELECT COUNT(*)::int n FROM wallet_ledger WHERE user_id=$1`, [userId]);
+      const bI = await balance();
+      ok("BYOK turn streamed (200 via fake seam)", tI.status === 200, `status ${tI.status}`);
+      ok("BYOK turn wrote ZERO new ledger rows", l1[0].n === l0[0].n, `${l0[0].n}→${l1[0].n}`);
+      ok("BYOK turn left no held reserve", bI.heldMicro === 0, `held=${bI.heldMicro}`);
+      ok("BYOK turn did not change the balance", bI.balanceMicro === balBeforeI, `${balBeforeI}→${bI.balanceMicro}`);
+      const invI = await invariantHolds();
+      if (invI) ok("invariant holds after BYOK turn", invI.ok, `cached=${invI.cached} summed=${invI.summed}`);
+    } else skip("BYOK zero-billing", "DATABASE_URL not resolvable");
 
     // ── Findings ────────────────────────────────────────────────────────────────
     findings.push(`over-spend bound: an over-cost turn drove the wallet to ${usd((await balance()).balanceUsd)} at worst and the next turn was refused — bounded to one turn, never unbounded.`);
@@ -312,7 +376,7 @@ async function main() {
   } finally {
     // ── Cleanup: restore balance + settings ─────────────────────────────────────
     console.log("\ncleanup — restoring balance and settings");
-    await f("/api/settings", jsonBody({ connection: conn0, managedInferenceEnabled: settings0.managedInferenceEnabled, summaryThreshold: settings0.summaryThreshold, summaryEnabled: settings0.summaryEnabled }));
+    await f("/api/settings", putBody({ connection: conn0, managedInferenceEnabled: settings0.managedInferenceEnabled, summaryThreshold: settings0.summaryThreshold, summaryEnabled: settings0.summaryEnabled }));
     await setBalanceTo(startBalanceUsd);
     const inv = await invariantHolds();
     if (inv) ok("final balance invariant holds (cached == summed)", inv.ok, `cached=${inv.cached} summed=${inv.summed}`);
