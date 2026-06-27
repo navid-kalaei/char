@@ -1,7 +1,7 @@
 import { notFound } from "next/navigation";
 import { requireUserId } from "@/lib/auth/current-user";
 import { viewerIsAdult } from "@/lib/auth/nsfw-gate";
-import { getCharacter, getCharacterSnapshot, characterIsNsfw } from "@/lib/characters";
+import { getCharacter, getCharacterSnapshot, getVersionInfo, characterIsNsfw } from "@/lib/characters";
 import { listPersonas } from "@/lib/personas";
 import {
   getOrCreateActiveChat,
@@ -91,6 +91,13 @@ export async function ChatRoom({ characterId, requestedChatId }: ChatRoomProps) 
   const character =
     (await getCharacterSnapshot(userId, lineageId, chat.characterId)) ?? current;
   const newerSnapshotAvailable = chat.characterId !== current.cardId;
+
+  // Which version this chat is pinned to (and, when stale, what's now current) —
+  // so the header can name it rather than show an opaque "newer version" chip.
+  const [pinnedVersion, currentVersion] = await Promise.all([
+    getVersionInfo(userId, lineageId, chat.characterId),
+    newerSnapshotAvailable ? getVersionInfo(userId, lineageId, current.cardId) : Promise.resolve(null),
+  ]);
 
   const [{ personas, activeId }, allSiblingChats, lorebooks, settings] =
     await Promise.all([
@@ -211,6 +218,10 @@ export async function ChatRoom({ characterId, requestedChatId }: ChatRoomProps) 
             characterId={character.id}
             cardId={character.cardId}
             newerSnapshotAvailable={newerSnapshotAvailable}
+            pinnedVersion={pinnedVersion?.version ?? null}
+            pinnedVersionLabel={pinnedVersion?.label ?? null}
+            currentVersion={currentVersion?.version ?? null}
+            currentVersionLabel={currentVersion?.label ?? null}
             chatId={chat.id}
             characterName={character.name}
             avatarPath={character.avatarPath}

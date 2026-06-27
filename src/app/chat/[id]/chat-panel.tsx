@@ -24,6 +24,11 @@ import { MessageRow } from "./message-row";
 import { ChatErrorBanner } from "./chat-error-banner";
 import { TypingIndicator } from "./typing-indicator";
 
+/** "v3" or "v3 · Spicier rewrite" for a version chip / banner. */
+function versionText(version: number, label: string | null): string {
+  return label ? `v${version} · ${label}` : `v${version}`;
+}
+
 interface ChatPanelProps {
   /** lineageId — the character identity, used for routing + the inference call. */
   characterId: string;
@@ -32,6 +37,13 @@ interface ChatPanelProps {
   /** True when the character was edited after this chat started — surfaces the
    *  passive "use latest" chip. State-derived, not an event. */
   newerSnapshotAvailable: boolean;
+  /** The version this chat is pinned to (number + optional name), or null for a
+   *  legacy chat whose snapshot isn't in the lineage's history. */
+  pinnedVersion: number | null;
+  pinnedVersionLabel: string | null;
+  /** The lineage's current version (only set when newer than the pinned one). */
+  currentVersion: number | null;
+  currentVersionLabel: string | null;
   chatId: string;
   characterName: string;
   avatarPath: string;
@@ -55,6 +67,10 @@ export function ChatPanel({
   characterId,
   cardId,
   newerSnapshotAvailable,
+  pinnedVersion,
+  pinnedVersionLabel,
+  currentVersion,
+  currentVersionLabel,
   chatId,
   characterName,
   avatarPath,
@@ -220,9 +236,21 @@ export function ChatPanel({
           fallback={characterName.slice(0, 2).toUpperCase()}
           className="h-9 w-9"
         />
-        <div className="flex flex-col">
-          <span className="text-sm font-semibold leading-none">
-            {characterName}
+        <div className="flex min-w-0 flex-col">
+          <span className="flex items-center gap-1.5 text-sm font-semibold leading-none">
+            <span className="truncate">{characterName}</span>
+            {/* Pinned-version chip — only when versions actually matter (named,
+                a later version, or a newer one is available); silent for the
+                common single-version case. */}
+            {pinnedVersion != null &&
+            (pinnedVersion > 1 || pinnedVersionLabel != null || newerSnapshotAvailable) ? (
+              <span
+                className="shrink-0 rounded-full bg-muted px-1.5 py-0.5 text-[10px] font-normal text-muted-foreground"
+                title={pinnedVersionLabel ?? undefined}
+              >
+                {versionText(pinnedVersion, pinnedVersionLabel)}
+              </span>
+            ) : null}
           </span>
           <span className="text-xs text-muted-foreground">
             chat auto-saves · {messages.length} message{messages.length === 1 ? "" : "s"}
@@ -257,7 +285,29 @@ export function ChatPanel({
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1 border-b bg-primary/5 px-4 py-2 text-xs">
           <Sparkles className="h-3.5 w-3.5 text-primary" />
           <span className="text-muted-foreground">
-            A newer version of {characterName} is available.
+            {pinnedVersion != null ? (
+              <>
+                You&rsquo;re on{" "}
+                <span className="font-medium text-foreground">
+                  {versionText(pinnedVersion, pinnedVersionLabel)}
+                </span>
+                {currentVersion != null ? (
+                  <>
+                    {" "}
+                    —{" "}
+                    <span className="font-medium text-foreground">
+                      {versionText(currentVersion, currentVersionLabel)}
+                    </span>{" "}
+                    is available.
+                  </>
+                ) : (
+                  " — a newer version is available."
+                )}
+              </>
+            ) : (
+              <>A newer version of {characterName} is available.</>
+            )}{" "}
+            Your messages so far stay the same — this only changes new replies.
           </span>
           <div className="ml-auto flex items-center gap-1">
             <Button type="button" variant="outline" size="sm" disabled={updating} onClick={useLatestSnapshot}>
