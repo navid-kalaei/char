@@ -249,14 +249,43 @@ Structure:
 
 ---
 
-## 5. Suggested phasing
+## 5. Phasing by importance
 
-1. **Playwright + chat E2E** (with `CHAR_FAKE_INFERENCE`) and **`docs/USER-FLOWS.md`** seeded with the top ~8 journeys. Biggest coverage gain; reuses the existing e2e harness.
-2. **k6 load tests** of `/api/chat` + wallet contention, with CI thresholds. Establish baselines now while traffic is low.
-3. **fast-check** on billing + token-budget + `cleanResponse`. Cheap, high-confidence money-safety.
-4. **Component coverage** of the heavy components (Vitest browser mode for the portal/streaming ones).
-5. **Consolidate** backend suites onto Vitest projects + parallel DB isolation (opportunistic).
-6. **Scoped visual regression** once the above is stable.
+Phases are ordered by **importance** — severity of what breaks if untested × business/user impact — not by build convenience. This reconciles the two orderings elsewhere in this doc: §7.5's build order (billing first, because billing is the active effort) and the older "biggest coverage gain first" framing (Playwright first).
+
+**The one judgment call:** P0 leads with billing because money-correctness failures are the highest *severity* even if lower *frequency*, and it's the stated current focus (§7). P1's chat E2E is the biggest *coverage* gain. If you'd rather optimize for breadth-of-coverage over severity, swap P0 ↔ P1.
+
+### P0 — Money correctness (highest severity: a bug moves real dollars)
+
+The current focus (§7), and the work with the worst failure mode. Almost entirely *extends existing suites* — low infra cost, high payoff.
+
+- **Billing Tier 1 checklist** (§7.3): BYOK bills nothing (0 ledger rows), chargeback end-to-end (`charge.dispute.created` → clawback + `needsReview`), non-zero commission in the live chat path, summarizer reserve-less debit, unpriced-model reserve gate, explicit `/api/chat` 402 on insufficient credit.
+- **`scripts/billing-invariants-tests.ts`** (§7.4) — the one genuinely new file. `fast-check` over random op sequences asserting the 5 invariants.
+
+### P1 — The headline coverage gap (highest coverage gain)
+
+The single most important user journey — send a message and watch it stream — has **zero** automated browser coverage (§4.3).
+
+- **Adopt Playwright**, reusing the `e2e-smoke.mjs` harness pattern (isolated `.next-e2e`, throwaway user, cleanup → `webServer` + `globalSetup`).
+- **Chat-turn E2E** under `CHAR_FAKE_INFERENCE`: send → stream → `FINAL_MARKER` swap → swipe → continue → edit-in-place.
+- Seed **`docs/USER-FLOWS.md`** with the top ~8 journeys, cross-linked to specs (the coverage map).
+
+### P2 — Robustness edges + load baselines (establish now, while traffic is low)
+
+- **Billing Tier 2** (§7.3): TTL lazy sweep, reconcile limits/boundaries, failover status mixes, Stripe customer idempotency + malformed webhooks, rate-limit boundaries, ledger pagination clamps.
+- **k6 load tests** (§4.4) under `CHAR_FAKE_INFERENCE`: the streaming pump (drain-to-persist at scale) + wallet `SELECT … FOR UPDATE` contention. CI thresholds as pass/fail gates; capture p95 first-token, concurrent-stream ceiling, pool saturation.
+- Remaining P1 Playwright flows: character lifecycle, auth/onboarding gating, Stripe top-up, mobile shell.
+
+### P3 — Broaden correctness (cheap confidence, non-money)
+
+- **`fast-check`** on token budgeting / context truncation and `cleanResponse` / stream-marker parsing (§4.5a).
+- **Component coverage** of the heavy components — Vitest **browser mode** for the portal/streaming/focus-trap ones (`ModelPickerDialog`, `ChatPanel`, avatar `FileReader`); jsdom for the logic ones (§4.1).
+- **Billing Tier 3** (§7.3): fake-inference clamps, catalog malformed-YAML + admin mutations, pricing with zero/negative tokens.
+
+### P4 — Infrastructure & polish (lowest urgency, opportunistic)
+
+- **Consolidate** the 30 `*-tests.ts` onto Vitest **projects** + **parallel DB isolation** (template-DB-per-worker) (§4.2). Migrate file-by-file when you touch a suite — never big-bang.
+- **Scoped visual regression** (§4.1) once everything above is stable — ~5 canonical screens, non-blocking.
 
 ---
 

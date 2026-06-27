@@ -1,0 +1,94 @@
+name: Nightly billing e2e
+
+# The HTTP/e2e billing suites boot a server (admin + character + Stripe test
+# mode) — too heavy for the per-PR `database` job, so they run nightly here
+# (docs/TESTING-STRATEGY.md §7.5). Also re-runs the property-based invariants at
+# a HIGH count with a VARYING seed to keep finding new sequences.
+on:
+  schedule:
+    - cron: "0 7 * * *" # 07:00 UTC daily
+  workflow_dispatch: {}
+
+concurrency:
+  group: nightly-billing
+  cancel-in-progress: true
+
+jobs:
+  billing-e2e:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: pgvector/pgvector:pg18
+        env:
+          POSTGRES_USER: ci
+          POSTGRES_PASSWORD: ci
+          POSTGRES_DB: ci
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U ci"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+    env:
+      DATABASE_URL: postgresql://ci:ci@localhost:5432/ci
+      BETTER_AUTH_SECRET: ci-not-a-real-secret-ci-not-a-real-secret
+      CHAR_BASE: http://localhost:3199
+      # Stripe TEST keys (repo secrets). When unset, the chargeback/credit tests
+      # SKIP loudly — the suite still runs and passes on its non-Stripe coverage.
+      STRIPE_SECRET_KEY: ${{ secrets.STRIPE_TEST_SECRET_KEY }}
+      STRIPE_WEBHOOK_SECRET: ${{ secrets.STRIPE_TEST_WEBHOOK_SECRET }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+
+      - name: Bootstrap schema (db:setup)
+        run: npm run db:setup
+
+      - name: Start server (next dev, fake-inference seam)
+        env:
+          # The fake-inference seam: NODE_ENV stays non-production under next dev.
+          CHAR_FAKE_INFERENCE: "1"
+          # managedEnabled (the balance flag) keys off this env var; the value is
+          # never used because the seam fakes the provider HTTP response.
+          OPENROUTER_MANAGED_KEY: dummy-managed-key-for-fake-inference
+          # Headless auth: no captcha, no per-IP signup rate limit.
+          TURNSTILE_SECRET_KEY: ""
+          NEXT_PUBLIC_TURNSTILE_SITE_KEY: ""
+          AUTH_DISABLE_RATELIMIT: "1"
+          NEXT_DIST_DIR: .next-nightly
+          PORT: "3199"
+        run: |
+          nohup npx next dev -p 3199 > server.log 2>&1 &
+          echo "waiting for server…"
+          for i in $(seq 1 180); do
+            if curl -sf -o /dev/null "$CHAR_BASE/api/auth/get-session" 2>/dev/null || \
+               curl -s -o /dev/null -w "%{http_code}" "$CHAR_BASE/api/auth/get-session" | grep -qE '^[2-4]'; then
+              echo "server up after ${i}s"; exit 0
+            fi
+            sleep 1
+          done
+          echo "server failed to start; logs:"; tail -50 server.log; exit 1
+
+      - name: Seed admin + character
+        run: node scripts/billing-nightly-seed.mjs
+
+      - name: Billing audit (BYOK-zero, margin, over-spend bound, summary)
+        run: npm run audit:billing
+
+      - name: Billing HTTP suite (chargeback, 402, credit/refund idempotency)
+        run: node scripts/billing-tests.mjs
+
+      - name: Property invariants (high count, varying seed)
+        env:
+          BILLING_FC_RUNS: "5000"
+          BILLING_FC_SEED: ${{ github.run_id }}
+        run: npm run test:billing:invariants
+
+      - name: Server log (on failure)
+        if: failure()
+        run: tail -100 server.log || true
