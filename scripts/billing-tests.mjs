@@ -101,6 +101,12 @@ const json = (body) => ({
   headers: { "Content-Type": "application/json" },
   body: JSON.stringify(body),
 });
+// /api/settings is PUT-only (POST → 405); json() above stays for POST routes.
+const put = (body) => ({
+  method: "PUT",
+  headers: { "Content-Type": "application/json" },
+  body: JSON.stringify(body),
+});
 
 // Build + sign a synthetic Stripe event and POST it to the webhook.
 function makeStripe() {
@@ -143,6 +149,24 @@ function refundEvent(id, userId, cents) {
         amount_refunded: cents,
         metadata: { userId },
         customer: null,
+      },
+    },
+  };
+}
+// A dispute references a REAL charge id — the handler retrieves the charge from
+// Stripe to resolve the user, so `chargeId` must be a charge created with
+// metadata.userId on the same test account.
+function disputeEvent(id, chargeId, cents) {
+  return {
+    id,
+    type: "charge.dispute.created",
+    data: {
+      object: {
+        id: `dp_${id}`,
+        object: "dispute",
+        charge: chargeId,
+        amount: cents,
+        currency: "usd",
       },
     },
   };
@@ -252,6 +276,101 @@ async function main() {
       const sum = await ledgerSum(f);
       check("ledger sum still == balance after refund", Math.round(sum * 100) === Math.round(after * 100), `sum=${sum} bal=${after}`);
     }
+
+    console.log("\nTEST 5b — chargeback (charge.dispute.created): clawback + needsReview");
+    {
+      // A real test-mode charge carrying metadata.userId — the dispute handler
+      // RETRIEVES the charge to resolve the user (unlike refund, which reads the
+      // event inline). Prefer the legacy charges.create(tok_visa); if the account/
+      // apiVersion rejects it, fall back to a confirmed PaymentIntent and tag its
+      // charge with metadata.userId so charges.retrieve still resolves the user.
+      let chargeId = null;
+      try {
+        const charge = await stripe.charges.create({
+          amount: 1500, currency: "usd", source: "tok_visa",
+          metadata: { userId }, description: "char billing-tests dispute fixture",
+        });
+        chargeId = charge.id;
+      } catch {
+        try {
+          const pi = await stripe.paymentIntents.create({
+            amount: 1500, currency: "usd", payment_method: "pm_card_visa",
+            confirm: true, metadata: { userId },
+            automatic_payment_methods: { enabled: true, allow_redirects: "never" },
+          });
+          const cid = typeof pi.latest_charge === "string" ? pi.latest_charge : pi.latest_charge?.id;
+          if (cid) {
+            // PI metadata doesn't propagate to the charge — set it on the charge so
+            // the dispute handler's charges.retrieve(...).metadata.userId resolves.
+            await stripe.charges.update(cid, { metadata: { userId } });
+            chargeId = cid;
+          }
+        } catch (e2) {
+          skip("chargeback end-to-end", `could not create a Stripe test charge (${e2?.message ?? e2})`);
+        }
+      }
+      if (chargeId) {
+        const before = (await getBalance(f)).balanceUsd;
+        const evtId = `evt_dispute_${RUN}`;
+        const r = await postWebhook(stripe, disputeEvent(evtId, chargeId, 500));
+        check("charge.dispute.created → 200", r.status === 200, `status ${r.status}`);
+        await new Promise((res) => setTimeout(res, 400));
+        const after = (await getBalance(f)).balanceUsd;
+        check("balance clawed back by $5.00 (chargeback)", Math.round((before - after) * 100) === 500, `Δ=${(before - after).toFixed(2)}`);
+        // The chargeback ledger row is flagged for manual review (needsReview).
+        const { entries } = await (await f("/api/billing/ledger?limit=200")).json();
+        const cb = entries.find((e) => e.kind === "chargeback" && e.meta?.disputeId === `dp_${evtId}`);
+        check("chargeback ledger entry exists with needsReview=true", !!cb && cb.meta?.needsReview === true, JSON.stringify(cb?.meta));
+        // Replay the SAME dispute event → no double clawback (idempotent on event id).
+        const replay = await postWebhook(stripe, disputeEvent(evtId, chargeId, 500));
+        check("dispute replay returns 200", replay.status === 200);
+        await new Promise((res) => setTimeout(res, 300));
+        const afterReplay = (await getBalance(f)).balanceUsd;
+        check("dispute replay does NOT double-claw (idempotent)", Math.round((after - afterReplay) * 100) === 0, `Δ=${(after - afterReplay).toFixed(2)}`);
+        const sum = await ledgerSum(f);
+        check("ledger sum == balance after chargeback", Math.round(sum * 100) === Math.round(afterReplay * 100), `sum=${sum} bal=${afterReplay}`);
+      }
+    }
+
+    console.log("\nTEST 5c — dispute on a MISSING charge is not silently dropped");
+    {
+      const before = (await getBalance(f)).balanceUsd;
+      // A dispute referencing a charge that doesn't exist on this account →
+      // charges.retrieve 404s (permanent) → handler alerts + returns applied:false
+      // (200, no 3-day retry storm). Key guarantee: it neither claws nor crashes,
+      // and surfaces an alert rather than vanishing.
+      const res = await postWebhook(stripe, disputeEvent(`evt_missing_${RUN}`, `ch_does_not_exist_${RUN}`, 500));
+      const body = await res.json().catch(() => ({}));
+      check("missing-charge dispute → 200 applied:false (permanent: alerted, not retried)", res.status === 200 && body.applied === false, `status ${res.status} ${JSON.stringify(body)}`);
+      await new Promise((r) => setTimeout(r, 300));
+      const after = (await getBalance(f)).balanceUsd;
+      check("missing-charge dispute did not move the balance", Math.round((before - after) * 100) === 0, `Δ=${(before - after).toFixed(2)}`);
+    }
+
+    console.log("\nTEST 5d — non-USD event is NOT credited (currency guard)");
+    {
+      const before = (await getBalance(f)).balanceUsd;
+      const eurCheckout = {
+        id: `evt_eur_${RUN}`,
+        type: "checkout.session.completed",
+        data: {
+          object: {
+            id: `cs_eur_${RUN}`,
+            object: "checkout.session",
+            payment_status: "paid",
+            amount_total: 5000,
+            currency: "eur",
+            metadata: { userId },
+          },
+        },
+      };
+      const res = await postWebhook(stripe, eurCheckout);
+      const body = await res.json().catch(() => ({}));
+      check("EUR checkout → 200 applied:false (not credited)", res.status === 200 && body.applied === false, `status ${res.status} ${JSON.stringify(body)}`);
+      await new Promise((r) => setTimeout(r, 300));
+      const after = (await getBalance(f)).balanceUsd;
+      check("EUR checkout did not credit the wallet", Math.round((after - before) * 100) === 0, `Δ=${(after - before).toFixed(2)}`);
+    }
   }
 
   // TEST 6 — admin comp-credit. Requires an admin account.
@@ -280,26 +399,39 @@ async function main() {
   console.log("\nTEST 7 — metered inference debit (fake-inference seam)");
   {
     const bal0 = await getBalance(f);
-    const characterId = process.env.CHAR_TEST_CHARACTER_ID;
-    // Commission is an admin setting (default 0%); override via env if changed.
-    const COMMISSION = Number(process.env.CHAR_TEST_COMMISSION ?? 0);
+    const costUsd = 0.05;
+    // Self-provision the metered path so it doesn't depend on external fixtures:
+    // managedInferenceEnabled is an ADMIN (instance-wide) setting; the connection
+    // (source/model) is per-user; and getCharacter is per-user, so this user must
+    // OWN the character it chats. /api/settings is PUT-only.
+    const admin =
+      process.env.CHAR_ADMIN_EMAIL && process.env.CHAR_ADMIN_PASSWORD
+        ? await signIn(process.env.CHAR_ADMIN_EMAIL, process.env.CHAR_ADMIN_PASSWORD, "admin").catch(() => null)
+        : null;
+    const MODEL = process.env.CHAR_TEST_MODEL ?? "char-prime";
+    if (admin) await admin("/api/settings", put({ managedInferenceEnabled: true }));
+    await f("/api/settings", put({ connection: { source: "char", model: MODEL, maxTokens: 512 } }));
+    let characterId = process.env.CHAR_TEST_CHARACTER_ID ?? null;
+    try {
+      const form = new FormData();
+      form.append("payload", JSON.stringify({ name: "Billing Test Char", firstMessage: "Hello from billing tests." }));
+      const cc = await f("/api/characters/create", { method: "POST", body: form });
+      const cb = await cc.json().catch(() => ({}));
+      if (cc.ok && typeof cb.characterId === "string") characterId = cb.characterId;
+    } catch { /* fall back to CHAR_TEST_CHARACTER_ID */ }
+
     if (!process.env.CHAR_FAKE_INFERENCE) {
       skip("metered inference debit", "server not running with CHAR_FAKE_INFERENCE");
     } else if (!bal0?.managedEnabled) {
       skip("metered inference debit", "managed inference disabled (need OPENROUTER_MANAGED_KEY + admin Metered billing ON)");
     } else if (!characterId) {
-      skip("metered inference debit", "set CHAR_TEST_CHARACTER_ID to a character to chat with");
+      skip("metered inference debit", "character create failed and CHAR_TEST_CHARACTER_ID unset");
     } else {
-      const admin =
-        process.env.CHAR_ADMIN_EMAIL && process.env.CHAR_ADMIN_PASSWORD
-          ? await signIn(process.env.CHAR_ADMIN_EMAIL, process.env.CHAR_ADMIN_PASSWORD, "admin").catch(() => null)
-          : null;
       // Ensure enough balance for a turn (top up via admin if we can).
       if (admin) await admin("/api/admin/billing", json({ userId, amountUsd: 5, note: "fake-inference test float" }));
       await new Promise((r) => setTimeout(r, 200));
 
       const before = (await getBalance(f)).balanceUsd;
-      const costUsd = 0.05;
       const turn = await f("/api/chat", json({
         characterId,
         message: "Test turn for billing.",
@@ -311,20 +443,26 @@ async function main() {
       await new Promise((r) => setTimeout(r, 600));
       const after = (await getBalance(f)).balanceUsd;
 
-      // Debit basis is the provider's reported cost only: round(cost×(1+pct)).
-      const expectedMicro = Math.round(costUsd * (1 + COMMISSION / 100) * 1_000_000);
+      // The managed charge is the BRANDED catalog price × tokens (Decision B), not
+      // the provider cost — so assert the robust relationship rather than a figure
+      // coupled to the catalog price (the audit's §A2 covers exact branded margin).
       const dropMicro = Math.round((before - after) * 1_000_000);
+      check("managed turn debited a positive branded amount", dropMicro > 0, `dropΔ=${dropMicro}µ`);
+      const { entries } = await (await f("/api/billing/ledger?limit=50")).json();
+      const debitRow = entries.find((e) => e.kind === "debit" && e.source === "inference");
       check(
-        `balance dropped by exactly $${(expectedMicro / 1e6).toFixed(6)} (cost×commission)`,
-        dropMicro === expectedMicro,
-        `dropΔ=${dropMicro}µ expected=${expectedMicro}µ (commission=${COMMISSION}%)`
+        "inference debit ledger row carries baseCostMicro (COGS) meta",
+        !!debitRow && typeof debitRow.meta?.baseCostMicro === "number",
+        JSON.stringify(debitRow?.meta)
       );
 
-      // 402 path: drive balance to ~0, a turn must be refused at the reserve gate.
+      // 402 path: drive balance to ~0, a turn must be refused at the reserve gate
+      // BEFORE any provider call — so it bills nothing (no debit, no ledger row).
       if (admin) {
         const cur = (await getBalance(f)).balanceUsd;
         if (cur > 0) await admin("/api/admin/billing", json({ userId, amountUsd: -cur, note: "fake-inference test drain" }));
         await new Promise((r) => setTimeout(r, 200));
+        const ledgerBefore = await ledgerSum(f);
         const blocked = await f("/api/chat", json({
           characterId,
           message: "Should be blocked.",
@@ -332,6 +470,15 @@ async function main() {
         }));
         const body = await blocked.json().catch(() => ({}));
         check("zero balance → 402 insufficient_credit", blocked.status === 402 && body.code === "insufficient_credit", `status ${blocked.status}`);
+        check("402 body reports requiredUsd + availableUsd", typeof body.requiredUsd === "number" && typeof body.availableUsd === "number", JSON.stringify(body));
+        // No provider call happened before the gate → the ledger is untouched.
+        await new Promise((r) => setTimeout(r, 400));
+        const ledgerAfter = await ledgerSum(f);
+        check(
+          "blocked turn wrote NO ledger entry (refused before any provider call)",
+          Math.round((ledgerAfter ?? 0) * 100) === Math.round((ledgerBefore ?? 0) * 100),
+          `before=${ledgerBefore} after=${ledgerAfter}`
+        );
       } else {
         skip("402 insufficient-credit path", "CHAR_ADMIN_EMAIL / CHAR_ADMIN_PASSWORD not set");
       }

@@ -20,8 +20,26 @@ import { credit, clawbackForCharge } from "./wallet";
 import { MICRO_PER_USD } from "../usage-pricing";
 import { sendEmail } from "../email/send";
 import { topupReceiptEmail } from "../email/templates";
+import { alertPaymentAnomaly } from "../report-error";
 
 const MICRO_PER_CENT = 10_000;
+
+/** A Stripe error that won't succeed on retry: a 4xx other than 429 (e.g. the
+ * charge genuinely doesn't exist → `StripeInvalidRequestError`/`resource_missing`).
+ * Network errors, 5xx, and 429 rate-limits are transient (retry-worthy). Unknown
+ * shapes default to transient so we never silently drop a money event. */
+function isPermanentStripeError(err: unknown): boolean {
+  const e = err as { type?: string; statusCode?: number };
+  if (e?.type === "StripeInvalidRequestError") return true;
+  if (typeof e?.statusCode === "number") {
+    return e.statusCode >= 400 && e.statusCode < 500 && e.statusCode !== 429;
+  }
+  return false;
+}
+function stripeErrCode(err: unknown): string {
+  const e = err as { code?: string; type?: string; statusCode?: number };
+  return e?.code ?? e?.type ?? String(e?.statusCode ?? "unknown");
+}
 /** Minimum top-up: $10.00. Enforced SERVER-SIDE. */
 export const MIN_TOPUP_MICRO = 10 * MICRO_PER_USD;
 const PROVIDER = "stripe";
@@ -203,8 +221,19 @@ async function dispatchStripeEvent(
       const session = event.data.object as Stripe.Checkout.Session;
       // Credit ONLY settled funds.
       if (session.payment_status !== "paid") return { handled: true, applied: false };
+      // Wallet is µUSD-as-USD: a non-USD amount would be mis-credited (e.g. ¥1000
+      // → "$10"). Our Checkout is USD-only, so any other currency is anomalous.
+      if (session.currency && session.currency !== "usd") {
+        alertPaymentAnomaly("stripe-checkout-currency", { eventId: event.id, currency: session.currency, sessionId: session.id });
+        return { handled: true, applied: false };
+      }
       const userId = session.metadata?.userId;
-      if (!userId) return { handled: true, applied: false };
+      if (!userId) {
+        // A settled payment we can't attribute → the user paid but won't be
+        // credited. Never silent; alert for manual reconciliation.
+        alertPaymentAnomaly("stripe-checkout-unresolved-user", { eventId: event.id, sessionId: session.id });
+        return { handled: true, applied: false };
+      }
       // Trust Stripe's charged amount, NOT our stored/metadata value.
       const cents = session.amount_total ?? 0;
       const amountMicro = cents * MICRO_PER_CENT;
@@ -230,12 +259,20 @@ async function dispatchStripeEvent(
 
     case "charge.refunded": {
       const charge = event.data.object as Stripe.Charge;
+      if (charge.currency && charge.currency !== "usd") {
+        alertPaymentAnomaly("stripe-refund-currency", { eventId: event.id, currency: charge.currency, chargeId: charge.id });
+        return { handled: true, applied: false };
+      }
       const customerRef =
         typeof charge.customer === "string" ? charge.customer : charge.customer?.id;
       const userId =
         charge.metadata?.userId ??
         (customerRef ? await userIdForCustomer(customerRef) : null);
-      if (!userId) return { handled: true, applied: false };
+      if (!userId) {
+        // A refund we can't attribute → the clawback would be silently lost.
+        alertPaymentAnomaly("stripe-refund-unresolved-user", { eventId: event.id, chargeId: charge.id });
+        return { handled: true, applied: false };
+      }
       // amount_refunded is CUMULATIVE per charge across partial-refund events;
       // claw only the delta we haven't clawed yet for this charge (else two
       // partial refunds double-count). Idempotent on (source, event.id).
@@ -255,6 +292,10 @@ async function dispatchStripeEvent(
 
     case "charge.dispute.created": {
       const dispute = event.data.object as Stripe.Dispute;
+      if (dispute.currency && dispute.currency !== "usd") {
+        alertPaymentAnomaly("stripe-dispute-currency", { eventId: event.id, currency: dispute.currency, disputeId: dispute.id });
+        return { handled: true, applied: false };
+      }
       const charge = dispute.charge;
       const chargeId = typeof charge === "string" ? charge : charge?.id;
       // Resolve the user via the charge's customer.
@@ -266,11 +307,24 @@ async function dispatchStripeEvent(
           userId =
             (ch.metadata?.userId as string | undefined) ??
             (customerRef ? await userIdForCustomer(customerRef) : null);
-        } catch {
-          userId = null;
+        } catch (err) {
+          // A chargeback is money already gone from our Stripe balance — we MUST
+          // NOT drop it silently. Transient lookup failure (network/5xx/429) →
+          // rethrow so the webhook 500s and Stripe RETRIES. Permanent (4xx, charge
+          // truly missing) → retrying for 3 days is futile, so alert + no-op 200.
+          if (isPermanentStripeError(err)) {
+            alertPaymentAnomaly("stripe-dispute-charge-missing", { eventId: event.id, chargeId, error: stripeErrCode(err) });
+            return { handled: true, applied: false };
+          }
+          throw err;
         }
       }
-      if (!userId || !chargeId) return { handled: true, applied: false };
+      if (!chargeId || !userId) {
+        // Charge resolved but no user attributable → a real chargeback we can't
+        // auto-claw. Alert for manual reconciliation (200: a retry won't help).
+        alertPaymentAnomaly("stripe-dispute-unresolved-user", { eventId: event.id, chargeId: chargeId ?? null });
+        return { handled: true, applied: false };
+      }
       // Route through the per-charge delta too, keyed on chargeId, so a refund
       // AND a dispute on the same charge can't claw back more than the charge.
       const disputeMicro = (dispute.amount ?? 0) * MICRO_PER_CENT;
