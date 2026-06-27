@@ -17,6 +17,11 @@ export const metadata: Metadata = {
     siteName: "Char",
     type: "website",
   },
+  twitter: {
+    card: "summary_large_image",
+    title: "Char — Character Chat",
+    description: "Pick a character and start chatting.",
+  },
 };
 
 // Explicit mobile viewport: device-width + scale 1 so phones don't render the
