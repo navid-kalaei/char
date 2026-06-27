@@ -3,6 +3,7 @@
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
+import { Pencil } from "lucide-react";
 import { apiGet, apiSend } from "@/lib/api-client";
 import { useAsyncAction } from "@/lib/hooks/use-async-action";
 import { Button } from "@/components/ui/button";
@@ -43,8 +44,10 @@ interface CharacterFormShellProps {
   banner?: React.ReactNode;
   /** Optional content below the form, above the footer (e.g. edit History). */
   belowForm?: React.ReactNode;
-  /** Variant-specific submit: build the request + navigate. Throw to surface an error. */
-  onSubmit: (payload: CharacterCardInput, avatarFile: File | null) => Promise<void>;
+  /** Variant-specific submit. Throw to surface an error. Return a string to show
+   *  an in-place success banner (edit stays on the page); return nothing when the
+   *  variant navigates away (create). */
+  onSubmit: (payload: CharacterCardInput, avatarFile: File | null) => Promise<string | void>;
 }
 
 function CharacterFormShell({
@@ -63,6 +66,9 @@ function CharacterFormShell({
   const [avatarFile, setAvatarFile] = useState<File | null>(null);
   const [avatarPreview, setAvatarPreview] = useState<string | null>(initialAvatarUrl);
   const [dirty, setDirty] = useState(false);
+  // In-place success confirmation (edit variant). Cleared the moment the user
+  // touches the form again, so it never lingers as a stale "saved" claim.
+  const [success, setSuccess] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   // Validate, build the payload, and run the variant's submit. Throws surface in
@@ -78,9 +84,11 @@ function CharacterFormShell({
         .filter(Boolean),
       alternateGreetings: form.alternateGreetings.filter((g) => g.trim()),
     };
-    setDirty(false); // about to navigate on success; don't trip the guard
+    setDirty(false); // success leaves it clean; we re-arm below only on failure
+    setSuccess(null);
     try {
-      await onSubmit(payload, avatarFile);
+      const message = await onSubmit(payload, avatarFile);
+      if (typeof message === "string" && message) setSuccess(message);
     } catch (err) {
       setDirty(true); // stay dirty so the unsaved-changes guard re-arms
       throw err; // re-throw so useAsyncAction surfaces the message
@@ -98,11 +106,22 @@ function CharacterFormShell({
     return () => window.removeEventListener("beforeunload", handler);
   }, [dirty, save.busy]);
 
+  // Mark the form dirty and retract any prior "saved" confirmation. Centralized
+  // so EVERY edit path flips it — including button-driven ones (add/remove
+  // greeting, sliders) that fire no native change event — which is what makes
+  // gating the Save button on `dirty` safe.
+  function markDirty() {
+    setDirty(true);
+    setSuccess(null);
+  }
+
   function update<K extends keyof CharacterCardInput>(key: K, value: CharacterCardInput[K]) {
     setForm((prev) => ({ ...prev, [key]: value }));
+    markDirty();
   }
 
   function onAvatarPick(file: File | null) {
+    markDirty();
     setAvatarFile(file);
     if (!file) {
       setAvatarPreview(null);
@@ -143,7 +162,7 @@ function CharacterFormShell({
   }
 
   return (
-    <form onSubmit={submit} onChange={() => setDirty(true)} className="space-y-8">
+    <form onSubmit={submit} onChange={markDirty} className="space-y-8">
       {banner}
       {/* Identity */}
       <section className="space-y-4 rounded-xl border bg-card p-6">
@@ -468,13 +487,32 @@ function CharacterFormShell({
         </div>
       ) : null}
 
+      {success ? (
+        <div
+          role="status"
+          className="rounded-md border border-emerald-500/40 bg-emerald-500/10 px-4 py-3 text-sm text-emerald-700 dark:text-emerald-400"
+        >
+          {success}
+        </div>
+      ) : null}
+
       <div className="sticky bottom-0 flex items-center justify-end gap-3 border-t bg-background/80 py-4 backdrop-blur-sm">
         <Link href={cancelHref}>
-          <Button type="button" variant="ghost">
+          <Button
+            type="button"
+            variant="ghost"
+            onClick={(e) => {
+              // Guard in-app navigation too (beforeunload only covers hard
+              // reload/close): confirm before throwing away unsaved edits.
+              if (dirty && !window.confirm("Discard your unsaved changes?")) {
+                e.preventDefault();
+              }
+            }}
+          >
             Cancel
           </Button>
         </Link>
-        <Button type="submit" disabled={save.busy}>
+        <Button type="submit" disabled={save.busy || !dirty}>
           {save.busy ? submittingLabel : submitLabel}
         </Button>
       </div>
@@ -532,6 +570,13 @@ export function EditCharacterForm({
   isCopy?: boolean;
 }) {
   const router = useRouter();
+  // The snapshot each save is based on (optimistic concurrency). We now stay on
+  // the page after saving, so this MUST advance to the new snapshot after every
+  // successful save — otherwise the next save would 409 against a stale base.
+  const [base, setBase] = useState(baseCardId);
+  // Bumped on each successful save so the History panel below reloads (and
+  // opens), surfacing the version that was just created.
+  const [savedAt, setSavedAt] = useState(0);
   return (
     <CharacterFormShell
       initial={initial}
@@ -541,20 +586,26 @@ export function EditCharacterForm({
       submittingLabel="Saving…"
       cancelHref="/library"
       banner={<EditBanner isCopy={isCopy} />}
-      belowForm={<CharacterHistory lineageId={lineageId} />}
+      belowForm={<CharacterHistory lineageId={lineageId} reloadSignal={savedAt} />}
       onSubmit={async (payload, avatarFile) => {
         const fd = new FormData();
         fd.append("payload", JSON.stringify(payload));
-        fd.append("baseCardId", baseCardId);
+        fd.append("baseCardId", base);
         if (avatarFile) fd.append("avatar", avatarFile);
-        const data = await apiSend<{ characterId?: string; error?: string }>(
-          "PUT",
-          `/api/characters/${encodeURIComponent(lineageId)}`,
-          fd
-        );
+        const data = await apiSend<{
+          characterId?: string;
+          error?: string;
+          cardId?: string;
+          version?: number | null;
+          changed?: boolean;
+        }>("PUT", `/api/characters/${encodeURIComponent(lineageId)}`, fd);
         if (!data.characterId) throw new Error(data.error ?? "Save failed");
-        router.push("/library");
-        router.refresh();
+        if (data.cardId) setBase(data.cardId); // advance the base for the next save
+        setSavedAt((n) => n + 1); // refresh History (versions stay secondary)
+        router.refresh(); // keep the library + other server views fresh for later
+        // Plain confirmation — a normal user thinks "saved", not "version 3".
+        // The version detail lives quietly in the History panel for the curious.
+        return data.changed === false ? "No changes to save." : "Changes saved.";
       }}
     />
   );
@@ -581,25 +632,39 @@ function EditBanner({ isCopy }: { isCopy: boolean }) {
 
 interface HistoryEntry {
   cardId: string;
+  version: number;
   seq: number;
   at: number;
   name: string;
+  label: string | null;
   isCurrent: boolean;
 }
 
 /**
- * The quiet edit history: a low-prominence, collapsed-by-default list of
- * previous saves with a per-entry "Revert". Loaded lazily on first open — most
- * users never touch it (the Google-Docs model). Revert is itself a save, so the
- * chain stays linear and nothing is destroyed; it applies to new chats only.
+ * History & versions: a low-prominence, collapsed-by-default list of this
+ * character's distinct versions (the append-only log collapsed by snapshot, so a
+ * revert just moves the "Current" badge — no duplicate rows). Each version can be
+ * renamed inline, made current ("Use"), or opened in a fresh chat ("Chat →")
+ * pinned to that version. Loaded lazily on first open (the Google-Docs model).
  */
-function CharacterHistory({ lineageId }: { lineageId: string }) {
+function CharacterHistory({
+  lineageId,
+  reloadSignal = 0,
+}: {
+  lineageId: string;
+  /** Bumped by the edit form on each successful save: open + reload the list so
+   *  the just-created version shows up with its "Current" badge. */
+  reloadSignal?: number;
+}) {
   const router = useRouter();
   const [open, setOpen] = useState(false);
   const [entries, setEntries] = useState<HistoryEntry[] | null>(null);
-  // Which entry is mid-revert — drives the per-row "Reverting…" label (the
-  // boolean `revert.busy` disables every row at once).
-  const [revertingId, setRevertingId] = useState<string | null>(null);
+  // Which row's Use/Chat button is mid-flight (drives the per-row spinner; the
+  // boolean `.busy` flags disable every row's buttons at once).
+  const [busyId, setBusyId] = useState<string | null>(null);
+  // The version being renamed (its cardId) + the in-progress name.
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [draft, setDraft] = useState("");
 
   const load = useAsyncAction(async () => {
     const data = await apiGet<{ entries: HistoryEntry[] }>(
@@ -608,23 +673,71 @@ function CharacterHistory({ lineageId }: { lineageId: string }) {
     setEntries(data.entries);
   });
 
-  const revert = useAsyncAction(async (cardId: string) => {
-    setRevertingId(cardId);
+  // "Use" = make this version current. Still append-only underneath; the list
+  // re-renders with the badge moved (no new row, thanks to the distinct-version view).
+  const makeCurrent = useAsyncAction(async (cardId: string) => {
+    setBusyId(cardId);
     try {
       await apiSend("POST", `/api/characters/${encodeURIComponent(lineageId)}/history`, { cardId });
       await load.run();
       router.refresh();
     } finally {
-      setRevertingId(null);
+      setBusyId(null);
     }
   });
 
-  const error = load.error ?? revert.error;
+  // "Chat →" = start a fresh chat pinned to this exact version.
+  const chatFrom = useAsyncAction(async (cardId: string) => {
+    setBusyId(cardId);
+    try {
+      const data = await apiSend<{ chat?: { id?: string } }>(
+        "POST",
+        `/api/chats/${encodeURIComponent(lineageId)}`,
+        { action: "new", cardId }
+      );
+      const newId = data.chat?.id;
+      if (newId) {
+        router.push(`/chat/${encodeURIComponent(lineageId)}/${encodeURIComponent(newId)}`);
+      } else {
+        router.refresh();
+      }
+    } finally {
+      setBusyId(null);
+    }
+  });
+
+  const rename = useAsyncAction(async (cardId: string, label: string) => {
+    await apiSend("PATCH", `/api/characters/${encodeURIComponent(lineageId)}/history`, { cardId, label });
+    setEditingId(null);
+    await load.run();
+  });
+
+  // On each successful save upstream, open the panel and reload so the new
+  // version appears. (load.run is recreated per render; we key only on the
+  // signal on purpose.)
+  useEffect(() => {
+    if (reloadSignal === 0) return; // nothing saved yet on this mount
+    // A new version exists. Keep versions secondary: DON'T pop the panel open.
+    // Invalidate the cached list so the next open is fresh, and refresh in place
+    // only if the user happens to be viewing it right now.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    setEntries(null);
+    if (open) void load.run();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [reloadSignal]);
+
+  const error = load.error ?? makeCurrent.error ?? chatFrom.error ?? rename.error;
+  const rowBusy = makeCurrent.busy || chatFrom.busy;
 
   function toggle() {
     const next = !open;
     setOpen(next);
     if (next && entries === null) void load.run();
+  }
+
+  function startEdit(e: HistoryEntry) {
+    setEditingId(e.cardId);
+    setDraft(e.label ?? "");
   }
 
   return (
@@ -635,8 +748,8 @@ function CharacterHistory({ lineageId }: { lineageId: string }) {
         aria-expanded={open}
         className="flex w-full items-center justify-between text-sm text-muted-foreground hover:text-foreground"
       >
-        <span>{open ? "▾" : "▸"} History &amp; revert</span>
-        <span className="text-xs">Previous saves of this character</span>
+        <span>{open ? "▾" : "▸"} History &amp; versions</span>
+        <span className="text-xs">Name, restore, or chat with any version</span>
       </button>
 
       {open ? (
@@ -646,33 +759,94 @@ function CharacterHistory({ lineageId }: { lineageId: string }) {
           ) : entries && entries.length > 0 ? (
             <ul className="divide-y rounded-md border">
               {entries.map((e) => (
-                <li key={e.seq} className="flex items-center justify-between gap-3 px-3 py-2 text-sm">
-                  <span className="flex items-center gap-2">
-                    <time dateTime={new Date(e.at).toISOString()} className="text-muted-foreground">
+                <li key={e.seq} className="flex items-start justify-between gap-3 px-3 py-2 text-sm">
+                  <div className="min-w-0 flex-1">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="font-medium text-foreground">v{e.version}</span>
+                      {editingId === e.cardId ? (
+                        <span className="flex items-center gap-1">
+                          <Input
+                            value={draft}
+                            onChange={(ev) => setDraft(ev.target.value)}
+                            onKeyDown={(ev) => {
+                              if (ev.key === "Enter") {
+                                ev.preventDefault();
+                                void rename.run(e.cardId, draft);
+                              } else if (ev.key === "Escape") {
+                                setEditingId(null);
+                              }
+                            }}
+                            maxLength={80}
+                            autoFocus
+                            placeholder="Name this version"
+                            className="h-7 w-48"
+                            aria-label={`Name for version ${e.version}`}
+                          />
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="ghost"
+                            disabled={rename.busy}
+                            onClick={() => void rename.run(e.cardId, draft)}
+                          >
+                            Save
+                          </Button>
+                          <Button type="button" size="sm" variant="ghost" onClick={() => setEditingId(null)}>
+                            Cancel
+                          </Button>
+                        </span>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => startEdit(e)}
+                          className="group flex items-center gap-1 text-left"
+                          title="Rename this version"
+                        >
+                          <span className={e.label ? "text-foreground" : "italic text-muted-foreground"}>
+                            {e.label ?? "Unnamed"}
+                          </span>
+                          <Pencil className="h-3 w-3 text-muted-foreground opacity-0 transition-opacity group-hover:opacity-100" />
+                        </button>
+                      )}
+                      {e.isCurrent ? (
+                        <span className="rounded-full bg-primary/10 px-2 py-0.5 text-xs text-primary">
+                          Current
+                        </span>
+                      ) : null}
+                    </div>
+                    <time dateTime={new Date(e.at).toISOString()} className="text-xs text-muted-foreground">
                       {new Date(e.at).toLocaleString()}
                     </time>
-                    {e.isCurrent ? (
-                      <span className="rounded-full bg-primary/10 px-2 py-0.5 text-xs text-primary">
-                        Current
-                      </span>
-                    ) : null}
-                  </span>
+                  </div>
                   {e.isCurrent ? null : (
-                    <Button
-                      type="button"
-                      variant="outline"
-                      size="sm"
-                      disabled={revert.busy}
-                      onClick={() => void revert.run(e.cardId)}
-                    >
-                      {revertingId === e.cardId ? "Reverting…" : "Revert"}
-                    </Button>
+                    <div className="flex shrink-0 items-center gap-2">
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        disabled={rowBusy}
+                        onClick={() => void makeCurrent.run(e.cardId)}
+                        title="Make this the current version"
+                      >
+                        {makeCurrent.busy && busyId === e.cardId ? "…" : "Use"}
+                      </Button>
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        disabled={rowBusy}
+                        onClick={() => void chatFrom.run(e.cardId)}
+                        title="Start a new chat with this version"
+                      >
+                        {chatFrom.busy && busyId === e.cardId ? "…" : "Chat →"}
+                      </Button>
+                    </div>
                   )}
                 </li>
               ))}
             </ul>
           ) : (
-            <p className="text-sm text-muted-foreground">No previous saves yet.</p>
+            <p className="text-sm text-muted-foreground">No versions yet.</p>
           )}
           {error ? <p className="text-sm text-destructive">{error}</p> : null}
         </div>
