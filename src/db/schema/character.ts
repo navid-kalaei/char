@@ -97,6 +97,30 @@ export const characterLineageHistory = pgTable(
   ],
 );
 
+// Optional user-given name for a specific version (lineage + snapshot). Keyed by
+// (lineageId, cardId) — NOT by history seq: a label names a VERSION (the bytes),
+// and a cardId can recur across history rows (revert re-points to it), so the
+// name must follow the snapshot, not the log row. Absent row = unnamed version.
+export const characterCardLabel = pgTable(
+  "character_card_label",
+  {
+    lineageId: text("lineage_id").notNull(),
+    cardId: text("card_id").notNull(),
+    label: text().notNull(),
+    at: bigint({ mode: "number" }).notNull(),
+  },
+  (table) => [
+    index("character_card_label_lineage_idx").using(
+      "btree",
+      table.lineageId.asc().nullsLast(),
+    ),
+    primaryKey({
+      columns: [table.lineageId, table.cardId],
+      name: "character_card_label_pkey",
+    }),
+  ],
+);
+
 // idSetStore-backed registries (character-archive.ts, character-trust.ts).
 // NOTE: `item_id` now holds a LINEAGE id (not a cardId) — archive/trust are
 // per-character (lineage) concerns that must survive edits. The physical column
