@@ -597,7 +597,7 @@ export async function updateCharacterCard(
   input: CharacterCardInput,
   avatar: File | null,
   baseCardId: string
-): Promise<CharacterMutationResult> {
+): Promise<CharacterMutationResult & { changed: boolean; version: number | null }> {
   // Serialize edits/reverts of the same lineage (two tabs / double-click Save):
   // the optimistic `baseCardId` check + snapshot move is a read-modify-write, so
   // without the lock both racers pass the check and race the history seq. The
@@ -621,10 +621,15 @@ export async function updateCharacterCard(
     const now = Date.now();
     const newCardId = await cstore.putCard(buildCardJson(input), avatarHash, now);
     // Identical content+avatar → same cardId (dedup): nothing changed, no new save.
-    if (newCardId !== lineage.currentCardId) {
+    const changed = newCardId !== lineage.currentCardId;
+    if (changed) {
       await moveLineageCurrent(userId, lineage, newCardId, now);
     }
-    return { characterId: lineageId, lineageId, cardId: newCardId, avatarFile: `${newCardId}.png` };
+    // Report the now-current version's number so the client can confirm the save
+    // in place ("version N is now current") without a second round-trip.
+    const versions = await listCharacterHistory(userId, lineageId);
+    const version = versions.find((v) => v.cardId === newCardId)?.version ?? null;
+    return { characterId: lineageId, lineageId, cardId: newCardId, avatarFile: `${newCardId}.png`, changed, version };
   });
 }
 
@@ -674,36 +679,89 @@ export async function revertCharacter(
   });
 }
 
-/** One entry in a character's quiet edit history (newest-first), for the
- *  History·revert UI. `isCurrent` marks the live snapshot. */
+/** One distinct VERSION of a character (newest-first), for the History·versions
+ *  UI. The underlying log is append-only and can repeat a cardId (revert
+ *  re-points to it); this view collapses it to distinct snapshots so reverting
+ *  reads as "make this version current" — the badge moves, no duplicate row. */
 export interface CharacterHistoryEntry {
   cardId: string;
+  /** Stable 1-based number assigned in creation order (survives reverts). */
+  version: number;
+  /** seq of this version's FIRST history row (creation) — stable React key. */
   seq: number;
+  /** When this version was first created (its first appearance in the log). */
   at: number;
+  /** The character's name in this snapshot. */
   name: string;
+  /** The user's optional name for this version, or null when unnamed. */
+  label: string | null;
+  /** True for the lineage's live snapshot (by pointer, not by log position). */
   isCurrent: boolean;
 }
 
-/** A character's snapshot history (newest-first), enriched with each snapshot's
- *  name for display. Owner-scoped via the lineage. */
+/** A character's distinct versions (newest-first), each enriched with its
+ *  snapshot name + optional user label. Owner-scoped via the lineage. */
 export async function listCharacterHistory(
   userId: string,
   lineageId: string
 ): Promise<CharacterHistoryEntry[]> {
   const lineage = await cstore.getLineage(userId, lineageId);
   if (!lineage) return [];
-  const entries = await cstore.listLineageHistory(lineageId);
-  // The highest-seq row is always the live snapshot (setLineageCurrent appends);
-  // compare by seq, not cardId, since revert can repeat a cardId in the chain.
-  const maxSeq = entries.reduce((m, e) => Math.max(m, e.seq), -1);
-  const enriched = await Promise.all(
-    entries.map(async (e) => {
-      const rec = await cstore.getCard(e.cardId);
+  const [entries, labels] = await Promise.all([
+    cstore.listLineageHistory(lineageId), // oldest-first
+    cstore.listCardLabels(lineageId),
+  ]);
+  // Collapse the append-only log to DISTINCT versions: keep each cardId's FIRST
+  // appearance (its creation moment) and number them in creation order, so a
+  // revert never spawns a new row and version numbers stay stable.
+  const firstByCard = new Map<string, { seq: number; at: number }>();
+  for (const e of entries) {
+    if (!firstByCard.has(e.cardId)) firstByCard.set(e.cardId, { seq: e.seq, at: e.at });
+  }
+  const versions = await Promise.all(
+    [...firstByCard.entries()].map(async ([cardId, first], i) => {
+      const rec = await cstore.getCard(cardId);
       const name = (rec?.card?.name as string | undefined) ?? "";
-      return { cardId: e.cardId, seq: e.seq, at: e.at, name, isCurrent: e.seq === maxSeq };
+      return {
+        cardId,
+        version: i + 1,
+        seq: first.seq,
+        at: first.at,
+        name,
+        label: labels.get(cardId) ?? null,
+        isCurrent: cardId === lineage.currentCardId,
+      };
     })
   );
-  return enriched.reverse(); // newest-first
+  return versions.reverse(); // newest version first
+}
+
+/** Set (or clear, when blank) the user's name for one version. Owner-scoped and
+ *  entitlement-checked: the cardId must belong to the lineage's history. */
+export async function setVersionLabel(
+  userId: string,
+  lineageId: string,
+  cardId: string,
+  label: string
+): Promise<void> {
+  const lineage = await cstore.getLineage(userId, lineageId);
+  if (!lineage) throw new Error("Character not found");
+  if (!(await cstore.lineageOwnsCard(lineageId, cardId))) {
+    throw new Error("Snapshot is not part of this character's history");
+  }
+  await cstore.setCardLabel(lineageId, cardId, label, Date.now());
+}
+
+/** Version number + label for a specific snapshot of a lineage, or null if the
+ *  snapshot isn't part of its history. Used to label what a chat is pinned to. */
+export async function getVersionInfo(
+  userId: string,
+  lineageId: string,
+  cardId: string
+): Promise<{ version: number; label: string | null } | null> {
+  const versions = await listCharacterHistory(userId, lineageId);
+  const v = versions.find((entry) => entry.cardId === cardId);
+  return v ? { version: v.version, label: v.label } : null;
 }
 
 /** Stream a character's avatar PNG from the content-addressed store, or null.
