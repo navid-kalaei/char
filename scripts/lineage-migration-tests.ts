@@ -28,7 +28,7 @@ function check(name: string, cond: boolean, detail = "") {
   }
 }
 
-const SCRATCH_DB = "loob_lineage_mig_test";
+const SCRATCH_DB = "char_lineage_mig_test";
 /** Deterministic lineage id — MUST match migrations/0005 md5(user || ':' || card). */
 const lineageId = (userId: string, cardId: string) =>
   createHash("md5").update(`${userId}:${cardId}`).digest("hex");

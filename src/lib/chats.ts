@@ -872,7 +872,7 @@ export async function setAuthorsNote(
 }
 
 /**
- * Soft-delete a chat: permanently hide it from every loob surface (history
+ * Soft-delete a chat: permanently hide it from every Char surface (history
  * list, rail, resume, direct URL) WITHOUT removing its file from disk. The
  * conversation data still exists on the server — deletion is recorded in the
  * trash registry (see chat-trash.ts) rather than via an unlink. This is what

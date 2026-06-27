@@ -51,21 +51,21 @@ docker pull pgvector/pgvector:<PG>
 #    is /var/lib/postgresql (NOT /var/lib/postgresql/data).
 
 # 2. Remove the old container + volume (data discarded).
-docker rm -f loob-postgres
-docker volume rm loob_loob-pgdata
+docker rm -f char-postgres
+docker volume rm char-pgdata
 
 # 3. Start the new major on a fresh volume — PG18+ mounts at the PARENT path.
-docker run -d --name loob-postgres --restart unless-stopped \
+docker run -d --name char-postgres --restart unless-stopped \
   -p 127.0.0.1:55432:5432 \
-  -e POSTGRES_USER=loob -e POSTGRES_PASSWORD=loob_dev_password -e POSTGRES_DB=loob \
-  -v loob_loob-pgdata:/var/lib/postgresql \
+  -e POSTGRES_USER=char -e POSTGRES_PASSWORD=char_dev_password -e POSTGRES_DB=char \
+  -v char-pgdata:/var/lib/postgresql \
   pgvector/pgvector:<PG>
 
 # 4. Wait for readiness.
-until docker exec loob-postgres pg_isready -U loob -d loob; do sleep 1; done
+until docker exec char-postgres pg_isready -U char -d char; do sleep 1; done
 
 # 5. Bootstrap the empty DB (Better Auth tables + Drizzle migrations, in order).
-DATABASE_URL=postgresql://loob:loob_dev_password@127.0.0.1:55432/loob \
+DATABASE_URL=postgresql://char:char_dev_password@127.0.0.1:55432/char \
   npm run db:setup
 
 # 6. Restart the dev app (:3001). First sign-up = admin. (Schema is already
@@ -75,9 +75,9 @@ DATABASE_URL=postgresql://loob:loob_dev_password@127.0.0.1:55432/loob \
 ### Verify
 
 ```bash
-docker exec loob-postgres psql -U loob -d loob -c "show server_version;"          # 18.x
-docker exec loob-postgres psql -U loob -d loob -c "select extversion from pg_extension where extname='vector';"
-docker exec loob-postgres psql -U loob -d loob -c "\dt"                            # user/session/account/verification/rateLimit
+docker exec char-postgres psql -U char -d char -c "show server_version;"          # 18.x
+docker exec char-postgres psql -U char -d char -c "select extversion from pg_extension where extname='vector';"
+docker exec char-postgres psql -U char -d char -c "\dt"                            # user/session/account/verification/rateLimit
 npm run test:vectors                                                              # 8/8
 ```
 
