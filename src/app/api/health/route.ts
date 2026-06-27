@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
-import { pgPool } from "@/lib/auth/db";
+import { sql } from "drizzle-orm";
+import { db } from "@/db";
 
 // Liveness/readiness probe for the container healthcheck (and ops tracing).
 // Public + unauthenticated by design. 200 only when the app can reach Postgres;
@@ -10,7 +11,7 @@ export const dynamic = "force-dynamic";
 
 export async function GET() {
   try {
-    await pgPool.query("SELECT 1");
+    await db.execute(sql`SELECT 1`);
     return NextResponse.json({ status: "ok", db: true });
   } catch (err) {
     return NextResponse.json(
