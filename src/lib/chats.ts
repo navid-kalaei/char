@@ -513,12 +513,18 @@ export async function startNewChat(
   opts: GetOrCreateOpts = {}
 ): Promise<ChatSession> {
   return withLock(lockKey(userId, POINTERS_KEY), async () => {
-    // If the current active chat is an empty draft (no user turns), reuse it
-    // instead of piling up identical empty seed sessions.
+    // If the current active chat is an empty draft (no user turns) pinned to the
+    // SAME snapshot, reuse it instead of piling up identical empty seed sessions.
+    // The snapshot must match: starting a chat from a specific version (or after
+    // an edit) must not silently inherit a draft pinned to a different version.
     const activeId = await readActivePointer(userId, lineageId);
     if (activeId) {
       const current = await readChatById(userId, activeId);
-      if (current && !current.messages.some((m) => m.role === "user")) {
+      if (
+        current &&
+        current.characterId === currentCardId &&
+        !current.messages.some((m) => m.role === "user")
+      ) {
         return current;
       }
     }
