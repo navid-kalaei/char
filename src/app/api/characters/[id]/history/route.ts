@@ -3,7 +3,7 @@ import { NextResponse } from "next/server";
 import { withUser } from "@/lib/auth/current-user";
 import { publicErrorMessage } from "@/lib/upstream-error";
 import { readJsonBody } from "@/lib/validation";
-import { listCharacterHistory, revertCharacter } from "@/lib/characters";
+import { listCharacterHistory, revertCharacter, setVersionLabel } from "@/lib/characters";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -30,6 +30,23 @@ export const POST = withUser(async (req, { params }: Ctx, userId) => {
     return NextResponse.json(result);
   } catch (err) {
     const message = publicErrorMessage(err, "Failed to revert. Try again.");
+    return NextResponse.json({ error: message }, { status: 400 });
+  }
+});
+
+/** Rename a version: set (or clear, when blank) its label. Body: { cardId, label }. */
+export const PATCH = withUser(async (req, { params }: Ctx, userId) => {
+  const lineageId = decodeURIComponent((await params).id);
+  const parsed = await readJsonBody(
+    req,
+    z.object({ cardId: z.string().min(1), label: z.string().max(80) })
+  );
+  if (!parsed.ok) return NextResponse.json({ error: parsed.error }, { status: parsed.status });
+  try {
+    await setVersionLabel(userId, lineageId, parsed.data.cardId, parsed.data.label);
+    return NextResponse.json({ ok: true });
+  } catch (err) {
+    const message = publicErrorMessage(err, "Failed to rename this version. Try again.");
     return NextResponse.json({ error: message }, { status: 400 });
   }
 });
