@@ -28,6 +28,36 @@ export async function register() {
         throw err;
       }
     }
+    // Catalog reasoning-reserve gate (FAIL FAST). A managed catalog with a
+    // REASONING model that lacks `reasoningReserveMultiplier` under-reserves every
+    // turn (reasoning tokens are billed as completion beyond max_tokens), so the
+    // wallet can go negative. Refuse to boot. `npm run check:catalog` (authoritative
+    // OpenRouter API) is the pre-deploy gate; this is the can't-skip backstop using
+    // a tight static name list. BYOK-only deploys (no catalog) are unaffected.
+    // Escape hatch (emergencies only): CHAR_ALLOW_UNRESERVED_REASONING=1.
+    let charCfg = null;
+    try {
+      const { loadCharConfig } = await import("./lib/billing/char-catalog");
+      charCfg = await loadCharConfig();
+    } catch (err) {
+      // A malformed catalog is surfaced by loadCharConfig's own validation on first
+      // managed use — don't turn an unrelated parse hiccup into a boot crash here.
+      console.warn("[instrumentation] catalog load failed; reasoning gate skipped:", err);
+    }
+    if (charCfg) {
+      const { findUnreservedReasoningModels } = await import("./lib/billing/char-catalog");
+      const offenders = findUnreservedReasoningModels(charCfg);
+      if (offenders.length) {
+        const list = offenders.map((o) => `${o.model} (${o.backend})`).join(", ");
+        const msg = `[instrumentation] catalog reasoning model(s) missing reasoningReserveMultiplier: ${list}. Set it (e.g. 3) — see docs/BILLING-RESERVE-AND-REASONING.md.`;
+        if (process.env.CHAR_ALLOW_UNRESERVED_REASONING === "1") {
+          console.error(`${msg} CHAR_ALLOW_UNRESERVED_REASONING=1 — booting anyway (unsafe).`);
+        } else {
+          console.error(`${msg} Refusing to start.`);
+          throw new Error("unreserved reasoning model(s) in catalog — see logs");
+        }
+      }
+    }
     // Optional in-process wallet-settle reconciliation. OFF by default — prod can
     // instead run `npm run billing:reconcile` from external cron. Lives in a
     // separate node-only module imported INLINE here so webpack prunes it (and

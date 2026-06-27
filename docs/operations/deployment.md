@@ -96,7 +96,7 @@ webhook URLs use your real domain in place of `char.chat`.
 | **Discord community funnel** (Join buttons everywhere) | `NEXT_PUBLIC_DISCORD_INVITE_URL` (build) | build | Discord → server → **Invite People → Edit invite link → Expire: Never, Max uses: No limit → Copy**. Confirm it's live (not expired): `curl -s https://discord.com/api/v10/invites/<code>` returns the guild, not `Unknown Invite`. Blank = all Discord community surfaces self-hide. |
 | **Discord live online count** | `DISCORD_GUILD_ID` (runtime) | runtime | Discord → **Server Settings → Widget → Enable Server Widget**. Guild id is the first number in a `discord.com/channels/<guild>/<channel>` URL. Strip hides itself under 20 online. |
 | **Payments / wallet top-ups** | `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET` (runtime) | runtime | [dashboard.stripe.com](https://dashboard.stripe.com) → API keys (`sk_live_…`). Add a webhook → endpoint `https://char.chat/api/billing/webhook/stripe`, copy its signing secret (`whsec_…`). See `docs/architecture/payments-billing.md`. |
-| **Metered managed inference** | `OPENROUTER_MANAGED_KEY` (runtime) | runtime | An [OpenRouter](https://openrouter.ai/keys) key char uses to run turns and debit wallets. **Also** flip "Metered billing" ON in `/admin` — key and toggle are each inert alone. **Set a hard monthly spend limit on this key in the OpenRouter dashboard** — the wallet caps each user, nothing caps char's total bill. |
+| **Metered managed inference** | `OPENROUTER_MANAGED_KEY` (runtime) | runtime | An [OpenRouter](https://openrouter.ai/keys) key char uses to run turns and debit wallets. **Also** flip "Metered billing" ON in `/admin` — key and toggle are each inert alone. **Set a hard monthly spend limit on this key in the OpenRouter dashboard** — the wallet caps each user, nothing caps char's total bill. Branded models + their prices live in `data/char-models.yaml`; **reasoning models cost more than their visible output** — see [Managed model catalog & reasoning costs](#managed-model-catalog--reasoning-costs). |
 | **Inference rate limit** | `CHAT_RATE_PER_MIN` (def 30), `CHAT_RATE_PER_DAY` (def 2000) (runtime) | runtime | None — per-user cap on `/api/chat`; admins exempt; window `0` disables. Defaults apply if blank. The only request-rate brake for BYOK users. |
 | **Secondary social links** | `NEXT_PUBLIC_SOCIAL_X_URL`, `…_REDDIT_URL`, `…_GITHUB_URL` (build) | build | None — just URLs. Shown in footer + Settings → Community; blank hides each. |
 | **Product analytics** | `NEXT_PUBLIC_POSTHOG_KEY`, `NEXT_PUBLIC_POSTHOG_HOST` (build) | build | [posthog.com](https://posthog.com) → Project API Key. Blank = analytics never load. |
@@ -123,13 +123,24 @@ container used in step 4.
 
 ## 3. Build & start
 
+**Recommended — gated deploy** (validates env + catalog, then brings up the stack;
+aborts before deploying if any check fails):
+
+```bash
+./scripts/deploy.sh            # = npm run deploy ; uses .env.production + docker-compose.prod.yml
+```
+
+It runs `check:env` (step 1) and `check:catalog` (step 2 — fails if a reasoning
+model is missing `reasoningReserveMultiplier`, see §8), then only on success runs:
+
 ```bash
 docker compose --env-file .env.production -f docker-compose.prod.yml up -d --build
 ```
 
-This **one command is the complete standard deploy** — it brings up both containers
-(`char-app`, `char-postgres`). Do **not** add `-f docker-compose.glitchtip.yml`
-here unless you were explicitly asked to set up error monitoring (that's §8, optional).
+That `up` line is the raw deploy if you prefer to run the checks yourself. Either way
+it brings up both containers (`char-app`, `char-postgres`). Do **not** add
+`-f docker-compose.glitchtip.yml` unless you were explicitly asked to set up error
+monitoring (that's §8, optional).
 
 Check status / logs:
 
@@ -327,15 +338,95 @@ character, send a chat message (requires connecting a provider key in settings).
 - **Payments hardening** (do before taking real money, if metered billing is on):
   - **Cap the OpenRouter key** — set a hard monthly spend limit in the OpenRouter
     dashboard. The wallet gates each user; nothing in-app caps char's total bill.
+  - **Reasoning-model pricing & reserve** — if any managed model is a reasoning
+    model (bills hidden reasoning tokens as completion, often 2–5× the visible
+    output), price it for the real token use and set its `reasoningReserveMultiplier`
+    — see [Managed model catalog & reasoning costs](#managed-model-catalog--reasoning-costs).
   - **Live Stripe + fraud** — confirm `sk_live_…` + the live `whsec_…`, and enable
     **Stripe Radar**. Chargebacks on already-spent credit leave a negative (debt)
     balance by design; review them in `/admin/billing` → **Risk** (surfaces
     negative-balance users + a chargeback/refund queue; lets you suspend abusers).
     Keep "credits non-refundable once used" in your terms.
+  - **Money-anomaly alerts (tracing)** — any event that must never pass silently
+    (a wallet crossing/going negative, a settle exceeding its reserve, a clawback
+    whose user can't be resolved, a non-USD webhook) calls `alertPaymentAnomaly`,
+    which **always** logs `[payment-anomaly] <scope> {…}` (ids + amounts, no secrets)
+    to the container — so `docker compose ... logs char | grep payment-anomaly`
+    traces *what* happened even with no error backend — **and** pushes to GlitchTip
+    (tagged `kind:payment_anomaly`, filterable in the dashboard) when `SENTRY_DSN`
+    is set. For a negative wallet specifically the `wallet-went-negative` payload
+    carries `userId/kind/source/refId/amountMicro/previousBalanceMicro/newBalanceMicro/crossedZero`
+    — the alert *is* the trace. Set `SENTRY_DSN` (§8) to get push (email/Slack)
+    delivery; without it these only reach the container logs.
   - **Rate limit** — `CHAT_RATE_PER_MIN`/`CHAT_RATE_PER_DAY` default to 30/2000;
     tune for your traffic.
   - **Reconcile** — the ledger (`wallet_ledger`) is the financial source of truth;
     the `usage_event` log is best-effort, so reconcile money from the ledger only.
+
+### Managed model catalog & reasoning costs
+
+> **Agent: do this only if the deploy offers MANAGED ("Char") branded models** —
+> i.e. `OPENROUTER_MANAGED_KEY` is set and "Metered billing" is ON. BYOK-only
+> deploys (users bring their own key) need none of this.
+
+The branded model catalog lives in `data/char-models.yaml` (inside the `char-data`
+volume). Copy the template and edit it:
+
+```bash
+cp data/char-models.example.yaml data/char-models.yaml   # then fill in real keys + models
+```
+
+Each model's `price` (USD per 1M input/output tokens) is **exactly what users are
+charged** — the all-in price; no commission is added on top. Reload after edits from
+`/admin` → "Char models" (no restart needed).
+
+> **⚠ Reasoning models cost MORE than their visible reply — price and reserve for it.**
+> A reasoning model (e.g. DeepSeek-R1, OpenAI o-series, QwQ, `aion-labs/aion-2.0`)
+> emits hidden reasoning tokens that the provider **bills as completion tokens —
+> often 2–5× the visible output**. When you add one to the catalog:
+>
+> 1. **Price it for the real token usage**, not the visible reply length — the
+>    provider bills you (COGS) for the reasoning tokens too, so an output price set
+>    for "normal" models will erode or invert your margin.
+> 2. **Set `reasoningReserveMultiplier`** on that model (e.g. `3`). It widens the
+>    pre-flight credit HOLD so it covers the reasoning blow-up. It changes ONLY the
+>    temporary hold, **never the amount charged**. Without it, the per-turn reserve
+>    under-covers and a low-balance user can finish one turn slightly negative before
+>    the gate locks. Leave it unset (default `1`) for non-reasoning models.
+>
+> ```yaml
+> catalog:
+>   - id: char-reasoner
+>     price: { inputPerMillion: 1.20, outputPerMillion: 2.40 }   # what the USER pays
+>     reasoningReserveMultiplier: 3                               # reasoning models only
+>     backends:
+>       - { credential: or-primary, model: aion-labs/aion-2.0, priority: 1 }
+> ```
+>
+> Full reference: `docs/BILLING-RESERVE-AND-REASONING.md`. And **always set a hard
+> monthly spend limit on the OpenRouter key** — the wallet caps each user, nothing
+> caps your total bill.
+
+**Validate the catalog before going live** — this catches a forgotten multiplier
+for you:
+
+```bash
+OPENROUTER_MANAGED_KEY=sk-or-… npm run check:catalog   # or: node scripts/check-catalog.mjs <path>
+```
+
+It reads `data/char-models.yaml`, queries OpenRouter's model metadata to detect
+**reasoning** backends (`supported_parameters` includes `reasoning`), and **fails
+with exit 1** if any reasoning model is missing `reasoningReserveMultiplier`. With
+the key it's authoritative; without it (or if the API is unreachable) it falls back
+to a static name list and warns. Exits 0 cleanly when there's no catalog (BYOK-only).
+**Run it after any catalog edit and treat a non-zero exit as a blocker.** It also
+runs automatically as step 2 of `./scripts/deploy.sh` (see §3).
+
+> **Backstop:** the app **refuses to boot** if a catalog reasoning model (matched by
+> a tight static name list) is missing `reasoningReserveMultiplier` — the same
+> fail-fast as a bad migration. So a forgotten multiplier is caught even if the
+> pre-deploy check was skipped. Emergency escape hatch (boots anyway, logs the
+> problem): `CHAR_ALLOW_UNRESERVED_REASONING=1`.
 
 ### Error monitoring (GlitchTip)
 
@@ -402,10 +493,13 @@ never has to set its vars.
    > The SDK silently rejects a malformed/dashed DSN ("Invalid Dsn" → transport disabled)
    > while `flush()` still returns `true`, so a bad DSN *looks* fine but sends nothing.
    > When you rewrite the host for `SENTRY_DSN`, change only the host — keep the hex key
-   > and project id identical. `npm run check:env` validates the shape.
+   > and project id identical. `npm run check:env` (run by `deploy.sh`) **hard-fails the
+   > deploy** if the DSN key contains dashes/non-alphanumerics — the one mistake that
+   > otherwise ships a silently-disabled reporter.
 
-   Run `npm run check:env` — it validates the DSN shape and warns if only the client
-   DSN is set. Then rebuild (the client DSN is baked at build time):
+   Run `npm run check:env` — it validates the DSN shape, **errors out (aborting the
+   deploy) on a dashed key**, and warns if only the client DSN is set. Then rebuild
+   (the client DSN is baked at build time):
 
    ```bash
    docker compose --env-file .env.production \

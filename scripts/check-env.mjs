@@ -116,6 +116,16 @@ if (set("SENTRY_DSN") && !DSN_RE.test(env.SENTRY_DSN))
   W(`SENTRY_DSN doesn't look like a DSN (<scheme>://<key>@<host>/<id>) — error reporting may silently fail`);
 if (set("NEXT_PUBLIC_SENTRY_DSN") && !DSN_RE.test(env.NEXT_PUBLIC_SENTRY_DSN))
   W(`NEXT_PUBLIC_SENTRY_DSN doesn't look like a DSN (<scheme>://<key>@<host>/<id>)`);
+// The Sentry SDK's DSN parser only accepts a \w+ public key (alphanumeric/_). A
+// GlitchTip project key is a UUID; if you leave the DASHES in the DSN the SDK
+// throws "Invalid Sentry Dsn" at init and reporting SILENTLY no-ops (flush() still
+// returns true). This is a hard ERROR — a dashed key NEVER works, so fail the
+// deploy now rather than ship blind. Fix: strip the dashes (keep the 32 hex chars).
+const dsnKey = (dsn) => dsn.match(/^https?:\/\/([^@/\s]+)@/)?.[1] ?? "";
+for (const k of ["SENTRY_DSN", "NEXT_PUBLIC_SENTRY_DSN"]) {
+  if (set(k) && DSN_RE.test(env[k]) && !/^\w+$/.test(dsnKey(env[k])))
+    E(`${k} key contains non-alphanumeric chars (e.g. dashes) — the Sentry SDK rejects it ("Invalid Sentry Dsn") and reporting SILENTLY no-ops. GlitchTip keys are UUIDs: strip the dashes (4116db96-2386-…-607c → 4116db96238…607c).`);
+}
 if (set("NEXT_PUBLIC_SENTRY_DSN") && !set("SENTRY_DSN"))
   W(`NEXT_PUBLIC_SENTRY_DSN set without SENTRY_DSN — browser errors are captured but SERVER errors are not (usually you want both)`);
 if (set("SENTRY_DSN")) OK(`server error reporting on (SENTRY_DSN set)`);

@@ -40,6 +40,9 @@ function isPublic(pathname: string): boolean {
   // design — gated by Stripe signature verification in the route handler, not
   // by the session. Without this it 401s here and no top-up ever credits.
   if (pathname === "/api/billing/webhook/stripe") return true;
+  // Liveness/readiness probe — must be reachable with no session so the container
+  // healthcheck (and any load balancer) can poll it. Returns no sensitive data.
+  if (pathname === "/api/health") return true;
   return false;
 }
 

@@ -14,3 +14,8 @@ Dockerfile*
 docker-compose*.yml
 tsconfig.tsbuildinfo
 **/.DS_Store
+
+# Re-include scripts: the `migrator` build stage needs db-setup.mjs / ts-register
+# / db-migrate-status.mjs to run the gated migrations. Only the migrator stage
+# COPYs them, so the final runtime image stays lean.
+!scripts

@@ -32,6 +32,25 @@ services:
       timeout: 3s
       retries: 10
 
+  # One-shot DB bootstrap: Better Auth tables → Drizzle migrations (ordered,
+  # idempotent), then prints `db:migrate:status`. The app depends on this
+  # COMPLETING SUCCESSFULLY, so a failed migration STOPS the deploy (the app
+  # never starts) and is fully traceable: `docker compose logs migrate`.
+  migrate:
+    build:
+      context: .
+      target: migrator
+    image: char-migrate
+    container_name: char-migrate
+    restart: "no"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgres://char:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env.production}@postgres:5432/char
+      BETTER_AUTH_SECRET: ${BETTER_AUTH_SECRET:?set BETTER_AUTH_SECRET in .env.production}
+    networks: [internal]
+
   char:
     build:
       context: .
@@ -61,6 +80,17 @@ services:
     depends_on:
       postgres:
         condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+    # Liveness: the app is only "healthy" once it can serve /api/health (which
+    # pings Postgres). Anything depending on char (a future nginx/canary) can gate
+    # on this; the deploy script waits for it. Uses node (no curl in the image).
+    healthcheck:
+      test: ["CMD", "node", "-e", "require('http').get('http://127.0.0.1:3000/api/health',r=>process.exit(r.statusCode===200?0:1)).on('error',()=>process.exit(1))"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 40s
     environment:
       NODE_ENV: production
       # Internal service hostnames (compose DNS) — not reachable from outside.
