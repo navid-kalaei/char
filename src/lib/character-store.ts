@@ -21,6 +21,7 @@ import {
   characterPointer,
   characterLineage,
   characterLineageHistory,
+  characterCardLabel,
 } from "../db/index";
 import { parseOrThrow } from "./validation";
 
@@ -407,6 +408,41 @@ export async function lineageOwnsCard(lineageId: string, cardId: string): Promis
   return rows.length > 0;
 }
 
+// ── Version labels (optional user-given name per lineage+snapshot) ────────────
+
+/** Set a version's label, or clear it when `label` is blank. Upsert keyed by
+ *  (lineageId, cardId). The caller is responsible for entitlement checks. */
+export async function setCardLabel(
+  lineageId: string,
+  cardId: string,
+  label: string,
+  at: number
+): Promise<void> {
+  const trimmed = label.trim();
+  if (!trimmed) {
+    await db
+      .delete(characterCardLabel)
+      .where(and(eq(characterCardLabel.lineageId, lineageId), eq(characterCardLabel.cardId, cardId)));
+    return;
+  }
+  await db
+    .insert(characterCardLabel)
+    .values({ lineageId, cardId, label: trimmed, at })
+    .onConflictDoUpdate({
+      target: [characterCardLabel.lineageId, characterCardLabel.cardId],
+      set: { label: trimmed, at },
+    });
+}
+
+/** All version labels for a lineage, as a cardId→label map. */
+export async function listCardLabels(lineageId: string): Promise<Map<string, string>> {
+  const rows = await db
+    .select({ cardId: characterCardLabel.cardId, label: characterCardLabel.label })
+    .from(characterCardLabel)
+    .where(eq(characterCardLabel.lineageId, lineageId));
+  return new Map(rows.map((r) => [r.cardId, r.label]));
+}
+
 /** Set (or clear) a lineage's tag override. Keeps the card records immutable. */
 export async function setLineageTags(
   userId: string,
@@ -426,6 +462,9 @@ export async function deleteLineage(userId: string, lineageId: string): Promise<
   await db
     .delete(characterLineageHistory)
     .where(eq(characterLineageHistory.lineageId, lineageId));
+  await db
+    .delete(characterCardLabel)
+    .where(eq(characterCardLabel.lineageId, lineageId));
   await db
     .delete(characterLineage)
     .where(and(eq(characterLineage.userId, userId), eq(characterLineage.id, lineageId)));
