@@ -22,6 +22,12 @@
   per-model (expensive model + big output cap ⇒ higher required minimum), mirrors
   OpenRouter's own up-front rejection, and guarantees a started stream can always finish.
   Debit the ACTUAL cost after the turn and release the unused reserve.
+  - **Reasoning models:** these bill hidden reasoning tokens as completion **beyond
+    `max_tokens`** (often 2–5× the visible output), so the reserve sized from the
+    visible cap under-covers them. Each catalog model carries an optional
+    `reasoningReserveMultiplier` that widens the reserved completion (the HOLD only —
+    never the charge; the settle is always the exact branded cost for real tokens).
+    Full model + tuning reference: **`docs/BILLING-RESERVE-AND-REASONING.md`**.
 
 ---
 

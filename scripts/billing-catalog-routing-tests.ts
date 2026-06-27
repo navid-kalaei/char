@@ -266,6 +266,49 @@ async function main() {
       check("invariant holds", (await verifyBalanceInvariant(USER)).ok);
     }
 
+    console.log("\nTEST 5 — unpriced-model reserve gate rejects BEFORE any backend attempt");
+    {
+      const before = await bal();
+      const ledgerRows = async () =>
+        Number((await pool.query<{ n: string }>(`SELECT COUNT(*) n FROM wallet_ledger WHERE user_id=$1`, [USER])).rows[0]?.n ?? 0);
+      const ledgerBefore = await ledgerRows();
+      // The gate the route relies on for a model whose price can't be known: an
+      // unpriced reserve must refuse up front, so the failover loop never runs and
+      // no provider call is ever made. Mirror the route order: gate, THEN loop.
+      const maxQuote = quoteMaxFromPriceMicro(charModel.price, 2000, 2000);
+      let attempts = 0;
+      const reservation = await reserveForTurn({
+        userId: USER,
+        maxCostMicro: maxQuote.costMicro,
+        priceKnown: false,
+        unpriced: true,
+        model: charModel.id,
+        chatId: "c",
+      });
+      // Only enter the backend loop if the gate granted — it must not.
+      if (reservation.ok) {
+        const cfg = resolveFakeConfig({ promptTokens: 1200, completionTokens: 350, costUsd: 0.02 });
+        for (let i = 0; i < charModel.backends.length; i++) {
+          attempts++;
+          fakeChatStreamResponse(cfg, i);
+        }
+      }
+      check(
+        "gate refuses with {ok:false, reason:'unpriced_model'}",
+        reservation.ok === false && reservation.reason === "unpriced_model",
+        JSON.stringify(reservation)
+      );
+      check(
+        "block carries requiredMicro / availableMicro",
+        !reservation.ok && typeof reservation.requiredMicro === "number" && typeof reservation.availableMicro === "number"
+      );
+      check("ZERO backend attempts (no provider call)", attempts === 0, `attempts=${attempts}`);
+      check("no held reserve created", (await held()) === 0);
+      check("balance unchanged (nothing charged)", (await bal()) === before);
+      check("no ledger rows written", (await ledgerRows()) === ledgerBefore);
+      check("invariant holds", (await verifyBalanceInvariant(USER)).ok);
+    }
+
     await cleanup();
   } finally {
     await pool.end().catch(() => {});

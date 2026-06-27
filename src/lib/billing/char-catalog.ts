@@ -53,6 +53,11 @@ export interface CharModel {
   /** Admin-set ALL-IN price (USD per 1M tokens) — what the user pays. */
   price: CatalogPrice;
   contextWindow?: number;
+  /** Completion-reserve multiplier for REASONING models that bill reasoning
+   * tokens as completion beyond max_tokens (so the pre-flight reserve covers the
+   * extra). 1 = no change (default). Only widens the HOLD; the settle is always
+   * the exact branded charge for real tokens. */
+  reasoningReserveMultiplier?: number;
   defaultSampling?: { temperature?: number; topP?: number };
   /** Backends sorted ascending by priority (primary first). */
   backends: CharBackend[];
@@ -158,6 +163,10 @@ function validateConfig(parsed: unknown): CharConfig {
         Number.isFinite(Number(o.contextWindow)) && Number(o.contextWindow) > 0
           ? Number(o.contextWindow)
           : undefined,
+      reasoningReserveMultiplier:
+        Number.isFinite(Number(o.reasoningReserveMultiplier)) && Number(o.reasoningReserveMultiplier) >= 1
+          ? Math.min(10, Number(o.reasoningReserveMultiplier)) // cap so a typo can't lock huge holds
+          : undefined,
       defaultSampling: sampling
         ? {
             temperature: Number.isFinite(Number(sampling.temperature))
@@ -218,6 +227,45 @@ async function readAndValidate(): Promise<CharConfig | null> {
     throw err;
   }
   return validateConfig(yaml.load(raw, { filename: CONFIG_PATH }));
+}
+
+// Tight, high-confidence reasoning-model name patterns — used by the BOOT gate
+// (instrumentation.ts), which hard-blocks startup, so it must avoid false
+// positives. Only definitive families. The pre-deploy `npm run check:catalog`
+// uses the authoritative OpenRouter `supported_parameters` API (with a looser
+// static fallback) and is the primary gate; this is the can't-forget backstop.
+const REASONING_MODEL_PATTERNS = [
+  /(^|\/)o[134]([-.]|$)/i, // OpenAI o1 / o3 / o4
+  /deepseek-?r1/i,
+  /deepseek.*reasoner/i,
+  /\bqwq\b/i,
+  /aion-2/i, // aion-labs aion-2.x
+  /magistral/i, // Mistral reasoning
+];
+
+/** Heuristic: does this backend model id name a known reasoning model? */
+export function isLikelyReasoningModel(modelId: string): boolean {
+  return REASONING_MODEL_PATTERNS.some((re) => re.test(modelId));
+}
+
+/**
+ * Catalog models with a (likely) REASONING backend but no
+ * `reasoningReserveMultiplier > 1` to cover the reasoning tokens billed as
+ * completion. These under-reserve every turn — see
+ * docs/BILLING-RESERVE-AND-REASONING.md. The boot gate refuses to start when this
+ * is non-empty; `npm run check:catalog` is the authoritative pre-deploy version.
+ */
+export function findUnreservedReasoningModels(
+  config: CharConfig
+): { model: string; backend: string }[] {
+  const out: { model: string; backend: string }[] = [];
+  for (const m of config.catalog) {
+    const mult = Number(m.reasoningReserveMultiplier);
+    if (Number.isFinite(mult) && mult > 1) continue; // covered
+    const offending = m.backends.find((b) => isLikelyReasoningModel(b.model));
+    if (offending) out.push({ model: m.id, backend: offending.model });
+  }
+  return out;
 }
 
 export function loadCharConfig(): Promise<CharConfig | null> {

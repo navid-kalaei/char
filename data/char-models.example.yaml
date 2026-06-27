@@ -57,5 +57,10 @@ catalog:
     price:
       inputPerMillion: 3.0
       outputPerMillion: 15.0
+    # OPTIONAL. For REASONING models that bill reasoning tokens as completion
+    # beyond max_tokens, widen the pre-flight completion reserve by this factor so
+    # the hold covers the eventual charge (the settle is always the exact branded
+    # cost for real tokens; this only affects the temporary HOLD). 1 = default/off.
+    reasoningReserveMultiplier: 3
     backends:
       - { credential: or-primary, model: anthropic/claude-sonnet-4, priority: 1 }

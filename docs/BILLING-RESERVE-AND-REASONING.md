@@ -1,0 +1,216 @@
+# Billing — reserve/settle model, reasoning reserve, and reliability safeguards
+
+> **Status:** Implemented (2026-06-26). Reference for the managed-inference money
+> path: how a turn is pre-authorized (reserved) and charged (settled), the
+> per-model **reasoning reserve multiplier**, and the webhook/alerting safeguards.
+> Scope: **managed (Char-catalog) turns only** — BYOK turns do zero wallet writes.
+
+---
+
+## 1. The two-step money path
+
+Every managed turn moves money in two steps against the prepaid µUSD wallet
+(`src/lib/billing/wallet.ts`, orchestrated by `src/lib/chat-billing.ts`):
+
+1. **Reserve** — *before* the turn. A temporary **hold** on the user's available
+   credit, sized to the turn's estimated maximum cost. If the hold exceeds
+   available credit the turn is refused with `402 insufficient_credit` **before any
+   provider call**. (`reserveTurn` → `reserveForTurn`.)
+2. **Settle** — *after* the stream finishes. The **actual debit** =
+   `branded price × the provider's REAL token counts`. The unused part of the hold
+   is released. (`settleMeteredTurn` → `settleTurn`.)
+
+```
+available credit ──reserve(hold)──▶ turn runs ──settle(debit actual)──▶ release the rest
+                   ▲ gate: refuse if hold > available
+```
+
+**Key invariant the design aims for:** `reserve ≥ settle` for a turn, so the gate
+never authorizes less than the eventual charge. Section 2 explains how the reserve
+is sized to hold this; Section 4 covers the one case (reasoning models) that needs
+the multiplier.
+
+---
+
+## 2. How the reserve is sized
+
+`reserveTurn` (`src/lib/chat-billing.ts`) computes the hold from three pieces:
+
+```ts
+// prompt tokens: estimated with the REAL backend model's tokenizer (preloaded),
+// NOT the branded id (which has no tokenizer → char/4 undercounts dense text).
+const realModel = charModel.backends[0]?.model ?? charModel.id;
+await preloadTokenizer(realModel);
+const estPrompt = estimateMessagesTokens(messages, realModel);
+
+// completion tokens: the cap, widened for reasoning models (see §4).
+const reserveCompletion = Math.ceil(effMaxTokens * reasoningReserveMultiplier);
+
+// hold = branded quote, then a flat pad for tokenizer / count drift.
+const base = quoteMaxFromPriceMicro(charModel.price, estPrompt, reserveCompletion);
+const maxCostMicro = Math.ceil(base.costMicro * RESERVE_PAD);
+```
+
+- **Real-tokenizer prompt estimate** — the settle uses the provider's real token
+  count; estimating the reserve with the same tokenizer keeps the two aligned.
+  (The branded catalog id, e.g. `char-prime`, resolves to no tokenizer, so without
+  this the reserve fell back to the char/4 heuristic and undercounted CJK/code.)
+- **`RESERVE_PAD = 1.3`** (`chat-billing.ts`) — a flat 30% margin on the whole
+  estimate. Absorbs two real-world drifts: a failover backend whose tokenizer
+  counts differently (measured: llama3 ≈ +24% vs tiktoken on dense text), and a
+  provider that bills slightly more than our counts.
+- **`reasoningReserveMultiplier`** — widens the reserved *completion* for reasoning
+  models (see §4). Default `1` (no change).
+
+> Pricing is integer µUSD (`MICRO_PER_USD = 1_000_000`). Reserve rounds **up**
+> (`toMicroCeil`) so it never under-holds; settle rounds to nearest. "Decision B":
+> the branded catalog price is the all-in price — the commission multiplier is
+> **not** stacked on managed turns (`commissionPercent = 0`).
+
+---
+
+## 3. What the user is charged (vs held)
+
+**The hold and the charge are different things.** The multiplier and the pad change
+only the **hold**; they never change what the user pays.
+
+- **Charge (settle):** always `branded price × the provider's real prompt+completion
+  tokens`. Exact. Independent of which backend served (failover-safe). The COGS
+  (`baseCostMicro`, the provider's own cost) is recorded in the ledger meta for
+  margin analytics.
+- **Hold (reserve):** a temporary pre-authorization, released down to the actual
+  charge at settle. Its only user-visible effect is **how much available credit a
+  turn needs to start** (and therefore when the `402` gate trips).
+
+---
+
+## 4. The reasoning reserve multiplier
+
+### The problem
+
+A **reasoning model** emits hidden reasoning tokens that the provider **bills as
+completion tokens, beyond `max_tokens`**. Confirmed on a real turn: with the cap at
+256, the model billed **512** completion tokens; with the cap at 40 on a complex
+prompt it billed **80** (≈2×). A simple prompt at the same cap billed within the cap
+— reasoning is triggered by task complexity.
+
+Because the reserve sizes completion from the visible cap (`effMaxTokens`), it
+**under-covered** reasoning turns: the hold was smaller than the eventual charge, so
+the gate authorized less than the turn cost. Not an over-charge (the user still pays
+exactly for real usage), but a low-balance wallet could dip negative for one turn
+before the gate locked.
+
+### The fix
+
+A per-model catalog field that multiplies the **reserved completion** only:
+
+```yaml
+# data/char-models.yaml
+catalog:
+  - id: char-prime
+    # … price, contextWindow …
+    reasoningReserveMultiplier: 3   # widen the completion HOLD 3×
+    backends:
+      - { credential: or-primary, model: aion-labs/aion-2.0, priority: 1 }
+```
+
+`reserveCompletion = effMaxTokens × reasoningReserveMultiplier`, then the usual pad.
+Parsed in `src/lib/billing/char-catalog.ts` (default `1`, clamped to `[1, 10]` so a
+typo can't lock huge holds).
+
+### Effect
+
+| | Multiplier `1` (off) | Multiplier `3` (reasoning) |
+|---|---|---|
+| Reserved completion | `effMaxTokens` (e.g. 256) | `effMaxTokens × 3` (e.g. 768) |
+| Hold during the turn | ~too small for reasoning | covers the reasoning blow-up |
+| **Actual charge** | correct | **same — correct** |
+| `reserve ≥ settle`? | No for reasoning turns | **Yes** |
+| Wallet near $0 | can dip negative once, then locks | gate refuses earlier — stays ≥ 0 |
+| Credit needed to *start* a turn | lower | higher (released at settle) |
+
+Verified on real inference: char-prime (multiplier `3`) held ~$0.003 and covered
+reasoning settles of ~$0.001–0.002 (including a 512-completion turn) — `reserve ≥
+settle` on every run, charge always exact.
+
+### Choosing the value
+
+- **Only set it for reasoning models.** Check each catalog model's backend; leave
+  non-reasoning models at the default `1` (no over-holding).
+- **Too high** → users need more spare credit to begin a turn (the hold is larger,
+  though released seconds later at settle).
+- **Too low** → the reserve under-covers; the wallet can briefly go negative.
+- `3` covers the observed ~2× overage with margin. The **settle-exceeds-reserve
+  alert** (§5) tells you empirically if a model needs a different value.
+
+---
+
+## 5. Reliability safeguards
+
+- **Money-anomaly alerts** (`alertPaymentAnomaly`, `src/lib/report-error.ts`) — on
+  events that must never pass silently, **always** log `[payment-anomaly] <scope> {…}`
+  (ids + amounts, no secrets) to the container — traceable via
+  `docker compose … logs char | grep payment-anomaly` even with no error backend —
+  **and** push to Sentry/GlitchTip (tag `kind:payment_anomaly`) when `SENTRY_DSN` is
+  set. Fire-and-forget; never block billing. (Push verified end-to-end against a
+  self-hosted GlitchTip; covered by a regression test in `billing-wallet-tests.ts`.)
+- **`wallet-went-negative`** — emitted from `applyLedger` whenever a balance-reducing
+  event leaves the wallet in the red (`crossedZero` flags the first crossing). The
+  payload (`userId/kind/source/refId/amountMicro/previous→newBalanceMicro/crossedZero`)
+  *is* the trace of how a user went negative.
+- **`settle-exceeds-reserve`** — emitted from `settleTurn` when a settle is larger
+  than its held reserve. Quantifies residual drift and flags any model whose
+  reasoning multiplier / pad needs tuning.
+- **Chargeback resolution** (`stripe.ts`) — a `charge.dispute.created` whose
+  `charges.retrieve` fails is **classified**: a transient error (network/5xx/429)
+  re-throws so the webhook 500s and Stripe **retries** (a chargeback is never lost);
+  a permanent error (4xx / `resource_missing`) alerts + no-ops. Unresolved
+  credits/clawbacks on checkout/refund alert rather than vanish.
+- **Currency guard** — non-USD webhook events are rejected + alerted (the wallet is
+  µUSD-as-USD; a non-USD amount would mis-credit).
+
+---
+
+## 6. Configuration reference
+
+| Setting | Where | Default | Purpose |
+|---|---|---|---|
+| `reasoningReserveMultiplier` | per-model in `data/char-models.yaml` | `1` | Widen reserved completion for reasoning models (clamped 1–10). |
+| `RESERVE_PAD` | `src/lib/chat-billing.ts` | `1.3` | Flat margin on the whole reserve for tokenizer/count drift. |
+| catalog `price` | per-model | — | Branded all-in price (USD per 1M in/out tokens) — the charge basis. |
+
+The committed `data/char-models.example.yaml` documents `reasoningReserveMultiplier`
+on the example reasoning model; `data/char-models.yaml` (gitignored, real keys) is
+the live catalog.
+
+**Preflight validation (deploy gate):** `npm run check:catalog`
+(`scripts/check-catalog.mjs`) reads the catalog, queries OpenRouter's model metadata
+to detect reasoning backends (`supported_parameters` contains `reasoning` /
+`include_reasoning` — authoritative), and **exits 1** if any reasoning model is
+missing `reasoningReserveMultiplier`. Falls back to a static name list (with a
+warning) when the API is unreachable or for non-OpenRouter providers; exits 0 when
+there's no catalog (BYOK-only). Run it after any catalog edit — see the deploy doc's
+[Managed model catalog & reasoning costs](operations/deployment.md#managed-model-catalog--reasoning-costs).
+
+---
+
+## 7. Tests
+
+| Suite | Covers |
+|---|---|
+| `npm run test:billing:reserve` | reserve ≥ settle on dense prompts, completion overage, cross-tokenizer drift, the reasoning multiplier (pure pricing + real tokenizers). |
+| `npm run test:billing:invariants` | property-based: balance == Σledger, reserve ≥ settle within pad incl. completion drift, clawback never over-claws, idempotency. |
+| `npm run test:billing:routing` / `:catalog` | catalog parse (incl. the new field) + failover billing. |
+| `node scripts/billing-tests.mjs` | HTTP webhook path: credit/refund/chargeback idempotency, dispute classification, currency guard (Stripe test mode). |
+| `node scripts/billing-realchat-verify.mjs` | **REAL** managed turns (no fake seam): charge = branded × real tokens, reserve ≥ settle (incl. reasoning models), balance/invariant. Spends a few cents of real OpenRouter credit. |
+
+---
+
+## 8. Limitations
+
+- The reserve is a **best-effort pre-authorization**, not a hard cap. Even with the
+  multiplier + pad, an unusually heavy reasoning turn can exceed the hold; this is
+  bounded to a single turn, then the negative balance locks the gate and the
+  `settle-exceeds-reserve` alert fires. The **charge is always exact** regardless.
+- The multiplier is a manual per-model setting — there is no auto-detection of
+  reasoning models. Set it when adding/changing a reasoning backend.

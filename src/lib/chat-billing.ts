@@ -28,12 +28,26 @@ import {
 } from "./billing/wallet";
 import { type StMessage } from "./connection";
 import { estimateMessagesTokens } from "./tokens";
+import { preloadTokenizer } from "./tokenizer";
 import {
   quoteFromProviderCostMicro,
   quoteFromTokensMicro,
   quoteFromTokensPriceMicro,
   quoteMaxFromPriceMicro,
 } from "./usage-pricing";
+
+// Safety margin on the WHOLE reserve estimate (prompt + completion). The provider
+// bills its own token counts, which can exceed ours on BOTH sides:
+//   • prompt — our tokenizer estimate can undercount (measured: llama3 ~24% over
+//     tiktoken on dense CJK/code; an unknown backend falls back to char/4).
+//   • completion — the provider can BILL MORE than our max_tokens cap (observed
+//     on a real turn: 298 completion tokens billed for a 256 cap — reasoning /
+//     tokenizer differences). The reserve caps completion at effMaxTokens, so this
+//     overage is otherwise unheld.
+// Padding only the prompt left razor-thin coverage on real turns, so the pad
+// applies to the full reserve. Released at settle (over-holding only briefly
+// reduces available credit). Tune via the settle-exceeds-reserve alert (settleTurn).
+const RESERVE_PAD = 1.3;
 
 export interface ReserveTurnArgs {
   userId: string;
@@ -64,15 +78,28 @@ export async function reserveTurn(args: ReserveTurnArgs): Promise<ReserveTurnRes
   const { userId, charModel, isManaged, messages, model, effMaxTokens, chatId } = args;
   if (!(isManaged && charModel)) return { ok: true, reserveId: null };
 
-  const promptTokens = estimateMessagesTokens(messages, model);
-  // Reserve the MAXIMUM at the BRANDED all-in price (decision A/B: the user
-  // pays the catalog price regardless of which backend serves, so the hold is
-  // backend-independent). priceKnown is always true — the admin set the price.
-  const maxQuote = quoteMaxFromPriceMicro(charModel.price, promptTokens, effMaxTokens);
+  // Estimate prompt tokens with the REAL backend tokenizer, not the branded
+  // catalog id (which has no tokenizer → char/4 heuristic). Settle uses the
+  // provider's real count, so a char/4 estimate under-reserves token-dense
+  // prompts (CJK/code/emoji). Mirror the summariser (summariser.ts): resolve the
+  // primary backend's model, preload its tokenizer (idempotent/cached), estimate.
+  const realModel = charModel.backends[0]?.model ?? charModel.id;
+  await preloadTokenizer(realModel).catch(() => null);
+  const estPrompt = estimateMessagesTokens(messages, realModel);
+  // Reserve the MAXIMUM at the BRANDED all-in price (decision A/B: the user pays
+  // the catalog price regardless of which backend serves). REASONING models bill
+  // reasoning tokens as completion beyond max_tokens, so widen the reserved
+  // completion by the model's reasoningReserveMultiplier (1 = no change), then pad
+  // the whole estimate (prompt + completion) for tokenizer/count drift (RESERVE_PAD).
+  // priceKnown is always true (admin-set price).
+  const reasoningMult = charModel.reasoningReserveMultiplier ?? 1;
+  const reserveCompletion = Math.ceil(effMaxTokens * reasoningMult);
+  const baseQuote = quoteMaxFromPriceMicro(charModel.price, estPrompt, reserveCompletion);
+  const maxCostMicro = Math.ceil(baseQuote.costMicro * RESERVE_PAD);
   const reservation = await reserveForTurn({
     userId,
-    maxCostMicro: maxQuote.costMicro,
-    priceKnown: maxQuote.priceKnown,
+    maxCostMicro,
+    priceKnown: baseQuote.priceKnown,
     model,
     chatId,
   });
