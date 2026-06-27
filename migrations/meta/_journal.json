@@ -43,6 +43,13 @@
       "when": 1782483149972,
       "tag": "0005_lineage_backfill",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1782534431992,
+      "tag": "0006_opposite_tinkerer",
+      "breakpoints": true
     }
   ]
 }

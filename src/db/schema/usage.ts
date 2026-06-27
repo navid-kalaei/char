@@ -22,6 +22,9 @@ export const usageEvent = pgTable(
     promptTokens: integer("prompt_tokens").notNull(),
     completionTokens: integer("completion_tokens").notNull(),
     totalTokens: integer("total_tokens").notNull(),
+    // Reasoning/thinking tokens (subset of completion_tokens) for thinking models,
+    // when the provider reports them. Nullable: older rows + the estimate path.
+    reasoningTokens: integer("reasoning_tokens"),
     tokenSource: text("token_source", { enum: ["provider", "estimated"] }).notNull(),
     ttftMs: integer("ttft_ms"),
     generationDurationMs: integer("generation_duration_ms"),

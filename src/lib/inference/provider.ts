@@ -32,7 +32,7 @@ const OPENAI_COMPAT_BASE: Record<string, string> = {
 /** A normalized streaming part — the only shape the SSE writer consumes. */
 export type GenPart =
   | { type: "text"; text: string }
-  | { type: "usage"; promptTokens: number; completionTokens: number; costUsd: number | null }
+  | { type: "usage"; promptTokens: number; completionTokens: number; reasoningTokens: number; costUsd: number | null }
   | { type: "error"; status: number; message: string };
 
 interface GeneratePayload {
@@ -156,16 +156,24 @@ export async function* fullStreamToParts<T extends ToolSet>(
         // `finish-step` (not the top-level `finish`) carries both per-call usage and
         // providerMetadata; we run single-step generations, so it fires exactly once.
         const u = part.usage;
-        // OpenRouter surfaces its own billed cost via provider metadata; capture
-        // it verbatim when present (exact), else leave null → route estimates.
+        // OpenRouter surfaces its own billed cost AND a reasoning-token breakdown
+        // via provider metadata; capture both verbatim when present (exact). For
+        // reasoning models, reasoning_tokens is the subset of completion tokens
+        // spent "thinking" (billed at the output rate). Else leave null/0.
         const meta = part.providerMetadata as
-          | { openrouter?: { usage?: { cost?: number } } }
+          | { openrouter?: { usage?: { cost?: number; completion_tokens_details?: { reasoning_tokens?: number } } } }
           | undefined;
-        const cost = meta?.openrouter?.usage?.cost;
+        const orUsage = meta?.openrouter?.usage;
+        const cost = orUsage?.cost;
+        const reasoning =
+          orUsage?.completion_tokens_details?.reasoning_tokens ??
+          (u as { reasoningTokens?: number } | undefined)?.reasoningTokens ??
+          0;
         yield {
           type: "usage",
           promptTokens: Number.isFinite(u?.inputTokens) ? (u.inputTokens as number) : 0,
           completionTokens: Number.isFinite(u?.outputTokens) ? (u.outputTokens as number) : 0,
+          reasoningTokens: typeof reasoning === "number" && Number.isFinite(reasoning) && reasoning > 0 ? reasoning : 0,
           costUsd: typeof cost === "number" && Number.isFinite(cost) && cost >= 0 ? cost : null,
         };
       } else if (part.type === "error") {
@@ -214,6 +222,7 @@ export async function partsToSseResponse(parts: AsyncGenerator<GenPart>): Promis
                 prompt_tokens: part.promptTokens,
                 completion_tokens: part.completionTokens,
                 total_tokens: part.promptTokens + part.completionTokens,
+                ...(part.reasoningTokens ? { completion_tokens_details: { reasoning_tokens: part.reasoningTokens } } : {}),
                 ...(part.costUsd !== null ? { cost: part.costUsd } : {}),
               },
             })
@@ -260,7 +269,7 @@ export async function streamNativeGenerate(
  */
 export async function partsToJsonResponse(parts: AsyncGenerator<GenPart>): Promise<Response> {
   let text = "";
-  let usage: { promptTokens: number; completionTokens: number; costUsd: number | null } | null = null;
+  let usage: { promptTokens: number; completionTokens: number; reasoningTokens: number; costUsd: number | null } | null = null;
   let firstError: { status: number; message: string } | null = null;
   for await (const part of parts) {
     if (part.type === "text") text += part.text;
@@ -281,6 +290,7 @@ export async function partsToJsonResponse(parts: AsyncGenerator<GenPart>): Promi
             prompt_tokens: usage.promptTokens,
             completion_tokens: usage.completionTokens,
             total_tokens: usage.promptTokens + usage.completionTokens,
+            ...(usage.reasoningTokens ? { completion_tokens_details: { reasoning_tokens: usage.reasoningTokens } } : {}),
             ...(usage.costUsd !== null ? { cost: usage.costUsd } : {}),
           },
         }

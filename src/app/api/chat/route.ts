@@ -336,6 +336,9 @@ export const POST = withUser(async (req, _ctx, userId) => {
           characterName: character?.name ?? null,
           promptTokens,
           completionTokens,
+          // Reasoning/thinking tokens (subset of completion) when the provider
+          // reports them; null on the estimate path (we can't infer thinking).
+          reasoningTokens: providerUsage ? providerUsage.reasoningTokens : null,
           tokenSource: providerUsage ? "provider" : "estimated",
           ttftMs,
           generationDurationMs: durationMs,

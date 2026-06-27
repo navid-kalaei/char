@@ -25,6 +25,9 @@ export interface SseDelta {
     completion_tokens?: number;
     total_tokens?: number;
     cost?: number;
+    // Reasoning/thinking tokens (subset of completion_tokens) for thinking models,
+    // when the provider reports them (OpenRouter usage:{include:true}).
+    completion_tokens_details?: { reasoning_tokens?: number };
   };
   error?: { message?: string };
 }
@@ -36,7 +39,7 @@ export interface SseDelta {
  */
 export function extractUsage(
   payload: SseDelta
-): { promptTokens: number; completionTokens: number; costUsd: number | null } | null {
+): { promptTokens: number; completionTokens: number; reasoningTokens: number; costUsd: number | null } | null {
   const u = payload.usage;
   if (!u) return null;
   const p = u.prompt_tokens;
@@ -45,7 +48,9 @@ export function extractUsage(
   if (!Number.isFinite(p) || !Number.isFinite(c)) return null;
   const costUsd =
     typeof u.cost === "number" && Number.isFinite(u.cost) && u.cost >= 0 ? u.cost : null;
-  return { promptTokens: p, completionTokens: c, costUsd };
+  const r = u.completion_tokens_details?.reasoning_tokens;
+  const reasoningTokens = typeof r === "number" && Number.isFinite(r) && r >= 0 ? r : 0;
+  return { promptTokens: p, completionTokens: c, reasoningTokens, costUsd };
 }
 
 function extractDeltaText(payload: SseDelta): string {
@@ -59,7 +64,7 @@ function extractDeltaText(payload: SseDelta): string {
  * passed through RAW (`rawMessage`) — the caller classifies + redacts it. */
 export type StreamEvent =
   | { type: "text"; text: string }
-  | { type: "usage"; promptTokens: number; completionTokens: number; costUsd: number | null }
+  | { type: "usage"; promptTokens: number; completionTokens: number; reasoningTokens: number; costUsd: number | null }
   | { type: "error"; rawMessage: string }
   | { type: "done" };
 

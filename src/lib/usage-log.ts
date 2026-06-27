@@ -40,6 +40,10 @@ export interface UsageEvent {
   characterName?: string | null;
   promptTokens: number;
   completionTokens: number;
+  /** Reasoning/thinking tokens — the subset of completionTokens a thinking model
+   * spent reasoning (billed at the output rate). Null on the estimate path or
+   * when the provider doesn't report it. */
+  reasoningTokens?: number | null;
   /** Whether the counts came from the provider or our tokenizer estimate. */
   tokenSource: "provider" | "estimated";
   /** Server-observed time-to-first-token: ms from the start of reading the
@@ -99,6 +103,7 @@ export async function recordUsage(e: UsageEvent): Promise<void> {
       promptTokens: prompt,
       completionTokens: completion,
       totalTokens: total,
+      reasoningTokens: e.reasoningTokens != null ? Math.max(0, Math.round(e.reasoningTokens)) : null,
       tokenSource: e.tokenSource,
       ttftMs: e.ttftMs ?? null,
       generationDurationMs: e.generationDurationMs ?? null,

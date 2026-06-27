@@ -18,6 +18,9 @@ import { parseSseStream } from "./sse";
 interface ProviderUsage {
   promptTokens: number;
   completionTokens: number;
+  /** Reasoning/thinking tokens (subset of completionTokens) for thinking models;
+   * 0 when the provider doesn't report them. */
+  reasoningTokens: number;
   costUsd: number | null;
 }
 
@@ -112,6 +115,7 @@ export function pumpTurn(upstream: Response, hooks: PumpHooks): ReadableStream<U
             providerUsage = {
               promptTokens: ev.promptTokens,
               completionTokens: ev.completionTokens,
+              reasoningTokens: ev.reasoningTokens,
               costUsd: ev.costUsd,
             };
           } else if (ev.type === "error") {
