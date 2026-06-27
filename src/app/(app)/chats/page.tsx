@@ -3,6 +3,7 @@ import { getActiveChatMap, lastActivityAt, listChats } from "@/lib/chats";
 import { requireUserId } from "@/lib/auth/current-user";
 import { listCharacters } from "@/lib/characters";
 import { previewFor } from "@/lib/chat-preview";
+import { formatRelativeTime } from "@/lib/relative-time";
 import { listPersonas } from "@/lib/personas";
 import { Button } from "@/components/ui/button";
 import { DiscordNudge } from "@/components/discord-nudge";
@@ -23,6 +24,13 @@ interface ChatRow {
   updatedAt: number;
   /** Real activity time — last message timestamp, falls back to updatedAt. */
   activityAt: number;
+  /**
+   * Relative-time label ("5m ago") preformatted on the server. The list lives in
+   * a client component, so computing this in render there would call Date.now()
+   * during hydration and drift from the SSR'd HTML — a hydration mismatch. Freeze
+   * it server-side instead; it's a timestamp, staleness until refresh is fine.
+   */
+  activityLabel: string;
   isActive: boolean;
   isEmpty: boolean;
   archived: boolean;
@@ -48,6 +56,7 @@ export default async function ChatsPage() {
     const char = charById.get(lineageId);
     const characterName = char?.name ?? "Unknown character";
     const { preview, isEmpty } = previewFor(chat, characterName, userName);
+    const activityAt = lastActivityAt(chat);
     return {
       chatId: chat.id,
       characterId: lineageId,
@@ -57,7 +66,8 @@ export default async function ChatsPage() {
       preview,
       messageCount: chat.messages.length,
       updatedAt: chat.updatedAt,
-      activityAt: lastActivityAt(chat),
+      activityAt,
+      activityLabel: formatRelativeTime(activityAt),
       isActive: activeMap[lineageId] === chat.id,
       isEmpty,
       archived: chat.archived,

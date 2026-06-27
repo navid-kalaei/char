@@ -8,7 +8,6 @@ import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { ChatActions } from "@/components/chat-actions";
-import { formatRelativeTime } from "@/lib/relative-time";
 import { cn } from "@/lib/utils";
 
 interface ChatRow {
@@ -21,6 +20,8 @@ interface ChatRow {
   messageCount: number;
   updatedAt: number;
   activityAt: number;
+  /** Relative-time label preformatted on the server (see chats/page.tsx). */
+  activityLabel: string;
   isActive: boolean;
   isEmpty: boolean;
   archived: boolean;
@@ -159,7 +160,7 @@ export function ChatsView({ rows }: Props) {
                       {row.characterName}
                     </span>
                     <span className="shrink-0 text-xs text-muted-foreground">
-                      {formatRelativeTime(row.activityAt)}
+                      {row.activityLabel}
                     </span>
                   </div>
                   <div className="mt-0.5 flex items-center gap-2">
