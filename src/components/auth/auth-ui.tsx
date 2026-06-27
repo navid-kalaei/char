@@ -42,7 +42,7 @@ export function AuthShell({ children }: { children: React.ReactNode }) {
           <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-linear-to-br from-primary to-primary/70 text-primary-foreground shadow-lg shadow-primary/25">
             <MessagesSquare className="h-5 w-5" />
           </span>
-          <span className="text-2xl font-semibold tracking-tight">char</span>
+          <span className="text-2xl font-semibold tracking-tight">Char</span>
         </Link>
         {children}
       </div>

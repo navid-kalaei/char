@@ -44,7 +44,7 @@ export function DiscordShowcase({ onlineCount }: { onlineCount: number | null })
         <span aria-hidden="true" className="h-2 w-2 rounded-full bg-emerald-500" />
         <span>
           <span className="font-medium text-foreground">{onlineCount} people online</span>{" "}
-          in the char Discord
+          in the Char Discord
         </span>
       </span>
       <span>
@@ -78,7 +78,7 @@ export function DiscordStartAttribution() {
 
   return (
     <p className="mt-6 text-center text-sm text-muted-foreground">
-      Shared from the char community ·{" "}
+      Shared from the Char community ·{" "}
       <a
         href={INVITE_URL}
         target="_blank"

@@ -146,7 +146,7 @@ export async function createTopupCheckout(args: {
         price_data: {
           currency: "usd",
           unit_amount: cents,
-          product_data: { name: "char credit top-up" },
+          product_data: { name: "Char credit top-up" },
         },
       },
     ],

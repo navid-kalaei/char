@@ -22,24 +22,24 @@ function discordFooter(): { text: string; html: string } {
   const text = [
     "",
     "—",
-    "Once you're in, join the char community on Discord — new character drops land there first:",
+    "Once you're in, join the Char community on Discord — new character drops land there first:",
     url,
   ].join("\n");
 
   const html = `
     <div style="margin-top: 28px; padding-top: 20px; border-top: 1px solid #eee;">
       <p style="font-size: 13px; line-height: 1.5; color: #666; margin: 0;">
-        Once you're in, <a href="${url}" style="color: #5865F2; text-decoration: none;">join the char community on Discord</a> — new character drops land there first.
+        Once you're in, <a href="${url}" style="color: #5865F2; text-decoration: none;">join the Char community on Discord</a> — new character drops land there first.
       </p>
     </div>`;
 
   return { text, html };
 }
 export function resetPasswordEmail(to: string, url: string): EmailMessage {
-  const subject = "Reset your char password";
+  const subject = "Reset your Char password";
 
   const text = [
-    "We received a request to reset your char password.",
+    "We received a request to reset your Char password.",
     "",
     "Reset it here (link expires in 1 hour):",
     url,
@@ -51,7 +51,7 @@ export function resetPasswordEmail(to: string, url: string): EmailMessage {
   <div style="font-family: -apple-system, Segoe UI, Roboto, Helvetica, Arial, sans-serif; max-width: 480px; margin: 0 auto; padding: 24px; color: #111;">
     <h1 style="font-size: 20px; margin: 0 0 16px;">Reset your password</h1>
     <p style="font-size: 14px; line-height: 1.5; margin: 0 0 20px;">
-      We received a request to reset your char password. Click the button below to choose a new one.
+      We received a request to reset your Char password. Click the button below to choose a new one.
       This link expires in 1 hour.
     </p>
     <p style="margin: 0 0 24px;">
@@ -89,10 +89,10 @@ export function topupReceiptEmail(
   balanceUsd: number,
   ref: string
 ): EmailMessage {
-  const subject = `Your char top-up of ${usd(amountUsd)}`;
+  const subject = `Your Char top-up of ${usd(amountUsd)}`;
 
   const text = [
-    `Thanks! We've added ${usd(amountUsd)} to your char balance.`,
+    `Thanks! We've added ${usd(amountUsd)} to your Char balance.`,
     "",
     `New balance: ${usd(balanceUsd)}`,
     `Reference: ${ref}`,
@@ -104,7 +104,7 @@ export function topupReceiptEmail(
   <div style="font-family: -apple-system, Segoe UI, Roboto, Helvetica, Arial, sans-serif; max-width: 480px; margin: 0 auto; padding: 24px; color: #111;">
     <h1 style="font-size: 20px; margin: 0 0 16px;">Top-up received</h1>
     <p style="font-size: 14px; line-height: 1.5; margin: 0 0 12px;">
-      Thanks! We've added <strong>${usd(amountUsd)}</strong> to your char balance.
+      Thanks! We've added <strong>${usd(amountUsd)}</strong> to your Char balance.
     </p>
     <p style="font-size: 14px; line-height: 1.5; margin: 0 0 20px;">
       New balance: <strong>${usd(balanceUsd)}</strong>
@@ -130,10 +130,10 @@ export function lowBalanceNoticeEmail(
   balanceUsd: number,
   topupUrl: string
 ): EmailMessage {
-  const subject = "Your char balance is running low";
+  const subject = "Your Char balance is running low";
 
   const text = [
-    `Your char balance is down to ${usd(balanceUsd)}.`,
+    `Your Char balance is down to ${usd(balanceUsd)}.`,
     "",
     "Top up to keep chatting without interruption:",
     topupUrl,
@@ -143,7 +143,7 @@ export function lowBalanceNoticeEmail(
   <div style="font-family: -apple-system, Segoe UI, Roboto, Helvetica, Arial, sans-serif; max-width: 480px; margin: 0 auto; padding: 24px; color: #111;">
     <h1 style="font-size: 20px; margin: 0 0 16px;">Balance running low</h1>
     <p style="font-size: 14px; line-height: 1.5; margin: 0 0 20px;">
-      Your char balance is down to <strong>${usd(balanceUsd)}</strong>. Top up to
+      Your Char balance is down to <strong>${usd(balanceUsd)}</strong>. Top up to
       keep chatting without interruption.
     </p>
     <p style="margin: 0 0 24px;">
@@ -165,23 +165,23 @@ export function lowBalanceNoticeEmail(
  * REQUIRE_EMAIL_VERIFICATION is enabled.
  */
 export function verificationEmail(to: string, url: string): EmailMessage {
-  const subject = "Verify your char email";
+  const subject = "Verify your Char email";
   const discord = discordFooter();
 
   const text = [
-    "Welcome to char! Confirm this email address to activate your account.",
+    "Welcome to Char! Confirm this email address to activate your account.",
     "",
     "Verify here (link expires in 1 hour):",
     url,
     "",
-    "If you didn't create a char account, you can safely ignore this email.",
+    "If you didn't create a Char account, you can safely ignore this email.",
   ].join("\n") + discord.text;
 
   const html = `
   <div style="font-family: -apple-system, Segoe UI, Roboto, Helvetica, Arial, sans-serif; max-width: 480px; margin: 0 auto; padding: 24px; color: #111;">
     <h1 style="font-size: 20px; margin: 0 0 16px;">Verify your email</h1>
     <p style="font-size: 14px; line-height: 1.5; margin: 0 0 20px;">
-      Welcome to char! Confirm this email address to activate your account.
+      Welcome to Char! Confirm this email address to activate your account.
       This link expires in 1 hour.
     </p>
     <p style="margin: 0 0 24px;">
@@ -196,7 +196,7 @@ export function verificationEmail(to: string, url: string): EmailMessage {
       ${url}
     </p>
     <p style="font-size: 12px; line-height: 1.5; color: #666; margin: 0;">
-      If you didn't create a char account, you can safely ignore this email.
+      If you didn't create a Char account, you can safely ignore this email.
     </p>${discord.html}
   </div>`.trim();
 

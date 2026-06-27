@@ -45,7 +45,7 @@ export default function SettingsLayout({ children }: { children: React.ReactNode
             <SocialIconLink
               platform="discord"
               location="settings"
-              label="Join the char Discord"
+              label="Join the Char Discord"
               className={SOCIAL_LINK_CLASS}
             >
               <DiscordIcon className="h-4 w-4 text-[#5865F2]" />
@@ -54,7 +54,7 @@ export default function SettingsLayout({ children }: { children: React.ReactNode
             <SocialIconLink
               platform="x"
               location="settings"
-              label="char on X"
+              label="Char on X"
               className={SOCIAL_LINK_CLASS}
             >
               <XIcon className="h-4 w-4" />X
@@ -62,7 +62,7 @@ export default function SettingsLayout({ children }: { children: React.ReactNode
             <SocialIconLink
               platform="reddit"
               location="settings"
-              label="char on Reddit"
+              label="Char on Reddit"
               className={SOCIAL_LINK_CLASS}
             >
               <RedditIcon className="h-4 w-4" />
@@ -71,7 +71,7 @@ export default function SettingsLayout({ children }: { children: React.ReactNode
             <SocialIconLink
               platform="github"
               location="settings"
-              label="char on GitHub"
+              label="Char on GitHub"
               className={SOCIAL_LINK_CLASS}
             >
               <GithubIcon className="h-4 w-4" />

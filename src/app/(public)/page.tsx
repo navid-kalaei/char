@@ -90,7 +90,7 @@ function PublicHeader({ discordOnline }: { discordOnline: number | null }) {
           <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-linear-to-br from-primary to-primary/70 text-primary-foreground shadow-xs shadow-primary/25">
             <MessagesSquare className="h-4 w-4" />
           </span>
-          <span className="text-lg font-semibold tracking-tight">char</span>
+          <span className="text-lg font-semibold tracking-tight">Char</span>
         </Link>
         <div className="flex flex-1 items-center justify-end gap-2">
           {/* Branded to match the AppNav Discord button — community zone
@@ -98,7 +98,7 @@ function PublicHeader({ discordOnline }: { discordOnline: number | null }) {
           <SocialIconLink
             platform="discord"
             location="nav"
-            label="Join the char Discord"
+            label="Join the Char Discord"
             className="flex h-9 shrink-0 items-center justify-center gap-1.5 rounded-md border border-[#5865F2]/50 bg-[#5865F2]/15 px-2.5 text-sm font-medium text-[#a5aef9] transition-colors hover:bg-[#5865F2]/30 hover:text-white focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
           >
             <DiscordIcon className="h-4 w-4 text-[#7984f5]" />

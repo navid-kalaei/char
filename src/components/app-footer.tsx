@@ -28,9 +28,9 @@ const SOCIALS: {
   label: string;
   Icon: typeof DiscordIcon;
 }[] = [
-  { platform: "x", label: "char on X", Icon: XIcon },
-  { platform: "reddit", label: "char on Reddit", Icon: RedditIcon },
-  { platform: "github", label: "char on GitHub", Icon: GithubIcon },
+  { platform: "x", label: "Char on X", Icon: XIcon },
+  { platform: "reddit", label: "Char on Reddit", Icon: RedditIcon },
+  { platform: "github", label: "Char on GitHub", Icon: GithubIcon },
 ];
 
 const HAS_OTHER_SOCIALS = Boolean(
@@ -111,7 +111,7 @@ export function AppFooter({
               <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-linear-to-br from-primary to-primary/70 text-primary-foreground shadow-xs shadow-primary/25">
                 <MessagesSquare className="h-4 w-4" />
               </span>
-              <span className="text-lg font-semibold tracking-tight">char</span>
+              <span className="text-lg font-semibold tracking-tight">Char</span>
             </Link>
             <p className="mt-3 text-sm text-muted-foreground">
               Chat with characters you love — or create your own and share
@@ -150,7 +150,7 @@ export function AppFooter({
                     <SocialIconLink
                       platform="discord"
                       location="footer"
-                      label="Join the char Discord"
+                      label="Join the Char Discord"
                       className="inline-flex items-center gap-1.5 text-sm text-muted-foreground transition-colors hover:text-foreground"
                     >
                       <DiscordIcon className="h-4 w-4 shrink-0 text-[#7984f5]" />
@@ -189,7 +189,7 @@ export function AppFooter({
         </div>
 
         <div className="mt-10 flex flex-col gap-2 border-t border-border/60 pt-6 text-xs text-muted-foreground sm:flex-row sm:items-center sm:justify-between">
-          <span>© 2026 char</span>
+          <span>© 2026 Char</span>
           {HAS_DISCORD && (
             <span>
               Questions or feedback?{" "}
