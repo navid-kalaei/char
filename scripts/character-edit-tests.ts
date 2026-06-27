@@ -45,14 +45,14 @@ async function main() {
     createCharacterCard,
     updateCharacterCard,
     revertCharacter,
+    setVersionLabel,
     getCharacter,
     getCharacterSnapshot,
     listCharacterHistory,
     CharacterEditConflict,
   } = await import("../src/lib/characters.ts");
-  const { getOrCreateActiveChat, setChatToCurrentSnapshot, readChatById } = await import(
-    "../src/lib/chats.ts"
-  );
+  const { getOrCreateActiveChat, setChatToCurrentSnapshot, readChatById, startNewChat } =
+    await import("../src/lib/chats.ts");
   const { buildUserChatExport } = await import("../src/lib/chat-export.ts");
   const { isImported, markImported } = await import("../src/lib/character-trust.ts");
   const { clonePublicCharacter, publishCharacter } = await import("../src/lib/public-library.ts");
@@ -75,6 +75,7 @@ async function main() {
   const C2 = r1.cardId;
   check("edit: new immutable snapshot (cardId changes)", C2 !== C1);
   check("edit: lineage id is stable", r1.lineageId === L);
+  check("edit: reports changed=true + the new version number (for the in-place save banner)", r1.changed === true && r1.version === 2);
   check("edit: getCharacter resolves the NEW snapshot", (await getCharacter(USER, L))?.cardId === C2);
   let hist = await listCharacterHistory(USER, L);
   check("edit: history has 2 snapshots, newest first + flagged current", hist.length === 2 && hist[0].cardId === C2 && hist[0].isCurrent);
@@ -89,6 +90,7 @@ async function main() {
   // --- identical content → no new snapshot (dedup) --------------------------
   const r1b = await updateCharacterCard(USER, L, edited, null, C2);
   check("edit: identical content is a no-op (same cardId, no history growth)", r1b.cardId === C2);
+  check("edit: no-op reports changed=false + the unchanged current version (banner says 'No changes')", r1b.changed === false && r1b.version === 2);
   check("edit: history unchanged after no-op", (await listCharacterHistory(USER, L)).length === 2);
 
   // --- optimistic concurrency: stale base is rejected -----------------------
@@ -155,11 +157,54 @@ async function main() {
     crossGuard && (await readChatById(USER, chat.id))?.characterId === C3
   );
 
-  // --- revert: linear, append-only ------------------------------------------
+  // --- revert: distinct-versions view; the badge just moves ------------------
+  // The log is still append-only underneath (revert appends a row re-pointing to
+  // C1), but listCharacterHistory collapses to DISTINCT versions {C1,C2,C3}, so
+  // reverting reads as "make C1 current" — no duplicate row, version numbers
+  // stay stable, and C3 is still present (nothing destroyed).
   const rev = await revertCharacter(USER, L, C1);
   check("revert: lineage current back to the chosen snapshot", rev.cardId === C1 && (await getCharacter(USER, L))?.cardId === C1);
   hist = await listCharacterHistory(USER, L);
-  check("revert: appends a new history row (nothing destroyed)", hist.length === 4 && hist[0].cardId === C1 && hist[0].isCurrent);
+  const cur = hist.find((h) => h.isCurrent);
+  check(
+    "revert: collapses to 3 distinct versions, current badge on the chosen one",
+    hist.length === 3 &&
+      hist.filter((h) => h.isCurrent).length === 1 &&
+      cur?.cardId === C1 &&
+      cur?.version === 1 &&
+      hist.some((h) => h.cardId === C3), // C3 still present — nothing destroyed
+    `len=${hist.length} cur=${cur?.cardId} v=${cur?.version}`
+  );
+  check(
+    "revert: version numbers are stable across the revert (C2=v2, C3=v3)",
+    hist.find((h) => h.cardId === C2)?.version === 2 && hist.find((h) => h.cardId === C3)?.version === 3
+  );
+
+  // --- version labels (rename) ----------------------------------------------
+  await setVersionLabel(USER, L, C2, "Silver lute");
+  check("label: set surfaces in history", (await listCharacterHistory(USER, L)).find((h) => h.cardId === C2)?.label === "Silver lute");
+  await setVersionLabel(USER, L, C2, "Renamed");
+  check("label: re-set overwrites", (await listCharacterHistory(USER, L)).find((h) => h.cardId === C2)?.label === "Renamed");
+  check("label: other versions stay unnamed", (await listCharacterHistory(USER, L)).find((h) => h.cardId === C3)?.label === null);
+  await setVersionLabel(USER, L, C2, "   ");
+  check("label: blank clears the name", (await listCharacterHistory(USER, L)).find((h) => h.cardId === C2)?.label === null);
+  let labelGuard = false;
+  try {
+    await setVersionLabel(USER, L, "0".repeat(32), "nope");
+  } catch {
+    labelGuard = true;
+  }
+  check("label: rejects a cardId not in the lineage", labelGuard);
+
+  // --- start a new chat pinned to a specific (historical) version -----------
+  // Lineage is currently on C1; pin a fresh chat to the historical C2 snapshot.
+  const vchat = await startNewChat(USER, L, C2, { seedFirstMessage: base.firstMessage });
+  check("chat-from-version: new chat pins the chosen historical snapshot", vchat.characterId === C2);
+  check("chat-from-version: that snapshot resolves under the lineage", (await getCharacterSnapshot(USER, L, C2))?.cardId === C2);
+  check(
+    "chat-from-version: a snapshot outside the lineage/ownership is not entitled",
+    (await getCharacterSnapshot(USER, L, "0".repeat(32))) === null
+  );
 
   // --- chat-export resolves the pinned name after an edit/revert ------------
   // The chat above is pinned to C3, but the lineage has since reverted to C1, so
