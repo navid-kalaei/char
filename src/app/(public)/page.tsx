@@ -202,6 +202,8 @@ export default async function Home(
   // the session ourselves and treat "logged out" as a first-class state.
   const session = await getSession();
   const user = session?.user ?? null;
+  // The /onboarding demographics gate runs in this group's layout
+  // ((public)/layout.tsx) so it emits a clean HTTP 307 instead of a meta-refresh.
   const userId = user?.id ?? null;
 
   // Public characters show for everyone; ownership/resume/persona context is

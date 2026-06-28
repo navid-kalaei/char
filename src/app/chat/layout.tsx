@@ -1,5 +1,6 @@
+import { redirect } from "next/navigation";
 import { getSession } from "@/lib/auth/current-user";
-import { genderThemeClass } from "@/lib/auth/demographics";
+import { genderThemeClass, needsOnboarding } from "@/lib/auth/demographics";
 import { AppThemeShell } from "@/components/app-theme-shell";
 
 // The chat route lives OUTSIDE the (app) route group, so it never passes through
@@ -8,14 +9,18 @@ import { AppThemeShell } from "@/components/app-theme-shell";
 // AppThemeShell here so chat matches the rest of the app: same gender→accent
 // mapping, the same localStorage override, and the admin preview switcher.
 //
-// Auth is enforced downstream in ChatRoom; this layout only resolves the accent
-// and is a harmless no-op (empty class) when there's no session.
+// Auth is enforced downstream in ChatRoom (requireUserId) and at the edge by
+// proxy.ts. The ONBOARDING/age gate is NOT enforced by those, and /chat is
+// reachable by direct URL, so enforce it here at the layout level (clean 307),
+// matching the (app) and (public) gates. A logged-out visitor has no session and
+// is bounced to /login by proxy before reaching this layout.
 export default async function ChatLayout({
   children,
 }: {
   children: React.ReactNode;
 }) {
   const session = await getSession();
+  if (needsOnboarding(session?.user)) redirect("/onboarding");
   const user = session?.user as { gender?: string | null; role?: string } | undefined;
   const themeClass = genderThemeClass(user?.gender);
   const isAdmin = user?.role === "admin";

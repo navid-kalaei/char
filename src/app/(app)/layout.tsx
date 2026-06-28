@@ -1,6 +1,6 @@
 import { redirect } from "next/navigation";
 import { getSession } from "@/lib/auth/current-user";
-import { genderThemeClass } from "@/lib/auth/demographics";
+import { genderThemeClass, needsOnboarding } from "@/lib/auth/demographics";
 import { readArchivedIds } from "@/lib/character-archive";
 import { getDiscordOnlineCount } from "@/lib/discord-widget";
 import { AppNav } from "@/components/app-nav";
@@ -24,7 +24,7 @@ export default async function AppLayout({
   // never see the signup form), so the gate lives here in the shared shell.
   // /onboarding sits outside this route group, so the redirect can't loop.
   const demo = session.user as { birthdate?: string | null; gender?: string | null };
-  if (!demo.birthdate || !demo.gender) redirect("/onboarding");
+  if (needsOnboarding(demo)) redirect("/onboarding");
 
   const isAdmin = (session.user as { role?: string }).role === "admin";
   // The archived badge only needs the count — read the id set directly instead

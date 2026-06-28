@@ -56,6 +56,21 @@ export function genderLabel(value: string | null | undefined): string | null {
   return GENDER_OPTIONS.find((o) => o.value === value)?.label ?? value;
 }
 
+/**
+ * Whether an authenticated user still owes the /onboarding demographics gate —
+ * we don't yet have BOTH birthdate and gender. A null user (logged out) never
+ * needs onboarding. This is the single predicate behind the gate; it must be
+ * enforced at EVERY authenticated entry point, not just one route group:
+ * `(app)/layout.tsx` covers the app sections, and `(public)/page.tsx` (Discover
+ * at `/`, the post-auth landing) covers the public landing — otherwise a freshly
+ * signed-up user lands on `/` and slips past the age/demographics gate.
+ */
+export function needsOnboarding(
+  user: { birthdate?: string | null; gender?: string | null } | null | undefined
+): boolean {
+  return !!user && (!user.birthdate || !user.gender);
+}
+
 // The age at which a user counts as an adult and may access NSFW / "After Dark"
 // content. Signup itself is open to all ages (we collect age, we don't block on
 // it) — this threshold only gates mature content, enforced server-side. Adjust

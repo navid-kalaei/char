@@ -1,5 +1,6 @@
 import { notFound, redirect } from "next/navigation";
-import { getUserId } from "@/lib/auth/current-user";
+import { getSession } from "@/lib/auth/current-user";
+import { needsOnboarding } from "@/lib/auth/demographics";
 import { viewerIsAdult } from "@/lib/auth/nsfw-gate";
 import { getCharacter, characterIsNsfw } from "@/lib/characters";
 import { clonePublicCharacter, listPublicCharacters } from "@/lib/public-library";
@@ -22,10 +23,18 @@ export const dynamic = "force-dynamic";
 export default async function StartPage(props: { params: Promise<{ id: string }> }) {
   const params = await props.params;
   const id = decodeURIComponent(params.id);
-  const userId = await getUserId();
-  if (!userId) {
+  const session = await getSession();
+  const user = session?.user ?? null;
+  if (!user) {
     redirect(`/login?next=${encodeURIComponent(`/start/${encodeURIComponent(id)}`)}`);
   }
+  // Onboarding/age gate: an authenticated-but-un-onboarded user must complete
+  // /onboarding before cloning a card or entering chat (the gate isn't applied to
+  // this proxy-public route otherwise). Preserve where they were headed.
+  if (needsOnboarding(user)) {
+    redirect(`/onboarding?next=${encodeURIComponent(`/start/${encodeURIComponent(id)}`)}`);
+  }
+  const userId = user.id;
 
   // Already theirs — just open it (the chat room runs its own NSFW age gate).
   const owned = await getCharacter(userId, id);
