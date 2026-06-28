@@ -38,7 +38,7 @@ or BYOK. So the platform never fronts uncovered model cost.
 - Remembers the recent conversation (short-term memory only)
 - A handful of characters
 - Edit your characters — **current version only** (no saved revision history)
-- Baseline privacy: never trained on, never sold, encrypted, deletable
+- Baseline privacy: never trained on, never sold, encrypted, deletable — and **portable**: export & import your characters and chat sessions anytime
 
 ### Plus — $9.99/mo
 Everything in Free, plus:
@@ -68,14 +68,48 @@ Everything in Plus, plus:
 - Hide & PIN-lock conversations
 - Sign up with no email; pay anonymously with crypto
 - Priority, guaranteed hard-delete
+- Priority, full-fidelity data portability — bulk export & re-import of all your characters and chat sessions
 
 > **Baseline privacy is always free for everyone** (no training, no selling, encryption, delete
-> anytime). The Privacy Pack sells *extra control*, never the baseline — paywalling the baseline
-> would read as "we exploit free users' data."
+> anytime, and **export/import your data anytime** — your characters and chats are yours to take
+> with you). The Privacy Pack sells *extra control* (priority, guaranteed, full-fidelity), never
+> the baseline — paywalling the baseline would read as "we exploit free users' data."
 >
 > **Note:** the Privacy Pack covers memory-compatible privacy only. True end-to-end / on-device
 > privacy conflicts with server-side memory (embeddings/summaries need plaintext) and is a
-> separate "maximum privacy" mode with a stated trade-off — never bundled here.
+> separate "maximum privacy" mode with a stated trade-off — that mode is **Incognito** (below).
+
+---
+
+## Incognito Mode (maximum privacy)
+
+A zero-retention session where **nothing is stored in the database.** You bring your data in
+at the start and take it with you at the end — the server keeps no characters, no personas, no
+chat transcripts, no derived memory. The **only** things we record are what we're legally and
+operationally required to: **billing usage and token consumption** (so the prepaid wallet can
+be drawn down and metered correctly).
+
+**How it works:**
+- **Import on entry** — you load your characters and chat sessions from a local export at the
+  start of the session; they live only in the session, never persisted server-side.
+- **Export on exit** — you download everything before you leave; once the session ends, it's
+  gone from our side with nothing to delete because nothing was written.
+- **Metering only** — each message still draws the prepaid wallet down and logs token
+  consumption + cost. This is the minimum needed to bill our models, and it carries **no chat
+  content** — just counts and amounts (model, tokens, µUSD). BYOK sessions meter nothing.
+
+**The trade-off (state it plainly):** Incognito turns **off server-side memory.** Long-term
+recall, cross-chat memory, the self-writing lorebook, and embeddings all need plaintext stored
+on the server — Incognito by definition doesn't store it. So Incognito is the deepest privacy
+we offer **at the cost of the memory that is the rest of this product's value.** It's a mode you
+switch into deliberately, not the default.
+
+**Positioning:** Incognito is the "maximum privacy" mode the Privacy Pack note points to — it is
+**not** the Privacy Pack (which sells *memory-compatible* privacy: priority delete, anonymous
+signup, hidden/PIN-locked chats — all while memory keeps working). Whether Incognito is free,
+Premium-only, or its own toggle is _(decision pending)_; since it removes our COGS-bearing memory
+work rather than adding to it, the natural home is **bundled with the Privacy Pack / Premium** as
+the top of the privacy axis.
 
 ---
 
