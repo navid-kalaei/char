@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { importCardFromUrl } from "@/lib/import";
-import { getSession } from "@/lib/auth/current-user";
+import { getSession, isActiveAdmin } from "@/lib/auth/current-user";
 import { readJsonBody } from "@/lib/validation";
 
 export const runtime = "nodejs";
@@ -19,7 +19,9 @@ export async function POST(req: Request) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
   const userId = session.user.id;
-  const isAdmin = (session.user as { role?: string }).role === "admin";
+  // Unsafe-format import is an admin elevation; gate it on 2FA-satisfied admin
+  // (isActiveAdmin) so an un-enrolled admin doesn't keep the elevated path.
+  const isAdmin = isActiveAdmin(session.user);
   const parsed = await readJsonBody(req, BodySchema);
   if (!parsed.ok) return NextResponse.json({ error: parsed.error }, { status: parsed.status });
   const body = parsed.data;

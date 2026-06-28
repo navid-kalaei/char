@@ -16,7 +16,7 @@
 
 import { z } from "zod";
 import { NextResponse } from "next/server";
-import { getSession } from "./auth/current-user";
+import { getSession, isActiveAdmin } from "./auth/current-user";
 import { viewerIsAdult } from "./auth/nsfw-gate";
 import { checkChatRateLimit } from "./billing/chat-rate-limit";
 import {
@@ -128,7 +128,9 @@ export async function prepareChatTurn(req: Request, userId: string): Promise<Pre
   // prompt inspector is exempt (dev/test surface, fires in bulk from harnesses).
   if (!dryRun) {
     const session = await getSession();
-    if ((session?.user as { role?: string } | undefined)?.role !== "admin") {
+    // Exempt only 2FA-satisfied admins — an un-enrolled admin doesn't keep the
+    // rate-limit exemption (consistent with every other admin elevation).
+    if (!isActiveAdmin(session?.user)) {
       const rl = await checkChatRateLimit(userId);
       if (!rl.ok) {
         const msg =

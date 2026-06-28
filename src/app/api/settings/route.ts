@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { getSession } from "@/lib/auth/current-user";
+import { getSession, isActiveAdmin } from "@/lib/auth/current-user";
 import { readJsonBody } from "@/lib/validation";
 import {
   ADMIN_SETTING_KEYS,
@@ -39,7 +39,10 @@ async function requireUser() {
   if (!session?.user) return null;
   return {
     userId: session.user.id,
-    isAdmin: (session.user as { role?: string }).role === "admin",
+    // Admin WRITE of instance settings happens on this getSession route (not
+    // withAdmin), so use isActiveAdmin: an admin who hasn't enrolled in required
+    // 2FA is treated as a normal user here and can't touch admin-only keys.
+    isAdmin: isActiveAdmin(session.user),
   };
 }
 

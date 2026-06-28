@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { importCardFile } from "@/lib/import";
-import { getSession } from "@/lib/auth/current-user";
+import { getSession, isActiveAdmin } from "@/lib/auth/current-user";
 import { publicErrorMessage } from "@/lib/upstream-error";
 
 export const runtime = "nodejs";
@@ -18,7 +18,8 @@ export async function POST(req: Request) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
   const userId = session.user.id;
-  const isAdmin = (session.user as { role?: string }).role === "admin";
+  // Unsafe-format import is an admin elevation; gate on 2FA-satisfied admin.
+  const isAdmin = isActiveAdmin(session.user);
   let form: FormData;
   try {
     form = await req.formData();

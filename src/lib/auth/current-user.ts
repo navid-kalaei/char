@@ -46,8 +46,9 @@ export async function requireUserId(): Promise<string> {
 }
 
 // The shape of the bits of session.user we read for authorization. Better Auth
-// adds `twoFactorEnabled` via the two-factor plugin.
-type AuthzUser = { role?: string; twoFactorEnabled?: boolean | null };
+// types `role` as string | null and adds `twoFactorEnabled` via the two-factor
+// plugin — match that so the session user assigns cleanly.
+type AuthzUser = { role?: string | null; twoFactorEnabled?: boolean | null };
 
 /**
  * Whether this user is REQUIRED to have two-factor enrolled (as opposed to it
@@ -64,9 +65,22 @@ export function twoFactorRequired(user: AuthzUser): boolean {
   return user.role === "admin";
 }
 
-/** True when the user must enroll in 2FA but hasn't yet. */
-function needsTwoFactorEnrollment(user: AuthzUser): boolean {
+/** True when the user must enroll in 2FA but hasn't yet (e.g. an admin with 2FA off). */
+export function needsTwoFactorEnrollment(user: AuthzUser): boolean {
   return twoFactorRequired(user) && !user.twoFactorEnabled;
+}
+
+/**
+ * True when the user is an admin who may ACTUALLY exercise admin powers — i.e.
+ * admin AND has satisfied the 2FA requirement. Use this for any admin
+ * authorization decision made OUTSIDE `withAdmin`/`requireAdmin` (a `getSession()`
+ * + inline `role === "admin"` branch in a `withUser`/`getSession` route). Those
+ * guards do NOT check 2FA, so a raw `role === "admin"` check there lets an
+ * un-enrolled admin keep admin powers and bypass the 2FA gate. `isActiveAdmin`
+ * closes that: an un-enrolled admin is treated as a normal user for elevation.
+ */
+export function isActiveAdmin(user: AuthzUser | null | undefined): boolean {
+  return !!user && user.role === "admin" && !needsTwoFactorEnrollment(user);
 }
 
 // Where un-enrolled admins are sent to set up 2FA. settings/account is gated by
