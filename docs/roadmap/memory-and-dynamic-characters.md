@@ -365,6 +365,67 @@ better editor** — it's to **stop exposing the engine** and expose *the story's
 Flip the mental model from *"a database of trigger entries"* to *"the story remembers things."*
 Same backend, new surface. The dynamic entity store (§6) **is** this UI's data model.
 
+### 7.0 The deeper problem — the lorebook is *disconnected*, not just nerdy
+
+The framing above ("too many knobs → you have to be a nerd") is real but **incomplete**. Three
+more concrete failures — raised by the owner — explain *why nobody understands what it does, how
+to set it up, or how it relates to a character*. None is a "too-advanced-controls" problem; they
+are **structural and relational**, and the auto-extraction cure (Tier 1) only *sidesteps* them.
+
+**1. It's a standalone destination with no relationship cue.** "Lorebooks" is a flat top-level
+nav item (`src/components/app-nav.tsx:35`, also `app-footer.tsx:52`) opening `/lorebooks`
+(`src/app/(app)/lorebooks/page.tsx`) — a bare list with a one-line "world info" blurb. You arrive
+with **no character in context**, so the obvious question — *"a lorebook for what?"* — has no
+answer on screen. The feature presents as a free-floating database, which is exactly how it's
+perceived: unused.
+
+**2. There are THREE incompatible ways a book attaches — and the UI explains none of them.** A
+lorebook reaches a chat's prompt by any of:
+- **Global** — `lorebook.globallyEnabled` (`src/db/schema/lorebook.ts:21`) injects it into *every*
+  chat. Surfaced only as a small "global" badge on the list.
+- **Character-linked** — the `lorebook_character` junction (`schema/lorebook.ts:68–85`), resolved
+  by `lorebooksForCharacter()` (`src/lib/lorebooks.ts:353`).
+- **Persona-linked** — `persona.lorebook`, a name/id text ref (`src/db/schema/persona.ts:24`),
+  resolved by `lorebookByRef()` and merged in `mergePersonaLorebook()`
+  (`src/lib/prepare-chat-turn.ts:221–222`).
+
+Three mental models for one feature, with no in-app explanation of which is which or when each
+fires. *(Reconciliation: `docs/roadmap/roadmap.md:38` still lists "persona-linked lorebooks
+stored but never composed" as an open bug; the merge at `prepare-chat-turn.ts:221–222` shows it
+is now wired — verify and close that item.)*
+
+**3. Binding is one-directional and backwards.** You can only attach a book **from the lorebook
+side** — a checkbox list of your characters inside the lorebook editor
+(`src/app/(app)/lorebooks/[id]/editor.tsx`, character list ~99–118; persisted via
+`setCharacterLinks()`, `lorebooks.ts:150–158`). From the **character** — where the user's mental
+model actually lives (*"I want **this character** to know **this lore**"*) — there is **no path**.
+The character form's `world` field (`character-form.tsx:441–448`) is **read-only ST-import
+metadata that does not drive injection at all** (the injection path never reads `character.world`).
+So a character owner who wants lore must: leave the character, find the Lorebooks nav item, create
+an empty book, fill in ~13 entry fields, and remember to tick the character's box. The
+relationship the user expects to express *on the character* simply isn't expressible there.
+
+**4. No onboarding, anywhere.** The entire in-app explanation is the list blurb ("entries that get
+injected … when their keywords appear"), the empty-state line, and a one-line hint above entries
+(`editor.tsx`). The entry editor exposes ~13 fields (keys, secondary keys, secondary logic,
+position, depth, scan depth, priority, probability, constant, case-insensitive, whole-word,
+enabled, content) with **no per-field help, no example, no workflow**. A first-timer cannot learn
+what any of it means in-product.
+
+**Why this matters for the plan.** Tier 1 (auto-extraction) makes all four vanish for the ~95% who
+never author a book. But the **authored/imported** path — power users, and every imported
+character card that ships an embedded book — still lands on this disconnected standalone tool. So
+the invisible-lorebook work must be paired with **two fixes to the manual surface that the rest of
+§7 never named**:
+
+- **Bind from the character.** Add lorebook attach/create *on the character editor itself*, and
+  make the dead `world` field either live (actually drive injection) or clearly labeled
+  import-only. The character is where the relationship belongs.
+- **Show the relationship, not the database.** On `/lorebooks`, lead with *what each book is
+  attached to and when it fires* (this character / this persona / always), not entry counts. Better
+  still: surface "Lore" inline on the character and demote the standalone page to an advanced
+  manager.
+
 ### Tier 1 — Automatic (no editor at all)
 
 The dynamic extraction (§6) writes entries itself; 95% of users get perfect "lorebook" behavior
@@ -406,6 +467,111 @@ disclosure, not amputation.
 
 **Net: the better way to bring lorebooks to the user is to stop bringing lorebooks to the user.**
 
+### 7.8 Competitor & market reference — how other platforms manage lorebooks/memory
+
+> **Provenance.** Deep web research, 2026-06-28 (6 search angles, 18 sources fetched, 76 claims
+> extracted, 25 adversarially verified → 23 confirmed / 2 killed). Confidence labels and caveats
+> below are from that pass. The state of the art is moving fast (Character.AI's Lorebook + Memory
+> shipped Apr–May 2026, weeks before this research, with staged rollouts) — re-verify before betting
+> heavily. Source list at the end of this subsection.
+
+**Bottom line.** Lorebooks are **table-stakes-or-better at the serious end of the market**, but the
+**manual keyword model is treated everywhere as power-user territory**, and every major platform is
+now **pairing manual lorebooks with automatic "the AI remembers" memory** rather than betting on
+manual authoring alone. The clearest signal: in **April 2026 Character.AI** — the largest mainstream
+platform, which previously had *no* world-info — shipped a Lorebook and called it *"the number one
+most requested feature from the community,"* **alongside** an automatic Memory system, not instead
+of one. This is direct external validation of §6 (self-writing memory) and §7/§7.0 (hide the engine,
+bind to the character).
+
+**What problem they solve, and how essential.** [**high**] The problem is long-form context loss —
+characters forgetting established world/lore, users repeating setting rules. A lorebook is a
+keyword-gated dictionary: an entry's authored *content* enters the prompt only when its keyword
+appears in recent chat, so reusable lore costs tokens only when relevant instead of sitting
+permanently in-context. "Essential" is **conditional, not universal** [**medium**, community
+source]: framed as essential for *establishing a persistent world and for shared-universe/group
+chats*; optional for casual/short chats.
+
+**The authoring model is fundamentally MANUAL across every platform that implements it.** [**high**]
+The user defines activation keywords (plaintext or regex), writes the Content text that gets
+injected, and tunes config (logic, token budget, scan depth, position). Only the Content field is
+injected — not keys or titles. There is **no native AI auto-extraction** in the base systems; even
+constant/always-on and vector modes still require hand-authored content. *(This is exactly what
+Char's editor does today — see §7.0.)*
+
+**The deeper feature set is positioned as advanced/power-user.** [**high**] SillyTavern carries 40+
+per-entry options: recursion, four activation modes (AND_ANY/AND_ALL/NOT_ANY/NOT_ALL), sticky/
+cooldown/delay timers, token-budget caps. Chub files its lorebook docs under `/advanced-setups/`;
+the community encyclopedia gates its advanced section behind *"these concepts are… advanced."*
+Community guides call it *"overwhelming initially… like learning a new magic system."* The recurring
+2026 trend phrase: *"lorebooks are becoming smarter — not bigger."*
+
+**Platform inventory** (confidence varies by row — primary-sourced rows noted):
+
+| Platform | Lorebook/world-info? | Name | Model | Source strength |
+|---|---|---|---|---|
+| **SillyTavern** | ✅ originator | World Info / Lorebooks | Manual keyword; deepest engine (recursion, AND/NOT logic, sticky/cooldown/delay, 40+ opts) | primary |
+| **Character.AI** | ✅ new (Apr 2026) | Lorebook | Manual entries **attached to characters**, **no creator-facing keyword field** — surfacing is platform-decided/contextual; paired with automatic Memory | primary (vendor blog) |
+| **Chub / Venus** | ✅ | Lorebook | Manual keyword (ST-compatible); docs under `advanced-setups` | primary |
+| **NovelAI** | ✅ | Lorebook | Keyword + semantic modes | secondary |
+| **Moescape (ex-Yodayo)** | ✅ | "Knowledge Base" (rebranded) | Manual | secondary |
+| **SpicyChat** | ✅ | Lorebook | Manual; group-chat + lorebook noted ~Apr 2026 | blog |
+| **Backyard / Faraday** | ✅ | Lorebook | Manual keyword | secondary |
+| **Kindroid** | ⚠️ memory-first | "Cascaded Memory" (5-layer) + manual Backstory | Leans **automatic/AI-managed**; not a classic keyword lorebook | blog |
+| **Replika** | ⚠️ | Memory | "The AI remembers" positioning; no manual lorebook surfaced | blog |
+| **Janitor AI, Crushon, Risu AI, Agnai, Talkie** | ❓ unconfirmed | — | **Coverage gap** — no primary source found this pass | — |
+
+**Industry direction: pair, don't replace.** [**high**] The dominant pattern is manual lorebook +
+automatic AI-managed memory **coexisting as distinct systems**:
+- **Character.AI** runs auto fact-extraction (persona/character/side-characters, ~every 40 msgs),
+  background compression, manual "pin / Remember this," and a memory-capacity meter — and stated
+  *"Memory will soon work alongside Lorebook."*
+- **On SillyTavern**, third-party extensions deliver the automatic layer two ways: **MemoryBooks**
+  AI-generates JSON summaries from marked scenes and stores them *back into the lorebook as entries*
+  (lorebook = storage substrate for automatic memory — **this is precisely the §6 plan**);
+  **CharMemory** LLM-extracts every ~20 msgs into a vector **Data Bank** for semantic retrieval.
+  They "can coexist — different storage mechanisms."
+
+**Refuted in verification (kept for honesty):**
+- *"Auto-memory replaces manual lorebooks"* — **refuted**; the real pattern is coexistence.
+- *"MemoryBooks auto-generates the activation keywords so users don't have to"* — **refuted (1-2)**;
+  it auto-generates *content*, not keys.
+
+**Caveats & gaps.** Mechanics for SillyTavern/Chub/Character.AI rest on strong primary sources;
+weaker: the "essential" framing is a community wiki, the "power-user" label is partly inferred from
+doc information-architecture, and **Character.AI's retrieval mechanism is not published** —
+"AI-managed/contextual" surfacing is inferred from marketing copy (verified only 2-1), so it's
+unknown whether it's semantic/embedding RAG or a hidden keyword match. No hard adoption data found
+(what % of users ever author an entry). Several named platforms (Janitor AI, Crushon, Risu, Agnai,
+Backyard, Talkie) lack primary confirmation.
+
+**Implications for Char** (cross-ref §6, §7.0, §9):
+1. **A *simple* lorebook is the bar — not the deep ST engine.** Char already has the deep engine
+   (`src/lib/lorebooks.ts`, ST-parity); the market says depth isn't the differentiator, the *easy
+   on-ramp* is.
+2. **Copy Character.AI's relationship model.** No creator-facing keyword field; entries **attach to
+   a character**. That is the external validation for §7.0 ("bind from the character; hide the
+   keyword machinery").
+3. **The differentiating bet is automatic memory on top** (§6). The MemoryBooks pattern — auto-memory
+   written *into* the lorebook substrate, injected via the existing `selectEntries()` — is the
+   architecture Char's §6 already proposes. Don't over-invest in exposing the manual keyword engine.
+
+**Sources** (this subsection):
+- SillyTavern World Info docs — `https://docs.sillytavern.app/usage/core-concepts/worldinfo/`;
+  `https://github.com/SillyTavern/SillyTavern-Docs/blob/main/Usage/worldinfo.md`
+- SillyTavern World Info system (DeepWiki) — `https://deepwiki.com/SillyTavern/SillyTavern/6.1-world-info-system`
+- World Info encyclopedia (community) — `https://rentry.co/world-info-encyclopedia`
+- Chub lorebook docs — `https://docs.chub.ai/docs/advanced-setups/lorebooks`
+- Character.AI — Lorebook + Memory (PipSqueak 2 update) — `https://blog.character.ai/pipsqueak2-and-more/`
+- Character.AI — Smarter Memory — `https://blog.character.ai/memory/`
+- SillyTavern-MemoryBooks — `https://github.com/aikohanasaki/SillyTavern-MemoryBooks`
+- CharMemory (sillytavern-character-memory) — `https://github.com/bal-spec/sillytavern-character-memory`
+- SillyTavern Data Bank — `https://docs.sillytavern.app/usage/core-concepts/data-bank`
+- Keyword vs semantic lorebook modes — `https://blog.meganova.ai/keyword-mode-vs-semantic-mode-in-lorebooks-which-should-you-use/`
+- AI companion lorebooks (2026) — `https://aiinsightsnews.net/ai-companion-lorebooks/`
+- Kindroid memory review — `https://weavai.app/blog/en/2026/04/08/kindroid-ai-review-2026-full-analysis-of-five-tier-memory-system-voice-calls-and-personalized-ai-companions/`
+- State of AI agent memory 2026 (mem0) — `https://mem0.ai/blog/state-of-ai-agent-memory-2026`
+
 ---
 
 ## 8. Best-practice scorecard (industry → char)
@@ -421,6 +587,7 @@ disclosure, not amputation.
 | Vector RAG, good injection point + threshold | ✅ | Raise `vectorScoreThreshold`; verify protected-recent msgs get embedded *later*, not never |
 | Pinned canonical facts ("memory book") | ❌ | Entity store + pin (§6, §7) |
 | Authored world lore at depth | ✅ lorebook engine | Keep as hidden power mode |
+| Lorebook discoverable + clearly *related to a character* | ❌ standalone nav item; 3 hidden binding paths (global/character/persona); no character-side binding; no onboarding | §7.0 (bind from the character; show the relationship) |
 | Continuity reinforcement near reply | ✅ | Make **conditional** on presence (§5) |
 | Presence / who-is-on-stage | ❌ | Scene-state presence gate (§5) |
 | Dynamic entity extraction & persistence | ❌ | §6 |
@@ -973,6 +1140,12 @@ trade away memory revenue.
 | Summary storage / coverage pointer | `src/lib/chats.ts:531–544` |
 | Vector embed / recall | `src/lib/vector-memory.ts:86–112` |
 | Lorebook selection | `src/lib/lorebooks.ts:343–383` |
+| Lorebook nav entry (standalone) | `src/components/app-nav.tsx:35`, `app-footer.tsx:52` |
+| Lorebook list / editor UI | `src/app/(app)/lorebooks/page.tsx`, `(app)/lorebooks/[id]/editor.tsx` |
+| Character↔lorebook junction + resolver | `src/db/schema/lorebook.ts:68–85`; `lorebooksForCharacter()` `src/lib/lorebooks.ts:353` |
+| Persona→lorebook ref + merge into prompt | `src/db/schema/persona.ts:24`; `mergePersonaLorebook()` `src/lib/prepare-chat-turn.ts:221–222` |
+| Character `world` field (read-only metadata, NOT injected) | `src/app/.../character-form.tsx:441–448` |
+| Character-side link write | `setCharacterLinks()` `src/lib/lorebooks.ts:150–158` |
 | `maxContextTokens` default (8192) | `src/lib/settings.ts:238` |
 | Summary settings (threshold 20, keepRecent 10) | `src/lib/settings.ts:269–271` |
 | Per-model metadata source (context length `C`) for allocator | `char-models.yaml` (+ provider metadata for BYOK) |
