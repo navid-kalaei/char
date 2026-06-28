@@ -171,6 +171,10 @@ the earliest Postgres `user` row, or `--admin-id`.
 - ✅ Login rate-limiting / lockout (Better Auth, Postgres-backed).
 - ✅ Disabling a user revokes their session, blocks login, and disables their ST
   account.
+- ✅ Two-factor authentication available to all users; **required for admins** —
+  an admin without 2FA cannot reach any admin page or `withAdmin` API (§11).
+- ✅ The second factor cannot be bypassed: a password-only sign-in for a 2FA
+  user yields no usable session (proven by `npm run test:2fa`, §11).
 
 ---
 
@@ -272,3 +276,134 @@ node scripts/migrate-to-multiuser.mjs   # dry-run the legacy-data migration
   — `userId` threading; fresh-array ENOENT defaults.
 - All `src/app/**` pages + `src/app/api/**` routes — resolve and thread `userId`.
 - `scripts/{context-tests,recall-benchmark}.mjs` — authenticate via `test-auth.mjs`.
+
+---
+
+## 11. Two-factor authentication (2FA)
+
+> **Status:** built on Better Auth's `twoFactor` plugin. Optional opt-in for every
+> user; **required for admins**. Tested by `npm run test:2fa` (25 assertions over
+> the real HTTP stack, including the security-critical ones).
+
+### Methods
+
+One plugin provides all three; once a user enables 2FA, **all** of them are
+available at the challenge — they aren't mutually exclusive:
+
+- **Authenticator app (TOTP)** — the primary method, set up at enroll time
+  (`totpOptions`). Enrolling returns an `otpauth://` URI rendered as a QR.
+- **Email code (OTP)** — fallback delivered through the existing Resend sender
+  (`otpOptions.sendOTP` → `sendEmail(twoFactorOtpEmail(...))`). Needs
+  `RESEND_API_KEY`; TOTP and backup codes work without email configured.
+- **Backup codes** — one-time recovery codes shown once at enroll time.
+
+"Trust this device for 30 days" is offered on the challenge screen (Better Auth
+trusted-device cookie).
+
+### Flow
+
+1. **Enroll** (`/settings/account` → `TwoFactorSection`): password (if the
+   account has one) → `enable()` returns the TOTP URI + backup codes → scan QR →
+   confirm one code (`verifyTotp`) → `twoFactorEnabled` flips true.
+2. **Sign-in** (`auth-form.tsx`): on a correct password for a 2FA user, Better
+   Auth **withholds the session** and returns `twoFactorRedirect`. The client
+   plugin's `onTwoFactorRedirect` (`src/lib/auth/client.ts`) navigates to
+   `/two-factor`. The form bails out of its own redirect so it can't race this.
+3. **Challenge** (`/two-factor`, `TwoFactorChallenge`): TOTP, emailed code, or
+   backup code completes the login and issues the real session.
+
+### Storage
+
+The `twoFactor` table (`secret`, `backupCodes`, `verified`, `userId`) and the
+`user.twoFactorEnabled` column are **created by `@better-auth/cli migrate`**
+(run via `npm run db:setup`), not by a Drizzle migration — Better Auth owns its
+own tables (they're filtered out of drizzle-kit; see
+`docs/operations/db-migrations.md`). The TOTP `secret` is encrypted at rest with
+`BETTER_AUTH_SECRET`. Type mirrors live in `src/db/schema/auth.ts`.
+
+### Enforcement — the chokepoint
+
+All mandatory-2FA logic lives in **one predicate** in
+`src/lib/auth/current-user.ts`:
+
+```ts
+// Who MUST have 2FA enrolled (vs. it being optional).
+export function twoFactorRequired(user) {
+  return user.role === "admin";
+}
+```
+
+- `requireAdmin()` (pages) redirects an un-enrolled admin to
+  `/settings/account?enroll=2fa`.
+- `withAdmin()` (API) returns `403 { error: "TwoFactorRequired" }`.
+- The enrollment endpoints (`/api/auth/two-factor/*`) are **not** behind
+  `withAdmin`, so a blocked admin can still enroll.
+
+> **Extending the requirement (e.g. the planned privacy bundle):** change
+> `twoFactorRequired()` — that's the single place. **And** add the same
+> `needsTwoFactorEnrollment` check to `requireUserId()` / `withUser()`, because
+> those currently do **not** enforce 2FA (only the admin guards do). Without that
+> second step, a non-admin mandatory cohort would not actually be gated.
+
+### Public reachability
+
+`/two-factor` is in `PUBLIC_PATHS` in `src/proxy.ts` on purpose: at the challenge
+step only a short-lived two-factor cookie exists, not a full session, so the auth
+gate would otherwise bounce it to `/login` and dead-end the sign-in.
+
+---
+
+## 12. Security invariants for new features — read before adding a route
+
+These are the rules that keep auth and 2FA from being silently bypassed as the
+app grows. **A new feature that ignores them creates a hole even though the core
+system is correct.**
+
+1. **Never read identity from the request.** `userId` comes only from the
+   verified session via the helpers below — never from a body field, query param,
+   or path segment (§2 invariant).
+
+2. **Every API route handler is wrapped in `withUser` or `withAdmin`.** Do not
+   roll your own session check inside a handler, and do not export a bare
+   `GET/POST`. The wrappers pass the verified `userId` as the third arg.
+
+   ```ts
+   export const POST = withUser(async (req, ctx, userId) => { ... });   // any signed-in user
+   export const GET  = withAdmin(async (req, ctx, userId) => { ... });  // admin + 2FA-enrolled
+   ```
+
+3. **Every protected page calls `requireUserId()` (or `requireAdmin()`)** at the
+   top — server-side, before rendering anything user-specific.
+
+4. **Admin surfaces go through `requireAdmin` / `withAdmin` only.** Do not check
+   `session.user.role === "admin"` by hand: those two helpers are also where 2FA
+   enforcement lives, so a hand-rolled role check **silently skips the 2FA gate**.
+
+5. **Making something public is a deliberate edit to `src/proxy.ts`.** Add the
+   path to `PUBLIC_PATHS` (or an `isPublic` prefix) with a comment saying why.
+   That file is the single allowlist; nothing else should "open up" a route.
+
+6. **Validate every request body with zod** via `readJsonBody` before use (see
+   `docs/architecture/zod-validation.md`). Auth wrappers gate *who*; zod gates
+   *what*.
+
+7. **To change who must use 2FA, edit `twoFactorRequired()`** (§11) — and gate
+   `requireUserId`/`withUser` too if the new cohort isn't admins.
+
+8. **After touching the auth/2FA flow, run `npm run test:2fa`** (and
+   `node scripts/isolation-tests.mjs` for tenancy). The 2FA suite asserts no
+   bypass, single-use backup codes, the admin gate, the email path, and
+   trust-device.
+
+9. **`npm run test:route-guard` enforces rules 2 and 4 statically** — it scans
+   `src/app/api/**/route.ts` and fails if an admin route handler isn't wrapped in
+   `withAdmin`, or if any route exports a handler without referencing an auth
+   check (`withUser`/`withAdmin`/`getSession`) and isn't in the explicit public
+   allowlist. This is the backstop that keeps a newly-added route from silently
+   skipping the gate. A genuinely public new route is added to both that
+   allowlist and `PUBLIC_PATHS` in `src/proxy.ts`.
+
+If you add a route that genuinely must be unauthenticated (a webhook, a health
+probe), it still goes through `PUBLIC_PATHS` and must do its own verification
+(e.g. signature check) — see the Stripe webhook and `/api/health` precedents in
+`src/proxy.ts`.

@@ -1,0 +1,135 @@
+# Char — agent & contributor guide
+
+Char is a multi-user AI character-chat app: Next.js (App Router) + Better Auth +
+Postgres (Drizzle), with SillyTavern as a per-user inference/character engine.
+The defining constraint is **strict per-user data isolation** — one user must
+never read or modify another's data, by construction.
+
+Read `docs/README.md` for the docs index. The two load-bearing architecture docs
+are `docs/architecture/auth.md` (auth, isolation, **2FA**) and
+`docs/architecture/zod-validation.md` (request validation).
+
+---
+
+## Building a feature — definition of done
+
+For any request to implement, add, change, or wire up a feature/route/page/
+component, **follow `docs/feature-playbook.md`** (the `/feature` Claude Code skill
+auto-triggers it) — before writing code. It's the bar; don't wait to be told to
+be careful. In short:
+
+1. **Scope & plan first** — restate the goal; ask clarifying questions for
+   genuine ambiguity or decisions the user owns (scope, security posture, data
+   model) up front, not mid-build; for non-trivial work propose the approach and
+   get a thumbs-up (prefer plan mode). Don't ask about things with a sensible
+   default — state the assumption and proceed.
+2. **Read the matching skill** — `claude-api` (Anthropic API),
+   `vercel-react-best-practices` + `web-design-guidelines` (React/Next UI),
+   `ai-sdk` (Vercel AI SDK), `stripe-best-practices` (payments). Read before
+   writing, then conform.
+3. **Match conventions** — the security invariants below; controlled inputs (no
+   react-hook-form); derive on the server over client effects; no god components.
+4. **Test both paths** — add/extend a `test:*` suite covering happy path AND
+   failure/security edge cases (wrong input, unauthorized, no-bypass, lockouts,
+   wrong-password gates); run `npm run test:route-guard` when adding routes.
+5. **Verify** — `npx tsc --noEmit` + `npm run lint` clean; for UI, a `/browse`
+   pass that includes an error path, not just success.
+6. **Migrations, deploy & observability** — schema change → a reviewed Drizzle
+   migration (Better Auth tables use `db:setup`); new env/build-arg/service/step →
+   update `.env.production.example` + `docs/operations/deployment.md` (keep its §0
+   agent runbook accurate) + `npm run check:env`; new failure paths → report via
+   `src/lib/report-error.ts` (sanitized), traceability intact.
+7. **Update docs** — `docs/` and this file if an invariant changed.
+8. **Report honestly** — what's tested vs. not; never claim "perfect."
+
+---
+
+## Security & auth — non-negotiable (read before adding any route or page)
+
+The auth and two-factor gates are correct centrally, but a **new feature that
+ignores these rules opens a hole**. Full detail + rationale:
+`docs/architecture/auth.md` §12. The rules:
+
+1. **Identity comes only from the verified session.** Never read `userId` from a
+   request body, query param, or path. Use the helpers in
+   `src/lib/auth/current-user.ts`.
+
+2. **Every API handler is wrapped in `withUser` or `withAdmin`** — never a bare
+   `GET/POST`, never a hand-rolled session check:
+   ```ts
+   export const POST = withUser(async (req, ctx, userId) => { ... });   // any signed-in user
+   export const GET  = withAdmin(async (req, ctx, userId) => { ... });  // admin + 2FA-enrolled
+   ```
+
+3. **Every protected page calls `requireUserId()` / `requireAdmin()`** at the top.
+
+4. **Admin surfaces use `requireAdmin` / `withAdmin` ONLY.** Do not check
+   `role === "admin"` by hand — those helpers are also where **2FA enforcement**
+   lives, so a hand-rolled check silently skips the 2FA gate. (2FA is optional for
+   users, **required for admins**.)
+
+5. **Making a route public is a deliberate edit to `src/proxy.ts`** (`PUBLIC_PATHS`
+   / `isPublic`), with a comment. That file is the single allowlist. A public
+   route must do its own verification (signature, etc.).
+
+6. **Validate every request body with zod** via `readJsonBody`. Wrappers gate
+   *who*; zod gates *what*.
+
+7. **To change who must use 2FA**, edit the single predicate `twoFactorRequired()`
+   in `src/lib/auth/current-user.ts` — and add the same enrollment check to
+   `requireUserId`/`withUser` if the new cohort isn't admins. (Planned: privacy-
+   bundle users will be required — see `docs/architecture/auth.md` §11.)
+
+8. **After touching auth/2FA, run `npm run test:2fa`** and, for tenancy,
+   `node scripts/isolation-tests.mjs`. Rules 2 and 4 are also enforced statically
+   by **`npm run test:route-guard`** (every admin route must use `withAdmin`;
+   every API route must reference an auth check or be explicitly allowlisted) —
+   if you add a route, this is what catches a missing guard.
+
+---
+
+## Database & migrations
+
+- App tables are Drizzle-managed (`migrations/`, applied at boot). To add one, see
+  `docs/operations/db-migrations.md`.
+- **Better Auth owns its own tables** (`user`, `session`, `account`,
+  `verification`, `rateLimit`, `twoFactor`). They are created by
+  `@better-auth/cli migrate`, not Drizzle — run `npm run db:setup` (auth migrate
+  then Drizzle). Do **not** hand-write a Drizzle migration for an auth/plugin
+  table; add the plugin to `src/lib/auth/auth.ts` and re-run `db:setup`.
+
+## Deployment & observability
+
+- **Deploying?** `docs/operations/deployment.md` — its **§0 "Agent runbook"** is
+  the executable read-and-deploy path (migrate before boot, gated `./scripts/deploy.sh`,
+  smoke). Keep §0 + `.env.production.example` accurate when a feature adds env vars,
+  build args, services, or steps. Every `NEXT_PUBLIC_*` must be wired Dockerfile
+  ARG + compose build arg or it's silently empty in prod; run `npm run check:env`.
+- **Errors/observability:** report failures via `src/lib/report-error.ts`
+  (Sentry → self-hosted GlitchTip); never leak raw provider/ST errors to the
+  client — classify with `src/lib/upstream-error.ts`, scrub with
+  `src/lib/sentry-scrub.ts`. New integrations document their config in
+  `.env.production.example` + deployment §8.
+
+## Dev server etiquette
+
+Leave a running `next dev` alone. For tests/verification that need a server, boot
+a separate one on another port with an isolated `NEXT_DIST_DIR` (the test scripts
+do this), and never run `next build` against the live `.next`.
+
+## Tests
+
+`npm test` (vitest) plus focused suites: `npm run test:2fa` (two-factor security),
+`npm run test:route-guard` (static: every admin route uses `withAdmin`, every API
+route is auth-guarded or allowlisted), `npm run test:e2e:smoke` (storage
+round-trip), `npm run test:billing`, and the many `test:*` scripts in
+`package.json`. Verify type safety with `npx tsc --noEmit` and `npm run lint`.
+
+## Git / committing
+
+When asked to commit ("commit", "commit this", "commit the changes", "smart
+commit", etc.), **use the `git-committer` agent** (the Agent tool with
+`subagent_type: "git-committer"`) — do not run `git commit` directly. It reviews
+the working tree, groups related changes into small atomic commits, and writes
+Conventional Commits messages. Commit only when the user asks; if on the default
+branch, branch first.

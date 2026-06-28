@@ -12,10 +12,15 @@ vs. **planned** vs. **finished history**.
 New here? Start with [`operations/deployment.md`](operations/deployment.md) to ship,
 or [`roadmap/roadmap.md`](roadmap/roadmap.md) for what's next.
 
+**Building a feature? Read [`feature-playbook.md`](feature-playbook.md) first** — the
+definition of done (which skills to read, the auth/React/shadcn conventions, the
+test + security + docs bar). It's also summarized in the repo-root `CLAUDE.md` and
+auto-triggered by the `/feature` Claude Code skill.
+
 ---
 
 ## operations/ — running the service in production *(current truth)*
-- [deployment.md](operations/deployment.md) — authoritative, step-by-step deploy guide (env, Docker, migrations, error monitoring)
+- [deployment.md](operations/deployment.md) — authoritative deploy guide; **§0 is an AI-agent runbook** (read-and-deploy: migrate → gated deploy → smoke), then env, Docker, Drizzle migrations, GlitchTip error monitoring, updates
 - [backups.md](operations/backups.md) — one-archive backup + scratch-only restore, verify & cron recipe
 - [db-migrations.md](operations/db-migrations.md) — how migrations are owned (Better Auth + Drizzle), bootstrapped, verified, rolled back
 - [postgres-major-upgrade.md](operations/postgres-major-upgrade.md) — major-version Postgres upgrade procedure
@@ -24,7 +29,7 @@ or [`roadmap/roadmap.md`](roadmap/roadmap.md) for what's next.
 - [data-storage.md](architecture/data-storage.md) — what lives in Postgres vs. on disk, and why
 - [storage-guarantees.md](architecture/storage-guarantees.md) — durability/consistency guarantees the storage layer actually makes
 - [zod-validation.md](architecture/zod-validation.md) — the zod validation layer at the JSONB boundary (write/read policy)
-- [auth.md](architecture/auth.md) — multi-user auth (Better Auth, per-user isolation); §8 covers running it locally
+- [auth.md](architecture/auth.md) — multi-user auth (Better Auth, per-user isolation); §8 run it locally, §11 two-factor auth (2FA), **§12 security invariants every new route/page must follow**
 - [payments-billing.md](architecture/payments-billing.md) — prepaid wallet, metering, Stripe top-ups (spec-of-record for the live system)
 
 ## features/ — how shipped product features work *(current truth)*

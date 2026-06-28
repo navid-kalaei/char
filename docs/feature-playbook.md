@@ -1,0 +1,149 @@
+# Feature playbook — the definition of done
+
+The bar for building or changing a feature in Char, so quality, security, and
+docs are the default rather than something that has to be re-requested. This is
+the **version-controlled source of truth**; it's surfaced two ways:
+
+- `CLAUDE.md` (repo root) carries the short checklist and is auto-loaded for AI
+  agents every session.
+- The local `/feature` Claude Code skill (`.claude/skills/feature/`, per-machine,
+  not committed — see note at the bottom) auto-triggers on feature requests and
+  points back here.
+
+Follow it top-to-bottom. Detailed security rules: `docs/architecture/auth.md` §12.
+
+## 0. Scope, clarify, and plan — before any code
+
+Do this first, every time:
+
+- **Restate the goal** in a sentence so it's clear what's being built.
+- **Ask clarifying questions only for genuine ambiguity or decisions the user
+  should own** — scope, security posture (e.g. "required for admins or
+  everyone?"), data model, irreversible/UX tradeoffs. Surface these up front, the
+  way the 2FA enrollment-scope and trust-device questions were asked — don't bury
+  them mid-build. Do **not** ask about things with a sensible default; state the
+  assumption and proceed.
+- **For non-trivial work, propose the approach before editing** — key files,
+  schema/data changes, edge cases, and the test plan — and get a thumbs-up.
+  Prefer **plan mode** (the approval gate) for anything sizable; trivial, clearly
+  scoped changes can skip straight to implementation with assumptions stated.
+
+## 1. Load the right knowledge first
+
+Read the matching skill **before** touching the file, then conform to it. Don't
+write first and reconcile later.
+
+| The work touches… | Read this skill first |
+|---|---|
+| Claude / Anthropic API (`claude-*`, `@anthropic-ai`, agents, tool use, prompts) | `claude-api` |
+| React components, Next.js pages, hooks, data fetching, bundle/render perf | `vercel-react-best-practices` |
+| Forms / inputs / buttons / accessibility / visual UI | `web-design-guidelines` |
+| Refactoring component shape (compound components, context, render props) | `vercel-composition-patterns` |
+| A new reusable / component-library surface | `building-components` |
+| LLM features via the Vercel AI SDK (streaming, structured output, tools) | `ai-sdk` |
+| Payments / Stripe (checkout, subscriptions, webhooks, keys) | `stripe-best-practices` |
+
+Also scan project memory + `docs/` for prior art before designing — don't
+reinvent an existing pattern.
+
+## 2. Match the codebase's conventions (don't invent your own)
+
+**Auth & isolation** (full detail: `docs/architecture/auth.md` §12):
+- Identity comes only from the verified session — never a body/param/path.
+- Every API handler is wrapped in `withUser` or `withAdmin`. Never a bare
+  `GET/POST`, never a hand-rolled `role === "admin"` check (it skips the 2FA
+  gate). Admin surfaces use `withAdmin` only.
+- Making a route public is a deliberate edit to `src/proxy.ts` PUBLIC_PATHS.
+- Validate every request body with zod via `readJsonBody`.
+
+**React / Next:**
+- Derive values during render; don't store derived state in `useState`+`useEffect`.
+- Prefer a server-derived prop over a client fetch effect when the page is
+  server-rendered (read it in the RSC, pass it down).
+- No god components — split into orchestrator + focused children + presentational
+  bits; keep each single-purpose.
+- Dynamically `import()` a heavy dep used in only one flow.
+- Use the `src/components/ui/*` shadcn primitives. **Plain controlled inputs are
+  the house style — do NOT introduce react-hook-form** (it isn't a dependency).
+
+**Data:** app tables are Drizzle migrations; Better Auth owns its own tables via
+`@better-auth/cli migrate` (`npm run db:setup`) — don't hand-write a Drizzle
+migration for an auth/plugin table.
+
+## 3. Tests — prove it WORKS and that it FAILS correctly
+
+- Add or extend a focused `scripts/…` suite (wired as `test:<name>` in
+  package.json) that exercises the **real HTTP stack** like
+  `scripts/two-factor-tests.mjs` / `scripts/e2e-smoke.mjs` (boot an isolated
+  server on its own port + `NEXT_DIST_DIR`, cookie-jar sign-in, clean up rows).
+- Cover **both paths**: the happy path AND failure / security edge cases —
+  wrong/invalid input rejected, unauthorized blocked (401/403), no-bypass,
+  single-use / attempt-lockout where relevant, wrong-password gates, direct hits
+  without the required cookie.
+- Adding or changing routes → run `npm run test:route-guard`.
+- UI work → a `/browse` pass that includes **at least one error path** (e.g. a
+  wrong code shows an inline error and does not navigate), not just success.
+
+## 4. Verify before claiming done
+
+- `npx tsc --noEmit` and `npm run lint` — both clean.
+- Run the relevant `test:*` suites; report the real counts.
+- Don't run `next build` against the live `.next` (it clobbers a running dev
+  server) — boot a separate port with `NEXT_DIST_DIR`, then tear it down and
+  delete any throwaway DB rows.
+
+## 5. Security pass
+
+- Re-read `docs/architecture/auth.md` §12 for anything adding a route or page.
+- For auth / 2FA / billing / secrets / admin work, adversarially ask "how could
+  this be bypassed?" and test that path before declaring done. When in doubt,
+  run a short adversarial review (a sub-agent that tries to break it).
+
+## 6. Migrations, deployment & observability — update what the feature touched
+
+Easy to forget; check each, and update it if the feature touched it:
+
+- **Migrations (Drizzle).** A relational schema change means a migration: edit the
+  schema under `src/db/schema/`, run `npx drizzle-kit generate`, **review the
+  generated SQL** in `migrations/`, and confirm it applies (`npm run db:migrate`
+  against a scratch/dev DB — boot also runs them, fail-fast + advisory-locked).
+  Better Auth / plugin tables are **not** Drizzle — they come from
+  `@better-auth/cli migrate` (`npm run db:setup`); don't hand-write a Drizzle
+  migration for them. Update `docs/operations/db-migrations.md` only if the
+  process itself changed.
+- **Deployment.** A new env var, build arg, container/service, or deploy/runtime
+  step means updating **`.env.production.example`** AND
+  **`docs/operations/deployment.md`** — keep its top "Agent runbook" (§0)
+  accurate, because an agent reads and *executes* that file. Every `NEXT_PUBLIC_*`
+  var must be wired as a Dockerfile ARG + compose build arg or it's silently
+  empty in prod. Run `npm run check:env`.
+- **Error tracking & traceability.** New failure paths report through
+  `src/lib/report-error.ts` (Sentry → self-hosted GlitchTip). Never leak raw
+  provider/SillyTavern errors to the client — classify with
+  `src/lib/upstream-error.ts` and scrub via `src/lib/sentry-scrub.ts`. A new
+  external integration → document its monitoring/config in
+  `.env.production.example` + deployment §8. Confirm errors are captured and
+  scrubbed and that request traceability (ids / structured logs) stays intact.
+
+## 7. Docs & memory
+
+- Update the relevant `docs/` (architecture / features / operations) and the repo
+  `CLAUDE.md` **if an invariant changed**; keep `docs/README.md` pointing at new
+  sections.
+- Record durable, non-obvious project state as a memory (not what code or git
+  history already shows).
+
+## 8. Report honestly
+
+- State what's tested vs. not. Never claim "perfect." Name residual gaps
+  (untested edge cases, missing unit tests, manual-only verification) plainly.
+
+---
+
+> **Why the skill isn't committed:** this repo keeps Claude Code skills
+> per-machine (`.claude/skills/` and `.agents/skills/` are gitignored — they're
+> installed, not version-controlled). So this doc is the durable source of truth;
+> the `/feature` skill is a thin local trigger that points here. To get the skill
+> on a new machine, recreate `.claude/skills/feature/SKILL.md` (a short trigger
+> that says "follow docs/feature-playbook.md") — or rely on the `CLAUDE.md`
+> checklist, which every agent loads regardless.

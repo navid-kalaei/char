@@ -35,6 +35,44 @@ character store, and instance admin settings).
 
 ---
 
+## 0. Agent runbook (read this first)
+
+If you're an AI agent told to "deploy", this is the executable path. Run from the
+repo checkout on the server, with `.env.production` already filled in.
+
+**Re-deploy an existing instance (the common case):**
+
+```bash
+git pull
+# 1) Apply migrations BEFORE the new app boots (boot fails fast on a bad schema).
+PGPW="$(grep '^POSTGRES_PASSWORD=' .env.production | cut -d= -f2-)"
+docker run --rm --network char_internal --env-file .env.production \
+  -e DATABASE_URL="postgres://char:${PGPW}@postgres:5432/char" \
+  -v "$PWD":/repo -w /repo node:20-alpine \
+  sh -c "npm ci --no-audit --no-fund && npm run db:migrate && npm run db:migrate:status"
+# 2) Build + start (gated: validates env + model catalog, then brings the stack up).
+./scripts/deploy.sh
+# 3) Smoke.
+docker compose -f docker-compose.prod.yml ps
+curl -fsS http://127.0.0.1:3000/api/health && echo OK
+```
+
+- A release note mentioning an **auth**-schema change → also run the Better Auth
+  migrate one-off (§4). A `NEXT_PUBLIC_*` change only takes effect on this rebuild
+  (baked at build time) and must be wired as a Dockerfile ARG + compose build arg
+  (§2) or it's silently empty in prod.
+- **If error monitoring (§8) is enabled**, this stack runs two compose files —
+  replace `./scripts/deploy.sh` with the two-`-f` `up` command in §9, and never
+  run with a single `-f` while GlitchTip is up.
+
+**Fresh install:** §1 → §2 → §4 (`db:setup` one-off, required on an empty DB) →
+§3 (`./scripts/deploy.sh`) → §5 (nginx) → §6 (first user = admin) → §7 (smoke).
+
+**STOP and ask the user first** before: enabling error monitoring (§8), wiping
+any volume (§11 destructive), or anything a release note flags as manual.
+
+---
+
 ## 1. Prerequisites
 
 - A server with Docker Engine + the Compose plugin.
