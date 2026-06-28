@@ -31,6 +31,8 @@ export const user = pgTable(
     banExpires: timestamp("banExpires", { withTimezone: true, mode: "string" }),
     birthdate: text(),
     gender: text(),
+    // Added by the two-factor plugin (created via `@better-auth/cli migrate`).
+    twoFactorEnabled: boolean("twoFactorEnabled"),
     // ── app stat columns (migration 0001) ──
     lastActiveAt: timestamp("lastActiveAt", { withTimezone: true, mode: "string" }),
     chatCount: integer("chatCount").default(0).notNull(),
@@ -57,4 +59,15 @@ export const session = pgTable("session", {
   ipAddress: text("ipAddress"),
   userAgent: text("userAgent"),
   userId: text("userId").notNull(),
+});
+
+// TYPE MIRROR ONLY — created by the two-factor plugin via `@better-auth/cli
+// migrate`, excluded from drizzle-kit's diff like the other Better-Auth tables.
+// `secret` and `backupCodes` are stored encrypted at rest (BETTER_AUTH_SECRET);
+// the plugin reads/writes this — app code generally shouldn't touch it directly.
+export const twoFactor = pgTable("twoFactor", {
+  id: text().primaryKey().notNull(),
+  userId: text("userId").notNull(),
+  secret: text().notNull(),
+  backupCodes: text("backupCodes").notNull(),
 });

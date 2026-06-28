@@ -1,5 +1,5 @@
 import { betterAuth } from "better-auth";
-import { admin, captcha } from "better-auth/plugins";
+import { admin, captcha, twoFactor } from "better-auth/plugins";
 import { nextCookies } from "better-auth/next-js";
 import { count } from "drizzle-orm";
 import { pgPool } from "./db";
@@ -9,7 +9,7 @@ import { db } from "../../db/index";
 import { user } from "../../db/schema/auth";
 import { retireDeletedUser } from "./account-cleanup";
 import { sendEmail } from "../email/send";
-import { resetPasswordEmail, verificationEmail } from "../email/templates";
+import { resetPasswordEmail, twoFactorOtpEmail, verificationEmail } from "../email/templates";
 
 /**
  * The single Better Auth instance — char's source of truth for identity.
@@ -225,6 +225,36 @@ export const auth = betterAuth({
     admin({
       defaultRole: "user",
       adminRoles: ["admin"],
+    }),
+    // Two-factor authentication. Optional opt-in for every user; ENFORCED for
+    // admins (see requireAdmin in current-user.ts). Enabling it provisions a
+    // TOTP secret + one-time backup codes; at sign-in Better Auth withholds the
+    // session and the client redirects to /two-factor (see client.ts). Two
+    // second-factor methods are offered there, both from this one plugin:
+    //   • Authenticator app (TOTP) — the primary method set up at enroll time.
+    //   • Email code (OTP)         — a fallback delivered via our Resend sender.
+    //   • Backup codes             — printed once at enroll time.
+    // The TOTP `secret` is encrypted at rest with BETTER_AUTH_SECRET. A new
+    // `twoFactor` table + a `twoFactorEnabled` flag on `user` are created by
+    // `@better-auth/cli migrate` (run via `npm run db:setup`) — there is no
+    // hand-written Drizzle migration for it (Better Auth owns its own tables).
+    //
+    // allowPasswordless: Discord-only accounts have no password to confirm with,
+    // so we let them enroll/manage 2FA without one. Email/password users still
+    // must supply their password (Better Auth enforces this only when a
+    // credential account exists). This keeps admin enforcement from locking out
+    // a Discord-only admin who can't produce a password.
+    twoFactor({
+      issuer: "Char",
+      allowPasswordless: true,
+      otpOptions: {
+        // Email codes are valid for 5 minutes; 6 digits, 5 attempts (defaults).
+        period: 5,
+        // Reuse char's one email seam (Resend-backed; no-ops if unconfigured).
+        sendOTP: async ({ user, otp }) => {
+          await sendEmail(twoFactorOtpEmail(user.email, otp));
+        },
+      },
     }),
     // Turnstile gate on signup / sign-in / password-reset. Added only when a
     // secret is configured so unconfigured (local) instances behave as before.

@@ -170,6 +170,17 @@ export function AuthForm({
         return;
       }
 
+      // 2FA-enabled sign-in: password was correct but no session is issued yet.
+      // Better Auth returns twoFactorRedirect; the two-factor client plugin's
+      // onTwoFactorRedirect (lib/auth/client.ts) navigates to /two-factor. Bail
+      // here so we don't race it with a push to a page that has no session.
+      if (
+        !isSignup &&
+        (res.data as { twoFactorRedirect?: boolean } | undefined)?.twoFactorRedirect
+      ) {
+        return;
+      }
+
       // Land on the requested page (defaults to the library); refresh so server
       // components pick up the new session.
       router.push(next);

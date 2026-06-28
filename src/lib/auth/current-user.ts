@@ -45,11 +45,43 @@ export async function requireUserId(): Promise<string> {
   return session.user.id;
 }
 
+// The shape of the bits of session.user we read for authorization. Better Auth
+// adds `twoFactorEnabled` via the two-factor plugin.
+type AuthzUser = { role?: string; twoFactorEnabled?: boolean | null };
+
+/**
+ * Whether this user is REQUIRED to have two-factor enrolled (as opposed to it
+ * being an optional opt-in). 2FA is optional for normal users; today the only
+ * mandatory cohort is admins, who hold elevated, destructive powers.
+ *
+ * FUTURE: once the privacy feature ships, users on a "privacy bundle" must also
+ * enroll. Extend this predicate then (it's the single chokepoint) — e.g.
+ * `|| user.privacyBundle === true`. See the `two-factor-auth` project memory.
+ * Enforcing it for normal users will also mean gating requireUserId/withUser,
+ * not just the admin guards below.
+ */
+export function twoFactorRequired(user: AuthzUser): boolean {
+  return user.role === "admin";
+}
+
+/** True when the user must enroll in 2FA but hasn't yet. */
+function needsTwoFactorEnrollment(user: AuthzUser): boolean {
+  return twoFactorRequired(user) && !user.twoFactorEnabled;
+}
+
+// Where un-enrolled admins are sent to set up 2FA. settings/account is gated by
+// requireUserId (not requireAdmin), so this can't loop back on itself.
+const ENROLL_2FA_PATH = "/settings/account?enroll=2fa";
+
 /** Server components/pages: admin only, else redirect. */
 export async function requireAdmin(): Promise<string> {
   const session = await getSession();
   if (!session?.user) redirect("/login");
-  if ((session.user as { role?: string }).role !== "admin") redirect("/");
+  const user = session.user as AuthzUser;
+  if (user.role !== "admin") redirect("/");
+  // Admins must have 2FA on. Bounce them to set it up before they can touch the
+  // admin surface (the enrollment page itself is not admin-gated, so reachable).
+  if (needsTwoFactorEnrollment(user)) redirect(ENROLL_2FA_PATH);
   return session.user.id;
 }
 
@@ -109,8 +141,18 @@ export function withAdmin<C extends RouteCtx = RouteCtx>(handler: Handler<C>) {
     if (!session?.user) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     }
-    if ((session.user as { role?: string }).role !== "admin") {
+    const user = session.user as AuthzUser;
+    if (user.role !== "admin") {
       return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+    }
+    // Defense in depth: an admin who hasn't enrolled in required 2FA can't hit
+    // admin APIs directly either. The 2FA enrollment endpoints live under
+    // /api/auth/two-factor/* (not this guard), so this can't block setup.
+    if (needsTwoFactorEnrollment(user)) {
+      return NextResponse.json(
+        { error: "TwoFactorRequired", detail: "Enroll in two-factor authentication to continue." },
+        { status: 403 }
+      );
     }
     return handler(req, ctx, session.user.id);
   };

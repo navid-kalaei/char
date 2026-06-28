@@ -27,7 +27,7 @@ export default defineConfig({
   out: "./migrations",
   dbCredentials: { url: process.env.DATABASE_URL! },
   // Belt-and-suspenders for the DB-touching commands (introspect/push/studio).
-  tablesFilter: ["!user", "!session", "!account", "!verification", "!rateLimit"],
+  tablesFilter: ["!user", "!session", "!account", "!verification", "!rateLimit", "!twoFactor"],
   verbose: true,
   strict: true,
 });

@@ -160,6 +160,49 @@ export function lowBalanceNoticeEmail(
 }
 
 /**
+ * Two-factor email code. Sent when a user with 2FA enabled chooses "email me a
+ * code" on the /two-factor challenge page (the fallback to their authenticator
+ * app). Purely transactional — no Discord footer — and deliberately spare so it
+ * reads as a security message, not marketing. The code is short-lived (minutes;
+ * see otpOptions.period in auth.ts). Never include a link: a 2FA code mailed
+ * with a one-click action is a phishing foot-gun.
+ */
+export function twoFactorOtpEmail(to: string, code: string): EmailMessage {
+  const subject = "Your Char verification code";
+
+  const text = [
+    "Your Char two-factor verification code is:",
+    "",
+    code,
+    "",
+    "It expires in a few minutes. Enter it on the verification screen to finish signing in.",
+    "",
+    "If you didn't try to sign in, someone may have your password — change it as soon as you can.",
+  ].join("\n");
+
+  const html = `
+  <div style="font-family: -apple-system, Segoe UI, Roboto, Helvetica, Arial, sans-serif; max-width: 480px; margin: 0 auto; padding: 24px; color: #111;">
+    <h1 style="font-size: 20px; margin: 0 0 16px;">Your verification code</h1>
+    <p style="font-size: 14px; line-height: 1.5; margin: 0 0 16px;">
+      Enter this code on the verification screen to finish signing in:
+    </p>
+    <p style="margin: 0 0 16px;">
+      <span style="display: inline-block; font-size: 30px; font-weight: 700; letter-spacing: 6px; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; background: #f4f4f5; padding: 12px 18px; border-radius: 8px;">
+        ${code}
+      </span>
+    </p>
+    <p style="font-size: 13px; line-height: 1.5; color: #666; margin: 0 0 20px;">
+      It expires in a few minutes.
+    </p>
+    <p style="font-size: 12px; line-height: 1.5; color: #666; margin: 0;">
+      If you didn't try to sign in, someone may have your password — change it as soon as you can.
+    </p>
+  </div>`.trim();
+
+  return { to, subject, html, text };
+}
+
+/**
  * Email-verification message, mirroring the reset template's plain inline-style
  * approach. Sent on signup (and on a failed unverified login) when
  * REQUIRE_EMAIL_VERIFICATION is enabled.

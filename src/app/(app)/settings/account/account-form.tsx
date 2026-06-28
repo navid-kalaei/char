@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
+import { TwoFactorSection } from "./two-factor-section";
 
 /**
  * Self-serve account management. Every action goes through Better Auth's own
@@ -70,7 +71,15 @@ function describeAgent(ua?: string | null): string {
   return ua.slice(0, 40);
 }
 
-export function AccountForm({ email }: { email: string }) {
+export function AccountForm({
+  email,
+  hasPassword,
+  promptEnroll2fa = false,
+}: {
+  email: string;
+  hasPassword: boolean;
+  promptEnroll2fa?: boolean;
+}) {
   const { data: current } = useSession();
   const currentToken = current?.session?.token ?? null;
 
@@ -181,6 +190,8 @@ export function AccountForm({ email }: { email: string }) {
 
   return (
     <div className="space-y-6">
+      <TwoFactorSection hasPassword={hasPassword} promptEnroll={promptEnroll2fa} />
+
       <Section
         title="Change password"
         description="Your current password is required. Other devices stay signed in."

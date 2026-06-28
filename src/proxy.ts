@@ -22,6 +22,12 @@ const PUBLIC_PATHS = [
   "/signup",
   "/forgot-password",
   "/reset-password",
+  // Second-factor challenge. Reached AFTER the password step but BEFORE a full
+  // session exists (only a short-lived two-factor cookie is set), so the auth
+  // gate below would otherwise bounce it to /login and dead-end the sign-in. The
+  // page only renders the challenge form; Better Auth gates the actual
+  // verification on the two-factor cookie. See app/two-factor/page.tsx.
+  "/two-factor",
   // Discover (`/`) is the public landing: it renders a logged-out view and is
   // the shared character catalog anyone can browse before signing up.
   "/",

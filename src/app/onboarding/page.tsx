@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { redirect } from "next/navigation";
 import { getSession } from "@/lib/auth/current-user";
 import { safeNextPath } from "@/lib/auth/safe-redirect";
@@ -46,6 +47,20 @@ export default async function OnboardingPage(
         </CardHeader>
         <CardContent>
           <OnboardingForm next={next} />
+          {/* Recommend 2FA at the first natural moment after sign-up. Purely a
+              nudge — 2FA is optional for normal users (required only for admins),
+              so this links to Settings rather than blocking the flow. */}
+          <p className="mt-5 border-t pt-4 text-xs text-muted-foreground">
+            Tip: once you&apos;re in, secure your account with two-factor
+            authentication in{" "}
+            <Link
+              href="/settings/account"
+              className="font-medium text-foreground underline-offset-4 hover:underline"
+            >
+              Settings → Account
+            </Link>
+            .
+          </p>
         </CardContent>
       </Card>
     </AuthShell>
