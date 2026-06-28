@@ -30,6 +30,12 @@ jobs:
         run: npx tsc --noEmit
       - name: Lint
         run: npm run lint
+      # Access-control static guard: every /api/admin/* handler uses withAdmin,
+      # every API route is auth-guarded or explicitly public-allowlisted, and no
+      # server file has a raw `role === "admin"` check (must use isActiveAdmin/
+      # withAdmin). Catches an un-guarded or 2FA-bypassing admin feature at CI.
+      - name: Route auth-guard
+        run: npm run test:route-guard
       # Validates the EXAMPLE catalog template (schema + reasoning-reserve usage).
       # The live data/char-models.yaml has real keys and isn't in CI — its
       # authoritative gate is `npm run check:catalog` at deploy (scripts/deploy.sh).

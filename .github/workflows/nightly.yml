@@ -77,6 +77,16 @@ jobs:
       - name: Seed admin + character
         run: node scripts/billing-nightly-seed.mjs
 
+      # Security gate HTTP suites (run against the live server via CHAR_BASE):
+      # the onboarding/age gate across routes + user states, and the full 2FA
+      # surface incl. the admin-elevation-requires-2FA regression.
+      - name: Security gates (onboarding + 2FA)
+        env:
+          CHAR_BASE: http://localhost:3199
+        run: |
+          npm run test:onboarding
+          npm run test:2fa
+
       - name: Billing audit (BYOK-zero, margin, over-spend bound, summary)
         run: npm run audit:billing
 

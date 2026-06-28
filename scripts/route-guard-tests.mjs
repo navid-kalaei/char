@@ -104,6 +104,41 @@ for (const file of routes) {
   );
 }
 
+// ── Invariant 3: no raw `role === "admin"` authorization in server logic ──────
+// withAdmin/requireAdmin enforce the admin 2FA requirement; a raw role check in a
+// withUser/getSession route does NOT, so it lets an un-enrolled admin keep admin
+// powers. Server-side admin branches must use isActiveAdmin()/withAdmin()/
+// requireAdmin() from current-user.ts (the sanctioned definer). Cosmetic role
+// checks for UI rendering (which front server-gated actions) live in layouts/
+// pages/components and are out of scope here — this scans authorization code only.
+const ROLE_ADMIN_RE = /\brole\b[^=!<>\n]*[=!]==?\s*["']admin["']|["']admin["']\s*[=!]==?[^=!<>\n]*\brole\b/;
+const AUTHZ_DIRS = ["src/app/api", "src/lib"];
+function walkTs(dir) {
+  const out = [];
+  for (const entry of readdirSync(dir)) {
+    const full = path.join(dir, entry);
+    if (statSync(full).isDirectory()) out.push(...walkTs(full));
+    else if (entry.endsWith(".ts") && !entry.endsWith(".test.ts")) out.push(full);
+  }
+  return out;
+}
+const SANCTIONED = "src/lib/auth/current-user.ts"; // the only place role==="admin" may live
+let authzScanned = 0;
+const rawRoleViolations = [];
+for (const dir of AUTHZ_DIRS) {
+  for (const file of walkTs(dir)) {
+    const rel = file.replace(/\\/g, "/");
+    if (rel.endsWith(SANCTIONED)) continue;
+    authzScanned++;
+    if (ROLE_ADMIN_RE.test(readFileSync(file, "utf8"))) rawRoleViolations.push(rel);
+  }
+}
+check(
+  `no raw role==="admin" in server logic (${authzScanned} api+lib files) — use isActiveAdmin/withAdmin`,
+  rawRoleViolations.length === 0,
+  `raw admin role check bypasses the 2FA gate in: ${rawRoleViolations.join(", ")}`,
+);
+
 console.log(
   `${fail === 0 ? "\x1b[32m" : "\x1b[31m"}${pass} passed, ${fail} failed\x1b[0m`,
 );

@@ -365,10 +365,24 @@ async function run() {
     JSON.stringify(adminBlockedBody)
   );
 
+  // 🔒 Admin ELEVATION on a getSession route (not withAdmin) must ALSO require
+  // 2FA: an un-enrolled admin writing an admin-only setting key must be treated
+  // as a normal user (key dropped). Write a sentinel now while un-enrolled...
+  const SENTINEL = `unenrolled-admin-${RUN}`;
+  await adminLogin.fetch("/api/settings", { ...json({ systemPrompt: SENTINEL }), method: "PUT" });
+
   // Enroll the admin, then the same route must open up.
   await enroll(adminLogin);
   const adminAllowed = await adminLogin.fetch("/api/admin/users");
   check("admin route works once the admin has enrolled in 2FA (200)", adminAllowed.status === 200, `status ${adminAllowed.status}`);
+
+  // ...now (as an active admin) confirm that un-enrolled write never landed.
+  const settingsNow = await (await adminLogin.fetch("/api/settings")).json().catch(() => ({}));
+  check(
+    "🔒 un-enrolled admin's write to an admin-only setting was DROPPED (isActiveAdmin)",
+    settingsNow?.settings?.systemPrompt !== SENTINEL,
+    `systemPrompt=${JSON.stringify(settingsNow?.settings?.systemPrompt)}`
+  );
 
   // ── 6. Failure & edge cases ─────────────────────────────────────────────────
   console.log("\n6. Failure & edge cases");
