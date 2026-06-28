@@ -94,10 +94,19 @@ migration for an auth/plugin table.
 
 ## 5. Security pass
 
-- Re-read `docs/architecture/auth.md` §12 for anything adding a route or page.
+- Re-read `docs/architecture/auth.md` §12 (invariants) and §13 (gate architecture)
+  for anything adding a route or page.
+- **The route-group gating trap:** gates live in LAYOUTS, not in "being
+  authenticated" — a page outside a gated group inherits NO gate. Adding a new
+  top-level route or route group is the dangerous moment: explicitly decide which
+  gates apply (auth? onboarding/age? admin?), enforce them in a LAYOUT (clean 307,
+  not a page's meta-refresh), and remember `proxy.ts` only checks cookie presence
+  and `PUBLIC_PATHS` bypass it entirely (self-gate proxy-public routes).
 - For auth / 2FA / billing / secrets / admin work, adversarially ask "how could
-  this be bypassed?" and test that path before declaring done. When in doubt,
-  run a short adversarial review (a sub-agent that tries to break it).
+  this be bypassed?" and **verify the gate matrix with runtime probes across user
+  states** (logged-out / authed-not-onboarded / onboarded / admin / admin-no-2FA),
+  not by reading code. When in doubt, run a short adversarial sub-agent review.
+- Any user-supplied redirect (`?next=`) goes through `safeNextPath()`.
 
 ## 6. Migrations, deployment & observability — update what the feature touched
 

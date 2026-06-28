@@ -29,7 +29,7 @@ auto-triggered by the `/feature` Claude Code skill.
 - [data-storage.md](architecture/data-storage.md) — what lives in Postgres vs. on disk, and why
 - [storage-guarantees.md](architecture/storage-guarantees.md) — durability/consistency guarantees the storage layer actually makes
 - [zod-validation.md](architecture/zod-validation.md) — the zod validation layer at the JSONB boundary (write/read policy)
-- [auth.md](architecture/auth.md) — multi-user auth (Better Auth, per-user isolation); §8 run it locally, §11 two-factor auth (2FA), **§12 security invariants every new route/page must follow**
+- [auth.md](architecture/auth.md) — multi-user auth (Better Auth, per-user isolation); §8 run it locally, §11 two-factor auth (2FA), **§12 security invariants every new route/page must follow**, §13 gate architecture + verified gate matrix, §14 patch posture & known CVEs (incl. CVE-2025-29927: not affected)
 - [payments-billing.md](architecture/payments-billing.md) — prepaid wallet, metering, Stripe top-ups (spec-of-record for the live system)
 
 ## features/ — how shipped product features work *(current truth)*

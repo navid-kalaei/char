@@ -407,3 +407,95 @@ If you add a route that genuinely must be unauthenticated (a webhook, a health
 probe), it still goes through `PUBLIC_PATHS` and must do its own verification
 (e.g. signature check) — see the Stripe webhook and `/api/health` precedents in
 `src/proxy.ts`.
+
+---
+
+## 13. Gate architecture — every authenticated entry point (and the trap)
+
+> **Why this section exists:** an access-control bug shipped where freshly
+> signed-up users skipped the /onboarding age gate. The root cause was structural,
+> not a typo: **gates are bound to LAYOUTS / route groups, not to "being
+> authenticated."** A route placed outside a gated group inherits no gate. The same
+> hole existed in three routes at once (`/`, `/chat`, `/start`). This documents the
+> layers so the next route is gated on purpose.
+
+### The layers (defense in depth)
+
+| Layer | File | Enforces | Notes |
+| --- | --- | --- | --- |
+| Edge | `src/proxy.ts` | session-cookie **presence**; CSRF (same-origin on mutations) | Cookie presence only — NOT validity, NOT onboarding. `PUBLIC_PATHS` bypass it entirely. |
+| Group layout | `(app)/layout.tsx` | auth (redirect /login) + onboarding/age + gender theme | Covers all `(app)/*` routes. |
+| Group layout | `(public)/layout.tsx` | onboarding/age (logged-in only) | `/` (Discover) is public for logged-out, gated for un-onboarded logged-in. |
+| Group layout | `chat/layout.tsx` | onboarding/age | Auth itself is enforced downstream by `ChatRoom` (`requireUserId`) + proxy. |
+| Page (self-gate) | `start/[id]/page.tsx` | auth + onboarding/age + NSFW | `/start` is in `PUBLIC_PATHS`, so it MUST self-gate. |
+| Admin layout | `(app)/admin/layout.tsx` | admin role | Plus `withAdmin` on every admin API. |
+| Per-route | `requireUserId` / `requireAdmin` (pages), `withUser` / `withAdmin` (APIs) | auth + (admin) + 2FA-for-admins | The real per-request enforcement; APIs re-validate the session. |
+
+### The onboarding/age gate is enforced in FOUR places
+
+`(app)/layout.tsx`, `(public)/layout.tsx`, `chat/layout.tsx`, and
+`start/[id]/page.tsx` — all via the single predicate `needsOnboarding(user)` in
+`src/lib/auth/demographics.ts`. There is **no single choke point**, so:
+
+- **Adding a new top-level route or route group is the dangerous moment.** Decide
+  explicitly: does it need auth? onboarding/age? admin? Then wire each gate.
+- **Enforce gates in a LAYOUT, not a page.** `redirect()` from a layout emits a
+  clean HTTP 307; from a `force-dynamic` page it degrades to a 1-second
+  `<meta http-equiv="refresh">` (flashable, unreliable). The one self-gating page
+  (`/start`) is a pure redirect pass-through, so the mechanism is moot there.
+- **APIs gate auth, not onboarding** — by design. An un-onboarded user calling
+  `/api/personas` sees only their own (empty) data; NSFW is age-gated inside the
+  chat API. Onboarding is a UI/age gate, not an API auth gate.
+
+### Verified gate matrix (runtime, not code reading)
+
+| State | `/` | `/library`, `/chats`, `/settings` | `/chat/*`, `/start/*` | `/admin` | `/api/*` (user) | `/api/admin/*` |
+| --- | --- | --- | --- | --- | --- | --- |
+| Logged out | 200 (Discover) | 307 → /login | 307 → /login | 307 → /login | 401 | 401 |
+| Authed, not onboarded | 307 → /onboarding | 307 → /onboarding | 307 → /onboarding | 307 → /onboarding | 200 (own data) | 403 |
+| Onboarded, non-admin | 200 | 200 | (200 / notFound) | 307 → / | 200 | 403 Forbidden |
+| Admin, no 2FA | 200 | 200 | 200 | 307 → /settings/account?enroll=2fa | 200 | 403 TwoFactorRequired |
+| Admin, 2FA enrolled | 200 | 200 | 200 | 200 | 200 | 200 |
+
+Regression coverage: `npm run test:onboarding` (the gate across routes + states),
+`npm run test:route-guard` (every API auth-guarded), `npm run test:2fa` (the 2FA
++ admin gates), and `safe-redirect.test.ts` (open-redirect). Re-probe this matrix
+at runtime whenever a route group is added.
+
+---
+
+## 14. Patch posture & known CVEs
+
+The edge gate (`src/proxy.ts`) is **never the sole gate** — every route handler
+re-validates independently (`requireUserId` / `withUser` / `withAdmin`; APIs
+resolve identity from the verified session). This defense-in-depth is what makes
+edge-layer CVEs non-catastrophic here: even if the proxy were bypassed, a request
+still hits the per-handler guard and is rejected before touching data. Keep it
+that way (it's a `CLAUDE.md` invariant, enforced by `npm run test:route-guard`),
+and keep Next.js on a current patch release.
+
+### CVE-2025-29927 — Next.js middleware authorization bypass — NOT AFFECTED
+
+A crafted `x-middleware-subrequest` header could skip middleware/proxy execution
+on unpatched Next.js. Affected: `<12.3.5`, `<13.5.9`, `<14.2.25`, `<15.2.3`
+(fixed by validating the header against a per-build random value).
+
+- **This app runs Next.js 16.2.9** — well past the patch.
+- **Verified at runtime:** every exploit payload (`middleware`, `src/middleware`,
+  `src/proxy`, `pages/_middleware`, repeated-segment form) sent at `/library`,
+  `/api/personas`, `/api/admin/users` stayed gated (307 → /login, 401) —
+  identical to the no-header control. No bypass.
+- **Even if it weren't patched**, the per-handler guards above would still block
+  data access — the proxy is an optimistic first check, not the only one.
+
+Refs: [NVD CVE-2025-29927](https://nvd.nist.gov/vuln/detail/CVE-2025-29927) ·
+[Vercel postmortem](https://vercel.com/blog/postmortem-on-next-js-middleware-bypass).
+
+To re-check after a Next.js upgrade, re-run the exploit probe:
+
+```bash
+for p in middleware src/middleware src/proxy pages/_middleware; do
+  curl -s -o /dev/null -w "%{http_code}\n" -H "x-middleware-subrequest: $p" \
+    http://localhost:3000/api/personas   # expect 401 (not 200)
+done
+```

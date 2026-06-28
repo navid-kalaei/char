@@ -86,6 +86,27 @@ ignores these rules opens a hole**. Full detail + rationale:
    every API route must reference an auth check or be explicitly allowlisted) —
    if you add a route, this is what catches a missing guard.
 
+9. **Never redirect to user-supplied input directly.** Any `?next=` / return URL
+   goes through `safeNextPath()` (blocks `//host`, backslash-normalized `/\host`,
+   and control-char strip bypasses). Unit-tested in `safe-redirect.test.ts`.
+
+> ### ⚠️ The route-group gating trap (caused a real access-control bug)
+> **Gates are bound to LAYOUTS / route groups, not to "being authenticated" — a
+> page placed outside a gated group inherits NO gate.** The onboarding/age gate
+> had this hole in three routes at once (`/`, `/chat`, `/start`). There is no
+> single choke point; it is enforced in FOUR places: `(app)/layout.tsx`,
+> `(public)/layout.tsx`, `chat/layout.tsx`, and `start/[id]/page.tsx`. Therefore:
+> - **Adding a new route group or top-level route is the dangerous moment.**
+>   Explicitly decide which gates apply (auth? onboarding/age? admin?) and wire them.
+> - **Enforce gates in a LAYOUT, not a page** — `redirect()` from a layout is a
+>   clean 307; from a `force-dynamic` page it degrades to a 1-second `<meta refresh>`.
+> - **`proxy.ts` only checks session-cookie PRESENCE** (not validity, not
+>   onboarding), and `PUBLIC_PATHS` bypass it entirely — a proxy-public route must
+>   self-gate (see `/start`).
+> - **Verify with runtime probes across user states** (logged-out / authed-not-
+>   onboarded / onboarded / admin / admin-without-2FA), never by reading code alone.
+> Full architecture + the gate matrix: `docs/architecture/auth.md` §13.
+
 ---
 
 ## Database & migrations
