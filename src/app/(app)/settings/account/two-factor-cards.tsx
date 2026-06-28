@@ -185,8 +185,9 @@ export function EnrollCard({
 
       {promptEnroll ? (
         <div className="rounded-lg border border-amber-500/40 bg-amber-500/10 px-3 py-2.5 text-sm">
-          Two-factor authentication is required for admin accounts. Set it up here
-          to access the admin area.
+          Two-factor authentication is required for admin accounts. Set it up below
+          to unlock admin actions like publishing characters, editing tags, and the
+          admin dashboard.
         </div>
       ) : null}
 

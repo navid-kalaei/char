@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
-import { getSession } from "@/lib/auth/current-user";
+import { getSession, needsTwoFactorEnrollment } from "@/lib/auth/current-user";
 import { safeNextPath } from "@/lib/auth/safe-redirect";
 import { AuthShell } from "@/components/auth/auth-ui";
 import {
@@ -31,9 +31,20 @@ export default async function OnboardingPage(
   if (!session?.user) redirect("/login");
 
   const next = safeNextPath(searchParams.next);
-  const user = session.user as { birthdate?: string | null; gender?: string | null };
+  const user = session.user as {
+    birthdate?: string | null;
+    gender?: string | null;
+    role?: string | null;
+    twoFactorEnabled?: boolean | null;
+  };
   // Already collected → nothing to do here.
   if (user.birthdate && user.gender) redirect(next);
+
+  // Admins are required to have 2FA. Send them straight to enrollment after
+  // onboarding rather than dropping them into the app where admin actions would
+  // dead-end (the action would 403 and bounce them here anyway).
+  const adminNeedsEnroll = needsTwoFactorEnrollment(user);
+  const target = adminNeedsEnroll ? "/settings/account?enroll=2fa" : next;
 
   return (
     <AuthShell>
@@ -46,20 +57,25 @@ export default async function OnboardingPage(
           </CardDescription>
         </CardHeader>
         <CardContent>
-          <OnboardingForm next={next} />
-          {/* Recommend 2FA at the first natural moment after sign-up. Purely a
-              nudge — 2FA is optional for normal users (required only for admins),
-              so this links to Settings rather than blocking the flow. */}
+          <OnboardingForm next={target} />
           <p className="mt-5 border-t pt-4 text-xs text-muted-foreground">
-            Tip: once you&apos;re in, secure your account with two-factor
-            authentication in{" "}
-            <Link
-              href="/settings/account"
-              className="font-medium text-foreground underline-offset-4 hover:underline"
-            >
-              Settings → Account
-            </Link>
-            .
+            {adminNeedsEnroll ? (
+              // Admin accounts MUST enroll — tell them what happens next.
+              <>Next: set up two-factor authentication. It&apos;s required for admin accounts.</>
+            ) : (
+              // Normal users: a nudge, not a requirement.
+              <>
+                Tip: once you&apos;re in, secure your account with two-factor
+                authentication in{" "}
+                <Link
+                  href="/settings/account"
+                  className="font-medium text-foreground underline-offset-4 hover:underline"
+                >
+                  Settings → Account
+                </Link>
+                .
+              </>
+            )}
           </p>
         </CardContent>
       </Card>

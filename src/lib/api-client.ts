@@ -65,7 +65,21 @@ async function request<T>(
   const res = await fetch(url, { method, headers: h, body: payload, signal, cache });
   const json = await parseJson(res);
   if (!res.ok) {
-    throw new ApiError(res.status, messageFromBody(json, res.statusText || "Request failed"));
+    const message = messageFromBody(json, res.statusText || "Request failed");
+    // An un-enrolled admin hitting a `withAdmin` route gets 403 TwoFactorRequired.
+    // Enrolling is the ONLY resolution, so steer them there globally instead of
+    // failing silently — this covers every admin action (publish, NSFW metadata,
+    // char-models, …) from one place. A throw still follows so the caller's
+    // busy/loading state clears even as the navigation begins.
+    if (
+      res.status === 403 &&
+      message === "TwoFactorRequired" &&
+      typeof window !== "undefined" &&
+      !window.location.pathname.startsWith("/settings/account")
+    ) {
+      window.location.assign("/settings/account?enroll=2fa");
+    }
+    throw new ApiError(res.status, message);
   }
   // When a schema is supplied, the boundary cast dies here: parse throws on a
   // shape mismatch instead of silently trusting the server.
