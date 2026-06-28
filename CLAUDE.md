@@ -66,7 +66,12 @@ ignores these rules opens a hole**. Full detail + rationale:
 4. **Admin surfaces use `requireAdmin` / `withAdmin` ONLY.** Do not check
    `role === "admin"` by hand — those helpers are also where **2FA enforcement**
    lives, so a hand-rolled check silently skips the 2FA gate. (2FA is optional for
-   users, **required for admins**.)
+   users, **required for admins**.) If you MUST branch on admin inside a
+   `withUser`/`getSession` route (e.g. an admin-only setting on an otherwise
+   user-facing endpoint), use **`isActiveAdmin(user)`** (admin AND 2FA-satisfied),
+   never a raw `role === "admin"` — the raw check lets an un-enrolled admin keep
+   admin powers. (This was a real gap: an un-enrolled admin could write instance
+   settings incl. `commissionPercent` via `PUT /api/settings`.)
 
 5. **Making a route public is a deliberate edit to `src/proxy.ts`** (`PUBLIC_PATHS`
    / `isPublic`), with a comment. That file is the single allowlist. A public

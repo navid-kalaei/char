@@ -378,6 +378,7 @@ system is correct.**
 4. **Admin surfaces go through `requireAdmin` / `withAdmin` only.** Do not check
    `session.user.role === "admin"` by hand: those two helpers are also where 2FA
    enforcement lives, so a hand-rolled role check **silently skips the 2FA gate**.
+   - **Admin elevation on a non-admin route:** if an otherwise user-facing `withUser`/`getSession` route has an admin-only branch (e.g. writing an admin setting key, unsafe-format import), gate it with `isActiveAdmin(user)` from `current-user.ts` (admin AND 2FA-satisfied), NOT a raw `role === "admin"` check — `withUser`/`getSession` don't enforce 2FA, so a raw check lets an un-enrolled admin keep the power. Current call sites: `api/settings` (PUT), `api/import/{url,upload}`, `prepare-chat-turn.ts` (rate-limit exemption).
 
 5. **Making something public is a deliberate edit to `src/proxy.ts`.** Add the
    path to `PUBLIC_PATHS` (or an `isPublic` prefix) with a comment saying why.
