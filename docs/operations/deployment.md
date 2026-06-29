@@ -466,6 +466,28 @@ runs automatically as step 2 of `./scripts/deploy.sh` (see §3).
 > pre-deploy check was skipped. Emergency escape hatch (boots anyway, logs the
 > problem): `CHAR_ALLOW_UNRESERVED_REASONING=1`.
 
+### Model context-window detection (budget allocator)
+
+> **Agent: nothing here is required for a working deploy** — every input is optional
+> with safe defaults. This is informational unless context recall/overflow needs tuning.
+
+The per-turn budget allocator sizes the prompt to the **current** model's real
+context length `C`. It resolves `C` in order: branded catalog → **live OpenRouter
+`/models`** (keyless, cached globally) → bundled snapshot `data/model-context-windows.json`
++ family aliasing → per-user manual override → operator `maxContextTokens` (8192).
+
+- `CHAR_MODEL_CAPS_TTL_SECONDS` (default `900`, min `60`) controls how often the
+  live catalog is re-fetched. Optional — blank uses the default.
+- `data/model-context-windows.json` is **committed and bundled** (offline/keyless
+  fallback). Refresh it when models change with `npm run models:refresh` and commit
+  the result; it's never written at runtime. Stale only means a brand-new model
+  falls back to the 8192 default until refreshed.
+- BYOK users on undetectable providers can set a manual **context window override**
+  on `/connection` (per-user, capped at 2M; `0` = auto, a detected window always
+  wins). A prompt that exceeds the provider's real window returns a friendly
+  `context_overflow` to the user; the raw provider error is logged for admins via
+  `report-error` (see §8). No deploy config needed.
+
 ### Error monitoring (GlitchTip)
 
 > **Agent: skip this entire section unless you were explicitly asked to set up error

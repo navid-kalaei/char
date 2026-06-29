@@ -93,16 +93,20 @@ Ranked. P0–P1 are the foundation + same-day wins; P2–P5 are the durable memo
 **one project**; P6–P7 are monetization; P8 is the large follow-on. Smaller independent wins can
 slot in anytime.
 
-### P0 — Model-capability-aware context budget allocator  ⭐ foundation
+### P0 — Model-capability-aware context budget allocator  ⭐ foundation ✅ shipped
 Replace the fixed `maxContextTokens = 8192` (`settings.ts:238`) with a per-request allocator that
 derives the input budget from the **current** model's real context length `C` and output cap
 `O_max`, recomputed every turn (because of in-chat model switching). Drive summary length and
 keep-recent off the budget, not fixed counts; add graceful degradation when even the fixed block
 won't fit. **Partial groundwork exists** — output-reserve clamping (`clampCompletionTokens`) and
-per-model `C` (`usage-pricing.ts`) — so this is wiring the *input-budget* half, not greenfield.
+per-model `C` (`usage-pricing.ts`), and a per-model reasoning-reserve multiplier
+(`char-models.yaml`) — so this is wiring the *input-budget* half, not greenfield.
 - **Why first:** biggest single quality win (stops forgetting) *and* the mechanism every other
   item depends on. Independently shippable and valuable before any tier exists.
 - **Design:** memory doc §3.1, §3.2. **Verify:** planted-fact recall across a model switch.
+  **Shipped:** `src/lib/context-budget.ts` (pure allocator), wired in `chat/route.ts`
+  (recomputed per turn), `prompt-composer.ts` (split + §3.2 degradation), summary/keep-recent
+  driven off budget in `chat-summarisation.ts` + `summariser.ts`; tests `npm run test:context-budget`.
 
 ### P1 — Presence-aware continuity reminder (same-day quick win, rides with P0)
 Make the continuity reminder **conditional on character presence** + add a perception rule

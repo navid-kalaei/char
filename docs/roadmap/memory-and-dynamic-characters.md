@@ -95,14 +95,23 @@ limits** so the prompt always fits and always uses the available room well.
 |---|---|---|
 | `C` | model context length (input+output, total) | `char-models.yaml` per-model; provider metadata for BYOK |
 | `O_max` | max output tokens the model allows (may be < C) | same |
+| `M` | reasoning-reserve multiplier (1 for non-thinking models) | `char-models.yaml` per-model `reasoningReserveMultiplier`; BYOK metadata |
 | `S` | tokenizer safety margin | already in code: 64 (real tokenizer) / 256 (char/4 heuristic) |
 
-**Step 1 — reserve the reply.** Pick the generation budget and never let input eat it:
+**Step 1 — reserve the reply (account for reasoning).** Pick the generation budget and never let
+input eat it. **Thinking/reasoning models bill reasoning tokens as completion beyond the visible
+reply** (observed ~2× on complex prompts → `char-prime` carries `reasoningReserveMultiplier: 3`), so
+reserve `R` for reasoning + reply, not reply alone:
 
 ```
-R = min(O_max, targetReplyTokens)        # targetReplyTokens e.g. 512–1024 for RP
+R = min(O_max, targetReplyTokens * M)    # targetReplyTokens e.g. 512–1024 for RP; M=1 for non-thinking
 inputBudget = C - R - S
 ```
+
+Read `M` from the **same** per-model `reasoningReserveMultiplier` the billing reserve already uses
+(`char-models.yaml`, see `docs/BILLING-RESERVE-AND-REASONING.md` §4) so memory budgeting and the
+wallet hold agree. Effect is automatic: on a 128k thinking model the larger `R` is negligible; on a
+small thinking model it tightens history — which is correct. Everything downstream is unchanged.
 
 **Step 2 — fit the fixed (must-send) block first.** Measure, don't guess:
 
@@ -147,6 +156,15 @@ mid-chat must immediately tighten history + re-compress the summary; 8k → 200k
 
 This replaces the budget math currently hard-anchored to `maxContextTokens = 8192`
 (`prompt-composer.ts:523–527`, `settings.ts:238`).
+
+**Shipped resolution order for C / O_max** (`route.ts`): branded catalog →
+live OpenRouter caps (cached, keyless, `CHAR_MODEL_CAPS_TTL_SECONDS`) → bundled
+snapshot + family aliasing (`tokenizer.ts`) → **per-connection `contextWindowOverride`**
+(manual, for undetectable providers; 0 = auto, detected always wins;
+`resolveContextWindow`) → operator `maxContextTokens`. A model that rejects an
+oversized prompt classifies as `context_overflow` (`upstream-error.ts`): clear
+"lower the override / pick a bigger model" message to the user, raw logged for
+admins via `report-error`.
 
 ### 3.2 Graceful degradation when even the fixed block won't fit
 
