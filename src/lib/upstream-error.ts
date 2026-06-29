@@ -13,6 +13,7 @@ export type UpstreamErrorCode =
   | "quota" // billing problem or credit exhausted
   | "rate_limit" // slow down and retry
   | "model" // unknown model or endpoint path
+  | "context_overflow" // prompt longer than the model's context window
   | "bad_request" // provider rejected the payload
   | "provider_down" // upstream 5xx / overloaded
   | "backend_unreachable" // Char couldn't reach its own model backend
@@ -40,6 +41,8 @@ const MESSAGES: Record<UpstreamErrorCode, string> = {
     "The AI provider is rate-limiting requests right now. Wait a moment and try again.",
   model:
     "The provider doesn't recognize the selected model. Pick a different model in Connection settings.",
+  context_overflow:
+    "This conversation is too long for the selected model's context window. Pick a model with a larger window, or lower the “Context window override” in Connection settings to match your model.",
   bad_request:
     "The AI provider rejected the request. Double-check the model and generation settings in Connection settings.",
   provider_down:
@@ -62,6 +65,7 @@ export function isConnectionFixable(code: string | undefined): boolean {
     code === "no_key" ||
     code === "quota" ||
     code === "model" ||
+    code === "context_overflow" ||
     code === "bad_request"
   );
 }
@@ -83,6 +87,11 @@ function sniffCode(body: string): UpstreamErrorCode | null {
   }
   if (/rate[ _-]?limit|too many requests|overloaded|capacity/.test(t)) {
     return "rate_limit";
+  }
+  // Overflow first: providers phrase it as a context/token-limit error, often
+  // with a 400, which would otherwise read as a generic "bad request".
+  if (/context[ _-]?(length|window)|maximum context|too many tokens|tokens.{0,30}exceed|reduce the length|prompt is too long|input is too long/.test(t)) {
+    return "context_overflow";
   }
   if (/model.{0,40}(not (found|exist|available)|does not exist|unknown|invalid)/.test(t)) {
     return "model";

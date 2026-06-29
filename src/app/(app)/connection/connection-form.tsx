@@ -362,6 +362,15 @@ export function ConnectionForm({
             <NumberField label="Top P" step={0.01} min={0} max={1} value={form.topP} onChange={(v) => update("topP", v)} />
             <NumberField label="Frequency penalty" step={0.05} min={-2} max={2} value={form.frequencyPenalty} onChange={(v) => update("frequencyPenalty", v)} />
             <NumberField label="Presence penalty" step={0.05} min={-2} max={2} value={form.presencePenalty} onChange={(v) => update("presencePenalty", v)} />
+            <NumberField
+              label="Context window override"
+              step={1024}
+              min={0}
+              max={2000000}
+              value={form.contextWindowOverride}
+              onChange={(v) => update("contextWindowOverride", v)}
+              hint="Tokens. 0 = auto-detect. Only used when we can't detect the model's context window (e.g. custom or niche providers); otherwise the detected size wins. Set this to your model's real window so long chats aren't trimmed to the 8K default."
+            />
           </div>
         ) : null}
       </section>

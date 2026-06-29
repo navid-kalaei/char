@@ -30,6 +30,11 @@ export const ConnectionSchema = z.object({
   topP: z.number().default(1),
   frequencyPenalty: z.number().default(0),
   presencePenalty: z.number().default(0),
+  // Manual context-window override (tokens) for providers we can't auto-detect.
+  // 0 = auto: only used as the fallback when neither the branded catalog nor the
+  // live provider metadata knows C; a detected window always wins. Capped to keep
+  // a fat-finger from overflowing into a hard provider reject.
+  contextWindowOverride: z.number().int().min(0).max(2_000_000).default(0),
   reverseProxy: z.string().default(""),
   proxyPassword: z.string().default(""),
   customUrl: z.string().default(""),
