@@ -3,6 +3,7 @@ import { withUser } from "@/lib/auth/current-user";
 import { getProvider } from "@/lib/providers";
 import { DEFAULT_CONNECTION, readSettings, type ConnectionSettings } from "@/lib/settings";
 import { nativeListModels } from "@/lib/inference";
+import { hasCachedCatalog, listModelsCached } from "@/lib/model-capabilities";
 import { readSecretValue } from "@/lib/secrets";
 import { getPublicCatalog } from "@/lib/billing/char-catalog";
 import { logUpstreamError } from "@/lib/upstream-error";
@@ -67,6 +68,14 @@ export const GET = withUser(async (req, _ctx, userId) => {
   }
 
   try {
+    // OpenRouter (and any cached public catalog): serve from the SHARED, global
+    // cache instead of a fresh per-user keyed fetch — same data the budget caps
+    // read, so picker + C/O_max never disagree, and the provider is hit ~once per
+    // window for everyone. Keyed providers still enumerate per user below.
+    if (hasCachedCatalog(sourceId)) {
+      const cached = await listModelsCached(sourceId);
+      if (cached.length > 0) return NextResponse.json({ source: sourceId, models: cached, listed: true });
+    }
     // Enumerate the provider's own /models with the user's key.
     const models = (await nativeListModels(conn, apiKey)).models;
     // Fall back to suggestions if the live listing came back empty (no key for
