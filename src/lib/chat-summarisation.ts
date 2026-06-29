@@ -13,6 +13,8 @@
 
 import { setSummary, type ChatMessage, type ChatSession } from "./chats";
 import { type CharModel } from "./billing/char-catalog";
+import { type ContextBudget, splitElastic } from "./context-budget";
+import { countTokens } from "./tokenizer";
 import { debit as debitWallet } from "./billing/wallet";
 import type { AppSettings } from "./settings";
 import { summariseSlice } from "./summariser";
@@ -40,8 +42,36 @@ export interface SummariseArgs {
   userNameFallback?: string;
   /** Resolved catalog model for a managed turn; null for BYOK. */
   charModel: CharModel | null;
+  /** P0 budget for the CURRENT model: keep-recent and the summary length cap
+   * are derived from it (memory doc §3.1 step 4), not fixed counts. Omit to use
+   * the legacy summaryThreshold/summaryKeepRecent counts. */
+  budget?: ContextBudget;
+  /** Active model id for the tokenizer (budget-driven keep-recent counting). */
+  model?: string;
   /** Dry-run previews never summarise (no mutation, no billing). */
   dryRun: boolean;
+}
+
+/** How many newest turns stay verbatim under the budget: keep turns from the end
+ * until their tokens exceed historyBudget; the rest are folded into the summary.
+ * Bounded to [2, total-2] so there's always something to summarise and to keep. */
+function budgetKeepFrom(
+  history: ChatMessage[],
+  summarisedThrough: number,
+  budget: ContextBudget,
+  model: string | undefined
+): number {
+  const { history: historyBudget } = splitElastic(budget, 0);
+  let spent = 0;
+  let kept = 0;
+  for (let i = history.length - 1; i >= summarisedThrough; i--) {
+    if (history[i].hidden) continue;
+    const cost = countTokens(history[i].content, model) + 4;
+    if (kept >= 2 && spent + cost > historyBudget) break;
+    spent += cost;
+    kept++;
+  }
+  return Math.min(history.length - 2, Math.max(summarisedThrough, history.length - kept));
 }
 
 /**
@@ -50,17 +80,17 @@ export interface SummariseArgs {
  * success. Mirrors the route's original inline logic exactly.
  */
 export async function maybeSummarise(args: SummariseArgs): Promise<void> {
-  const { userId, chat, history, settings, characterName, characterId, charModel, dryRun } = args;
-  if (
-    dryRun ||
-    !settings.summaryEnabled ||
-    history.length - chat.summarisedThrough <= settings.summaryThreshold
-  ) {
-    return;
-  }
+  const { userId, chat, history, settings, characterName, characterId, charModel, budget, dryRun } = args;
+  if (dryRun || !settings.summaryEnabled) return;
 
   const total = history.length;
-  const keepFrom = Math.max(chat.summarisedThrough, total - settings.summaryKeepRecent);
+  // Budget-driven keep-recent (P0): keep turns that fit historyBudget; summarise
+  // the rest. Falls back to the fixed keepRecent/threshold counts without a budget.
+  const keepFrom = budget
+    ? budgetKeepFrom(history, chat.summarisedThrough, budget, args.model)
+    : Math.max(chat.summarisedThrough, total - settings.summaryKeepRecent);
+  if (!budget && total - chat.summarisedThrough <= settings.summaryThreshold) return;
+  if (keepFrom <= chat.summarisedThrough) return;
   // Hidden messages are excluded from the prompt — keep them out of the
   // summary too, or their content would leak back in through it.
   const slice = history
@@ -79,6 +109,7 @@ export async function maybeSummarise(args: SummariseArgs): Promise<void> {
       connection: settings.connection,
       model: settings.summaryModel || undefined,
       charModel: charModel ?? undefined,
+      summaryBudgetTokens: budget ? splitElastic(budget, 0).summary : undefined,
     });
     await setSummary(userId, chat.id, summary.text, keepFrom);
     chat.summary = summary.text;

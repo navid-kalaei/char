@@ -14,6 +14,10 @@ import {
   type PersonaRole,
 } from "./persona-types";
 import type { AppSettings } from "./settings";
+import {
+  type ContextBudget,
+  splitElastic,
+} from "./context-budget";
 import { applyTemplating } from "./templating";
 import {
   activeTokenizer,
@@ -57,6 +61,14 @@ export interface ComposeArgs {
    * prompt + completion stays within the context window. Defaults to 0.
    */
   reservedReplyTokens?: number;
+  /**
+   * Per-request budget allocator output (roadmap P0; memory doc §3.1). When
+   * supplied it is the source of truth: the input budget, the elastic split
+   * (world / mem / summary / history), and graceful degradation (§3.2) are all
+   * derived from the CURRENT model — recomputed every turn for in-chat model
+   * switching. Falls back to maxContextTokens/reservedReplyTokens when omitted.
+   */
+  budget?: ContextBudget;
   /**
    * Semantically-recalled earlier messages (vector memory). Each carries its
    * original index; compose only injects the ones NOT already shown verbatim,
@@ -107,6 +119,13 @@ export interface ComposeResult {
     memoriesInjected: number;
     /** Which tokenizer produced the counts — a real one or "heuristic". */
     tokenizer: TokenizerId | "heuristic";
+    /** Sources dropped by graceful degradation (§3.2) when even the fixed block
+     * overflowed — empty in normal operation. Surfaced so a drop is never
+     * silent (silent truncation reads as "remembered everything" when it
+     * didn't). */
+    degraded: string[];
+    /** Summary tokens that were trimmed off to fit summaryBudget (0 = fit). */
+    summaryTrimmed: number;
   };
 }
 
@@ -167,8 +186,11 @@ export function compose(args: ComposeArgs): ComposeResult {
     .filter((m) => !m.hidden)
     .slice(-12)
     .map((m) => m.content);
+  const worldBudgetTokens = args.budget
+    ? splitElastic(args.budget, 0).world
+    : settings.worldInfoBudgetTokens;
   const triggeredEntries = selectEntries(lorebooks, recentTexts, {
-    budgetTokens: settings.worldInfoBudgetTokens,
+    budgetTokens: worldBudgetTokens,
     model: args.model,
   });
 
@@ -334,11 +356,24 @@ export function compose(args: ComposeArgs): ComposeResult {
     });
   }
 
-  // Running summary of older chat.
+  // Running summary of older chat — trimmed to the summary budget (§3.1 step 4):
+  // a smaller model gets a terser summary, a larger one a fuller one. When the
+  // budget shrinks (user switched to a smaller model) it is re-compressed to fit.
+  const dropped: string[] = [];
+  let summaryTrimmed = 0;
   if (summary.trim()) {
+    let summaryBody = tmpl(summary);
+    if (args.budget) {
+      const cap = splitElastic(args.budget, 0).summary;
+      const before = count(summaryBody);
+      if (before > cap) {
+        summaryBody = clampToTokens(summaryBody, cap, count);
+        summaryTrimmed = before - count(summaryBody);
+      }
+    }
     systemParts.push({
       label: "Story so far (summary of earlier events)",
-      body: tmpl(summary),
+      body: summaryBody,
       source: "chat.summary",
     });
   }
@@ -374,10 +409,24 @@ export function compose(args: ComposeArgs): ComposeResult {
     source: "composer.style",
   });
 
-  const systemContent = systemParts
-    .map((p) => (p.label ? block(p.label, p.body) : p.body.trim()))
-    .filter(Boolean)
-    .join("\n\n");
+  const renderSystem = () =>
+    systemParts
+      .map((p) => (p.label ? block(p.label, p.body) : p.body.trim()))
+      .filter(Boolean)
+      .join("\n\n");
+  let systemContent = renderSystem();
+  // Remove a system part by source, re-render, recompute fixedTokens. Used by
+  // graceful degradation. Returns true if a part was actually removed.
+  const dropPart = (source: string): boolean => {
+    const before = systemParts.length;
+    for (let i = systemParts.length - 1; i >= 0; i--) {
+      if (systemParts[i].source === source) systemParts.splice(i, 1);
+    }
+    if (systemParts.length === before) return false;
+    systemContent = renderSystem();
+    fixedTokens = count(systemContent) + fixedNonSystem();
+    return true;
+  };
 
   // === 3. Compute the fixed (non-trimmable) extras up front. ===============
   // We estimate their token cost before selecting history, so the history
@@ -491,39 +540,77 @@ export function compose(args: ComposeArgs): ComposeResult {
     .filter(({ m }) => !m.hidden);
   const droppedAsSummarised = verbatimStart;
 
-  const limit =
-    args.maxContextTokens && args.maxContextTokens > 0
-      ? args.maxContextTokens
-      : Infinity;
   const reservedReply = Math.max(0, args.reservedReplyTokens ?? 0);
+  const limit = args.maxContextTokens && args.maxContextTokens > 0 ? args.maxContextTokens : Infinity;
   // With a real tokenizer the counts are exact, so the margin only needs to
   // cover per-message framing the provider adds (role tags, separators) — a
   // small constant. On the char/4 heuristic keep the old generous headroom
   // for tokenizer drift.
   const SAFETY_MARGIN = isExactTokenizer(args.model) ? 64 : 256;
 
+  // The hard input ceiling. With a per-request budget (P0) it's C − R − S,
+  // recomputed against the CURRENT model. Otherwise fall back to the legacy
+  // maxContextTokens − reservedReply − margin so omitting a budget is a no-op.
+  const inputBudget = args.budget
+    ? args.budget.inputBudget
+    : args.maxContextTokens && args.maxContextTokens > 0
+      ? Math.max(0, args.maxContextTokens - reservedReply - SAFETY_MARGIN)
+      : Infinity;
+
   // Upper-bound the recalled-memory cost before history selection so the budget
-  // reserves room for it (we filter down to the non-duplicated set below).
-  const memoryCandidates = (args.retrievedMemories ?? []).filter(
+  // reserves room for it (we filter down to the non-duplicated set below). With
+  // a budget, cap to the mem tier — keep the lowest-index (oldest) recalls first.
+  let memoryCandidates = (args.retrievedMemories ?? []).filter(
     (m) => typeof m.index === "number" && m.text.trim().length > 0
   );
-  const memoryReserveTokens = memoryCandidates.reduce(
-    (sum, m) => sum + count(m.text) + 8,
-    memoryCandidates.length ? 16 : 0
-  );
+  if (args.budget) {
+    const memCap = splitElastic(args.budget, 0).mem;
+    const kept: typeof memoryCandidates = [];
+    let memSpent = 16;
+    for (const m of [...memoryCandidates].sort((a, b) => a.index - b.index)) {
+      const c = count(m.text) + 8;
+      if (memSpent + c > memCap) continue;
+      kept.push(m);
+      memSpent += c;
+    }
+    memoryCandidates = kept;
+  }
+  const memReserve = () =>
+    memoryCandidates.reduce((sum, m) => sum + count(m.text) + 8, memoryCandidates.length ? 16 : 0);
 
-  const fixedTokens =
-    count(systemContent) +
+  const fixedNonSystem = () =>
     count(continuityReminder) +
-    memoryReserveTokens +
+    memReserve() +
     (opener ? count(opener) : 0) +
     (postHistory ? count(postHistory.content) : 0) +
     depthInjections.reduce((sum, inj) => sum + count(inj.content), 0);
 
-  const historyBudget =
-    limit === Infinity
-      ? Infinity
-      : Math.max(0, limit - reservedReply - SAFETY_MARGIN - fixedTokens);
+  let fixedTokens = count(systemContent) + fixedNonSystem();
+
+  // === Graceful degradation (§3.2) — drop in a defined priority order when even
+  // the fixed (must-send) block won't fit. Never silent: log every drop. Never
+  // drop scene/pinned/continuity/the latest turn (those aren't in this list). ===
+  if (args.budget && fixedTokens > inputBudget) {
+    // 1. Example dialogue first.
+    if (dropPart("character.messageExample")) dropped.push("example-dialogue");
+    // 2. Low-salience world/lorebook entries (entries are appended lowest-last
+    //    by selectEntries), drop from the end until it fits.
+    const worldSources = systemParts
+      .filter((p) => p.source.startsWith("lorebook:"))
+      .map((p) => p.source);
+    for (let i = worldSources.length - 1; i >= 0 && fixedTokens > inputBudget; i--) {
+      if (dropPart(worldSources[i])) dropped.push(worldSources[i]);
+    }
+    // 3. Trim recalled memories. 4. Shorten the summary further.
+    if (fixedTokens > inputBudget && memoryCandidates.length) {
+      memoryCandidates = [];
+      fixedTokens = count(systemContent) + fixedNonSystem();
+      dropped.push("memories");
+    }
+    if (fixedTokens > inputBudget && dropPart("chat.summary")) dropped.push("summary");
+  }
+
+  const historyBudget = inputBudget === Infinity ? Infinity : Math.max(0, inputBudget - fixedTokens);
 
   // Walk newest → oldest, keeping turns until the budget is spent. We always
   // keep at least the most recent turn so there's something to reply to.
@@ -621,14 +708,32 @@ export function compose(args: ComposeArgs): ComposeResult {
     triggeredEntries,
     budget: {
       estimatedTokens,
-      limit,
+      limit: args.budget ? args.budget.contextWindow : limit,
       includedHistory: includedHistory.length,
       droppedAsSummarised,
       droppedForBudget,
       memoriesInjected: injectMemories.length,
       tokenizer: activeTokenizer(args.model),
+      degraded: dropped,
+      summaryTrimmed,
     },
   };
+}
+
+/** Trim text to at most `cap` tokens under `count`, keeping the start. Binary
+ * search on character length so it works for any tokenizer; appends an ellipsis
+ * marker so a downstream reader can tell it was cut. */
+function clampToTokens(text: string, cap: number, count: (t: string) => number): string {
+  if (cap <= 0) return "";
+  if (count(text) <= cap) return text;
+  let lo = 0;
+  let hi = text.length;
+  while (lo < hi) {
+    const mid = Math.ceil((lo + hi) / 2);
+    if (count(text.slice(0, mid)) <= cap) lo = mid;
+    else hi = mid - 1;
+  }
+  return text.slice(0, lo).trimEnd() + " […]";
 }
 
 // Always-on nudge that keeps the model from resetting the scene between turns —

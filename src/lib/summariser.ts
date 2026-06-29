@@ -50,6 +50,10 @@ interface SummariseArgs {
    * (no fallback — best-effort) instead of the user's account, matching the chat
    * turn that triggered it. The caller bills it at the branded price. */
   charModel?: CharModel;
+  /** P0: hard summary length ceiling in tokens (memory doc §3.1 step 4). Drives
+   * both the prompt instruction and the completion cap so a small model gets a
+   * terser summary; omit for the legacy fixed length. */
+  summaryBudgetTokens?: number;
 }
 
 export interface SummariseResult {
@@ -76,11 +80,18 @@ export async function summariseSlice(args: SummariseArgs): Promise<SummariseResu
   const instructions = applyTemplating(promptTemplate, characterName, userName);
 
   const transcript = renderMessages(messages, characterName, userName);
+  // Hard length ceiling: target ~3.5 chars/token, leave headroom for the cap.
+  const sumCap = args.summaryBudgetTokens && args.summaryBudgetTokens > 0
+    ? Math.max(64, Math.min(600, Math.floor(args.summaryBudgetTokens)))
+    : 600;
+  const lengthRule = args.summaryBudgetTokens
+    ? `Compress to at most ${sumCap} tokens. Preserve, in priority order: the current scene/location, who is present, pinned facts, and unresolved threads.\n\n`
+    : "";
   const prior = previousSummary.trim()
     ? `### Previous summary (rewrite & extend, do not lose facts):\n${previousSummary.trim()}\n\n`
     : "";
   const userContent =
-    `${prior}### New transcript to fold in:\n${transcript}\n\n` +
+    `${lengthRule}${prior}### New transcript to fold in:\n${transcript}\n\n` +
     `### Task:\n${instructions}\n\nReturn only the updated summary text, no preface.`;
 
   // Model used for the token-estimate fallback / tokenizer: the real backend
@@ -113,14 +124,14 @@ export async function summariseSlice(args: SummariseArgs): Promise<SummariseResu
       args.connection,
       cred,
       primary,
-      600,
+      sumCap,
       args.charModel.defaultSampling
     );
     const body = buildGenerateBody(conn, {
       model: primary.model,
       messages: promptMessages,
       temperature: 0.3,
-      maxTokens: 600,
+      maxTokens: sumCap,
       stream: false,
     });
     // Managed key from the catalog credential, called directly.
@@ -130,7 +141,7 @@ export async function summariseSlice(args: SummariseArgs): Promise<SummariseResu
       model: sumModel,
       messages: promptMessages,
       temperature: 0.3,
-      maxTokens: 600,
+      maxTokens: sumCap,
       stream: false,
     });
     // BYOK key read raw from the char secret store.

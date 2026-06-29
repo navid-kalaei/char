@@ -1,0 +1,135 @@
+// Model-capability-aware context budget allocator (roadmap P0; memory doc §3.1).
+//
+// Replaces the fixed `maxContextTokens = 8192` heritage budget. The context
+// window, reply reserve, summary length, and how many raw turns stay verbatim
+// are NOT independent hand-set knobs — they are all DERIVED from the model that
+// is about to be called, recomputed every turn (char supports in-chat model
+// switching, so the same chat can move 200k → 8k → 200k and the budget must
+// track it). Pure + synchronous so it's trivially unit-testable.
+
+/** Tokenizer safety margins — already used by the composer. */
+export const SAFETY_MARGIN_EXACT = 64;
+export const SAFETY_MARGIN_HEURISTIC = 256;
+
+/**
+ * Resolve C for the model about to be called. Auto-detection always wins:
+ * branded catalog → live/snapshot caps. Only when neither knows it do we fall to
+ * the user's manual `override` (0 = unset), and finally the operator ceiling.
+ * Keeps the manual knob a safety net for undetectable providers, never an
+ * override of a known window.
+ */
+export function resolveContextWindow(opts: {
+  detected: number | null | undefined;
+  override: number | null | undefined;
+  fallback: number;
+}): number {
+  return opts.detected ?? (opts.override && opts.override > 0 ? opts.override : null) ?? opts.fallback;
+}
+
+/** Elastic-tier split weights (memory doc §3.1 step 3). History takes the rest. */
+export interface BudgetWeights {
+  world: number;
+  mem: number;
+  summary: number;
+}
+export const DEFAULT_WEIGHTS: BudgetWeights = { world: 0.15, mem: 0.15, summary: 0.15 };
+
+/** Per-tier clamps so a huge window doesn't bloat one tier and a tiny one isn't
+ * starved below something useful. Tuned empirically; scale with the window. */
+const CLAMPS = {
+  world: { min: 256, max: 8000 },
+  mem: { min: 256, max: 8000 },
+  summary: { min: 256, max: 4000 },
+};
+
+export interface BudgetInputs {
+  /** C — model context length (input+output total). */
+  contextWindow: number;
+  /** O_max — max output tokens the model allows (may be < C). */
+  maxOutput: number;
+  /** Target visible reply tokens for RP (e.g. connection.maxTokens). */
+  targetReply: number;
+  /** M — reasoning-reserve multiplier (1 for non-thinking; reused from billing). */
+  reasoningReserveMultiplier: number;
+  /** True when a real tokenizer is loaded (exact counts → smaller margin). */
+  exactTokenizer: boolean;
+  weights?: BudgetWeights;
+}
+
+export interface ContextBudget {
+  contextWindow: number;
+  /** R — reserved for reasoning + reply: min(O_max, targetReply × M). */
+  replyReserve: number;
+  /** S — tokenizer safety margin. */
+  safetyMargin: number;
+  /** C − R − S. The hard ceiling for ALL prompt input this turn. */
+  inputBudget: number;
+  weights: BudgetWeights;
+}
+
+/**
+ * Step 1–2: reserve the reply (accounting for reasoning) and derive the total
+ * input budget. `R = min(O_max, targetReply × M)`, `inputBudget = C − R − S`.
+ */
+export function computeContextBudget(inp: BudgetInputs): ContextBudget {
+  const C = Math.max(1, Math.floor(inp.contextWindow || 1));
+  const M = clampMult(inp.reasoningReserveMultiplier);
+  const target = Math.max(1, Math.floor(inp.targetReply || 1));
+  const oMax = Math.max(1, Math.floor(inp.maxOutput || target));
+  const replyReserve = Math.min(oMax, target * M);
+  const safetyMargin = inp.exactTokenizer ? SAFETY_MARGIN_EXACT : SAFETY_MARGIN_HEURISTIC;
+  const inputBudget = Math.max(0, C - replyReserve - safetyMargin);
+  return {
+    contextWindow: C,
+    replyReserve,
+    safetyMargin,
+    inputBudget,
+    weights: inp.weights ?? DEFAULT_WEIGHTS,
+  };
+}
+
+export interface ElasticSplit {
+  /** lorebook + dynamic entities */
+  world: number;
+  /** vector recall */
+  mem: number;
+  /** running-summary length ceiling */
+  summary: number;
+  /** raw verbatim turns get the rest */
+  history: number;
+  /** True when even the fixed block doesn't fit → degrade (§3.2). */
+  overflow: boolean;
+}
+
+/**
+ * Step 3: split the remainder after the fixed (must-send) block F across the
+ * elastic tiers, clamped, with history taking the balance. When `F` exceeds the
+ * whole input budget, every tier is 0 and `overflow` is set so the caller runs
+ * graceful degradation (§3.2) instead of silently overflowing.
+ */
+export function splitElastic(budget: ContextBudget, fixedTokens: number): ElasticSplit {
+  const elastic = budget.inputBudget - Math.max(0, fixedTokens);
+  if (elastic <= 0) {
+    return { world: 0, mem: 0, summary: 0, history: 0, overflow: true };
+  }
+  const w = budget.weights;
+  const world = clamp(elastic * w.world, CLAMPS.world.min, CLAMPS.world.max, elastic);
+  const mem = clamp(elastic * w.mem, CLAMPS.mem.min, CLAMPS.mem.max, elastic);
+  const summary = clamp(elastic * w.summary, CLAMPS.summary.min, CLAMPS.summary.max, elastic);
+  const history = Math.max(0, elastic - world - mem - summary);
+  return { world, mem, summary, history, overflow: false };
+}
+
+function clamp(v: number, min: number, max: number, ceil: number): number {
+  // Never exceed the remaining elastic; if even the floor doesn't fit, take all
+  // that's left (history will then be 0 — degradation handles a too-small model).
+  const top = Math.min(max, ceil);
+  if (min > top) return Math.max(0, top);
+  return Math.min(Math.max(Math.floor(v), min), top);
+}
+
+function clampMult(m: number): number {
+  const n = Number(m);
+  if (!Number.isFinite(n) || n < 1) return 1;
+  return Math.min(10, n);
+}

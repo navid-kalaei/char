@@ -135,6 +135,10 @@ export const AppSettingsSchema = z.object({
   vectorScoreThreshold: z.number().default(0.3),
   vectorProtectRecent: z.number().default(6),
   worldInfoBudgetTokens: z.number().default(0),
+  // BYOK FALLBACK context window (tokens) — only used when the model's real
+  // context length is unknown. P0 derives the input budget per-request from the
+  // current model's actual C (catalog contextWindow / provider metadata); this
+  // is the floor for unknown BYOK models. See src/lib/context-budget.ts.
   maxContextTokens: z.number().default(() => Number(process.env.CHAR_MAX_CONTEXT_TOKENS ?? 8192)),
   commissionPercent: z.number().default(0),
   managedInferenceEnabled: z.boolean().default(false),

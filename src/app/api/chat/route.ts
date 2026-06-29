@@ -11,7 +11,9 @@ import { prepareChatTurn } from "@/lib/prepare-chat-turn";
 import { recallMemories } from "@/lib/chat-memory";
 import { maybeSummarise } from "@/lib/chat-summarisation";
 import { compose } from "@/lib/prompt-composer";
-import { preloadTokenizer } from "@/lib/tokenizer";
+import { preloadTokenizer, isExactTokenizer } from "@/lib/tokenizer";
+import { computeContextBudget, resolveContextWindow } from "@/lib/context-budget";
+import { getModelCapabilities } from "@/lib/model-capabilities";
 import { estimateMessagesTokens, estimateTokens } from "@/lib/tokens";
 import { recordUsage } from "@/lib/usage-log";
 import {
@@ -77,6 +79,48 @@ export const POST = withUser(async (req, _ctx, userId) => {
     continueBase,
   } = prep.ctx;
 
+  // Load the real tokenizer for the active model so all budget math (summary
+  // keep-recent and the composer) is exact (unknown models keep char/4).
+  await preloadTokenizer(settings.connection.model);
+
+  // Completion cap for this turn: a user's maxTokens has no hard upper bound, so
+  // clamp it to the context budget. Used for the reply reservation, the reserve
+  // ceiling, and the provider's max_tokens so all three agree.
+  const effMaxTokens = effectiveMaxCompletion(
+    settings.connection.maxTokens,
+    settings.maxContextTokens
+  );
+
+  // === P0: model-capability-aware context budget (memory doc §3.1). =========
+  // Derive the input budget from the model ABOUT TO BE CALLED, every turn — so
+  // in-chat model switching (200k → 8k → 200k) re-sizes history + summary
+  // immediately. C: catalog contextWindow → BYOK provider metadata → the
+  // operator's maxContextTokens fallback. M reuses the SAME per-model
+  // reasoningReserveMultiplier the billing reserve uses, so memory budgeting and
+  // the wallet hold agree. keepRecent + summary length are driven off this, not
+  // fixed counts, so the summariser and composer always agree on the budget.
+  // C / O_max from the model about to be called: catalog (branded) → live
+  // provider metadata (cached, public, no key) → static table → operator
+  // fallback. O_max lets the reply reserve actually clamp on output-capped
+  // models instead of assuming C. M reuses the SAME per-model
+  // reasoningReserveMultiplier the billing reserve uses.
+  const byokCaps = charModel ? null : await getModelCapabilities(settings.connection.source, settings.connection.model);
+  const detected = charModel?.contextWindow ?? byokCaps?.contextWindow ?? null;
+  const contextWindow = resolveContextWindow({
+    detected,
+    override: settings.connection.contextWindowOverride,
+    fallback: settings.maxContextTokens,
+  });
+  const maxOutput = charModel?.contextWindow ?? byokCaps?.maxOutput ?? contextWindow;
+  const reasoningMult = charModel?.reasoningReserveMultiplier ?? 1;
+  const contextBudget = computeContextBudget({
+    contextWindow,
+    maxOutput,
+    targetReply: effMaxTokens,
+    reasoningReserveMultiplier: reasoningMult,
+    exactTokenizer: isExactTokenizer(settings.connection.model),
+  });
+
   // === Summarise older messages if we've grown past the threshold. =========
   // Mutates chat.summary / chat.summarisedThrough in place; best-effort (a
   // failure carries on without a refresh). Managed turns debit the summary too.
@@ -90,6 +134,8 @@ export const POST = withUser(async (req, _ctx, userId) => {
     personaName: persona?.name,
     userNameFallback: body.userName,
     charModel,
+    budget: contextBudget,
+    model: settings.connection.model,
     dryRun: dryRun === true,
   });
 
@@ -107,26 +153,10 @@ export const POST = withUser(async (req, _ctx, userId) => {
     dryRun: dryRun === true,
   });
 
-  // Load the real tokenizer for the active model so the composer's budget
-  // math is exact (unknown models keep the char/4 heuristic).
-  await preloadTokenizer(settings.connection.model);
-
   // Imported cards are untrusted for prompt overrides — the composer demotes
   // their system_prompt/PHI so they can't replace the operator prompt or take
   // the jailbreak slot. Cards authored here aren't in the registry → trusted.
-  // Trust is keyed by lineage: an imported lineage stays sticky-untrusted across
-  // edits (every snapshot demoted), so the card's system_prompt/PHI can't take
-  // the operator/jailbreak slots.
   const cardOverridesTrusted = !(await isImported(userId, lineageId));
-
-  // Completion cap for this turn: a user's maxTokens has no hard upper bound, so
-  // clamp it to the context budget. Used for the reply reservation, the reserve
-  // ceiling, and the provider's max_tokens so all three agree (see
-  // effectiveMaxCompletion). Not the over-spend defense — the reserve gate is.
-  const effMaxTokens = effectiveMaxCompletion(
-    settings.connection.maxTokens,
-    settings.maxContextTokens
-  );
 
   const composed = compose({
     character,
@@ -138,11 +168,25 @@ export const POST = withUser(async (req, _ctx, userId) => {
     summarisedThrough: chat.summarisedThrough,
     maxContextTokens: settings.maxContextTokens,
     reservedReplyTokens: effMaxTokens,
+    budget: contextBudget,
     retrievedMemories,
     userNameOverride: body.userName,
     model: settings.connection.model,
     cardOverridesTrusted,
   });
+
+  // Allocator trace for developers/auditing — full detail so an overflow or a
+  // wrong override is debuggable, while the user only ever sees the friendly
+  // upstream-error message. Warn when degraded or near the limit; info otherwise.
+  const windowSrc = charModel ? "catalog" : detected != null ? "detected" : (settings.connection.contextWindowOverride > 0 ? "override" : "fallback");
+  const near = composed.budget.estimatedTokens >= contextWindow * 0.9;
+  const trace =
+    `[chat:budget] user=${userId} model=${settings.connection.model} src=${settings.connection.source} ` +
+    `window=${contextWindow}(${windowSrc}) override=${settings.connection.contextWindowOverride} maxOut=${maxOutput} ` +
+    `est=${composed.budget.estimatedTokens} history=${composed.budget.includedHistory} ` +
+    `degraded=[${composed.budget.degraded.join(",")}]`;
+  if (composed.budget.degraded.length > 0 || near) console.warn(trace);
+  else console.info(trace);
 
   // Continue mode: one last user-role nudge AFTER everything (continuity
   // reminder and jailbreak included) telling the model to extend its reply.
