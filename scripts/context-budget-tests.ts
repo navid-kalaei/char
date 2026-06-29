@@ -1,0 +1,177 @@
+// Tests for the model-capability-aware context budget allocator (roadmap P0;
+// memory doc §3.1–§3.2). Pure — no DB, no network. Guards:
+//   - R = min(O_max, targetReply × M); inputBudget = C − R − S
+//   - reasoning multiplier widens the reserve (thinking models) but is capped
+//   - elastic split ratios scale with the window; small vs large vs thinking
+//   - composer: budget switching tightens/relaxes history (200k → 8k → 200k)
+//   - graceful degradation drops example dialogue first, never the latest turn
+//
+//   npm run test:context-budget
+
+import {
+  computeContextBudget,
+  splitElastic,
+  DEFAULT_WEIGHTS,
+} from "../src/lib/context-budget.ts";
+import { compose } from "../src/lib/prompt-composer.ts";
+import { parseOpenRouterModels } from "../src/lib/model-capabilities.ts";
+import { getModelContextLimit, getModelCapsSnapshot } from "../src/lib/tokenizer.ts";
+import { resolveContextWindow } from "../src/lib/context-budget.ts";
+import { classifyUpstreamError, isConnectionFixable } from "../src/lib/upstream-error.ts";
+import { DEFAULT_SETTINGS } from "../src/lib/settings-schema.ts";
+import type { Character } from "../src/lib/characters.ts";
+import type { ChatMessage } from "../src/lib/chats.ts";
+
+let pass = 0;
+let fail = 0;
+function check(name: string, cond: boolean, detail = "") {
+  if (cond) {
+    pass++;
+    console.log(`  \x1b[32m✓\x1b[0m ${name}`);
+  } else {
+    fail++;
+    console.log(`  \x1b[31m✗ ${name}\x1b[0m${detail ? ` — ${detail}` : ""}`);
+  }
+}
+
+// --- allocator: small / large / thinking models -----------------------------
+{
+  const small = computeContextBudget({
+    contextWindow: 8192, maxOutput: 8192, targetReply: 512,
+    reasoningReserveMultiplier: 1, exactTokenizer: false,
+  });
+  check("8k: inputBudget = C - R - S", small.inputBudget === 8192 - 512 - 256, `got ${small.inputBudget}`);
+
+  const large = computeContextBudget({
+    contextWindow: 200000, maxOutput: 200000, targetReply: 512,
+    reasoningReserveMultiplier: 1, exactTokenizer: true,
+  });
+  check("200k: far bigger inputBudget", large.inputBudget > 190000);
+  check("200k input >> 8k input", large.inputBudget > small.inputBudget * 20);
+
+  // Thinking model: M=3 widens R but stays within O_max.
+  const think = computeContextBudget({
+    contextWindow: 8192, maxOutput: 8192, targetReply: 1024,
+    reasoningReserveMultiplier: 3, exactTokenizer: false,
+  });
+  check("thinking: R = targetReply × M", think.replyReserve === 3072);
+  check("thinking: tighter input than non-thinking", think.inputBudget < small.inputBudget);
+
+  // O_max caps the reserve.
+  const capped = computeContextBudget({
+    contextWindow: 8192, maxOutput: 1000, targetReply: 1024,
+    reasoningReserveMultiplier: 3, exactTokenizer: false,
+  });
+  check("reserve clamped to O_max", capped.replyReserve === 1000);
+
+  // Multiplier capped at 10.
+  const big = computeContextBudget({
+    contextWindow: 200000, maxOutput: 200000, targetReply: 1000,
+    reasoningReserveMultiplier: 99, exactTokenizer: true,
+  });
+  check("multiplier capped at 10", big.replyReserve === 10000);
+}
+
+// --- elastic split scales with the window -----------------------------------
+{
+  const small = splitElastic(computeContextBudget({ contextWindow: 8192, maxOutput: 8192, targetReply: 512, reasoningReserveMultiplier: 1, exactTokenizer: true }), 1000);
+  const large = splitElastic(computeContextBudget({ contextWindow: 200000, maxOutput: 200000, targetReply: 512, reasoningReserveMultiplier: 1, exactTokenizer: true }), 1000);
+  check("small summary < large summary (ratios scale)", small.summary < large.summary);
+  check("large history dominates", large.history > large.world + large.mem + large.summary);
+  check("8k: overflow false at small F", !small.overflow);
+  const tiny = splitElastic(computeContextBudget({ contextWindow: 1024, maxOutput: 1024, targetReply: 512, reasoningReserveMultiplier: 1, exactTokenizer: false }), 5000);
+  check("overflow when F > inputBudget", tiny.overflow && tiny.history === 0);
+  check("weights default 0.15/0.15/0.15", DEFAULT_WEIGHTS.summary === 0.15);
+}
+
+// --- composer: switching window tightens / relaxes history ------------------
+const character = {
+  id: "c1", cardId: "s1", name: "Mara", description: "A guide.",
+  shortDescription: "", summary: { text: "", chips: [] }, alternateGreetings: [],
+  messageExample: "Mara: Hi.\nUser: Hi.",
+} as unknown as Character;
+const history: ChatMessage[] = Array.from({ length: 40 }, (_, i) => ({
+  id: `m${i}`, role: i % 2 ? "character" : "user",
+  content: `Turn ${i}: ` + "lorem ipsum ".repeat(200),
+} as ChatMessage));
+const settings = { ...DEFAULT_SETTINGS };
+const big = computeContextBudget({ contextWindow: 200000, maxOutput: 200000, targetReply: 512, reasoningReserveMultiplier: 1, exactTokenizer: false });
+const tiny = computeContextBudget({ contextWindow: 8192, maxOutput: 8192, targetReply: 512, reasoningReserveMultiplier: 1, exactTokenizer: false });
+{
+  const rBig = compose({ character, persona: null, settings, lorebooks: [], history, summary: "", budget: big });
+  const rSmall = compose({ character, persona: null, settings, lorebooks: [], history, summary: "", budget: tiny });
+  check("200k keeps more history than 8k", rBig.budget.includedHistory > rSmall.budget.includedHistory, `${rBig.budget.includedHistory} vs ${rSmall.budget.includedHistory}`);
+  check("8k still keeps the latest turn", rSmall.budget.includedHistory >= 1);
+}
+
+// --- graceful degradation (§3.2): tiny model, latest turn protected ---------
+{
+  const heavy = { ...character, messageExample: "X ".repeat(40000) } as Character;
+  const r = compose({ character: heavy, persona: null, settings, lorebooks: [], history, summary: "scene: a tavern.", budget: tiny });
+  check("example dialogue dropped first", r.budget.degraded.includes("example-dialogue"));
+  check("never overflows: still ≥1 history", r.budget.includedHistory >= 1);
+  check("no degradation on a 200k model", compose({ character: heavy, persona: null, settings, lorebooks: [], history, summary: "", budget: big }).budget.degraded.length === 0);
+}
+
+// --- live model-capabilities parser (resilient BYOK C/O_max) ----------------
+{
+  const map = parseOpenRouterModels({
+    data: [
+      { id: "openai/GPT-4o-mini", context_length: 128000, top_provider: { max_completion_tokens: 16384 } },
+      { id: "anthropic/claude-3.5-sonnet", context_length: 200000 },
+      { id: "bad", context_length: 0 },
+      { junk: true },
+    ],
+  });
+  check("parses C + O_max (lowercased)", map.get("openai/gpt-4o-mini")?.contextWindow === 128000 && map.get("openai/gpt-4o-mini")?.maxOutput === 16384);
+  check("missing O_max → null", map.get("anthropic/claude-3.5-sonnet")?.maxOutput === null);
+  check("keeps display name, falls back to id", map.get("anthropic/claude-3.5-sonnet")?.name === "anthropic/claude-3.5-sonnet");
+  check("drops bad/zero rows", !map.has("bad") && map.size === 2);
+  check("empty/garbage payload → empty map", parseOpenRouterModels(null).size === 0 && parseOpenRouterModels({}).size === 0);
+}
+
+// --- bundled catalog snapshot (offline fallback, replaces regex table) ------
+{
+  check("exact id lookup → real C", getModelContextLimit("openai/gpt-4o-mini") === 128000);
+  check("exact id → real O_max", getModelCapsSnapshot("openai/gpt-4o-mini")?.maxOutput === 16384);
+  check("8k model is exactly 8191", getModelContextLimit("openai/gpt-4") === 8191);
+  check("base-name match w/o provider prefix", (getModelContextLimit("gpt-4o-mini") ?? 0) >= 100000);
+  check("unknown model → null", getModelContextLimit("totally-made-up-model-xyz") === null);
+  check("empty → null", getModelContextLimit("") === null && getModelCapsSnapshot(null) === null);
+  // #1 alias normalization: BYOK names resolve to real C, conservatively (the
+  // family MIN — never overstated, so no overflow; floor lifted above 8192).
+  check("claude-3-5-sonnet resolves above the 8192 floor", (getModelContextLimit("claude-3-5-sonnet") ?? 0) >= 200000);
+  check("claude-3-opus resolves (tier kept, not cross-borrowed)", (getModelContextLimit("claude-3-opus") ?? 0) >= 200000);
+  check("gemini-2.0-flash resolves to a real window", (getModelContextLimit("gemini-2.0-flash") ?? 0) >= 32000);
+  check("grok-4 now resolves (was MISS)", (getModelContextLimit("grok-4") ?? 0) > 8192);
+  check("mistral-large-latest now resolves", (getModelContextLimit("mistral-large-latest") ?? 0) > 8192);
+  check("future o-series resolves to 200k floor", getModelContextLimit("o7-mini") === 200000);
+  check("future gpt-* resolves (conservative, safe)", (getModelContextLimit("gpt-7") ?? 0) > 0);
+  check("unknown vendor stays null (→8192 fallback)", getModelContextLimit("cohere-command-r-99") === null);
+  check("deepseek family resolves", (getModelContextLimit("deepseek-reasoner") ?? 0) >= 100000);
+  check("qwen family resolves", (getModelContextLimit("qwen-max") ?? 0) >= 100000);
+  check("llama family safe (≥8192, never overflow)", (getModelContextLimit("llama-3.3-70b") ?? 0) >= 8192);
+  check("exact id still wins over alias", getModelContextLimit("openai/gpt-4") === 8191);
+}
+
+// --- manual context-window override (undetectable providers) ----------------
+{
+  const f = 8192;
+  check("detected wins over override", resolveContextWindow({ detected: 200000, override: 32000, fallback: f }) === 200000);
+  check("override used when undetected", resolveContextWindow({ detected: null, override: 32000, fallback: f }) === 32000);
+  check("0 override → operator fallback", resolveContextWindow({ detected: null, override: 0, fallback: f }) === f);
+  check("no override → operator fallback", resolveContextWindow({ detected: null, override: undefined, fallback: f }) === f);
+}
+
+// --- overflow rejection → clear, user-fixable message -----------------------
+{
+  const ctx = classifyUpstreamError(400, '{"error":{"message":"This model\'s maximum context length is 8192 tokens"}}');
+  check("400 context-length → context_overflow", ctx.code === "context_overflow");
+  check("overflow message mentions context window", /context window|too long/i.test(ctx.message));
+  check("overflow is user-fixable (Connection settings)", isConnectionFixable("context_overflow"));
+  check("plain 400 still bad_request", classifyUpstreamError(400, '{"error":{"message":"nope"}}').code === "bad_request");
+  check("too many tokens phrasing → overflow", classifyUpstreamError(400, "reduce the length of the messages: too many tokens").code === "context_overflow");
+}
+
+console.log(`\n${pass} passed, ${fail} failed`);
+if (fail > 0) process.exit(1);
