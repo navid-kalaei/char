@@ -1,0 +1,160 @@
+// Integration tests for CHARACTER-SIDE lorebook binding — the inverse of the
+// lorebook-side character checkbox list (roadmap memory doc §7.0: "bind from the
+// character"). Covers the new lib seam the route is a thin wrapper over:
+//   • lorebookIdsForCharacter / setLorebookLinksForCharacter (link, unlink, replace)
+//   • characterLoreView (attached / available / globalCount derivation)
+//   • create-and-attach (createLorebook pre-linked)
+//   • per-user ISOLATION — user B cannot attach user A's book, cannot see A's
+//     character (the gate the route's ownership check relies on), and B's links
+//     are never disturbed by A's writes.
+// Postgres-backed; needs DATABASE_URL.
+//
+//   npm run test:character-lorebook
+
+import { ensureDatabaseUrl, wipeUsers } from "./test-support.ts";
+import { emptyCharacterCard } from "../src/lib/character-card.ts";
+process.env.PUBLIC_LIBRARY_USER_ID = "charlore-library";
+ensureDatabaseUrl();
+
+let pass = 0;
+let fail = 0;
+function check(name: string, cond: boolean, detail = "") {
+  if (cond) {
+    pass++;
+    console.log(`  \x1b[32m✓\x1b[0m ${name}`);
+  } else {
+    fail++;
+    console.log(`  \x1b[31m✗ ${name}\x1b[0m${detail ? ` — ${detail}` : ""}`);
+  }
+}
+
+const LIB = "charlore-library";
+const USER_A = "charlore-a";
+const USER_B = "charlore-b";
+const USERS = [LIB, USER_A, USER_B];
+
+async function main() {
+  if (!process.env.DATABASE_URL) {
+    console.log("  \x1b[33m⊘ SKIP\x1b[0m DATABASE_URL not set / .env.local not found");
+    return;
+  }
+  const { createCharacterCard, getCharacter } = await import("../src/lib/characters.ts");
+  const {
+    createLorebook,
+    lorebookIdsForCharacter,
+    setLorebookLinksForCharacter,
+    characterLoreView,
+    getLorebook,
+    importCharacterBook,
+    LorebookError,
+  } = await import("../src/lib/lorebooks.ts");
+  const { pgPool } = await import("../src/lib/auth/db.ts");
+  await wipeUsers(pgPool, USERS);
+
+  // ── Fixtures: a character + a book for each of two users ──────────────────
+  function card(name: string) {
+    const c = emptyCharacterCard();
+    c.name = name;
+    c.firstMessage = "hi";
+    return c;
+  }
+  const avatar = () => new File([Buffer.from("AV")], "a.png", { type: "image/png" });
+  const charA = (await createCharacterCard(USER_A, card("Aria"), avatar())).lineageId;
+  const charB = (await createCharacterCard(USER_B, card("Bram"), avatar())).lineageId;
+  const bookA = await createLorebook(USER_A, { name: "Aria's World" });
+  const bookA2 = await createLorebook(USER_A, { name: "Spare Book" });
+  const bookB = await createLorebook(USER_B, { name: "Bram's World" });
+
+  // ── 1. Initially unlinked ─────────────────────────────────────────────────
+  check("new character has no attached books", (await lorebookIdsForCharacter(USER_A, charA)).length === 0);
+
+  // ── 2. Attach + view ──────────────────────────────────────────────────────
+  await setLorebookLinksForCharacter(USER_A, charA, [bookA.id]);
+  const idsAfter = await lorebookIdsForCharacter(USER_A, charA);
+  check("attach links the book", idsAfter.length === 1 && idsAfter[0] === bookA.id);
+
+  const view1 = await characterLoreView(USER_A, charA);
+  check("view.attached shows the linked book", view1.attached.length === 1 && view1.attached[0].id === bookA.id);
+  check("view.available excludes the attached book", !view1.available.some((b) => b.id === bookA.id));
+  check("view.available includes the other owned book", view1.available.some((b) => b.id === bookA2.id));
+  check("view.globalCount is 0 (no globals)", view1.globalCount === 0);
+
+  // ── 3. Replace set (idempotent PUT semantics) ─────────────────────────────
+  await setLorebookLinksForCharacter(USER_A, charA, [bookA.id, bookA2.id]);
+  check("replacing the set attaches both", (await lorebookIdsForCharacter(USER_A, charA)).length === 2);
+  await setLorebookLinksForCharacter(USER_A, charA, []);
+  check("empty set detaches all", (await lorebookIdsForCharacter(USER_A, charA)).length === 0);
+
+  // ── 4. Create-and-attach ──────────────────────────────────────────────────
+  const made = await createLorebook(USER_A, {
+    name: "Fresh Lore",
+    description: "",
+    globallyEnabled: false,
+    characterIds: [charA],
+  });
+  check("create-and-attach links the new book", (await lorebookIdsForCharacter(USER_A, charA))[0] === made.id);
+
+  // ── 5. Global books surface as globalCount, not available/attached ─────────
+  const globalBook = await createLorebook(USER_A, { name: "House Rules", globallyEnabled: true });
+  const view2 = await characterLoreView(USER_A, charA);
+  check("global book counts in globalCount", view2.globalCount === 1);
+  check("global book is not in available", !view2.available.some((b) => b.id === globalBook.id));
+  check("global book is not in attached", !view2.attached.some((b) => b.id === globalBook.id));
+
+  // ── 6. ISOLATION ──────────────────────────────────────────────────────────
+  // B cannot attach A's book to B's character (foreign book → LorebookError 404).
+  let rejected = false;
+  try {
+    await setLorebookLinksForCharacter(USER_B, charB, [bookA.id]);
+  } catch (err) {
+    rejected = err instanceof LorebookError && err.status === 404;
+  }
+  check("B cannot attach A's book (404)", rejected);
+  check("B's character stays unlinked after the rejected attach", (await lorebookIdsForCharacter(USER_B, charB)).length === 0);
+
+  // B cannot read A's character (the gate the route's ownership check uses).
+  check("B cannot resolve A's character (getCharacter null)", (await getCharacter(USER_B, charA)) === null);
+  // ...and A cannot read B's book.
+  check("A cannot read B's book (getLorebook null)", (await getLorebook(USER_A, bookB.id)) === null);
+
+  // A's writes never disturb B's links: link B's own book to B's char, then have
+  // A churn its own links, and confirm B is untouched.
+  await setLorebookLinksForCharacter(USER_B, charB, [bookB.id]);
+  await setLorebookLinksForCharacter(USER_A, charA, [bookA.id]);
+  await setLorebookLinksForCharacter(USER_A, charA, []);
+  check("B's link survives A's churn", (await lorebookIdsForCharacter(USER_B, charB))[0] === bookB.id);
+
+  // ── 7. importCharacterBook — ingest an embedded card book ─────────────────
+  // Fresh user/character so the ingest is isolated from A's churn above.
+  const charC = (await createCharacterCard(USER_A, card("Cira"), avatar())).lineageId;
+  const embedded = {
+    name: "Cira's World",
+    scan_depth: 6,
+    entries: [
+      // ST shapes: case_sensitive→inverse, comment→title, constant honoured.
+      { comment: "The harbor", keys: ["harbor", "docks"], content: "A foggy trade port.", case_sensitive: false, constant: false },
+      { name: "Codeword", keys: [], content: "The codeword is Phoenix.", constant: true, enabled: true },
+      { keys: ["ignored"], content: "Disabled entry.", enabled: false },
+    ],
+  };
+  const made2 = await importCharacterBook(USER_A, charC, embedded, "Cira");
+  check("importCharacterBook returns the new book", !!made2 && made2.name === "Cira's World");
+  check("imported book is attached to the character", (await lorebookIdsForCharacter(USER_A, charC))[0] === made2!.id);
+  check("all 3 entries ingested", made2!.entries.length === 3);
+  const harbor = made2!.entries.find((e) => e.title === "The harbor");
+  check("comment → title mapped", !!harbor && harbor.content === "A foggy trade port.");
+  check("case_sensitive:false → caseInsensitive:true", !!harbor && harbor.caseInsensitive === true);
+  check("constant entry preserved", made2!.entries.some((e) => e.constant === true));
+  check("disabled entry preserved as disabled", made2!.entries.some((e) => e.enabled === false));
+  check("book scan_depth applied to entries", made2!.entries.every((e) => e.scanDepth === 6));
+  check("empty/absent book → null (nothing to ingest)", (await importCharacterBook(USER_A, charC, { entries: [] }, "Cira")) === null);
+
+  console.log(`\n${pass} passed, ${fail} failed`);
+  await pgPool.end().catch(() => {});
+  if (fail > 0) process.exit(1);
+}
+
+main().catch((err) => {
+  console.error(err);
+  process.exit(1);
+});
