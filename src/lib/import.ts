@@ -7,6 +7,7 @@ import {
 } from "./card-sanitizer";
 import { moderateCardText } from "./card-moderation";
 import { markImported } from "./character-trust";
+import { importCharacterBook } from "./lorebooks";
 import { readEffectiveSettings } from "./settings";
 import {
   putAvatar,
@@ -49,6 +50,10 @@ export interface ImportOptions {
    * admin-reviewed copies (publish / clone).
    */
   moderate?: boolean;
+}
+
+function asRecord(v: unknown): Record<string, unknown> {
+  return v && typeof v === "object" ? (v as Record<string, unknown>) : {};
 }
 
 function extToFileType(filename: string): string | null {
@@ -179,6 +184,16 @@ export async function importCardFile(
     await removePointer(userId, cardId).catch(() => {});
     logUpstreamError("import/trust", null, err);
     return { ok: false, status: 500, error: "Import failed — please try again." };
+  }
+  // Ingest the card's embedded world-info into a real lorebook attached to the
+  // character — otherwise it stays inert (the injection path reads the relational
+  // junction, never card.character_book). Best-effort: a failure here must not
+  // fail an otherwise-successful import, so it's logged and swallowed.
+  try {
+    const cardData = asRecord(sanitized.card.data);
+    await importCharacterBook(userId, lineageId, cardData.character_book, sanitized.name);
+  } catch (err) {
+    logUpstreamError("import/lorebook", null, err);
   }
   return { ok: true, fileName: `${cardId}.png`, characterId: lineageId };
 }
