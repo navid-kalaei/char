@@ -11,19 +11,24 @@ export function LorebookBindingPaths({ className }: { className?: string }) {
       <summary className="cursor-pointer font-medium text-muted-foreground">
         How does lore get into a chat?
       </summary>
+      {/* Each text node is an explicit string literal (not JSX text after an
+          inline element across a newline) so the server and client render
+          byte-identical content — incidental JSX whitespace there hydrates
+          inconsistently and trips a React hydration mismatch. */}
       <ul className="mt-3 space-y-2 text-muted-foreground">
         <li>
-          <span className="font-medium text-foreground">🌐 Global</span> — injected into{" "}
-          <em>every</em> chat you have. Good for house rules or a shared universe.
+          <span className="font-medium text-foreground">🌐 Global</span>
+          {" — injected into "}
+          <em>every</em>
+          {" chat you have. Good for house rules or a shared universe."}
         </li>
         <li>
-          <span className="font-medium text-foreground">👤 This character</span> — injected only in
-          chats with the character it&apos;s attached to. The usual choice — attach it right from the
-          character.
+          <span className="font-medium text-foreground">👤 This character</span>
+          {" — injected only in chats with the character it’s attached to. The usual choice — attach it right from the character."}
         </li>
         <li>
-          <span className="font-medium text-foreground">🎭 This persona</span> — injected only when
-          a persona that points to it is active, whoever you&apos;re talking to.
+          <span className="font-medium text-foreground">🎭 This persona</span>
+          {" — injected only when a persona that points to it is active, whoever you’re talking to."}
         </li>
       </ul>
       <p className="mt-3 text-xs text-muted-foreground">
