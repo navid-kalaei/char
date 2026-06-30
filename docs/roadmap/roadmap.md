@@ -133,11 +133,14 @@ correct/verifiable on day one — not backlog.
 - **Design:** memory doc §6, §4.1, §10 Tier A. Open decision: extraction cadence (per-turn vs every-N).
 
 ### P4 — "Memory" panel + bind-from-character (the invisible lorebook UX)
-Give P3 a plain-language face ("Cast / Places / Facts" with pin / edit / forget), inline
-"Remember this" capture, and **lorebook attach/create on the character editor** (fix the
-disconnected standalone tool). Demote the raw keyword editor to an Advanced disclosure.
-**Depends on P3.**
-- **Design:** memory doc §7, §7.0. Market validation in §7.8.
+**Manual surface shipped (2026-06-29):** lorebook **attach/create on the character editor**
+("Lore" section), `/lorebooks` reframed relationship-first + demoted to advanced manager, an
+in-app 3-paths explainer, the raw keyword editor tucked behind an **Advanced** disclosure, and
+the dead `world` field relabeled import-only. The historical persona-linked-injection bug was
+verified at runtime and closed. **Still pending (depends on P3):** the plain-language **"Memory"
+panel** ("Cast / Places / Facts" with pin / edit / forget) and inline "Remember this" capture —
+that needs the §6 self-writing entity store as its data model.
+- **Design:** memory doc §7, §7.0 (✅ manual surface). Market validation in §7.8.
 
 ### P5 — Promotion: emergent entity → saved character card
 "Save as a real character" materializes a matured dynamic entity through the existing

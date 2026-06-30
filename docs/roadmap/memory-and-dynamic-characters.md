@@ -385,6 +385,21 @@ Same backend, new surface. The dynamic entity store (§6) **is** this UI's data 
 
 ### 7.0 The deeper problem — the lorebook is *disconnected*, not just nerdy
 
+> **✅ Resolved (2026-06-29) — the authored/manual surface.** Shipped: (1) **bind from the
+> character** — a "Lore — what this character remembers" section on the character editor
+> (`characters/[id]/edit/CharacterLoreSection.tsx`) attaches/creates/removes books via
+> `POST/PUT/GET /api/characters/[id]/lorebooks` (new lib fns `lorebookIdsForCharacter` /
+> `setLorebookLinksForCharacter` / `characterLoreView`); the dead `world` field is relabeled
+> import-only metadata and offers a one-click "create & attach from this name". (2) **Show the
+> relationship** — `/lorebooks` now leads with *what each book is attached to and when it fires*
+> (global / this character / this persona) and is reframed as the advanced manager. (3) **3-paths
+> explainer** — a shared `LorebookBindingPaths` component on the character section, the manager,
+> and the editor. (4) **Progressive disclosure** — the entry editor defaults to plain
+> name/content/keys + an "Always include" toggle, with the remaining ~11 ST fields behind an
+> "Advanced" disclosure and per-field help. The persona-injection bug (#2 below) was verified at
+> runtime and closed. **Still open (next step):** the Tier-1 self-writing "Memory" panel — depends
+> on the §6 entity store / extraction (roadmap P3).
+
 The framing above ("too many knobs → you have to be a nerd") is real but **incomplete**. Three
 more concrete failures — raised by the owner — explain *why nobody understands what it does, how
 to set it up, or how it relates to a character*. None is a "too-advanced-controls" problem; they
@@ -407,10 +422,12 @@ lorebook reaches a chat's prompt by any of:
   resolved by `lorebookByRef()` and merged in `mergePersonaLorebook()`
   (`src/lib/prepare-chat-turn.ts:221–222`).
 
-Three mental models for one feature, with no in-app explanation of which is which or when each
-fires. *(Reconciliation: `docs/roadmap/roadmap.md:38` still lists "persona-linked lorebooks
-stored but never composed" as an open bug; the merge at `prepare-chat-turn.ts:221–222` shows it
-is now wired — verify and close that item.)*
+Three mental models for one feature — now explained in-app via the shared `LorebookBindingPaths`
+component. *(Reconciliation: the historical "persona-linked lorebooks stored but never composed"
+bug is **closed (2026-06-29)** — the merge at `prepare-chat-turn.ts:221–222` flows into
+`ctx.lorebooks` and the composer feeds it through `selectEntries()` (`prompt-composer.ts:192`);
+verified at runtime with a persona-only book whose entry was selected by the injection engine. The
+old `roadmap.md:38` line-reference was itself stale — current `roadmap.md` no longer lists it.)*
 
 **3. Binding is one-directional and backwards.** You can only attach a book **from the lorebook
 side** — a checkbox list of your characters inside the lorebook editor
@@ -605,7 +622,7 @@ Backyard, Talkie) lack primary confirmation.
 | Vector RAG, good injection point + threshold | ✅ | Raise `vectorScoreThreshold`; verify protected-recent msgs get embedded *later*, not never |
 | Pinned canonical facts ("memory book") | ❌ | Entity store + pin (§6, §7) |
 | Authored world lore at depth | ✅ lorebook engine | Keep as hidden power mode |
-| Lorebook discoverable + clearly *related to a character* | ❌ standalone nav item; 3 hidden binding paths (global/character/persona); no character-side binding; no onboarding | §7.0 (bind from the character; show the relationship) |
+| Lorebook discoverable + clearly *related to a character* | ✅ **manual surface shipped** (2026-06-29) — bind/create lore from the character editor's "Lore" section; `/lorebooks` leads with the relationship (global/character/persona) + an in-app 3-paths explainer; raw keyword fields tucked behind an "Advanced" disclosure | §7.0 done (manual). Auto "Memory" panel still pending §6/P3 |
 | Continuity reinforcement near reply | ✅ | Make **conditional** on presence (§5) |
 | Presence / who-is-on-stage | ❌ | Scene-state presence gate (§5) |
 | Dynamic entity extraction & persistence | ❌ | §6 |
