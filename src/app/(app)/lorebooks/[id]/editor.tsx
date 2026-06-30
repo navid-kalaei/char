@@ -11,6 +11,7 @@ import { Label } from "@/components/ui/label";
 import { Select } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import { TokenBadge, useTokenCounts } from "@/components/token-count";
+import { LorebookBindingPaths } from "@/components/lorebook-binding-paths";
 import {
   ENTRY_POSITION,
   SELECTIVE_LOGIC,
@@ -58,6 +59,7 @@ export function LorebookEditor({ book, characters }: Props) {
 
   return (
     <div className="space-y-8">
+      <LorebookBindingPaths />
       <Card>
         <CardHeader>
           <CardTitle>{name}</CardTitle>
@@ -144,8 +146,8 @@ function EntriesSection({ book }: { book: Lorebook }) {
         <div>
           <h2 className="text-xl font-semibold">Entries</h2>
           <p className="text-sm text-muted-foreground">
-            Each entry is injected into the prompt when its keywords appear in
-            the recent chat, or always if marked constant.
+            Each entry is a thing the story remembers. It&apos;s fed to the model when its
+            keywords come up in chat — or every message, if you mark it “Always include”.
           </p>
         </div>
         <AddEntryButton bookId={book.id} />
@@ -281,120 +283,159 @@ function EntryRow({ bookId, entry }: { bookId: string; entry: LorebookEntry }) {
           </span>
         </summary>
         <div className="mt-4 space-y-3">
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-            <Labelled label="Title">
-              <Input value={draft.title} onChange={(e) => update("title", e.target.value)} />
-            </Labelled>
-            <Labelled label="Priority (higher = first)">
-              <Input
-                type="number"
-                value={draft.priority}
-                onChange={(e) => update("priority", Number(e.target.value))}
-              />
-            </Labelled>
-            <Labelled label="Keys (comma separated)">
-              <Input value={draft.keys} onChange={(e) => update("keys", e.target.value)} />
-            </Labelled>
-            <Labelled label="Secondary keys (optional)">
-              <Input
-                value={draft.secondaryKeys}
-                onChange={(e) => update("secondaryKeys", e.target.value)}
-              />
-            </Labelled>
-            <Labelled label="Secondary logic">
-              <Select
-                value={String(draft.selectiveLogic)}
-                onChange={(e) =>
-                  update("selectiveLogic", Number(e.target.value) as SelectiveLogic)
-                }
-              >
-                <option value={SELECTIVE_LOGIC.AND_ANY}>Fire if ANY secondary matches</option>
-                <option value={SELECTIVE_LOGIC.AND_ALL}>Fire if ALL secondary match</option>
-                <option value={SELECTIVE_LOGIC.NOT_ANY}>Fire if NONE match</option>
-                <option value={SELECTIVE_LOGIC.NOT_ALL}>Fire if NOT ALL match</option>
-              </Select>
-            </Labelled>
-            <Labelled label="Position">
-              <Select
-                value={String(draft.position)}
-                onChange={(e) => update("position", Number(e.target.value) as EntryPosition)}
-              >
-                <option value={ENTRY_POSITION.BEFORE_CHAR}>Before character info</option>
-                <option value={ENTRY_POSITION.AFTER_CHAR}>After character info</option>
-                <option value={ENTRY_POSITION.AT_DEPTH_SYSTEM}>At depth · system</option>
-                <option value={ENTRY_POSITION.AT_DEPTH_USER}>At depth · user</option>
-                <option value={ENTRY_POSITION.AT_DEPTH_ASSISTANT}>At depth · assistant</option>
-              </Select>
-            </Labelled>
-            <Labelled label="Depth (for At-Depth)">
-              <Input
-                type="number"
-                value={draft.depth}
-                onChange={(e) => update("depth", Number(e.target.value))}
-              />
-            </Labelled>
-            <Labelled label="Scan depth (msgs back)">
-              <Input
-                type="number"
-                value={draft.scanDepth}
-                onChange={(e) => update("scanDepth", Number(e.target.value))}
-              />
-            </Labelled>
-          </div>
+          {/* Basics — what a lore entry actually is: a name, what to remember,
+              and the words that bring it up. Everything else is Advanced. */}
+          <Labelled label="Name" hint="Just a label for you — not sent to the model.">
+            <Input value={draft.title} onChange={(e) => update("title", e.target.value)} />
+          </Labelled>
           <label className="flex flex-col gap-1.5 text-sm">
             <span className="flex items-baseline justify-between gap-2">
-              <Label>Content (gets injected)</Label>
+              <Label>What to remember</Label>
               <TokenBadge tokens={counts?.[0]} exact={exact} />
             </span>
             <Textarea
               value={draft.content}
               onChange={(e) => update("content", e.target.value)}
               rows={4}
+              placeholder="e.g. Marra is the gruff innkeeper of the Salt Dog. She owes the player a favor."
             />
+            <span className="text-xs text-muted-foreground">
+              This text is what gets injected into the prompt when this entry fires.
+            </span>
           </label>
+          <Labelled
+            label="Bring it up when these words appear"
+            hint="Comma-separated keywords — e.g. Marra, innkeeper, Salt Dog. The entry fires when one shows up in recent chat. Leave empty and turn on “Always include” to keep it in every message."
+          >
+            <Input value={draft.keys} onChange={(e) => update("keys", e.target.value)} />
+          </Labelled>
           <div className="flex flex-wrap gap-4 text-sm">
+            <CheckLine
+              label="📌 Always include (ignore keywords)"
+              checked={draft.constant}
+              onChange={(v) => update("constant", v)}
+            />
             <CheckLine
               label="Enabled"
               checked={draft.enabled}
               onChange={(v) => update("enabled", v)}
             />
-            <CheckLine
-              label="Constant (always include)"
-              checked={draft.constant}
-              onChange={(v) => update("constant", v)}
-            />
-            <CheckLine
-              label="Case insensitive"
-              checked={draft.caseInsensitive}
-              onChange={(v) => update("caseInsensitive", v)}
-            />
-            <CheckLine
-              label="Whole word"
-              checked={draft.matchWholeWord}
-              onChange={(v) => update("matchWholeWord", v)}
-            />
-            <CheckLine
-              label="Use probability"
-              checked={draft.useProbability}
-              onChange={(v) => update("useProbability", v)}
-            />
-            {draft.useProbability ? (
-              <label className="flex items-center gap-2">
-                <span>Chance %</span>
-                <Input
-                  type="number"
-                  min={0}
-                  max={100}
-                  value={draft.probability}
-                  onChange={(e) => update("probability", Number(e.target.value))}
-                  className="w-20"
-                />
-              </label>
-            ) : null}
           </div>
-          <p className="text-xs text-muted-foreground">
-            Tip: a key wrapped like <code>/lord \w+/i</code> is treated as a regex.
-          </p>
+
+          {/* Advanced — the full ST keyword engine, tucked away. Authored and
+              imported books keep every knob; first-timers never see them. */}
+          <details className="rounded-lg border bg-muted/20 px-3 py-2">
+            <summary className="cursor-pointer text-sm font-medium text-muted-foreground">
+              Advanced — matching, position &amp; priority
+            </summary>
+            <div className="mt-3 space-y-3">
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <Labelled
+                  label="Priority"
+                  hint="Higher wins when the token budget is tight. Default 100."
+                >
+                  <Input
+                    type="number"
+                    value={draft.priority}
+                    onChange={(e) => update("priority", Number(e.target.value))}
+                  />
+                </Labelled>
+                <Labelled
+                  label="Scan depth (messages back)"
+                  hint="How many recent messages to search for the keywords."
+                >
+                  <Input
+                    type="number"
+                    value={draft.scanDepth}
+                    onChange={(e) => update("scanDepth", Number(e.target.value))}
+                  />
+                </Labelled>
+                <Labelled
+                  label="Secondary keys (optional)"
+                  hint="Extra keywords combined with the rule below — for context-gating."
+                >
+                  <Input
+                    value={draft.secondaryKeys}
+                    onChange={(e) => update("secondaryKeys", e.target.value)}
+                  />
+                </Labelled>
+                <Labelled
+                  label="Secondary logic"
+                  hint="How the secondary keys gate this entry."
+                >
+                  <Select
+                    value={String(draft.selectiveLogic)}
+                    onChange={(e) =>
+                      update("selectiveLogic", Number(e.target.value) as SelectiveLogic)
+                    }
+                  >
+                    <option value={SELECTIVE_LOGIC.AND_ANY}>Fire if ANY secondary matches</option>
+                    <option value={SELECTIVE_LOGIC.AND_ALL}>Fire if ALL secondary match</option>
+                    <option value={SELECTIVE_LOGIC.NOT_ANY}>Fire if NONE match</option>
+                    <option value={SELECTIVE_LOGIC.NOT_ALL}>Fire if NOT ALL match</option>
+                  </Select>
+                </Labelled>
+                <Labelled
+                  label="Position"
+                  hint="Where in the prompt the content is placed."
+                >
+                  <Select
+                    value={String(draft.position)}
+                    onChange={(e) => update("position", Number(e.target.value) as EntryPosition)}
+                  >
+                    <option value={ENTRY_POSITION.BEFORE_CHAR}>Before character info</option>
+                    <option value={ENTRY_POSITION.AFTER_CHAR}>After character info</option>
+                    <option value={ENTRY_POSITION.AT_DEPTH_SYSTEM}>At depth · system</option>
+                    <option value={ENTRY_POSITION.AT_DEPTH_USER}>At depth · user</option>
+                    <option value={ENTRY_POSITION.AT_DEPTH_ASSISTANT}>At depth · assistant</option>
+                  </Select>
+                </Labelled>
+                <Labelled
+                  label="Depth (for At-Depth positions)"
+                  hint="How many messages from the end to inject, when using an At-depth position."
+                >
+                  <Input
+                    type="number"
+                    value={draft.depth}
+                    onChange={(e) => update("depth", Number(e.target.value))}
+                  />
+                </Labelled>
+              </div>
+              <div className="flex flex-wrap gap-4 text-sm">
+                <CheckLine
+                  label="Case insensitive"
+                  checked={draft.caseInsensitive}
+                  onChange={(v) => update("caseInsensitive", v)}
+                />
+                <CheckLine
+                  label="Whole word"
+                  checked={draft.matchWholeWord}
+                  onChange={(v) => update("matchWholeWord", v)}
+                />
+                <CheckLine
+                  label="Use probability"
+                  checked={draft.useProbability}
+                  onChange={(v) => update("useProbability", v)}
+                />
+                {draft.useProbability ? (
+                  <label className="flex items-center gap-2">
+                    <span>Chance %</span>
+                    <Input
+                      type="number"
+                      min={0}
+                      max={100}
+                      value={draft.probability}
+                      onChange={(e) => update("probability", Number(e.target.value))}
+                      className="w-20"
+                    />
+                  </label>
+                ) : null}
+              </div>
+              <p className="text-xs text-muted-foreground">
+                Tip: a key wrapped like <code>/lord \w+/i</code> is treated as a regex.
+              </p>
+            </div>
+          </details>
           {saveAction.error ? (
             <div className="rounded-md border border-destructive/40 bg-destructive/10 px-4 py-2 text-sm text-destructive">
               {saveAction.error}
@@ -422,11 +463,20 @@ function EntryRow({ bookId, entry }: { bookId: string; entry: LorebookEntry }) {
   );
 }
 
-function Labelled({ label, children }: { label: string; children: React.ReactNode }) {
+function Labelled({
+  label,
+  hint,
+  children,
+}: {
+  label: string;
+  hint?: string;
+  children: React.ReactNode;
+}) {
   return (
     <label className="flex flex-col gap-1.5 text-sm">
       <Label>{label}</Label>
       {children}
+      {hint ? <span className="text-xs text-muted-foreground">{hint}</span> : null}
     </label>
   );
 }

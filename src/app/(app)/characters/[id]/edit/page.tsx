@@ -2,8 +2,10 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { requireUserId } from "@/lib/auth/current-user";
 import { getCharacter, characterToCardInput } from "@/lib/characters";
+import { characterLoreView } from "@/lib/lorebooks";
 import { Button } from "@/components/ui/button";
 import { EditCharacterForm } from "../../character-form";
+import { CharacterLoreSection } from "./CharacterLoreSection";
 
 export const dynamic = "force-dynamic";
 
@@ -23,6 +25,11 @@ export default async function EditCharacterPage(props: {
   if (!character) notFound();
 
   const isCopy = sp?.copied === "1";
+  // getCharacter sets `id` to the lineageId — the key the lorebook junction and
+  // the inference path both use. Fetch the lore view server-side (derive on the
+  // server, not a client effect).
+  const loreView = await characterLoreView(userId, character.id);
+  const cardInput = characterToCardInput(character);
 
   return (
     <main className="container mx-auto max-w-3xl py-10">
@@ -43,12 +50,19 @@ export default async function EditCharacterPage(props: {
       </header>
       <EditCharacterForm
         lineageId={lineageId}
-        initial={characterToCardInput(character)}
+        initial={cardInput}
         initialTagsText={character.tags.join(", ")}
         initialAvatarUrl={character.avatarPath}
         baseCardId={character.cardId}
         isCopy={isCopy}
       />
+      <div className="mt-6">
+        <CharacterLoreSection
+          lineageId={character.id}
+          initial={loreView}
+          importedWorld={cardInput.world ?? ""}
+        />
+      </div>
     </main>
   );
 }

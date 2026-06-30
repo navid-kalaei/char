@@ -438,8 +438,8 @@ function CharacterFormShell({
             />
           </Field>
           <Field
-            label="Linked lorebook / world"
-            hint="Name of an existing world info file to attach as this card's character book."
+            label="Imported world name"
+            hint="Metadata from imported cards (kept for export). It does NOT inject — attach lore from the character's “Lore” section (when editing a saved character)."
           >
             <Input
               value={form.world}

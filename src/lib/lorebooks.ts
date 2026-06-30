@@ -369,6 +369,190 @@ export async function lorebooksForCharacter(
 }
 
 /**
+ * Junction-linked book ids for a character — the books *explicitly* attached to
+ * it, EXCLUDING globally-enabled books (which apply to every chat regardless).
+ * This is the set the character editor manages; `lorebooksForCharacter` (used by
+ * the inference path) unions in the globals. User-scoped via `lorebook.userId`.
+ */
+export async function lorebookIdsForCharacter(
+  userId: string,
+  characterId: string
+): Promise<string[]> {
+  const rows = await db
+    .select({ id: lorebook.id })
+    .from(lorebook)
+    .innerJoin(lorebookCharacter, eq(lorebookCharacter.lorebookId, lorebook.id))
+    .where(and(eq(lorebook.userId, userId), eq(lorebookCharacter.characterId, characterId)))
+    .orderBy(asc(lorebook.createdAt));
+  return rows.map((r) => r.id);
+}
+
+/**
+ * Replace the set of books linked to a character — the inverse of the
+ * lorebook-side `setCharacterLinks`, so the relationship can be edited from the
+ * character. Verifies every requested book is owned (throws 404 on a foreign
+ * id), and deletes only junction rows for books THIS user owns so a shared id
+ * can never let one user disturb another's links. The character's own ownership
+ * is verified by the caller (the route) before this runs.
+ */
+export async function setLorebookLinksForCharacter(
+  userId: string,
+  characterId: string,
+  lorebookIds: string[]
+): Promise<void> {
+  const wanted = [...new Set(lorebookIds)];
+  for (const id of wanted) await ownedBook(userId, id); // 404s any unowned id
+  const owned = await db
+    .select({ id: lorebook.id })
+    .from(lorebook)
+    .where(eq(lorebook.userId, userId));
+  const ownedIds = owned.map((o) => o.id);
+  if (ownedIds.length > 0) {
+    await db
+      .delete(lorebookCharacter)
+      .where(
+        and(
+          eq(lorebookCharacter.characterId, characterId),
+          inArray(lorebookCharacter.lorebookId, ownedIds)
+        )
+      );
+  }
+  for (const id of wanted) {
+    await db
+      .insert(lorebookCharacter)
+      .values({ lorebookId: id, characterId })
+      .onConflictDoNothing();
+  }
+}
+
+export interface CharacterLoreView {
+  /** Books explicitly attached to this character (with their entry count). */
+  attached: { id: string; name: string; entryCount: number }[];
+  /** The user's other books that could be attached (excludes globals + already-attached). */
+  available: { id: string; name: string }[];
+  /** How many of the user's books are global (inject into every chat regardless). */
+  globalCount: number;
+}
+
+/**
+ * The character editor's view of its lore: what's attached, what else is
+ * available to attach, and how many global books apply on top. Reuses
+ * `listLorebooks` (already user-scoped + assembled) so there's one source of
+ * truth for both the route GET and the edit page's server fetch.
+ */
+export async function characterLoreView(
+  userId: string,
+  characterId: string
+): Promise<CharacterLoreView> {
+  const [books, attachedIds] = await Promise.all([
+    listLorebooks(userId),
+    lorebookIdsForCharacter(userId, characterId),
+  ]);
+  const attachedSet = new Set(attachedIds);
+  const view: CharacterLoreView = { attached: [], available: [], globalCount: 0 };
+  for (const b of books) {
+    if (b.globallyEnabled) view.globalCount++;
+    if (attachedSet.has(b.id)) {
+      view.attached.push({ id: b.id, name: b.name, entryCount: b.entries.length });
+    } else if (!b.globallyEnabled) {
+      view.available.push({ id: b.id, name: b.name });
+    }
+  }
+  return view;
+}
+
+function numberOr(v: unknown, fallback: number): number {
+  const n = Number(v);
+  return Number.isFinite(n) ? n : fallback;
+}
+
+/**
+ * Ingest a card's embedded `character_book` (ST/loob world-info, as produced by
+ * the card sanitizer) into a real relational lorebook, attached to the
+ * character. Imported cards keep their book only in the card JSON, which the
+ * injection path never reads — so without this, an imported character's world
+ * info is silently inert. ST entry fields are mapped to loob's entry shape;
+ * unknown knobs fall back to safe defaults via `defaultEntry`. Best-effort:
+ * returns null when there's nothing to ingest. The caller verifies character
+ * ownership (this is invoked right after the import creates the lineage).
+ */
+export async function importCharacterBook(
+  userId: string,
+  characterId: string,
+  rawBook: unknown,
+  fallbackName: string
+): Promise<Lorebook | null> {
+  const book = (rawBook ?? {}) as Record<string, unknown>;
+  const rawEntries = Array.isArray(book.entries) ? book.entries : [];
+  if (rawEntries.length === 0) return null;
+
+  const name =
+    (typeof book.name === "string" && book.name.trim()) ||
+    `${fallbackName} — imported lore`;
+  const bookScanDepth = numberOr(book.scan_depth, 4) || 4;
+
+  const id = randomUUID();
+  const now = Date.now();
+  await db.insert(lorebook).values({
+    id,
+    userId,
+    name,
+    description: typeof book.description === "string" ? book.description : "",
+    globallyEnabled: false,
+    createdAt: now,
+    updatedAt: now,
+  });
+  await db
+    .insert(lorebookCharacter)
+    .values({ lorebookId: id, characterId })
+    .onConflictDoNothing();
+
+  for (const raw of rawEntries) {
+    const e = (raw ?? {}) as Record<string, unknown>;
+    const ext = (e.extensions ?? {}) as Record<string, unknown>;
+    const strList = (v: unknown): string[] =>
+      Array.isArray(v) ? v.filter((k): k is string => typeof k === "string") : [];
+    // ST `position` extension shares loob's 0..4 numbering for before/after, then
+    // diverges on the at-depth roles; honour 0/1 directly and fall back to the
+    // top-level before_char/after_char flag otherwise. Placement is cosmetic — the
+    // entry injects regardless — so an imperfect map is safe.
+    const extPos = numberOr(ext.position, NaN);
+    const position =
+      extPos === ENTRY_POSITION.BEFORE_CHAR || extPos === ENTRY_POSITION.AFTER_CHAR
+        ? extPos
+        : e.position === "after_char"
+          ? ENTRY_POSITION.AFTER_CHAR
+          : ENTRY_POSITION.BEFORE_CHAR;
+    const entry = defaultEntry({
+      title:
+        (typeof e.comment === "string" && e.comment) ||
+        (typeof e.name === "string" ? e.name : "") ||
+        "",
+      keys: strList(e.keys),
+      secondaryKeys: strList(e.secondary_keys),
+      content: typeof e.content === "string" ? e.content : "",
+      enabled: e.enabled !== false,
+      constant: e.constant === true,
+      // ST stores `case_sensitive`; loob stores the inverse `caseInsensitive`.
+      caseInsensitive: e.case_sensitive !== true,
+      matchWholeWord: ext.match_whole_words !== false,
+      priority: numberOr(e.priority, 100),
+      probability: numberOr(ext.probability, 100),
+      useProbability: ext.useProbability === true,
+      selectiveLogic: numberOr(
+        ext.selectiveLogic,
+        SELECTIVE_LOGIC.AND_ANY
+      ) as (typeof SELECTIVE_LOGIC)[keyof typeof SELECTIVE_LOGIC],
+      position: position as (typeof ENTRY_POSITION)[keyof typeof ENTRY_POSITION],
+      depth: numberOr(ext.depth, 4),
+      scanDepth: bookScanDepth,
+    });
+    await insertEntry(id, entry);
+  }
+  return getLorebook(userId, id);
+}
+
+/**
  * Resolves a persona's lorebook reference. The persona form stores a free-text
  * "name or filename" (mirroring ST's persona→world binding), so match by exact
  * id, then by name — case-insensitively, with a trailing `.json` tolerated.
