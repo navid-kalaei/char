@@ -147,6 +147,20 @@
   }
 }
 
+@utility bg-after-dark {
+  /* The "After Dark" (NSFW) two-tone accent gradient. Defined as a real utility
+     instead of inline `from-[hsl(var(--ad-from))] to-[hsl(var(--ad-to))]`
+     arbitrary values: the literal `from`/`to` substrings inside those var names
+     collide with Tailwind v4's gradient-from/to utility generation and produce
+     invalid CSS (a hard build failure that 500s every route loading globals.css).
+     A plain linear-gradient sidesteps the JIT entirely. */
+  background-image: linear-gradient(
+    to right,
+    hsl(var(--ad-from)),
+    hsl(var(--ad-to))
+  );
+}
+
 @layer base {
   :root {
     --background: 220 14% 96%;

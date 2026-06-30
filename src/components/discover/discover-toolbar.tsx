@@ -16,8 +16,10 @@ const SORTS: { key: SortKey; label: string }[] = [
 ];
 
 // The After Dark gradient fill — shared by the toggle button and the nsfw chip
-// so the (fragile) CSS-var color stops live in exactly one place.
-const AD_GRADIENT = "bg-linear-to-r from-[hsl(var(--ad-from))] to-[hsl(var(--ad-to))]";
+// so the (fragile) CSS-var color stops live in exactly one place. Defined as the
+// `bg-after-dark` @utility in globals.css (an inline `from-[…] to-[…]` arbitrary
+// gradient over `var(--ad-from/to)` breaks Tailwind v4's CSS generation).
+const AD_GRADIENT = "bg-after-dark";
 
 /**
  * The sticky search + sort bar above Discover: free-text search, sort select,
