@@ -32,6 +32,8 @@ auto-triggered by the `/feature` Claude Code skill.
 - [auth.md](architecture/auth.md) — multi-user auth (Better Auth, per-user isolation); §8 run it locally, §11 two-factor auth (2FA), **§12 security invariants every new route/page must follow**, §13 gate architecture + verified gate matrix, §14 patch posture & known CVEs (incl. CVE-2025-29927: not affected)
 - [payments-billing.md](architecture/payments-billing.md) — prepaid wallet, metering, Stripe top-ups (spec-of-record for the live system)
 - [lorebooks.md](architecture/lorebooks.md) — how lore reaches a chat (global / character / persona binding), the data model, binding from the character, the entry editor, and import→lorebook ingestion (with diagrams)
+- [memory.md](architecture/memory.md) — the dynamic **per-chat** memory tier (the self-writing entity store + "Memory" panel): extraction, injection via `selectEntries()`, the Tier-A safety/rollback model, and capture UX
+- [memory-pipeline.md](architecture/memory-pipeline.md) — end-to-end walkthrough of the **three memory tiers**: entity extraction (cadence, latency, cost formula + worked examples), summarisation triggers, entity + vector recall, and the exact **prompt composition order** — the reference for the recurring "how does memory work" questions
 
 ## features/ — how shipped product features work *(current truth)*
 - [analytics-dashboard.md](features/analytics-dashboard.md) — /admin/analytics dashboard (Phase 0 live; Phase 1 behavioral events pending)

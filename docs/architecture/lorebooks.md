@@ -294,10 +294,13 @@ and never fails an otherwise-good import (`src/lib/import.ts`).
 
 ---
 
-## 10. What's next (not built yet)
+## 10. The automatic counterpart — dynamic memory (shipped)
 
-The **manual** surface is done. The **automatic** layer — a self-writing "Memory"
-panel (Cast / Places / Facts with pin / edit / forget, "Remember this" capture)
-that writes entries for you — depends on the §6 entity store / extraction
-(roadmap **P3**). See `docs/roadmap/memory-and-dynamic-characters.md` §6–§7 and
-the [`memory-and-dynamic-characters`] roadmap.
+The **manual** surface (this doc) is the *authored* tier. Its **automatic**
+counterpart — a self-writing "Memory" panel (Cast / Places / Facts with pin /
+edit / forget, "Remember this" capture) that writes entries for you from the
+conversation — **shipped (2026-06-29)** as the per-chat entity store (roadmap
+**P3/P4**). It reuses this doc's `selectEntries()` injection engine: extracted
+entities are merged in as an in-memory "memory book" sharing the world-info
+budget. Full architecture: **[`memory.md`](memory.md)**. Design rationale:
+`docs/roadmap/memory-and-dynamic-characters.md` §6–§7.

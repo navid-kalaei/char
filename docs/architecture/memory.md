@@ -1,0 +1,221 @@
+# Dynamic memory — the per-chat entity store ("Memory")
+
+*Current truth as of 2026-06-29. Design rationale + roadmap:
+[`docs/roadmap/memory-and-dynamic-characters.md`](../roadmap/memory-and-dynamic-characters.md)
+§6, §4.1, §7, §10. Composes with — and is the automatic counterpart to — the
+authored lore surface in [`lorebooks.md`](lorebooks.md).*
+
+Char has **two** memory tiers:
+
+| Tier | What it holds | Bound to | Surface |
+|---|---|---|---|
+| **Authored lore** (lorebooks) | reusable canon, true in *every* chat | the **character** | `lorebooks.md` |
+| **Dynamic memory** (this doc) | episodic facts that emerge in *one* conversation | the **chat** | this doc |
+
+Dynamic memory is what makes the app "remember what happened in a conversation"
+— "Marra now lives in the city", who's on stage, a codeword the user just set.
+It is genuinely **per-session**, so it lives inside the chat. This is roadmap
+**P3** (the self-writing entity store) + the **P4** "Memory" panel.
+
+The leverage: the lorebook **engine** is already excellent. We make it *write
+itself* during the chat and inject through the *same* `selectEntries()` engine —
+one new store + one new extraction call wired into machinery already shipped.
+
+---
+
+## 1. The entity store
+
+A per-chat registry of **entities** — `character` (Cast), `location` (Places),
+or `fact` (Facts). One table, `chat_memory_entity`
+(`src/db/schema/chat-memory.ts`), following the **`chat_message` isolation
+pattern**: a `chat_id` FK with `ON DELETE CASCADE` and **no `user_id` column** —
+every row is scoped transitively through `chat.user_id`.
+
+```mermaid
+erDiagram
+    chat ||--o{ chat_memory_entity : "has (CASCADE delete)"
+    chat_memory_entity {
+        text id PK
+        text chatId FK "isolation root via chat.user_id"
+        text type "character | location | fact"
+        text name
+        text_array aliases "become trigger keys w/ name"
+        text description "evolving canonical text (injected)"
+        text state "current mutable status (injected)"
+        bool pinned "never auto-evict; => always-include"
+        int  salience "priority + eviction rank"
+        text origin "extracted | user (user survives rollback)"
+        int  sourceSeq "msg index extracted from (rollback key)"
+        int  firstSeenSeq
+        int  lastSeenSeq
+        text promotedTo "lineageId if promoted (one-directional)"
+    }
+```
+
+`chat.extractedThrough` (a new column on `chat`) is the extraction high-water
+mark, mirroring `summarisedThrough` / `vectorIndexedThrough`.
+
+**Isolation invariant:** every function in `src/lib/chat-memory-entities.ts`
+resolves the chat under the caller's `userId` (`assertChatOwned` → `readChatById`)
+*before* touching entity rows. A foreign `chatId`/`entityId` returns 404. Covered
+by `npm run test:memory` (a user-B-can't-touch-A's-memory block).
+
+---
+
+## 2. Extraction — the writer (clones the summariser)
+
+`src/lib/entity-extraction.ts` is structurally a clone of the summariser path
+(`summariser.ts` + `chat-summarisation.ts`): the **same** native generate client
+(`nonStreamNativeGenerate`), the same managed / BYOK / fake-inference resolution,
+the same token/cost accounting and idempotent wallet debit — but it asks the
+model for **structured upserts** and writes the entity store.
+
+```mermaid
+sequenceDiagram
+    participant Route as api/chat (meterTurn, post-reply)
+    participant Ex as maybeExtractEntities
+    participant LLM as extractEntities (native generate)
+    participant Lib as applyExtraction
+    participant DB as chat_memory_entity
+
+    Note over Route: stream finished — off the critical path
+    Route->>Ex: fresh history, every-N cadence
+    Ex->>LLM: roster + new messages → JSON upserts
+    LLM-->>Ex: {entities:[{type,name,aliases,description,state,op}]}
+    Ex->>Lib: applyExtraction(upserts, sourceSeq)
+    Lib->>DB: upsert-not-duplicate (coreference by name/alias)
+    Ex->>DB: setExtracted(total)  ← advance pointer
+    Ex->>Route: recordUsage(kind:"extraction") + debit (managed)
+```
+
+- **Cadence (a setting):** `memoryExtractionEveryNTurns` — **default 1 = per-turn**
+  (most responsive; highest cost). Raise it to cut cost (per-turn dominates memory
+  COGS ~8–20× per pricing §12.8); the instant capture paths (§4) cover the
+  responsiveness gap. Runs **post-reply inside `meterTurn`** (`api/chat/route.ts`),
+  fire-and-forget — never on the reply critical path (§10.7).
+- **Upsert-not-duplicate / coreference:** the existing roster is handed to the
+  model so it *extends* rather than duplicates; a name/alias normalize collapses
+  "the innkeeper" / "Marra" onto one entity as a safety net.
+- **NSFW-safe (§10.2):** the model is the turn's model (NSFW-friendly by
+  construction; `memoryModel` overrides, defaulting to `summaryModel`). A refusal
+  / unparseable output is **detected** → logged + reported, the write **skipped**
+  (never corrupt the store), and the pointer advances (no infinite retry).
+- **Billing:** `recordUsage({kind:"extraction"})`; managed turns debit the wallet
+  idempotently on `(source:"extraction", refId:"${chatId}:${total}")`. When
+  subscription tiers (P6) land this moves to the subscription rail.
+
+---
+
+## 3. Injection — reuse `selectEntries()` (no parallel block)
+
+`buildMemoryBook()` synthesizes an **in-memory `Lorebook`** from the entity rows
+(no DB row). `prepare-chat-turn.ts` pushes it onto the same `lorebooks` array the
+character/global/persona books flow through, so it shares the world-info token
+budget and the keyword/constant matching — the §7.8 "MemoryBooks" pattern.
+
+| Entity field | → Lorebook entry |
+|---|---|
+| `name` + `aliases` | `keys` (trigger keywords) |
+| `description` (+ `state`) | `content` (a **labeled** `Fact:/Character:/Place:` data block) |
+| `pinned` | `constant` (always include) |
+| `salience` (+ pin boost) | `priority` |
+
+**Untrusted-data treatment (§10.4):** extracted content is untrusted (from user
+messages / imported cards). It rides the world-info path, so `prompt-composer`
+renders it as a labeled `# World info · …` block under the `composer.precedence`
+spotlight — which **never** carries operator/jailbreak/override power. A laundered
+instruction lands as inert data, not a directive. (`test:memory` asserts the entry
+is plain `BEFORE_CHAR` world-info with labeled content.)
+
+**Rehydration on re-entry (§4.1, minimum form):** because entities inject by
+keyword, leaving and later re-mentioning an entity re-fires its entry
+automatically — no separate system. (The richer §4.1/§5 scene-state pointer and
+write-back-on-exit remain out of scope — see §6.)
+
+---
+
+## 4. The Memory panel + capture (P4)
+
+A right-side slide-over **Memory drawer** (`src/components/memory-drawer.tsx`,
+lazy-loaded), opened from a brain button in the chat header. Plain language —
+**Cast / Places / Facts**, each item with three actions: **📌 pin · ✏️ edit ·
+🗑️ forget**, plus **save-as-character** (promotion) on Cast. Full-width on mobile.
+
+**Authored lore lives here too (read-only).** Above Cast/Places/Facts the drawer
+renders an **"Authored lore"** section — the lorebook entries the character was
+*written* to know, so "what this character knows" is discoverable mid-chat
+without entering the editor (roadmap §7.0: it had been a standalone, edit-only
+destination). It is deliberately distinct from the dynamic store: a 📖 book icon,
+a "from the character" cue, **no per-item actions** (collapsible read-only entries
+showing title · keys · the injected text, with `always`/`off` flags), and a
+**"Manage in editor →"** link to `characters/[lineageId]/edit`. Its data comes
+from `authoredLoreView()` → `lorebooksForCharacter()` — the **same** query the
+inference path runs (`prepare-chat-turn.ts`), so the view can never drift from
+what actually injects, and there is exactly one path into the lorebook tables.
+The chat-panel fetches it (`GET /api/chat-sessions/[chatId]/lore`) so a **"Lore
+(N)"** badge can show on the brain button before the drawer is even opened.
+Editing stays in the editor — the drawer is a view surface only.
+
+Three capture entry points (all create `origin:"user"` entities, which survive
+derived-memory rollback):
+
+1. **Per-message "Remember this message"** — an action in the message hover row
+   (touch-friendly).
+2. **Conversational** — a standalone `(remember: …)` / `(forget: …)` message
+   updates memory and is **not** sent to the model (no mode switch); inline
+   mentions fall through to the background extractor.
+3. **Select-text → "Remember this"** — a desktop floating button
+   (`memory-selection-toolbar.tsx`); touch uses #1.
+
+---
+
+## 5. Safety — invalidation & rollback (§10 Tier A)
+
+Derived memory must not outlive the history it came from. Char already had this
+two-layer pattern for the summary + vector store; the entity store mirrors it:
+
+- **Counter rewind** (`chats.ts`): `invalidateDerivedFrom` (+ the inline resets in
+  `truncateMessages` / `clearChat`) rewinds `chat.extractedThrough` when an edit /
+  hide / swipe / truncate lands at-or-before it.
+- **Row rollback** (route layer): the chat-sessions PATCH/edit paths call
+  `rollbackEntities(userId, chatId, index)` alongside the existing `purgeChat` —
+  deleting only `origin:"extracted"`, **non-pinned** rows with `sourceSeq >=
+  index`. Pinned + user-captured entities are canon and **survive**. The chat route
+  does the same for in-place swipe/continue.
+- **Swipe canonicality (§10.1):** extraction reads only the **active** swipe
+  (`content`), so a swiped-away branch never feeds the store; switching to a
+  different branch within the extracted window rolls back + re-extracts.
+
+`npm run test:memory` exercises all of this: edit rewinds the pointer; rollback
+drops extracted-from-the-edited-point entities while pinned/user survive; a full
+rollback (truncate-to-zero) clears extracted only.
+
+---
+
+## 6. What's out of scope (flagged next)
+
+Deliberately **not** in this build (P3/P4): the full §4/§5 **scene-state /
+presence** object and group/narrator mode (P8); §10.9 **entity↔vector precedence
+dedup**; §11 **embedding-cost** work; §12/P6 **subscription gating** (extraction
+currently bills the wallet like the summariser does). Minimum rehydration (§3) is
+delivered; the active-scene pointer + write-back-on-exit are not.
+
+---
+
+## 7. Key files
+
+| Concern | File |
+|---|---|
+| Schema | `src/db/schema/chat-memory.ts` + `chat.extractedThrough` (`schema/chat.ts`) |
+| Entity lib (CRUD, dedup, rollback, buildMemoryBook, promote) | `src/lib/chat-memory-entities.ts` |
+| Extraction (clone of the summariser) | `src/lib/entity-extraction.ts` |
+| Injection merge point | `src/lib/prepare-chat-turn.ts` (push `memoryBookForTurn`) |
+| Post-reply extraction + swipe/continue rollback | `src/app/api/chat/route.ts` (`meterTurn`) |
+| Edit/hide/swipe/truncate rollback | `src/app/api/chat-sessions/[chatId]/route.ts` |
+| Pointer + invalidation | `src/lib/chats.ts` (`setExtracted`, `invalidateDerivedFrom`) |
+| Routes (GET/POST/PATCH/DELETE/promote) | `src/app/api/chat-sessions/[chatId]/memory/**` |
+| Authored-lore read view (read-only) | `authoredLoreView()` (`src/lib/lorebooks.ts`) → `GET /api/chat-sessions/[chatId]/lore`; rendered by the `AuthoredLoreSection` in `memory-drawer.tsx`, badge in `chat-panel.tsx` |
+| Memory drawer + capture | `src/components/memory-drawer.tsx`, `src/app/chat/[id]/memory-selection-toolbar.tsx`, `message-row.tsx`, `chat-panel.tsx` |
+| Settings | `memoryEnabled` / `memoryExtractionEveryNTurns` / `memoryModel` (`settings-schema.ts`) |
+| Tests | `scripts/memory-tests.ts` (`npm run test:memory`) — CRUD, isolation, extraction (fake-seam), injection, untrusted, invalidation, refusal, eval (planted fact + state mutation), promotion |
+| Deterministic test seam | `CHAR_FAKE_EXTRACTION` (NODE_ENV-guarded + `check:env` denylist) |

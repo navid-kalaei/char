@@ -122,25 +122,32 @@ presence gate so an off-screen character stops replying. Kills **both** failure 
 reset *and* unwanted off-screen persistence). **Depends on P0** (needs a budget to live in).
 - **Design:** memory doc §4, §5 Layer 2.
 
-### P3 — Dynamic entity store + extraction (self-writing lorebook)  ⭐
+### P3 — Dynamic entity store + extraction (self-writing lorebook)  ⭐ ✅ shipped (2026-06-29)
 Per-chat entity registry (characters/locations/facts) written by a cloned-summariser extraction
-pass, injected via the **existing** `selectEntries()` engine unchanged, with rehydration on
+pass, injected via the **existing** `selectEntries()` engine unchanged, with minimum rehydration on
 re-entry. **This is the lorebook fix** — the engine is good; this makes it write itself.
-**Depends on P2.** **Fold in the Tier-A safety items now** (memory doc §10.1–10.4): memory-tier
-invalidation on edit/swipe/regenerate, NSFW-safe memory model, an eval harness, and treating
-auto-written memory as untrusted data (prompt-injection laundering). These make the system
-correct/verifiable on day one — not backlog.
-- **Design:** memory doc §6, §4.1, §10 Tier A. Open decision: extraction cadence (per-turn vs every-N).
+**Built without P2** (the entity store / extraction / `selectEntries()` injection don't need
+scene-state; the active-scene pointer + presence gate stay in P2/P8). The **Tier-A safety items are
+folded in** (memory doc §10.1–10.4): memory-tier invalidation/rollback on edit/swipe/regenerate/
+truncate, NSFW-safe refusal handling, an eval harness (planted fact + state mutation), and
+untrusted-data treatment (auto-written memory injects only as labeled world-info, never a directive).
+- **Design:** memory doc §6, §4.1, §10 Tier A. **Shipped:** `src/lib/chat-memory-entities.ts` +
+  `entity-extraction.ts`, `chat_memory_entity` table, wired in `prepare-chat-turn.ts` (injection)
+  + `chat/route.ts` (post-reply extraction); architecture in
+  [`memory.md`](../architecture/memory.md); tests `npm run test:memory`. **Decision (signed off):**
+  extraction cadence is **per-turn by default**, made a setting (`memoryExtractionEveryNTurns`).
 
 ### P4 — "Memory" panel + bind-from-character (the invisible lorebook UX)
 **Manual surface shipped (2026-06-29):** lorebook **attach/create on the character editor**
 ("Lore" section), `/lorebooks` reframed relationship-first + demoted to advanced manager, an
 in-app 3-paths explainer, the raw keyword editor tucked behind an **Advanced** disclosure, and
 the dead `world` field relabeled import-only. The historical persona-linked-injection bug was
-verified at runtime and closed. **Still pending (depends on P3):** the plain-language **"Memory"
-panel** ("Cast / Places / Facts" with pin / edit / forget) and inline "Remember this" capture —
-that needs the §6 self-writing entity store as its data model.
-- **Design:** memory doc §7, §7.0 (✅ manual surface). Market validation in §7.8.
+verified at runtime and closed. **The plain-language "Memory" panel shipped (2026-06-29):** a
+right-side Memory drawer ("Cast / Places / Facts" with pin / edit / forget + save-as-character),
+plus three capture entry points — per-message "Remember this", conversational `(remember: …)` /
+`(forget: …)`, and desktop select-text — backed by the P3 entity store.
+- **Design:** memory doc §7, §7.0 (✅ manual surface), §7 Tier 1–3 (✅ panel). Architecture:
+  [`memory.md`](../architecture/memory.md) §4. Market validation in §7.8.
 
 ### P5 — Promotion: emergent entity → saved character card
 "Save as a real character" materializes a matured dynamic entity through the existing

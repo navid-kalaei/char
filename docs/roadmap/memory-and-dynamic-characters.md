@@ -301,6 +301,17 @@ conditional and **both** failure modes (unwanted reset *and* unwanted persistenc
 
 ## 6. Dynamic characters & scenes (extract, persist, reuse)
 
+> **✅ Resolved (2026-06-29) — the self-writing entity store (P3) + "Memory" panel (P4).**
+> Shipped: a per-chat `chat_memory_entity` store, a cloned-summariser extraction pass
+> (`entity-extraction.ts`, per-turn by default, a setting), injection through the existing
+> `selectEntries()` engine via an in-memory "memory book" (`buildMemoryBook`), the in-chat Memory
+> drawer + three capture paths, promotion (entity → character card), and the §10 Tier-A safety
+> items (rollback on edit/swipe/truncate, untrusted-data treatment, NSFW-safe refusal handling, an
+> eval harness). Built **without** the §4/§5 scene-state/presence layer (the store doesn't need it;
+> minimum rehydration comes from keyword re-firing). Full "how it works": **`docs/architecture/memory.md`**.
+> What's **still open:** the active-scene pointer + presence gate (§4/§5, P8), §10.9 vector/entity
+> precedence dedup, §11 embedding cost, §12/P6 subscription gating.
+
 Most characters/locations are **introduced mid-chat, not predefined**, and must be remembered —
 ideally promotable to saved characters.
 
@@ -397,8 +408,20 @@ Same backend, new surface. The dynamic entity store (§6) **is** this UI's data 
 > and the editor. (4) **Progressive disclosure** — the entry editor defaults to plain
 > name/content/keys + an "Always include" toggle, with the remaining ~11 ST fields behind an
 > "Advanced" disclosure and per-field help. The persona-injection bug (#2 below) was verified at
-> runtime and closed. **Still open (next step):** the Tier-1 self-writing "Memory" panel — depends
-> on the §6 entity store / extraction (roadmap P3).
+> runtime and closed.
+>
+> **✅ Resolved (2026-06-30) — the in-chat *read* surface.** The Tier-1 self-writing "Memory" panel
+> shipped (entity store + extraction, roadmap P3/P4; [`memory.md`](../architecture/memory.md)), and
+> the drawer now **also** surfaces a character's **authored lore read-only** — a 📖 "Authored lore"
+> section above Cast/Places/Facts listing the books/entries that inject for this character (title ·
+> keys · injected text on expand), clearly distinguished from auto-memory and with a "Manage in
+> editor →" link. A **"Lore (N)"** badge on the brain button makes it discoverable without opening
+> the drawer. This directly closes failure **#1** for the reading question (*"a lorebook for
+> what?"*): the answer now lives where the user is — mid-chat, attached to the character — fed by
+> `authoredLoreView()` → `lorebooksForCharacter()` (the same query the inference path runs; no
+> second path into the lorebook tables) via `GET /api/chat-sessions/[chatId]/lore`. **Still open
+> (next step):** editing authored lore from the drawer (edits stay in the editor) and unifying the
+> authored + dynamic tiers into one store.
 
 The framing above ("too many knobs → you have to be a nerd") is real but **incomplete**. Three
 more concrete failures — raised by the owner — explain *why nobody understands what it does, how
