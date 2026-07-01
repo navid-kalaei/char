@@ -21,7 +21,7 @@ import { user } from "../db/schema/auth";
 export interface UsageEvent {
   userId: string;
   /** Which inference produced this row. */
-  kind: "chat" | "summary";
+  kind: "chat" | "summary" | "extraction";
   /** ST chat_completion_source id (see lib/providers). */
   provider: string;
   model: string;

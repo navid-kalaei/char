@@ -380,6 +380,8 @@ export async function writeSettings(
   next.worldInfoBudgetTokens = Math.max(0, Math.floor(next.worldInfoBudgetTokens ?? 0));
   next.summaryThreshold = Math.max(4, Math.floor(next.summaryThreshold || 0));
   next.summaryKeepRecent = Math.max(2, Math.min(next.summaryThreshold - 2, Math.floor(next.summaryKeepRecent || 0)));
+  // 1 = per-turn (default); cap so a typo can't starve extraction. 200 ≈ never.
+  next.memoryExtractionEveryNTurns = Math.max(1, Math.min(200, Math.floor(next.memoryExtractionEveryNTurns || 1)));
     next.authorsNoteDepth = Math.max(0, Math.floor(next.authorsNoteDepth || 0));
     return next;
   }, AppSettingsSchema); // validates the result before persisting (throws on malformed)

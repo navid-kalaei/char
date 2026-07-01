@@ -67,6 +67,10 @@ export interface ChatSession {
   summarisedThrough: number;
   /** Messages with index < this have been embedded into the vector store. */
   vectorIndexedThrough: number;
+  /** Messages with index < this have been through the dynamic-entity extraction
+   *  pass (chat_memory_entity). Mirrors summarisedThrough; rewound on
+   *  edit/swipe/truncate so stale entities can be rolled back. */
+  extractedThrough: number;
   createdAt: number;
   updatedAt: number;
   /**
@@ -116,6 +120,7 @@ function rowToChat(r: ChatRow): ChatSession {
     summary: r.summary,
     summarisedThrough: r.summarisedThrough,
     vectorIndexedThrough: r.vectorIndexedThrough,
+    extractedThrough: r.extractedThrough,
     createdAt: r.createdAt,
     updatedAt: r.updatedAt,
     archived: false,
@@ -255,6 +260,7 @@ function newChatShell(characterId: string, lineageId: string | null): ChatSessio
     summary: "",
     summarisedThrough: 0,
     vectorIndexedThrough: 0,
+    extractedThrough: 0,
     createdAt: now,
     updatedAt: now,
     archived: false,
@@ -328,6 +334,7 @@ async function writeChatMeta(tx: Tx, userId: string, chat: ChatSession): Promise
       summary: chat.summary,
       summarisedThrough: chat.summarisedThrough,
       vectorIndexedThrough: chat.vectorIndexedThrough,
+      extractedThrough: chat.extractedThrough,
       authorsNote: chat.authorsNote,
       createdAt: chat.createdAt,
       updatedAt: chat.updatedAt,
@@ -341,6 +348,7 @@ async function writeChatMeta(tx: Tx, userId: string, chat: ChatSession): Promise
         summary: chat.summary,
         summarisedThrough: chat.summarisedThrough,
         vectorIndexedThrough: chat.vectorIndexedThrough,
+        extractedThrough: chat.extractedThrough,
         authorsNote: chat.authorsNote,
         updatedAt: chat.updatedAt,
       },
@@ -689,6 +697,21 @@ export async function setVectorIndexed(
   });
 }
 
+/** Advance the high-water mark of messages processed by the entity extractor. */
+export async function setExtracted(
+  userId: string,
+  chatId: string,
+  extractedThrough: number
+): Promise<void> {
+  await withLock(lockKey(userId, chatId), async () => {
+    const chat = await readChatById(userId, chatId);
+    if (!chat) return;
+    if (extractedThrough <= chat.extractedThrough) return;
+    chat.extractedThrough = extractedThrough;
+    await persistChat(userId, chat, { syncMessages: false });
+  });
+}
+
 /**
  * The active text of message `index` changed — derived memory built from the
  * old text is now stale from this point on. Re-summarise / re-embed forward.
@@ -699,6 +722,10 @@ function invalidateDerivedFrom(chat: ChatSession, index: number): void {
     chat.summarisedThrough = 0;
   }
   if (index < chat.vectorIndexedThrough) chat.vectorIndexedThrough = index;
+  // The entity store derives from the same history; rewind it too so a stale
+  // entity extracted from the old text can be rolled back (the route then
+  // deletes the affected extracted rows — see rollbackEntities).
+  if (index < chat.extractedThrough) chat.extractedThrough = index;
 }
 
 /** Replace the text of a single message in place (user or character turn). */
@@ -845,6 +872,7 @@ export async function truncateMessages(
       chat.summarisedThrough = 0;
     }
     if (fromIndex < chat.vectorIndexedThrough) chat.vectorIndexedThrough = fromIndex;
+    if (fromIndex < chat.extractedThrough) chat.extractedThrough = fromIndex;
     // Delete only the dropped rows (seq is the message index).
     return commitMessageChange(userId, chat, async (tx) => {
       await tx
@@ -919,6 +947,7 @@ export async function clearChat(userId: string, chatId: string): Promise<ChatSes
     chat.summary = "";
     chat.summarisedThrough = 0;
     chat.vectorIndexedThrough = 0;
+    chat.extractedThrough = 0;
     chat.title = "";
     return commitMessageChange(userId, chat, async (tx) => {
       await tx.delete(chatMessageTable).where(eq(chatMessageTable.chatId, chat.id));

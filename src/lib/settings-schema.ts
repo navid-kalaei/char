@@ -123,6 +123,14 @@ export const AppSettingsSchema = z.object({
       "Summarise the roleplay so far in 4–8 bullet points. Preserve: key facts about {{char}} and {{user}}, the current scene/location, unresolved threads, emotional state, and any commitments made. Write in third person, present tense, no chit-chat."
     ),
   summaryModel: z.string().default(""),
+  // Dynamic per-chat entity store / "Memory" (P3). memoryEnabled gates the
+  // extraction pass + injection; the cadence is N messages between background
+  // passes (1 = per-turn — most responsive, highest cost; raise to cut cost);
+  // memoryModel overrides the extraction model (defaults to summaryModel, then
+  // the turn's connection model — kept NSFW-friendly by construction).
+  memoryEnabled: z.boolean().default(true),
+  memoryExtractionEveryNTurns: z.number().default(1),
+  memoryModel: z.string().default(""),
   trimIncompleteSentences: z.boolean().default(true),
   collapseNewlines: z.boolean().default(false),
   namesAsStopStrings: z.boolean().default(true),

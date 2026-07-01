@@ -44,6 +44,7 @@ import {
   mergePersonaLorebook,
 } from "./lorebooks";
 import { type Lorebook } from "./lorebook-types";
+import { memoryBookForTurn } from "./chat-memory-entities";
 import { getActivePersona } from "./personas";
 import { type Persona } from "./persona-types";
 import { readEffectiveSettings, type AppSettings } from "./settings";
@@ -220,6 +221,10 @@ export async function prepareChatTurn(req: Request, userId: string): Promise<Pre
   // unless character linkage / global-enable already pulled it in.
   const personaBook = await lorebookByRef(userId, persona?.lorebook);
   const { lorebooks } = mergePersonaLorebook(characterBooks, personaBook);
+  // The dynamic per-chat entity store rides the SAME injection engine: it's
+  // merged in as one more in-memory "memory book" below (once `chat` is known),
+  // so it shares selectEntries()'s keyword matching + world-info token budget.
+  // See src/lib/chat-memory-entities.ts (buildMemoryBook).
 
   // Resolve the chat session: explicit chatId wins, otherwise the active chat
   // (created/pinned to the lineage's current snapshot if none exists yet).
@@ -234,6 +239,15 @@ export async function prepareChatTurn(req: Request, userId: string): Promise<Pre
       ok: false,
       response: NextResponse.json({ error: "Chat session does not belong to this character" }, { status: 400 }),
     };
+  }
+
+  // Merge the chat's dynamic entity store as a synthetic in-memory book (no DB
+  // row). It flows into compose({ lorebooks }) → selectEntries() exactly like the
+  // character/global/persona books, sharing the world-info budget. Gated by the
+  // user's memory setting; best-effort (a memory failure never blocks the turn).
+  if (settings.memoryEnabled) {
+    const memoryBook = await memoryBookForTurn(chat.id);
+    if (memoryBook) lorebooks.push(memoryBook);
   }
 
   // Compose against the chat's PINNED snapshot — editing the character never
