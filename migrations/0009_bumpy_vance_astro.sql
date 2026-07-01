@@ -1,0 +1,2 @@
+ALTER TABLE "usage_event" DROP CONSTRAINT "usage_event_kind_chk";--> statement-breakpoint
+ALTER TABLE "usage_event" ADD CONSTRAINT "usage_event_kind_chk" CHECK (kind IN ('chat','summary','extraction'));

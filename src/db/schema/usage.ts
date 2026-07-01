@@ -11,7 +11,7 @@ export const usageEvent = pgTable(
     userId: text("user_id").notNull(),
     createdAt: timestamp("created_at", { withTimezone: true, mode: "string" }).defaultNow().notNull(),
     // `enum` is TS-only metadata (column stays plain `text`, no migration diff).
-    kind: text({ enum: ["chat", "summary"] }).notNull(),
+    kind: text({ enum: ["chat", "summary", "extraction"] }).notNull(),
     provider: text().notNull(),
     model: text().notNull(),
     chatId: text("chat_id"),
@@ -42,7 +42,7 @@ export const usageEvent = pgTable(
       table.createdAt.desc().nullsFirst(),
     ),
     // DB-level enforcement of the closed sets (the columns' `enum` is TS-only).
-    check("usage_event_kind_chk", sql`kind IN ('chat','summary')`),
+    check("usage_event_kind_chk", sql`kind IN ('chat','summary','extraction')`),
     check("usage_event_token_source_chk", sql`token_source IN ('provider','estimated')`),
   ],
 );

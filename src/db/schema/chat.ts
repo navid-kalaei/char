@@ -29,6 +29,10 @@ export const chat = pgTable(
     summary: text().default("").notNull(),
     summarisedThrough: integer("summarised_through").default(0).notNull(),
     vectorIndexedThrough: integer("vector_indexed_through").default(0).notNull(),
+    // High-water mark for the dynamic entity store (chat_memory_entity): messages
+    // with seq < extractedThrough have been through the extraction pass. Mirrors
+    // summarisedThrough; rewound on edit/swipe/truncate to roll memory back.
+    extractedThrough: integer("extracted_through").default(0).notNull(),
     authorsNote: text("authors_note").default("").notNull(),
     createdAt: bigint("created_at", { mode: "number" }).notNull(),
     updatedAt: bigint("updated_at", { mode: "number" }).notNull(),

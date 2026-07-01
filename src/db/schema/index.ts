@@ -5,6 +5,7 @@
 // `user` out of drizzle-kit's managed diff (Option B). Import it directly from
 // "@/db/schema/auth" if query-layer code needs a typed handle.
 export * from "./chat";
+export * from "./chat-memory";
 export * from "./character";
 export * from "./lorebook";
 export * from "./persona";
