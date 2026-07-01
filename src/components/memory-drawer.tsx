@@ -1,0 +1,447 @@
+"use client";
+
+import { useCallback, useEffect, useState } from "react";
+import {
+  BookOpen,
+  Brain,
+  Check,
+  ChevronRight,
+  MapPin,
+  Pencil,
+  Pin,
+  PinOff,
+  Sparkles,
+  Trash2,
+  UserPlus,
+  Users,
+  X,
+} from "lucide-react";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { IconButton } from "@/components/ui/icon-button";
+import { Input } from "@/components/ui/input";
+import { Textarea } from "@/components/ui/textarea";
+import { cn } from "@/lib/utils";
+
+// In-chat "Memory" surface (P4): the dynamic per-chat entity store rendered as
+// plain language — Cast / Places / Facts, each with three actions (pin · edit ·
+// forget) and a "save as character" promotion for cast. A right-side slide-over
+// (mirrors the chat history drawer's CSS pattern, anchored right); full-width on
+// mobile. Capture happens elsewhere (per-message "Remember", "(remember: …)", and
+// select-text) — this panel manages what's been remembered.
+
+export interface MemoryEntityDTO {
+  id: string;
+  type: "character" | "location" | "fact";
+  name: string;
+  aliases: string[];
+  description: string;
+  state: string;
+  pinned: boolean;
+  promotedTo: string | null;
+}
+
+interface MemoryViewDTO {
+  cast: MemoryEntityDTO[];
+  places: MemoryEntityDTO[];
+  facts: MemoryEntityDTO[];
+}
+
+// Authored lore — the read-only counterpart to the dynamic entity store above.
+// These are lorebook entries the character's owner *wrote* (or imported), shown
+// so "what this character knows" is discoverable mid-chat without entering the
+// editor. Fetched by the parent (chat-panel) and passed in, since the same data
+// drives the header's "Lore (N)" badge. Editing stays in the character editor.
+export interface AuthoredLoreEntryDTO {
+  id: string;
+  title: string;
+  keys: string[];
+  content: string;
+  constant: boolean;
+  enabled: boolean;
+}
+export interface AuthoredLoreBookDTO {
+  id: string;
+  name: string;
+  globallyEnabled: boolean;
+  entries: AuthoredLoreEntryDTO[];
+}
+export interface AuthoredLoreViewDTO {
+  books: AuthoredLoreBookDTO[];
+  entryCount: number;
+}
+
+interface Props {
+  chatId: string;
+  /** lineageId — used to link to the character's editor for managing lore. */
+  characterId: string;
+  open: boolean;
+  onClose: () => void;
+  /** Bump to force a re-fetch (e.g. after an external "Remember this" capture). */
+  refreshKey: number;
+  /** Authored lore for this chat's character (read-only), or null while loading. */
+  lore: AuthoredLoreViewDTO | null;
+}
+
+const EMPTY: MemoryViewDTO = { cast: [], places: [], facts: [] };
+
+export function MemoryDrawer({ chatId, characterId, open, onClose, refreshKey, lore }: Props) {
+  const router = useRouter();
+  const [view, setView] = useState<MemoryViewDTO>(EMPTY);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const base = `/api/chat-sessions/${encodeURIComponent(chatId)}/memory`;
+
+  const load = useCallback(async () => {
+    setLoading(true);
+    setError(null);
+    try {
+      const res = await fetch(base, { cache: "no-store" });
+      if (!res.ok) throw new Error("Could not load memory");
+      setView((await res.json()) as MemoryViewDTO);
+    } catch {
+      setError("Could not load memory. Try reopening.");
+    } finally {
+      setLoading(false);
+    }
+  }, [base]);
+
+  // Fetch when the drawer opens (and whenever an external capture bumps the key).
+  // load() flips `loading` synchronously, which is the intended data-fetch sync —
+  // not a derived-state cascade. (Same accepted exception as character-form.tsx.)
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    if (open) void load();
+  }, [open, refreshKey, load]);
+
+  // Escape closes — matches the app's hand-rolled modal convention.
+  useEffect(() => {
+    if (!open) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") onClose();
+    };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [open, onClose]);
+
+  async function patch(id: string, body: Record<string, unknown>) {
+    const res = await fetch(`${base}/${encodeURIComponent(id)}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    });
+    if (res.ok) await load();
+  }
+  async function forget(id: string) {
+    const res = await fetch(`${base}/${encodeURIComponent(id)}`, { method: "DELETE" });
+    if (res.ok) await load();
+  }
+  async function promote(id: string) {
+    const res = await fetch(`${base}/${encodeURIComponent(id)}/promote`, { method: "POST" });
+    if (res.ok) {
+      await load();
+      router.refresh(); // a new character now exists in the library
+    }
+  }
+
+  const total = view.cast.length + view.places.length + view.facts.length;
+  const loreBooks = (lore?.books ?? []).filter((b) => b.entries.length > 0);
+  const loreCount = lore?.entryCount ?? 0;
+  const headerSummary =
+    total === 0 && loreCount === 0
+      ? "nothing yet"
+      : [
+          total > 0 ? `${total} remembered` : null,
+          loreCount > 0 ? `${loreCount} lore` : null,
+        ]
+          .filter(Boolean)
+          .join(" · ");
+
+  return (
+    <>
+      {open ? (
+        <div className="fixed inset-0 z-40 bg-black/70 backdrop-blur-xs" onClick={onClose} aria-hidden />
+      ) : null}
+      <aside
+        // Right slide-over: off-canvas overlay on every size (full-width on
+        // phones), driven by `open`. Mirrors the history drawer's CSS approach.
+        aria-label="Memory"
+        aria-hidden={!open}
+        className={cn(
+          "fixed inset-y-0 right-0 z-50 flex w-full max-w-sm flex-col overflow-y-auto border-l bg-background shadow-xl transition-transform duration-200",
+          "pb-[max(1rem,env(safe-area-inset-bottom))]",
+          open ? "translate-x-0" : "translate-x-full"
+        )}
+      >
+        <header className="sticky top-0 flex items-center gap-2 border-b bg-background/95 px-4 py-3 backdrop-blur">
+          <Brain className="h-4 w-4 text-primary" />
+          <span className="text-sm font-semibold">{"Memory"}</span>
+          <span className="text-xs text-muted-foreground">{headerSummary}</span>
+          <IconButton aria-label="Close memory" className="ml-auto" onClick={onClose}>
+            <X className="h-4 w-4" />
+          </IconButton>
+        </header>
+
+        <div className="flex flex-col gap-5 px-4 py-4">
+          <AuthoredLoreSection books={loreBooks} characterId={characterId} />
+
+          {error ? <p className="text-sm text-destructive">{error}</p> : null}
+          {loading && total === 0 ? (
+            <p className="text-sm text-muted-foreground">{"Loading…"}</p>
+          ) : total === 0 && !error ? (
+            <p className="text-sm text-muted-foreground">
+              {loreBooks.length > 0
+                ? "Nothing remembered from this conversation yet. As you chat, people, places, and facts the story introduces show up here — separate from the authored lore above."
+                : "Nothing remembered yet. As you chat, people, places, and facts show up here — or select text and choose “Remember this.”"}
+            </p>
+          ) : null}
+
+          <Section title="Cast" icon={<Users className="h-3.5 w-3.5" />} items={view.cast}
+            onPin={(id, p) => patch(id, { pinned: p })}
+            onSave={(id, b) => patch(id, b)}
+            onForget={forget}
+            onPromote={promote}
+          />
+          <Section title="Places" icon={<MapPin className="h-3.5 w-3.5" />} items={view.places}
+            onPin={(id, p) => patch(id, { pinned: p })}
+            onSave={(id, b) => patch(id, b)}
+            onForget={forget}
+          />
+          <Section title="Facts" icon={<Brain className="h-3.5 w-3.5" />} items={view.facts}
+            onPin={(id, p) => patch(id, { pinned: p })}
+            onSave={(id, b) => patch(id, b)}
+            onForget={forget}
+          />
+        </div>
+      </aside>
+    </>
+  );
+}
+
+// Read-only authored-lore section, rendered above the dynamic Cast/Places/Facts.
+// Visually distinct from auto-memory: a book icon, a "from the character" cue,
+// no per-item actions (read-only), and a "Manage in editor →" escape hatch.
+function AuthoredLoreSection({
+  books,
+  characterId,
+}: {
+  books: AuthoredLoreBookDTO[];
+  characterId: string;
+}) {
+  if (books.length === 0) return null;
+  return (
+    <section className="rounded-lg border border-dashed bg-muted/30 p-3">
+      <div className="mb-1 flex items-center gap-1.5">
+        <BookOpen className="h-3.5 w-3.5 text-muted-foreground" />
+        <h3 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+          {"Authored lore"}
+        </h3>
+        <Link
+          href={`/characters/${encodeURIComponent(characterId)}/edit`}
+          className="ml-auto text-xs font-medium text-primary hover:underline"
+        >
+          {"Manage in editor →"}
+        </Link>
+      </div>
+      <p className="mb-2.5 text-xs text-muted-foreground">
+        {"What the character was written to know — injected as canon in every reply."}
+      </p>
+      <div className="space-y-3">
+        {books.map((book) => (
+          <div key={book.id}>
+            <p className="mb-1 flex items-center gap-1.5 text-xs font-medium">
+              <span className="truncate">{book.name}</span>
+              {book.globallyEnabled ? (
+                <span className="shrink-0 rounded-full bg-muted px-1.5 text-[10px] text-muted-foreground">
+                  {"global"}
+                </span>
+              ) : null}
+            </p>
+            <ul className="space-y-1">
+              {book.entries.map((entry) => (
+                <AuthoredLoreItem key={entry.id} entry={entry} />
+              ))}
+            </ul>
+          </div>
+        ))}
+      </div>
+    </section>
+  );
+}
+
+function AuthoredLoreItem({ entry }: { entry: AuthoredLoreEntryDTO }) {
+  const title = entry.title.trim() || "Untitled entry";
+  const keyHint = entry.constant
+    ? "always on"
+    : entry.keys.length > 0
+      ? entry.keys.slice(0, 4).join(", ")
+      : "no keywords";
+  return (
+    <li>
+      <details className="group rounded-md border bg-card px-2 py-1.5">
+        <summary className="flex cursor-pointer list-none items-center gap-1.5 text-xs">
+          <ChevronRight className="h-3 w-3 shrink-0 text-muted-foreground transition-transform group-open:rotate-90" />
+          <span className={cn("truncate font-medium", !entry.enabled && "text-muted-foreground line-through")}>
+            {title}
+          </span>
+          {entry.constant ? (
+            <Sparkles className="h-3 w-3 shrink-0 text-primary" aria-label="Always included" />
+          ) : null}
+          {!entry.enabled ? (
+            <span className="shrink-0 rounded-full bg-muted px-1.5 text-[10px] text-muted-foreground">
+              {"off"}
+            </span>
+          ) : null}
+          <span className="ml-auto shrink-0 truncate text-[10px] text-muted-foreground">{keyHint}</span>
+        </summary>
+        {entry.content.trim() ? (
+          <p className="mt-1.5 whitespace-pre-wrap border-t pt-1.5 text-xs text-muted-foreground">
+            {entry.content}
+          </p>
+        ) : (
+          <p className="mt-1.5 border-t pt-1.5 text-xs italic text-muted-foreground">{"(no text)"}</p>
+        )}
+      </details>
+    </li>
+  );
+}
+
+interface SectionProps {
+  title: string;
+  icon: React.ReactNode;
+  items: MemoryEntityDTO[];
+  onPin: (id: string, pinned: boolean) => void;
+  onSave: (id: string, body: Record<string, unknown>) => void;
+  onForget: (id: string) => void;
+  onPromote?: (id: string) => void;
+}
+
+function Section({ title, icon, items, onPin, onSave, onForget, onPromote }: SectionProps) {
+  if (items.length === 0) return null;
+  return (
+    <section>
+      <h3 className="mb-2 flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+        {icon}
+        <span>{title}</span>
+      </h3>
+      <ul className="space-y-2">
+        {items.map((e) => (
+          <MemoryItem
+            key={e.id}
+            entity={e}
+            onPin={onPin}
+            onSave={onSave}
+            onForget={onForget}
+            onPromote={onPromote}
+          />
+        ))}
+      </ul>
+    </section>
+  );
+}
+
+function MemoryItem({
+  entity,
+  onPin,
+  onSave,
+  onForget,
+  onPromote,
+}: {
+  entity: MemoryEntityDTO;
+  onPin: (id: string, pinned: boolean) => void;
+  onSave: (id: string, body: Record<string, unknown>) => void;
+  onForget: (id: string) => void;
+  onPromote?: (id: string) => void;
+}) {
+  const [editing, setEditing] = useState(false);
+  const [name, setName] = useState(entity.name);
+  const [description, setDescription] = useState(entity.description);
+  const [state, setState] = useState(entity.state);
+
+  function begin() {
+    setName(entity.name);
+    setDescription(entity.description);
+    setState(entity.state);
+    setEditing(true);
+  }
+  function save() {
+    onSave(entity.id, { name: name.trim() || entity.name, description, state });
+    setEditing(false);
+  }
+
+  if (editing) {
+    return (
+      <li className="rounded-lg border bg-card p-2.5">
+        <Input value={name} onChange={(e) => setName(e.target.value)} placeholder="Name" className="mb-1.5 h-8" />
+        <Textarea
+          value={description}
+          onChange={(e) => setDescription(e.target.value)}
+          placeholder="What to remember"
+          rows={2}
+          className="mb-1.5 min-h-[44px] text-sm"
+        />
+        <Input
+          value={state}
+          onChange={(e) => setState(e.target.value)}
+          placeholder="Currently… (optional)"
+          className="mb-2 h-8"
+        />
+        <div className="flex justify-end gap-1">
+          <IconButton aria-label="Cancel" onClick={() => setEditing(false)}>
+            <X className="h-4 w-4" />
+          </IconButton>
+          <IconButton aria-label="Save" onClick={save}>
+            <Check className="h-4 w-4" />
+          </IconButton>
+        </div>
+      </li>
+    );
+  }
+
+  return (
+    <li className="group rounded-lg border bg-card p-2.5">
+      <div className="flex items-start gap-2">
+        <div className="min-w-0 flex-1">
+          <p className="flex items-center gap-1.5 text-sm font-medium">
+            {entity.pinned ? <Pin className="h-3 w-3 shrink-0 text-primary" aria-label="Pinned" /> : null}
+            <span className="truncate">{entity.name}</span>
+            {entity.promotedTo ? (
+              <span className="shrink-0 rounded-full bg-muted px-1.5 text-[10px] text-muted-foreground">
+                {"saved"}
+              </span>
+            ) : null}
+          </p>
+          {entity.description ? (
+            <p className="mt-0.5 whitespace-pre-wrap text-xs text-muted-foreground">{entity.description}</p>
+          ) : null}
+          {entity.state ? (
+            <p className="mt-0.5 text-xs italic text-muted-foreground">
+              {"Currently: "}
+              {entity.state}
+            </p>
+          ) : null}
+        </div>
+        <div className="flex shrink-0 items-center opacity-0 transition-opacity group-hover:opacity-100 pointer-coarse:opacity-100">
+          {onPromote && !entity.promotedTo ? (
+            <IconButton aria-label="Save as character" title="Save as character" onClick={() => onPromote(entity.id)}>
+              <UserPlus className="h-4 w-4" />
+            </IconButton>
+          ) : null}
+          <IconButton
+            aria-label={entity.pinned ? "Unpin" : "Pin (never forget)"}
+            title={entity.pinned ? "Unpin" : "Pin (never forget)"}
+            onClick={() => onPin(entity.id, !entity.pinned)}
+          >
+            {entity.pinned ? <PinOff className="h-4 w-4" /> : <Pin className="h-4 w-4" />}
+          </IconButton>
+          <IconButton aria-label="Edit" title="Edit" onClick={begin}>
+            <Pencil className="h-4 w-4" />
+          </IconButton>
+          <IconButton aria-label="Forget" title="Forget" onClick={() => onForget(entity.id)}>
+            <Trash2 className="h-4 w-4" />
+          </IconButton>
+        </div>
+      </div>
+    </li>
+  );
+}

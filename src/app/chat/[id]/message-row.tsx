@@ -1,6 +1,7 @@
 "use client";
 
 import {
+  Brain,
   ChevronLeft,
   ChevronRight,
   Eye,
@@ -40,6 +41,7 @@ function MessageActions({
   onContinue,
   onToggleHidden,
   onDeleteFrom,
+  onRemember,
 }: {
   message: Message;
   isUser: boolean;
@@ -50,6 +52,7 @@ function MessageActions({
   onContinue?: () => void;
   onToggleHidden: () => void;
   onDeleteFrom: () => void;
+  onRemember?: () => void;
 }) {
   return (
     <div
@@ -104,6 +107,16 @@ function MessageActions({
         <IconButton aria-label="Edit" title="Edit" onClick={onBeginEdit} disabled={disabled}>
           <Pencil className="h-3.5 w-3.5" />
         </IconButton>
+        {onRemember ? (
+          <IconButton
+            aria-label="Remember this message"
+            title="Remember this message"
+            onClick={onRemember}
+            disabled={disabled}
+          >
+            <Brain className="h-3.5 w-3.5" />
+          </IconButton>
+        ) : null}
         {onRegenerate ? (
           <IconButton
             aria-label="Regenerate"
@@ -172,6 +185,7 @@ export function MessageRow({
   onRegenerate,
   onContinue,
   onToggleHidden,
+  onRemember,
   swipe,
   disabled,
 }: {
@@ -192,6 +206,8 @@ export function MessageRow({
   onContinue?: () => void;
   /** Toggle hidden-from-prompt (ST's "exclude message from prompt"). */
   onToggleHidden: () => void;
+  /** Capture this message's text into the chat's Memory store. */
+  onRemember?: () => void;
   /** ‹ n / N › controls for cycling the reply's alternatives (last character
    * message only). onNext past the newest alternative generates a fresh one. */
   swipe?: SwipeControl;
@@ -264,6 +280,7 @@ export function MessageRow({
             onContinue={onContinue}
             onToggleHidden={onToggleHidden}
             onDeleteFrom={onDeleteFrom}
+            onRemember={onRemember}
           />
         ) : null}
       </div>

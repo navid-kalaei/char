@@ -1,8 +1,9 @@
 "use client";
 
-import { useEffect, useEffectEvent, useRef, useState } from "react";
-import { ArrowUp, ChevronDown, Loader2, Sparkles } from "lucide-react";
+import { useCallback, useEffect, useEffectEvent, useRef, useState } from "react";
+import { ArrowUp, Brain, ChevronDown, Loader2, Sparkles } from "lucide-react";
 import { useRouter } from "next/navigation";
+import dynamic from "next/dynamic";
 import { ZoomableAvatar } from "@/components/ui/zoomable-avatar";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
@@ -21,6 +22,12 @@ import { useChatScroll } from "@/lib/hooks/use-chat-scroll";
 import { useCoarsePointer } from "@/lib/hooks/use-coarse-pointer";
 import { ChatMenu, type SiblingChatRef } from "./chat-menu";
 import { MessageRow } from "./message-row";
+// The Memory panel is opened on demand — load it only when first needed.
+const MemoryDrawer = dynamic(() => import("@/components/memory-drawer").then((m) => m.MemoryDrawer));
+import type { AuthoredLoreViewDTO } from "@/components/memory-drawer";
+const MemorySelectionToolbar = dynamic(() =>
+  import("./memory-selection-toolbar").then((m) => m.MemorySelectionToolbar)
+);
 import { ChatErrorBanner } from "./chat-error-banner";
 import { TypingIndicator } from "./typing-indicator";
 
@@ -146,6 +153,82 @@ export function ChatPanel({
   // Shift+Enter), and auto-focusing would pop the keyboard over the chat.
   const coarse = useCoarsePointer();
 
+  // The in-chat "Memory" panel + its capture entry points. memoryRefresh forces
+  // the drawer to re-fetch after an external capture.
+  const [memoryOpen, setMemoryOpen] = useState(false);
+  const [memoryRefresh, setMemoryRefresh] = useState(0);
+  const memoryBase = `/api/chat-sessions/${encodeURIComponent(chatId)}/memory`;
+  // Authored lore (read-only) for this chat's character — drives the "Lore (N)"
+  // badge on the brain button and the drawer's authored-lore section. Fetched
+  // here (not in the drawer) so the count shows without opening the panel.
+  // Best-effort: a failure just leaves the badge/section empty.
+  const [lore, setLore] = useState<AuthoredLoreViewDTO | null>(null);
+  useEffect(() => {
+    let cancelled = false;
+    void (async () => {
+      try {
+        const res = await fetch(`/api/chat-sessions/${encodeURIComponent(chatId)}/lore`, {
+          cache: "no-store",
+        });
+        if (!res.ok) return;
+        const data = (await res.json()) as AuthoredLoreViewDTO;
+        if (!cancelled) setLore(data);
+      } catch {
+        /* best-effort */
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [chatId]);
+  const loreCount = lore?.entryCount ?? 0;
+  // Capture selected/typed text as a remembered fact, then reveal the panel so
+  // the user can refine it. Best-effort — a failure is silent (the panel shows
+  // whatever did persist).
+  const rememberText = useCallback(
+    async (text: string) => {
+      const clean = text.trim();
+      if (!clean) return;
+      const name = clean.split(/\s+/).slice(0, 6).join(" ").slice(0, 60);
+      try {
+        await apiSend("POST", memoryBase, { type: "fact", name, description: clean });
+        setMemoryRefresh((n) => n + 1);
+        setMemoryOpen(true);
+      } catch {
+        /* best-effort */
+      }
+    },
+    [memoryBase]
+  );
+  // Conversational "(forget: …)" — match a remembered entity by name/alias and
+  // drop it. Best-effort.
+  const forgetByName = useCallback(
+    async (query: string) => {
+      const q = query.trim().toLowerCase();
+      if (!q) return;
+      try {
+        const res = await fetch(memoryBase, { cache: "no-store" });
+        if (!res.ok) return;
+        const v = (await res.json()) as {
+          cast: { id: string; name: string; aliases: string[] }[];
+          places: { id: string; name: string; aliases: string[] }[];
+          facts: { id: string; name: string; aliases: string[] }[];
+        };
+        const all = [...v.cast, ...v.places, ...v.facts];
+        const hit =
+          all.find((e) => e.name.toLowerCase() === q || e.aliases.some((a) => a.toLowerCase() === q)) ??
+          all.find((e) => e.name.toLowerCase().includes(q));
+        if (hit) {
+          await apiSend("DELETE", `${memoryBase}/${encodeURIComponent(hit.id)}`);
+          setMemoryRefresh((n) => n + 1);
+        }
+      } catch {
+        /* best-effort */
+      }
+    },
+    [memoryBase]
+  );
+
   // When the parent re-renders with a different chat session — e.g. after the
   // user picks "+ New chat" or switches sibling chats — replace local message
   // state with the freshly hydrated history instead of stranding the old turns.
@@ -188,6 +271,22 @@ export function ChatPanel({
   async function send() {
     const text = draft.trim();
     if (!text || pending) return;
+    // Conversational memory commands: a message that IS a standalone
+    // "(remember: …)" / "(forget: …)" updates memory and is NOT sent to the
+    // model (no mode switch). Inline mentions fall through and are caught by the
+    // background extractor. Brackets/colon are literal, content is anything.
+    const remember = text.match(/^\(\s*remember:\s*([\s\S]+?)\s*\)$/i);
+    const forget = text.match(/^\(\s*forget:\s*([\s\S]+?)\s*\)$/i);
+    if (remember) {
+      setDraft("");
+      await rememberText(remember[1]);
+      return;
+    }
+    if (forget) {
+      setDraft("");
+      await forgetByName(forget[1]);
+      return;
+    }
     setError(null);
     // Sending always re-pins to the bottom so you follow your own turn.
     pinToBottom();
@@ -273,6 +372,27 @@ export function ChatPanel({
             messageCount={messages.length}
             paused={pending}
           />
+          <Button
+            variant="ghost"
+            size="icon"
+            className="relative h-8 w-8"
+            aria-label={loreCount > 0 ? `Memory — ${loreCount} authored lore entries` : "Memory"}
+            title={loreCount > 0 ? "What this chat remembers · authored lore" : "What this chat remembers"}
+            aria-expanded={memoryOpen}
+            onClick={() => setMemoryOpen((v) => !v)}
+          >
+            <Brain className="h-4 w-4" />
+            {/* A small, muted dot signals "this character has authored lore"
+                without a loud notification badge — it sits quietly alongside the
+                other ghost header icons. The exact count lives in the drawer;
+                screen readers get it via aria-label. */}
+            {loreCount > 0 ? (
+              <span
+                className="absolute right-1 top-1 h-1.5 w-1.5 rounded-full bg-muted-foreground"
+                aria-hidden
+              />
+            ) : null}
+          </Button>
           <ChatMenu
             characterId={characterId}
             chatId={chatId}
@@ -404,6 +524,7 @@ export function ChatPanel({
                     : undefined
                 }
                 onToggleHidden={() => toggleHidden(i)}
+                onRemember={() => rememberText(messages[i].content)}
                 swipe={swipeCtl}
                 disabled={pending}
               />
@@ -490,6 +611,20 @@ export function ChatPanel({
           </span>
         </p>
       </div>
+
+      {/* Desktop-only: select text in a reply → a floating "Remember this".
+          Touch uses the per-message "Remember" action instead. */}
+      {!coarse ? (
+        <MemorySelectionToolbar scrollRef={scrollRef} onRemember={rememberText} />
+      ) : null}
+      <MemoryDrawer
+        chatId={chatId}
+        characterId={characterId}
+        open={memoryOpen}
+        onClose={() => setMemoryOpen(false)}
+        refreshKey={memoryRefresh}
+        lore={lore}
+      />
     </section>
   );
 }
