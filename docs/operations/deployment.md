@@ -149,7 +149,7 @@ webhook URLs use your real domain in place of `char.chat`.
 
 Run the env validator — it checks required vars, build-vs-runtime mirrors, live-vs-test
 key mistakes, and **fails if any dev/test-only flag leaked in** (`CHAR_FAKE_INFERENCE`,
-`CHAR_PROMPT_INSPECTOR`, `CHAR_IMPORT_MODERATION=off`). Exit code is non-zero on any error:
+`CHAR_FAKE_EXTRACTION`, `CHAR_PROMPT_INSPECTOR`, `CHAR_IMPORT_MODERATION=off`). Exit code is non-zero on any error:
 
 ```bash
 npm run check:env            # validates .env.production (or: node scripts/check-env.mjs <path>)
