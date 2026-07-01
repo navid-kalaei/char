@@ -5,11 +5,14 @@ import {
   addSwipe,
   appendMessage,
   editMessage,
+  readChatById,
   type ChatMessage,
 } from "@/lib/chats";
 import { prepareChatTurn } from "@/lib/prepare-chat-turn";
 import { recallMemories } from "@/lib/chat-memory";
 import { maybeSummarise } from "@/lib/chat-summarisation";
+import { maybeExtractEntities } from "@/lib/entity-extraction";
+import { rollbackEntities } from "@/lib/chat-memory-entities";
 import { compose } from "@/lib/prompt-composer";
 import { preloadTokenizer, isExactTokenizer } from "@/lib/tokenizer";
 import { computeContextBudget, resolveContextWindow } from "@/lib/context-budget";
@@ -405,6 +408,37 @@ export const POST = withUser(async (req, _ctx, userId) => {
           chatId: chatIdForPersist,
           characterId,
         });
+        // Post-reply memory write (P3): off the critical path — the stream is
+        // already finished. If we mutated an existing reply (swipe/continue),
+        // roll back its now-stale extracted entities first, then re-extract over
+        // the fresh history (which now includes the just-persisted reply).
+        // Fire-and-forget + best-effort so it never delays settle or the close.
+        void (async () => {
+          try {
+            if (swipe || continueTurn) {
+              await rollbackEntities(userId, chatIdForPersist, swipe ? swipeIndex : continueIndex);
+            }
+            const fresh = await readChatById(userId, chatIdForPersist);
+            if (fresh) {
+              await maybeExtractEntities({
+                userId,
+                chat: fresh,
+                history: fresh.messages,
+                settings,
+                characterName: character.name,
+                characterId,
+                personaName: persona?.name,
+                userNameFallback: body.userName,
+                charModel,
+                budget: contextBudget,
+                model: settings.connection.model,
+                dryRun: false,
+              });
+            }
+          } catch (err) {
+            console.warn("Post-reply entity extraction failed", err);
+          }
+        })();
       } else {
         // No billable output (empty/aborted before any text) — release the hold
         // so the reserved credit returns to available immediately.

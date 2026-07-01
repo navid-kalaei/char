@@ -156,6 +156,9 @@ if (gtVars.some(Boolean)) {
 if (set("CHAR_FAKE_INFERENCE"))
   E(`CHAR_FAKE_INFERENCE is set — dev/test-only billing seam, must NEVER be set in production`);
 else OK(`CHAR_FAKE_INFERENCE not set (correct for prod)`);
+if (set("CHAR_FAKE_EXTRACTION"))
+  E(`CHAR_FAKE_EXTRACTION is set — dev/test-only memory-extraction seam, must NEVER be set in production`);
+else OK(`CHAR_FAKE_EXTRACTION not set (correct for prod)`);
 if (set("CHAR_PROMPT_INSPECTOR"))
   E(`CHAR_PROMPT_INSPECTOR is set — exposes composed prompts; dev-only, remove for production`);
 if ((env.CHAR_IMPORT_MODERATION ?? "").toLowerCase() === "off")

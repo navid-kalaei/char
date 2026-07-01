@@ -19,6 +19,7 @@ import {
 import { archiveChat, restoreChat } from "@/lib/chat-archive";
 import { isChatDeleted } from "@/lib/chat-trash";
 import { purgeChat } from "@/lib/vector-memory";
+import { rollbackEntities } from "@/lib/chat-memory-entities";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -80,14 +81,18 @@ export const PATCH = withUser(async (
     }
     if (body.clear) {
       const chat = await clearChat(userId, chatId);
-      // Wiped history → wipe its memory store so stale recall can't resurface.
+      // Wiped history → wipe its derived memory so stale recall can't resurface.
       await purgeChat(userId, chatId);
+      await rollbackEntities(userId, chatId, 0); // drop ALL extracted entities
       return NextResponse.json({ chat });
     }
     if (typeof body.truncateFrom === "number") {
       const chat = await truncateMessages(userId, chatId, body.truncateFrom);
       // Indices shifted; rebuild the vector store from scratch next turn.
       await purgeChat(userId, chatId);
+      // Drop extracted entities derived from the removed turns (pinned/user-
+      // captured survive — they're canon).
+      await rollbackEntities(userId, chatId, body.truncateFrom);
       return NextResponse.json({ chat });
     }
     if (body.selectSwipe || body.addSwipe || body.setSwipes) {
@@ -102,6 +107,10 @@ export const PATCH = withUser(async (
       // can't resurface; the mutation resets vectorIndexedThrough to rebuild.
       const before = await readChatById(userId, chatId);
       const needsPurge = !!before && index < before.vectorIndexedThrough;
+      // A swipe is a divergent timeline: if the swiped-away branch fed the entity
+      // store, its facts are no longer canon. Roll them back when the message was
+      // within the extracted window (§10.1). pinned/user entities survive.
+      const needsEntityRollback = !!before && index < before.extractedThrough;
       let chat;
       if (body.addSwipe) {
         if (typeof body.addSwipe.content !== "string" || !body.addSwipe.content.trim()) {
@@ -118,6 +127,7 @@ export const PATCH = withUser(async (
         chat = await setSwipes(userId, chatId, index, swipes, swipeId);
       }
       if (needsPurge) await purgeChat(userId, chatId);
+      if (needsEntityRollback) await rollbackEntities(userId, chatId, index);
       return NextResponse.json({ chat });
     }
     if (body.setHidden) {
@@ -129,11 +139,13 @@ export const PATCH = withUser(async (
       // The prompt's view of this turn changed — rebuild recall from scratch
       // so toggled text can't resurface (mirrors the edit path).
       await purgeChat(userId, chatId);
+      await rollbackEntities(userId, chatId, index);
       return NextResponse.json({ chat });
     }
     if (typeof body.editIndex === "number" && typeof body.editContent === "string") {
       const chat = await editMessage(userId, chatId, body.editIndex, body.editContent);
       await purgeChat(userId, chatId);
+      await rollbackEntities(userId, chatId, body.editIndex);
       return NextResponse.json({ chat });
     }
     if (typeof body.title === "string") {
