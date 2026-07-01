@@ -461,6 +461,66 @@ export async function characterLoreView(
   return view;
 }
 
+export interface AuthoredLoreEntry {
+  id: string;
+  title: string;
+  keys: string[];
+  content: string;
+  /** Always-injected (no keyword needed). */
+  constant: boolean;
+  /** Authored but currently switched off — never injects. */
+  enabled: boolean;
+}
+
+export interface AuthoredLoreBook {
+  id: string;
+  name: string;
+  /** Injects into every chat regardless of the character it's viewed under. */
+  globallyEnabled: boolean;
+  entries: AuthoredLoreEntry[];
+}
+
+export interface AuthoredLoreView {
+  books: AuthoredLoreBook[];
+  /** Total enabled entries across all books — the "Lore (N)" count. */
+  entryCount: number;
+}
+
+/**
+ * Read-only view of the AUTHORED lore that injects for a character — the books
+ * the in-chat Memory drawer surfaces alongside the dynamic entity store
+ * (roadmap memory doc §7.0: "show what this character knows" without entering the
+ * editor). Reuses `lorebooksForCharacter` — the SAME query the inference path
+ * (`prepare-chat-turn.ts`) runs — so there is exactly one path into the lorebook
+ * tables and the drawer can never drift from what actually injects. User-scoped
+ * via that function's `lorebook.userId` filter; the caller resolves the character
+ * under the session user before calling.
+ */
+export async function authoredLoreView(
+  userId: string,
+  characterId: string
+): Promise<AuthoredLoreView> {
+  const books = await lorebooksForCharacter(userId, characterId);
+  let entryCount = 0;
+  const out: AuthoredLoreBook[] = books.map((b) => ({
+    id: b.id,
+    name: b.name,
+    globallyEnabled: b.globallyEnabled,
+    entries: b.entries.map((e) => {
+      if (e.enabled) entryCount++;
+      return {
+        id: e.id,
+        title: e.title,
+        keys: e.keys,
+        content: e.content,
+        constant: e.constant,
+        enabled: e.enabled,
+      };
+    }),
+  }));
+  return { books: out, entryCount };
+}
+
 function numberOr(v: unknown, fallback: number): number {
   const n = Number(v);
   return Number.isFinite(n) ? n : fallback;

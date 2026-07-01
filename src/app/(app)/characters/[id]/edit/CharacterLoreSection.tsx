@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import Link from "next/link";
+import { BookOpen, Plus, X } from "lucide-react";
 import { apiSend } from "@/lib/api-client";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -38,6 +39,9 @@ export function CharacterLoreSection({
   const [newName, setNewName] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // The single "add a book" affordance is collapsed by default — one entry
+  // point instead of a dropdown + a name field + a button all competing.
+  const [adding, setAdding] = useState(false);
 
   const base = `/api/characters/${encodeURIComponent(lineageId)}/lorebooks`;
 
@@ -91,91 +95,124 @@ export function CharacterLoreSection({
   return (
     <section className="space-y-4 rounded-xl border bg-card p-6">
       <div className="space-y-1">
-        <h2 className="text-lg font-semibold">Lore — what this character remembers</h2>
+        <h2 className="text-lg font-semibold">Lore — what this character knows</h2>
         <p className="text-sm text-muted-foreground">
-          Attach lore books here and their entries get injected when their keywords come up in chat.
-          Changes apply immediately — no need to save the character.
+          Books attached here inject their entries when their keywords come up in chat. Open a book
+          to write its entries. Changes save immediately.
         </p>
       </div>
 
       <LorebookBindingPaths />
 
-      {/* Attached books */}
+      {/* Attached books — compact rows. Entries (the actual lore text + keywords)
+          live in the book editor, so each row carries an "edit" link and an empty
+          book prompts for its first entry (roadmap §7.0 point 4). */}
       {view.attached.length > 0 ? (
-        <ul className="flex flex-wrap gap-2">
+        <ul className="divide-y rounded-lg border">
           {view.attached.map((b) => (
-            <li
-              key={b.id}
-              className="flex items-center gap-2 rounded-full border bg-background px-3 py-1.5 text-sm"
-            >
-              <Link href={`/lorebooks/${b.id}`} className="font-medium hover:underline">
+            <li key={b.id} className="group flex items-center gap-2.5 px-3 py-2 text-sm">
+              <BookOpen className="h-4 w-4 shrink-0 text-muted-foreground" />
+              <Link href={`/lorebooks/${b.id}`} className="truncate font-medium hover:underline">
                 {b.name}
               </Link>
-              <span className="text-xs text-muted-foreground">
-                {b.entryCount} {b.entryCount === 1 ? "entry" : "entries"}
+              <span className="shrink-0 text-xs text-muted-foreground">
+                {b.entryCount === 0
+                  ? "empty"
+                  : `${b.entryCount} ${b.entryCount === 1 ? "entry" : "entries"}`}
               </span>
+              <Link
+                href={`/lorebooks/${b.id}`}
+                className="ml-auto shrink-0 text-xs font-medium text-muted-foreground hover:text-primary hover:underline"
+              >
+                {b.entryCount === 0 ? "add an entry →" : "edit →"}
+              </Link>
               <button
                 type="button"
                 onClick={() => detach(b.id)}
                 disabled={busy}
                 aria-label={`Remove ${b.name}`}
-                className="rounded-full text-muted-foreground hover:text-destructive disabled:opacity-50"
+                title={`Remove ${b.name}`}
+                className="shrink-0 rounded text-muted-foreground hover:text-destructive disabled:opacity-50"
               >
-                ✕
+                <X className="h-4 w-4" />
               </button>
             </li>
           ))}
         </ul>
       ) : (
         <p className="rounded-lg border border-dashed bg-muted/20 px-4 py-6 text-center text-sm text-muted-foreground">
-          No lore attached yet. Attach an existing book or create one below.
+          No lore attached yet. Add a book below to get started.
         </p>
       )}
 
-      {/* Attach existing */}
-      {view.available.length > 0 ? (
-        <div className="flex flex-wrap items-center gap-2">
-          <Select
-            value={picker}
-            onChange={(e) => attach(e.target.value)}
-            disabled={busy}
-            className="max-w-xs"
-            aria-label="Attach an existing lore book"
-          >
-            <option value="">Attach an existing book…</option>
-            {view.available.map((b) => (
-              <option key={b.id} value={b.id}>
-                {b.name}
-              </option>
-            ))}
-          </Select>
+      {/* One combined add control — a full-width affordance that reads as part of
+          the list, expanding in place to both "attach an existing book" and
+          "create a new one". No standalone "Done": the panel closes via its ✕,
+          and "Create" stays disabled until there's a name. */}
+      {adding ? (
+        <div className="space-y-2 rounded-lg border bg-muted/20 p-3">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-xs font-medium text-muted-foreground">Add a book</span>
+            <button
+              type="button"
+              onClick={() => setAdding(false)}
+              disabled={busy}
+              aria-label="Close"
+              className="rounded text-muted-foreground hover:text-foreground disabled:opacity-50"
+            >
+              <X className="h-4 w-4" />
+            </button>
+          </div>
+          {view.available.length > 0 ? (
+            <Select
+              value={picker}
+              onChange={(e) => attach(e.target.value)}
+              disabled={busy}
+              className="w-full"
+              aria-label="Attach an existing lore book"
+            >
+              <option value="">Attach an existing book…</option>
+              {view.available.map((b) => (
+                <option key={b.id} value={b.id}>
+                  {b.name}
+                </option>
+              ))}
+            </Select>
+          ) : null}
+          <div className="flex items-center gap-2">
+            <Input
+              value={newName}
+              onChange={(e) => setNewName(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") {
+                  e.preventDefault();
+                  create(newName);
+                }
+              }}
+              placeholder={view.available.length > 0 ? "…or new book name" : "New book name"}
+              disabled={busy}
+              className="min-w-0 flex-1"
+            />
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => create(newName)}
+              disabled={busy || !newName.trim()}
+            >
+              Create
+            </Button>
+          </div>
         </div>
-      ) : null}
-
-      {/* Create & attach new */}
-      <div className="flex flex-wrap items-center gap-2">
-        <Input
-          value={newName}
-          onChange={(e) => setNewName(e.target.value)}
-          onKeyDown={(e) => {
-            if (e.key === "Enter") {
-              e.preventDefault();
-              create(newName);
-            }
-          }}
-          placeholder="New lore book name…"
-          disabled={busy}
-          className="max-w-xs"
-        />
-        <Button
+      ) : (
+        <button
           type="button"
-          variant="outline"
-          onClick={() => create(newName)}
-          disabled={busy || !newName.trim()}
+          onClick={() => setAdding(true)}
+          className="flex w-full items-center gap-1.5 rounded-lg border border-dashed bg-muted/10 px-3 py-2 text-sm text-muted-foreground transition-colors hover:border-border hover:text-foreground"
         >
-          Create &amp; attach
-        </Button>
-      </div>
+          <Plus className="h-4 w-4" />
+          <span>{view.available.length > 0 ? "Attach or create a book" : "Add a book"}</span>
+        </button>
+      )}
 
       {/* Imported-world affordance — make the dead `world` field actionable */}
       {showImportHint ? (

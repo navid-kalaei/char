@@ -41,13 +41,16 @@ async function main() {
   const { createCharacterCard, getCharacter } = await import("../src/lib/characters.ts");
   const {
     createLorebook,
+    addEntry,
     lorebookIdsForCharacter,
     setLorebookLinksForCharacter,
     characterLoreView,
+    authoredLoreView,
     getLorebook,
     importCharacterBook,
     LorebookError,
   } = await import("../src/lib/lorebooks.ts");
+  const { getOrCreateActiveChat, readChatById } = await import("../src/lib/chats.ts");
   const { pgPool } = await import("../src/lib/auth/db.ts");
   await wipeUsers(pgPool, USERS);
 
@@ -148,6 +151,41 @@ async function main() {
   check("disabled entry preserved as disabled", made2!.entries.some((e) => e.enabled === false));
   check("book scan_depth applied to entries", made2!.entries.every((e) => e.scanDepth === 6));
   check("empty/absent book → null (nothing to ingest)", (await importCharacterBook(USER_A, charC, { entries: [] }, "Cira")) === null);
+
+  // ── 8. authoredLoreView — the read-only Memory-drawer/route view (§7.0) ────
+  // What the in-chat "Authored lore" surface renders: the books that inject for
+  // a character, read-only, plus the "Lore (N)" count. Same query the inference
+  // path runs (lorebooksForCharacter), so it can't drift from what injects.
+  const charD = (await createCharacterCard(USER_A, card("Dyne"), avatar())).lineageId;
+  const charDObj = await getCharacter(USER_A, charD);
+  const bookD = await createLorebook(USER_A, { name: "Dyne's Lore", characterIds: [charD] });
+  await addEntry(USER_A, bookD.id, { title: "The Spire", keys: ["spire"], content: "A black tower.", enabled: true });
+  await addEntry(USER_A, bookD.id, { title: "Always", content: "Constant fact.", constant: true, enabled: true });
+  await addEntry(USER_A, bookD.id, { title: "Off entry", keys: ["x"], content: "disabled", enabled: false });
+
+  const loreD = await authoredLoreView(USER_A, charD);
+  const bD = loreD.books.find((b) => b.id === bookD.id);
+  check("authoredLoreView returns the attached book", !!bD);
+  check("view includes all entries (incl. disabled)", !!bD && bD.entries.length === 3);
+  check("entryCount counts only ENABLED entries", loreD.entryCount === 2);
+  check("constant entry is flagged", !!bD && bD.entries.some((e) => e.constant && e.enabled));
+  check("disabled entry preserved + flagged off", !!bD && bD.entries.some((e) => !e.enabled));
+  check("entry exposes title/keys/content for the read view", !!bD && bD.entries.some((e) => e.title === "The Spire" && e.keys.includes("spire") && e.content === "A black tower."));
+
+  // Globals inject for every character, so the view surfaces them too.
+  const globalD = await createLorebook(USER_A, { name: "Global Lore", globallyEnabled: true });
+  await addEntry(USER_A, globalD.id, { title: "World", content: "It rains.", enabled: true });
+  const loreD2 = await authoredLoreView(USER_A, charD);
+  check("view includes globally-enabled books", loreD2.books.some((b) => b.id === globalD.id && b.globallyEnabled));
+  check("entryCount includes global enabled entries", loreD2.entryCount === 3);
+
+  // ISOLATION — the gates the GET /lore route relies on. The view is user-scoped,
+  // and the chat→character resolution (readChatById) 404s a foreign chat.
+  const loreForB = await authoredLoreView(USER_B, charD);
+  check("authoredLoreView is user-scoped (B sees none of A's books)", !loreForB.books.some((b) => b.id === bookD.id || b.id === globalD.id));
+  const chatD = await getOrCreateActiveChat(USER_A, charD, charDObj!.cardId);
+  check("A can read own chat (route resolves → lore)", (await readChatById(USER_A, chatD.id)) !== null);
+  check("B cannot resolve A's chat (route → 404, no lore leak)", (await readChatById(USER_B, chatD.id)) === null);
 
   console.log(`\n${pass} passed, ${fail} failed`);
   await pgPool.end().catch(() => {});

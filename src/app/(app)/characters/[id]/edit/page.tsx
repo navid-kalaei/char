@@ -5,7 +5,6 @@ import { getCharacter, characterToCardInput } from "@/lib/characters";
 import { characterLoreView } from "@/lib/lorebooks";
 import { Button } from "@/components/ui/button";
 import { EditCharacterForm } from "../../character-form";
-import { CharacterLoreSection } from "./CharacterLoreSection";
 
 export const dynamic = "force-dynamic";
 
@@ -56,12 +55,27 @@ export default async function EditCharacterPage(props: {
         baseCardId={character.cardId}
         isCopy={isCopy}
       />
-      <div className="mt-6">
-        <CharacterLoreSection
-          lineageId={character.id}
-          initial={loreView}
-          importedWorld={cardInput.world ?? ""}
-        />
+      {/* Lore is managed on its own page (reachable from the ⋯ menu too) so the
+          edit form stays focused on the versioned card; this is the pointer. */}
+      <div className="mt-6 rounded-xl border bg-card p-6">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="space-y-1">
+            <h2 className="text-lg font-semibold">Lore — what this character knows</h2>
+            <p className="text-sm text-muted-foreground">
+              {loreView.attached.length === 0
+                ? "No lore books attached yet."
+                : `${loreView.attached.length} book${loreView.attached.length === 1 ? "" : "s"} attached.`}
+              {loreView.globalCount > 0
+                ? ` ${loreView.globalCount} global book${loreView.globalCount === 1 ? "" : "s"} also apply.`
+                : ""}
+            </p>
+          </div>
+          <Link href={`/characters/${encodeURIComponent(lineageId)}/lore`}>
+            <Button variant="outline" size="sm">
+              Manage lore →
+            </Button>
+          </Link>
+        </div>
       </div>
     </main>
   );

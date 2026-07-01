@@ -2,7 +2,7 @@
 
 import * as React from "react";
 import { useRouter } from "next/navigation";
-import { Archive, Globe, MoreVertical, Pencil, RefreshCw, RotateCcw, Tag, Trash2 } from "lucide-react";
+import { Archive, BookOpen, Globe, MoreVertical, Pencil, RefreshCw, RotateCcw, Tag, Trash2 } from "lucide-react";
 import { ApiError, apiSend } from "@/lib/api-client";
 import { Button } from "@/components/ui/button";
 import { IconButton } from "@/components/ui/icon-button";
@@ -235,6 +235,15 @@ export function CharacterActions({
               disabled={busy}
             >
               Edit
+            </MenuItem>
+          )}
+          {archived ? null : (
+            <MenuItem
+              icon={<BookOpen className="h-4 w-4" />}
+              onClick={() => router.push(`/characters/${encodeURIComponent(characterId)}/lore`)}
+              disabled={busy}
+            >
+              Lore
             </MenuItem>
           )}
           {archived ? (
