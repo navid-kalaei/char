@@ -29,6 +29,7 @@ const MemorySelectionToolbar = dynamic(() =>
   import("./memory-selection-toolbar").then((m) => m.MemorySelectionToolbar)
 );
 import { ChatErrorBanner } from "./chat-error-banner";
+import { ChatCreditNotice } from "./chat-credit-notice";
 import { TypingIndicator } from "./typing-indicator";
 
 /** "v3" or "v3 · Spicier rewrite" for a version chip / banner. */
@@ -68,6 +69,9 @@ interface ChatPanelProps {
   activeModel: string;
   favorites: ModelRef[];
   recents: ModelRef[];
+  /** Server-resolved: managed connection, no usable BYOK, insufficient credit
+   *  for even a minimal turn. Only meaningful before the first user message. */
+  insufficientCreditNoByok: boolean;
 }
 
 export function ChatPanel({
@@ -95,6 +99,7 @@ export function ChatPanel({
   activeModel,
   favorites,
   recents,
+  insufficientCreditNoByok,
 }: ChatPanelProps) {
   const router = useRouter();
   const [messages, setMessages] = useState<Message[]>(() =>
@@ -128,6 +133,11 @@ export function ChatPanel({
     router,
   });
   const allGreetings = firstMessage ? [firstMessage, ...alternateGreetings] : alternateGreetings;
+  // Re-derived from live client state (not just the server flag) so the notice
+  // disappears the instant an optimistic send happens and never stacks with
+  // the reactive ChatErrorBanner.
+  const showCreditNotice =
+    insufficientCreditNoByok && !error && !messages.some((m) => m.role === "user");
 
   // Per-message operations (regenerate/swipe/continue/hide/delete/edit-persist).
   const { retryReply, swipeNew, swipeTo, continueReply, toggleHidden, deleteFrom, saveMessageEdit } =
@@ -562,7 +572,11 @@ export function ChatPanel({
         ) : null}
       </div>
 
-      {error ? <ChatErrorBanner error={error} /> : null}
+      {error ? (
+        <ChatErrorBanner error={error} />
+      ) : showCreditNotice ? (
+        <ChatCreditNotice characterName={characterName} />
+      ) : null}
 
       {/* pb clears the home indicator on notched phones; env() is 0 on desktop
           so this stays exactly p-3 (0.75rem) there. */}

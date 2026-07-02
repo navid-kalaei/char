@@ -20,6 +20,7 @@ import {
 } from "@/lib/lorebooks";
 import { readEffectiveSettings } from "@/lib/settings";
 import { getProvider } from "@/lib/providers";
+import { resolveChatCreditGate } from "@/lib/chat-billing";
 import { applyTemplating } from "@/lib/templating";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { ChatBackButton } from "./chat-back-button";
@@ -109,6 +110,14 @@ export async function ChatRoom({ characterId, requestedChatId }: ChatRoomProps) 
   // Archived chats are hidden from the rail and the in-chat switcher; they're
   // managed (restored/deleted) from the chat history page.
   const siblingChats = allSiblingChats.filter((c) => !c.archived);
+
+  // Proactive credit notice only makes sense before the first turn — an
+  // established chat that's since run low is covered by the reactive 402
+  // banner on next send, and this check isn't free (wallet + catalog reads).
+  const isFreshChat = !chat.messages.some((m) => m.role === "user");
+  const creditGate = isFreshChat
+    ? await resolveChatCreditGate(userId, settings)
+    : ({ blocked: false } as const);
   const activePersona = personas.find((p) => p.id === activeId) ?? null;
   const userName = activePersona?.name ?? "User";
 
@@ -257,6 +266,7 @@ export async function ChatRoom({ characterId, requestedChatId }: ChatRoomProps) 
             // Quick-access lists for the model picker (no secrets — just refs).
             favorites={settings.favoriteModels}
             recents={settings.recentModels.map((r) => ({ source: r.source, model: r.model }))}
+            insufficientCreditNoByok={creditGate.blocked}
           />
         }
       />
