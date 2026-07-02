@@ -16,7 +16,25 @@
 # and NEXT_PUBLIC_SENTRY_DSN (browser, use the public https origin). The char
 # service deliberately does NOT depend on GlitchTip — if monitoring is down,
 # error reporting just no-ops; the app keeps serving. See docs/operations/deployment.md.
-name: char
+#
+# This is its OWN Compose project (deliberately NOT "char") so a plain
+# `docker compose -f docker-compose.prod.yml up -d` never treats these
+# containers as orphans of the app project. It still shares the app's
+# network (external, so char-app can keep reaching glitchtip-web:8080) and
+# reuses the app's EXISTING GlitchTip volumes (external, so this rename
+# doesn't spin up empty ones and lose the admin account/org/DSN).
+#
+# Before first use after this rename, CONFIRM the external names below still
+# match your server (they assume Compose's default `<project>_<name>`
+# convention from when this file's project was "char" — verify, don't assume):
+#   docker inspect char-app --format '{{range $k,$v := .NetworkSettings.Networks}}{{$k}}{{end}}'
+#   docker volume ls | grep glitchtip
+# If they differ, edit the `name:` fields under `networks:` / `volumes:` below
+# to match before running:
+#   docker rm -f char-glitchtip-web char-glitchtip-worker char-glitchtip-postgres char-glitchtip-redis
+#   docker compose --env-file .env.production -f docker-compose.glitchtip.yml up -d
+# (never `compose down`, and never pass -v — that deletes volumes)
+name: char-glitchtip
 
 services:
   glitchtip-postgres:
@@ -99,9 +117,19 @@ services:
     restart: on-failure
 
 networks:
+  # External: reuse the network docker-compose.prod.yml already created under
+  # the "char" project, so glitchtip-web stays reachable at that hostname from
+  # char-app without joining char's Compose project.
   internal:
-    driver: bridge
+    external: true
+    name: char_internal
 
 volumes:
+  # External: reuse the volumes created back when this file's project was
+  # "char", so the admin account / org / DSN survive the project rename.
   glitchtip-pgdata:
+    external: true
+    name: char_glitchtip-pgdata
   glitchtip-uploads:
+    external: true
+    name: char_glitchtip-uploads
