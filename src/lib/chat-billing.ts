@@ -18,18 +18,23 @@
 // anchor and is AWAITED before the fire-and-forget settleTurn, so a lost settle
 // is finished exactly by reconcileUnsettledReserves.
 
-import { type CharModel } from "./billing/char-catalog";
+import { resolveCatalogModel, type CharModel } from "./billing/char-catalog";
 import { maybeNotifyLowBalance } from "./billing/notify";
 import {
+  getBalance,
   recordSettleInputs,
   releaseReserve,
   reserveForTurn,
   settleTurn,
 } from "./billing/wallet";
 import { type StMessage } from "./connection";
+import { getProvider } from "./providers";
+import { hasSecret } from "./secrets";
+import { type AppSettings } from "./settings";
 import { estimateMessagesTokens } from "./tokens";
 import { preloadTokenizer } from "./tokenizer";
 import {
+  MICRO_PER_USD,
   quoteFromProviderCostMicro,
   quoteFromTokensMicro,
   quoteFromTokensPriceMicro,
@@ -188,4 +193,73 @@ export async function settleMeteredTurn(args: SettleMeteredTurnArgs): Promise<vo
     // so the reserved credit returns to available immediately.
     void releaseReserve(userId, reserveId).catch(() => {});
   }
+}
+
+export type ChatCreditGate =
+  | { blocked: false }
+  | { blocked: true; requiredUsd: number; availableUsd: number };
+
+// Advisory-only floor for a turn with no composed messages yet (fresh chat) —
+// biased conservative (character/persona system prompts often run several
+// hundred tokens) since a false positive (notice shown, turn would've been
+// fine) is cheap but a false negative defeats the point of the notice.
+const MIN_TURN_PROMPT_TOKENS = 700;
+
+/**
+ * Pre-send, NON-blocking check for a fresh/empty chat: is the user on the
+ * managed connection with no usable BYOK connection, and short of even a
+ * minimal turn's cost? Used only to power an upfront UI notice — `reserveTurn`
+ * remains the sole enforcement point.
+ */
+export async function resolveChatCreditGate(
+  userId: string,
+  settings: AppSettings
+): Promise<ChatCreditGate> {
+  if (await hasUsableByokConnection(userId, settings)) return { blocked: false };
+
+  const provider = getProvider(settings.connection.source);
+  // Active BYOK, even if misconfigured, is out of scope here — that's a
+  // connection problem, not a credit problem.
+  if (!provider?.managed) return { blocked: false };
+
+  const charModel = await resolveCatalogModel(settings.connection.model);
+  if (!charModel) return { blocked: false };
+
+  const baseQuote = quoteMaxFromPriceMicro(
+    charModel.price,
+    MIN_TURN_PROMPT_TOKENS,
+    settings.connection.maxTokens
+  );
+  const requiredMicro = Math.ceil(baseQuote.costMicro * RESERVE_PAD);
+  const { availableMicro } = await getBalance(userId);
+  if (availableMicro >= requiredMicro) return { blocked: false };
+  return {
+    blocked: true,
+    requiredUsd: requiredMicro / MICRO_PER_USD,
+    availableUsd: Math.max(0, availableMicro) / MICRO_PER_USD,
+  };
+}
+
+// "Usable" mirrors the precedent in api/connection/models/route.ts: alt-routing
+// (reverseProxy/customUrl/azureBaseUrl) counts as configured even with no
+// stored key; otherwise a present secret does. Checks the active connection
+// AND every saved profile (a stashed-but-inactive working BYOK profile still
+// means the user isn't stuck). Dedupes secret lookups by provider.secretKey
+// (secrets are stored per-source, not per-profile) and uses hasSecret()
+// (presence only) over readSecretValue() (decrypts) since only presence matters.
+async function hasUsableByokConnection(userId: string, settings: AppSettings): Promise<boolean> {
+  const conns = [settings.connection, ...settings.connectionProfiles.map((p) => p.connection)];
+  const checkedSecretKeys = new Set<string>();
+  for (const conn of conns) {
+    const provider = getProvider(conn.source);
+    if (!provider || provider.managed) continue;
+    const hasAltRouting = Boolean(
+      conn.reverseProxy?.trim() || conn.customUrl?.trim() || conn.azureBaseUrl?.trim()
+    );
+    if (hasAltRouting) return true;
+    if (!provider.secretKey || checkedSecretKeys.has(provider.secretKey)) continue;
+    checkedSecretKeys.add(provider.secretKey);
+    if (await hasSecret(userId, provider.secretKey)) return true;
+  }
+  return false;
 }

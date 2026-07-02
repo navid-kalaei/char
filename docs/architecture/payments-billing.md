@@ -28,6 +28,14 @@
     `reasoningReserveMultiplier` that widens the reserved completion (the HOLD only —
     never the charge; the settle is always the exact branded cost for real tokens).
     Full model + tuning reference: **`docs/BILLING-RESERVE-AND-REASONING.md`**.
+  - **Proactive UX notice (not a second enforcement point):** on a fresh/empty
+    chat, `resolveChatCreditGate()` (`src/lib/chat-billing.ts`) runs a cheap,
+    ADVISORY check — managed connection, no usable BYOK connection anywhere
+    (active or saved profile), and balance short of a conservative nominal-floor
+    turn cost — to show an upfront "add credit or connect your own key" notice
+    before the user types. It never blocks a send; `reserveTurn` above remains
+    the sole authority, so a race (balance changes between page load and send)
+    still falls through to the normal 402 `insufficient_credit` path.
 
 ---
 
