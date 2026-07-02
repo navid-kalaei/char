@@ -65,6 +65,25 @@ curl -fsS http://127.0.0.1:3000/api/health && echo OK
   replace `./scripts/deploy.sh` with the two-`-f` `up` command in §9, and never
   run with a single `-f` while GlitchTip is up.
 
+**Before step 2, diff for new env vars** — `git pull` can bring in vars added to
+`.env.production.example` since your `.env.production` was last filled in. These
+often ship with a working `${VAR:-default}` fallback in the compose file, so
+`check:env` (which only validates *required* vars) stays silent and the deploy
+succeeds on the default without you ever deciding whether that default is right:
+
+```bash
+diff <(grep -oE '^[A-Z0-9_]+' .env.production.example | sort) \
+     <(grep -oE '^[A-Z0-9_]+' .env.production | sort)
+```
+
+For every key `.env.production.example` has that `.env.production` doesn't
+(the `<` lines): read that var's comment block in `.env.production.example` for
+what it does, note whether the compose file gives it a default, form a
+recommendation (keep the default / set a value, and why), and **ask the user**
+for each one rather than silently deploying on the default — do not just list
+them and proceed. Only skip asking for a var a release note explicitly marks
+optional-and-fine-to-leave-blank.
+
 **Fresh install:** §1 → §2 → §4 (`db:setup` one-off, required on an empty DB) →
 §3 (`./scripts/deploy.sh`) → §5 (nginx) → §6 (first user = admin) → §7 (smoke).
 
