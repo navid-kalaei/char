@@ -141,9 +141,28 @@ webhook URLs use your real domain in place of `char.chat`.
 | **Error monitoring** (self-hosted GlitchTip) | `SENTRY_DSN` (runtime) **+** `NEXT_PUBLIC_SENTRY_DSN` (build, optional) | both | Bring up the GlitchTip overlay and copy a project DSN — see [§8 Error monitoring](#error-monitoring-glitchtip) below. Both blank = reporting off (errors go to container logs only). Server DSN alone = server errors only; add the public client DSN for browser errors too. |
 
 > LLM model defaults (default model, completion source, temperature, context
-> budget, etc.) are **not** set here — they have code defaults and are managed in
-> `/admin` settings (persisted in the `char-data` volume). End users connect
-> their own provider key (BYOK) in the app; nothing to set server-side for that.
+> budget, etc.) are **not required** here — they have code defaults and are
+> managed in `/admin` settings (persisted in the `char-data` volume) once the
+> app has booted. `CHAR_DEFAULT_SOURCE`, `CHAR_DEFAULT_MODEL`,
+> `CHAR_DEFAULT_TEMPERATURE`, `CHAR_DEFAULT_MAX_TOKENS`, and
+> `CHAR_MAX_CONTEXT_TOKENS` only seed the **first-boot** value of those
+> settings — set them in `.env.production` to change the out-of-the-box
+> default before the first user signs up; after that, `/admin` is the source
+> of truth and the env vars are ignored. `CHAR_MODELS_CONFIG` (default
+> `data/char-models.yaml`, resolved against the app's `/app` cwd — i.e. the
+> mounted `char-data` volume) and `CHAR_MODELS_RELOAD_TTL_MS` (default `5000`)
+> control the managed-model catalog file — see
+> [Managed model catalog & reasoning costs](#managed-model-catalog--reasoning-costs).
+> End users connect their own provider key (BYOK) in the app; nothing to set
+> server-side for that.
+
+> **Wallet reconciliation** (only relevant if metered managed inference is on):
+> `CHAR_RECONCILE_INTERVAL_MS` turns on an **in-process** sweep loop (blank =
+> off, the default — use the `npm run billing:reconcile` cron job instead).
+> `CHAR_RECONCILE_GRACE_MIN` (default `15`), `CHAR_RECONCILE_ABANDON_MIN`
+> (default `60`), and `CHAR_RECONCILE_LIMIT` (default `500`) tune both the
+> in-process loop and the cron script identically. See
+> `docs/roadmap/wallet-reconciliation-and-zod.md` for the reconciliation design.
 
 ### Validate `.env.production` before building
 
@@ -512,6 +531,7 @@ never has to set its vars.
    GLITCHTIP_SECRET_KEY=...
    GLITCHTIP_DOMAIN=https://glitchtip.char.chat   # the public dashboard origin
    GLITCHTIP_OPEN_REGISTRATION=true               # TEMPORARY — for first signup only
+   # GLITCHTIP_HOST_PORT=8001   # only if 8000 is already taken on this host
    ```
 
 2. **Bring up the overlay** alongside the app (both `-f` files):
@@ -522,11 +542,13 @@ never has to set its vars.
    ```
 
    The `glitchtip-migrate` one-off creates the schema; `glitchtip-web` listens on
-   `127.0.0.1:8000`.
+   `127.0.0.1:${GLITCHTIP_HOST_PORT:-8000}` — the port is configurable
+   (`GLITCHTIP_HOST_PORT` in `.env.production`) for hosts where 8000 is already
+   in use by another service; it defaults to 8000.
 
 3. **Proxy the dashboard** — add a host nginx server block for
-   `glitchtip.char.chat` → `http://127.0.0.1:8000` (same TLS/proxy pattern as the
-   app in §5).
+   `glitchtip.char.chat` → `http://127.0.0.1:${GLITCHTIP_HOST_PORT:-8000}` (same
+   TLS/proxy pattern as the app in §5; substitute the actual port you set).
 
 4. **Create the admin account + project** — open `https://glitchtip.char.chat`, sign
    up (works because open registration is on), then **create an Organization → create a
