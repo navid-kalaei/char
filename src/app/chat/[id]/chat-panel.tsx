@@ -322,7 +322,10 @@ export function ChatPanel({
     setDraft("");
     // Keep focus so the next message can be fired without reaching for the mouse.
     inputRef.current?.focus();
-    await streamReply(text);
+    const delivered = await streamReply(text);
+    // Never make the user retype from memory: a rejected send (402, network
+    // drop, etc.) restores the composer instead of leaving it empty.
+    if (!delivered) setDraft(text);
   }
 
   function onKeyDown(e: React.KeyboardEvent<HTMLTextAreaElement>) {

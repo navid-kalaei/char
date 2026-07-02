@@ -31,7 +31,7 @@ export function useChatMessages({
   setMessages: React.Dispatch<React.SetStateAction<Message[]>>;
   setError: React.Dispatch<React.SetStateAction<ChatError | null>>;
   pending: boolean;
-  streamReply: (message?: string, opts?: { swipe?: boolean; continueBase?: string }) => Promise<void>;
+  streamReply: (message?: string, opts?: { swipe?: boolean; continueBase?: string }) => Promise<boolean>;
   router: ReturnType<typeof useRouter>;
   allGreetings: string[];
 }) {

@@ -40,7 +40,9 @@ export function useMessageStreaming({
   setError: React.Dispatch<React.SetStateAction<ChatError | null>>;
   /** Clear pending+error, e.g. when the parent switches to a different chat. */
   reset: () => void;
-  streamReply: (message?: string, opts?: { swipe?: boolean; continueBase?: string }) => Promise<void>;
+  /** Resolves false when the optimistic placeholder was fully rolled back
+   *  (nothing persisted) — the caller should restore the draft it sent. */
+  streamReply: (message?: string, opts?: { swipe?: boolean; continueBase?: string }) => Promise<boolean>;
 } {
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<ChatError | null>(null);
@@ -53,7 +55,7 @@ export function useMessageStreaming({
   async function streamReply(
     message?: string,
     opts: { swipe?: boolean; continueBase?: string } = {},
-  ) {
+  ): Promise<boolean> {
     const isSwipe = opts.swipe === true;
     const isContinue = opts.continueBase !== undefined;
     const base = opts.continueBase ?? "";
@@ -89,12 +91,12 @@ export function useMessageStreaming({
           code: errBody.code,
         });
         rollback();
-        return;
+        return false;
       }
       if (!res.body) {
         setError({ message: "The server sent an empty reply. Try again." });
         rollback();
-        return;
+        return false;
       }
 
       const reader = res.body.getReader();
@@ -133,27 +135,34 @@ export function useMessageStreaming({
         // Nothing usable made it into the bubble — drop the placeholder.
         if (!lastShown) {
           rollback();
-          return;
+          return false;
         }
       }
       if (!gotChunk) {
         setError({ message: "No response from the model. Try again." });
         rollback();
-      } else {
-        // Fold a freshly generated swipe into its message's alternatives.
-        setMessages(settleSwipe);
+        return false;
       }
+      // Fold a freshly generated swipe into its message's alternatives.
+      setMessages(settleSwipe);
+      return true;
     } catch {
       // The raw error here is browser plumbing ("Failed to fetch") — say
       // something the user can act on instead.
       setError({
         message: "The connection was interrupted — check your internet connection and try again.",
       });
+      let plainSendRolledBack = false;
       setMessages((m) => {
         if (isContinue) return m; // partial text stays; the server persists the whole reply
         if (isSwipe) return settleSwipe(m);
-        return m.length && m[m.length - 1].content === "" ? m.slice(0, -1) : m;
+        if (m.length && m[m.length - 1].content === "") {
+          plainSendRolledBack = true;
+          return m.slice(0, -1);
+        }
+        return m;
       });
+      return !plainSendRolledBack;
     } finally {
       setPending(false);
       // Re-fetch the server components (history rail, sibling list) so the
