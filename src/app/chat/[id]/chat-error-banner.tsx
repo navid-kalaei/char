@@ -13,12 +13,20 @@ export function ChatErrorBanner({ error }: { error: ChatError }) {
     <div className="flex flex-wrap items-center gap-x-3 gap-y-1 border-t border-destructive/30 bg-destructive/10 px-4 py-2 text-xs text-destructive">
       <span>{error.message}</span>
       {error.code === "insufficient_credit" ? (
-        <Link
-          href="/settings/billing"
-          className="font-medium underline underline-offset-2 hover:opacity-80"
-        >
-          Add funds →
-        </Link>
+        <>
+          <Link
+            href="/settings/billing"
+            className="font-medium underline underline-offset-2 hover:opacity-80"
+          >
+            Add funds →
+          </Link>
+          <Link
+            href="/connection"
+            className="font-medium underline underline-offset-2 hover:opacity-80"
+          >
+            Connect your own API key →
+          </Link>
+        </>
       ) : error.code === "rate_limited" ? (
         // Self-resolving (just wait) — the message says it; no link/nudge.
         null
