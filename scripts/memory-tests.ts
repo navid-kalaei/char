@@ -36,9 +36,13 @@ function check(name: string, cond: boolean, detail = "") {
   }
 }
 
-/** Set the deterministic extractor output (raw model text) for the next pass. */
-function fakeExtraction(obj: unknown) {
+/** Set the deterministic extractor output (raw model text) for the next pass, plus
+ *  the provider stop reason (Concern 1b — default "stop" when omitted, reset each
+ *  call so a prior content_filter/length can't leak into the next scenario). */
+function fakeExtraction(obj: unknown, finish?: string) {
   process.env.CHAR_FAKE_EXTRACTION = typeof obj === "string" ? obj : JSON.stringify(obj);
+  if (finish) process.env.CHAR_FAKE_EXTRACTION_FINISH = finish;
+  else delete process.env.CHAR_FAKE_EXTRACTION_FINISH;
 }
 
 async function main() {
@@ -64,6 +68,16 @@ async function main() {
   // whole history (the prod pointer only ever advances).
   const resetExtracted = (id: string) =>
     pgPool.query("UPDATE chat SET extracted_through = 0 WHERE id = $1", [id]);
+
+  // Count the extraction usage_event rows the metering path wrote for one chat —
+  // the Concern 6 idempotency assertion (a re-processed window must stay at one).
+  const countExtractionUsage = async (chatId: string): Promise<number> => {
+    const r = await pgPool.query(
+      "SELECT count(*)::int AS n FROM usage_event WHERE kind = 'extraction' AND chat_id = $1",
+      [chatId]
+    );
+    return r.rows[0]?.n ?? 0;
+  };
 
   const settings = AppSettingsSchema.parse({});
   const extractArgs = (chat: import("../src/lib/chats.ts").ChatSession) => ({
@@ -115,9 +129,13 @@ async function main() {
   const runExtraction = async (
     chatId: string,
     canned: unknown,
-    opts: { charModel?: import("../src/lib/billing/char-catalog.ts").CharModel | null } = {}
+    opts: {
+      charModel?: import("../src/lib/billing/char-catalog.ts").CharModel | null;
+      /** Provider stop reason (Concern 1b): content_filter / length / stop. */
+      finish?: string;
+    } = {}
   ): Promise<Promise<unknown>> => {
-    fakeExtraction(canned);
+    fakeExtraction(canned, opts.finish);
     const live = (await chats.readChatById(userA, chatId))!;
     let settled: Promise<unknown> = Promise.resolve();
     await maybeExtractEntities({
@@ -256,15 +274,22 @@ async function main() {
   view = await mem.memoryView(userA, chatA.id);
   check("full rollback drops all extracted, keeps pinned/user", !view.cast.some((e) => e.name === "Joren") && view.facts.some((e) => e.name === "Codeword"));
 
-  // ── 9. NSFW-safe refusal handling (§10.2) ─────────────────────────────────
-  console.log("\nMemory — refusal handling + eval");
+  // ── 9. NSFW-safe failure handling (§10.2 + Concern 1b) ────────────────────
+  // A genuine failure (here: unparseable prose → failed(drift)) writes nothing AND
+  // must NOT burn the window — the pointer is HELD so the slice is retried next
+  // turn (the pre-1b behavior advanced it, silently losing the window's facts).
+  console.log("\nMemory — failure handling + eval");
   fakeExtraction("I'm sorry, but I can't help with that request.");
   const beforeRefuse = (await mem.listEntities(userA, chatA.id)).length;
   await chats.appendMessage(userA, chatA.id, { role: "user", content: "more talk" });
-  await resetExtracted(chatA.id);
+  await resetExtracted(chatA.id); // pointer → 0; the whole history is the pending window
   await maybeExtractEntities(extractArgs((await chats.readChatById(userA, chatA.id))!));
-  check("a refusal writes NOTHING (no garbage entities)", (await mem.listEntities(userA, chatA.id)).length === beforeRefuse);
-  check("refusal still advances the pointer (no infinite retry)", (await chats.readChatById(userA, chatA.id))!.extractedThrough > 0);
+  const afterFail = (await chats.readChatById(userA, chatA.id))!;
+  check("a genuine failure writes NOTHING (no garbage entities)", (await mem.listEntities(userA, chatA.id)).length === beforeRefuse);
+  check(
+    "a genuine failure HOLDS the pointer (window retried, not burned)",
+    afterFail.extractedThrough === 0 && afterFail.messages.length > 0
+  );
 
   // ── 10. EVAL: planted fact retained + state MUTATION overwrites ───────────
   const chatE = await chats.getOrCreateActiveChat(userA, "eval-lin", "eval-card", { seedFirstMessage: "Scene begins." });
@@ -451,6 +476,15 @@ async function main() {
     check("BILLING: a second debit on the same refId is a no-op (idempotent)", dup.applied === false);
     exDebits = (await getLedger(userA)).filter((r) => r.source === "extraction" && r.refId === refId);
     check("BILLING: still exactly one extraction debit — the window is not double-charged", exDebits.length === 1);
+
+    // Concern 6 — the METERING path (recordUsage) must be idempotent too. Before
+    // the dedup key, the wallet was protected but usage_event double-counted the
+    // COGS on any re-run (the /admin/analytics number was wrong). Two runs over
+    // the same window (dedupKey = extraction:chat.id:total) → still ONE usage row.
+    check(
+      "BILLING: usage_event is not double-counted on a re-processed window (one extraction row)",
+      (await countExtractionUsage(c.id)) === 1
+    );
   }
 
   // ── E. Empty turn: {"entities":[]} writes nothing and is NOT a failure ──────
@@ -465,9 +499,9 @@ async function main() {
     const live = (await chats.readChatById(userA, c.id))!;
     check("EMPTY: pointer advances normally (window consumed, nothing to write)", live.extractedThrough === live.messages.length);
 
-    // The load-bearing distinction: empty must be classified `refused:false`
-    // (a legit empty turn), NOT collapsed with a prose refusal. Assert the
-    // ExtractResult tri-state directly, contrasting the two.
+    // The load-bearing distinction: a legit empty turn must classify as
+    // outcome="empty", NOT collapsed with a failure. Assert the ExtractResult
+    // tri-state directly, contrasting nothing_new against unparseable prose.
     const slice = live.messages.slice(0, 1);
     const exArgs = {
       userId: userA,
@@ -477,15 +511,133 @@ async function main() {
       messages: slice,
       connection: settings.connection,
     };
-    fakeExtraction({ entities: [] });
+    fakeExtraction({ status: "nothing_new", entities: [] });
     const emptyResult = await extractEntities(exArgs);
     check(
-      'EMPTY: {"entities":[]} classifies as refused=false (legit empty, not a failure)',
-      emptyResult.refused === false && emptyResult.upserts.length === 0
+      'EMPTY: nothing_new classifies as outcome="empty" (legit empty, not a failure)',
+      emptyResult.outcome === "empty" && emptyResult.reason === null && emptyResult.upserts.length === 0
     );
     fakeExtraction("I'm sorry, but I can't help with that.");
-    const refusedResult = await extractEntities(exArgs);
-    check("EMPTY: contrast — a prose refusal IS flagged refused=true", refusedResult.refused === true);
+    const driftResult = await extractEntities(exArgs);
+    check(
+      'EMPTY: contrast — unparseable prose is outcome="failed" (drift), not empty',
+      driftResult.outcome === "failed" && driftResult.reason === "drift"
+    );
+  }
+
+  // ── F. Concurrency (Concern 8): two racing extractions on ONE chat → exactly
+  //       one write, one debit, one usage row (optimistic CAS closes the window).
+  console.log("\nMemory — eval harness: concurrency (no double-write / double-bill)");
+  {
+    const c = await freshEvalChat("A caravan arrives at dusk.");
+    await chats.appendMessage(userA, c.id, { role: "user", content: "Trader Sol unloads spices." });
+    // Seed a balance so the extraction debit doesn't cross zero.
+    await walletCredit({ userId: userA, amountMicro: 1_000_000, source: "test", refId: "mem-eval-seed-f" });
+
+    // Two in-flight turns on the same chat: each appended its OWN reply, so they
+    // carry DIFFERENT `total`s (which defeats the wallet debit's chat.id:total
+    // idempotency — the exact hole Concern 8 describes) while reading the SAME
+    // extraction pointer (extracted_through = 0, fresh chat). Model that with two
+    // histories of different length over one chat whose pointer is still at start.
+    const live = (await chats.readChatById(userA, c.id))!;
+    const historyA = live.messages; // total = N
+    const historyB = [
+      ...live.messages,
+      { ...live.messages[live.messages.length - 1], content: "A second reply lands." },
+    ]; // total = N + 1
+    const canned = { entities: [{ type: "character", name: "Sol", description: "a spice trader" }] };
+    fakeExtraction(canned);
+
+    const racer = (history: import("../src/lib/chats.ts").ChatMessage[]) => {
+      let settled: Promise<unknown> = Promise.resolve();
+      const done = maybeExtractEntities({
+        ...extractArgs(live),
+        history,
+        charModel: EXTRACTOR_MODEL,
+        onSideEffects: (p) => {
+          settled = p;
+        },
+      }).then(() => settled);
+      return done;
+    };
+    // Run both concurrently; await each racer's billing tail (the loser's is a
+    // no-op Promise.resolve — it returns before scheduling side effects).
+    const [tailA, tailB] = await Promise.all([racer(historyA), racer(historyB)]);
+    await Promise.allSettled([tailA, tailB]);
+
+    const exDebits = (await getLedger(userA, { limit: 200 })).filter(
+      (r) => r.source === "extraction" && typeof r.refId === "string" && r.refId.startsWith(`${c.id}:`)
+    );
+    check("CONCURRENCY: exactly ONE extraction wallet debit (loser is skipped, not billed)", exDebits.length === 1);
+    check("CONCURRENCY: exactly ONE extraction usage row (no double-count in analytics)", (await countExtractionUsage(c.id)) === 1);
+    const v = await mem.memoryView(userA, c.id);
+    check("CONCURRENCY: the entity was written exactly once", v.cast.filter((e) => e.name === "Sol").length === 1);
+    const after = (await chats.readChatById(userA, c.id))!;
+    check(
+      "CONCURRENCY: the pointer advanced exactly once to the winner's total",
+      after.extractedThrough === historyA.length || after.extractedThrough === historyB.length
+    );
+  }
+
+  // ── G. Tri-state outcomes (Concern 1b): one scenario per outcome, asserting
+  //       the classified outcome/reason AND the pointer behavior (HELD on failed,
+  //       ADVANCED on empty/extracted). The four failure modes are distinguishable
+  //       and a "failed" no longer silently burns the window.
+  console.log("\nMemory — eval harness: tri-state outcomes (Concern 1b)");
+  {
+    // Drive a fresh chat through ONE extraction with a given (canned text, stop
+    // reason): assert the ExtractResult outcome directly, then run the per-turn
+    // path and report whether the pointer advanced past the pending window.
+    const oneOutcome = async (canned: unknown, finish: string | undefined, seed: string) => {
+      const c = await freshEvalChat(seed);
+      await chats.appendMessage(userA, c.id, { role: "user", content: "Something happens." });
+      const live = (await chats.readChatById(userA, c.id))!;
+      const total = live.messages.length;
+      // Direct classification (no side effects) — asserts outcome + reason.
+      fakeExtraction(canned, finish);
+      const direct = await extractEntities({
+        userId: userA,
+        characterName: "Mara",
+        userName: "User",
+        roster: [],
+        messages: live.messages,
+        connection: settings.connection,
+      });
+      // Per-turn path — asserts the pointer decision.
+      await runExtraction(c.id, canned, { finish });
+      const after = (await chats.readChatById(userA, c.id))!;
+      return { outcome: direct.outcome, reason: direct.reason, advanced: after.extractedThrough === total };
+    };
+
+    // content_filter refusal → failed(refusal), pointer HELD.
+    let r = await oneOutcome("I'm sorry, I can't continue this scene.", "content_filter", "A tense standoff.");
+    check("TRISTATE: content_filter → failed(refusal)", r.outcome === "failed" && r.reason === "refusal");
+    check("TRISTATE: a refusal HOLDS the pointer (window not burned)", r.advanced === false);
+
+    // length truncation → failed(truncation), pointer HELD — even though the body
+    // carries partial JSON, the stop reason overrides the parse.
+    r = await oneOutcome('{"status":"ok","entities":[{"type":"character","name":"Gunn', "length", "A long roster.");
+    check("TRISTATE: length → failed(truncation)", r.outcome === "failed" && r.reason === "truncation");
+    check("TRISTATE: a truncation HOLDS the pointer", r.advanced === false);
+
+    // format drift → failed(drift), pointer HELD (stop + no usable JSON).
+    r = await oneOutcome("Sure! I found nothing worth remembering, honestly.", "stop", "Idle chatter.");
+    check("TRISTATE: stop + unparseable → failed(drift)", r.outcome === "failed" && r.reason === "drift");
+    check("TRISTATE: format drift HOLDS the pointer", r.advanced === false);
+
+    // legit-empty (nothing_new) → empty, pointer ADVANCES (nothing to write).
+    r = await oneOutcome({ status: "nothing_new", entities: [] }, "stop", "A calm beat.");
+    check("TRISTATE: nothing_new → empty (not a failure)", r.outcome === "empty" && r.reason === null);
+    check("TRISTATE: an empty turn ADVANCES the pointer", r.advanced === true);
+
+    // normal extract → extracted, pointer ADVANCES.
+    r = await oneOutcome(
+      { status: "ok", entities: [{ type: "character", name: "Rook", description: "a scout" }] },
+      "stop",
+      "A newcomer arrives."
+    );
+    check("TRISTATE: valid entities → extracted", r.outcome === "extracted" && r.reason === null);
+    check("TRISTATE: an extract ADVANCES the pointer", r.advanced === true);
   }
 
   // Wallet tables aren't covered by wipeUsers (shared helper) — clear them for
