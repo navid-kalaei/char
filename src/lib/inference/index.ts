@@ -6,5 +6,7 @@
 export {
   streamNativeGenerate,
   nonStreamNativeGenerate,
+  structuredGenerate,
   nativeListModels,
 } from "./provider";
+export type { StructuredGenerateResult } from "./provider";

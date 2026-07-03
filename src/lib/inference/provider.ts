@@ -1,7 +1,19 @@
-import { streamText, type LanguageModel, type ModelMessage, type TextStreamPart, type ToolSet } from "ai";
+import {
+  streamText,
+  generateObject,
+  NoObjectGeneratedError,
+  type FinishReason,
+  type LanguageModel,
+  type LanguageModelUsage,
+  type ModelMessage,
+  type ProviderMetadata,
+  type TextStreamPart,
+  type ToolSet,
+} from "ai";
 import { createOpenAI } from "@ai-sdk/openai";
 import { createAnthropic } from "@ai-sdk/anthropic";
 import { createOpenRouter } from "@openrouter/ai-sdk-provider";
+import type { z } from "zod";
 import type { ConnectionSettings } from "../settings";
 import { parseModels, type ModelInfo } from "../connection";
 
@@ -309,6 +321,152 @@ export async function nonStreamNativeGenerate(
   signal?: AbortSignal
 ): Promise<Response> {
   return partsToJsonResponse(generateParts(connection, payload, apiKey, signal));
+}
+
+// ── Structured output (memory extractor, Concern 1) ─────────────────────────
+
+/** Normalized structured-generate result. `finishReason` uses the SAME OpenAI-
+ *  style vocabulary the free-text path's `readFinishReason` emits (underscores,
+ *  `content_filter`/`length`), so entity-extraction's `classifyExtraction` branches
+ *  identically whichever path produced it. `object` is null on a filtered/failed
+ *  generation (finishReason then carries the why). */
+export interface StructuredGenerateResult<T> {
+  object: T | null;
+  finishReason: string | undefined;
+  promptTokens: number;
+  completionTokens: number;
+  /** True when the provider reported real token usage (else the fields are 0). */
+  hasProviderUsage: boolean;
+  costUsd: number | null;
+  /** Best-effort JSON text (for a tokenizer estimate when usage is absent). */
+  text: string;
+}
+
+/** AI SDK FinishReason → our OpenAI-style vocabulary (matches readFinishReason).
+ *  Exported so every mapping (incl. tool-calls) is unit-testable directly. */
+export function normalizeFinishReason(r: FinishReason | undefined): string | undefined {
+  if (!r) return undefined;
+  if (r === "content-filter") return "content_filter";
+  if (r === "tool-calls") return "tool_calls";
+  return r; // stop | length | error | other
+}
+
+/** OpenRouter surfaces its OWN billed cost via provider metadata (same as the
+ *  streaming path); capture it verbatim when present, else null. */
+function readOpenRouterCost(meta: ProviderMetadata | undefined): number | null {
+  const cost = (meta as { openrouter?: { usage?: { cost?: number } } } | undefined)?.openrouter?.usage?.cost;
+  return typeof cost === "number" && Number.isFinite(cost) && cost >= 0 ? cost : null;
+}
+
+function usageTokens(u: LanguageModelUsage | undefined): { prompt: number; completion: number; ok: boolean } {
+  const prompt = Number.isFinite(u?.inputTokens) ? (u!.inputTokens as number) : 0;
+  const completion = Number.isFinite(u?.outputTokens) ? (u!.outputTokens as number) : 0;
+  return { prompt, completion, ok: prompt > 0 || completion > 0 };
+}
+
+/**
+ * Force provider STRUCTURED OUTPUT for one non-stream generation. Routes through
+ * the SAME `buildModel` (source/proxy/key resolution) the streaming path uses, so
+ * a managed backend or a BYOK reverse proxy behaves identically — then calls the
+ * AI SDK `generateObject`, which selects the wire format per provider: OpenAI →
+ * `response_format: { type: "json_schema", strict: true }`, Anthropic → a single
+ * forced tool call, OpenRouter → its structured-outputs passthrough. We let the
+ * SDK choose rather than hand-encoding a `response_format`/`tools` body because
+ * the request no longer goes through SillyTavern — it is a direct AI SDK call.
+ *
+ * Never throws: a content-filter / schema-refusal surfaces as `NoObjectGenerated-
+ * Error`, which we unwrap into `{ object: null, finishReason }` so the caller can
+ * classify it (a JSON-mode `content_filter` → a `failed` extraction, held, not
+ * dropped). `payload` is the SAME object `buildGenerateBody` produces.
+ */
+export async function structuredGenerate<T>(
+  connection: ConnectionSettings,
+  payload: Record<string, unknown>,
+  apiKey: string | null,
+  schema: z.ZodType<T>,
+  opts?: { schemaName?: string; schemaDescription?: string; signal?: AbortSignal }
+): Promise<StructuredGenerateResult<T>> {
+  const p = payload as unknown as GeneratePayload;
+  const source = p.chat_completion_source ?? connection.source;
+  const modelId = p.model ?? connection.model;
+  const model = buildModel(source, modelId, apiKey, p);
+  return structuredGenerateWithModel(model, {
+    messages: p.messages as ModelMessage[],
+    temperature: p.temperature,
+    maxOutputTokens: p.max_tokens,
+    schema,
+    schemaName: opts?.schemaName,
+    schemaDescription: opts?.schemaDescription,
+    signal: opts?.signal,
+  });
+}
+
+/**
+ * The provider-independent half of {@link structuredGenerate}: run generateObject
+ * against an already-built model and normalize the result. Exported so it can be
+ * unit-tested against a mock LanguageModelV3 with no live provider (see
+ * test:inference) — the same split as {@link fullStreamToParts}.
+ */
+export async function structuredGenerateWithModel<T>(
+  model: LanguageModel,
+  opts: {
+    messages: ModelMessage[];
+    temperature?: number;
+    maxOutputTokens?: number;
+    schema: z.ZodType<T>;
+    schemaName?: string;
+    schemaDescription?: string;
+    signal?: AbortSignal;
+  }
+): Promise<StructuredGenerateResult<T>> {
+  try {
+    const result = await generateObject({
+      model,
+      schema: opts.schema,
+      schemaName: opts.schemaName,
+      schemaDescription: opts.schemaDescription,
+      messages: opts.messages,
+      temperature: opts.temperature,
+      maxOutputTokens: opts.maxOutputTokens,
+      abortSignal: opts.signal,
+    });
+    const u = usageTokens(result.usage);
+    return {
+      object: result.object,
+      finishReason: normalizeFinishReason(result.finishReason),
+      promptTokens: u.prompt,
+      completionTokens: u.completion,
+      hasProviderUsage: u.ok,
+      costUsd: readOpenRouterCost(result.providerMetadata),
+      text: (() => {
+        try {
+          return JSON.stringify(result.object);
+        } catch {
+          return "";
+        }
+      })(),
+    };
+  } catch (err) {
+    // A refusal / content filter / schema rejection surfaces here. The error
+    // carries the provider's finishReason (e.g. "content-filter" or "length") and
+    // any partial usage — enough for the caller to classify + bill honestly.
+    if (NoObjectGeneratedError.isInstance(err)) {
+      const u = usageTokens(err.usage);
+      return {
+        object: null,
+        finishReason: normalizeFinishReason(err.finishReason),
+        promptTokens: u.prompt,
+        completionTokens: u.completion,
+        hasProviderUsage: u.ok,
+        costUsd: null,
+        text: err.text ?? "",
+      };
+    }
+    // Any other throw (transport, bad key, provider 5xx) is a HARD error — the
+    // caller's try/catch holds the pointer and retries next turn, same as the
+    // free-text path's non-ok Response. Re-throw so it isn't misread as a refusal.
+    throw err;
+  }
 }
 
 /** Base URL for a source's OpenAI-compatible `/models` listing. */
