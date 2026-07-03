@@ -59,6 +59,15 @@ export interface CharModel {
    * the exact branded charge for real tokens. */
   reasoningReserveMultiplier?: number;
   defaultSampling?: { temperature?: number; topP?: number };
+  /**
+   * Opt this branded model into the memory extractor's STRUCTURED-OUTPUT path
+   * (Concern 1) — forces a strict JSON schema instead of prompt-and-parse. Set it
+   * ONLY when the real backend supports structured output AND its JSON/tool-mode
+   * content filter is permissive enough for NSFW extraction (else a
+   * `content_filter` makes extraction fail, holding the pointer). Default false =
+   * the permissive free-text path. See src/lib/model-capabilities.ts.
+   */
+  structuredOutput?: boolean;
   /** Backends sorted ascending by priority (primary first). */
   backends: CharBackend[];
 }
@@ -167,6 +176,7 @@ function validateConfig(parsed: unknown): CharConfig {
         Number.isFinite(Number(o.reasoningReserveMultiplier)) && Number(o.reasoningReserveMultiplier) >= 1
           ? Math.min(10, Number(o.reasoningReserveMultiplier)) // cap so a typo can't lock huge holds
           : undefined,
+      structuredOutput: o.structuredOutput === true,
       defaultSampling: sampling
         ? {
             temperature: Number.isFinite(Number(sampling.temperature))
@@ -371,6 +381,8 @@ interface AdminModelView {
   inputPerMillion: number;
   outputPerMillion: number;
   contextWindow?: number;
+  /** Whether this model forces structured output for memory extraction (Concern 1). */
+  structuredOutput: boolean;
   backends: AdminBackendView[];
 }
 export interface AdminCatalogView {
@@ -426,6 +438,7 @@ export async function getAdminCatalogView(): Promise<AdminCatalogView> {
       inputPerMillion: m.price.inputPerMillion,
       outputPerMillion: m.price.outputPerMillion,
       contextWindow: m.contextWindow,
+      structuredOutput: Boolean(m.structuredOutput),
       backends: m.backends.map((b) => ({
         credential: b.credential,
         model: b.model,

@@ -41,6 +41,15 @@ catalog:
       inputPerMillion: 0.50
       outputPerMillion: 1.50
     contextWindow: 128000
+    # OPTIONAL. Opt this model into the memory extractor's STRUCTURED-OUTPUT path
+    # (a strict JSON schema instead of prompt-and-parse — malformed output becomes
+    # near-impossible). Set true ONLY when the real backend supports structured
+    # output AND its JSON/tool-mode content filter is permissive enough for the
+    # NSFW chats extraction runs over — otherwise a `content_filter` makes the
+    # extraction "fail" and the pointer holds. Default false = the permissive
+    # free-text path. Best on a cheap, JSON-strong backend (Concern 3). See
+    # docs/architecture/memory.md and src/lib/model-capabilities.ts.
+    structuredOutput: true
     defaultSampling:
       temperature: 0.9
       topP: 1.0

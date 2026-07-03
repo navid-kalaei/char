@@ -105,3 +105,68 @@ export async function listModelsCached(source: string): Promise<{ id: string; na
   const map = await cachedMap(source).catch((): Record<string, ModelCapabilities> => ({}));
   return Object.entries(map).map(([id, c]) => ({ id, name: c.name }));
 }
+
+// ── Structured-output capability for the memory extractor (Concern 1) ────────
+//
+// Extraction asks a model for JSON. The default path prompts for it and runs a
+// tolerant parser (entity-extraction.ts `parseUpserts`) — brittle but PERMISSIVE
+// (it reuses the turn model, which is NSFW-friendly by construction). Where a
+// model is KNOWN to support provider structured output we instead force a strict
+// schema via the AI SDK `generateObject`, which picks the wire format per
+// provider (OpenAI → `response_format: json_schema` strict, Anthropic → a forced
+// tool call, OpenRouter → its structured-outputs passthrough), so malformed
+// output becomes essentially impossible.
+//
+// THE LOAD-BEARING CAVEAT (why this is an allowlist, not "on wherever it parses"):
+// some providers apply STRICTER content filters in JSON/tool mode, which would
+// break extraction on the NSFW chats this app exists to serve. So structured
+// output is OPT-IN BY CAPABILITY and always falls back to the permissive
+// free-text path — never the only route. A JSON-mode `content_filter` is treated
+// as a `failed` extraction (holds the pointer, retried next turn / handed to the
+// future escalation router), never silently dropped. See Concern 1b + 3.
+//
+// Policy is deliberately CONSERVATIVE (owner's choice, 2026-07-03):
+//   • Managed Char models — opt-in PER MODEL via the catalog `structuredOutput`
+//     flag (data/char-models.yaml). The admin knows the real backend and whether
+//     JSON-mode filtering is safe for it; default OFF, so nothing changes until a
+//     model is explicitly flagged.
+//   • BYOK — only the `openai` source: native strict json_schema, and the SAME
+//     content policy as the user's chat turn (no NSFW regression the permissive
+//     turn model wouldn't also hit). Everything else stays on the free-text path.
+//
+// To widen later (add `azure_openai`, or key managed backends off the live
+// OpenRouter `supported_parameters` this module already fetches), extend
+// `STRUCTURED_BYOK_SOURCES` or the managed branch — the classification/fallback
+// machinery in entity-extraction handles the rest unchanged.
+
+/** BYOK sources trusted for strict structured output without a per-model flag. */
+const STRUCTURED_BYOK_SOURCES: ReadonlySet<string> = new Set(["openai"]);
+
+export interface StructuredExtractionCapability {
+  /** True when the active model/provider is on the structured-output allowlist. */
+  supported: boolean;
+  /** Why — for the debug log / telemetry, not user-facing. */
+  reason: "managed-flag" | "byok-source" | "unsupported";
+}
+
+/**
+ * Decide whether THIS extraction call should force provider structured output.
+ * `managed` distinguishes the Char-catalog path (flag-gated) from BYOK
+ * (source-gated); `catalogStructuredOutput` is the branded model's opt-in flag.
+ * Pure + synchronous — no network, safe to call on every extraction.
+ */
+export function structuredExtractionCapability(params: {
+  managed: boolean;
+  catalogStructuredOutput?: boolean;
+  source: string;
+}): StructuredExtractionCapability {
+  if (params.managed) {
+    return params.catalogStructuredOutput === true
+      ? { supported: true, reason: "managed-flag" }
+      : { supported: false, reason: "unsupported" };
+  }
+  if (STRUCTURED_BYOK_SOURCES.has(params.source)) {
+    return { supported: true, reason: "byok-source" };
+  }
+  return { supported: false, reason: "unsupported" };
+}
