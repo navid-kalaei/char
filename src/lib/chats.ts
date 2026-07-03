@@ -713,6 +713,42 @@ export async function setExtracted(
 }
 
 /**
+ * Compare-and-swap the extraction pointer. Runs the whole re-check→commit→advance
+ * under the per-chat lock so concurrent extractions can't double-write or
+ * double-bill (Concern 8): the extraction LLM call itself runs OUTSIDE the lock
+ * (holding it across a model call would serialize and block the next turn), then
+ * this closes the window atomically.
+ *
+ * `commit` (the store write) and the pointer advance to `total` happen IFF the
+ * pointer is STILL exactly at `fromSeq` — i.e. no concurrent turn advanced it past
+ * our start, and no edit/truncate rewound it (both change `extractedThrough`).
+ * Returns `true` when it committed (the caller should bill), `false` when it lost
+ * the race / the window moved (the caller must skip billing — its model call is
+ * wasted but nothing is double-counted). If `commit` throws, the pointer is NOT
+ * advanced (the window retries next turn), mirroring the error path.
+ */
+export async function commitExtraction(
+  userId: string,
+  chatId: string,
+  fromSeq: number,
+  total: number,
+  commit: () => Promise<void>
+): Promise<boolean> {
+  return withLock(lockKey(userId, chatId), async () => {
+    const chat = await readChatById(userId, chatId);
+    if (!chat) return false;
+    // Someone else already advanced past (or rewound) our start → we lost. Don't
+    // write, don't bill: the winner already processed an overlapping window, and
+    // any tail it skipped is picked up by the next cadence from the new pointer.
+    if (chat.extractedThrough !== fromSeq) return false;
+    await commit();
+    chat.extractedThrough = total;
+    await persistChat(userId, chat, { syncMessages: false });
+    return true;
+  });
+}
+
+/**
  * The active text of message `index` changed — derived memory built from the
  * old text is now stale from this point on. Re-summarise / re-embed forward.
  */
