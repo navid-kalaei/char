@@ -43,6 +43,7 @@ import {
 } from "./usage-pricing";
 import { preloadTokenizer } from "./tokenizer";
 import { estimateMessagesTokens, estimateTokens } from "./tokens";
+import { truthyEnv } from "./env-flags";
 
 interface GenerateResponse {
   choices?: Array<{ message?: { content?: string }; text?: string }>;
@@ -56,7 +57,7 @@ interface GenerateResponse {
  *  upsert → inject → bill) runs as real code. Triple-contained like fake-inference:
  *  NODE_ENV guard + default-off + check-env denylist. */
 function isFakeExtractionEnabled(): boolean {
-  return process.env.NODE_ENV !== "production" && Boolean(process.env.CHAR_FAKE_EXTRACTION);
+  return process.env.NODE_ENV !== "production" && truthyEnv(process.env.CHAR_FAKE_EXTRACTION);
 }
 
 const SYSTEM_PROMPT =

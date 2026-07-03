@@ -18,6 +18,8 @@
 // Each invocation logs a loud warning, and fake costs are clamped so a typo
 // cannot write a wild ledger entry.
 
+import { truthyEnv } from "../env-flags";
+
 export interface FakeInferenceConfig {
   promptTokens: number;
   completionTokens: number;
@@ -68,7 +70,7 @@ const MAX_FAKE_COST_USD = 5;
  * prod env is refused. Callers MUST check this before honouring any fake input.
  */
 export function isFakeInferenceEnabled(): boolean {
-  return process.env.NODE_ENV !== "production" && Boolean(process.env.CHAR_FAKE_INFERENCE);
+  return process.env.NODE_ENV !== "production" && truthyEnv(process.env.CHAR_FAKE_INFERENCE);
 }
 
 function clampTokens(n: number | undefined, fallback: number): number {

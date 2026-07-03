@@ -151,3 +151,9 @@ dev silently runs synthetic replies (and extraction sees synthetic text → writ
 nothing). Same shape likely applies to `CHAR_FAKE_EXTRACTION`. Fix: treat
 `"0"`/`"false"`/`""` as off (e.g. a small `truthyEnv()` helper). Not part of the
 three concerns above, but worth a one-liner.
+
+**Resolved** — added `truthyEnv()` (`src/lib/env-flags.ts`), which treats
+`undefined`/`""`/`"0"`/`"false"`/`"off"`/`"no"` as off. Both `isFakeInferenceEnabled()`
+and `isFakeExtractionEnabled()` now route through it, so `CHAR_FAKE_INFERENCE=0` runs
+REAL inference. Unit-tested in `src/lib/env-flags.test.ts`. The triple-containment model
+(NODE_ENV guard + default-off + `check:env` denylist) is unchanged.
