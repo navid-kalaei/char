@@ -26,7 +26,8 @@ import {
 } from "./chat-memory-entities";
 import { applyTemplating } from "./templating";
 import { buildGenerateBody, resolveBackendConnection, type StMessage } from "./connection";
-import { nonStreamNativeGenerate } from "./inference";
+import { nonStreamNativeGenerate, structuredGenerate } from "./inference";
+import { structuredExtractionCapability } from "./model-capabilities";
 import { readSecretValue } from "./secrets";
 import { getProvider } from "./providers";
 import type { AppSettings, ConnectionSettings } from "./settings";
@@ -99,6 +100,57 @@ const ExtractionSchema = z.object({
   status: z.enum(["ok", "nothing_new"]).optional(),
   entities: z.array(UpsertSchema).default([]),
 });
+
+// STRICT schema for the provider structured-output path (Concern 1). Same shape
+// as the prompt above, but every field is present and `.nullable()` — NOT
+// `.optional()`/`.nullish()` — because OpenAI strict json_schema (and the tool
+// mode Anthropic/OpenRouter use) requires all keys and rejects optional/nullish,
+// returning a spurious `content_filter` if you use them (AI SDK
+// no-object-generated-content-filter troubleshooting). The AI SDK picks the wire
+// format per provider from this one Zod schema; we don't hand-encode
+// response_format vs. tools. Null values are coerced back to undefined by
+// `toUpserts`, so downstream sees the exact same EntityUpsert shape as the parser.
+const StructuredEntitySchema = z.object({
+  type: z.string(),
+  name: z.string(),
+  aliases: z.array(z.string()).nullable(),
+  description: z.string().nullable(),
+  state: z.string().nullable(),
+  op: z.enum(["upsert", "forget"]).nullable(),
+});
+const StructuredExtractionSchema = z.object({
+  status: z.enum(["ok", "nothing_new"]),
+  entities: z.array(StructuredEntitySchema),
+});
+const STRUCTURED_SCHEMA_NAME = "memory_extraction";
+const STRUCTURED_SCHEMA_DESCRIPTION =
+  "Newly-introduced entities or changes to known ones from the roleplay transcript.";
+
+/** Map raw entity rows (from either the tolerant parse or the strict structured
+ *  object) to validated EntityUpserts. Drops unknown types / empty names and
+ *  coerces `null` (structured schema) to `undefined` so both paths converge on the
+ *  identical shape the store expects. */
+function toUpserts(
+  entities: Array<{
+    type: string;
+    name: string;
+    aliases?: string[] | null;
+    description?: string | null;
+    state?: string | null;
+    op?: "upsert" | "forget" | null;
+  }>
+): EntityUpsert[] {
+  return entities
+    .filter((e) => isEntityType(e.type) && e.name.trim().length > 0)
+    .map((e) => ({
+      type: e.type as EntityUpsert["type"],
+      name: e.name,
+      aliases: e.aliases ?? undefined,
+      description: e.description ?? undefined,
+      state: e.state ?? undefined,
+      op: e.op ?? undefined,
+    }));
+}
 
 interface ExtractArgs {
   userId: string;
@@ -218,21 +270,63 @@ function parseUpserts(text: string): ParsedExtraction | null {
   const res = ExtractionSchema.safeParse(parsed);
   if (!res.success) return null;
   // Keep only well-typed upserts; the lib does the cleaning/clamping.
-  const upserts = res.data.entities
-    .filter((e) => isEntityType(e.type) && e.name.trim().length > 0)
-    .map((e) => ({
-      type: e.type as EntityUpsert["type"],
+  return { upserts: toUpserts(res.data.entities), status: res.data.status ?? null };
+}
+
+/** Classify the STRUCTURED-output path (Concern 1) into the same tri-state the
+ *  free-text path uses. `object` is the schema-validated result (never null on a
+ *  clean stop) or null on a filtered/failed generation — in which case the
+ *  provider stop reason (content_filter/length) is the definitive signal. Reuses
+ *  `classifyExtraction` so the two paths are provably identical past the parse. */
+function classifyStructured(
+  finishReason: string | undefined,
+  object: { status: "ok" | "nothing_new"; entities: z.infer<typeof StructuredEntitySchema>[] } | null
+): { outcome: ExtractionOutcome; reason: ExtractionFailure; upserts: EntityUpsert[] } {
+  const parsed: ParsedExtraction | null = object
+    ? { upserts: toUpserts(object.entities), status: object.status }
+    : null;
+  return classifyExtraction(finishReason, parsed);
+}
+
+/** Simulate the structured object generateObject would have validated, from the
+ *  fake seam's canned text — pure JSON (strict), falling back to the lenient
+ *  ExtractionSchema so tests can write the compact `{"entities":[…]}` shape. Null
+ *  = no usable JSON (prose), mirroring a filtered/failed generation where the stop
+ *  reason is the signal. Only used under CHAR_FAKE_EXTRACTION. */
+function fakeStructuredObject(
+  text: string
+): { status: "ok" | "nothing_new"; entities: z.infer<typeof StructuredEntitySchema>[] } | null {
+  const t = text.trim();
+  const start = t.indexOf("{");
+  const end = t.lastIndexOf("}");
+  if (start === -1 || end <= start) return null;
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(t.slice(start, end + 1));
+  } catch {
+    return null;
+  }
+  const strict = StructuredExtractionSchema.safeParse(parsed);
+  if (strict.success) return strict.data;
+  const lenient = ExtractionSchema.safeParse(parsed);
+  if (!lenient.success) return null;
+  return {
+    status: lenient.data.status ?? "ok",
+    entities: lenient.data.entities.map((e) => ({
+      type: e.type,
       name: e.name,
-      aliases: e.aliases,
-      description: e.description,
-      state: e.state,
-      op: e.op,
-    }));
-  return { upserts, status: res.data.status ?? null };
+      aliases: e.aliases ?? null,
+      description: e.description ?? null,
+      state: e.state ?? null,
+      op: e.op ?? null,
+    })),
+  };
 }
 
 /** Run the extraction LLM call and parse it. Mirrors summariseSlice's managed /
- *  BYOK / fake branches exactly so the same client + accounting are reused. */
+ *  BYOK / fake branches for the client + accounting, and forks to the STRUCTURED-
+ *  output path (Concern 1) when the active model/provider is on the capability
+ *  allowlist — else the permissive free-text parser (the mandatory fallback). */
 export async function extractEntities(args: ExtractArgs): Promise<ExtractResult> {
   const { characterName, userName, roster, messages } = args;
   const transcript = renderTranscript(messages, characterName, userName);
@@ -249,95 +343,168 @@ export async function extractEntities(args: ExtractArgs): Promise<ExtractResult>
     { role: "user", content: userContent },
   ];
 
+  // Concern 1 — force provider structured output where the active model/provider
+  // is known to support it AND its content policy is permissive enough for NSFW
+  // extraction; everything else stays on the tolerant free-text parser. Fully
+  // opt-in, always falls back. See src/lib/model-capabilities.ts.
+  const useStructured = structuredExtractionCapability({
+    managed: !!args.charModel,
+    catalogStructuredOutput: args.charModel?.structuredOutput,
+    source: args.connection.source,
+  }).supported;
+
+  // Assemble an ExtractResult from an already-classified outcome + token/cost
+  // info, sharing the provider-vs-estimated token fallback across all paths.
+  const finalize = async (r: {
+    upserts: EntityUpsert[];
+    outcome: ExtractionOutcome;
+    reason: ExtractionFailure;
+    promptTokens: number;
+    completionTokens: number;
+    hasProviderUsage: boolean;
+    costUsd: number | null;
+    text: string;
+  }): Promise<ExtractResult> => {
+    if (r.hasProviderUsage) {
+      return {
+        upserts: r.upserts,
+        promptTokens: r.promptTokens,
+        completionTokens: r.completionTokens,
+        tokenSource: "provider",
+        costUsd: r.costUsd,
+        outcome: r.outcome,
+        reason: r.reason,
+      };
+    }
+    await preloadTokenizer(exModel).catch(() => null);
+    return {
+      upserts: r.upserts,
+      promptTokens: estimateMessagesTokens(promptMessages, exModel),
+      completionTokens: estimateTokens(r.text, exModel),
+      tokenSource: "estimated",
+      costUsd: null,
+      outcome: r.outcome,
+      reason: r.reason,
+    };
+  };
+
+  // Consume an OpenAI-shaped JSON Response from the FREE-TEXT path: classify
+  // structurally (stop reason + tolerant parse) then finalize.
+  const finishFromResponse = async (res: Response): Promise<ExtractResult> => {
+    if (!res.ok) {
+      const detail = await res.text().catch(() => "");
+      throw new Error(`Extraction request failed (${res.status}): ${detail.slice(0, 200)}`);
+    }
+    const json = (await res.json()) as GenerateResponse;
+    if (json.error) throw new Error(json.error.message ?? "Extraction error");
+    const text = (json.choices?.[0]?.message?.content ?? json.choices?.[0]?.text ?? "").trim();
+    // Concern 1b — classify STRUCTURALLY from the provider stop reason + the parse,
+    // never by reading the prose (NSFW-safe): content_filter/length are definitive
+    // failures the parse can't override.
+    const { outcome, reason, upserts } = classifyExtraction(readFinishReason(json), parseUpserts(text));
+    const u = json.usage;
+    const haveProvider =
+      !!u &&
+      typeof u.prompt_tokens === "number" &&
+      typeof u.completion_tokens === "number" &&
+      Number.isFinite(u.prompt_tokens) &&
+      Number.isFinite(u.completion_tokens);
+    return finalize({
+      upserts,
+      outcome,
+      reason,
+      promptTokens: haveProvider ? (u!.prompt_tokens as number) : 0,
+      completionTokens: haveProvider ? (u!.completion_tokens as number) : 0,
+      hasProviderUsage: haveProvider,
+      costUsd:
+        haveProvider && typeof u!.cost === "number" && Number.isFinite(u!.cost) && u!.cost >= 0 ? u!.cost : null,
+      text,
+    });
+  };
+
   // Deterministic test seam: return the canned text without a provider call, but
   // still produce token counts so the metered debit runs for real. CHAR_FAKE_-
   // EXTRACTION_FINISH carries the provider stop reason (default "stop") so a test
-  // can drive each Concern-1b failure mode (content_filter / length / drift).
+  // can drive each Concern-1b failure mode (content_filter / length / drift). It
+  // exercises BOTH paths: under `useStructured` the canned text stands in for the
+  // schema-validated object; otherwise the tolerant parser. Both converge on
+  // classifyExtraction, so the classification is provably identical.
   if (isFakeExtractionEnabled()) {
     const text = process.env.CHAR_FAKE_EXTRACTION as string;
     const finishReason = readFinishReason({ stop_reason: process.env.CHAR_FAKE_EXTRACTION_FINISH || "stop" });
-    const { outcome, reason, upserts } = classifyExtraction(finishReason, parseUpserts(text));
-    await preloadTokenizer(exModel).catch(() => null);
-    return {
+    const { outcome, reason, upserts } = useStructured
+      ? classifyStructured(finishReason, fakeStructuredObject(text))
+      : classifyExtraction(finishReason, parseUpserts(text));
+    return finalize({
       upserts,
-      promptTokens: estimateMessagesTokens(promptMessages, exModel),
-      completionTokens: estimateTokens(text, exModel),
-      tokenSource: "estimated",
-      costUsd: null,
       outcome,
       reason,
-    };
+      promptTokens: 0,
+      completionTokens: 0,
+      hasProviderUsage: false,
+      costUsd: null,
+      text,
+    });
   }
 
-  let res: Response;
+  // Reply-fake with no extraction-fake (dev only): the fake response is prose, not
+  // schema JSON, so structured output can't apply — always the free-text parse.
   if (args.charModel && isFakeInferenceEnabled()) {
-    res = fakeSummaryResponse(resolveFakeConfig());
-  } else if (args.charModel) {
+    return finishFromResponse(fakeSummaryResponse(resolveFakeConfig()));
+  }
+
+  // Resolve connection + key + request body for the REAL call — shared by the
+  // structured and free-text branches so routing/proxy/key behavior is identical.
+  let conn: ConnectionSettings;
+  let apiKey: string | null;
+  let genModel: string;
+  if (args.charModel) {
     const cfg = await loadCharConfig();
     if (!cfg) throw new Error("Char catalog not configured");
     const primary = args.charModel.backends[0];
     const cred = getCredentialFrom(cfg, primary.credential);
-    const conn = resolveBackendConnection(args.connection, cred, primary, cap, args.charModel.defaultSampling);
-    const body = buildGenerateBody(conn, {
-      model: primary.model,
-      messages: promptMessages,
-      temperature: 0.2,
-      maxTokens: cap,
-      stream: false,
-    });
-    res = await nonStreamNativeGenerate(conn, body, cred.apiKey);
+    conn = resolveBackendConnection(args.connection, cred, primary, cap, args.charModel.defaultSampling);
+    apiKey = cred.apiKey;
+    genModel = primary.model;
   } else {
-    const body = buildGenerateBody(args.connection, {
-      model: exModel,
-      messages: promptMessages,
-      temperature: 0.2,
-      maxTokens: cap,
-      stream: false,
-    });
+    conn = args.connection;
     const secretKey = getProvider(args.connection.source)?.secretKey ?? "";
-    const apiKey = secretKey ? await readSecretValue(args.userId, secretKey) : null;
-    res = await nonStreamNativeGenerate(args.connection, body, apiKey);
+    apiKey = secretKey ? await readSecretValue(args.userId, secretKey) : null;
+    genModel = exModel;
   }
-  if (!res.ok) {
-    const detail = await res.text().catch(() => "");
-    throw new Error(`Extraction request failed (${res.status}): ${detail.slice(0, 200)}`);
-  }
-  const json = (await res.json()) as GenerateResponse;
-  if (json.error) throw new Error(json.error.message ?? "Extraction error");
-  const text = (json.choices?.[0]?.message?.content ?? json.choices?.[0]?.text ?? "").trim();
-  // Concern 1b — classify STRUCTURALLY from the provider stop reason + the parse,
-  // never by reading the prose (NSFW-safe): content_filter/length are definitive
-  // failures the parse can't override.
-  const { outcome, reason, upserts } = classifyExtraction(readFinishReason(json), parseUpserts(text));
+  const body = buildGenerateBody(conn, {
+    model: genModel,
+    messages: promptMessages,
+    temperature: 0.2,
+    maxTokens: cap,
+    stream: false,
+  });
 
-  const u = json.usage;
-  const haveProvider =
-    u &&
-    typeof u.prompt_tokens === "number" &&
-    typeof u.completion_tokens === "number" &&
-    Number.isFinite(u.prompt_tokens) &&
-    Number.isFinite(u.completion_tokens);
-  if (haveProvider) {
-    return {
+  if (useStructured) {
+    // Force provider structured output — malformed output is near-impossible. A
+    // JSON-mode content_filter surfaces via finishReason and is classified as
+    // failed(refusal): the pointer HOLDS so the window isn't lost, and the future
+    // escalation router (Concern 3) can retry on the permissive turn model. Any
+    // hard transport error re-throws → the outer catch holds the pointer, same as
+    // the free-text path's non-ok Response.
+    const sg = await structuredGenerate(conn, body, apiKey, StructuredExtractionSchema, {
+      schemaName: STRUCTURED_SCHEMA_NAME,
+      schemaDescription: STRUCTURED_SCHEMA_DESCRIPTION,
+    });
+    const { outcome, reason, upserts } = classifyStructured(sg.finishReason, sg.object);
+    return finalize({
       upserts,
-      promptTokens: u!.prompt_tokens as number,
-      completionTokens: u!.completion_tokens as number,
-      tokenSource: "provider",
-      costUsd: typeof u!.cost === "number" && Number.isFinite(u!.cost) && u!.cost >= 0 ? u!.cost : null,
       outcome,
       reason,
-    };
+      promptTokens: sg.promptTokens,
+      completionTokens: sg.completionTokens,
+      hasProviderUsage: sg.hasProviderUsage,
+      costUsd: sg.costUsd,
+      text: sg.text,
+    });
   }
-  await preloadTokenizer(exModel).catch(() => null);
-  return {
-    upserts,
-    promptTokens: estimateMessagesTokens(promptMessages, exModel),
-    completionTokens: estimateTokens(text, exModel),
-    tokenSource: "estimated",
-    costUsd: null,
-    outcome,
-    reason,
-  };
+
+  return finishFromResponse(await nonStreamNativeGenerate(conn, body, apiKey));
 }
 
 export interface MaybeExtractArgs {
