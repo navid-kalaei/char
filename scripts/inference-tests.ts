@@ -7,9 +7,17 @@
 //
 //   npm run test:inference
 
-import { partsToSseResponse, partsToJsonResponse, fullStreamToParts, type GenPart } from "../src/lib/inference/provider.ts";
+import {
+  partsToSseResponse,
+  partsToJsonResponse,
+  fullStreamToParts,
+  structuredGenerateWithModel,
+  normalizeFinishReason,
+  type GenPart,
+} from "../src/lib/inference/provider.ts";
 import { streamText } from "ai";
 import { MockLanguageModelV3, simulateReadableStream } from "ai/test";
+import { z } from "zod";
 
 let pass = 0;
 let fail = 0;
@@ -211,6 +219,94 @@ async function main() {
       | undefined;
     check("sdk: no provider cost → costUsd null", usage?.costUsd === null);
   }
+
+  // --- structuredGenerateWithModel: generateObject mapping (mock model) ------
+  // Guards the memory extractor's STRUCTURED-output path (Concern 1). Drives real
+  // generateObject through a mock LanguageModelV3 doGenerate and asserts the
+  // normalization: finishReason vocabulary (content-filter→content_filter), usage
+  // mapping (inputTokens.total→promptTokens), OpenRouter cost passthrough, and the
+  // NoObjectGeneratedError → { object: null, finishReason } unwrap that lets a
+  // JSON-mode content_filter be classified as a failed (held) extraction.
+  const schema = z.object({
+    status: z.enum(["ok", "nothing_new"]),
+    entities: z.array(z.object({ type: z.string(), name: z.string() })),
+  });
+  const usage = (input: number | undefined, output: number | undefined) => ({
+    inputTokens: { total: input, noCache: input, cacheRead: 0, cacheWrite: 0 },
+    outputTokens: { total: output, text: output, reasoning: 0 },
+    totalTokens: (input ?? 0) + (output ?? 0),
+  });
+  // NOTE the finishReason SHAPE: the AI SDK v6 provider spec (LanguageModelV3)
+  // carries it as a structured `{ unified, raw }` object, NOT a bare string —
+  // generateObject reads `.unified`. Passing a plain string (the old V2 shape)
+  // makes `.unified` undefined, which silently drops finishReason. Real providers
+  // return the object, so this is what we must mock to exercise the real path.
+  const genModel = (result: {
+    content?: { type: "text"; text: string }[];
+    finishReason?: string;
+    usage?: ReturnType<typeof usage>;
+    providerMetadata?: Record<string, unknown>;
+  }) =>
+    new MockLanguageModelV3({
+      doGenerate: async () =>
+        ({
+          content: result.content ?? [],
+          finishReason: { unified: result.finishReason ?? "stop", raw: result.finishReason ?? "stop" },
+          usage: result.usage ?? usage(undefined, undefined),
+          warnings: [],
+          ...(result.providerMetadata ? { providerMetadata: result.providerMetadata } : {}),
+        }) as never,
+    });
+
+  {
+    // Success: valid JSON object, real usage, OpenRouter cost.
+    const sg = await structuredGenerateWithModel(
+      genModel({
+        content: [{ type: "text", text: '{"status":"ok","entities":[{"type":"character","name":"Borin"}]}' }],
+        finishReason: "stop",
+        usage: usage(30, 8),
+        providerMetadata: { openrouter: { usage: { cost: 0.0002 } } },
+      }),
+      { messages: [{ role: "user", content: "extract" }], schema }
+    );
+    check("structured: object parsed + validated against schema", sg.object?.entities?.[0]?.name === "Borin");
+    check("structured: finishReason stop (end-to-end through generateObject)", sg.finishReason === "stop");
+    check("structured: usage inputTokens.total→promptTokens", sg.promptTokens === 30 && sg.completionTokens === 8);
+    check("structured: hasProviderUsage true", sg.hasProviderUsage === true);
+    check("structured: OpenRouter cost passed through", sg.costUsd === 0.0002);
+  }
+
+  {
+    // content-filter: no parseable object → NoObjectGeneratedError → object null,
+    // finishReason normalized to content_filter (the load-bearing NSFW signal).
+    const sg = await structuredGenerateWithModel(
+      genModel({ content: [], finishReason: "content-filter", usage: usage(20, 0) }),
+      { messages: [{ role: "user", content: "extract" }], schema }
+    );
+    check("structured: content-filter → object null (classified as failed upstream)", sg.object === null);
+    check("structured: content-filter normalized to content_filter (via NoObjectGeneratedError)", sg.finishReason === "content_filter");
+    check("structured: content-filter still reports the burned input tokens", sg.promptTokens === 20);
+  }
+
+  {
+    // length truncation: partial JSON that fails to validate → object null,
+    // finishReason length (classified as failed(truncation) upstream).
+    const sg = await structuredGenerateWithModel(
+      genModel({ content: [{ type: "text", text: '{"status":"ok","entities":[{"type":"char' }], finishReason: "length" }),
+      { messages: [{ role: "user", content: "extract" }], schema }
+    );
+    check("structured: length truncation → object null", sg.object === null);
+    check("structured: length finishReason preserved", sg.finishReason === "length");
+  }
+
+  // normalizeFinishReason directly — covers the vocabulary the extractor's
+  // classifyExtraction branches on, incl. tool-calls (not exercised by the mock
+  // cases above). The mock cases prove it end-to-end; these pin every mapping.
+  check("finishReason: content-filter → content_filter", normalizeFinishReason("content-filter") === "content_filter");
+  check("finishReason: tool-calls → tool_calls", normalizeFinishReason("tool-calls") === "tool_calls");
+  check("finishReason: length preserved", normalizeFinishReason("length") === "length");
+  check("finishReason: stop preserved", normalizeFinishReason("stop") === "stop");
+  check("finishReason: undefined → undefined", normalizeFinishReason(undefined) === undefined);
 
   console.log(`\n=== ${pass} passed, ${fail} failed ===`);
   if (fail > 0) process.exit(1);

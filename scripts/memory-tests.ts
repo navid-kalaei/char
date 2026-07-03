@@ -54,6 +54,7 @@ async function main() {
   const chats = await import("../src/lib/chats.ts");
   const mem = await import("../src/lib/chat-memory-entities.ts");
   const { maybeExtractEntities, extractEntities } = await import("../src/lib/entity-extraction.ts");
+  const { structuredExtractionCapability } = await import("../src/lib/model-capabilities.ts");
   const { selectEntries } = await import("../src/lib/lorebooks.ts");
   const { AppSettingsSchema } = await import("../src/lib/settings-schema.ts");
   const { getLedger, credit: walletCredit, debit: walletDebit } = await import("../src/lib/billing/wallet.ts");
@@ -109,6 +110,13 @@ async function main() {
     showToUsers: false,
     price: { inputPerMillion: 500, outputPerMillion: 1500 },
     backends: [{ credential: "test", model: "test/extractor", priority: 1 }],
+  };
+  // Same fixture, opted into the STRUCTURED-OUTPUT path (Concern 1) via the catalog
+  // flag → extractEntities forces the strict-schema branch instead of free-text.
+  const STRUCTURED_MODEL: import("../src/lib/billing/char-catalog.ts").CharModel = {
+    ...EXTRACTOR_MODEL,
+    id: "mem-extractor-structured",
+    structuredOutput: true,
   };
 
   let evalChatN = 0;
@@ -638,6 +646,84 @@ async function main() {
     );
     check("TRISTATE: valid entities → extracted", r.outcome === "extracted" && r.reason === null);
     check("TRISTATE: an extract ADVANCES the pointer", r.advanced === true);
+  }
+
+  // ── H. Structured output (Concern 1): capability policy + both paths produce
+  //       valid upserts + a JSON-mode content_filter maps to failed, not empty. ──
+  console.log("\nMemory — eval harness: structured output (Concern 1)");
+  {
+    // Capability policy (pure, synchronous) — the conservative opt-in.
+    check(
+      "CAP: BYOK openai → structured supported (native strict json_schema)",
+      structuredExtractionCapability({ managed: false, source: "openai" }).supported === true
+    );
+    check(
+      "CAP: BYOK openrouter → NOT supported (stays on permissive free-text)",
+      structuredExtractionCapability({ managed: false, source: "openrouter" }).supported === false
+    );
+    check(
+      "CAP: managed model with the flag ON → supported",
+      structuredExtractionCapability({ managed: true, catalogStructuredOutput: true, source: "char" }).supported === true
+    );
+    check(
+      "CAP: managed model with the flag OFF → NOT supported (default free-text)",
+      structuredExtractionCapability({ managed: true, catalogStructuredOutput: false, source: "char" }).supported === false
+    );
+
+    const exArgs = (over: Record<string, unknown>) => ({
+      userId: userA,
+      characterName: "Mara",
+      userName: "User",
+      roster: [],
+      messages: [{ role: "user" as const, content: "Borin the smith grips his hammer by the forge." }],
+      connection: settings.connection,
+      ...over,
+    });
+    const validJson = {
+      status: "ok",
+      entities: [{ type: "character", name: "Borin", description: "the village smith", state: "at the forge" }],
+    };
+
+    // Structured-capable model → valid upserts through the STRUCTURED branch.
+    fakeExtraction(validJson);
+    const structured = await extractEntities(exArgs({ charModel: STRUCTURED_MODEL }));
+    check(
+      "STRUCTURED: capable model produces valid upserts (extracted, right entity)",
+      structured.outcome === "extracted" && structured.upserts.length === 1 && structured.upserts[0].name === "Borin"
+    );
+
+    // Unflagged model → SAME valid upserts through the FREE-TEXT fallback parser.
+    fakeExtraction(validJson);
+    const fallback = await extractEntities(exArgs({ charModel: EXTRACTOR_MODEL }));
+    check(
+      "FALLBACK: unflagged model produces valid upserts via the tolerant parser",
+      fallback.outcome === "extracted" && fallback.upserts.length === 1 && fallback.upserts[0].name === "Borin"
+    );
+
+    // The load-bearing NSFW case: a JSON-mode content_filter must be a FAILURE
+    // (held, retried / escalated), NOT a legit-empty turn that burns the window.
+    fakeExtraction("I'm sorry, but I can't help with that.", "content_filter");
+    const filtered = await extractEntities(exArgs({ charModel: STRUCTURED_MODEL }));
+    check(
+      "STRUCTURED: JSON-mode content_filter → failed(refusal), NOT empty",
+      filtered.outcome === "failed" && filtered.reason === "refusal"
+    );
+
+    // A structured truncation (stop reason `length`) is a failure, not a drop.
+    fakeExtraction('{"status":"ok","entities":[{"type":"character","name":"Bor', "length");
+    const truncated = await extractEntities(exArgs({ charModel: STRUCTURED_MODEL }));
+    check(
+      "STRUCTURED: JSON-mode length → failed(truncation)",
+      truncated.outcome === "failed" && truncated.reason === "truncation"
+    );
+
+    // nothing_new in structured mode stays a legit empty (not collapsed to failure).
+    fakeExtraction({ status: "nothing_new", entities: [] });
+    const emptyStruct = await extractEntities(exArgs({ charModel: STRUCTURED_MODEL }));
+    check(
+      "STRUCTURED: nothing_new → empty (legit empty, not a failure)",
+      emptyStruct.outcome === "empty" && emptyStruct.reason === null && emptyStruct.upserts.length === 0
+    );
   }
 
   // Wallet tables aren't covered by wipeUsers (shared helper) — clear them for
