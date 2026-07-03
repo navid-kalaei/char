@@ -7,22 +7,49 @@ you want; nothing here is built.*
 *Context: how the dynamic "Memory" tier works today is documented in
 [`../architecture/memory.md`](../architecture/memory.md) (the entity store,
 extraction, injection) and [`memory-and-dynamic-characters.md`](memory-and-dynamic-characters.md)
-§6 / §10. This doc only covers **how facts are extracted and what it costs** — not
-injection/recall, which is solid.*
+(its §6 / §10 — note: bare `§N` elsewhere in *this* doc always means Concern N here, never
+those external sections). This doc only covers **how facts are extracted and what it
+costs** — not injection/recall, which is solid.*
 
 ---
 
-## TL;DR — three concerns
+## TL;DR — the concerns
+
+Concerns 1–3 are about the **model call** (which model, structured output, how
+often). Concerns 4–7 (added 2026-07-02 after tracing the live path end-to-end) are
+about the **mechanics around the call** — the roster, the output cap, the fact that
+extraction isn't even the only memory-write call per turn, and that a refused call is
+still billed. Concerns 8–10 (added
+2026-07-03 after a code-path audit) are about **failure & concurrency mechanics the
+first two passes missed** — the critical section isn't locked, a hard error stalls the
+pointer while the slice grows past context, and the roster's ordering signal drifts from
+relevance. A [how-it-actually-works trace](#how-extraction-actually-works-today-reference)
+precedes them for grounding.
 
 | # | Concern | Current state | Verdict |
 |---|---|---|---|
 | 1 | We ask the model for JSON in a prompt and hope it parses, instead of using tool-calling / structured output. | `SYSTEM_PROMPT` + tolerant `parseUpserts` (first balanced `{…}`); unparseable → treated as refusal, dropped. | **Real brittleness. Adopt structured output where supported, keep parse as fallback.** |
-| 2 | Auto-extraction runs every turn (token burn). Should be a manual trigger / cheaper cadence too. | Cadence default **1 = per turn**; manual capture paths already exist but are separate. | **Partly solved (manual capture exists). Raise the default cadence + add an on-demand button.** |
+| 1b | We can't tell a *refusal* (model returns `200 OK` + "I'm sorry, I can't") from truncation, format drift, or a legit empty turn — one `refused` boolean, and the pointer advances anyway (facts lost). | ✅ Tri-state `outcome` (`extracted`/`empty`/`failed` + `reason`), classified structurally from `finish_reason` + a `status` field; a `failed` HOLDS the pointer and isn't billed. | **✅ RESOLVED (detection + pointer) — see §1b. Still open: structured output (Concern 1), §5 partial recovery, §7 billing suppression/circuit-breaker.** |
+| 2 | Auto-extraction runs every turn (token burn). Should be a manual trigger / cheaper cadence too. | Cadence default **1 = per turn**; manual capture paths already exist but are separate. | **Partly solved (manual capture exists). Raise the default cadence + add an on-demand button — but note the blast-radius trade in §2.** |
 | 3 | Extraction reuses the (expensive, creative) turn model instead of a dedicated extractor. | Resolves `memoryModel || summaryModel || connection.model` → falls back to the turn model. | **Hook already exists; the default is wrong. Use a cheap, permissive dedicated model.** |
+| 4 | The prompt roster is **silently capped at 60 entities** (`renderRoster().slice(0,60)`), so memory quality hits a hard ceiling as the cast grows. | `listEntities` (uncapped) → rendered `.slice(0,60)`, ordered pinned/salience/age. | **Real scaling ceiling — the top gap. Relevance-select the roster; don't just truncate. See §4.** |
+| 5 | The fixed **800-token output cap** truncates fact-dense slices → parses as `null` → whole batch dropped, pointer advances. All-or-nothing, no partial recovery. | `cap = clamp(128, 800, …)`; truncation is indistinguishable from refusal. | **The cap is a data-loss source. Detect `length` (§1b), size the cap off the slice, recover partial JSON. See §5.** |
+| 6 | It's not "a second call" — **summariser *and* extractor both fire per turn**, so memory maintenance is two extra model calls on top of the reply. | `maybeSummarise` + `maybeExtractEntities` both run in `route.ts`. | **Undercounted COGS. Share one pass or co-gate their cadence. See §6.** |
+| 7 | A **refused extraction is still billed** — the user pays (wallet or their own BYOK key) for a call that writes nothing to memory. No refund path. | Debit runs *outside* the `refused` branch; only a hard *error* skips billing. | **Real charge for zero value, silent + unbounded. Suppress billing on a *detected* refusal (needs §1b). See §7.** |
+| 8 | **Concurrent extraction isn't serialized** — the lock guards only the pointer write, not the read→extract→write critical section, so two in-flight turns on one chat both extract and both bill. | `setExtracted` is `withLock`; `maybeExtractEntities` reads the pointer + runs the call *outside* it. | **✅ RESOLVED — optimistic CAS (`commitExtraction`): the write+advance is re-checked against the pointer under the lock, so a racer that lost skips the write, debit, and usage row. See §8.** |
+| 9 | **A hard error stalls the pointer while the slice grows unbounded** — no input-context budget, and §7's breaker is refusal-only, so an over-context slice re-fails every turn forever. | `catch` holds the pointer (correct); slice `history.slice(fromSeq,total)` is uncapped; only *output* tokens are budgeted. | **Permanent stall, not a dropped batch (the inverse of §5). Budget/trim the input; extend §7's breaker to errors. See §9.** |
+| 10 | **Salience only ever rises** (+5/mention, never decays), so roster order tracks cumulative age, not relevance — the §4 cap hides currently-active entities behind stale high-count ones. | `salience = min(1000, +5)` on re-mention; `lastSeenSeq` stored but unused in the sort. | **Undercuts §4's premise that the salience sort ≈ relevance. Rank by recency; fold into §4. See §10.** |
 
-All three compound: a long session does a **second premium model call every turn**
-that **sometimes returns garbage**. Fixing them turns memory into a cheap,
-schema-guaranteed call that runs when it's worth it.
+Concerns 1–3 compound: a long session does a **second premium model call every turn**
+that **sometimes returns garbage**. Concerns 4–7 add that this call **can't see most of
+the memory it's meant to extend, can silently drop a whole batch, isn't even the only
+memory-write call, and bills even when it writes nothing.** Together they cap how well
+memory can ever work *and* inflate its
+cost. Fixing them turns memory into a cheap, schema-guaranteed, full-context call that runs
+when it's worth it. Concerns 8–10 are a different class — not *what the model does* but
+*what the plumbing does around it*: under concurrency it can run (and bill) the call twice,
+it can get wedged retrying a call that no longer fits, and it ranks memory by an ordering
+that quietly diverges from what's relevant now.
 
 ---
 
@@ -65,6 +92,81 @@ only path.
 are more widely supported via OpenRouter but slightly heavier; `json_schema strict`
 is cleaner where available.)
 
+### Concern 1b — how do we even *know* a refusal happened?
+
+Structured output is only half the fix. The other half is **detection**: many models
+don't error on refusal — they return `200 OK` and write *"I'm sorry, I can't help with
+that"* as the completion. Today we can't tell that apart from anything else.
+
+**Current.** `parseUpserts()` returns `null` whenever there's no schema-valid JSON, and
+`refused: upserts === null` (`entity-extraction.ts`). That single boolean collapses four
+different outcomes into one:
+- a genuine **prose refusal** (no `{…}`),
+- a **truncation** at the output cap (valid JSON cut off mid-object),
+- **format drift** (valid answer wrapped in prose the slicer can't recover),
+- an actually-**empty** turn where nothing new happened.
+
+Worse, on `refused` the extraction pointer **still advances** (line ~308, *"so a
+persistently-refusing slice isn't retried"*) — so a refused window's facts are lost
+**permanently**, which is exactly the case Concern 3's escalate-to-permissive-model is
+meant to rescue. There's also a **false negative**: a refusal that still emits
+`{"entities":[]}` parses cleanly → `refused: false`, indistinguishable from a legit empty
+turn.
+
+**Why we can't detect it by reading the text.** The tempting fix — grep the output for
+*"I'm sorry" / "I cannot" / "as an AI"* — fails badly *here specifically* because
+extraction runs over **NSFW roleplay transcripts**: apologies and "I can't" appear as
+in-character dialogue (legitimate input we echo back), phrasing is model- and
+locale-specific, and an entity could literally be named "Sorry." Keyword-sniffing prose
+is a losing game. Make refusal **structurally impossible to disguise** instead.
+
+**Three structural signals (in order of reliability).**
+- **A. Read `finish_reason` / stop reason — cheapest, do this first.** Providers already
+  tell us: `content_filter` = definitive refusal (→ escalate to the turn model, Concern 3);
+  `length` = truncation, not refusal (→ retry with a higher cap or don't advance the
+  pointer); `stop` + unparseable = genuine prose/format drift. Today all three are
+  ignored and mislabeled `refused`.
+- **B. Make "nothing to extract" an explicit positive signal.** Force the schema to carry
+  a status, e.g. `{"status": "ok" | "nothing_new", "entities": [...]}`. Then *empty
+  because nothing happened* (status present) is cleanly separable from *empty because the
+  model went off-script* (status absent = failure). Absence becomes the tell, not presence.
+- **C. Structured output / forced tool call (Concern 1 proper).** When the model *must*
+  call the tool, a refusal can no longer masquerade as prose — it surfaces as either an
+  API/content-filter signal or a schema-conformant empty object. Both are machine-readable.
+
+**Recommendation: replace the `refused: boolean` with a tri-state**, because the remedies
+differ:
+
+| Outcome | Signal | Action |
+|---|---|---|
+| **extracted** | valid schema, entities ≥ 0 | write, advance pointer |
+| **empty** | valid schema, `status: nothing_new` | advance pointer, no write (legit — must **not** be treated as failure) |
+| **failed** | no schema / `content_filter` / `length` | **do not blindly advance** — escalate to turn model (Concern 3) or retry once, then give up |
+
+The pointer-advance-on-refusal behavior is a **correctness bug independent of the model
+choice**: a refusal must not silently burn the window, or Concern 3's escalation can never
+fire (you can only escalate what you detect).
+
+> **✅ Resolved (2026-07-03) — detection + pointer half (signals A + B).** The `refused`
+> boolean is gone; `ExtractResult` now carries a tri-state `outcome`
+> (`"extracted" | "empty" | "failed"`) plus a `reason` (`"refusal" | "truncation" |
+> "drift" | null`), classified **structurally** in `entity-extraction.ts`
+> (`classifyExtraction`) from the provider stop reason (`readFinishReason` reads
+> `finish_reason` → `native_finish_reason` → Anthropic `stop_reason`, mapping
+> `max_tokens`→`length`) plus an explicit `{"status":"ok"|"nothing_new",...}` field the
+> `SYSTEM_PROMPT` now requires — **never** by keyword-sniffing the NSFW prose. Mapping:
+> `content_filter`→failed(refusal), `length`→failed(truncation), unparseable→failed(drift),
+> `status:nothing_new` (or a valid-but-empty result)→empty, entities≥1→extracted.
+> `maybeExtractEntities` now **holds the pointer on `failed`** (no write, no advance, no
+> bill for the uncommitted window — retried next turn / handed to Concern 3/7's escalation)
+> and advances on `extracted`/`empty`. The fake seam gained a companion
+> `CHAR_FAKE_EXTRACTION_FINISH` so a test can drive each stop reason; `memory-tests.ts`
+> scenario **G** asserts one outcome per mode (content_filter / length / drift / nothing_new
+> / extract) **and** the pointer decision (held on failed, advanced on empty/extracted).
+> **Still open:** signal C (structured output / forced tool call — Concern 1 proper), §5
+> partial-JSON recovery on a `length`, and §7's suppress-billing-on-refusal + circuit-breaker
+> (the tri-state is the prerequisite both now have).
+
 ---
 
 ## Concern 2 — Manual trigger + cadence, to stop burning tokens
@@ -92,6 +194,15 @@ round-trip that returns `{entities:[]}`.
   auto-memory when they ask; casual users pay almost nothing.
 - **Optional heuristic gate:** skip the auto-pass on turns with no proper nouns /
   very short turns, so we don't pay to learn "the model said *hello*."
+
+**Trade-off that couples this to reliability (§1b, §5).** The slice is processed
+**atomically** — `applyExtraction` writes all-or-nothing and the pointer jumps to the
+end of the slice. So raising `everyN` to cut cost *widens the blast radius of a single
+bad extraction*: at `everyN=5`, one refusal or output-cap truncation drops **five turns**
+of facts at once instead of one. Cadence is not a free cost lever; it trades against how
+much a single failure loses. This is a strong argument for pairing any cadence bump with
+the §1b tri-state (don't advance the pointer on a genuine failure) and the §5 partial
+recovery.
 
 **Open decision:** keep auto-extraction on by default at a higher cadence, or flip
 the default to **manual-first** (auto off, button + `(remember:)` only) and let
@@ -129,16 +240,481 @@ extraction on those chats — hence the fallback-to-turn-model on refusal.
 to their turn model, (b) let them pick a `memoryModel`, or (c) offer a managed
 extraction model even on BYOK chats (who pays?)?
 
+**Recommendation: (a) + (b) together — a defaulted, optional override, not a bare
+picker; reject (c).** The managed-catalog default above can't reach a BYOK user (no
+managed key in that path), so without a lever a BYOK user is stuck paying their *own*
+provider rates on the premium turn model just to emit JSON. Since they bear 100% of that
+cost directly (Concern 7: their key is charged, no wallet, no platform subsidy), they
+should own the cost/quality trade — but safely:
+- **Default the BYOK extractor to their turn model (a)** — zero-config and guaranteed
+  NSFW-permissive, so it never silently breaks (the hard constraint above).
+- **Expose an optional `memoryModel` override (b)** so a cost-conscious user can point
+  extraction at a cheaper JSON-capable model on their own provider. The field already
+  exists in `settings-schema`; this is a UI surface, not new plumbing.
+- **Back it with the refusal→turn-model router** (above) so a picked cheap model that
+  refuses adult content degrades *cost*, not *correctness*.
+- **Reject (c):** silently routing a BYOK user to a *managed* extractor reintroduces the
+  "who pays?" ambiguity they opted out of by going BYOK — either the platform eats it or
+  you bill a user who declined managed billing. Don't.
+
+---
+
+## How extraction actually works today (reference)
+
+Grounding for the concerns below — the exact per-turn flow (`maybeExtractEntities` →
+`extractEntities` in `src/lib/entity-extraction.ts`, write in
+`src/lib/chat-memory-entities.ts`, called post-reply from `src/app/api/chat/route.ts`).
+
+```mermaid
+flowchart TD
+    reply(["Reply finished → meterTurn"]) --> gate{"total − extractedThrough<br/>≥ everyN?"}
+    gate -- no --> skip(["skip: nothing to do"])
+    gate -- yes --> slice["Slice: history.slice(fromSeq, total)<br/><b>only NEW messages</b>, minus hidden"]
+
+    store[("Entity store<br/>(chat_memory_entity)")] --> listAll["listEntities()<br/><b>ALL</b> entities, ordered<br/>pinned · salience · age"]
+    listAll --> cap{{"renderRoster().slice(0, 60)<br/><b>⚠ CAP 60 · compact line · no description</b>"}}
+
+    slice --> prompt["Build prompt<br/>system: SYSTEM_PROMPT<br/>user: roster ≤60 + slice + task"]
+    cap --> prompt
+    prompt --> llm["LLM generate<br/>temp 0.2 · <b>maxTokens 128–800 ⚠</b> · non-stream"]
+    llm --> parse["parseUpserts()<br/>first balanced {…} → zod"]
+    parse -- "null (refusal / truncation / drift)" --> refused["⚠ refused=true<br/>skip write · <b>advance pointer anyway</b>"]
+    parse -- "EntityUpsert[]" --> apply["applyExtraction()<br/><b>UNCAPPED read</b> · dedup by normName+alias"]
+    apply --> store
+    apply --> advance["setExtracted(total)<br/>+ recordUsage + wallet debit"]
+    refused --> advance
+
+    classDef warn fill:#3a1d1d,stroke:#e06c6c,color:#f5d5d5;
+    classDef ok fill:#1d2a3a,stroke:#5c8fe0,color:#d5e2f5;
+    class cap,llm,refused warn;
+    class listAll,apply ok;
+```
+
+> **Read the two blue boxes together:** `listEntities` returns *everything* and the
+> write-side `applyExtraction` dedups against *everything* — but the red `renderRoster`
+> box between them **shows the model only 60**. The model is asked to "extend, don't
+> duplicate" against a list that may be missing most of the cast. That gap, plus the two
+> ⚠ caps (60 entities in, 800 tokens out) and the "advance pointer anyway" on failure, is
+> where every concern below lives.
+
+The same flow as prose:
+
+1. **Gate.** Run only if `total − chat.extractedThrough ≥ everyN`
+   (`memoryExtractionEveryNTurns`, default 1). `extractedThrough` is the pointer of "how
+   far we've read."
+2. **Slice.** Extract over **only the new messages** since the pointer
+   (`history.slice(fromSeq, total)`, minus hidden) — *not* the whole chat.
+3. **Roster.** `listEntities()` returns **all** entities for the chat (uncapped SQL,
+   ordered `pinned DESC, salience DESC, createdAt ASC`), but `renderRoster()` then
+   **caps it to the first 60** and renders each as **one compact line** —
+   `- [type] name / alias — state` — with the `description` field **omitted**.
+4. **Prompt.** `system: SYSTEM_PROMPT` + `user:` *"Current roster (extend these; don't
+   duplicate): «≤60 lines» / New messages to read: «slice transcript» / Task: return the
+   JSON."* Non-stream generate, `temperature 0.2`, `maxTokens` clamped **128–800**.
+5. **Parse.** `parseUpserts()` slices the first balanced `{…}` and zod-validates →
+   `EntityUpsert[]`, or `null`.
+6. **Write.** `applyExtraction()` merges upserts against **all** existing entities — this
+   read is **uncapped** — matching by `normName(name)` + alias set (exact normalized
+   match only).
+7. **Advance + bill.** Pointer → `total`; record usage + (managed) wallet debit,
+   idempotent on `refId = chat.id:total`.
+
+**The load-bearing asymmetry:** the **prompt roster is capped at 60** (step 3) but the
+**write-side dedup is uncapped** (step 6). The model is asked to "extend, don't duplicate"
+against a list that may be missing most of the cast — and every gap below flows from that
+mismatch, from the fixed caps in steps 3–4, or from this being one of *two* memory calls
+per turn.
+
+---
+
+## Concern 4 — The prompt roster is silently capped at 60 (memory's real scaling ceiling)
+
+**Current.** `renderRoster()` does `.slice(0, 60)` over the salience-ordered entity list.
+Once a chat accumulates **more than 60 entities**, the extractor's prompt simply never
+shows the tail.
+
+**Problem — this is the ceiling on how good memory can get.** For any entity past the cap:
+- **State/description evolution stops.** The model is told to "extend existing entities
+  *from the roster*"; an entity it can't see, it can't update. "Anna is now hiding in the
+  cellar" never gets written if Anna fell off the list.
+- **Duplicates appear.** Not seeing "Anna / Annie," the model emits a fresh "Annie"; if
+  the normalized name doesn't exactly match an existing row, `applyExtraction` can't merge
+  it → a second cast entry. (Exact re-mentions *do* still merge, because step 6 is
+  uncapped — so the failure is specifically for aliases/variants/renames.)
+- **It's invisible.** No error, no signal; memory just quietly degrades in exactly the
+  long sessions the feature exists to serve. This contradicts the product promise
+  ("characters remember").
+
+**Options.**
+- **A. Relevance-select the roster instead of truncating (recommended).** Fill the 60 (or
+  a budget-derived N) with the entities *most relevant to the current slice* — mentioned/
+  aliased in the new messages, plus pinned + highest-salience — rather than a flat
+  salience sort that always drops the same tail. The slice text tells you who's on stage
+  right now; prioritize them.
+- **B. Drive the cap off the token budget, not a magic 60.** The roster competes with the
+  transcript for input tokens; size it from the same allocator §-budget the rest of the
+  pipeline uses (ties to P0).
+- **C. Two-stage for very large stores:** candidate-match by name/alias against the slice
+  in code first, then only send those entities' lines. Scales past any fixed N.
+
+**Recommendation: A now (cheap, high impact), B as it generalizes, C only if stores get
+large.** Note this is *extraction-side* dedup context; the write-side resolver is Concern 4b.
+
+### Concern 4b — Entity resolution is exact-normalized-name only
+
+**Current.** `applyExtraction` matches an upsert to an existing entity by
+`normName(name)` + alias-set intersection (`chat-memory-entities.ts`). No fuzzy match, no
+embedding/similarity, no pronoun resolution.
+
+**Problem.** "Anna" vs "Annie" vs "Ms. Reed," a rename, or a pronoun-only reference won't
+merge → **duplicate cast entries accumulate** over a long RP even when the roster *is*
+shown. Compounds Concern 4: the cap causes the model to emit variants, and the resolver
+can't reconcile them.
+
+**The same matcher also errs the *other* way — over-merging and mis-forgetting.**
+`matchExisting` returns the **first** existing row sharing **any** normalized name-or-alias
+(`chat-memory-entities.ts:270-277`), over an `existing` select with **no `ORDER BY`**
+(`chat-memory-entities.ts:264`). So (a) an upsert whose alias overlaps two entities merges
+into a DB-order-arbitrary one, silently collapsing two distinct entities; and (b) a
+`forget` op whose name/alias is a common alias ("mom", "the doctor") deletes an
+**arbitrary** overlapping extracted, non-pinned row — not necessarily the intended one. The
+"`forget` safety looks correct" note in *Smaller gaps* only covers *pinned/user*
+protection; it does not cover mis-targeting. So the fuzzy matching below must be paired
+with **disambiguation** (pick the *best* match, not the first) — added naively it makes
+this worse.
+
+**Options.** Alias-aware prompting (ask the model to always list known aliases it's
+extending) · a light fuzzy/canonicalization pass at write time · a periodic "merge
+duplicates" maintenance pass in the Memory drawer. **Lower priority than 4** — it's a
+quality tax, not a hard ceiling, and it partially self-heals once the roster is complete.
+
+---
+
+## Concern 5 — The fixed 800-token output cap is itself a data-loss source
+
+**Current.** `cap = Math.max(128, Math.min(800, maxOutputTokens ?? 400))`. A slice that
+introduces many entities can need **more than 800 output tokens**; the JSON is then
+**truncated mid-object**, `parseUpserts` returns `null`, and the turn is flagged as a
+"refusal" (§1b) → **the entire batch is dropped and the pointer advances.**
+
+**Problem.** Two distinct bugs hide here:
+- **Truncation is misread as refusal** (the `finish_reason: "length"` case in §1b) — wrong
+  diagnosis, wrong remedy.
+- **All-or-nothing loss.** One entity over budget loses *all* extracted entities for that
+  slice, not just the overflow. There's no partial-object recovery.
+
+**Options.**
+- **Detect `length` explicitly** (§1b) and treat it as retry-with-larger-cap or
+  don't-advance, never as refusal.
+- **Size the cap off the slice**, not a constant — more/denser new messages → a larger
+  output allowance (bounded), driven by the same budget allocator (P0).
+- **Recover partial JSON** — parse complete objects from a truncated array instead of
+  discarding the whole response. (Structured-output/tool-calling from Concern 1 makes this
+  cleaner, since each entity can stream as its own well-formed object.)
+- **Chunk large slices** — if a slice is huge (e.g. after a high-`everyN` gap or a paste),
+  extract in sub-batches so no single call has to emit everything at once.
+
+**Recommendation:** detect `length` + size-the-cap first (small, removes the silent loss);
+partial recovery rides on Concern 1's structured output.
+
+---
+
+## Concern 6 — Extraction is not the only memory-write call per turn
+
+**Current.** The doc's headline ("a *second* premium model call every turn") undercounts.
+Both `maybeSummarise` **and** `maybeExtractEntities` run in `api/chat/route.ts` after the
+reply. So a turn that trips both cadences fires **two** extra model calls (summary +
+extraction) on top of the user-facing reply — potentially both on the premium turn model
+(Concern 3).
+
+**Problem.** COGS accounting and every cadence decision (Concern 2) has to reason about the
+**combined** memory-write cost, not extraction in isolation. They read overlapping windows
+(recent history) for related purposes yet pay twice.
+
+**Options.**
+- **Co-gate their cadence** so they fire on the same boundary, not independently.
+- **Share one pass** — a single structured call that returns *both* a prose summary and
+  entity upserts (one prompt, one billing event). Biggest saving; needs care so the two
+  jobs don't degrade each other's quality.
+- **At minimum, meter them together** in the cost model / `/admin/analytics` so "memory
+  cost per turn" is a real, visible number before tuning cadence or picking the dedicated
+  model (Concern 3).
+
+**The metering itself has a hole that must close first.** `recordUsage`
+(`usage-log.ts:87`) is a plain insert with **no idempotency key**, while the wallet debit
+dedups on `refId = chat.id:total` (`entity-extraction.ts:364`). So any double-processing —
+Concern 8's race, or a manual re-run — protects the *wallet* but **double-counts extraction
+cost in the usage log / `/admin/analytics`**. The visible "memory cost per turn" this
+concern wants can't be trusted until the metering path carries the same dedup key the debit
+already has.
+
+> **✅ Resolved (2026-07-03) — the metering hole is closed.** `usage_event` gained a
+> nullable `dedup_key` column with a `UNIQUE` index (migration `0010_flashy_starfox`;
+> NULLs stay distinct, so ordinary chat rows never conflict). `recordUsage` now takes a
+> `dedupKey` and inserts `ON CONFLICT DO NOTHING`, and the extractor passes
+> `extraction:<chatId>:<total>` — the same key its wallet debit dedups on. A re-processed
+> window therefore inserts **one** usage row, not two, and the denormalized user-token
+> totals are only incremented when the row actually lands (the insert `RETURNING` is empty
+> on a conflict). Covered by `memory-tests.ts` scenario **D** (re-run over the same window
+> → still one extraction usage row). This is the prerequisite for the *quality*-track
+> "meter the two memory calls together" item — the number is now trustworthy under a race
+> or re-run. **Still open:** co-gating summariser+extractor cadence and a shared pass.
+
+**Recommendation:** meter-together now (visibility) — *with* the `recordUsage` dedup key —
+co-gate cadence next (easy win),
+evaluate a shared pass when Concern 1's structured output lands (it makes a combined
+schema natural).
+
+---
+
+## Concern 7 — Refused extractions are billed, never refunded
+
+**Current.** In `maybeExtractEntities` (`entity-extraction.ts`), the refusal check only
+guards the **store write** — the billing runs regardless, because it sits *outside* the
+`if (result.refused) { … } else { … }` block:
+
+```ts
+if (result.refused) {
+  console.warn(...); reportError(...);   // just log — skip applyExtraction
+} else {
+  await applyExtraction(...);            // write entities
+}
+await setExtracted(userId, chat.id, total);      // ← runs either way (pointer advances)
+void recordUsage({ kind: "extraction", ... });   // ← runs either way (logged as cost)
+if (charModel) { void debitWallet({ ... }); }     // ← runs either way (wallet charged)
+```
+
+So a refusal is a **fully billable call that writes nothing**. The charge is on the *real*
+tokens consumed (`promptTokens`/`completionTokens`) — the whole roster+slice sent *in*,
+plus the refusal text ("I'm sorry, I can't…") generated *out*. There is **no refund path**.
+
+**The error-vs-refusal line is sharp** (and today only one side is free):
+
+| Outcome | What happened | Billed? |
+|---|---|---|
+| **Refusal** (200 OK + "I can't", unparseable JSON, or §5 truncation) | API call *succeeded*, tokens burned | **Yes — debited, no refund** |
+| **Hard error** (`!res.ok`, `json.error`, network throw) | `extractEntities` throws → caught before `setExtracted`/billing → returns | **No — not billed, pointer holds, retries next turn** |
+
+For **BYOK** there's no wallet debit, but the user's own provider key was charged directly
+for the same tokens — so they paid too, just off-platform.
+
+**Why it matters — it compounds §1b/§4/§5.** You can be billed *repeatedly* for calls that
+produce nothing: a truncated roster (§4) or an over-cap output (§5) yields a refusal (§1b)
+→ real charge, zero memory value. Higher cadence (§2) makes each wasted call bigger. This
+is the precise opposite of the "cheap, runs-when-worth-it" goal.
+
+**Is it wrong to bill?** Not obviously — the provider genuinely charged the platform for
+those tokens, so a blanket refund is a subsidy the platform eats. The real defect is that
+the charge is **silent and unbounded**: the user sees a `kind:"extraction"` debit with no
+memory to show for it and no cap on how often it repeats.
+
+**Options.**
+- **A. Suppress billing on a *detected* refusal (recommended, needs §1b).** Once the
+  tri-state can distinguish a genuine content refusal from a legit-empty turn, don't debit
+  the wallet for a confirmed refusal — absorb it as platform cost. Requires §1b first
+  (you can't fairly waive a charge you can't reliably detect).
+- **B. Bill but make it visible + bounded.** Keep the debit, but surface "memory update
+  skipped (model declined)" in the Memory drawer and add a **circuit-breaker**: after K
+  consecutive refusals on a chat, stop auto-extraction (and escalate to the turn model per
+  Concern 3) instead of paying for a K+1th.
+- **C. Bill only on successful write.** Simplest rule — no store mutation, no charge — but
+  it over-refunds (a legit-empty `{"entities":[]}` turn did real work and found nothing;
+  refunding those subsidizes quiet chats). B or A are better-targeted.
+
+**Recommendation: A once §1b lands, with B's circuit-breaker regardless** — the breaker
+caps the bleed even before detection is perfect, and it pairs naturally with Concern 3's
+escalate-on-refusal router. Note the debit is idempotent on `refId = chat.id:total`, so
+suppression is a clean "skip the debit call," not a compensating reversal.
+
+**Open decision:** absorb refused-call cost as platform COGS (A) vs. bill-but-cap (B) —
+a pricing call that ties to decision 4 (who owns memory cost) in `roadmap.md`.
+
+---
+
+## Concern 8 — Concurrent extraction isn't serialized (double work, double bill)
+
+**Current.** `setExtracted` wraps its pointer update in `withLock(lockKey(userId, chatId))`
+(`chats.ts:706`). But `maybeExtractEntities` reads `chat.extractedThrough`
+(`entity-extraction.ts:282`) **before** any lock, runs the full extraction LLM call and
+`applyExtraction`, and only acquires the lock for the *final* pointer bump. The lock
+serializes the cheap write, not the expensive critical section it looks like it's guarding.
+
+**Problem.** Two in-flight `/api/chat` requests on the same chat — two tabs, a swipe racing
+a fresh send, a double-tap — both read the same `fromSeq`, both run a full (billed)
+extraction, both write entities, and both debit. The debit is idempotent on
+`refId = chat.id:total`, but the two racers have **different `total`s**, so idempotency does
+not save you. This **breaks the one-extraction-per-window assumption** that all of
+§2/§6/§7's cost reasoning rests on.
+
+**Options.**
+- **A. Hold one lock across read→extract→write.** Serializes correctly; the cost is holding
+  a per-chat lock across a model call. Extraction is already off the reply critical path
+  (fire-and-forget in `route.ts`), so the added latency is invisible to the user — but a
+  stuck call blocks the next turn's extraction until it times out.
+- **B. Optimistic compare-and-swap (recommended).** Re-read `extractedThrough` inside the
+  `setExtracted` lock; if it already advanced past our `fromSeq`, **skip `applyExtraction`
+  and the debit**. The loser's model call is wasted but not double-billed and not
+  double-written. Cheapest correct fix, and the only one that also closes the double-bill.
+- **C. Per-chat "extraction in progress" guard** so a second concurrent attempt is a no-op
+  up front — avoids even the wasted call.
+
+**Recommendation: B (CAS), optionally with C to skip the wasted call.** A is acceptable
+since extraction is off-path, but B is the one that fixes *billing*, not just the store.
+
+**✅ Resolved (2026-07-03) — B (optimistic CAS).** `maybeExtractEntities` still runs the
+model call outside any lock, but the write+advance now goes through
+`commitExtraction(userId, chatId, fromSeq, total, commit)` (`src/lib/chats.ts`), which
+re-reads `extractedThrough` **inside** the `withLock` critical section and only runs
+`commit` (the `applyExtraction` write) + advances the pointer when it still equals
+`fromSeq`. A racer that finds the pointer already moved (a concurrent turn advanced it) or
+rewound (an edit/truncate) returns `false`; the caller then **skips `applyExtraction`,
+`recordUsage`, and the wallet debit** entirely — the loser's model call is wasted but
+nothing double-writes or double-bills. Covered by `memory-tests.ts` scenario **F**
+(two concurrent `maybeExtractEntities` on one chat with divergent `total`s → exactly one
+write, one debit, one usage row); the assertions fail if the CAS re-check is removed.
+
+---
+
+## Concern 9 — A hard error stalls the pointer while the slice grows unbounded
+
+**Current.** On a thrown error (network, provider 5xx, or a request body too large) the
+`catch` in `maybeExtractEntities` (`entity-extraction.ts:375`) swallows it and — correctly
+for a transient retry — **does not advance the pointer**. But the slice is
+`history.slice(fromSeq, total)` (`entity-extraction.ts:287`) with **no size cap**, and
+nothing checks that `roster + slice` fits the model's *input* context — only
+`maxOutputTokens` is budgeted (`entity-extraction.ts:305`).
+
+**Problem.** While extraction is failing (a provider outage, or just a high `everyN` + long
+turns), the slice grows every turn because `fromSeq` is stuck. Once it exceeds input context
+it hard-errors **deterministically** → re-fails on every subsequent turn *forever*, each
+time a full failed round-trip (latency; and for BYOK a real provider charge on the rejected
+request). This is the **inverse of Concern 5**: §5 is an *output* truncation that drops a
+batch and advances; this is an *input* overflow that drops nothing and never advances — a
+permanent stall. Concern 7's proposed circuit-breaker counts **refusals only** and would
+never trip on a hard error.
+
+**Options.**
+- **Budget/trim the input** against the model context (the same P0 allocator §4/§5 lean on),
+  not just the output.
+- **Cap or chunk an over-budget slice** into sub-batches (the §5 "chunk large slices" idea,
+  applied to the *input* side) so no single call must swallow an unbounded window.
+- **Extend §7's circuit-breaker to consecutive hard errors**, not just refusals — after K
+  failures stop auto-extraction and surface it, instead of paying the round-trip every turn.
+
+**Recommendation:** input budget + slice cap (removes the stall's root cause), and widen
+§7's breaker to errors (caps the bleed before the budget work lands). Ties to P0 and §7.
+
+---
+
+## Concern 10 — Salience only ever rises, so roster order drifts from relevance
+
+**Current.** `applyExtraction` bumps `salience = Math.min(1000, salience + 5)` on a
+re-mention (`chat-memory-entities.ts:297`) and **never decays it**; new rows start at 100.
+`listEntities` orders `pinned DESC, salience DESC, createdAt ASC`
+(`chat-memory-entities.ts:141`) and `renderRoster` shows the top 60 (Concern 4).
+
+**Problem.** Salience is a **monotonic mention-counter, not a relevance or recency signal.**
+Over a long RP, entities central early accrete salience and **permanently outrank**
+currently-active ones — so the 60-cap increasingly hides recently-important entities behind
+stale high-count ones. Concern 4's recommended fix (relevance-select the roster) implicitly
+assumes the salience sort ≈ relevance; it doesn't. Two secondary effects: `lastSeenSeq` is
+already stored (`chat-memory-entities.ts:315`) but **unused in the sort**, and the +5 bump
+is gated on `origin === "extracted"` (line 294), so a constantly-mentioned **user-captured**
+entity keeps its initial 100 forever.
+
+**Options.** Decay salience toward the mean over turns (recency-weighting) · rank by
+`lastSeenSeq` recency before salience · bump user-origin salience on re-mention too.
+
+**Recommendation: fold into Concern 4.** When you build the relevance-selected roster, rank
+by *"mentioned in the current slice → `lastSeenSeq` recency → salience"* rather than salience
+alone. Cheap — it uses columns already stored — and it makes §4's selection actually track
+who's on stage now.
+
+---
+
+## Smaller / adjacent gaps (noted, not yet triaged)
+
+- **Built-in canon is never extracted.** Extraction starts from live turns
+  (`extractedThrough`); the character card's personality/scenario and the first message
+  are never read into the entity store. Facts the character was "born with" aren't in
+  memory — a one-time seed-extraction on chat creation would close this (coverage, low
+  effort).
+- **`forget` safety looks correct but is untested here** — `applyExtraction`'s `forget`
+  only removes extracted, non-pinned rows, so an auto-`forget` can't nuke a user's pinned
+  memory; worth an explicit eval-harness case (ties to the eval-harness Tier-A) rather than
+  an assumption. (But see §4b: *which* row a `forget` targets is not safe — greedy
+  alias-overlap can delete the wrong extracted row.)
+- **The roster feeds the extractor's own prompt unlabeled.** `renderRoster` inlines
+  model-generated `state`/`name`/`aliases` as raw prompt text
+  (`entity-extraction.ts:112-121`), unlike the *injection* path, which wraps entities as a
+  labeled data block (`buildMemoryBook`, `memory.md` §10.4). A chat can seed an entity whose
+  `state` is crafted to steer later extraction — a self-reinforcing untrusted→prompt path
+  that `memory.md` §10.4's protection doesn't cover. Low severity (temp 0.2, a narrow
+  structured task), but the fix is trivial: wrap the roster in the same labeled block.
+- **Two full-table entity reads per extraction.** `listEntities` builds the roster, then
+  `applyExtraction` does its **own** uncapped `select` of the same rows
+  (`chat-memory-entities.ts:264`). Harmless at current scale; pass the roster through or
+  read once if entity stores grow.
+- **Verified sound (recorded so it isn't re-raised):** edit / truncate / delete-from-here
+  **do** rewind the extraction pointer via `invalidateDerivedFrom` (`chats.ts:719-728`)
+  alongside `rollbackEntities`, so stale-text re-extraction works correctly. Checked during
+  the 2026-07-03 audit.
+
 ---
 
 ## Suggested sequencing
 
-1. **Concern 3 default** — biggest, cheapest win; the hook exists, it's a config
-   default + a managed catalog entry. Immediate COGS drop.
-2. **Concern 1 structured output** — the reliability fix; pairs with #3 (cheap models
-   need schema enforcement most).
-3. **Concern 2 cadence + button** — cost/UX control once #1/#3 make each call cheap
-   and reliable.
+Three tracks, each spelled out below (item numbers are execution order, not concern
+numbers). **Cost & reliability** makes each call cheaper and trustworthy — the model,
+structured output, refusal handling, billing, cadence. **Quality** fixes what the extractor
+can see and keep — the roster, the output cap, the double call. **Failure & concurrency
+plumbing** (appended 2026-07-03) is small, independent correctness fixes that make the cost
+numbers above actually hold. They're largely independent, but Concern 4 is the
+highest-leverage item overall because it's the ceiling on how good memory can ever get — no
+amount of cheaper/cleaner calls matters if the model can't see the cast.
+
+**Cost & reliability (each call cheaper and trustworthy):**
+1. **Appendix env bug** — one-liner (`truthyEnv()`); do first, it's silently breaking local
+   memory testing and blocks trusting any of the below in dev.
+2. **Concern 3 default** — biggest, cheapest COGS win; the hook exists, it's a config
+   default + a managed catalog entry.
+3. **Concern 1 + 1b structured output & tri-state refusal detection** — the reliability
+   fix; pairs with #2 (cheap models need schema enforcement most) and is the prerequisite
+   for both §5 partial recovery **and** §7 refund suppression (both need a *detected*
+   refusal).
+4. **Concern 7 circuit-breaker (now) + refund-on-detected-refusal (after #3)** — the
+   breaker (stop auto-extraction after K consecutive refusals) needs no detection and caps
+   the bleed immediately; suppressing the debit for a confirmed refusal lands once #3's
+   tri-state exists. Pricing call (absorb vs cap) ties to `roadmap.md` decision 4.
+5. **Concern 2 cadence + button** — cost/UX control once the calls are cheap and reliable;
+   ship *with* the §1b tri-state so a higher cadence doesn't widen failure blast radius.
+
+**Quality (what the extractor sees and keeps):**
+6. **Concern 4 relevance-selected roster** — ⭐ the real ceiling-lifter; do this as soon as
+   the cost track is stable. Turns "memory caps at 60 entities" into "memory scales."
+7. **Concern 5 output-cap sizing + `length` detection** — removes silent batch loss; the
+   detection half is folded into #3, the sizing half rides P0's budget allocator.
+8. **Concern 6 meter-together → co-gate → shared pass** — start with visibility (meter the
+   two memory calls together), then co-gate cadence; a shared summary+extraction pass is a
+   later optimization once #3's structured output makes a combined schema natural.
+9. **Concern 4b resolution + smaller gaps (canon seed, `forget` eval)** — quality polish,
+   lowest urgency; 4b partially self-heals once #6 delivers a complete roster.
+
+**Failure & concurrency plumbing (§8–§10, mostly small & independent):**
+10. **✅ Concern 8 concurrent-extraction CAS (DONE 2026-07-03)** — `commitExtraction`
+    re-checks the pointer inside the lock before `applyExtraction`/debit, so a race can't
+    double-write or double-bill. It's what makes the one-call-per-window cost math in
+    §2/§6/§7 true. See §8.
+11. **✅ Concern 6 metering idempotency (DONE 2026-07-03)** — `recordUsage` now carries the
+    same dedup key the debit has (`extraction:<chatId>:<total>`), enforced by a `UNIQUE`
+    index (migration `0010`), so the visible memory-cost number can't double-count under
+    #10's race or a re-run. Gates the quality-track "meter them together" work. See §6.
+12. **Concern 9 input budget + error breaker** — budget/trim the slice against *input*
+    context and extend §7's breaker (#4) to consecutive hard errors; removes the
+    permanent-stall failure mode. Rides P0's allocator (with §5) and #4.
+13. **Concern 10 recency-ranked roster** — fold into #6 (Concern 4): rank the selected
+    roster by *slice-mention → `lastSeenSeq` → salience*, not salience alone. No standalone
+    work if #6 is done right.
 
 ---
 
@@ -149,8 +725,9 @@ extraction model even on BYOK chats (who pays?)?
 **enables** fake inference. `.env.local` ships with `CHAR_FAKE_INFERENCE=0`, so local
 dev silently runs synthetic replies (and extraction sees synthetic text → writes
 nothing). Same shape likely applies to `CHAR_FAKE_EXTRACTION`. Fix: treat
-`"0"`/`"false"`/`""` as off (e.g. a small `truthyEnv()` helper). Not part of the
-three concerns above, but worth a one-liner.
+`"0"`/`"false"`/`""` as off (e.g. a small `truthyEnv()` helper). Not a concern in its
+own right, but it's step 1 of the sequencing above — it silently breaks local memory
+testing, so fix it before trusting any of the other changes in dev.
 
 **Resolved** — added `truthyEnv()` (`src/lib/env-flags.ts`), which treats
 `undefined`/`""`/`"0"`/`"false"`/`"off"`/`"no"` as off. Both `isFakeInferenceEnabled()`
