@@ -267,6 +267,14 @@ export interface MaybeExtractArgs {
   model?: string;
   /** Dry-run previews never extract (no mutation, no billing). */
   dryRun: boolean;
+  /**
+   * TEST SEAM (prod omits it → strict no-op). The usage-record + wallet-debit are
+   * intentionally fire-and-forget off the reply critical path, so a caller has no
+   * handle to await them. When present, this receives a single settled promise for
+   * that async tail so a test can await it deterministically instead of polling.
+   * Never affects the fire-and-forget behavior in production, where it's undefined.
+   */
+  onSideEffects?: (settled: Promise<unknown>) => void;
 }
 
 /**
@@ -333,20 +341,25 @@ export async function maybeExtractEntities(args: MaybeExtractArgs): Promise<void
       result.costUsd != null
         ? { costUsd: result.costUsd, priceKnown: true }
         : estimateCost(exModel, result.promptTokens, result.completionTokens);
-    void recordUsage({
-      userId,
-      kind: "extraction",
-      provider: charModel ? "char" : settings.connection.source,
-      model: exModel,
-      chatId: chat.id,
-      characterId,
-      characterName,
-      promptTokens: result.promptTokens,
-      completionTokens: result.completionTokens,
-      tokenSource: result.tokenSource,
-      costUsd: exCost.costUsd,
-      priceKnown: exCost.priceKnown,
-    });
+    // Fire-and-forget async tail (usage log + wallet debit) — never awaited on the
+    // reply path. Collected into one settled promise so the onSideEffects test seam
+    // can await it; in prod (seam undefined) it stays fire-and-forget.
+    const sideEffects: Promise<unknown>[] = [
+      recordUsage({
+        userId,
+        kind: "extraction",
+        provider: charModel ? "char" : settings.connection.source,
+        model: exModel,
+        chatId: chat.id,
+        characterId,
+        characterName,
+        promptTokens: result.promptTokens,
+        completionTokens: result.completionTokens,
+        tokenSource: result.tokenSource,
+        costUsd: exCost.costUsd,
+        priceKnown: exCost.priceKnown,
+      }),
+    ];
     if (charModel) {
       const exMicro = quoteFromTokensPriceMicro(
         charModel.price,
@@ -358,21 +371,26 @@ export async function maybeExtractEntities(args: MaybeExtractArgs): Promise<void
         result.costUsd != null
           ? quoteFromProviderCostMicro(result.costUsd, 0).costMicro
           : quoteFromTokensMicro(realModel, result.promptTokens, result.completionTokens, 0).costMicro;
-      void debitWallet({
-        userId,
-        amountMicro: exMicro,
-        source: "extraction",
-        refId: `${chat.id}:${total}`, // idempotent on (source, refId)
-        meta: {
-          kind: "extraction",
-          model: charModel.id,
-          realModel,
-          characterId,
-          baseCostMicro: exBaseMicro,
-          commissionPercent: 0,
-        },
-      }).catch((e) => logUpstreamError("billing/extraction-debit", null, e));
+      sideEffects.push(
+        debitWallet({
+          userId,
+          amountMicro: exMicro,
+          source: "extraction",
+          refId: `${chat.id}:${total}`, // idempotent on (source, refId)
+          meta: {
+            kind: "extraction",
+            model: charModel.id,
+            realModel,
+            characterId,
+            baseCostMicro: exBaseMicro,
+            commissionPercent: 0,
+          },
+        }).catch((e) => logUpstreamError("billing/extraction-debit", null, e))
+      );
     }
+    const settled = Promise.allSettled(sideEffects);
+    if (args.onSideEffects) args.onSideEffects(settled);
+    else void settled; // prod: fire-and-forget, unobserved
   } catch (err) {
     console.warn("Entity extraction failed; carrying on without a memory update", err);
   }

@@ -10,6 +10,13 @@
 // real code with zero network. The routes are thin withUser+zod wrappers over
 // these libs (auth verified statically by test:route-guard).
 //
+// The file ends with an EVAL HARNESS (see "Extraction eval harness" below): five
+// fresh-chat, order-independent scenarios that assert extraction OUTCOMES —
+// happy path, merge/no-duplicate, rollback, one-debit-per-window billing, and
+// empty-turn-is-not-a-failure. It is the reference the memory-extraction roadmap
+// (docs/roadmap/memory-extraction-improvements.md) grows: a later gap-fix adds a
+// sibling scenario that fails before the fix and passes after.
+//
 //   npm run test:memory
 
 import { ensureDatabaseUrl, wipeUsers } from "./test-support.ts";
@@ -42,9 +49,10 @@ async function main() {
   const { pgPool } = await import("../src/lib/auth/db.ts");
   const chats = await import("../src/lib/chats.ts");
   const mem = await import("../src/lib/chat-memory-entities.ts");
-  const { maybeExtractEntities } = await import("../src/lib/entity-extraction.ts");
+  const { maybeExtractEntities, extractEntities } = await import("../src/lib/entity-extraction.ts");
   const { selectEntries } = await import("../src/lib/lorebooks.ts");
   const { AppSettingsSchema } = await import("../src/lib/settings-schema.ts");
+  const { getLedger, credit: walletCredit, debit: walletDebit } = await import("../src/lib/billing/wallet.ts");
 
   const userA = "memUserA0";
   const userB = "memUserB0";
@@ -68,6 +76,59 @@ async function main() {
     charModel: null,
     dryRun: false,
   });
+
+  // ── Deterministic eval harness (shared by the outcome-assertion scenarios) ──
+  // These helpers are the reference the memory-extraction roadmap's later
+  // gap-fixes extend: every scenario runs in a FRESH chat (order-independent)
+  // and drives the REAL parse→upsert→dedup→bill→rollback pipeline through the
+  // CHAR_FAKE_EXTRACTION seam (no provider call). To regress a new concern, add
+  // a sibling block below using these three helpers.
+
+  // A branded extraction model so the (charModel-only) wallet-debit path runs;
+  // with the fake seam active, extractEntities short-circuits BEFORE any backend
+  // is touched, so the model id / backend are never dialed — only priced.
+  const EXTRACTOR_MODEL: import("../src/lib/billing/char-catalog.ts").CharModel = {
+    id: "mem-extractor-test",
+    name: "Test Extractor",
+    description: "eval-harness fixture",
+    enabled: true,
+    showToUsers: false,
+    price: { inputPerMillion: 500, outputPerMillion: 1500 },
+    backends: [{ credential: "test", model: "test/extractor", priority: 1 }],
+  };
+
+  let evalChatN = 0;
+  /** A fresh, isolated chat for one scenario (own lineage → zero cross-talk). */
+  const freshEvalChat = async (seed = "Scene begins.") => {
+    evalChatN += 1;
+    return chats.getOrCreateActiveChat(userA, `eval-h-lin-${evalChatN}`, `eval-h-card-${evalChatN}`, {
+      seedFirstMessage: seed,
+    });
+  };
+
+  /** Set the canned extractor output and run ONE cadence-gated extraction pass
+   *  over the chat's unprocessed window — mirrors the post-reply call in
+   *  api/chat/route.ts. `charModel` opts into the managed wallet-debit path.
+   *  Returns a promise for the extraction's fire-and-forget async tail (usage log
+   *  + wallet debit) via the `onSideEffects` seam, so a billing assertion can
+   *  await it deterministically instead of polling. */
+  const runExtraction = async (
+    chatId: string,
+    canned: unknown,
+    opts: { charModel?: import("../src/lib/billing/char-catalog.ts").CharModel | null } = {}
+  ): Promise<Promise<unknown>> => {
+    fakeExtraction(canned);
+    const live = (await chats.readChatById(userA, chatId))!;
+    let settled: Promise<unknown> = Promise.resolve();
+    await maybeExtractEntities({
+      ...extractArgs(live),
+      charModel: opts.charModel ?? null,
+      onSideEffects: (p) => {
+        settled = p;
+      },
+    });
+    return settled;
+  };
 
   // ── Fixtures ────────────────────────────────────────────────────────────--
   const chatA = await chats.getOrCreateActiveChat(userA, lineageId, cardId, {
@@ -244,6 +305,195 @@ async function main() {
   }
   check("only characters can be promoted (400 for a fact)", promoErr === "400");
 
+  // ══ Extraction eval harness — deterministic outcome assertions ═════════════
+  // Five scenarios, each in a fresh chat, asserting WHAT the extractor writes so
+  // a later gap-fix is measurable (fails before the fix, passes after). No
+  // provider call, no wall-clock ordering across scenarios.
+
+  // ── A. Happy path: N entities from a slice → N rows, right type/name/state ──
+  console.log("\nMemory — eval harness: happy path");
+  {
+    const c = await freshEvalChat("The tavern is loud tonight.");
+    await chats.appendMessage(userA, c.id, {
+      role: "user",
+      content: "Borin the smith grips his hammer by the forge.",
+    });
+    await runExtraction(c.id, {
+      entities: [
+        { type: "character", name: "Borin", description: "the village smith", state: "at the forge" },
+        { type: "location", name: "The Forge", description: "hot, sparks flying" },
+        { type: "fact", name: "Hammer", description: "Borin's prized tool" },
+      ],
+    });
+    const v = await mem.memoryView(userA, c.id);
+    check(
+      "HAPPY: all 3 entities written, one per bucket (1 cast · 1 place · 1 fact)",
+      v.cast.length === 1 && v.places.length === 1 && v.facts.length === 1
+    );
+    const borin = v.cast[0];
+    check(
+      "HAPPY: character row has correct type/name/state, origin=extracted",
+      borin?.type === "character" &&
+        borin?.name === "Borin" &&
+        /forge/i.test(borin?.state ?? "") &&
+        borin?.origin === "extracted"
+    );
+    const live = (await chats.readChatById(userA, c.id))!;
+    check("HAPPY: pointer advanced to total (window fully processed)", live.extractedThrough === live.messages.length);
+  }
+
+  // ── B. Merge: exact-name AND alias re-mentions EXTEND the row (no dup) ──────
+  console.log("\nMemory — eval harness: merge (no duplicate)");
+  {
+    const c = await freshEvalChat("A hooded figure enters.");
+    await chats.appendMessage(userA, c.id, { role: "character", content: "The stranger lowers her hood: it's Mira." });
+    await runExtraction(c.id, {
+      entities: [{ type: "character", name: "Mira", aliases: ["the stranger"], description: "a traveler", state: "in the doorway" }],
+    });
+    let v = await mem.memoryView(userA, c.id);
+    check("MERGE: initial extraction wrote exactly one cast member", v.cast.length === 1);
+
+    // Re-mention by EXACT name → extend the same row, don't insert a twin.
+    await chats.appendMessage(userA, c.id, { role: "character", content: "Mira sits by the hearth." });
+    await runExtraction(c.id, { entities: [{ type: "character", name: "Mira", state: "by the hearth" }] });
+    v = await mem.memoryView(userA, c.id);
+    check(
+      "MERGE: exact-name re-mention extends the row (no duplicate, state refreshed)",
+      v.cast.length === 1 && /hearth/i.test(v.cast[0]?.state ?? "")
+    );
+
+    // Re-mention by ALIAS ("the stranger") → still collapses onto Mira.
+    await chats.appendMessage(userA, c.id, { role: "character", content: "The stranger draws a dagger." });
+    await runExtraction(c.id, { entities: [{ type: "character", name: "the stranger", state: "holding a dagger" }] });
+    v = await mem.memoryView(userA, c.id);
+    check(
+      "MERGE: alias re-mention collapses onto the same row (no duplicate)",
+      v.cast.length === 1 && /dagger/i.test(v.cast[0]?.state ?? "")
+    );
+  }
+
+  // ── C. Rollback: an edit at/before the source seq drops extracted rows; ─────
+  //       user-captured + pinned entities survive.
+  console.log("\nMemory — eval harness: rollback safety");
+  {
+    const c = await freshEvalChat("Dawn breaks over the harbor.");
+    await chats.appendMessage(userA, c.id, { role: "user", content: "Captain Vane docks the ship." });
+    // A user-pinned fact that MUST survive a rollback (canon, not derived).
+    const keep = await mem.createEntity(userA, c.id, { type: "fact", name: "Treaty", description: "signed at dawn" });
+    await mem.setPinned(userA, c.id, keep.id, true);
+    await runExtraction(c.id, {
+      entities: [{ type: "character", name: "Captain Vane", description: "a weathered sailor", state: "on the docks" }],
+    });
+    let v = await mem.memoryView(userA, c.id);
+    check(
+      "ROLLBACK: pre-state — extracted a character alongside the pinned user fact",
+      v.cast.some((e) => e.name === "Captain Vane") && v.facts.some((e) => e.name === "Treaty")
+    );
+
+    // Edit the user message at seq 1 (at/before the extraction's source seq).
+    const before = (await chats.readChatById(userA, c.id))!;
+    const beforeThrough = before.extractedThrough;
+    await chats.editMessage(userA, c.id, 1, "Captain Vane sails away instead.");
+    const afterEdit = (await chats.readChatById(userA, c.id))!;
+    check(
+      "ROLLBACK: the edit rewound the extraction pointer to <= the edit index",
+      afterEdit.extractedThrough <= 1 && beforeThrough > 1
+    );
+    const removed = await mem.rollbackEntities(userA, c.id, 1);
+    v = await mem.memoryView(userA, c.id);
+    check(
+      "ROLLBACK: extracted rows at/after the edit are removed",
+      removed >= 1 && !v.cast.some((e) => e.name === "Captain Vane")
+    );
+    check("ROLLBACK: pinned, user-captured fact SURVIVES the rollback", v.facts.some((e) => e.name === "Treaty"));
+  }
+
+  // ── D. Billing: exactly ONE extraction debit per window, refId=chat.id:total,
+  //       and a re-run over the same window does NOT double-charge. ────────────
+  console.log("\nMemory — eval harness: billing (one debit per window)");
+  {
+    const c = await freshEvalChat("The market bustles.");
+    await chats.appendMessage(userA, c.id, { role: "user", content: "A merchant named Odo haggles over silk." });
+    const live0 = (await chats.readChatById(userA, c.id))!;
+    const windowTotal = live0.messages.length;
+    const refId = `${c.id}:${windowTotal}`;
+    // Seed a balance so the extraction debit doesn't cross zero (a real user has
+    // credit; keeps the run production-like and free of negative-wallet alerts).
+    await walletCredit({ userId: userA, amountMicro: 1_000_000, source: "test", refId: "mem-eval-seed" });
+
+    // Await the extraction's fire-and-forget billing tail via the onSideEffects
+    // seam → the debit has landed with ZERO polling; the ledger read is exact.
+    const billed = await runExtraction(
+      c.id,
+      { entities: [{ type: "character", name: "Odo", description: "a merchant" }] },
+      { charModel: EXTRACTOR_MODEL }
+    );
+    await billed;
+    const landed = (await getLedger(userA)).some((r) => r.source === "extraction" && r.refId === refId);
+    check("BILLING: extraction produced a wallet debit keyed refId=chat.id:total", landed);
+    let exDebits = (await getLedger(userA)).filter((r) => r.source === "extraction" && r.refId === refId);
+    check(
+      "BILLING: exactly one debit for the window (kind=debit, amount<0)",
+      exDebits.length === 1 && exDebits[0]?.kind === "debit" && exDebits[0]?.amountMicro < 0
+    );
+
+    // Re-process the SAME window (pointer rewound → identical total → identical
+    // refId). The debit is idempotent on (source, refId), so no second charge.
+    await resetExtracted(c.id);
+    const billed2 = await runExtraction(
+      c.id,
+      { entities: [{ type: "character", name: "Odo", description: "a merchant" }] },
+      { charModel: EXTRACTOR_MODEL }
+    );
+    await billed2; // re-run's debit attempt fully settled (a no-op on the same refId)
+    // Deterministic idempotency proof: a direct debit on the same refId is an awaited no-op.
+    const dup = await walletDebit({ userId: userA, amountMicro: 500, source: "extraction", refId, meta: {} });
+    check("BILLING: a second debit on the same refId is a no-op (idempotent)", dup.applied === false);
+    exDebits = (await getLedger(userA)).filter((r) => r.source === "extraction" && r.refId === refId);
+    check("BILLING: still exactly one extraction debit — the window is not double-charged", exDebits.length === 1);
+  }
+
+  // ── E. Empty turn: {"entities":[]} writes nothing and is NOT a failure ──────
+  console.log("\nMemory — eval harness: empty turn (not a refusal)");
+  {
+    const c = await freshEvalChat("A quiet, uneventful moment.");
+    await chats.appendMessage(userA, c.id, { role: "character", content: "Nothing of note happens." });
+    const before = (await mem.listEntities(userA, c.id)).length;
+    await runExtraction(c.id, { entities: [] });
+    const after = (await mem.listEntities(userA, c.id)).length;
+    check("EMPTY: an empty extraction writes zero entities", after === before);
+    const live = (await chats.readChatById(userA, c.id))!;
+    check("EMPTY: pointer advances normally (window consumed, nothing to write)", live.extractedThrough === live.messages.length);
+
+    // The load-bearing distinction: empty must be classified `refused:false`
+    // (a legit empty turn), NOT collapsed with a prose refusal. Assert the
+    // ExtractResult tri-state directly, contrasting the two.
+    const slice = live.messages.slice(0, 1);
+    const exArgs = {
+      userId: userA,
+      characterName: "Mara",
+      userName: "User",
+      roster: [],
+      messages: slice,
+      connection: settings.connection,
+    };
+    fakeExtraction({ entities: [] });
+    const emptyResult = await extractEntities(exArgs);
+    check(
+      'EMPTY: {"entities":[]} classifies as refused=false (legit empty, not a failure)',
+      emptyResult.refused === false && emptyResult.upserts.length === 0
+    );
+    fakeExtraction("I'm sorry, but I can't help with that.");
+    const refusedResult = await extractEntities(exArgs);
+    check("EMPTY: contrast — a prose refusal IS flagged refused=true", refusedResult.refused === true);
+  }
+
+  // Wallet tables aren't covered by wipeUsers (shared helper) — clear them for
+  // the test users so repeated local runs don't accumulate ledger/reserve rows.
+  // Ledger/reserve before wallet (FK order); best-effort like wipeUsers.
+  for (const t of ["wallet_ledger", "wallet_reserve", "wallet"]) {
+    await pgPool.query(`DELETE FROM ${t} WHERE user_id = ANY($1)`, [[userA, userB]]).catch(() => {});
+  }
   await wipeUsers(pgPool, [userA, userB]);
   await pgPool.end();
 
