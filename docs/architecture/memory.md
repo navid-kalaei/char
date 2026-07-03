@@ -98,6 +98,21 @@ sequenceDiagram
   "the innkeeper" / "Marra" onto one entity as a safety net.
 - **NSFW-safe (§10.2):** the model is the turn's model (NSFW-friendly by
   construction; `memoryModel` overrides, defaulting to `summaryModel`).
+- **Structured output where supported (Concern 1)** — `extractEntities` forks: on
+  the capability allowlist (`src/lib/model-capabilities.ts` →
+  `structuredExtractionCapability`) it forces a **strict JSON schema** via the AI
+  SDK `generateObject` (`structuredGenerate` in `inference/provider.ts`; the SDK
+  picks the wire format per provider — OpenAI `response_format: json_schema`
+  strict, Anthropic a forced tool call, OpenRouter its structured-outputs
+  passthrough — we don't hand-encode it), so malformed output is near-impossible.
+  Everything else keeps the tolerant free-text parser (`parseUpserts`) as the
+  **mandatory fallback**. The allowlist is deliberately conservative: managed Char
+  models opt in per model via the catalog `structuredOutput` flag
+  (`data/char-models.yaml`), and only the BYOK `openai` source is on by default —
+  because some providers apply **stricter content filters in JSON/tool mode**,
+  which would break extraction on NSFW chats. A JSON-mode `content_filter` is
+  therefore treated as a **failed** extraction (held, not dropped — see the
+  tri-state below), never the only route.
 - **Tri-state outcome (Concern 1b), detected STRUCTURALLY** — from the provider
   stop reason (`finish_reason`/`stop_reason`) + an explicit `status` field in the
   schema, **never** by keyword-sniffing the prose (extraction runs over NSFW RP
@@ -220,6 +235,7 @@ delivered; the active-scene pointer + write-back-on-exit are not.
 | Schema | `src/db/schema/chat-memory.ts` + `chat.extractedThrough` (`schema/chat.ts`) |
 | Entity lib (CRUD, dedup, rollback, buildMemoryBook, promote) | `src/lib/chat-memory-entities.ts` |
 | Extraction (clone of the summariser) | `src/lib/entity-extraction.ts` |
+| Structured-output policy + strict-schema call | `src/lib/model-capabilities.ts` (`structuredExtractionCapability`) + `structuredGenerate` (`src/lib/inference/provider.ts`); managed opt-in via the `structuredOutput` catalog flag |
 | Injection merge point | `src/lib/prepare-chat-turn.ts` (push `memoryBookForTurn`) |
 | Post-reply extraction + swipe/continue rollback | `src/app/api/chat/route.ts` (`meterTurn`) |
 | Edit/hide/swipe/truncate rollback | `src/app/api/chat-sessions/[chatId]/route.ts` |
@@ -228,5 +244,5 @@ delivered; the active-scene pointer + write-back-on-exit are not.
 | Authored-lore read view (read-only) | `authoredLoreView()` (`src/lib/lorebooks.ts`) → `GET /api/chat-sessions/[chatId]/lore`; rendered by the `AuthoredLoreSection` in `memory-drawer.tsx`, badge in `chat-panel.tsx` |
 | Memory drawer + capture | `src/components/memory-drawer.tsx`, `src/app/chat/[id]/memory-selection-toolbar.tsx`, `message-row.tsx`, `chat-panel.tsx` |
 | Settings | `memoryEnabled` / `memoryExtractionEveryNTurns` / `memoryModel` (`settings-schema.ts`) |
-| Tests | `scripts/memory-tests.ts` (`npm run test:memory`) — CRUD, isolation, extraction (fake-seam), injection, untrusted, invalidation, refusal, eval (planted fact + state mutation), promotion |
+| Tests | `scripts/memory-tests.ts` (`npm run test:memory`) — CRUD, isolation, extraction (fake-seam), injection, untrusted, invalidation, refusal, tri-state, structured-output capability + both paths (scenario H), eval (planted fact + state mutation), promotion. Structured-call mapping: `scripts/inference-tests.ts` (`structuredGenerateWithModel` + `normalizeFinishReason`, mock model) |
 | Deterministic test seam | `CHAR_FAKE_EXTRACTION` (NODE_ENV-guarded + `check:env` denylist) |

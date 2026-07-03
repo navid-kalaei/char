@@ -13,13 +13,22 @@ and tests.
 **Dependency order (do not reorder across a `←`):**
 
 ```
-Batch 0  (0.1 env) → (0.2 harness) → (0.3 concurrency+metering)      [no cross-deps; land first]
-Batch 1  (1.1 tri-state detection) → (1.2 structured output)        [1.1 is the keystone]
-Batch 2  (2.1 dedicated model + router) ← needs 1.1
+Batch 0  ✅ (0.1 env) → ✅ (0.2 harness) → ✅ (0.3 concurrency+metering)   [DONE]
+Batch 1  ✅ (1.1 tri-state detection) → ✅ (1.2 structured output)         [DONE — 1.2 has residual gaps, see §1.2]
+Batch 2  (2.1 dedicated model + router) ← needs 1.1  [unblocked: 1.1+1.2 shipped]
          (2.2 BYOK override UI)         ← needs 2.1
 Batch 3  (3.1 breaker+refund) ← needs 1.1 · (3.2 input budget) · (3.3 output cap) ← needs 1.1 · (3.4 cadence+button)
-Batch 4  (4.1 roster+recency) ← the ⭐ · (4.2 shared pass) ← needs 1.2 · (4.3 resolver+smaller gaps)
+Batch 4  (4.1 roster+recency) ← the ⭐ · (4.2 shared pass) ← needs 1.2 [unblocked] · (4.3 resolver+smaller gaps)
 ```
+
+**Progress (2026-07-03):** Batch 0 and Batch 1 are **complete** — the env-flag fix
+(Appendix), the assertion-based eval harness (scenarios A–H), the concurrency CAS +
+metering idempotency (Concerns 8/6), the tri-state detection (Concern 1b), and
+capability-gated structured output (Concern 1) have all landed. See each item's ✅
+banner below; Concern-level resolution notes live in
+[`memory-extraction-improvements.md`](./memory-extraction-improvements.md). **1.2 shipped
+with residual gaps that are NOT yet closed — see its banner.** Next up: Batch 2 (cheap
+dedicated extractor + escalate-on-failed router), now unblocked.
 
 All file:line anchors are hints from the 2026-07-03 audit — verify them, they may have
 drifted.
@@ -29,6 +38,11 @@ drifted.
 ## Batch 0 — Foundation & de-risk (land immediately, no dependencies)
 
 ### 0.1 — Fix the `Boolean("0") === true` env-flag bug
+
+> **✅ SHIPPED.** `truthyEnv()` (`src/lib/env-flags.ts`) treats
+> `undefined`/`""`/`"0"`/`"false"`/`"off"`/`"no"` as off; both
+> `isFakeInferenceEnabled()` and `isFakeExtractionEnabled()` route through it.
+> Unit-tested in `src/lib/env-flags.test.ts`. See the improvements-doc Appendix.
 
 ```text
 /feature Fix the fake-inference/extraction env flags so "0", "false", and "" all mean OFF.
@@ -55,6 +69,12 @@ Done when: setting CHAR_FAKE_INFERENCE=0 in .env.local runs REAL inference; tsc+
 
 ### 0.2 — Turn `test:memory` into an assertion-based eval harness
 
+> **✅ SHIPPED.** `scripts/memory-tests.ts` carries the deterministic eval harness
+> (fresh-chat, order-independent scenarios A–H over the `CHAR_FAKE_EXTRACTION` seam):
+> happy path, merge/no-duplicate, rollback, one-debit-per-window billing, empty-turn,
+> concurrency, tri-state outcomes, and structured output. It's the reference every
+> later prompt extends.
+
 ```text
 /feature Extend the memory test suite into a deterministic eval harness that asserts extraction outcomes, so later gap-fixes are measurable.
 
@@ -79,6 +99,13 @@ Done when: the harness is the reference every later prompt extends; tsc+lint cle
 ```
 
 ### 0.3 — Serialize concurrent extraction (CAS) + make usage metering idempotent
+
+> **✅ SHIPPED.** `commitExtraction` (`src/lib/chats.ts`) re-checks the pointer inside
+> the `withLock` critical section (optimistic CAS) so a racer that lost skips the
+> write, debit, and usage row. `recordUsage` now carries a `dedupKey`
+> (`extraction:<chatId>:<total>`) enforced by a `UNIQUE` index (migration `0010`), so a
+> re-processed window can't double-count. Covered by memory-tests scenarios D + F.
+> See Concerns 8 + 6.
 
 ```text
 /feature Close the concurrent-extraction double-write/double-bill and make extraction usage metering idempotent.
@@ -114,6 +141,16 @@ Done when: races can't double-bill or double-count; idempotency verified; tsc+li
 
 ### 1.1 — Replace the `refused` boolean with a tri-state (finish_reason + status)
 
+> **✅ SHIPPED.** `ExtractResult` carries a tri-state `outcome`
+> (`extracted`/`empty`/`failed`) + `reason` (`refusal`/`truncation`/`drift`/null),
+> classified STRUCTURALLY in `entity-extraction.ts` (`classifyExtraction` +
+> `readFinishReason`) from the provider stop reason plus an explicit
+> `{"status":"ok"|"nothing_new"}` field the `SYSTEM_PROMPT` now requires — never by
+> keyword-sniffing prose. `maybeExtractEntities` HOLDS the pointer on `failed` (no
+> write, no advance, no bill). Fake seam gained `CHAR_FAKE_EXTRACTION_FINISH`;
+> memory-tests scenario G asserts one outcome per mode + the pointer decision. See
+> Concern 1b.
+
 ```text
 /feature Replace the single `refused` boolean with a tri-state (extracted / empty / failed) driven by finish_reason and an explicit status field, and stop burning the window on a genuine failure.
 
@@ -146,6 +183,63 @@ window; tsc+lint clean.
 ```
 
 ### 1.2 — Capability-gated structured output (schema/tool call), tolerant parser as fallback
+
+> **✅ SHIPPED 2026-07-03** (this session). Capability-gated provider structured output
+> via the AI SDK `generateObject`, with the tolerant `parseUpserts` as the mandatory
+> fallback.
+>
+> **What landed:**
+> - `structuredExtractionCapability` (`src/lib/model-capabilities.ts`) — a **conservative**
+>   opt-in: managed Char models opt in per model via a new `structuredOutput` catalog flag
+>   (`data/char-models.yaml`); BYOK is on **only** for the `openai` source. Everything else
+>   stays on the free-text parser.
+> - `structuredGenerate` / `structuredGenerateWithModel` (`src/lib/inference/provider.ts`) —
+>   runs `generateObject` against a **strict** `.nullable()` Zod schema (`.optional()`/
+>   `.nullish()` would make OpenAI strict return a spurious `content_filter`).
+> - **The "json_schema vs forced-tool-call" open decision is moot at our layer:** inference is
+>   ST-decoupled (a direct AI SDK call), so the SDK picks the wire format per provider — OpenAI
+>   `response_format: json_schema` strict, Anthropic a forced tool call, OpenRouter its
+>   structured-outputs passthrough. We don't hand-encode it.
+> - `extractEntities` forks on capability; a JSON-mode `content_filter` surfaces as
+>   `NoObjectGeneratedError` → classified `failed(refusal)` by 1.1's `classifyExtraction`
+>   (pointer HELD, ready for 2.1's escalation router) — never the only route.
+> - The `structuredOutput` flag: `CharModel` type + `validateConfig` + `AdminModelView` +
+>   documented in `char-models.example.yaml`.
+> - Tests: `memory-tests.ts` scenario **H** (capability policy; structured + fallback both
+>   produce valid upserts; JSON-mode `content_filter` → failed, not empty); `inference-tests.ts`
+>   (`structuredGenerateWithModel` + `normalizeFinishReason` vs a mock model). `test:memory`
+>   74✓, `test:inference` 41✓, `test:route-guard` 72✓, tsc + lint clean.
+>
+> **⚠ Residual gaps — SHIPPED BUT NOT CLOSED (pick up before enabling for real users):**
+> 1. **No live-provider validation.** Every test uses the fake seam or a mock model. The real
+>    wire behavior is unobserved — that OpenAI accepts the strict schema, and (load-bearing) the
+>    whole premise that *some providers filter harder in JSON/tool mode on NSFW chats*. Needs one
+>    live smoke on an NSFW chat.
+> 2. **No full E2E test through `structuredGenerate`.** The fake seam short-circuits before the
+>    real call; the mock tests it in isolation — nothing drives `extractEntities → generateObject`
+>    together.
+> 3. **A mis-flagged managed model stalls forever.** A `structuredOutput:true` backend that HARD-
+>    errors on the schema (not a `content_filter`) re-throws → the outer catch HOLDS the pointer →
+>    re-fails every turn (+ re-charges BYOK) — the Concern 9 stall, now reachable by misconfig.
+>    There is no fall-back-to-free-text on a hard structured error. → **fold into 3.2** (breaker on
+>    hard errors) and add a structured-specific "drop to the free-text path on a schema/transport
+>    failure (but NOT on content_filter)".
+> 4. **Structured reuses the free-text 128–800 output cap.** Strict mode forces every key present
+>    (more verbose) → likelier to hit `length` → failed/held. → **size it in 3.3**.
+> 5. **BYOK `openai` is flagged by `source` alone**, ignoring a reverse-proxy override pointing at
+>    a non-strict-capable endpoint.
+> 6. **No admin UI for the flag.** It's plumbed into `AdminModelView` (the API response) but **no
+>    component renders it and there's no mutator** — an admin can only enable it by hand-editing the
+>    YAML, unlike enable/default/reorder. Add a toggle + a `mutateCatalog` setter.
+> 7. **`check:catalog` doesn't validate the flag** against OpenRouter `supported_parameters`
+>    (already fetched there for reasoning detection) — a mis-flag (gap 3) isn't caught at deploy time.
+> 8. **No per-path telemetry.** `usage_event`/analytics don't record structured vs free-text or the
+>    capability `reason`, so structured adoption and content_filter-rate spikes on NSFW chats can't
+>    be monitored — exactly the risk that needs watching. → **fold into 4.2** metering.
+> 9. **Anthropic tool-mode path unvalidated** specifically (managed model backed by Claude → forced
+>    tool call).
+>
+> *The prompt below is the original spec, kept for provenance.*
 
 ```text
 /feature Use provider structured output (json_schema strict or a forced tool call) for extraction where the active model supports it, with the current tolerant parser as fallback.
@@ -269,6 +363,11 @@ choice (absorb vs cap) noted, tie to roadmap.md decision 4.
 
 ### 3.2 — Input budget + slice cap + breaker on hard errors
 
+> **+ 1.2 follow-up (gap 3):** also add a structured-specific safety valve — on a HARD
+> structured error (schema rejection / transport 4xx-5xx, *not* a `content_filter`),
+> drop to the free-text `parseUpserts` path for that call instead of holding the pointer
+> forever. A mis-flagged `structuredOutput:true` model must not permanently stall.
+
 ```text
 /feature Budget and cap the extraction INPUT so an over-context slice can't stall the pointer forever, and extend the breaker to consecutive hard errors.
 
@@ -296,6 +395,10 @@ Done when: extraction can't wedge on an oversized window; tsc+lint clean.
 ```
 
 ### 3.3 — Output-cap sizing + length detection + partial recovery
+
+> **+ 1.2 follow-up (gap 4):** the structured path currently reuses the free-text
+> 128–800 cap, but strict mode forces every key present (more verbose) so it hits
+> `length` sooner — size the cap for the structured schema mode too.
 
 ```text
 /feature Size the extraction output cap off the slice, treat finish_reason=length as truncation (not refusal), and recover complete objects from a truncated batch.
@@ -382,6 +485,12 @@ Done when: memory quality no longer caps at 60 entities; recently-active entitie
 
 ### 4.2 — Co-gate + share one summary+extraction pass
 
+> **Dep satisfied:** 1.2 (structured output) shipped, so a combined summary+extraction
+> schema is now natural. **+ 1.2 follow-up (gap 8):** when metering the two calls
+> together, also record WHICH extraction path ran (structured vs free-text) + the
+> capability `reason`, so structured adoption and content_filter-rate spikes on NSFW
+> chats become observable in `/admin/analytics`.
+
 ```text
 /feature Stop paying for two independent memory-write model calls per turn: co-gate the summariser and extractor, then share a single structured call that returns both.
 
@@ -440,3 +549,10 @@ Done when: duplicates/mis-forgets stop accumulating and characters remember what
 *Generated 2026-07-03 alongside the audit that added Concerns 8–10. Each prompt maps 1:1 to a
 concern (or cluster) in [`memory-extraction-improvements.md`](./memory-extraction-improvements.md);
 keep the two in sync if the plan changes.*
+
+*Updated 2026-07-03: Batch 0 (0.1–0.3) and Batch 1 (1.1–1.2) marked **shipped**. 1.2
+(structured output) landed this session with nine residual gaps recorded in its banner —
+three of them fold forward into 3.2 (hard-error fall-back), 3.3 (structured cap sizing),
+and 4.2 (per-path telemetry); the rest (live smoke, E2E test, admin toggle,
+`check:catalog` guard, reverse-proxy edge, Anthropic tool-mode) are standalone follow-ups
+not yet assigned to a batch item.*

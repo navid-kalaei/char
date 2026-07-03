@@ -28,7 +28,7 @@ precedes them for grounding.
 
 | # | Concern | Current state | Verdict |
 |---|---|---|---|
-| 1 | We ask the model for JSON in a prompt and hope it parses, instead of using tool-calling / structured output. | `SYSTEM_PROMPT` + tolerant `parseUpserts` (first balanced `{…}`); unparseable → treated as refusal, dropped. | **Real brittleness. Adopt structured output where supported, keep parse as fallback.** |
+| 1 | We ask the model for JSON in a prompt and hope it parses, instead of using tool-calling / structured output. | ✅ Capability-gated structured output: `structuredGenerate` (AI SDK `generateObject`, strict schema) on the allowlist; tolerant `parseUpserts` is the fallback for everything else. | **✅ RESOLVED (opt-in structured output + fallback) — see §1.** |
 | 1b | We can't tell a *refusal* (model returns `200 OK` + "I'm sorry, I can't") from truncation, format drift, or a legit empty turn — one `refused` boolean, and the pointer advances anyway (facts lost). | ✅ Tri-state `outcome` (`extracted`/`empty`/`failed` + `reason`), classified structurally from `finish_reason` + a `status` field; a `failed` HOLDS the pointer and isn't billed. | **✅ RESOLVED (detection + pointer) — see §1b. Still open: structured output (Concern 1), §5 partial recovery, §7 billing suppression/circuit-breaker.** |
 | 2 | Auto-extraction runs every turn (token burn). Should be a manual trigger / cheaper cadence too. | Cadence default **1 = per turn**; manual capture paths already exist but are separate. | **Partly solved (manual capture exists). Raise the default cadence + add an on-demand button — but note the blast-radius trade in §2.** |
 | 3 | Extraction reuses the (expensive, creative) turn model instead of a dedicated extractor. | Resolves `memoryModel || summaryModel || connection.model` → falls back to the turn model. | **Hook already exists; the default is wrong. Use a cheap, permissive dedicated model.** |
@@ -91,6 +91,30 @@ only path.
 **Open decision:** schema as `response_format` vs. a forced tool call? (Tool calls
 are more widely supported via OpenRouter but slightly heavier; `json_schema strict`
 is cleaner where available.)
+
+> **✅ Resolved (2026-07-03) — Option A with B as the fallback.** `extractEntities`
+> forks on a capability predicate (`structuredExtractionCapability`,
+> `src/lib/model-capabilities.ts`): on the allowlist it calls `structuredGenerate`
+> (`src/lib/inference/provider.ts`), which runs the AI SDK `generateObject` against
+> a **strict** Zod schema (`.nullable()`, not `.optional()`/`.nullish()`, per the
+> OpenAI-strict compatibility rule). **The open decision is moot at our layer:**
+> inference no longer goes through SillyTavern — it's a direct AI SDK call, so the
+> SDK picks the wire format per provider (OpenAI → `response_format: json_schema`
+> strict, Anthropic → a single forced tool call, OpenRouter → its structured-outputs
+> passthrough). We don't hand-encode `response_format` vs. `tools`. The tolerant
+> `parseUpserts` + reuse-the-turn-model path stays as the **mandatory fallback** for
+> everything off the allowlist.
+> **The allowlist is conservative** (owner's call): managed Char models opt in
+> per-model via the `structuredOutput` catalog flag (`data/char-models.yaml`); BYOK
+> is on only for the `openai` source. This honors the caveat below — a JSON-mode
+> `content_filter` is classified as **failed** (held, not dropped — §1b) so the
+> future escalation router (Concern 3) can retry on the permissive turn model; it is
+> **never** the only route. Covered by `memory-tests.ts` scenario **H** (capability
+> policy; structured + fallback both produce valid upserts; JSON-mode content_filter
+> → failed, not empty) and `inference-tests.ts` (`structuredGenerateWithModel`
+> mapping + `normalizeFinishReason` against a mock model). **Still open:** §5
+> partial-JSON recovery on a `length`, and §7's suppress-billing-on-refusal +
+> circuit-breaker.
 
 ### Concern 1b — how do we even *know* a refusal happened?
 
@@ -163,9 +187,11 @@ fire (you can only escalate what you detect).
 > `CHAR_FAKE_EXTRACTION_FINISH` so a test can drive each stop reason; `memory-tests.ts`
 > scenario **G** asserts one outcome per mode (content_filter / length / drift / nothing_new
 > / extract) **and** the pointer decision (held on failed, advanced on empty/extracted).
-> **Still open:** signal C (structured output / forced tool call — Concern 1 proper), §5
-> partial-JSON recovery on a `length`, and §7's suppress-billing-on-refusal + circuit-breaker
-> (the tri-state is the prerequisite both now have).
+> **Still open:** ~~signal C (structured output / forced tool call — Concern 1 proper)~~
+> ✅ **done 2026-07-03** (see §1 — capability-gated structured output with the
+> tolerant parser as fallback); §5 partial-JSON recovery on a `length`, and §7's
+> suppress-billing-on-refusal + circuit-breaker (the tri-state is the prerequisite
+> both now have).
 
 ---
 
@@ -678,10 +704,12 @@ amount of cheaper/cleaner calls matters if the model can't see the cast.
    memory testing and blocks trusting any of the below in dev.
 2. **Concern 3 default** — biggest, cheapest COGS win; the hook exists, it's a config
    default + a managed catalog entry.
-3. **Concern 1 + 1b structured output & tri-state refusal detection** — the reliability
-   fix; pairs with #2 (cheap models need schema enforcement most) and is the prerequisite
-   for both §5 partial recovery **and** §7 refund suppression (both need a *detected*
-   refusal).
+3. **✅ Concern 1 + 1b structured output & tri-state refusal detection (DONE 2026-07-03)** —
+   the reliability fix; pairs with #2 (cheap models need schema enforcement most) and is the
+   prerequisite for both §5 partial recovery **and** §7 refund suppression (both need a
+   *detected* refusal). Structured output is capability-gated (`structuredExtractionCapability`)
+   with `parseUpserts` as the mandatory fallback; a JSON-mode content_filter classifies as
+   `failed` (held). See §1.
 4. **Concern 7 circuit-breaker (now) + refund-on-detected-refusal (after #3)** — the
    breaker (stop auto-extraction after K consecutive refusals) needs no detection and caps
    the bleed immediately; suppressing the debit for a confirmed refusal lands once #3's
