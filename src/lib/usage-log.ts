@@ -56,6 +56,12 @@ export interface UsageEvent {
   costUsd: number;
   /** False when the model wasn't in the price table (UNKNOWN fallback). */
   priceKnown: boolean;
+  /** Idempotency key for RE-processable windowed inferences (the extractor passes
+   * `extraction:<chatId>:<total>` — the same key its wallet debit dedups on). When
+   * set, a second insert with the same key is a no-op, so a re-run over the same
+   * window can't double-count in usage_event / /admin/analytics. Omit/null for
+   * ordinary chat generations (every one is a distinct billable event). */
+  dedupKey?: string | null;
 }
 
 interface UsageRow {
@@ -89,28 +95,39 @@ export async function recordUsage(e: UsageEvent): Promise<void> {
     const prompt = Math.max(0, Math.round(e.promptTokens));
     const completion = Math.max(0, Math.round(e.completionTokens));
     const total = prompt + completion;
-    await db.insert(usageEvent).values({
-      id: randomUUID(),
-      userId: e.userId,
-      kind: e.kind,
-      provider: e.provider,
-      model: e.model,
-      chatId: e.chatId ?? null,
-      messageId: e.messageId ?? null,
-      swipeId: e.swipeId ?? null,
-      characterId: e.characterId ?? null,
-      characterName: e.characterName ?? null,
-      promptTokens: prompt,
-      completionTokens: completion,
-      totalTokens: total,
-      reasoningTokens: e.reasoningTokens != null ? Math.max(0, Math.round(e.reasoningTokens)) : null,
-      tokenSource: e.tokenSource,
-      ttftMs: e.ttftMs ?? null,
-      generationDurationMs: e.generationDurationMs ?? null,
-      // numeric column → string in Drizzle.
-      costUsd: String(e.costUsd),
-      priceKnown: e.priceKnown,
-    });
+    const inserted = await db
+      .insert(usageEvent)
+      .values({
+        id: randomUUID(),
+        userId: e.userId,
+        kind: e.kind,
+        provider: e.provider,
+        model: e.model,
+        chatId: e.chatId ?? null,
+        messageId: e.messageId ?? null,
+        swipeId: e.swipeId ?? null,
+        characterId: e.characterId ?? null,
+        characterName: e.characterName ?? null,
+        promptTokens: prompt,
+        completionTokens: completion,
+        totalTokens: total,
+        reasoningTokens: e.reasoningTokens != null ? Math.max(0, Math.round(e.reasoningTokens)) : null,
+        tokenSource: e.tokenSource,
+        ttftMs: e.ttftMs ?? null,
+        generationDurationMs: e.generationDurationMs ?? null,
+        // numeric column → string in Drizzle.
+        costUsd: String(e.costUsd),
+        priceKnown: e.priceKnown,
+        dedupKey: e.dedupKey ?? null,
+      })
+      // A re-processed window (same dedupKey) is a no-op — matches the wallet
+      // debit's (source, refId) idempotency so the usage log can't double-count.
+      // Chat rows pass a NULL key and never conflict.
+      .onConflictDoNothing({ target: usageEvent.dedupKey })
+      .returning({ id: usageEvent.id });
+    // Deduped: the row already existed, so the denormalized user totals were
+    // already incremented for it — don't add them a second time.
+    if (inserted.length === 0) return;
     // Keep the denormalized lifetime totals on the user row fresh (admin list
     // reads/sorts these as columns). Incremental += — no recompute. Separate,
     // still best-effort: a missing user row or column just no-ops/logs, and the
