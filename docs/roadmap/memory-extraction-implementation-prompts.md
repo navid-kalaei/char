@@ -1,0 +1,442 @@
+# Memory-extraction gap-closing — `/feature` prompt pack
+
+Ready-to-paste prompts for the [`/feature`](../feature-playbook.md) skill, one per
+**shippable PR**, grouped into the five batches from
+[`memory-extraction-improvements.md` § Suggested sequencing](./memory-extraction-improvements.md#suggested-sequencing).
+
+**How to use:** copy one fenced block at a time into `/feature`, land it (tsc + lint +
+the named tests green, docs updated, honest report), then move to the next. Prompts are
+written to be self-contained — the `/feature` skill already enforces the definition of
+done, so each block states only the *feature-specific* goal, anchors, scope, invariants,
+and tests.
+
+**Dependency order (do not reorder across a `←`):**
+
+```
+Batch 0  (0.1 env) → (0.2 harness) → (0.3 concurrency+metering)      [no cross-deps; land first]
+Batch 1  (1.1 tri-state detection) → (1.2 structured output)        [1.1 is the keystone]
+Batch 2  (2.1 dedicated model + router) ← needs 1.1
+         (2.2 BYOK override UI)         ← needs 2.1
+Batch 3  (3.1 breaker+refund) ← needs 1.1 · (3.2 input budget) · (3.3 output cap) ← needs 1.1 · (3.4 cadence+button)
+Batch 4  (4.1 roster+recency) ← the ⭐ · (4.2 shared pass) ← needs 1.2 · (4.3 resolver+smaller gaps)
+```
+
+All file:line anchors are hints from the 2026-07-03 audit — verify them, they may have
+drifted.
+
+---
+
+## Batch 0 — Foundation & de-risk (land immediately, no dependencies)
+
+### 0.1 — Fix the `Boolean("0") === true` env-flag bug
+
+```text
+/feature Fix the fake-inference/extraction env flags so "0", "false", and "" all mean OFF.
+
+Context: docs/roadmap/memory-extraction-improvements.md, Appendix. `isFakeInferenceEnabled()`
+gates on `Boolean(process.env.CHAR_FAKE_INFERENCE)`, and `Boolean("0") === true`, so
+CHAR_FAKE_INFERENCE=0 (intending "off") silently ENABLES fakes. Same shape in
+isFakeExtractionEnabled() for CHAR_FAKE_EXTRACTION.
+
+Anchors: src/lib/billing/fake-inference.ts:71 (isFakeInferenceEnabled),
+src/lib/entity-extraction.ts:59 (isFakeExtractionEnabled), scripts/check-env.mjs.
+
+Do:
+- Add a small `truthyEnv(v)` helper (treat undefined/""/"0"/"false"/"off" as false, everything
+  else true) and route both gates through it. Keep the NODE_ENV !== "production" guard.
+- Grep for any other Boolean(process.env...) toggles and fix the same footgun if trivially adjacent.
+
+Don't: change the triple-containment model (NODE_ENV guard + default-off + check:env denylist).
+
+Tests: add a unit test asserting truthyEnv("0")/("false")/("") === false and truthyEnv("1")/("yes")
+=== true. Run npm run test:memory and npm run check:env.
+Done when: setting CHAR_FAKE_INFERENCE=0 in .env.local runs REAL inference; tsc+lint clean.
+```
+
+### 0.2 — Turn `test:memory` into an assertion-based eval harness
+
+```text
+/feature Extend the memory test suite into a deterministic eval harness that asserts extraction outcomes, so later gap-fixes are measurable.
+
+Context: docs/roadmap/memory-extraction-improvements.md — memory degrades silently, so every
+later concern needs a scenario that fails before the fix and passes after. Build on the existing
+CHAR_FAKE_EXTRACTION seam.
+
+Anchors: scripts/memory-tests.ts (npm run test:memory), src/lib/entity-extraction.ts
+(CHAR_FAKE_EXTRACTION canned-response path), src/lib/chat-memory-entities.ts (applyExtraction).
+
+Do — add scenarios that assert, using the fake seam (no real model call):
+- happy path: N entities extracted from a slice → N rows with correct type/name/state.
+- merge: a re-mention by exact name and by alias EXTENDS the existing row (no duplicate).
+- rollback: a swipe/edit at-or-before the source seq removes the extracted rows, user/pinned survive.
+- billing: exactly ONE extraction debit per window (assert refId = chat.id:total, no double-charge).
+- empty turn: {"entities":[]} writes nothing and is NOT treated as a failure.
+Keep each scenario isolated (fresh chat) and deterministic (NEXT_DIST_DIR isolation as the other suites do).
+
+Don't: hit a real provider; rely on wall-clock or ordering across scenarios.
+Tests: this IS the test work — npm run test:memory must cover all five and pass.
+Done when: the harness is the reference every later prompt extends; tsc+lint clean.
+```
+
+### 0.3 — Serialize concurrent extraction (CAS) + make usage metering idempotent
+
+```text
+/feature Close the concurrent-extraction double-write/double-bill and make extraction usage metering idempotent.
+
+Context: docs/roadmap/memory-extraction-improvements.md, Concern 8 + Concern 6 (metering hole).
+setExtracted uses withLock, but maybeExtractEntities reads the pointer and runs the whole call
+OUTSIDE the lock, so two in-flight turns on one chat both extract, both write, both bill (different
+refId totals defeat the debit's idempotency). Separately, recordUsage has no dedup key while the
+debit does, so any double-process double-counts COGS.
+
+Anchors: src/lib/entity-extraction.ts:282 (pointer read), :308-374 (write+bill), :364 (debit refId),
+src/lib/chats.ts:701-713 (setExtracted/withLock), src/lib/usage-log.ts:87 (recordUsage).
+
+Do:
+- Concern 8: optimistic compare-and-swap — inside the setExtracted lock, re-read extractedThrough;
+  if it already advanced past our fromSeq, SKIP applyExtraction + recordUsage + debit (the loser's
+  model call is wasted but nothing double-writes or double-bills). Advance the pointer exactly once.
+- Concern 6 metering: give recordUsage the same idempotency key the debit uses (chat.id:total for
+  extraction) so a re-processed window can't double-count in usage_event / /admin/analytics. If this
+  needs a unique index / dedup column on usage_event, add a reviewed Drizzle migration per
+  docs/operations/db-migrations.md.
+
+Don't: hold the lock across the model call (that serializes but blocks the next turn — CAS is the fix).
+Tests: add a memory-harness scenario simulating two concurrent maybeExtractEntities on one chat →
+assert one write, one debit, one usage row. Run npm run test:memory AND npm run test:billing.
+Done when: races can't double-bill or double-count; idempotency verified; tsc+lint clean; migration
+(if any) documented.
+```
+
+---
+
+## Batch 1 — Detection keystone
+
+### 1.1 — Replace the `refused` boolean with a tri-state (finish_reason + status)
+
+```text
+/feature Replace the single `refused` boolean with a tri-state (extracted / empty / failed) driven by finish_reason and an explicit status field, and stop burning the window on a genuine failure.
+
+Context: docs/roadmap/memory-extraction-improvements.md, Concern 1b. Today `refused = upserts === null`
+collapses prose-refusal, output-truncation, format-drift, and legit-empty into one flag, and the
+pointer advances anyway — so a failed window's facts are lost permanently, and Concern 3's
+escalate-on-refusal can never fire (you can only escalate what you detect).
+
+Anchors: src/lib/entity-extraction.ts — GenerateResponse (:47, add finish_reason), ExtractionSchema
+(:82, add status), parseUpserts (:126), ExtractResult (:96), maybeExtractEntities refusal branch
+(:308) and pointer advance (:327).
+
+Do:
+- Read the provider stop reason (finish_reason / stop_reason) off the response. Map: content_filter →
+  failed(refusal); length → failed(truncation); stop + unparseable → failed(drift); parsed OK → use status.
+- Add a status to the schema: {"status":"ok"|"nothing_new","entities":[...]}; update SYSTEM_PROMPT to
+  require it. status:nothing_new (or ok + empty) = "empty" outcome; missing status + no JSON = "failed".
+- Return a tri-state (e.g. outcome: "extracted"|"empty"|"failed" with a reason) instead of refused:boolean.
+- POINTER RULE: advance on extracted and empty; DO NOT advance on failed (retry next turn / hand off to
+  the escalation added in 2.1). Keep the best-effort "never throws" contract.
+- DETECTION MUST BE STRUCTURAL — do not keyword-sniff the prose for "I'm sorry" (extraction runs over NSFW
+  RP where that is legitimate in-character text; see the doc).
+
+Don't: break the CHAR_FAKE_EXTRACTION seam or the NSFW-safe reuse-the-turn-model behavior yet.
+Tests: extend test:memory with one scenario per outcome — content_filter refusal, length truncation,
+format drift, legit-empty (nothing_new), normal extract — asserting the right outcome AND the right
+pointer behavior (held on failed, advanced on empty/extracted). Run npm run test:memory.
+Done when: the four failure modes are distinguishable and a "failed" no longer silently burns the
+window; tsc+lint clean.
+```
+
+### 1.2 — Capability-gated structured output (schema/tool call), tolerant parser as fallback
+
+```text
+/feature Use provider structured output (json_schema strict or a forced tool call) for extraction where the active model supports it, with the current tolerant parser as fallback.
+
+Context: docs/roadmap/memory-extraction-improvements.md, Concern 1. "Prompt + hope for JSON" is the
+brittle link; parseUpserts (first { to last }) is the only safety net. Depends on 1.1 (the tri-state /
+status field is part of the schema).
+
+Anchors: src/lib/entity-extraction.ts (SYSTEM_PROMPT :62, buildGenerateBody call, parseUpserts :126),
+src/lib/connection.ts (buildGenerateBody), the model/provider capabilities layer, src/lib/providers.ts.
+
+Do:
+- Feature-detect per active model/provider: if it supports structured output, send the entity schema as
+  response_format json_schema strict (or a single forced tool/function call) instead of free-text JSON.
+- Keep parseUpserts + the reuse-the-turn-model path as the FALLBACK for models without support.
+- CAVEAT (load-bearing): some providers apply stricter content filters in JSON/tool mode, which would
+  break extraction on NSFW chats. Structured output MUST be opt-in by capability and MUST fall back to the
+  permissive path — never the only route. If forced-schema returns a content_filter, treat it as "failed"
+  (1.1) and let 2.1's router escalate.
+- Decide json_schema-strict vs forced-tool-call per what the capability layer/OpenRouter supports; note the
+  choice in a code comment.
+
+Don't: remove the tolerant parser; assume uniform provider support.
+Tests: extend test:memory to run both a structured-output-capable fake and a fallback fake and assert both
+produce valid upserts; assert a JSON-mode content_filter maps to "failed", not "empty". Run npm run test:memory.
+Done when: malformed output is near-impossible on capable models and NSFW chats still extract via fallback;
+tsc+lint clean.
+```
+
+---
+
+## Batch 2 — Cheap COGS win
+
+### 2.1 — Dedicated cheap extractor default + escalate-on-failed router
+
+```text
+/feature Give extraction a cheap, NSFW-tolerant dedicated model by default in the managed catalog, and escalate to the turn model on a detected failure.
+
+Context: docs/roadmap/memory-extraction-improvements.md, Concern 3. Extraction resolves
+memoryModel || summaryModel || connection.model; memoryModel defaults to "", so it uses the premium
+turn model to emit JSON. The override hook exists — only the default is wrong. Depends on 1.1 (needs a
+DETECTED failure to escalate on).
+
+Anchors: src/lib/entity-extraction.ts:163-165 (model resolution) & :303 (maybeExtract passes memoryModel),
+src/lib/settings-schema.ts:133 (memoryModel field), the managed char-catalog (char-models.yaml / char-catalog.ts).
+
+Do:
+- Set a sensible managed default: a fast mini/8B-class, JSON-good, NSFW-tolerant model as the extractor for
+  managed chats. Cheap models benefit most from 1.2's schema enforcement — assume 1.2's structured output.
+- Add the router: cheap model by default; on a "failed" outcome (1.1) with reason=content_filter/refusal,
+  ESCALATE one retry to the turn model (permissive by construction), then give up. No multi-model ensembles /
+  parallel voting — router shape only.
+- Keep usage/debit accounting correct across the escalation (two calls if it escalates — meter both).
+
+Don't: pick an extractor that refuses adult content with no fallback; run 2+ models per turn as a default.
+Tests: extend test:memory — cheap model succeeds → one cheap debit; cheap model returns content_filter →
+escalates → turn-model extract succeeds, both metered. Run npm run test:memory AND npm run test:billing.
+Done when: managed extraction defaults to the cheap model, degrades safely on NSFW refusal; tsc+lint clean;
+.env.production.example / deployment docs updated if a new catalog entry/env is introduced (npm run check:env).
+```
+
+### 2.2 — BYOK extractor override (optional, defaulted, with fallback)
+
+```text
+/feature Let BYOK users optionally choose their extraction model in settings, defaulting to their turn model, backed by the refusal→turn-model fallback.
+
+Context: docs/roadmap/memory-extraction-improvements.md, Concern 3 → Recommendation (a)+(b). The managed
+default (2.1) can't reach BYOK users (no managed key), so without a lever they pay their own provider rates
+on the premium turn model to emit JSON. The memoryModel field exists but has NO UI. Depends on 2.1 (router).
+
+Anchors: src/lib/settings-schema.ts:133 (memoryModel), the connection/model picker components, the settings UI,
+src/lib/entity-extraction.ts (resolution).
+
+Do:
+- For BYOK chats: default the extractor to the turn model (zero-config, guaranteed NSFW-permissive).
+- Expose an OPTIONAL memoryModel override in settings (a control listing the user's available BYOK models, same
+  source that powers the existing model picker) — leaving it unset = use turn model.
+- A picked cheap model that returns a detected refusal falls back to the turn model via 2.1's router (degrade
+  cost, not correctness).
+- REJECT option (c): do NOT silently route a BYOK user to a managed extractor (reintroduces "who pays?").
+- UI conventions: controlled inputs (no react-hook-form), derive on the server, no god component.
+
+Don't: make it a required/unguarded picker; add a managed billing path for BYOK behind their back.
+Tests: extend test:memory / test:connection-picker — unset override uses turn model; set override uses the picked
+model; picked-model refusal falls back. Run the relevant suites.
+Done when: a BYOK user can opt into a cheaper extractor safely and the default never breaks; tsc+lint clean; a
+/browse pass over the new setting including an error/empty-models path.
+```
+
+---
+
+## Batch 3 — Reliability & cost control
+
+### 3.1 — Refusal circuit-breaker + refund on detected refusal
+
+```text
+/feature Add a per-chat extraction circuit-breaker after K consecutive failures, and stop billing a DETECTED refusal.
+
+Context: docs/roadmap/memory-extraction-improvements.md, Concern 7 (+ breaker). Refused extractions are
+billed with no refund (debit runs outside the refused branch); a truncated roster or over-cap output yields a
+refusal → real charge, zero memory value, unbounded. Depends on 1.1 (needs a detected refusal to waive fairly).
+
+Anchors: src/lib/entity-extraction.ts:308-374 (refusal branch + billing), :364 (debit, idempotent on
+chat.id:total), the chat/session store for a small counter.
+
+Do:
+- Circuit-breaker (needs no detection): after K consecutive "failed" outcomes on a chat, stop AUTO extraction on
+  that chat (surface "memory update skipped" in the Memory drawer) and prefer 2.1's escalation; reset the counter
+  on the next success. If persisted, add a reviewed Drizzle migration for the counter column.
+- Refund-on-detected-refusal (rides 1.1): on a confirmed content refusal, SKIP the wallet debit (and the usage
+  cost row) — absorb as platform COGS. Suppression is a clean "don't call debit" (idempotent on chat.id:total),
+  not a reversal. Do NOT refund a legit-empty turn (it did real work, found nothing).
+- BYOK: no wallet, but still trip the breaker so we stop hammering their key.
+
+Don't: refund hard errors (already unbilled) or empty turns; let telemetry failures break the memory path.
+Tests: extend test:memory + test:billing — confirmed refusal → no debit, no usage cost row; K consecutive
+failures → auto-extraction disabled + drawer signal; empty turn → still no refund but pointer advances.
+Done when: no silent unbounded charge for zero-value calls; breaker caps the bleed; tsc+lint clean; pricing
+choice (absorb vs cap) noted, tie to roadmap.md decision 4.
+```
+
+### 3.2 — Input budget + slice cap + breaker on hard errors
+
+```text
+/feature Budget and cap the extraction INPUT so an over-context slice can't stall the pointer forever, and extend the breaker to consecutive hard errors.
+
+Context: docs/roadmap/memory-extraction-improvements.md, Concern 9. On a thrown error the pointer correctly
+holds, but the slice history.slice(fromSeq,total) is uncapped and nothing checks roster+slice fits input
+context — so an accumulation during an outage grows the slice until it deterministically hard-errors every turn
+forever (the inverse of the output-side Concern 5). Uses the existing budget allocator.
+
+Anchors: src/lib/entity-extraction.ts:287 (slice), :305 (only OUTPUT budgeted), src/lib/context-budget.ts
+(computeContextBudget/splitElastic), the Concern 7 breaker from 3.1.
+
+Do:
+- Size/trim the roster+slice against the model's INPUT context using computeContextBudget/splitElastic (the same
+  allocator the rest of the pipeline uses), not just maxOutputTokens.
+- Cap or CHUNK an over-budget slice into sub-batches so no single call must swallow an unbounded window (advance
+  the pointer per successful sub-batch).
+- Extend 3.1's circuit-breaker to also count consecutive HARD ERRORS (not just refusals): after K, back off and
+  surface it instead of paying a failing round-trip every turn.
+
+Don't: silently drop the middle of a slice with no signal; let a chunk failure lose the whole window (advance per
+successful chunk).
+Tests: extend test:memory — a slice larger than input context is chunked and fully extracted; a persistently
+erroring slice trips the breaker instead of retrying forever. Run npm run test:memory.
+Done when: extraction can't wedge on an oversized window; tsc+lint clean.
+```
+
+### 3.3 — Output-cap sizing + length detection + partial recovery
+
+```text
+/feature Size the extraction output cap off the slice, treat finish_reason=length as truncation (not refusal), and recover complete objects from a truncated batch.
+
+Context: docs/roadmap/memory-extraction-improvements.md, Concern 5. The fixed clamp(128,800) truncates
+fact-dense slices → parseUpserts null → misread as refusal → whole batch dropped + pointer advances (all-or-
+nothing). Depends on 1.1 (the "length" outcome).
+
+Anchors: src/lib/entity-extraction.ts:162 (cap clamp), :126 (parseUpserts), src/lib/context-budget.ts.
+
+Do:
+- On finish_reason=length (from 1.1): treat as truncation — retry with a larger cap OR don't advance the pointer;
+  never label it a refusal.
+- Size the output cap off the slice (more/denser new messages → larger bounded allowance), driven by the budget
+  allocator rather than a constant 800.
+- Recover partial JSON: parse the complete entity objects out of a truncated array instead of discarding all.
+  (1.2's structured output makes this cleaner — each entity is its own well-formed object.)
+
+Don't: keep the magic 800 constant; drop a whole batch because the last object was cut off.
+Tests: extend test:memory — a truncated (length) response recovers its complete objects and is NOT billed/marked
+as a refusal; a dense slice gets a larger cap. Run npm run test:memory.
+Done when: output truncation stops silently dropping batches; tsc+lint clean.
+```
+
+### 3.4 — Cadence default + "Update memory now" button
+
+```text
+/feature Raise the auto-extraction cadence default off per-turn and add an on-demand "Update memory now" action, now that failures are detected and bounded.
+
+Context: docs/roadmap/memory-extraction-improvements.md, Concern 2. Per-turn auto-extraction is the dominant
+memory cost; free manual capture already exists. Ship this AFTER 1.1 — a higher everyN widens the blast radius of a
+single bad extraction (atomic slice), which the tri-state (don't-advance-on-failed) + 3.2/3.3 mitigate.
+
+Anchors: src/lib/settings-schema.ts (memoryExtractionEveryNTurns, default 1), src/lib/entity-extraction.ts:283
+(everyN gate), the Memory drawer UI, src/app/api/chat/route.ts (post-reply call).
+
+Do:
+- Raise the default cadence off 1 (e.g. 3–5, or "on summary boundaries"); keep it user-configurable.
+- Add an "Update memory now" control in the Memory drawer that runs ONE batch extraction over the unprocessed
+  window on demand. If it needs a new endpoint, wrap it in withUser + readJsonBody(zod) and run npm run
+  test:route-guard; extraction stays off the reply critical path.
+- Optional: a cheap heuristic gate skipping the auto-pass on no-proper-noun / very short turns.
+
+Don't: raise cadence without the 1.1 tri-state (a failure would now drop N turns at once); read userId from the body.
+Tests: extend test:memory — everyN=5 processes a 5-message window in one call; the button forces a run over the
+unprocessed window; a "failed" at everyN=5 does NOT advance past the window. If a route is added, npm run
+test:route-guard. Run npm run test:memory.
+Done when: quiet turns stop paying for round-trips and users can force an update; tsc+lint clean; /browse the button
+incl. an error path.
+```
+
+---
+
+## Batch 4 — Quality ceiling
+
+### 4.1 — Relevance-selected roster + recency ranking (the ⭐)
+
+```text
+/feature Replace the flat 60-entity roster truncation with a relevance-selected roster ranked by current-slice mentions and recency, not just cumulative salience.
+
+Context: docs/roadmap/memory-extraction-improvements.md, Concern 4 (the real scaling ceiling) + Concern 10.
+renderRoster does .slice(0,60) over a salience-DESC list, so past 60 entities the model can't see the tail →
+state/description evolution stops, alias-variant duplicates appear, silently. And salience only ever rises
+(never decays), so the sort tracks cumulative age, not who's on stage now.
+
+Anchors: src/lib/entity-extraction.ts:112-121 (renderRoster .slice(0,60)) & the slice it's built against,
+src/lib/chat-memory-entities.ts:141 (listEntities order), :297 (salience +5, no decay), :315 (lastSeenSeq stored,
+unused in sort).
+
+Do:
+- Fill the roster budget with the entities MOST relevant to the current slice — mentioned/aliased in the new
+  messages, plus pinned + highest recency/salience — instead of a flat salience truncation. The slice text tells
+  you who's active.
+- Rank by: mentioned-in-current-slice → lastSeenSeq recency → salience (Concern 10: use lastSeenSeq, already
+  stored). Optionally decay salience toward the mean over turns.
+- Drive the roster size off the input token budget (share the 3.2 allocator), not a magic 60.
+
+Don't: keep the flat slice(0,60); rank by raw salience alone.
+Tests: extend test:memory — with >60 entities, an entity mentioned in the current slice but low-salience IS shown
+and gets its state updated; a stale high-salience entity not in the slice is deprioritized; no dup created for a
+shown alias. Run npm run test:memory.
+Done when: memory quality no longer caps at 60 entities; recently-active entities stay visible; tsc+lint clean.
+```
+
+### 4.2 — Co-gate + share one summary+extraction pass
+
+```text
+/feature Stop paying for two independent memory-write model calls per turn: co-gate the summariser and extractor, then share a single structured call that returns both.
+
+Context: docs/roadmap/memory-extraction-improvements.md, Concern 6. maybeSummarise AND maybeExtractEntities both
+fire per turn over overlapping windows. Depends on 1.2 (structured output makes a combined schema natural) and the
+0.3 metering idempotency.
+
+Anchors: src/app/api/chat/route.ts:130 (maybeSummarise) & :423 (maybeExtractEntities), src/lib/chat-summarisation.ts,
+src/lib/entity-extraction.ts, /admin/analytics usage rollups.
+
+Do:
+- First: meter the two memory calls TOGETHER so "memory cost per turn" is one visible number in /admin/analytics
+  (uses 0.3's idempotent usage keys).
+- Then: co-gate their cadence so they fire on the same boundary, not independently.
+- Then: a single structured call (1.2 schema) returning BOTH a prose summary and entity upserts — one prompt, one
+  billing event — with care that the two jobs don't degrade each other's quality (A/B against the eval harness).
+
+Don't: merge the two jobs before the shared schema is validated by the harness; double-count the combined call.
+Tests: extend test:memory + test:billing — combined pass produces both a summary and upserts and bills ONCE;
+metering shows a single memory-cost-per-turn figure. Run npm run test:memory AND npm run test:billing.
+Done when: memory maintenance is one metered call per boundary, quality held vs two calls; tsc+lint clean.
+```
+
+### 4.3 — Resolver disambiguation + smaller gaps (canon seed, roster labeling, forget eval)
+
+```text
+/feature Harden entity resolution against mis-merge/mis-forget, seed built-in canon into memory, label the roster block, and add a forget-safety eval.
+
+Context: docs/roadmap/memory-extraction-improvements.md, Concern 4b + Smaller gaps. matchExisting returns the
+FIRST existing row sharing ANY normalized name/alias over an unordered select, so it can wrongly merge two entities
+or forget an arbitrary overlapping row; built-in card canon is never extracted; the roster is fed to the extractor
+prompt unlabeled. Lowest urgency — partly self-heals once 4.1 gives a complete roster.
+
+Anchors: src/lib/chat-memory-entities.ts:264 (unordered existing select), :270-277 (greedy matchExisting), :283-287
+(forget), src/lib/entity-extraction.ts:112-121 (renderRoster, unlabeled), chat-creation / card-load path.
+
+Do:
+- Disambiguate resolution: when an upsert overlaps >1 entity, pick the BEST match (most alias overlap / closest
+  normalized name), not the first; deterministic order on the select. Optionally a light fuzzy/canonicalization pass
+  and/or a "merge duplicates" maintenance action in the Memory drawer.
+- forget safety: only target the best-matched row; add an eval-harness case proving an auto-forget with a common
+  alias can't delete an unrelated (or pinned/user) entity.
+- Canon seed: a one-time seed-extraction on chat creation reading the card's personality/scenario + first message
+  into the entity store (idempotent).
+- Roster labeling: wrap renderRoster's output in the same labeled data block buildMemoryBook uses (memory.md §10.4),
+  so the extractor's own prior output can't act as an instruction in its prompt.
+
+Don't: add fuzzy matching WITHOUT disambiguation (it makes mis-merge worse — see the doc).
+Tests: extend test:memory — Anna/Annie/Ms. Reed reconcile to one entity; a forget with a shared alias deletes only
+the intended row; canon seed populates on creation; roster injection can't steer extraction. Run npm run test:memory.
+Done when: duplicates/mis-forgets stop accumulating and characters remember what they were "born with"; tsc+lint clean.
+```
+
+---
+
+*Generated 2026-07-03 alongside the audit that added Concerns 8–10. Each prompt maps 1:1 to a
+concern (or cluster) in [`memory-extraction-improvements.md`](./memory-extraction-improvements.md);
+keep the two in sync if the plan changes.*
