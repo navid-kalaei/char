@@ -159,6 +159,11 @@ else OK(`CHAR_FAKE_INFERENCE not set (correct for prod)`);
 if (set("CHAR_FAKE_EXTRACTION"))
   E(`CHAR_FAKE_EXTRACTION is set — dev/test-only memory-extraction seam, must NEVER be set in production`);
 else OK(`CHAR_FAKE_EXTRACTION not set (correct for prod)`);
+// Companion to CHAR_FAKE_EXTRACTION (fakes the provider stop reason so a test can
+// drive each Concern-1b failure mode); inert without it, but denied for consistency.
+if (set("CHAR_FAKE_EXTRACTION_FINISH"))
+  E(`CHAR_FAKE_EXTRACTION_FINISH is set — dev/test-only memory-extraction seam, must NEVER be set in production`);
+else OK(`CHAR_FAKE_EXTRACTION_FINISH not set (correct for prod)`);
 if (set("CHAR_PROMPT_INSPECTOR"))
   E(`CHAR_PROMPT_INSPECTOR is set — exposes composed prompts; dev-only, remove for production`);
 if ((env.CHAR_IMPORT_MODERATION ?? "").toLowerCase() === "off")
