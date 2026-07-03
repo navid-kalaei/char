@@ -97,9 +97,20 @@ sequenceDiagram
   model so it *extends* rather than duplicates; a name/alias normalize collapses
   "the innkeeper" / "Marra" onto one entity as a safety net.
 - **NSFW-safe (§10.2):** the model is the turn's model (NSFW-friendly by
-  construction; `memoryModel` overrides, defaulting to `summaryModel`). A refusal
-  / unparseable output is **detected** → logged + reported, the write **skipped**
-  (never corrupt the store), and the pointer advances (no infinite retry).
+  construction; `memoryModel` overrides, defaulting to `summaryModel`).
+- **Tri-state outcome (Concern 1b), detected STRUCTURALLY** — from the provider
+  stop reason (`finish_reason`/`stop_reason`) + an explicit `status` field in the
+  schema, **never** by keyword-sniffing the prose (extraction runs over NSFW RP
+  where "I'm sorry / I can't" is legitimate in-character text):
+  - **extracted** (valid schema, ≥1 upsert) → write + advance pointer + bill;
+  - **empty** (`status: nothing_new`, or no entities) → advance + bill, no write —
+    a legit nothing-new turn, *not* a failure;
+  - **failed** (`content_filter` → refusal · `length` → truncation · unparseable
+    → drift) → logged + reported, write **skipped**, and the pointer is **HELD**
+    (retried next turn, not burned) — and the window is **not** billed. (Pre-1b a
+    single `refused` boolean collapsed all four and advanced the pointer anyway,
+    permanently losing a failed window's facts.) Capping *repeated* failed calls
+    (circuit-breaker / escalate-to-turn-model) is a separate follow-up — Concern 3/7.
 - **Billing:** `recordUsage({kind:"extraction"})`; managed turns debit the wallet
   idempotently on `(source:"extraction", refId:"${chatId}:${total}")`. When
   subscription tiers (P6) land this moves to the subscription rail.
