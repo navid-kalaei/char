@@ -17,7 +17,7 @@ Batch 0  ✅ (0.1 env) → ✅ (0.2 harness) → ✅ (0.3 concurrency+metering) 
 Batch 1  ✅ (1.1 tri-state detection) → ✅ (1.2 structured output)         [DONE — 1.2 has residual gaps, see §1.2]
 Batch 2  ✅ (2.1 dedicated model + router)   [DONE — router also covers BYOK]
          (2.2 BYOK override UI)         ← needs 2.1  [router half done in 2.1; only the settings UI remains]
-Batch 3  (3.1 breaker+refund) ← needs 1.1 · (3.2 input budget) · (3.3 output cap) ← needs 1.1 · (3.4 cadence+button)
+Batch 3  ✅ (3.1 breaker+refund) · (3.2 input budget) · (3.3 output cap) ← needs 1.1 · (3.4 cadence+button)
 Batch 4  (4.1 roster+recency) ← the ⭐ · (4.2 shared pass) ← needs 1.2 [unblocked] · (4.3 resolver+smaller gaps)
 ```
 
@@ -31,7 +31,10 @@ with residual gaps that are NOT yet closed — see its banner.** **Batch 2 (2.1)
 2026-07-04** — the cheap dedicated extractor default + escalate-on-failed router, with the
 router unified over managed AND BYOK. **2.2 (the BYOK memoryModel settings UI) shipped
 2026-07-04** — the "Character memory" settings section (the router half was already done in
-2.1). Next up: Batch 3.
+2.1). **Batch 3 (3.1 breaker+refund) shipped 2026-07-04** — the per-chat circuit-breaker
+(`chat.extraction_failures`, migration `0011`) + refund-on-detected-refusal (the escalation's
+confirmed-refusal call is no longer billed, absorbed as COGS). Next up: the rest of Batch 3
+(3.2 input budget, 3.3 output cap, 3.4 cadence+button) and Batch 4.
 
 All file:line anchors are hints from the 2026-07-03 audit — verify them, they may have
 drifted.
@@ -370,6 +373,26 @@ Done when: a BYOK user can opt into a cheaper extractor safely and the default n
 
 ### 3.1 — Refusal circuit-breaker + refund on detected refusal
 
+> **✅ SHIPPED (2026-07-04).** Per-chat circuit-breaker `chat.extraction_failures`
+> (Drizzle migration `0011_clever_giant_girl`) counts CONSECUTIVE failures (any
+> `failed` outcome OR a hard error — so it also caps §9's over-context stall and a
+> BYOK key being hammered). At `EXTRACTION_FAILURE_BREAKER` (=3,
+> `chat-memory-entities.ts`) the per-turn AUTO pass short-circuits in
+> `maybeExtractEntities` (gate right after the cadence gate). The streak resets on any
+> committed success/empty (`commitExtraction`) and UNCONDITIONALLY on any message
+> edit/hide/swipe/truncate (`invalidateDerivedFrom`/`truncateMessages`/`clearChat`) —
+> so a chat that trips at pointer 0 (never succeeded) still recovers by editing.
+> `memoryView.autoExtractionPaused` drives a "memory updates paused" banner in the
+> drawer. **Refund:** a terminal `failed` already returns before billing; the one
+> still-billed refusal — the escalation's failed *cheap* call — is now suppressed (its
+> wallet debit AND its `usage_event` row), absorbed as platform COGS. A legit-**empty**
+> turn is NOT refunded. Pricing call for `roadmap.md` **decision 4** = absorb, capped by
+> the breaker. Covered by `memory-tests.ts` scenario **L** + updated **I.2/J** (the
+> refused escalation call is no longer metered). Full notes:
+> [`memory-extraction-improvements.md` §7](./memory-extraction-improvements.md#concern-7--refused-extractions-are-billed-never-refunded).
+> **Deferred to 3.2:** extending the breaker's role for §9's input-budget work; **3.4:**
+> a manual "Update memory now" escape hatch for a paused chat; a settings-configurable K.
+
 ```text
 /feature Add a per-chat extraction circuit-breaker after K consecutive failures, and stop billing a DETECTED refusal.
 
@@ -397,6 +420,14 @@ choice (absorb vs cap) noted, tie to roadmap.md decision 4.
 ```
 
 ### 3.2 — Input budget + slice cap + breaker on hard errors
+
+> **⚠ Partially done in 3.1 (2026-07-04):** the "extend the breaker to consecutive HARD
+> ERRORS" sub-item already landed — `maybeExtractEntities`'s outer `catch` calls
+> `recordExtractionFailure`, so a hard error counts toward the same
+> `chat.extraction_failures` streak as a refusal. **3.2's remaining scope is the INPUT
+> side:** budget/trim/chunk `roster+slice` against the model's input context so the
+> deterministic over-context stall never arises in the first place (the breaker only
+> *caps* it). Drop the breaker bullet from the prompt below when you run it.
 
 > **+ 1.2 follow-up (gap 3):** also add a structured-specific safety valve — on a HARD
 > structured error (schema rejection / transport 4xx-5xx, *not* a `content_filter`),

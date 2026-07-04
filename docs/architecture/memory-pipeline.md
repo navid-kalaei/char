@@ -158,9 +158,17 @@ entity from one mention — it's the model's salience call, not a repetition gat
 2. **Cadence delay, only if `everyN > 1`.** Detection lags up to `everyN−1` extra
    messages until the gate fires (see the turn-3 → turn-4 deferral above).
 
-**Silent-miss caveat:** if a pass **refuses** (NSFW/parse failure), the pointer
-**still advances** (`:327`), so that slice's entities are skipped and not retried —
-only recoverable via manual capture (`(remember: …)` / "Remember this").
+**Failure caveat (updated 2026-07-04):** if a pass **fails** (a `content_filter`
+refusal, `length` truncation, or format drift — the tri-state `failed` outcome,
+Concern 1b), the pointer is **HELD**, not advanced — so the slice is **retried next
+turn** (or handed to the escalation router, Concern 3), and the window is **not
+billed**. (Pre-1b the pointer advanced on any refusal, permanently losing that
+slice's facts — the old "silent miss.") To stop a *persistently*-failing chat from
+retrying every turn forever, a per-chat **circuit-breaker** (`chat.extraction_failures`,
+Concern 7) pauses the AUTO pass after `EXTRACTION_FAILURE_BREAKER` (=3) consecutive
+failures; the Memory drawer shows "memory updates paused," and editing a message (or a
+later success) resumes it. Manual capture (`(remember: …)` / "Remember this") still
+works while paused.
 
 ## 1.5 Requirements & priorities — the three open concerns
 
@@ -233,13 +241,23 @@ default + a catalog entry = immediate COGS drop), then Concern 1, then Concern 2
 
 ## 1.6 Cost & billing
 
-Extraction is **already metered and debited** today (`entity-extraction.ts:330-374`):
+Extraction is **already metered and debited** today (`entity-extraction.ts`):
 `recordUsage({ kind: "extraction" })` for telemetry, and `debitWallet({ source:
 "extraction" })` **only for managed (`charModel`) chats** — **BYOK extraction does
 not debit** (it runs on the user's own key, so the cost lands on their provider
 account). Charged at the **branded catalog price** (margin baked in), with
 `commissionPercent: 0` (no second markup — the branded price *is* the all-in price;
 billing doc §3).
+
+**A refused call is NOT billed (Concern 7, 2026-07-04).** A `failed` outcome holds the
+pointer and returns before billing, so a plain refusal costs the user nothing. The one
+call that *did* burn tokens for zero value — the escalation router's failed *cheap*
+call (Concern 3 metered both the cheap and the recovered turn-model call) — is now
+**suppressed**: neither its wallet debit **nor** its `usage_event` row is written; the
+platform **absorbs it as COGS**. Only the committed (recovered) call is billed. A
+legit-**empty** turn (`status: nothing_new`) is still billed — it did real work and
+found nothing. The circuit-breaker (above) caps how many failing round-trips a stuck
+chat can rack up before the AUTO pass stops.
 
 ### The formula
 
@@ -525,17 +543,24 @@ the summary mid-system, vector-recalled moments at the bottom.
 
 ## Appendix B — Open decisions & known issues
 
-- **Extraction reliability/cost (Part 1.5):** Concerns 1–3 proposed, not built;
-  recommended order 3 → 1 → 2.
-- **BYOK extraction-model picker:** decided — BYOK-only, optional, in Memory settings
-  (Part 1.5); not yet implemented. Ship the **server-side router** (escalate to turn
-  model on refusal) *with* the picker, or BYOK users can footgun NSFW chats.
+- **Extraction reliability/cost (Part 1.5):** the concern list has grown to 1–10 and
+  several are now **built** — Concern 1/1b (structured output + tri-state detection),
+  3 (dedicated cheap extractor + refusal→turn-model router), 6/8 (metering idempotency +
+  concurrency CAS), and **7 (circuit-breaker + refund-on-detected-refusal, 2026-07-04)**.
+  Live status per concern lives in
+  [`../roadmap/memory-extraction-improvements.md`](../roadmap/memory-extraction-improvements.md);
+  execution order + progress in
+  [`../roadmap/memory-extraction-implementation-prompts.md`](../roadmap/memory-extraction-implementation-prompts.md).
+  Still open: Concern 4 (roster cap — the ⭐ ceiling-lifter), 5 (output-cap sizing), 9
+  (input budget), 2 (cadence + manual button).
+- **BYOK extraction-model picker:** ✅ **shipped** — BYOK-only optional `memoryModel`
+  override in Settings → "Character memory", backed by the server-side router (escalate
+  to the turn model on a refusal) so a picked cheap model can't footgun NSFW chats.
 - **The "turns" wart (Part 1.3):** `memoryExtractionEveryNTurns` counts messages, not
   turns; `2` is a no-op. Worth renaming or counting assistant turns.
 - **Extraction not reserved (Part 1.6):** debited post-hoc; can push a near-zero
   wallet slightly negative.
-- **`Boolean("0") === true` env bug** (from the improvements-doc appendix):
-  `isFakeInferenceEnabled()` (and likely `CHAR_FAKE_EXTRACTION`) treat
-  `CHAR_FAKE_INFERENCE=0` as **on**. `.env.local` ships `=0`, so local dev silently
-  runs synthetic replies (extraction then sees synthetic text → writes nothing). Fix:
-  a `truthyEnv()` helper treating `"0"`/`"false"`/`""` as off.
+- **`Boolean("0") === true` env bug:** ✅ **fixed** — `truthyEnv()`
+  (`src/lib/env-flags.ts`) treats `undefined`/`""`/`"0"`/`"false"`/`"off"`/`"no"` as
+  off; both `isFakeInferenceEnabled()` and `isFakeExtractionEnabled()` route through it,
+  so `CHAR_FAKE_INFERENCE=0` now runs REAL inference. Unit-tested in `env-flags.test.ts`.
