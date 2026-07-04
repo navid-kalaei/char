@@ -187,12 +187,31 @@ async function runSmoke() {
   );
 
   // ── Settings ─────────────────────────────────────────────────────────────────
+  // This is a PER-USER storage smoke (a plain throwaway user), so assert on a
+  // per-user field (authorsNote). systemPrompt is an admin-only key that PUT
+  // /api/settings only writes for an *active* admin (isActiveAdmin = admin AND
+  // 2FA-enrolled — route.ts), so it deliberately round-trips to "" here; the
+  // admin+2FA instance-settings path is covered by test:2fa, not this smoke.
   console.log("\nSettings round-trip");
   const marker = `E2E-${RUN}`;
-  const put = await f("/api/settings", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ systemPrompt: marker }) });
+  const put = await f("/api/settings", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ authorsNote: marker }) });
   check("PUT /api/settings → 200", put.status === 200, `status ${put.status}`);
   const s = await (await f("/api/settings")).json();
-  check("setting persisted after reload (from PG)", s?.settings?.systemPrompt === marker, JSON.stringify(s?.settings?.systemPrompt));
+  check("setting persisted after reload (from PG)", s?.settings?.authorsNote === marker, JSON.stringify(s?.settings?.authorsNote));
+
+  // Per-user memoryModel override (BYOK memory-extraction lever): the exact call
+  // the Settings → "Character memory" control makes. Asserts the route persists it
+  // AND returns it on reload (it's per-user, never admin-redacted). Clears back to
+  // "" (= use the chat model, the default) to prove the reset round-trips too.
+  const memPut = await f("/api/settings", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ memoryModel: "cheap/byok-extractor" }) });
+  check("PUT /api/settings {memoryModel} → 200", memPut.status === 200, `status ${memPut.status}`);
+  const memPersisted = memPut.status === 200 ? (await memPut.json())?.settings?.memoryModel : undefined;
+  check("memoryModel returned in the PUT response (not redacted)", memPersisted === "cheap/byok-extractor", JSON.stringify(memPersisted));
+  const s2 = await (await f("/api/settings")).json();
+  check("memoryModel persisted after reload (from PG)", s2?.settings?.memoryModel === "cheap/byok-extractor", JSON.stringify(s2?.settings?.memoryModel));
+  const memClear = await f("/api/settings", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ memoryModel: "" }) });
+  const s3 = memClear.status === 200 ? await (await f("/api/settings")).json() : null;
+  check('memoryModel clears back to "" (default = use chat model)', s3?.settings?.memoryModel === "", JSON.stringify(s3?.settings?.memoryModel));
 
   // ── Character + chat session ────────────────────────────────────────────────
   console.log("\nCharacter + chat round-trip");
