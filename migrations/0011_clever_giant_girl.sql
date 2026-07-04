@@ -1,0 +1,1 @@
+ALTER TABLE "chat" ADD COLUMN "extraction_failures" integer DEFAULT 0 NOT NULL;

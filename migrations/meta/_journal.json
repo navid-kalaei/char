@@ -78,6 +78,13 @@
       "when": 1783114473986,
       "tag": "0010_flashy_starfox",
       "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "7",
+      "when": 1783192427276,
+      "tag": "0011_clever_giant_girl",
+      "breakpoints": true
     }
   ]
 }

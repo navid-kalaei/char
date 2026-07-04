@@ -33,6 +33,12 @@ export const chat = pgTable(
     // with seq < extractedThrough have been through the extraction pass. Mirrors
     // summarisedThrough; rewound on edit/swipe/truncate to roll memory back.
     extractedThrough: integer("extracted_through").default(0).notNull(),
+    // Circuit-breaker (memory-extraction Concern 7): consecutive extractor
+    // FAILURES on this chat (refusal / truncation / drift / hard error). At the
+    // breaker threshold auto-extraction is paused so a persistently-failing chat
+    // stops burning tokens (and hammering a BYOK key). Reset to 0 on any
+    // committed success/empty turn and on any pointer rewind (edit/truncate).
+    extractionFailures: integer("extraction_failures").default(0).notNull(),
     authorsNote: text("authors_note").default("").notNull(),
     createdAt: bigint("created_at", { mode: "number" }).notNull(),
     updatedAt: bigint("updated_at", { mode: "number" }).notNull(),
