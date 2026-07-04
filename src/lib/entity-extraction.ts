@@ -76,7 +76,10 @@ function isFakeExtractionEnabled(): boolean {
   return process.env.NODE_ENV !== "production" && truthyEnv(process.env.CHAR_FAKE_EXTRACTION);
 }
 
-const SYSTEM_PROMPT =
+// Exported for the gated live-provider probe (scripts/structured-nsfw-probe.ts,
+// npm run probe:structured-nsfw / 1.2 gap-1) so it validates the EXACT prompt the
+// real extraction path sends — not a drifted copy.
+export const SYSTEM_PROMPT =
   "You are a precise memory extractor for a roleplay chat. From the conversation, " +
   "identify NEWLY-INTRODUCED entities or CHANGES to known ones: characters (people), " +
   "locations (places), and facts. Output ONLY a JSON object of the form " +
@@ -124,12 +127,15 @@ const StructuredEntitySchema = z.object({
   state: z.string().nullable(),
   op: z.enum(["upsert", "forget"]).nullable(),
 });
-const StructuredExtractionSchema = z.object({
+// Exported (with the schema name/description) for the gated live-provider probe
+// (scripts/structured-nsfw-probe.ts / 1.2 gap-1) so it exercises the SAME strict
+// schema the real structured path sends.
+export const StructuredExtractionSchema = z.object({
   status: z.enum(["ok", "nothing_new"]),
   entities: z.array(StructuredEntitySchema),
 });
-const STRUCTURED_SCHEMA_NAME = "memory_extraction";
-const STRUCTURED_SCHEMA_DESCRIPTION =
+export const STRUCTURED_SCHEMA_NAME = "memory_extraction";
+export const STRUCTURED_SCHEMA_DESCRIPTION =
   "Newly-introduced entities or changes to known ones from the roleplay transcript.";
 
 /** Map raw entity rows (from either the tolerant parse or the strict structured

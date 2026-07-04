@@ -70,6 +70,7 @@
     "test:context-budget:e2e": "node scripts/context-budget-e2e.mjs",
     "models:refresh": "node scripts/fetch-model-windows.mjs",
     "test:realchat": "node scripts/e2e-realchat.mjs",
+    "probe:structured-nsfw": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import ./scripts/ts-register.mjs scripts/structured-nsfw-probe.ts",
     "db:introspect": "drizzle-kit introspect",
     "db:generate": "drizzle-kit generate",
     "db:migrate": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import ./scripts/ts-register.mjs src/db/migrate.ts",
