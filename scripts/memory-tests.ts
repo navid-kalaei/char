@@ -883,6 +883,68 @@ async function main() {
     check("BYOK-ESCALATE: BYOK never debits the wallet (zero extraction debits)", byokDebits.length === 0);
   }
 
+  // ── K. BYOK memoryModel override resolution (Concern 3, decision (a)+(b)) —
+  //       the UI lever's server contract. UNSET → extraction runs on the turn
+  //       model (connection.model); SET (and succeeds) → runs on the picked
+  //       model, no escalation. The refusal→fallback leg is covered by J above.
+  console.log("\nMemory — eval harness: BYOK memoryModel override (Concern 3)");
+  {
+    const usageModels = async (chatId: string): Promise<string[]> => {
+      const r = await pgPool.query(
+        "SELECT model FROM usage_event WHERE kind = 'extraction' AND chat_id = $1 ORDER BY dedup_key",
+        [chatId]
+      );
+      return r.rows.map((row: { model: string }) => row.model);
+    };
+
+    // (a) UNSET override → the turn model does the extraction, one call, no escalation.
+    {
+      const unsetSettings = {
+        ...settings,
+        memoryModel: "", // default: no dedicated extractor
+        connection: { ...settings.connection, model: "turn/only-model", source: "openrouter" },
+      };
+      const c = await freshEvalChat("A ranger tracks a wolf through the pines.");
+      await chats.appendMessage(userA, c.id, { role: "user", content: "The ranger Kestrel nocks an arrow." });
+      const total = (await chats.readChatById(userA, c.id))!.messages.length;
+      const billed = await runExtraction(
+        c.id,
+        { status: "ok", entities: [{ type: "character", name: "Kestrel", description: "a ranger", state: "nocking an arrow" }] },
+        { charModel: null, settings: unsetSettings, finish: "stop" }
+      );
+      await billed;
+      check("OVERRIDE-UNSET: extraction wrote the entity", (await mem.memoryView(userA, c.id)).cast.some((e) => e.name === "Kestrel"));
+      check("OVERRIDE-UNSET: window consumed (pointer advanced)", (await chats.readChatById(userA, c.id))!.extractedThrough === total);
+      const models = await usageModels(c.id);
+      check("OVERRIDE-UNSET: exactly one extraction usage row (no escalation)", models.length === 1);
+      check("OVERRIDE-UNSET: the single call is billed on the TURN model", models[0] === "turn/only-model");
+    }
+
+    // (b) SET override that SUCCEEDS → the picked model does the extraction, one
+    //     call, no escalation (escalation only fires on a refusal).
+    {
+      const setSettings = {
+        ...settings,
+        memoryModel: "cheap/picked-extractor", // the user's cost lever
+        connection: { ...settings.connection, model: "turn/premium-model", source: "openrouter" },
+      };
+      const c = await freshEvalChat("A merchant hawks silk in the bazaar.");
+      await chats.appendMessage(userA, c.id, { role: "user", content: "The merchant Tamsin counts her coins." });
+      const total = (await chats.readChatById(userA, c.id))!.messages.length;
+      const billed = await runExtraction(
+        c.id,
+        { status: "ok", entities: [{ type: "character", name: "Tamsin", description: "a merchant", state: "counting coins" }] },
+        { charModel: null, settings: setSettings, finish: "stop" }
+      );
+      await billed;
+      check("OVERRIDE-SET: extraction wrote the entity", (await mem.memoryView(userA, c.id)).cast.some((e) => e.name === "Tamsin"));
+      check("OVERRIDE-SET: window consumed (pointer advanced)", (await chats.readChatById(userA, c.id))!.extractedThrough === total);
+      const models = await usageModels(c.id);
+      check("OVERRIDE-SET: exactly one extraction usage row (picked model succeeded, no escalation)", models.length === 1);
+      check("OVERRIDE-SET: the single call is billed on the PICKED model, not the turn model", models[0] === "cheap/picked-extractor");
+    }
+  }
+
   // Wallet tables aren't covered by wipeUsers (shared helper) — clear them for
   // the test users so repeated local runs don't accumulate ledger/reserve rows.
   // Ledger/reserve before wallet (FK order); best-effort like wipeUsers.

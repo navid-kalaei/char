@@ -107,6 +107,25 @@ async function main() {
   const reread = await settings.readSettings(USER);
   check("write: survives a re-read", reread.favoriteModels[0].model === "char-smart");
 
+  // --- memoryModel override: per-user, round-trips, defaults blank ----------
+  // The BYOK extraction-model lever (Concern 3). Unlike summaryModel it is a
+  // PER-USER setting — so it must persist for a normal user and must NOT be
+  // blanked by redactAdminFieldsForUser (which strips the admin-only overrides).
+  const memWritten = await settings.writeSettings(USER, { memoryModel: "cheap/byok-extractor" });
+  check("memoryModel: persisted through writeSettings", memWritten.memoryModel === "cheap/byok-extractor");
+  const memReread = await settings.readSettings(USER);
+  check("memoryModel: survives a re-read", memReread.memoryModel === "cheap/byok-extractor");
+  check(
+    "memoryModel: NOT redacted for a non-admin user (it's per-user, not admin-only)",
+    settings.redactAdminFieldsForUser(memReread).memoryModel === "cheap/byok-extractor"
+  );
+  check(
+    "memoryModel: summaryModel IS still redacted for a non-admin (guards the contrast)",
+    settings.redactAdminFieldsForUser({ ...memReread, summaryModel: "admin-only" }).summaryModel === ""
+  );
+  const memCleared = await settings.writeSettings(USER, { memoryModel: "" });
+  check("memoryModel: clearing to blank round-trips (default = use chat model)", memCleared.memoryModel === "");
+
   await cleanup();
   await pgPool.end().catch(() => {});
   const color = fail === 0 ? "\x1b[32m" : "\x1b[31m";
