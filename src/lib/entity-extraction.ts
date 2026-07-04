@@ -175,6 +175,12 @@ interface ExtractArgs {
   charModel?: CharModel;
   maxOutputTokens?: number;
   /**
+   * Concern 4 — the roster's INPUT-token allowance (its share of the allocator's
+   * world tier). `selectRoster` relevance-ranks the store and fills this budget;
+   * omitted (direct callers/tests) → `DEFAULT_ROSTER_TOKENS`.
+   */
+  maxRosterTokens?: number;
+  /**
    * True when this is the ESCALATION attempt (Concern 3) — a re-run on the
    * permissive turn model after the cheap extractor refused. Currently only the
    * deterministic fake seam reads it (to return a distinct canned response for
@@ -288,6 +294,14 @@ const OUTPUT_CAP_SLICE_RATIO = 0.5;
  *  can't derive a budget-driven bound). Replaces the old hard-coded 800 clamp. */
 const DEFAULT_EXTRACTION_OUTPUT_CAP = 800;
 
+/** Concern 4/10 — INPUT-side roster budget. The roster the extractor sees is
+ *  RELEVANCE-SELECTED and sized off the input-token budget (its share of the 3.2
+ *  allocator's world/entities tier), not a magic 60. Floor so a few of the most
+ *  relevant entities always fit even on a tiny model; DEFAULT applies when no
+ *  budget is supplied (direct callers/tests). */
+const MIN_ROSTER_TOKENS = 256;
+const DEFAULT_ROSTER_TOKENS = 1200;
+
 /**
  * Size the output cap off the slice (Concern 5): scale with the slice's token
  * density, floored so a tiny slice still fits one object and ceiled by the
@@ -345,15 +359,88 @@ function renderTranscript(messages: ChatMessage[], charName: string, userName: s
     .join("\n\n");
 }
 
+/** One compact roster line for an entity — `- [type] name / alias — state`. */
+function rosterLine(e: MemoryEntity): string {
+  const names = [e.name, ...e.aliases].join(" / ");
+  return `- [${e.type}] ${names}${e.state ? ` — ${e.state}` : ""}`;
+}
+
+/** Render a PRE-SELECTED entity list (selectRoster already bounded it). No cap of
+ *  its own — the old flat `.slice(0, 60)` is gone; the caller decides who to show. */
 function renderRoster(roster: MemoryEntity[]): string {
   if (roster.length === 0) return "(none yet)";
-  return roster
-    .slice(0, 60)
-    .map((e) => {
-      const names = [e.name, ...e.aliases].join(" / ");
-      return `- [${e.type}] ${names}${e.state ? ` — ${e.state}` : ""}`;
-    })
-    .join("\n");
+  return roster.map(rosterLine).join("\n");
+}
+
+/** Lowercase, punctuation→space, whitespace-collapsed form for slice-mention
+ *  detection. Mirrors chat-memory-entities' normName spirit but keeps a
+ *  space-joined string so multi-word names match as phrases. */
+function normalizeForMatch(s: string): string {
+  return s
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}\s]/gu, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+/** Is the entity (by name OR any alias) on stage in the current slice? A leading
+ *  article is stripped (matching normName); a single token matches a whole word in
+ *  the slice, a multi-word name matches as a phrase substring. Best-effort ranking
+ *  signal — the write-side resolver + the model do the real coreference. */
+function isMentionedInSlice(e: MemoryEntity, sliceNorm: string, sliceWords: Set<string>): boolean {
+  for (const term of [e.name, ...e.aliases]) {
+    const t = normalizeForMatch(term).replace(/^(the|a|an)\s+/, "");
+    if (!t) continue;
+    if (t.includes(" ")) {
+      if (sliceNorm.includes(t)) return true;
+    } else if (sliceWords.has(t)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/**
+ * Concern 4 + 10 — relevance-select the roster the extractor sees, replacing the
+ * flat salience-sorted `.slice(0, 60)`. Rank the WHOLE store (not a truncated
+ * prefix) by **pinned → mentioned-in-current-slice → `lastSeenSeq` recency →
+ * salience**, then greedily fill `maxTokens` (its share of the input budget) in
+ * that order. This is where `lastSeenSeq` finally enters the sort (Concern 10):
+ * salience only ever rises (cumulative age), so ranking by it alone hides
+ * currently-active entities behind stale high-count ones — the slice text tells us
+ * who's on stage now, and pinned canon is always kept. Pure + synchronous;
+ * exported for a direct ranking assertion.
+ */
+export function selectRoster(
+  roster: MemoryEntity[],
+  sliceText: string,
+  maxTokens: number,
+  modelId: string
+): MemoryEntity[] {
+  if (roster.length === 0) return [];
+  const sliceNorm = normalizeForMatch(sliceText);
+  const sliceWords = new Set(sliceNorm.split(" ").filter(Boolean));
+  const ranked = roster
+    .map((e) => ({ e, mentioned: isMentionedInSlice(e, sliceNorm, sliceWords) }))
+    .sort((a, b) => {
+      if (a.e.pinned !== b.e.pinned) return a.e.pinned ? -1 : 1; // canon first
+      if (a.mentioned !== b.mentioned) return a.mentioned ? -1 : 1; // on-stage next
+      const ra = a.e.lastSeenSeq ?? -1;
+      const rb = b.e.lastSeenSeq ?? -1;
+      if (ra !== rb) return rb - ra; // more recent first
+      if (a.e.salience !== b.e.salience) return b.e.salience - a.e.salience;
+      return a.e.createdAt - b.e.createdAt; // stable tiebreak
+    });
+  const cap = Math.max(MIN_ROSTER_TOKENS, Math.floor(maxTokens));
+  const out: MemoryEntity[] = [];
+  let used = 0;
+  for (const { e } of ranked) {
+    const lineTokens = estimateTokens(rosterLine(e), modelId) + 1; // +1 ≈ the newline join
+    if (out.length > 0 && used + lineTokens > cap) break; // budget exhausted (always keep ≥1)
+    out.push(e);
+    used += lineTokens;
+  }
+  return out;
 }
 
 /** Parse the model's text into validated upserts + the explicit `status`. Tolerant
@@ -491,17 +578,23 @@ function fakeStructuredObject(
 export async function extractEntities(args: ExtractArgs): Promise<ExtractResult> {
   const { characterName, userName, roster, messages } = args;
   const transcript = renderTranscript(messages, characterName, userName);
+  const exModel = args.charModel
+    ? args.charModel.backends[0]?.model || args.connection.model
+    : args.model || args.connection.model;
+  // Concern 4/10 — show the model the entities MOST relevant to THIS slice (pinned +
+  // mentioned + recent), budgeted off the input allocator, instead of a flat 60. The
+  // transcript is the "who's on stage now" signal. selectRoster is a no-op when the
+  // whole roster fits (small chats / tests).
+  const rosterCap = Math.max(MIN_ROSTER_TOKENS, Math.floor(args.maxRosterTokens ?? DEFAULT_ROSTER_TOKENS));
+  const shownRoster = selectRoster(roster, transcript, rosterCap, exModel);
   const userContent =
-    `### Current roster (extend these; don't duplicate):\n${renderRoster(roster)}\n\n` +
+    `### Current roster (extend these; don't duplicate):\n${renderRoster(shownRoster)}\n\n` +
     `### New messages to read:\n${transcript}\n\n` +
     `### Task:\nReturn the JSON object described above.`;
   // The cap is already slice-sized + budget-bounded by the caller (Concern 5); just
   // floor it. Direct callers (tests) that omit it get a sensible default. The old
   // hard 800 ceiling is gone — a dense slice's larger cap flows straight through.
   const cap = Math.max(MIN_EXTRACTION_OUTPUT_TOKENS, Math.floor(args.maxOutputTokens ?? 400));
-  const exModel = args.charModel
-    ? args.charModel.backends[0]?.model || args.connection.model
-    : args.model || args.connection.model;
   const promptMessages: StMessage[] = [
     { role: "system", content: SYSTEM_PROMPT },
     { role: "user", content: userContent },
@@ -789,7 +882,12 @@ export async function maybeExtractEntities(args: MaybeExtractArgs): Promise<void
     // Concern 5 — the OUTPUT cap is derived from the budget allocator's world tier,
     // never a magic 800. This ceiling bounds every chunk's slice-sized cap (below)
     // and is what chunk planning reserves for output so input + output ≤ context.
-    const outputCeiling = budget ? splitElastic(budget, 0).world : DEFAULT_EXTRACTION_OUTPUT_CAP;
+    // Concern 4/10 — the roster's INPUT allowance shares the SAME allocator tier
+    // (world = lorebook + dynamic entities), replacing the magic 60-entity cap;
+    // per-chunk relevance selection happens inside extractEntities (selectRoster).
+    const worldTier = budget ? splitElastic(budget, 0).world : 0;
+    const outputCeiling = budget ? worldTier : DEFAULT_EXTRACTION_OUTPUT_CAP;
+    const rosterBudget = budget ? Math.max(MIN_ROSTER_TOKENS, worldTier) : DEFAULT_ROSTER_TOKENS;
 
     // A resolved extraction target — the model to CALL plus the id it's billed and
     // logged under. Managed → a CharModel (priced off the branded model, wallet
@@ -813,6 +911,7 @@ export async function maybeExtractEntities(args: MaybeExtractArgs): Promise<void
         model: t.charModel ? undefined : t.modelId,
         charModel: t.charModel ?? undefined,
         maxOutputTokens: cap,
+        maxRosterTokens: rosterBudget,
         isEscalation,
       });
 
@@ -915,9 +1014,17 @@ export async function maybeExtractEntities(args: MaybeExtractArgs): Promise<void
     let ranges: Array<{ from: number; to: number }>;
     if (budget) {
       await preloadTokenizer(primary.modelId).catch(() => null);
+      // Concern 4 — the roster is now relevance-selected and bounded by `rosterBudget`
+      // (no more flat 60), so reserve the TIGHTER of that cap and the full roster's
+      // actual size: an empty/small roster costs its real few tokens, a huge one is
+      // capped at the budget. This keeps input(roster+slice) + output ≤ context.
+      const rosterTokensReserved = Math.min(
+        rosterBudget,
+        estimateTokens(renderRoster(initialRoster), primary.modelId)
+      );
       const fixedTokens =
         estimateTokens(SYSTEM_PROMPT, primary.modelId) +
-        estimateTokens(renderRoster(initialRoster), primary.modelId) +
+        rosterTokensReserved +
         EXTRACTION_PROMPT_OVERHEAD_TOKENS;
       // inputBudget already excludes the (chat) reply reserve + safety margin; also
       // subtract the output CEILING (the most a chunk's slice-sized cap can reach)
