@@ -235,16 +235,21 @@ function readFinishReason(json: GenerateResponse): string | undefined {
  * Turn (stop reason, parse) into the tri-state — STRUCTURAL detection only:
  *   content_filter → failed(refusal)    · length → failed(truncation)
  *   unparseable    → failed(drift)       · parsed → status/entities decide empty|extracted
- * A stop reason of content_filter/length overrides the parse (a truncated body can
- * still yield partial JSON that we must not trust — Concern 5 partial recovery is a
- * separate, later fix).
+ * A stop reason of content_filter/length overrides the parse — a truncated body's
+ * WHOLE-object parse is untrustworthy (the outer `}` may be missing). But on
+ * `length` we still surface any COMPLETE entity objects recovered from the cut-off
+ * array (`recovered`, Concern 5): the outcome stays failed(truncation) so the
+ * pointer HOLDS and the call isn't billed, but the caller writes those complete
+ * objects so a fact-dense slice isn't an all-or-nothing loss. `recovered` is []
+ * for every non-length path.
  */
 function classifyExtraction(
   finishReason: string | undefined,
-  parsed: ParsedExtraction | null
+  parsed: ParsedExtraction | null,
+  recovered: EntityUpsert[] = []
 ): { outcome: ExtractionOutcome; reason: ExtractionFailure; upserts: EntityUpsert[] } {
   if (finishReason === "content_filter") return { outcome: "failed", reason: "refusal", upserts: [] };
-  if (finishReason === "length") return { outcome: "failed", reason: "truncation", upserts: [] };
+  if (finishReason === "length") return { outcome: "failed", reason: "truncation", upserts: recovered };
   if (!parsed) return { outcome: "failed", reason: "drift", upserts: [] };
   // Parsed cleanly. Explicit nothing_new, or an empty result with no status, is a
   // legitimate empty turn — not a failure. Any entities → extracted.
@@ -268,6 +273,33 @@ const MIN_EXTRACTION_SLICE_TOKENS = 256;
 /** Rough token overhead for the fixed prompt scaffolding (the three "### …" section
  *  headers + the task line) on top of SYSTEM_PROMPT + the rendered roster. */
 const EXTRACTION_PROMPT_OVERHEAD_TOKENS = 48;
+
+/** Concern 5 — OUTPUT-cap sizing. The extractor's output cap is derived from the
+ *  slice it reads, not a magic 800: a fact-dense slice introduces more entities and
+ *  needs a larger JSON allowance. The allowance scales with the slice's token count
+ *  and is bounded above by the budget allocator's world tier (`extractionOutputCap`)
+ *  and below by a floor so a tiny slice still has room for one object. */
+const MIN_EXTRACTION_OUTPUT_TOKENS = 128;
+/** Output tokens allowed per input-slice token. Extraction JSON is a fraction of
+ *  the transcript it distills; ~0.5 leaves headroom for verbose descriptions
+ *  without letting a huge slice demand an unbounded completion. */
+const OUTPUT_CAP_SLICE_RATIO = 0.5;
+/** Output ceiling when no context budget is supplied (older callers/tests that
+ *  can't derive a budget-driven bound). Replaces the old hard-coded 800 clamp. */
+const DEFAULT_EXTRACTION_OUTPUT_CAP = 800;
+
+/**
+ * Size the output cap off the slice (Concern 5): scale with the slice's token
+ * density, floored so a tiny slice still fits one object and ceiled by the
+ * budget-derived bound (its world tier) so it can never exceed what the context
+ * allocator set aside. Exported for a direct unit assertion (denser slice → larger
+ * cap; bounded by the ceiling; floored). Pure + synchronous.
+ */
+export function extractionOutputCap(sliceTokens: number, ceiling: number): number {
+  const top = Math.max(MIN_EXTRACTION_OUTPUT_TOKENS, Math.floor(ceiling));
+  const scaled = Math.floor(Math.max(0, sliceTokens) * OUTPUT_CAP_SLICE_RATIO);
+  return Math.max(MIN_EXTRACTION_OUTPUT_TOKENS, Math.min(top, scaled));
+}
 
 /**
  * Split the pending window [fromSeq, total) of `history` into contiguous index
@@ -345,6 +377,62 @@ function parseUpserts(text: string): ParsedExtraction | null {
   return { upserts: toUpserts(res.data.entities), status: res.data.status ?? null };
 }
 
+/**
+ * Concern 5 — partial-JSON recovery for a `length`-truncated response. When the
+ * output cap cuts the JSON mid-array, `parseUpserts` fails (the outer object never
+ * closes) and the WHOLE batch would be lost. Instead, scan the `entities` array and
+ * pull out every element that is a COMPLETE, balanced `{…}` object, stopping at the
+ * first incomplete one. A brace-depth walk that respects JSON string escaping, so a
+ * `}` or `[` inside a description can't fool it. Returns [] when nothing complete
+ * precedes the cut (e.g. the very first object was truncated) — the caller then
+ * treats it as a plain failed(truncation) hold.
+ */
+function recoverPartialUpserts(text: string): EntityUpsert[] {
+  const t = text.trim();
+  const key = t.indexOf('"entities"');
+  if (key === -1) return [];
+  const arrStart = t.indexOf("[", key);
+  if (arrStart === -1) return [];
+  const complete: unknown[] = [];
+  let depth = 0;
+  let objStart = -1;
+  let inString = false;
+  let escape = false;
+  for (let i = arrStart + 1; i < t.length; i++) {
+    const ch = t[i];
+    if (inString) {
+      if (escape) escape = false;
+      else if (ch === "\\") escape = true;
+      else if (ch === '"') inString = false;
+      continue;
+    }
+    if (ch === '"') {
+      inString = true;
+    } else if (ch === "{") {
+      if (depth === 0) objStart = i;
+      depth++;
+    } else if (ch === "}") {
+      depth--;
+      if (depth === 0 && objStart !== -1) {
+        try {
+          complete.push(JSON.parse(t.slice(objStart, i + 1)));
+        } catch {
+          /* a malformed complete-looking object — skip it */
+        }
+        objStart = -1;
+      }
+    } else if (ch === "]" && depth === 0) {
+      break; // array closed cleanly — nothing more to recover
+    }
+  }
+  const rows: Array<z.infer<typeof UpsertSchema>> = [];
+  for (const o of complete) {
+    const r = UpsertSchema.safeParse(o);
+    if (r.success) rows.push(r.data);
+  }
+  return toUpserts(rows);
+}
+
 /** Classify the STRUCTURED-output path (Concern 1) into the same tri-state the
  *  free-text path uses. `object` is the schema-validated result (never null on a
  *  clean stop) or null on a filtered/failed generation — in which case the
@@ -352,12 +440,13 @@ function parseUpserts(text: string): ParsedExtraction | null {
  *  `classifyExtraction` so the two paths are provably identical past the parse. */
 function classifyStructured(
   finishReason: string | undefined,
-  object: { status: "ok" | "nothing_new"; entities: z.infer<typeof StructuredEntitySchema>[] } | null
+  object: { status: "ok" | "nothing_new"; entities: z.infer<typeof StructuredEntitySchema>[] } | null,
+  recovered: EntityUpsert[] = []
 ): { outcome: ExtractionOutcome; reason: ExtractionFailure; upserts: EntityUpsert[] } {
   const parsed: ParsedExtraction | null = object
     ? { upserts: toUpserts(object.entities), status: object.status }
     : null;
-  return classifyExtraction(finishReason, parsed);
+  return classifyExtraction(finishReason, parsed, recovered);
 }
 
 /** Simulate the structured object generateObject would have validated, from the
@@ -406,7 +495,10 @@ export async function extractEntities(args: ExtractArgs): Promise<ExtractResult>
     `### Current roster (extend these; don't duplicate):\n${renderRoster(roster)}\n\n` +
     `### New messages to read:\n${transcript}\n\n` +
     `### Task:\nReturn the JSON object described above.`;
-  const cap = Math.max(128, Math.min(800, Math.floor(args.maxOutputTokens ?? 400)));
+  // The cap is already slice-sized + budget-bounded by the caller (Concern 5); just
+  // floor it. Direct callers (tests) that omit it get a sensible default. The old
+  // hard 800 ceiling is gone — a dense slice's larger cap flows straight through.
+  const cap = Math.max(MIN_EXTRACTION_OUTPUT_TOKENS, Math.floor(args.maxOutputTokens ?? 400));
   const exModel = args.charModel
     ? args.charModel.backends[0]?.model || args.connection.model
     : args.model || args.connection.model;
@@ -470,10 +562,18 @@ export async function extractEntities(args: ExtractArgs): Promise<ExtractResult>
     const json = (await res.json()) as GenerateResponse;
     if (json.error) throw new Error(json.error.message ?? "Extraction error");
     const text = (json.choices?.[0]?.message?.content ?? json.choices?.[0]?.text ?? "").trim();
+    const finishReason = readFinishReason(json);
     // Concern 1b — classify STRUCTURALLY from the provider stop reason + the parse,
     // never by reading the prose (NSFW-safe): content_filter/length are definitive
-    // failures the parse can't override.
-    const { outcome, reason, upserts } = classifyExtraction(readFinishReason(json), parseUpserts(text));
+    // failures the parse can't override. Concern 5 — on a `length` truncation, still
+    // recover the COMPLETE entity objects before the cut so a dense slice isn't an
+    // all-or-nothing loss (the outcome stays failed(truncation); the caller writes
+    // these + holds the pointer).
+    const { outcome, reason, upserts } = classifyExtraction(
+      finishReason,
+      parseUpserts(text),
+      finishReason === "length" ? recoverPartialUpserts(text) : []
+    );
     const u = json.usage;
     const haveProvider =
       !!u &&
@@ -519,9 +619,12 @@ export async function extractEntities(args: ExtractArgs): Promise<ExtractResult>
       ? process.env.CHAR_FAKE_EXTRACTION_ESCALATED_FINISH || "stop"
       : process.env.CHAR_FAKE_EXTRACTION_FINISH || "stop";
     const finishReason = readFinishReason({ stop_reason: finishRaw });
+    // Concern 5 — recover complete objects from a `length`-truncated canned body so
+    // the fake seam drives the SAME partial-recovery path both real branches use.
+    const recovered = finishReason === "length" ? recoverPartialUpserts(text) : [];
     const { outcome, reason, upserts } = useStructured
-      ? classifyStructured(finishReason, fakeStructuredObject(text))
-      : classifyExtraction(finishReason, parseUpserts(text));
+      ? classifyStructured(finishReason, fakeStructuredObject(text), recovered)
+      : classifyExtraction(finishReason, parseUpserts(text), recovered);
     return finalize({
       upserts,
       outcome,
@@ -578,7 +681,14 @@ export async function extractEntities(args: ExtractArgs): Promise<ExtractResult>
       schemaName: STRUCTURED_SCHEMA_NAME,
       schemaDescription: STRUCTURED_SCHEMA_DESCRIPTION,
     });
-    const { outcome, reason, upserts } = classifyStructured(sg.finishReason, sg.object);
+    // Concern 5 — a truncated structured generation surfaces as object=null +
+    // finishReason "length"; the partial JSON is on sg.text (NoObjectGeneratedError
+    // carries it). Recover the complete objects from it so a dense slice isn't lost.
+    const { outcome, reason, upserts } = classifyStructured(
+      sg.finishReason,
+      sg.object,
+      sg.finishReason === "length" ? recoverPartialUpserts(sg.text) : []
+    );
     return finalize({
       upserts,
       outcome,
@@ -663,14 +773,23 @@ export async function maybeExtractEntities(args: MaybeExtractArgs): Promise<void
   try {
     const initialRoster = await listEntities(userId, chat.id);
     const userName = args.personaName ?? args.userNameFallback ?? "User";
-    const maxOutputTokens = budget ? Math.min(800, splitElastic(budget, 0).world) : undefined;
+    // Concern 5 — the OUTPUT cap is derived from the budget allocator's world tier,
+    // never a magic 800. This ceiling bounds every chunk's slice-sized cap (below)
+    // and is what chunk planning reserves for output so input + output ≤ context.
+    const outputCeiling = budget ? splitElastic(budget, 0).world : DEFAULT_EXTRACTION_OUTPUT_CAP;
 
     // A resolved extraction target — the model to CALL plus the id it's billed and
     // logged under. Managed → a CharModel (priced off the branded model, wallet
     // debit); BYOK → a bare model string (usage row only, no debit).
     type Target = { charModel: CharModel | null; modelId: string };
 
-    const runExtract = (t: Target, chunkMsgs: ChatMessage[], roster: MemoryEntity[], isEscalation?: boolean) =>
+    const runExtract = (
+      t: Target,
+      chunkMsgs: ChatMessage[],
+      roster: MemoryEntity[],
+      cap: number,
+      isEscalation?: boolean
+    ) =>
       extractEntities({
         userId,
         characterName,
@@ -680,7 +799,7 @@ export async function maybeExtractEntities(args: MaybeExtractArgs): Promise<void
         connection: settings.connection,
         model: t.charModel ? undefined : t.modelId,
         charModel: t.charModel ?? undefined,
-        maxOutputTokens,
+        maxOutputTokens: cap,
         isEscalation,
       });
 
@@ -788,10 +907,11 @@ export async function maybeExtractEntities(args: MaybeExtractArgs): Promise<void
         estimateTokens(renderRoster(initialRoster), primary.modelId) +
         EXTRACTION_PROMPT_OVERHEAD_TOKENS;
       // inputBudget already excludes the (chat) reply reserve + safety margin; also
-      // subtract this call's own output cap so input + output ≤ context.
+      // subtract the output CEILING (the most a chunk's slice-sized cap can reach)
+      // so input + output ≤ context even for the densest chunk.
       const sliceBudget = Math.max(
         MIN_EXTRACTION_SLICE_TOKENS,
-        budget.inputBudget - fixedTokens - (maxOutputTokens ?? 800)
+        budget.inputBudget - fixedTokens - outputCeiling
       );
       ranges = planChunkRanges(history, fromSeq, total, sliceBudget, primary.modelId);
     } else {
@@ -824,10 +944,15 @@ export async function maybeExtractEntities(args: MaybeExtractArgs): Promise<void
         return ok;
       }
 
+      // Concern 5 — size THIS chunk's output cap off its own slice density (denser
+      // chunk → larger, budget-bounded JSON allowance), rather than a fixed 800.
+      // The escalation reuses the same cap (same slice).
+      const cap = extractionOutputCap(estimateMessagesTokens(chunkMsgs, primary.modelId), outputCeiling);
+
       // Primary attempt. `committedTarget` tracks the target that produced the
       // result we bill (swapped on escalation); `escalation` remembers a failed
       // primary call so it's metered alongside the winner when escalation commits.
-      let result = await runExtract(primary, chunkMsgs, roster);
+      let result = await runExtract(primary, chunkMsgs, roster, cap);
       let committedTarget: Target = primary;
       let escalation: { target: Target; result: ExtractResult } | null = null;
 
@@ -835,7 +960,7 @@ export async function maybeExtractEntities(args: MaybeExtractArgs): Promise<void
       // model. Only on a refusal (not truncation/drift), only when a target exists.
       // At most two calls per chunk — no parallel voting / ensembles.
       if (result.outcome === "failed" && result.reason === "refusal" && escalationTarget) {
-        const escalated = await runExtract(escalationTarget, chunkMsgs, roster, true);
+        const escalated = await runExtract(escalationTarget, chunkMsgs, roster, cap, true);
         if (escalated.outcome !== "failed") {
           escalation = { target: primary, result };
           result = escalated;
@@ -853,12 +978,30 @@ export async function maybeExtractEntities(args: MaybeExtractArgs): Promise<void
       // keyword-sniffing — extraction runs over NSFW RP where "I can't" is
       // legitimate in-character text. Telemetry is best-effort.
       if (result.outcome === "failed") {
-        console.warn(`[memory] extraction failed (${result.reason}) — holding pointer chat=${chat.id}`);
-        // Circuit-breaker (Concern 7): count this failure toward the per-chat
-        // streak so a persistently-failing chat trips the breaker and stops the
-        // bleed. A terminal `failed` returns before billing — a detected refusal
-        // that never recovered is not charged. The refund below covers a refusal
-        // that DID recover via escalation.
+        // Concern 5 — partial recovery on a `length` truncation: the response was
+        // cut off, but any COMPLETE entity objects before the cut are on
+        // `result.upserts`. WRITE them (best-effort) so a fact-dense slice isn't an
+        // all-or-nothing loss, then HOLD the pointer + DON'T bill — the window is
+        // retried next turn, and with these rows now in the roster the retry emits a
+        // smaller delta that fits (self-healing). The pointer holds (return false),
+        // so this write is outside the CAS commit; applyExtraction dedups by name, so
+        // a racer or the retry can't duplicate it. A truncation with nothing
+        // recoverable falls through to a plain held failure.
+        if (result.reason === "truncation" && result.upserts.length > 0) {
+          await applyExtraction(userId, chat.id, result.upserts, to - 1).catch((e) =>
+            logUpstreamError("memory/partial-recovery", null, e)
+          );
+          console.warn(
+            `[memory] extraction truncated — recovered ${result.upserts.length} complete object(s), holding pointer chat=${chat.id}`
+          );
+        } else {
+          console.warn(`[memory] extraction failed (${result.reason}) — holding pointer chat=${chat.id}`);
+        }
+        // Circuit-breaker (Concern 7/9): count this failure toward the per-chat
+        // streak so a persistently-failing (or non-converging truncation) chat trips
+        // the breaker and stops the bleed. A terminal `failed` returns before billing
+        // — a detected refusal/truncation that never committed is not charged (the
+        // partial write above is absorbed as COGS; the eventual commit bills once).
         await recordExtractionFailure(userId, chat.id).catch(() => {});
         try {
           reportError("memory/extraction", new Error(`extractor failed (${result.reason})`), {

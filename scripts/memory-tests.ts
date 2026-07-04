@@ -60,7 +60,9 @@ async function main() {
   const { pgPool } = await import("../src/lib/auth/db.ts");
   const chats = await import("../src/lib/chats.ts");
   const mem = await import("../src/lib/chat-memory-entities.ts");
-  const { maybeExtractEntities, extractEntities } = await import("../src/lib/entity-extraction.ts");
+  const { maybeExtractEntities, extractEntities, extractionOutputCap } = await import(
+    "../src/lib/entity-extraction.ts"
+  );
   const { structuredExtractionCapability } = await import("../src/lib/model-capabilities.ts");
   const { selectEntries } = await import("../src/lib/lorebooks.ts");
   const { AppSettingsSchema } = await import("../src/lib/settings-schema.ts");
@@ -1150,6 +1152,110 @@ async function main() {
     // Editing the offending turn resets the streak → auto-extraction resumes.
     await chats.editMessage(userA, c.id, 1, "The operator reroutes power to the backup console.");
     check("ERR-BREAKER: an edit resets the streak → resume", (await failures(c.id)) === 0 && (await mem.memoryView(userA, c.id)).autoExtractionPaused === false);
+  }
+
+  // ── O. Output-cap sizing + truncation recovery (Concern 5) ─────────────────
+  //   1) the output cap is sized off the slice (denser → larger, budget-bounded),
+  //      never a magic 800.
+  //   2) a `length`-truncated response recovers its COMPLETE objects (partial JSON),
+  //      writes them, HOLDS the pointer, and is NOT billed / NOT a refusal.
+  console.log("\nMemory — eval harness: output-cap sizing + truncation recovery (Concern 5)");
+  {
+    // ── O.1 the cap is sized off the slice, bounded by the budget, never 800 ────
+    check(
+      "CAP: a denser slice yields a larger output cap (sized off the slice)",
+      extractionOutputCap(4000, 8000) > extractionOutputCap(300, 8000)
+    );
+    check(
+      "CAP: the cap is bounded ABOVE by the budget ceiling (no magic 800)",
+      extractionOutputCap(1_000_000, 4000) === 4000 && extractionOutputCap(1_000_000, 8000) === 8000
+    );
+    check("CAP: a tiny slice still gets a non-trivial floor", extractionOutputCap(4, 8000) === 128);
+
+    // ── O.2 a truncated (length) response recovers complete objects ─────────────
+    const exDebitCount = async (chatId: string): Promise<number> =>
+      (await getLedger(userA, { limit: 200 })).filter(
+        (r) => r.source === "extraction" && typeof r.refId === "string" && r.refId.startsWith(`${chatId}:`)
+      ).length;
+
+    const c = await freshEvalChat("A crowded feast fills the hall.");
+    await chats.appendMessage(userA, c.id, { role: "user", content: "Many guests arrive at once." });
+    await walletCredit({ userId: userA, amountMicro: 1_000_000, source: "test", refId: "mem-eval-seed-o" });
+    // Two COMPLETE objects, then a THIRD cut off mid-object (finish_reason=length):
+    // a fact-dense slice whose JSON overran the output cap.
+    const truncated =
+      '{"status":"ok","entities":[' +
+      '{"type":"character","name":"Aldo","description":"a knight","state":"seated at the head table"},' +
+      '{"type":"character","name":"Bela","description":"a bard","state":"tuning her lute"},' +
+      '{"type":"character","name":"Cor';
+
+    // Direct classification: failed(truncation) — NOT a refusal — WITH the two
+    // complete objects recovered (the cut-off third is dropped).
+    fakeExtraction(truncated, "length");
+    const direct = await extractEntities({
+      userId: userA,
+      characterName: "Mara",
+      userName: "User",
+      roster: [],
+      messages: (await chats.readChatById(userA, c.id))!.messages,
+      connection: settings.connection,
+    });
+    check(
+      "RECOVER: a truncation classifies failed(truncation), never a refusal",
+      direct.outcome === "failed" && direct.reason === "truncation"
+    );
+    check(
+      "RECOVER: the two complete objects are recovered; the cut-off third is dropped",
+      direct.upserts.length === 2 &&
+        direct.upserts.some((u) => u.name === "Aldo") &&
+        direct.upserts.some((u) => u.name === "Bela") &&
+        !direct.upserts.some((u) => u.name?.startsWith("Cor"))
+    );
+
+    // Per-turn path: the recovered objects are WRITTEN, the pointer HOLDS (window
+    // retried — the tail isn't lost), and nothing is billed (partial write absorbed).
+    const billedO = await runExtraction(c.id, truncated, {
+      charModel: EXTRACTOR_MODEL,
+      extractionModel: null,
+      finish: "length",
+    });
+    await billedO;
+    const v = await mem.memoryView(userA, c.id);
+    check(
+      "RECOVER: complete objects before the cut are written to the store (Aldo + Bela)",
+      v.cast.some((e) => e.name === "Aldo") && v.cast.some((e) => e.name === "Bela")
+    );
+    check("RECOVER: the truncated tail object is NOT written", !v.cast.some((e) => e.name?.startsWith("Cor")));
+    check(
+      "RECOVER: a truncation HOLDS the pointer (window retried, tail not silently dropped)",
+      (await chats.readChatById(userA, c.id))!.extractedThrough === 0
+    );
+    check(
+      "RECOVER: a truncation is NOT billed (no debit, no usage row — partial write absorbed)",
+      (await exDebitCount(c.id)) === 0 && (await countExtractionUsage(c.id)) === 0
+    );
+    // The failed(truncation) still counts toward the breaker (a non-converging
+    // slice can't spin forever — the Concern 9 backstop).
+    check(
+      "RECOVER: a truncation counts toward the circuit-breaker streak",
+      (await chats.readChatById(userA, c.id))!.extractionFailures === 1
+    );
+
+    // Contrast: a truncation with NOTHING complete before the cut recovers nothing
+    // → a plain held failure (no partial write), exactly like the pre-Concern-5 case.
+    const c2 = await freshEvalChat("A lone sentinel keeps watch.");
+    await chats.appendMessage(userA, c2.id, { role: "user", content: "The night is still." });
+    const billedO2 = await runExtraction(
+      c2.id,
+      '{"status":"ok","entities":[{"type":"character","name":"Gunn', // first object cut off
+      { charModel: EXTRACTOR_MODEL, extractionModel: null, finish: "length" }
+    );
+    await billedO2;
+    check(
+      "RECOVER: a truncation with no complete object writes nothing (plain held failure)",
+      (await mem.memoryView(userA, c2.id)).cast.length === 0 &&
+        (await chats.readChatById(userA, c2.id))!.extractedThrough === 0
+    );
   }
 
   // Wallet tables aren't covered by wipeUsers (shared helper) — clear them for
