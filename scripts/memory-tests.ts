@@ -47,6 +47,9 @@ function fakeExtraction(obj: unknown, finish?: string) {
   // scenario's so a stale escalation output can't leak into the next pass.
   delete process.env.CHAR_FAKE_EXTRACTION_ESCALATED;
   delete process.env.CHAR_FAKE_EXTRACTION_ESCALATED_FINISH;
+  // The hard-error seam (Concern 9) is opt-in per call too — clear it so a prior
+  // scenario's throw can't leak into an unrelated pass.
+  delete process.env.CHAR_FAKE_EXTRACTION_THROW;
 }
 
 async function main() {
@@ -61,6 +64,7 @@ async function main() {
   const { structuredExtractionCapability } = await import("../src/lib/model-capabilities.ts");
   const { selectEntries } = await import("../src/lib/lorebooks.ts");
   const { AppSettingsSchema } = await import("../src/lib/settings-schema.ts");
+  const { computeContextBudget } = await import("../src/lib/context-budget.ts");
   const { getLedger, credit: walletCredit, debit: walletDebit } = await import("../src/lib/billing/wallet.ts");
 
   const userA = "memUserA0";
@@ -171,6 +175,10 @@ async function main() {
       escalated?: { canned: unknown; finish?: string };
       /** Override AppSettings (e.g. a BYOK memoryModel + turn connection.model). */
       settings?: import("../src/lib/settings.ts").AppSettings;
+      /** Concern 9 — an input-context budget so the window is chunked/sized. */
+      budget?: import("../src/lib/context-budget.ts").ContextBudget;
+      /** Concern 9 — simulate a provider/network HARD ERROR (throws pre-result). */
+      throwHardError?: boolean;
     } = {}
   ): Promise<Promise<unknown>> => {
     fakeExtraction(canned, opts.finish);
@@ -179,11 +187,14 @@ async function main() {
         typeof opts.escalated.canned === "string" ? opts.escalated.canned : JSON.stringify(opts.escalated.canned);
       if (opts.escalated.finish) process.env.CHAR_FAKE_EXTRACTION_ESCALATED_FINISH = opts.escalated.finish;
     }
+    // Set AFTER fakeExtraction (which clears it) so the throw takes effect this pass.
+    if (opts.throwHardError) process.env.CHAR_FAKE_EXTRACTION_THROW = "1";
     const live = (await chats.readChatById(userA, chatId))!;
     let settled: Promise<unknown> = Promise.resolve();
     await maybeExtractEntities({
       ...extractArgs(live),
       ...(opts.settings ? { settings: opts.settings } : {}),
+      ...(opts.budget ? { budget: opts.budget } : {}),
       charModel: opts.charModel ?? null,
       // Explicit (incl. null) → maybeExtractEntities never resolves the real
       // catalog, so these tests are deterministic regardless of data/char-models.yaml.
@@ -1028,6 +1039,117 @@ async function main() {
     await runExtraction(c2.id, { status: "nothing_new", entities: [] }, { charModel: EXTRACTOR_MODEL, extractionModel: null, finish: "stop" });
     check("BREAKER: an empty turn CLEARS the streak (empty is a success)", (await failures(c2.id)) === 0);
     check("BREAKER: an empty turn advances the pointer", (await chats.readChatById(userA, c2.id))!.extractedThrough > 0);
+  }
+
+  // ── M. Input budgeting + chunking (Concern 9) ──────────────────────────────
+  //   A window whose roster+slice exceeds the model's INPUT context is split into
+  //   sub-batches; each sub-batch extracts and advances the pointer independently,
+  //   so the whole window is covered (no unbounded single call that would stall).
+  console.log("\nMemory — eval harness: input budgeting + chunking (Concern 9)");
+  {
+    // A deliberately SMALL context window → a tight per-chunk input budget, so a
+    // handful of long turns must be chunked. inputBudget = C − replyReserve −
+    // safetyMargin; the extractor then subtracts its own output cap + fixed prompt.
+    const tightBudget = computeContextBudget({
+      contextWindow: 1400,
+      maxOutput: 300,
+      targetReply: 300,
+      reasoningReserveMultiplier: 1,
+      exactTokenizer: false,
+    });
+
+    const c = await freshEvalChat("The war council convenes at dawn.");
+    await walletCredit({ userId: userA, amountMicro: 5_000_000, source: "test", refId: "mem-eval-seed-m" });
+    // Six long turns — each ~150+ tokens — so the window far exceeds one chunk's
+    // input budget and MUST be split (a single call would overflow input context).
+    const longLine = (who: string) =>
+      `${who} delivers a lengthy report: ` +
+      "the northern passes are snowed in, the granaries hold two months' stores, " +
+      "the river fords are guarded, scouts returned from the eastern marches with word " +
+      "of banners on the ridge, and the smiths need more charcoal before the frost sets in.";
+    for (let i = 0; i < 6; i++) {
+      await chats.appendMessage(userA, c.id, {
+        role: i % 2 === 0 ? "user" : "character",
+        content: longLine(i % 2 === 0 ? "The envoy" : "The general"),
+      });
+    }
+    const totalM = (await chats.readChatById(userA, c.id))!.messages.length;
+
+    const billedM = await runExtraction(
+      c.id,
+      { status: "ok", entities: [{ type: "character", name: "The General", description: "war council leader" }] },
+      { charModel: EXTRACTOR_MODEL, extractionModel: null, finish: "stop", budget: tightBudget }
+    );
+    await billedM;
+
+    const afterM = (await chats.readChatById(userA, c.id))!;
+    const usageRowsM = await countExtractionUsage(c.id);
+    check("CHUNK: an over-input-context window is split into multiple sub-batches", usageRowsM >= 2);
+    check("CHUNK: the whole window is covered (pointer advanced to total)", afterM.extractedThrough === totalM);
+    check("CHUNK: entities are written (extraction ran, not stalled)", (await mem.memoryView(userA, c.id)).cast.some((e) => e.name === "The General"));
+    check("CHUNK: a chunked window never trips the breaker on success", afterM.extractionFailures === 0);
+
+    // Idempotency across a re-run: re-processing the SAME window must not
+    // double-count — each chunk keys its usage row on its own boundary. Mirror a
+    // real rewind (edit/truncate rolls back the extracted rows too, so the roster
+    // — and thus the chunk boundaries — is identical the second time).
+    await mem.rollbackEntities(userA, c.id, 0);
+    await resetExtracted(c.id);
+    const billedM2 = await runExtraction(
+      c.id,
+      { status: "ok", entities: [{ type: "character", name: "The General", description: "war council leader" }] },
+      { charModel: EXTRACTOR_MODEL, extractionModel: null, finish: "stop", budget: tightBudget }
+    );
+    await billedM2;
+    check("CHUNK: a re-run over the same window does NOT double-count usage rows", (await countExtractionUsage(c.id)) === usageRowsM);
+  }
+
+  // ── N. Consecutive HARD ERRORS trip the breaker (Concern 9 + 7) ─────────────
+  //   A persistently erroring slice (provider outage / over-context request) is a
+  //   throw, not a `failed` outcome — it must ALSO count toward the circuit-breaker
+  //   so extraction stops paying a failing round-trip every turn, forever.
+  console.log("\nMemory — eval harness: hard-error circuit-breaker (Concern 9)");
+  {
+    const failures = async (chatId: string): Promise<number> =>
+      (await chats.readChatById(userA, chatId))!.extractionFailures;
+    const exDebitCount = async (chatId: string): Promise<number> =>
+      (await getLedger(userA, { limit: 200 })).filter(
+        (r) => r.source === "extraction" && typeof r.refId === "string" && r.refId.startsWith(`${chatId}:`)
+      ).length;
+
+    const c = await freshEvalChat("A storm knocks out the relay tower.");
+    await chats.appendMessage(userA, c.id, { role: "user", content: "The operator taps the dead console." });
+    await walletCredit({ userId: userA, amountMicro: 1_000_000, source: "test", refId: "mem-eval-seed-n" });
+
+    // Three consecutive HARD ERRORS (thrown pre-result) — each holds the pointer
+    // AND increments the streak, exactly like a soft `failed` outcome.
+    for (let i = 1; i <= 3; i++) {
+      await runExtraction(c.id, { status: "ok", entities: [] }, {
+        charModel: EXTRACTOR_MODEL,
+        extractionModel: null,
+        throwHardError: true,
+      });
+      check(`ERR-BREAKER: hard error #${i} incremented the streak to ${i}`, (await failures(c.id)) === i);
+      check(`ERR-BREAKER: hard error #${i} HELD the pointer (window not burned)`, (await chats.readChatById(userA, c.id))!.extractedThrough === 0);
+    }
+    check("ERR-BREAKER: three hard errors PAUSE auto-extraction (drawer signal)", (await mem.memoryView(userA, c.id)).autoExtractionPaused === true);
+    check("ERR-BREAKER: a hard error is never billed (zero extraction debits)", (await exDebitCount(c.id)) === 0);
+
+    // A 4th pass while paused must be a PURE no-op — the breaker short-circuits
+    // BEFORE any model call, so a failing round-trip is never paid again. Even a
+    // (would-be) SUCCESS is skipped while paused, so the streak stays frozen.
+    await runExtraction(c.id, { status: "ok", entities: [{ type: "character", name: "Ghost", description: "should not be written" }] }, {
+      charModel: EXTRACTOR_MODEL,
+      extractionModel: null,
+      finish: "stop",
+    });
+    check("ERR-BREAKER: a paused chat skips the pass (no retry-forever)", (await failures(c.id)) === 3);
+    check("ERR-BREAKER: a paused chat writes nothing (no call ran)", !(await mem.memoryView(userA, c.id)).cast.some((e) => e.name === "Ghost"));
+    check("ERR-BREAKER: a paused chat holds the pointer (still 0)", (await chats.readChatById(userA, c.id))!.extractedThrough === 0);
+
+    // Editing the offending turn resets the streak → auto-extraction resumes.
+    await chats.editMessage(userA, c.id, 1, "The operator reroutes power to the backup console.");
+    check("ERR-BREAKER: an edit resets the streak → resume", (await failures(c.id)) === 0 && (await mem.memoryView(userA, c.id)).autoExtractionPaused === false);
   }
 
   // Wallet tables aren't covered by wipeUsers (shared helper) — clear them for
