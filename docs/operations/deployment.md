@@ -207,7 +207,9 @@ aborts before deploying if any check fails):
 ```
 
 It runs `check:env` (step 1) and `check:catalog` (step 2 — fails if a reasoning
-model is missing `reasoningReserveMultiplier`, see §8), then only on success runs:
+model is missing `reasoningReserveMultiplier`, or if a `structuredOutput: true` model
+has an OpenRouter backend that doesn't actually support structured output, see §8),
+then only on success runs:
 
 ```bash
 docker compose --env-file .env.production -f docker-compose.prod.yml up -d --build

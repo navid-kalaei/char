@@ -5,6 +5,15 @@
 // output; without the multiplier the pre-flight reserve under-covers and a
 // low-balance user can finish a turn negative. See docs/BILLING-RESERVE-AND-REASONING.md.
 //
+// Second job (2026-07-04): FAIL the deploy if a model flagged `structuredOutput: true`
+// has an OpenRouter backend that does NOT actually support structured output. That
+// flag routes memory extraction through the AI SDK generateObject path; a mis-flagged
+// model 400s on the schema every turn — a HARD error that skips the refusal-escalation
+// and only trips the circuit-breaker, so memory silently stops on that model. This is
+// the preventive half of the Concern-9 hard-error work (the runtime breaker only
+// *caps* the stall; this stops the mis-flag shipping). See
+// docs/roadmap/memory-extraction-implementation-prompts.md (§1.2 gap-7 / §3.2).
+//
 // Usage:
 //   node scripts/check-catalog.mjs [path]      (default: $CHAR_MODELS_CONFIG or data/char-models.yaml)
 //
@@ -62,8 +71,10 @@ const STATIC_REASONING = [
 ];
 const matchesStatic = (id) => STATIC_REASONING.some((re) => re.test(id));
 
-// PRIMARY signal — OpenRouter model metadata.
-async function loadOpenRouterReasoning() {
+// PRIMARY signal — OpenRouter model metadata. Each entry carries both capabilities we
+// validate: `reasoning` (for the reserve multiplier) and `structured` (for the
+// structuredOutput flag).
+async function loadOpenRouterMeta() {
   const key =
     process.env.OPENROUTER_MANAGED_KEY ||
     Object.values(credentials).find((c) => c && c.provider === "openrouter" && c.apiKey)?.apiKey;
@@ -77,7 +88,14 @@ async function loadOpenRouterReasoning() {
     const map = new Map();
     for (const m of json.data ?? []) {
       const sp = m.supported_parameters ?? [];
-      map.set(m.id, sp.includes("reasoning") || sp.includes("include_reasoning"));
+      map.set(m.id, {
+        reasoning: sp.includes("reasoning") || sp.includes("include_reasoning"),
+        // `structured_outputs` is the strict-json-schema signal our generateObject
+        // path relies on; accept the looser `response_format` too so a borderline-
+        // but-capable model isn't false-failed — only a model supporting NEITHER is
+        // a clear mis-flag.
+        structured: sp.includes("structured_outputs") || sp.includes("response_format"),
+      });
     }
     return { ok: true, map };
   } catch (e) {
@@ -91,7 +109,7 @@ const oks = [];
 
 async function main() {
   console.log(`\nValidating managed catalog: ${path}`);
-  const or = await loadOpenRouterReasoning();
+  const or = await loadOpenRouterMeta();
   if (or.ok) console.log(`  ℹ OpenRouter metadata loaded (${or.map.size} models) — authoritative for openrouter backends.`);
   else warns.push(`OpenRouter API unreachable (${or.error}) — falling back to the static name list for ALL backends. Online re-verify before going live.`);
 
@@ -108,7 +126,7 @@ async function main() {
       const bm = b?.model ?? "";
       let reasoning;
       if (provider === "openrouter" && or.ok && or.map.has(bm)) {
-        reasoning = or.map.get(bm); // authoritative
+        reasoning = or.map.get(bm).reasoning; // authoritative
       } else {
         reasoning = matchesStatic(bm); // fallback (non-openrouter / API down / unknown id)
         if (provider === "openrouter" && or.ok && !or.map.has(bm)) {
@@ -131,6 +149,38 @@ async function main() {
     } else if (hasMult) {
       warns.push(`"${id}" sets reasoningReserveMultiplier=${mult} but no backend looks like a reasoning model — harmless, just over-holds credit.`);
     }
+
+    // structuredOutput capability guard (Concern-9 hard-error, preventive half).
+    // A model flagged structuredOutput:true drives the generateObject extraction
+    // path; if an openrouter backend authoritatively lacks structured-output support,
+    // the schema request 400s every turn (a HARD error that only trips the breaker).
+    // Catch the mis-flag before deploy. Only the OpenRouter API is authoritative here
+    // (no static fallback list) — so an unverifiable backend WARNs, never fails.
+    if (model?.structuredOutput === true) {
+      const unsupported = [];
+      let verified = false;
+      for (const b of backends) {
+        const cred = credentials[b?.credential];
+        const bm = b?.model ?? "";
+        if (cred?.provider === "openrouter" && or.ok && or.map.has(bm)) {
+          verified = true;
+          if (!or.map.get(bm).structured) unsupported.push(bm);
+        }
+      }
+      if (unsupported.length > 0) {
+        errors.push(
+          `"${id}" sets structuredOutput:true but OpenRouter reports backend(s) [${unsupported.join(
+            ", "
+          )}] support NEITHER structured_outputs NOR response_format. Remove the flag or fix the model id — a mis-flag hard-errors extraction every turn and only trips the circuit-breaker (memory silently stops on that model).`
+        );
+      } else if (verified) {
+        oks.push(`"${id}" — structuredOutput:true verified against OpenRouter supported_parameters.`);
+      } else {
+        warns.push(
+          `"${id}" sets structuredOutput:true but no backend could be verified against OpenRouter (non-openrouter provider, API down, or id not found) — confirm the backend really supports structured output before relying on it.`
+        );
+      }
+    }
   }
 
   for (const o of oks) console.log(`  ✓ ${o}`);
@@ -138,10 +188,12 @@ async function main() {
   for (const e of errors) console.log(`  ✗ ${e}`);
 
   if (errors.length) {
-    console.error(`\n✗ catalog check FAILED: ${errors.length} reasoning model(s) missing reasoningReserveMultiplier.`);
+    console.error(
+      `\n✗ catalog check FAILED: ${errors.length} error(s) — see the ✗ lines above (reasoning-reserve and/or structuredOutput capability).`
+    );
     process.exit(1);
   }
-  console.log(`\n✓ catalog OK — ${oks.length} reasoning model(s) covered, ${warns.length} warning(s).`);
+  console.log(`\n✓ catalog OK — ${oks.length} check(s) passed, ${warns.length} warning(s).`);
   process.exit(0);
 }
 
