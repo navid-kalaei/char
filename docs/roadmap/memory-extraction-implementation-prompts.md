@@ -17,8 +17,10 @@ Batch 0  ✅ (0.1 env) → ✅ (0.2 harness) → ✅ (0.3 concurrency+metering) 
 Batch 1  ✅ (1.1 tri-state detection) → ✅ (1.2 structured output)         [DONE — 1.2 has residual gaps, see §1.2]
 Batch 2  ✅ (2.1 dedicated model + router)   [DONE — router also covers BYOK]
          (2.2 BYOK override UI)         ← needs 2.1  [router half done in 2.1; only the settings UI remains]
-Batch 3  ✅ (3.1 breaker+refund) · (3.2 input budget) · (3.3 output cap) ← needs 1.1 · (3.4 cadence+button)
+Batch 3  ✅ (3.1 breaker+refund) · ✅ (3.2 input budget) · (3.3 output cap) ← needs 1.1 · (3.4 cadence+button)
 Batch 4  (4.1 roster+recency) ← the ⭐ · (4.2 shared pass) ← needs 1.2 [unblocked] · (4.3 resolver+smaller gaps)
+Batch 5  (1.2 structured-output residuals) 5.1 live-smoke [✅ managed] · 5.2 Anthropic · 5.3 E2E ·
+         5.4 gap-3 runtime+gap-5 ← needs 5.1 · 5.5 admin UI · 5.6 telemetry→folds into 4.2
 ```
 
 **Progress (2026-07-03):** Batch 0 and Batch 1 are **complete** — the env-flag fix
@@ -33,8 +35,12 @@ router unified over managed AND BYOK. **2.2 (the BYOK memoryModel settings UI) s
 2026-07-04** — the "Character memory" settings section (the router half was already done in
 2.1). **Batch 3 (3.1 breaker+refund) shipped 2026-07-04** — the per-chat circuit-breaker
 (`chat.extraction_failures`, migration `0011`) + refund-on-detected-refusal (the escalation's
-confirmed-refusal call is no longer billed, absorbed as COGS). Next up: the rest of Batch 3
-(3.2 input budget, 3.3 output cap, 3.4 cadence+button) and Batch 4.
+confirmed-refusal call is no longer billed, absorbed as COGS). **Batch 3 (3.2 input budget)
+shipped 2026-07-04** — the extraction window is input-budgeted and chunked (`planChunkRanges`
+off `computeContextBudget`/`splitElastic`), advancing the pointer per committed sub-batch so an
+over-context slice can't stall forever; the hard-error breaker rode 3.1. **Its 1.2 gap-3
+structured-error → free-text fall-back stays open** (see 3.2's banner). Next up: the rest of
+Batch 3 (3.3 output cap, 3.4 cadence+button) and Batch 4.
 
 All file:line anchors are hints from the 2026-07-03 audit — verify them, they may have
 drifted.
@@ -220,7 +226,10 @@ window; tsc+lint clean.
 > 1. **No live-provider validation.** Every test uses the fake seam or a mock model. The real
 >    wire behavior is unobserved — that OpenAI accepts the strict schema, and (load-bearing) the
 >    whole premise that *some providers filter harder in JSON/tool mode on NSFW chats*. Needs one
->    live smoke on an NSFW chat.
+>    live smoke on an NSFW chat. → **now a Batch 5 item (5.1).** ⚠ **PARTIAL 2026-07-04** — the
+>    managed OpenRouter `mistral-nemo` target is validated (adult fixture accepted in JSON mode,
+>    no content_filter, 4 entities) via `npm run probe:structured-nsfw`; BYOK `openai` + Anthropic
+>    (5.2) still pending a key.
 > 2. **No full E2E test through `structuredGenerate`.** The fake seam short-circuits before the
 >    real call; the mock tests it in isolation — nothing drives `extractEntities → generateObject`
 >    together.
@@ -237,8 +246,13 @@ window; tsc+lint clean.
 > 6. **No admin UI for the flag.** It's plumbed into `AdminModelView` (the API response) but **no
 >    component renders it and there's no mutator** — an admin can only enable it by hand-editing the
 >    YAML, unlike enable/default/reorder. Add a toggle + a `mutateCatalog` setter.
-> 7. **`check:catalog` doesn't validate the flag** against OpenRouter `supported_parameters`
->    (already fetched there for reasoning detection) — a mis-flag (gap 3) isn't caught at deploy time.
+> 7. ~~**`check:catalog` doesn't validate the flag** against OpenRouter `supported_parameters`
+>    (already fetched there for reasoning detection) — a mis-flag (gap 3) isn't caught at deploy time.~~
+>    ✅ **CLOSED 2026-07-04** — `scripts/check-catalog.mjs` now FAILS the deploy when a
+>    `structuredOutput: true` model's OpenRouter backend supports neither `structured_outputs`
+>    nor `response_format`. This is the *preventive* half of gap 3: a mis-flag can no longer
+>    ship. The *runtime* half (fall back to free-text on a hard structured error rather than
+>    pausing via the breaker) is still open — see 3.2's residual note.
 > 8. **No per-path telemetry.** `usage_event`/analytics don't record structured vs free-text or the
 >    capability `reason`, so structured adoption and content_filter-rate spikes on NSFW chats can't
 >    be monitored — exactly the risk that needs watching. → **fold into 4.2** metering.
@@ -421,18 +435,54 @@ choice (absorb vs cap) noted, tie to roadmap.md decision 4.
 
 ### 3.2 — Input budget + slice cap + breaker on hard errors
 
-> **⚠ Partially done in 3.1 (2026-07-04):** the "extend the breaker to consecutive HARD
-> ERRORS" sub-item already landed — `maybeExtractEntities`'s outer `catch` calls
-> `recordExtractionFailure`, so a hard error counts toward the same
-> `chat.extraction_failures` streak as a refusal. **3.2's remaining scope is the INPUT
-> side:** budget/trim/chunk `roster+slice` against the model's input context so the
-> deterministic over-context stall never arises in the first place (the breaker only
-> *caps* it). Drop the breaker bullet from the prompt below when you run it.
-
-> **+ 1.2 follow-up (gap 3):** also add a structured-specific safety valve — on a HARD
-> structured error (schema rejection / transport 4xx-5xx, *not* a `content_filter`),
-> drop to the free-text `parseUpserts` path for that call instead of holding the pointer
-> forever. A mis-flagged `structuredOutput:true` model must not permanently stall.
+> **✅ SHIPPED (2026-07-04) — input budget + chunking + hard-error breaker.** All three
+> bullets of the prompt below landed in `src/lib/entity-extraction.ts`:
+> - **Input-budgeted.** `maybeExtractEntities` sizes roster+slice against the model's
+>   **input** context via the shared allocator (`computeContextBudget`/`splitElastic`), not
+>   just `maxOutputTokens`. Per-chunk transcript budget = `inputBudget − fixed(SYSTEM_PROMPT
+>   + rendered roster + scaffold) − outputCap`, floored at `MIN_EXTRACTION_SLICE_TOKENS`
+>   (256); with no `budget` passed it falls back to a single whole-window chunk (prior
+>   behavior).
+> - **Chunked, pointer-per-chunk.** `planChunkRanges` splits `[fromSeq,total)` into
+>   contiguous index ranges whose visible transcript fits the budget — never splits
+>   mid-message (an over-budget lone message is its own chunk, so the middle of a turn is
+>   never silently dropped); hidden messages stay in-range so the pointer advances over
+>   them. Each chunk runs the Concern-3 escalation router, commits under the Concern-8 CAS
+>   lock, and **advances the pointer + meters on its own boundary** (`refId = chat.id:<to>`),
+>   so a chunk failure or lost race holds the pointer at that boundary and the tail retries
+>   next turn — a chunk failure can't lose the whole window. Per-turn work is bounded by
+>   `MAX_EXTRACTION_CHUNKS_PER_TURN` (8) with a *logged* deferral (never a silent cap); a
+>   large backlog drains over several turns since each committed chunk advances the pointer.
+> - **Hard-error breaker.** Already landed in 3.1 — the outer `catch` calls
+>   `recordExtractionFailure`, so consecutive hard errors trip the same K=3
+>   `chat.extraction_failures` breaker as refusals; a new `CHAR_FAKE_EXTRACTION_THROW` seam
+>   (denylisted in `check:env`) locks the coverage in.
+>
+> Covered by `memory-tests.ts` scenario **M** (an over-input-context window is split into
+> ≥2 sub-batches, the pointer reaches `total`, entities are written, and a realistic re-run
+> does not double-count usage rows) + scenario **N** (three consecutive hard errors hold the
+> pointer, trip the breaker, are never billed, and an edit resumes). `npm run test:memory`
+> 135✓, tsc + lint clean. Full notes:
+> [`memory-extraction-improvements.md` §9](./memory-extraction-improvements.md#concern-9--a-hard-error-stalls-the-pointer-while-the-slice-grows-unbounded).
+>
+> **⚠ Residual — NOT closed (the 1.2 gap-3 fold-in):** the structured-specific safety valve
+> is still open. On a HARD structured error (schema rejection / transport 4xx-5xx, *not* a
+> `content_filter`) the structured branch **re-throws** (`entity-extraction.ts` ~:564-586)
+> and relies on the outer catch → breaker. So a mis-flagged `structuredOutput:true` model is
+> now *capped* (auto-extraction pauses after K=3 hard errors) but does **not fall back** to
+> the free-text `parseUpserts` path — it pauses instead of recovering. Closing gap 3 = drop
+> to free-text on a hard structured error (never on a `content_filter`, which must still
+> escalate per 2.1). Tracked as a standalone follow-up.
+>
+> **Preventive half shipped 2026-07-04 (1.2 gap-7).** `scripts/check-catalog.mjs` now fails
+> the deploy if a `structuredOutput: true` model's OpenRouter backend supports neither
+> `structured_outputs` nor `response_format` — so the *config-error* trigger (a mis-flagged
+> catalog model) can no longer ship. That leaves gap-3's runtime fall-back covering only what
+> the deploy-time guard can't see: a reverse-proxy override (1.2 gap 5) or a provider changing
+> behavior after deploy. Lower urgency now.
+>
+> *The prompt below is the original spec, kept for provenance (its breaker bullet is done;
+> gap-3 is not in it).*
 
 ```text
 /feature Budget and cap the extraction INPUT so an over-context slice can't stall the pointer forever, and extend the breaker to consecutive hard errors.
@@ -612,6 +662,177 @@ Done when: duplicates/mis-forgets stop accumulating and characters remember what
 
 ---
 
+## Batch 5 — Structured-output residuals (1.2's shipped-but-not-closed gaps)
+
+Structured output (1.2) landed with nine residual gaps. **gap-7** (deploy-time
+`check:catalog` validation) is ✅ **CLOSED** (2026-07-04); **gap-4** (structured output-cap
+sizing) folds into **3.3** and **gap-8** (per-path telemetry) folds into **4.2** — neither
+is a standalone item. The rest are grouped below into three phases. **Do Phase 1 first:**
+the whole feature is *shipped but barely run live*, and validation is cheap — it tells you
+whether the NSFW-filter risk is real before you build the runtime fall-back (Phase 2) or
+scale the flag via admin UI (Phase 3). Dependency: **5.4 needs 5.1** (don't design the
+fall-back before you know how live providers behave); **5.6 co-delivers with 4.2**.
+
+### Phase 1 — Validate it works live
+
+### 5.1 — Live-provider validation on an NSFW transcript (gap-1)
+
+> **✅ MANAGED VALIDATED (2026-07-04).** `scripts/structured-nsfw-probe.ts`
+> (`npm run probe:structured-nsfw`) drives the REAL structured path (the exported
+> `SYSTEM_PROMPT` + `StructuredExtractionSchema` + `structuredGenerate`) over an adult RP
+> fixture. The managed **OpenRouter `mistralai/mistral-nemo`** target PASSED — the strict
+> schema was accepted, no `content_filter`, 4 entities extracted (`finishReason=stop`). So
+> the load-bearing "some providers filter harder in JSON/tool mode on NSFW" risk does **not**
+> bite the shipped managed extractor. **Still pending:** the **BYOK `openai`** target (needs
+> an `OPENAI_API_KEY`; the probe skips it otherwise) and the Anthropic tool-mode path (5.2).
+> Re-run the probe when adding any model to the `structuredOutput` allowlist.
+
+```text
+/feature Validate the structured-output extraction path on a live provider over an NSFW transcript.
+
+Context: memory-extraction-implementation-prompts.md 1.2 gap-1. Structured output is capability-
+gated and unit-tested against a MOCK model, but never run against a live provider — including the
+load-bearing premise that some providers filter harder in JSON/tool mode on NSFW chats. A gated
+probe (scripts/structured-nsfw-probe.ts, npm run probe:structured-nsfw) already covers the managed
+OpenRouter target; extend coverage to BYOK openai.
+
+Do:
+- Run the probe with an OPENAI_API_KEY set and confirm the openai target accepts the strict schema
+  and extracts entities from the adult fixture without a content_filter.
+- If a target returns content_filter, record it: keep that model OFF the structuredOutput allowlist
+  and confirm the free-text fallback / turn-model escalation covers it.
+- Record the validated providers in docs/architecture/memory.md so the allowlist is grounded in a
+  real observation, not an assumption.
+
+Don't: add a provider to the structuredOutput allowlist without a passing probe row.
+Tests: npm run probe:structured-nsfw (real money, gated on keys — skips cleanly with none).
+Done when: every structuredOutput-flagged provider has a passing (or documented-failing) probe row.
+```
+
+### 5.2 — Validate the Anthropic forced-tool-call path (gap-9)
+
+```text
+/feature Validate structured extraction on a Claude-backed model (the AI SDK forced-tool-call wire format).
+
+Context: memory-extraction-implementation-prompts.md 1.2 gap-9. The AI SDK picks the wire format per
+provider from our one Zod schema; OpenAI → json_schema strict, Anthropic → a single forced tool call.
+The Anthropic tool-mode path is unvalidated — no Claude-backed catalog model carries structuredOutput
+today, so this is "validate BEFORE adding one."
+
+Do:
+- Add a temporary Claude-backed catalog entry with structuredOutput:true and run the probe (5.1)
+  against it; confirm the forced tool call round-trips and extracts from the adult fixture.
+- If it works, document it as the pattern for future Claude-backed models; if not, leave Claude off
+  the flag and note why.
+
+Don't: ship a Claude-backed structuredOutput model without a passing probe.
+Tests: npm run probe:structured-nsfw against the Claude target; npm run check:catalog (gap-7 guard).
+Done when: the Anthropic tool-mode path is proven or explicitly excluded, with a recorded result.
+```
+
+### 5.3 — End-to-end test through `structuredGenerate` (gap-2)
+
+```text
+/feature Add an E2E test that drives extractEntities → generateObject together against a mock model.
+
+Context: memory-extraction-implementation-prompts.md 1.2 gap-2. The CHAR_FAKE_EXTRACTION seam short-
+circuits before the real call, and inference-tests exercises structuredGenerateWithModel in isolation
+— nothing drives extractEntities → generateObject as one unit, so classifyStructured on real SDK
+output shapes is untested end-to-end.
+
+Anchors: src/lib/entity-extraction.ts (extractEntities structured branch, classifyStructured),
+src/lib/inference/provider.ts (structuredGenerateWithModel), scripts/inference-tests.ts (mock model),
+scripts/memory-tests.ts.
+
+Do:
+- Inject a mock LanguageModel (as test:inference does) so extractEntities runs its real structured
+  branch end-to-end: assert a valid object → extracted; a mock NoObjectGeneratedError(content_filter)
+  → failed(refusal), pointer held; a mock length → failed(truncation).
+
+Don't: hit a real provider (that's 5.1's job); rely on the fake seam (it short-circuits).
+Tests: extend test:memory or test:inference with the mock-driven E2E cases. Run the suite.
+Done when: the structured extractEntities path is covered end-to-end without a live provider; tsc+lint clean.
+```
+
+### Phase 2 — Runtime safety net
+
+### 5.4 — Free-text fall-back on a hard structured error + reverse-proxy gate (gap-3 runtime + gap-5)
+
+```text
+/feature On a HARD structured error, fall back to the free-text parser instead of stalling; and stop flagging a reverse-proxied BYOK openai endpoint as structured-capable.
+
+Context: memory-extraction-implementation-prompts.md 3.2 residual (gap-3 runtime) + gap-5. gap-7's
+deploy-time guard stops a mis-flagged CATALOG model shipping, but a reverse-proxy override or a
+provider changing behavior post-deploy can still hard-error the structured call. Today the structured
+branch re-throws on a hard error → the outer catch holds the pointer → the K=3 breaker pauses (it
+caps the stall but does NOT recover). Do 5.1 first — the live behavior informs this design.
+
+Anchors: src/lib/entity-extraction.ts:564-586 (structured branch), src/lib/inference/provider.ts:449-468
+(re-throw on non-NoObjectGeneratedError), src/lib/model-capabilities.ts:168 (STRUCTURED_BYOK_SOURCES,
+source-only gate).
+
+Do:
+- gap-3 runtime: wrap the structuredGenerate call; on a THROWN hard error (transport/4xx-5xx/schema-400
+  — NOT a content_filter, which returns via NoObjectGeneratedError and never throws), retry the SAME
+  model ONCE via the free-text path (nonStreamNativeGenerate + parseUpserts) and classify with
+  classifyExtraction. Meter as the single call (the failed structured attempt is ~0 tokens pre-generation).
+- gap-5: gate the BYOK-openai structured capability on source===openai AND no custom reverseProxy/baseURL
+  override, so a reverse-proxied non-strict endpoint isn't flagged (it would 400 → wasted call).
+
+Don't: fall back on a content_filter (that must still escalate to the turn model per 2.1); double-bill.
+Tests: extend test:memory — a new CHAR_FAKE_STRUCTURED_THROW seam drives a hard structured error →
+assert fall-back extracts and meters ONCE; extend test:inference capability cases for the reverse-proxy gate.
+Done when: a mis-flagged/reverse-proxied structured model RECOVERS via free-text instead of pausing; tsc+lint clean.
+```
+
+### Phase 3 — Operate at scale
+
+### 5.5 — Admin toggle + mutator for the `structuredOutput` flag (gap-6)
+
+```text
+/feature Add an admin UI control (and a catalog mutator) for the per-model structuredOutput flag.
+
+Context: memory-extraction-implementation-prompts.md 1.2 gap-6. structuredOutput is plumbed into
+AdminModelView (the API response) but no component renders it and there's no mutator — an admin can
+only enable it by hand-editing the YAML, unlike enable/default/reorder.
+
+Anchors: src/lib/billing/char-catalog.ts:516 (mutateCatalog) & the existing setters (:554+),
+AdminModelView (:417/:476), the admin models UI + its route.
+
+Do:
+- Add a structuredOutput toggle in the admin models surface + a mutateCatalog-based setter, following
+  the existing enable/default/reorder pattern. Wrap the route in withAdmin; validate the body with zod.
+- After a toggle, surface (or link) the check:catalog guard so an admin sees whether the flag is valid.
+
+Don't: hand-roll a role check (use withAdmin); skip test:route-guard.
+Tests: a mutator round-trip + npm run test:route-guard; /browse the toggle including an error path.
+Done when: an admin can enable/disable structuredOutput per model from the UI; tsc+lint clean.
+```
+
+### 5.6 — Per-path extraction telemetry (gap-8, co-deliver with 4.2)
+
+```text
+/feature Record which extraction path ran (structured vs free-text) + the capability reason, so structured adoption and NSFW content_filter spikes are observable.
+
+Context: memory-extraction-implementation-prompts.md 1.2 gap-8. usage_event/analytics don't record
+structured vs free-text or the capability reason, so structured adoption and content_filter-rate
+spikes on NSFW chats can't be monitored — exactly the risk that needs watching. Fold into 4.2's
+meter-the-two-memory-calls-together work.
+
+Anchors: src/lib/usage-log.ts (recordUsage), src/lib/entity-extraction.ts (path + capability reason),
+/admin/analytics rollups.
+
+Do:
+- Tag the extraction usage_event with the path (structured|free-text) and the structuredExtractionCapability
+  reason; surface a content_filter-rate / structured-adoption view in /admin/analytics.
+
+Don't: break recordUsage's dedup key (Concern 6) or double-count under a re-run.
+Tests: extend test:memory + an analytics assertion. Run test:memory and test:analytics.
+Done when: structured adoption + content_filter rate are visible per model in /admin/analytics; tsc+lint clean.
+```
+
+---
+
 *Generated 2026-07-03 alongside the audit that added Concerns 8–10. Each prompt maps 1:1 to a
 concern (or cluster) in [`memory-extraction-improvements.md`](./memory-extraction-improvements.md);
 keep the two in sync if the plan changes.*
@@ -627,3 +848,26 @@ not yet assigned to a batch item.*
 router) marked **shipped** — the router is unified over managed & BYOK, so 2.2 is reduced
 to just its settings UI (its router/fallback half is done). Also self-booted the billing
 HTTP harness (`billing-tests.mjs`) so `npm run test:billing` is self-contained.*
+
+*Updated 2026-07-04: **3.2** (input budget + chunking + hard-error breaker) marked
+**shipped** — `planChunkRanges` sizes/chunks roster+slice off `computeContextBudget`/
+`splitElastic`, advancing the pointer per committed chunk so an over-context window can't
+stall forever; the hard-error breaker rode 3.1 (test-locked via `CHAR_FAKE_EXTRACTION_THROW`,
+scenarios M+N). **Its 1.2 gap-3 structured-error → free-text fall-back stays open** as a
+standalone follow-up (a hard structured error currently pauses via the breaker rather than
+recovering to the free-text path).*
+
+*Updated 2026-07-04: **1.2 gap-7 CLOSED** — `check:catalog` now fails the deploy when a
+`structuredOutput: true` model's OpenRouter backend supports neither `structured_outputs`
+nor `response_format` (`scripts/check-catalog.mjs`; deployment §2/§8). This is the
+*preventive* half of the structured hard-error problem — a mis-flagged catalog model can no
+longer ship. Only gap-3's *runtime* fall-back (reverse-proxy / post-deploy provider drift)
+remains open.*
+
+*Updated 2026-07-04: added **Batch 5** — the 1.2 structured-output residuals organized into
+three phases (validate → runtime safety net → operate), each a ready-to-run `/feature` block.
+**gap-1 partially closed:** `scripts/structured-nsfw-probe.ts` (`npm run probe:structured-nsfw`)
+live-validated the managed OpenRouter `mistral-nemo` structured path over an adult transcript
+(schema accepted, no content_filter, 4 entities) — the exported `SYSTEM_PROMPT`/
+`StructuredExtractionSchema` let the probe exercise the exact wire payload. BYOK-openai +
+Anthropic validation and the runtime fall-back (gap-3) remain.*
