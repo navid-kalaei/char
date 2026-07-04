@@ -32,13 +32,13 @@ precedes them for grounding.
 | 1b | We can't tell a *refusal* (model returns `200 OK` + "I'm sorry, I can't") from truncation, format drift, or a legit empty turn — one `refused` boolean, and the pointer advances anyway (facts lost). | ✅ Tri-state `outcome` (`extracted`/`empty`/`failed` + `reason`), classified structurally from `finish_reason` + a `status` field; a `failed` HOLDS the pointer and isn't billed. | **✅ RESOLVED (detection + pointer) — see §1b; structured output (§1), §5 partial recovery, and §7 billing suppression + breaker all landed on top.** |
 | 2 | Auto-extraction runs every turn (token burn). Should be a manual trigger / cheaper cadence too. | Cadence default **1 = per turn**; manual capture paths already exist but are separate. | **Partly solved (manual capture exists). Raise the default cadence + add an on-demand button — but note the blast-radius trade in §2.** |
 | 3 | Extraction reuses the (expensive, creative) turn model instead of a dedicated extractor. | ✅ Managed chats default to a **dedicated cheap extractor** (catalog `extractionModelId` → `char-extract`, cheap/NSFW-tolerant/`structuredOutput`); a unified **refusal→turn-model** router covers managed AND BYOK (`memoryModel`→`connection.model`); both calls metered on escalation. | **✅ RESOLVED (cheap default + escalation, managed & BYOK) — see §3.** |
-| 4 | The prompt roster is **silently capped at 60 entities** (`renderRoster().slice(0,60)`), so memory quality hits a hard ceiling as the cast grows. | `listEntities` (uncapped) → rendered `.slice(0,60)`, ordered pinned/salience/age. | **Real scaling ceiling — the top gap. Relevance-select the roster; don't just truncate. See §4.** |
+| 4 | The prompt roster is **silently capped at 60 entities** (`renderRoster().slice(0,60)`), so memory quality hits a hard ceiling as the cast grows. | ✅ Relevance-selected roster: `selectRoster` ranks the WHOLE store by pinned → mentioned-in-slice → `lastSeenSeq` recency → salience and fills the input-budget's world tier (no magic 60). | **✅ RESOLVED (relevance-select + budget-driven size, folds in §10) — see §4.** |
 | 5 | The fixed **800-token output cap** truncates fact-dense slices → parses as `null` → whole batch dropped, pointer advances. All-or-nothing, no partial recovery. | ✅ Cap sized off the slice (`extractionOutputCap`, bounded by the budget allocator's world tier — no magic 800); a `length` truncation recovers its COMPLETE objects (`recoverPartialUpserts`), writes them, HOLDS the pointer, and isn't billed/marked a refusal. | **✅ RESOLVED (slice-sized cap + partial recovery) — see §5.** |
 | 6 | It's not "a second call" — **summariser *and* extractor both fire per turn**, so memory maintenance is two extra model calls on top of the reply. | `maybeSummarise` + `maybeExtractEntities` both run in `route.ts`. | **Undercounted COGS. Share one pass or co-gate their cadence. See §6.** |
 | 7 | A **refused extraction is still billed** — the user pays (wallet or their own BYOK key) for a call that writes nothing to memory. No refund path. | ✅ A terminal `failed` outcome (§1b) already returns before billing; the last billed refusal — the escalation's failed cheap call — is now **suppressed** (COGS-absorbed), and a per-chat **circuit-breaker** pauses auto-extraction after K consecutive failures. | **✅ RESOLVED (A absorb + B breaker) — see §7.** |
 | 8 | **Concurrent extraction isn't serialized** — the lock guards only the pointer write, not the read→extract→write critical section, so two in-flight turns on one chat both extract and both bill. | `setExtracted` is `withLock`; `maybeExtractEntities` reads the pointer + runs the call *outside* it. | **✅ RESOLVED — optimistic CAS (`commitExtraction`): the write+advance is re-checked against the pointer under the lock, so a racer that lost skips the write, debit, and usage row. See §8.** |
 | 9 | **A hard error stalls the pointer while the slice grows unbounded** — no input-context budget, and §7's breaker is refusal-only, so an over-context slice re-fails every turn forever. | ✅ The window is **input-budgeted + chunked** (`planChunkRanges`, sized off `computeContextBudget`/`splitElastic`) so no single call swallows an unbounded slice — the pointer advances **per committed chunk**; and §7's breaker already counts **hard errors** too (the `catch` records a failure). | **✅ RESOLVED — input budget + per-chunk advance + error-breaker. See §9.** |
-| 10 | **Salience only ever rises** (+5/mention, never decays), so roster order tracks cumulative age, not relevance — the §4 cap hides currently-active entities behind stale high-count ones. | `salience = min(1000, +5)` on re-mention; `lastSeenSeq` stored but unused in the sort. | **Undercuts §4's premise that the salience sort ≈ relevance. Rank by recency; fold into §4. See §10.** |
+| 10 | **Salience only ever rises** (+5/mention, never decays), so roster order tracks cumulative age, not relevance — the §4 cap hides currently-active entities behind stale high-count ones. | ✅ Folded into §4: `selectRoster` ranks by `lastSeenSeq` recency BEFORE salience (so `lastSeenSeq` finally enters the sort), and slice-mention outranks both. | **✅ RESOLVED (recency-ranked roster, no standalone work) — see §10.** |
 
 Concerns 1–3 compound: a long session does a **second premium model call every turn**
 that **sometimes returns garbage**. Concerns 4–7 add that this call **can't see most of
@@ -430,6 +430,36 @@ shows the tail.
 **Recommendation: A now (cheap, high impact), B as it generalizes, C only if stores get
 large.** Note this is *extraction-side* dedup context; the write-side resolver is Concern 4b.
 
+> **✅ Resolved (2026-07-04) — A (relevance-select) + B (budget-driven size), folding in §10.**
+> `renderRoster().slice(0, 60)` is gone. `selectRoster(roster, sliceText, maxTokens, modelId)`
+> (`src/lib/entity-extraction.ts`, pure + exported) ranks the **whole** store — never a
+> truncated prefix — by **pinned → mentioned-in-current-slice → `lastSeenSeq` recency →
+> salience → createdAt**, then greedily fills a token budget in that order:
+> - **Relevance (A).** Mention detection normalizes the slice transcript (lowercase,
+>   punctuation→space, article-stripped) and matches each entity's name/aliases (whole-word
+>   for single tokens, phrase-substring for multi-word), so an entity on stage in the new
+>   messages is shown even at low salience; pinned canon is always kept. The slice text is
+>   the "who's active now" signal the flat salience sort lacked.
+> - **Budget-driven size (B).** The roster's allowance is its share of the **same 3.2
+>   allocator** the rest of the pipeline uses — `splitElastic(budget, 0).world` (the
+>   lorebook + dynamic-entities tier), floored at `MIN_ROSTER_TOKENS` (256), or
+>   `DEFAULT_ROSTER_TOKENS` (1200) when no budget is supplied. Chunk planning reserves the
+>   tighter of that cap and the full roster's actual size so input(roster+slice) + output ≤
+>   context. No magic 60.
+> - **§10 folded in.** Ranking by `lastSeenSeq` recency **before** salience is where
+>   `lastSeenSeq` finally enters the sort (see §10) — a stale high-salience entity not in
+>   the slice is deprioritized behind recently-active ones. Salience decay-toward-mean was
+>   deemed unnecessary once recency leads the sort (kept the change focused; the write-side
+>   `+5` bump is unchanged).
+>
+> Per-chunk (each sub-batch selects against ITS own slice inside `extractEntities`). The
+> write-side dedup stays uncapped (Concern 4b unchanged), so a shown alias still merges
+> rather than duplicating. Covered by `memory-tests.ts` scenario **Q**: with >60 entities a
+> low-salience slice-mentioned entity is shown (and updated via its alias, no dup) while the
+> stalest highest-salience unmentioned entity falls off; pinned ranks first; recency outranks
+> salience among the unmentioned. **Still open (lower priority):** §4b write-side fuzzy
+> resolution, and §4's option C (candidate-match in code) only if stores outgrow the tier.
+
 ### Concern 4b — Entity resolution is exact-normalized-name only
 
 **Current.** `applyExtraction` matches an upsert to an existing entity by
@@ -802,6 +832,16 @@ by *"mentioned in the current slice → `lastSeenSeq` recency → salience"* rat
 alone. Cheap — it uses columns already stored — and it makes §4's selection actually track
 who's on stage now.
 
+> **✅ Resolved (2026-07-04) — folded into §4, no standalone work.** `selectRoster`
+> (`src/lib/entity-extraction.ts`) ranks by exactly *slice-mention → `lastSeenSeq` recency
+> → salience → createdAt*, so `lastSeenSeq` (previously stored but unused in any sort) now
+> drives roster order ahead of the monotonic salience counter. A stale high-salience entity
+> not on stage is deprioritized behind recently-active ones (asserted in `memory-tests.ts`
+> scenario **Q**). **Deliberately NOT done** (kept the change focused, and unnecessary once
+> recency leads the sort): active salience decay-toward-mean, and bumping user-origin
+> salience on re-mention — the recency-first ranking already keeps currently-active entities
+> visible regardless of the salience number.
+
 ---
 
 ## Smaller / adjacent gaps (noted, not yet triaged)
@@ -867,8 +907,10 @@ amount of cheaper/cleaner calls matters if the model can't see the cast.
    ship *with* the §1b tri-state so a higher cadence doesn't widen failure blast radius.
 
 **Quality (what the extractor sees and keeps):**
-6. **Concern 4 relevance-selected roster** — ⭐ the real ceiling-lifter; do this as soon as
-   the cost track is stable. Turns "memory caps at 60 entities" into "memory scales."
+6. **✅ Concern 4 relevance-selected roster (DONE 2026-07-04)** — ⭐ the real ceiling-lifter.
+   `selectRoster` ranks the whole store by pinned → slice-mention → `lastSeenSeq` recency →
+   salience and fills the input-budget's world tier (no magic 60), folding in §10. Turns
+   "memory caps at 60 entities" into "memory scales." See §4.
 7. **✅ Concern 5 output-cap sizing + `length` detection + partial recovery (DONE
    2026-07-04)** — the cap is sized off the slice (`extractionOutputCap`, bounded by
    the budget allocator's world tier, no magic 800) and a `length` truncation recovers
@@ -894,9 +936,9 @@ amount of cheaper/cleaner calls matters if the model can't see the cast.
     (`planChunkRanges`), advancing the pointer per committed sub-batch, so an over-context
     slice can't stall forever; §7's breaker (#4) already counts consecutive hard errors.
     Removes the permanent-stall failure mode. See §9.
-13. **Concern 10 recency-ranked roster** — fold into #6 (Concern 4): rank the selected
-    roster by *slice-mention → `lastSeenSeq` → salience*, not salience alone. No standalone
-    work if #6 is done right.
+13. **✅ Concern 10 recency-ranked roster (DONE 2026-07-04)** — folded into #6 (Concern 4):
+    `selectRoster` ranks by *slice-mention → `lastSeenSeq` → salience*, not salience alone, so
+    `lastSeenSeq` finally enters the sort. No standalone work. See §10.
 
 ---
 

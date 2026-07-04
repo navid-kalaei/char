@@ -80,7 +80,7 @@ sequenceDiagram
 
     Note over Route: stream finished — off the critical path
     Route->>Ex: fresh history, every-N cadence
-    Ex->>LLM: roster + new messages → JSON upserts
+    Ex->>LLM: relevance-selected roster + new messages → JSON upserts
     LLM-->>Ex: {entities:[{type,name,aliases,description,state,op}]}
     Ex->>Lib: applyExtraction(upserts, sourceSeq)
     Lib->>DB: upsert-not-duplicate (coreference by name/alias)
@@ -110,6 +110,20 @@ sequenceDiagram
 - **Upsert-not-duplicate / coreference:** the existing roster is handed to the
   model so it *extends* rather than duplicates; a name/alias normalize collapses
   "the innkeeper" / "Marra" onto one entity as a safety net.
+- **Relevance-selected roster (Concern 4 + 10).** The roster the extractor sees is
+  no longer a flat `.slice(0, 60)` over a salience-sorted list — that capped memory
+  quality once a chat grew past 60 entities (the tail's state/description stopped
+  evolving and alias variants silently duplicated). `selectRoster`
+  (`entity-extraction.ts`) ranks the **whole** store by **pinned →
+  mentioned-in-current-slice → `lastSeenSeq` recency → salience** and greedily fills
+  a token budget — the roster's share of the **same allocator** (`splitElastic`'s
+  `world` tier, the same one the output cap and injection use), not a magic 60. The
+  new messages tell it who's on stage, so a low-salience entity that's active now is
+  shown (and can be updated) while a stale high-count entity that isn't mentioned is
+  deprioritized. This is where `lastSeenSeq` finally enters the sort (salience only
+  ever rises, so it tracks cumulative age, not relevance). Selection is per-chunk
+  (each sub-batch selects against its own slice); the write-side dedup stays uncapped
+  so a shown alias merges rather than duplicating.
 - **NSFW-safe (§10.2):** the extractor is NSFW-tolerant by construction. Managed
   chats default to a **dedicated cheap extractor** (Concern 3 — catalog
   `extractionModelId`, e.g. `char-extract`) instead of the premium turn model;
