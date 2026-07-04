@@ -31,6 +31,16 @@ import {
 import { createCharacterCard } from "./characters";
 import { normalizeCharacterCard } from "./character-card";
 
+/**
+ * Circuit-breaker threshold (memory-extraction Concern 7): after this many
+ * CONSECUTIVE extractor failures on a chat (refusal / truncation / drift / hard
+ * error), the per-turn auto-extraction pass stops running for that chat until a
+ * success or a pointer rewind (edit/truncate) clears the streak. Lives here (not
+ * in entity-extraction.ts) so both the writer and the drawer's `memoryView` can
+ * read it without an import cycle — entity-extraction already imports from here.
+ */
+export const EXTRACTION_FAILURE_BREAKER = 3;
+
 export type EntityType = "character" | "location" | "fact";
 const ENTITY_TYPES: readonly EntityType[] = ["character", "location", "fact"];
 export function isEntityType(v: unknown): v is EntityType {
@@ -147,13 +157,23 @@ export interface MemoryView {
   cast: MemoryEntity[];
   places: MemoryEntity[];
   facts: MemoryEntity[];
+  /**
+   * Circuit-breaker state (Concern 7): true when auto-extraction has been PAUSED
+   * on this chat after repeated extractor failures. The drawer surfaces a
+   * "memory updates paused" note; editing a message or a later success resumes it.
+   */
+  autoExtractionPaused: boolean;
 }
 export async function memoryView(userId: string, chatId: string): Promise<MemoryView> {
+  // assertChatOwned is the isolation chokepoint AND gives us the breaker counter
+  // in one read; listEntities re-asserts (cheap) but keeps its own guard intact.
+  const chat = await assertChatOwned(userId, chatId);
   const all = await listEntities(userId, chatId);
   return {
     cast: all.filter((e) => e.type === "character"),
     places: all.filter((e) => e.type === "location"),
     facts: all.filter((e) => e.type === "fact"),
+    autoExtractionPaused: chat.extractionFailures >= EXTRACTION_FAILURE_BREAKER,
   };
 }
 

@@ -71,6 +71,14 @@ export interface ChatSession {
    *  pass (chat_memory_entity). Mirrors summarisedThrough; rewound on
    *  edit/swipe/truncate so stale entities can be rolled back. */
   extractedThrough: number;
+  /**
+   * Circuit-breaker (memory-extraction Concern 7): count of CONSECUTIVE extractor
+   * failures on this chat (a refusal/truncation/drift outcome or a hard error).
+   * Reset to 0 on any committed success/empty turn and on any pointer rewind. At
+   * `EXTRACTION_FAILURE_BREAKER` (chat-memory-entities.ts) the per-turn auto pass
+   * stops running so a persistently-failing chat can't keep burning tokens.
+   */
+  extractionFailures: number;
   createdAt: number;
   updatedAt: number;
   /**
@@ -121,6 +129,7 @@ function rowToChat(r: ChatRow): ChatSession {
     summarisedThrough: r.summarisedThrough,
     vectorIndexedThrough: r.vectorIndexedThrough,
     extractedThrough: r.extractedThrough,
+    extractionFailures: r.extractionFailures,
     createdAt: r.createdAt,
     updatedAt: r.updatedAt,
     archived: false,
@@ -261,6 +270,7 @@ function newChatShell(characterId: string, lineageId: string | null): ChatSessio
     summarisedThrough: 0,
     vectorIndexedThrough: 0,
     extractedThrough: 0,
+    extractionFailures: 0,
     createdAt: now,
     updatedAt: now,
     archived: false,
@@ -335,6 +345,7 @@ async function writeChatMeta(tx: Tx, userId: string, chat: ChatSession): Promise
       summarisedThrough: chat.summarisedThrough,
       vectorIndexedThrough: chat.vectorIndexedThrough,
       extractedThrough: chat.extractedThrough,
+      extractionFailures: chat.extractionFailures,
       authorsNote: chat.authorsNote,
       createdAt: chat.createdAt,
       updatedAt: chat.updatedAt,
@@ -349,6 +360,7 @@ async function writeChatMeta(tx: Tx, userId: string, chat: ChatSession): Promise
         summarisedThrough: chat.summarisedThrough,
         vectorIndexedThrough: chat.vectorIndexedThrough,
         extractedThrough: chat.extractedThrough,
+        extractionFailures: chat.extractionFailures,
         authorsNote: chat.authorsNote,
         updatedAt: chat.updatedAt,
       },
@@ -743,8 +755,30 @@ export async function commitExtraction(
     if (chat.extractedThrough !== fromSeq) return false;
     await commit();
     chat.extractedThrough = total;
+    // A committed extraction (write OR a legit-empty window) is a SUCCESS — clear
+    // the circuit-breaker streak (memory-extraction Concern 7). Only a persistent
+    // run of failures with no intervening success trips the breaker.
+    chat.extractionFailures = 0;
     await persistChat(userId, chat, { syncMessages: false });
     return true;
+  });
+}
+
+/**
+ * Record ONE extractor failure (circuit-breaker, memory-extraction Concern 7):
+ * bump the per-chat consecutive-failure counter and return the new value. Called
+ * off the reply critical path when an extraction outcome is `failed` (refusal /
+ * truncation / drift) or the call hard-errors — for BOTH managed and BYOK, so a
+ * BYOK chat also stops hammering the user's key. Best-effort: the caller ignores
+ * a throw so telemetry/plumbing can never break the memory path.
+ */
+export async function recordExtractionFailure(userId: string, chatId: string): Promise<number> {
+  return withLock(lockKey(userId, chatId), async () => {
+    const chat = await readChatById(userId, chatId);
+    if (!chat) return 0;
+    chat.extractionFailures += 1;
+    await persistChat(userId, chat, { syncMessages: false });
+    return chat.extractionFailures;
   });
 }
 
@@ -762,6 +796,13 @@ function invalidateDerivedFrom(chat: ChatSession, index: number): void {
   // entity extracted from the old text can be rolled back (the route then
   // deletes the affected extracted rows — see rollbackEntities).
   if (index < chat.extractedThrough) chat.extractedThrough = index;
+  // A message-content change (edit / hide / swipe) means the extractor's next
+  // slice differs — reset the circuit-breaker (Concern 7) UNCONDITIONALLY, even
+  // when the pointer didn't rewind (a chat that never succeeded holds the pointer
+  // at 0, so no edit index is < it). This is the recovery path out of a paused
+  // state: editing an offending turn resumes auto-extraction. Bounded cost — at
+  // most another breaker-length run of failures before it re-pauses.
+  chat.extractionFailures = 0;
 }
 
 /** Replace the text of a single message in place (user or character turn). */
@@ -909,6 +950,10 @@ export async function truncateMessages(
     }
     if (fromIndex < chat.vectorIndexedThrough) chat.vectorIndexedThrough = fromIndex;
     if (fromIndex < chat.extractedThrough) chat.extractedThrough = fromIndex;
+    // Dropping turns (regenerate / delete-from-here) changes what the extractor
+    // will read — reset the breaker (Concern 7) so a paused chat resumes; removing
+    // the failing tail is itself the recovery signal.
+    chat.extractionFailures = 0;
     // Delete only the dropped rows (seq is the message index).
     return commitMessageChange(userId, chat, async (tx) => {
       await tx
@@ -984,6 +1029,7 @@ export async function clearChat(userId: string, chatId: string): Promise<ChatSes
     chat.summarisedThrough = 0;
     chat.vectorIndexedThrough = 0;
     chat.extractedThrough = 0;
+    chat.extractionFailures = 0; // no history left → reset the breaker (Concern 7)
     chat.title = "";
     return commitMessageChange(userId, chat, async (tx) => {
       await tx.delete(chatMessageTable).where(eq(chatMessageTable.chatId, chat.id));

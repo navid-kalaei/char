@@ -21,11 +21,12 @@ import {
   type CharModel,
 } from "./billing/char-catalog";
 import { isFakeInferenceEnabled, resolveFakeConfig, fakeSummaryResponse } from "./billing/fake-inference";
-import { setExtracted, commitExtraction, type ChatMessage, type ChatSession } from "./chats";
+import { setExtracted, commitExtraction, recordExtractionFailure, type ChatMessage, type ChatSession } from "./chats";
 import {
   applyExtraction,
   listEntities,
   isEntityType,
+  EXTRACTION_FAILURE_BREAKER,
   type EntityUpsert,
   type MemoryEntity,
 } from "./chat-memory-entities";
@@ -578,6 +579,14 @@ export async function maybeExtractEntities(args: MaybeExtractArgs): Promise<void
   // Wait until at least N new messages have accrued (per-turn when everyN === 1).
   if (total - fromSeq < everyN) return;
 
+  // Circuit-breaker (Concern 7): a chat whose extractor has failed N consecutive
+  // times (refusal/truncation/drift/hard error) stops running the AUTO pass — no
+  // model call, no token burn, no BYOK-key hammering. It stays paused (surfaced
+  // in the Memory drawer via memoryView) until a success or a pointer rewind
+  // (edit/truncate) clears `extractionFailures`. Escalation (Concern 3) still
+  // runs WITHIN each pre-breaker attempt, so only genuinely-stuck chats trip it.
+  if (chat.extractionFailures >= EXTRACTION_FAILURE_BREAKER) return;
+
   const slice = history.slice(fromSeq, total).filter((m) => !m.hidden);
   // Even an all-hidden slice advances the pointer so it isn't reprocessed.
   if (slice.length === 0) {
@@ -733,6 +742,12 @@ export async function maybeExtractEntities(args: MaybeExtractArgs): Promise<void
     // legitimate in-character text. Telemetry is best-effort.
     if (result.outcome === "failed") {
       console.warn(`[memory] extraction failed (${result.reason}) — holding pointer chat=${chat.id}`);
+      // Circuit-breaker (Concern 7): count this failure toward the per-chat streak
+      // so a persistently-failing chat trips the breaker and stops the bleed. A
+      // terminal `failed` outcome returns HERE, before any billing — so a detected
+      // refusal that never recovered is not charged (zero value → zero cost). The
+      // separate refund below covers the refusal that DID recover via escalation.
+      await recordExtractionFailure(userId, chat.id).catch(() => {});
       try {
         reportError("memory/extraction", new Error(`extractor failed (${result.reason})`), {
           chatId: chat.id,
@@ -769,19 +784,28 @@ export async function maybeExtractEntities(args: MaybeExtractArgs): Promise<void
     chat.extractedThrough = total;
 
     // Fire-and-forget async tail (usage log + wallet debit) — never awaited on the
-    // reply path. Meter the committed call, plus the cheap failed call when we
-    // escalated (both burned real tokens this window; distinct refIds keep them
-    // independently idempotent). Collected into one settled promise so the
-    // onSideEffects test seam can await it; in prod (seam undefined) it stays
-    // fire-and-forget.
+    // reply path. Meter the COMMITTED call. Concern 7 refund-on-detected-refusal:
+    // the escalation's failed primary is a CONFIRMED content refusal (escalation
+    // only fires on `reason === "refusal"`), so we SKIP its debit AND its usage
+    // row — the platform absorbs a refused, zero-value call as COGS rather than
+    // charging the user (or their BYOK key) for it. Suppression is a clean "don't
+    // call meterCall," not a reversal (the debit is idempotent on chat.id:total).
+    // A non-refusal escalation primary (should not occur today) would still be
+    // metered on its distinct `:x` refId, independently idempotent.
+    const escalationRefunded = !!escalation && escalation.result.reason === "refusal";
     const sideEffects: Promise<unknown>[] = [
       ...meterCall(committedTarget, result, ""),
-      ...(escalation ? meterCall(escalation.target, escalation.result, ":x") : []),
+      ...(escalation && !escalationRefunded ? meterCall(escalation.target, escalation.result, ":x") : []),
     ];
     const settled = Promise.allSettled(sideEffects);
     if (args.onSideEffects) args.onSideEffects(settled);
     else void settled; // prod: fire-and-forget, unobserved
   } catch (err) {
     console.warn("Entity extraction failed; carrying on without a memory update", err);
+    // A hard error (network / provider 5xx / over-context request) also counts
+    // toward the circuit-breaker (Concern 7/9): the pointer is HELD so the slice
+    // grows and would re-fail deterministically every turn — the breaker caps that
+    // bleed. Best-effort; never rethrow (extraction is off the reply path).
+    await recordExtractionFailure(userId, chat.id).catch(() => {});
   }
 }
