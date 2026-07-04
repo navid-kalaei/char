@@ -7,6 +7,7 @@ import {
   Check,
   ChevronRight,
   MapPin,
+  PauseCircle,
   Pencil,
   Pin,
   PinOff,
@@ -45,6 +46,8 @@ interface MemoryViewDTO {
   cast: MemoryEntityDTO[];
   places: MemoryEntityDTO[];
   facts: MemoryEntityDTO[];
+  /** Circuit-breaker (Concern 7): auto-extraction paused after repeated failures. */
+  autoExtractionPaused: boolean;
 }
 
 // Authored lore — the read-only counterpart to the dynamic entity store above.
@@ -83,7 +86,7 @@ interface Props {
   lore: AuthoredLoreViewDTO | null;
 }
 
-const EMPTY: MemoryViewDTO = { cast: [], places: [], facts: [] };
+const EMPTY: MemoryViewDTO = { cast: [], places: [], facts: [], autoExtractionPaused: false };
 
 export function MemoryDrawer({ chatId, characterId, open, onClose, refreshKey, lore }: Props) {
   const router = useRouter();
@@ -184,6 +187,19 @@ export function MemoryDrawer({ chatId, characterId, open, onClose, refreshKey, l
 
         <div className="flex flex-col gap-5 px-4 py-4">
           <AuthoredLoreSection books={loreBooks} characterId={characterId} />
+
+          {view.autoExtractionPaused ? (
+            <div
+              role="status"
+              className="flex items-start gap-2 rounded-lg border border-amber-500/40 bg-amber-500/10 p-3 text-xs text-amber-700 dark:text-amber-300"
+            >
+              <PauseCircle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden />
+              <p>
+                {"Automatic memory updates are paused — recent attempts to read this chat kept failing. " +
+                  "Editing an earlier message resumes them, and you can still add memories by hand."}
+              </p>
+            </div>
+          ) : null}
 
           {error ? <p className="text-sm text-destructive">{error}</p> : null}
           {loading && total === 0 ? (
