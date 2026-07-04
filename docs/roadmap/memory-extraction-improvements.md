@@ -35,7 +35,7 @@ precedes them for grounding.
 | 4 | The prompt roster is **silently capped at 60 entities** (`renderRoster().slice(0,60)`), so memory quality hits a hard ceiling as the cast grows. | `listEntities` (uncapped) → rendered `.slice(0,60)`, ordered pinned/salience/age. | **Real scaling ceiling — the top gap. Relevance-select the roster; don't just truncate. See §4.** |
 | 5 | The fixed **800-token output cap** truncates fact-dense slices → parses as `null` → whole batch dropped, pointer advances. All-or-nothing, no partial recovery. | `cap = clamp(128, 800, …)`; truncation is indistinguishable from refusal. | **The cap is a data-loss source. Detect `length` (§1b), size the cap off the slice, recover partial JSON. See §5.** |
 | 6 | It's not "a second call" — **summariser *and* extractor both fire per turn**, so memory maintenance is two extra model calls on top of the reply. | `maybeSummarise` + `maybeExtractEntities` both run in `route.ts`. | **Undercounted COGS. Share one pass or co-gate their cadence. See §6.** |
-| 7 | A **refused extraction is still billed** — the user pays (wallet or their own BYOK key) for a call that writes nothing to memory. No refund path. | Debit runs *outside* the `refused` branch; only a hard *error* skips billing. | **Real charge for zero value, silent + unbounded. Suppress billing on a *detected* refusal (needs §1b). See §7.** |
+| 7 | A **refused extraction is still billed** — the user pays (wallet or their own BYOK key) for a call that writes nothing to memory. No refund path. | ✅ A terminal `failed` outcome (§1b) already returns before billing; the last billed refusal — the escalation's failed cheap call — is now **suppressed** (COGS-absorbed), and a per-chat **circuit-breaker** pauses auto-extraction after K consecutive failures. | **✅ RESOLVED (A absorb + B breaker) — see §7.** |
 | 8 | **Concurrent extraction isn't serialized** — the lock guards only the pointer write, not the read→extract→write critical section, so two in-flight turns on one chat both extract and both bill. | `setExtracted` is `withLock`; `maybeExtractEntities` reads the pointer + runs the call *outside* it. | **✅ RESOLVED — optimistic CAS (`commitExtraction`): the write+advance is re-checked against the pointer under the lock, so a racer that lost skips the write, debit, and usage row. See §8.** |
 | 9 | **A hard error stalls the pointer while the slice grows unbounded** — no input-context budget, and §7's breaker is refusal-only, so an over-context slice re-fails every turn forever. | `catch` holds the pointer (correct); slice `history.slice(fromSeq,total)` is uncapped; only *output* tokens are budgeted. | **Permanent stall, not a dropped batch (the inverse of §5). Budget/trim the input; extend §7's breaker to errors. See §9.** |
 | 10 | **Salience only ever rises** (+5/mention, never decays), so roster order tracks cumulative age, not relevance — the §4 cap hides currently-active entities behind stale high-count ones. | `salience = min(1000, +5)` on re-mention; `lastSeenSeq` stored but unused in the sort. | **Undercuts §4's premise that the salience sort ≈ relevance. Rank by recency; fold into §4. See §10.** |
@@ -296,19 +296,23 @@ should own the cost/quality trade — but safely:
 > **`failed`/`reason:"refusal"`** outcome (Concern 1b's `content_filter` classification)
 > it **escalates ONCE** to the turn model (permissive by construction), then gives up —
 > at most two calls per window, **no** parallel voting/ensembles. **Accounting across
-> the escalation:** when the escalation commits, *both* calls are metered (they burned
-> real tokens) via a shared `meterCall` helper on **distinct refIds** — the committed
-> call on `chat.id:total`, the failed cheap call on `chat.id:total:x` — so each stays
-> independently idempotent (Concern 6/8) and neither double-charges. If the escalation
-> *also* fails, the pointer holds and **neither** call is billed (same as any failed
-> window — avoids unbounded recharge). **BYOK** follows decision (a)+(b): it defaults to
+> the escalation:** when the escalation commits, the committed call is metered on
+> `chat.id:total`. The failed cheap call was originally *also* metered on a distinct
+> `chat.id:total:x` refId — but **§7's refund-on-detected-refusal (2026-07-04) now
+> suppresses it**: an escalation only fires on a *confirmed content refusal*, so that
+> `:x` call is a zero-value refusal the platform **absorbs as COGS** (no debit, no usage
+> row). The `:x` refId + `meterCall` shape are retained for a hypothetical non-refusal
+> escalation primary, but in practice only the committed call is billed today. If the
+> escalation *also* fails, the pointer holds and **neither** call is billed (same as any
+> failed window — avoids unbounded recharge). **BYOK** follows decision (a)+(b): it defaults to
 > `memoryModel`/`summaryModel` (the permissive turn model when unset) and the SAME router
 > escalates a refusal to `connection.model`; BYOK meters usage only (no wallet debit).
 > The router is a **unified target abstraction** (`{charModel, modelId}`) so managed and
 > BYOK share one code path. Covered by `memory-tests.ts` scenario **I** (managed: cheap
 > success → one cheap-priced debit; cheap `content_filter` → escalate → turn-model extract,
-> **both** metered on distinct refIds) and scenario **J** (BYOK: `memoryModel` refusal →
-> escalate to the turn model, two usage rows with the right model ids, zero wallet debits).
+> **only the committed** turn-model call metered — the refused cheap call is refunded per
+> §7) and scenario **J** (BYOK: `memoryModel` refusal → escalate to the turn model, **one**
+> usage row on the turn model, zero wallet debits).
 >
 > **UI for decision (b) shipped (2026-07-04).** The `memoryModel` override now has a
 > control: Settings → "Character memory" (`settings/memory-model-field.tsx`) renders a
@@ -595,6 +599,41 @@ suppression is a clean "skip the debit call," not a compensating reversal.
 **Open decision:** absorb refused-call cost as platform COGS (A) vs. bill-but-cap (B) —
 a pricing call that ties to decision 4 (who owns memory cost) in `roadmap.md`.
 
+> **✅ Resolved (2026-07-04) — A (absorb) *and* B (breaker) together.** The pricing
+> call for decision 4 is **absorb a detected refusal as platform COGS**, capped by a
+> circuit-breaker so the absorbed cost can't run unbounded.
+>
+> **Refund half (rides §1b).** After the §1b tri-state landed, a *terminal* `failed`
+> outcome already returned **before** billing (`maybeExtractEntities`), so a plain
+> refusal was no longer billed. The one remaining billed refusal was the **escalation's
+> failed cheap call** (Concern 3 metered *both* calls on distinct refIds when the
+> escalation recovered). That call is a **confirmed content refusal** (the router only
+> escalates on `reason:"refusal"`), so it's now **suppressed**: we skip *both* its wallet
+> debit and its `usage_event` row (a clean "don't call `meterCall`", not a reversal —
+> the debit is idempotent on `chat.id:total`). Only the committed (recovered) call is
+> metered. A **legit-empty turn is NOT refunded** — it did real work and found nothing,
+> so it advances the pointer and bills normally. Hard errors were already unbilled.
+> Trade-off noted: the suppressed refusal's tokens no longer appear in
+> `usage_event`/`/admin/analytics` — deliberate, since "absorb as COGS" means the user
+> is never shown a charge for zero value.
+>
+> **Breaker half (needs no detection).** `chat.extraction_failures` (new column,
+> migration `0011_clever_giant_girl`) counts **consecutive** failures — any `failed`
+> outcome *or* a hard error (so it also caps Concern 9's over-context stall, and stops a
+> BYOK key being hammered). At `EXTRACTION_FAILURE_BREAKER` (=3, `chat-memory-entities.ts`)
+> the per-turn **auto** pass short-circuits — no model call, no bill. Escalation
+> (Concern 3) still runs *within* each pre-breaker attempt, so only genuinely-stuck chats
+> trip it. The streak **resets** on any committed success/empty (`commitExtraction`) and
+> on any message edit/hide/swipe/truncate (`invalidateDerivedFrom` / `truncateMessages` /
+> `clearChat`) — the reset is unconditional there so a chat that trips at pointer 0 (never
+> succeeded) can still recover by editing the offending turn. `memoryView` exposes
+> `autoExtractionPaused`; the **Memory drawer** shows a "memory updates paused" banner.
+> Covered by `memory-tests.ts` scenario **L** (refusal → held, not billed, streak +1; K
+> failures → paused + a further pass is a no-op; edit resets → resume; empty clears the
+> streak) plus the updated scenarios **I.2/J** (the refused escalation call is no longer
+> metered). **Still deferred:** the "Update memory now" manual trigger (Concern 2) as a
+> paused-state escape hatch, and a settings-configurable K.
+
 ---
 
 ## Concern 8 — Concurrent extraction isn't serialized (double work, double bill)
@@ -752,10 +791,11 @@ amount of cheaper/cleaner calls matters if the model can't see the cast.
    *detected* refusal). Structured output is capability-gated (`structuredExtractionCapability`)
    with `parseUpserts` as the mandatory fallback; a JSON-mode content_filter classifies as
    `failed` (held). See §1.
-4. **Concern 7 circuit-breaker (now) + refund-on-detected-refusal (after #3)** — the
-   breaker (stop auto-extraction after K consecutive refusals) needs no detection and caps
-   the bleed immediately; suppressing the debit for a confirmed refusal lands once #3's
-   tri-state exists. Pricing call (absorb vs cap) ties to `roadmap.md` decision 4.
+4. **✅ Concern 7 circuit-breaker + refund-on-detected-refusal (DONE 2026-07-04)** — the
+   breaker (`chat.extraction_failures`, pause after K=3 consecutive failures) caps the
+   bleed; the escalation's confirmed-refusal call is no longer billed (debit + usage row
+   both suppressed), absorbed as COGS. Pricing call for `roadmap.md` decision 4 = **absorb,
+   capped by the breaker**. See §7.
 5. **Concern 2 cadence + button** — cost/UX control once the calls are cheap and reliable;
    ship *with* the §1b tri-state so a higher cadence doesn't widen failure blast radius.
 

@@ -233,7 +233,7 @@ the character + linked lorebook are created. Extends the existing manual creator
 1. **Extraction cadence** (P3) — per-turn (responsive, ~20× cost) vs every-N (cheap). Dominates memory COGS (pricing §12.8). Recommended start: per-turn on a cheap model over the recent slice.
 2. **Tier numbers & launch A/B** (P6) — Plus $9.99 vs $7.99; pure-prepaid vs bounded allowance. Validate before committing (pricing.md "Make it real").
 3. **Incognito's home** (P7) — free toggle vs Premium-only vs bundled with Privacy Pack (pricing.md, decision pending).
-4. **Memory cost ownership** (P3/P6) — who pays for memory LLM calls: bundled into the subscription (recommended, §12.1) vs metered to the wallet.
+4. **Memory cost ownership** (P3/P6) — who pays for memory LLM calls: bundled into the subscription (recommended, §12.1) vs metered to the wallet. *Sub-decision settled (2026-07-04): a **detected refusal** (zero-value extraction) is **absorbed as platform COGS** — never billed to the user/BYOK key — capped by a per-chat circuit-breaker. See memory-extraction-improvements §7.*
 5. **Generation cost ownership** (GEN-1/GEN-2) — image gen and AI authoring are real GPU/LLM spend. Meter to the µUSD wallet, give each tier an included allowance, or both? (Parallels decision 4.)
 6. **Image consistency mechanism** (GEN-1) — fixed seed vs reference-image/IP-adapter vs description-only — how to actually "lock the look." Technical, can be decided at build time.
 7. **Production image provider** (GEN-0/GEN-1) — Novita is what the scripts use; confirm it (or alternative) for the in-app path, and confirm the CSAM-scanning vendor/flow for GEN-0.

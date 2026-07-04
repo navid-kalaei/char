@@ -139,8 +139,20 @@ sequenceDiagram
     → drift) → logged + reported, write **skipped**, and the pointer is **HELD**
     (retried next turn, not burned) — and the window is **not** billed. (Pre-1b a
     single `refused` boolean collapsed all four and advanced the pointer anyway,
-    permanently losing a failed window's facts.) Capping *repeated* failed calls
-    (circuit-breaker / escalate-to-turn-model) is a separate follow-up — Concern 3/7.
+    permanently losing a failed window's facts.)
+- **Circuit-breaker + refund (Concern 7).** `chat.extraction_failures` counts
+  *consecutive* failures (any `failed` outcome **or** a hard error). At
+  `EXTRACTION_FAILURE_BREAKER` (=3, `chat-memory-entities.ts`) the per-turn **auto**
+  pass short-circuits — no model call, no bill — so a persistently-stuck chat can't
+  keep burning tokens (or hammering a BYOK key). The streak resets on any committed
+  success/empty (`commitExtraction`) and on any message edit/hide/swipe/truncate
+  (`invalidateDerivedFrom`/`truncateMessages`/`clearChat`, unconditional so a
+  pointer-0 chat can recover by editing). `memoryView.autoExtractionPaused` drives a
+  "memory updates paused" banner in the drawer. **Refund:** a *detected* content
+  refusal is never billed — a terminal `failed` returns before billing, and the
+  escalation's failed cheap call (the last billed refusal) is suppressed (both its
+  debit and its `usage_event` row), absorbed as platform COGS. A legit-**empty** turn
+  is **not** refunded (it did real work, found nothing).
 - **Billing:** `recordUsage({kind:"extraction"})`; managed turns debit the wallet
   idempotently on `(source:"extraction", refId:"${chatId}:${total}")`. When
   subscription tiers (P6) land this moves to the subscription rail.
@@ -247,17 +259,17 @@ delivered; the active-scene pointer + write-back-on-exit are not.
 
 | Concern | File |
 |---|---|
-| Schema | `src/db/schema/chat-memory.ts` + `chat.extractedThrough` (`schema/chat.ts`) |
+| Schema | `src/db/schema/chat-memory.ts` + `chat.extractedThrough` / `chat.extractionFailures` (`schema/chat.ts`; breaker column via migration `0011`) |
 | Entity lib (CRUD, dedup, rollback, buildMemoryBook, promote) | `src/lib/chat-memory-entities.ts` |
 | Extraction (clone of the summariser) | `src/lib/entity-extraction.ts` |
 | Structured-output policy + strict-schema call | `src/lib/model-capabilities.ts` (`structuredExtractionCapability`) + `structuredGenerate` (`src/lib/inference/provider.ts`); managed opt-in via the `structuredOutput` catalog flag |
 | Injection merge point | `src/lib/prepare-chat-turn.ts` (push `memoryBookForTurn`) |
 | Post-reply extraction + swipe/continue rollback | `src/app/api/chat/route.ts` (`meterTurn`) |
 | Edit/hide/swipe/truncate rollback | `src/app/api/chat-sessions/[chatId]/route.ts` |
-| Pointer + invalidation | `src/lib/chats.ts` (`setExtracted`, `invalidateDerivedFrom`) |
+| Pointer + invalidation + breaker | `src/lib/chats.ts` (`setExtracted`, `commitExtraction`, `recordExtractionFailure`, `invalidateDerivedFrom`) |
 | Routes (GET/POST/PATCH/DELETE/promote) | `src/app/api/chat-sessions/[chatId]/memory/**` |
 | Authored-lore read view (read-only) | `authoredLoreView()` (`src/lib/lorebooks.ts`) → `GET /api/chat-sessions/[chatId]/lore`; rendered by the `AuthoredLoreSection` in `memory-drawer.tsx`, badge in `chat-panel.tsx` |
 | Memory drawer + capture | `src/components/memory-drawer.tsx`, `src/app/chat/[id]/memory-selection-toolbar.tsx`, `message-row.tsx`, `chat-panel.tsx` |
 | Settings | `memoryEnabled` / `memoryExtractionEveryNTurns` / `memoryModel` (`settings-schema.ts`) |
-| Tests | `scripts/memory-tests.ts` (`npm run test:memory`) — CRUD, isolation, extraction (fake-seam), injection, untrusted, invalidation, refusal, tri-state, structured-output capability + both paths (scenario H), eval (planted fact + state mutation), promotion. Structured-call mapping: `scripts/inference-tests.ts` (`structuredGenerateWithModel` + `normalizeFinishReason`, mock model) |
+| Tests | `scripts/memory-tests.ts` (`npm run test:memory`) — CRUD, isolation, extraction (fake-seam), injection, untrusted, invalidation, refusal, tri-state, structured-output capability + both paths (scenario H), dedicated-extractor escalation + refusal-refund (I/J), circuit-breaker + refund-on-refusal (scenario L), eval (planted fact + state mutation), promotion. Structured-call mapping: `scripts/inference-tests.ts` (`structuredGenerateWithModel` + `normalizeFinishReason`, mock model) |
 | Deterministic test seam | `CHAR_FAKE_EXTRACTION` (NODE_ENV-guarded + `check:env` denylist) |
