@@ -14,7 +14,12 @@
 // (buildMemoryBook → selectEntries), so it can never reach an instruction slot.
 
 import { z } from "zod";
-import { loadCharConfig, getCredentialFrom, type CharModel } from "./billing/char-catalog";
+import {
+  loadCharConfig,
+  getCredentialFrom,
+  resolveExtractionModel,
+  type CharModel,
+} from "./billing/char-catalog";
 import { isFakeInferenceEnabled, resolveFakeConfig, fakeSummaryResponse } from "./billing/fake-inference";
 import { setExtracted, commitExtraction, type ChatMessage, type ChatSession } from "./chats";
 import {
@@ -162,6 +167,13 @@ interface ExtractArgs {
   model?: string;
   charModel?: CharModel;
   maxOutputTokens?: number;
+  /**
+   * True when this is the ESCALATION attempt (Concern 3) — a re-run on the
+   * permissive turn model after the cheap extractor refused. Currently only the
+   * deterministic fake seam reads it (to return a distinct canned response for
+   * the escalation call); prod behavior is identical to the primary call.
+   */
+  isEscalation?: boolean;
 }
 
 /**
@@ -430,8 +442,16 @@ export async function extractEntities(args: ExtractArgs): Promise<ExtractResult>
   // schema-validated object; otherwise the tolerant parser. Both converge on
   // classifyExtraction, so the classification is provably identical.
   if (isFakeExtractionEnabled()) {
-    const text = process.env.CHAR_FAKE_EXTRACTION as string;
-    const finishReason = readFinishReason({ stop_reason: process.env.CHAR_FAKE_EXTRACTION_FINISH || "stop" });
+    // On the escalation attempt, prefer the escalation-specific canned response
+    // when a test provides one — so a test can drive "cheap refuses → turn model
+    // succeeds" through the SAME single-env seam. Falls back to the primary text.
+    const escalatedText = process.env.CHAR_FAKE_EXTRACTION_ESCALATED;
+    const useEscalated = args.isEscalation && typeof escalatedText === "string";
+    const text = (useEscalated ? escalatedText : process.env.CHAR_FAKE_EXTRACTION) as string;
+    const finishRaw = useEscalated
+      ? process.env.CHAR_FAKE_EXTRACTION_ESCALATED_FINISH || "stop"
+      : process.env.CHAR_FAKE_EXTRACTION_FINISH || "stop";
+    const finishReason = readFinishReason({ stop_reason: finishRaw });
     const { outcome, reason, upserts } = useStructured
       ? classifyStructured(finishReason, fakeStructuredObject(text))
       : classifyExtraction(finishReason, parseUpserts(text));
@@ -521,6 +541,15 @@ export interface MaybeExtractArgs {
   charModel: CharModel | null;
   budget?: ContextBudget;
   model?: string;
+  /**
+   * The dedicated cheap extraction model (Concern 3) to run BEFORE escalating to
+   * `charModel` (the turn model) on a refusal. When OMITTED (undefined), it's
+   * resolved from the catalog for managed chats (`resolveExtractionModel`) and
+   * defaults to the turn model when unconfigured. Pass `null` to force "no
+   * dedicated extractor" (extract on the turn model, no escalation) — tests use
+   * this to stay off the real catalog.
+   */
+  extractionModel?: CharModel | null;
   /** Dry-run previews never extract (no mutation, no billing). */
   dryRun: boolean;
   /**
@@ -558,17 +587,141 @@ export async function maybeExtractEntities(args: MaybeExtractArgs): Promise<void
 
   try {
     const roster = await listEntities(userId, chat.id);
-    const result = await extractEntities({
-      userId,
-      characterName,
-      userName: args.personaName ?? args.userNameFallback ?? "User",
-      roster,
-      messages: slice,
-      connection: settings.connection,
-      model: settings.memoryModel || settings.summaryModel || undefined,
-      charModel: charModel ?? undefined,
-      maxOutputTokens: budget ? Math.min(800, splitElastic(budget, 0).world) : undefined,
-    });
+    const userName = args.personaName ?? args.userNameFallback ?? "User";
+    const maxOutputTokens = budget ? Math.min(800, splitElastic(budget, 0).world) : undefined;
+
+    // A resolved extraction target — the model to CALL plus the id it's billed and
+    // logged under. Managed → a CharModel (priced off the branded model, wallet
+    // debit); BYOK → a bare model string (usage row only, no debit).
+    type Target = { charModel: CharModel | null; modelId: string };
+
+    const runExtract = (t: Target, isEscalation?: boolean) =>
+      extractEntities({
+        userId,
+        characterName,
+        userName,
+        roster,
+        messages: slice,
+        connection: settings.connection,
+        model: t.charModel ? undefined : t.modelId,
+        charModel: t.charModel ?? undefined,
+        maxOutputTokens,
+        isEscalation,
+      });
+
+    // Concern 3 — resolve the PRIMARY extraction model and its ESCALATION target.
+    //  • Managed: a dedicated cheap catalog extractor by default (the turn model
+    //    when unconfigured), escalating to the (permissive) turn model.
+    //  • BYOK: the user's `memoryModel`/`summaryModel` override by default (their
+    //    turn model when unset), escalating to their turn model (`connection.model`).
+    // The escalation target is null when it would equal the primary (nothing to
+    // escalate to). Tests inject `extractionModel` (incl. null) to stay off the
+    // real catalog.
+    const turnModel = charModel; // may be null (BYOK)
+    let primary: Target;
+    let escalationTarget: Target | null;
+    if (turnModel) {
+      const dedicated =
+        args.extractionModel !== undefined
+          ? args.extractionModel
+          : await resolveExtractionModel().catch(() => null);
+      const primaryModel = dedicated ?? turnModel;
+      primary = { charModel: primaryModel, modelId: primaryModel.id };
+      escalationTarget =
+        dedicated && dedicated.id !== turnModel.id ? { charModel: turnModel, modelId: turnModel.id } : null;
+    } else {
+      const primaryId = settings.memoryModel || settings.summaryModel || settings.connection.model;
+      primary = { charModel: null, modelId: primaryId };
+      escalationTarget =
+        primaryId !== settings.connection.model ? { charModel: null, modelId: settings.connection.model } : null;
+    }
+
+    // Primary attempt. `committed` tracks the target that produced the result we
+    // bill (swapped on escalation); `escalation` remembers a failed primary call
+    // so it's metered alongside the winner when the escalation commits.
+    let result = await runExtract(primary);
+    let committedTarget: Target = primary;
+    let escalation: { target: Target; result: ExtractResult } | null = null;
+
+    // Router: a content-filter REFUSAL escalates ONCE to the (permissive) turn
+    // model. Only on a refusal (not truncation/drift), only when an escalation
+    // target exists. At most two calls per window — no parallel voting / ensembles.
+    if (result.outcome === "failed" && result.reason === "refusal" && escalationTarget) {
+      const escalated = await runExtract(escalationTarget, true);
+      if (escalated.outcome !== "failed") {
+        // Recovered → meter BOTH. The failed primary burned real tokens; the
+        // window is consumed this turn, so billing it can't recur on a growing
+        // window (the fear behind not billing a held failure).
+        escalation = { target: primary, result };
+        result = escalated;
+        committedTarget = escalationTarget;
+      } else {
+        // Escalation ALSO failed → fall through to the failed branch below: hold
+        // the pointer and bill NEITHER call (same as any failed window).
+        result = escalated;
+      }
+    }
+
+    // Record one call's usage + (managed) wallet debit. `refSuffix` distinguishes
+    // the escalation's failed primary call (":x") from the committed call ("") so
+    // the two don't collide on the shared `chat.id:total` idempotency key.
+    const meterCall = (target: Target, res: ExtractResult, refSuffix: string): Promise<unknown>[] => {
+      const usedModel = target.charModel;
+      const modelId = target.modelId;
+      const cost =
+        res.costUsd != null
+          ? { costUsd: res.costUsd, priceKnown: true }
+          : estimateCost(modelId, res.promptTokens, res.completionTokens);
+      const refId = `${chat.id}:${total}${refSuffix}`;
+      const tasks: Promise<unknown>[] = [
+        recordUsage({
+          userId,
+          kind: "extraction",
+          provider: usedModel ? "char" : settings.connection.source,
+          model: modelId,
+          chatId: chat.id,
+          characterId,
+          characterName,
+          promptTokens: res.promptTokens,
+          completionTokens: res.completionTokens,
+          tokenSource: res.tokenSource,
+          costUsd: cost.costUsd,
+          priceKnown: cost.priceKnown,
+          // Concern 6 — same idempotency key the wallet debit uses, so a
+          // re-processed window can't double-count in usage_event/analytics.
+          dedupKey: `extraction:${refId}`,
+        }),
+      ];
+      if (usedModel) {
+        const exMicro = quoteFromTokensPriceMicro(
+          usedModel.price,
+          res.promptTokens,
+          res.completionTokens
+        ).costMicro;
+        const realModel = usedModel.backends[0]?.model ?? usedModel.id;
+        const exBaseMicro =
+          res.costUsd != null
+            ? quoteFromProviderCostMicro(res.costUsd, 0).costMicro
+            : quoteFromTokensMicro(realModel, res.promptTokens, res.completionTokens, 0).costMicro;
+        tasks.push(
+          debitWallet({
+            userId,
+            amountMicro: exMicro,
+            source: "extraction",
+            refId, // idempotent on (source, refId)
+            meta: {
+              kind: "extraction",
+              model: usedModel.id,
+              realModel,
+              characterId,
+              baseCostMicro: exBaseMicro,
+              commissionPercent: 0,
+            },
+          }).catch((e) => logUpstreamError("billing/extraction-debit", null, e))
+        );
+      }
+      return tasks;
+    };
 
     // Concern 1b — a genuine failure (content_filter refusal, `length` truncation,
     // or format drift) must NOT burn the window. HOLD the pointer so the slice is
@@ -615,61 +768,16 @@ export async function maybeExtractEntities(args: MaybeExtractArgs): Promise<void
     }
     chat.extractedThrough = total;
 
-    const exModel = charModel ? charModel.id : settings.memoryModel || settings.summaryModel || settings.connection.model;
-    const exCost =
-      result.costUsd != null
-        ? { costUsd: result.costUsd, priceKnown: true }
-        : estimateCost(exModel, result.promptTokens, result.completionTokens);
     // Fire-and-forget async tail (usage log + wallet debit) — never awaited on the
-    // reply path. Collected into one settled promise so the onSideEffects test seam
-    // can await it; in prod (seam undefined) it stays fire-and-forget.
+    // reply path. Meter the committed call, plus the cheap failed call when we
+    // escalated (both burned real tokens this window; distinct refIds keep them
+    // independently idempotent). Collected into one settled promise so the
+    // onSideEffects test seam can await it; in prod (seam undefined) it stays
+    // fire-and-forget.
     const sideEffects: Promise<unknown>[] = [
-      recordUsage({
-        userId,
-        kind: "extraction",
-        provider: charModel ? "char" : settings.connection.source,
-        model: exModel,
-        chatId: chat.id,
-        characterId,
-        characterName,
-        promptTokens: result.promptTokens,
-        completionTokens: result.completionTokens,
-        tokenSource: result.tokenSource,
-        costUsd: exCost.costUsd,
-        priceKnown: exCost.priceKnown,
-        // Concern 6 — same idempotency key the wallet debit uses (chat.id:total),
-        // so a re-processed window can't double-count in usage_event/analytics.
-        dedupKey: `extraction:${chat.id}:${total}`,
-      }),
+      ...meterCall(committedTarget, result, ""),
+      ...(escalation ? meterCall(escalation.target, escalation.result, ":x") : []),
     ];
-    if (charModel) {
-      const exMicro = quoteFromTokensPriceMicro(
-        charModel.price,
-        result.promptTokens,
-        result.completionTokens
-      ).costMicro;
-      const realModel = charModel.backends[0]?.model ?? charModel.id;
-      const exBaseMicro =
-        result.costUsd != null
-          ? quoteFromProviderCostMicro(result.costUsd, 0).costMicro
-          : quoteFromTokensMicro(realModel, result.promptTokens, result.completionTokens, 0).costMicro;
-      sideEffects.push(
-        debitWallet({
-          userId,
-          amountMicro: exMicro,
-          source: "extraction",
-          refId: `${chat.id}:${total}`, // idempotent on (source, refId)
-          meta: {
-            kind: "extraction",
-            model: charModel.id,
-            realModel,
-            characterId,
-            baseCostMicro: exBaseMicro,
-            commissionPercent: 0,
-          },
-        }).catch((e) => logUpstreamError("billing/extraction-debit", null, e))
-      );
-    }
     const settled = Promise.allSettled(sideEffects);
     if (args.onSideEffects) args.onSideEffects(settled);
     else void settled; // prod: fire-and-forget, unobserved
