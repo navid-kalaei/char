@@ -137,10 +137,11 @@ sequenceDiagram
   - **empty** (`status: nothing_new`, or no entities) → advance + bill, no write —
     a legit nothing-new turn, *not* a failure;
   - **failed** (`content_filter` → refusal · `length` → truncation · unparseable
-    → drift) → logged + reported, write **skipped**, and the pointer is **HELD**
-    (retried next turn, not burned) — and the window is **not** billed. (Pre-1b a
-    single `refused` boolean collapsed all four and advanced the pointer anyway,
-    permanently losing a failed window's facts.)
+    → drift) → logged + reported, write **skipped** (except a `length` truncation
+    writes any COMPLETE recovered objects — see Concern 5 below), and the pointer is
+    **HELD** (retried next turn, not burned) — and the window is **not** billed.
+    (Pre-1b a single `refused` boolean collapsed all four and advanced the pointer
+    anyway, permanently losing a failed window's facts.)
 - **Circuit-breaker + refund (Concern 7).** `chat.extraction_failures` counts
   *consecutive* failures (any `failed` outcome **or** a hard error). At
   `EXTRACTION_FAILURE_BREAKER` (=3, `chat-memory-entities.ts`) the per-turn **auto**
@@ -168,6 +169,18 @@ sequenceDiagram
   (drains over turns). Paired with the Concern-7 breaker above, which already counts
   hard errors — so a persistently over-context slice trips it rather than re-failing
   every turn.
+- **Output-cap sizing + truncation recovery (Concern 5).** The output cap is sized
+  off the slice (`extractionOutputCap`) — denser new messages get a larger JSON
+  allowance — floored and **ceiled by the budget allocator's world tier**, never a
+  magic 800. On a `length` truncation the response is not dropped: `recoverPartialUpserts`
+  pulls every COMPLETE `{…}` object out of the cut-off `entities` array (brace-depth +
+  string-escape aware, on the free-text body or `NoObjectGeneratedError.text` for the
+  structured path) and **writes them** (best-effort, dedup-by-name), then HOLDS the
+  pointer and does **not** bill. The window retries next turn, and with the recovered
+  rows now in the roster the retry emits a smaller delta that fits (self-healing); the
+  `failed(truncation)` still counts toward the Concern-7 breaker so a non-converging
+  slice can't spin forever. A truncation with nothing complete before the cut = a plain
+  held failure.
 - **Billing:** `recordUsage({kind:"extraction"})`; managed turns debit the wallet
   idempotently on `(source:"extraction", refId:"${chatId}:${chunkEnd}")` (one per
   committed chunk; a recovered escalation's confirmed refusal is suppressed, not
@@ -287,5 +300,5 @@ delivered; the active-scene pointer + write-back-on-exit are not.
 | Authored-lore read view (read-only) | `authoredLoreView()` (`src/lib/lorebooks.ts`) → `GET /api/chat-sessions/[chatId]/lore`; rendered by the `AuthoredLoreSection` in `memory-drawer.tsx`, badge in `chat-panel.tsx` |
 | Memory drawer + capture | `src/components/memory-drawer.tsx`, `src/app/chat/[id]/memory-selection-toolbar.tsx`, `message-row.tsx`, `chat-panel.tsx` |
 | Settings | `memoryEnabled` / `memoryExtractionEveryNTurns` / `memoryModel` (`settings-schema.ts`) |
-| Tests | `scripts/memory-tests.ts` (`npm run test:memory`) — CRUD, isolation, extraction (fake-seam), injection, untrusted, invalidation, refusal, tri-state, structured-output capability + both paths (scenario H), dedicated-extractor escalation + refusal-refund (I/J), circuit-breaker + refund-on-refusal (scenario L), eval (planted fact + state mutation), promotion. Structured-call mapping: `scripts/inference-tests.ts` (`structuredGenerateWithModel` + `normalizeFinishReason`, mock model) |
+| Tests | `scripts/memory-tests.ts` (`npm run test:memory`) — CRUD, isolation, extraction (fake-seam), injection, untrusted, invalidation, refusal, tri-state, structured-output capability + both paths (scenario H), dedicated-extractor escalation + refusal-refund (I/J), circuit-breaker + refund-on-refusal (scenario L), input budgeting + chunking (Concern 9, scenario M/N), output-cap sizing + truncation recovery (Concern 5, scenario O), eval (planted fact + state mutation), promotion. Structured-call mapping: `scripts/inference-tests.ts` (`structuredGenerateWithModel` + `normalizeFinishReason`, mock model) |
 | Deterministic test seam | `CHAR_FAKE_EXTRACTION` (NODE_ENV-guarded + `check:env` denylist) |
