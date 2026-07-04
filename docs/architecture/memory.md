@@ -84,7 +84,7 @@ sequenceDiagram
     LLM-->>Ex: {entities:[{type,name,aliases,description,state,op}]}
     Ex->>Lib: applyExtraction(upserts, sourceSeq)
     Lib->>DB: upsert-not-duplicate (coreference by name/alias)
-    Ex->>DB: setExtracted(total)  ← advance pointer
+    Ex->>DB: commitExtraction(→ chunk end)  ← advance pointer per sub-batch
     Ex->>Route: recordUsage(kind:"extraction") + debit (managed)
 ```
 
@@ -104,8 +104,9 @@ sequenceDiagram
   model** (permissive by construction) — for managed that's the branded turn model,
   for BYOK it's `connection.model` — so a too-strict extractor degrades cost, not
   correctness. At most two calls per window (no ensembles); when the escalation
-  commits, **both** calls are metered on distinct refIds (`chat.id:total` and
-  `chat.id:total:x`) — managed debits the wallet, BYOK records usage only. Router
+  commits, **both** calls are metered on distinct refIds (per committed chunk end:
+  `chat.id:<to>` and `chat.id:<to>:x`) — managed debits the wallet, BYOK records
+  usage only. Router
   lives in `maybeExtractEntities` (a unified target abstraction over managed/BYOK);
   the managed resolver is `resolveExtractionModel` (`billing/char-catalog.ts`).
   BYOK users get an **optional `memoryModel` override** in Settings → "Character
@@ -153,9 +154,24 @@ sequenceDiagram
   escalation's failed cheap call (the last billed refusal) is suppressed (both its
   debit and its `usage_event` row), absorbed as platform COGS. A legit-**empty** turn
   is **not** refunded (it did real work, found nothing).
+- **Input budget + chunking (Concern 9).** The window is sized against the model's
+  **input** context (not just output tokens) using the shared allocator
+  (`computeContextBudget`/`splitElastic`), and an over-budget window is split by
+  `planChunkRanges` into contiguous sub-batches whose roster+transcript fit — so an
+  accumulated backlog (e.g. during an outage while the pointer is held) can't grow
+  until a single call deterministically overflows context and stalls **forever** (the
+  inverse of the output-side truncation). Each chunk runs the router, commits under
+  the CAS lock, and **advances the pointer + meters on its own boundary**, so a chunk
+  failure holds the pointer there and the tail retries next turn (never loses the whole
+  window). A never-split-mid-message rule avoids silently dropping a turn's middle;
+  per-turn work is capped at `MAX_EXTRACTION_CHUNKS_PER_TURN` with a *logged* deferral
+  (drains over turns). Paired with the Concern-7 breaker above, which already counts
+  hard errors — so a persistently over-context slice trips it rather than re-failing
+  every turn.
 - **Billing:** `recordUsage({kind:"extraction"})`; managed turns debit the wallet
-  idempotently on `(source:"extraction", refId:"${chatId}:${total}")`. When
-  subscription tiers (P6) land this moves to the subscription rail.
+  idempotently on `(source:"extraction", refId:"${chatId}:${chunkEnd}")` (one per
+  committed chunk; a recovered escalation's confirmed refusal is suppressed, not
+  billed). When subscription tiers (P6) land this moves to the subscription rail.
 
 ---
 

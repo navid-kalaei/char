@@ -37,7 +37,7 @@ precedes them for grounding.
 | 6 | It's not "a second call" — **summariser *and* extractor both fire per turn**, so memory maintenance is two extra model calls on top of the reply. | `maybeSummarise` + `maybeExtractEntities` both run in `route.ts`. | **Undercounted COGS. Share one pass or co-gate their cadence. See §6.** |
 | 7 | A **refused extraction is still billed** — the user pays (wallet or their own BYOK key) for a call that writes nothing to memory. No refund path. | ✅ A terminal `failed` outcome (§1b) already returns before billing; the last billed refusal — the escalation's failed cheap call — is now **suppressed** (COGS-absorbed), and a per-chat **circuit-breaker** pauses auto-extraction after K consecutive failures. | **✅ RESOLVED (A absorb + B breaker) — see §7.** |
 | 8 | **Concurrent extraction isn't serialized** — the lock guards only the pointer write, not the read→extract→write critical section, so two in-flight turns on one chat both extract and both bill. | `setExtracted` is `withLock`; `maybeExtractEntities` reads the pointer + runs the call *outside* it. | **✅ RESOLVED — optimistic CAS (`commitExtraction`): the write+advance is re-checked against the pointer under the lock, so a racer that lost skips the write, debit, and usage row. See §8.** |
-| 9 | **A hard error stalls the pointer while the slice grows unbounded** — no input-context budget, and §7's breaker is refusal-only, so an over-context slice re-fails every turn forever. | `catch` holds the pointer (correct); slice `history.slice(fromSeq,total)` is uncapped; only *output* tokens are budgeted. | **Permanent stall, not a dropped batch (the inverse of §5). Budget/trim the input; extend §7's breaker to errors. See §9.** |
+| 9 | **A hard error stalls the pointer while the slice grows unbounded** — no input-context budget, and §7's breaker is refusal-only, so an over-context slice re-fails every turn forever. | ✅ The window is **input-budgeted + chunked** (`planChunkRanges`, sized off `computeContextBudget`/`splitElastic`) so no single call swallows an unbounded slice — the pointer advances **per committed chunk**; and §7's breaker already counts **hard errors** too (the `catch` records a failure). | **✅ RESOLVED — input budget + per-chunk advance + error-breaker. See §9.** |
 | 10 | **Salience only ever rises** (+5/mention, never decays), so roster order tracks cumulative age, not relevance — the §4 cap hides currently-active entities behind stale high-count ones. | `salience = min(1000, +5)` on re-mention; `lastSeenSeq` stored but unused in the sort. | **Undercuts §4's premise that the salience sort ≈ relevance. Rank by recency; fold into §4. See §10.** |
 
 Concerns 1–3 compound: a long session does a **second premium model call every turn**
@@ -709,6 +709,40 @@ never trip on a hard error.
 **Recommendation:** input budget + slice cap (removes the stall's root cause), and widen
 §7's breaker to errors (caps the bleed before the budget work lands). Ties to P0 and §7.
 
+> **✅ Resolved (2026-07-04) — input budget + chunking + error-breaker.** All three
+> recommendations shipped in `src/lib/entity-extraction.ts`:
+> - **Input-budgeted.** `maybeExtractEntities` now sizes the roster+slice against the
+>   model's **input** context, not just `maxOutputTokens`. It reuses the same allocator
+>   the rest of the pipeline uses (`computeContextBudget`/`splitElastic`): the per-chunk
+>   transcript budget is `budget.inputBudget − (SYSTEM_PROMPT + rendered roster + scaffold
+>   overhead) − the call's own output cap`, floored at `MIN_EXTRACTION_SLICE_TOKENS` (256).
+>   With no `budget` passed (older callers/tests) it falls back to a single whole-window
+>   chunk — prior behavior.
+> - **Chunked, pointer-per-chunk.** `planChunkRanges` splits the pending window
+>   `[fromSeq,total)` into contiguous **index ranges** whose visible transcript fits the
+>   budget (hidden messages carry no tokens but stay in-range so the pointer still advances
+>   over them; an over-budget lone message becomes its own chunk — we never split
+>   mid-message, so the middle of a turn is never silently dropped). Each chunk runs the
+>   full Concern-3 escalation router, commits under the Concern-8 CAS lock, and **advances
+>   the pointer + meters on its own boundary** (`refId = chat.id:<to>`), so a chunk failure
+>   or lost race holds the pointer at that boundary and the tail retries next turn — a
+>   chunk failure can't lose the whole window. Per-turn work is bounded by
+>   `MAX_EXTRACTION_CHUNKS_PER_TURN` (8) with a **logged** deferral (never a silent cap): a
+>   huge backlog drains over several turns since each committed chunk advances the pointer.
+>   The budget is the *turn model's* (a conservative proxy — the escalation target IS the
+>   turn model; a cheaper primary usually has ≥ its context).
+> - **Error-breaker.** §7's circuit-breaker already counts **hard errors** — the `catch`
+>   in `maybeExtractEntities` calls `recordExtractionFailure`, so a persistently-erroring
+>   slice trips the breaker (pause after K=3) instead of paying a failing round-trip every
+>   turn. This fix adds the test coverage (a `CHAR_FAKE_EXTRACTION_THROW` seam) that locks
+>   it in.
+>
+> Covered by `memory-tests.ts` scenario **M** (an over-input-context window is split into
+> ≥2 sub-batches, the pointer reaches `total`, entities are written, and a realistic re-run
+> — entities rolled back so the roster/boundaries match — does not double-count usage rows)
+> and scenario **N** (three consecutive hard errors hold the pointer, increment the streak,
+> pause auto-extraction, are never billed, and a 4th pass is a pure no-op; an edit resumes).
+
 ---
 
 ## Concern 10 — Salience only ever rises, so roster order drifts from relevance
@@ -819,9 +853,11 @@ amount of cheaper/cleaner calls matters if the model can't see the cast.
     same dedup key the debit has (`extraction:<chatId>:<total>`), enforced by a `UNIQUE`
     index (migration `0010`), so the visible memory-cost number can't double-count under
     #10's race or a re-run. Gates the quality-track "meter them together" work. See §6.
-12. **Concern 9 input budget + error breaker** — budget/trim the slice against *input*
-    context and extend §7's breaker (#4) to consecutive hard errors; removes the
-    permanent-stall failure mode. Rides P0's allocator (with §5) and #4.
+12. **✅ Concern 9 input budget + error breaker (DONE 2026-07-04)** — the extraction
+    window is input-budgeted (`computeContextBudget`/`splitElastic`) and **chunked**
+    (`planChunkRanges`), advancing the pointer per committed sub-batch, so an over-context
+    slice can't stall forever; §7's breaker (#4) already counts consecutive hard errors.
+    Removes the permanent-stall failure mode. See §9.
 13. **Concern 10 recency-ranked roster** — fold into #6 (Concern 4): rank the selected
     roster by *slice-mention → `lastSeenSeq` → salience*, not salience alone. No standalone
     work if #6 is done right.
