@@ -248,6 +248,59 @@ function classifyExtraction(
   return { outcome: "extracted", reason: null, upserts: parsed.upserts };
 }
 
+/** Concern 9 — INPUT-side guardrails. The extraction window (roster + slice) is
+ *  budgeted against the model's input context and CHUNKED into sub-batches so an
+ *  accumulated backlog (e.g. during a provider outage, while the pointer is held)
+ *  can't grow until a single call deterministically overflows context and stalls
+ *  forever (the inverse of Concern 5's output truncation). The pointer advances
+ *  per committed chunk, so progress is monotonic and a chunk failure can't lose
+ *  the whole window. */
+const MAX_EXTRACTION_CHUNKS_PER_TURN = 8;
+/** Floor on a chunk's transcript budget — a degenerate (tiny-context) model still
+ *  gets a non-trivial chunk rather than one call per message. */
+const MIN_EXTRACTION_SLICE_TOKENS = 256;
+/** Rough token overhead for the fixed prompt scaffolding (the three "### …" section
+ *  headers + the task line) on top of SYSTEM_PROMPT + the rendered roster. */
+const EXTRACTION_PROMPT_OVERHEAD_TOKENS = 48;
+
+/**
+ * Split the pending window [fromSeq, total) of `history` into contiguous index
+ * ranges whose per-chunk VISIBLE transcript fits `sliceBudget` tokens. Hidden
+ * messages carry no tokens but stay inside a range so the pointer still advances
+ * over them. A single message larger than the budget becomes its own chunk — we
+ * never split mid-message (that would silently drop the middle of a turn). Always
+ * returns ≥1 range covering the whole window up to `total` (never drops the tail).
+ */
+function planChunkRanges(
+  history: ChatMessage[],
+  fromSeq: number,
+  total: number,
+  sliceBudget: number,
+  modelId: string
+): Array<{ from: number; to: number }> {
+  const ranges: Array<{ from: number; to: number }> = [];
+  let start = fromSeq;
+  let tokens = 0;
+  let hasVisible = false;
+  for (let i = fromSeq; i < total; i++) {
+    if (history[i].hidden) continue; // no tokens; stays in the range via `to`
+    const t = estimateMessagesTokens([history[i]], modelId);
+    // Close the current chunk BEFORE this message when it would overflow — but only
+    // once the chunk already holds a visible message, so an over-budget lone message
+    // still forms its own chunk instead of an empty one.
+    if (hasVisible && tokens + t > sliceBudget) {
+      ranges.push({ from: start, to: i });
+      start = i;
+      tokens = 0;
+      hasVisible = false;
+    }
+    tokens += t;
+    hasVisible = true;
+  }
+  ranges.push({ from: start, to: total }); // final chunk absorbs any trailing hidden
+  return ranges;
+}
+
 function renderTranscript(messages: ChatMessage[], charName: string, userName: string): string {
   return messages
     .map((m) => `${m.role === "user" ? userName : charName}: ${applyTemplating(m.content, charName, userName)}`)
@@ -443,6 +496,13 @@ export async function extractEntities(args: ExtractArgs): Promise<ExtractResult>
   // schema-validated object; otherwise the tolerant parser. Both converge on
   // classifyExtraction, so the classification is provably identical.
   if (isFakeExtractionEnabled()) {
+    // Deterministic HARD-ERROR seam (Concern 9): throw as a provider/network error
+    // would, so a test can drive the consecutive-hard-error circuit-breaker without
+    // a real backend. Distinct from the stop-reason seam (which drives soft `failed`
+    // outcomes) — this throws before any result exists, exercising the outer catch.
+    if (truthyEnv(process.env.CHAR_FAKE_EXTRACTION_THROW)) {
+      throw new Error("fake extraction hard error (CHAR_FAKE_EXTRACTION_THROW)");
+    }
     // On the escalation attempt, prefer the escalation-specific canned response
     // when a test provides one — so a test can drive "cheap refuses → turn model
     // succeeds" through the SAME single-env seam. Falls back to the primary text.
@@ -587,15 +647,15 @@ export async function maybeExtractEntities(args: MaybeExtractArgs): Promise<void
   // runs WITHIN each pre-breaker attempt, so only genuinely-stuck chats trip it.
   if (chat.extractionFailures >= EXTRACTION_FAILURE_BREAKER) return;
 
-  const slice = history.slice(fromSeq, total).filter((m) => !m.hidden);
-  // Even an all-hidden slice advances the pointer so it isn't reprocessed.
-  if (slice.length === 0) {
+  const windowMsgs = history.slice(fromSeq, total);
+  // Even an all-hidden window advances the pointer so it isn't reprocessed.
+  if (windowMsgs.every((m) => m.hidden)) {
     await setExtracted(userId, chat.id, total).catch(() => {});
     return;
   }
 
   try {
-    const roster = await listEntities(userId, chat.id);
+    const initialRoster = await listEntities(userId, chat.id);
     const userName = args.personaName ?? args.userNameFallback ?? "User";
     const maxOutputTokens = budget ? Math.min(800, splitElastic(budget, 0).world) : undefined;
 
@@ -604,13 +664,13 @@ export async function maybeExtractEntities(args: MaybeExtractArgs): Promise<void
     // debit); BYOK → a bare model string (usage row only, no debit).
     type Target = { charModel: CharModel | null; modelId: string };
 
-    const runExtract = (t: Target, isEscalation?: boolean) =>
+    const runExtract = (t: Target, chunkMsgs: ChatMessage[], roster: MemoryEntity[], isEscalation?: boolean) =>
       extractEntities({
         userId,
         characterName,
         userName,
         roster,
-        messages: slice,
+        messages: chunkMsgs,
         connection: settings.connection,
         model: t.charModel ? undefined : t.modelId,
         charModel: t.charModel ?? undefined,
@@ -618,7 +678,8 @@ export async function maybeExtractEntities(args: MaybeExtractArgs): Promise<void
         isEscalation,
       });
 
-    // Concern 3 — resolve the PRIMARY extraction model and its ESCALATION target.
+    // Concern 3 — resolve the PRIMARY extraction model and its ESCALATION target
+    // (chunk-independent, so resolve once). See the branches for managed vs. BYOK.
     //  • Managed: a dedicated cheap catalog extractor by default (the turn model
     //    when unconfigured), escalating to the (permissive) turn model.
     //  • BYOK: the user's `memoryModel`/`summaryModel` override by default (their
@@ -645,43 +706,17 @@ export async function maybeExtractEntities(args: MaybeExtractArgs): Promise<void
         primaryId !== settings.connection.model ? { charModel: null, modelId: settings.connection.model } : null;
     }
 
-    // Primary attempt. `committed` tracks the target that produced the result we
-    // bill (swapped on escalation); `escalation` remembers a failed primary call
-    // so it's metered alongside the winner when the escalation commits.
-    let result = await runExtract(primary);
-    let committedTarget: Target = primary;
-    let escalation: { target: Target; result: ExtractResult } | null = null;
-
-    // Router: a content-filter REFUSAL escalates ONCE to the (permissive) turn
-    // model. Only on a refusal (not truncation/drift), only when an escalation
-    // target exists. At most two calls per window — no parallel voting / ensembles.
-    if (result.outcome === "failed" && result.reason === "refusal" && escalationTarget) {
-      const escalated = await runExtract(escalationTarget, true);
-      if (escalated.outcome !== "failed") {
-        // Recovered → meter BOTH. The failed primary burned real tokens; the
-        // window is consumed this turn, so billing it can't recur on a growing
-        // window (the fear behind not billing a held failure).
-        escalation = { target: primary, result };
-        result = escalated;
-        committedTarget = escalationTarget;
-      } else {
-        // Escalation ALSO failed → fall through to the failed branch below: hold
-        // the pointer and bill NEITHER call (same as any failed window).
-        result = escalated;
-      }
-    }
-
-    // Record one call's usage + (managed) wallet debit. `refSuffix` distinguishes
-    // the escalation's failed primary call (":x") from the committed call ("") so
-    // the two don't collide on the shared `chat.id:total` idempotency key.
-    const meterCall = (target: Target, res: ExtractResult, refSuffix: string): Promise<unknown>[] => {
+    // Record one call's usage + (managed) wallet debit under `refId`. Distinct
+    // refIds keep the escalation's failed primary (":x") from colliding with the
+    // committed call, AND keep each CHUNK's metering distinct (refId keys on the
+    // chunk's `to`), so nothing double-counts in usage_event/analytics.
+    const meterCall = (target: Target, res: ExtractResult, refId: string): Promise<unknown>[] => {
       const usedModel = target.charModel;
       const modelId = target.modelId;
       const cost =
         res.costUsd != null
           ? { costUsd: res.costUsd, priceKnown: true }
           : estimateCost(modelId, res.promptTokens, res.completionTokens);
-      const refId = `${chat.id}:${total}${refSuffix}`;
       const tasks: Promise<unknown>[] = [
         recordUsage({
           userId,
@@ -732,72 +767,151 @@ export async function maybeExtractEntities(args: MaybeExtractArgs): Promise<void
       return tasks;
     };
 
-    // Concern 1b — a genuine failure (content_filter refusal, `length` truncation,
-    // or format drift) must NOT burn the window. HOLD the pointer so the slice is
-    // retried next turn (or handed to the escalation router — Concern 3/7). No
-    // write, no advance, and no billing for an UNcommitted window (billing keys on
-    // `chat.id:total`; billing a window we don't advance would re-charge a growing
-    // window every turn). Detection is structural (finish_reason + status), never
-    // prose keyword-sniffing — extraction runs over NSFW RP where "I can't" is
-    // legitimate in-character text. Telemetry is best-effort.
-    if (result.outcome === "failed") {
-      console.warn(`[memory] extraction failed (${result.reason}) — holding pointer chat=${chat.id}`);
-      // Circuit-breaker (Concern 7): count this failure toward the per-chat streak
-      // so a persistently-failing chat trips the breaker and stops the bleed. A
-      // terminal `failed` outcome returns HERE, before any billing — so a detected
-      // refusal that never recovered is not charged (zero value → zero cost). The
-      // separate refund below covers the refusal that DID recover via escalation.
-      await recordExtractionFailure(userId, chat.id).catch(() => {});
-      try {
-        reportError("memory/extraction", new Error(`extractor failed (${result.reason})`), {
-          chatId: chat.id,
-          characterId,
-          failure: result.reason ?? "unknown",
-        });
-      } catch {
-        /* never let telemetry break extraction */
-      }
-      return;
+    // Concern 9 — budget the INPUT (roster + slice) against the model's context and
+    // CHUNK an over-budget window into sub-batches, so no single call must swallow
+    // an unbounded slice (which would hard-error deterministically forever once the
+    // accumulated backlog exceeds input context — the inverse of Concern 5). Only
+    // the OUTPUT was budgeted before. Without a `budget` (older callers/tests), fall
+    // back to a single chunk = the whole window (prior behavior). The pointer
+    // advances PER committed chunk, so a chunk failure can't lose the whole window.
+    let ranges: Array<{ from: number; to: number }>;
+    if (budget) {
+      await preloadTokenizer(primary.modelId).catch(() => null);
+      const fixedTokens =
+        estimateTokens(SYSTEM_PROMPT, primary.modelId) +
+        estimateTokens(renderRoster(initialRoster), primary.modelId) +
+        EXTRACTION_PROMPT_OVERHEAD_TOKENS;
+      // inputBudget already excludes the (chat) reply reserve + safety margin; also
+      // subtract this call's own output cap so input + output ≤ context.
+      const sliceBudget = Math.max(
+        MIN_EXTRACTION_SLICE_TOKENS,
+        budget.inputBudget - fixedTokens - (maxOutputTokens ?? 800)
+      );
+      ranges = planChunkRanges(history, fromSeq, total, sliceBudget, primary.modelId);
+    } else {
+      ranges = [{ from: fromSeq, to: total }];
     }
 
-    // Concern 8 — close the read→extract→write→advance window atomically. The
-    // extraction call above ran OUTSIDE any lock (two in-flight turns on this chat
-    // both reached here), so re-check the pointer under the lock: only the racer
-    // that still sees `fromSeq` writes, advances, and bills; the loser skips
-    // everything (its model call is wasted but nothing double-writes/double-bills).
-    // Both "extracted" and "empty" CONSUME the window (advance the pointer); only
-    // "extracted" writes rows — "empty" is a legit nothing-new turn.
-    const committed = await commitExtraction(userId, chat.id, fromSeq, total, async () => {
-      if (result.outcome === "extracted") {
-        // sourceSeq = newest message index in the slice: editing/swiping anything
-        // at-or-before it (within the extracted window) rolls these rows back.
-        await applyExtraction(userId, chat.id, result.upserts, total - 1);
-      }
-    });
-    if (!committed) {
-      // Lost the concurrent race (or the window was rewound mid-call): another
-      // turn already processed an overlapping window. Skip billing entirely — the
-      // winner accounts for it; billing here would double-charge on a different
-      // refId (the two racers' `total`s differ, defeating the debit's idempotency).
-      return;
+    // Bound per-turn work: a very large backlog drains over several turns (each
+    // committed chunk advances the pointer, so the next turn resumes from there).
+    // This is never a silent drop — we log the deferral — and it can't stall,
+    // because at least the first chunk is processed and advances the pointer.
+    if (ranges.length > MAX_EXTRACTION_CHUNKS_PER_TURN) {
+      const deferred = ranges.length - MAX_EXTRACTION_CHUNKS_PER_TURN;
+      ranges = ranges.slice(0, MAX_EXTRACTION_CHUNKS_PER_TURN);
+      console.warn(
+        `[memory] extraction window chunked; processing ${MAX_EXTRACTION_CHUNKS_PER_TURN}, deferring ${deferred} to later turns chat=${chat.id}`
+      );
     }
-    chat.extractedThrough = total;
 
-    // Fire-and-forget async tail (usage log + wallet debit) — never awaited on the
-    // reply path. Meter the COMMITTED call. Concern 7 refund-on-detected-refusal:
-    // the escalation's failed primary is a CONFIRMED content refusal (escalation
-    // only fires on `reason === "refusal"`), so we SKIP its debit AND its usage
-    // row — the platform absorbs a refused, zero-value call as COGS rather than
-    // charging the user (or their BYOK key) for it. Suppression is a clean "don't
-    // call meterCall," not a reversal (the debit is idempotent on chat.id:total).
-    // A non-refusal escalation primary (should not occur today) would still be
-    // metered on its distinct `:x` refId, independently idempotent.
-    const escalationRefunded = !!escalation && escalation.result.reason === "refusal";
-    const sideEffects: Promise<unknown>[] = [
-      ...meterCall(committedTarget, result, ""),
-      ...(escalation && !escalationRefunded ? meterCall(escalation.target, escalation.result, ":x") : []),
-    ];
-    const settled = Promise.allSettled(sideEffects);
+    const allSideEffects: Promise<unknown>[] = [];
+
+    // Process one chunk [from, to): run the escalation router, commit under the CAS
+    // lock, meter. Returns whether to CONTINUE to the next chunk (a failure / lost
+    // race stops the loop with the pointer held at `from`, so the tail retries).
+    const processChunk = async (from: number, to: number, roster: MemoryEntity[]): Promise<boolean> => {
+      const chunkMsgs = history.slice(from, to).filter((m) => !m.hidden);
+      if (chunkMsgs.length === 0) {
+        // Defensive: an all-hidden sub-range — advance over it (no call, no bill).
+        const ok = await commitExtraction(userId, chat.id, from, to, async () => {});
+        if (ok) chat.extractedThrough = to;
+        return ok;
+      }
+
+      // Primary attempt. `committedTarget` tracks the target that produced the
+      // result we bill (swapped on escalation); `escalation` remembers a failed
+      // primary call so it's metered alongside the winner when escalation commits.
+      let result = await runExtract(primary, chunkMsgs, roster);
+      let committedTarget: Target = primary;
+      let escalation: { target: Target; result: ExtractResult } | null = null;
+
+      // Router: a content-filter REFUSAL escalates ONCE to the (permissive) turn
+      // model. Only on a refusal (not truncation/drift), only when a target exists.
+      // At most two calls per chunk — no parallel voting / ensembles.
+      if (result.outcome === "failed" && result.reason === "refusal" && escalationTarget) {
+        const escalated = await runExtract(escalationTarget, chunkMsgs, roster, true);
+        if (escalated.outcome !== "failed") {
+          escalation = { target: primary, result };
+          result = escalated;
+          committedTarget = escalationTarget;
+        } else {
+          result = escalated; // escalation also failed → the failed branch below
+        }
+      }
+
+      // Concern 1b — a genuine failure (content_filter refusal, `length` truncation,
+      // or format drift) must NOT burn the window. HOLD the pointer (return false so
+      // the loop stops) so this chunk is retried next turn (or handed to the
+      // escalation router). No write, no advance, no billing for an UNcommitted
+      // chunk. Detection is structural (finish_reason + status), never prose
+      // keyword-sniffing — extraction runs over NSFW RP where "I can't" is
+      // legitimate in-character text. Telemetry is best-effort.
+      if (result.outcome === "failed") {
+        console.warn(`[memory] extraction failed (${result.reason}) — holding pointer chat=${chat.id}`);
+        // Circuit-breaker (Concern 7): count this failure toward the per-chat
+        // streak so a persistently-failing chat trips the breaker and stops the
+        // bleed. A terminal `failed` returns before billing — a detected refusal
+        // that never recovered is not charged. The refund below covers a refusal
+        // that DID recover via escalation.
+        await recordExtractionFailure(userId, chat.id).catch(() => {});
+        try {
+          reportError("memory/extraction", new Error(`extractor failed (${result.reason})`), {
+            chatId: chat.id,
+            characterId,
+            failure: result.reason ?? "unknown",
+          });
+        } catch {
+          /* never let telemetry break extraction */
+        }
+        return false;
+      }
+
+      // Concern 8 — close the read→extract→write→advance window atomically. The
+      // extraction call above ran OUTSIDE any lock, so re-check the pointer under
+      // the lock: only the racer that still sees `from` writes, advances, and bills;
+      // the loser skips everything. Both "extracted" and "empty" CONSUME the chunk
+      // (advance the pointer); only "extracted" writes rows.
+      const committed = await commitExtraction(userId, chat.id, from, to, async () => {
+        if (result.outcome === "extracted") {
+          // sourceSeq = newest message index in the chunk: editing/swiping anything
+          // at-or-before it (within the extracted window) rolls these rows back.
+          await applyExtraction(userId, chat.id, result.upserts, to - 1);
+        }
+      });
+      if (!committed) {
+        // Lost the concurrent race (or the window was rewound mid-call): another
+        // turn already processed an overlapping window. Skip billing and stop.
+        return false;
+      }
+      chat.extractedThrough = to;
+
+      // Fire-and-forget async tail (usage log + wallet debit). Meter the COMMITTED
+      // call. Concern 7 refund-on-detected-refusal: the escalation's failed primary
+      // is a CONFIRMED content refusal, so we SKIP its debit AND its usage row — the
+      // platform absorbs a refused, zero-value call as COGS. Suppression is a clean
+      // "don't call meterCall," not a reversal (the debit is idempotent on the
+      // refId). A non-refusal escalation primary (should not occur today) is still
+      // metered on its distinct `:x` refId.
+      const escalationRefunded = !!escalation && escalation.result.reason === "refusal";
+      const refId = `${chat.id}:${to}`;
+      allSideEffects.push(
+        ...meterCall(committedTarget, result, refId),
+        ...(escalation && !escalationRefunded ? meterCall(escalation.target, escalation.result, `${refId}:x`) : [])
+      );
+      return true;
+    };
+
+    for (let ci = 0; ci < ranges.length; ci++) {
+      // Re-read the roster for chunks after the first so a later chunk dedups
+      // against entities earlier chunks just wrote (single-chunk = one read).
+      const roster = ci === 0 ? initialRoster : await listEntities(userId, chat.id);
+      const cont = await processChunk(ranges[ci].from, ranges[ci].to, roster);
+      if (!cont) break; // failure / lost race → hold the pointer here; retry next turn
+    }
+
+    // Flush the accumulated side effects of the COMMITTED chunks in one settle so
+    // the test seam can await the whole turn's async tail deterministically.
+    const settled = Promise.allSettled(allSideEffects);
     if (args.onSideEffects) args.onSideEffects(settled);
     else void settled; // prod: fire-and-forget, unobserved
   } catch (err) {
