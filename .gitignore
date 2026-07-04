@@ -27,6 +27,8 @@ st/data/
 /backups
 /.next-tests/
 /.next-verify/
+# Isolated dist dir for the self-booting billing HTTP harness (scripts/billing-tests.mjs).
+/.next-billing/
 # Isolated dist dir for decoupling validation servers (NEXT_DIST_DIR=.next-decouple).
 /.next-decouple/
 *.zip

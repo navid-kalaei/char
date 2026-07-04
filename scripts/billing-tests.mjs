@@ -7,9 +7,11 @@
 // refund clawback. Pure pricing math is covered separately by
 // scripts/billing-pricing-tests.ts (the pricing-exactness ship gate).
 //
-// Run against a dev server with the captcha bypassed (TURNSTILE_SECRET_KEY blank):
-//   npm run dev          # or the port-3100 test server
+// Self-contained: boots its OWN isolated `next dev` (captcha bypassed) on
+// BILLING_PORT (default 3197) with NEXT_DIST_DIR=.next-billing, so the user's dev
+// server + .next are untouched. Just run it:
 //   node scripts/billing-tests.mjs
+// To run against a server you already have up instead, set CHAR_BASE=<url>.
 //
 // Webhook tests are GATED on STRIPE_SECRET_KEY + STRIPE_WEBHOOK_SECRET being set
 // in THIS process AND matching the running server's values (they must share the
@@ -18,13 +20,42 @@
 // at an admin account.
 
 import Stripe from "stripe";
+import pg from "pg";
+import { spawn } from "node:child_process";
+import { readFileSync } from "node:fs";
 
-const CHAR = process.env.CHAR_BASE ?? "http://localhost:3100";
-const EMAIL = process.env.BILLING_TEST_EMAIL ?? "billing-test@local.dev";
+// Pull .env.local into process.env (DATABASE_URL etc. for the child server, and
+// any STRIPE_* keys that ungate the webhook tests) without overriding real env.
+// Runs BEFORE the STRIPE_* consts below so those pick up .env.local values.
+function loadEnvLocal() {
+  let raw = "";
+  try {
+    raw = readFileSync(".env.local", "utf8");
+  } catch {
+    return;
+  }
+  for (const line of raw.split("\n")) {
+    const m = /^\s*([A-Z0-9_]+)\s*=\s*(.*)$/.exec(line);
+    if (m && !process.env[m[1]]) process.env[m[1]] = m[2].trim().replace(/^["']|["']$/g, "");
+  }
+}
+loadEnvLocal();
+
+// Self-booting like e2e-smoke.mjs: with no CHAR_BASE we boot our OWN `next dev`
+// on an isolated port + NEXT_DIST_DIR (.next-billing), so the user's dev server
+// and its .next dir are never touched. Set CHAR_BASE=<url> to run against a
+// server you already have running instead (e.g. your :3000 dev).
+const EXTERNAL = process.env.CHAR_BASE ?? null;
+const PORT = Number(process.env.BILLING_PORT ?? 3197);
+const CHAR = EXTERNAL ?? `http://localhost:${PORT}`;
+const RUN = Date.now(); // unique suffix so event ids don't collide across runs
+// A FRESH user per run (unless pinned via BILLING_TEST_EMAIL): the chat
+// rate-limit test (TEST 8) is keyed on the user, so a reused email would inherit
+// the previous run's exhausted window and false-fail on a rapid re-run.
+const EMAIL = process.env.BILLING_TEST_EMAIL ?? `billing-test-${RUN}@local.dev`;
 const PASSWORD = process.env.BILLING_TEST_PASSWORD ?? "password12345";
 const STRIPE_SECRET = process.env.STRIPE_SECRET_KEY ?? "";
 const WEBHOOK_SECRET = process.env.STRIPE_WEBHOOK_SECRET ?? "";
-const RUN = Date.now(); // unique suffix so event ids don't collide across runs
 
 let pass = 0;
 let fail = 0;
@@ -172,7 +203,70 @@ function disputeEvent(id, chargeId, cents) {
   };
 }
 
-async function main() {
+// ── Server lifecycle (mirrors e2e-smoke.mjs) ─────────────────────────────────
+async function waitForServer(timeoutMs = 180_000) {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    try {
+      const r = await fetch(`${CHAR}/api/auth/get-session`);
+      if (r.status < 500) return true;
+    } catch {
+      /* not up yet */
+    }
+    await new Promise((r) => setTimeout(r, 1000));
+  }
+  return false;
+}
+
+function bootServer() {
+  console.log(`Booting isolated next dev on :${PORT} (NEXT_DIST_DIR=.next-billing)…`);
+  const child = spawn("npx", ["next", "dev", "-p", String(PORT)], {
+    env: {
+      ...process.env,
+      NEXT_DIST_DIR: ".next-billing",
+      PORT: String(PORT),
+      // Disable captcha so the harness's headless sign-up succeeds.
+      TURNSTILE_SECRET_KEY: "",
+      NEXT_PUBLIC_TURNSTILE_SITE_KEY: "",
+      // Don't rate-limit auth (sign-up) — the chat rate-limit test (TEST 8) is a
+      // SEPARATE limiter (CHAT_RATE_PER_MIN) and is unaffected by this.
+      AUTH_DISABLE_RATELIMIT: "1",
+    },
+    detached: true,
+    stdio: ["ignore", "pipe", "pipe"],
+  });
+  child.stdout.on("data", () => {});
+  child.stderr.on("data", () => {});
+  return child;
+}
+
+// Best-effort teardown of the throwaway per-run user + its billing rows (mirrors
+// e2e-smoke.mjs). Each delete is guarded, so an uncovered FK just leaves the row
+// rather than throwing — no worse than not cleaning. Skipped without DATABASE_URL.
+async function cleanupUser() {
+  if (!process.env.DATABASE_URL || process.env.BILLING_TEST_EMAIL) return; // don't nuke a pinned user
+  const pool = new pg.Pool({ connectionString: process.env.DATABASE_URL, max: 2 });
+  try {
+    const { rows } = await pool.query(`SELECT id FROM "user" WHERE email = $1`, [EMAIL]);
+    const id = rows[0]?.id;
+    if (!id) return;
+    // Billing/usage rows first (wallet_ledger + reserve reference wallet), then
+    // per-user app rows, then the user (account/session cascade off it). Doc-store
+    // tables (user_settings) are keyed by `id`; the rest by `user_id`.
+    for (const t of ["wallet_ledger", "wallet_reserve", "usage_event", "wallet"]) {
+      await pool.query(`DELETE FROM ${t} WHERE user_id = $1`, [id]).catch(() => {});
+    }
+    await pool.query(`DELETE FROM user_settings WHERE id = $1`, [id]).catch(() => {});
+    for (const t of ["user_secret", "character_pointer", "chat"]) {
+      await pool.query(`DELETE FROM ${t} WHERE user_id = $1`, [id]).catch(() => {});
+    }
+    await pool.query(`DELETE FROM "user" WHERE id = $1`, [id]).catch(() => {});
+  } finally {
+    await pool.end().catch(() => {});
+  }
+}
+
+async function runTests() {
   console.log(`\nBilling tests → ${CHAR}`);
 
   // TEST 0 — auth gating: every billing route rejects an anonymous caller.
@@ -513,10 +607,38 @@ async function main() {
 
   const color = fail === 0 ? "\x1b[32m" : "\x1b[31m";
   console.log(`\n${color}=== ${pass} passed, ${fail} failed, ${skipped} skipped ===\x1b[0m`);
-  process.exit(fail === 0 ? 0 : 1);
 }
 
-main().catch((e) => {
-  console.error("harness error:", e);
-  process.exit(2);
-});
+async function main() {
+  let server = null;
+  try {
+    if (!EXTERNAL) {
+      server = bootServer();
+      if (!(await waitForServer())) {
+        console.log("  \x1b[31m✗ server did not become ready in time\x1b[0m");
+        process.exitCode = 2;
+        return;
+      }
+    } else if (!(await waitForServer(5000))) {
+      console.log(`  \x1b[33m⊘ SKIP\x1b[0m no server reachable at ${CHAR}`);
+      return;
+    }
+    await runTests();
+    process.exitCode = fail === 0 ? 0 : 1;
+  } catch (e) {
+    console.error("harness error:", e);
+    process.exitCode = 2;
+  } finally {
+    await cleanupUser().catch((e) => console.error("cleanup failed:", e));
+    // Kill the whole process group (detached) so no orphan next dev survives.
+    if (server?.pid) {
+      try {
+        process.kill(-server.pid, "SIGTERM");
+      } catch {
+        server.kill("SIGTERM");
+      }
+    }
+  }
+}
+
+main();

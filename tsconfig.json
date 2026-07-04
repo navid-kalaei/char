@@ -42,7 +42,9 @@
     ".next-e2e/types/**/*.ts",
     ".next-verify/dev/types/**/*.ts",
     ".next/dev/types/**/*.ts",
-    ".next-e2e/dev/types/**/*.ts"
+    ".next-e2e/dev/types/**/*.ts",
+    ".next-billing/types/**/*.ts",
+    ".next-billing/dev/types/**/*.ts"
   ],
   "exclude": [
     "node_modules",
