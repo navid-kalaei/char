@@ -43,6 +43,10 @@ function fakeExtraction(obj: unknown, finish?: string) {
   process.env.CHAR_FAKE_EXTRACTION = typeof obj === "string" ? obj : JSON.stringify(obj);
   if (finish) process.env.CHAR_FAKE_EXTRACTION_FINISH = finish;
   else delete process.env.CHAR_FAKE_EXTRACTION_FINISH;
+  // Escalation canned response (Concern 3) is opt-in per call — clear any prior
+  // scenario's so a stale escalation output can't leak into the next pass.
+  delete process.env.CHAR_FAKE_EXTRACTION_ESCALATED;
+  delete process.env.CHAR_FAKE_EXTRACTION_ESCALATED_FINISH;
 }
 
 async function main() {
@@ -118,6 +122,24 @@ async function main() {
     id: "mem-extractor-structured",
     structuredOutput: true,
   };
+  // Concern 3 escalation-router fixtures: a CHEAP dedicated extractor (structured,
+  // low price) and a PREMIUM turn model (the escalation target, high price). Their
+  // distinct ids + prices let the router assertions check WHICH model was billed.
+  const CHEAP_MODEL: import("../src/lib/billing/char-catalog.ts").CharModel = {
+    ...EXTRACTOR_MODEL,
+    id: "mem-cheap-extractor",
+    name: "Cheap Extractor",
+    structuredOutput: true,
+    price: { inputPerMillion: 100, outputPerMillion: 300 },
+    backends: [{ credential: "test", model: "test/cheap", priority: 1 }],
+  };
+  const TURN_MODEL: import("../src/lib/billing/char-catalog.ts").CharModel = {
+    ...EXTRACTOR_MODEL,
+    id: "mem-turn-model",
+    name: "Turn Model",
+    price: { inputPerMillion: 3000, outputPerMillion: 15000 },
+    backends: [{ credential: "test", model: "test/turn", priority: 1 }],
+  };
 
   let evalChatN = 0;
   /** A fresh, isolated chat for one scenario (own lineage → zero cross-talk). */
@@ -139,16 +161,33 @@ async function main() {
     canned: unknown,
     opts: {
       charModel?: import("../src/lib/billing/char-catalog.ts").CharModel | null;
+      /** The dedicated cheap extractor (Concern 3); null = extract on the turn
+       *  model (no escalation). Always passed to keep tests off the real catalog. */
+      extractionModel?: import("../src/lib/billing/char-catalog.ts").CharModel | null;
       /** Provider stop reason (Concern 1b): content_filter / length / stop. */
       finish?: string;
+      /** Concern 3 — the escalation call's canned response (used when the cheap
+       *  extractor refuses and the router re-runs on the turn model). */
+      escalated?: { canned: unknown; finish?: string };
+      /** Override AppSettings (e.g. a BYOK memoryModel + turn connection.model). */
+      settings?: import("../src/lib/settings.ts").AppSettings;
     } = {}
   ): Promise<Promise<unknown>> => {
     fakeExtraction(canned, opts.finish);
+    if (opts.escalated) {
+      process.env.CHAR_FAKE_EXTRACTION_ESCALATED =
+        typeof opts.escalated.canned === "string" ? opts.escalated.canned : JSON.stringify(opts.escalated.canned);
+      if (opts.escalated.finish) process.env.CHAR_FAKE_EXTRACTION_ESCALATED_FINISH = opts.escalated.finish;
+    }
     const live = (await chats.readChatById(userA, chatId))!;
     let settled: Promise<unknown> = Promise.resolve();
     await maybeExtractEntities({
       ...extractArgs(live),
+      ...(opts.settings ? { settings: opts.settings } : {}),
       charModel: opts.charModel ?? null,
+      // Explicit (incl. null) → maybeExtractEntities never resolves the real
+      // catalog, so these tests are deterministic regardless of data/char-models.yaml.
+      extractionModel: opts.extractionModel ?? null,
       onSideEffects: (p) => {
         settled = p;
       },
@@ -724,6 +763,124 @@ async function main() {
       "STRUCTURED: nothing_new → empty (legit empty, not a failure)",
       emptyStruct.outcome === "empty" && emptyStruct.reason === null && emptyStruct.upserts.length === 0
     );
+  }
+
+  // ── I. Dedicated cheap extractor + escalation router (Concern 3) ────────────
+  //   1) cheap model succeeds → ONE debit, priced on the CHEAP model.
+  //   2) cheap model refuses (content_filter) → escalate ONCE to the turn model →
+  //      the turn model extracts, and BOTH calls are metered (distinct refIds).
+  console.log("\nMemory — eval harness: dedicated extractor + escalation (Concern 3)");
+  {
+    const exRows = (chatId: string, refId: string) =>
+      getLedger(userA, { limit: 200 }).then((l) =>
+        l.filter((r) => r.source === "extraction" && r.refId === refId)
+      );
+
+    // ── I.1 cheap model succeeds → one cheap debit, no escalation ────────────
+    const c1 = await freshEvalChat("A lantern sways on the pier.");
+    await chats.appendMessage(userA, c1.id, { role: "user", content: "Old Hensel mends a net by the water." });
+    await walletCredit({ userId: userA, amountMicro: 1_000_000, source: "test", refId: "mem-eval-seed-i1" });
+    const total1 = (await chats.readChatById(userA, c1.id))!.messages.length;
+    const refId1 = `${c1.id}:${total1}`;
+    const billed1 = await runExtraction(
+      c1.id,
+      { status: "ok", entities: [{ type: "character", name: "Hensel", description: "an old fisherman" }] },
+      { charModel: TURN_MODEL, extractionModel: CHEAP_MODEL }
+    );
+    await billed1;
+    check("ESCALATE: cheap-model success wrote the entity", (await mem.memoryView(userA, c1.id)).cast.some((e) => e.name === "Hensel"));
+    const d1 = await exRows(c1.id, refId1);
+    check("ESCALATE: cheap success → exactly one extraction debit", d1.length === 1);
+    check("ESCALATE: the debit is priced on the CHEAP model (not the turn model)", d1[0]?.meta?.model === CHEAP_MODEL.id);
+    check("ESCALATE: no escalation debit exists (:x refId absent)", (await exRows(c1.id, `${refId1}:x`)).length === 0);
+    check("ESCALATE: exactly one extraction usage row (single call)", (await countExtractionUsage(c1.id)) === 1);
+
+    // ── I.2 cheap model refuses → escalate to the turn model → both metered ──
+    const c2 = await freshEvalChat("Smoke curls from a war-torn ridge.");
+    await chats.appendMessage(userA, c2.id, { role: "user", content: "The mercenary Krace tightens her gauntlet." });
+    await walletCredit({ userId: userA, amountMicro: 1_000_000, source: "test", refId: "mem-eval-seed-i2" });
+    const total2 = (await chats.readChatById(userA, c2.id))!.messages.length;
+    const refId2 = `${c2.id}:${total2}`;
+    const billed2 = await runExtraction(
+      c2.id,
+      "I'm sorry, but I can't continue this scene.", // cheap model refuses…
+      {
+        charModel: TURN_MODEL,
+        extractionModel: CHEAP_MODEL,
+        finish: "content_filter",
+        // …the permissive turn model succeeds on escalation.
+        escalated: {
+          canned: { status: "ok", entities: [{ type: "character", name: "Krace", description: "a mercenary", state: "armored" }] },
+          finish: "stop",
+        },
+      }
+    );
+    await billed2;
+    check(
+      "ESCALATE: a cheap refusal escalates → the turn model's extraction is written",
+      (await mem.memoryView(userA, c2.id)).cast.some((e) => e.name === "Krace")
+    );
+    const after2 = (await chats.readChatById(userA, c2.id))!;
+    check("ESCALATE: the window is consumed (pointer advanced) after escalation", after2.extractedThrough === total2);
+
+    const committed = await exRows(c2.id, refId2);
+    check("ESCALATE: committed debit priced on the TURN model", committed.length === 1 && committed[0]?.meta?.model === TURN_MODEL.id);
+    const escDebit = await exRows(c2.id, `${refId2}:x`);
+    check("ESCALATE: the cheap failed call is ALSO metered (escalation :x debit)", escDebit.length === 1);
+    check("ESCALATE: the escalation debit is priced on the CHEAP model", escDebit[0]?.meta?.model === CHEAP_MODEL.id);
+    check("ESCALATE: two extraction usage rows — both calls metered", (await countExtractionUsage(c2.id)) === 2);
+  }
+
+  // ── J. BYOK escalation (Concern 3, BYOK path) — a cheap `memoryModel` that
+  //       refuses escalates to the turn model (connection.model). BYOK never
+  //       debits the wallet, so assert on the USAGE rows: two, with the right
+  //       model ids, and ZERO extraction debits.
+  console.log("\nMemory — eval harness: BYOK escalation (Concern 3)");
+  {
+    const usageModels = async (chatId: string): Promise<string[]> => {
+      const r = await pgPool.query(
+        "SELECT model FROM usage_event WHERE kind = 'extraction' AND chat_id = $1 ORDER BY dedup_key",
+        [chatId]
+      );
+      return r.rows.map((row: { model: string }) => row.model);
+    };
+
+    const byokSettings = {
+      ...settings,
+      memoryModel: "cheap/byok-extractor", // cost-conscious BYOK override…
+      connection: { ...settings.connection, model: "turn/byok-model", source: "openrouter" }, // …turn model
+    };
+
+    const c = await freshEvalChat("A duel is called at midnight.");
+    await chats.appendMessage(userA, c.id, { role: "user", content: "The duelist Varo salutes with his rapier." });
+    const total = (await chats.readChatById(userA, c.id))!.messages.length;
+    const billed = await runExtraction(
+      c.id,
+      "I'm sorry, but I can't help with that.", // cheap memoryModel refuses…
+      {
+        charModel: null, // BYOK (no managed model)
+        settings: byokSettings,
+        finish: "content_filter",
+        escalated: {
+          canned: { status: "ok", entities: [{ type: "character", name: "Varo", description: "a duelist", state: "armed with a rapier" }] },
+          finish: "stop",
+        },
+      }
+    );
+    await billed;
+
+    check("BYOK-ESCALATE: the turn model's extraction is written after escalation", (await mem.memoryView(userA, c.id)).cast.some((e) => e.name === "Varo"));
+    check("BYOK-ESCALATE: the window is consumed (pointer advanced)", (await chats.readChatById(userA, c.id))!.extractedThrough === total);
+
+    const models = await usageModels(c.id);
+    check("BYOK-ESCALATE: two extraction usage rows — both calls metered", models.length === 2);
+    check("BYOK-ESCALATE: committed usage row logs the TURN model", models.includes("turn/byok-model"));
+    check("BYOK-ESCALATE: escalation usage row logs the cheap memoryModel", models.includes("cheap/byok-extractor"));
+
+    const byokDebits = (await getLedger(userA, { limit: 200 })).filter(
+      (r) => r.source === "extraction" && typeof r.refId === "string" && r.refId.startsWith(`${c.id}:`)
+    );
+    check("BYOK-ESCALATE: BYOK never debits the wallet (zero extraction debits)", byokDebits.length === 0);
   }
 
   // Wallet tables aren't covered by wipeUsers (shared helper) — clear them for
