@@ -76,6 +76,16 @@ export interface CharConfig {
   credentials: Record<string, CharCredential>;
   /** Catalog id new/migrated users default to (else first enabled+shown). */
   defaultModelId?: string;
+  /**
+   * Catalog id of the DEDICATED memory-extraction model (Concern 3) — a cheap,
+   * NSFW-tolerant, JSON-good model that runs extraction by default on managed
+   * chats INSTEAD of the (premium, creative) turn model. Must reference an
+   * enabled catalog entry; typically `showToUsers: false` (internal, not a chat
+   * option). Unset → extraction reuses the turn model (prior behavior). The turn
+   * model is always the escalation target on a refusal (see resolveExtractionModel
+   * + entity-extraction's router).
+   */
+  extractionModelId?: string;
   catalog: CharModel[];
 }
 
@@ -194,7 +204,15 @@ function validateConfig(parsed: unknown): CharConfig {
   if (defaultModelId && !catalog.some((m) => m.id === defaultModelId && m.enabled))
     fail(`defaultModelId "${defaultModelId}" does not match an enabled catalog model`);
 
-  return { credentials, defaultModelId, catalog };
+  // Concern 3 — the dedicated extraction model. Must reference an enabled entry
+  // (it need not be showToUsers; extraction is internal). A typo fails LOUD on
+  // load rather than silently falling back to the turn model.
+  const extractionModelId =
+    typeof root.extractionModelId === "string" ? root.extractionModelId : undefined;
+  if (extractionModelId && !catalog.some((m) => m.id === extractionModelId && m.enabled))
+    fail(`extractionModelId "${extractionModelId}" does not match an enabled catalog model`);
+
+  return { credentials, defaultModelId, extractionModelId, catalog };
 }
 
 // --- loader (mtime-aware, auto-reloading) -----------------------------------
@@ -328,6 +346,20 @@ export async function resolveCatalogModel(id: string): Promise<CharModel | null>
   return m && m.enabled ? m : null;
 }
 
+/**
+ * The dedicated cheap memory-extraction model (Concern 3), or null when the
+ * catalog doesn't configure one (`extractionModelId` unset / not enabled) — in
+ * which case the caller falls back to the turn model as the extractor. Resolved
+ * fresh each call (cheap; loadCharConfig is memoized). Independent of
+ * `showToUsers` — the extractor is internal, never a user-facing chat option.
+ */
+export async function resolveExtractionModel(): Promise<CharModel | null> {
+  const cfg = await loadCharConfig();
+  if (!cfg || !cfg.extractionModelId) return null;
+  const m = cfg.catalog.find((x) => x.id === cfg.extractionModelId);
+  return m && m.enabled ? m : null;
+}
+
 /** A credential by name (server-side only). Throws if absent. */
 export function getCredentialFrom(cfg: CharConfig, name: string): CharCredential {
   const cred = cfg.credentials[name];
@@ -393,6 +425,8 @@ export interface AdminCatalogView {
   /** Validation/parse error message when ok is false. */
   error?: string;
   defaultModelId?: string;
+  /** The dedicated memory-extraction model id (Concern 3), if configured. */
+  extractionModelId?: string;
   credentials: AdminCredentialView[];
   catalog: AdminModelView[];
 }
@@ -423,6 +457,7 @@ export async function getAdminCatalogView(): Promise<AdminCatalogView> {
     ok: true,
     present: true,
     defaultModelId: cfg.defaultModelId,
+    extractionModelId: cfg.extractionModelId,
     credentials: Object.values(cfg.credentials).map((c) => ({
       name: c.name,
       provider: c.provider,

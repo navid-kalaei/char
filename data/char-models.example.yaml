@@ -28,6 +28,16 @@ credentials:
 # Which branded model new/migrated users default to (else the first enabled+shown).
 defaultModelId: char-fast
 
+# OPTIONAL (Concern 3). Catalog id of the DEDICATED memory-extraction model: a
+# cheap, NSFW-tolerant, JSON-good model that runs the per-turn entity extraction
+# INSTEAD of the (premium, creative) turn model. Extraction is pure structured
+# work — it doesn't need a roleplay model's rates. Must reference an ENABLED entry
+# (typically showToUsers:false — it's internal, not a chat option). On a
+# content-filter REFUSAL the extractor escalates ONCE to the user's turn model
+# (permissive by construction), so a too-strict cheap model degrades cost, not
+# correctness. Unset → extraction reuses the turn model (prior behavior).
+extractionModelId: char-extract
+
 # The catalog the user sees. Each model: a branded name + blurb, an ALL-IN price
 # (USD per 1M in/out tokens), and an ORDERED backend list (lower priority tried
 # first; the rest are fallbacks on a failover-worthy error).
@@ -73,3 +83,22 @@ catalog:
     reasoningReserveMultiplier: 3
     backends:
       - { credential: or-primary, model: anthropic/claude-sonnet-4, priority: 1 }
+
+  # The DEDICATED memory extractor (referenced by extractionModelId above). Cheap,
+  # NSFW-tolerant, and good at JSON — that's all extraction needs. showToUsers:false
+  # keeps it out of the picker (it's not a chat option). structuredOutput:true is
+  # the natural pairing: a cheap model benefits MOST from strict-schema enforcement,
+  # and the refusal→turn-model escalation covers the rare content-filter case. Price
+  # it with margin over the real backend cost like any managed model.
+  - id: char-extract
+    name: Char Extract
+    description: Internal — dedicated memory-extraction model (not user-facing).
+    enabled: true
+    showToUsers: false
+    price:
+      inputPerMillion: 0.10
+      outputPerMillion: 0.30
+    contextWindow: 131072
+    structuredOutput: true
+    backends:
+      - { credential: or-primary, model: mistralai/mistral-nemo, priority: 1 }
