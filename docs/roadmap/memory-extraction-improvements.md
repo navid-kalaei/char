@@ -31,7 +31,7 @@ precedes them for grounding.
 | 1 | We ask the model for JSON in a prompt and hope it parses, instead of using tool-calling / structured output. | ✅ Capability-gated structured output: `structuredGenerate` (AI SDK `generateObject`, strict schema) on the allowlist; tolerant `parseUpserts` is the fallback for everything else. | **✅ RESOLVED (opt-in structured output + fallback) — see §1.** |
 | 1b | We can't tell a *refusal* (model returns `200 OK` + "I'm sorry, I can't") from truncation, format drift, or a legit empty turn — one `refused` boolean, and the pointer advances anyway (facts lost). | ✅ Tri-state `outcome` (`extracted`/`empty`/`failed` + `reason`), classified structurally from `finish_reason` + a `status` field; a `failed` HOLDS the pointer and isn't billed. | **✅ RESOLVED (detection + pointer) — see §1b. Still open: structured output (Concern 1), §5 partial recovery, §7 billing suppression/circuit-breaker.** |
 | 2 | Auto-extraction runs every turn (token burn). Should be a manual trigger / cheaper cadence too. | Cadence default **1 = per turn**; manual capture paths already exist but are separate. | **Partly solved (manual capture exists). Raise the default cadence + add an on-demand button — but note the blast-radius trade in §2.** |
-| 3 | Extraction reuses the (expensive, creative) turn model instead of a dedicated extractor. | Resolves `memoryModel || summaryModel || connection.model` → falls back to the turn model. | **Hook already exists; the default is wrong. Use a cheap, permissive dedicated model.** |
+| 3 | Extraction reuses the (expensive, creative) turn model instead of a dedicated extractor. | ✅ Managed chats default to a **dedicated cheap extractor** (catalog `extractionModelId` → `char-extract`, cheap/NSFW-tolerant/`structuredOutput`); a unified **refusal→turn-model** router covers managed AND BYOK (`memoryModel`→`connection.model`); both calls metered on escalation. | **✅ RESOLVED (cheap default + escalation, managed & BYOK) — see §3.** |
 | 4 | The prompt roster is **silently capped at 60 entities** (`renderRoster().slice(0,60)`), so memory quality hits a hard ceiling as the cast grows. | `listEntities` (uncapped) → rendered `.slice(0,60)`, ordered pinned/salience/age. | **Real scaling ceiling — the top gap. Relevance-select the roster; don't just truncate. See §4.** |
 | 5 | The fixed **800-token output cap** truncates fact-dense slices → parses as `null` → whole batch dropped, pointer advances. All-or-nothing, no partial recovery. | `cap = clamp(128, 800, …)`; truncation is indistinguishable from refusal. | **The cap is a data-loss source. Detect `length` (§1b), size the cap off the slice, recover partial JSON. See §5.** |
 | 6 | It's not "a second call" — **summariser *and* extractor both fire per turn**, so memory maintenance is two extra model calls on top of the reply. | `maybeSummarise` + `maybeExtractEntities` both run in `route.ts`. | **Undercounted COGS. Share one pass or co-gate their cadence. See §6.** |
@@ -282,6 +282,33 @@ should own the cost/quality trade — but safely:
 - **Reject (c):** silently routing a BYOK user to a *managed* extractor reintroduces the
   "who pays?" ambiguity they opted out of by going BYOK — either the platform eats it or
   you bill a user who declined managed billing. Don't.
+
+> **✅ Resolved (2026-07-03) — cheap dedicated default + escalation router.** Managed
+> chats now default to a **dedicated cheap extractor** rather than the turn model:
+> the catalog carries a config-root `extractionModelId` (`billing/char-catalog.ts`,
+> validated to reference an enabled entry) pointing at a cheap, NSFW-tolerant,
+> `structuredOutput`-on model (`char-extract` → `mistralai/mistral-nemo` in
+> `data/char-models.yaml`; documented in `char-models.example.yaml`). This pairs with
+> Concern 1's schema enforcement — a cheap model benefits from it most.
+> `maybeExtractEntities` resolves the extractor via `resolveExtractionModel()`
+> (falling back to the turn model when unconfigured, so nothing changes until the
+> catalog opts in) and runs the **router**: primary call on the cheap model; on a
+> **`failed`/`reason:"refusal"`** outcome (Concern 1b's `content_filter` classification)
+> it **escalates ONCE** to the turn model (permissive by construction), then gives up —
+> at most two calls per window, **no** parallel voting/ensembles. **Accounting across
+> the escalation:** when the escalation commits, *both* calls are metered (they burned
+> real tokens) via a shared `meterCall` helper on **distinct refIds** — the committed
+> call on `chat.id:total`, the failed cheap call on `chat.id:total:x` — so each stays
+> independently idempotent (Concern 6/8) and neither double-charges. If the escalation
+> *also* fails, the pointer holds and **neither** call is billed (same as any failed
+> window — avoids unbounded recharge). **BYOK** follows decision (a)+(b): it defaults to
+> `memoryModel`/`summaryModel` (the permissive turn model when unset) and the SAME router
+> escalates a refusal to `connection.model`; BYOK meters usage only (no wallet debit).
+> The router is a **unified target abstraction** (`{charModel, modelId}`) so managed and
+> BYOK share one code path. Covered by `memory-tests.ts` scenario **I** (managed: cheap
+> success → one cheap-priced debit; cheap `content_filter` → escalate → turn-model extract,
+> **both** metered on distinct refIds) and scenario **J** (BYOK: `memoryModel` refusal →
+> escalate to the turn model, two usage rows with the right model ids, zero wallet debits).
 
 ---
 
@@ -702,8 +729,10 @@ amount of cheaper/cleaner calls matters if the model can't see the cast.
 **Cost & reliability (each call cheaper and trustworthy):**
 1. **Appendix env bug** — one-liner (`truthyEnv()`); do first, it's silently breaking local
    memory testing and blocks trusting any of the below in dev.
-2. **Concern 3 default** — biggest, cheapest COGS win; the hook exists, it's a config
-   default + a managed catalog entry.
+2. **✅ Concern 3 default (DONE 2026-07-03)** — biggest, cheapest COGS win. Managed
+   chats default to a dedicated cheap extractor (catalog `extractionModelId` →
+   `char-extract`) with a refusal→turn-model escalation router (unified over managed &
+   BYOK); both calls metered on escalation (distinct refIds). See §3.
 3. **✅ Concern 1 + 1b structured output & tri-state refusal detection (DONE 2026-07-03)** —
    the reliability fix; pairs with #2 (cheap models need schema enforcement most) and is the
    prerequisite for both §5 partial recovery **and** §7 refund suppression (both need a

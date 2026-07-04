@@ -456,6 +456,16 @@ Each model's `price` (USD per 1M input/output tokens) is **exactly what users ar
 charged** — the all-in price; no commission is added on top. Reload after edits from
 `/admin` → "Char models" (no restart needed).
 
+> **💡 Set a dedicated memory-extraction model to cut COGS.** Per-turn memory
+> extraction is pure structured JSON work — it doesn't need your premium turn model.
+> Point `extractionModelId` (config root, next to `defaultModelId`) at a cheap,
+> NSFW-tolerant, JSON-good model (`showToUsers:false`, `structuredOutput:true`) — the
+> template ships `char-extract` → `mistralai/mistral-nemo`. Managed chats then extract
+> on it by default; on a content-filter refusal the extractor **escalates once to the
+> user's turn model** (permissive by construction), so a too-strict cheap model degrades
+> cost, not correctness. Unset → extraction reuses the turn model (prior behavior). No
+> new env var. See Concern 3 in `docs/roadmap/memory-extraction-improvements.md`.
+
 > **⚠ Reasoning models cost MORE than their visible reply — price and reserve for it.**
 > A reasoning model (e.g. DeepSeek-R1, OpenAI o-series, QwQ, `aion-labs/aion-2.0`)
 > emits hidden reasoning tokens that the provider **bills as completion tokens —

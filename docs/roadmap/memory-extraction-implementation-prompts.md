@@ -15,8 +15,8 @@ and tests.
 ```
 Batch 0  ✅ (0.1 env) → ✅ (0.2 harness) → ✅ (0.3 concurrency+metering)   [DONE]
 Batch 1  ✅ (1.1 tri-state detection) → ✅ (1.2 structured output)         [DONE — 1.2 has residual gaps, see §1.2]
-Batch 2  (2.1 dedicated model + router) ← needs 1.1  [unblocked: 1.1+1.2 shipped]
-         (2.2 BYOK override UI)         ← needs 2.1
+Batch 2  ✅ (2.1 dedicated model + router)   [DONE — router also covers BYOK]
+         (2.2 BYOK override UI)         ← needs 2.1  [router half done in 2.1; only the settings UI remains]
 Batch 3  (3.1 breaker+refund) ← needs 1.1 · (3.2 input budget) · (3.3 output cap) ← needs 1.1 · (3.4 cadence+button)
 Batch 4  (4.1 roster+recency) ← the ⭐ · (4.2 shared pass) ← needs 1.2 [unblocked] · (4.3 resolver+smaller gaps)
 ```
@@ -27,8 +27,10 @@ metering idempotency (Concerns 8/6), the tri-state detection (Concern 1b), and
 capability-gated structured output (Concern 1) have all landed. See each item's ✅
 banner below; Concern-level resolution notes live in
 [`memory-extraction-improvements.md`](./memory-extraction-improvements.md). **1.2 shipped
-with residual gaps that are NOT yet closed — see its banner.** Next up: Batch 2 (cheap
-dedicated extractor + escalate-on-failed router), now unblocked.
+with residual gaps that are NOT yet closed — see its banner.** **Batch 2 (2.1) shipped
+2026-07-04** — the cheap dedicated extractor default + escalate-on-failed router, with the
+router unified over managed AND BYOK. Next up: 2.2 (the BYOK memoryModel settings UI — the
+router half is already done) and Batch 3.
 
 All file:line anchors are hints from the 2026-07-03 audit — verify them, they may have
 drifted.
@@ -275,6 +277,25 @@ tsc+lint clean.
 
 ### 2.1 — Dedicated cheap extractor default + escalate-on-failed router
 
+> **✅ SHIPPED 2026-07-04** (this session). Managed chats default to a **dedicated cheap
+> extractor** via a config-root `extractionModelId` in the catalog (`char-catalog.ts`,
+> validated to reference an enabled entry; `resolveExtractionModel()`), pointing at
+> `char-extract` → `mistralai/mistral-nemo` (`showToUsers:false`, `structuredOutput:true`,
+> cheap price; documented in `char-models.example.yaml`). Unconfigured → falls back to the
+> turn model (zero change until the catalog opts in). The **router** in
+> `maybeExtractEntities` uses a unified `Target = {charModel, modelId}` abstraction covering
+> **managed AND BYOK**: primary call on the cheap extractor; on a `failed`/`reason:"refusal"`
+> (`content_filter`) outcome it **escalates ONCE** to the turn model (managed → branded turn
+> model; BYOK → `connection.model`), then gives up — ≤2 calls/window, no ensembles.
+> **Accounting:** a shared `meterCall(target, res, refSuffix)`; on a committed escalation
+> BOTH calls are metered on distinct refIds (`chat.id:total`, `chat.id:total:x`) — managed
+> debits the wallet, BYOK records usage only; if the escalation also fails, neither is
+> billed (avoids unbounded recharge). `mistral-nemo`'s NSFW tolerance was validated by a
+> real structured-output probe over explicit text (extracted, no refusal). Covered by
+> `memory-tests.ts` scenarios **I** (managed) + **J** (BYOK); `npm run test:memory` (91) and
+> `npm run test:billing` (34, now self-booting) green. See Concern 3 in
+> [`memory-extraction-improvements.md`](./memory-extraction-improvements.md).
+
 ```text
 /feature Give extraction a cheap, NSFW-tolerant dedicated model by default in the managed catalog, and escalate to the turn model on a detected failure.
 
@@ -302,6 +323,13 @@ Done when: managed extraction defaults to the cheap model, degrades safely on NS
 ```
 
 ### 2.2 — BYOK extractor override (optional, defaulted, with fallback)
+
+> **Partly done by 2.1.** The **router/fallback half is already in place** — 2.1's unified
+> router escalates a BYOK `memoryModel`/`summaryModel` refusal to `connection.model`
+> (usage-only, no debit), and BYOK already defaults to the turn model when `memoryModel` is
+> unset (guaranteed NSFW-permissive). What remains is purely the **settings UI**: a control
+> letting a BYOK user *pick* a cheaper `memoryModel` (the field exists in `settings-schema`
+> but has no UI). No new extraction plumbing needed.
 
 ```text
 /feature Let BYOK users optionally choose their extraction model in settings, defaulting to their turn model, backed by the refusal→turn-model fallback.
@@ -556,3 +584,8 @@ three of them fold forward into 3.2 (hard-error fall-back), 3.3 (structured cap 
 and 4.2 (per-path telemetry); the rest (live smoke, E2E test, admin toggle,
 `check:catalog` guard, reverse-proxy edge, Anthropic tool-mode) are standalone follow-ups
 not yet assigned to a batch item.*
+
+*Updated 2026-07-04: **2.1** (dedicated cheap extractor default + escalate-on-failed
+router) marked **shipped** — the router is unified over managed & BYOK, so 2.2 is reduced
+to just its settings UI (its router/fallback half is done). Also self-booted the billing
+HTTP harness (`billing-tests.mjs`) so `npm run test:billing` is self-contained.*

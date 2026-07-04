@@ -96,8 +96,18 @@ sequenceDiagram
 - **Upsert-not-duplicate / coreference:** the existing roster is handed to the
   model so it *extends* rather than duplicates; a name/alias normalize collapses
   "the innkeeper" / "Marra" onto one entity as a safety net.
-- **NSFW-safe (§10.2):** the model is the turn's model (NSFW-friendly by
-  construction; `memoryModel` overrides, defaulting to `summaryModel`).
+- **NSFW-safe (§10.2):** the extractor is NSFW-tolerant by construction. Managed
+  chats default to a **dedicated cheap extractor** (Concern 3 — catalog
+  `extractionModelId`, e.g. `char-extract`) instead of the premium turn model;
+  BYOK defaults to `memoryModel`/`summaryModel` (the turn model when unset). On a
+  **content-filter refusal** the primary extractor **escalates once to the turn
+  model** (permissive by construction) — for managed that's the branded turn model,
+  for BYOK it's `connection.model` — so a too-strict extractor degrades cost, not
+  correctness. At most two calls per window (no ensembles); when the escalation
+  commits, **both** calls are metered on distinct refIds (`chat.id:total` and
+  `chat.id:total:x`) — managed debits the wallet, BYOK records usage only. Router
+  lives in `maybeExtractEntities` (a unified target abstraction over managed/BYOK);
+  the managed resolver is `resolveExtractionModel` (`billing/char-catalog.ts`).
 - **Structured output where supported (Concern 1)** — `extractEntities` forks: on
   the capability allowlist (`src/lib/model-capabilities.ts` →
   `structuredExtractionCapability`) it forces a **strict JSON schema** via the AI
