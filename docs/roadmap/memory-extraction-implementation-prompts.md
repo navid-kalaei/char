@@ -17,7 +17,7 @@ Batch 0  ✅ (0.1 env) → ✅ (0.2 harness) → ✅ (0.3 concurrency+metering) 
 Batch 1  ✅ (1.1 tri-state detection) → ✅ (1.2 structured output)         [DONE — 1.2 has residual gaps, see §1.2]
 Batch 2  ✅ (2.1 dedicated model + router)   [DONE — router also covers BYOK]
          (2.2 BYOK override UI)         ← needs 2.1  [router half done in 2.1; only the settings UI remains]
-Batch 3  ✅ (3.1 breaker+refund) · ✅ (3.2 input budget) · (3.3 output cap) ← needs 1.1 · (3.4 cadence+button)
+Batch 3  ✅ (3.1 breaker+refund) · ✅ (3.2 input budget) · ✅ (3.3 output cap) · ✅ (3.4 cadence+button)   [DONE]
 Batch 4  (4.1 roster+recency) ← the ⭐ · (4.2 shared pass) ← needs 1.2 [unblocked] · (4.3 resolver+smaller gaps)
 Batch 5  (1.2 structured-output residuals) 5.1 live-smoke [✅ managed] · 5.2 Anthropic · 5.3 E2E ·
          5.4 gap-3 runtime+gap-5 ← needs 5.1 · 5.5 admin UI · 5.6 telemetry→folds into 4.2
@@ -39,8 +39,17 @@ confirmed-refusal call is no longer billed, absorbed as COGS). **Batch 3 (3.2 in
 shipped 2026-07-04** — the extraction window is input-budgeted and chunked (`planChunkRanges`
 off `computeContextBudget`/`splitElastic`), advancing the pointer per committed sub-batch so an
 over-context slice can't stall forever; the hard-error breaker rode 3.1. **Its 1.2 gap-3
-structured-error → free-text fall-back stays open** (see 3.2's banner). Next up: the rest of
-Batch 3 (3.3 output cap, 3.4 cadence+button) and Batch 4.
+structured-error → free-text fall-back stays open** (see 3.2's banner). **Batch 3 (3.3 output
+cap) shipped 2026-07-04** — the output cap is sized off the slice (`extractionOutputCap`, no
+magic 800) and a `length` truncation recovers its complete objects (`recoverPartialUpserts`),
+writes them, HOLDS the pointer, isn't billed/marked a refusal, still counts to the breaker; the
+same slice-sized cap flows through the structured branch too, so **1.2 gap-4 is closed** in the
+same change. **Batch 3 (3.4 cadence+button) shipped 2026-07-04** — the auto-extraction cadence
+default moved off per-message to `memoryExtractionEveryNTurns=3` (safe now that failures are
+detected + bounded) with a preset select in Settings, plus an on-demand "Update memory now" drawer
+button (`POST …/memory/extract`, `manual:true` bypasses the cadence gate AND the breaker, so it's
+the escape hatch for a paused chat). **That completes Batch 3.** Next up: Batch 4 (4.1 ⭐
+roster+recency · 4.2 shared pass · 4.3 resolver) and the Batch 5 structured-output residuals.
 
 All file:line anchors are hints from the 2026-07-03 audit — verify them, they may have
 drifted.
@@ -239,8 +248,12 @@ window; tsc+lint clean.
 >    There is no fall-back-to-free-text on a hard structured error. → **fold into 3.2** (breaker on
 >    hard errors) and add a structured-specific "drop to the free-text path on a schema/transport
 >    failure (but NOT on content_filter)".
-> 4. **Structured reuses the free-text 128–800 output cap.** Strict mode forces every key present
->    (more verbose) → likelier to hit `length` → failed/held. → **size it in 3.3**.
+> 4. ~~**Structured reuses the free-text 128–800 output cap.** Strict mode forces every key present
+>    (more verbose) → likelier to hit `length` → failed/held. → **size it in 3.3**.~~
+>    ✅ **CLOSED 2026-07-04 (in 3.3).** The slice-sized `cap` (`extractionOutputCap`) is computed
+>    once per chunk and flows into the shared request body used by BOTH the structured and
+>    free-text branches; the structured branch also runs `recoverPartialUpserts` on a `length`
+>    truncation. No path keeps the magic 800.
 > 5. **BYOK `openai` is flagged by `source` alone**, ignoring a reverse-proxy override pointing at
 >    a non-strict-capable endpoint.
 > 6. **No admin UI for the flag.** It's plumbed into `AdminModelView` (the API response) but **no
@@ -512,9 +525,28 @@ Done when: extraction can't wedge on an oversized window; tsc+lint clean.
 
 ### 3.3 — Output-cap sizing + length detection + partial recovery
 
-> **+ 1.2 follow-up (gap 4):** the structured path currently reuses the free-text
-> 128–800 cap, but strict mode forces every key present (more verbose) so it hits
-> `length` sooner — size the cap for the structured schema mode too.
+> **✅ SHIPPED (2026-07-04).** All three bullets landed in `src/lib/entity-extraction.ts`:
+> - **Cap sized off the slice, no magic 800.** `extractionOutputCap(sliceTokens, ceiling)`
+>   scales the allowance at `OUTPUT_CAP_SLICE_RATIO`, floored at `MIN_EXTRACTION_OUTPUT_TOKENS`
+>   (128) and ceiled by the budget allocator's world tier (`splitElastic(budget,0).world`);
+>   computed per chunk. The old `clamp(128,800)` is gone — 800 survives only as
+>   `DEFAULT_EXTRACTION_OUTPUT_CAP`, the ceiling fallback when a caller supplies no budget.
+> - **`finish_reason=length` → truncation, never a refusal.** `classifyExtraction` maps
+>   `length → failed(truncation)` (`readFinishReason` folds Anthropic `max_tokens` in); the
+>   outcome HOLDS the pointer (retried next turn), isn't billed, and isn't marked a refusal.
+> - **Partial recovery.** `recoverPartialUpserts` pulls the COMPLETE entity objects out of the
+>   cut-off array; the caller WRITES them (`applyExtraction`, deduped by name so the retry can't
+>   duplicate) so a fact-dense slice isn't an all-or-nothing loss — self-healing, since the next
+>   retry emits a smaller delta that fits. A truncation still counts toward the Concern-7 breaker.
+>
+> **1.2 gap-4 closed in the same change** — the slice-sized cap flows into the shared request
+> body used by BOTH the structured and free-text branches (structured also recovers on `length`),
+> so strict mode no longer reuses the free-text 128–800 cap. Covered by `memory-tests.ts` scenario
+> **O** (CAP sizing/bound/floor + RECOVER writes-the-complete-objects/holds-pointer/not-billed/
+> counts-to-breaker); `npm run test:memory` 146✓, tsc + lint clean. See Concern 5 in
+> [`memory-extraction-improvements.md`](./memory-extraction-improvements.md).
+>
+> *The prompt below is the original spec, kept for provenance.*
 
 ```text
 /feature Size the extraction output cap off the slice, treat finish_reason=length as truncation (not refusal), and recover complete objects from a truncated batch.
@@ -540,6 +572,26 @@ Done when: output truncation stops silently dropping batches; tsc+lint clean.
 ```
 
 ### 3.4 — Cadence default + "Update memory now" button
+
+> **✅ SHIPPED (2026-07-04).** The auto-extraction cadence default moved off per-message
+> — `memoryExtractionEveryNTurns` now defaults to **3** (`settings-schema.ts`), safe because a
+> failure is detected + bounded (1.1/3.1/3.2/3.3); exposed as a friendly preset select in
+> **Settings → Character memory** (`settings-form.tsx`). An on-demand **"Update memory now"**
+> button in the Memory drawer (`memory-drawer.tsx`) forces ONE pass over the unprocessed window
+> via `POST /api/chat-sessions/[chatId]/memory/extract` (`withUser`, no body → returns the fresh
+> `memoryView`; `runManualExtraction()` in `src/lib/memory-extract-on-demand.ts` re-assembles the
+> turn model + input budget off the reply path). The forced pass runs
+> `maybeExtractEntities({ manual: true })`, which **bypasses the cadence gate AND the circuit-
+> breaker** — so it's also the escape hatch for a paused chat: a success resets
+> `extraction_failures` and un-pauses auto extraction. `memoryView` gained `memoryEnabled` so the
+> drawer hides the button when the tier is off. No migration (JSONB settings default) and no new
+> env. Covered by `memory-tests.ts` scenario **P** (cadence gate honored; manual overrides both
+> cadence and a tripped breaker; a failed pass at `everyN=5` still holds the pointer) +
+> `e2e-smoke.mjs` (auth-gated route: 200 + view shape, 401 no-session); `test:memory` 159✓,
+> `test:route-guard` 73✓, `test:e2e:smoke` 20✓, tsc + lint clean. **That completes Batch 3.** See
+> Concern 2 in [`memory-extraction-improvements.md`](./memory-extraction-improvements.md).
+>
+> *The prompt below is the original spec, kept for provenance.*
 
 ```text
 /feature Raise the auto-extraction cadence default off per-turn and add an on-demand "Update memory now" action, now that failures are detected and bounded.
@@ -666,8 +718,8 @@ Done when: duplicates/mis-forgets stop accumulating and characters remember what
 
 Structured output (1.2) landed with nine residual gaps. **gap-7** (deploy-time
 `check:catalog` validation) is ✅ **CLOSED** (2026-07-04); **gap-4** (structured output-cap
-sizing) folds into **3.3** and **gap-8** (per-path telemetry) folds into **4.2** — neither
-is a standalone item. The rest are grouped below into three phases. **Do Phase 1 first:**
+sizing) is ✅ **CLOSED** (2026-07-04, shipped with 3.3) and **gap-8** (per-path telemetry) folds
+into **4.2** — neither is a standalone item. The rest are grouped below into three phases. **Do Phase 1 first:**
 the whole feature is *shipped but barely run live*, and validation is cheap — it tells you
 whether the NSFW-filter risk is real before you build the runtime fall-back (Phase 2) or
 scale the flag via admin UI (Phase 3). Dependency: **5.4 needs 5.1** (don't design the
@@ -871,3 +923,20 @@ live-validated the managed OpenRouter `mistral-nemo` structured path over an adu
 (schema accepted, no content_filter, 4 entities) — the exported `SYSTEM_PROMPT`/
 `StructuredExtractionSchema` let the probe exercise the exact wire payload. BYOK-openai +
 Anthropic validation and the runtime fall-back (gap-3) remain.*
+
+*Updated 2026-07-04: **3.3** (output-cap sizing + length detection + partial recovery) marked
+**shipped** — the output cap is sized off the slice (`extractionOutputCap`, no magic 800) and a
+`length` truncation recovers its complete objects (`recoverPartialUpserts`), writing them while it
+HOLDS the pointer, without billing or marking a refusal (self-healing retry), still counting to the
+breaker; verified end-to-end (`test:memory` 146✓, tsc + lint clean). **1.2 gap-4 closed in the same
+change** — the slice-sized cap + partial recovery cover the structured branch too, so strict mode no
+longer reuses the free-text 128–800 cap. That completes Batch 3 except **3.4** (cadence+button).*
+
+*Updated 2026-07-04: **3.4** (cadence default + "Update memory now") marked **shipped** — the
+auto-extraction cadence default moved off per-message (`memoryExtractionEveryNTurns` 1 → 3), with a
+preset select in Settings → Character memory and an on-demand drawer button
+(`POST /api/chat-sessions/[chatId]/memory/extract`, `runManualExtraction` →
+`maybeExtractEntities({ manual: true })`) that bypasses the cadence gate and the circuit-breaker
+(the escape hatch for a paused chat; a success un-pauses it). Verified `test:memory` 159✓ (scenario
+P), `test:route-guard` 73✓, `test:e2e:smoke` 20✓, tsc + lint clean. **Batch 3 is complete** — next
+is Batch 4 (starting with the ⭐ 4.1 roster+recency).*

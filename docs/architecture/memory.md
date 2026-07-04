@@ -88,11 +88,25 @@ sequenceDiagram
     Ex->>Route: recordUsage(kind:"extraction") + debit (managed)
 ```
 
-- **Cadence (a setting):** `memoryExtractionEveryNTurns` — **default 1 = per-turn**
-  (most responsive; highest cost). Raise it to cut cost (per-turn dominates memory
-  COGS ~8–20× per pricing §12.8); the instant capture paths (§4) cover the
-  responsiveness gap. Runs **post-reply inside `meterTurn`** (`api/chat/route.ts`),
-  fire-and-forget — never on the reply critical path (§10.7).
+- **Cadence (a setting):** `memoryExtractionEveryNTurns` — **default 3** (~every
+  turn or two; a turn is ~2 messages). `1` = per-message (most responsive, highest
+  cost); raise it to cut cost (the background pass dominates memory COGS ~8–20× per
+  pricing §12.8). The default sits off `1` because a failure is now *detected and
+  bounded* (tri-state hold-on-failed §1.1, breaker §3.1, input/output budgeting
+  §3.2/§3.3), so the window can safely grow a little between passes; the instant
+  capture paths (§4) and the on-demand button (below) cover the responsiveness gap.
+  Exposed as a friendly preset select in **Settings → Character memory**. Runs
+  **post-reply inside `meterTurn`** (`api/chat/route.ts`), fire-and-forget — never
+  on the reply critical path (§10.7).
+- **On-demand "Update memory now" (3.4):** a button in the Memory drawer forces
+  ONE extraction pass over the unprocessed window regardless of cadence, via
+  `POST /api/chat-sessions/[chatId]/memory/extract` (`withUser`, no body → returns
+  the fresh `memoryView`). It runs with `maybeExtractEntities({ manual: true })`,
+  which **bypasses the cadence gate AND the circuit-breaker** — so it is also the
+  escape hatch for a breaker-paused chat: a resulting success resets
+  `extraction_failures` (via `commitExtraction`) and un-pauses auto extraction. The
+  route re-assembles the turn model + input budget off the reply path via
+  `runManualExtraction()` (`src/lib/memory-extract-on-demand.ts`).
 - **Upsert-not-duplicate / coreference:** the existing roster is handed to the
   model so it *extends* rather than duplicates; a name/alias normalize collapses
   "the innkeeper" / "Marra" onto one entity as a safety net.
@@ -294,11 +308,12 @@ delivered; the active-scene pointer + write-back-on-exit are not.
 | Structured-output policy + strict-schema call | `src/lib/model-capabilities.ts` (`structuredExtractionCapability`) + `structuredGenerate` (`src/lib/inference/provider.ts`); managed opt-in via the `structuredOutput` catalog flag |
 | Injection merge point | `src/lib/prepare-chat-turn.ts` (push `memoryBookForTurn`) |
 | Post-reply extraction + swipe/continue rollback | `src/app/api/chat/route.ts` (`meterTurn`) |
+| On-demand extraction ("Update memory now", 3.4) | `runManualExtraction()` (`src/lib/memory-extract-on-demand.ts`) → `POST /api/chat-sessions/[chatId]/memory/extract`; `maybeExtractEntities({ manual: true })` bypasses cadence + breaker |
 | Edit/hide/swipe/truncate rollback | `src/app/api/chat-sessions/[chatId]/route.ts` |
 | Pointer + invalidation + breaker | `src/lib/chats.ts` (`setExtracted`, `commitExtraction`, `recordExtractionFailure`, `invalidateDerivedFrom`) |
 | Routes (GET/POST/PATCH/DELETE/promote) | `src/app/api/chat-sessions/[chatId]/memory/**` |
 | Authored-lore read view (read-only) | `authoredLoreView()` (`src/lib/lorebooks.ts`) → `GET /api/chat-sessions/[chatId]/lore`; rendered by the `AuthoredLoreSection` in `memory-drawer.tsx`, badge in `chat-panel.tsx` |
 | Memory drawer + capture | `src/components/memory-drawer.tsx`, `src/app/chat/[id]/memory-selection-toolbar.tsx`, `message-row.tsx`, `chat-panel.tsx` |
 | Settings | `memoryEnabled` / `memoryExtractionEveryNTurns` / `memoryModel` (`settings-schema.ts`) |
-| Tests | `scripts/memory-tests.ts` (`npm run test:memory`) — CRUD, isolation, extraction (fake-seam), injection, untrusted, invalidation, refusal, tri-state, structured-output capability + both paths (scenario H), dedicated-extractor escalation + refusal-refund (I/J), circuit-breaker + refund-on-refusal (scenario L), input budgeting + chunking (Concern 9, scenario M/N), output-cap sizing + truncation recovery (Concern 5, scenario O), eval (planted fact + state mutation), promotion. Structured-call mapping: `scripts/inference-tests.ts` (`structuredGenerateWithModel` + `normalizeFinishReason`, mock model) |
+| Tests | `scripts/memory-tests.ts` (`npm run test:memory`) — CRUD, isolation, extraction (fake-seam), injection, untrusted, invalidation, refusal, tri-state, structured-output capability + both paths (scenario H), dedicated-extractor escalation + refusal-refund (I/J), circuit-breaker + refund-on-refusal (scenario L), input budgeting + chunking (Concern 9, scenario M/N), output-cap sizing + truncation recovery (Concern 5, scenario O), cadence gate + on-demand manual pass + breaker-bypass (3.4, scenario P), eval (planted fact + state mutation), promotion. Structured-call mapping: `scripts/inference-tests.ts` (`structuredGenerateWithModel` + `normalizeFinishReason`, mock model). Route contract (auth-gated `POST /memory/extract` → 200 + view shape, 401 no-session): `scripts/e2e-smoke.mjs` |
 | Deterministic test seam | `CHAR_FAKE_EXTRACTION` (NODE_ENV-guarded + `check:env` denylist) |
