@@ -108,6 +108,11 @@ sequenceDiagram
   `chat.id:total:x`) — managed debits the wallet, BYOK records usage only. Router
   lives in `maybeExtractEntities` (a unified target abstraction over managed/BYOK);
   the managed resolver is `resolveExtractionModel` (`billing/char-catalog.ts`).
+  BYOK users get an **optional `memoryModel` override** in Settings → "Character
+  memory" (`settings/memory-model-field.tsx`) — a dropdown of the active source's
+  models (same `GET /api/connection/models` the chat picker uses); unset = the turn
+  model (the safe, NSFW-permissive default), and a picked model that refuses falls
+  back through the router above. It's a UI over the existing field, no new plumbing.
 - **Structured output where supported (Concern 1)** — `extractEntities` forks: on
   the capability allowlist (`src/lib/model-capabilities.ts` →
   `structuredExtractionCapability`) it forces a **strict JSON schema** via the AI

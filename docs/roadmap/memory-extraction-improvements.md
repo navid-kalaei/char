@@ -309,6 +309,19 @@ should own the cost/quality trade — but safely:
 > success → one cheap-priced debit; cheap `content_filter` → escalate → turn-model extract,
 > **both** metered on distinct refIds) and scenario **J** (BYOK: `memoryModel` refusal →
 > escalate to the turn model, two usage rows with the right model ids, zero wallet debits).
+>
+> **UI for decision (b) shipped (2026-07-04).** The `memoryModel` override now has a
+> control: Settings → "Character memory" (`settings/memory-model-field.tsx`) renders a
+> dropdown of the active connection source's models (reusing `GET /api/connection/models`,
+> the same source the chat model picker uses), with a "Use chat model" reset; leaving it
+> unset = the turn model (the guaranteed-permissive default). It's a **per-user** setting
+> (NOT in `ADMIN_SETTING_KEYS`, so never blanked by `redactAdminFieldsForUser`) — a UI over
+> the existing schema field, no new plumbing. Decision (c) stays rejected: a BYOK user is
+> never silently routed to a managed extractor. Covered by `memory-tests.ts` scenario **K**
+> (unset → billed on the turn model, no escalation; set + success → billed on the picked
+> model, no escalation — the refusal→fallback leg is scenario **J**) and
+> `connection-picker-tests.ts` (round-trips through `writeSettings`, survives re-read, and
+> is not admin-redacted while `summaryModel` still is).
 
 ---
 
