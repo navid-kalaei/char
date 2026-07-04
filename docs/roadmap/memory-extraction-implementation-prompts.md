@@ -29,8 +29,9 @@ banner below; Concern-level resolution notes live in
 [`memory-extraction-improvements.md`](./memory-extraction-improvements.md). **1.2 shipped
 with residual gaps that are NOT yet closed — see its banner.** **Batch 2 (2.1) shipped
 2026-07-04** — the cheap dedicated extractor default + escalate-on-failed router, with the
-router unified over managed AND BYOK. Next up: 2.2 (the BYOK memoryModel settings UI — the
-router half is already done) and Batch 3.
+router unified over managed AND BYOK. **2.2 (the BYOK memoryModel settings UI) shipped
+2026-07-04** — the "Character memory" settings section (the router half was already done in
+2.1). Next up: Batch 3.
 
 All file:line anchors are hints from the 2026-07-03 audit — verify them, they may have
 drifted.
@@ -324,12 +325,18 @@ Done when: managed extraction defaults to the cheap model, degrades safely on NS
 
 ### 2.2 — BYOK extractor override (optional, defaulted, with fallback)
 
-> **Partly done by 2.1.** The **router/fallback half is already in place** — 2.1's unified
-> router escalates a BYOK `memoryModel`/`summaryModel` refusal to `connection.model`
-> (usage-only, no debit), and BYOK already defaults to the turn model when `memoryModel` is
-> unset (guaranteed NSFW-permissive). What remains is purely the **settings UI**: a control
-> letting a BYOK user *pick* a cheaper `memoryModel` (the field exists in `settings-schema`
-> but has no UI). No new extraction plumbing needed.
+> **✅ SHIPPED 2026-07-04.** Settings → **"Character memory"**
+> (`src/app/(app)/settings/memory-model-field.tsx`, wired into `settings-form.tsx`) renders an
+> optional memory-extraction-model dropdown — `ModelSelect` over `GET /api/connection/models`
+> (the same source the chat model picker uses), unset = the turn model, with a "Use chat model"
+> reset and a disabled empty/error state. It's **per-user** (not in `ADMIN_SETTING_KEYS`, so
+> never redacted) — pure UI over the existing `settings-schema` field; the router/fallback half
+> was already in place from 2.1 (it escalates a BYOK `memoryModel`/`summaryModel` refusal to
+> `connection.model`, usage-only). Decision (c) stays rejected (never route BYOK to a managed
+> extractor). Tests: `memory-tests.ts` scenario **K** (unset→turn model, set+success→picked
+> model) + `connection-picker-tests.ts` (round-trip, per-user not redacted) + a `memoryModel`
+> route round-trip in `e2e-smoke.mjs`. Verified /browse incl. the empty-models path. See
+> [`memory-extraction-improvements.md`](./memory-extraction-improvements.md) Concern 3.
 
 ```text
 /feature Let BYOK users optionally choose their extraction model in settings, defaulting to their turn model, backed by the refusal→turn-model fallback.

@@ -223,6 +223,14 @@ default + a catalog entry = immediate COGS drop), then Concern 1, then Concern 2
 - This is the decision: option (a) default-to-turn-model **plus** (b) BYOK opt-in;
   option (c) (managed model on BYOK chats) is rejected.
 
+> **✅ Shipped (2026-07-04).** Built as an optional dropdown (`ModelSelect` over
+> `GET /api/connection/models` — the same source the chat picker uses, not a free-text box and
+> not the full picker *dialog*) in a dedicated **"Character memory"** settings section
+> (`src/app/(app)/settings/memory-model-field.tsx`). Unset = chat model; a picked model that
+> refuses falls back via 2.1's router; helper text surfaces the fallback behaviour. Managed
+> users are unaffected (they silently get the cheap catalog default). See
+> [`memory.md`](./memory.md) and the improvements-doc Concern 3.
+
 ## 1.6 Cost & billing
 
 Extraction is **already metered and debited** today (`entity-extraction.ts:330-374`):
