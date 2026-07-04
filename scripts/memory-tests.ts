@@ -60,7 +60,7 @@ async function main() {
   const { pgPool } = await import("../src/lib/auth/db.ts");
   const chats = await import("../src/lib/chats.ts");
   const mem = await import("../src/lib/chat-memory-entities.ts");
-  const { maybeExtractEntities, extractEntities, extractionOutputCap } = await import(
+  const { maybeExtractEntities, extractEntities, extractionOutputCap, selectRoster } = await import(
     "../src/lib/entity-extraction.ts"
   );
   const { structuredExtractionCapability } = await import("../src/lib/model-capabilities.ts");
@@ -1338,6 +1338,104 @@ async function main() {
     check("BREAKER: a MANUAL pass runs on a paused chat (pointer advances)", liveP4.extractedThrough === liveP4.messages.length);
     check("BREAKER: the manual success wrote the entity", (await mem.listEntities(userA, c4.id)).some((e) => e.name === "Vera"));
     check("BREAKER: a manual success resets the failure streak (un-pauses auto)", liveP4.extractionFailures === 0);
+  }
+
+  // ── Q. Relevance-selected roster (Concern 4 + 10) ──────────────────────────
+  //   Replaces the flat salience-sorted .slice(0,60). With >60 entities the roster
+  //   the extractor SEES is ranked pinned → mentioned-in-slice → lastSeenSeq recency
+  //   → salience and filled to an input-token budget — so a LOW-salience entity that
+  //   is on stage in the current slice is shown (and can be updated) while a STALE
+  //   high-salience entity that isn't mentioned is deprioritized out; recency (not
+  //   raw salience) breaks the tie among the unmentioned (Concern 10).
+  console.log("\nMemory — eval harness: relevance-selected roster (Concern 4 + 10)");
+  {
+    type Ent = import("../src/lib/chat-memory-entities.ts").MemoryEntity;
+    const mkEnt = (over: Partial<Ent>): Ent => ({
+      id: over.id ?? over.name ?? "e",
+      chatId: "c",
+      type: "character",
+      name: "X",
+      aliases: [],
+      description: "",
+      state: "",
+      pinned: false,
+      salience: 100,
+      origin: "extracted",
+      sourceSeq: null,
+      firstSeenSeq: null,
+      lastSeenSeq: null,
+      promotedTo: null,
+      createdAt: 0,
+      updatedAt: 0,
+      ...over,
+    });
+
+    // ── Q.1 pure ranking + budget: >60 entities, tight budget ───────────────────
+    // 80 STALE, HIGH-salience fillers (none mentioned); a pinned canon entity; a
+    // LOW-salience entity mentioned by ALIAS in the slice; and the stalest,
+    // HIGHEST-salience entity of all (not mentioned) — which must fall off.
+    const fillers: Ent[] = [];
+    for (let i = 0; i < 80; i++) {
+      fillers.push(mkEnt({ id: `f${i}`, name: `Filler${i}`, salience: 800, lastSeenSeq: 20, state: "lingering in the hall" }));
+    }
+    const anchor = mkEnt({ id: "anchor", name: "Anchor", pinned: true, salience: 50, lastSeenSeq: 5 });
+    const wren = mkEnt({ id: "wren", name: "Wren", aliases: ["the scout"], salience: 100, lastSeenSeq: 40, state: "at the treeline" });
+    const ancient = mkEnt({ id: "ancient", name: "Ancient", salience: 1000, lastSeenSeq: 1 });
+    const all = [ancient, ...fillers, anchor, wren]; // deliberately unsorted input (83 total)
+    const sliceText = "The scout slips through the gate and signals the all-clear.";
+
+    const sel = selectRoster(all, sliceText, 256, "test/extractor"); // budget fits « 83 lines
+    const ids = sel.map((e) => e.id);
+    check("ROSTER: selection is budget-bounded, not the whole store (< 83)", sel.length < all.length);
+    check("ROSTER: a LOW-salience entity mentioned in the slice IS shown (Wren via 'the scout')", ids.includes("wren"));
+    check("ROSTER: a pinned canon entity is always kept (unmentioned + low-salience)", ids.includes("anchor"));
+    check("ROSTER: a stale, highest-salience entity NOT in the slice is deprioritized out", !ids.includes("ancient"));
+    check("ROSTER: pinned ranks first", ids[0] === "anchor");
+    check("ROSTER: the mentioned entity outranks every stale filler", ids.indexOf("wren") < ids.indexOf("f0"));
+
+    // With a large budget everyone is shown, and recency (Concern 10) — not raw
+    // salience — orders the unmentioned: Ancient (lastSeen 1, salience 1000) sorts
+    // BELOW the fillers (lastSeen 20, salience 800).
+    const full = selectRoster(all, sliceText, 100_000, "test/extractor");
+    const fullIds = full.map((e) => e.id);
+    check("ROSTER: a large budget shows the whole store", full.length === all.length);
+    check("ROSTER: recency outranks salience — Ancient sorts below the fillers", fullIds.indexOf("ancient") > fullIds.indexOf("f0"));
+
+    // ── Q.2 end-to-end: >60 entities, alias update MERGES (no dup), state written ─
+    const c = await freshEvalChat("Camp settles in for the night.");
+    await chats.appendMessage(userA, c.id, { role: "user", content: "The scout slips through the gate to report." });
+    // Seed 64 fillers + the target Wren (alias 'the scout') → a 65-entity store.
+    const seed: import("../src/lib/chat-memory-entities.ts").EntityUpsert[] = [];
+    for (let i = 0; i < 64; i++) seed.push({ type: "character", name: `Extra${i}`, description: "a face in the crowd" });
+    seed.push({ type: "character", name: "Wren", aliases: ["the scout"], state: "at the treeline" });
+    await mem.applyExtraction(userA, c.id, seed, 1);
+    const castBefore = (await mem.memoryView(userA, c.id)).cast.length;
+    check("ROSTER-E2E: store seeded with >60 entities", castBefore === 65);
+
+    // A generous input budget → a single chunk (exercises the roster-budget
+    // reservation over a real >60-entity store); the canned model output updates
+    // the scout by its ALIAS, and the write-side resolver merges it onto Wren.
+    const bigBudget = computeContextBudget({
+      contextWindow: 32000,
+      maxOutput: 1024,
+      targetReply: 512,
+      reasoningReserveMultiplier: 1,
+      exactTokenizer: false,
+    });
+    fakeExtraction({ entities: [{ type: "character", name: "the scout", state: "through the gate" }] });
+    await maybeExtractEntities({
+      ...extractArgs((await chats.readChatById(userA, c.id))!),
+      budget: bigBudget,
+    });
+    const vQ = await mem.memoryView(userA, c.id);
+    const wrenRows = vQ.cast.filter((e) => e.name === "Wren");
+    check("ROSTER-E2E: no duplicate created for the shown alias (still one Wren)", wrenRows.length === 1);
+    check("ROSTER-E2E: the alias-mentioned entity got its state updated", /through the gate/i.test(wrenRows[0]?.state ?? ""));
+    check("ROSTER-E2E: total cast count unchanged (merge, not insert)", vQ.cast.length === 65);
+    check(
+      "ROSTER-E2E: the window is consumed (pointer advanced) over a >60-entity store",
+      (await chats.readChatById(userA, c.id))!.extractedThrough === (await chats.readChatById(userA, c.id))!.messages.length
+    );
   }
 
   // Wallet tables aren't covered by wipeUsers (shared helper) — clear them for
