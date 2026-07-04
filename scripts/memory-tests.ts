@@ -769,7 +769,7 @@ async function main() {
   //   1) cheap model succeeds → ONE debit, priced on the CHEAP model.
   //   2) cheap model refuses (content_filter) → escalate ONCE to the turn model →
   //      the turn model extracts, and BOTH calls are metered (distinct refIds).
-  console.log("\nMemory — eval harness: dedicated extractor + escalation (Concern 3)");
+  console.log("\nMemory — eval harness: dedicated extractor + escalation (Concern 3 + 7 refund)");
   {
     const exRows = (chatId: string, refId: string) =>
       getLedger(userA, { limit: 200 }).then((l) =>
@@ -825,10 +825,14 @@ async function main() {
 
     const committed = await exRows(c2.id, refId2);
     check("ESCALATE: committed debit priced on the TURN model", committed.length === 1 && committed[0]?.meta?.model === TURN_MODEL.id);
+    // Concern 7 refund-on-detected-refusal: the escalation's failed primary is a
+    // CONFIRMED content refusal → NOT billed (skip both the :x debit AND its usage
+    // row), absorbed as platform COGS. Only the committed turn-model call is metered.
     const escDebit = await exRows(c2.id, `${refId2}:x`);
-    check("ESCALATE: the cheap failed call is ALSO metered (escalation :x debit)", escDebit.length === 1);
-    check("ESCALATE: the escalation debit is priced on the CHEAP model", escDebit[0]?.meta?.model === CHEAP_MODEL.id);
-    check("ESCALATE: two extraction usage rows — both calls metered", (await countExtractionUsage(c2.id)) === 2);
+    check("ESCALATE+REFUND: the refused cheap call is NOT debited (no :x debit)", escDebit.length === 0);
+    check("ESCALATE+REFUND: exactly one extraction usage row (refused call not metered)", (await countExtractionUsage(c2.id)) === 1);
+    // A successful escalation still counts as a SUCCESS — the breaker streak resets.
+    check("ESCALATE: a recovered escalation clears the breaker streak", (await chats.readChatById(userA, c2.id))!.extractionFailures === 0);
   }
 
   // ── J. BYOK escalation (Concern 3, BYOK path) — a cheap `memoryModel` that
@@ -872,10 +876,14 @@ async function main() {
     check("BYOK-ESCALATE: the turn model's extraction is written after escalation", (await mem.memoryView(userA, c.id)).cast.some((e) => e.name === "Varo"));
     check("BYOK-ESCALATE: the window is consumed (pointer advanced)", (await chats.readChatById(userA, c.id))!.extractedThrough === total);
 
+    // Concern 7 refund-on-detected-refusal (BYOK): the refused cheap `memoryModel`
+    // call is NOT metered — only the committed turn-model usage row remains. (BYOK
+    // has no wallet, but the usage-row suppression still applies so analytics
+    // doesn't count a zero-value refusal.)
     const models = await usageModels(c.id);
-    check("BYOK-ESCALATE: two extraction usage rows — both calls metered", models.length === 2);
-    check("BYOK-ESCALATE: committed usage row logs the TURN model", models.includes("turn/byok-model"));
-    check("BYOK-ESCALATE: escalation usage row logs the cheap memoryModel", models.includes("cheap/byok-extractor"));
+    check("BYOK-ESCALATE+REFUND: exactly one extraction usage row (refused call not metered)", models.length === 1);
+    check("BYOK-ESCALATE: the single usage row logs the TURN model", models[0] === "turn/byok-model");
+    check("BYOK-ESCALATE+REFUND: the refused cheap memoryModel is NOT logged", !models.includes("cheap/byok-extractor"));
 
     const byokDebits = (await getLedger(userA, { limit: 200 })).filter(
       (r) => r.source === "extraction" && typeof r.refId === "string" && r.refId.startsWith(`${c.id}:`)
@@ -943,6 +951,83 @@ async function main() {
       check("OVERRIDE-SET: exactly one extraction usage row (picked model succeeded, no escalation)", models.length === 1);
       check("OVERRIDE-SET: the single call is billed on the PICKED model, not the turn model", models[0] === "cheap/picked-extractor");
     }
+  }
+
+  // ── L. Circuit-breaker + refund-on-detected-refusal (Concern 7) ─────────────
+  //   1) a confirmed refusal (no escalation target) is NOT billed and HOLDS the
+  //      pointer, but DOES increment the breaker streak.
+  //   2) K consecutive failures pause AUTO extraction (drawer signal); a further
+  //      pass is a pure no-op (no call, no usage row, streak frozen).
+  //   3) editing a message resets the breaker → auto-extraction resumes.
+  //   4) an empty turn is NOT refunded-only, but it IS a success — it clears the
+  //      streak (contrast: it never trips the breaker).
+  console.log("\nMemory — eval harness: circuit-breaker + refund (Concern 7)");
+  {
+    const failures = async (chatId: string): Promise<number> =>
+      (await chats.readChatById(userA, chatId))!.extractionFailures;
+    const exDebitCount = async (chatId: string): Promise<number> =>
+      (await getLedger(userA, { limit: 200 })).filter(
+        (r) => r.source === "extraction" && typeof r.refId === "string" && r.refId.startsWith(`${chatId}:`)
+      ).length;
+    const REFUSAL = "I'm sorry, but I can't help with that."; // classified via content_filter
+
+    // ── L.1 a confirmed refusal (no escalation) → held, not billed, streak +1 ──
+    const c = await freshEvalChat("A ritual begins in the dark.");
+    await chats.appendMessage(userA, c.id, { role: "user", content: "The cultist Vex lights a black candle." });
+    await walletCredit({ userId: userA, amountMicro: 1_000_000, source: "test", refId: "mem-eval-seed-l" });
+    // charModel set (managed → wallet path) but NO dedicated extractor → no
+    // escalation target, so the refusal is terminal on the first (only) call.
+    const billedL1 = await runExtraction(c.id, REFUSAL, {
+      charModel: EXTRACTOR_MODEL,
+      extractionModel: null,
+      finish: "content_filter",
+    });
+    await billedL1;
+    check("BREAKER: a confirmed refusal writes nothing", (await mem.memoryView(userA, c.id)).cast.length === 0);
+    check("BREAKER: a confirmed refusal HOLDS the pointer (window retried)", (await chats.readChatById(userA, c.id))!.extractedThrough === 0);
+    check("REFUND: a confirmed refusal is NOT debited (zero extraction debits)", (await exDebitCount(c.id)) === 0);
+    check("REFUND: a confirmed refusal writes NO usage cost row", (await countExtractionUsage(c.id)) === 0);
+    check("BREAKER: the failure incremented the streak to 1", (await failures(c.id)) === 1);
+    check("BREAKER: one failure does NOT yet pause auto-extraction", (await mem.memoryView(userA, c.id)).autoExtractionPaused === false);
+
+    // ── L.2 K consecutive failures pause auto-extraction; a 4th pass is a no-op ─
+    await runExtraction(c.id, REFUSAL, { charModel: EXTRACTOR_MODEL, extractionModel: null, finish: "content_filter" });
+    await runExtraction(c.id, REFUSAL, { charModel: EXTRACTOR_MODEL, extractionModel: null, finish: "content_filter" });
+    check("BREAKER: the streak reached the threshold (3 consecutive failures)", (await failures(c.id)) === 3);
+    check("BREAKER: auto-extraction is now PAUSED (drawer signal)", (await mem.memoryView(userA, c.id)).autoExtractionPaused === true);
+
+    // A further pass while paused must be a PURE no-op: no model call means the
+    // streak can't climb and nothing new is billed/logged.
+    await runExtraction(c.id, REFUSAL, { charModel: EXTRACTOR_MODEL, extractionModel: null, finish: "content_filter" });
+    check("BREAKER: a paused chat skips the pass (streak frozen at the threshold)", (await failures(c.id)) === 3);
+    check("BREAKER: a paused chat is never billed (still zero extraction debits)", (await exDebitCount(c.id)) === 0);
+    check("BREAKER: a paused chat writes no usage rows", (await countExtractionUsage(c.id)) === 0);
+
+    // ── L.3 editing a message resets the breaker → auto-extraction resumes ─────
+    await chats.editMessage(userA, c.id, 1, "The cultist Vex lights a white candle instead.");
+    check("BREAKER: an edit resets the streak to 0", (await failures(c.id)) === 0);
+    check("BREAKER: auto-extraction resumes after the edit (not paused)", (await mem.memoryView(userA, c.id)).autoExtractionPaused === false);
+    // …and a subsequent SUCCESS writes normally and keeps the streak clear.
+    const billedL3 = await runExtraction(
+      c.id,
+      { status: "ok", entities: [{ type: "character", name: "Vex", description: "a cultist", state: "lighting a candle" }] },
+      { charModel: EXTRACTOR_MODEL, extractionModel: null, finish: "stop" }
+    );
+    await billedL3;
+    check("BREAKER: a post-edit success writes the entity", (await mem.memoryView(userA, c.id)).cast.some((e) => e.name === "Vex"));
+    check("BREAKER: a success keeps the streak at 0", (await failures(c.id)) === 0);
+    check("REFUND: a legit success IS billed (one extraction debit)", (await exDebitCount(c.id)) === 1);
+
+    // ── L.4 an empty turn is a SUCCESS — it clears a partial streak, never trips ─
+    const c2 = await freshEvalChat("A quiet corridor stretches on.");
+    await chats.appendMessage(userA, c2.id, { role: "character", content: "Footsteps echo, then fade." });
+    // One refusal seeds a partial streak…
+    await runExtraction(c2.id, REFUSAL, { charModel: EXTRACTOR_MODEL, extractionModel: null, finish: "content_filter" });
+    check("BREAKER: partial streak after one refusal", (await failures(c2.id)) === 1);
+    // …then a legit-empty turn (nothing_new) clears it (a success, not a failure).
+    await runExtraction(c2.id, { status: "nothing_new", entities: [] }, { charModel: EXTRACTOR_MODEL, extractionModel: null, finish: "stop" });
+    check("BREAKER: an empty turn CLEARS the streak (empty is a success)", (await failures(c2.id)) === 0);
+    check("BREAKER: an empty turn advances the pointer", (await chats.readChatById(userA, c2.id))!.extractedThrough > 0);
   }
 
   // Wallet tables aren't covered by wipeUsers (shared helper) — clear them for
