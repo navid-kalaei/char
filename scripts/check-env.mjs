@@ -164,6 +164,12 @@ else OK(`CHAR_FAKE_EXTRACTION not set (correct for prod)`);
 if (set("CHAR_FAKE_EXTRACTION_FINISH"))
   E(`CHAR_FAKE_EXTRACTION_FINISH is set — dev/test-only memory-extraction seam, must NEVER be set in production`);
 else OK(`CHAR_FAKE_EXTRACTION_FINISH not set (correct for prod)`);
+// Companion to CHAR_FAKE_EXTRACTION (throws a fake hard error so a test can drive
+// the consecutive-hard-error circuit-breaker); inert without it, but denied for
+// consistency — self-disabled under NODE_ENV=production regardless.
+if (set("CHAR_FAKE_EXTRACTION_THROW"))
+  E(`CHAR_FAKE_EXTRACTION_THROW is set — dev/test-only memory-extraction seam, must NEVER be set in production`);
+else OK(`CHAR_FAKE_EXTRACTION_THROW not set (correct for prod)`);
 if (set("CHAR_PROMPT_INSPECTOR"))
   E(`CHAR_PROMPT_INSPECTOR is set — exposes composed prompts; dev-only, remove for production`);
 if ((env.CHAR_IMPORT_MODERATION ?? "").toLowerCase() === "off")
