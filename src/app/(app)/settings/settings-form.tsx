@@ -16,6 +16,7 @@ import {
   type PersonaRole,
 } from "@/lib/persona-types";
 import type { AppSettings } from "@/lib/settings";
+import { MemoryModelField } from "./memory-model-field";
 
 /**
  * isAdmin gates the instance-wide knobs (operator prompts, model/engine
@@ -343,6 +344,25 @@ export function SettingsForm({ initial, isAdmin }: { initial: AppSettings; isAdm
             </span>
           </Field>
         ) : null}
+      </Section>
+
+      <Section
+        title="Character memory"
+        description="The self-writing memory tier reads each chat and remembers characters, places, and facts it introduces. On your own (BYOK) chats it extracts with your chat model by default; point it at a cheaper JSON-capable model to cut cost. Managed Char chats already use a dedicated extractor, so this only affects chats on your own provider."
+      >
+        <div className="flex flex-col gap-1.5 text-sm">
+          <Label>Memory extraction model (optional · your own chats)</Label>
+          <MemoryModelField
+            value={form.memoryModel}
+            source={form.connection.source}
+            onChange={(id) => update("memoryModel", id)}
+          />
+          <span className="text-xs text-muted-foreground">
+            Leave unset to use your chat model — the safe default. A picked model
+            that declines adult content automatically falls back to your chat
+            model, so this only trades cost, never memory quality.
+          </span>
+        </div>
       </Section>
 
       {save.error ? (
