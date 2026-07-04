@@ -29,11 +29,11 @@ precedes them for grounding.
 | # | Concern | Current state | Verdict |
 |---|---|---|---|
 | 1 | We ask the model for JSON in a prompt and hope it parses, instead of using tool-calling / structured output. | ✅ Capability-gated structured output: `structuredGenerate` (AI SDK `generateObject`, strict schema) on the allowlist; tolerant `parseUpserts` is the fallback for everything else. | **✅ RESOLVED (opt-in structured output + fallback) — see §1.** |
-| 1b | We can't tell a *refusal* (model returns `200 OK` + "I'm sorry, I can't") from truncation, format drift, or a legit empty turn — one `refused` boolean, and the pointer advances anyway (facts lost). | ✅ Tri-state `outcome` (`extracted`/`empty`/`failed` + `reason`), classified structurally from `finish_reason` + a `status` field; a `failed` HOLDS the pointer and isn't billed. | **✅ RESOLVED (detection + pointer) — see §1b. Still open: structured output (Concern 1), §5 partial recovery, §7 billing suppression/circuit-breaker.** |
+| 1b | We can't tell a *refusal* (model returns `200 OK` + "I'm sorry, I can't") from truncation, format drift, or a legit empty turn — one `refused` boolean, and the pointer advances anyway (facts lost). | ✅ Tri-state `outcome` (`extracted`/`empty`/`failed` + `reason`), classified structurally from `finish_reason` + a `status` field; a `failed` HOLDS the pointer and isn't billed. | **✅ RESOLVED (detection + pointer) — see §1b; structured output (§1), §5 partial recovery, and §7 billing suppression + breaker all landed on top.** |
 | 2 | Auto-extraction runs every turn (token burn). Should be a manual trigger / cheaper cadence too. | Cadence default **1 = per turn**; manual capture paths already exist but are separate. | **Partly solved (manual capture exists). Raise the default cadence + add an on-demand button — but note the blast-radius trade in §2.** |
 | 3 | Extraction reuses the (expensive, creative) turn model instead of a dedicated extractor. | ✅ Managed chats default to a **dedicated cheap extractor** (catalog `extractionModelId` → `char-extract`, cheap/NSFW-tolerant/`structuredOutput`); a unified **refusal→turn-model** router covers managed AND BYOK (`memoryModel`→`connection.model`); both calls metered on escalation. | **✅ RESOLVED (cheap default + escalation, managed & BYOK) — see §3.** |
 | 4 | The prompt roster is **silently capped at 60 entities** (`renderRoster().slice(0,60)`), so memory quality hits a hard ceiling as the cast grows. | `listEntities` (uncapped) → rendered `.slice(0,60)`, ordered pinned/salience/age. | **Real scaling ceiling — the top gap. Relevance-select the roster; don't just truncate. See §4.** |
-| 5 | The fixed **800-token output cap** truncates fact-dense slices → parses as `null` → whole batch dropped, pointer advances. All-or-nothing, no partial recovery. | `cap = clamp(128, 800, …)`; truncation is indistinguishable from refusal. | **The cap is a data-loss source. Detect `length` (§1b), size the cap off the slice, recover partial JSON. See §5.** |
+| 5 | The fixed **800-token output cap** truncates fact-dense slices → parses as `null` → whole batch dropped, pointer advances. All-or-nothing, no partial recovery. | ✅ Cap sized off the slice (`extractionOutputCap`, bounded by the budget allocator's world tier — no magic 800); a `length` truncation recovers its COMPLETE objects (`recoverPartialUpserts`), writes them, HOLDS the pointer, and isn't billed/marked a refusal. | **✅ RESOLVED (slice-sized cap + partial recovery) — see §5.** |
 | 6 | It's not "a second call" — **summariser *and* extractor both fire per turn**, so memory maintenance is two extra model calls on top of the reply. | `maybeSummarise` + `maybeExtractEntities` both run in `route.ts`. | **Undercounted COGS. Share one pass or co-gate their cadence. See §6.** |
 | 7 | A **refused extraction is still billed** — the user pays (wallet or their own BYOK key) for a call that writes nothing to memory. No refund path. | ✅ A terminal `failed` outcome (§1b) already returns before billing; the last billed refusal — the escalation's failed cheap call — is now **suppressed** (COGS-absorbed), and a per-chat **circuit-breaker** pauses auto-extraction after K consecutive failures. | **✅ RESOLVED (A absorb + B breaker) — see §7.** |
 | 8 | **Concurrent extraction isn't serialized** — the lock guards only the pointer write, not the read→extract→write critical section, so two in-flight turns on one chat both extract and both bill. | `setExtracted` is `withLock`; `maybeExtractEntities` reads the pointer + runs the call *outside* it. | **✅ RESOLVED — optimistic CAS (`commitExtraction`): the write+advance is re-checked against the pointer under the lock, so a racer that lost skips the write, debit, and usage row. See §8.** |
@@ -112,9 +112,9 @@ is cleaner where available.)
 > **never** the only route. Covered by `memory-tests.ts` scenario **H** (capability
 > policy; structured + fallback both produce valid upserts; JSON-mode content_filter
 > → failed, not empty) and `inference-tests.ts` (`structuredGenerateWithModel`
-> mapping + `normalizeFinishReason` against a mock model). **Still open:** §5
-> partial-JSON recovery on a `length`, and §7's suppress-billing-on-refusal +
-> circuit-breaker.
+> mapping + `normalizeFinishReason` against a mock model). ~~**Still open:** §5
+> partial-JSON recovery on a `length`~~ ✅ **done 2026-07-04 (see §5)**~~, and §7's
+> suppress-billing-on-refusal + circuit-breaker~~ ✅ **done 2026-07-04 (see §7)**.
 
 ### Concern 1b — how do we even *know* a refusal happened?
 
@@ -189,9 +189,9 @@ fire (you can only escalate what you detect).
 > / extract) **and** the pointer decision (held on failed, advanced on empty/extracted).
 > **Still open:** ~~signal C (structured output / forced tool call — Concern 1 proper)~~
 > ✅ **done 2026-07-03** (see §1 — capability-gated structured output with the
-> tolerant parser as fallback); §5 partial-JSON recovery on a `length`, and §7's
-> suppress-billing-on-refusal + circuit-breaker (the tri-state is the prerequisite
-> both now have).
+> tolerant parser as fallback); ~~§5 partial-JSON recovery on a `length`~~ ✅ **done
+> 2026-07-04 (see §5)**, and ~~§7's suppress-billing-on-refusal + circuit-breaker~~ ✅
+> **done 2026-07-04 (see §7)** (the tri-state was the prerequisite both had).
 
 ---
 
@@ -486,6 +486,39 @@ introduces many entities can need **more than 800 output tokens**; the JSON is t
 
 **Recommendation:** detect `length` + size-the-cap first (small, removes the silent loss);
 partial recovery rides on Concern 1's structured output.
+
+> **✅ Resolved (2026-07-04) — slice-sized cap + partial-JSON recovery.** All three
+> recommendations shipped in `src/lib/entity-extraction.ts`:
+> - **Cap sized off the slice, no magic 800.** `extractionOutputCap(sliceTokens,
+>   ceiling)` scales the output allowance with the chunk's own token density
+>   (`OUTPUT_CAP_SLICE_RATIO`), floored at `MIN_EXTRACTION_OUTPUT_TOKENS` (128) and
+>   ceiled by the **budget allocator's world tier** (`splitElastic(budget,0).world`,
+>   or `DEFAULT_EXTRACTION_OUTPUT_CAP` when no budget is supplied). The old
+>   `clamp(128, 800, …)` and the three hard-coded `800`s (call cap, chunk-planning
+>   reservation, `maxOutputTokens ?? 800`) are gone. Chunk planning reserves the
+>   *ceiling* (the densest a chunk's cap can get) so input + output ≤ context.
+> - **`length` recovers, never a refusal.** The tri-state already classified `length`
+>   as `failed(truncation)` (§1b) — distinct from `refusal`, so it never escalates.
+>   Now `classifyExtraction`/`classifyStructured` take a `recovered` list:
+>   `recoverPartialUpserts()` walks the truncated `entities` array (brace-depth,
+>   string-escape aware) and returns every COMPLETE `{…}` object before the cut. Both
+>   the free-text and structured paths (recovering from `NoObjectGeneratedError.text`)
+>   feed it in.
+> - **Partial recovery instead of all-or-nothing.** In `maybeExtractEntities`'s
+>   `failed` branch, a `truncation` carrying ≥1 recovered upsert **writes them**
+>   (best-effort `applyExtraction`, dedup-by-name so a racer/retry can't duplicate),
+>   then **HOLDS the pointer** and does **not** bill (the partial write is absorbed;
+>   the eventual commit bills once). The window is retried next turn, and with the
+>   recovered rows now in the roster the retry emits a smaller delta that fits
+>   (self-healing). The `failed(truncation)` still counts toward the §7/§9 breaker so
+>   a non-converging slice can't spin forever. A truncation with nothing complete
+>   before the cut falls through to a plain held failure (prior behavior).
+>
+> Covered by `memory-tests.ts` scenario **O**: the cap grows with slice density and
+> is bounded by the budget ceiling (not 800); a `length` response recovers its two
+> complete objects (drops the cut-off third), writes them, holds the pointer, isn't
+> billed and isn't a refusal, and still increments the breaker; a truncation with the
+> first object cut off recovers nothing (plain held failure).
 
 ---
 
@@ -836,8 +869,11 @@ amount of cheaper/cleaner calls matters if the model can't see the cast.
 **Quality (what the extractor sees and keeps):**
 6. **Concern 4 relevance-selected roster** — ⭐ the real ceiling-lifter; do this as soon as
    the cost track is stable. Turns "memory caps at 60 entities" into "memory scales."
-7. **Concern 5 output-cap sizing + `length` detection** — removes silent batch loss; the
-   detection half is folded into #3, the sizing half rides P0's budget allocator.
+7. **✅ Concern 5 output-cap sizing + `length` detection + partial recovery (DONE
+   2026-07-04)** — the cap is sized off the slice (`extractionOutputCap`, bounded by
+   the budget allocator's world tier, no magic 800) and a `length` truncation recovers
+   its complete objects (`recoverPartialUpserts`), writes them, holds the pointer, and
+   isn't billed/marked a refusal. Removes the silent batch loss. See §5.
 8. **Concern 6 meter-together → co-gate → shared pass** — start with visibility (meter the
    two memory calls together), then co-gate cadence; a shared summary+extraction pass is a
    later optimization once #3's structured output makes a combined schema natural.
