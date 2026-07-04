@@ -22,6 +22,7 @@ import { and, asc, desc, eq, gte } from "drizzle-orm";
 // bare directory import.
 import { db, chatMemoryEntity as entityTable } from "../db/index";
 import { readChatById } from "./chats";
+import { readEffectiveSettings } from "./settings";
 import {
   ENTRY_POSITION,
   SELECTIVE_LOGIC,
@@ -163,17 +164,27 @@ export interface MemoryView {
    * "memory updates paused" note; editing a message or a later success resumes it.
    */
   autoExtractionPaused: boolean;
+  /**
+   * Whether the self-writing memory tier is enabled for this user (settings
+   * `memoryEnabled`). The drawer hides the "Update memory now" action when off —
+   * a disabled chat never extracts, on demand or otherwise.
+   */
+  memoryEnabled: boolean;
 }
 export async function memoryView(userId: string, chatId: string): Promise<MemoryView> {
   // assertChatOwned is the isolation chokepoint AND gives us the breaker counter
   // in one read; listEntities re-asserts (cheap) but keeps its own guard intact.
-  const chat = await assertChatOwned(userId, chatId);
-  const all = await listEntities(userId, chatId);
+  const [chat, all, settings] = await Promise.all([
+    assertChatOwned(userId, chatId),
+    listEntities(userId, chatId),
+    readEffectiveSettings(userId),
+  ]);
   return {
     cast: all.filter((e) => e.type === "character"),
     places: all.filter((e) => e.type === "location"),
     facts: all.filter((e) => e.type === "fact"),
     autoExtractionPaused: chat.extractionFailures >= EXTRACTION_FAILURE_BREAKER,
+    memoryEnabled: settings.memoryEnabled,
   };
 }
 

@@ -730,6 +730,15 @@ export interface MaybeExtractArgs {
   /** Dry-run previews never extract (no mutation, no billing). */
   dryRun: boolean;
   /**
+   * On-demand "Update memory now" (3.4). When true this is a user-initiated pass,
+   * so it BYPASSES the cadence gate (run even below `everyN`) AND the circuit-
+   * breaker (run even on a paused chat — the manual button is the escape hatch; a
+   * success resets the streak and un-pauses). Everything else — chunking, the
+   * tri-state hold-on-failed, metering — is identical to an auto pass. `memoryEnabled`
+   * and `dryRun` still gate it (a disabled/preview chat never extracts).
+   */
+  manual?: boolean;
+  /**
    * TEST SEAM (prod omits it → strict no-op). The usage-record + wallet-debit are
    * intentionally fire-and-forget off the reply critical path, so a caller has no
    * handle to await them. When present, this receives a single settled promise for
@@ -747,13 +756,15 @@ export interface MaybeExtractArgs {
  */
 export async function maybeExtractEntities(args: MaybeExtractArgs): Promise<void> {
   const { userId, chat, history, settings, characterName, characterId, charModel, budget, dryRun } = args;
+  const manual = args.manual === true;
   if (dryRun || !settings.memoryEnabled) return;
 
   const total = history.length;
   const fromSeq = chat.extractedThrough;
   const everyN = Math.max(1, Math.floor(settings.memoryExtractionEveryNTurns || 1));
-  // Wait until at least N new messages have accrued (per-turn when everyN === 1).
-  if (total - fromSeq < everyN) return;
+  // Wait until at least N new messages have accrued (per-message when everyN === 1).
+  // A manual "Update memory now" pass runs regardless of cadence.
+  if (!manual && total - fromSeq < everyN) return;
 
   // Circuit-breaker (Concern 7): a chat whose extractor has failed N consecutive
   // times (refusal/truncation/drift/hard error) stops running the AUTO pass — no
@@ -761,7 +772,9 @@ export async function maybeExtractEntities(args: MaybeExtractArgs): Promise<void
   // in the Memory drawer via memoryView) until a success or a pointer rewind
   // (edit/truncate) clears `extractionFailures`. Escalation (Concern 3) still
   // runs WITHIN each pre-breaker attempt, so only genuinely-stuck chats trip it.
-  if (chat.extractionFailures >= EXTRACTION_FAILURE_BREAKER) return;
+  // A manual pass is the user's escape hatch — it runs even on a paused chat, and
+  // a resulting success resets the streak (commitExtraction) to un-pause auto runs.
+  if (!manual && chat.extractionFailures >= EXTRACTION_FAILURE_BREAKER) return;
 
   const windowMsgs = history.slice(fromSeq, total);
   // Even an all-hidden window advances the pointer so it isn't reprocessed.

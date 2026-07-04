@@ -125,11 +125,16 @@ export const AppSettingsSchema = z.object({
   summaryModel: z.string().default(""),
   // Dynamic per-chat entity store / "Memory" (P3). memoryEnabled gates the
   // extraction pass + injection; the cadence is N messages between background
-  // passes (1 = per-turn — most responsive, highest cost; raise to cut cost);
-  // memoryModel overrides the extraction model (defaults to summaryModel, then
-  // the turn's connection model — kept NSFW-friendly by construction).
+  // passes (1 = per-message — most responsive, highest cost; raise to cut cost).
+  // Default 3 (~every turn or two, a turn being ~2 messages): a background pass is
+  // the dominant memory cost, and per-turn failures are now detected + bounded
+  // (tri-state hold-on-failed + breaker + input/output budgeting), so the window
+  // can safely grow a little between passes. The "Update memory now" drawer button
+  // forces an immediate pass regardless of cadence. memoryModel overrides the
+  // extraction model (defaults to summaryModel, then the turn's connection
+  // model — kept NSFW-friendly by construction).
   memoryEnabled: z.boolean().default(true),
-  memoryExtractionEveryNTurns: z.number().default(1),
+  memoryExtractionEveryNTurns: z.number().default(3),
   memoryModel: z.string().default(""),
   trimIncompleteSentences: z.boolean().default(true),
   collapseNewlines: z.boolean().default(false),

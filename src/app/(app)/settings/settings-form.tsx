@@ -350,6 +350,23 @@ export function SettingsForm({ initial, isAdmin }: { initial: AppSettings; isAdm
         title="Character memory"
         description="The self-writing memory tier reads each chat and remembers characters, places, and facts it introduces. On your own (BYOK) chats it extracts with your chat model by default; point it at a cheaper JSON-capable model to cut cost. Managed Char chats already use a dedicated extractor, so this only affects chats on your own provider."
       >
+        <div className="mb-4 flex flex-col gap-1.5 text-sm">
+          <Label>How often memory updates</Label>
+          <Select
+            value={String(form.memoryExtractionEveryNTurns)}
+            onChange={(e) => update("memoryExtractionEveryNTurns", Number(e.target.value))}
+          >
+            <option value={1}>After every reply — most detailed, highest cost</option>
+            <option value={3}>Every few messages — recommended</option>
+            <option value={6}>Occasionally — cheapest, may lag behind</option>
+          </Select>
+          <span className="text-xs text-muted-foreground">
+            How frequently the background pass reads new messages to update memory.
+            You can always force an immediate update with “Update memory now” in a
+            chat’s Memory panel.
+          </span>
+        </div>
+
         <div className="flex flex-col gap-1.5 text-sm">
           <Label>Memory extraction model (optional · your own chats)</Label>
           <MemoryModelField

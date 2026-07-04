@@ -11,6 +11,7 @@ import {
   Pencil,
   Pin,
   PinOff,
+  RefreshCw,
   Sparkles,
   Trash2,
   UserPlus,
@@ -19,6 +20,7 @@ import {
 } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { Button } from "@/components/ui/button";
 import { IconButton } from "@/components/ui/icon-button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
@@ -48,6 +50,8 @@ interface MemoryViewDTO {
   facts: MemoryEntityDTO[];
   /** Circuit-breaker (Concern 7): auto-extraction paused after repeated failures. */
   autoExtractionPaused: boolean;
+  /** Memory tier on for this user — gates the "Update memory now" action. */
+  memoryEnabled: boolean;
 }
 
 // Authored lore — the read-only counterpart to the dynamic entity store above.
@@ -86,13 +90,15 @@ interface Props {
   lore: AuthoredLoreViewDTO | null;
 }
 
-const EMPTY: MemoryViewDTO = { cast: [], places: [], facts: [], autoExtractionPaused: false };
+const EMPTY: MemoryViewDTO = { cast: [], places: [], facts: [], autoExtractionPaused: false, memoryEnabled: true };
 
 export function MemoryDrawer({ chatId, characterId, open, onClose, refreshKey, lore }: Props) {
   const router = useRouter();
   const [view, setView] = useState<MemoryViewDTO>(EMPTY);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [updating, setUpdating] = useState(false);
+  const [updateError, setUpdateError] = useState<string | null>(null);
   const base = `/api/chat-sessions/${encodeURIComponent(chatId)}/memory`;
 
   const load = useCallback(async () => {
@@ -147,6 +153,30 @@ export function MemoryDrawer({ chatId, characterId, open, onClose, refreshKey, l
     }
   }
 
+  // Force one extraction pass over the unprocessed window on demand (3.4). Off the
+  // reply path (its own request); the endpoint returns the fresh view, and — since
+  // a manual pass bypasses the breaker — a success also clears any paused state.
+  async function updateNow() {
+    setUpdating(true);
+    setUpdateError(null);
+    try {
+      const res = await fetch(`${base}/extract`, { method: "POST" });
+      if (!res.ok) {
+        setUpdateError(
+          res.status === 409
+            ? "Memory is turned off — enable it in Settings → Character memory."
+            : "Couldn’t update memory. Try again."
+        );
+        return;
+      }
+      setView((await res.json()) as MemoryViewDTO);
+    } catch {
+      setUpdateError("Couldn’t update memory. Try again.");
+    } finally {
+      setUpdating(false);
+    }
+  }
+
   const total = view.cast.length + view.places.length + view.facts.length;
   const loreBooks = (lore?.books ?? []).filter((b) => b.entries.length > 0);
   const loreCount = lore?.entryCount ?? 0;
@@ -198,6 +228,29 @@ export function MemoryDrawer({ chatId, characterId, open, onClose, refreshKey, l
                 {"Automatic memory updates are paused — recent attempts to read this chat kept failing. " +
                   "Editing an earlier message resumes them, and you can still add memories by hand."}
               </p>
+            </div>
+          ) : null}
+
+          {view.memoryEnabled ? (
+            <div className="flex flex-col gap-1.5">
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={updateNow}
+                disabled={updating}
+                className="w-full"
+              >
+                <RefreshCw className={cn("h-4 w-4", updating && "animate-spin")} aria-hidden />
+                {updating ? "Updating…" : "Update memory now"}
+              </Button>
+              {updateError ? (
+                <p className="text-xs text-destructive">{updateError}</p>
+              ) : (
+                <p className="text-xs text-muted-foreground">
+                  {"Reads the latest messages and updates Cast · Places · Facts. Runs automatically as you chat."}
+                </p>
+              )}
             </div>
           ) : null}
 
