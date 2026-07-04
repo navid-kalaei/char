@@ -90,7 +90,10 @@ async function main() {
     return r.rows[0]?.n ?? 0;
   };
 
-  const settings = AppSettingsSchema.parse({});
+  // Pin per-message cadence for the base scenarios (they test extraction mechanics,
+  // not cadence, and append one turn at a time). The default is 3 (3.4); scenario P
+  // overrides `memoryExtractionEveryNTurns` explicitly to exercise the cadence gate.
+  const settings = AppSettingsSchema.parse({ memoryExtractionEveryNTurns: 1 });
   const extractArgs = (chat: import("../src/lib/chats.ts").ChatSession) => ({
     userId: userA,
     chat,
@@ -181,6 +184,8 @@ async function main() {
       budget?: import("../src/lib/context-budget.ts").ContextBudget;
       /** Concern 9 — simulate a provider/network HARD ERROR (throws pre-result). */
       throwHardError?: boolean;
+      /** 3.4 — on-demand pass: bypass the cadence gate AND the breaker. */
+      manual?: boolean;
     } = {}
   ): Promise<Promise<unknown>> => {
     fakeExtraction(canned, opts.finish);
@@ -197,6 +202,7 @@ async function main() {
       ...extractArgs(live),
       ...(opts.settings ? { settings: opts.settings } : {}),
       ...(opts.budget ? { budget: opts.budget } : {}),
+      ...(opts.manual ? { manual: true } : {}),
       charModel: opts.charModel ?? null,
       // Explicit (incl. null) → maybeExtractEntities never resolves the real
       // catalog, so these tests are deterministic regardless of data/char-models.yaml.
@@ -1256,6 +1262,82 @@ async function main() {
       (await mem.memoryView(userA, c2.id)).cast.length === 0 &&
         (await chats.readChatById(userA, c2.id))!.extractedThrough === 0
     );
+  }
+
+  // ── P. Cadence gate + on-demand "Update memory now" (3.4) ─────────────────-
+  // Raising the cadence off per-message is only safe because a failure is now
+  // detected + held (1.1) and the manual button forces an immediate pass. Assert
+  // both: the auto pass respects everyN, and a manual pass overrides the cadence
+  // gate AND the circuit-breaker (the escape hatch for a paused chat).
+  console.log("\nMemory — eval harness: cadence + on-demand update (3.4)");
+  {
+    const N = 5;
+    const cadence5 = { ...settings, memoryExtractionEveryNTurns: N };
+    const perMsg = { ...settings, memoryExtractionEveryNTurns: 1 };
+    const doran = { entities: [{ type: "character", name: "Doran", description: "the smith" }] };
+
+    // P.1 — a fresh chat with fewer than N new messages: the AUTO pass is gated.
+    const c = await freshEvalChat("Scene one begins.");
+    await chats.appendMessage(userA, c.id, { role: "user", content: "I meet Doran by the well." });
+    await chats.appendMessage(userA, c.id, { role: "character", content: "He nods." }); // total 3 < 5
+    await runExtraction(c.id, doran, { settings: cadence5 });
+    check(
+      "CADENCE: below everyN the auto pass does not run (pointer held at 0)",
+      (await chats.readChatById(userA, c.id))!.extractedThrough === 0
+    );
+    check("CADENCE: below everyN nothing is written", (await mem.listEntities(userA, c.id)).length === 0);
+
+    // P.2 — a MANUAL pass over the same sub-cadence window forces a run.
+    await runExtraction(c.id, doran, { settings: cadence5, manual: true });
+    const liveP = (await chats.readChatById(userA, c.id))!;
+    check("MANUAL: forces a run below cadence (pointer advances to total)", liveP.extractedThrough === liveP.messages.length);
+    check("MANUAL: the forced pass wrote the entity", (await mem.listEntities(userA, c.id)).some((e) => e.name === "Doran"));
+
+    // P.3 — once the window reaches N, the AUTO pass runs in a single call.
+    const c2 = await freshEvalChat("Scene two begins.");
+    for (let i = 0; i < 5; i++) {
+      await chats.appendMessage(userA, c2.id, {
+        role: i % 2 === 0 ? "user" : "character",
+        content: `beat ${i}: Kesh the guard is here`,
+      });
+    } // total 6 >= 5
+    await runExtraction(c2.id, { entities: [{ type: "character", name: "Kesh", description: "a guard" }] }, { settings: cadence5 });
+    const liveP2 = (await chats.readChatById(userA, c2.id))!;
+    check("CADENCE: at/above everyN the auto pass runs (pointer advances to total)", liveP2.extractedThrough === liveP2.messages.length);
+    check("CADENCE: the whole window is processed in one call", (await mem.listEntities(userA, c2.id)).some((e) => e.name === "Kesh"));
+
+    // P.4 — a FAILED pass at cadence must NOT advance past the (now larger) window.
+    const c3 = await freshEvalChat("Scene three begins.");
+    for (let i = 0; i < 5; i++) {
+      await chats.appendMessage(userA, c3.id, { role: i % 2 === 0 ? "user" : "character", content: `line ${i}` });
+    }
+    await runExtraction(c3.id, {}, { settings: cadence5, finish: "content_filter" });
+    check(
+      "CADENCE: a failed pass at everyN=5 holds the pointer (window not burned)",
+      (await chats.readChatById(userA, c3.id))!.extractedThrough === 0
+    );
+
+    // P.5 — a MANUAL pass is the escape hatch for a breaker-paused chat, and a
+    // resulting success resets the streak (un-pauses auto extraction).
+    const c4 = await freshEvalChat("Scene four begins.");
+    await chats.appendMessage(userA, c4.id, { role: "user", content: "Vera the archivist appears." });
+    await pgPool.query("UPDATE chat SET extraction_failures = 3 WHERE id = $1", [c4.id]); // trip the breaker
+    const vera = { entities: [{ type: "character", name: "Vera", description: "an archivist" }] };
+    await runExtraction(c4.id, vera, { settings: perMsg }); // AUTO pass is paused
+    check("BREAKER: a paused chat's AUTO pass writes nothing", (await mem.listEntities(userA, c4.id)).length === 0);
+    check(
+      "BREAKER: a paused chat's AUTO pass holds the pointer",
+      (await chats.readChatById(userA, c4.id))!.extractedThrough === 0
+    );
+    check(
+      "BREAKER: memoryView reports the chat paused before the manual run",
+      (await mem.memoryView(userA, c4.id)).autoExtractionPaused === true
+    );
+    await runExtraction(c4.id, vera, { settings: perMsg, manual: true }); // MANUAL bypasses the breaker
+    const liveP4 = (await chats.readChatById(userA, c4.id))!;
+    check("BREAKER: a MANUAL pass runs on a paused chat (pointer advances)", liveP4.extractedThrough === liveP4.messages.length);
+    check("BREAKER: the manual success wrote the entity", (await mem.listEntities(userA, c4.id)).some((e) => e.name === "Vera"));
+    check("BREAKER: a manual success resets the failure streak (un-pauses auto)", liveP4.extractionFailures === 0);
   }
 
   // Wallet tables aren't covered by wipeUsers (shared helper) — clear them for

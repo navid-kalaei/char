@@ -251,6 +251,24 @@ async function runSmoke() {
     check("PATCH archived:false → 200", restore.ok, `status ${restore.status}`);
     listed = await (await f(`/api/chats/${encodeURIComponent(characterId)}`)).json();
     check("chat flagged archived=false after restore", listed.chats.find((c) => c.id === chatId)?.archived === false);
+
+    // ── On-demand "Update memory now" (3.4) ────────────────────────────────────
+    // The Memory drawer button's endpoint: forces one extraction pass and returns
+    // the fresh memoryView. Extraction itself is best-effort (no provider key in
+    // smoke → it holds the window silently), so this asserts the ROUTE contract —
+    // auth-gated, 200, and the view shape the drawer renders.
+    console.log("\nOn-demand memory extraction");
+    const extract = await f(`/api/chat-sessions/${encodeURIComponent(chatId)}/memory/extract`, { method: "POST", headers: { Origin: BASE } });
+    check("POST /memory/extract (authed) → 200", extract.status === 200, `status ${extract.status}`);
+    const exView = extract.status === 200 ? await extract.json() : {};
+    check(
+      "extract returns the memoryView shape (cast/places/facts + memoryEnabled)",
+      Array.isArray(exView.cast) && Array.isArray(exView.places) && Array.isArray(exView.facts) && typeof exView.memoryEnabled === "boolean",
+      JSON.stringify(Object.keys(exView))
+    );
+    // withUser must block an unauthenticated hit (no cookie jar) — a bare POST 401s.
+    const noAuth = await fetch(`${BASE}/api/chat-sessions/${encodeURIComponent(chatId)}/memory/extract`, { method: "POST", headers: { Origin: BASE } });
+    check("POST /memory/extract without a session → 401", noAuth.status === 401, `status ${noAuth.status}`);
   }
 }
 
