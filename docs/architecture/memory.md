@@ -182,6 +182,28 @@ sequenceDiagram
   which would break extraction on NSFW chats. A JSON-mode `content_filter` is
   therefore treated as a **failed** extraction (held, not dropped — see the
   tri-state below), never the only route.
+  - **BYOK `openai` only when it's really OpenAI (gap-5).** A BYOK `openai`
+    connection that carries a custom **reverse-proxy / base-URL override**
+    (`reverseProxy`/`customUrl`) is NOT flagged structured-capable — that endpoint
+    may be an arbitrary OpenAI-compatible proxy that hard-400s on strict
+    `json_schema`, so it stays on the free-text parser (`hasCustomEndpoint` in
+    `structuredExtractionCapability`; the reason is `byok-custom-endpoint`).
+  - **Hard-error → free-text fall-back at runtime (gap-3).** The capability gate +
+    the deploy-time `check:catalog` guard (gap-7) are preventive, but a
+    reverse-proxy override or a provider changing behavior post-deploy can still
+    make the structured call **throw** (transport / 4xx-5xx / schema-400 — distinct
+    from a `content_filter`, which returns `object:null` via
+    `NoObjectGeneratedError` and never throws). On such a throw `extractEntities`
+    retries the **same model once** on the free-text path
+    (`nonStreamNativeGenerate` + `parseUpserts`, classified by `classifyExtraction`)
+    instead of re-throwing — which would hold the pointer and eventually **pause the
+    breaker without ever recovering**. It's metered as the **single** free-text call
+    (the failed structured attempt is ~0 tokens pre-generation) and the
+    metered/telemetered `path` flips to `free_text`. A `content_filter` is
+    deliberately NOT caught here — it must still escalate to the turn model (Concern
+    3). The recovery is logged as a sanitized breadcrumb
+    (`memory/extraction:structured-fallback`) so a chronically mis-flagged /
+    reverse-proxied model is observable.
   - **Validated providers (the allowlist is grounded in live probes, not
     assumptions).** `npm run probe:structured-nsfw`
     (`scripts/structured-nsfw-probe.ts`) drives the REAL `structuredGenerate` path

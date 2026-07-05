@@ -19,8 +19,8 @@ Batch 2  ✅ (2.1 dedicated model + router)   [DONE — router also covers BYOK]
          (2.2 BYOK override UI)         ← needs 2.1  [router half done in 2.1; only the settings UI remains]
 Batch 3  ✅ (3.1 breaker+refund) · ✅ (3.2 input budget) · ✅ (3.3 output cap) · ✅ (3.4 cadence+button)   [DONE]
 Batch 4  ✅ (4.1 roster+recency) ← the ⭐ · ✅ (4.2 meter+co-gate+combined pass, OFF) · (4.3 resolver+smaller gaps)
-Batch 5  (1.2 structured-output residuals) 5.1 live-smoke [✅ managed] · 5.2 Anthropic · ✅ 5.3 E2E ·
-         5.4 gap-3 runtime+gap-5 ← needs 5.1 · 5.5 admin UI · ✅ 5.6 telemetry (shipped with 4.2)
+Batch 5  (1.2 structured-output residuals) 5.1 live-smoke [✅ managed] · ✅ 5.2 Anthropic · ✅ 5.3 E2E ·
+         ✅ 5.4 gap-3 runtime+gap-5 · 5.5 admin UI · ✅ 5.6 telemetry (shipped with 4.2)
 ```
 
 **Progress (2026-07-03):** Batch 0 and Batch 1 are **complete** — the env-flag fix
@@ -39,7 +39,10 @@ confirmed-refusal call is no longer billed, absorbed as COGS). **Batch 3 (3.2 in
 shipped 2026-07-04** — the extraction window is input-budgeted and chunked (`planChunkRanges`
 off `computeContextBudget`/`splitElastic`), advancing the pointer per committed sub-batch so an
 over-context slice can't stall forever; the hard-error breaker rode 3.1. **Its 1.2 gap-3
-structured-error → free-text fall-back stays open** (see 3.2's banner). **Batch 3 (3.3 output
+structured-error → free-text fall-back shipped 2026-07-04 as 5.4** — a THROWN structured
+error now retries the same model once on the free-text parser (metered once, `path`→`free_text`)
+instead of holding the pointer + pausing the breaker; **gap-5** rode with it (a reverse-proxied
+BYOK `openai` endpoint is no longer flagged structured-capable). **Batch 3 (3.3 output
 cap) shipped 2026-07-04** — the output cap is sized off the slice (`extractionOutputCap`, no
 magic 800) and a `length` truncation recovers its complete objects (`recoverPartialUpserts`),
 writes them, HOLDS the pointer, isn't billed/marked a refusal, still counts to the breaker; the
@@ -58,8 +61,9 @@ world tier, replacing the flat `slice(0,60)`; live-validated by an A/B probe
 is built + live-A/B-validated across SFW/NSFW/dense fixtures (`probe:combined-memory`); this also
 absorbed **5.6/gap-8** telemetry (a `memory_extraction` behavioral event → structured-adoption %
 + refusal rate). **Next up:** **4.3** (resolver + smaller gaps, lowest urgency, self-heals
-post-4.1), plus the Batch 5 structured-output residuals (5.3 E2E ✅ done; 5.4 runtime fall-back is
-the cheap/reliability hardening pick; 5.2 Anthropic and 5.5 admin UI remain).
+post-4.1), plus the Batch 5 structured-output residuals (5.3 E2E ✅ done; **5.4 gap-3 runtime
+fall-back + gap-5 reverse-proxy gate ✅ shipped 2026-07-04**; 5.2 Anthropic ✅ done; only 5.5
+admin UI remains).
 
 All file:line anchors are hints from the 2026-07-03 audit — verify them, they may have
 drifted.
@@ -982,6 +986,31 @@ Done when: the structured extractEntities path is covered end-to-end without a l
 
 ### 5.4 — Free-text fall-back on a hard structured error + reverse-proxy gate (gap-3 runtime + gap-5)
 
+> **✅ SHIPPED (2026-07-04).** Both halves landed, informed by 5.1's live result (the
+> managed + Anthropic structured paths do NOT filter the adult fixture, so this is a
+> reverse-proxy / post-deploy-drift safety net, not a hot path).
+> - **gap-3 runtime** — the two real structured branches in `extractEntities`
+>   (`src/lib/entity-extraction.ts`, plain + combined) now wrap `structuredGenerate`
+>   in try/catch. A **thrown** hard error (transport / 4xx-5xx / schema-400 — NOT a
+>   `content_filter`, which returns `object:null` via `NoObjectGeneratedError` and
+>   never throws) retries the **same model once** on the free-text path
+>   (`nonStreamNativeGenerate` + `parseUpserts`, classified by `classifyExtraction`)
+>   instead of re-throwing → holding the pointer → pausing the breaker. Metered as
+>   the **single** free-text call (the failed structured attempt is ~0 tokens
+>   pre-generation); the metered/telemetered `path` flips to `free_text`
+>   (`reportStructuredFallback` logs a sanitized breadcrumb). A `content_filter` is
+>   deliberately NOT caught — it still escalates to the turn model (2.1).
+> - **gap-5** — `structuredExtractionCapability` gained a `hasCustomEndpoint` param;
+>   a BYOK `openai` connection with a `reverseProxy`/`customUrl` override is no longer
+>   flagged structured-capable (reason `byok-custom-endpoint`), so a non-strict proxy
+>   isn't sent a `json_schema` request it would 400.
+> - **Tests** — `test:memory` scenario **H3** (a new `CHAR_FAKE_STRUCTURED_THROW`
+>   seam drives a hard structured error → asserts free-text recovery, `path=free_text`,
+>   metered once, pointer advances, breaker not tripped) + a gap-5 CAP row;
+>   `test:inference` gained the reverse-proxy capability cases. `tsc` + `lint` clean.
+>
+> *The prompt below is the original spec, kept for provenance.*
+
 ```text
 /feature On a HARD structured error, fall back to the free-text parser instead of stalling; and stop flagging a reverse-proxied BYOK openai endpoint as structured-capable.
 
@@ -1093,16 +1122,17 @@ HTTP harness (`billing-tests.mjs`) so `npm run test:billing` is self-contained.*
 **shipped** — `planChunkRanges` sizes/chunks roster+slice off `computeContextBudget`/
 `splitElastic`, advancing the pointer per committed chunk so an over-context window can't
 stall forever; the hard-error breaker rode 3.1 (test-locked via `CHAR_FAKE_EXTRACTION_THROW`,
-scenarios M+N). **Its 1.2 gap-3 structured-error → free-text fall-back stays open** as a
-standalone follow-up (a hard structured error currently pauses via the breaker rather than
-recovering to the free-text path).*
+scenarios M+N). **Its 1.2 gap-3 structured-error → free-text fall-back shipped 2026-07-04 as
+5.4** — a hard structured error now retries the same model once on the free-text path
+(metered once) instead of pausing via the breaker.*
 
 *Updated 2026-07-04: **1.2 gap-7 CLOSED** — `check:catalog` now fails the deploy when a
 `structuredOutput: true` model's OpenRouter backend supports neither `structured_outputs`
 nor `response_format` (`scripts/check-catalog.mjs`; deployment §2/§8). This is the
 *preventive* half of the structured hard-error problem — a mis-flagged catalog model can no
-longer ship. Only gap-3's *runtime* fall-back (reverse-proxy / post-deploy provider drift)
-remains open.*
+longer ship. gap-3's *runtime* fall-back (reverse-proxy / post-deploy provider drift) **shipped
+2026-07-04 as 5.4**, together with **gap-5** (a reverse-proxied BYOK `openai` endpoint is no
+longer flagged structured-capable).*
 
 *Updated 2026-07-04: added **Batch 5** — the 1.2 structured-output residuals organized into
 three phases (validate → runtime safety net → operate), each a ready-to-run `/feature` block.
