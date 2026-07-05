@@ -88,15 +88,28 @@ The project runs **two distinct test orchestration systems**:
 - *Provider/inference (3):* inference, stream-pump, vector
 - *Character/persona (4):* characters-native, character-edit, character-store, lineage-migration
 - *Feature/behavior (5):* connection-picker, connection-seed, sampling-resolution, analytics-smoke, analytics-chatrun
+- *Memory (1):* `memory-tests.ts` — the dynamic memory tier's eval harness (entity store,
+  extraction via the deterministic fake seam, injection, rollback, billing, and Concern-6
+  co-gate + combined pass); scenarios **A–R**. In-process + DB-backed, runs in the CI `database`
+  job (§2.6).
 - *Other DB-backed:* url-search-state, validators, concurrency, public-library-native, import-native
 - *Schema/migration:* schema-drift (+ `db-rollback-roundtrip.mjs`)
 
-**E2E / HTTP-level — 5 `.mjs` files** in `scripts/`:
+**E2E / HTTP-level `.mjs` files** in `scripts/` (boot an isolated `next dev`):
 - `e2e-smoke.mjs` — storage round-trip via HTTP routes
 - `e2e-full.mjs` — full feature HTTP e2e
 - `e2e-realchat.mjs` — real chat flow
-- `billing-tests.mjs` — billing e2e assertions
-- `billing-e2e-audit.mjs` — billing audit-trail verification
+- `billing-tests.mjs` — billing e2e assertions (nightly)
+- `billing-e2e-audit.mjs` — billing audit-trail verification (nightly)
+- `memory-cogate-e2e.mjs` (`test:memory:cogate`) — route-level Concern-6 verification: `/api/chat`
+  honors the extraction cadence and `memoryCombinedPass` skips the pre-compose summariser (a
+  summary is written but ZERO `kind='summary'` usage rows). Fake inference + fake extraction, no
+  spend. **Manual/local** (like the other general e2e scripts — not in per-PR CI).
+
+**Gated live-provider probes** in `scripts/` (spend real money, SKIP without a catalog/key — never
+in CI): `roster-relevance-probe.ts` (`probe:roster`), `structured-nsfw-probe.ts`
+(`probe:structured-nsfw`), `combined-memory-probe.ts` (`probe:combined-memory` — the Concern-6
+A/B: SFW/NSFW/dense parity of the combined vs two-call path).
 
 ### 2.4 Test patterns
 
@@ -122,7 +135,7 @@ The project runs **two distinct test orchestration systems**:
 
 - **Job 1 `static`** (~30–60s): `drizzle-kit check`, `tsc --noEmit`, `npm run lint`.
 - **Job 2 `unit-tests`** (~30s): `npm test` (Vitest).
-- **Job 3 `database`** (~5–10 min): Postgres 18 + pgvector service container; bootstrap schema (Better Auth → Drizzle), migration gate, schema-drift guard, rollback round-trip, then 12 storage/ORM suites, lineage backfill, billing (wallet + reconcile), and vector memory (last — downloads embedding model).
+- **Job 3 `database`** (~5–10 min): Postgres 18 + pgvector service container; bootstrap schema (Better Auth → Drizzle), migration gate, schema-drift guard, rollback round-trip, then 12 storage/ORM suites, the **memory-tier eval harness** (`test:memory`, scenarios A–R), lineage backfill, billing (wallet + reconcile), and vector memory (last — downloads embedding model).
 
 ### 2.7 Database handling in tests
 

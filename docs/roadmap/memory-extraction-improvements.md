@@ -34,7 +34,7 @@ precedes them for grounding.
 | 3 | Extraction reuses the (expensive, creative) turn model instead of a dedicated extractor. | ✅ Managed chats default to a **dedicated cheap extractor** (catalog `extractionModelId` → `char-extract`, cheap/NSFW-tolerant/`structuredOutput`); a unified **refusal→turn-model** router covers managed AND BYOK (`memoryModel`→`connection.model`); both calls metered on escalation. | **✅ RESOLVED (cheap default + escalation, managed & BYOK) — see §3.** |
 | 4 | The prompt roster is **silently capped at 60 entities** (`renderRoster().slice(0,60)`), so memory quality hits a hard ceiling as the cast grows. | ✅ Relevance-selected roster: `selectRoster` ranks the WHOLE store by pinned → mentioned-in-slice → `lastSeenSeq` recency → salience and fills the input-budget's world tier (no magic 60). | **✅ RESOLVED (relevance-select + budget-driven size, folds in §10) — see §4.** |
 | 5 | The fixed **800-token output cap** truncates fact-dense slices → parses as `null` → whole batch dropped, pointer advances. All-or-nothing, no partial recovery. | ✅ Cap sized off the slice (`extractionOutputCap`, bounded by the budget allocator's world tier — no magic 800); a `length` truncation recovers its COMPLETE objects (`recoverPartialUpserts`), writes them, HOLDS the pointer, and isn't billed/marked a refusal. | **✅ RESOLVED (slice-sized cap + partial recovery) — see §5.** |
-| 6 | It's not "a second call" — **summariser *and* extractor both fire per turn**, so memory maintenance is two extra model calls on top of the reply. | `maybeSummarise` + `maybeExtractEntities` both run in `route.ts`. | **Undercounted COGS. Share one pass or co-gate their cadence. See §6.** |
+| 6 | It's not "a second call" — **summariser *and* extractor both fire per turn**, so memory maintenance is two extra model calls on top of the reply. | ✅ Metered together (`memoryMaintenance` rollup → "memory cost per turn" in `/admin/analytics`), **co-gated** on one boundary (`isMemoryMaintenanceTurn`), and a **shared combined call** (`memoryCombinedPass`, OFF by default pending the live A/B) returns both a summary and upserts in one billed call. | **✅ RESOLVED (meter-together + co-gate LIVE; combined pass built, OFF by default) — see §6.** |
 | 7 | A **refused extraction is still billed** — the user pays (wallet or their own BYOK key) for a call that writes nothing to memory. No refund path. | ✅ A terminal `failed` outcome (§1b) already returns before billing; the last billed refusal — the escalation's failed cheap call — is now **suppressed** (COGS-absorbed), and a per-chat **circuit-breaker** pauses auto-extraction after K consecutive failures. | **✅ RESOLVED (A absorb + B breaker) — see §7.** |
 | 8 | **Concurrent extraction isn't serialized** — the lock guards only the pointer write, not the read→extract→write critical section, so two in-flight turns on one chat both extract and both bill. | `setExtracted` is `withLock`; `maybeExtractEntities` reads the pointer + runs the call *outside* it. | **✅ RESOLVED — optimistic CAS (`commitExtraction`): the write+advance is re-checked against the pointer under the lock, so a racer that lost skips the write, debit, and usage row. See §8.** |
 | 9 | **A hard error stalls the pointer while the slice grows unbounded** — no input-context budget, and §7's breaker is refusal-only, so an over-context slice re-fails every turn forever. | ✅ The window is **input-budgeted + chunked** (`planChunkRanges`, sized off `computeContextBudget`/`splitElastic`) so no single call swallows an unbounded slice — the pointer advances **per committed chunk**; and §7's breaker already counts **hard errors** too (the `catch` records a failure). | **✅ RESOLVED — input budget + per-chunk advance + error-breaker. See §9.** |
@@ -597,6 +597,43 @@ already has.
 co-gate cadence next (easy win),
 evaluate a shared pass when Concern 1's structured output lands (it makes a combined
 schema natural).
+
+> **✅ Resolved (2026-07-04) — meter-together + co-gate LIVE; the combined pass built OFF.**
+> All three steps shipped:
+> - **Meter together.** `memoryMaintenance(range)` (`src/lib/admin-analytics.ts`) rolls the
+>   `summary` + `extraction` usage-log kinds into ONE **"memory cost per turn"** figure
+>   (`sum(cost_usd) FILTER (WHERE kind IN ('summary','extraction')) / count(*) FILTER (WHERE
+>   kind='chat')`), surfaced on the `/admin/analytics` Overview. Trustworthy under a re-run/race
+>   because it rides the §6 `dedup_key` already on `usage_event`. **gap-8 done via the behavioral
+>   channel, not usage-log columns** (deliberate): a detected refusal is never billed/recorded in
+>   `usage_event` (§7), so `usage_event` can't show a content_filter rate. Instead
+>   `extractEntities` emits a `memory_extraction` `analytics_event` per ATTEMPT (`{outcome, reason,
+>   path, escalated, source, combined}`); `memoryExtractionStats(range)`
+>   (`src/lib/analytics-events.ts`) rolls it into **structured-adoption %** + **refusal rate** on
+>   the same Overview card. **No migration needed anywhere.**
+> - **Co-gate.** `isMemoryMaintenanceTurn(fromSeq, total, everyN)`
+>   (`src/lib/memory-maintenance.ts`) is the single boundary predicate; the pre-compose
+>   summariser (`route.ts`) and the post-reply extractor both gate on it (keyed on the extraction
+>   pointer + `memoryExtractionEveryNTurns`), so they fire on the SAME turns instead of
+>   independently. `manual:true` still bypasses.
+> - **Shared pass (built, OFF by default).** `memoryCombinedPass` (settings, default **false**)
+>   runs ONE structured call (`StructuredCombinedSchema`, `COMBINED_SYSTEM_PROMPT`) that returns
+>   BOTH a rolling `summary` and the entity upserts, billed once (a single `kind:"extraction"`
+>   usage row + one debit). It advances `summarisedThrough` to the SAME verbatim-tail boundary the
+>   standalone summariser uses (`budgetKeepFrom`), so the summary never swallows the recent turns;
+>   the pre-compose summariser is skipped when it's on (this turn uses the prior summary, the
+>   refresh lands next turn). The combined call's output cap **reserves the summary tier's budget
+>   on top of the entity cap** (it emits prose + entities in one response), or a dense slice would
+>   truncate the summary — a real gap the live probe surfaced (the fake-seam tests can't, they
+>   ignore the cap). **Left OFF pending the owner's go/no-go on the live A/B**
+>   (`npm run probe:combined-memory`, `scripts/combined-memory-probe.ts`): a 5-run × 3-fixture
+>   sweep (SFW, **NSFW**, entity-dense) **PASSED** — Arm B held full parity with the two-call path
+>   on key-fact coverage AND entity recall, with **zero content refusals on the NSFW fixture** (the
+>   load-bearing risk) and zero truncation once the summary budget is reserved. The probe keeps the
+>   content-filter risk (refusal) DISTINCT from an output-budget truncation. Covered by
+>   `memory-tests.ts` scenario **R** (R.1 meter rollup + dedup, R.2 path/refusal telemetry, R.3
+>   co-gate boundary + manual bypass, R.4 combined pass returns both & bills once-per-boundary +
+>   idempotent) and end-to-end by `scripts/memory-cogate-e2e.mjs` (`npm run test:memory:cogate`).
 
 ---
 

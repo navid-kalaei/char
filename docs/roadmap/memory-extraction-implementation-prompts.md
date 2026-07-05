@@ -18,9 +18,9 @@ Batch 1  ✅ (1.1 tri-state detection) → ✅ (1.2 structured output)         [
 Batch 2  ✅ (2.1 dedicated model + router)   [DONE — router also covers BYOK]
          (2.2 BYOK override UI)         ← needs 2.1  [router half done in 2.1; only the settings UI remains]
 Batch 3  ✅ (3.1 breaker+refund) · ✅ (3.2 input budget) · ✅ (3.3 output cap) · ✅ (3.4 cadence+button)   [DONE]
-Batch 4  (4.1 roster+recency) ← the ⭐ · (4.2 shared pass) ← needs 1.2 [unblocked] · (4.3 resolver+smaller gaps)
+Batch 4  ✅ (4.1 roster+recency) ← the ⭐ · ✅ (4.2 meter+co-gate+combined pass, OFF) · (4.3 resolver+smaller gaps)
 Batch 5  (1.2 structured-output residuals) 5.1 live-smoke [✅ managed] · 5.2 Anthropic · 5.3 E2E ·
-         5.4 gap-3 runtime+gap-5 ← needs 5.1 · 5.5 admin UI · 5.6 telemetry→folds into 4.2
+         5.4 gap-3 runtime+gap-5 ← needs 5.1 · 5.5 admin UI · ✅ 5.6 telemetry (shipped with 4.2)
 ```
 
 **Progress (2026-07-03):** Batch 0 and Batch 1 are **complete** — the env-flag fix
@@ -48,8 +48,18 @@ same change. **Batch 3 (3.4 cadence+button) shipped 2026-07-04** — the auto-ex
 default moved off per-message to `memoryExtractionEveryNTurns=3` (safe now that failures are
 detected + bounded) with a preset select in Settings, plus an on-demand "Update memory now" drawer
 button (`POST …/memory/extract`, `manual:true` bypasses the cadence gate AND the breaker, so it's
-the escape hatch for a paused chat). **That completes Batch 3.** Next up: Batch 4 (4.1 ⭐
-roster+recency · 4.2 shared pass · 4.3 resolver) and the Batch 5 structured-output residuals.
+the escape hatch for a paused chat). **That completes Batch 3.** **Batch 4 (4.1 ⭐
+roster+recency) shipped 2026-07-04** — `selectRoster` relevance-ranks the whole store
+(pinned → slice-mention → `lastSeenSeq` recency → salience) and fills the input-budget's
+world tier, replacing the flat `slice(0,60)`; live-validated by an A/B probe
+(`npm run probe:roster`). **Batch 4 (4.2 meter+co-gate+combined pass) shipped 2026-07-04** —
+"memory cost per turn" is one metered number, the summariser + extractor co-gate on one boundary
+(`isMemoryMaintenanceTurn`), and a combined single-call pass (`memoryCombinedPass`, default OFF)
+is built + live-A/B-validated across SFW/NSFW/dense fixtures (`probe:combined-memory`); this also
+absorbed **5.6/gap-8** telemetry (a `memory_extraction` behavioral event → structured-adoption %
++ refusal rate). **Next up:** **4.3** (resolver + smaller gaps, lowest urgency, self-heals
+post-4.1), plus the Batch 5 structured-output residuals (5.3 E2E and 5.4 runtime fall-back are
+the cheap/reliability hardening picks; 5.2 Anthropic and 5.5 admin UI remain).
 
 All file:line anchors are hints from the 2026-07-03 audit — verify them, they may have
 drifted.
@@ -266,9 +276,13 @@ window; tsc+lint clean.
 >    nor `response_format`. This is the *preventive* half of gap 3: a mis-flag can no longer
 >    ship. The *runtime* half (fall back to free-text on a hard structured error rather than
 >    pausing via the breaker) is still open — see 3.2's residual note.
-> 8. **No per-path telemetry.** `usage_event`/analytics don't record structured vs free-text or the
+> 8. ~~**No per-path telemetry.** `usage_event`/analytics don't record structured vs free-text or the
 >    capability `reason`, so structured adoption and content_filter-rate spikes on NSFW chats can't
->    be monitored — exactly the risk that needs watching. → **fold into 4.2** metering.
+>    be monitored — exactly the risk that needs watching. → **fold into 4.2** metering.~~
+>    ✅ **CLOSED 2026-07-04** (with 4.2, §5.6) — a `memory_extraction` **behavioral** event per
+>    attempt (`path`/`outcome`/`reason`) → `memoryExtractionStats` surfaces structured-adoption %
+>    + refusal rate on `/admin/analytics`. Behavioral, NOT `usage_event` columns: a refusal is
+>    never billed/recorded there (§7), so only the behavioral row can see the content_filter rate.
 > 9. **Anthropic tool-mode path unvalidated** specifically (managed model backed by Claude → forced
 >    tool call).
 >
@@ -624,6 +638,34 @@ incl. an error path.
 
 ### 4.1 — Relevance-selected roster + recency ranking (the ⭐)
 
+> **✅ SHIPPED (2026-07-04).** The flat `renderRoster().slice(0, 60)` is gone. A new
+> exported, pure `selectRoster(roster, sliceText, maxTokens, modelId)`
+> (`src/lib/entity-extraction.ts`) ranks the **whole** store by **pinned →
+> mentioned-in-current-slice → `lastSeenSeq` recency → salience → createdAt**, then
+> greedily fills a token budget in that order. Mention detection normalizes the slice
+> transcript (lowercase, punct→space, article-stripped) and matches each entity's
+> name/aliases (whole-word single token, phrase-substring multi-word), so a
+> low-salience entity that's on stage now is shown while a stale high-count one is
+> deprioritized. **Roster size is driven off the shared 3.2 allocator** — its share of
+> `splitElastic(budget,0).world`, floored at `MIN_ROSTER_TOKENS` (256), or
+> `DEFAULT_ROSTER_TOKENS` (1200) with no budget — threaded via a new
+> `ExtractArgs.maxRosterTokens`; selection is per-chunk (each sub-batch selects against
+> its own slice), and chunk planning reserves `min(rosterBudget, fullRosterTokens)` so
+> input+output ≤ context. **Concern 10 folded in:** `lastSeenSeq` finally enters the
+> sort ahead of the monotonic salience counter. **Deliberately skipped** (unnecessary
+> once recency leads the sort, kept the change focused): active salience
+> decay-toward-mean. The write-side dedup stays uncapped, so a shown alias merges
+> rather than duplicating — **Concern 4b (write-side fuzzy resolution) is still open
+> (→ 4.3).** Covered by `memory-tests.ts` scenario **Q** (ranking + budget + an
+> end-to-end alias-merge with no dup); `npm run test:memory` 172✓, tsc + lint clean.
+> **Live-validated:** a gated A/B probe (`scripts/roster-relevance-probe.ts`,
+> `npm run probe:roster`) ran the real `char-extract` model over an 80-entity store —
+> the old top-60 could not resolve an alias-only mention to its canonical entity; the
+> relevance roster could (**PASS**). Notes: Concern 4 + 10 in
+> [`memory-extraction-improvements.md`](./memory-extraction-improvements.md).
+>
+> *The prompt below is the original spec, kept for provenance.*
+
 ```text
 /feature Replace the flat 60-entity roster truncation with a relevance-selected roster ranked by current-slice mentions and recency, not just cumulative salience.
 
@@ -652,6 +694,35 @@ Done when: memory quality no longer caps at 60 entities; recently-active entitie
 ```
 
 ### 4.2 — Co-gate + share one summary+extraction pass
+
+> **✅ SHIPPED (2026-07-04) — meter-together + co-gate LIVE; the combined pass built, OFF
+> by default (live-A/B validated).** "Memory cost per turn" is one number: `memoryMaintenance(range)`
+> (`src/lib/admin-analytics.ts`) sums the `summary` + `extraction` usage-log kinds over the
+> `chat`-turn count; the two calls now fire on ONE boundary
+> (`isMemoryMaintenanceTurn`, `src/lib/memory-maintenance.ts`) gating both the pre-compose
+> summariser and the post-reply extractor. The shared pass (`memoryCombinedPass`, default
+> **false**) is a single structured call (`StructuredCombinedSchema`) returning a rolling
+> summary **and** entity upserts, billed once. Its output cap **reserves the summary tier's
+> budget on top of the entity cap** (a combined response is prose + entities, so an
+> entities-only cap truncates the summary on dense slices — a real bug the live probe caught;
+> the fake-seam tests can't, they ignore the cap).
+> **gap-8 landed via the behavioral channel, NOT usage-log columns:** because a detected refusal
+> is never billed/recorded in `usage_event` (§7), a `memory_extraction` `analytics_event` per
+> attempt (`{outcome, reason, path, escalated, source, combined}`) → `memoryExtractionStats`
+> gives structured-adoption % + refusal rate on the same Overview card. **No migration.**
+> **Validation:** `memory-tests.ts` scenario **R** (R.1 meter+dedup, R.2 path/refusal telemetry,
+> R.3 co-gate + manual bypass, R.4 combined bills-once-per-boundary + idempotent; now **in CI**,
+> `ci.yml` database job — the harness previously ran nowhere in CI); route-level co-gate
+> end-to-end in `scripts/memory-cogate-e2e.mjs` (`test:memory:cogate`); and the live A/B
+> `scripts/combined-memory-probe.ts` (`probe:combined-memory`) — a **5-run × 3-fixture** sweep
+> (SFW / **NSFW** / entity-dense) **PASSED**: Arm B held full parity with the two-call path on
+> key-fact coverage AND entity recall, with **zero content refusals on NSFW** (the load-bearing
+> risk) and zero truncation once the summary budget is reserved. The flag stays OFF — the
+> prod-enable call is the owner's. `test:memory` 200✓, `test:billing` 34✓, tsc + lint +
+> route-guard clean. Notes: Concern 6 in
+> [`memory-extraction-improvements.md`](./memory-extraction-improvements.md).
+>
+> *The prompt below is the original spec, kept for provenance.*
 
 > **Dep satisfied:** 1.2 (structured output) shipped, so a combined summary+extraction
 > schema is now natural. **+ 1.2 follow-up (gap 8):** when metering the two calls
@@ -718,8 +789,9 @@ Done when: duplicates/mis-forgets stop accumulating and characters remember what
 
 Structured output (1.2) landed with nine residual gaps. **gap-7** (deploy-time
 `check:catalog` validation) is ✅ **CLOSED** (2026-07-04); **gap-4** (structured output-cap
-sizing) is ✅ **CLOSED** (2026-07-04, shipped with 3.3) and **gap-8** (per-path telemetry) folds
-into **4.2** — neither is a standalone item. The rest are grouped below into three phases. **Do Phase 1 first:**
+sizing) is ✅ **CLOSED** (2026-07-04, shipped with 3.3); and **gap-8** (per-path telemetry, §5.6)
+is ✅ **CLOSED** (2026-07-04, shipped with 4.2 — via a `memory_extraction` behavioral event, not
+`usage_event` columns; see §5.6). The rest are grouped below into three phases. **Do Phase 1 first:**
 the whole feature is *shipped but barely run live*, and validation is cheap — it tells you
 whether the NSFW-filter risk is real before you build the runtime fall-back (Phase 2) or
 scale the flag via admin UI (Phase 3). Dependency: **5.4 needs 5.1** (don't design the
@@ -863,6 +935,22 @@ Done when: an admin can enable/disable structuredOutput per model from the UI; t
 
 ### 5.6 — Per-path extraction telemetry (gap-8, co-deliver with 4.2)
 
+> **✅ SHIPPED (2026-07-04, with 4.2) — via the BEHAVIORAL channel, not `usage_event` columns.**
+> The original prompt below said "tag the extraction `usage_event`," but that mechanism **can't
+> deliver the content_filter rate**: a detected refusal is deliberately never billed/recorded in
+> `usage_event` (§7 absorbs it as COGS), so the billing log only ever holds *committed* rows whose
+> `reason` is null. So `extractEntities` emits a `memory_extraction` `analytics_event` per ATTEMPT
+> (`{outcome, reason, path, escalated, source, combined}`, server-only — not in `CLIENT_EVENTS`);
+> `memoryExtractionStats(range)` (`src/lib/analytics-events.ts`) rolls it into **structured-adoption
+> %** and **refusal rate** on the `/admin/analytics` Overview ("Extraction health" card). This
+> sees every attempt including unbilled refusals AND needs **no migration** (vs. new `usage_event`
+> columns). `recordUsage`'s dedup key is untouched. Covered by `memory-tests.ts` scenario **R.2**
+> (a structured and a free-text attempt each emit the right `path`; a content_filter refusal emits
+> `reason:"refusal"` even though it's NOT in `usage_event`). See Concern 6 in
+> [`memory-extraction-improvements.md`](./memory-extraction-improvements.md).
+>
+> *The prompt below is the original spec, kept for provenance.*
+
 ```text
 /feature Record which extraction path ran (structured vs free-text) + the capability reason, so structured adoption and NSFW content_filter spikes are observable.
 
@@ -940,3 +1028,13 @@ preset select in Settings → Character memory and an on-demand drawer button
 (the escape hatch for a paused chat; a success un-pauses it). Verified `test:memory` 159✓ (scenario
 P), `test:route-guard` 73✓, `test:e2e:smoke` 20✓, tsc + lint clean. **Batch 3 is complete** — next
 is Batch 4 (starting with the ⭐ 4.1 roster+recency).*
+
+*Updated 2026-07-04: **4.1** (relevance-selected roster + recency — the ⭐) marked **shipped** —
+`selectRoster` replaces `renderRoster().slice(0,60)`, ranking the whole store by pinned →
+mentioned-in-current-slice → `lastSeenSeq` recency → salience and filling the input-budget's world
+tier (`splitElastic`); Concern 10 folds in (`lastSeenSeq` now drives the sort). Verified
+`test:memory` 172✓ (scenario Q) + a gated live A/B probe (`scripts/roster-relevance-probe.ts`,
+`npm run probe:roster`) that PASSED against real `char-extract` (the old top-60 couldn't resolve an
+alias-only mention to its canonical entity; the relevance roster could). Concern 4b (write-side fuzzy
+resolution) stays open → 4.3. **Next: Batch 4 4.2** (shared summary+extraction pass — the biggest
+remaining COGS win) then 4.3; Batch 5 5.3/5.4 are the hardening picks.*

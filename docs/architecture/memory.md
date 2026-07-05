@@ -107,6 +107,31 @@ sequenceDiagram
   `extraction_failures` (via `commitExtraction`) and un-pauses auto extraction. The
   route re-assembles the turn model + input budget off the reply path via
   `runManualExtraction()` (`src/lib/memory-extract-on-demand.ts`).
+- **Memory maintenance is metered + co-gated as ONE thing (Concern 6).** The
+  summariser and the extractor are two memory-write model calls; they are now
+  reasoned about together:
+  - **Metered together.** `memoryMaintenance(range)` (`admin-analytics.ts`) rolls
+    the `summary` + `extraction` usage kinds into one **"memory cost per turn"**
+    figure on the `/admin/analytics` Overview. **Structured-adoption % and refusal
+    rate** come from a per-attempt `memory_extraction` behavioral event
+    (`recordEvent` in `extractEntities` → `memoryExtractionStats`,
+    `analytics-events.ts`) — *not* `usage_event`, because a detected refusal is
+    deliberately never billed/recorded there (§3.1 / roadmap §7), so only the
+    behavioral row can see it.
+  - **Co-gated cadence.** `isMemoryMaintenanceTurn(fromSeq, total, everyN)`
+    (`src/lib/memory-maintenance.ts`) is the single boundary predicate; both the
+    pre-compose summariser and the post-reply extractor gate on it (keyed on the
+    extraction pointer + `memoryExtractionEveryNTurns`), so they fire on the same
+    turns. `manual: true` still bypasses.
+  - **Shared combined call (`memoryCombinedPass`, default OFF).** One structured
+    call (`StructuredCombinedSchema`) returns a rolling summary **and** the entity
+    upserts, billed once (a single `kind:"extraction"` usage row + one debit). It
+    advances `summarisedThrough` to the SAME verbatim-tail boundary the standalone
+    summariser uses (`budgetKeepFrom`), so the summary never swallows the recent
+    turns; when on, the pre-compose summariser is skipped (this turn uses the prior
+    summary, the refresh lands next turn). Left **OFF** pending the live A/B
+    (`npm run probe:combined-memory`, `scripts/combined-memory-probe.ts`) — quality
+    parity vs. the two-call path must be confirmed before it's enabled.
 - **Upsert-not-duplicate / coreference:** the existing roster is handed to the
   model so it *extends* rather than duplicates; a name/alias normalize collapses
   "the innkeeper" / "Marra" onto one entity as a safety net.
@@ -328,6 +353,7 @@ delivered; the active-scene pointer + write-back-on-exit are not.
 | Routes (GET/POST/PATCH/DELETE/promote) | `src/app/api/chat-sessions/[chatId]/memory/**` |
 | Authored-lore read view (read-only) | `authoredLoreView()` (`src/lib/lorebooks.ts`) → `GET /api/chat-sessions/[chatId]/lore`; rendered by the `AuthoredLoreSection` in `memory-drawer.tsx`, badge in `chat-panel.tsx` |
 | Memory drawer + capture | `src/components/memory-drawer.tsx`, `src/app/chat/[id]/memory-selection-toolbar.tsx`, `message-row.tsx`, `chat-panel.tsx` |
-| Settings | `memoryEnabled` / `memoryExtractionEveryNTurns` / `memoryModel` (`settings-schema.ts`) |
-| Tests | `scripts/memory-tests.ts` (`npm run test:memory`) — CRUD, isolation, extraction (fake-seam), injection, untrusted, invalidation, refusal, tri-state, structured-output capability + both paths (scenario H), dedicated-extractor escalation + refusal-refund (I/J), circuit-breaker + refund-on-refusal (scenario L), input budgeting + chunking (Concern 9, scenario M/N), output-cap sizing + truncation recovery (Concern 5, scenario O), cadence gate + on-demand manual pass + breaker-bypass (3.4, scenario P), eval (planted fact + state mutation), promotion. Structured-call mapping: `scripts/inference-tests.ts` (`structuredGenerateWithModel` + `normalizeFinishReason`, mock model). Route contract (auth-gated `POST /memory/extract` → 200 + view shape, 401 no-session): `scripts/e2e-smoke.mjs` |
+| Settings | `memoryEnabled` / `memoryExtractionEveryNTurns` / `memoryModel` / `memoryCombinedPass` (Concern 6, default OFF) (`settings-schema.ts`) |
+| Memory-cost metering + co-gate (Concern 6) | `memoryMaintenance()` (`admin-analytics.ts`), `memory_extraction` event + `memoryExtractionStats()` (`analytics-events.ts`), `isMemoryMaintenanceTurn()` (`memory-maintenance.ts`); combined pass `StructuredCombinedSchema` / `extractEntities({combined})` (`entity-extraction.ts`); A/B probe `scripts/combined-memory-probe.ts` (`npm run probe:combined-memory`) |
+| Tests | `scripts/memory-tests.ts` (`npm run test:memory`) — CRUD, isolation, extraction (fake-seam), injection, untrusted, invalidation, refusal, tri-state, structured-output capability + both paths (scenario H), dedicated-extractor escalation + refusal-refund (I/J), circuit-breaker + refund-on-refusal (scenario L), input budgeting + chunking (Concern 9, scenario M/N), output-cap sizing + truncation recovery (Concern 5, scenario O), cadence gate + on-demand manual pass + breaker-bypass (3.4, scenario P), relevance roster (Concern 4/10, scenario Q), meter-together + path/refusal telemetry + co-gate + combined-pass-bills-once (Concern 6, scenario R), eval (planted fact + state mutation), promotion. Route-level co-gate end-to-end (Concern 6): `scripts/memory-cogate-e2e.mjs` (`npm run test:memory:cogate`) — an isolated fake-inference/fake-extraction server proving `/api/chat` respects the cadence setting and that `memoryCombinedPass` skips the pre-compose summariser (a summary is written but ZERO `kind='summary'` usage rows). Structured-call mapping: `scripts/inference-tests.ts` (`structuredGenerateWithModel` + `normalizeFinishReason`, mock model). Route contract (auth-gated `POST /memory/extract` → 200 + view shape, 401 no-session): `scripts/e2e-smoke.mjs` |
 | Deterministic test seam | `CHAR_FAKE_EXTRACTION` (NODE_ENV-guarded + `check:env` denylist) |
