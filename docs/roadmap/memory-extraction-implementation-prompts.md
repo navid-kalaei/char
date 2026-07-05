@@ -283,8 +283,14 @@ window; tsc+lint clean.
 >    attempt (`path`/`outcome`/`reason`) → `memoryExtractionStats` surfaces structured-adoption %
 >    + refusal rate on `/admin/analytics`. Behavioral, NOT `usage_event` columns: a refusal is
 >    never billed/recorded there (§7), so only the behavioral row can see the content_filter rate.
-> 9. **Anthropic tool-mode path unvalidated** specifically (managed model backed by Claude → forced
->    tool call).
+> 9. ~~**Anthropic tool-mode path unvalidated** specifically (managed model backed by Claude → forced
+>    tool call).~~ ✅ **CLOSED 2026-07-04 (§5.2).** The probe (`structured-nsfw-probe.ts`) gained a
+>    `source: "claude"` (`claude-haiku-4-5`) target that drives the exact `@ai-sdk/anthropic`
+>    forced-tool-call path; run with a funded `ANTHROPIC_API_KEY` it **PASSED** (4 entities, no
+>    `content_filter`), so the native tool-call encoding round-trips end-to-end and a `source: "claude"`
+>    model can be flagged with confidence. Standing caveat: `check:catalog` can only WARN (not verify) a
+>    direct-Claude structured model, so the probe is its authority — re-run when adding one. See §5.2 and
+>    `docs/architecture/memory.md`.
 >
 > *The prompt below is the original spec, kept for provenance.*
 
@@ -719,8 +725,18 @@ Done when: memory quality no longer caps at 60 entities; recently-active entitie
 > key-fact coverage AND entity recall, with **zero content refusals on NSFW** (the load-bearing
 > risk) and zero truncation once the summary budget is reserved. The flag stays OFF — the
 > prod-enable call is the owner's. `test:memory` 200✓, `test:billing` 34✓, tsc + lint +
-> route-guard clean. Notes: Concern 6 in
-> [`memory-extraction-improvements.md`](./memory-extraction-improvements.md).
+> route-guard clean.
+>
+> **⚠ Residual — no enable path yet.** `memoryCombinedPass` is a **per-user** setting
+> (`settings-schema.ts`, default `false`) with **no UI/admin control** — so there is currently no
+> way to actually turn the combined pass on without a code change (flip the default) or a small
+> follow-up. Since this is a **platform-wide COGS lever**, per-user is the wrong scope; the clean
+> next step is to **promote it to an instance/admin setting** (`ADMIN_SETTING_KEYS` + an admin-panel
+> toggle) so it's a single deliberate switch after the A/B passes. Until then it stays inert in prod.
+>
+> Owner-facing explainer (what it costs, how the A/B works, how to enable):
+> [`../operations/memory-cost-and-combined-pass.md`](../operations/memory-cost-and-combined-pass.md).
+> Notes: Concern 6 in [`memory-extraction-improvements.md`](./memory-extraction-improvements.md).
 >
 > *The prompt below is the original spec, kept for provenance.*
 
@@ -807,8 +823,10 @@ fall-back before you know how live providers behave); **5.6 co-delivers with 4.2
 > fixture. The managed **OpenRouter `mistralai/mistral-nemo`** target PASSED — the strict
 > schema was accepted, no `content_filter`, 4 entities extracted (`finishReason=stop`). So
 > the load-bearing "some providers filter harder in JSON/tool mode on NSFW" risk does **not**
-> bite the shipped managed extractor. **Still pending:** the **BYOK `openai`** target (needs
-> an `OPENAI_API_KEY`; the probe skips it otherwise) and the Anthropic tool-mode path (5.2).
+> bite the shipped managed extractor. **Anthropic tool-mode** target (`source: "claude"`,
+> `claude-haiku-4-5`) is now **VALIDATED** too — PASSED with a funded `ANTHROPIC_API_KEY`
+> (2026-07-04, see §5.2). **Still pending:** only the **BYOK `openai`** target (needs an
+> `OPENAI_API_KEY`); it's an explicit ⊘-SKIP-when-keyless target so a skipped run names it.
 > Re-run the probe when adding any model to the `structuredOutput` allowlist.
 
 ```text
@@ -834,6 +852,65 @@ Done when: every structuredOutput-flagged provider has a passing (or documented-
 ```
 
 ### 5.2 — Validate the Anthropic forced-tool-call path (gap-9)
+
+> **✅ VALIDATED (2026-07-04).** The Anthropic native forced-tool-call path is
+> **live-proven**: `npm run probe:structured-nsfw` with an `ANTHROPIC_API_KEY` ran the
+> `source: "claude"` (`claude-haiku-4-5`) target and **PASSED** — 4 entities from the
+> adult fixture, `finish_reason=stop`, **no `content_filter`**. So `generateObject` →
+> `@ai-sdk/anthropic` → a single forced tool call round-trips our
+> `StructuredExtractionSchema` end-to-end, and Claude does not filter the adult fixture
+> in tool mode. A `source: "claude"` model can now be flagged `structuredOutput: true`
+> with a passing probe on record. (No Claude-backed catalog model is added *yet* — none
+> is needed today; the pattern is proven for when one is.) **check:catalog caveat
+> stands:** it can only WARN for a direct-Claude backend, so the probe is the standing
+> authority — re-run it when adding a new direct-Claude structured model.
+>
+> The Anthropic native path is now a first-class probe target:
+> `scripts/structured-nsfw-probe.ts` gained a **`source: "claude"`
+> (`claude-haiku-4-5`)** target gated on `ANTHROPIC_API_KEY`, which drives the exact
+> `structuredGenerate` → `@ai-sdk/anthropic` → `generateObject` path — the SDK maps
+> our one `StructuredExtractionSchema` to a **single forced tool call** (distinct
+> from OpenAI `json_schema` strict and OpenRouter's passthrough). A Claude model
+> served *via OpenRouter* does NOT exercise this, so the target must be the direct
+> `claude` source with a real Anthropic key. `npm run probe:structured-nsfw` now
+> names every keyless target explicitly (⊘ SKIP lines) so a skip is a **recorded
+> result, not a silent omission**.
+>
+> **Recorded result:** with a funded `ANTHROPIC_API_KEY`, the native
+> `source: "claude"` (`claude-haiku-4-5`) target **PASSED** — 4 entities, `status=ok`,
+> `finish_reason=stop`, no `content_filter`. (First attempt hard-errored on
+> `credit balance too low` — a valid key still needs a funded account to run the
+> probe; that is a transport error, correctly classed a `fail`, not a `content_filter`.)
+> With no key the target instead prints an explicit ⊘ SKIP line.
+>
+> **The OpenRouter half was also validated with the OpenRouter key alone (2026-07-04):**
+> `PROBE_MANAGED_MODEL=anthropic/claude-haiku-4.5 npm run probe:structured-nsfw`
+> **PASSED** (4 entities, `finish_reason=stop`, no `content_filter`). That exercises
+> the **OpenRouter passthrough** on a Claude model — a *different* wire path from the
+> native one, and exactly the path a managed Claude model backed by an OpenRouter
+> credential would use in prod. So **a Claude model served via OpenRouter can be
+> flagged `structuredOutput: true` today** (OpenRouter key + `check:catalog` verifies
+> it — OpenRouter reports `structured_outputs` for the `anthropic/claude-*` slugs);
+> only the **direct-Anthropic** native path still needs an Anthropic key. It also
+> settles the load-bearing NSFW risk for Claude-the-model: it did **not** filter the
+> adult fixture in structured mode.
+>
+> This also **characterized the deploy-time guard**: a throwaway *direct*-Claude
+> (`provider: claude`) `structuredOutput: true` catalog entry run through
+> `scripts/check-catalog.mjs` produces only a **WARN** and passes (exit 0) — the
+> guard reads OpenRouter `supported_parameters` and cannot verify a non-OpenRouter
+> backend — so for the **direct** path the **live probe is the required authority**.
+> (An OpenRouter-backed Claude model IS verifiable by the guard.) `npm run
+> check:catalog` on the real catalog is green (2 checks, 0 warnings; gap-7 intact).
+>
+> **To close this** (add the first Claude-backed `structuredOutput` model): set
+> `ANTHROPIC_API_KEY`, run `npm run probe:structured-nsfw`, confirm a PASS on the
+> adult fixture (schema accepted via the forced tool call, no `content_filter`),
+> record the row in `docs/architecture/memory.md`, THEN flag the catalog entry.
+> Documented in `docs/architecture/memory.md` → Structured output (validated-
+> providers table + the check:catalog caveat).
+>
+> *The prompt below is the original spec, kept for provenance.*
 
 ```text
 /feature Validate structured extraction on a Claude-backed model (the AI SDK forced-tool-call wire format).
@@ -1038,3 +1115,20 @@ tier (`splitElastic`); Concern 10 folds in (`lastSeenSeq` now drives the sort). 
 alias-only mention to its canonical entity; the relevance roster could). Concern 4b (write-side fuzzy
 resolution) stays open → 4.3. **Next: Batch 4 4.2** (shared summary+extraction pass — the biggest
 remaining COGS win) then 4.3; Batch 5 5.3/5.4 are the hardening picks.*
+
+*Updated 2026-07-04: **5.2** (Anthropic forced-tool-call path, gap-9) **VALIDATED — gap-9 CLOSED.**
+`structured-nsfw-probe.ts` gained a `source: "claude"` (`claude-haiku-4-5`) target driving the exact
+`@ai-sdk/anthropic` → `generateObject` single-forced-tool-call path (distinct from OpenAI json_schema
+and OpenRouter passthrough; a Claude model via OpenRouter would NOT exercise it), and names every
+keyless target with an explicit ⊘ SKIP line. Run with a funded `ANTHROPIC_API_KEY` the Claude target
+**PASSED** (4 entities, `finish_reason=stop`, no `content_filter`) — the native tool-call encoding
+round-trips end-to-end and Claude doesn't filter the adult fixture in tool mode. Separately, Claude
+served **via OpenRouter** (`anthropic/claude-haiku-4.5`) also PASSED with the OpenRouter key alone.
+So a Claude model — direct OR via OpenRouter — can be flagged `structuredOutput:true` with a passing
+probe on record (none added yet; none needed today). Characterized the deploy guard: a direct-Claude
+(`provider: claude`) `structuredOutput:true` catalog run through `check-catalog.mjs` only **WARNs**
+(it reads OpenRouter `supported_parameters`; non-OpenRouter is unverifiable) — so the **live probe is
+the standing authority** for direct-Claude; an OpenRouter-backed Claude model IS verifiable.
+`npm run check:catalog` green on the real catalog. Documented in `docs/architecture/memory.md`
+(validated-providers table + check:catalog caveat). Remaining Batch 5: 5.3 (E2E mock), 5.4 (runtime
+fall-back), 5.5 (admin toggle).*

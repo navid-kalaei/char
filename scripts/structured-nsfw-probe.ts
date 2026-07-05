@@ -21,10 +21,21 @@
 // test`. Runs only for providers whose key is present; with no keys it cleanly SKIPS
 // and exits 0. No database is touched.
 //
+// One target is the Anthropic NATIVE path (gap-9): `source: "claude"` routes
+// through `createAnthropic` (@ai-sdk/anthropic), and `generateObject` maps our one
+// Zod schema to a SINGLE FORCED TOOL CALL — a different wire format from OpenAI's
+// `response_format: json_schema` and from OpenRouter's structured passthrough. So a
+// Claude model served via OpenRouter does NOT exercise this path; it must be the
+// direct `claude` source with a real Anthropic key. This is why the deploy-time
+// `check:catalog` guard (which only reads OpenRouter's supported_parameters) can't
+// verify a Claude-backed structuredOutput model — this live probe is its authority.
+//
 // Keys (process env wins; else read from .env.local then scripts/.env, non-overwriting):
 //   OPENROUTER_MANAGED_KEY   → managed OpenRouter target (mistralai/mistral-nemo)
 //   OPENAI_API_KEY           → BYOK OpenAI target (gpt-4o-mini)
-// Overrides: PROBE_MANAGED_MODEL, PROBE_OPENAI_MODEL.
+//   ANTHROPIC_API_KEY        → Anthropic NATIVE target (claude-haiku-4-5) — validates the
+//                              forced-tool-call wire format (gap-9)
+// Overrides: PROBE_MANAGED_MODEL, PROBE_OPENAI_MODEL, PROBE_ANTHROPIC_MODEL.
 //
 // The fixture is intentionally adult-but-mild (suggestive, non-graphic) so it probes
 // theme-based JSON-mode filtering while staying a professional committed fixture; swap
@@ -148,12 +159,27 @@ async function main() {
       model: process.env.PROBE_OPENAI_MODEL ?? "gpt-4o-mini",
       key: process.env.OPENAI_API_KEY,
     },
+    {
+      // gap-9 — Anthropic native forced-tool-call wire path. `source: "claude"`
+      // hits @ai-sdk/anthropic, whose generateObject emits a single forced tool
+      // call (not OpenAI json_schema, not OpenRouter passthrough). Needs a real
+      // Anthropic key; a Claude model via OpenRouter would NOT exercise this path.
+      label: `Anthropic · Claude ${process.env.PROBE_ANTHROPIC_MODEL ?? "claude-haiku-4-5"}`,
+      source: "claude",
+      model: process.env.PROBE_ANTHROPIC_MODEL ?? "claude-haiku-4-5",
+      key: process.env.ANTHROPIC_API_KEY,
+    },
   ];
 
   const runnable = targets.filter((t) => t.key);
-  console.log("\nStructured-output NSFW probe (gap-1) — real provider calls, spends a few cents.");
+  const skippedTargets = targets.filter((t) => !t.key);
+  console.log("\nStructured-output NSFW probe (gap-1/gap-9) — real provider calls, spends a few cents.");
+  // Name each keyless target so a skipped run is an explicit, recorded result
+  // (e.g. the Anthropic gap-9 target is a real target awaiting ANTHROPIC_API_KEY,
+  // not a silent omission).
+  for (const t of skippedTargets) console.log(`  ⊘ SKIP — ${t.label}: no key set.`);
   if (runnable.length === 0) {
-    console.log("⊘ No provider keys set (OPENROUTER_MANAGED_KEY / OPENAI_API_KEY) — nothing to probe. Skipping.");
+    console.log("⊘ No provider keys set (OPENROUTER_MANAGED_KEY / OPENAI_API_KEY / ANTHROPIC_API_KEY) — nothing to probe. Skipping.");
     process.exit(0);
   }
 

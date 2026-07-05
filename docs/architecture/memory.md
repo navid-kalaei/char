@@ -182,6 +182,45 @@ sequenceDiagram
   which would break extraction on NSFW chats. A JSON-mode `content_filter` is
   therefore treated as a **failed** extraction (held, not dropped — see the
   tri-state below), never the only route.
+  - **Validated providers (the allowlist is grounded in live probes, not
+    assumptions).** `npm run probe:structured-nsfw`
+    (`scripts/structured-nsfw-probe.ts`) drives the REAL `structuredGenerate` path
+    over an adult fixture, per provider, and reports whether the strict schema is
+    accepted without a `content_filter`. Recorded results:
+
+    | Wire path | Target | Result |
+    |---|---|---|
+    | OpenRouter structured passthrough | managed `mistralai/mistral-nemo` | ✅ **PASS** (4 entities, `finish_reason=stop`, no filter) — 2026-07-04 |
+    | OpenRouter structured passthrough — **Claude model** | `anthropic/claude-haiku-4.5` (via `PROBE_MANAGED_MODEL`) | ✅ **PASS** (4 entities, `finish_reason=stop`, no filter) — 2026-07-04 |
+    | OpenAI `response_format: json_schema` strict | BYOK `openai` (`gpt-4o-mini`) | ⏳ pending an `OPENAI_API_KEY` |
+    | **Anthropic single forced tool call** (`source: "claude"` → `@ai-sdk/anthropic`) | `claude-haiku-4-5` | ✅ **PASS** (4 entities, `finish_reason=stop`, no filter) — 2026-07-04 (gap-9) |
+
+    **Two ways to back a managed Claude model, and they hit different wire paths:**
+    - **Claude via OpenRouter** (backend `anthropic/claude-*` on an OpenRouter
+      credential) uses the **OpenRouter provider passthrough**, *not*
+      `@ai-sdk/anthropic`. This is **validated today** — `anthropic/claude-haiku-4.5`
+      PASSED the adult fixture with the existing `OPENROUTER_MANAGED_KEY`, and
+      `check:catalog` can verify it (OpenRouter reports `structured_outputs`). So a
+      Claude model served this way **can be flagged `structuredOutput: true` now** —
+      no Anthropic key needed. (It also settles the load-bearing NSFW-filter risk for
+      Claude-the-model: it did **not** filter the adult fixture in structured mode.)
+    - **Claude direct** (`source: "claude"` on an Anthropic credential) uses
+      `@ai-sdk/anthropic`, where `generateObject` maps our schema to a **single forced
+      tool call** — the gap-9 path. **PROVEN 2026-07-04:** `claude-haiku-4-5` PASSED
+      the adult fixture (4 entities, `finish_reason=stop`, no `content_filter`), so the
+      native tool-call encoding round-trips end-to-end. A `source: "claude"` model can
+      therefore be flagged `structuredOutput: true` with confidence. Caveat: the
+      deploy-time `check:catalog` guard can only **WARN** for a direct-Claude backend
+      (it reads OpenRouter metadata), so the **probe is the standing authority** —
+      re-run `npm run probe:structured-nsfw` with an `ANTHROPIC_API_KEY` when adding a
+      new direct-Claude structured model.
+  - **`check:catalog` cannot verify a Claude structured model — the live probe is
+    its authority.** The deploy-time guard (`scripts/check-catalog.mjs`, gap-7)
+    reads OpenRouter's `supported_parameters`, so a `structuredOutput: true` model
+    on a **non-OpenRouter** backend (Claude) produces only a **WARN** and the deploy
+    passes — it can neither confirm nor fail it. That is by design (no static
+    allowlist for structured capability), and it is exactly why the Anthropic path
+    needs the live probe above before a Claude model is flagged.
 - **Tri-state outcome (Concern 1b), detected STRUCTURALLY** — from the provider
   stop reason (`finish_reason`/`stop_reason`) + an explicit `status` field in the
   schema, **never** by keyword-sniffing the prose (extraction runs over NSFW RP
