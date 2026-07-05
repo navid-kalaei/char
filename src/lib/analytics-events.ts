@@ -34,6 +34,20 @@ const EVENT_PROPS: Record<string, z.ZodType> = {
     character_id: z.string().optional(),
     chat_id: z.string().optional(),
   }),
+  // Concern 6 / gap-8 — one row per memory-extraction ATTEMPT, emitted server-side
+  // from entity-extraction.ts (never client-facing, so NOT in CLIENT_EVENTS). This
+  // is where structured-adoption % and content_filter rate live, because a detected
+  // refusal is deliberately never billed/recorded in usage_event (§7): the billing
+  // log can't see it, but this behavioral row can. `outcome`/`reason` mirror the
+  // tri-state; `path` = which extractor path ran; `combined` = the shared pass.
+  memory_extraction: z.looseObject({
+    outcome: z.enum(["extracted", "empty", "failed"]),
+    reason: z.enum(["refusal", "truncation", "drift"]).nullish(),
+    path: z.enum(["structured", "free_text"]),
+    source: z.string().optional(),
+    escalated: z.boolean().optional(),
+    combined: z.boolean().optional(),
+  }),
 };
 
 export interface EventInput {
@@ -149,6 +163,61 @@ export async function openStats(r: Range): Promise<OpenStats> {
     characterOpens: num(x?.opens),
     distinctCharacters: num(x?.chars),
     chatsStarted: num(x?.starts),
+  };
+}
+
+// ── Memory extraction adoption + refusal rate (Concern 6 / gap-8) ─────────────
+export interface MemoryExtractionStats {
+  attempts: number;
+  structured: number;
+  freeText: number;
+  extracted: number;
+  empty: number;
+  failed: number;
+  refusals: number; // failed with reason='refusal' (content_filter) — the NSFW risk
+  escalations: number;
+  /** structured / attempts, 0..1 (0 when no attempts). */
+  structuredAdoption: number;
+  /** refusals / attempts, 0..1 — the "does JSON mode filter NSFW harder" signal. */
+  refusalRate: number;
+}
+
+export async function memoryExtractionStats(r: Range): Promise<MemoryExtractionStats> {
+  const where = rangeSql(r);
+  const { rows } = await db.execute<{
+    attempts: string;
+    structured: string;
+    freetext: string;
+    extracted: string;
+    empty: string;
+    failed: string;
+    refusals: string;
+    escalations: string;
+  }>(
+    sql`SELECT count(*) AS attempts,
+               count(*) FILTER (WHERE props->>'path' = 'structured') AS structured,
+               count(*) FILTER (WHERE props->>'path' = 'free_text') AS freetext,
+               count(*) FILTER (WHERE props->>'outcome' = 'extracted') AS extracted,
+               count(*) FILTER (WHERE props->>'outcome' = 'empty') AS empty,
+               count(*) FILTER (WHERE props->>'outcome' = 'failed') AS failed,
+               count(*) FILTER (WHERE props->>'reason' = 'refusal') AS refusals,
+               count(*) FILTER (WHERE props->>'escalated' = 'true') AS escalations
+          FROM analytics_event
+         WHERE ${where} AND name = 'memory_extraction'`
+  );
+  const x = rows[0];
+  const attempts = num(x?.attempts);
+  return {
+    attempts,
+    structured: num(x?.structured),
+    freeText: num(x?.freetext),
+    extracted: num(x?.extracted),
+    empty: num(x?.empty),
+    failed: num(x?.failed),
+    refusals: num(x?.refusals),
+    escalations: num(x?.escalations),
+    structuredAdoption: attempts ? num(x?.structured) / attempts : 0,
+    refusalRate: attempts ? num(x?.refusals) / attempts : 0,
   };
 }
 

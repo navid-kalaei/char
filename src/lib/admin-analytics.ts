@@ -75,6 +75,60 @@ export async function getOverview(r: Range): Promise<Overview> {
   };
 }
 
+// ── Memory maintenance cost (Concern 6 — meter the two memory calls together) ──
+// The summariser and the entity extractor are two separate model calls that run
+// per memory-maintenance boundary; each records a usage_event row (kind 'summary'
+// / 'extraction'). Rolled up together here so "memory cost per turn" is ONE
+// visible number rather than two hidden line items. The per-turn denominator is
+// the count of user-facing chat generations (kind 'chat') in range. NOTE:
+// detected content refusals are deliberately NOT billed/recorded in usage_event
+// (§7 absorbs them as COGS), so this reflects *committed* memory cost only;
+// adoption + refusal rates come from the behavioral event (memoryExtractionStats).
+export interface MemoryMaintenance {
+  /** Chat generations in range — the per-turn denominator. */
+  turns: number;
+  summaryCostUsd: number;
+  extractionCostUsd: number;
+  /** summary + extraction. */
+  memoryCostUsd: number;
+  /** memoryCostUsd / max(turns, 1). */
+  costPerTurn: number;
+  summaryCalls: number;
+  extractionCalls: number;
+}
+
+export async function memoryMaintenance(r: Range): Promise<MemoryMaintenance> {
+  const where = rangeSql(r);
+  const { rows } = await db.execute<{
+    turns: string;
+    sum_cost: string;
+    ext_cost: string;
+    sum_calls: string;
+    ext_calls: string;
+  }>(
+    sql`SELECT count(*) FILTER (WHERE kind = 'chat') AS turns,
+               coalesce(sum(cost_usd) FILTER (WHERE kind = 'summary'), 0) AS sum_cost,
+               coalesce(sum(cost_usd) FILTER (WHERE kind = 'extraction'), 0) AS ext_cost,
+               count(*) FILTER (WHERE kind = 'summary') AS sum_calls,
+               count(*) FILTER (WHERE kind = 'extraction') AS ext_calls
+          FROM usage_event WHERE ${where}`
+  );
+  const x = rows[0];
+  const turns = num(x?.turns);
+  const summaryCostUsd = num(x?.sum_cost);
+  const extractionCostUsd = num(x?.ext_cost);
+  const memoryCostUsd = summaryCostUsd + extractionCostUsd;
+  return {
+    turns,
+    summaryCostUsd,
+    extractionCostUsd,
+    memoryCostUsd,
+    costPerTurn: memoryCostUsd / Math.max(turns, 1),
+    summaryCalls: num(x?.sum_calls),
+    extractionCalls: num(x?.ext_calls),
+  };
+}
+
 // ── Top characters ────────────────────────────────────────────────────────────
 export interface CharacterRow {
   character: string;

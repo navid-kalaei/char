@@ -3,6 +3,7 @@ import { requireAdmin } from "@/lib/auth/current-user";
 import { nowMs } from "@/lib/now";
 import {
   getOverview,
+  memoryMaintenance,
   topCharacters,
   modelUsage,
   modelPerCharacter,
@@ -15,6 +16,7 @@ import {
 } from "@/lib/admin-analytics";
 import {
   behavioralOverview,
+  memoryExtractionStats,
   topPages,
   resumeVsNew,
   openStats,
@@ -27,12 +29,16 @@ import {
   Card,
   StatCard,
   BarList,
+  Breakdown,
   LineChart,
   StackedBar,
   fmtNum,
   fmtUsd,
   fmtDuration,
 } from "./charts";
+
+/** 0..1 → "42%" (rounded). */
+const fmtPct = (n: number): string => `${Math.round(n * 100)}%`;
 
 /** "View all →" link for a digest card header. */
 function ViewAll({ href }: { href: string }) {
@@ -84,11 +90,13 @@ const Grid = ({ children }: { children: React.ReactNode }) => (
 // ── Tabs ──────────────────────────────────────────────────────────────────────
 
 async function OverviewTab({ range }: { range: Range }) {
-  const [ov, beh, daily, chars] = await Promise.all([
+  const [ov, beh, daily, chars, mem, memStats] = await Promise.all([
     getOverview(range),
     behavioralOverview(range),
     dailySeries(range),
     topCharacters(range, 5),
+    memoryMaintenance(range),
+    memoryExtractionStats(range),
   ]);
   return (
     <div className="space-y-4">
@@ -116,6 +124,67 @@ async function OverviewTab({ range }: { range: Range }) {
               note: `${c.users} ${c.users === 1 ? "user" : "users"}`,
             }))}
           />
+        </Card>
+      </Grid>
+      <Grid>
+        <Card
+          title="Memory maintenance"
+          subtitle="Summariser + extractor, metered together (Concern 6)"
+        >
+          <div className="mb-3 flex items-baseline gap-2">
+            <span className="text-2xl font-semibold tabular-nums">{fmtUsd(mem.costPerTurn)}</span>
+            <span className="text-xs text-muted-foreground">
+              / turn · {fmtUsd(mem.memoryCostUsd)} over {fmtNum(mem.turns)} turns
+            </span>
+          </div>
+          <BarList
+            emptyLabel="No memory activity in range"
+            items={[
+              {
+                label: "Summariser",
+                value: mem.summaryCostUsd,
+                display: fmtUsd(mem.summaryCostUsd),
+                note: `${fmtNum(mem.summaryCalls)} calls`,
+              },
+              {
+                label: "Extractor",
+                value: mem.extractionCostUsd,
+                display: fmtUsd(mem.extractionCostUsd),
+                note: `${fmtNum(mem.extractionCalls)} calls`,
+              },
+            ].filter((i) => mem.summaryCalls + mem.extractionCalls > 0)}
+          />
+        </Card>
+        <Card
+          title="Extraction health"
+          subtitle="Structured-output adoption + model refusal rate (gap-8)"
+        >
+          {memStats.attempts === 0 ? (
+            <p className="text-sm text-muted-foreground">No extraction attempts in range</p>
+          ) : (
+            <div className="space-y-3">
+              <div className="grid grid-cols-2 gap-3">
+                <StatCard
+                  label="Structured"
+                  value={fmtPct(memStats.structuredAdoption)}
+                  sub={`${fmtNum(memStats.structured)} of ${fmtNum(memStats.attempts)}`}
+                />
+                <StatCard
+                  label="Refusal rate"
+                  value={fmtPct(memStats.refusalRate)}
+                  sub={`${fmtNum(memStats.refusals)} content_filter`}
+                />
+              </div>
+              <Breakdown
+                total={memStats.attempts}
+                items={[
+                  { label: "extracted", value: memStats.extracted },
+                  { label: "empty", value: memStats.empty },
+                  { label: "failed", value: memStats.failed },
+                ]}
+              />
+            </div>
+          )}
         </Card>
       </Grid>
     </div>
