@@ -23,6 +23,7 @@ auto-triggered by the `/feature` Claude Code skill.
 - [deployment.md](operations/deployment.md) — authoritative deploy guide; **§0 is an AI-agent runbook** (read-and-deploy: migrate → gated deploy → smoke), then env, Docker, Drizzle migrations, GlitchTip error monitoring, updates
 - [backups.md](operations/backups.md) — one-archive backup + scratch-only restore, verify & cron recipe
 - [db-migrations.md](operations/db-migrations.md) — how migrations are owned (Better Auth + Drizzle), bootstrapped, verified, rolled back
+- [memory-cost-and-combined-pass.md](operations/memory-cost-and-combined-pass.md) — owner's guide to memory-maintenance COGS: the `/admin/analytics` cost cards, the co-gated summariser+extractor, and the optional combined-pass (`memoryCombinedPass`, OFF) + its A/B test — what to do and how it affects prod
 - [postgres-major-upgrade.md](operations/postgres-major-upgrade.md) — major-version Postgres upgrade procedure
 
 ## architecture/ — how the system works today *(current truth)*
