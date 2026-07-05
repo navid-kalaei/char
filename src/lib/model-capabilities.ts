@@ -130,9 +130,19 @@ export async function listModelsCached(source: string): Promise<{ id: string; na
 //     flag (data/char-models.yaml). The admin knows the real backend and whether
 //     JSON-mode filtering is safe for it; default OFF, so nothing changes until a
 //     model is explicitly flagged.
-//   • BYOK — only the `openai` source: native strict json_schema, and the SAME
-//     content policy as the user's chat turn (no NSFW regression the permissive
-//     turn model wouldn't also hit). Everything else stays on the free-text path.
+//   • BYOK — only the `openai` source, AND ONLY when it points at the real OpenAI
+//     endpoint: native strict json_schema, and the SAME content policy as the
+//     user's chat turn (no NSFW regression the permissive turn model wouldn't also
+//     hit). A custom reverse-proxy / base-URL override (`reverseProxy`/`customUrl`)
+//     means the endpoint may be an arbitrary OpenAI-COMPATIBLE proxy that does NOT
+//     honor `response_format: json_schema strict` — it would hard-400 the call
+//     (gap-5), so we keep it on the free-text path. Everything else stays free-text.
+//
+// The deploy-time guard (gap-7) stops a mis-flagged CATALOG model shipping, but a
+// reverse-proxy override or a provider changing behavior post-deploy can still
+// hard-error the structured call — so the runtime ALSO falls back to the free-text
+// parser on a thrown hard error (gap-3, entity-extraction.ts). This gate is the
+// cheap preventive half; the runtime fallback is the safety net.
 //
 // To widen later (add `azure_openai`, or key managed backends off the live
 // OpenRouter `supported_parameters` this module already fetches), extend
@@ -146,19 +156,23 @@ export interface StructuredExtractionCapability {
   /** True when the active model/provider is on the structured-output allowlist. */
   supported: boolean;
   /** Why — for the debug log / telemetry, not user-facing. */
-  reason: "managed-flag" | "byok-source" | "unsupported";
+  reason: "managed-flag" | "byok-source" | "unsupported" | "byok-custom-endpoint";
 }
 
 /**
  * Decide whether THIS extraction call should force provider structured output.
  * `managed` distinguishes the Char-catalog path (flag-gated) from BYOK
  * (source-gated); `catalogStructuredOutput` is the branded model's opt-in flag.
- * Pure + synchronous — no network, safe to call on every extraction.
+ * `hasCustomEndpoint` (BYOK only) is true when the connection carries a custom
+ * reverse-proxy / base-URL override — such an endpoint isn't provably the real
+ * provider, so strict json_schema can't be assumed (gap-5). Pure + synchronous —
+ * no network, safe to call on every extraction.
  */
 export function structuredExtractionCapability(params: {
   managed: boolean;
   catalogStructuredOutput?: boolean;
   source: string;
+  hasCustomEndpoint?: boolean;
 }): StructuredExtractionCapability {
   if (params.managed) {
     return params.catalogStructuredOutput === true
@@ -166,7 +180,11 @@ export function structuredExtractionCapability(params: {
       : { supported: false, reason: "unsupported" };
   }
   if (STRUCTURED_BYOK_SOURCES.has(params.source)) {
-    return { supported: true, reason: "byok-source" };
+    // A reverse-proxied BYOK endpoint may not honor strict json_schema — forcing
+    // it would 400 (a wasted call the free-text path avoids). Stay free-text.
+    return params.hasCustomEndpoint
+      ? { supported: false, reason: "byok-custom-endpoint" }
+      : { supported: true, reason: "byok-source" };
   }
   return { supported: false, reason: "unsupported" };
 }

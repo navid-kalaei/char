@@ -640,6 +640,36 @@ function fakeStructuredObject(
   };
 }
 
+/** gap-5 — true when a BYOK connection points at a custom endpoint (a reverse
+ *  proxy or a custom base URL) rather than the provider's real API. Such an
+ *  endpoint can't be assumed to honor strict json_schema, so structured output is
+ *  kept off for it (see structuredExtractionCapability). Managed backends resolve
+ *  their own endpoint from the catalog, so this is only consulted on the BYOK path. */
+function hasCustomEndpoint(connection: ConnectionSettings): boolean {
+  return Boolean(connection.reverseProxy?.trim() || connection.customUrl?.trim());
+}
+
+/** gap-3 — record a sanitized breadcrumb when the structured extraction call HARD-
+ *  errors and we recover on the free-text path, so a mis-flagged / reverse-proxied
+ *  model that keeps needing the fallback is observable (a signal to fix its flag or
+ *  its endpoint). This is a RECOVERY, not a user-facing failure, so it never
+ *  throws and never surfaces the raw provider body. Returns "free_text" so the
+ *  caller can flip the metered/telemetered path in one expression. */
+function reportStructuredFallback(err: unknown, args: ExtractArgs, combined: boolean): "free_text" {
+  try {
+    logUpstreamError("memory/extraction:structured-fallback", null, err);
+    reportError("memory/extraction", new Error("structured extraction hard-errored — fell back to free-text"), {
+      userId: args.userId,
+      source: args.connection.source,
+      managed: !!args.charModel,
+      combined,
+    });
+  } catch {
+    /* never let telemetry break extraction */
+  }
+  return "free_text";
+}
+
 /** Run the extraction LLM call and parse it. Mirrors summariseSlice's managed /
  *  BYOK / fake branches for the client + accounting, and forks to the STRUCTURED-
  *  output path (Concern 1) when the active model/provider is on the capability
@@ -684,9 +714,16 @@ export async function extractEntities(args: ExtractArgs): Promise<ExtractResult>
     managed: !!args.charModel,
     catalogStructuredOutput: args.charModel?.structuredOutput,
     source: args.connection.source,
+    // gap-5 — a BYOK reverse-proxy / base-URL override isn't provably the real
+    // provider, so don't assume strict json_schema (it would 400). Managed backends
+    // resolve their own endpoint from the catalog, so this only affects BYOK.
+    hasCustomEndpoint: hasCustomEndpoint(args.connection),
   }).supported;
 
-  const path: "structured" | "free_text" = useStructured ? "structured" : "free_text";
+  // `let`, not `const`: a THROWN hard error in the structured branch (gap-3) falls
+  // back to the free-text parser, and the metered/telemetered path reflects the
+  // call that actually produced tokens — so it flips to "free_text" on fallback.
+  let path: "structured" | "free_text" = useStructured ? "structured" : "free_text";
 
   // Concern 6 / gap-8 — one behavioral row per extraction ATTEMPT, so structured
   // adoption and content_filter rate are observable even for a detected refusal
@@ -814,6 +851,35 @@ export async function extractEntities(args: ExtractArgs): Promise<ExtractResult>
     if (truthyEnv(process.env.CHAR_FAKE_EXTRACTION_THROW)) {
       throw new Error("fake extraction hard error (CHAR_FAKE_EXTRACTION_THROW)");
     }
+    // Deterministic STRUCTURED-throw seam (gap-3 runtime): simulate the structured
+    // call THROWING a hard error (transport/4xx-5xx/schema-400 — NOT a
+    // content_filter, which returns via NoObjectGeneratedError and never throws),
+    // then the free-text retry on the SAME model. Only meaningful under
+    // `useStructured` (a free-text pass has no structured call to throw). The canned
+    // text stands in for the retry's response, so classification uses the tolerant
+    // parser and the path flips to free_text — metered ONCE (the failed structured
+    // attempt is ~0 tokens pre-generation). Mirrors the real branch's catch below.
+    if (useStructured && truthyEnv(process.env.CHAR_FAKE_STRUCTURED_THROW)) {
+      const finishRaw = process.env.CHAR_FAKE_EXTRACTION_FINISH || "stop";
+      const fr = readFinishReason({ stop_reason: finishRaw });
+      const rec = fr === "length" ? recoverPartialUpserts(process.env.CHAR_FAKE_EXTRACTION as string) : [];
+      path = "free_text";
+      const { outcome, reason, upserts } = classifyExtraction(
+        fr,
+        parseUpserts(process.env.CHAR_FAKE_EXTRACTION as string),
+        rec
+      );
+      return finalize({
+        upserts,
+        outcome,
+        reason,
+        promptTokens: 0,
+        completionTokens: 0,
+        hasProviderUsage: false,
+        costUsd: null,
+        text: process.env.CHAR_FAKE_EXTRACTION as string,
+      });
+    }
     // On the escalation attempt, prefer the escalation-specific canned response
     // when a test provides one — so a test can drive "cheap refuses → turn model
     // succeeds" through the SAME single-env seam. Falls back to the primary text.
@@ -898,58 +964,73 @@ export async function extractEntities(args: ExtractArgs): Promise<ExtractResult>
     // recovery + billing plumbing as the plain structured branch; the summary rides
     // alongside. A non-structured-capable combined model falls through to the
     // combined-aware free-text `finishFromResponse` below.
-    const sg = await structuredGenerate(conn, body, apiKey, StructuredCombinedSchema, {
-      schemaName: STRUCTURED_COMBINED_SCHEMA_NAME,
-      schemaDescription: STRUCTURED_COMBINED_SCHEMA_DESCRIPTION,
-    });
-    const entityObj = sg.object ? { status: sg.object.status, entities: sg.object.entities } : null;
-    const { outcome, reason, upserts } = classifyStructured(
-      sg.finishReason,
-      entityObj,
-      sg.finishReason === "length" ? recoverPartialUpserts(sg.text) : []
-    );
-    return finalize({
-      upserts,
-      outcome,
-      reason,
-      promptTokens: sg.promptTokens,
-      completionTokens: sg.completionTokens,
-      hasProviderUsage: sg.hasProviderUsage,
-      costUsd: sg.costUsd,
-      text: sg.text,
-      summary: sg.object?.summary ?? "",
-    });
+    try {
+      const sg = await structuredGenerate(conn, body, apiKey, StructuredCombinedSchema, {
+        schemaName: STRUCTURED_COMBINED_SCHEMA_NAME,
+        schemaDescription: STRUCTURED_COMBINED_SCHEMA_DESCRIPTION,
+      });
+      const entityObj = sg.object ? { status: sg.object.status, entities: sg.object.entities } : null;
+      const { outcome, reason, upserts } = classifyStructured(
+        sg.finishReason,
+        entityObj,
+        sg.finishReason === "length" ? recoverPartialUpserts(sg.text) : []
+      );
+      return finalize({
+        upserts,
+        outcome,
+        reason,
+        promptTokens: sg.promptTokens,
+        completionTokens: sg.completionTokens,
+        hasProviderUsage: sg.hasProviderUsage,
+        costUsd: sg.costUsd,
+        text: sg.text,
+        summary: sg.object?.summary ?? "",
+      });
+    } catch (err) {
+      // gap-3 — see the plain branch below. finishFromResponse is combined-aware.
+      path = reportStructuredFallback(err, args, combined);
+      return finishFromResponse(await nonStreamNativeGenerate(conn, body, apiKey));
+    }
   }
 
   if (useStructured) {
     // Force provider structured output — malformed output is near-impossible. A
-    // JSON-mode content_filter surfaces via finishReason and is classified as
-    // failed(refusal): the pointer HOLDS so the window isn't lost, and the future
-    // escalation router (Concern 3) can retry on the permissive turn model. Any
-    // hard transport error re-throws → the outer catch holds the pointer, same as
-    // the free-text path's non-ok Response.
-    const sg = await structuredGenerate(conn, body, apiKey, StructuredExtractionSchema, {
-      schemaName: STRUCTURED_SCHEMA_NAME,
-      schemaDescription: STRUCTURED_SCHEMA_DESCRIPTION,
-    });
-    // Concern 5 — a truncated structured generation surfaces as object=null +
-    // finishReason "length"; the partial JSON is on sg.text (NoObjectGeneratedError
-    // carries it). Recover the complete objects from it so a dense slice isn't lost.
-    const { outcome, reason, upserts } = classifyStructured(
-      sg.finishReason,
-      sg.object,
-      sg.finishReason === "length" ? recoverPartialUpserts(sg.text) : []
-    );
-    return finalize({
-      upserts,
-      outcome,
-      reason,
-      promptTokens: sg.promptTokens,
-      completionTokens: sg.completionTokens,
-      hasProviderUsage: sg.hasProviderUsage,
-      costUsd: sg.costUsd,
-      text: sg.text,
-    });
+    // JSON-mode content_filter surfaces via finishReason (object=null, NEVER a
+    // throw) and is classified as failed(refusal): the pointer HOLDS so the window
+    // isn't lost, and the escalation router (Concern 3) retries on the permissive
+    // turn model. A THROWN hard error is different — a transport failure, a 4xx/5xx,
+    // or a schema-400 from a model that was mis-flagged / reverse-proxied (gap-3):
+    // re-throwing would hold the pointer and, after K, PAUSE the breaker without
+    // ever recovering. Instead fall back ONCE to the free-text parser on the SAME
+    // model (the permissive path this feature exists to guarantee), metered as the
+    // single call (the failed structured attempt is ~0 tokens pre-generation).
+    try {
+      const sg = await structuredGenerate(conn, body, apiKey, StructuredExtractionSchema, {
+        schemaName: STRUCTURED_SCHEMA_NAME,
+        schemaDescription: STRUCTURED_SCHEMA_DESCRIPTION,
+      });
+      // Concern 5 — a truncated structured generation surfaces as object=null +
+      // finishReason "length"; the partial JSON is on sg.text (NoObjectGeneratedError
+      // carries it). Recover the complete objects from it so a dense slice isn't lost.
+      const { outcome, reason, upserts } = classifyStructured(
+        sg.finishReason,
+        sg.object,
+        sg.finishReason === "length" ? recoverPartialUpserts(sg.text) : []
+      );
+      return finalize({
+        upserts,
+        outcome,
+        reason,
+        promptTokens: sg.promptTokens,
+        completionTokens: sg.completionTokens,
+        hasProviderUsage: sg.hasProviderUsage,
+        costUsd: sg.costUsd,
+        text: sg.text,
+      });
+    } catch (err) {
+      path = reportStructuredFallback(err, args, combined);
+      return finishFromResponse(await nonStreamNativeGenerate(conn, body, apiKey));
+    }
   }
 
   return finishFromResponse(await nonStreamNativeGenerate(conn, body, apiKey));
