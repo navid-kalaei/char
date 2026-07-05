@@ -22,6 +22,8 @@ renders/
 tsconfig.tsbuildinfo
 # Isolated build dir for the e2e smoke server (scripts/e2e-smoke.mjs).
 .next-e2e/
+# Isolated build dir for the memory co-gate e2e (scripts/memory-cogate-e2e.mjs).
+.next-cogate/
 screenshots/
 st/data/
 /backups
@@ -45,3 +47,5 @@ skills-lock.json
 
 # Vendored SillyTavern tree — removed during decoupling; never tracked.
 /st/
+# Isolated build dir for the admin-UI verification server.
+.next-admin/

@@ -44,7 +44,9 @@
     ".next/dev/types/**/*.ts",
     ".next-e2e/dev/types/**/*.ts",
     ".next-billing/types/**/*.ts",
-    ".next-billing/dev/types/**/*.ts"
+    ".next-billing/dev/types/**/*.ts",
+    ".next-cogate/types/**/*.ts",
+    ".next-cogate/dev/types/**/*.ts"
   ],
   "exclude": [
     "node_modules",
