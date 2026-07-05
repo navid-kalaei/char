@@ -20,7 +20,7 @@ Batch 2  ✅ (2.1 dedicated model + router)   [DONE — router also covers BYOK]
 Batch 3  ✅ (3.1 breaker+refund) · ✅ (3.2 input budget) · ✅ (3.3 output cap) · ✅ (3.4 cadence+button)   [DONE]
 Batch 4  ✅ (4.1 roster+recency) ← the ⭐ · ✅ (4.2 meter+co-gate+combined pass, OFF) · ✅ (4.3 resolver+smaller gaps)
 Batch 5  (1.2 structured-output residuals) 5.1 live-smoke [✅ managed · ⊘ BYOK-openai needs key] · ✅ 5.2 Anthropic · ✅ 5.3 E2E ·
-         ✅ 5.4 gap-3 runtime+gap-5 · 5.5 admin UI ← ONLY OPEN BUILD ITEM · ✅ 5.6 telemetry (shipped with 4.2)
+         ✅ 5.4 gap-3 runtime+gap-5 · ✅ 5.5 admin UI+mutator · ✅ 5.6 telemetry (shipped with 4.2)
 ```
 
 **Progress (2026-07-03):** Batch 0 and Batch 1 are **complete** — the env-flag fix
@@ -63,11 +63,11 @@ absorbed **5.6/gap-8** telemetry (a `memory_extraction` behavioral event → str
 + refusal rate). **Batch 4 (4.3 resolver + smaller gaps) shipped 2026-07-05** — best-match
 write-side resolution + durable variant-name reconcile, deterministic built-in-canon seed,
 labeled roster data block, and a forget-safety eval (scenario S), closing Concern 4b.
-**Next up:** the only open BUILD item is **5.5** (admin toggle + mutator for the per-model
-`structuredOutput` flag); the **4.2 residual** — promote `memoryCombinedPass` from a per-user
-to an instance/admin setting so the combined pass has a real enable path — is its natural
-sibling on the same admin-settings surface. **5.1** (BYOK-`openai` structured probe) is a
-validation run, not a build — do it whenever an `OPENAI_API_KEY` is available.
+**Next up:** with **5.5 shipped** (admin toggle + mutator for the per-model `structuredOutput`
+flag — 2026-07-05), the only remaining BUILD item is the **4.2 residual** — promote
+`memoryCombinedPass` from a per-user to an instance/admin setting so the combined pass has a
+real enable path (natural sibling on the same admin-settings surface). **5.1** (BYOK-`openai`
+structured probe) is a validation run, not a build — do it whenever an `OPENAI_API_KEY` is available.
 
 All file:line anchors are hints from the 2026-07-03 audit — verify them, they may have
 drifted.
@@ -1075,6 +1075,19 @@ Done when: a mis-flagged/reverse-proxied structured model RECOVERS via free-text
 
 ### 5.5 — Admin toggle + mutator for the `structuredOutput` flag (gap-6)
 
+> **✅ SHIPPED 2026-07-05.** `adminSetStructuredOutput(id, on)` (`char-catalog.ts`) follows the
+> existing enable/default/reorder `mutateCatalog` pattern — sets the flag, or **deletes the key when
+> off** so the YAML stays clean; re-validates + hot-reloads like the other setters. A `setStructured`
+> action joins the admin edit route's zod `discriminatedUnion` (still `withAdmin`, body validated).
+> The char-models admin view gains a **"Structured output: on/off"** toggle + a badge, plus an
+> **amber hint linking `npm run check:catalog`** — since the flag isn't verified on save, a
+> mis-flagged backend hard-errors extraction every turn (only `check:catalog` authoritatively
+> confirms OpenRouter support). Covered by `billing-catalog-tests.ts` **TEST 7** (enable persists,
+> disable removes the key, unknown id throws) + `test:route-guard` **73✓**; tsc + lint clean.
+> Verified with a live **admin+2FA browser pass** over `/admin/char-models`: toggle on → YAML `true`,
+> off → key removed, and an unwritable-`data/` error path surfaces the sanitized banner **without
+> changing state**. Closes **gap-6**. *(The prompt below is the original spec, kept for provenance.)*
+
 ```text
 /feature Add an admin UI control (and a catalog mutator) for the per-model structuredOutput flag.
 
@@ -1231,3 +1244,13 @@ settings) — see the new [`memory-extraction-validation.md`](./memory-extractio
 flag); its natural sibling is the **4.2 residual** — promote `memoryCombinedPass` from a per-user to
 an instance/admin setting (same admin surface) so the combined pass has a real enable path. **5.1**
 (BYOK-`openai` structured probe) is a keyed validation run, not a build.*
+
+*Updated 2026-07-05: **5.5 shipped** (supersedes the "only open BUILD item" note above) — admin
+toggle + `mutateCatalog` setter for the per-model `structuredOutput` flag (`adminSetStructuredOutput`;
+`setStructured` action on the `withAdmin` edit route), a toggle + badge in the char-models admin view,
+and an amber hint linking `npm run check:catalog`. `billing-catalog-tests.ts` TEST 7 + `test:route-guard`
+73✓, tsc + lint clean, and a live admin+2FA `/browse` pass over `/admin/char-models` (enable → YAML
+`true`, disable → key removed, unwritable-`data/` error path shows the sanitized banner without changing
+state). Closes **gap-6** — see its §5.5 banner. The only remaining Batch-5 open items are the **4.2
+residual** (promote `memoryCombinedPass` to an instance/admin setting) and **5.1** (the keyed
+BYOK-`openai` structured probe, a validation run rather than a build).*
