@@ -54,8 +54,11 @@ export interface SummariseArgs {
 
 /** How many newest turns stay verbatim under the budget: keep turns from the end
  * until their tokens exceed historyBudget; the rest are folded into the summary.
- * Bounded to [2, total-2] so there's always something to summarise and to keep. */
-function budgetKeepFrom(
+ * Bounded to [2, total-2] so there's always something to summarise and to keep.
+ * Exported so the combined memory pass (Concern 6) advances `summarisedThrough`
+ * to the SAME boundary the standalone summariser would, preserving its verbatim
+ * tail (the summary never swallows the most-recent turns). */
+export function budgetKeepFrom(
   history: ChatMessage[],
   summarisedThrough: number,
   budget: ContextBudget,

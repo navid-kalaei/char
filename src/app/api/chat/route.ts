@@ -12,6 +12,7 @@ import { prepareChatTurn } from "@/lib/prepare-chat-turn";
 import { recallMemories } from "@/lib/chat-memory";
 import { maybeSummarise } from "@/lib/chat-summarisation";
 import { maybeExtractEntities } from "@/lib/entity-extraction";
+import { isMemoryMaintenanceTurn } from "@/lib/memory-maintenance";
 import { rollbackEntities } from "@/lib/chat-memory-entities";
 import { compose } from "@/lib/prompt-composer";
 import { preloadTokenizer, isExactTokenizer } from "@/lib/tokenizer";
@@ -127,20 +128,35 @@ export const POST = withUser(async (req, _ctx, userId) => {
   // === Summarise older messages if we've grown past the threshold. =========
   // Mutates chat.summary / chat.summarisedThrough in place; best-effort (a
   // failure carries on without a refresh). Managed turns debit the summary too.
-  await maybeSummarise({
-    userId,
-    chat,
-    history,
-    settings,
-    characterName: character.name,
-    characterId,
-    personaName: persona?.name,
-    userNameFallback: body.userName,
-    charModel,
-    budget: contextBudget,
-    model: settings.connection.model,
-    dryRun: dryRun === true,
-  });
+  // Concern 6 — co-gated with the post-reply extractor on ONE boundary
+  // (isMemoryMaintenanceTurn, keyed on the extraction pointer + the extraction
+  // cadence), so the two memory-write calls fire on the same turns instead of
+  // independently. maybeSummarise keeps its own window/budget necessity check;
+  // this only decides WHICH turns it's allowed to run on.
+  const memoryEveryN = Math.max(1, Math.floor(settings.memoryExtractionEveryNTurns || 1));
+  const maintenanceDue = isMemoryMaintenanceTurn(chat.extractedThrough, history.length, memoryEveryN);
+  // Concern 6 — when the shared combined pass is on, the post-reply extractor ALSO
+  // returns and writes the summary, so skip the standalone pre-compose summariser
+  // to avoid a second billed call. This turn uses the prior summary; the combined
+  // refresh lands next turn (a bounded one-turn lag). OFF by default.
+  const combinedOwnsSummary =
+    settings.memoryCombinedPass && settings.memoryEnabled && settings.summaryEnabled;
+  if (maintenanceDue && !combinedOwnsSummary) {
+    await maybeSummarise({
+      userId,
+      chat,
+      history,
+      settings,
+      characterName: character.name,
+      characterId,
+      personaName: persona?.name,
+      userNameFallback: body.userName,
+      charModel,
+      budget: contextBudget,
+      model: settings.connection.model,
+      dryRun: dryRun === true,
+    });
+  }
 
   // === Semantic memory: embed aged-out turns, recall the relevant ones. =====
   // Best-effort throughout — any failure leaves recall empty and the chat

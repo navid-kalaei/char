@@ -136,6 +136,15 @@ export const AppSettingsSchema = z.object({
   memoryEnabled: z.boolean().default(true),
   memoryExtractionEveryNTurns: z.number().default(3),
   memoryModel: z.string().default(""),
+  // Concern 6 — the shared-pass optimisation: ONE structured model call per
+  // maintenance boundary returns BOTH the rolling summary and the entity upserts,
+  // billed once, instead of a separate summariser + extractor call. Default OFF:
+  // it must be quality-validated against the two-call path on a live provider (the
+  // gated `probe:combined-memory` A/B) before being enabled, and it requires a
+  // structured-output-capable extraction model. When on, the pre-compose summariser
+  // is skipped and the combined pass runs post-reply, so the refreshed summary
+  // applies to the NEXT turn (a bounded one-turn lag).
+  memoryCombinedPass: z.boolean().default(false),
   trimIncompleteSentences: z.boolean().default(true),
   collapseNewlines: z.boolean().default(false),
   namesAsStopStrings: z.boolean().default(true),

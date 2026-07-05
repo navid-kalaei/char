@@ -21,7 +21,8 @@ import {
   type CharModel,
 } from "./billing/char-catalog";
 import { isFakeInferenceEnabled, resolveFakeConfig, fakeSummaryResponse } from "./billing/fake-inference";
-import { setExtracted, commitExtraction, recordExtractionFailure, type ChatMessage, type ChatSession } from "./chats";
+import { setExtracted, commitExtraction, recordExtractionFailure, setSummary, type ChatMessage, type ChatSession } from "./chats";
+import { budgetKeepFrom } from "./chat-summarisation";
 import {
   applyExtraction,
   listEntities,
@@ -34,12 +35,14 @@ import { applyTemplating } from "./templating";
 import { buildGenerateBody, resolveBackendConnection, type StMessage } from "./connection";
 import { nonStreamNativeGenerate, structuredGenerate } from "./inference";
 import { structuredExtractionCapability } from "./model-capabilities";
+import { isMemoryMaintenanceTurn } from "./memory-maintenance";
 import { readSecretValue } from "./secrets";
 import { getProvider } from "./providers";
 import type { AppSettings, ConnectionSettings } from "./settings";
 import { type ContextBudget, splitElastic } from "./context-budget";
 import { debit as debitWallet } from "./billing/wallet";
 import { recordUsage } from "./usage-log";
+import { recordEvent } from "./analytics-events";
 import { logUpstreamError } from "./upstream-error";
 import { reportError } from "./report-error";
 import {
@@ -138,6 +141,28 @@ export const STRUCTURED_SCHEMA_NAME = "memory_extraction";
 export const STRUCTURED_SCHEMA_DESCRIPTION =
   "Newly-introduced entities or changes to known ones from the roleplay transcript.";
 
+// Concern 6 — the SHARED-PASS schema/prompt: one structured call returns BOTH a
+// prose running summary AND the entity upserts, so memory maintenance is a single
+// billed model call instead of a summariser + an extractor. Same strict-schema
+// rules as StructuredExtractionSchema (all keys present; the extractor path is
+// structured-only). Gated behind `memoryCombinedPass` (OFF by default) and A/B'd
+// against the two-call path via `probe:combined-memory` before it can be enabled.
+export const COMBINED_SYSTEM_PROMPT =
+  SYSTEM_PROMPT +
+  " In the SAME response, ALSO produce `summary`: a concise, faithful third-person " +
+  "running summary that folds the previous summary (if any) together with these new " +
+  "messages into one, preserving key facts, relationships, the current scene/location, " +
+  "and unresolved threads. Set `summary` to the previous summary unchanged when nothing " +
+  "new happened.";
+export const StructuredCombinedSchema = z.object({
+  summary: z.string(),
+  status: z.enum(["ok", "nothing_new"]),
+  entities: z.array(StructuredEntitySchema),
+});
+export const STRUCTURED_COMBINED_SCHEMA_NAME = "memory_maintenance";
+export const STRUCTURED_COMBINED_SCHEMA_DESCRIPTION =
+  "A refreshed running summary PLUS newly-introduced entities or changes from the transcript.";
+
 /** Map raw entity rows (from either the tolerant parse or the strict structured
  *  object) to validated EntityUpserts. Drops unknown types / empty names and
  *  coerces `null` (structured schema) to `undefined` so both paths converge on the
@@ -187,6 +212,15 @@ interface ExtractArgs {
    * the escalation call); prod behavior is identical to the primary call.
    */
   isEscalation?: boolean;
+  /**
+   * Concern 6 — run the SHARED PASS: one structured call that returns a rolling
+   * `summary` alongside the entity upserts (StructuredCombinedSchema). Structured-
+   * only (the combined schema needs forced structured output). `previousSummary`
+   * is folded into the new summary. The returned ExtractResult carries `summary`.
+   */
+  combined?: boolean;
+  /** The running summary to fold in when `combined` is set (Concern 6). */
+  previousSummary?: string;
 }
 
 /**
@@ -215,6 +249,14 @@ export interface ExtractResult {
   outcome: ExtractionOutcome;
   /** Set only when outcome === "failed"; otherwise null. */
   reason: ExtractionFailure;
+  /** Which extractor path produced this result (Concern 6 / gap-8): the strict
+   *  structured-output call or the tolerant free-text parser. Surfaced on the
+   *  behavioral `memory_extraction` event so structured adoption is observable. */
+  path: "structured" | "free_text";
+  /** The refreshed rolling summary, present only on a COMBINED pass (Concern 6);
+   *  undefined for a plain extraction. Empty string when the combined model
+   *  produced no summary text. */
+  summary?: string;
 }
 
 /** The tolerant parse of the model text: upserts plus the explicit `status` (null
@@ -464,6 +506,33 @@ function parseUpserts(text: string): ParsedExtraction | null {
   return { upserts: toUpserts(res.data.entities), status: res.data.status ?? null };
 }
 
+// Lenient parse of a COMBINED response (Concern 6) — the same shape as
+// ExtractionSchema plus an optional `summary`. Used by the fake seam so a test can
+// drive the shared pass with the compact `{"summary":"…","entities":[…]}` form.
+const CombinedExtractionSchema = ExtractionSchema.extend({ summary: z.string().optional() });
+
+/** Parse a combined model response into its `summary` + the entity ParsedExtraction.
+ *  Tolerant of stray prose (first balanced `{…}`), mirroring parseUpserts. null when
+ *  no usable JSON is present. */
+function parseCombined(text: string): { summary: string; parsed: ParsedExtraction } | null {
+  const t = text.trim();
+  const start = t.indexOf("{");
+  const end = t.lastIndexOf("}");
+  if (start === -1 || end <= start) return null;
+  let obj: unknown;
+  try {
+    obj = JSON.parse(t.slice(start, end + 1));
+  } catch {
+    return null;
+  }
+  const res = CombinedExtractionSchema.safeParse(obj);
+  if (!res.success) return null;
+  return {
+    summary: res.data.summary ?? "",
+    parsed: { upserts: toUpserts(res.data.entities), status: res.data.status ?? null },
+  };
+}
+
 /**
  * Concern 5 — partial-JSON recovery for a `length`-truncated response. When the
  * output cap cuts the JSON mid-array, `parseUpserts` fails (the outer object never
@@ -587,8 +656,15 @@ export async function extractEntities(args: ExtractArgs): Promise<ExtractResult>
   // whole roster fits (small chats / tests).
   const rosterCap = Math.max(MIN_ROSTER_TOKENS, Math.floor(args.maxRosterTokens ?? DEFAULT_ROSTER_TOKENS));
   const shownRoster = selectRoster(roster, transcript, rosterCap, exModel);
+  const combined = args.combined === true;
+  // Concern 6 — the combined pass folds the running summary in and asks for it back
+  // alongside the entities; the plain pass asks for entities only.
+  const priorBlock = combined && args.previousSummary?.trim()
+    ? `### Previous summary (rewrite & extend, don't lose facts):\n${args.previousSummary.trim()}\n\n`
+    : "";
   const userContent =
     `### Current roster (extend these; don't duplicate):\n${renderRoster(shownRoster)}\n\n` +
+    priorBlock +
     `### New messages to read:\n${transcript}\n\n` +
     `### Task:\nReturn the JSON object described above.`;
   // The cap is already slice-sized + budget-bounded by the caller (Concern 5); just
@@ -596,7 +672,7 @@ export async function extractEntities(args: ExtractArgs): Promise<ExtractResult>
   // hard 800 ceiling is gone — a dense slice's larger cap flows straight through.
   const cap = Math.max(MIN_EXTRACTION_OUTPUT_TOKENS, Math.floor(args.maxOutputTokens ?? 400));
   const promptMessages: StMessage[] = [
-    { role: "system", content: SYSTEM_PROMPT },
+    { role: "system", content: combined ? COMBINED_SYSTEM_PROMPT : SYSTEM_PROMPT },
     { role: "user", content: userContent },
   ];
 
@@ -610,6 +686,27 @@ export async function extractEntities(args: ExtractArgs): Promise<ExtractResult>
     source: args.connection.source,
   }).supported;
 
+  const path: "structured" | "free_text" = useStructured ? "structured" : "free_text";
+
+  // Concern 6 / gap-8 — one behavioral row per extraction ATTEMPT, so structured
+  // adoption and content_filter rate are observable even for a detected refusal
+  // (which is deliberately never billed/recorded in usage_event, §7). Best-effort
+  // (recordEvent swallows errors); awaited because extraction is already off the
+  // reply critical path and a deterministic row keeps the eval harness assertable.
+  const emitAttempt = (outcome: ExtractionOutcome, reason: ExtractionFailure) =>
+    recordEvent({
+      userId: args.userId,
+      name: "memory_extraction",
+      props: {
+        outcome,
+        reason,
+        path,
+        source: args.connection.source,
+        escalated: args.isEscalation === true,
+        combined,
+      },
+    });
+
   // Assemble an ExtractResult from an already-classified outcome + token/cost
   // info, sharing the provider-vs-estimated token fallback across all paths.
   const finalize = async (r: {
@@ -621,7 +718,13 @@ export async function extractEntities(args: ExtractArgs): Promise<ExtractResult>
     hasProviderUsage: boolean;
     costUsd: number | null;
     text: string;
+    /** Present only on the combined pass — the refreshed running summary. */
+    summary?: string;
   }): Promise<ExtractResult> => {
+    await emitAttempt(r.outcome, r.reason);
+    // A combined pass always carries a summary field (possibly ""); a plain pass
+    // leaves it undefined so callers can tell the two apart.
+    const summary = combined ? (r.summary ?? "") : undefined;
     if (r.hasProviderUsage) {
       return {
         upserts: r.upserts,
@@ -631,6 +734,8 @@ export async function extractEntities(args: ExtractArgs): Promise<ExtractResult>
         costUsd: r.costUsd,
         outcome: r.outcome,
         reason: r.reason,
+        path,
+        summary,
       };
     }
     await preloadTokenizer(exModel).catch(() => null);
@@ -642,6 +747,8 @@ export async function extractEntities(args: ExtractArgs): Promise<ExtractResult>
       costUsd: null,
       outcome: r.outcome,
       reason: r.reason,
+      path,
+      summary,
     };
   };
 
@@ -662,10 +769,14 @@ export async function extractEntities(args: ExtractArgs): Promise<ExtractResult>
     // recover the COMPLETE entity objects before the cut so a dense slice isn't an
     // all-or-nothing loss (the outcome stays failed(truncation); the caller writes
     // these + holds the pointer).
+    const recovered = finishReason === "length" ? recoverPartialUpserts(text) : [];
+    // Concern 6 — a combined free-text pass parses the summary alongside the
+    // entities; a plain pass just parses entities.
+    const combinedParse = combined ? parseCombined(text) : null;
     const { outcome, reason, upserts } = classifyExtraction(
       finishReason,
-      parseUpserts(text),
-      finishReason === "length" ? recoverPartialUpserts(text) : []
+      combined ? (combinedParse?.parsed ?? null) : parseUpserts(text),
+      recovered
     );
     const u = json.usage;
     const haveProvider =
@@ -684,6 +795,7 @@ export async function extractEntities(args: ExtractArgs): Promise<ExtractResult>
       costUsd:
         haveProvider && typeof u!.cost === "number" && Number.isFinite(u!.cost) && u!.cost >= 0 ? u!.cost : null,
       text,
+      summary: combinedParse?.summary ?? "",
     });
   };
 
@@ -715,6 +827,23 @@ export async function extractEntities(args: ExtractArgs): Promise<ExtractResult>
     // Concern 5 — recover complete objects from a `length`-truncated canned body so
     // the fake seam drives the SAME partial-recovery path both real branches use.
     const recovered = finishReason === "length" ? recoverPartialUpserts(text) : [];
+    // Concern 6 — the combined pass parses BOTH summary + entities from the canned
+    // JSON, whichever real path it stands in for.
+    if (combined) {
+      const c = parseCombined(text);
+      const { outcome, reason, upserts } = classifyExtraction(finishReason, c?.parsed ?? null, recovered);
+      return finalize({
+        upserts,
+        outcome,
+        reason,
+        promptTokens: 0,
+        completionTokens: 0,
+        hasProviderUsage: false,
+        costUsd: null,
+        text,
+        summary: c?.summary ?? "",
+      });
+    }
     const { outcome, reason, upserts } = useStructured
       ? classifyStructured(finishReason, fakeStructuredObject(text), recovered)
       : classifyExtraction(finishReason, parseUpserts(text), recovered);
@@ -762,6 +891,35 @@ export async function extractEntities(args: ExtractArgs): Promise<ExtractResult>
     maxTokens: cap,
     stream: false,
   });
+
+  if (combined && useStructured) {
+    // Concern 6 — the SHARED PASS forces structured output against the combined
+    // schema (summary + entities in one object). Same classification + partial-
+    // recovery + billing plumbing as the plain structured branch; the summary rides
+    // alongside. A non-structured-capable combined model falls through to the
+    // combined-aware free-text `finishFromResponse` below.
+    const sg = await structuredGenerate(conn, body, apiKey, StructuredCombinedSchema, {
+      schemaName: STRUCTURED_COMBINED_SCHEMA_NAME,
+      schemaDescription: STRUCTURED_COMBINED_SCHEMA_DESCRIPTION,
+    });
+    const entityObj = sg.object ? { status: sg.object.status, entities: sg.object.entities } : null;
+    const { outcome, reason, upserts } = classifyStructured(
+      sg.finishReason,
+      entityObj,
+      sg.finishReason === "length" ? recoverPartialUpserts(sg.text) : []
+    );
+    return finalize({
+      upserts,
+      outcome,
+      reason,
+      promptTokens: sg.promptTokens,
+      completionTokens: sg.completionTokens,
+      hasProviderUsage: sg.hasProviderUsage,
+      costUsd: sg.costUsd,
+      text: sg.text,
+      summary: sg.object?.summary ?? "",
+    });
+  }
 
   if (useStructured) {
     // Force provider structured output — malformed output is near-impossible. A
@@ -852,12 +1010,30 @@ export async function maybeExtractEntities(args: MaybeExtractArgs): Promise<void
   const manual = args.manual === true;
   if (dryRun || !settings.memoryEnabled) return;
 
+  // Concern 6 — the SHARED PASS. When on, each extraction call ALSO returns the
+  // refreshed rolling summary, and this pass owns the summary write, so the
+  // pre-compose standalone summariser is skipped (route.ts). OFF by default; the
+  // route only skips the summariser when this is on, so the two stay consistent.
+  const combined = settings.memoryCombinedPass === true && settings.summaryEnabled;
+  // The summary pointer advances to the SAME verbatim-tail boundary the standalone
+  // summariser uses, so the combined summary never swallows the most-recent turns.
+  const summaryKeepFrom =
+    combined && budget ? budgetKeepFrom(history, chat.summarisedThrough, budget, args.model) : null;
+  // Concern 6 — the combined response carries a prose summary AND the entity
+  // upserts, so it needs MORE output room than an entities-only call. Reserve the
+  // summary tier's budget (the same allocation the standalone summariser gets) on
+  // TOP of the slice-sized entity cap; without this a dense slice truncates the
+  // summary once the flag is enabled (surfaced by probe:combined-memory). 0 when
+  // not combined or no budget → identical to prior behavior.
+  const combinedSummaryOutput = combined ? (budget ? splitElastic(budget, 0).summary : 600) : 0;
+
   const total = history.length;
   const fromSeq = chat.extractedThrough;
   const everyN = Math.max(1, Math.floor(settings.memoryExtractionEveryNTurns || 1));
-  // Wait until at least N new messages have accrued (per-message when everyN === 1).
-  // A manual "Update memory now" pass runs regardless of cadence.
-  if (!manual && total - fromSeq < everyN) return;
+  // Wait until we reach the shared memory-maintenance boundary (Concern 6) — the
+  // SAME predicate the pre-compose summariser is co-gated on, so the two calls
+  // fire on the same turns. A manual "Update memory now" pass runs regardless.
+  if (!manual && !isMemoryMaintenanceTurn(fromSeq, total, everyN)) return;
 
   // Circuit-breaker (Concern 7): a chat whose extractor has failed N consecutive
   // times (refusal/truncation/drift/hard error) stops running the AUTO pass — no
@@ -913,6 +1089,10 @@ export async function maybeExtractEntities(args: MaybeExtractArgs): Promise<void
         maxOutputTokens: cap,
         maxRosterTokens: rosterBudget,
         isEscalation,
+        // Concern 6 — carry the CURRENT rolling summary (updated as chunks commit)
+        // into the combined call so it's folded, not lost, across a chunked window.
+        combined,
+        previousSummary: combined ? chat.summary : undefined,
       });
 
     // Concern 3 — resolve the PRIMARY extraction model and its ESCALATION target
@@ -1028,10 +1208,11 @@ export async function maybeExtractEntities(args: MaybeExtractArgs): Promise<void
         EXTRACTION_PROMPT_OVERHEAD_TOKENS;
       // inputBudget already excludes the (chat) reply reserve + safety margin; also
       // subtract the output CEILING (the most a chunk's slice-sized cap can reach)
-      // so input + output ≤ context even for the densest chunk.
+      // plus the combined pass's extra summary reserve (0 when not combined) so
+      // input + output ≤ context even for the densest chunk.
       const sliceBudget = Math.max(
         MIN_EXTRACTION_SLICE_TOKENS,
-        budget.inputBudget - fixedTokens - outputCeiling
+        budget.inputBudget - fixedTokens - outputCeiling - combinedSummaryOutput
       );
       ranges = planChunkRanges(history, fromSeq, total, sliceBudget, primary.modelId);
     } else {
@@ -1066,8 +1247,12 @@ export async function maybeExtractEntities(args: MaybeExtractArgs): Promise<void
 
       // Concern 5 — size THIS chunk's output cap off its own slice density (denser
       // chunk → larger, budget-bounded JSON allowance), rather than a fixed 800.
-      // The escalation reuses the same cap (same slice).
-      const cap = extractionOutputCap(estimateMessagesTokens(chunkMsgs, primary.modelId), outputCeiling);
+      // The escalation reuses the same cap (same slice). Concern 6 — a combined pass
+      // also emits the prose summary, so add the summary tier's reserve on top so a
+      // dense slice doesn't truncate it (0 for a plain pass).
+      const cap =
+        extractionOutputCap(estimateMessagesTokens(chunkMsgs, primary.modelId), outputCeiling) +
+        combinedSummaryOutput;
 
       // Primary attempt. `committedTarget` tracks the target that produced the
       // result we bill (swapped on escalation); `escalation` remembers a failed
@@ -1153,6 +1338,27 @@ export async function maybeExtractEntities(args: MaybeExtractArgs): Promise<void
         return false;
       }
       chat.extractedThrough = to;
+
+      // Concern 6 — the combined pass owns the summary write. On a committed chunk
+      // carrying a refreshed summary, advance summarisedThrough to the SAME
+      // verbatim-tail boundary the standalone summariser uses (never past it) and
+      // persist. Best-effort + its own lock (mirrors the standalone summariser,
+      // which also writes outside the extraction CAS). Updating chat.summary makes
+      // the NEXT chunk fold the rolling summary. No extra billing — the summary
+      // rode on the single (already-metered) combined model call.
+      if (
+        combined &&
+        summaryKeepFrom != null &&
+        summaryKeepFrom > chat.summarisedThrough &&
+        typeof result.summary === "string" &&
+        result.summary.trim().length > 0
+      ) {
+        await setSummary(userId, chat.id, result.summary, summaryKeepFrom).catch((e) =>
+          logUpstreamError("memory/combined-summary", null, e)
+        );
+        chat.summary = result.summary;
+        chat.summarisedThrough = summaryKeepFrom;
+      }
 
       // Fire-and-forget async tail (usage log + wallet debit). Meter the COMMITTED
       // call. Concern 7 refund-on-detected-refusal: the escalation's failed primary
