@@ -10,6 +10,7 @@ import {
 } from "@/lib/characters";
 import { normalizeCharacterCard, type CharacterCardInput } from "@/lib/character-card";
 import { archiveCharacter, restoreCharacter } from "@/lib/character-archive";
+import { LineageNotFoundError } from "@/lib/character-store";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -118,6 +119,10 @@ export const DELETE = withUser(async (req, { params }: Ctx, userId) => {
     await deleteCharacterCard(userId, id, { deleteChats });
     return NextResponse.json({ id, deleted: true });
   } catch (err) {
+    // Not owned (or already gone) → 404, indistinguishable from "never existed".
+    if (err instanceof LineageNotFoundError) {
+      return NextResponse.json({ error: "Character not found." }, { status: 404 });
+    }
     const message = publicErrorMessage(err, "Failed to delete the character. Try again.");
     return NextResponse.json({ error: message }, { status: 502 });
   }

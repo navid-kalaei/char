@@ -82,6 +82,18 @@ async function main() {
   check("isolation: other user's list empty", (await listCharacters(USER_B)).length === 0);
   check("isolation: other user can't get it", (await getCharacter(USER_B, characterId)) === null);
 
+  // --- cross-user delete IDOR (fragility audit Tier 0 / item 0) -------------
+  // USER_B must not be able to delete USER's character (or wipe its history).
+  const { LineageNotFoundError } = await import("../src/lib/character-store.ts");
+  let idorThrew = false;
+  try {
+    await deleteCharacterCard(USER_B, characterId, { deleteChats: false });
+  } catch (err) {
+    idorThrew = err instanceof LineageNotFoundError;
+  }
+  check("isolation: other user delete throws LineageNotFoundError", idorThrew);
+  check("isolation: character survives cross-user delete", (await getCharacter(USER, characterId)) !== null);
+
   // --- delete ---------------------------------------------------------------
   await deleteCharacterCard(USER, characterId, { deleteChats: false });
   check("delete: gone from list", !(await listCharacters(USER)).some((c) => c.id === characterId));

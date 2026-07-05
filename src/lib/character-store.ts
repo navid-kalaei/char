@@ -11,7 +11,7 @@ import { promises as fs } from "fs";
 import { createHash, randomUUID } from "crypto";
 import path from "path";
 import { z } from "zod";
-import { and, asc, desc, eq, max } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, max } from "drizzle-orm";
 // Relative + explicit /index (not "@/db"): this module is also loaded by the
 // strip-only script loader (scripts/ts-register.mjs), which honours neither the
 // "@/" alias nor a bare directory import.
@@ -456,16 +456,47 @@ export async function setLineageTags(
     .where(and(eq(characterLineage.userId, userId), eq(characterLineage.id, lineageId)));
 }
 
+/** Thrown by `deleteLineage` when the lineage isn't owned by the caller. The
+ *  route maps this to a 404 so a cross-user delete attempt is indistinguishable
+ *  from a missing record — and, critically, touches no rows. */
+export class LineageNotFoundError extends Error {
+  constructor(lineageId: string) {
+    super(`Lineage not found: ${lineageId}`);
+    this.name = "LineageNotFoundError";
+  }
+}
+
 /** Delete a lineage + its history (the user's identity record). Shared card
- *  records/avatar blobs and entitlement pointers are left for a later GC sweep. */
+ *  records/avatar blobs and entitlement pointers are left for a later GC sweep.
+ *
+ *  ISOLATION: the child tables (`character_lineage_history`, `character_card_label`)
+ *  carry NO userId and have NO FK cascade to `character_lineage`, so a delete
+ *  keyed on `lineageId` alone would wipe ANOTHER user's history + labels (a
+ *  cross-user destructive IDOR). We gate on ownership first — throwing
+ *  `LineageNotFoundError` if the caller doesn't own the lineage, so nothing is
+ *  deleted — and additionally scope the child deletes through the owned lineage. */
 export async function deleteLineage(userId: string, lineageId: string): Promise<void> {
-  await db
-    .delete(characterLineageHistory)
-    .where(eq(characterLineageHistory.lineageId, lineageId));
-  await db
-    .delete(characterCardLabel)
-    .where(eq(characterCardLabel.lineageId, lineageId));
-  await db
-    .delete(characterLineage)
-    .where(and(eq(characterLineage.userId, userId), eq(characterLineage.id, lineageId)));
+  await db.transaction(async (tx) => {
+    const owned = await tx
+      .select({ id: characterLineage.id })
+      .from(characterLineage)
+      .where(and(eq(characterLineage.userId, userId), eq(characterLineage.id, lineageId)))
+      .limit(1);
+    if (owned.length === 0) throw new LineageNotFoundError(lineageId);
+
+    // Defense-in-depth: the child deletes filter through the owned lineage too,
+    // so they can never touch rows for a lineage this user doesn't own even if
+    // the gate above is ever refactored away.
+    const ownedLineage = tx
+      .select({ id: characterLineage.id })
+      .from(characterLineage)
+      .where(and(eq(characterLineage.userId, userId), eq(characterLineage.id, lineageId)));
+    await tx
+      .delete(characterLineageHistory)
+      .where(inArray(characterLineageHistory.lineageId, ownedLineage));
+    await tx.delete(characterCardLabel).where(inArray(characterCardLabel.lineageId, ownedLineage));
+    await tx
+      .delete(characterLineage)
+      .where(and(eq(characterLineage.userId, userId), eq(characterLineage.id, lineageId)));
+  });
 }

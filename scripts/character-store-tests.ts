@@ -88,6 +88,45 @@ async function main() {
   check("remove: pointer gone", !(await store.listOwned(USER_A)).some((o) => o.cardId === idOther));
   check("remove: shared record untouched", (await store.getCard(idOther)) !== null);
 
+  // --- deleteLineage cross-user IDOR (fragility audit Tier 0 / item 0) -------
+  // A's lineage carries history rows + a label in child tables that have NO
+  // userId column and NO FK cascade. A `lineageId`-keyed delete by another user
+  // must NOT wipe them.
+  const lineageA = await store.createLineage(USER_A, idSera1, "created", 5000);
+  await store.appendLineageHistory(lineageA, idOther, 5100); // a 2nd history row
+  await store.setCardLabel(lineageA, idSera1, "v1", 5200);
+  check(
+    "idor: A's lineage seeded with history",
+    (await store.listLineageHistory(lineageA)).length === 2
+  );
+  check("idor: A's lineage seeded with a label", (await store.listCardLabels(lineageA)).size === 1);
+
+  let threw = false;
+  try {
+    await store.deleteLineage(USER_B, lineageA); // B attacks A's lineage
+  } catch (err) {
+    threw = err instanceof store.LineageNotFoundError;
+  }
+  check("idor: B deleting A's lineage throws LineageNotFoundError", threw);
+  check(
+    "idor: A's history survives B's delete attempt",
+    (await store.listLineageHistory(lineageA)).length === 2
+  );
+  check(
+    "idor: A's label survives B's delete attempt",
+    (await store.listCardLabels(lineageA)).size === 1
+  );
+  check("idor: A's lineage row survives", (await store.getLineage(USER_A, lineageA)) !== null);
+
+  // Owner's own delete still works and clears the child rows.
+  await store.deleteLineage(USER_A, lineageA);
+  check("idor: owner delete removes the lineage", (await store.getLineage(USER_A, lineageA)) === null);
+  check(
+    "idor: owner delete clears history",
+    (await store.listLineageHistory(lineageA)).length === 0
+  );
+  check("idor: owner delete clears labels", (await store.listCardLabels(lineageA)).size === 0);
+
   await wipeUsers(pgPool, [USER_A, USER_B]);
   await pgPool.end().catch(() => {});
   console.log(`\n=== ${pass} passed, ${fail} failed ===`);
