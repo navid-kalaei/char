@@ -15,6 +15,7 @@ import {
   normalizeFinishReason,
   type GenPart,
 } from "../src/lib/inference/provider.ts";
+import { structuredExtractionCapability } from "../src/lib/model-capabilities.ts";
 import { streamText } from "ai";
 import { MockLanguageModelV3, simulateReadableStream } from "ai/test";
 import { z } from "zod";
@@ -307,6 +308,32 @@ async function main() {
   check("finishReason: length preserved", normalizeFinishReason("length") === "length");
   check("finishReason: stop preserved", normalizeFinishReason("stop") === "stop");
   check("finishReason: undefined → undefined", normalizeFinishReason(undefined) === undefined);
+
+  // --- structuredExtractionCapability: the BYOK reverse-proxy gate (gap-5) -----
+  // Structured output is forced only where strict json_schema can be assumed. A
+  // BYOK `openai` connection qualifies ONLY when it points at the real OpenAI API;
+  // a custom reverse-proxy / base-URL override might be an arbitrary OpenAI-
+  // compatible proxy that hard-400s on json_schema, so it stays on the free-text
+  // parser (the runtime fall-back in entity-extraction is the safety net).
+  check(
+    "cap: BYOK openai, no override → structured supported (native strict json_schema)",
+    structuredExtractionCapability({ managed: false, source: "openai" }).supported === true
+  );
+  check(
+    "cap: BYOK openai + reverse-proxy override → NOT supported (may 400 on json_schema)",
+    structuredExtractionCapability({ managed: false, source: "openai", hasCustomEndpoint: true }).supported === false &&
+      structuredExtractionCapability({ managed: false, source: "openai", hasCustomEndpoint: true }).reason ===
+        "byok-custom-endpoint"
+  );
+  check(
+    "cap: BYOK non-openai source → NOT supported regardless of endpoint",
+    structuredExtractionCapability({ managed: false, source: "openrouter", hasCustomEndpoint: false }).supported === false
+  );
+  check(
+    "cap: managed flag ON is unaffected by the BYOK endpoint gate",
+    structuredExtractionCapability({ managed: true, catalogStructuredOutput: true, source: "char", hasCustomEndpoint: true })
+      .supported === true
+  );
 
   console.log(`\n=== ${pass} passed, ${fail} failed ===`);
   if (fail > 0) process.exit(1);

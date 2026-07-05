@@ -51,6 +51,8 @@ function fakeExtraction(obj: unknown, finish?: string) {
   // The hard-error seam (Concern 9) is opt-in per call too — clear it so a prior
   // scenario's throw can't leak into an unrelated pass.
   delete process.env.CHAR_FAKE_EXTRACTION_THROW;
+  // The structured-throw seam (gap-3) is opt-in per call too — same discipline.
+  delete process.env.CHAR_FAKE_STRUCTURED_THROW;
 }
 
 async function main() {
@@ -193,6 +195,9 @@ async function main() {
       budget?: import("../src/lib/context-budget.ts").ContextBudget;
       /** Concern 9 — simulate a provider/network HARD ERROR (throws pre-result). */
       throwHardError?: boolean;
+      /** gap-3 — simulate the STRUCTURED call hard-erroring so extraction falls
+       *  back to the free-text parser on the same model (structured-capable only). */
+      throwStructuredError?: boolean;
       /** 3.4 — on-demand pass: bypass the cadence gate AND the breaker. */
       manual?: boolean;
     } = {}
@@ -205,6 +210,7 @@ async function main() {
     }
     // Set AFTER fakeExtraction (which clears it) so the throw takes effect this pass.
     if (opts.throwHardError) process.env.CHAR_FAKE_EXTRACTION_THROW = "1";
+    if (opts.throwStructuredError) process.env.CHAR_FAKE_STRUCTURED_THROW = "1";
     const live = (await chats.readChatById(userA, chatId))!;
     let settled: Promise<unknown> = Promise.resolve();
     await maybeExtractEntities({
@@ -736,6 +742,10 @@ async function main() {
       "CAP: managed model with the flag OFF → NOT supported (default free-text)",
       structuredExtractionCapability({ managed: true, catalogStructuredOutput: false, source: "char" }).supported === false
     );
+    check(
+      "CAP: BYOK openai on a reverse-proxied endpoint → NOT supported (gap-5, may 400 on json_schema)",
+      structuredExtractionCapability({ managed: false, source: "openai", hasCustomEndpoint: true }).supported === false
+    );
 
     const exArgs = (over: Record<string, unknown>) => ({
       userId: userA,
@@ -938,6 +948,77 @@ async function main() {
       // Always clear the injected model so later scenarios use the real path again.
       __setTestStructuredModel(null);
     }
+  }
+
+  // ── H3. Structured hard-error → free-text fall-back (gap-3 runtime) ──────────
+  //   A THROWN hard error from the structured call — a mis-flagged catalog model,
+  //   or a reverse-proxied BYOK endpoint that 400s on json_schema (gap-5's runtime
+  //   twin) — must RECOVER on the permissive free-text parser, NOT re-throw, hold
+  //   the pointer, and eventually PAUSE the breaker (which caps the stall but never
+  //   recovers). The fall-back re-runs the SAME model once and is metered ONCE.
+  console.log("\nMemory — eval harness: structured hard-error → free-text fall-back (gap-3)");
+  {
+    const exArgs = (over: Record<string, unknown>) => ({
+      userId: userA,
+      characterName: "Mara",
+      userName: "User",
+      roster: [],
+      messages: [{ role: "user" as const, content: "Borin the smith grips his hammer by the forge." }],
+      connection: settings.connection,
+      ...over,
+    });
+    const validJson = {
+      status: "ok",
+      entities: [{ type: "character", name: "Borin", description: "the village smith", state: "at the forge" }],
+    };
+
+    // A structured-capable model whose structured call THROWS → the tolerant parser
+    // extracts the SAME response; outcome extracted, and the path flips to free_text
+    // (the call that actually produced tokens), so metering/telemetry are honest.
+    fakeExtraction(validJson);
+    process.env.CHAR_FAKE_STRUCTURED_THROW = "1";
+    const recovered = await extractEntities(exArgs({ charModel: STRUCTURED_MODEL }));
+    delete process.env.CHAR_FAKE_STRUCTURED_THROW;
+    check(
+      "FALLBACK: a hard structured error RECOVERS via free-text (extracted, right entity)",
+      recovered.outcome === "extracted" && recovered.upserts.length === 1 && recovered.upserts[0].name === "Borin"
+    );
+    check(
+      "FALLBACK: the recovered call is metered on the FREE-TEXT path (not structured)",
+      recovered.path === "free_text"
+    );
+
+    // End-to-end through maybeExtractEntities: metered ONCE, pointer ADVANCES (a
+    // successful recovery, not a held failure), and the chat is NOT paused.
+    const c = await freshEvalChat("A forge glows in the dark.");
+    await chats.appendMessage(userA, c.id, { role: "user", content: "Borin hammers a blade at the anvil." });
+    await walletCredit({ userId: userA, amountMicro: 1_000_000, source: "test", refId: "mem-eval-seed-h3" });
+    const before = (await chats.readChatById(userA, c.id))!;
+    const refId = `${c.id}:${before.messages.length}`;
+    const billed = await runExtraction(c.id, validJson, {
+      charModel: STRUCTURED_MODEL,
+      extractionModel: null,
+      throwStructuredError: true,
+    });
+    await billed;
+    const after = (await chats.readChatById(userA, c.id))!;
+    const debits = (await getLedger(userA, { limit: 200 })).filter(
+      (r) => r.source === "extraction" && r.refId === refId
+    );
+    check(
+      "FALLBACK-E2E: the recovered entity was written to the store",
+      (await mem.memoryView(userA, c.id)).cast.some((e) => e.name === "Borin")
+    );
+    check(
+      "FALLBACK-E2E: metered exactly ONCE (the free-text call; the failed structured attempt is free)",
+      debits.length === 1
+    );
+    check("FALLBACK-E2E: a successful recovery ADVANCES the pointer", after.extractedThrough > before.extractedThrough);
+    check("FALLBACK-E2E: recovery does NOT count a failure (no breaker pressure)", after.extractionFailures === 0);
+    check(
+      "FALLBACK-E2E: the chat is NOT paused (recovered, not stalled)",
+      (await mem.memoryView(userA, c.id)).autoExtractionPaused === false
+    );
   }
 
   // ── I. Dedicated cheap extractor + escalation router (Concern 3) ────────────
