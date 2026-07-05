@@ -20,6 +20,7 @@
 //   npm run test:memory
 
 import { ensureDatabaseUrl, wipeUsers } from "./test-support.ts";
+import { MockLanguageModelV3 } from "ai/test";
 
 ensureDatabaseUrl();
 process.env.CHAR_FAKE_INFERENCE = process.env.CHAR_FAKE_INFERENCE ?? "1";
@@ -64,6 +65,9 @@ async function main() {
     "../src/lib/entity-extraction.ts"
   );
   const { structuredExtractionCapability } = await import("../src/lib/model-capabilities.ts");
+  // gap-2 — inject a mock model so extractEntities runs its REAL structured branch
+  // (structuredGenerate → generateObject) with no live provider and no fake seam.
+  const { __setTestStructuredModel } = await import("../src/lib/inference/provider.ts");
   const { selectEntries } = await import("../src/lib/lorebooks.ts");
   const { AppSettingsSchema } = await import("../src/lib/settings-schema.ts");
   const { computeContextBudget } = await import("../src/lib/context-budget.ts");
@@ -787,6 +791,153 @@ async function main() {
       "STRUCTURED: nothing_new → empty (legit empty, not a failure)",
       emptyStruct.outcome === "empty" && emptyStruct.reason === null && emptyStruct.upserts.length === 0
     );
+  }
+
+  // ── H2. gap-2 E2E: extractEntities → generateObject as ONE unit (real SDK) ──
+  //   Scenario H drives classifyStructured through the CHAR_FAKE_EXTRACTION seam,
+  //   which SHORT-CIRCUITS before the real structured call — so classifyStructured
+  //   on the SHAPES a real generateObject actually returns (a schema-validated
+  //   object; a NoObjectGeneratedError carrying content_filter / length) was never
+  //   exercised end-to-end. Here we inject a MockLanguageModelV3 (as test:inference
+  //   does for structuredGenerateWithModel) so extractEntities runs its REAL
+  //   structured branch → structuredGenerate → generateObject with NO live provider
+  //   and NO fake seam. BYOK `openai` makes useStructured true without the catalog.
+  console.log("\nMemory — eval harness: extractEntities → generateObject E2E (gap-2)");
+  {
+    // A real generateObject reads finishReason as a structured { unified, raw }
+    // object (LanguageModelV3), NOT a bare string — see inference-tests. Mirror that
+    // exactly, or `.unified` is undefined and the stop reason silently drops.
+    const usage = (input: number, output: number) => ({
+      inputTokens: { total: input, noCache: input, cacheRead: 0, cacheWrite: 0 },
+      outputTokens: { total: output, text: output, reasoning: 0 },
+      totalTokens: input + output,
+    });
+    const mockModel = (result: {
+      content?: { type: "text"; text: string }[];
+      finishReason?: string;
+      usage?: ReturnType<typeof usage>;
+    }) =>
+      new MockLanguageModelV3({
+        doGenerate: async () =>
+          ({
+            content: result.content ?? [],
+            finishReason: { unified: result.finishReason ?? "stop", raw: result.finishReason ?? "stop" },
+            usage: result.usage ?? usage(0, 0),
+            warnings: [],
+          }) as never,
+      });
+
+    // BYOK openai → structuredExtractionCapability supported → the REAL structured
+    // branch. charModel omitted so extractEntities skips the managed / fake-inference
+    // paths and reaches structuredGenerate (→ our injected mock). No secret is set;
+    // the mock ignores the (null) key.
+    const byokOpenai = { ...settings.connection, source: "openai", model: "gpt-4o-mini" };
+    const e2eArgs = () => ({
+      userId: userA,
+      characterName: "Mara",
+      userName: "User",
+      roster: [],
+      messages: [{ role: "user" as const, content: "Borin the smith grips his hammer by the forge." }],
+      connection: byokOpenai,
+    });
+
+    // The fake seam MUST be off for this block or extractEntities short-circuits
+    // before the real generateObject call (the whole point of gap-2).
+    delete process.env.CHAR_FAKE_EXTRACTION;
+    delete process.env.CHAR_FAKE_EXTRACTION_FINISH;
+
+    try {
+      // 1) A schema-valid object → generateObject validates + returns it → extracted.
+      __setTestStructuredModel(
+        mockModel({
+          content: [
+            {
+              type: "text",
+              text:
+                '{"status":"ok","entities":[{"type":"character","name":"Borin",' +
+                '"aliases":null,"description":"the village smith","state":"at the forge","op":"upsert"}]}',
+            },
+          ],
+          finishReason: "stop",
+          usage: usage(40, 12),
+        })
+      );
+      const extracted = await extractEntities(e2eArgs());
+      check(
+        "E2E: valid generateObject result → extracted (right entity, structured path)",
+        extracted.outcome === "extracted" &&
+          extracted.reason === null &&
+          extracted.path === "structured" &&
+          extracted.upserts.length === 1 &&
+          extracted.upserts[0].name === "Borin",
+        `outcome=${extracted.outcome} path=${extracted.path} n=${extracted.upserts.length}`
+      );
+
+      // 2) content_filter → generateObject throws NoObjectGeneratedError → object
+      //    null + the provider stop reason is the only signal → failed(refusal). This
+      //    is the load-bearing NSFW case, now proven through the REAL SDK unwrap.
+      __setTestStructuredModel(mockModel({ content: [], finishReason: "content-filter", usage: usage(30, 0) }));
+      const refused = await extractEntities(e2eArgs());
+      check(
+        "E2E: NoObjectGeneratedError(content_filter) → failed(refusal), no upserts",
+        refused.outcome === "failed" &&
+          refused.reason === "refusal" &&
+          refused.path === "structured" &&
+          refused.upserts.length === 0,
+        `outcome=${refused.outcome} reason=${refused.reason}`
+      );
+
+      // 3) length → truncated partial JSON fails to validate → NoObjectGeneratedError
+      //    carrying finishReason length → failed(truncation).
+      __setTestStructuredModel(
+        mockModel({
+          content: [{ type: "text", text: '{"status":"ok","entities":[{"type":"char' }],
+          finishReason: "length",
+        })
+      );
+      const truncated = await extractEntities(e2eArgs());
+      check(
+        "E2E: NoObjectGeneratedError(length) → failed(truncation)",
+        truncated.outcome === "failed" && truncated.reason === "truncation" && truncated.path === "structured",
+        `outcome=${truncated.outcome} reason=${truncated.reason}`
+      );
+
+      // Pointer-hold consequence, driven end-to-end through maybeExtractEntities: a
+      // refusal from the REAL generateObject must count a failure and NOT advance
+      // chat.extractedThrough (the window is retried next turn), leaving the store
+      // empty. This is the "pointer held" half of the gap-2 refusal assertion.
+      const cf = await freshEvalChat("A forge glows in the dark.");
+      await chats.appendMessage(userA, cf.id, { role: "user", content: "Borin hammers a blade at the anvil." });
+      const before = (await chats.readChatById(userA, cf.id))!;
+      const byokSettings = { ...settings, connection: byokOpenai };
+      __setTestStructuredModel(mockModel({ content: [], finishReason: "content-filter", usage: usage(30, 0) }));
+      await maybeExtractEntities({
+        userId: userA,
+        chat: before,
+        history: before.messages,
+        settings: byokSettings,
+        characterName: "Mara",
+        characterId: "e2e-card",
+        charModel: null,
+        extractionModel: null, // BYOK: no dedicated extractor → extract on the turn model
+        dryRun: false,
+      });
+      const after = (await chats.readChatById(userA, cf.id))!;
+      check(
+        "E2E: a real content_filter refusal HOLDS the pointer (extractedThrough not advanced)",
+        after.extractedThrough === before.extractedThrough,
+        `before=${before.extractedThrough} after=${after.extractedThrough}`
+      );
+      check(
+        "E2E: the refusal was actually exercised (failure streak incremented)",
+        after.extractionFailures === before.extractionFailures + 1,
+        `before=${before.extractionFailures} after=${after.extractionFailures}`
+      );
+      check("E2E: a held refusal writes NO entities", (await mem.memoryView(userA, cf.id)).cast.length === 0);
+    } finally {
+      // Always clear the injected model so later scenarios use the real path again.
+      __setTestStructuredModel(null);
+    }
   }
 
   // ── I. Dedicated cheap extractor + escalation router (Concern 3) ────────────

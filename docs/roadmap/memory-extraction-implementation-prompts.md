@@ -19,7 +19,7 @@ Batch 2  ✅ (2.1 dedicated model + router)   [DONE — router also covers BYOK]
          (2.2 BYOK override UI)         ← needs 2.1  [router half done in 2.1; only the settings UI remains]
 Batch 3  ✅ (3.1 breaker+refund) · ✅ (3.2 input budget) · ✅ (3.3 output cap) · ✅ (3.4 cadence+button)   [DONE]
 Batch 4  ✅ (4.1 roster+recency) ← the ⭐ · ✅ (4.2 meter+co-gate+combined pass, OFF) · (4.3 resolver+smaller gaps)
-Batch 5  (1.2 structured-output residuals) 5.1 live-smoke [✅ managed] · 5.2 Anthropic · 5.3 E2E ·
+Batch 5  (1.2 structured-output residuals) 5.1 live-smoke [✅ managed] · 5.2 Anthropic · ✅ 5.3 E2E ·
          5.4 gap-3 runtime+gap-5 ← needs 5.1 · 5.5 admin UI · ✅ 5.6 telemetry (shipped with 4.2)
 ```
 
@@ -58,8 +58,8 @@ world tier, replacing the flat `slice(0,60)`; live-validated by an A/B probe
 is built + live-A/B-validated across SFW/NSFW/dense fixtures (`probe:combined-memory`); this also
 absorbed **5.6/gap-8** telemetry (a `memory_extraction` behavioral event → structured-adoption %
 + refusal rate). **Next up:** **4.3** (resolver + smaller gaps, lowest urgency, self-heals
-post-4.1), plus the Batch 5 structured-output residuals (5.3 E2E and 5.4 runtime fall-back are
-the cheap/reliability hardening picks; 5.2 Anthropic and 5.5 admin UI remain).
+post-4.1), plus the Batch 5 structured-output residuals (5.3 E2E ✅ done; 5.4 runtime fall-back is
+the cheap/reliability hardening pick; 5.2 Anthropic and 5.5 admin UI remain).
 
 All file:line anchors are hints from the 2026-07-03 audit — verify them, they may have
 drifted.
@@ -249,9 +249,17 @@ window; tsc+lint clean.
 >    managed OpenRouter `mistral-nemo` target is validated (adult fixture accepted in JSON mode,
 >    no content_filter, 4 entities) via `npm run probe:structured-nsfw`; BYOK `openai` + Anthropic
 >    (5.2) still pending a key.
-> 2. **No full E2E test through `structuredGenerate`.** The fake seam short-circuits before the
+> 2. ~~**No full E2E test through `structuredGenerate`.** The fake seam short-circuits before the
 >    real call; the mock tests it in isolation — nothing drives `extractEntities → generateObject`
->    together.
+>    together.~~ ✅ **CLOSED 2026-07-04 (§5.3).** `scripts/memory-tests.ts` scenario **H2** injects a
+>    `MockLanguageModelV3` via a NODE_ENV-guarded `__setTestStructuredModel` seam in
+>    `provider.ts` (a no-op in production) so `extractEntities` runs its REAL structured branch
+>    → `structuredGenerate` → `generateObject` with no live provider and no fake seam (BYOK
+>    `openai` makes `useStructured` true without the catalog). It asserts `classifyStructured` on
+>    the shapes a real `generateObject` returns: a schema-valid object → `extracted`; a
+>    `NoObjectGeneratedError(content_filter)` → `failed(refusal)` **and** (via `maybeExtractEntities`)
+>    the pointer HOLDS + the streak increments + the store stays empty; a `length` truncation →
+>    `failed(truncation)`. `npm run test:memory` 206✓, `test:inference` 41✓, tsc + lint clean.
 > 3. **A mis-flagged managed model stalls forever.** A `structuredOutput:true` backend that HARD-
 >    errors on the schema (not a `content_filter`) re-throws → the outer catch HOLDS the pointer →
 >    re-fails every turn (+ re-charges BYOK) — the Concern 9 stall, now reachable by misconfig.

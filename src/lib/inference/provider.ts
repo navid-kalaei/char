@@ -364,6 +364,19 @@ function usageTokens(u: LanguageModelUsage | undefined): { prompt: number; compl
   return { prompt, completion, ok: prompt > 0 || completion > 0 };
 }
 
+/** Test-only injected model for {@link structuredGenerate} — see `__setTestStructuredModel`. */
+let __testStructuredModel: LanguageModel | null = null;
+/**
+ * Inject (or clear, with `null`) a mock `LanguageModel` that {@link structuredGenerate}
+ * will use in place of a real provider model. NO-OP in production — the only way to
+ * reach the real `generateObject` from `extractEntities` in a test without a live
+ * provider or the CHAR_FAKE_EXTRACTION short-circuit. Reset to `null` after use.
+ */
+export function __setTestStructuredModel(model: LanguageModel | null): void {
+  if (process.env.NODE_ENV === "production") return;
+  __testStructuredModel = model;
+}
+
 /**
  * Force provider STRUCTURED OUTPUT for one non-stream generation. Routes through
  * the SAME `buildModel` (source/proxy/key resolution) the streaming path uses, so
@@ -389,7 +402,13 @@ export async function structuredGenerate<T>(
   const p = payload as unknown as GeneratePayload;
   const source = p.chat_completion_source ?? connection.source;
   const modelId = p.model ?? connection.model;
-  const model = buildModel(source, modelId, apiKey, p);
+  // Test-only seam (dev/test): when a mock model is injected, use it instead of
+  // building a real provider one — so a test can drive the WHOLE
+  // extractEntities → structuredGenerate → generateObject path against a
+  // MockLanguageModelV3 with no live provider (scripts/memory-tests.ts, 1.2
+  // gap-2). The structured-path analogue of fullStreamToParts' mock. `__set...`
+  // is a no-op in production, so this is null there.
+  const model = __testStructuredModel ?? buildModel(source, modelId, apiKey, p);
   return structuredGenerateWithModel(model, {
     messages: p.messages as ModelMessage[],
     temperature: p.temperature,
