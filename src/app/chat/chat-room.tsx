@@ -82,6 +82,13 @@ export async function ChatRoom({ characterId, requestedChatId }: ChatRoomProps) 
       chat = await getOrCreateActiveChat(userId, lineageId, current.cardId, {
         seedFirstMessage: current.firstMessage ?? null,
         seedGreetings: current.alternateGreetings ?? [],
+        // Seed the card's built-in canon into memory on first creation (idempotent).
+        seedCanon: {
+          name: current.name,
+          description: current.description,
+          personality: current.personality,
+          scenario: current.scenario,
+        },
       });
     }
   }

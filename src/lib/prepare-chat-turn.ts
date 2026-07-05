@@ -230,7 +230,16 @@ export async function prepareChatTurn(req: Request, userId: string): Promise<Pre
   // (created/pinned to the lineage's current snapshot if none exists yet).
   let chat = chatId
     ? await readChatById(userId, chatId)
-    : await getOrCreateActiveChat(userId, lineageId, current.cardId);
+    : await getOrCreateActiveChat(userId, lineageId, current.cardId, {
+        // Seed built-in canon into memory when this path is the one that first
+        // creates the chat (idempotent + best-effort; skipped when it resumes one).
+        seedCanon: {
+          name: current.name,
+          description: current.description,
+          personality: current.personality,
+          scenario: current.scenario,
+        },
+      });
   if (!chat) {
     return { ok: false, response: NextResponse.json({ error: "Chat session not found" }, { status: 404 }) };
   }

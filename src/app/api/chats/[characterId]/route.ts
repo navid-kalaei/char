@@ -72,6 +72,14 @@ export const POST = withUser(async (
       const chat = await startNewChat(userId, lineageId, pinned.cardId, {
         seedFirstMessage: pinned.firstMessage ?? null,
         seedGreetings: pinned.alternateGreetings ?? [],
+        // One-time seed of the card's built-in canon into the memory store so the
+        // extractor extends the protagonist rather than duplicating it.
+        seedCanon: {
+          name: pinned.name,
+          description: pinned.description,
+          personality: pinned.personality,
+          scenario: pinned.scenario,
+        },
       });
       void recordEvent({
         userId,
@@ -97,6 +105,12 @@ export const POST = withUser(async (
     const chat = await getOrCreateActiveChat(userId, lineageId, character.cardId, {
       seedFirstMessage: character.firstMessage ?? null,
       seedGreetings: character.alternateGreetings ?? [],
+      seedCanon: {
+        name: character.name,
+        description: character.description,
+        personality: character.personality,
+        scenario: character.scenario,
+      },
     });
     return NextResponse.json({ chat });
   } catch (err) {

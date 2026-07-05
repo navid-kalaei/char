@@ -482,6 +482,31 @@ interface GetOrCreateOpts {
    * swipes (first_mes active), so the chat UI's swipe arrows cycle greetings
    * through the exact same mechanism as regenerated replies. */
   seedGreetings?: string[];
+  /** The character's built-in canon (name/personality/scenario). When present, a
+   * brand-new chat one-time-seeds the protagonist into the memory entity store
+   * (`seedCanonEntities`) so the extractor extends it rather than duplicating it —
+   * see chat-memory-entities.ts. Idempotent + best-effort; ignored when an existing
+   * session is returned. Dynamically imported at the call site to avoid a static
+   * chats ↔ chat-memory-entities import cycle. */
+  seedCanon?: {
+    name: string;
+    description?: string;
+    personality?: string;
+    scenario?: string;
+  };
+}
+
+/** Seed the character's built-in canon into a freshly-created chat's memory store.
+ *  Best-effort, dynamically imported to keep chat-memory-entities out of this
+ *  module's static import graph (it already imports `readChatById` from here). */
+async function seedCanonForShell(userId: string, chatId: string, opts: GetOrCreateOpts): Promise<void> {
+  if (!opts.seedCanon?.name?.trim()) return;
+  try {
+    const { seedCanonEntities } = await import("./chat-memory-entities");
+    await seedCanonEntities(userId, chatId, opts.seedCanon);
+  } catch (err) {
+    console.warn("[chats] canon seed skipped", err);
+  }
 }
 
 /** Seed a brand-new chat shell with the character's opener (+ greeting swipes). */
@@ -522,6 +547,7 @@ export async function getOrCreateActiveChat(
     seedOpener(shell, opts);
     await persistChat(userId, shell);
     await setActivePointer(userId, lineageId, shell.id);
+    await seedCanonForShell(userId, shell.id, opts);
     return shell;
   });
 }
@@ -553,6 +579,7 @@ export async function startNewChat(
     seedOpener(shell, opts);
     await persistChat(userId, shell);
     await setActivePointer(userId, lineageId, shell.id);
+    await seedCanonForShell(userId, shell.id, opts);
     return shell;
   });
 }

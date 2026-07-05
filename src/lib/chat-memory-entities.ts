@@ -282,7 +282,8 @@ export async function deleteEntity(userId: string, chatId: string, id: string): 
  * refreshed, aliases unioned, lastSeen advanced) instead of inserting a twin.
  * Extracted rows carry `sourceSeq` so edit/swipe/truncate can roll them back.
  * Never overwrites a `user`-origin entity's description (user canon wins), and a
- * `forget` op only removes extracted, non-pinned rows.
+ * `forget` op only removes the SINGLE best-matched extracted, non-pinned row
+ * (Concern 4b: never an arbitrary overlapping one, never pinned/user canon).
  */
 export async function applyExtraction(
   userId: string,
@@ -292,19 +293,51 @@ export async function applyExtraction(
 ): Promise<void> {
   await assertChatOwned(userId, chatId);
   if (upserts.length === 0) return;
+  // Deterministic order (Concern 4b): the resolver below scores every overlapping
+  // row and, crucially, breaks score ties by DB order — so it must be stable, not
+  // whatever order Postgres returns. `createdAt, id` makes the oldest row win a tie.
   const existing = (
-    await db.select().from(entityTable).where(eq(entityTable.chatId, chatId))
+    await db
+      .select()
+      .from(entityTable)
+      .where(eq(entityTable.chatId, chatId))
+      .orderBy(asc(entityTable.createdAt), asc(entityTable.id))
   ).map(rowToEntity);
 
   const keyOf = (e: { name: string; aliases: string[] }) =>
-    new Set([normName(e.name), ...e.aliases.map(normName)]);
+    new Set([normName(e.name), ...e.aliases.map(normName)].filter(Boolean));
+  // Best-match resolution (Concern 4b): the old matcher returned the FIRST existing
+  // row sharing ANY normalized name/alias over an unordered select, so an upsert
+  // whose alias overlapped two entities merged into a DB-arbitrary one (silently
+  // collapsing two distinct entities) and a `forget` on a common alias deleted an
+  // arbitrary overlapping row. Instead, score EVERY overlapping candidate and pick
+  // the closest: an exact normalized-name equality outranks a name-appears-in-aliases
+  // hit, which outranks raw alias-overlap count. Ties resolve by the deterministic
+  // order above (oldest wins). Returns undefined when nothing overlaps — NO fuzzy
+  // match is added (that would make mis-merge worse without this disambiguation;
+  // see the roadmap's Concern 4b "Don't").
   const matchExisting = (u: EntityUpsert): MemoryEntity | undefined => {
-    const want = new Set([normName(u.name), ...(u.aliases ?? []).map(normName)]);
-    return existing.find((e) => {
+    const uName = normName(u.name);
+    const want = new Set([uName, ...(u.aliases ?? []).map(normName)].filter(Boolean));
+    if (want.size === 0) return undefined;
+    let best: MemoryEntity | undefined;
+    let bestScore = 0;
+    for (const e of existing) {
       const have = keyOf(e);
-      for (const k of want) if (k && have.has(k)) return true;
-      return false;
-    });
+      let overlap = 0;
+      for (const k of want) if (have.has(k)) overlap++;
+      if (overlap === 0) continue;
+      const exactName = uName && normName(e.name) === uName ? 1 : 0;
+      const nameHit = uName && have.has(uName) ? 1 : 0;
+      // Weighted so an exact name match always beats an alias-only overlap, and a
+      // name-in-aliases hit beats a bare alias overlap, regardless of counts.
+      const score = overlap + nameHit * 10 + exactName * 100;
+      if (score > bestScore) {
+        bestScore = score;
+        best = e;
+      }
+    }
+    return best;
   };
 
   const now = Date.now();
@@ -312,6 +345,10 @@ export async function applyExtraction(
     if (!u || !isEntityType(u.type) || !u.name?.trim()) continue;
     const match = matchExisting(u);
     if (u.op === "forget") {
+      // Forget safety (Concern 4b): `match` is the BEST-scored overlapping row, so a
+      // `forget` on a common alias ("mom", "the doctor") can only ever target the
+      // closest entity — not an arbitrary DB-order sibling. The origin/pinned guard
+      // then keeps it from ever deleting user-captured or pinned canon.
       if (match && match.origin === "extracted" && !match.pinned) {
         await db.delete(entityTable).where(eq(entityTable.id, match.id));
       }
@@ -319,8 +356,12 @@ export async function applyExtraction(
     }
     if (match) {
       // User-owned canon: only ever advance lastSeen + union aliases, never
-      // overwrite the user's description/state.
-      const aliases = cleanAliases(match.name, [...match.aliases, ...(u.aliases ?? [])]);
+      // overwrite the user's description/state. Record the upsert's OWN name as an
+      // alias too (Concern 4b): a variant name ("Annie" merging onto "Anna") must be
+      // remembered, or a later bare "Annie" mention wouldn't match and would
+      // duplicate — reconciliation has to be durable, not per-turn. cleanAliases
+      // dedups against the canonical name, so an identical name is a no-op.
+      const aliases = cleanAliases(match.name, [...match.aliases, ...(u.aliases ?? []), u.name]);
       const set: Record<string, unknown> = { aliases, lastSeenSeq: sourceSeq, updatedAt: now };
       if (match.origin === "extracted") {
         if (u.description?.trim()) set.description = u.description.trim();
@@ -349,6 +390,95 @@ export async function applyExtraction(
         updatedAt: now,
       });
     }
+  }
+}
+
+/** The character's built-in canon, read off its card for the one-time seed. */
+export interface CanonSeed {
+  name: string;
+  description?: string;
+  personality?: string;
+  scenario?: string;
+}
+
+/** Cap a canon blob so a verbose card can't dominate the injection/roster budget.
+ *  The full card description already lives in the system prompt; the memory entity
+ *  only needs a compact identity anchor. */
+function clampCanon(s: string | undefined, max = 600): string {
+  const t = (s ?? "").replace(/\s+/g, " ").trim();
+  return t.length > max ? t.slice(0, max - 1).trimEnd() + "…" : t;
+}
+
+/**
+ * One-time, deterministic seed of a character's built-in canon into a chat's entity
+ * store at creation (roadmap "Smaller gaps": *built-in canon is never extracted*).
+ * The card's personality/scenario are metadata the live extractor never sees, so a
+ * long RP would emit a DUPLICATE of the protagonist instead of extending it. We
+ * write the protagonist as a single `character` row from the card — name +
+ * personality/description as the identity, scenario as the opening `state` — so it's
+ * in the extractor's roster from turn 0 (the model EXTENDS it, no twin) and injects
+ * by name. NO model call: side-cast/places buried in scenario prose are left to
+ * normal extraction (see the deterministic-vs-LLM decision in the roadmap).
+ *
+ * `origin:"extracted"` with `sourceSeq=0` (not `user`): it behaves like an ordinary
+ * turn-0 extracted anchor, so extraction can still evolve the protagonist's
+ * state/description as the story moves, and it survives mid-chat edits (0 < any edit
+ * boundary) while a full truncate-to-zero clears it like any derived memory.
+ *
+ * Idempotent — a no-op once a row with the protagonist's normalized name/alias
+ * already exists (seeded or extracted), so it is safe to call on every get-or-create.
+ * Best-effort: never throws; a seed failure can't break chat creation. Returns the
+ * seeded entity, or null when it was skipped.
+ */
+export async function seedCanonEntities(
+  userId: string,
+  chatId: string,
+  canon: CanonSeed
+): Promise<MemoryEntity | null> {
+  try {
+    await assertChatOwned(userId, chatId);
+    const name = (canon.name ?? "").trim();
+    const key = normName(name);
+    if (!name || !key) return null;
+
+    const existing = await db
+      .select({ name: entityTable.name, aliases: entityTable.aliases })
+      .from(entityTable)
+      .where(eq(entityTable.chatId, chatId));
+    // Already seeded, or the protagonist already surfaced via extraction → nothing
+    // to do. Match on the same normalized name/alias key space the resolver uses.
+    const taken = existing.some((e) =>
+      new Set([normName(e.name), ...e.aliases.map(normName)]).has(key)
+    );
+    if (taken) return null;
+
+    const description = clampCanon(canon.personality || canon.description);
+    const state = clampCanon(canon.scenario);
+    const now = Date.now();
+    const row = {
+      id: randomUUID(),
+      chatId,
+      type: "character" as const,
+      name,
+      aliases: [] as string[],
+      description,
+      state,
+      pinned: false,
+      salience: 100,
+      // Turn-0 extracted anchor: dedups the roster AND stays evolvable by extraction.
+      origin: "extracted" as const,
+      sourceSeq: 0,
+      firstSeenSeq: 0,
+      lastSeenSeq: 0,
+      promotedTo: null,
+      createdAt: now,
+      updatedAt: now,
+    };
+    await db.insert(entityTable).values(row);
+    return rowToEntity(row as EntityRow);
+  } catch (err) {
+    console.warn("[memory] canon seed failed; chat proceeds without it", err);
+    return null;
   }
 }
 
