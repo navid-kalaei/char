@@ -144,6 +144,9 @@ export function CharModelsView({ initial }: { initial: AdminCatalogView }) {
                     {view.defaultModelId === m.id && (
                       <span className="text-xs text-primary">default</span>
                     )}
+                    {m.structuredOutput && (
+                      <span className="text-xs text-blue-600 dark:text-blue-400">structured output</span>
+                    )}
                     {healthByModel.has(m.id) &&
                       (healthByModel.get(m.id)!.available ? (
                         <span className="text-xs text-green-600 dark:text-green-500">● available</span>
@@ -190,7 +193,29 @@ export function CharModelsView({ initial }: { initial: AdminCatalogView }) {
                       Set default
                     </Button>
                   )}
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    disabled={edit.busy}
+                    onClick={() =>
+                      edit.run({ action: "setStructured", modelId: m.id, structuredOutput: !m.structuredOutput })
+                    }
+                    title="Force provider structured output for memory extraction on this model"
+                  >
+                    {m.structuredOutput ? "Structured output: on" : "Structured output: off"}
+                  </Button>
                 </div>
+                {/* structuredOutput routes memory extraction through the strict-JSON
+                    generateObject path; a backend that can't do it hard-errors every
+                    turn. The flag isn't verified on save — link the admin to the
+                    pre-deploy capability guard. */}
+                {m.structuredOutput && (
+                  <p className="mt-2 text-xs text-amber-600 dark:text-amber-500">
+                    ⚠ Structured output forces the strict-JSON extraction path. Verify the backend
+                    actually supports it with <code className="rounded bg-muted px-1 py-0.5">npm run check:catalog</code>{" "}
+                    (also runs pre-deploy) — a mis-flagged model silently stops writing memory.
+                  </p>
+                )}
                 {m.description && <p className="mt-1 text-sm text-muted-foreground">{m.description}</p>}
                 <ol className="mt-3 space-y-1 text-sm">
                   {m.backends.map((b, i) => {

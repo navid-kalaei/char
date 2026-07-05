@@ -222,6 +222,35 @@ catalog:
     check("failStatus=400 attempt 0 returns 400", fake.fakeChatStreamResponse(cfg400, 0).status === 400);
   }
 
+  console.log("\nTEST 7 — adminSetStructuredOutput round-trips through the YAML");
+  {
+    await writeCfg(VALID);
+    // Default off — the flag is absent in VALID.
+    let view = await cat.getAdminCatalogView();
+    const before = view.catalog.find((m) => m.id === "char-smart")!;
+    check("structuredOutput defaults off", before.structuredOutput === false);
+
+    // Enable → view flips true AND the on-disk config validates + reloads to true.
+    view = await cat.adminSetStructuredOutput("char-smart", true);
+    check("enable returns view with flag on", view.catalog.find((m) => m.id === "char-smart")!.structuredOutput === true);
+    const reloaded = await cat.reloadCharConfig();
+    check("flag persisted to disk", reloaded!.catalog.find((m) => m.id === "char-smart")!.structuredOutput === true);
+    check("other models untouched", (await cat.getAdminCatalogView()).catalog.find((m) => m.id === "char-fast")!.structuredOutput === false);
+
+    // Disable → flag cleared (key removed keeps YAML clean, view reads false).
+    view = await cat.adminSetStructuredOutput("char-smart", false);
+    check("disable returns view with flag off", view.catalog.find((m) => m.id === "char-smart")!.structuredOutput === false);
+
+    // Unknown model id rejects (the route surfaces this as a 400).
+    let threw = false;
+    try {
+      await cat.adminSetStructuredOutput("no-such-model", true);
+    } catch {
+      threw = true;
+    }
+    check("unknown model id throws", threw);
+  }
+
   rmSync(cfgPath, { force: true });
   const color = fail === 0 ? "\x1b[32m" : "\x1b[31m";
   console.log(`\n${color}=== ${pass} passed, ${fail} failed ===\x1b[0m`);

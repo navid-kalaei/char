@@ -571,6 +571,21 @@ export function adminSetModelEnabled(id: string, enabled: boolean): Promise<Admi
   });
 }
 
+/** Toggle a model's `structuredOutput` flag — whether memory extraction forces
+ * provider structured output (Concern 1) for this model. We delete the key when
+ * turning it OFF (default is off) so the YAML stays clean rather than carrying a
+ * `structuredOutput: false` line. The flag's capability is NOT verified here —
+ * only `npm run check:catalog` (the pre-deploy guard) can authoritatively confirm
+ * an OpenRouter backend actually supports structured output; a mis-flag
+ * hard-errors extraction every turn. The admin UI links to that guard. */
+export function adminSetStructuredOutput(id: string, structuredOutput: boolean): Promise<AdminCatalogView> {
+  return mutateCatalog((root) => {
+    const m = findModel(root, id);
+    if (structuredOutput) m.structuredOutput = true;
+    else delete m.structuredOutput;
+  });
+}
+
 /** Move a model up/down in the catalog (its display order and the
  * "first enabled" default fallback). Edge moves are a no-op. */
 export function adminMoveModel(id: string, dir: "up" | "down"): Promise<AdminCatalogView> {
