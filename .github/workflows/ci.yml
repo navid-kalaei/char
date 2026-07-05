@@ -120,6 +120,11 @@ jobs:
           npm run test:import-native
           npm run test:validation
           npm run test:analytics
+      # Dynamic memory tier — the extraction eval harness (entity store, extraction
+      # via the deterministic fake seam, injection, rollback, billing, co-gate +
+      # combined pass). In-process + DB-backed, no server boot. Scenarios A–R.
+      - name: Memory tier (extraction eval harness)
+        run: npm run test:memory
       # Lineage backfill: self-managed scratch DB (skips if the role lacks CREATEDB).
       - name: Lineage migration + backfill
         run: npm run test:lineage-migration
