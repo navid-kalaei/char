@@ -68,6 +68,11 @@ async function main() {
   const { AppSettingsSchema } = await import("../src/lib/settings-schema.ts");
   const { computeContextBudget } = await import("../src/lib/context-budget.ts");
   const { getLedger, credit: walletCredit, debit: walletDebit } = await import("../src/lib/billing/wallet.ts");
+  // Concern 6 — meter-together rollup + co-gate predicate + summariser boundary.
+  const { memoryMaintenance } = await import("../src/lib/admin-analytics.ts");
+  const { recordUsage } = await import("../src/lib/usage-log.ts");
+  const { isMemoryMaintenanceTurn } = await import("../src/lib/memory-maintenance.ts");
+  const { budgetKeepFrom } = await import("../src/lib/chat-summarisation.ts");
 
   const userA = "memUserA0";
   const userB = "memUserB0";
@@ -1438,10 +1443,134 @@ async function main() {
     );
   }
 
-  // Wallet tables aren't covered by wipeUsers (shared helper) — clear them for
-  // the test users so repeated local runs don't accumulate ledger/reserve rows.
-  // Ledger/reserve before wallet (FK order); best-effort like wipeUsers.
-  for (const t of ["wallet_ledger", "wallet_reserve", "wallet"]) {
+  // ══ R. Concern 6 — meter-together, co-gate, one combined billed call ══════════
+  {
+    console.log("\nR — Concern 6: meter-together + co-gate + combined pass");
+    const approx = (a: number, b: number) => Math.abs(a - b) < 1e-6;
+
+    // ── R.1 meter-together: memoryMaintenance() sums summary + extraction cost ───
+    // Delta over a live rollup (other scenarios wrote extraction rows), so the
+    // assertions are robust to what's already in usage_event.
+    const before = await memoryMaintenance({ from: null, to: null });
+    await recordUsage({ userId: userA, kind: "chat", provider: "char", model: "r1/turn", chatId: "r1", promptTokens: 10, completionTokens: 10, tokenSource: "estimated", costUsd: 0.01, priceKnown: true });
+    await recordUsage({ userId: userA, kind: "summary", provider: "char", model: "r1/sum", chatId: "r1", promptTokens: 5, completionTokens: 5, tokenSource: "estimated", costUsd: 0.004, priceKnown: true, dedupKey: "r1-summary" });
+    await recordUsage({ userId: userA, kind: "extraction", provider: "char", model: "r1/ext", chatId: "r1", promptTokens: 5, completionTokens: 5, tokenSource: "estimated", costUsd: 0.002, priceKnown: true, dedupKey: "r1-extraction" });
+    const after = await memoryMaintenance({ from: null, to: null });
+    check("R.1 METER: one chat turn counted", after.turns - before.turns === 1);
+    check("R.1 METER: summary cost rolled up (+0.004)", approx(after.summaryCostUsd - before.summaryCostUsd, 0.004));
+    check("R.1 METER: extraction cost rolled up (+0.002)", approx(after.extractionCostUsd - before.extractionCostUsd, 0.002));
+    check("R.1 METER: memory cost = summary + extraction (+0.006)", approx(after.memoryCostUsd - before.memoryCostUsd, 0.006));
+    check("R.1 METER: cost-per-turn is memoryCost / turns (one visible number)", approx(after.costPerTurn, after.memoryCostUsd / Math.max(after.turns, 1)));
+    // Re-recording the SAME window (same dedupKey) must not double-count.
+    await recordUsage({ userId: userA, kind: "extraction", provider: "char", model: "r1/ext", chatId: "r1", promptTokens: 5, completionTokens: 5, tokenSource: "estimated", costUsd: 0.002, priceKnown: true, dedupKey: "r1-extraction" });
+    const afterDup = await memoryMaintenance({ from: null, to: null });
+    check("R.1 METER: re-processed window (same dedupKey) doesn't inflate the figure", approx(afterDup.extractionCostUsd, after.extractionCostUsd));
+
+    // ── R.2 gap-8 telemetry: which path ran + refusal observability ─────────────
+    const countEvents = async (where: string, params: unknown[]): Promise<number> => {
+      const r = await pgPool.query(
+        `SELECT count(*)::int AS n FROM analytics_event WHERE name='memory_extraction' AND ${where}`,
+        params
+      );
+      return r.rows[0]?.n ?? 0;
+    };
+    // Structured path emits path=structured.
+    const bStruct = await countEvents("props->>'path'=$1 AND props->>'outcome'=$2", ["structured", "extracted"]);
+    const rc1 = await freshEvalChat("A hall, torchlit.");
+    await chats.appendMessage(userA, rc1.id, { role: "user", content: "A knight named Cade enters." });
+    await (await runExtraction(rc1.id, { status: "ok", entities: [{ type: "character", name: "Cade" }] }, { charModel: STRUCTURED_MODEL }));
+    check("R.2 EVENT: structured extraction emits path=structured", await countEvents("props->>'path'=$1 AND props->>'outcome'=$2", ["structured", "extracted"]) === bStruct + 1);
+    // Free-text path emits path=free_text.
+    const bFree = await countEvents("props->>'path'=$1 AND props->>'outcome'=$2", ["free_text", "extracted"]);
+    const rc2 = await freshEvalChat("A market square.");
+    await chats.appendMessage(userA, rc2.id, { role: "user", content: "A merchant named Odo haggles." });
+    await (await runExtraction(rc2.id, { status: "ok", entities: [{ type: "character", name: "Odo" }] }, { charModel: EXTRACTOR_MODEL }));
+    check("R.2 EVENT: free-text extraction emits path=free_text", await countEvents("props->>'path'=$1 AND props->>'outcome'=$2", ["free_text", "extracted"]) === bFree + 1);
+    // A content_filter refusal emits an event (reason=refusal) but is NOT billed (§7).
+    const bRefuse = await countEvents("props->>'reason'=$1", ["refusal"]);
+    const rc3 = await freshEvalChat("A dim cell.");
+    await chats.appendMessage(userA, rc3.id, { role: "user", content: "Something happens." });
+    await (await runExtraction(rc3.id, { status: "ok", entities: [] }, { charModel: STRUCTURED_MODEL, finish: "content_filter" }));
+    check("R.2 EVENT: a refusal emits reason=refusal (observable) …", await countEvents("props->>'reason'=$1", ["refusal"]) === bRefuse + 1);
+    check("R.2 EVENT: … even though the refusal is NOT billed (no usage row)", (await countExtractionUsage(rc3.id)) === 0);
+    check("R.2 EVENT: a refusal holds the pointer", (await chats.readChatById(userA, rc3.id))!.extractedThrough === 0);
+
+    // ── R.3 co-gate: one shared boundary, manual bypasses ───────────────────────
+    check("R.3 CO-GATE: not a boundary before everyN new messages", !isMemoryMaintenanceTurn(0, 2, 3));
+    check("R.3 CO-GATE: boundary reached at everyN", isMemoryMaintenanceTurn(0, 3, 3));
+    check("R.3 CO-GATE: still a boundary past everyN", isMemoryMaintenanceTurn(4, 7, 3));
+    const everyN5 = AppSettingsSchema.parse({ memoryExtractionEveryNTurns: 5 });
+    const rc4 = await freshEvalChat("Quiet camp.");
+    await chats.appendMessage(userA, rc4.id, { role: "user", content: "One line." }); // total 2 < 5
+    await (await runExtraction(rc4.id, { entities: [{ type: "character", name: "Nobody" }] }, { settings: everyN5 }));
+    check("R.3 CO-GATE: below cadence, the AUTO pass does nothing (pointer held)", (await chats.readChatById(userA, rc4.id))!.extractedThrough === 0);
+    await (await runExtraction(rc4.id, { entities: [{ type: "character", name: "Scout" }] }, { settings: everyN5, manual: true }));
+    check("R.3 CO-GATE: manual pass bypasses the cadence (pointer advances)", (await chats.readChatById(userA, rc4.id))!.extractedThrough === (await chats.readChatById(userA, rc4.id))!.messages.length);
+
+    // ── R.4 combined pass: ONE call returns a summary AND upserts, bills once ────
+    // First the CALL primitive, deterministically: extractEntities({combined}) must
+    // return BOTH a non-empty summary and the entity upserts.
+    const combinedCanned = { summary: "Yara moved the reserve to the ford; the scout Wren returned at dawn.", status: "ok", entities: [{ type: "character", name: "Wren", state: "returned at dawn" }] };
+    fakeExtraction(combinedCanned);
+    const one = await extractEntities({
+      userId: userA,
+      characterName: "Yara",
+      userName: "Commander",
+      roster: [],
+      messages: [{ id: "x1", role: "user", content: "The scout returns." }] as import("../src/lib/chats.ts").ChatMessage[],
+      connection: settings.connection,
+      charModel: STRUCTURED_MODEL,
+      combined: true,
+      previousSummary: "Yara holds the garrison.",
+    });
+    check("R.4 COMBINED: one call returns entity upserts", one.upserts.length === 1 && one.upserts[0]?.name === "Wren");
+    check("R.4 COMBINED: … AND a prose summary in the same result", (one.summary ?? "").includes("ford"));
+
+    // Now the ORCHESTRATION: a combined turn writes the summary + entities and bills ONCE.
+    const combinedSettings = AppSettingsSchema.parse({ memoryExtractionEveryNTurns: 1, memoryCombinedPass: true, summaryEnabled: true });
+    const rc5 = await freshEvalChat("The northern garrison holds against the enemy column.");
+    // Enough aged-out material that the summariser boundary (keepFrom) is > 0.
+    for (let i = 0; i < 14; i++) {
+      await chats.appendMessage(userA, rc5.id, { role: i % 2 ? "character" : "user", content: `Turn ${i}: the defenders regroup and discuss the coming assault at length.` });
+    }
+    const smallBudget = computeContextBudget({ contextWindow: 1400, maxOutput: 256, targetReply: 256, reasoningReserveMultiplier: 1, exactTokenizer: false });
+    const rc5live = (await chats.readChatById(userA, rc5.id))!;
+    const expectKeepFrom = budgetKeepFrom(rc5live.messages, 0, smallBudget, undefined);
+    check("R.4 COMBINED: fixture ages out material (keepFrom > 0)", expectKeepFrom > 0);
+    await walletCredit({ userId: userA, amountMicro: 1_000_000, source: "test", refId: "r4-seed" });
+    const total5 = rc5live.messages.length;
+    const settled5 = await runExtraction(rc5.id, combinedCanned, { charModel: STRUCTURED_MODEL, settings: combinedSettings, budget: smallBudget });
+    await settled5;
+    const rc5after = (await chats.readChatById(userA, rc5.id))!;
+    check("R.4 COMBINED: the combined pass persisted the summary", rc5after.summary.includes("ford"));
+    check("R.4 COMBINED: summarisedThrough advanced to the verbatim-tail boundary", rc5after.summarisedThrough === expectKeepFrom);
+    check("R.4 COMBINED: extraction pointer advanced to total (entities consumed)", rc5after.extractedThrough === total5);
+    check("R.4 COMBINED: the shared entity write landed", (await mem.memoryView(userA, rc5.id)).cast.some((e) => e.name === "Wren"));
+    // "Bills once" = ONE combined model call per committed boundary, NOT a separate
+    // summariser + extractor pair. A tight budget may chunk the window (each chunk is
+    // one combined call → one extraction row + one debit), so assert the invariant
+    // that holds regardless of chunk count: extraction rows ≥1, ZERO summary rows,
+    // and debits == usage rows (no double-bill).
+    const sumRows = async () => (await pgPool.query("SELECT count(*)::int AS n FROM usage_event WHERE kind='summary' AND chat_id=$1", [rc5.id])).rows[0]?.n ?? 0;
+    const exRows = await countExtractionUsage(rc5.id);
+    check("R.4 COMBINED: billed as extraction ONLY — ≥1 extraction row, ZERO summary rows (one call per boundary, not two)", exRows >= 1 && (await sumRows()) === 0, `ex=${exRows} sum=${await sumRows()}`);
+    const exDebits = () => getLedger(userA).then((l) => l.filter((r) => r.source === "extraction" && r.refId.startsWith(`${rc5.id}:`)));
+    check("R.4 COMBINED: one extraction debit per committed boundary (debits == usage rows, no double-bill)", (await exDebits()).length === exRows);
+    check("R.4 COMBINED: NO separate summary debit (the summary rode the combined call)", (await getLedger(userA)).filter((r) => r.source === "summary" && r.refId.startsWith(rc5.id)).length === 0);
+    // Idempotent re-run over the same window (rewind the extraction pointer only) —
+    // deterministic chunking → identical refIds → dedup, so NO new rows/debits.
+    const exRowsBefore = exRows, exDebitsBefore = (await exDebits()).length;
+    await resetExtracted(rc5.id);
+    const settled5b = await runExtraction(rc5.id, combinedCanned, { charModel: STRUCTURED_MODEL, settings: combinedSettings, budget: smallBudget });
+    await settled5b;
+    check("R.4 COMBINED: a re-processed window adds NO new extraction usage rows (idempotent)", (await countExtractionUsage(rc5.id)) === exRowsBefore);
+    check("R.4 COMBINED: a re-processed window adds NO new extraction debits", (await exDebits()).length === exDebitsBefore);
+  }
+
+  // Wallet + observability tables aren't covered by wipeUsers (shared helper) —
+  // clear them for the test users so repeated local runs don't accumulate ledger/
+  // reserve/usage/event rows. Ledger/reserve before wallet (FK order); best-effort.
+  for (const t of ["wallet_ledger", "wallet_reserve", "wallet", "usage_event", "analytics_event"]) {
     await pgPool.query(`DELETE FROM ${t} WHERE user_id = ANY($1)`, [[userA, userB]]).catch(() => {});
   }
   await wipeUsers(pgPool, [userA, userB]);
