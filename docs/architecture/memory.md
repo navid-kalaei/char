@@ -198,7 +198,9 @@ sequenceDiagram
   Everything else keeps the tolerant free-text parser (`parseUpserts`) as the
   **mandatory fallback**. The allowlist is deliberately conservative: managed Char
   models opt in per model via the catalog `structuredOutput` flag
-  (`data/char-models.yaml`), and only the BYOK `openai` source is on by default —
+  (`data/char-models.yaml`, or the **"Structured output" toggle on the admin "Char
+  models" page** — same flag, no redeploy; re-run `npm run check:catalog` after), and
+  only the BYOK `openai` source is on by default —
   because some providers apply **stricter content filters in JSON/tool mode**,
   which would break extraction on NSFW chats. A JSON-mode `content_filter` is
   therefore treated as a **failed** extraction (held, not dropped — see the
@@ -430,7 +432,7 @@ delivered; the active-scene pointer + write-back-on-exit are not.
 | Schema | `src/db/schema/chat-memory.ts` + `chat.extractedThrough` / `chat.extractionFailures` (`schema/chat.ts`; breaker column via migration `0011`) |
 | Entity lib (CRUD, dedup, rollback, buildMemoryBook, promote) | `src/lib/chat-memory-entities.ts` |
 | Extraction (clone of the summariser) | `src/lib/entity-extraction.ts` |
-| Structured-output policy + strict-schema call | `src/lib/model-capabilities.ts` (`structuredExtractionCapability`) + `structuredGenerate` (`src/lib/inference/provider.ts`); managed opt-in via the `structuredOutput` catalog flag |
+| Structured-output policy + strict-schema call | `src/lib/model-capabilities.ts` (`structuredExtractionCapability`) + `structuredGenerate` (`src/lib/inference/provider.ts`); managed opt-in via the `structuredOutput` catalog flag (toggle on the admin "Char models" page → `adminSetStructuredOutput`) |
 | Injection merge point | `src/lib/prepare-chat-turn.ts` (push `memoryBookForTurn`) |
 | Post-reply extraction + swipe/continue rollback | `src/app/api/chat/route.ts` (`meterTurn`) |
 | On-demand extraction ("Update memory now", 3.4) | `runManualExtraction()` (`src/lib/memory-extract-on-demand.ts`) → `POST /api/chat-sessions/[chatId]/memory/extract`; `maybeExtractEntities({ manual: true })` bypasses cadence + breaker |

@@ -57,7 +57,9 @@ catalog:
     # output AND its JSON/tool-mode content filter is permissive enough for the
     # NSFW chats extraction runs over — otherwise a `content_filter` makes the
     # extraction "fail" and the pointer holds. Default false = the permissive
-    # free-text path. Best on a cheap, JSON-strong backend (Concern 3). See
+    # free-text path. Best on a cheap, JSON-strong backend (Concern 3). Toggle this
+    # per-model from the admin "Char models" page too (no redeploy) — after enabling,
+    # run `npm run check:catalog` to confirm the backend really supports it. See
     # docs/architecture/memory.md and src/lib/model-capabilities.ts.
     structuredOutput: true
     defaultSampling:
