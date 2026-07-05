@@ -941,6 +941,21 @@ Done when: the Anthropic tool-mode path is proven or explicitly excluded, with a
 
 ### 5.3 — End-to-end test through `structuredGenerate` (gap-2)
 
+> **✅ SHIPPED (2026-07-04).** `scripts/memory-tests.ts` scenario **H2** drives
+> `extractEntities → structuredGenerate → generateObject` as ONE unit against a mock
+> model — the shapes a real `generateObject` returns, which the `CHAR_FAKE_EXTRACTION`
+> seam (scenario H) never reaches because it short-circuits first. A new NODE_ENV-guarded
+> `__setTestStructuredModel(model | null)` seam in `src/lib/inference/provider.ts` (a
+> no-op in production) lets `structuredGenerate` use an injected `MockLanguageModelV3`
+> instead of `buildModel`; a BYOK `openai` connection makes `useStructured` true without
+> the catalog, and `CHAR_FAKE_EXTRACTION` is deleted so the real call runs. Asserts
+> `classifyStructured` on the real SDK outputs: a schema-valid object → `extracted`; a
+> `NoObjectGeneratedError(content_filter)` → `failed(refusal)` **and** (through
+> `maybeExtractEntities`) the pointer HOLDS + the failure streak increments + the store
+> stays empty; a `length` truncation → `failed(truncation)`. `npm run test:memory` 206✓,
+> `npm run test:inference` 41✓, tsc + lint clean. The seam is reset to `null` in a
+> `finally` so later scenarios use the real path. Residual #2 (§1.2) is now CLOSED.
+
 ```text
 /feature Add an E2E test that drives extractEntities → generateObject together against a mock model.
 
