@@ -118,6 +118,35 @@ catalog:
 Parsed in `src/lib/billing/char-catalog.ts` (default `1`, clamped to `[1, 10]` so a
 typo can't lock huge holds).
 
+### The `reasoning: true` flag and the boot backstop (Item 13)
+
+The multiplier is what actually sizes the hold; the **`reasoning: true`** flag is how
+the app *knows a model needs one*. It drives the **boot gate**
+(`findUnreservedReasoningModels` → `instrumentation.ts`): the server **refuses to
+start** when a model with `reasoning: true` has no `reasoningReserveMultiplier > 1`.
+
+This gate used to key off a **name-sniffing regex** kept in `char-catalog.ts` *and*
+duplicated in `scripts/check-catalog.mjs` (two sources of truth). A regex false
+negative failed to warn the admin; worse, a regex *typo* could refuse boot outright.
+Item 13 replaced the boot-path regex with the explicit flag:
+
+- **Boot gate** = the flag only. Fatal on `reasoning: true` without a multiplier; it
+  never sniffs a name, so a rename is covered iff you flag it and a typo can't block
+  boot. It does **not** police unflagged models — that's the deploy check's job.
+- **`npm run check:catalog`** = the authoritative deploy-time detector (OpenRouter
+  `supported_parameters`, static name list fallback). It is the sole remaining home
+  of the regex. It **errors** when a model is detected-or-flagged as reasoning with no
+  multiplier (fails the deploy), and **warns** when a backend *looks* like reasoning
+  but `reasoning: true` is unset (set the flag so the boot backstop covers it).
+
+> **Scope of the footgun (correcting the audit):** a regex false negative does **not**
+> "under-reserve the wallet every turn." The per-turn reserve reads
+> `charModel.reasoningReserveMultiplier` directly (`chat-billing.ts`), never the regex.
+> The regex only fed the boot gate + `check:catalog`; a miss failed to *warn the admin*,
+> who could then ship a reasoning model with no multiplier → the pre-flight **HOLD**
+> under-covers (a low-balance wallet dips negative for one turn, then the gate locks).
+> The **settle is always exact.**
+
 ### Effect
 
 | | Multiplier `1` (off) | Multiplier `3` (reasoning) |
@@ -175,7 +204,9 @@ settle` on every run, charge always exact.
 
 | Setting | Where | Default | Purpose |
 |---|---|---|---|
+| `reasoning` | per-model in `data/char-models.yaml` | `false` | Explicit "reasoning model" flag; drives the boot gate (must pair with a multiplier). |
 | `reasoningReserveMultiplier` | per-model in `data/char-models.yaml` | `1` | Widen reserved completion for reasoning models (clamped 1–10). |
+| `tokenizer` | per-model in `data/char-models.yaml` | *(sniffed)* | Explicit tokenizer id for managed budget math (Item 13); one of `o200k_base`/`cl100k_base`/`llama3`/`llama`/`mistral`, else falls back to sniffing the primary backend. |
 | `RESERVE_PAD` | `src/lib/chat-billing.ts` | `1.3` | Flat margin on the whole reserve for tokenizer/count drift. |
 | catalog `price` | per-model | — | Branded all-in price (USD per 1M in/out tokens) — the charge basis. |
 
@@ -186,10 +217,13 @@ the live catalog.
 **Preflight validation (deploy gate):** `npm run check:catalog`
 (`scripts/check-catalog.mjs`) reads the catalog, queries OpenRouter's model metadata
 to detect reasoning backends (`supported_parameters` contains `reasoning` /
-`include_reasoning` — authoritative), and **exits 1** if any reasoning model is
-missing `reasoningReserveMultiplier`. Falls back to a static name list (with a
-warning) when the API is unreachable or for non-OpenRouter providers; exits 0 when
-there's no catalog (BYOK-only). Run it after any catalog edit — see the deploy doc's
+`include_reasoning` — authoritative), and **exits 1** if any model that is *detected
+or flagged* (`reasoning: true`) as reasoning is missing `reasoningReserveMultiplier`.
+It also **warns** when a backend looks like reasoning but `reasoning: true` is unset
+(set it so the boot gate — which is flag-only — covers the model too). Falls back to a
+static name list (with a warning) when the API is unreachable or for non-OpenRouter
+providers; exits 0 when there's no catalog (BYOK-only). Run it after any catalog edit
+— see the deploy doc's
 [Managed model catalog & reasoning costs](operations/deployment.md#managed-model-catalog--reasoning-costs).
 
 ---
@@ -212,5 +246,8 @@ there's no catalog (BYOK-only). Run it after any catalog edit — see the deploy
   multiplier + pad, an unusually heavy reasoning turn can exceed the hold; this is
   bounded to a single turn, then the negative balance locks the gate and the
   `settle-exceeds-reserve` alert fires. The **charge is always exact** regardless.
-- The multiplier is a manual per-model setting — there is no auto-detection of
-  reasoning models. Set it when adding/changing a reasoning backend.
+- The multiplier and the `reasoning` flag are manual per-model settings — the app
+  does not auto-detect reasoning models at runtime (deliberate: the boot gate must be
+  a fast, offline, deterministic check). Set both when adding/changing a reasoning
+  backend; `npm run check:catalog` is the authoritative detector that catches a missed
+  flag before deploy.

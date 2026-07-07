@@ -62,6 +62,14 @@ catalog:
     # run `npm run check:catalog` to confirm the backend really supports it. See
     # docs/architecture/memory.md and src/lib/model-capabilities.ts.
     structuredOutput: true
+    # OPTIONAL (Item 13). EXPLICIT tokenizer for this branded model. Managed turns
+    # normally can't name-sniff a tokenizer from the branded id ("char-fast"), so
+    # they fall back to sniffing the PRIMARY backend's real model id — set this only
+    # when that sniff is wrong (a renamed/unknown model) or you want to pin it. Must
+    # be one of: o200k_base, cl100k_base, llama3, llama, mistral. An unknown value
+    # fails LOUD on load. Setting it makes the context-budget counts EXACT (narrower
+    # overflow margin). Omit to let the primary-backend sniff decide.
+    tokenizer: o200k_base
     defaultSampling:
       temperature: 0.9
       topP: 1.0
@@ -85,10 +93,20 @@ catalog:
     price:
       inputPerMillion: 3.0
       outputPerMillion: 15.0
+    # OPTIONAL (Item 13). EXPLICIT "this is a reasoning model" flag. The BOOT gate
+    # (instrumentation.ts) refuses to start when a model with `reasoning: true`
+    # lacks a `reasoningReserveMultiplier > 1` — a can't-forget backstop that keys
+    # off THIS flag, not a name-sniffing regex (so a rename is covered iff you flag
+    # it, and a regex typo can never block boot). `npm run check:catalog` is the
+    # authoritative deploy-time detector (OpenRouter supported_parameters) and WARNS
+    # when a backend looks like reasoning but this flag is unset. Set it for real
+    # reasoning models (o3, deepseek-r1, qwq, magistral, …). Default false.
+    reasoning: true
     # OPTIONAL. For REASONING models that bill reasoning tokens as completion
     # beyond max_tokens, widen the pre-flight completion reserve by this factor so
     # the hold covers the eventual charge (the settle is always the exact branded
     # cost for real tokens; this only affects the temporary HOLD). 1 = default/off.
+    # A `reasoning: true` model MUST set this > 1 or the boot gate refuses to start.
     reasoningReserveMultiplier: 3
     backends:
       - { credential: or-primary, model: anthropic/claude-sonnet-4, priority: 1 }

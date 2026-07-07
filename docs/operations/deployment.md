@@ -482,16 +482,19 @@ charged** — the all-in price; no commission is added on top. Reload after edit
 > 1. **Price it for the real token usage**, not the visible reply length — the
 >    provider bills you (COGS) for the reasoning tokens too, so an output price set
 >    for "normal" models will erode or invert your margin.
-> 2. **Set `reasoningReserveMultiplier`** on that model (e.g. `3`). It widens the
->    pre-flight credit HOLD so it covers the reasoning blow-up. It changes ONLY the
->    temporary hold, **never the amount charged**. Without it, the per-turn reserve
->    under-covers and a low-balance user can finish one turn slightly negative before
->    the gate locks. Leave it unset (default `1`) for non-reasoning models.
+> 2. **Set `reasoning: true` AND `reasoningReserveMultiplier`** on that model (e.g.
+>    `3`). The multiplier widens the pre-flight credit HOLD so it covers the reasoning
+>    blow-up — it changes ONLY the temporary hold, **never the amount charged**.
+>    Without it the per-turn reserve under-covers and a low-balance user can finish one
+>    turn slightly negative before the gate locks. The `reasoning: true` flag is what
+>    the **boot gate** watches (below): it refuses to start if a flagged model has no
+>    multiplier. Leave both unset for non-reasoning models.
 >
 > ```yaml
 > catalog:
 >   - id: char-reasoner
 >     price: { inputPerMillion: 1.20, outputPerMillion: 2.40 }   # what the USER pays
+>     reasoning: true                                            # reasoning models only — arms the boot gate
 >     reasoningReserveMultiplier: 3                               # reasoning models only
 >     backends:
 >       - { credential: or-primary, model: aion-labs/aion-2.0, priority: 1 }
@@ -510,17 +513,21 @@ OPENROUTER_MANAGED_KEY=sk-or-… npm run check:catalog   # or: node scripts/chec
 
 It reads `data/char-models.yaml`, queries OpenRouter's model metadata to detect
 **reasoning** backends (`supported_parameters` includes `reasoning`), and **fails
-with exit 1** if any reasoning model is missing `reasoningReserveMultiplier`. With
-the key it's authoritative; without it (or if the API is unreachable) it falls back
+with exit 1** if any model that is *detected or flagged* (`reasoning: true`) is missing
+`reasoningReserveMultiplier`. It also **warns** when a backend looks like a reasoning
+model but `reasoning: true` is unset — set the flag so the boot gate (below) covers it.
+With the key it's authoritative; without it (or if the API is unreachable) it falls back
 to a static name list and warns. Exits 0 cleanly when there's no catalog (BYOK-only).
 **Run it after any catalog edit and treat a non-zero exit as a blocker.** It also
 runs automatically as step 2 of `./scripts/deploy.sh` (see §3).
 
-> **Backstop:** the app **refuses to boot** if a catalog reasoning model (matched by
-> a tight static name list) is missing `reasoningReserveMultiplier` — the same
-> fail-fast as a bad migration. So a forgotten multiplier is caught even if the
-> pre-deploy check was skipped. Emergency escape hatch (boots anyway, logs the
-> problem): `CHAR_ALLOW_UNRESERVED_REASONING=1`.
+> **Backstop:** the app **refuses to boot** if a catalog model flagged
+> `reasoning: true` is missing `reasoningReserveMultiplier` — the same fail-fast as a
+> bad migration. The gate keys off the explicit **`reasoning` flag**, not a name regex
+> (so a rename is covered iff you flag it, and a bad pattern can't refuse startup); the
+> authoritative `check:catalog` above is what catches an *unflagged* reasoning model
+> before deploy. Emergency escape hatch (boots anyway, logs the problem):
+> `CHAR_ALLOW_UNRESERVED_REASONING=1`.
 
 ### Model context-window detection (budget allocator)
 

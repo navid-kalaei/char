@@ -508,14 +508,45 @@ audit (`billing-e2e-audit.mjs` asserts `baseCostEstimated` on both the provider-
 
 ## 13. Model-name regex/family matching that silently degrades
 
-- [ ] `char-catalog.ts:265` `REASONING_MODEL_PATTERNS` — a false negative silently under-reserves
-      the wallet every turn; the patterns are also the boot backstop, so a typo can refuse to start
-      the server. The authoritative check is a *separate* `npm run check:catalog` (two sources of
-      truth). Consider making `reasoning` an explicit catalog flag in yaml, with the regex only a
-      lint/CI warning.
-- [ ] `tokenizer.ts:60-77` (`tokenizerFor`) and `:204-228` (`getModelCapsSnapshot`) — family
-      regex/ternary chains; an unrecognized model name silently drops to the crude `char/4` estimate,
-      skewing every context-budget and reserve calc. Prefer a catalog `tokenizer` field over name-sniffing.
+**Fix** — ✅ FIXED 2026-07-07 (`char-catalog.ts`, `tokenizer.ts`, `tokens.ts`, `prompt-composer.ts`,
+`lorebooks.ts`, `chat/route.ts`, `chat-billing.ts`, `memory-extract-on-demand.ts`,
+`instrumentation.ts`, `scripts/check-catalog.mjs`)
+
+- [x] **SITE A (reasoning).** `REASONING_MODEL_PATTERNS` + `isLikelyReasoningModel` **deleted** from
+      `char-catalog.ts`. Added an explicit per-model **`reasoning?: boolean`** flag (validated on load
+      like `structuredOutput`; absent = false → no existing catalog breaks). The **boot gate**
+      (`findUnreservedReasoningModels` → `instrumentation.ts`) now keys off the FLAG (`reasoning: true`
+      without `reasoningReserveMultiplier > 1` = fatal), so a regex typo can no longer refuse startup
+      and a renamed model is covered iff flagged. **Correction to the line above:** a regex false
+      negative did **not** "under-reserve the wallet every turn" — the per-turn reserve reads
+      `charModel.reasoningReserveMultiplier` directly (`chat-billing.ts`), never the regex. The regex
+      only fed the boot gate + `check:catalog`; a miss failed to *warn the admin*, who could then ship
+      a reasoning model with no multiplier → the pre-flight **HOLD** under-covers (a low-balance wallet
+      dips negative for one turn, then the gate locks). The **settle is always exact.** The real
+      footgun was the boot backstop: a regex typo refusing startup — now removed.
+- [x] **Three sources of truth → one.** The regex survives ONLY in `scripts/check-catalog.mjs` (which
+      already had its own copy + the authoritative OpenRouter `supported_parameters` check). It keeps
+      the ERROR (detected-or-flagged reasoning without a multiplier → fails the deploy) and gains an
+      **advisory WARN** (backend looks like reasoning but `reasoning: true` unset → set the flag so the
+      boot backstop covers it). The `.mjs` can't import TS, so the copies don't *share*; the TS copy is
+      simply gone.
+- [x] **SITE B (tokenizer).** Added an explicit per-model **`tokenizer?: TokenizerId`** (validated
+      STRICTLY — an unknown value fails LOUD on load). Managed turns resolve the tokenizer via
+      `catalogTokenizerId()` = explicit field → sniff the PRIMARY backend's real id → char/4, threaded
+      as an optional `explicit` arg through `resolveTokenizerId`/`preloadTokenizer`/`isExactTokenizer`/
+      `activeTokenizer`/`countTokens` (+ `estimateTokens`, composer, `selectEntries`). This kills the
+      silent branded-id → char/4 degrade (the branded id no sniffer recognises) and flips
+      `isExactTokenizer` **true** for managed turns (correct 64 vs 256 overflow margin). **BYOK is
+      unchanged** — it passes no `explicit`, so an unknown model keeps the documented char/4 fallback +
+      wide margin (no longer *silent by omission*, it's the intended degrade).
+- [~] **DEFERRED — `getModelCapsSnapshot` / `familyMinCaps` (`tokenizer.ts`).** The context/output-cap
+      family-regex chain is **out of scope** for #13: managed turns already prefer `charModel.contextWindow`
+      (`chat/route.ts`), so caps name-sniffing only affects BYOK, which has no catalog entry to consult.
+      Its degrade is also *conservative by construction* (MIN C among a tier — never overstates the window,
+      so no overflow). Revisit only if a per-model catalog `maxOutput` is added. Similarly the
+      summariser/extractor token estimates (`summariser.ts`, `entity-extraction.ts`) already tokenize off
+      the **real backend id** (never the branded id), so they were never part of this degrade; threading
+      the explicit override there is a marginal nicety, not shipped.
 
 ## 14. Duplicated config readers
 
