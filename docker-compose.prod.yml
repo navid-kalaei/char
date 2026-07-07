@@ -143,6 +143,11 @@ services:
       CHAR_MAX_CONTEXT_TOKENS: ${CHAR_MAX_CONTEXT_TOKENS:-8192}
       CHAR_MODELS_CONFIG: ${CHAR_MODELS_CONFIG:-data/char-models.yaml}
       CHAR_MODELS_RELOAD_TTL_MS: ${CHAR_MODELS_RELOAD_TTL_MS:-5000}
+      # Card-import moderation policy. Blank = the image-bundled config/moderation-
+      # policy.yaml; set to a path on the mounted data volume (e.g.
+      # data/moderation-policy.yaml) for no-redeploy edits. MUST be forwarded here
+      # or the documented override is silently ignored (compose lists env explicitly).
+      CHAR_MODERATION_POLICY: ${CHAR_MODERATION_POLICY:-}
       # Wallet reconciliation. Blank interval = in-process sweep OFF (use the
       # billing:reconcile cron); GRACE/ABANDON/LIMIT feed loop + cron alike.
       CHAR_RECONCILE_INTERVAL_MS: ${CHAR_RECONCILE_INTERVAL_MS:-}
