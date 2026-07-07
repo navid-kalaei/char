@@ -6,6 +6,7 @@ import {
 } from "./billing/fake-inference";
 import type { ChatMessage } from "./chats";
 import { applyTemplating } from "./templating";
+import { renderTranscript, previousSummaryBlock, TASK_HEADER } from "./memory-prompts";
 import { buildGenerateBody, resolveBackendConnection, type StMessage } from "./connection";
 import { nonStreamNativeGenerate } from "./inference";
 import { readSecretValue } from "./secrets";
@@ -24,15 +25,6 @@ interface GenerateResponse {
     cost?: number;
   };
   error?: { message?: string };
-}
-
-function renderMessages(messages: ChatMessage[], charName: string, userName: string): string {
-  return messages
-    .map((m) => {
-      const speaker = m.role === "user" ? userName : charName;
-      return `${speaker}: ${applyTemplating(m.content, charName, userName)}`;
-    })
-    .join("\n\n");
 }
 
 interface SummariseArgs {
@@ -79,7 +71,7 @@ export async function summariseSlice(args: SummariseArgs): Promise<SummariseResu
   const { characterName, userName, promptTemplate, previousSummary, messages } = args;
   const instructions = applyTemplating(promptTemplate, characterName, userName);
 
-  const transcript = renderMessages(messages, characterName, userName);
+  const transcript = renderTranscript(messages, characterName, userName);
   // Hard length ceiling: target ~3.5 chars/token, leave headroom for the cap.
   const sumCap = args.summaryBudgetTokens && args.summaryBudgetTokens > 0
     ? Math.max(64, Math.min(600, Math.floor(args.summaryBudgetTokens)))
@@ -87,12 +79,10 @@ export async function summariseSlice(args: SummariseArgs): Promise<SummariseResu
   const lengthRule = args.summaryBudgetTokens
     ? `Compress to at most ${sumCap} tokens. Preserve, in priority order: the current scene/location, who is present, pinned facts, and unresolved threads.\n\n`
     : "";
-  const prior = previousSummary.trim()
-    ? `### Previous summary (rewrite & extend, do not lose facts):\n${previousSummary.trim()}\n\n`
-    : "";
+  const prior = previousSummary.trim() ? previousSummaryBlock(previousSummary) : "";
   const userContent =
     `${lengthRule}${prior}### New transcript to fold in:\n${transcript}\n\n` +
-    `### Task:\n${instructions}\n\nReturn only the updated summary text, no preface.`;
+    `${TASK_HEADER}\n${instructions}\n\nReturn only the updated summary text, no preface.`;
 
   // Model used for the token-estimate fallback / tokenizer: the real backend
   // model for a catalog turn, else the chosen chat/summary model.

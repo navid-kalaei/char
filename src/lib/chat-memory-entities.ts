@@ -43,7 +43,11 @@ import { normalizeCharacterCard } from "./character-card";
 export const EXTRACTION_FAILURE_BREAKER = 3;
 
 export type EntityType = "character" | "location" | "fact";
-const ENTITY_TYPES: readonly EntityType[] = ["character", "location", "fact"];
+// The closed entity-type vocabulary. Exported as the SINGLE source for both
+// `isEntityType` (runtime guard) and the DERIVED prose shape hint in
+// entity-extraction.ts (EXTRACTION_SHAPE_HINT) — so the prompt's `type` enum can
+// never drift from what the store accepts.
+export const ENTITY_TYPES: readonly EntityType[] = ["character", "location", "fact"];
 export function isEntityType(v: unknown): v is EntityType {
   return typeof v === "string" && (ENTITY_TYPES as readonly string[]).includes(v);
 }

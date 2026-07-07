@@ -62,7 +62,10 @@ export async function recallMemories(args: RecallArgs): Promise<MemoryItem[]> {
       .filter(({ m }) => !m.hidden)
       .map(({ m, index }) => ({
         index,
-        // Embed with the speaker so recall preserves who said what.
+        // Embed with the speaker so recall preserves who said what. DELIBERATELY
+        // NOT memory-prompts' `renderTranscript`: this embeds RAW `m.content` with
+        // no {{char}}/{{user}} templating, because recall must reflect the literal
+        // stored text. Keep it raw — do not "unify" it with the prompt renderer.
         text: `${m.role === "user" ? userLabel : characterName}: ${m.content}`,
       }));
     const ok = await insertMessages(userId, chat.id, toIndex);
