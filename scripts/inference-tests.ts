@@ -227,6 +227,70 @@ async function main() {
     check("sdk: no provider cost → costUsd null", usage?.costUsd === null);
   }
 
+  {
+    // BILLING boundary (Item 21): OpenRouter cost + reasoning tokens ride nested in
+    // providerMetadata. A valid, fully-nested payload must pass BOTH through.
+    const result = streamText({
+      model: mockModel([
+        { type: "stream-start", warnings: [] },
+        { type: "text-start", id: "0" },
+        { type: "text-delta", id: "0", delta: "hm" },
+        { type: "text-end", id: "0" },
+        {
+          type: "finish",
+          finishReason: "stop",
+          usage: {
+            inputTokens: { total: 10, noCache: 10, cacheRead: 0, cacheWrite: 0 },
+            outputTokens: { total: 6, text: 6, reasoning: 4 },
+          },
+          providerMetadata: { openrouter: { usage: { cost: 0.0012, completion_tokens_details: { reasoning_tokens: 4 } } } },
+        },
+      ]),
+      prompt: "hi",
+    });
+    const usage = (await drain(result.fullStream)).find((p) => p.type === "usage") as
+      | { costUsd: number | null; reasoningTokens: number }
+      | undefined;
+    check("sdk: nested openrouter cost extracted (safeParse happy path)", usage?.costUsd === 0.0012);
+    check("sdk: nested openrouter reasoning_tokens extracted", usage?.reasoningTokens === 4);
+  }
+
+  {
+    // Shape drift (Item 21): OpenRouter changes the nesting / leaf types. The
+    // safeParse must FAIL CLOSED — costUsd → null so the route falls back to the
+    // token-estimate table, never a wrong value read off a bad cast. Two drifts:
+    //  (a) `openrouter` is no longer an object; (b) `cost` is a string.
+    for (const [label, meta] of [
+      ["openrouter not an object", { openrouter: "gone" }],
+      ["cost wrong type (string)", { openrouter: { usage: { cost: "0.05" } } }],
+    ] as const) {
+      const result = streamText({
+        model: mockModel([
+          { type: "stream-start", warnings: [] },
+          { type: "text-start", id: "0" },
+          { type: "text-delta", id: "0", delta: "x" },
+          { type: "text-end", id: "0" },
+          {
+            type: "finish",
+            finishReason: "stop",
+            usage: {
+              inputTokens: { total: 8, noCache: 8, cacheRead: 0, cacheWrite: 0 },
+              outputTokens: { total: 2, text: 2, reasoning: 0 },
+            },
+            providerMetadata: meta as Record<string, unknown>,
+          },
+        ]),
+        prompt: "hi",
+      });
+      const usage = (await drain(result.fullStream)).find((p) => p.type === "usage") as
+        | { promptTokens: number; costUsd: number | null }
+        | undefined;
+      check(`sdk: drift (${label}) → costUsd null (fail closed to estimate)`, usage?.costUsd === null, String(usage?.costUsd));
+      // Token counts still come through — degrade is scoped to the cost read only.
+      check(`sdk: drift (${label}) → token usage still reported`, usage?.promptTokens === 8);
+    }
+  }
+
   // --- structuredGenerateWithModel: generateObject mapping (mock model) ------
   // Guards the memory extractor's STRUCTURED-output path (Concern 1). Drives real
   // generateObject through a mock LanguageModelV3 doGenerate and asserts the
@@ -281,6 +345,22 @@ async function main() {
     check("structured: usage inputTokens.total→promptTokens", sg.promptTokens === 30 && sg.completionTokens === 8);
     check("structured: hasProviderUsage true", sg.hasProviderUsage === true);
     check("structured: OpenRouter cost passed through", sg.costUsd === 0.0002);
+  }
+
+  {
+    // Shape drift (Item 21) on the STRUCTURED billing path: a mis-typed cost must
+    // degrade to costUsd null (→ estimate fallback) while the object still parses.
+    const sg = await structuredGenerateWithModel(
+      genModel({
+        content: [{ type: "text", text: '{"status":"ok","entities":[{"type":"character","name":"Borin"}]}' }],
+        finishReason: "stop",
+        usage: usage(30, 8),
+        providerMetadata: { openrouter: { usage: { cost: "cheap" } } },
+      }),
+      { messages: [{ role: "user", content: "extract" }], schema }
+    );
+    check("structured: drift (cost wrong type) → costUsd null", sg.costUsd === null);
+    check("structured: drift → object still parsed (degrade scoped to cost)", sg.object?.entities?.[0]?.name === "Borin");
   }
 
   {

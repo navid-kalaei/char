@@ -12,7 +12,7 @@ import {
 import { createOpenAI } from "@ai-sdk/openai";
 import { createAnthropic } from "@ai-sdk/anthropic";
 import { createOpenRouter } from "@openrouter/ai-sdk-provider";
-import type { z } from "zod";
+import { z } from "zod";
 import type { ConnectionSettings } from "../settings";
 import { parseModels, type ModelInfo } from "../connection";
 import { getProvider } from "../providers";
@@ -194,6 +194,54 @@ async function* generateParts(
 }
 
 /**
+ * OpenRouter rides its own billed cost + reasoning-token breakdown back inside the
+ * AI SDK's `providerMetadata` (an untyped `Record<string, JSONValue>` that carries
+ * EVERY provider's metadata, so other keys are expected and tolerated). This
+ * `safeParse` replaces a raw `as { openrouter?: {...} }` cast: if OpenRouter ever
+ * changes the nesting/shape, the parse fails and we degrade to `{ cost: null }`
+ * (→ the caller's token-estimate fallback) instead of silently reading a wrong or
+ * `undefined` cost off a mis-shaped object. This is a BILLING boundary — keep the
+ * `safeParse`; do NOT re-inline the cast. The leaf numeric guards (Number.isFinite,
+ * `>= 0`) stay at the call sites; this only validates that the nesting is intact.
+ */
+const OpenRouterUsageSchema = z
+  .object({
+    openrouter: z
+      .object({
+        usage: z
+          .object({
+            cost: z.number().optional(),
+            completion_tokens_details: z
+              .object({ reasoning_tokens: z.number().optional() })
+              .loose()
+              .optional(),
+          })
+          .loose()
+          .optional(),
+      })
+      .loose()
+      .optional(),
+  })
+  .loose();
+
+/** Read OpenRouter's billed cost + reasoning tokens out of provider metadata.
+ *  `cost` is fully guarded (finite, `>= 0`, else null → estimate fallback);
+ *  `reasoningTokens` is returned raw-but-type-checked (finite number, else
+ *  undefined) so the streaming caller can keep its `?? sdkUsage ?? 0` precedence
+ *  chain byte-identical. A shape-drift / missing metadata degrades both to
+ *  null/undefined — never a throw. */
+function parseOpenRouterUsage(meta: unknown): { cost: number | null; reasoningTokens: number | undefined } {
+  const parsed = OpenRouterUsageSchema.safeParse(meta);
+  const usage = parsed.success ? parsed.data.openrouter?.usage : undefined;
+  const rawCost = usage?.cost;
+  const rawReasoning = usage?.completion_tokens_details?.reasoning_tokens;
+  return {
+    cost: typeof rawCost === "number" && Number.isFinite(rawCost) && rawCost >= 0 ? rawCost : null,
+    reasoningTokens: typeof rawReasoning === "number" && Number.isFinite(rawReasoning) ? rawReasoning : undefined,
+  };
+}
+
+/**
  * Translate the AI SDK `fullStream` into our normalized {@link GenPart} stream —
  * the single point that knows the SDK's part shapes, so the rest of the module
  * (and the chat route) is insulated from SDK version churn. Exported so it can be
@@ -213,14 +261,12 @@ export async function* fullStreamToParts<T extends ToolSet>(
         // OpenRouter surfaces its own billed cost AND a reasoning-token breakdown
         // via provider metadata; capture both verbatim when present (exact). For
         // reasoning models, reasoning_tokens is the subset of completion tokens
-        // spent "thinking" (billed at the output rate). Else leave null/0.
-        const meta = part.providerMetadata as
-          | { openrouter?: { usage?: { cost?: number; completion_tokens_details?: { reasoning_tokens?: number } } } }
-          | undefined;
-        const orUsage = meta?.openrouter?.usage;
-        const cost = orUsage?.cost;
+        // spent "thinking" (billed at the output rate). Else leave null/0. The
+        // safeParse (parseOpenRouterUsage) validates the nesting so a shape drift
+        // degrades cost→null rather than reading a wrong value off a bad cast.
+        const { cost, reasoningTokens: orReasoning } = parseOpenRouterUsage(part.providerMetadata);
         const reasoning =
-          orUsage?.completion_tokens_details?.reasoning_tokens ??
+          orReasoning ??
           (u as { reasoningTokens?: number } | undefined)?.reasoningTokens ??
           0;
         yield {
@@ -228,7 +274,7 @@ export async function* fullStreamToParts<T extends ToolSet>(
           promptTokens: Number.isFinite(u?.inputTokens) ? (u.inputTokens as number) : 0,
           completionTokens: Number.isFinite(u?.outputTokens) ? (u.outputTokens as number) : 0,
           reasoningTokens: typeof reasoning === "number" && Number.isFinite(reasoning) && reasoning > 0 ? reasoning : 0,
-          costUsd: typeof cost === "number" && Number.isFinite(cost) && cost >= 0 ? cost : null,
+          costUsd: cost,
         };
       } else if (part.type === "error") {
         yield { type: "error", status: errorStatus(part.error), message: errorMessage(part.error) };
@@ -385,10 +431,11 @@ export interface StructuredGenerateResult<T> {
 }
 
 /** OpenRouter surfaces its OWN billed cost via provider metadata (same as the
- *  streaming path); capture it verbatim when present, else null. */
+ *  streaming path); capture it verbatim when present, else null. Shares the
+ *  {@link parseOpenRouterUsage} safeParse so a shape drift degrades cost→null
+ *  (→ token-estimate fallback) here too — never a wrong value off a raw cast. */
 function readOpenRouterCost(meta: ProviderMetadata | undefined): number | null {
-  const cost = (meta as { openrouter?: { usage?: { cost?: number } } } | undefined)?.openrouter?.usage?.cost;
-  return typeof cost === "number" && Number.isFinite(cost) && cost >= 0 ? cost : null;
+  return parseOpenRouterUsage(meta).cost;
 }
 
 function usageTokens(u: LanguageModelUsage | undefined): { prompt: number; completion: number; ok: boolean } {
