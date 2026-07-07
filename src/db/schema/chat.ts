@@ -42,6 +42,12 @@ export const chat = pgTable(
     authorsNote: text("authors_note").default("").notNull(),
     createdAt: bigint("created_at", { mode: "number" }).notNull(),
     updatedAt: bigint("updated_at", { mode: "number" }).notNull(),
+    // Optimistic-concurrency guard for the metadata row (item #15). Every
+    // writeChatMeta bumps it and CAS-checks the prior value, so a metadata write
+    // can't blind-clobber a concurrent one. Under the per-chat advisory lock this
+    // never fires; it's the durable backstop that makes "no blind clobber" hold
+    // structurally, not just by lock convention.
+    version: integer().default(0).notNull(),
   },
   (table) => [
     index("chat_user_char_idx").using(

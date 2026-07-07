@@ -1,5 +1,5 @@
 import { randomUUID } from "crypto";
-import { and, asc, eq, gte, inArray } from "drizzle-orm";
+import { and, asc, eq, gte, inArray, max, sql } from "drizzle-orm";
 // Relative + explicit /index (not "@/db"): this module is also loaded by the
 // strip-only script loader (scripts/ts-register.mjs), which honours neither the
 // "@/" alias nor a bare directory import. Tables are aliased with a `Table`
@@ -13,8 +13,11 @@ import {
 } from "../db/index";
 import { readArchivedChatIds, removeFromArchive } from "./chat-archive";
 import { markChatDeleted, readDeletedChatIds, removeFromTrash } from "./chat-trash";
-// Per-key write serialization for every read-modify-write below.
-import { POINTERS_KEY, lockKey, withLock } from "./chat-locks";
+// Cross-process per-key serialization for every read-modify-write below: each
+// mutator opens ONE db.transaction, takes the per-key advisory lock at the top,
+// then reads + writes inside it (see withChatTx). Lock + read + write are atomic
+// across all instances.
+import { POINTERS_KEY, lockKey, withChatTx, type Tx } from "./chat-locks";
 // Throttled denormalized-stats refresh, scheduled after each write. NOTE: a
 // deliberate runtime-safe import cycle — chat-stats imports listAllChatsForExport
 // from here, and neither binding is used at module-eval time.
@@ -82,6 +85,13 @@ export interface ChatSession {
   createdAt: number;
   updatedAt: number;
   /**
+   * Optimistic-concurrency version of the metadata row (item #15). Bumped on every
+   * writeChatMeta and CAS-checked against the value read this cycle, so a metadata
+   * write can't blind-clobber a concurrent one. Under the per-chat advisory lock
+   * this never conflicts; it's the durable backstop. A brand-new shell starts at 0.
+   */
+  version: number;
+  /**
    * Whether this chat is archived (hidden from history list + rail). Populated
    * by the listing helpers from the archive registry; reads of a single chat
    * via readChatById default this to false since the chat file itself carries
@@ -107,11 +117,12 @@ export interface ChatSession {
 // The chat tree (chat / chat_message / message_swipe / chat_active, with FK
 // CASCADE and the UNIQUE(chat_id, seq) constraint) is owned by drizzle
 // migrations (migrations/0000_baseline.sql); the tables are guaranteed to exist
-// by the boot-time migrator. Read paths, the pointer/active/count ops, and the
-// transactional message-row writers (persistChat / commitMessageChange wrap
-// writeChatMeta/replaceMessages/insertMessageRow/updateMessageRow in a single
-// db.transaction) all use the Drizzle query builder. refreshUserChatStats runs
-// raw SQL via db.execute because it touches the Better-Auth-owned `user` table.
+// by the boot-time migrator. Every read-modify-write mutator opens ONE advisory-
+// locked transaction (withChatTx), reads its base inside it (readChatByIdWith(tx)),
+// and writes through the same tx via persistChatTx / commitMessageChange (which call
+// writeChatMeta/replaceMessages/insertMessageRow/updateMessageRow) — so lock + read
+// + write are atomic across replicas (item #15). All use the Drizzle query builder.
+// refreshUserChatStats runs raw SQL via db.execute (Better-Auth-owned `user` table).
 
 // Read-row types derive from the schema — no hand-maintained interfaces.
 type ChatRow = typeof chatTable.$inferSelect;
@@ -132,6 +143,7 @@ function rowToChat(r: ChatRow): ChatSession {
     extractionFailures: r.extractionFailures,
     createdAt: r.createdAt,
     updatedAt: r.updatedAt,
+    version: r.version,
     archived: false,
     authorsNote: r.authorsNote,
   };
@@ -226,13 +238,19 @@ function assertSafeId(id: string): string {
 }
 
 // Active-chat pointer ops (chat_active table). The create-race for getOrCreate /
-// startNewChat is still serialized by withLock(POINTERS_KEY); these are the
+// startNewChat is serialized by withChatTx(POINTERS_KEY); these are the
 // individual row reads/writes underneath.
 // NOTE: chat_active.character_id holds a LINEAGE id (the active chat is per
 // character-identity, not per snapshot, so it survives edits). Params named
 // `lineageId` for clarity.
-async function readActivePointer(userId: string, lineageId: string): Promise<string | null> {
-  const rows = await db
+// The pointer ops take an `exec` (a transaction handle or the base `db`): the
+// get-or-create / start-new / set-active / delete races run them INSIDE the
+// POINTERS-key advisory-locked transaction (pass `tx`); the lock-free single read
+// (getActiveChatId) uses the default `db`.
+type Executor = Tx | typeof db;
+
+async function readActivePointer(userId: string, lineageId: string, exec: Executor = db): Promise<string | null> {
+  const rows = await exec
     .select({ chatId: chatActiveTable.chatId })
     .from(chatActiveTable)
     .where(and(eq(chatActiveTable.userId, userId), eq(chatActiveTable.characterId, lineageId)))
@@ -240,8 +258,8 @@ async function readActivePointer(userId: string, lineageId: string): Promise<str
   return rows[0]?.chatId ?? null;
 }
 
-async function setActivePointer(userId: string, lineageId: string, chatId: string): Promise<void> {
-  await db
+async function setActivePointer(userId: string, lineageId: string, chatId: string, exec: Executor = db): Promise<void> {
+  await exec
     .insert(chatActiveTable)
     .values({ userId, characterId: lineageId, chatId })
     .onConflictDoUpdate({
@@ -250,8 +268,8 @@ async function setActivePointer(userId: string, lineageId: string, chatId: strin
     });
 }
 
-async function clearActivePointer(userId: string, lineageId: string): Promise<void> {
-  await db
+async function clearActivePointer(userId: string, lineageId: string, exec: Executor = db): Promise<void> {
+  await exec
     .delete(chatActiveTable)
     .where(and(eq(chatActiveTable.userId, userId), eq(chatActiveTable.characterId, lineageId)));
 }
@@ -273,6 +291,7 @@ function newChatShell(characterId: string, lineageId: string | null): ChatSessio
     extractionFailures: 0,
     createdAt: now,
     updatedAt: now,
+    version: 0,
     archived: false,
     authorsNote: "",
   };
@@ -289,10 +308,8 @@ function deriveTitle(chat: ChatSession): string {
 }
 
 // ── Message-row helpers (targeted ops) ──────────────────────────────────────
-// Drizzle transaction handle — same query-builder surface as `db`, scoped to the
-// open transaction. Derived from db.transaction's callback so we don't depend on
-// drizzle-orm's internal generic types.
-type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
+// `Tx` (the Drizzle transaction handle) is imported from chat-locks; every write
+// below runs inside the withChatTx advisory-locked transaction.
 
 /** Write a message's swipe rows (caller has cleared any existing ones). */
 async function insertSwipes(tx: Tx, messageId: string, swipes: string[]): Promise<void> {
@@ -331,9 +348,29 @@ async function updateMessageRow(tx: Tx, chatId: string, m: ChatMessage): Promise
   if (m.swipes && m.swipes.length) await insertSwipes(tx, m.id!, m.swipes);
 }
 
-/** Upsert the chat METADATA row (its messages live in chat_message). */
-async function writeChatMeta(tx: Tx, userId: string, chat: ChatSession): Promise<void> {
-  await tx
+/** Raised when writeChatMeta's version CAS fails — i.e. the metadata row moved
+ *  since it was read this cycle. Under the per-chat advisory lock (withChatTx)
+ *  this is unreachable; it's the durable backstop against a writer that skipped
+ *  the lock, so "no blind clobber" holds structurally. */
+export class ChatMetaConflict extends Error {
+  constructor() {
+    super("Chat was modified concurrently. Reload and try again.");
+    this.name = "ChatMetaConflict";
+  }
+}
+
+/**
+ * Upsert the chat METADATA row (its messages live in chat_message) with an
+ * optimistic-concurrency CAS on `version`. A brand-new chat INSERTs at version 0.
+ * An existing chat is UPDATEd only when its stored `version` still equals the one
+ * we read (`chat.version`), bumping it by one; if the row moved underneath us the
+ * DO UPDATE's WHERE filters it out, nothing is written, and we throw
+ * ChatMetaConflict rather than silently clobber. Returns the row's NEW stored
+ * version (0 on a fresh INSERT, prior+1 on UPDATE) so the caller can reflect it in
+ * the returned session (see persistChatTx / commitMessageChange).
+ */
+async function writeChatMeta(tx: Tx, userId: string, chat: ChatSession): Promise<number> {
+  const rows = await tx
     .insert(chatTable)
     .values({
       id: chat.id,
@@ -349,6 +386,7 @@ async function writeChatMeta(tx: Tx, userId: string, chat: ChatSession): Promise
       authorsNote: chat.authorsNote,
       createdAt: chat.createdAt,
       updatedAt: chat.updatedAt,
+      version: 0,
     })
     .onConflictDoUpdate({
       target: chatTable.id,
@@ -363,8 +401,17 @@ async function writeChatMeta(tx: Tx, userId: string, chat: ChatSession): Promise
         extractionFailures: chat.extractionFailures,
         authorsNote: chat.authorsNote,
         updatedAt: chat.updatedAt,
+        version: sql`${chatTable.version} + 1`,
       },
-    });
+      // CAS: only overwrite if the row hasn't moved since we read it. On a fresh
+      // INSERT there's no conflict and this is irrelevant.
+      setWhere: eq(chatTable.version, chat.version),
+    })
+    .returning({ version: chatTable.version });
+  // No row came back ⇒ the ON CONFLICT fired but the CAS WHERE was false (someone
+  // wrote between our read and this write — impossible under the advisory lock).
+  if (rows.length === 0) throw new ChatMetaConflict();
+  return rows[0].version;
 }
 
 /** Replace ALL of a chat's message rows (only the whole-session write path). */
@@ -381,12 +428,15 @@ async function replaceMessages(
 }
 
 /**
- * Whole-session persist (metadata + replace-all messages in one transaction).
- * Used for new-chat creation/seeding. Message MUTATIONS below don't use this —
- * they write only the row(s) they touch (see commitMessageChange), so editing or
- * appending is O(1), not O(messages). `syncMessages:false` writes metadata only.
+ * Whole-session persist (metadata + replace-all messages). Runs inside the
+ * caller's advisory-locked transaction `tx` (never opens its own). Used for
+ * new-chat creation/seeding. Message MUTATIONS below don't use this — they write
+ * only the row(s) they touch (see commitMessageChange), so editing or appending is
+ * O(1), not O(messages). `syncMessages:false` writes metadata only. Callers
+ * schedule the stats refresh AFTER the transaction commits.
  */
-async function persistChat(
+async function persistChatTx(
+  tx: Tx,
   userId: string,
   chat: ChatSession,
   opts: { syncMessages?: boolean } = {}
@@ -395,53 +445,56 @@ async function persistChat(
   const syncMessages = opts.syncMessages ?? true;
   const messages = chat.messages.map((m) => (m.id ? m : { ...m, id: randomUUID() }));
   const next: ChatSession = { ...chat, messages, updatedAt: Date.now() };
-  await db.transaction(async (tx) => {
-    await writeChatMeta(tx, userId, next);
-    if (syncMessages) await replaceMessages(tx, next.id, messages);
-  });
-  scheduleStatsRefresh(userId);
-  return next;
+  const version = await writeChatMeta(tx, userId, next);
+  if (syncMessages) await replaceMessages(tx, next.id, messages);
+  return { ...next, version };
 }
 
 /**
- * Apply a targeted message-row change + refresh the chat metadata, atomically.
- * `write` does the one INSERT/UPDATE/DELETE for the affected row(s); the metadata
- * row is bumped in the same transaction. The caller has already mutated `chat`
- * in memory, so the returned session reflects the change without a re-read.
+ * Apply a targeted message-row change + refresh the chat metadata, in the caller's
+ * advisory-locked transaction `tx`. `write` does the one INSERT/UPDATE/DELETE for
+ * the affected row(s); the metadata row is bumped in the same transaction. The
+ * caller has already mutated `chat` in memory, so the returned session reflects the
+ * change without a re-read.
  */
 async function commitMessageChange(
+  tx: Tx,
   userId: string,
   chat: ChatSession,
   write: (tx: Tx) => Promise<void>
 ): Promise<ChatSession> {
   const next: ChatSession = { ...chat, updatedAt: Date.now() };
-  await db.transaction(async (tx) => {
-    await write(tx);
-    await writeChatMeta(tx, userId, next);
-  });
-  scheduleStatsRefresh(userId);
-  return next;
+  await write(tx);
+  const version = await writeChatMeta(tx, userId, next);
+  return { ...next, version };
 }
 
-export async function readChatById(
+/**
+ * Read one chat (metadata + assembled messages/swipes) through `exec` — the base
+ * `db` for a standalone read, or the transaction handle when a mutator reads its
+ * base INSIDE the advisory-locked transaction (so the read sees the latest
+ * committed state and the subsequent write is atomic with it).
+ */
+async function readChatByIdWith(
+  exec: Executor,
   userId: string,
   chatId: string
 ): Promise<ChatSession | null> {
-  const rows = await db
+  const rows = await exec
     .select()
     .from(chatTable)
     .where(and(eq(chatTable.id, chatId), eq(chatTable.userId, userId)))
     .limit(1);
   if (!rows[0]) return null;
   const chat = rowToChat(rows[0]);
-  const msgs = await db
+  const msgs = await exec
     .select()
     .from(chatMessageTable)
     .where(eq(chatMessageTable.chatId, chatId))
     .orderBy(asc(chatMessageTable.seq));
   const msgIds = msgs.map((m) => m.id);
   const swipeRows = msgIds.length
-    ? await db
+    ? await exec
         .select(swipeReadCols)
         .from(messageSwipeTable)
         .where(inArray(messageSwipeTable.messageId, msgIds))
@@ -452,24 +505,37 @@ export async function readChatById(
   return chat;
 }
 
+/** Read one chat by id (lock-free). Mutators use readChatByIdWith(tx, …). */
+export async function readChatById(
+  userId: string,
+  chatId: string
+): Promise<ChatSession | null> {
+  return readChatByIdWith(db, userId, chatId);
+}
+
 /**
  * The shared read-modify-write prefix for the message/metadata mutators below:
- * take the chat's per-key write lock, read it fresh, throw "Chat not found" if
- * it's missing (or isn't this user's), then run `fn` against the in-memory
- * session. `fn` is responsible for the commit (persistChat / commitMessageChange).
- * Mutators that no-op on a missing chat (setVectorIndexed) or lock on the pointer
- * key (get-or-create / start-new / set-active / delete) don't use this.
+ * open one advisory-locked transaction for the chat's per-key lock, read it fresh
+ * INSIDE that transaction, throw "Chat not found" if it's missing (or isn't this
+ * user's), then run `fn` against the in-memory session and the same `tx`. `fn` is
+ * responsible for the commit (persistChatTx / commitMessageChange, both of which
+ * write through `tx`), so lock + read + write are one atomic, cross-process unit.
+ * The stats refresh is scheduled after the transaction commits. Mutators that
+ * no-op on a missing chat (setVectorIndexed) or lock on the pointer key
+ * (get-or-create / start-new / set-active / delete) don't use this.
  */
 async function mutateChat<T>(
   userId: string,
   chatId: string,
-  fn: (chat: ChatSession) => Promise<T>
+  fn: (chat: ChatSession, tx: Tx) => Promise<T>
 ): Promise<T> {
-  return withLock(lockKey(userId, chatId), async () => {
-    const chat = await readChatById(userId, chatId);
+  const result = await withChatTx(lockKey(userId, chatId), async (tx) => {
+    const chat = await readChatByIdWith(tx, userId, chatId);
     if (!chat) throw new Error("Chat not found");
-    return fn(chat);
+    return fn(chat, tx);
   });
+  scheduleStatsRefresh(userId);
+  return result;
 }
 
 interface GetOrCreateOpts {
@@ -536,20 +602,28 @@ export async function getOrCreateActiveChat(
   currentCardId: string,
   opts: GetOrCreateOpts = {}
 ): Promise<ChatSession> {
-  return withLock(lockKey(userId, POINTERS_KEY), async () => {
-    const activeId = await readActivePointer(userId, lineageId);
+  let created = false;
+  const chat = await withChatTx(lockKey(userId, POINTERS_KEY), async (tx) => {
+    const activeId = await readActivePointer(userId, lineageId, tx);
     if (activeId) {
-      const existing = await readChatById(userId, activeId);
+      const existing = await readChatByIdWith(tx, userId, activeId);
       if (existing) return existing;
     }
 
     const shell = newChatShell(currentCardId, lineageId);
     seedOpener(shell, opts);
-    await persistChat(userId, shell);
-    await setActivePointer(userId, lineageId, shell.id);
-    await seedCanonForShell(userId, shell.id, opts);
-    return shell;
+    const persisted = await persistChatTx(tx, userId, shell);
+    await setActivePointer(userId, lineageId, persisted.id, tx);
+    created = true;
+    return persisted;
   });
+  // Canon-seed + stats run AFTER the pointer tx commits: the entity seed is
+  // best-effort/idempotent and must not hold the lock across its own writes.
+  if (created) {
+    await seedCanonForShell(userId, chat.id, opts);
+    scheduleStatsRefresh(userId);
+  }
+  return chat;
 }
 
 export async function startNewChat(
@@ -558,14 +632,15 @@ export async function startNewChat(
   currentCardId: string,
   opts: GetOrCreateOpts = {}
 ): Promise<ChatSession> {
-  return withLock(lockKey(userId, POINTERS_KEY), async () => {
+  let created = false;
+  const chat = await withChatTx(lockKey(userId, POINTERS_KEY), async (tx) => {
     // If the current active chat is an empty draft (no user turns) pinned to the
     // SAME snapshot, reuse it instead of piling up identical empty seed sessions.
     // The snapshot must match: starting a chat from a specific version (or after
     // an edit) must not silently inherit a draft pinned to a different version.
-    const activeId = await readActivePointer(userId, lineageId);
+    const activeId = await readActivePointer(userId, lineageId, tx);
     if (activeId) {
-      const current = await readChatById(userId, activeId);
+      const current = await readChatByIdWith(tx, userId, activeId);
       if (
         current &&
         current.characterId === currentCardId &&
@@ -577,11 +652,16 @@ export async function startNewChat(
 
     const shell = newChatShell(currentCardId, lineageId);
     seedOpener(shell, opts);
-    await persistChat(userId, shell);
-    await setActivePointer(userId, lineageId, shell.id);
-    await seedCanonForShell(userId, shell.id, opts);
-    return shell;
+    const persisted = await persistChatTx(tx, userId, shell);
+    await setActivePointer(userId, lineageId, persisted.id, tx);
+    created = true;
+    return persisted;
   });
+  if (created) {
+    await seedCanonForShell(userId, chat.id, opts);
+    scheduleStatsRefresh(userId);
+  }
+  return chat;
 }
 
 export async function setActiveChat(
@@ -589,11 +669,13 @@ export async function setActiveChat(
   lineageId: string,
   chatId: string
 ): Promise<void> {
-  const chat = await readChatById(userId, chatId);
-  if (!chat) throw new Error("Chat not found");
-  if (chat.lineageId !== lineageId) throw new Error("Chat belongs to a different character");
-  await withLock(lockKey(userId, POINTERS_KEY), async () => {
-    await setActivePointer(userId, lineageId, chatId);
+  // Read + validate + set-pointer in one POINTERS-locked tx (the read moved INSIDE
+  // the lock; previously it happened before acquiring it).
+  await withChatTx(lockKey(userId, POINTERS_KEY), async (tx) => {
+    const chat = await readChatByIdWith(tx, userId, chatId);
+    if (!chat) throw new Error("Chat not found");
+    if (chat.lineageId !== lineageId) throw new Error("Chat belongs to a different character");
+    await setActivePointer(userId, lineageId, chatId, tx);
   });
 }
 
@@ -621,10 +703,10 @@ export async function setChatToCurrentSnapshot(
   chatId: string,
   currentCardId: string
 ): Promise<ChatSession> {
-  return mutateChat(userId, chatId, async (chat) => {
+  return mutateChat(userId, chatId, async (chat, tx) => {
     if (chat.lineageId !== lineageId) throw new Error("Chat belongs to a different character");
     chat.characterId = currentCardId;
-    return commitMessageChange(userId, chat, async () => {});
+    return commitMessageChange(tx, userId, chat, async () => {});
   });
 }
 
@@ -694,17 +776,25 @@ export async function appendMessage(
   chatId: string,
   message: Omit<ChatMessage, "at">
 ): Promise<ChatSession> {
-  return mutateChat(userId, chatId, async (chat) => {
+  return mutateChat(userId, chatId, async (chat, tx) => {
     // Assign a stable id unless the caller supplied one. New messages always get
     // an id; this is what later lets a usage_event row point back at this exact
     // message for per-message token/latency export.
     const msg: ChatMessage = { id: randomUUID(), ...message, at: Date.now() };
+    // Compute seq atomically from the DB inside the advisory-locked tx. The read +
+    // write are already lock-serialized cross-process, so this can't collide with a
+    // concurrent append on another replica (the old `messages.length - 1`, derived
+    // from an unlocked in-memory read, is what let two writers pick the same seq and
+    // trip UNIQUE(chat_id, seq)). seq is dense (0..n-1) and equals the array index.
+    const seqRows = await tx
+      .select({ maxSeq: max(chatMessageTable.seq) })
+      .from(chatMessageTable)
+      .where(eq(chatMessageTable.chatId, chat.id));
+    const seq = (seqRows[0]?.maxSeq ?? -1) + 1;
     chat.messages.push(msg);
     if (!chat.title) chat.title = deriveTitle(chat);
     // One INSERT — appending never rewrites the prior messages.
-    return commitMessageChange(userId, chat, (c) =>
-      insertMessageRow(c, chat.id, chat.messages.length - 1, msg)
-    );
+    return commitMessageChange(tx, userId, chat, (c) => insertMessageRow(c, chat.id, seq, msg));
   });
 }
 
@@ -714,10 +804,10 @@ export async function setSummary(
   summary: string,
   coveredThrough: number
 ): Promise<ChatSession> {
-  return mutateChat(userId, chatId, async (chat) => {
+  return mutateChat(userId, chatId, async (chat, tx) => {
     chat.summary = summary;
     chat.summarisedThrough = coveredThrough;
-    return persistChat(userId, chat, { syncMessages: false });
+    return persistChatTx(tx, userId, chat, { syncMessages: false });
   });
 }
 
@@ -727,13 +817,15 @@ export async function setVectorIndexed(
   chatId: string,
   indexedThrough: number
 ): Promise<void> {
-  await withLock(lockKey(userId, chatId), async () => {
-    const chat = await readChatById(userId, chatId);
-    if (!chat) return;
-    if (indexedThrough <= chat.vectorIndexedThrough) return;
+  const advanced = await withChatTx(lockKey(userId, chatId), async (tx) => {
+    const chat = await readChatByIdWith(tx, userId, chatId);
+    if (!chat) return false;
+    if (indexedThrough <= chat.vectorIndexedThrough) return false;
     chat.vectorIndexedThrough = indexedThrough;
-    await persistChat(userId, chat, { syncMessages: false });
+    await persistChatTx(tx, userId, chat, { syncMessages: false });
+    return true;
   });
+  if (advanced) scheduleStatsRefresh(userId);
 }
 
 /** Advance the high-water mark of messages processed by the entity extractor. */
@@ -742,21 +834,25 @@ export async function setExtracted(
   chatId: string,
   extractedThrough: number
 ): Promise<void> {
-  await withLock(lockKey(userId, chatId), async () => {
-    const chat = await readChatById(userId, chatId);
-    if (!chat) return;
-    if (extractedThrough <= chat.extractedThrough) return;
+  const advanced = await withChatTx(lockKey(userId, chatId), async (tx) => {
+    const chat = await readChatByIdWith(tx, userId, chatId);
+    if (!chat) return false;
+    if (extractedThrough <= chat.extractedThrough) return false;
     chat.extractedThrough = extractedThrough;
-    await persistChat(userId, chat, { syncMessages: false });
+    await persistChatTx(tx, userId, chat, { syncMessages: false });
+    return true;
   });
+  if (advanced) scheduleStatsRefresh(userId);
 }
 
 /**
  * Compare-and-swap the extraction pointer. Runs the whole re-check→commit→advance
- * under the per-chat lock so concurrent extractions can't double-write or
- * double-bill (Concern 8): the extraction LLM call itself runs OUTSIDE the lock
- * (holding it across a model call would serialize and block the next turn), then
- * this closes the window atomically.
+ * inside the per-chat advisory-locked transaction so concurrent extractions can't
+ * double-write or double-bill ACROSS replicas (Concern 8 + item #15): the extraction
+ * LLM call itself runs OUTSIDE the lock (holding it across a model call would
+ * serialize and block the next turn), then this closes the window atomically. The
+ * CAS being cross-process is what fixes the two-replica double-bill: the loser reads
+ * the already-advanced pointer and returns false, so it never bills.
  *
  * `commit` (the store write) and the pointer advance to `total` happen IFF the
  * pointer is STILL exactly at `fromSeq` — i.e. no concurrent turn advanced it past
@@ -773,22 +869,27 @@ export async function commitExtraction(
   total: number,
   commit: () => Promise<void>
 ): Promise<boolean> {
-  return withLock(lockKey(userId, chatId), async () => {
-    const chat = await readChatById(userId, chatId);
+  const committed = await withChatTx(lockKey(userId, chatId), async (tx) => {
+    const chat = await readChatByIdWith(tx, userId, chatId);
     if (!chat) return false;
     // Someone else already advanced past (or rewound) our start → we lost. Don't
     // write, don't bill: the winner already processed an overlapping window, and
     // any tail it skipped is picked up by the next cadence from the new pointer.
     if (chat.extractedThrough !== fromSeq) return false;
+    // `commit` writes the entity rows via its own db connection (not `tx`) — the
+    // same non-atomicity as before (entity write + pointer advance were already
+    // separate); billing gates on this fn returning true, i.e. after tx COMMIT.
     await commit();
     chat.extractedThrough = total;
     // A committed extraction (write OR a legit-empty window) is a SUCCESS — clear
     // the circuit-breaker streak (memory-extraction Concern 7). Only a persistent
     // run of failures with no intervening success trips the breaker.
     chat.extractionFailures = 0;
-    await persistChat(userId, chat, { syncMessages: false });
+    await persistChatTx(tx, userId, chat, { syncMessages: false });
     return true;
   });
+  if (committed) scheduleStatsRefresh(userId);
+  return committed;
 }
 
 /**
@@ -800,13 +901,15 @@ export async function commitExtraction(
  * a throw so telemetry/plumbing can never break the memory path.
  */
 export async function recordExtractionFailure(userId: string, chatId: string): Promise<number> {
-  return withLock(lockKey(userId, chatId), async () => {
-    const chat = await readChatById(userId, chatId);
+  const count = await withChatTx(lockKey(userId, chatId), async (tx) => {
+    const chat = await readChatByIdWith(tx, userId, chatId);
     if (!chat) return 0;
     chat.extractionFailures += 1;
-    await persistChat(userId, chat, { syncMessages: false });
+    await persistChatTx(tx, userId, chat, { syncMessages: false });
     return chat.extractionFailures;
   });
+  scheduleStatsRefresh(userId);
+  return count;
 }
 
 /**
@@ -839,7 +942,7 @@ export async function editMessage(
   index: number,
   content: string
 ): Promise<ChatSession> {
-  return mutateChat(userId, chatId, async (chat) => {
+  return mutateChat(userId, chatId, async (chat, tx) => {
     if (index < 0 || index >= chat.messages.length) {
       throw new Error("Message index out of range");
     }
@@ -850,7 +953,7 @@ export async function editMessage(
     if (swipes) swipes[Math.min(msg.swipe_id ?? 0, swipes.length - 1)] = content;
     chat.messages[index] = { ...msg, content, ...(swipes ? { swipes } : {}) };
     invalidateDerivedFrom(chat, index);
-    return commitMessageChange(userId, chat, (c) => updateMessageRow(c, chat.id, chat.messages[index]));
+    return commitMessageChange(tx, userId, chat, (c) => updateMessageRow(c, chat.id, chat.messages[index]));
   });
 }
 
@@ -865,7 +968,7 @@ export async function setMessageHidden(
   index: number,
   hidden: boolean
 ): Promise<ChatSession> {
-  return mutateChat(userId, chatId, async (chat) => {
+  return mutateChat(userId, chatId, async (chat, tx) => {
     if (index < 0 || index >= chat.messages.length) {
       throw new Error("Message index out of range");
     }
@@ -876,7 +979,7 @@ export async function setMessageHidden(
     // What the prompt "sees" from this point changed — a summary or embedding
     // built from the old view would leak (or wrongly omit) the toggled text.
     invalidateDerivedFrom(chat, index);
-    return commitMessageChange(userId, chat, (c) => updateMessageRow(c, chat.id, msg));
+    return commitMessageChange(tx, userId, chat, (c) => updateMessageRow(c, chat.id, msg));
   });
 }
 
@@ -902,12 +1005,12 @@ export async function addSwipe(
   index: number,
   content: string
 ): Promise<ChatSession> {
-  return mutateChat(userId, chatId, async (chat) => {
+  return mutateChat(userId, chatId, async (chat, tx) => {
     const msg = swipeTarget(chat, index);
     const swipes = [...(msg.swipes ?? [msg.content]), content];
     chat.messages[index] = { ...msg, content, swipes, swipe_id: swipes.length - 1 };
     invalidateDerivedFrom(chat, index);
-    return commitMessageChange(userId, chat, (c) => updateMessageRow(c, chat.id, chat.messages[index]));
+    return commitMessageChange(tx, userId, chat, (c) => updateMessageRow(c, chat.id, chat.messages[index]));
   });
 }
 
@@ -918,14 +1021,14 @@ export async function selectSwipe(
   index: number,
   swipeId: number
 ): Promise<ChatSession> {
-  return mutateChat(userId, chatId, async (chat) => {
+  return mutateChat(userId, chatId, async (chat, tx) => {
     const msg = swipeTarget(chat, index);
     if (!msg.swipes || swipeId < 0 || swipeId >= msg.swipes.length) {
       throw new Error("Swipe index out of range");
     }
     chat.messages[index] = { ...msg, content: msg.swipes[swipeId], swipe_id: swipeId };
     invalidateDerivedFrom(chat, index);
-    return commitMessageChange(userId, chat, (c) => updateMessageRow(c, chat.id, chat.messages[index]));
+    return commitMessageChange(tx, userId, chat, (c) => updateMessageRow(c, chat.id, chat.messages[index]));
   });
 }
 
@@ -941,7 +1044,7 @@ export async function setSwipes(
   swipes: string[],
   swipeId: number
 ): Promise<ChatSession> {
-  return mutateChat(userId, chatId, async (chat) => {
+  return mutateChat(userId, chatId, async (chat, tx) => {
     const msg = swipeTarget(chat, index);
     const cleaned = swipes.filter((s) => typeof s === "string" && s.trim().length > 0);
     if (cleaned.length === 0 || swipeId < 0 || swipeId >= cleaned.length) {
@@ -954,7 +1057,7 @@ export async function setSwipes(
       swipe_id: swipeId,
     };
     invalidateDerivedFrom(chat, index);
-    return commitMessageChange(userId, chat, (c) => updateMessageRow(c, chat.id, chat.messages[index]));
+    return commitMessageChange(tx, userId, chat, (c) => updateMessageRow(c, chat.id, chat.messages[index]));
   });
 }
 
@@ -968,7 +1071,7 @@ export async function truncateMessages(
   chatId: string,
   fromIndex: number
 ): Promise<ChatSession> {
-  return mutateChat(userId, chatId, async (chat) => {
+  return mutateChat(userId, chatId, async (chat, tx) => {
     if (fromIndex < 0) throw new Error("Bad index");
     chat.messages = chat.messages.slice(0, fromIndex);
     if (fromIndex <= chat.summarisedThrough) {
@@ -982,8 +1085,8 @@ export async function truncateMessages(
     // the failing tail is itself the recovery signal.
     chat.extractionFailures = 0;
     // Delete only the dropped rows (seq is the message index).
-    return commitMessageChange(userId, chat, async (tx) => {
-      await tx
+    return commitMessageChange(tx, userId, chat, async (c) => {
+      await c
         .delete(chatMessageTable)
         .where(and(eq(chatMessageTable.chatId, chat.id), gte(chatMessageTable.seq, fromIndex)));
     });
@@ -995,9 +1098,9 @@ export async function renameChat(
   chatId: string,
   title: string
 ): Promise<ChatSession> {
-  return mutateChat(userId, chatId, async (chat) => {
+  return mutateChat(userId, chatId, async (chat, tx) => {
     chat.title = title.trim();
-    return persistChat(userId, chat, { syncMessages: false });
+    return persistChatTx(tx, userId, chat, { syncMessages: false });
   });
 }
 
@@ -1007,9 +1110,9 @@ export async function setAuthorsNote(
   chatId: string,
   note: string
 ): Promise<ChatSession> {
-  return mutateChat(userId, chatId, async (chat) => {
+  return mutateChat(userId, chatId, async (chat, tx) => {
     chat.authorsNote = note.trim();
-    return persistChat(userId, chat, { syncMessages: false });
+    return persistChatTx(tx, userId, chat, { syncMessages: false });
   });
 }
 
@@ -1022,10 +1125,12 @@ export async function setAuthorsNote(
  */
 export async function deleteChat(userId: string, chatId: string): Promise<void> {
   // Take the chat lock so the read + delete-mark is atomic against concurrent
-  // appends, then update pointers under the pointer lock. Acquired sequentially
-  // (never nested) so the two locks can't deadlock.
-  const chat = await withLock(lockKey(userId, chatId), async () => {
-    const existing = await readChatById(userId, chatId);
+  // appends, then update pointers under the pointer lock. Acquired in two SEPARATE
+  // advisory-locked transactions, in a fixed order (chat then pointers) and never
+  // nested, so the two locks can't deadlock. (markChatDeleted writes the trash
+  // registry via its own connection — a distinct advisory key, no cycle.)
+  const chat = await withChatTx(lockKey(userId, chatId), async (tx) => {
+    const existing = await readChatByIdWith(tx, userId, chatId);
     if (!existing) return null;
     await markChatDeleted(userId, chatId);
     return existing;
@@ -1033,9 +1138,9 @@ export async function deleteChat(userId: string, chatId: string): Promise<void> 
   if (!chat) return;
   if (chat.lineageId) {
     const lineageId = chat.lineageId;
-    await withLock(lockKey(userId, POINTERS_KEY), async () => {
-      if ((await readActivePointer(userId, lineageId)) === chatId) {
-        await clearActivePointer(userId, lineageId);
+    await withChatTx(lockKey(userId, POINTERS_KEY), async (tx) => {
+      if ((await readActivePointer(userId, lineageId, tx)) === chatId) {
+        await clearActivePointer(userId, lineageId, tx);
       }
     });
   }
@@ -1050,7 +1155,7 @@ export async function deleteChat(userId: string, chatId: string): Promise<void> 
  * the user is not yanked to a new URL).
  */
 export async function clearChat(userId: string, chatId: string): Promise<ChatSession> {
-  return mutateChat(userId, chatId, async (chat) => {
+  return mutateChat(userId, chatId, async (chat, tx) => {
     chat.messages = [];
     chat.summary = "";
     chat.summarisedThrough = 0;
@@ -1058,8 +1163,8 @@ export async function clearChat(userId: string, chatId: string): Promise<ChatSes
     chat.extractedThrough = 0;
     chat.extractionFailures = 0; // no history left → reset the breaker (Concern 7)
     chat.title = "";
-    return commitMessageChange(userId, chat, async (tx) => {
-      await tx.delete(chatMessageTable).where(eq(chatMessageTable.chatId, chat.id));
+    return commitMessageChange(tx, userId, chat, async (c) => {
+      await c.delete(chatMessageTable).where(eq(chatMessageTable.chatId, chat.id));
     });
   });
 }
@@ -1156,8 +1261,8 @@ export async function deleteChatsForCharacter(
     .where(and(eq(chatTable.userId, userId), eq(chatTable.lineageId, lineageId)));
   await Promise.all(rows.map((r) => removeFromArchive(userId, r.id)));
   await Promise.all(rows.map((r) => removeFromTrash(userId, r.id)));
-  await withLock(lockKey(userId, POINTERS_KEY), async () => {
-    await clearActivePointer(userId, lineageId);
+  await withChatTx(lockKey(userId, POINTERS_KEY), async (tx) => {
+    await clearActivePointer(userId, lineageId, tx);
   });
   scheduleStatsRefresh(userId);
 }

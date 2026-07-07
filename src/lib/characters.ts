@@ -4,7 +4,6 @@ import { readArchivedIds, removeFromArchive } from "./character-archive";
 import { removeFromImported } from "./character-trust";
 import { deleteChatsForCharacter } from "./chats";
 import * as cstore from "./character-store";
-import { lockKey, withLock } from "./chat-locks";
 
 /**
  * Characters live in the char-owned, content-addressed store (character-store.ts):
@@ -598,39 +597,42 @@ export async function updateCharacterCard(
   avatar: File | null,
   baseCardId: string
 ): Promise<CharacterMutationResult & { changed: boolean; version: number | null }> {
-  // Serialize edits/reverts of the same lineage (two tabs / double-click Save):
-  // the optimistic `baseCardId` check + snapshot move is a read-modify-write, so
-  // without the lock both racers pass the check and race the history seq. The
-  // unique-violation backstop (mapped below) covers any cross-process race.
-  return withLock(lockKey(userId, lineageId), async () => {
-    const lineage = await cstore.getLineage(userId, lineageId);
-    if (!lineage) throw new Error("Character not found");
-    if (baseCardId !== lineage.currentCardId) throw new CharacterEditConflict();
+  // Concurrent edits/reverts of the same lineage (two tabs / double-click Save)
+  // are made safe cross-process by the append-only history log, NOT by an
+  // in-process lock: `moveLineageCurrent` writes the pointer move + history append
+  // in a single transaction and the `UNIQUE(lineageId, seq)` constraint on
+  // character_lineage_history rejects the loser, which is mapped to
+  // CharacterEditConflict (409). The optimistic `baseCardId` check catches the
+  // common case first; a same-instance race that slips past it costs at most one
+  // redundant (content-addressed, dedup'd) putCard before the 409 — so no lock is
+  // needed (item #15: the last in-process mutex is gone).
+  const lineage = await cstore.getLineage(userId, lineageId);
+  if (!lineage) throw new Error("Character not found");
+  if (baseCardId !== lineage.currentCardId) throw new CharacterEditConflict();
 
-    const currentRec = await cstore.getCard(lineage.currentCardId);
-    // A missing current record (orphaned/GC'd snapshot) is a corrupt lineage:
-    // without a new upload we'd carry avatarHash=null and silently drop the
-    // character's image. Fail loudly instead of saving a damaged snapshot.
-    if (!currentRec && !avatar) {
-      throw new Error("Character's current snapshot is missing; cannot edit without re-uploading an avatar.");
-    }
-    let avatarHash: string | null = currentRec?.avatarHash ?? null;
-    if (avatar) {
-      avatarHash = await cstore.putAvatar(Buffer.from(await avatar.arrayBuffer()));
-    }
-    const now = Date.now();
-    const newCardId = await cstore.putCard(buildCardJson(input), avatarHash, now);
-    // Identical content+avatar → same cardId (dedup): nothing changed, no new save.
-    const changed = newCardId !== lineage.currentCardId;
-    if (changed) {
-      await moveLineageCurrent(userId, lineage, newCardId, now);
-    }
-    // Report the now-current version's number so the client can confirm the save
-    // in place ("version N is now current") without a second round-trip.
-    const versions = await listCharacterHistory(userId, lineageId);
-    const version = versions.find((v) => v.cardId === newCardId)?.version ?? null;
-    return { characterId: lineageId, lineageId, cardId: newCardId, avatarFile: `${newCardId}.png`, changed, version };
-  });
+  const currentRec = await cstore.getCard(lineage.currentCardId);
+  // A missing current record (orphaned/GC'd snapshot) is a corrupt lineage:
+  // without a new upload we'd carry avatarHash=null and silently drop the
+  // character's image. Fail loudly instead of saving a damaged snapshot.
+  if (!currentRec && !avatar) {
+    throw new Error("Character's current snapshot is missing; cannot edit without re-uploading an avatar.");
+  }
+  let avatarHash: string | null = currentRec?.avatarHash ?? null;
+  if (avatar) {
+    avatarHash = await cstore.putAvatar(Buffer.from(await avatar.arrayBuffer()));
+  }
+  const now = Date.now();
+  const newCardId = await cstore.putCard(buildCardJson(input), avatarHash, now);
+  // Identical content+avatar → same cardId (dedup): nothing changed, no new save.
+  const changed = newCardId !== lineage.currentCardId;
+  if (changed) {
+    await moveLineageCurrent(userId, lineage, newCardId, now);
+  }
+  // Report the now-current version's number so the client can confirm the save
+  // in place ("version N is now current") without a second round-trip.
+  const versions = await listCharacterHistory(userId, lineageId);
+  const version = versions.find((v) => v.cardId === newCardId)?.version ?? null;
+  return { characterId: lineageId, lineageId, cardId: newCardId, avatarFile: `${newCardId}.png`, changed, version };
 }
 
 /** Move a lineage to a new current snapshot (+ entitlement pointer), translating
@@ -661,22 +663,22 @@ export async function revertCharacter(
   lineageId: string,
   targetCardId: string
 ): Promise<CharacterMutationResult> {
-  return withLock(lockKey(userId, lineageId), async () => {
-    const lineage = await cstore.getLineage(userId, lineageId);
-    if (!lineage) throw new Error("Character not found");
-    if (!(await cstore.lineageOwnsCard(lineageId, targetCardId))) {
-      throw new Error("Snapshot is not part of this character's history");
-    }
-    if (targetCardId !== lineage.currentCardId) {
-      await moveLineageCurrent(userId, lineage, targetCardId, Date.now());
-    }
-    return {
-      characterId: lineageId,
-      lineageId,
-      cardId: targetCardId,
-      avatarFile: `${targetCardId}.png`,
-    };
-  });
+  // No lock (see updateCharacterCard): the history-log UNIQUE(lineageId, seq)
+  // constraint → CharacterEditConflict is the durable cross-process guard.
+  const lineage = await cstore.getLineage(userId, lineageId);
+  if (!lineage) throw new Error("Character not found");
+  if (!(await cstore.lineageOwnsCard(lineageId, targetCardId))) {
+    throw new Error("Snapshot is not part of this character's history");
+  }
+  if (targetCardId !== lineage.currentCardId) {
+    await moveLineageCurrent(userId, lineage, targetCardId, Date.now());
+  }
+  return {
+    characterId: lineageId,
+    lineageId,
+    cardId: targetCardId,
+    avatarFile: `${targetCardId}.png`,
+  };
 }
 
 /** One distinct VERSION of a character (newest-first), for the History·versions
