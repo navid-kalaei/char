@@ -426,14 +426,51 @@ chunk cluster are already well-named/commented — leave the values, they're fin
 
 ## 11. Single-literal allowlists masquerading as extensible maps
 
-- [ ] `model-capabilities.ts:222` `STRUCTURED_BYOK_SOURCES = new Set(["openai"])` — excludes
-      `azure_openai` (also does native json_schema) by omission. Make it a `ProviderDef` capability flag.
-- [ ] `model-capabilities.ts:52` `ENDPOINTS = { openrouter: … }` — one-key `Record`; every other
-      source silently returns `{}`/`[]`. Either populate per-provider or rename to reflect it's OpenRouter-only.
-- [ ] `usage-pricing.ts:22-64` substring `PRICES` table feeds **real wallet debits** for managed
-      extraction when the provider omits cost (`entity-extraction.ts:1256`); unknown/renamed model →
-      `UNKNOWN={0.5,1.5}` mis-debit. Consider sourcing prices from the catalog (yaml) rather than a
-      second hardcoded table, and mark the substring match's mis-hit risk (a model containing `"o3"`).
+**Fix** — ✅ SHIPPED 2026-07-07 (`usage-pricing.ts`, `billing/char-catalog.ts`, `providers.ts`,
+`model-capabilities.ts`, three managed meter sites, `char-models.example.yaml` + `billing-pricing-tests.ts`
+/ `billing-catalog-tests.ts` / `inference-tests.ts` / `billing-wallet-tests.ts` / `billing-e2e-audit.mjs`)
+
+Verified end-to-end at every layer: pure seams (`quoteBaseCostMicro`, segment matcher, capability flag),
+real-module integration (catalog loader → pricing), **persisted-row** (real `debit()` → Postgres
+`wallet_ledger.meta` JSONB round-trip of `baseCostEstimated` across all three resolution branches, incl.
+a raw `meta->>'baseCostEstimated'` boolean-type check — `billing-wallet-tests.ts`), and the HTTP money-path
+audit (`billing-e2e-audit.mjs` asserts `baseCostEstimated` on both the provider-cost and estimate turns).
+
+- [x] `model-capabilities.ts` `STRUCTURED_BYOK_SOURCES = new Set(["openai"])` → deleted. Structured-
+      output trust is now a `ProviderDef` capability flag **`byokStructuredOutput`** (the single provider
+      list IS the allowlist). Set on `openai` AND `azure_openai` (native strict json_schema — was excluded
+      only by omission; the flag is capability-accurate and auto-activates once azure inference is wired —
+      moot today since `sdk:"azure"` `buildModel` fails loud, so extraction fails-then-falls-back
+      regardless). `structuredExtractionCapability()` reads `getProvider(source)?.byokStructuredOutput`; an
+      unknown source id returns `undefined` (no throw) → free-text. A new capable provider flips one flag
+      instead of being silently excluded.
+- [x] `model-capabilities.ts` `ENDPOINTS = { openrouter: … }` → renamed to the explicit predicate
+      `PUBLIC_MODEL_CATALOG_SOURCES` (a `Set`) + `hasPublicModelCatalog()` / `publicCatalogUrl()`, with a
+      comment that this is **OpenRouter-only BY DESIGN, not a stub**: `parseOpenRouterModels` is specific to
+      OpenRouter's payload, so adding a source also needs its own parser. The URL is now **derived from the
+      single provider list** (`getProvider("openrouter").baseUrl + "/models"`) — no duplicated host. A
+      source not in the set returns `[]`/`{}` because it has no public keyless catalog, which a caller can
+      no longer misread as "this provider has no models."
+- [x] `usage-pricing.ts` substring `PRICES` table — two independent fixes:
+  - **Segment-safe match** replaces `m.includes(k)`: both the model id and each key are split on
+    `/ - . : _` + whitespace and matched as a **contiguous run of whole segments**, most-specific first.
+    This preserves provider-prefix absorption (`anthropic/claude-3-5-sonnet`, `openai/gpt-4o-mini`,
+    `openai/o3-mini` → `o3-mini` not `o3`) and longest-key precedence, while a short key like `"o3"` can
+    no longer hit inside an unrelated id (`turbo3x`). Pinned in `billing-pricing-tests.ts` TEST 7–8.
+  - **Catalog-sourced COGS before the table**: added an OPTIONAL per-backend `cost: CatalogPrice` to
+    `CharBackend` (the operator's real upstream $/1M, distinct from the all-in user `price`). A new single
+    seam `quoteBaseCostMicro()` resolves the managed COGS **base** as provider-reported → catalog backend
+    cost → segment-safe table, and all three managed meter sites (`chat-billing.ts`,
+    `chat-summarisation.ts`, `entity-extraction.ts` `meterCall`) call it — so managed margin no longer
+    depends on name-sniffing when a backend declares its cost. `priceKnown:false` for a genuine unknown is
+    preserved and now recorded as `baseCostEstimated` in each debit's `meta`, so analytics can tell an
+    estimate from a quote.
+  - **CORRECTION to this item's original wording:** the substring table does **NOT** feed *real wallet
+    debits*. The managed **user charge** is the branded catalog price
+    (`quoteFromTokensPriceMicro(charModel.price, …)`) and never touches this table — verified byte-identical
+    in `billing-pricing-tests.ts` TEST 10. The table only feeds the **COGS/margin basis** (`baseCostMicro`
+    in the settle/summary/extraction meta) and BYOK **display estimates**. So a mis-hit skewed
+    margin/analytics, not a user debit — the fix is scoped to that reality (no user-billing behavior change).
 
 ## 12. Env-flag conventions are inconsistent — one is a boot-safety footgun
 
