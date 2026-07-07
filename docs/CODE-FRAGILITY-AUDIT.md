@@ -291,12 +291,43 @@ The same schema exists as prose-in-prompt, lenient Zod, and strict Zod — nothi
 - transcript renderer `\`${speaker}: ${content}\`` reimplemented 3× (`summariser.ts:29`,
   `entity-extraction.ts:398`, `chat-memory.ts:66`)
 
-**Fix**
-- [ ] Make the Zod schema the single source of truth; **derive** the prose schema from it
-      (e.g. `zodToJsonSchema` or a hand-written `describe()` generated once) so the prompt can't drift.
-- [ ] Collapse lenient/strict into one schema with a `.strict()` variant, or document why two are needed.
-- [ ] Extract shared prompt fragments (`### Previous summary…`, section headers) into named consts.
-- [ ] One `renderTranscript(messages)` used by summariser, extractor, and chat-memory.
+**Fix** — ✅ SHIPPED 2026-07-06 (`entity-extraction.ts`, `summariser.ts`, new `memory-prompts.ts`)
+- [x] **Prose shape now DERIVED from the parser schema.** A tiny local schema-walker
+      (`describeJsonShape`, public zod-v4 introspection only — `.shape`/`.unwrap()`/
+      `.options`/`.element`, no `._def`) renders `ExtractionSchema` into the compact
+      `{"status":"ok|nothing_new",…}` hint (`EXTRACTION_SHAPE_HINT`); `SYSTEM_PROMPT`
+      interpolates it instead of a hand-typed copy. The entity-`type` enum (which the
+      lenient schema keeps as a bare `z.string()` on purpose) is sourced from the ONE
+      place it's defined — `ENTITY_TYPES` (now exported from `chat-memory-entities.ts`).
+      Proven **byte-identical** to the old prose and pinned by a golden in
+      `test:memory`; editing the schema/vocab changes the derived string and trips it.
+      No `zodToJsonSchema` dep added.
+- [x] **Documented why two schemas are needed — deliberately NOT collapsed.** The
+      lenient (`UpsertSchema`/`ExtractionSchema`, `.optional()` + `type: z.string()`)
+      and strict (`StructuredEntitySchema`, all keys present + `.nullable()`) schemas
+      encode the same contract for two wire disciplines: the lenient one tolerates
+      free-text model slop (off-vocab type parses then drops via `isEntityType`); the
+      strict one must keep every key `.nullable()` (not optional/nullish) or OpenAI
+      strict `json_schema`/tool-mode returns a spurious `content_filter`. Merging would
+      break one path. The `:117-125` comment was expanded to say this. The combined-pass
+      `StructuredCombinedSchema`/`COMBINED_SYSTEM_PROMPT` (behind `memoryCombinedPass`,
+      OFF) is a real 4th variant — left in place; it still reuses `SYSTEM_PROMPT`.
+      **Did NOT add `.strict()`**: on the lenient schema it would reject tolerable
+      output; on the structured schema it risks changing the generated json_schema wire.
+- [x] **Shared prompt fragments extracted** into `memory-prompts.ts`:
+      `PREVIOUS_SUMMARY_HEADER`/`previousSummaryBlock()` and `TASK_HEADER`, used by both
+      `summariser.ts` and `entity-extraction.ts`. The `"do not"`/`"don't"` drift is
+      resolved to **one spelling** (`"don't"`) — chosen so the extractor's
+      safety/billing wire stays byte-identical and only the summariser converges.
+- [x] **One `renderTranscript`** (in `memory-prompts.ts`, a leaf that imports only
+      `applyTemplating`) now serves the summariser + extractor; output pinned by test.
+      `chat-memory.ts:66` was left **deliberately un-unified** — it embeds RAW
+      `m.content` (no templating) for the vector store so recall reflects literal text;
+      an inline comment now says so, to stop a future "de-dup" from breaking it.
+- [ ] `card-moderation.ts` (`:44-48` prose POLICY + `:65-82` `parseVerdict`) —
+      **deliberately deferred.** It's a separate safety path where prose and parser are
+      co-located in ONE file (not the 3×-scattered problem this item targets); routing
+      it through Zod risks a safety-critical parser for low value. Left as-is with this note.
 
 ## 7. Provider-specific cleanup strings that only handle one provider
 
