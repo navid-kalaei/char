@@ -10,7 +10,7 @@ export default async function ImportPage() {
   // advertises them to admins.
   const session = await getSession();
   if (!session?.user) redirect("/login");
-  const isAdmin = (session.user as { role?: string }).role === "admin";
+  const isAdmin = session.user.role === "admin";
   return (
     <main className="container mx-auto max-w-3xl py-10">
       <div className="mb-6">

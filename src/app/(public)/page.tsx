@@ -343,7 +343,7 @@ export default async function Home(
   const ageCookie = (await cookies()).get("char_age")?.value;
   const ageConfirmedAdult = ageCookie === "adult";
   const hideNsfw = user
-    ? !isAdultBirthdate((user as { birthdate?: string | null }).birthdate)
+    ? !isAdultBirthdate(user.birthdate)
     : !ageConfirmedAdult;
   // Show the first-visit modal only to logged-out visitors who haven't answered.
   const needsAgeConfirm = !user && ageCookie == null;
@@ -391,7 +391,7 @@ export default async function Home(
   // The viewer's own gender shelf, shown only to a matching viewer and placed
   // near the top of the feed. Built from SFW items (like every SSR shelf — they
   // can't react to the client age toggle), ordered by the segment ranking.
-  const viewerGender = (user as { gender?: string | null } | null)?.gender ?? null;
+  const viewerGender = user?.gender ?? null;
   const matchedSegment =
     DISCOVER_SEGMENTS.find((s) => s.gender === viewerGender) ?? null;
   // Trending / engaging / segment rankings are usage-derived → keyed by the
@@ -496,7 +496,7 @@ export default async function Home(
     <>
       {userId ? (
         <AppNav
-          isAdmin={(user as { role?: string }).role === "admin"}
+          isAdmin={user?.role === "admin"}
           archivedCount={archivedIds.size}
           userName={user?.name ?? ""}
           userEmail={user?.email ?? ""}

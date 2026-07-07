@@ -14,7 +14,7 @@ export default async function SettingsPage() {
   const session = await getSession();
   if (!session?.user) redirect("/login");
   const userId = session.user.id;
-  const isAdmin = (session.user as { role?: string }).role === "admin";
+  const isAdmin = session.user.role === "admin";
 
   // Effective view: per-user values with the instance-wide admin keys applied.
   // Secrets are always redacted; for non-admins the operator's prompt texts and

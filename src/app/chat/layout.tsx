@@ -21,9 +21,8 @@ export default async function ChatLayout({
 }) {
   const session = await getSession();
   if (needsOnboarding(session?.user)) redirect("/onboarding");
-  const user = session?.user as { gender?: string | null; role?: string } | undefined;
-  const themeClass = genderThemeClass(user?.gender);
-  const isAdmin = user?.role === "admin";
+  const themeClass = genderThemeClass(session?.user?.gender);
+  const isAdmin = session?.user?.role === "admin";
 
   return (
     <AppThemeShell initialThemeClass={themeClass} isAdmin={isAdmin}>

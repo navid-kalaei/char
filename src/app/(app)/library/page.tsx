@@ -29,7 +29,7 @@ export default async function LibraryPage() {
   // Publish-to-Discover is admin-only and gated HERE, server-side: non-admins
   // never receive publish state, so the buttons can't render for them (and the
   // /api/admin/publish endpoints would reject them regardless).
-  const isAdmin = (session.user as { role?: string }).role === "admin";
+  const isAdmin = session.user.role === "admin";
   const [characters, personaStore, resumeChatMap, allChats, publishedIds] = await Promise.all([
     listCharacters(userId),
     listPersonas(userId),

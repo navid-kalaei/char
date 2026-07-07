@@ -45,9 +45,11 @@ export async function requireUserId(): Promise<string> {
   return session.user.id;
 }
 
-// The shape of the bits of session.user we read for authorization. Better Auth
-// types `role` as string | null and adds `twoFactorEnabled` via the two-factor
-// plugin — match that so the session user assigns cleanly.
+// The bits of session.user we read for authorization. `role` is typed by the
+// Better Auth `admin` plugin and `twoFactorEnabled` by the `twoFactor` plugin —
+// both are already present on `session.user` with NO cast (see auth.ts). This is
+// the documented authorization surface: the exported helpers below take exactly
+// these fields, and a real `session.user` assigns to it structurally.
 type AuthzUser = { role?: string | null; twoFactorEnabled?: boolean | null };
 
 /**
@@ -91,7 +93,7 @@ const ENROLL_2FA_PATH = "/settings/account?enroll=2fa";
 export async function requireAdmin(): Promise<string> {
   const session = await getSession();
   if (!session?.user) redirect("/login");
-  const user = session.user as AuthzUser;
+  const user = session.user;
   if (user.role !== "admin") redirect("/");
   // Admins must have 2FA on. Bounce them to set it up before they can touch the
   // admin surface (the enrollment page itself is not admin-gated, so reachable).
@@ -155,7 +157,7 @@ export function withAdmin<C extends RouteCtx = RouteCtx>(handler: Handler<C>) {
     if (!session?.user) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     }
-    const user = session.user as AuthzUser;
+    const user = session.user;
     if (user.role !== "admin") {
       return NextResponse.json({ error: "Forbidden" }, { status: 403 });
     }

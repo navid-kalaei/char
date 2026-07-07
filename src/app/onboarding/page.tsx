@@ -31,12 +31,7 @@ export default async function OnboardingPage(
   if (!session?.user) redirect("/login");
 
   const next = safeNextPath(searchParams.next);
-  const user = session.user as {
-    birthdate?: string | null;
-    gender?: string | null;
-    role?: string | null;
-    twoFactorEnabled?: boolean | null;
-  };
+  const user = session.user;
   // Already collected → nothing to do here.
   if (user.birthdate && user.gender) redirect(next);
 

@@ -23,10 +23,9 @@ export default async function AppLayout({
   // reaching the app. This is the only place Discord users can be asked (they
   // never see the signup form), so the gate lives here in the shared shell.
   // /onboarding sits outside this route group, so the redirect can't loop.
-  const demo = session.user as { birthdate?: string | null; gender?: string | null };
-  if (needsOnboarding(demo)) redirect("/onboarding");
+  if (needsOnboarding(session.user)) redirect("/onboarding");
 
-  const isAdmin = (session.user as { role?: string }).role === "admin";
+  const isAdmin = session.user.role === "admin";
   // The archived badge only needs the count — read the id set directly instead
   // of listing every character (one small file read vs. a full ST round-trip).
   // Discord count rides the fetch Data Cache (5 min) and is bounded by its
@@ -41,7 +40,7 @@ export default async function AppLayout({
   // CSS-variable scope (display:contents — no layout box) and, for admins only,
   // adds a live switcher to preview each theme without touching stored gender.
   // An empty class (male/undisclosed) is a harmless no-op and keeps the house blue.
-  const themeClass = genderThemeClass(demo.gender);
+  const themeClass = genderThemeClass(session.user.gender);
 
   return (
     <AppThemeShell initialThemeClass={themeClass} isAdmin={isAdmin}>

@@ -18,6 +18,5 @@ import { isAdultBirthdate } from "./demographics";
  */
 export async function viewerIsAdult(): Promise<boolean> {
   const session = await getSession();
-  const birthdate = (session?.user as { birthdate?: string | null } | undefined)?.birthdate;
-  return isAdultBirthdate(birthdate);
+  return isAdultBirthdate(session?.user?.birthdate);
 }

@@ -35,6 +35,8 @@ const PASSWORD = "password12345";
 const EMAIL_USER = `2fa-user-${RUN}@local.dev`;
 const EMAIL_ADMIN = `2fa-admin-${RUN}@local.dev`;
 const EMAIL_EDGE = `2fa-edge-${RUN}@local.dev`;
+const EMAIL_ELEV = `2fa-elev-${RUN}@local.dev`;
+const EMAIL_SMUGGLE = `2fa-smuggle-${RUN}@local.dev`;
 
 let pass = 0;
 let fail = 0;
@@ -210,6 +212,14 @@ async function promoteToAdmin(email) {
   await withPool((pool) => pool.query(`UPDATE "user" SET role = 'admin' WHERE email = $1`, [email]));
 }
 
+/** Read the DB-of-record `role` for an email (source of truth, past any client typing). */
+async function roleOf(email) {
+  return withPool(async (pool) => {
+    const { rows } = await pool.query(`SELECT role FROM "user" WHERE email = $1`, [email]);
+    return rows[0]?.role ?? null;
+  });
+}
+
 /**
  * The 2FA email OTP is stored server-side (Better Auth `verification` table,
  * identifier `2fa-otp-<key>`, value `<code>:<attempts>`, storeOTP defaults to
@@ -229,7 +239,7 @@ async function latestEmailOtp() {
 async function cleanup() {
   if (!process.env.DATABASE_URL) return;
   await withPool(async (pool) => {
-    for (const email of [EMAIL_USER, EMAIL_ADMIN, EMAIL_EDGE]) {
+    for (const email of [EMAIL_USER, EMAIL_ADMIN, EMAIL_EDGE, EMAIL_ELEV, EMAIL_SMUGGLE]) {
       const { rows } = await pool.query(`SELECT id FROM "user" WHERE email = $1`, [email]);
       const id = rows[0]?.id;
       if (!id) continue;
@@ -445,6 +455,60 @@ async function run() {
   const freshOtp = await latestEmailOtp();
   const recovered = await lock.fetch("/api/auth/two-factor/verify-otp", json({ code: freshOtp ?? "" }));
   check("a newly sent email code works after a lockout (recovery)", recovered.ok, `status ${recovered.status}`);
+
+  // ── 7. `role` is server-controlled — a normal user can't self-elevate ────────
+  // The single most important property behind item #19: `role` is a plugin-managed
+  // field (Better Auth `admin` plugin), NOT a user-writable additionalField like
+  // birthdate/gender (input:true). So it must be un-settable through BOTH the
+  // signup body and updateUser. The DB `role` column is the source of truth here,
+  // read directly past any client/session typing.
+  console.log("\n7. Role is server-controlled (input:false — no self-elevation)");
+
+  // Create a normal user the ordinary way (no role in the body — guaranteed to
+  // work), then try to elevate that real, authenticated session.
+  const elev = client();
+  const elevSignup = await signUp(elev, EMAIL_ELEV);
+  check("a normal signup (no role) creates the user", elevSignup.ok, `status ${elevSignup.status}`);
+  check(
+    "the new user's DB role is 'user' (not admin)",
+    (await roleOf(EMAIL_ELEV)) === "user",
+    `db role=${await roleOf(EMAIL_ELEV)}`,
+  );
+
+  // 7a. updateUser on the user's OWN session, sending role:'admin' alongside a
+  //     legit field. Better Auth strips/ignores the non-inputtable `role`; the DB
+  //     role must remain 'user'. (input:false proof, path 1.)
+  const elevUpdate = await elev.fetch("/api/auth/update-user", json({ name: "still-me", role: "admin" }));
+  check(
+    "🔒 updateUser {role:'admin'} cannot elevate — DB role stays 'user'",
+    (await roleOf(EMAIL_ELEV)) === "user",
+    `db role=${await roleOf(EMAIL_ELEV)} (update status ${elevUpdate.status})`,
+  );
+
+  // 7b. Smuggling role into the SIGNUP body must never mint an admin. Better Auth
+  //     treats `role` as non-inputtable, so it either strips it (role→'user') or
+  //     rejects the request outright — either way, never an admin. (input:false
+  //     proof, path 2.)
+  const smug = client();
+  const smugSignup = await smug.fetch(
+    "/api/auth/sign-up/email",
+    json({ email: EMAIL_SMUGGLE, password: PASSWORD, name: EMAIL_SMUGGLE, role: "admin" }),
+  );
+  const smuggledRole = await roleOf(EMAIL_SMUGGLE);
+  check(
+    "🔒 role in the SIGNUP body cannot mint an admin (rejected or stripped)",
+    smuggledRole !== "admin",
+    `signup status ${smugSignup.status}, db role=${JSON.stringify(smuggledRole)} — 'admin' here is self-elevation`,
+  );
+
+  // 7c. End-to-end: the (non-elevated) user is still barred from a withAdmin route.
+  //     403 Forbidden (authenticated, not admin) — not 200, not 401.
+  const elevAdminHit = await elev.fetch("/api/admin/users");
+  check(
+    "🔒 the would-be self-elevated user is still Forbidden from a withAdmin route (403)",
+    elevAdminHit.status === 403,
+    `status ${elevAdminHit.status}`,
+  );
 }
 
 async function main() {
