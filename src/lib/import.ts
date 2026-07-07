@@ -1,4 +1,5 @@
 import { logUpstreamError } from "./upstream-error";
+import { reportError } from "./report-error";
 import {
   CardSanitizeError,
   sanitizeCardJson,
@@ -137,11 +138,26 @@ export async function importCardFile(
     // infra errors — only a positive flag blocks. See card-moderation.ts.
     if (options.moderate) {
       const settings = await readEffectiveSettings(userId);
-      const verdict = await moderateCardText({
-        userId,
-        connection: settings.connection,
-        text: sanitized.moderationText,
-      });
+      let verdict;
+      try {
+        verdict = await moderateCardText({
+          userId,
+          connection: settings.connection,
+          text: sanitized.moderationText,
+        });
+      } catch (err) {
+        // moderateCardText fails OPEN on infra errors (no connection, classifier
+        // error). The ONLY error it can throw is a misconfigured/missing/empty
+        // safety POLICY (prompts/moderation-policy.ts), which must fail CLOSED.
+        // Report it for ops and refuse the import with a clean, non-leaky message
+        // — never a raw 500 that could surface the config file path.
+        reportError("import/moderation-config", err);
+        return {
+          ok: false,
+          status: 503,
+          error: "Import is temporarily unavailable. Please try again later.",
+        };
+      }
       if (!verdict.allowed) {
         return {
           ok: false,

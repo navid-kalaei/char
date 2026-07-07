@@ -170,7 +170,8 @@ async function phaseBroken() {
   const before = await pointerCount();
   const r = await importCard(f, BENIGN());
   const after = await pointerCount();
-  check("P2 benign import FAILS CLOSED (non-2xx) on a broken policy", !(r.status >= 200 && r.status < 300), `status ${r.status} ${JSON.stringify(r.body).slice(0, 140)}`);
+  check("P2 benign import FAILS CLOSED on a broken policy (clean 503, not a raw 500)", r.status === 503, `status ${r.status} ${JSON.stringify(r.body).slice(0, 140)}`);
+  check("P2 fail-closed error is non-leaky (no server file path in the response)", !/\/(var|Users|app|home)\//.test(JSON.stringify(r.body)), JSON.stringify(r.body).slice(0, 160));
   check("P2 NOTHING persisted (pointer count unchanged)", after === before, `before=${before} after=${after}`);
 }
 
