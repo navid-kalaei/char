@@ -37,7 +37,8 @@
 - **Refusal detection is structural, not keyword-sniffing** (`classifyExtraction`,
   `entity-extraction.ts:294`) — deliberately keys off `finish_reason` + a `status`
   field, not prose matching, because NSFW RP legitimately contains "I'm sorry".
-  Keep the strategy; only the raw `finish_reason` string compares are fragile (item 3).
+  Keep the strategy; the raw `finish_reason` string compares that were fragile are now
+  typed via the single `FinishReason` normalizer (item 3, ✅ shipped) — strategy unchanged.
 
 ---
 
@@ -168,12 +169,50 @@ falls through to the "parsed cleanly" path and a **held memory is silently dropp
 - `src/lib/inference/provider.ts:347-352` — `normalizeFinishReason` passes unknown values through untyped
 - Same literals re-appear in `model-capabilities.ts:124`, `analytics-events.ts:39,177`
 
-**Fix**
-- [ ] Define `type FinishReason = "stop" | "length" | "content_filter" | "tool_calls" | "other"`
-      and a single `normalizeFinishReason(raw: string): FinishReason` that maps every known
-      provider spelling (`max_tokens`→`length`, `content-filter`/`content_filtered`→`content_filter`, …)
-      and returns `"other"` for the unknown — logged via `report-error.ts` so new spellings surface.
-- [ ] Make `classifyExtraction` and `provider.ts` consume the typed `FinishReason`, never raw strings.
+**Fix** — ✅ SHIPPED 2026-07-06 (`inference/finish-reason.ts` new, `inference/provider.ts`, `entity-extraction.ts`)
+- [x] Defined `type FinishReason = "stop" | "length" | "content_filter" | "tool_calls" | "other"` and
+      ONE `normalizeFinishReason(raw: string | null | undefined): FinishReason` in a NEW low-level
+      module **`src/lib/inference/finish-reason.ts`** (not `protocol.ts`, which must stay client-safe —
+      the normalizer logs via server-only `report-error.ts`; not a `prompts/` file — it's an inference
+      concern). One `FINISH_REASON_MAP` covers every spelling: OpenAI snake_case (`content_filter`,
+      `tool_calls`), Vercel AI SDK dash-style (`content-filter`, `tool-calls`, `error`, `unknown`),
+      Anthropic-native (`end_turn`, `max_tokens`, `stop_sequence`, `tool_use`, `refusal`), and the
+      OpenAI-compat-proxy `content_filtered`/`content-filtered`. Input is lowercased + trimmed. It
+      accepts BOTH the SDK's already-normalized dash values AND raw provider snake_case, per the
+      constraint — so it doesn't fight the SDK.
+- [x] **`"other"` is the SAFE default AND absorbs absent/unknown.** Absent/empty → `"other"`, NOT
+      logged (many responses omit the field). A genuinely unrecognized NON-empty spelling → `"other"`
+      AND logged via `report-error.ts` (best-effort, wrapped so a telemetry failure can never throw
+      into the refund-deciding path). `classifyExtraction` treats `"other"` exactly like `"stop"`
+      (fall through to the parse), so the default can never suppress a refund or drop a held memory —
+      the previous silent-drop failure mode is now impossible: an unknown spelling is either mapped
+      correctly or surfaced loudly, never mis-classified as "parsed cleanly".
+- [x] Deleted the ad-hoc normalizer in `provider.ts` (was AI-SDK-union → untyped string) and the
+      `max_tokens`→`length` coalescing inside `entity-extraction.ts`'s `readFinishReason` (which now
+      only picks WHICH field carries the value, then defers ALL value-normalization to the one
+      normalizer). `StructuredGenerateResult.finishReason`, `readFinishReason`, `classifyExtraction`,
+      and `classifyStructured` are all typed `FinishReason` now — never a raw string compare.
+- [x] Regression coverage: `test:inference` pins the full mapping table (incl. every alternate
+      spelling + case/whitespace + unknown→other→logged, via a `__setFinishReasonUnknownLogger` test
+      seam). `test:memory` scenario **T** drives the FAILURE path end-to-end through the fake seam:
+      `max_tokens`→failed(truncation)+held, `content_filtered`→failed(refusal)+held+**not debited**
+      (the exact silent-drop+missed-refund bug), and a truly-unknown spelling degrades safely (→other,
+      valid extract still succeeds, pointer advances). `test:billing` green (refund-adjacent).
+      **Model-capabilities.ts:124 / analytics-events.ts:39,177 needed no change** — those literals are
+      in COMMENTS, not runtime string compares, so there was nothing to route through the type.
+- [x] **Live-verified 2026-07-06** via a new gated probe `scripts/finish-reason-probe.ts`
+      (`npm run probe:finish-reason`, keys from `.env.local`). Confirmed the ACTUAL finishReason real
+      providers emit maps correctly, on OpenRouter (`openai/gpt-4o-mini`) AND Anthropic-native
+      (`claude-haiku-4-5`): normal reply → stop, an 8-token cap → length, a forced tool call →
+      tool_calls (6/6 pass). Key finding: **the Vercel AI SDK already normalizes Anthropic's raw
+      `stop_reason` (`end_turn`/`max_tokens`/`tool_use`) into its own dash-style union BEFORE our code
+      sees it** — so the live production (SDK) path emits only `stop`/`length`/`content-filter`/
+      `tool-calls`; the raw snake_case entries in `FINISH_REASON_MAP` (`max_tokens`, `content_filtered`,
+      …) are defensive for the non-SDK `readFinishReason` field-path + the fake test seam, not the live
+      SDK path. **NOT live-verified: `content_filter`** — triggering a real safety refusal needs
+      disallowed content, which the probe deliberately does not submit; that mapping stays
+      structurally-verified (the `test:inference` mock drives a `content-filter` finishReason through the
+      real `generateObject`→`NoObjectGeneratedError` unwrap and asserts `failed`).
 
 ## 4. Message `role` has two vocabularies and ~67 bare `===` comparisons
 

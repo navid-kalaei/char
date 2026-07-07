@@ -269,7 +269,18 @@ sequenceDiagram
 - **Tri-state outcome (Concern 1b), detected STRUCTURALLY** — from the provider
   stop reason (`finish_reason`/`stop_reason`) + an explicit `status` field in the
   schema, **never** by keyword-sniffing the prose (extraction runs over NSFW RP
-  where "I'm sorry / I can't" is legitimate in-character text):
+  where "I'm sorry / I can't" is legitimate in-character text). The stop reason is
+  first mapped to a closed, typed vocabulary — `FinishReason = "stop" | "length" |
+  "content_filter" | "tool_calls" | "other"` — by the ONE normalizer
+  `normalizeFinishReason` (`src/lib/inference/finish-reason.ts`), which every path
+  (free-text `readFinishReason` and structured `structuredGenerate`) shares.
+  Providers spell reasons inconsistently (`max_tokens`, `content_filtered`,
+  `content-filter`); the normalizer folds them all onto the canonical values and
+  routes any *unrecognized* non-empty spelling to `"other"` **and** logs it via
+  `report-error.ts` — so a new provider vocabulary surfaces instead of silently
+  falling through to "parsed cleanly" and dropping a held memory / missing a refund
+  (the Tier-1 #3 correctness fix). `"other"`/absent behave exactly like `stop` (fall
+  through to the parse — a safe default that can't suppress a refund). The outcomes:
   - **extracted** (valid schema, ≥1 upsert) → write + advance pointer + bill;
   - **empty** (`status: nothing_new`, or no entities) → advance + bill, no write —
     a legit nothing-new turn, *not* a failure;
