@@ -1,8 +1,10 @@
+import { z } from "zod";
 import type { CharacterCardInput, CharacterSampling } from "./character-card";
 import { clampCharacterSampling, normalizeCharacterCard } from "./character-card";
 import { readArchivedIds, removeFromArchive } from "./character-archive";
 import { removeFromImported } from "./character-trust";
 import { deleteChatsForCharacter } from "./chats";
+import { reportError } from "./report-error";
 import * as cstore from "./character-store";
 
 /**
@@ -116,6 +118,86 @@ interface StCharacterEntry {
       };
     };
   };
+}
+
+/**
+ * Runtime schema for the stored card JSONB (`CardRecord.card`) — the boundary
+ * validation for {@link StCharacterEntry}. Only `name` is required: it is the one
+ * field `toCharacter` reads UNGUARDED (→ `Character.name`), so a card without a
+ * usable name has no identity and must not render. Everything else is optional and
+ * already read defensively by `toCharacter`; `.loose()` passes unknown card keys
+ * (spec/spec_version/top-level mirrors, ST extension knobs) through untouched so a
+ * valid card round-trips byte-identically. `avatar` is optional here because
+ * `recordToCharacter` synthesizes it from the cardId — the stored card never
+ * carries one. See Item 21 in docs/CODE-FRAGILITY-AUDIT.md.
+ */
+const StCharacterEntrySchema = z
+  .object({
+    name: z.string().min(1),
+    avatar: z.string().optional(),
+    description: z.string().optional(),
+    personality: z.string().optional(),
+    first_mes: z.string().optional(),
+    scenario: z.string().optional(),
+    mes_example: z.string().optional(),
+    fav: z.boolean().optional(),
+    date_added: z.number().optional(),
+    tags: z.array(z.string()).optional(),
+    creatorcomment: z.string().optional(),
+    data: z
+      .object({
+        description: z.string().optional(),
+        personality: z.string().optional(),
+        first_mes: z.string().optional(),
+        scenario: z.string().optional(),
+        mes_example: z.string().optional(),
+        alternate_greetings: z.array(z.string()).optional(),
+        tags: z.array(z.string()).optional(),
+        creator_notes: z.string().optional(),
+        creator: z.string().optional(),
+        character_version: z.string().optional(),
+        system_prompt: z.string().optional(),
+        post_history_instructions: z.string().optional(),
+        extensions: z
+          .object({
+            fav: z.boolean().optional(),
+            world: z.string().optional(),
+            talkativeness: z.number().optional(),
+            depth_prompt: z
+              .object({
+                prompt: z.string().optional(),
+                depth: z.number().optional(),
+                role: z.string().optional(),
+              })
+              .loose()
+              .optional(),
+            sampling: z
+              .object({
+                temperature: z.number().optional(),
+                topP: z.number().optional(),
+                frequencyPenalty: z.number().optional(),
+                presencePenalty: z.number().optional(),
+              })
+              .loose()
+              .optional(),
+          })
+          .loose()
+          .optional(),
+      })
+      .loose()
+      .optional(),
+  })
+  .loose();
+
+/**
+ * Validate the stored card JSONB at the read boundary. Returns the parsed entry,
+ * or `null` when the row is malformed/partial (no name, wrong-typed fields, not an
+ * object). Callers degrade on `null` — they must never cast the raw JSONB straight
+ * to {@link StCharacterEntry}. Exported for the failure-path tests.
+ */
+export function parseStoredCard(card: unknown): z.infer<typeof StCharacterEntrySchema> | null {
+  const parsed = StCharacterEntrySchema.safeParse(card);
+  return parsed.success ? parsed.data : null;
 }
 
 /** First non-empty string array among the candidates, trimmed of blanks. */
@@ -376,9 +458,29 @@ function recordToCharacter(
   record: cstore.CardRecord,
   lineage: cstore.Lineage,
   archived: boolean
-): Character {
+): Character | null {
+  // `record.card` is DB JSONB — untrusted at this boundary (a stale, partial, or
+  // legacy row). safeParse it (Item 21) instead of the old `as unknown as
+  // StCharacterEntry` double-cast: a malformed card degrades to `null` — the
+  // caller's already-handled "can't resolve" path (filtered from lists, 404 for a
+  // single character, so a pinned chat fails cleanly) — rather than rendering a
+  // nameless/garbage character. Do NOT re-inline the cast.
+  const parsed = parseStoredCard(record.card);
+  if (!parsed) {
+    // Best-effort telemetry — wrapped so a reporting failure (e.g. Sentry not
+    // initialized) can never turn the graceful null-degrade into a throw.
+    try {
+      reportError("characters.stored-card", new Error("stored character card failed validation"), {
+        cardId: record.cardId,
+        lineageId: lineage.id,
+      });
+    } catch {
+      /* never let telemetry break the read path */
+    }
+    return null;
+  }
   const entry: StCharacterEntry = {
-    ...(record.card as unknown as StCharacterEntry),
+    ...parsed,
     avatar: `${record.cardId}.png`,
     date_added: lineage.addedAt,
   };

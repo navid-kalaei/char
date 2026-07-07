@@ -29,10 +29,21 @@ async function main() {
     console.log("  \x1b[33m⊘ SKIP\x1b[0m DATABASE_URL not set / .env.local not found");
     return;
   }
-  const { createCharacterCard, listCharacters, getCharacter, deleteCharacterCard, writeCharacterTags, characterIsNsfw } =
+  const { createCharacterCard, listCharacters, getCharacter, deleteCharacterCard, writeCharacterTags, characterIsNsfw, parseStoredCard } =
     await import("../src/lib/characters.ts");
+  const cstore = await import("../src/lib/character-store.ts");
   const { pgPool } = await import("../src/lib/auth/db.ts");
   await wipeUsers(pgPool, [USER, USER_B]);
+
+  // --- Item 21: stored-card JSONB boundary validation (parseStoredCard) ------
+  // Pure-unit failure paths. `name` is the one field toCharacter reads unguarded,
+  // so a nameless / non-object / wrong-typed card must degrade to null.
+  check("parseStoredCard: valid card → parsed", parseStoredCard({ name: "Ok", description: "x" })?.name === "Ok");
+  check("parseStoredCard: unknown card keys pass through (.loose)", (parseStoredCard({ name: "Ok", spec: "chara_card_v2", data: { extra: 1 } }) as { spec?: string } | null)?.spec === "chara_card_v2");
+  check("parseStoredCard: no name → null", parseStoredCard({ description: "orphaned" }) === null);
+  check("parseStoredCard: empty name → null", parseStoredCard({ name: "" }) === null);
+  check("parseStoredCard: wrong-typed field → null", parseStoredCard({ name: "Ok", tags: "not-an-array" }) === null);
+  check("parseStoredCard: not an object → null", parseStoredCard("nope") === null && parseStoredCard(null) === null);
 
   const input = emptyCharacterCard();
   input.name = "Seraphina";
@@ -93,6 +104,23 @@ async function main() {
   }
   check("isolation: other user delete throws LineageNotFoundError", idorThrew);
   check("isolation: character survives cross-user delete", (await getCharacter(USER, characterId)) !== null);
+
+  // --- Item 21: a malformed stored card degrades, doesn't render garbage -----
+  // The write-side CardSchema allows an absent `name` (it's `.optional()`), so a
+  // nameless card is persistable — but has no usable identity. Simulate the stale/
+  // legacy row by putCard-ing one directly and pointing a lineage at it, then
+  // assert recordToCharacter fails CLEANLY: filtered from the list, null from get
+  // — never a nameless Character. (A real chat pinned to it 404s instead of
+  // resolving garbage.)
+  const badCardId = await cstore.putCard({ description: "no name here" }, null, 1000);
+  const badLineageId = await cstore.createLineage(USER, badCardId, "created", 1000);
+  await cstore.addPointer(USER, badCardId, "created", 1000);
+  check("malformed card: omitted from listCharacters (not thrown)", !(await listCharacters(USER)).some((c) => c.id === badLineageId));
+  check("malformed card: getCharacter returns null (fails cleanly)", (await getCharacter(USER, badLineageId)) === null);
+  // A well-formed sibling still lists — one bad row doesn't nuke the library.
+  check("malformed card: valid character still resolves alongside it", (await getCharacter(USER, characterId)) !== null);
+  await cstore.deleteLineage(USER, badLineageId);
+  await cstore.removePointer(USER, badCardId);
 
   // --- delete ---------------------------------------------------------------
   await deleteCharacterCard(USER, characterId, { deleteChats: false });
