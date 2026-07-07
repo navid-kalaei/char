@@ -54,6 +54,7 @@ auto-triggered by the `/feature` Claude Code skill.
 - [homepage-discovery-ux.md](roadmap/homepage-discovery-ux.md) — proposed Discover/homepage redesign
 - [image-storage-and-moderation.md](roadmap/image-storage-and-moderation.md) — image storage architecture + moderation hardening (design)
 - [wallet-reconciliation-and-zod.md](roadmap/wallet-reconciliation-and-zod.md) — wallet-settle reconciliation + zod on remaining mutating routes
+- [ssrf-request-filtering-agent-migration.md](roadmap/ssrf-request-filtering-agent-migration.md) — replace the custom import-URL SSRF guard with `request-filtering-agent` (closes the rebinding TOCTOU); proposal + tradeoffs
 - [dependency-upgrades.md](roadmap/dependency-upgrades.md) — sequenced dependency-upgrade plan
 - [dependency-upgrades-phase-2.md](roadmap/dependency-upgrades-phase-2.md) — research for the Phase 2 isolated major bumps
 - **sillytavern-parity/** — remaining behavioral gaps vs. SillyTavern (ST is already removed; these are feature gaps, not a dependency)
