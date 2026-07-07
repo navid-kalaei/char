@@ -16,6 +16,7 @@ import { promises as fs } from "fs";
 import path from "path";
 import yaml from "js-yaml";
 import { getProvider } from "../providers";
+import { numEnv } from "../env-flags";
 import type { CatalogPrice } from "../usage-pricing";
 
 const CONFIG_PATH =
@@ -226,7 +227,7 @@ function validateConfig(parsed: unknown): CharConfig {
 // Concurrent callers share one in-flight load. A MISSING file caches as null
 // (feature off); a PRESENT-but-malformed file throws LOUD and is NOT cached, so
 // the next call after a fix recovers.
-const RELOAD_TTL_MS = Number(process.env.CHAR_MODELS_RELOAD_TTL_MS ?? 5000);
+const RELOAD_TTL_MS = numEnv(process.env.CHAR_MODELS_RELOAD_TTL_MS, 5000);
 
 interface CatalogCache {
   config: CharConfig | null;

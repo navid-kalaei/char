@@ -15,3 +15,16 @@ export function truthyEnv(value: string | undefined): boolean {
   if (v === "" || v === "0" || v === "false" || v === "off" || v === "no") return false;
   return true;
 }
+
+// Parse a numeric environment variable. The naive `Number(process.env.X) ?? fallback`
+// is a footgun: `??` only fires on `undefined`, but `Number("thirty")` is `NaN`, not
+// undefined — so a typo'd value sails through as NaN and every comparison against it is
+// silently false (a NaN rate limit disables the brake; a NaN TTL never reloads). And
+// `Number(x) || fallback` is wrong wherever `0` is a meaningful value — it rewrites a
+// deliberate `0` (deterministic temperature, an operator-disabled limiter) to the default.
+// Route every numeric env read through numEnv so ONLY a non-finite parse (NaN/±Infinity,
+// i.e. garbage or unset) falls back, and a legitimate 0 or negative survives untouched.
+export function numEnv(value: string | undefined, fallback: number): number {
+  const n = Number(value);
+  return Number.isFinite(n) ? n : fallback;
+}

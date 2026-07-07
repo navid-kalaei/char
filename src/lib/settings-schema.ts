@@ -12,6 +12,7 @@
 
 import { z } from "zod";
 import { PERSONA_POSITION, PERSONA_ROLE } from "./persona-types";
+import { numEnv } from "./env-flags";
 
 const positionSchema = z
   .union([z.literal(0), z.literal(1), z.literal(2), z.literal(3), z.literal(4), z.literal(9)])
@@ -25,8 +26,8 @@ export const ConnectionSchema = z.object({
   model: z.string().default(() => process.env.CHAR_DEFAULT_MODEL ?? "openai/gpt-4o-mini"),
   // DEPRECATED legacy trigger — retained so old docs still parse; nothing reads it.
   managed: z.boolean().optional(),
-  temperature: z.number().default(() => Number(process.env.CHAR_DEFAULT_TEMPERATURE ?? 0.9)),
-  maxTokens: z.number().default(() => Number(process.env.CHAR_DEFAULT_MAX_TOKENS ?? 300)),
+  temperature: z.number().default(() => numEnv(process.env.CHAR_DEFAULT_TEMPERATURE, 0.9)),
+  maxTokens: z.number().default(() => numEnv(process.env.CHAR_DEFAULT_MAX_TOKENS, 300)),
   topP: z.number().default(1),
   frequencyPenalty: z.number().default(0),
   presencePenalty: z.number().default(0),
@@ -166,7 +167,7 @@ export const AppSettingsSchema = z.object({
   // context length is unknown. P0 derives the input budget per-request from the
   // current model's actual C (catalog contextWindow / provider metadata); this
   // is the floor for unknown BYOK models. See src/lib/context-budget.ts.
-  maxContextTokens: z.number().default(() => Number(process.env.CHAR_MAX_CONTEXT_TOKENS ?? 8192)),
+  maxContextTokens: z.number().default(() => numEnv(process.env.CHAR_MAX_CONTEXT_TOKENS, 8192)),
   commissionPercent: z.number().default(0),
   managedInferenceEnabled: z.boolean().default(false),
 });

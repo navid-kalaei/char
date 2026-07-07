@@ -13,9 +13,13 @@ import { and, eq, lt, sql } from "drizzle-orm";
 // Relative + explicit /index (not "@/db"): also loaded by the strip-only script
 // loader (scripts/ts-register.mjs), which honours neither alias nor dir import.
 import { db, chatRateHit } from "../../db/index";
+import { numEnv } from "../env-flags";
 
-const PER_MIN = Number(process.env.CHAT_RATE_PER_MIN ?? 30);
-const PER_DAY = Number(process.env.CHAT_RATE_PER_DAY ?? 2000);
+// numEnv (not `Number(x) ?? 30`): a typo'd CHAT_RATE_PER_MIN=thirty would be NaN, and
+// `minOn = PER_MIN > 0` would read false → the safety brake silently OFF. A deliberate
+// `<= 0` (the documented "disable" signal below) still survives, because it's finite.
+const PER_MIN = numEnv(process.env.CHAT_RATE_PER_MIN, 30);
+const PER_DAY = numEnv(process.env.CHAT_RATE_PER_DAY, 2000);
 
 // chat_rate_hit (+ its index) is owned by drizzle migrations
 // (migrations/0000_baseline.sql); the boot-time migrator guarantees it exists.
