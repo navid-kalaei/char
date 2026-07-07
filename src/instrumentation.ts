@@ -58,10 +58,11 @@ export async function register() {
         }
       }
     }
-    // Optional in-process wallet-settle reconciliation. OFF by default — prod can
-    // instead run `npm run billing:reconcile` from external cron. Lives in a
-    // separate node-only module imported INLINE here so webpack prunes it (and
-    // its pg/crypto deps) from the edge/client builds — see instrumentation-node.ts.
+    // In-process wallet-settle reconciliation — the backstop for leaked reserves
+    // and lost fire-and-forget settles. ON by default (CHAR_RECONCILE_INTERVAL_MS=0
+    // opts out; prod can run `npm run billing:reconcile` from external cron instead).
+    // Lives in a separate node-only module imported INLINE here so webpack prunes it
+    // (and its pg/crypto deps) from the edge/client builds — see instrumentation-node.ts.
     const { startReconcileLoop } = await import("./instrumentation-node");
     startReconcileLoop();
   }

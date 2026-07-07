@@ -17,6 +17,7 @@ import { buildGenerateBody, resolveBackendConnection, type StMessage } from "./c
 import {
   getCredentialFrom,
   loadCharConfig,
+  type CharConfig,
   type CharModel,
 } from "./billing/char-catalog";
 import {
@@ -93,7 +94,29 @@ export async function resolveUpstream(args: ResolveUpstreamArgs): Promise<Upstre
   let servedBackend: ServedBackend | null = null;
 
   if (charModel) {
-    const config = isFakeInferenceEnabled() ? null : await loadCharConfig();
+    // Load the managed credential config. This await sits at the TOP of the
+    // charModel branch — before the fix it lived outside any try, so a
+    // malformed/unreadable char-models.yaml (parse error, fs failure) would
+    // REJECT resolveUpstream. The route reserves credit just before calling
+    // this and only releases on a RETURNED terminalError (route.ts:300), so a
+    // reject leaked the hold for RESERVE_TTL (audit #22). Convert the throw into
+    // a terminal error like every other failure here, honouring this function's
+    // "never throws" contract so the existing release path runs.
+    let config: CharConfig | null;
+    try {
+      config = isFakeInferenceEnabled() ? null : await loadCharConfig();
+    } catch (err) {
+      logUpstreamError(`chat/generate[char:${charModel.id}]`, null, err);
+      return {
+        upstream: null,
+        terminalError: {
+          message: messageForCode("backend_unreachable"),
+          code: "backend_unreachable",
+          status: 502,
+        },
+        servedBackend: null,
+      };
+    }
     const backends = charModel.backends;
     for (let i = 0; i < backends.length; i++) {
       const backend = backends[i];
@@ -108,6 +131,9 @@ export async function resolveUpstream(args: ResolveUpstreamArgs): Promise<Upstre
           // the managed credential key comes from char-models.yaml.
           resp = fakeChatStreamResponse(resolveFakeConfig(args.fakeOverride), i);
         } else {
+          // config is non-null on the real path (a charModel only resolves when
+          // the catalog loaded); the fake path above never reaches here. The `!`
+          // strips the file-absent null, not a throw (now handled above).
           const cred = getCredentialFrom(config!, backend.credential);
           // Don't pass the model's defaultSampling here: the effective sampling
           // (model default → user connection → character → chat) is already

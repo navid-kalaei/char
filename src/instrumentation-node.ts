@@ -10,17 +10,31 @@
 // fleet so only one instance sweeps per tick.
 const RECONCILE_LOCK_KEY = 4915_2027;
 
+// The in-process sweep runs ON by default (audit #23): it's the backstop for
+// both a leaked reserve (a config throw before settle) and the fire-and-forget
+// settle (a post-stream DB hiccup that bills nothing). 5 min pairs with the
+// 15-min grace window — a leak clears within ~grace+5min. Explicit
+// CHAR_RECONCILE_INTERVAL_MS=0 opts out (e.g. when running billing:reconcile
+// from external cron instead); any positive value overrides the cadence.
+const DEFAULT_RECONCILE_INTERVAL_MS = 300_000;
+
 /**
- * Optional in-process wallet-settle reconciliation. OFF by default — prod can
- * instead run `npm run billing:reconcile` from external cron. When the interval
- * env is set, sweep on that cadence; a Postgres try-advisory-lock makes exactly
- * one instance in a fleet do the work each tick (others skip).
+ * In-process wallet-settle reconciliation. ON by default; set
+ * CHAR_RECONCILE_INTERVAL_MS=0 to disable (prod can instead run
+ * `npm run billing:reconcile` from external cron). Sweeps on the configured
+ * cadence; a Postgres try-advisory-lock makes exactly one instance in a fleet
+ * do the work each tick (others skip). Safe to run alongside the normal settle:
+ * settleTurn is idempotent (ledger unique (source, ref_id) + held/expired status
+ * guard) and the sweep only touches reserves older than the grace window.
  */
 export function startReconcileLoop() {
-  const intervalMs = Number(process.env.CHAR_RECONCILE_INTERVAL_MS);
-  if (!Number.isFinite(intervalMs) || intervalMs <= 0) return; // off by default
+  const raw = process.env.CHAR_RECONCILE_INTERVAL_MS;
+  const intervalMs =
+    raw === undefined || raw === "" ? DEFAULT_RECONCILE_INTERVAL_MS : Number(raw);
+  if (!Number.isFinite(intervalMs) || intervalMs <= 0) return; // explicit 0/invalid = off
   const graceMinutes = Number(process.env.CHAR_RECONCILE_GRACE_MIN) || 15;
   const abandonMinutes = Number(process.env.CHAR_RECONCILE_ABANDON_MIN) || 60;
+  const limit = Number(process.env.CHAR_RECONCILE_LIMIT) || 500;
   let running = false; // skip a tick if the previous sweep is still in flight
 
   const tick = async () => {
@@ -37,7 +51,7 @@ export function startReconcileLoop() {
       if (!rows[0]?.got) return;
       try {
         const { reconcileUnsettledReserves } = await import("./lib/billing/wallet");
-        const r = await reconcileUnsettledReserves({ graceMinutes, abandonMinutes });
+        const r = await reconcileUnsettledReserves({ graceMinutes, abandonMinutes, limit });
         if (r.reconciled || r.abandoned) {
           console.warn(
             `[reconcile-loop] reconciled=${r.reconciled} abandoned=${r.abandoned} debited=${r.debitedMicro}µUSD`
