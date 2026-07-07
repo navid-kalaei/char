@@ -17,7 +17,7 @@ import {
   createLineage,
   deleteLineage,
 } from "./character-store";
-import { checkPublicUrl } from "./ssrf";
+import { safeFetch, SsrfError } from "./ssrf";
 
 // PNG and JSON cards go through the sanitizer (re-encoded image + rebuilt
 // metadata) and are open to every user. The remaining formats are zip- or
@@ -204,13 +204,15 @@ export async function importCardFromUrl(
   options: Pick<ImportOptions, "allowUnsafeFormats" | "moderate"> = {}
 ): Promise<ImportOutcome> {
   // char fetches the remote card itself. Guard the user-supplied URL against
-  // SSRF (private/loopback/non-http).
-  const checked = checkPublicUrl(url);
-  if ("error" in checked) return { ok: false, status: 400, error: checked.error };
+  // SSRF — non-http(s), private/loopback literals, hostnames that *resolve*
+  // inward, and redirect hops are all re-checked by safeFetch.
   let downloadRes: Response;
   try {
-    downloadRes = await fetch(checked.url, { redirect: "follow" });
+    downloadRes = await safeFetch(url);
   } catch (err) {
+    if (err instanceof SsrfError) {
+      return { ok: false, status: 400, error: err.message };
+    }
     logUpstreamError("import/url", null, err);
     return { ok: false, status: 502, error: "Couldn't reach that URL." };
   }

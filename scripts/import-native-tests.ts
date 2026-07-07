@@ -41,6 +41,8 @@ async function main() {
   check("ssrf: blocks 10.x private", "error" in checkPublicUrl("http://10.1.2.3/x"));
   check("ssrf: blocks 192.168 private", "error" in checkPublicUrl("https://192.168.0.1/x"));
   check("ssrf: blocks IPv6 loopback", "error" in checkPublicUrl("http://[::1]/x"));
+  check("ssrf: blocks IPv4-mapped IPv6 loopback", "error" in checkPublicUrl("http://[::ffff:127.0.0.1]/x"));
+  check("ssrf: blocks decimal-encoded loopback", "error" in checkPublicUrl("http://2130706433/x"));
   check("ssrf: blocks non-http scheme", "error" in checkPublicUrl("file:///etc/passwd"));
   check("ssrf: blocks .internal hostname", "error" in checkPublicUrl("https://db.internal/x"));
 

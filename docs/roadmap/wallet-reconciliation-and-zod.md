@@ -189,8 +189,9 @@ Admin-gated routes are low-severity (per the assessment) so this is polish, not 
 
 ## Out of scope (tracked elsewhere)
 
-- The redirect-following SSRF gap (`import.ts:188`) and the stale `ensureChatSchema` DDL
-  (`chats.ts:73–133`) are separate Known-Risks items in the assessment — not Priority 4.
+- The redirect-following SSRF gap (`import.ts`) — ✅ FIXED 2026-07-07 via `safeFetch` (redirect
+  re-validation + DNS-resolution check); see CODE-FRAGILITY-AUDIT #27. The stale `ensureChatSchema`
+  DDL (`chats.ts:73–133`) remains a separate Known-Risks item in the assessment — not Priority 4.
 - Pure-function unit-test coverage gaps — Priority 1 follow-up.
 
 ## Acceptance

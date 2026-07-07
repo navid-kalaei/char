@@ -793,9 +793,21 @@ page as "$0 / no balance" rather than an error, i.e. an outage looks like an emp
 ## 27. (Verify) SSRF surface in URL import
 
 `src/app/api/import/url/route.ts:36-40` fetches a user-supplied URL validated only by `new URL(url)`.
-- [ ] Confirm `lib/import.ts` blocks private IP ranges / cloud-metadata hosts. (Per the security-model
-      memo, the local-model threat model deliberately avoids SSRF IP blocks in the *inference* path — but
-      arbitrary card-import URL fetch is a different surface; verify it's intentional.)
+
+**Fix** — ✅ FIXED 2026-07-07 (`ssrf.ts`, `import.ts`, `ssrf.test.ts`, `import-native-tests.ts`)
+- [x] Confirmed: `importCardFromUrl` already routed through `checkPublicUrl` (scheme + private-literal
+      guard). Deliberate and intended — the import-URL fetch is a *different surface* from the inference
+      reverse-proxy, which must stay un-blocked (security-model memo).
+- [x] Closed three real gaps beyond the literal check:
+  - **Redirect bypass** — `fetch(redirect:"follow")` only checked the initial URL; a public host could 302
+    into `169.254.169.254`. Now `safeFetch` follows redirects manually, re-validating every hop (hop cap 5).
+  - **IPv4-mapped IPv6** (`[::ffff:127.0.0.1]` → `::ffff:7f00:1`) slipped past the v4 regex and the v6
+    checks; `isPrivateAddr` now unwraps it. (Decimal/hex/octal IPv4 were already folded to dotted-quad by
+    WHATWG `URL`, so already caught.)
+  - **DNS rebinding** — `assertPublicUrl` now resolves the host (`node:dns`) and rejects if ANY resolved
+    address is private, before the fetch and on each redirect hop.
+- [ ] Residual (documented in `ssrf.ts`): narrow TOCTOU window — assert resolves, `fetch` re-resolves.
+      Full closure needs resolve-then-pin; deferred as heavier.
 
 ---
 
