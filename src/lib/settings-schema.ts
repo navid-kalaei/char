@@ -14,6 +14,7 @@ import { z } from "zod";
 import { PERSONA_POSITION, PERSONA_ROLE } from "./persona-types";
 import { numEnv } from "./env-flags";
 import { DEFAULT_SYSTEM_PROMPT, DEFAULT_SUMMARY_PROMPT } from "./prompts/defaults";
+import { SUMMARISER_PERSONA } from "./prompts/memory";
 
 const positionSchema = z
   .union([z.literal(0), z.literal(1), z.literal(2), z.literal(3), z.literal(4), z.literal(9)])
@@ -116,6 +117,10 @@ export const AppSettingsSchema = z.object({
   summaryThreshold: z.number().default(20),
   summaryKeepRecent: z.number().default(10),
   summaryPrompt: z.string().default(DEFAULT_SUMMARY_PROMPT),
+  // The summariser's system persona — the same configurable seam as the user
+  // turn (`summaryPrompt`). Default is byte-identical to the old hardcoded
+  // literal, so the summariser wire + metering are unchanged out of the box.
+  summaryPersona: z.string().default(SUMMARISER_PERSONA),
   summaryModel: z.string().default(""),
   // Dynamic per-chat entity store / "Memory" (P3). memoryEnabled gates the
   // extraction pass + injection; the cadence is N messages between background

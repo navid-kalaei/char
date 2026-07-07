@@ -7,6 +7,7 @@ import {
 import type { ChatMessage } from "./chats";
 import { applyTemplating } from "./templating";
 import { renderTranscript, previousSummaryBlock, TASK_HEADER } from "./memory-prompts";
+import { SUMMARISER_PERSONA } from "./prompts/memory";
 import { buildGenerateBody, resolveBackendConnection, type StMessage } from "./connection";
 import { nonStreamNativeGenerate } from "./inference";
 import { readSecretValue } from "./secrets";
@@ -33,6 +34,11 @@ interface SummariseArgs {
   characterName: string;
   userName: string;
   promptTemplate: string;
+  /** System persona for the summariser — the same configurable seam as the user
+   *  turn (`promptTemplate`). Sourced from `settings.summaryPersona`; omit to use
+   *  the shipped default (SUMMARISER_PERSONA), which is byte-identical to the old
+   *  hardcoded literal. */
+  persona?: string;
   previousSummary: string;
   messages: ChatMessage[];
   connection: ConnectionSettings;
@@ -46,6 +52,17 @@ interface SummariseArgs {
    * both the prompt instruction and the completion cap so a small model gets a
    * terser summary; omit for the legacy fixed length. */
   summaryBudgetTokens?: number;
+}
+
+/**
+ * Resolve the summariser's system persona through the configurable seam: use the
+ * caller-supplied value (settings.summaryPersona), falling back to the shipped
+ * default (SUMMARISER_PERSONA) when absent or blank. Exported + pure so the seam
+ * is unit-testable without a live model call. The default is byte-identical to the
+ * old hardcoded literal, so the wire + token counts are unchanged out of the box.
+ */
+export function resolveSummaryPersona(persona?: string): string {
+  return (persona ?? SUMMARISER_PERSONA).trim() || SUMMARISER_PERSONA;
 }
 
 export interface SummariseResult {
@@ -92,8 +109,7 @@ export async function summariseSlice(args: SummariseArgs): Promise<SummariseResu
   const promptMessages: StMessage[] = [
     {
       role: "system",
-      content:
-        "You are a faithful continuity editor. Compress past roleplay events into a concise, third-person summary that preserves key facts, relationships, locations, and unresolved threads.",
+      content: resolveSummaryPersona(args.persona),
     },
     { role: "user", content: userContent },
   ];

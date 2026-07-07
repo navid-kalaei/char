@@ -107,6 +107,7 @@ export async function maybeSummarise(args: SummariseArgs): Promise<void> {
       characterName,
       userName: args.personaName ?? args.userNameFallback ?? "User",
       promptTemplate: settings.summaryPrompt,
+      persona: settings.summaryPersona,
       previousSummary: chat.summary,
       messages: slice,
       connection: settings.connection,
