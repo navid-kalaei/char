@@ -2,7 +2,7 @@ import { readChatById } from "./chats";
 import { readEffectiveSettings } from "./settings";
 import { getCharacter } from "./characters";
 import { getActivePersona } from "./personas";
-import { resolveCatalogModel, type CharModel } from "./billing/char-catalog";
+import { resolveCatalogModel, catalogTokenizerId, type CharModel } from "./billing/char-catalog";
 import { getModelCapabilities } from "./model-capabilities";
 import { resolveContextWindow, computeContextBudget } from "./context-budget";
 import { effectiveMaxCompletion } from "./usage-pricing";
@@ -59,8 +59,11 @@ export async function runManualExtraction(
 
   // Model-capability-aware input budget (memory doc §3.1) — the same derivation
   // the chat route feeds maybeExtractEntities, so chunking + the output cap size
-  // against the real context window of the model about to be called.
-  await preloadTokenizer(settings.connection.model);
+  // against the real context window of the model about to be called. Item 13 SITE
+  // B — managed turns resolve the real tokenizer from the catalog (the branded id
+  // no sniffer recognises); BYOK → null → name-sniff the connection model.
+  const turnTokenizerId = charModel ? catalogTokenizerId(charModel) : null;
+  await preloadTokenizer(settings.connection.model, turnTokenizerId);
   const byokCaps = charModel
     ? null
     : await getModelCapabilities(settings.connection.source, settings.connection.model);
@@ -75,7 +78,7 @@ export async function runManualExtraction(
     maxOutput: charModel?.contextWindow ?? byokCaps?.maxOutput ?? contextWindow,
     targetReply: effectiveMaxCompletion(settings.connection.maxTokens, settings.maxContextTokens),
     reasoningReserveMultiplier: charModel?.reasoningReserveMultiplier ?? 1,
-    exactTokenizer: isExactTokenizer(settings.connection.model),
+    exactTokenizer: isExactTokenizer(settings.connection.model, turnTokenizerId),
   });
 
   await maybeExtractEntities({

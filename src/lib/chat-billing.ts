@@ -87,9 +87,12 @@ export async function reserveTurn(args: ReserveTurnArgs): Promise<ReserveTurnRes
   // provider's real count, so a char/4 estimate under-reserves token-dense
   // prompts (CJK/code/emoji). Mirror the summariser (summariser.ts): resolve the
   // primary backend's model, preload its tokenizer (idempotent/cached), estimate.
+  // Item 13 SITE B — an explicit catalog `tokenizer` wins over sniffing the real
+  // model id, so a renamed/unknown backend still counts exactly.
   const realModel = charModel.backends[0]?.model ?? charModel.id;
-  await preloadTokenizer(realModel).catch(() => null);
-  const estPrompt = estimateMessagesTokens(messages, realModel);
+  const tokId = charModel.tokenizer ?? null;
+  await preloadTokenizer(realModel, tokId).catch(() => null);
+  const estPrompt = estimateMessagesTokens(messages, realModel, tokId);
   // Reserve the MAXIMUM at the BRANDED all-in price (decision A/B: the user pays
   // the catalog price regardless of which backend serves). REASONING models bill
   // reasoning tokens as completion beyond max_tokens, so widen the reserved

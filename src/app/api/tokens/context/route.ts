@@ -10,6 +10,8 @@ import { getActivePersona } from "@/lib/personas";
 import { compose } from "@/lib/prompt-composer";
 import { readEffectiveSettings } from "@/lib/settings";
 import { getModelContextLimit, preloadTokenizer } from "@/lib/tokenizer";
+import { resolveCatalogModel, catalogTokenizerId } from "@/lib/billing/char-catalog";
+import { isManagedSource } from "@/lib/providers";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -85,7 +87,14 @@ export const POST = withUser(async (req, _ctx, userId) => {
     history.push({ role: "user", content: body.draft.trim(), at: 0 });
   }
 
-  await preloadTokenizer(settings.connection.model);
+  // Item 13 SITE B — mirror the chat route's tokenizer resolution so the displayed
+  // count matches the real budget: a managed turn's branded id resolves to the
+  // catalog tokenizer instead of silently dropping to char/4.
+  const charModel = isManagedSource(settings.connection.source)
+    ? await resolveCatalogModel(settings.connection.model)
+    : null;
+  const turnTokenizerId = charModel ? catalogTokenizerId(charModel) : null;
+  await preloadTokenizer(settings.connection.model, turnTokenizerId);
 
   // Mirror the chat route: imported cards' overrides are demoted, so the counted
   // prompt matches what generation will actually assemble.
@@ -102,6 +111,7 @@ export const POST = withUser(async (req, _ctx, userId) => {
     maxContextTokens: settings.maxContextTokens,
     reservedReplyTokens: settings.connection.maxTokens,
     model: settings.connection.model,
+    tokenizer: turnTokenizerId ?? undefined,
     cardOverridesTrusted,
   });
 

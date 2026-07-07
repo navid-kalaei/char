@@ -10,6 +10,7 @@ import {
   preloadTokenizer,
 } from "@/lib/tokenizer";
 import { estimateTokens } from "@/lib/tokens";
+import { resolveCatalogModel, catalogTokenizerId } from "@/lib/billing/char-catalog";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -62,13 +63,17 @@ export const POST = withUser(async (req, _ctx, userId) => {
       ? body.model.trim()
       : (await readEffectiveSettings(userId)).connection.model;
 
-  await preloadTokenizer(model);
+  // Item 13 SITE B — if `model` is a managed catalog id (branded, e.g. "char-fast"),
+  // resolve its real tokenizer so the counter is exact instead of dropping to char/4.
+  const charModel = await resolveCatalogModel(model);
+  const explicitTok = charModel ? catalogTokenizerId(charModel) : null;
+  await preloadTokenizer(model, explicitTok);
 
   return NextResponse.json({
     model,
-    tokenizer: activeTokenizer(model),
-    exact: isExactTokenizer(model),
+    tokenizer: activeTokenizer(model, explicitTok),
+    exact: isExactTokenizer(model, explicitTok),
     contextLimit: getModelContextLimit(model),
-    counts: texts.map((t) => estimateTokens(t, model)),
+    counts: texts.map((t) => estimateTokens(t, model, explicitTok)),
   });
 });

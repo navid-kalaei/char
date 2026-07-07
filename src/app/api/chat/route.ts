@@ -16,6 +16,7 @@ import { isMemoryMaintenanceTurn } from "@/lib/memory-maintenance";
 import { rollbackEntities } from "@/lib/chat-memory-entities";
 import { compose } from "@/lib/prompt-composer";
 import { preloadTokenizer, isExactTokenizer } from "@/lib/tokenizer";
+import { catalogTokenizerId } from "@/lib/billing/char-catalog";
 import { computeContextBudget, resolveContextWindow } from "@/lib/context-budget";
 import { getModelCapabilities } from "@/lib/model-capabilities";
 import { estimateMessagesTokens, estimateTokens } from "@/lib/tokens";
@@ -84,9 +85,18 @@ export const POST = withUser(async (req, _ctx, userId) => {
     continueBase,
   } = prep.ctx;
 
+  // Item 13 SITE B — the tokenizer for THIS turn. For a managed turn
+  // `settings.connection.model` is the BRANDED id (e.g. "char-prime"), which no
+  // name-sniffer recognises → it used to silently drop to char/4, skewing the
+  // budget + overflow margin. Resolve the real tokenizer from the catalog
+  // (explicit `tokenizer` field, else sniff the primary backend), and thread it
+  // everywhere the branded id is passed as a tokenizer selector. BYOK has no
+  // catalog → null → the connection model is name-sniffed as before.
+  const turnTokenizerId = charModel ? catalogTokenizerId(charModel) : null;
+
   // Load the real tokenizer for the active model so all budget math (summary
   // keep-recent and the composer) is exact (unknown models keep char/4).
-  await preloadTokenizer(settings.connection.model);
+  await preloadTokenizer(settings.connection.model, turnTokenizerId);
 
   // Completion cap for this turn: a user's maxTokens has no hard upper bound, so
   // clamp it to the context budget. Used for the reply reservation, the reserve
@@ -123,7 +133,7 @@ export const POST = withUser(async (req, _ctx, userId) => {
     maxOutput,
     targetReply: effMaxTokens,
     reasoningReserveMultiplier: reasoningMult,
-    exactTokenizer: isExactTokenizer(settings.connection.model),
+    exactTokenizer: isExactTokenizer(settings.connection.model, turnTokenizerId),
   });
 
   // === Summarise older messages if we've grown past the threshold. =========
@@ -192,6 +202,7 @@ export const POST = withUser(async (req, _ctx, userId) => {
     retrievedMemories,
     userNameOverride: body.userName,
     model: settings.connection.model,
+    tokenizer: turnTokenizerId ?? undefined,
     cardOverridesTrusted,
   });
 
@@ -376,10 +387,10 @@ export const POST = withUser(async (req, _ctx, userId) => {
       if (cleaned) {
         const promptTokens = providerUsage
           ? providerUsage.promptTokens
-          : estimateMessagesTokens(composed.messages, model);
+          : estimateMessagesTokens(composed.messages, model, turnTokenizerId);
         const completionTokens = providerUsage
           ? providerUsage.completionTokens
-          : estimateTokens(assembled, model);
+          : estimateTokens(assembled, model, turnTokenizerId);
         // Prefer the provider's OWN billed cost (OpenRouter usage.cost) — exact
         // and inclusive of cache discounts / reasoning / tiers. Else estimate.
         const cost =
