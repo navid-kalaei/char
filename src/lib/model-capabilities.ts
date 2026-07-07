@@ -7,6 +7,7 @@
 
 import { unstable_cache } from "next/cache";
 import { getModelCapsSnapshot, baseModelName } from "./tokenizer";
+import { getProvider } from "./providers";
 
 export interface ModelCapabilities {
   /** C — total context length (tokens). */
@@ -41,12 +42,30 @@ export function parseOpenRouterModels(json: unknown): Map<string, ModelCapabilit
   return out;
 }
 
-const ENDPOINTS: Record<string, string> = {
-  openrouter: "https://openrouter.ai/api/v1/models",
-};
+// Sources with a PUBLIC, keyless /models catalog we can fetch AND parse for live
+// caps. OpenRouter-ONLY today — and this is NOT a stub to fill in per provider:
+// `parseOpenRouterModels` below is specific to OpenRouter's payload shape, so
+// adding a source here also requires writing its own parser. A source NOT in this
+// set has no public catalog BY DESIGN (it is keyed / per-user, or unparsed) —
+// never read the empty `[]`/`{}` result as "this provider has no models" (Item
+// 11: this was a one-key `Record` that silently returned {} for everything else).
+const PUBLIC_MODEL_CATALOG_SOURCES: ReadonlySet<string> = new Set(["openrouter"]);
+
+/** True when `source` exposes a public keyless catalog we fetch+parse (OpenRouter). */
+function hasPublicModelCatalog(source: string): boolean {
+  return PUBLIC_MODEL_CATALOG_SOURCES.has(source);
+}
+
+/** The /models URL for a public-catalog source, derived from the SINGLE provider
+ *  list (no duplicated host): the ProviderDef `baseUrl` + "/models". */
+function publicCatalogUrl(source: string): string | null {
+  if (!hasPublicModelCatalog(source)) return null;
+  const base = getProvider(source)?.baseUrl;
+  return base ? `${base.replace(/\/+$/, "")}/models` : null;
+}
 
 async function fetchModelMap(source: string): Promise<Record<string, ModelCapabilities>> {
-  const url = ENDPOINTS[source];
+  const url = publicCatalogUrl(source);
   if (!url) return {};
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), 5000);
@@ -94,14 +113,14 @@ export async function getModelCapabilities(
 
 /** True when `source` has a cached public catalog we can serve the picker from. */
 export function hasCachedCatalog(source: string): boolean {
-  return Boolean(ENDPOINTS[source]);
+  return hasPublicModelCatalog(source);
 }
 
 /** Picker rows {id, name} from the shared cache — the SAME fetch the budget caps
  * use, so the dropdown is keyless, global, and never disagrees with C/O_max.
  * Empty on failure → caller falls back to its own listing. */
 export async function listModelsCached(source: string): Promise<{ id: string; name: string }[]> {
-  if (!ENDPOINTS[source]) return [];
+  if (!hasPublicModelCatalog(source)) return [];
   const map = await cachedMap(source).catch((): Record<string, ModelCapabilities> => ({}));
   return Object.entries(map).map(([id, c]) => ({ id, name: c.name }));
 }
@@ -144,13 +163,13 @@ export async function listModelsCached(source: string): Promise<{ id: string; na
 // parser on a thrown hard error (gap-3, entity-extraction.ts). This gate is the
 // cheap preventive half; the runtime fallback is the safety net.
 //
-// To widen later (add `azure_openai`, or key managed backends off the live
-// OpenRouter `supported_parameters` this module already fetches), extend
-// `STRUCTURED_BYOK_SOURCES` or the managed branch — the classification/fallback
-// machinery in entity-extraction handles the rest unchanged.
-
-/** BYOK sources trusted for strict structured output without a per-model flag. */
-const STRUCTURED_BYOK_SOURCES: ReadonlySet<string> = new Set(["openai"]);
+// To widen later, set `byokStructuredOutput: true` on the provider's ProviderDef
+// (lib/providers.ts) — the single provider list is the allowlist, so a new
+// capable source flips one flag instead of being silently excluded by omission
+// (Item 11; azure_openai now carries it). To key managed backends off the live
+// OpenRouter `supported_parameters` this module already fetches, extend the
+// managed branch — the classification/fallback machinery in entity-extraction
+// handles the rest unchanged.
 
 export interface StructuredExtractionCapability {
   /** True when the active model/provider is on the structured-output allowlist. */
@@ -179,7 +198,7 @@ export function structuredExtractionCapability(params: {
       ? { supported: true, reason: "managed-flag" }
       : { supported: false, reason: "unsupported" };
   }
-  if (STRUCTURED_BYOK_SOURCES.has(params.source)) {
+  if (getProvider(params.source)?.byokStructuredOutput) {
     // A reverse-proxied BYOK endpoint may not honor strict json_schema — forcing
     // it would 400 (a wasted call the free-text path avoids). Stay free-text.
     return params.hasCustomEndpoint

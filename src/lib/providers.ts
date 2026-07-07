@@ -87,6 +87,20 @@ export interface ProviderDef {
    * `/status`, so `listsModels` is false and `secretKey` is empty.
    */
   managed?: boolean;
+  /**
+   * BYOK sources trusted to honor NATIVE strict structured output (JSON schema /
+   * forced tool call) with a content policy no stricter than a normal chat turn —
+   * so the memory extractor may force provider structured output instead of the
+   * tolerant free-text parser (Item 11 — was the hardcoded `STRUCTURED_BYOK_SOURCES`
+   * set in model-capabilities.ts; a new provider flips this flag instead of being
+   * silently excluded by omission). Consulted ONLY on the BYOK path and only when
+   * the connection has NO custom reverse-proxy/base-URL override (an arbitrary
+   * proxy can't be assumed to honor strict json_schema). Managed catalog models
+   * opt in per-model via the catalog `structuredOutput` flag instead. Extraction
+   * always falls back to free-text on a hard error, so this is a preventive gate,
+   * not a guarantee. See `structuredExtractionCapability`.
+   */
+  byokStructuredOutput?: boolean;
 }
 
 const PROXY_FIELDS: ProviderField[] = [
@@ -188,6 +202,9 @@ const PROVIDER_DEFS = [
     keyUrl: "https://platform.openai.com/api-keys",
     blurb: "GPT-4o, GPT-4.1, o-series.",
     popular: true,
+    // Native strict `response_format: json_schema` — trusted for the memory
+    // extractor's structured path (BYOK, no custom endpoint). See ProviderDef.
+    byokStructuredOutput: true,
     suggestedModels: ["gpt-4o", "gpt-4o-mini", "gpt-4.1", "gpt-4.1-mini", "o3", "o4-mini"],
   },
   {
@@ -386,6 +403,12 @@ const PROVIDER_DEFS = [
     label: "Azure OpenAI",
     secretKey: "api_key_azure_openai",
     listsModels: true,
+    // Azure OpenAI serves the SAME native strict json_schema as OpenAI, so the
+    // capability flag is truthful. Moot until azure inference is wired (buildModel
+    // fails loud today, so extraction fails-then-falls-back regardless); it
+    // auto-activates correctly once wired. Item 11 — audit called out this
+    // by-omission exclusion.
+    byokStructuredOutput: true,
     fields: AZURE_FIELDS,
   },
   {
