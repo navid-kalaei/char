@@ -426,7 +426,11 @@ export default async function AdminAnalyticsPage(
   const rangeKey = RANGES.some((r) => r.key === firstParam(searchParams.range))
     ? firstParam(searchParams.range)
     : "30d";
-  const days = RANGES.find((r) => r.key === rangeKey)!.days;
+  // rangeKey is already constrained to a RANGES key by the `.some(...)` guard
+  // above, so this find can't miss today — but drop the non-null assertion (Item
+  // 21) so a future edit to that guard degrades to the 30d default instead of a
+  // null-deref crash. Mirrors ui.tsx's `?? RANGES[1]`.
+  const days = (RANGES.find((r) => r.key === rangeKey) ?? RANGES[1]).days;
   const range: Range = { from: days ? new Date(nowMs() - days * 86_400_000) : null, to: null };
 
   const tab = TABS.some((t) => t.key === firstParam(searchParams.tab))
