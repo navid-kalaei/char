@@ -8,10 +8,13 @@
 //
 //   npm run test:context-budget
 
+import { readFileSync } from "node:fs";
 import {
   computeContextBudget,
   splitElastic,
   DEFAULT_WEIGHTS,
+  SAFETY_MARGIN_EXACT,
+  SAFETY_MARGIN_HEURISTIC,
 } from "../src/lib/context-budget.ts";
 import { compose } from "../src/lib/prompt-composer.ts";
 import { parseOpenRouterModels } from "../src/lib/model-capabilities.ts";
@@ -102,6 +105,65 @@ const tiny = computeContextBudget({ contextWindow: 8192, maxOutput: 8192, target
   const rSmall = compose({ character, persona: null, settings, lorebooks: [], history, summary: "", budget: tiny });
   check("200k keeps more history than 8k", rBig.budget.includedHistory > rSmall.budget.includedHistory, `${rBig.budget.includedHistory} vs ${rSmall.budget.includedHistory}`);
   check("8k still keeps the latest turn", rSmall.budget.includedHistory >= 1);
+}
+
+// --- SAFETY_MARGIN is a single source of truth (Tier-3 #8) ------------------
+// The exported SAFETY_MARGIN_EXACT/HEURISTIC are the ONLY definition of the
+// tokenizer safety margin; the composer must import them, never re-hardcode
+// `? 64 : 256`. If the two ever drift apart, a heuristic-tokenizer turn silently
+// overflows the model window. We pin them two ways: (a) measure the composer's
+// effective margin on the legacy path and assert it equals the export, and
+// (b) guard the source so re-introducing the literal fails even while the values
+// happen to coincide.
+{
+  const marginChar = {
+    id: "c1", cardId: "s1", name: "M", description: "d",
+    shortDescription: "", summary: { text: "", chips: [] },
+    alternateGreetings: [], messageExample: "",
+  } as unknown as Character;
+  const marginHistory: ChatMessage[] = Array.from({ length: 6 }, (_, i) => ({
+    id: `h${i}`, role: i % 2 ? "character" : "user",
+    content: `Turn ${i}: ` + "alpha ".repeat(80),
+  } as ChatMessage));
+  const base = {
+    character: marginChar, persona: null, settings,
+    lorebooks: [], history: marginHistory, summary: "",
+  };
+  // Smallest budget at which ALL history fits (droppedForBudget === 0). Fit is
+  // monotone in the budget, so binary search is exact.
+  const smallestFit = (make: (n: number) => Parameters<typeof compose>[0]) => {
+    let lo = 1, hi = 200000;
+    while (lo < hi) {
+      const mid = (lo + hi) >> 1;
+      if (compose(make(mid)).budget.droppedForBudget === 0) hi = mid;
+      else lo = mid + 1;
+    }
+    return lo;
+  };
+  // Legacy path: inputBudget = maxContextTokens − reservedReply − SAFETY_MARGIN.
+  const legacyFit = smallestFit((n) => ({ ...base, maxContextTokens: n, reservedReplyTokens: 0 }));
+  // Budget path: inputBudget is passed straight through — the margin is NOT
+  // applied. Same character + history → same fixed block, so the only delta at
+  // the fit boundary is the legacy path's margin. Isolate it and pin to the export.
+  const budgetFit = smallestFit((n) => ({
+    ...base,
+    budget: { contextWindow: n + 4096, replyReserve: 0, safetyMargin: 0, inputBudget: n, weights: DEFAULT_WEIGHTS },
+  }));
+  const measuredMargin = legacyFit - budgetFit;
+  check(
+    "composer effective margin === exported SAFETY_MARGIN_HEURISTIC",
+    measuredMargin === SAFETY_MARGIN_HEURISTIC,
+    `measured ${measuredMargin}, export ${SAFETY_MARGIN_HEURISTIC}`
+  );
+
+  // Source guard: the composer references the exported consts and does NOT
+  // re-hardcode the `? 64 : 256` literal (the exact Tier-3 #8 regression).
+  const composerSrc = readFileSync(new URL("../src/lib/prompt-composer.ts", import.meta.url), "utf8");
+  check("composer imports SAFETY_MARGIN_EXACT", composerSrc.includes("SAFETY_MARGIN_EXACT"));
+  check("composer imports SAFETY_MARGIN_HEURISTIC", composerSrc.includes("SAFETY_MARGIN_HEURISTIC"));
+  check("composer does not re-hardcode `? 64 : 256`", !/\?\s*64\s*:\s*256/.test(composerSrc));
+  // Guard the export values themselves so an intentional change is a conscious edit.
+  check("exported margins are 64 / 256", SAFETY_MARGIN_EXACT === 64 && SAFETY_MARGIN_HEURISTIC === 256);
 }
 
 // --- graceful degradation (§3.2): tiny model, latest turn protected ---------

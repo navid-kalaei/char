@@ -7,7 +7,9 @@
 // switching, so the same chat can move 200k → 8k → 200k and the budget must
 // track it). Pure + synchronous so it's trivially unit-testable.
 
-/** Tokenizer safety margins — already used by the composer. */
+/** Tokenizer safety margins — single source of truth, imported by the composer
+ * (`prompt-composer.ts`) so both the budget allocator and the legacy input-ceiling
+ * path stay in sync. Do not re-hardcode these literals anywhere. */
 export const SAFETY_MARGIN_EXACT = 64;
 export const SAFETY_MARGIN_HEURISTIC = 256;
 

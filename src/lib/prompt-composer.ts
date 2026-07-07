@@ -16,6 +16,8 @@ import {
 import type { AppSettings } from "./settings";
 import {
   type ContextBudget,
+  SAFETY_MARGIN_EXACT,
+  SAFETY_MARGIN_HEURISTIC,
   splitElastic,
 } from "./context-budget";
 import { applyTemplating } from "./templating";
@@ -546,7 +548,9 @@ export function compose(args: ComposeArgs): ComposeResult {
   // cover per-message framing the provider adds (role tags, separators) — a
   // small constant. On the char/4 heuristic keep the old generous headroom
   // for tokenizer drift.
-  const SAFETY_MARGIN = isExactTokenizer(args.model) ? 64 : 256;
+  const SAFETY_MARGIN = isExactTokenizer(args.model)
+    ? SAFETY_MARGIN_EXACT
+    : SAFETY_MARGIN_HEURISTIC;
 
   // The hard input ceiling. With a per-request budget (P0) it's C − R − S,
   // recomputed against the CURRENT model. Otherwise fall back to the legacy
