@@ -18,6 +18,16 @@ import yaml from "js-yaml";
 import { getProvider } from "../providers";
 import { numEnv } from "../env-flags";
 import type { CatalogPrice } from "../usage-pricing";
+import { resolveTokenizerId, type TokenizerId } from "../tokenizer";
+
+/** The tokenizer ids a catalog `tokenizer` field may name (Item 13, SITE B). */
+const TOKENIZER_IDS: readonly TokenizerId[] = [
+  "o200k_base",
+  "cl100k_base",
+  "llama3",
+  "llama",
+  "mistral",
+];
 
 const CONFIG_PATH =
   process.env.CHAR_MODELS_CONFIG ?? path.join(process.cwd(), "data", "char-models.yaml");
@@ -69,6 +79,30 @@ export interface CharModel {
    * extra). 1 = no change (default). Only widens the HOLD; the settle is always
    * the exact branded charge for real tokens. */
   reasoningReserveMultiplier?: number;
+  /**
+   * EXPLICIT "this backend is a reasoning model" flag (Item 13, SITE A). The BOOT
+   * gate (findUnreservedReasoningModels → instrumentation.ts) keys off THIS flag,
+   * not a name-sniffing regex, so a renamed/unknown reasoning model is covered iff
+   * the operator says so — and a regex typo can no longer refuse server startup. A
+   * reasoning model MUST also carry a `reasoningReserveMultiplier > 1` (else the
+   * pre-flight HOLD under-covers the reasoning tokens billed as completion); the
+   * boot gate is fatal on `reasoning: true` without that multiplier. The
+   * authoritative deploy-time detector is still `npm run check:catalog` (OpenRouter
+   * `supported_parameters`), which ALSO warns when a backend looks like reasoning
+   * but this flag is unset. Default false. See docs/BILLING-RESERVE-AND-REASONING.md.
+   */
+  reasoning?: boolean;
+  /**
+   * EXPLICIT tokenizer for this branded model (Item 13, SITE B). Managed turns
+   * resolve their tokenizer from THIS field first, then fall back to name-sniffing
+   * the primary backend's real model id, then to the char/4 heuristic — so a
+   * branded id (which no name-sniffer recognises) no longer silently drops to
+   * char/4 and skews the context budget + overflow margin. Set it to the REAL
+   * backend tokenizer; it's an approximation when a model's failover backends use
+   * different tokenizers (the primary backend is the reference). BYOK has no
+   * catalog entry and keeps name-sniffing. See src/lib/tokenizer.ts.
+   */
+  tokenizer?: TokenizerId;
   defaultSampling?: { temperature?: number; topP?: number };
   /**
    * Opt this branded model into the memory extractor's STRUCTURED-OUTPUT path
@@ -204,6 +238,19 @@ function validateConfig(parsed: unknown): CharConfig {
           ? Math.min(10, Number(o.reasoningReserveMultiplier)) // cap so a typo can't lock huge holds
           : undefined,
       structuredOutput: o.structuredOutput === true,
+      // Item 13 SITE A — lenient boolean like structuredOutput (absent = false, so
+      // no existing catalog breaks); the boot gate reads it.
+      reasoning: o.reasoning === true,
+      // Item 13 SITE B — an ENUM, so validate STRICTLY: an unknown tokenizer id
+      // fails LOUD on load (a silent bad value would mis-count every managed turn).
+      tokenizer:
+        o.tokenizer === undefined || o.tokenizer === null
+          ? undefined
+          : TOKENIZER_IDS.includes(o.tokenizer as TokenizerId)
+            ? (o.tokenizer as TokenizerId)
+            : fail(
+                `catalog "${id}".tokenizer "${String(o.tokenizer)}" is not a known tokenizer (${TOKENIZER_IDS.join(", ")})`
+              ),
       defaultSampling: sampling
         ? {
             temperature: Number.isFinite(Number(sampling.temperature))
@@ -274,43 +321,48 @@ async function readAndValidate(): Promise<CharConfig | null> {
   return validateConfig(yaml.load(raw, { filename: CONFIG_PATH }));
 }
 
-// Tight, high-confidence reasoning-model name patterns — used by the BOOT gate
-// (instrumentation.ts), which hard-blocks startup, so it must avoid false
-// positives. Only definitive families. The pre-deploy `npm run check:catalog`
-// uses the authoritative OpenRouter `supported_parameters` API (with a looser
-// static fallback) and is the primary gate; this is the can't-forget backstop.
-const REASONING_MODEL_PATTERNS = [
-  /(^|\/)o[134]([-.]|$)/i, // OpenAI o1 / o3 / o4
-  /deepseek-?r1/i,
-  /deepseek.*reasoner/i,
-  /\bqwq\b/i,
-  /aion-2/i, // aion-labs aion-2.x
-  /magistral/i, // Mistral reasoning
-];
-
-/** Heuristic: does this backend model id name a known reasoning model? */
-export function isLikelyReasoningModel(modelId: string): boolean {
-  return REASONING_MODEL_PATTERNS.some((re) => re.test(modelId));
-}
+// Item 13 SITE A — the reasoning-model name REGEX has moved OUT of this module.
+// It used to live here AND in scripts/check-catalog.mjs (two unsynchronized
+// sources of truth), and the copy here was the BOOT backstop — so a typo in it
+// could refuse server startup. The boot gate now keys off the EXPLICIT per-model
+// `reasoning` flag (below), and the regex survives in ONE place only:
+// scripts/check-catalog.mjs, where it is the DEPLOY-time advisory/fallback behind
+// the authoritative OpenRouter `supported_parameters` check. See that script and
+// docs/BILLING-RESERVE-AND-REASONING.md §4.
 
 /**
- * Catalog models with a (likely) REASONING backend but no
+ * Catalog models EXPLICITLY flagged `reasoning: true` but missing a
  * `reasoningReserveMultiplier > 1` to cover the reasoning tokens billed as
- * completion. These under-reserve every turn — see
- * docs/BILLING-RESERVE-AND-REASONING.md. The boot gate refuses to start when this
- * is non-empty; `npm run check:catalog` is the authoritative pre-deploy version.
+ * completion. These under-reserve the pre-flight HOLD every turn (the settle is
+ * still exact — see docs/BILLING-RESERVE-AND-REASONING.md). The boot gate refuses
+ * to start when this is non-empty. It keys off the operator's `reasoning` flag,
+ * NOT a name-sniffing regex, so a renamed model is covered iff flagged and a regex
+ * typo can never block boot; `npm run check:catalog` (authoritative OpenRouter
+ * API) is the pre-deploy detector that also warns when a backend LOOKS like a
+ * reasoning model but the flag is unset.
  */
 export function findUnreservedReasoningModels(
   config: CharConfig
 ): { model: string; backend: string }[] {
   const out: { model: string; backend: string }[] = [];
   for (const m of config.catalog) {
+    if (!m.reasoning) continue; // not flagged → boot gate doesn't police it
     const mult = Number(m.reasoningReserveMultiplier);
     if (Number.isFinite(mult) && mult > 1) continue; // covered
-    const offending = m.backends.find((b) => isLikelyReasoningModel(b.model));
-    if (offending) out.push({ model: m.id, backend: offending.model });
+    out.push({ model: m.id, backend: m.backends[0]?.model ?? m.id });
   }
   return out;
+}
+
+/**
+ * The tokenizer a MANAGED turn should count with (Item 13 SITE B): the explicit
+ * catalog `tokenizer` field first, else name-sniff the PRIMARY backend's real
+ * model id (never the branded id, which no sniffer recognises), else null → the
+ * caller's char/4 heuristic. Returned as a resolved id so the whole turn (route
+ * budget, composer, billing reserve) can key off one value.
+ */
+export function catalogTokenizerId(m: CharModel): TokenizerId | null {
+  return m.tokenizer ?? resolveTokenizerId(m.backends[0]?.model ?? m.id);
 }
 
 export function loadCharConfig(): Promise<CharConfig | null> {
@@ -434,6 +486,10 @@ interface AdminModelView {
   contextWindow?: number;
   /** Whether this model forces structured output for memory extraction (Concern 1). */
   structuredOutput: boolean;
+  /** Operator-declared reasoning model (Item 13) — the boot gate keys off this. */
+  reasoning: boolean;
+  /** Explicit tokenizer id (Item 13), if set; else undefined (name-sniffed). */
+  tokenizer?: TokenizerId;
   backends: AdminBackendView[];
 }
 export interface AdminCatalogView {
@@ -493,6 +549,8 @@ export async function getAdminCatalogView(): Promise<AdminCatalogView> {
       outputPerMillion: m.price.outputPerMillion,
       contextWindow: m.contextWindow,
       structuredOutput: Boolean(m.structuredOutput),
+      reasoning: Boolean(m.reasoning),
+      tokenizer: m.tokenizer,
       backends: m.backends.map((b) => ({
         credential: b.credential,
         model: b.model,
