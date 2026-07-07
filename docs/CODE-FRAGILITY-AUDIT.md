@@ -338,10 +338,37 @@ The same schema exists as prose-in-prompt, lenient Zod, and strict Zod — nothi
 - `src/lib/card-moderation.ts:107-110` (`<<<CARD_TEXT_BEGIN>>>`) vs `entity-extraction.ts:425`
   (`<known_entities …>`) — two different ad-hoc fencing conventions for the same untrusted-data concern
 
-**Fix**
-- [ ] Central `EOT_TOKENS: string[]` stripped in one pass; add the common families.
-- [ ] Name `MAX_STOP_STRINGS` (and ideally make it a per-provider capability).
-- [ ] One shared `fenceUntrusted(label, body)` helper for both moderation and extraction.
+**Fix** — ✅ SHIPPED 2026-07-07 (`response-cleaner.ts`, new `fence-untrusted.ts`, `entity-extraction.ts`, `card-moderation.ts` + `*.test.ts`)
+- [x] **Central `EOT_TOKENS`** — `response-cleaner.ts` now truncates at the
+      EARLIEST occurrence of any of `<|endoftext|>` (GPT-2), `</s>` (Llama-2/Mistral),
+      `<|eot_id|>` (Llama-3), `<end_of_turn>` (Gemma), `<|im_end|>` (ChatML/Qwen).
+      **Kept truncate-at-first** (min-index across tokens → one `substring`), NOT a
+      global `.replaceAll` — these are control tokens, so a global replace would
+      delete legitimate mid-content and change more than intended (the comment says
+      so, so it doesn't get "simplified" to a replaceAll). `</s>` collides with an
+      HTML `<s>…</s>` strikethrough close — an accepted false-positive, noted inline;
+      truncate-at-first keeps the blast radius to trailing EOS bleed. Pinned by
+      `response-cleaner.test.ts` (each family, earliest-of-several, no-token no-op).
+- [x] **Named `MAX_STOP_STRINGS = 4`** in `response-cleaner.ts` (was a bare
+      `.slice(0, 4)`), with the "OpenAI rejects more" rationale on the const so it
+      can't be re-inlined as an unexplained literal. Capped by
+      `response-cleaner.test.ts`. **Per-provider capability deliberately DEFERRED:**
+      threading a `ProviderDef.maxStopStrings` through `chat/route.ts:275` touches
+      the provider-routing wire (needs `test:inference`) for near-zero value today —
+      no provider would set anything but 4 — so the const stays a single default and
+      the wire is byte-identical. Revisit if a provider needs a different cap.
+- [x] **One `fenceUntrusted(label, body, note?)`** — new leaf `src/lib/fence-untrusted.ts`
+      (imports nothing → no cycle) converges both fences on the labeled-XML style
+      `<label note="…">\n{defanged body}\n</label>` and OWNS delimiter defang
+      (neutralizes a forged `<label`/`</label` head, case-insensitively). `renderRoster`
+      routes through it — proven **byte-identical** for normal input (memory-tests
+      S.5 + extraction goldens stay green) while GAINING closing-tag defang the
+      roster lacked (a §10.4 self-injection hole). `card-moderation` migrated off its
+      bespoke `<<<CARD_TEXT_BEGIN>>>` sentinel + hand-rolled regex onto the helper via
+      a testable `buildModerationPrompt` seam — **the moderation classifier wire
+      changed** (`<<<CARD_TEXT_*>>>` → `<card_text …>`), and since moderation fails
+      open and had no test, a `card-moderation.test.ts` wire test was added. Helper +
+      both call-site shapes covered by `fence-untrusted.test.ts` / `card-moderation.test.ts`.
 
 ---
 

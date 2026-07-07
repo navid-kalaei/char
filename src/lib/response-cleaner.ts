@@ -26,6 +26,25 @@ function escapeRegex(s: string): string {
 }
 
 /**
+ * End-of-text / end-of-turn control tokens that bleed through from various model
+ * families. `cleanResponse` truncates at the EARLIEST occurrence of any present
+ * token (truncate-at-first, NOT a global replace — these are control tokens, so a
+ * global replace would delete legitimate mid-content and change more than
+ * intended). Families: `<|endoftext|>` (GPT-2 & co), `</s>` (Llama-2/Mistral EOS),
+ * `<|eot_id|>` (Llama-3), `<end_of_turn>` (Gemma), `<|im_end|>` (ChatML/Qwen).
+ * NOTE: `</s>` also spells an HTML `<s>…</s>` strikethrough close — an accepted
+ * false-positive; truncate-at-first keeps the blast radius to trailing EOS bleed.
+ */
+const EOT_TOKENS = ["<|endoftext|>", "</s>", "<|eot_id|>", "<end_of_turn>", "<|im_end|>"];
+
+/**
+ * OpenAI-style chat-completion APIs reject more than this many stop strings, so
+ * `buildStopStrings` caps its output here. A per-provider capability override is
+ * deliberately deferred — see `docs/CODE-FRAGILITY-AUDIT.md` item #7.
+ */
+const MAX_STOP_STRINGS = 4;
+
+/**
  * Trim a string back to the end of the nearest complete sentence. Faithful port
  * of ST's `trimToEndSentence` (st/public/scripts/utils.js). Used to drop a
  * dangling partial sentence when the model is cut off by the token limit.
@@ -72,7 +91,8 @@ function collapseNewlines(x: string): string {
  * `getStoppingStrings`. The decisive one is `\n{{user}}:`: it halts generation
  * before the model writes the user's next turn, which is the usual source of
  * runaway/repetitive replies. Custom strings are appended and the whole list is
- * capped at 4 (ST `openai_max_stop_strings`) since OpenAI-style APIs reject more.
+ * capped at `MAX_STOP_STRINGS` (ST `openai_max_stop_strings`) since OpenAI-style
+ * APIs reject more.
  */
 export function buildStopStrings(opts: {
   charName: string;
@@ -92,7 +112,7 @@ export function buildStopStrings(opts: {
     const v = s.trim();
     if (v) result.push(v);
   }
-  return result.filter((x, i) => x && result.indexOf(x) === i).slice(0, 4);
+  return result.filter((x, i) => x && result.indexOf(x) === i).slice(0, MAX_STOP_STRINGS);
 }
 
 /**
@@ -143,9 +163,14 @@ export function cleanResponse(text: string, opts: CleanOptions): string {
     msg = msg.replace(new RegExp(`(^|\\n)${charEsc}:\\s*`, "g"), "$1");
   }
 
-  // 6. Strip the end-of-text control token if it bled through.
-  const eot = msg.indexOf("<|endoftext|>");
-  if (eot !== -1) msg = msg.substring(0, eot);
+  // 6. Truncate at the first end-of-text/-turn control token that bled through
+  //    (earliest occurrence of ANY known family — see EOT_TOKENS).
+  let cut = -1;
+  for (const tok of EOT_TOKENS) {
+    const i = msg.indexOf(tok);
+    if (i !== -1 && (cut === -1 || i < cut)) cut = i;
+  }
+  if (cut !== -1) msg = msg.substring(0, cut);
 
   // 7. Trim a dangling incomplete sentence (the "left halfway" fix).
   if (opts.trimIncompleteSentences) msg = trimToEndSentence(msg);
