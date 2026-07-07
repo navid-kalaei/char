@@ -317,6 +317,19 @@ async function main() {
     check("pump #24D: no persist on transport failure", rec.persistCalled === false && rec.meter?.assembled === "");
   }
 
+  // ── Item 21: bodyless upstream → classified error, hold released, no crash ──
+  // Was `upstream.body!.getReader()` — a null-deref crash if a raw provider/proxy
+  // Response ever arrives bodyless. The guard must emit the error channel, release
+  // the wallet hold (meterTurn on the empty path), and NOT persist.
+  {
+    const { hooks, rec } = makeHooks();
+    const out = await collect(pumpTurn(new Response(null, { status: 200 }), hooks));
+    check("pump #21: bodyless upstream classified as transport error", rec.transportErr instanceof Error);
+    check("pump #21: bodyless upstream rides ERROR_MARKER (no crash)", decodeError(out)?.code === "provider_down");
+    check("pump #21: wallet hold released via meterTurn (empty result)", rec.meter !== null && rec.meter?.assembled === "");
+    check("pump #21: nothing persisted on a bodyless upstream", rec.persistCalled === false);
+  }
+
   console.log(`\n=== ${pass} passed, ${fail} failed ===`);
   if (fail > 0) process.exit(1);
 }

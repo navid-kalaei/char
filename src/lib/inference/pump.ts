@@ -81,7 +81,34 @@ export function pumpTurn(upstream: Response, hooks: PumpHooks): ReadableStream<U
   return new ReadableStream<Uint8Array>({
     async start(controller) {
       const encoder = new TextEncoder();
-      const reader = upstream.body!.getReader();
+      // A 200 with no body is a bodyless/failed upstream. Today `upstream` is the
+      // in-memory stream from partsToSseResponse, so body is present — but this
+      // was a `upstream.body!.getReader()` non-null assertion, a null-deref crash
+      // mid-request if `upstream` is ever a raw provider/proxy Response again
+      // (Item 21 / §24). Guard it: emit a classified error on the error channel,
+      // release the wallet hold via meterTurn (the empty/no-output path), close.
+      // Do NOT drop the `!` back in.
+      if (!upstream.body) {
+        const friendly = hooks.classifyTransportError(new Error("upstream response had no body"));
+        try {
+          controller.enqueue(encoder.encode(encodeError(friendly.code, friendly.message)));
+          controller.close();
+        } catch {
+          // client already gone — nothing to flush.
+        }
+        hooks.meterTurn({
+          assembled: "",
+          cleaned: "",
+          finalText: "",
+          providerUsage: null,
+          messageId: null,
+          swipeId: null,
+          ttftMs: null,
+          durationMs: 0,
+        });
+        return;
+      }
+      const reader = upstream.body.getReader();
       // Server-observed timing. streamStart = "began reading the response body"
       // (headers already received); firstTokenAt = first content delta; the end
       // is stamped in finally. All best-effort observability — never gates output.
