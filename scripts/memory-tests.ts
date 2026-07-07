@@ -1911,6 +1911,79 @@ async function main() {
     check("S.5 roster labeling: an empty roster still renders as a labeled block", renderRoster([]).includes("(none yet)") && renderRoster([]).startsWith("<known_entities"));
   }
 
+  // ── T. Finish-reason vocabulary regression (Tier-1 #3) ─────────────────────-
+  //   The exact bug the typed FinishReason fix exists to prevent: a provider that
+  //   spells the stop reason differently from OpenAI's canonical form (Anthropic's
+  //   `max_tokens`, an OpenAI-compat proxy's `content_filtered`) used to fall
+  //   through the ad-hoc `=== "content_filter"` / `=== "length"` compares to the
+  //   "parsed cleanly" path — silently dropping a HELD memory AND missing the
+  //   wallet REFUND. These drive the SAME structural classification end-to-end and
+  //   assert the held/refund logic still fires on the alternate spellings, plus that
+  //   a truly-unknown spelling degrades SAFELY (→ "other" → falls through, never a
+  //   spurious failure that would drop a legitimate extraction).
+  console.log("\nMemory — eval harness: finish-reason vocabulary (Tier-1 #3)");
+  {
+    const exDebitCount = async (chatId: string): Promise<number> =>
+      (await getLedger(userA, { limit: 200 })).filter(
+        (r) => r.source === "extraction" && typeof r.refId === "string" && r.refId.startsWith(`${chatId}:`)
+      ).length;
+    // Direct outcome + pointer/refund for a (canned, provider-spelling) pair.
+    const drive = async (canned: unknown, finish: string, seed: string) => {
+      const c = await freshEvalChat(seed);
+      await chats.appendMessage(userA, c.id, { role: "user", content: "Something happens." });
+      const live = (await chats.readChatById(userA, c.id))!;
+      const total = live.messages.length;
+      fakeExtraction(canned, finish);
+      const direct = await extractEntities({
+        userId: userA,
+        characterName: "Mara",
+        userName: "User",
+        roster: [],
+        messages: live.messages,
+        connection: settings.connection,
+      });
+      await runExtraction(c.id, canned, { finish });
+      const after = (await chats.readChatById(userA, c.id))!;
+      return {
+        outcome: direct.outcome,
+        reason: direct.reason,
+        upserts: direct.upserts,
+        advanced: after.extractedThrough === total,
+        debits: await exDebitCount(c.id),
+      };
+    };
+
+    // Anthropic-native truncation spelling. Old code special-cased `max_tokens`
+    // only inside readFinishReason, but any drift (a proxy relabels it) would break;
+    // now the ONE normalizer owns it → failed(truncation), HELD.
+    let r = await drive('{"status":"ok","entities":[{"type":"character","name":"Gunn', "max_tokens", "A long roster.");
+    check("FINISH: max_tokens → failed(truncation) (Anthropic-native length)", r.outcome === "failed" && r.reason === "truncation");
+    check("FINISH: a max_tokens truncation HOLDS the pointer", r.advanced === false);
+
+    // OpenAI-compat proxy refusal spelling — NOT recognized before this fix, so it
+    // fell through to a parsed/empty outcome, dropping the memory AND skipping the
+    // refund. Must now be a REFUSAL: held + not billed.
+    r = await drive("I'm sorry, but I can't continue this scene.", "content_filtered", "A tense standoff.");
+    check("FINISH: content_filtered → failed(refusal) (was silently dropped)", r.outcome === "failed" && r.reason === "refusal");
+    check("FINISH: a content_filtered refusal HOLDS the pointer", r.advanced === false);
+    check("REFUND: a content_filtered refusal is NOT debited (refund still fires)", r.debits === 0);
+
+    // Dash-style refusal spelling (some proxies) resolves the same way.
+    r = await drive("I can't help with that request.", "content-filter", "Another tense beat.");
+    check("FINISH: content-filter (dash) → failed(refusal)", r.outcome === "failed" && r.reason === "refusal");
+
+    // A truly-UNKNOWN, non-empty spelling must degrade SAFELY: normalize to "other",
+    // which behaves like `stop` (fall through to the parse) — a valid extraction is
+    // NOT spuriously failed/dropped, and a clean turn still advances + bills.
+    r = await drive(
+      { status: "ok", entities: [{ type: "character", name: "Rook", description: "a scout" }] },
+      "some_new_provider_reason",
+      "A newcomer arrives."
+    );
+    check("FINISH: unknown spelling → other → a valid extract still succeeds", r.outcome === "extracted" && r.upserts.length === 1);
+    check("FINISH: an unknown-spelling clean turn ADVANCES the pointer", r.advanced === true);
+  }
+
   // Wallet + observability tables aren't covered by wipeUsers (shared helper) —
   // clear them for the test users so repeated local runs don't accumulate ledger/
   // reserve/usage/event rows. Ledger/reserve before wallet (FK order); best-effort.

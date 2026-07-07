@@ -12,11 +12,14 @@ import {
   partsToJsonResponse,
   fullStreamToParts,
   structuredGenerateWithModel,
-  normalizeFinishReason,
   resolveBaseUrl,
   buildModel,
   type GenPart,
 } from "../src/lib/inference/provider.ts";
+import {
+  normalizeFinishReason,
+  __setFinishReasonUnknownLogger,
+} from "../src/lib/inference/finish-reason.ts";
 import { structuredExtractionCapability } from "../src/lib/model-capabilities.ts";
 import { PROVIDERS, getProvider, isManagedSource, MANAGED_SOURCE } from "../src/lib/providers.ts";
 import { streamText } from "ai";
@@ -303,14 +306,46 @@ async function main() {
     check("structured: length finishReason preserved", sg.finishReason === "length");
   }
 
-  // normalizeFinishReason directly — covers the vocabulary the extractor's
-  // classifyExtraction branches on, incl. tool-calls (not exercised by the mock
-  // cases above). The mock cases prove it end-to-end; these pin every mapping.
+  // normalizeFinishReason directly — the ONE canonical normalizer (Tier-1 #3).
+  // Pins every provider/SDK spelling → canonical, incl. the snake_case raw-provider
+  // reasons that used to fall through untyped and silently drop a held memory. The
+  // mock cases above prove it end-to-end; these pin the full table.
+  console.log("\n— finish-reason normalizer (Tier-1 #3) —");
+  // Vercel AI SDK dash-style.
   check("finishReason: content-filter → content_filter", normalizeFinishReason("content-filter") === "content_filter");
   check("finishReason: tool-calls → tool_calls", normalizeFinishReason("tool-calls") === "tool_calls");
   check("finishReason: length preserved", normalizeFinishReason("length") === "length");
   check("finishReason: stop preserved", normalizeFinishReason("stop") === "stop");
-  check("finishReason: undefined → undefined", normalizeFinishReason(undefined) === undefined);
+  check("finishReason: error → other", normalizeFinishReason("error") === "other");
+  check("finishReason: unknown → other", normalizeFinishReason("unknown") === "other");
+  // Raw provider snake_case (OpenAI / OpenAI-compat proxies) — the regression: these
+  // spellings were NOT recognized before and fell through to "parsed cleanly".
+  check("finishReason: content_filter → content_filter", normalizeFinishReason("content_filter") === "content_filter");
+  check("finishReason: content_filtered → content_filter", normalizeFinishReason("content_filtered") === "content_filter");
+  check("finishReason: tool_calls → tool_calls", normalizeFinishReason("tool_calls") === "tool_calls");
+  // Anthropic-native stop reasons.
+  check("finishReason: max_tokens → length", normalizeFinishReason("max_tokens") === "length");
+  check("finishReason: end_turn → stop", normalizeFinishReason("end_turn") === "stop");
+  check("finishReason: refusal → content_filter", normalizeFinishReason("refusal") === "content_filter");
+  check("finishReason: tool_use → tool_calls", normalizeFinishReason("tool_use") === "tool_calls");
+  // Case / whitespace tolerance.
+  check("finishReason: MAX_TOKENS (upper) → length", normalizeFinishReason("MAX_TOKENS") === "length");
+  check("finishReason: '  content-filter  ' (padded) → content_filter", normalizeFinishReason("  content-filter  ") === "content_filter");
+  // Absent / empty is a NORMAL "other" and is NOT logged as unknown.
+  {
+    let logged = 0;
+    __setFinishReasonUnknownLogger(() => logged++);
+    check("finishReason: undefined → other", normalizeFinishReason(undefined) === "other");
+    check("finishReason: null → other", normalizeFinishReason(null) === "other");
+    check("finishReason: '' → other", normalizeFinishReason("") === "other");
+    check("finishReason: absent/empty are NOT logged as unknown", logged === 0);
+    // A genuinely unrecognized, non-empty spelling → safe "other" AND logged, so a
+    // NEW provider vocabulary surfaces instead of silently dropping a held memory.
+    const unknown = normalizeFinishReason("some_new_provider_reason");
+    check("finishReason: unrecognized spelling → other (safe default)", unknown === "other");
+    check("finishReason: unrecognized spelling IS logged", logged === 1);
+    __setFinishReasonUnknownLogger(null);
+  }
 
   // --- structuredExtractionCapability: the BYOK reverse-proxy gate (gap-5) -----
   // Structured output is forced only where strict json_schema can be assumed. A
