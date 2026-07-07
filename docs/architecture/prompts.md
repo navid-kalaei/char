@@ -1,0 +1,94 @@
+# Prompt surface — where the large LLM prompts live
+
+> Resolves fragility-audit **Item #5** ("Large LLM system prompts frozen in
+> TypeScript"). Before this, the app's big prompts were scattered TS literals
+> across five files, so tuning meant hunting across the tree, and the
+> safety-critical card-moderation policy could only change via a TypeScript
+> deploy. This is the map of where each prompt lives now.
+
+## The one seam: `src/lib/prompts/`
+
+Every large prompt is centralized under `src/lib/prompts/` — one exported const
+(or a small builder, where the prompt interpolates runtime values) per prompt,
+plus a version tag. The module is a **pure, client-safe leaf**: it imports
+nothing server-only, so `settings-schema.ts` (imported by client code) can safely
+reference its defaults, and it can't create an import cycle.
+
+| File | Exports | Consumed by |
+|---|---|---|
+| `prompts/version.ts` | `PROMPTS_VERSION` | informational marker (bump on a deliberate retune) |
+| `prompts/composer.ts` | `PRECEDENCE_PREAMBLE`, `buildStyleGuard(char,user)`, `CONTINUITY_REMINDER` | `prompt-composer.ts` |
+| `prompts/memory.ts` | `SUMMARISER_PERSONA`, `buildExtractorSystemPrompt(shapeHint)`, `COMBINED_SYSTEM_PROMPT_SUFFIX` | `summariser.ts`, `entity-extraction.ts` |
+| `prompts/defaults.ts` | `DEFAULT_SYSTEM_PROMPT`, `DEFAULT_SUMMARY_PROMPT` | `settings-schema.ts` `.default(…)` |
+| `prompts/moderation-policy.ts` | `loadModerationPolicy()`, `moderationPolicyText()` (server-only, fs) | `card-moderation.ts` |
+| `prompts/index.ts` | re-exports the **pure** consts only | anywhere client-safe |
+
+`prompts/index.ts` deliberately does **not** re-export `moderation-policy.ts` (it
+reads the filesystem), so a client import of the barrel can never pull `fs` in.
+
+### Coexistence with `memory-prompts.ts` (Item #6)
+
+`src/lib/memory-prompts.ts` is a separate leaf that owns the **shared render
+fragments** used mid-prompt — `renderTranscript`, `previousSummaryBlock`,
+`TASK_HEADER`. `prompts/memory.ts` owns the **top-level prose frames** (personas /
+system prompts). They complement each other; neither duplicates the other. The
+extractor's JSON shape stays **derived from the parser schema**
+(`EXTRACTION_SHAPE_HINT` in `entity-extraction.ts`) and is passed into
+`buildExtractorSystemPrompt(shapeHint)` — so Item #6's derive-from-parser
+guarantee is untouched, and `prompts/memory.ts` holds only the static prose.
+
+### Byte-identical guarantee
+
+This was a pure refactor: every migrated prompt is **byte-identical** on the wire
+to its old inline literal. Goldens pin each one:
+
+- extractor `SYSTEM_PROMPT` / `COMBINED_SYSTEM_PROMPT` / `SUMMARISER_PERSONA` —
+  `scripts/memory-tests.ts` (item#5 + item#6 blocks)
+- composer preamble / style guard / continuity + settings defaults —
+  `scripts/context-budget-tests.ts` (item#5 block)
+- moderation classifier wire — `src/lib/card-moderation.test.ts`
+- summariser persona seam — `scripts/summariser-persona-tests.ts` (`test:billing`)
+
+## The summariser persona seam
+
+The summariser used to hardcode its system persona while only the *user* turn
+(`settings.summaryPrompt`) was configurable. It now flows through the **same
+seam**: `settings.summaryPersona` (an `AppSettings` field defaulting to
+`SUMMARISER_PERSONA`) → `SummariseArgs.persona` → `resolveSummaryPersona()` in
+`summariser.ts`. The default is byte-identical, so the wire **and metering** are
+unchanged out of the box (token counts are computed over the same
+`promptMessages`). It rides the existing `PUT /api/settings` route — already
+`withUser`-guarded + zod-validated — so **no new endpoint** and no migration
+(JSONB doc-store).
+
+## The moderation policy: file-backed, fail-closed
+
+The hard-block category list (CSAM etc.) is `config/moderation-policy.yaml`, a
+file a T&S owner can edit without a TypeScript change. `prompts/moderation-policy.ts`
+loads + validates it once (memoized), imitating `char-catalog.ts`'s loud
+load-time validation:
+
+- **Fails closed / loud.** A missing, malformed, or **empty** policy **throws** —
+  it never yields an empty policy that would classify every card against nothing.
+  `card-moderation.ts` builds the classifier prompt **outside** its fail-open
+  try/catch, so a broken safety policy **blocks imports** (the import errors)
+  rather than being swallowed into an ALLOW. This is distinct from the moderation
+  call's existing infra fail-*open* (no connection / classifier error → ALLOW +
+  log), which is unchanged.
+- **Default is image-bundled** at `config/` (COPY'd into the container, not the
+  mounted `data/` volume), so a fresh deploy always has a valid policy.
+- **No-redeploy edits:** point `CHAR_MODERATION_POLICY` at a file on the `data/`
+  volume and restart. See `docs/operations/deployment.md` §8.
+- `npm run check:env` fails the deploy if the resolved policy is missing/broken.
+
+Instance-global config — not per-user. It respects the strict per-user isolation
+invariant (nothing here is keyed by user).
+
+## Deliberately deferred (audit "Optional, larger")
+
+- **Per-tenant / A-B prompt overrides** and any **DB table for prompts.** The
+  const module + file-backed `POLICY` is the shipped target; a DB/override layer
+  is a separate, larger change.
+- **`card-moderation.ts`'s `parseVerdict`** stays a hand-rolled parser (a
+  safety-critical path where prose + parser are co-located in one file) — already
+  deferred under Item #6.

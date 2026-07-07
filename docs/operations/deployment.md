@@ -551,6 +551,28 @@ context length `C`. It resolves `C` in order: branded catalog → **live OpenRou
   `context_overflow` to the user; the raw provider error is logged for admins via
   `report-error` (see §8). No deploy config needed.
 
+### Card-import moderation policy
+
+> **Agent: nothing here is required for a working deploy** — the default ships in
+> the image. This is only for a T&S owner editing the hard-block category list.
+
+The categories a character-card import is hard-blocked over (CSAM etc.) are
+file-backed config, not TypeScript (see `docs/architecture/prompts.md`). The
+**default ships bundled in the image at `config/moderation-policy.yaml`** and is
+always present, so a fresh deploy has a valid policy out of the box.
+
+- The loader **fails closed / loud**: a missing, malformed, or **empty** policy
+  throws and **blocks imports** rather than silently moderating against nothing.
+  `npm run check:env` verifies the resolved policy loads with ≥1 category, so a
+  broken file is caught at deploy time.
+- **To edit categories without a code deploy:** copy the file onto the mounted
+  `data/` volume, set `CHAR_MODERATION_POLICY` to that path (e.g.
+  `data/moderation-policy.yaml`), edit it there, and restart the app container.
+  Leave `CHAR_MODERATION_POLICY` blank to use the bundled default.
+- Editing the bundled `config/moderation-policy.yaml` is a config (YAML) change,
+  not a logic change, but still requires a redeploy — use the volume override for
+  zero-redeploy edits.
+
 ### Error monitoring (GlitchTip)
 
 > **Agent: skip this entire section unless you were explicitly asked to set up error

@@ -270,11 +270,40 @@ No prompt lives in config/DB, so you can't A/B or per-tenant override, and quali
 - `src/lib/prompt-composer.ts:741-747` — `CONTINUITY_REMINDER`, a hand-tuned nudge tied to a specific bug
 - `src/lib/settings-schema.ts:106,123` — default `systemPrompt` / `summaryPrompt` as Zod `.default("…")` literals
 
-**Fix**
-- [ ] Create `src/lib/prompts/` (or a DB table) with one exported const per prompt + a version tag.
-- [ ] Move the moderation `POLICY` list to config/DB so T&S can edit categories without a deploy.
-- [ ] Make `summariser` pass the persona through the same configurable seam as the user turn.
-- [ ] (Optional, larger) support per-tenant / A/B prompt overrides once they're externalized.
+**Fix** — ✅ SHIPPED 2026-07-07 (`src/lib/prompts/` new, `entity-extraction.ts`, `summariser.ts`,
+`chat-summarisation.ts`, `prompt-composer.ts`, `settings-schema.ts`, `card-moderation.ts`,
+`config/moderation-policy.yaml` new, `Dockerfile`, `.env.production.example`, `check-env.mjs`,
+`docs/architecture/prompts.md` new)
+- [x] Created **`src/lib/prompts/`** — one const (or a builder, where the prompt interpolates
+      runtime values) per prompt + a `PROMPTS_VERSION` tag, imitating `char-catalog.ts`. Migrated
+      the extractor `SYSTEM_PROMPT`/`COMBINED_SYSTEM_PROMPT` frame (`prompts/memory.ts`
+      `buildExtractorSystemPrompt`/`COMBINED_SYSTEM_PROMPT_SUFFIX`), the summariser persona
+      (`SUMMARISER_PERSONA`), the composer precedence preamble + style guard + `CONTINUITY_REMINDER`
+      (`prompts/composer.ts`), and the `systemPrompt`/`summaryPrompt` Zod defaults (`prompts/defaults.ts`).
+      **Pure client-safe leaf** (imports nothing server-only) so `settings-schema.ts` can reference
+      the defaults without a cycle. **COEXISTS with Item #6's `memory-prompts.ts`** (shared render
+      fragments) — the extractor JSON shape stays DERIVED from the parser (`EXTRACTION_SHAPE_HINT`),
+      passed into the builder, so #6's derive-from-parser guarantee is untouched. Every migrated
+      prompt is **byte-identical** on the wire, pinned by goldens (`memory-tests` item#5,
+      `context-budget-tests` item#5, `card-moderation.test.ts`).
+- [x] Moved the moderation `POLICY` list to **file-backed config** (`config/moderation-policy.yaml`
+      via `prompts/moderation-policy.ts`) — a T&S owner edits YAML, not TypeScript. **FAILS
+      CLOSED / LOUD**: a missing/malformed/EMPTY policy THROWS (never silently empty), and
+      `card-moderation.ts` builds the classifier prompt OUTSIDE its fail-open try/catch, so a broken
+      safety policy **blocks imports** loudly instead of ALLOWing them. Default is **image-bundled**
+      (`config/`, COPY'd in the Dockerfile — NOT the mounted `data/` volume that would be empty on a
+      fresh deploy); `CHAR_MODERATION_POLICY` overrides for no-redeploy edits on the volume.
+      `check:env` fail-fasts if the resolved policy is missing/broken. Instance-global (respects
+      per-user isolation). One documented **behavior change**: a broken policy now blocks imports.
+- [x] Made the summariser pass its persona through the **same seam as the user turn**:
+      `settings.summaryPersona` (defaulting to `SUMMARISER_PERSONA`) → `SummariseArgs.persona` →
+      `resolveSummaryPersona()`. Byte-identical default ⇒ **metering unchanged** (token counts over
+      the same `promptMessages`). Rides the existing `withUser`-guarded, zod-validated
+      `PUT /api/settings` — **no new endpoint**, no migration. `test:billing` +
+      `scripts/summariser-persona-tests.ts` cover default/override/wiring.
+- [ ] **DEFERRED (audit "Optional, larger"):** per-tenant / A-B prompt overrides + any DB table for
+      prompts. The const module + file-backed `POLICY` is the shipped target. `card-moderation`'s
+      `parseVerdict` stays hand-rolled (already deferred under Item #6). See `docs/architecture/prompts.md`.
 
 ## 6. The extractor output contract is encoded 3×+ and already drifting
 
