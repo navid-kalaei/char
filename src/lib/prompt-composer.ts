@@ -98,6 +98,13 @@ export interface ComposeArgs {
    * larger safety margin to absorb the drift).
    */
   model?: string;
+  /**
+   * EXPLICIT tokenizer id (Item 13 SITE B). A MANAGED turn passes its catalog
+   * tokenizer here so budget math counts with the real tokenizer even though
+   * `model` is the branded id (which no name-sniffer recognises). Wins over
+   * `model` sniffing; BYOK omits it and keeps sniffing `model`.
+   */
+  tokenizer?: TokenizerId;
 }
 
 export interface ComposeResult {
@@ -182,7 +189,7 @@ export function compose(args: ComposeArgs): ComposeResult {
   const tmpl = (text: string) => applyTemplating(text, charName, userName);
   // All budget math counts with the active model's real tokenizer (falls back
   // to char/4 for models we don't have one for — see ./tokenizer).
-  const count = (text: string) => estimateTokens(text, args.model);
+  const count = (text: string) => estimateTokens(text, args.model, args.tokenizer);
 
   // === 1. Pick lorebook entries that should fire this turn. =================
   // Hidden messages (ST's "exclude from prompt") never reach the model: they
@@ -198,6 +205,7 @@ export function compose(args: ComposeArgs): ComposeResult {
   const triggeredEntries = selectEntries(lorebooks, recentTexts, {
     budgetTokens: worldBudgetTokens,
     model: args.model,
+    tokenizer: args.tokenizer,
   });
 
   const wiBefore = triggeredEntries.filter((e) => e.position === ENTRY_POSITION.BEFORE_CHAR);
@@ -552,7 +560,7 @@ export function compose(args: ComposeArgs): ComposeResult {
   // cover per-message framing the provider adds (role tags, separators) — a
   // small constant. On the char/4 heuristic keep the old generous headroom
   // for tokenizer drift.
-  const SAFETY_MARGIN = isExactTokenizer(args.model)
+  const SAFETY_MARGIN = isExactTokenizer(args.model, args.tokenizer)
     ? SAFETY_MARGIN_EXACT
     : SAFETY_MARGIN_HEURISTIC;
 
@@ -724,7 +732,7 @@ export function compose(args: ComposeArgs): ComposeResult {
       droppedAsSummarised,
       droppedForBudget,
       memoriesInjected: injectMemories.length,
-      tokenizer: activeTokenizer(args.model),
+      tokenizer: activeTokenizer(args.model, args.tokenizer),
       degraded: dropped,
       summaryTrimmed,
     },

@@ -9,6 +9,7 @@ import {
   type LorebookInput,
 } from "./lorebook-types";
 import { estimateTokens } from "./tokens";
+import type { TokenizerId } from "./tokenizer";
 import { and, asc, eq, getTableColumns, inArray, or, sql } from "drizzle-orm";
 // Relative + explicit /index (not "@/db"): this module is also loaded by the
 // strip-only script loader (scripts/ts-register.mjs), which honours neither the
@@ -717,6 +718,9 @@ export interface SelectOptions {
   roll?: () => number;
   /** Active model id — entry costs count with its real tokenizer (see lib/tokenizer). */
   model?: string;
+  /** Explicit tokenizer id (Item 13) — a managed turn's catalog tokenizer, wins
+   * over sniffing `model` (a branded id no sniffer recognises). */
+  tokenizer?: TokenizerId;
 }
 
 /**
@@ -760,7 +764,7 @@ export function selectEntries(
     const kept: LorebookEntry[] = [];
     let spent = 0;
     for (const e of matched) {
-      const cost = estimateTokens(e.content, opts.model);
+      const cost = estimateTokens(e.content, opts.model, opts.tokenizer);
       if (kept.length > 0 && spent + cost > cap) continue;
       kept.push(e);
       spent += cost;

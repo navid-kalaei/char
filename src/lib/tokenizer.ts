@@ -53,10 +53,19 @@ export function baseModelName(model: string): string {
   return slash === -1 ? lower : lower.slice(slash + 1);
 }
 
-/** Which real tokenizer (if any) a model id resolves to. */
-function resolveTokenizerId(
-  model: string | null | undefined
+/**
+ * Which real tokenizer (if any) a model id resolves to by name-sniffing.
+ *
+ * `explicit` (Item 13 SITE B) short-circuits the sniff: MANAGED turns pass the
+ * catalog's authoritative tokenizer id here so a branded id (which no sniffer
+ * recognises) doesn't silently drop to char/4. It wins whenever set; the name
+ * sniff is only the fallback (and the sole path for BYOK, which passes nothing).
+ */
+export function resolveTokenizerId(
+  model: string | null | undefined,
+  explicit?: TokenizerId | null
 ): TokenizerId | null {
+  if (explicit) return explicit;
   if (!model || !model.trim()) return null;
   const name = baseModelName(model);
 
@@ -127,9 +136,10 @@ async function loadTokenizer(id: TokenizerId): Promise<CountFn> {
  * falls back to the heuristic.
  */
 export async function preloadTokenizer(
-  model: string | null | undefined
+  model: string | null | undefined,
+  explicit?: TokenizerId | null
 ): Promise<TokenizerId | null> {
-  const id = resolveTokenizerId(model);
+  const id = resolveTokenizerId(model, explicit);
   if (!id) return null;
   if (loaded.has(id)) return id;
   let pending = loading.get(id);
@@ -154,15 +164,21 @@ export async function preloadTokenizer(
  * the resolved tokenizer id if it's loaded, otherwise "heuristic".
  */
 export function activeTokenizer(
-  model: string | null | undefined
+  model: string | null | undefined,
+  explicit?: TokenizerId | null
 ): TokenizerId | typeof HEURISTIC {
-  const id = resolveTokenizerId(model);
+  const id = resolveTokenizerId(model, explicit);
   return id && loaded.has(id) ? id : HEURISTIC;
 }
 
-/** True when counts for this model are exact (real tokenizer resolved AND loaded). */
-export function isExactTokenizer(model: string | null | undefined): boolean {
-  return activeTokenizer(model) !== HEURISTIC;
+/** True when counts for this model are exact (real tokenizer resolved AND loaded).
+ * `explicit` (Item 13) lets a managed turn assert its catalog tokenizer so the
+ * exact-vs-heuristic safety margin is right even for a branded model id. */
+export function isExactTokenizer(
+  model: string | null | undefined,
+  explicit?: TokenizerId | null
+): boolean {
+  return activeTokenizer(model, explicit) !== HEURISTIC;
 }
 
 /**
@@ -171,10 +187,11 @@ export function isExactTokenizer(model: string | null | undefined): boolean {
  */
 export function countTokens(
   text: string,
-  model?: string | null
+  model?: string | null,
+  explicit?: TokenizerId | null
 ): number {
   if (!text) return 0;
-  const id = resolveTokenizerId(model);
+  const id = resolveTokenizerId(model, explicit);
   const fn = id ? loaded.get(id) : undefined;
   if (fn) return fn(text);
   return Math.ceil(text.length / CHARS_PER_TOKEN);

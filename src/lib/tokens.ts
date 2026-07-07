@@ -9,30 +9,37 @@
 // The `model` parameter is the active connection's model id. Callers on a hot
 // path should `await preloadTokenizer(model)` once at request entry so these
 // sync counts are exact rather than heuristic.
-import { countTokens } from "./tokenizer";
+import { countTokens, type TokenizerId } from "./tokenizer";
 
 /** Per-message framing overhead (role tag, separators) charged by chat APIs. */
 const PER_MESSAGE_OVERHEAD = 4;
 
-/** Token count of a single string under `model`'s tokenizer. Never < 0. */
-export function estimateTokens(text: string, model?: string | null): number {
-  return countTokens(text, model);
+/** Token count of a single string under `model`'s tokenizer. Never < 0.
+ * `explicit` (Item 13) forces a managed turn's catalog tokenizer over name-sniff. */
+export function estimateTokens(
+  text: string,
+  model?: string | null,
+  explicit?: TokenizerId | null
+): number {
+  return countTokens(text, model, explicit);
 }
 
 /** Tokens for one chat message, including framing overhead. */
 function estimateMessageTokens(
   message: { content: string },
-  model?: string | null
+  model?: string | null,
+  explicit?: TokenizerId | null
 ): number {
-  return estimateTokens(message.content, model) + PER_MESSAGE_OVERHEAD;
+  return estimateTokens(message.content, model, explicit) + PER_MESSAGE_OVERHEAD;
 }
 
 /** Tokens for a list of chat messages. */
 export function estimateMessagesTokens(
   messages: Array<{ content: string }>,
-  model?: string | null
+  model?: string | null,
+  explicit?: TokenizerId | null
 ): number {
   let total = 0;
-  for (const m of messages) total += estimateMessageTokens(m, model);
+  for (const m of messages) total += estimateMessageTokens(m, model, explicit);
   return total;
 }
