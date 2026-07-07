@@ -753,7 +753,32 @@ is the only trace).
 mid-stream provider `error` event (`sse.ts:112`) or a transport error (`pump.ts:129`), the upstream
 HTTP body is left unconsumed → the socket leaks until GC/timeout. (Happy path `[DONE]` is fine; the
 deliberate drain-to-persist-after-disconnect design is separate and correct.)
-- [ ] `await reader.cancel()` (or drain) on the error exits before `releaseLock`.
+- [x] **Addressed (defensive) — but the premise no longer holds in the current architecture.**
+      Investigation while fixing this found that `pumpTurn`'s `upstream` is NOT a raw provider
+      `fetch` Response — it is the **in-memory** stream synthesized by `partsToSseResponse`
+      (`provider.ts`). The real server→provider socket is owned by the AI SDK inside
+      `generateParts` (ST-decoupled, direct `streamText`), and `partsToSseResponse`'s `start`
+      loop drains that socket to completion **independent of the pump's reader** (no `cancel`
+      handler, no backpressure check, and the route threads **no abort signal** —
+      `chat-inference.ts:151,204`). So on a mid-stream `error` event or a transport error the
+      pump's early exit leaks **no keep-alive socket** — there isn't one at this layer; the AI
+      SDK reclaims it. The literal §24 leak was real in the OLD raw-provider-fetch pump; it is
+      not reachable through today's chat route.
+      - Change kept anyway as correct Web-Streams hygiene + future-proofing: added an
+        unconditional `await reader.cancel()` in `finally` (`pump.ts`), wrapped in `try/catch`
+        (cancel rejects on an already-errored stream), before the existing `releaseLock()`. It
+        runs AFTER the read loop, so it can never truncate the drain-to-persist. It becomes
+        **load-bearing again the moment `upstream` is ever a raw provider Response.** Gating it
+        to the error paths (option b) was rejected — no behavioural gain.
+      - Tests: `scripts/stream-pump-tests.ts` #24 A–D assert `cancel()` fires on an early exit
+        with a still-open (in-memory) body, that unconditional cancel doesn't truncate the
+        happy/disconnect replies, and that a rejecting cancel on a transport error is swallowed.
+        They assert `cancel()` was invoked and replies persist whole — the observable proxies —
+        not physical socket reclamation (not unit-observable, and moot at this layer today).
+      - Verified live (real OpenRouter, isolated dev server): happy path + client-disconnect
+        drain-to-persist both persist the full reply and OpenRouter sockets do not accumulate
+        across repeated early-disconnect turns — corroborating that the AI SDK layer, not the
+        pump, owns socket reclamation. (See the live-verify run in the change report.)
 
 ## 25. Auth email throws raw provider strings + undermines anti-enumeration
 
