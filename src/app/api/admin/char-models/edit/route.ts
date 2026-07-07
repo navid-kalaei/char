@@ -2,13 +2,13 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { withAdmin } from "@/lib/auth/current-user";
 import { readJsonBody } from "@/lib/validation";
+import { assertNever } from "@/lib/utils";
 import {
   adminSetDefaultModel,
   adminSetModelEnabled,
   adminSetStructuredOutput,
   adminMoveModel,
   adminMoveBackend,
-  type AdminCatalogView,
 } from "@/lib/billing/char-catalog";
 
 export const runtime = "nodejs";
@@ -43,25 +43,25 @@ export const POST = withAdmin(async (req, _ctx, _userId) => {
   const body = parsed.data;
 
   try {
-    let view: AdminCatalogView;
+    // Return the fresh view directly from each case — no pre-declared `view`
+    // that a missing case could leave undefined. A new action variant that
+    // isn't handled here fails to compile at `assertNever` (body narrows to
+    // never only when every case is covered), never returns `undefined` to
+    // the admin UI.
     switch (body.action) {
       case "setDefault":
-        view = await adminSetDefaultModel(body.modelId);
-        break;
+        return NextResponse.json({ view: await adminSetDefaultModel(body.modelId) });
       case "setEnabled":
-        view = await adminSetModelEnabled(body.modelId, body.enabled);
-        break;
+        return NextResponse.json({ view: await adminSetModelEnabled(body.modelId, body.enabled) });
       case "setStructured":
-        view = await adminSetStructuredOutput(body.modelId, body.structuredOutput);
-        break;
+        return NextResponse.json({ view: await adminSetStructuredOutput(body.modelId, body.structuredOutput) });
       case "moveModel":
-        view = await adminMoveModel(body.modelId, body.dir);
-        break;
+        return NextResponse.json({ view: await adminMoveModel(body.modelId, body.dir) });
       case "moveBackend":
-        view = await adminMoveBackend(body.modelId, body.index, body.dir);
-        break;
+        return NextResponse.json({ view: await adminMoveBackend(body.modelId, body.index, body.dir) });
+      default:
+        return assertNever(body);
     }
-    return NextResponse.json({ view });
   } catch (err) {
     return NextResponse.json(
       { error: err instanceof Error ? err.message : "Edit failed" },

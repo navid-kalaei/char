@@ -18,6 +18,7 @@
 
 import { readFileSync } from "node:fs";
 import path from "node:path";
+import { assertNever } from "./utils";
 
 /** Identifies which real tokenizer a model resolves to. */
 export type TokenizerId =
@@ -111,6 +112,10 @@ async function loadTokenizer(id: TokenizerId): Promise<CountFn> {
       const { default: tok } = await import("mistral-tokenizer-js");
       return (text) => tok.encode(text, false, true).length;
     }
+    // Exhaustive over TokenizerId — a new id must add a loader here, or this
+    // fails to compile instead of silently returning undefined.
+    default:
+      return assertNever(id);
   }
 }
 
