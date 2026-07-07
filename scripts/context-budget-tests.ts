@@ -19,7 +19,7 @@ import {
 import { compose } from "../src/lib/prompt-composer.ts";
 import { toWireRole } from "../src/lib/message-roles.ts";
 import { parseOpenRouterModels } from "../src/lib/model-capabilities.ts";
-import { getModelContextLimit, getModelCapsSnapshot } from "../src/lib/tokenizer.ts";
+import { getModelContextLimit, getModelCapsSnapshot, preloadTokenizer, isExactTokenizer } from "../src/lib/tokenizer.ts";
 import { resolveContextWindow } from "../src/lib/context-budget.ts";
 import { classifyUpstreamError, isConnectionFixable } from "../src/lib/upstream-error.ts";
 import { DEFAULT_SETTINGS } from "../src/lib/settings-schema.ts";
@@ -272,6 +272,30 @@ const tiny = computeContextBudget({ contextWindow: 8192, maxOutput: 8192, target
   check("overflow is user-fixable (Connection settings)", isConnectionFixable("context_overflow"));
   check("plain 400 still bad_request", classifyUpstreamError(400, '{"error":{"message":"nope"}}').code === "bad_request");
   check("too many tokens phrasing → overflow", classifyUpstreamError(400, "reduce the length of the messages: too many tokens").code === "context_overflow");
+}
+
+// --- Item 13 SITE B: an explicit catalog tokenizer flips exact + the margin ----
+// A MANAGED turn's model is the BRANDED id (e.g. "char-prime"), which no name-
+// sniffer recognises → it used to silently drop to char/4 (heuristic) and the WIDE
+// 256 margin, mis-sizing the whole budget. The catalog `tokenizer` field is threaded
+// as the `explicit` hint so counts are exact and the margin narrows to 64. BYOK
+// omits it and keeps sniffing.
+{
+  const BRANDED = "char-prime"; // a branded id no sniffer knows
+  check("branded id alone name-sniffs to heuristic", isExactTokenizer(BRANDED) === false);
+  await preloadTokenizer(BRANDED, "o200k_base"); // the turn's catalog tokenizer
+  check("explicit tokenizer flips isExactTokenizer TRUE for a branded id", isExactTokenizer(BRANDED, "o200k_base") === true);
+  check("without the hint the branded id is STILL heuristic (BYOK-style fallback)", isExactTokenizer(BRANDED) === false);
+
+  // The catalog tokenizer → exactTokenizer → SAFETY_MARGIN chain end-to-end.
+  const mk = (exact: boolean) => computeContextBudget({ contextWindow: 8192, maxOutput: 8192, targetReply: 512, reasoningReserveMultiplier: 1, exactTokenizer: exact });
+  check("managed branded turn WITH the field gets the EXACT margin", mk(isExactTokenizer(BRANDED, "o200k_base")).safetyMargin === SAFETY_MARGIN_EXACT);
+  check("branded turn WITHOUT the field falls to the HEURISTIC margin", mk(isExactTokenizer(BRANDED)).safetyMargin === SAFETY_MARGIN_HEURISTIC);
+
+  // Through the composer: budget.tokenizer reflects the threaded hint.
+  const c = { character, persona: null, settings, lorebooks: [], history, summary: "" };
+  check("composer reports heuristic for the branded id alone", compose({ ...c, model: BRANDED }).budget.tokenizer === "heuristic");
+  check("composer reports the explicit tokenizer for a managed turn", compose({ ...c, model: BRANDED, tokenizer: "o200k_base" }).budget.tokenizer === "o200k_base");
 }
 
 console.log(`\n${pass} passed, ${fail} failed`);

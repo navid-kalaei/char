@@ -299,6 +299,98 @@ catalog:
     await writeCfg(VALID); // restore
   }
 
+  console.log("\nTEST 9 — Item 13: reasoning FLAG drives the boot gate (not a name regex)");
+  {
+    // `reasoning` parses (lenient boolean, default false); the boot gate
+    // findUnreservedReasoningModels keys off the FLAG, so a reasoning-LOOKING model
+    // id that isn't flagged is NOT policed (a regex typo can't refuse boot), and a
+    // flagged model without a multiplier IS an offender.
+    const cfg = await writeCfg(`
+credentials:
+  a: { provider: openrouter, apiKey: k }
+catalog:
+  - id: char-reason-unreserved
+    name: Reason (no mult)
+    reasoning: true
+    price: { inputPerMillion: 3, outputPerMillion: 15 }
+    backends:
+      - { credential: a, model: some/renamed-thinker, priority: 1 }
+  - id: char-reason-ok
+    name: Reason (covered)
+    reasoning: true
+    reasoningReserveMultiplier: 3
+    price: { inputPerMillion: 3, outputPerMillion: 15 }
+    backends:
+      - { credential: a, model: some/renamed-thinker, priority: 1 }
+  - id: char-looks-reasoning
+    name: Looks like o3 but unflagged
+    price: { inputPerMillion: 1, outputPerMillion: 2 }
+    backends:
+      - { credential: a, model: openai/o3, priority: 1 }
+`);
+    const byId = (id: string) => cfg!.catalog.find((m) => m.id === id)!;
+    check("reasoning:true parses", byId("char-reason-unreserved").reasoning === true);
+    check("reasoning defaults false when absent", byId("char-looks-reasoning").reasoning === false);
+
+    const offenders = cat.findUnreservedReasoningModels(cfg!);
+    const offIds = offenders.map((o) => o.model);
+    check("flagged + no multiplier IS a boot offender", offIds.includes("char-reason-unreserved"));
+    check("flagged + multiplier is NOT an offender", !offIds.includes("char-reason-ok"));
+    check(
+      "reasoning-LOOKING name but unflagged is NOT policed by the boot gate (flag, not regex)",
+      !offIds.includes("char-looks-reasoning")
+    );
+    check("offender reports its primary backend", offenders.find((o) => o.model === "char-reason-unreserved")?.backend === "some/renamed-thinker");
+    await writeCfg(VALID); // restore
+  }
+
+  console.log("\nTEST 10 — Item 13: explicit `tokenizer` field parses, validates, resolves");
+  {
+    const cfg = await writeCfg(`
+credentials:
+  a: { provider: openrouter, apiKey: k }
+catalog:
+  - id: char-pinned-tok
+    name: Pinned tokenizer
+    tokenizer: mistral
+    price: { inputPerMillion: 1, outputPerMillion: 2 }
+    backends:
+      - { credential: a, model: openai/gpt-4o-mini, priority: 1 }
+  - id: char-sniff-tok
+    name: Sniffed from backend
+    price: { inputPerMillion: 1, outputPerMillion: 2 }
+    backends:
+      - { credential: a, model: openai/gpt-4o-mini, priority: 1 }
+`);
+    const pinned = cfg!.catalog.find((m) => m.id === "char-pinned-tok")!;
+    const sniff = cfg!.catalog.find((m) => m.id === "char-sniff-tok")!;
+    check("explicit tokenizer parses", pinned.tokenizer === "mistral");
+    check("tokenizer absent → undefined", sniff.tokenizer === undefined);
+    // catalogTokenizerId: explicit field wins over the backend sniff…
+    check("catalogTokenizerId honors the explicit field", cat.catalogTokenizerId(pinned) === "mistral");
+    // …else it name-sniffs the PRIMARY backend (never the branded id, which no
+    // sniffer recognises → the char/4 degrade this item fixes).
+    check("catalogTokenizerId sniffs the primary backend when unset", cat.catalogTokenizerId(sniff) === "o200k_base");
+    // Admin view surfaces both (observability).
+    const view = await cat.getAdminCatalogView();
+    check("admin view carries tokenizer", view.catalog.find((m) => m.id === "char-pinned-tok")!.tokenizer === "mistral");
+
+    // An UNKNOWN tokenizer id fails LOUD on load (strict enum — unlike the lenient
+    // boolean flags, a bad value here would mis-count every managed turn).
+    await expectThrows("unknown tokenizer id throws", `
+credentials:
+  a: { provider: openrouter, apiKey: k }
+catalog:
+  - id: m
+    name: M
+    tokenizer: gpt-9000
+    price: { inputPerMillion: 1, outputPerMillion: 2 }
+    backends:
+      - { credential: a, model: x, priority: 1 }
+`);
+    await writeCfg(VALID); // restore
+  }
+
   rmSync(cfgPath, { force: true });
   const color = fail === 0 ? "\x1b[32m" : "\x1b[31m";
   console.log(`\n${color}=== ${pass} passed, ${fail} failed ===\x1b[0m`);

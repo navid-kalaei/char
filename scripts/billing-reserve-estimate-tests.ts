@@ -100,6 +100,16 @@ async function main() {
   const hi = Math.max(realCount, llamaCount);
   check("reserve pad covers cross-tokenizer failover divergence", Math.ceil(lo * PAD) >= hi, `ceil(${lo}×${PAD})=${Math.ceil(lo * PAD)} vs heaviest=${hi}`);
 
+  // Item 13 SITE B — an explicit catalog `tokenizer` is honored over name-sniffing.
+  // reserveTurn passes `charModel.tokenizer` as the explicit hint; even if the real
+  // backend id were unknown/renamed (→ char/4), the field pins the true tokenizer so
+  // the estimate matches settle. Here: force o200k via the explicit arg on a name
+  // that name-sniffs to NOTHING, and prove it equals the real-model count.
+  const UNKNOWN_BACKEND = "acme/some-renamed-model"; // no name-sniffer match → char/4
+  const sniffed = estimateMessagesTokens(DENSE, UNKNOWN_BACKEND); // char/4 (degraded)
+  const pinned = estimateMessagesTokens(DENSE, UNKNOWN_BACKEND, "o200k_base"); // explicit
+  check("explicit tokenizer overrides a name that would sniff to char/4", pinned === realCount && pinned !== sniffed, `sniffed=${sniffed} pinned=${pinned} real=${realCount}`);
+
   const color = fail === 0 ? "\x1b[32m" : "\x1b[31m";
   console.log(`\n${color}=== ${pass} passed, ${fail} failed ===\x1b[0m`);
   process.exit(fail === 0 ? 0 : 1);
