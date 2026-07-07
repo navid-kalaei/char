@@ -251,6 +251,54 @@ catalog:
     check("unknown model id throws", threw);
   }
 
+  console.log("\nTEST 8 — Item 11: optional backend `cost` (real COGS) parses + degrades");
+  {
+    // A backend may declare `cost` (operator's real upstream $/1M) distinct from
+    // the model's all-in `price`. Optional — omit and the base cost falls back.
+    const withCost = await writeCfg(`
+credentials:
+  a: { provider: openrouter, apiKey: k }
+catalog:
+  - id: m
+    name: M
+    price: { inputPerMillion: 3, outputPerMillion: 15 }
+    backends:
+      - { credential: a, model: openai/gpt-4o, priority: 1, cost: { inputPerMillion: 2.5, outputPerMillion: 10 } }
+      - { credential: a, model: openai/gpt-4o, priority: 2 }
+`);
+    const m = withCost!.catalog.find((x) => x.id === "m")!;
+    check("primary backend cost parsed", m.backends[0].cost?.inputPerMillion === 2.5 && m.backends[0].cost?.outputPerMillion === 10);
+    check("cost is optional — absent on fallback backend", m.backends[1].cost === undefined);
+    // Admin view surfaces it (margin observability), still no keys.
+    const view = await cat.getAdminCatalogView();
+    const vb = view.catalog.find((x) => x.id === "m")!.backends;
+    check("admin view carries backend cost", vb[0].cost?.inputPerMillion === 2.5);
+    check("admin view fallback backend has no cost", vb[1].cost === undefined);
+    // COGS base off the declared cost — independent of the substring table.
+    const base = pricing.quoteBaseCostMicro({
+      providerCostUsd: null,
+      backendCost: m.backends[0].cost ?? null,
+      realModel: m.backends[0].model,
+      promptTokens: 1000,
+      completionTokens: 1000,
+    });
+    // 2.5/M in + 10/M out over 1k/1k = 0.0025 + 0.010 = $0.0125 = 12500 µUSD.
+    check("declared backend cost drives the COGS base", base.costMicro === 12_500 && base.priceKnown === true, String(base.costMicro));
+
+    // A malformed backend cost fails LOUD, same as a bad top-level price.
+    await expectThrows("negative backend cost throws", `
+credentials:
+  a: { provider: openrouter, apiKey: k }
+catalog:
+  - id: m
+    name: M
+    price: { inputPerMillion: 1, outputPerMillion: 2 }
+    backends:
+      - { credential: a, model: x, priority: 1, cost: { inputPerMillion: -1, outputPerMillion: 2 } }
+`);
+    await writeCfg(VALID); // restore
+  }
+
   rmSync(cfgPath, { force: true });
   const color = fail === 0 ? "\x1b[32m" : "\x1b[31m";
   console.log(`\n${color}=== ${pass} passed, ${fail} failed ===\x1b[0m`);

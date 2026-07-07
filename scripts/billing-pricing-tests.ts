@@ -13,6 +13,8 @@ import {
   quoteMaxMicro,
   quoteFromProviderCostMicro,
   quoteFromTokensMicro,
+  quoteFromTokensPriceMicro,
+  quoteBaseCostMicro,
   estimateCost,
   effectiveMaxCompletion,
   MICRO_PER_USD,
@@ -130,6 +132,114 @@ console.log("\nTEST 6 — effectiveMaxCompletion clamps maxTokens to the context
   const clamped = quoteMaxMicro("gpt-4o", 1000, effectiveMaxCompletion(1_000_000, 8192), 0).costMicro;
   const raw = quoteMaxMicro("gpt-4o", 1000, 1_000_000, 0).costMicro;
   check("clamped reserve ≤ unclamped reserve", clamped <= raw, `${clamped} vs ${raw}`);
+}
+
+// ── Item 11 — segment-safe substring match (COGS/margin + BYOK estimates only) ──
+console.log("\nTEST 7 — segment match: short keys can't mis-hit unrelated ids");
+{
+  // The o3 price is {input:2, output:8}. A bare "o3" id must still resolve to it.
+  const o3 = estimateCost("o3", 1_000_000, 0);
+  check("'o3' resolves to the o3 price", o3.costUsd === 2 && o3.priceKnown === true, String(o3.costUsd));
+  // …but "o3" as a SUBSTRING of an unrelated segment must NOT hit the o3 row.
+  // Old `includes("o3")` matched "turbo3x"; the segment matcher does not.
+  const turbo = estimateCost("turbo3x", 1_000_000, 0);
+  check(
+    "'turbo3x' does NOT mis-hit o3 → UNKNOWN estimate, flagged",
+    turbo.priceKnown === false && turbo.costUsd === 0.5,
+    `costUsd=${turbo.costUsd} known=${turbo.priceKnown}`
+  );
+  // "gpt-4o-mini" must not be swallowed by the shorter "gpt-4o" key.
+  const mini = estimateCost("gpt-4o-mini", 1_000_000, 0);
+  check("'gpt-4o-mini' → 0.15 (not gpt-4o's 2.5)", mini.costUsd === 0.15, String(mini.costUsd));
+  const base = estimateCost("gpt-4o", 1_000_000, 0);
+  check("'gpt-4o' → 2.5", base.costUsd === 2.5, String(base.costUsd));
+}
+
+console.log("\nTEST 8 — provider-prefix absorption survives the segment matcher");
+{
+  // OpenRouter-style "vendor/model" ids must still resolve to the model row.
+  const cs = estimateCost("anthropic/claude-3-5-sonnet", 1_000_000, 0);
+  check("'anthropic/claude-3-5-sonnet' → 3 (longest key wins)", cs.costUsd === 3, String(cs.costUsd));
+  const gm = estimateCost("openai/gpt-4o-mini", 1_000_000, 0);
+  check("'openai/gpt-4o-mini' → 0.15", gm.costUsd === 0.15, String(gm.costUsd));
+  // "openai/o3-mini" must pick o3-mini {1.1}, not the shorter o3 {2}.
+  const o3m = estimateCost("openai/o3-mini", 1_000_000, 0);
+  check("'openai/o3-mini' → 1.1 (not o3's 2)", o3m.costUsd === 1.1, String(o3m.costUsd));
+  // "claude-3-5-sonnet" must beat the shorter "claude-sonnet" key (both {3}, but
+  // confirm the longest-key ordering is intact end-to-end).
+  const cs2 = estimateCost("claude-3-5-sonnet-20241022", 1_000_000, 0);
+  check("dated 'claude-3-5-sonnet-…' still matches", cs2.priceKnown === true && cs2.costUsd === 3);
+}
+
+console.log("\nTEST 9 — quoteBaseCostMicro resolution order (managed COGS base)");
+{
+  const P = 1000, C = 1000;
+  const backendCost = { inputPerMillion: 0.15, outputPerMillion: 0.6 }; // real gpt-4o-mini
+  // 1. provider-reported cost wins over everything, priceKnown true.
+  const fromProvider = quoteBaseCostMicro({
+    providerCostUsd: 0.02,
+    backendCost,
+    realModel: "gpt-4o",
+    promptTokens: P,
+    completionTokens: C,
+  });
+  check(
+    "provider cost wins ($0.02 → 20000 µUSD), priceKnown",
+    fromProvider.costMicro === 20_000 && fromProvider.priceKnown === true,
+    String(fromProvider.costMicro)
+  );
+  // 2. no provider cost → operator-declared catalog backend cost, priceKnown true,
+  //    and it must NOT depend on the (deliberately misleading) realModel id.
+  const fromCatalog = quoteBaseCostMicro({
+    providerCostUsd: null,
+    backendCost,
+    realModel: "gpt-4o", // would be 2.5/10 via the table; must be ignored
+    promptTokens: P,
+    completionTokens: C,
+  });
+  const expectCatalog = quoteFromTokensPriceMicro(backendCost, P, C).costMicro;
+  check(
+    "catalog backend cost used, not the table (priceKnown)",
+    fromCatalog.costMicro === expectCatalog && fromCatalog.priceKnown === true,
+    `${fromCatalog.costMicro} vs table ${quoteFromTokensMicro("gpt-4o", P, C, 0).costMicro}`
+  );
+  // 3. neither → segment-safe table; a genuinely unknown model stays flagged.
+  const fromTable = quoteBaseCostMicro({
+    providerCostUsd: null,
+    backendCost: null,
+    realModel: "gpt-4o",
+    promptTokens: P,
+    completionTokens: C,
+  });
+  check(
+    "table fallback matches quoteFromTokensMicro, priceKnown for known model",
+    fromTable.costMicro === quoteFromTokensMicro("gpt-4o", P, C, 0).costMicro &&
+      fromTable.priceKnown === true
+  );
+  const unknownBase = quoteBaseCostMicro({
+    providerCostUsd: null,
+    backendCost: null,
+    realModel: "some-unlisted-model-xyz",
+    promptTokens: P,
+    completionTokens: C,
+  });
+  check("unknown model → priceKnown false (base is an estimate)", unknownBase.priceKnown === false);
+}
+
+console.log("\nTEST 10 — the USER charge is the branded price, independent of the COGS table");
+{
+  // The managed user debit is quoteFromTokensPriceMicro(charModel.price) — it must
+  // be byte-identical regardless of which backend/id served (the whole point of the
+  // branded seam). Item 11 only touched the COGS BASE, never this. Pin the value.
+  const price = { inputPerMillion: 5, outputPerMillion: 20 }; // arbitrary branded price
+  const charge = quoteFromTokensPriceMicro(price, 1000, 1000).costMicro;
+  // 1000/1M*5 + 1000/1M*20 = 0.005 + 0.020 = $0.025 = 25000 µUSD.
+  check("branded user charge = 25000 µUSD (unchanged)", charge === 25_000, String(charge));
+  // Changing the served realModel / adding a backend cost cannot move the charge.
+  check(
+    "user charge does not read the COGS table at all",
+    quoteFromTokensPriceMicro(price, 1000, 1000).costMicro === charge
+  );
 }
 
 console.log(

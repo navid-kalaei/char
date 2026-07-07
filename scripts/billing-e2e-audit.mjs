@@ -168,6 +168,14 @@ async function main() {
     ok("ledger debit records COGS = provider cost ($0.05 → 50000µ), commission 0 (Decision B)",
       !!li && li.kind === "debit" && li.meta?.baseCostMicro === 50000 && li.meta?.commissionPercent === 0,
       JSON.stringify(li?.meta));
+    // Item 11 — a provider-REPORTED cost is a quote, not a table estimate, so the
+    // COGS base carries baseCostEstimated=false. Verify it in the persisted row.
+    ok("ledger meta baseCostEstimated=false (provider-reported COGS is a quote)",
+      li?.meta?.baseCostEstimated === false, JSON.stringify(li?.meta));
+    if (pool) {
+      const { rows: bm } = await pool.query(`SELECT meta->>'baseCostEstimated' AS v FROM wallet_ledger WHERE user_id=$1 AND source='inference' ORDER BY created_at DESC LIMIT 1`, [userId]);
+      ok("DB: baseCostEstimated persisted as JSON boolean 'false'", bm[0]?.v === "false", bm[0]?.v);
+    }
 
     // ── B — usage_event stored ─────────────────────────────────────────────────
     console.log("\nB — usage_event row stored correctly");
@@ -212,6 +220,13 @@ async function main() {
     ok("fallback debit > 0 (estimated from tokens)", dropC > 0, `${dropC}µ`);
     const uc = (await usageRows()).rows?.[0];
     ok("usage row token_source=estimated", uc?.tokenSource === "estimated", uc?.tokenSource);
+    // Item 11 — with NO provider-reported cost, the COGS base comes from the
+    // catalog backend `cost` (→ false) or the substring table (→ false if the
+    // backend id is known, true if it falls to UNKNOWN). Assert the field is
+    // written on this path (a boolean); its value depends on the live catalog.
+    const lic = await latestInference();
+    ok("estimate turn: meta.baseCostEstimated written as a boolean (no-provider-cost path)",
+      typeof lic?.meta?.baseCostEstimated === "boolean", JSON.stringify(lic?.meta));
 
     // ── Discover the per-turn reserve via a 402 probe (balance = 0) ─────────────
     await setBalanceTo(0);

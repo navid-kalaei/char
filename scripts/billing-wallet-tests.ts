@@ -10,6 +10,10 @@
 
 import { readFileSync } from "node:fs";
 import pg from "pg";
+// Pure module (no DB at import) — safe to import statically. Used by the Item 11
+// COGS-base persistence section to build the meta EXACTLY as the chat/summary/
+// extraction call sites do, then assert it round-trips through the ledger JSONB.
+import { quoteBaseCostMicro } from "../src/lib/usage-pricing.ts";
 
 // pgPool in lib/auth/db reads process.env.DATABASE_URL AT IMPORT — set it from
 // .env.local BEFORE importing the wallet module (hence the dynamic import below).
@@ -27,6 +31,7 @@ const USER = "audit-wallet-test-user";
 const USER2 = "audit-wallet-conc-user"; // isolated user for the concurrency sections
 const USER3 = "audit-wallet-summary-user"; // isolated user for the reserve-less debit section
 const USER4 = "audit-wallet-negalert-user"; // isolated user for the negative-balance alert section
+const USER5 = "audit-wallet-basecost-user"; // isolated user for the COGS-base persistence section (Item 11)
 const CHARGE = "ch_audit_test";
 
 let pass = 0;
@@ -66,7 +71,7 @@ async function main() {
   // Tables are owned by the boot-time migrator (migrations own the schema).
 
   const cleanup = async () => {
-    for (const u of [USER, USER2, USER3, USER4]) {
+    for (const u of [USER, USER2, USER3, USER4, USER5]) {
       await pool.query("DELETE FROM wallet_ledger WHERE user_id=$1", [u]);
       await pool.query("DELETE FROM wallet_reserve WHERE user_id=$1", [u]);
       await pool.query("DELETE FROM wallet WHERE user_id=$1", [u]);
@@ -306,6 +311,74 @@ async function main() {
       check("a balance-reducing event that STAYS positive does NOT alert", !anomalies.some((l) => l.includes('"refId":"neg-pos"')), JSON.stringify(anomalies));
       check("final balance is −$0.35 (300k −100k −500k −50k)", (await bal2(USER4)) === -350_000, `${await bal2(USER4)}µ`);
       check("invariant holds while negative", (await verifyBalanceInvariant(USER4)).ok);
+    }
+
+    // ── Item 11: COGS-base + baseCostEstimated persist through the ledger JSONB ──
+    // The pure suite proves quoteBaseCostMicro's resolution; THIS proves the meta
+    // it feeds actually round-trips through wallet_ledger.meta (JSONB) via the real
+    // debit() — the same write the summary/extraction call sites use. We build the
+    // meta EXACTLY as those sites do, for all three resolution branches, and read
+    // it back from Postgres. Closes the "baseCostEstimated only in source, never
+    // observed in a persisted row" gap.
+    console.log("\nItem 11 — COGS base + baseCostEstimated persist in ledger meta");
+    {
+      await adjust({ userId: USER5, amountMicro: 1_000_000, kind: "adjustment", source: "test", refId: "bc-seed" });
+      const P = 1000, C = 1000;
+      // Read a ledger row's parsed meta back from the DB (JSONB → object).
+      const metaOf = async (refId: string): Promise<Record<string, unknown> | null> =>
+        (await pool.query<{ meta: Record<string, unknown> }>(
+          `SELECT meta FROM wallet_ledger WHERE user_id=$1 AND source='extraction' AND ref_id=$2`,
+          [USER5, refId]
+        )).rows[0]?.meta ?? null;
+
+      // Build meta the way chat-summarisation / entity-extraction do, then debit.
+      const writeTurn = async (
+        refId: string,
+        base: { costMicro: number; priceKnown: boolean },
+        realModel: string
+      ) => {
+        await debit({
+          userId: USER5,
+          amountMicro: 5_000,
+          source: "extraction",
+          refId,
+          meta: {
+            kind: "extraction",
+            model: "char-fast",
+            realModel,
+            baseCostMicro: base.costMicro,
+            baseCostEstimated: !base.priceKnown, // ← the field under test
+            commissionPercent: 0,
+          },
+        });
+      };
+
+      // 1. Provider-reported cost → a QUOTE → baseCostEstimated MUST be false.
+      const bProvider = quoteBaseCostMicro({ providerCostUsd: 0.05, backendCost: null, realModel: "gpt-4o", promptTokens: P, completionTokens: C });
+      await writeTurn("bc-provider", bProvider, "gpt-4o");
+      const mProvider = await metaOf("bc-provider");
+      check("provider-cost turn persists baseCostEstimated=false + baseCostMicro=50000",
+        mProvider?.baseCostEstimated === false && mProvider?.baseCostMicro === 50000, JSON.stringify(mProvider));
+
+      // 2. Operator-declared catalog backend cost → a QUOTE → false, and the base
+      //    equals the declared cost (NOT the misleading realModel via the table).
+      const bCatalog = quoteBaseCostMicro({ providerCostUsd: null, backendCost: { inputPerMillion: 0.15, outputPerMillion: 0.6 }, realModel: "gpt-4o", promptTokens: P, completionTokens: C });
+      await writeTurn("bc-catalog", bCatalog, "gpt-4o");
+      const mCatalog = await metaOf("bc-catalog");
+      check("catalog-cost turn persists baseCostEstimated=false + base from cost (750µ, not table 12500µ)",
+        mCatalog?.baseCostEstimated === false && mCatalog?.baseCostMicro === 750, JSON.stringify(mCatalog));
+
+      // 3. No provider cost, no catalog cost, off-table model → an ESTIMATE → true.
+      const bEstimate = quoteBaseCostMicro({ providerCostUsd: null, backendCost: null, realModel: "some-unlisted-model-xyz", promptTokens: P, completionTokens: C });
+      await writeTurn("bc-estimate", bEstimate, "some-unlisted-model-xyz");
+      const mEstimate = await metaOf("bc-estimate");
+      check("off-table turn persists baseCostEstimated=true (analytics marks it an estimate)",
+        mEstimate?.baseCostEstimated === true && typeof mEstimate?.baseCostMicro === "number", JSON.stringify(mEstimate));
+
+      // Cross-check the raw JSONB text so we KNOW it's stored as a boolean, not a string.
+      const rawJson = await pool.query<{ v: string }>(
+        `SELECT meta->>'baseCostEstimated' AS v FROM wallet_ledger WHERE user_id=$1 AND ref_id='bc-provider'`, [USER5]);
+      check("baseCostEstimated stored as JSON boolean 'false' (round-trip typed)", rawJson.rows[0]?.v === "false", rawJson.rows[0]?.v);
     }
 
     // ── Invariant ──────────────────────────────────────────────────────────────

@@ -452,6 +452,27 @@ async function main() {
     structuredExtractionCapability({ managed: true, catalogStructuredOutput: true, source: "char", hasCustomEndpoint: true })
       .supported === true
   );
+  // Item 11 — the BYOK allowlist is now the `byokStructuredOutput` ProviderDef flag,
+  // not a hardcoded Set. azure_openai (native json_schema) is included by flag, no
+  // longer excluded by omission; a capable source flips one flag.
+  check(
+    "cap: openai carries the byokStructuredOutput ProviderDef flag",
+    getProvider("openai")?.byokStructuredOutput === true
+  );
+  check(
+    "cap: azure_openai now flagged → structured supported (was excluded by omission)",
+    getProvider("azure_openai")?.byokStructuredOutput === true &&
+      structuredExtractionCapability({ managed: false, source: "azure_openai", hasCustomEndpoint: false }).supported === true
+  );
+  check(
+    "cap: an UNFLAGGED BYOK source (mistralai) stays free-text, not silently on",
+    getProvider("mistralai")?.byokStructuredOutput !== true &&
+      structuredExtractionCapability({ managed: false, source: "mistralai" }).supported === false
+  );
+  check(
+    "cap: unknown source id → NOT supported (getProvider undefined, no throw)",
+    structuredExtractionCapability({ managed: false, source: "not-a-provider" }).supported === false
+  );
 
   // ── Provider routing table (Tier 1 #1) ──────────────────────────────────────
   // The regression that would have caught moonshot/azure silently hitting
