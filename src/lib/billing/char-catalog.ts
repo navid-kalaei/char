@@ -41,6 +41,16 @@ export interface CharBackend {
   model: string;
   /** Lower = tried first. 1 = primary. */
   priority: number;
+  /**
+   * OPTIONAL operator-declared REAL upstream cost (USD per 1M in/out tokens) for
+   * COGS/margin accounting — NOT the user price (that is the model's `price`). When
+   * set, it is the base-cost source for a turn this backend served, so managed
+   * margin no longer depends on name-sniffing the substring price table
+   * (usage-pricing `quoteBaseCostMicro`). Omitted → the base cost falls back to the
+   * provider's reported cost, else the substring table (Item 11). Never reaches the
+   * browser.
+   */
+  cost?: CatalogPrice;
 }
 
 /** A branded model the user sees and selects. */
@@ -168,6 +178,12 @@ function validateConfig(parsed: unknown): CharConfig {
         credential,
         model: asString(bo.model, `catalog "${id}".backends[${j}].model`),
         priority: Number.isFinite(priority) ? priority : j + 1,
+        // Optional real COGS for this backend (Item 11). Validated with the same
+        // ≥0 price shape; absent → base cost falls back (provider-reported → table).
+        cost:
+          bo.cost !== undefined && bo.cost !== null
+            ? asPrice(bo.cost, `catalog "${id}".backends[${j}].cost`)
+            : undefined,
       };
     });
     backends.sort((a, b) => a.priority - b.priority);
@@ -404,6 +420,8 @@ interface AdminBackendView {
   priority: number;
   /** False when this backend references a credential that doesn't exist. */
   credentialResolved: boolean;
+  /** Operator-declared real COGS for this backend (Item 11), if set. */
+  cost?: CatalogPrice;
 }
 interface AdminModelView {
   id: string;
@@ -480,6 +498,7 @@ export async function getAdminCatalogView(): Promise<AdminCatalogView> {
         model: b.model,
         priority: b.priority,
         credentialResolved: Boolean(cfg!.credentials[b.credential]),
+        cost: b.cost,
       })),
     })),
   };

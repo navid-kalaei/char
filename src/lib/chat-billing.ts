@@ -35,8 +35,7 @@ import { estimateMessagesTokens } from "./tokens";
 import { preloadTokenizer } from "./tokenizer";
 import {
   MICRO_PER_USD,
-  quoteFromProviderCostMicro,
-  quoteFromTokensMicro,
+  quoteBaseCostMicro,
   quoteFromTokensPriceMicro,
   quoteMaxFromPriceMicro,
 } from "./usage-pricing";
@@ -155,18 +154,34 @@ export async function settleMeteredTurn(args: SettleMeteredTurnArgs): Promise<vo
         args.promptTokens,
         args.completionTokens
       ).costMicro;
-      const realModel = args.servedBackend?.model ?? charModel.backends[0]?.model ?? charModel.id;
-      const baseMicro =
-        args.providerCostUsd != null
-          ? quoteFromProviderCostMicro(args.providerCostUsd, 0).costMicro
-          : quoteFromTokensMicro(realModel, args.promptTokens, args.completionTokens, 0).costMicro;
+      // Resolve the ACTUAL served backend (after failover) so its operator-declared
+      // cost (if any) is the COGS base — else fall back to primary. Item 11:
+      // quoteBaseCostMicro prefers provider-reported → catalog backend cost →
+      // segment-safe table, so managed margin no longer name-sniffs the id.
+      const servedBk =
+        charModel.backends.find(
+          (b) =>
+            b.model === args.servedBackend?.model &&
+            b.credential === args.servedBackend?.credential
+        ) ?? charModel.backends[0];
+      const realModel = args.servedBackend?.model ?? servedBk?.model ?? charModel.id;
+      const base = quoteBaseCostMicro({
+        providerCostUsd: args.providerCostUsd,
+        backendCost: servedBk?.cost ?? null,
+        realModel,
+        promptTokens: args.promptTokens,
+        completionTokens: args.completionTokens,
+      });
       const settleMeta = {
         model: charModel.id,
         realModel,
         credential: args.servedBackend?.credential ?? null,
         chatId: args.chatId,
         characterId: args.characterId,
-        baseCostMicro: baseMicro,
+        baseCostMicro: base.costMicro,
+        // Item 11: mark the base as an ESTIMATE (substring-table guess) vs a quote
+        // (provider-reported or operator-declared) so margin analytics can weight it.
+        baseCostEstimated: !base.priceKnown,
         commissionPercent: 0,
       };
       // Durable settle anchor FIRST (awaited): persist the actual charge +

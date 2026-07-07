@@ -50,8 +50,7 @@ import { logUpstreamError } from "./upstream-error";
 import { reportError } from "./report-error";
 import {
   estimateCost,
-  quoteFromProviderCostMicro,
-  quoteFromTokensMicro,
+  quoteBaseCostMicro,
   quoteFromTokensPriceMicro,
 } from "./usage-pricing";
 import { preloadTokenizer } from "./tokenizer";
@@ -1306,10 +1305,15 @@ export async function maybeExtractEntities(args: MaybeExtractArgs): Promise<void
           res.completionTokens
         ).costMicro;
         const realModel = usedModel.backends[0]?.model ?? usedModel.id;
-        const exBaseMicro =
-          res.costUsd != null
-            ? quoteFromProviderCostMicro(res.costUsd, 0).costMicro
-            : quoteFromTokensMicro(realModel, res.promptTokens, res.completionTokens, 0).costMicro;
+        // Item 11 — base COGS prefers provider-reported → catalog backend cost →
+        // segment-safe table. Extraction attributes to the primary backend.
+        const exBase = quoteBaseCostMicro({
+          providerCostUsd: res.costUsd ?? null,
+          backendCost: usedModel.backends[0]?.cost ?? null,
+          realModel,
+          promptTokens: res.promptTokens,
+          completionTokens: res.completionTokens,
+        });
         tasks.push(
           debitWallet({
             userId,
@@ -1321,7 +1325,8 @@ export async function maybeExtractEntities(args: MaybeExtractArgs): Promise<void
               model: usedModel.id,
               realModel,
               characterId,
-              baseCostMicro: exBaseMicro,
+              baseCostMicro: exBase.costMicro,
+              baseCostEstimated: !exBase.priceKnown,
               commissionPercent: 0,
             },
           }).catch((e) => logUpstreamError("billing/extraction-debit", null, e))

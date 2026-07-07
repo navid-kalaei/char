@@ -23,8 +23,7 @@ import { recordUsage } from "./usage-log";
 import { MANAGED_SOURCE } from "./providers";
 import {
   estimateCost,
-  quoteFromProviderCostMicro,
-  quoteFromTokensMicro,
+  quoteBaseCostMicro,
   quoteFromTokensPriceMicro,
 } from "./usage-pricing";
 
@@ -156,11 +155,16 @@ export async function maybeSummarise(args: SummariseArgs): Promise<void> {
         summary.completionTokens
       ).costMicro;
       const realModel = charModel.backends[0]?.model ?? charModel.id;
-      const sumBaseMicro =
-        summary.costUsd != null
-          ? quoteFromProviderCostMicro(summary.costUsd, 0).costMicro
-          : quoteFromTokensMicro(realModel, summary.promptTokens, summary.completionTokens, 0)
-              .costMicro;
+      // Item 11 — base COGS prefers provider-reported → catalog backend cost →
+      // segment-safe table. Summariser doesn't track failover, so attribute to the
+      // primary backend (same as `realModel`).
+      const sumBase = quoteBaseCostMicro({
+        providerCostUsd: summary.costUsd ?? null,
+        backendCost: charModel.backends[0]?.cost ?? null,
+        realModel,
+        promptTokens: summary.promptTokens,
+        completionTokens: summary.completionTokens,
+      });
       void debitWallet({
         userId,
         amountMicro: sumMicro,
@@ -171,7 +175,8 @@ export async function maybeSummarise(args: SummariseArgs): Promise<void> {
           model: charModel.id,
           realModel,
           characterId,
-          baseCostMicro: sumBaseMicro,
+          baseCostMicro: sumBase.costMicro,
+          baseCostEstimated: !sumBase.priceKnown,
           commissionPercent: 0,
         },
         // Reserve-less + small + idempotent on (source, refId), so a lost

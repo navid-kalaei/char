@@ -3,12 +3,22 @@
 // operator can extend. The figure is computed AT WRITE TIME and stored on the
 // usage row, so historical rows stay stable even if this table later changes.
 //
-// Prices are USD per 1,000,000 tokens. Models are matched by substring on the
-// lowercased id, longest key first — that absorbs provider prefixes
-// (OpenRouter's "anthropic/claude-3-5-sonnet", "openai/gpt-4o-mini") and Azure
-// deployment mangling without an entry per variant. Unknown models fall back to
-// a conservative rate and are flagged (`priceKnown: false`) so the UI can mark
-// the cost as a rough estimate rather than a quote.
+// Prices are USD per 1,000,000 tokens. Models are matched by WHOLE-SEGMENT run
+// on the lowercased id (split on `/ - . : _` + whitespace), most-specific key
+// first — that absorbs provider prefixes (OpenRouter's
+// "anthropic/claude-3-5-sonnet", "openai/gpt-4o-mini") and Azure deployment
+// mangling without an entry per variant, WITHOUT the raw-substring hazard where a
+// short key like "o3" would hit inside an unrelated id ("turbo3x"). Unknown
+// models fall back to a conservative rate and are flagged (`priceKnown: false`)
+// so the UI/analytics can mark the cost as a rough estimate rather than a quote.
+//
+// NOTE (Item 11): for MANAGED turns this table is only the COGS/margin FALLBACK.
+// The base cost prefers the provider's reported cost, then the operator-declared
+// catalog backend cost (data/char-models.yaml `backends[].cost`); it name-sniffs
+// here only when neither is available (see quoteBaseCostMicro). The USER charge
+// NEVER touches this table — it is the branded catalog price
+// (quoteFromTokensPriceMicro). So a mis-hit here skews margin/analytics, not a
+// user debit. This table also feeds BYOK display estimates (no catalog cost).
 
 interface Price {
   /** USD per 1M input (prompt) tokens. */
@@ -68,12 +78,43 @@ const PRICES: Record<string, Price> = {
 // useful number rather than silently recording $0.
 const UNKNOWN: Price = { input: 0.5, output: 1.5 };
 
+// Split a lowercased model id into comparable segments on any delimiter run
+// (slash, dash, dot, colon, underscore, whitespace). "anthropic/claude-3-5-sonnet"
+// → ["anthropic","claude","3","5","sonnet"]. Empty segments are dropped.
+function segments(s: string): string[] {
+  return s
+    .toLowerCase()
+    .split(/[/\-.:_\s]+/)
+    .filter(Boolean);
+}
+
+// True when `keySegs` occurs as a CONTIGUOUS run of whole segments inside
+// `modelSegs`. Whole-segment matching (vs raw substring) is what stops a short
+// key like "o3" (segments ["o3"]) hitting inside an unrelated id ("turbo3x" →
+// ["turbo3x"]) while still absorbing provider prefixes ("openai/o3-mini" →
+// ["openai","o3","mini"] contains ["o3","mini"] AND ["o3"]).
+function containsSegmentRun(modelSegs: string[], keySegs: string[]): boolean {
+  if (keySegs.length === 0 || keySegs.length > modelSegs.length) return false;
+  outer: for (let i = 0; i + keySegs.length <= modelSegs.length; i++) {
+    for (let j = 0; j < keySegs.length; j++) {
+      if (modelSegs[i + j] !== keySegs[j]) continue outer;
+    }
+    return true;
+  }
+  return false;
+}
+
+// Precompute each key's segments once, ordered MOST-SPECIFIC first (more
+// segments, then longer string) so "claude-3-5-sonnet" wins over "claude-sonnet"
+// and "gpt-4o-mini" over "gpt-4o".
+const PRICE_KEYS: { key: string; segs: string[] }[] = Object.keys(PRICES)
+  .map((key) => ({ key, segs: segments(key) }))
+  .sort((a, b) => b.segs.length - a.segs.length || b.key.length - a.key.length);
+
 function priceFor(model: string): { price: Price; matched: boolean } {
-  const m = model.toLowerCase();
-  // Longest key first so "claude-3-5-sonnet" wins over "claude-sonnet".
-  const keys = Object.keys(PRICES).sort((a, b) => b.length - a.length);
-  for (const k of keys) {
-    if (m.includes(k)) return { price: PRICES[k], matched: true };
+  const segs = segments(model);
+  for (const { key, segs: keySegs } of PRICE_KEYS) {
+    if (containsSegmentRun(segs, keySegs)) return { price: PRICES[key], matched: true };
   }
   return { price: UNKNOWN, matched: false };
 }
@@ -243,4 +284,45 @@ export function quoteFromTokensPriceMicro(
   completionTokens: number
 ): { costMicro: number } {
   return { costMicro: toMicro(brandedCostUsd(price, promptTokens, completionTokens)) };
+}
+
+/**
+ * COGS/margin BASE cost (µUSD) for a managed turn — the operator's REAL upstream
+ * spend, NOT what the user is charged (that is always the branded
+ * `quoteFromTokensPriceMicro(charModel.price, …)`). Resolution, most-authoritative
+ * first (Item 11 — stop managed COGS depending on name-sniffing):
+ *   1. `providerCostUsd` — the backend's OWN reported cost (exact, absorbs cache
+ *      discounts/tiers) → `priceKnown: true`.
+ *   2. `backendCost` — the operator-declared catalog cost for the SERVED backend
+ *      (`data/char-models.yaml` `backends[].cost`) → `priceKnown: true`. This is
+ *      the escape hatch from the substring table: the admin knows the real backend
+ *      and its rate, so which model id served can't mis-hit the table.
+ *   3. substring `PRICES` table — segment-safe estimate keyed off the real model
+ *      id; `priceKnown: false` for a genuinely unknown model so the caller can
+ *      record the base as an ESTIMATE (`baseCostEstimated`), not a quote.
+ * Always commission-free (base IS the COGS). This is the SINGLE home of the
+ * base-cost decision — every managed meter site (chat / summary / extraction)
+ * calls it so the branches can't drift.
+ */
+export function quoteBaseCostMicro(args: {
+  providerCostUsd: number | null;
+  backendCost?: CatalogPrice | null;
+  realModel: string;
+  promptTokens: number;
+  completionTokens: number;
+}): { costMicro: number; priceKnown: boolean } {
+  if (args.providerCostUsd != null) {
+    return {
+      costMicro: quoteFromProviderCostMicro(args.providerCostUsd, 0).costMicro,
+      priceKnown: true,
+    };
+  }
+  if (args.backendCost) {
+    return {
+      costMicro: quoteFromTokensPriceMicro(args.backendCost, args.promptTokens, args.completionTokens)
+        .costMicro,
+      priceKnown: true,
+    };
+  }
+  return quoteFromTokensMicro(args.realModel, args.promptTokens, args.completionTokens, 0);
 }

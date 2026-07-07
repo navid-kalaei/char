@@ -65,9 +65,16 @@ catalog:
     defaultSampling:
       temperature: 0.9
       topP: 1.0
+    # `price` above is the ALL-IN price the USER pays. A backend may ALSO declare
+    # `cost` — the operator's REAL upstream $/1M for that backend, used for
+    # COGS/margin accounting ONLY (never charged to the user). When set, it is the
+    # base-cost source for turns that backend served, so margin no longer depends on
+    # the substring price table guessing from the model id (Item 11). Optional and
+    # per-backend (a failover backend can cost more); omit and the base cost falls
+    # back to the provider's reported cost, else the built-in table.
     backends:
-      - { credential: or-primary, model: openai/gpt-4o-mini, priority: 1 }
-      - { credential: or-secondary, model: openai/gpt-4o-mini, priority: 2 }
+      - { credential: or-primary, model: openai/gpt-4o-mini, priority: 1, cost: { inputPerMillion: 0.15, outputPerMillion: 0.60 } }
+      - { credential: or-secondary, model: openai/gpt-4o-mini, priority: 2, cost: { inputPerMillion: 0.15, outputPerMillion: 0.60 } }
       - { credential: openai-main, model: gpt-4o-mini, priority: 3 }
 
   - id: char-smart
