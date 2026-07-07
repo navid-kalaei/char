@@ -157,6 +157,23 @@ export function pumpTurn(upstream: Response, hooks: PumpHooks): ReadableStream<U
         } catch {
           // already closed by a client disconnect — nothing to do.
         }
+        // Cancel the reader on every exit so the body is explicitly torn down
+        // rather than abandoned mid-read (correct Web-Streams teardown; runs
+        // AFTER the loop, so it can never truncate the drain-to-persist).
+        // DEFENSIVE, not load-bearing in today's architecture: `upstream` here is
+        // the IN-MEMORY stream synthesized by `partsToSseResponse` (provider.ts),
+        // not a raw provider `fetch` Response — the real server→provider socket is
+        // owned by the AI SDK inside `generateParts`, whose background loop drains
+        // it to completion independent of this reader, so there is no keep-alive
+        // socket for us to leak here. This cancel becomes load-bearing again the
+        // moment `upstream` is ever a raw provider Response (see
+        // docs/CODE-FRAGILITY-AUDIT.md §24). cancel() rejects on an already-errored
+        // stream (the transport path) — swallow it.
+        try {
+          await reader.cancel();
+        } catch {
+          // stream already errored/closed — nothing left to reclaim.
+        }
         try {
           reader.releaseLock();
         } catch {

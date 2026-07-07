@@ -54,6 +54,30 @@ function streamFrom(chunks: string[]): ReadableStream<Uint8Array> {
 /** A streamable 200 upstream from SSE chunk strings. */
 const sseUpstream = (chunks: string[]) => new Response(streamFrom(chunks));
 
+/**
+ * A streamable 200 upstream whose body records `cancel()` (the observable proxy
+ * for "the upstream connection was torn down / returned to the pool"). Supplies
+ * one chunk per read via `pull`; by default it LEAVES THE BODY OPEN after the
+ * chunks are exhausted — modelling a provider still holding the connection, which
+ * is exactly the leak condition. parseSseStream returns at `[DONE]`/`error`
+ * before it would need a read past the last chunk, so the open body never hangs.
+ */
+function recordingUpstream(chunks: string[], { autoClose = false } = {}) {
+  const cancelled = { called: false };
+  let i = 0;
+  const body = new ReadableStream<Uint8Array>({
+    pull(controller) {
+      if (i < chunks.length) controller.enqueue(enc.encode(chunks[i++]));
+      else if (autoClose) controller.close();
+      // else: leave the body open (never reached in these fixtures).
+    },
+    cancel() {
+      cancelled.called = true;
+    },
+  });
+  return { upstream: new Response(body), cancelled };
+}
+
 /** Drain a ReadableStream into a decoded string. */
 async function collect(stream: ReadableStream<Uint8Array>): Promise<string> {
   const reader = stream.getReader();
@@ -242,6 +266,55 @@ async function main() {
     check("pump: drains full reply after disconnect (persist)", rec.persistArgs?.cleaned === "part1part2");
     check("pump: drains full reply after disconnect (meter)", rec.meter?.assembled === "part1part2");
     check("pump: still meters provider usage after disconnect", rec.meter?.providerUsage?.promptTokens === 4);
+  }
+
+  // ── #24 A: mid-stream provider error event reclaims the upstream (the fix) ──
+  {
+    const { hooks, rec } = makeHooks();
+    const { upstream, cancelled } = recordingUpstream([delta("Hi"), errorEvent("boom")]);
+    const out = await collect(pumpTurn(upstream, hooks));
+    check("pump #24A: upstream cancelled on mid-stream error event", cancelled.called);
+    check("pump #24A: partial reply still persisted", rec.persistArgs?.cleaned === "Hi");
+    check("pump #24A: ERROR_MARKER still on wire", out.includes(ERROR_MARKER));
+  }
+
+  // ── #24 B: happy [DONE] — unconditional cancel is harmless, reply intact ────
+  {
+    const { hooks, rec } = makeHooks();
+    // Open body (autoClose:false) so the finally cancel actively FIRES even on the
+    // happy path — proving it doesn't truncate the already-persisted reply.
+    const { upstream, cancelled } = recordingUpstream([delta("part1"), delta("part2"), DONE]);
+    await collect(pumpTurn(upstream, hooks));
+    check("pump #24B: full reply persisted (cancel after loop can't truncate)", rec.persistArgs?.cleaned === "part1part2");
+    check("pump #24B: unconditional cancel fires yet does no harm", cancelled.called);
+  }
+
+  // ── #24 C: client disconnect — cancel doesn't cut the drain-to-persist ──────
+  {
+    const { hooks, rec } = makeHooks();
+    const { upstream, cancelled } = recordingUpstream([delta("part1"), delta("part2"), DONE]);
+    const stream = pumpTurn(upstream, hooks);
+    const reader = stream.getReader();
+    await reader.read(); // consume the first forwarded chunk...
+    await reader.cancel(); // ...then disconnect the OUTPUT stream → clientGone
+    await withTimeout(rec.whenMetered);
+    check("pump #24C: drains full reply after disconnect (persist)", rec.persistArgs?.cleaned === "part1part2");
+    check("pump #24C: upstream reclaimed after the drain", cancelled.called);
+  }
+
+  // ── #24 D: transport error — rejecting cancel() swallowed, still finishes ───
+  {
+    const { hooks, rec } = makeHooks();
+    const body = new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.enqueue(enc.encode("data: {bad")); // no \n\n, never completes an event
+        controller.error(new Error("conn reset")); // stream errored → cancel() rejects
+      },
+    });
+    const out = await collect(pumpTurn(new Response(body), hooks));
+    await withTimeout(rec.whenMetered); // finishes despite awaiting a rejecting cancel()
+    check("pump #24D: transport error still rides ERROR_MARKER", decodeError(out)?.code === "provider_down");
+    check("pump #24D: no persist on transport failure", rec.persistCalled === false && rec.meter?.assembled === "");
   }
 
   console.log(`\n=== ${pass} passed, ${fail} failed ===`);
