@@ -13,6 +13,7 @@
 import { z } from "zod";
 import { PERSONA_POSITION, PERSONA_ROLE } from "./persona-types";
 import { numEnv } from "./env-flags";
+import { DEFAULT_SYSTEM_PROMPT, DEFAULT_SUMMARY_PROMPT } from "./prompts/defaults";
 
 const positionSchema = z
   .union([z.literal(0), z.literal(1), z.literal(2), z.literal(3), z.literal(4), z.literal(9)])
@@ -101,11 +102,7 @@ const ConnectionProfileSchema = z.object({
 });
 
 export const AppSettingsSchema = z.object({
-  systemPrompt: z
-    .string()
-    .default(
-      'You are a roleplay engine. Reply as {{char}} would, staying fully in character. Use *asterisks* for actions and reserved language for thoughts. Quote dialogue with "double quotes". Never break character, never describe yourself as an AI, never write {{user}}\'s actions or lines for them.'
-    ),
+  systemPrompt: z.string().default(DEFAULT_SYSTEM_PROMPT),
   nsfwPrompt: z.string().default(""),
   nsfwEnabled: z.boolean().default(false),
   jailbreakPrompt: z.string().default(""),
@@ -118,11 +115,7 @@ export const AppSettingsSchema = z.object({
   summaryEnabled: z.boolean().default(true),
   summaryThreshold: z.number().default(20),
   summaryKeepRecent: z.number().default(10),
-  summaryPrompt: z
-    .string()
-    .default(
-      "Summarise the roleplay so far in 4–8 bullet points. Preserve: key facts about {{char}} and {{user}}, the current scene/location, unresolved threads, emotional state, and any commitments made. Write in third person, present tense, no chit-chat."
-    ),
+  summaryPrompt: z.string().default(DEFAULT_SUMMARY_PROMPT),
   summaryModel: z.string().default(""),
   // Dynamic per-chat entity store / "Memory" (P3). memoryEnabled gates the
   // extraction pass + injection; the cadence is N messages between background
