@@ -34,6 +34,7 @@ import {
 import { applyTemplating } from "./templating";
 import { buildGenerateBody, resolveBackendConnection, type StMessage } from "./connection";
 import { nonStreamNativeGenerate, structuredGenerate } from "./inference";
+import { normalizeFinishReason, type FinishReason } from "./inference/finish-reason";
 import { structuredExtractionCapability } from "./model-capabilities";
 import { isMemoryMaintenanceTurn } from "./memory-maintenance";
 import { readSecretValue } from "./secrets";
@@ -267,16 +268,15 @@ interface ParsedExtraction {
   status: "ok" | "nothing_new" | null;
 }
 
-/** Normalize a provider stop reason to the OpenAI-style vocabulary we branch on.
- *  Reads finish_reason (choice) → native_finish_reason → Anthropic stop_reason,
- *  mapping the native "max_tokens" onto "length". Absent → undefined. */
-function readFinishReason(json: GenerateResponse): string | undefined {
+/** Pick which of an OpenAI-shaped response's stop-reason FIELDS carries the value
+ *  (finish_reason → native_finish_reason → Anthropic top-level stop_reason), then
+ *  hand the raw string to the ONE canonical {@link normalizeFinishReason}. Every
+ *  spelling normalization (`max_tokens`→`length`, `content_filtered`→`content_filter`,
+ *  …) lives there, not here — this only resolves the field. Absent → `"other"`. */
+function readFinishReason(json: GenerateResponse): FinishReason {
   const choice = json.choices?.[0];
-  const raw = choice?.finish_reason ?? choice?.native_finish_reason ?? json.stop_reason ?? undefined;
-  if (!raw) return undefined;
-  const r = raw.toLowerCase();
-  if (r === "max_tokens") return "length"; // Anthropic-native truncation
-  return r;
+  const raw = choice?.finish_reason ?? choice?.native_finish_reason ?? json.stop_reason;
+  return normalizeFinishReason(raw);
 }
 
 /**
@@ -292,7 +292,7 @@ function readFinishReason(json: GenerateResponse): string | undefined {
  * for every non-length path.
  */
 function classifyExtraction(
-  finishReason: string | undefined,
+  finishReason: FinishReason,
   parsed: ParsedExtraction | null,
   recovered: EntityUpsert[] = []
 ): { outcome: ExtractionOutcome; reason: ExtractionFailure; upserts: EntityUpsert[] } {
@@ -606,7 +606,7 @@ function recoverPartialUpserts(text: string): EntityUpsert[] {
  *  provider stop reason (content_filter/length) is the definitive signal. Reuses
  *  `classifyExtraction` so the two paths are provably identical past the parse. */
 function classifyStructured(
-  finishReason: string | undefined,
+  finishReason: FinishReason,
   object: { status: "ok" | "nothing_new"; entities: z.infer<typeof StructuredEntitySchema>[] } | null,
   recovered: EntityUpsert[] = []
 ): { outcome: ExtractionOutcome; reason: ExtractionFailure; upserts: EntityUpsert[] } {

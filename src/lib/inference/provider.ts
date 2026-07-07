@@ -2,7 +2,6 @@ import {
   streamText,
   generateObject,
   NoObjectGeneratedError,
-  type FinishReason,
   type LanguageModel,
   type LanguageModelUsage,
   type ModelMessage,
@@ -18,6 +17,7 @@ import type { ConnectionSettings } from "../settings";
 import { parseModels, type ModelInfo } from "../connection";
 import { getProvider } from "../providers";
 import { assertNever } from "../utils";
+import { normalizeFinishReason, type FinishReason } from "./finish-reason";
 
 /**
  * Inference seam — direct-to-provider chat completions via the Vercel AI SDK.
@@ -367,14 +367,14 @@ export async function nonStreamNativeGenerate(
 
 // ── Structured output (memory extractor, Concern 1) ─────────────────────────
 
-/** Normalized structured-generate result. `finishReason` uses the SAME OpenAI-
- *  style vocabulary the free-text path's `readFinishReason` emits (underscores,
- *  `content_filter`/`length`), so entity-extraction's `classifyExtraction` branches
- *  identically whichever path produced it. `object` is null on a filtered/failed
- *  generation (finishReason then carries the why). */
+/** Normalized structured-generate result. `finishReason` is the canonical {@link
+ *  FinishReason} the free-text path's `readFinishReason` also emits, so
+ *  entity-extraction's `classifyExtraction` branches identically whichever path
+ *  produced it. `object` is null on a filtered/failed generation (finishReason then
+ *  carries the why). */
 export interface StructuredGenerateResult<T> {
   object: T | null;
-  finishReason: string | undefined;
+  finishReason: FinishReason;
   promptTokens: number;
   completionTokens: number;
   /** True when the provider reported real token usage (else the fields are 0). */
@@ -382,15 +382,6 @@ export interface StructuredGenerateResult<T> {
   costUsd: number | null;
   /** Best-effort JSON text (for a tokenizer estimate when usage is absent). */
   text: string;
-}
-
-/** AI SDK FinishReason → our OpenAI-style vocabulary (matches readFinishReason).
- *  Exported so every mapping (incl. tool-calls) is unit-testable directly. */
-export function normalizeFinishReason(r: FinishReason | undefined): string | undefined {
-  if (!r) return undefined;
-  if (r === "content-filter") return "content_filter";
-  if (r === "tool-calls") return "tool_calls";
-  return r; // stop | length | error | other
 }
 
 /** OpenRouter surfaces its OWN billed cost via provider metadata (same as the
