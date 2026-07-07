@@ -23,6 +23,13 @@
 //     reasoning model. Authoritative; used for openrouter-provider backends.
 //   • FALLBACK — a curated name pattern, used for non-OpenRouter providers, when
 //     the API is unreachable, or when a model isn't found in the API.
+//   This is the ONLY surviving copy of the reasoning name-regex (Item 13): it used
+//   to be duplicated in src/lib/billing/char-catalog.ts as the BOOT backstop, where
+//   a typo could refuse server startup. The boot gate now keys off the EXPLICIT
+//   per-model `reasoning` flag instead; here the regex is a deploy-time advisory
+//   behind the authoritative OpenRouter check. A model missing a multiplier is an
+//   ERROR (detected OR flagged); a detected-but-unflagged model is a WARN (set the
+//   flag so the boot backstop covers it).
 //
 // Read-only. Exit 1 if any ERROR (reasoning backend without a >1 multiplier).
 // Exits 0 (nothing to check) when no catalog file exists — BYOK-only deploys.
@@ -119,6 +126,12 @@ async function main() {
     const hasMult = Number.isFinite(mult) && mult > 1;
     const backends = Array.isArray(model?.backends) ? model.backends : [];
 
+    // The EXPLICIT per-model flag (Item 13) that the BOOT gate keys off. This
+    // script is the authoritative deploy-time cross-check: it detects reasoning
+    // backends independently (OpenRouter API → static name list) and reconciles
+    // them against this flag.
+    const flagged = model?.reasoning === true;
+
     const reasoningBackends = [];
     for (const b of backends) {
       const cred = credentials[b?.credential];
@@ -135,19 +148,34 @@ async function main() {
       }
       if (reasoning) reasoningBackends.push(bm);
     }
+    const detected = reasoningBackends.length > 0;
 
-    if (reasoningBackends.length > 0) {
+    // A model needs a multiplier if a backend is DETECTED as reasoning OR the
+    // operator flagged it. Missing multiplier is the ERROR (the reserve under-
+    // covers); this fails the deploy — the authoritative gate the boot backstop
+    // (flag-only) can't provide for unflagged models.
+    if (detected || flagged) {
+      const why = detected ? `reasoning backend(s) [${reasoningBackends.join(", ")}]` : `reasoning:true`;
       if (hasMult) {
-        oks.push(`"${id}" — reasoning backend(s) [${reasoningBackends.join(", ")}] covered by reasoningReserveMultiplier=${mult}.`);
+        oks.push(`"${id}" — ${why} covered by reasoningReserveMultiplier=${mult}.`);
       } else {
         errors.push(
-          `"${id}" has REASONING backend(s) [${reasoningBackends.join(", ")}] but reasoningReserveMultiplier is ${
+          `"${id}" has ${why} but reasoningReserveMultiplier is ${
             model?.reasoningReserveMultiplier ?? "unset"
           }. Set it (e.g. 3) so the reserve covers reasoning tokens billed as completion. See docs/BILLING-RESERVE-AND-REASONING.md.`
         );
       }
+      // ADVISORY (Item 13) — the boot gate (instrumentation.ts) is flag-driven, so
+      // a detected-but-unflagged model gets NO boot-time backstop. Nudge the admin
+      // to set the flag. Warning, never fatal (a false-positive name match must not
+      // block a deploy — that footgun is why the regex left the boot path).
+      if (detected && !flagged) {
+        warns.push(
+          `"${id}" looks like a reasoning model [${reasoningBackends.join(", ")}] but reasoning:true is NOT set — the boot-time reserve backstop keys off that flag, so set it to be covered without relying on this deploy check.`
+        );
+      }
     } else if (hasMult) {
-      warns.push(`"${id}" sets reasoningReserveMultiplier=${mult} but no backend looks like a reasoning model — harmless, just over-holds credit.`);
+      warns.push(`"${id}" sets reasoningReserveMultiplier=${mult} but no backend looks like a reasoning model and reasoning:true is unset — harmless, just over-holds credit.`);
     }
 
     // structuredOutput capability guard (Concern-9 hard-error, preventive half).

@@ -32,13 +32,16 @@ export async function register() {
         throw err;
       }
     }
-    // Catalog reasoning-reserve gate (FAIL FAST). A managed catalog with a
-    // REASONING model that lacks `reasoningReserveMultiplier` under-reserves every
-    // turn (reasoning tokens are billed as completion beyond max_tokens), so the
-    // wallet can go negative. Refuse to boot. `npm run check:catalog` (authoritative
-    // OpenRouter API) is the pre-deploy gate; this is the can't-skip backstop using
-    // a tight static name list. BYOK-only deploys (no catalog) are unaffected.
-    // Escape hatch (emergencies only): CHAR_ALLOW_UNRESERVED_REASONING.
+    // Catalog reasoning-reserve gate (FAIL FAST). A managed catalog model flagged
+    // `reasoning: true` but lacking `reasoningReserveMultiplier > 1` under-reserves
+    // the pre-flight HOLD (reasoning tokens are billed as completion beyond
+    // max_tokens); a low-balance wallet can dip negative for a turn (the settle is
+    // still exact). Refuse to boot. Item 13: this gate keys off the EXPLICIT
+    // `reasoning` flag, NOT a name-sniffing regex — so a rename is covered iff the
+    // operator flags it, and a regex typo can never refuse startup. `npm run
+    // check:catalog` (authoritative OpenRouter API + the sole regex copy) is the
+    // pre-deploy gate that also detects an unflagged reasoning model. BYOK-only
+    // deploys (no catalog) are unaffected. Escape hatch: CHAR_ALLOW_UNRESERVED_REASONING.
     let charCfg = null;
     try {
       const { loadCharConfig } = await import("./lib/billing/char-catalog");
