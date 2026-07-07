@@ -8,8 +8,11 @@ import { db } from "../../db/index";
 // typed handle here for the query builder.
 import { user } from "../../db/schema/auth";
 import { retireDeletedUser } from "./account-cleanup";
-import { sendEmail } from "../email/send";
-import { resetPasswordEmail, twoFactorOtpEmail, verificationEmail } from "../email/templates";
+import {
+  deliverEmailVerification,
+  deliverPasswordReset,
+  deliverTwoFactorOtp,
+} from "./auth-emails";
 
 /**
  * The single Better Auth instance — char's source of truth for identity.
@@ -92,8 +95,11 @@ export const auth = betterAuth({
     // sendEmail no-ops, and we never reveal to the client whether the address
     // exists (no account enumeration). Token lifetime kept short below.
     resetPasswordTokenExpiresIn: 60 * 60, // 1 hour
+    // Pre-auth + enumeration-sensitive: a delivery failure is swallowed so the
+    // response shape is identical whether or not the address exists. See
+    // deliverPasswordReset in auth-emails.ts.
     sendResetPassword: async ({ user, url }) => {
-      await sendEmail(resetPasswordEmail(user.email, url));
+      await deliverPasswordReset(user.email, url);
     },
   },
 
@@ -132,8 +138,10 @@ export const auth = betterAuth({
     sendOnSignIn: true,
     autoSignInAfterVerification: true,
     expiresIn: 60 * 60, // 1 hour
+    // Same anti-enumeration handling as password reset (sendOnSignIn re-mails to
+    // an existing address; a failure must not distinguish real from fake).
     sendVerificationEmail: async ({ user, url }) => {
-      await sendEmail(verificationEmail(user.email, url));
+      await deliverEmailVerification(user.email, url);
     },
   },
 
@@ -251,8 +259,11 @@ export const auth = betterAuth({
         // Email codes are valid for 5 minutes; 6 digits, 5 attempts (defaults).
         period: 5,
         // Reuse char's one email seam (Resend-backed; no-ops if unconfigured).
+        // Unlike the pre-auth flows, a failure here is surfaced (generic, never
+        // the raw provider string) so a stranded user isn't left silently
+        // without a code. See deliverTwoFactorOtp in auth-emails.ts.
         sendOTP: async ({ user, otp }) => {
-          await sendEmail(twoFactorOtpEmail(user.email, otp));
+          await deliverTwoFactorOtp(user.email, otp);
         },
       },
     }),

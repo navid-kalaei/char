@@ -49,3 +49,29 @@ export async function sendEmail(message: EmailMessage): Promise<void> {
     throw new Error(`[email] send failed: ${error.message}`);
   }
 }
+
+/**
+ * Best-effort send for flows where a delivery failure must NOT change the
+ * outcome the client observes — password reset, email verification. These
+ * endpoints are anti-enumeration by design: they return the same "if this
+ * address exists, check your email" result whether or not the account is real.
+ * If a send failure were allowed to throw, a REAL address whose send fails would
+ * error while a NONEXISTENT one silently no-ops — the differing response shape
+ * would leak which addresses are real. So we swallow-and-log here, mirroring the
+ * pattern already used for non-critical notices in billing/notify.ts and
+ * billing/stripe.ts. The raw provider string is logged server-side only and
+ * never reaches the client.
+ *
+ * `sendEmail` keeps its throwing contract for callers that must surface the
+ * outcome (e.g. a 2FA OTP mid-challenge — see auth/auth-emails.ts).
+ */
+export async function sendEmailBestEffort(
+  message: EmailMessage,
+  scope: string
+): Promise<void> {
+  try {
+    await sendEmail(message);
+  } catch (err) {
+    console.warn(`[email] ${scope} send failed (swallowed):`, err);
+  }
+}
