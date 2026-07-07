@@ -228,10 +228,28 @@ The bridge is ad-hoc ternaries where any typo/new-variant lands wrong silently.
   `settings/page.tsx:17`, `chat/layout.tsx:26`, …).
 
 **Fix**
-- [ ] Name both vocabularies: `type StoredRole = "user" | "character"`, `type WireRole = "user" | "assistant" | "system"`.
-- [ ] One `toWireRole(r: StoredRole): WireRole` function with an exhaustive switch; delete the ternaries.
-- [ ] Route `role === "admin"` through the existing `isActiveAdmin(user)` helper (also enforces 2FA)
-      instead of raw casts — see CLAUDE.md security rule 4.
+- [x] Name both vocabularies: `type StoredRole = "user" | "character"`, `type WireRole = "user" | "assistant" | "system"`.
+      Both now live in one low-level module `src/lib/message-roles.ts`. `StoredRole` replaced the
+      three duplicate `"user" | "character"` field declarations (`chats.ts` `ChatMessage`,
+      `chat-message.ts` `Message`, `chat-export.ts` `ExportedChatMessage`); `WireRole` replaced the
+      two duplicate wire declarations (`connection.ts` `StMessage.role`, `prompt-composer.ts`
+      `type Role`, now a local alias `type Role = WireRole`).
+- [x] One `toWireRole(r: StoredRole): WireRole` function with an exhaustive switch; delete the ternaries.
+      `toWireRole` ends in `default: return assertNever(r)`, so the latent trap — a future third stored
+      role silently collapsing to `"user"` via `m.role === "character" ? "assistant" : "user"` — is now a
+      **compile error**, not a silent mislabel. The `prompt-composer.ts:642-644` ternary is gone (history
+      routes through `toWireRole(m.role)`; the `source` string mirrors the wire role). The `roleFrom*`
+      helpers (`roleFromNoteRole`/`roleFromPersonaRole`/`roleFromEntryPosition`) were **left graceful on
+      purpose** — they map raw/wider ST inputs with a deliberate `"system"` default (see #2), not a closed
+      union, so they must NOT throw. Wire output is byte-identical for today's two roles (pinned by a golden
+      test in `scripts/context-budget-tests.ts` + `toWireRole` unit checks + a source guard for the
+      exhaustive `assertNever`; `npm run test:context-budget`).
+- [x] Route `role === "admin"` through the existing `isActiveAdmin(user)` helper (also enforces 2FA)
+      instead of raw casts — see CLAUDE.md security rule 4. **Already done by Tier-6 #19** (the auth/admin
+      `role` is a completely separate vocabulary; `session.user.role` is typed and every admin decision
+      routes through `isActiveAdmin()`/`requireAdmin`/`withAdmin`). #4 above is strictly the *message* role;
+      the ~67 bare `msg.role === "…"` comparisons already type-check against the now-named `StoredRole`, so
+      they were intentionally left as plain comparisons rather than wrapped in a helper.
 
 ---
 
