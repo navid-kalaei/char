@@ -56,6 +56,34 @@ function walk(dir) {
   return out;
 }
 
+// Strip `//` line and `/* */` block comments while leaving string/template
+// literals INTACT — the authz scan (invariant 3) keys off the `"admin"` string
+// literal, so strings must survive, but a `role === "admin"` mention inside a
+// COMMENT is documentation, not an authorization branch, and must not trip the
+// guard (it did: message-roles.ts's "this is NOT the admin role" note). Passing
+// strings through verbatim means this can only remove false positives, never
+// hide a real code-level violation.
+function stripComments(src) {
+  let out = "";
+  for (let i = 0; i < src.length; ) {
+    const c = src[i], d = src[i + 1];
+    if (c === "/" && d === "/") { while (i < src.length && src[i] !== "\n") i++; continue; }
+    if (c === "/" && d === "*") { i += 2; while (i < src.length && !(src[i] === "*" && src[i + 1] === "/")) i++; i += 2; continue; }
+    if (c === '"' || c === "'" || c === "`") {
+      const q = c; out += c; i++;
+      while (i < src.length) {
+        out += src[i];
+        if (src[i] === "\\") { out += src[i + 1] ?? ""; i += 2; continue; }
+        if (src[i] === q) { i++; break; }
+        i++;
+      }
+      continue;
+    }
+    out += c; i++;
+  }
+  return out;
+}
+
 const HANDLER_RE = /export\s+(?:const|async\s+function)\s+(GET|POST|PUT|PATCH|DELETE)\b/g;
 // Admin handlers must read `export const GET = withAdmin(` (the const-assignment
 // form). Anything else exporting a handler in an admin route is a violation.
@@ -130,7 +158,8 @@ for (const dir of AUTHZ_DIRS) {
     const rel = file.replace(/\\/g, "/");
     if (rel.endsWith(SANCTIONED)) continue;
     authzScanned++;
-    if (ROLE_ADMIN_RE.test(readFileSync(file, "utf8"))) rawRoleViolations.push(rel);
+    // Scan CODE only — a `role === "admin"` in a comment is documentation.
+    if (ROLE_ADMIN_RE.test(stripComments(readFileSync(file, "utf8")))) rawRoleViolations.push(rel);
   }
 }
 check(
