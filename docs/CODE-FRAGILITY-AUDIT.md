@@ -691,14 +691,52 @@ makes the limit `NaN` and every `count > NaN` is `false` → **rate limiter sile
 
 ## 21. External data cast to a typed shape with no validation
 
-- [ ] `characters.ts:382` `record.card as unknown as StCharacterEntry` — DB JSONB double-cast; a
-      stale/partial card renders broken silently. `safeParse` it at the boundary.
-- [ ] `provider.ts:175` `part.providerMetadata as { openrouter?: {...} }` — OpenRouter cost/usage read
-      by cast; if their shape changes, `cost` → `undefined` → billing silently falls back to the
-      estimate table. (Numeric reads ARE `Number.isFinite`-guarded, so it degrades not crashes.)
-- [ ] `pump.ts:84` `upstream.body!.getReader()` — a bodyless provider/proxy response → null crash. Guard it.
-- [ ] Lower: `discord-funnel.ts:81` (localStorage `JSON.parse as Partial<…>`), `admin/analytics/page.tsx:429`
-      `.find(...)!.days` on a user-controlled key.
+**Fix** — ✅ SHIPPED 2026-07-07 (`inference/provider.ts`, `characters.ts`, `inference/pump.ts`,
+`discord-funnel.ts`, `admin/analytics/page.tsx` + `inference-tests.ts`, `characters-native-tests.ts`,
+`stream-pump-tests.ts`). Each site's DEGRADE behaviour was chosen deliberately; the "why" is on the
+const/comment so a future "simplification" can't re-inline the cast.
+
+- [x] **`provider.ts` — OpenRouter cost/usage (BILLING), degrade cost→null.** There were TWO identical
+      casts, not one: the streaming path (`fullStreamToParts`) and the structured path
+      (`readOpenRouterCost`). Both now route through ONE `parseOpenRouterUsage(meta)` backed by
+      `OpenRouterUsageSchema.safeParse` (nested `openrouter.usage.{cost,completion_tokens_details.
+      reasoning_tokens}`, `.loose()` so every OTHER provider's metadata riding in the same object is
+      tolerated). On a shape drift or missing metadata it **fails closed to `costUsd: null` → the token-
+      estimate table** — the intended, correct degrade — NEVER a throw and never a wrong value read off a
+      bad cast. The leaf `Number.isFinite`/`>= 0` guards stay at the call sites (the risk closed is the
+      shape/nesting); `reasoningTokens` is returned raw-but-type-checked so the streaming caller's
+      `?? sdkUsage ?? 0` precedence stays byte-identical. **No happy-path billing change** — `test:billing`
+      green; `test:inference` adds drifted-shape cases (openrouter-not-an-object, cost-wrong-type on both
+      the streaming and structured paths → costUsd null, tokens still reported) + a fully-nested happy case.
+- [x] **`characters.ts:382` — stored-card JSONB, degrade to `null` (NOT throw).** New
+      `StCharacterEntrySchema` + exported `parseStoredCard(card): StCharacterEntry | null`; `recordToCharacter`
+      `safeParse`s `record.card` and returns `null` on failure (its type is now `Character | null`).
+      **Chose degrade over a typed throw** because `recordToCharacter` runs inside `listCharacters`' map —
+      a throw would nuke the WHOLE library for one bad row. `null` is already the "can't resolve" signal
+      every caller handles (filtered from lists; `getCharacter`/`getCharacterSnapshot` return `null` → the
+      route 404s), so a chat pinned to a malformed snapshot **fails cleanly, never renders a nameless
+      character.** Only `name` is required (the one field `toCharacter` reads unguarded); everything else is
+      optional + `.loose()` so a valid card round-trips byte-identically. Note this closes a REAL
+      write/read gap: the write-side `CardSchema` has `name` **optional**, so a nameless card is
+      persistable but has no identity. The failure `reportError` is wrapped in try/catch so telemetry can
+      never turn the degrade back into a throw. Covered in `test:characters-native` (parseStoredCard unit:
+      valid / no-name / empty-name / wrong-typed / non-object; integration: a nameless stored card is
+      omitted from the list + null from get while a valid sibling still resolves).
+- [x] **`pump.ts:84` — bodyless upstream, emit classified error + release the hold.** Replaced the
+      `upstream.body!.getReader()` non-null assertion with a null-body guard: emit `encodeError(...)` via
+      `hooks.classifyTransportError`, release the wallet hold through `meterTurn` (the empty/no-output
+      path), close, return — no null-deref crash. **Happy path (body present) untouched.** Defensive today
+      (`upstream` is the in-memory `partsToSseResponse` stream, always bodied — see §24) but load-bearing
+      the moment `upstream` is ever a raw provider Response again. `stream-pump-tests.ts` #21 asserts the
+      error rides `ERROR_MARKER`, the hold is released, and nothing persists.
+- [x] **`discord-funnel.ts:81` — localStorage `JSON.parse as Partial<FunnelState>`.** Now `safeParse`d
+      against a tolerant `FunnelStateSchema` (all fields optional + type-checked, `.loose()`); a malformed
+      blob falls through to the existing legacy-migration / defaults path instead of trusting garbage.
+      Client module → silent degrade to defaults (no server logger), which is the existing intent.
+- [x] **`admin/analytics/page.tsx:429` — `.find(...)!.days`.** Verified still present and **provably safe
+      today** (the preceding `RANGES.some(...)` guard forces `rangeKey` into `RANGES`) — not a live bug.
+      Dropped the `!` anyway (`?? RANGES[1]`, mirroring `ui.tsx`) so a future edit to that guard degrades
+      to the 30d default rather than a null-deref. No test (trivial, admin-gated).
 
 *(Good pattern to emulate: `entity-extraction.ts`, `upstream-error.ts`, `card-sanitizer.ts`,
 `connection.ts` all `JSON.parse` → zod `safeParse` at the boundary. The `z.unknown()` route fields
