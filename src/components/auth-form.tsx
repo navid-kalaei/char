@@ -24,10 +24,11 @@ import {
   PasswordField,
 } from "@/components/auth/auth-ui";
 import { Turnstile, captchaEnabled } from "@/components/auth/turnstile";
+import { truthyEnv } from "@/lib/env-flags";
 
 // Mirror of the server REQUIRE_EMAIL_VERIFICATION flag, exposed to the browser
 // so the form can show the "confirm your email" flow. Both default off.
-const requireVerify = process.env.NEXT_PUBLIC_REQUIRE_EMAIL_VERIFICATION === "1";
+const requireVerify = truthyEnv(process.env.NEXT_PUBLIC_REQUIRE_EMAIL_VERIFICATION);
 
 // Mirror of the server's "Discord OAuth is configured" state. When off the
 // button never renders, so an email-only instance is visually unchanged. Set

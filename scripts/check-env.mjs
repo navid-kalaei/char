@@ -152,7 +152,8 @@ if (gtVars.some(Boolean)) {
 //                              synthetic usage (test seam).
 //   CHAR_PROMPT_INSPECTOR    — lets a caller dump the fully-composed prompt
 //                              (system/jailbreak/persona/memories) via dryRun.
-//   CHAR_IMPORT_MODERATION=off — disables the imported-card content-safety classifier.
+//   CHAR_IMPORT_MODERATION      — disables the imported-card content-safety classifier
+//                              when set to any off-token (off/0/false/no).
 if (set("CHAR_FAKE_INFERENCE"))
   E(`CHAR_FAKE_INFERENCE is set — dev/test-only billing seam, must NEVER be set in production`);
 else OK(`CHAR_FAKE_INFERENCE not set (correct for prod)`);
@@ -172,8 +173,11 @@ if (set("CHAR_FAKE_EXTRACTION_THROW"))
 else OK(`CHAR_FAKE_EXTRACTION_THROW not set (correct for prod)`);
 if (set("CHAR_PROMPT_INSPECTOR"))
   E(`CHAR_PROMPT_INSPECTOR is set — exposes composed prompts; dev-only, remove for production`);
-if ((env.CHAR_IMPORT_MODERATION ?? "").toLowerCase() === "off")
-  E(`CHAR_IMPORT_MODERATION=off disables import content moderation — must not be off in production`);
+// Mirror disabledEnv()'s off-token set in src/lib/env-flags.ts — any of these
+// disables the safety classifier, so all must be flagged for production.
+const MODERATION_OFF_TOKENS = new Set(["off", "0", "false", "no"]);
+if (MODERATION_OFF_TOKENS.has((env.CHAR_IMPORT_MODERATION ?? "").trim().toLowerCase()))
+  E(`CHAR_IMPORT_MODERATION is disabled (off/0/false/no) — import content moderation must not be off in production`);
 
 // ── Report ───────────────────────────────────────────────────────────────────
 console.log(`\nChecked ${path}\n`);

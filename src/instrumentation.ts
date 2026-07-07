@@ -2,6 +2,10 @@
 // active runtime at server startup. Enabled via experimental.instrumentationHook
 // in next.config.mjs (required on Next 14). All inits no-op without a DSN.
 import * as Sentry from "@sentry/nextjs";
+// Pure, dependency-free leaf — safe to static-import here (won't pull node-only
+// code into the edge bundle). Route boolean flags through it so `=true`/`=on`
+// work, not just the literal `=1` (an incident-time footgun otherwise).
+import { truthyEnv } from "./lib/env-flags";
 
 export async function register() {
   if (process.env.NEXT_RUNTIME === "nodejs") {
@@ -20,10 +24,10 @@ export async function register() {
       // boot so the orchestrator restarts — recovering a transient DB hiccup, and
       // keeping a genuinely-broken migration visibly DOWN instead of silently
       // serving a broken schema. The clean prod path is `npm run db:setup` (or
-      // db:migrate) as a one-off BEFORE boot. Escape hatch: CHAR_MIGRATE_NONFATAL=1.
+      // db:migrate) as a one-off BEFORE boot. Escape hatch: CHAR_MIGRATE_NONFATAL.
       console.error("[instrumentation] migrations failed at boot — refusing to start:", err);
-      if (process.env.CHAR_MIGRATE_NONFATAL === "1") {
-        console.error("[instrumentation] CHAR_MIGRATE_NONFATAL=1 — booting anyway (unsafe).");
+      if (truthyEnv(process.env.CHAR_MIGRATE_NONFATAL)) {
+        console.error("[instrumentation] CHAR_MIGRATE_NONFATAL set — booting anyway (unsafe).");
       } else {
         throw err;
       }
@@ -34,7 +38,7 @@ export async function register() {
     // wallet can go negative. Refuse to boot. `npm run check:catalog` (authoritative
     // OpenRouter API) is the pre-deploy gate; this is the can't-skip backstop using
     // a tight static name list. BYOK-only deploys (no catalog) are unaffected.
-    // Escape hatch (emergencies only): CHAR_ALLOW_UNRESERVED_REASONING=1.
+    // Escape hatch (emergencies only): CHAR_ALLOW_UNRESERVED_REASONING.
     let charCfg = null;
     try {
       const { loadCharConfig } = await import("./lib/billing/char-catalog");
@@ -50,8 +54,8 @@ export async function register() {
       if (offenders.length) {
         const list = offenders.map((o) => `${o.model} (${o.backend})`).join(", ");
         const msg = `[instrumentation] catalog reasoning model(s) missing reasoningReserveMultiplier: ${list}. Set it (e.g. 3) — see docs/BILLING-RESERVE-AND-REASONING.md.`;
-        if (process.env.CHAR_ALLOW_UNRESERVED_REASONING === "1") {
-          console.error(`${msg} CHAR_ALLOW_UNRESERVED_REASONING=1 — booting anyway (unsafe).`);
+        if (truthyEnv(process.env.CHAR_ALLOW_UNRESERVED_REASONING)) {
+          console.error(`${msg} CHAR_ALLOW_UNRESERVED_REASONING set — booting anyway (unsafe).`);
         } else {
           console.error(`${msg} Refusing to start.`);
           throw new Error("unreserved reasoning model(s) in catalog — see logs");

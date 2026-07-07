@@ -8,6 +8,7 @@ import { db } from "../../db/index";
 // typed handle here for the query builder.
 import { user } from "../../db/schema/auth";
 import { retireDeletedUser } from "./account-cleanup";
+import { truthyEnv } from "../env-flags";
 import {
   deliverEmailVerification,
   deliverPasswordReset,
@@ -32,7 +33,7 @@ const isProd = process.env.NODE_ENV === "production";
 // self-hosted / single-user flow is unchanged; flip REQUIRE_EMAIL_VERIFICATION=1
 // (and mirror NEXT_PUBLIC_REQUIRE_EMAIL_VERIFICATION=1 for the UI) on any
 // internet-facing instance. Requires email to be configured (RESEND_API_KEY).
-const requireEmailVerification = process.env.REQUIRE_EMAIL_VERIFICATION === "1";
+const requireEmailVerification = truthyEnv(process.env.REQUIRE_EMAIL_VERIFICATION);
 
 // Cloudflare Turnstile bot protection. Only wired when the secret is present, so
 // local dev (no key) is unchanged. The matching NEXT_PUBLIC_TURNSTILE_SITE_KEY

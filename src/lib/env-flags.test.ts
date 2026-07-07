@@ -1,5 +1,6 @@
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { numEnv, truthyEnv } from "./env-flags";
+import { disabledEnv, numEnv, truthyEnv } from "./env-flags";
 
 describe("truthyEnv", () => {
   it("treats undefined, empty, 0, false, off, no as OFF", () => {
@@ -20,6 +21,73 @@ describe("truthyEnv", () => {
       expect(truthyEnv(on)).toBe(true);
     }
   });
+
+  it("accepts uppercase/whitespace affirmatives (the incident-time `=true` footgun)", () => {
+    // `CHAR_ALLOW_UNRESERVED_REASONING=true` set mid-incident used to be a no-op
+    // (only literal "1" worked). truthyEnv must read these as ON.
+    for (const on of ["TRUE", " on ", "YES", " 1 "]) {
+      expect(truthyEnv(on)).toBe(true);
+    }
+  });
+});
+
+describe("disabledEnv", () => {
+  it("is TRUE (disabled) only for an explicit off-token", () => {
+    // The inverse guard for a DEFAULT-ON flag (e.g. import moderation): an
+    // operator must deliberately set an off-token to turn it off.
+    for (const off of ["off", "0", "false", "no", "OFF", " No "]) {
+      expect(disabledEnv(off)).toBe(true);
+    }
+  });
+
+  it("is FALSE (not disabled) for absent/empty — the default-ON path", () => {
+    // Absent/empty must NOT read as disabled, or a safety feature would ship OFF.
+    for (const on of [undefined, "", "   "]) {
+      expect(disabledEnv(on)).toBe(false);
+    }
+  });
+
+  it("is FALSE (not disabled) for an affirmative value", () => {
+    for (const on of ["1", "true", "on", "yes"]) {
+      expect(disabledEnv(on)).toBe(false);
+    }
+  });
+
+  it("is the exact inverse of truthyEnv on any NON-EMPTY value", () => {
+    // Only the empty/absent case diverges (both false there); every explicit
+    // value must satisfy disabledEnv(x) === !truthyEnv(x).
+    for (const v of ["off", "0", "false", "no", "1", "true", "on", "enabled"]) {
+      expect(disabledEnv(v)).toBe(!truthyEnv(v));
+    }
+  });
+});
+
+// ── Source-drift guard (docs/CODE-FRAGILITY-AUDIT.md item #12) ────────────────
+// The five boolean flags item #12 fixed must stay routed through truthyEnv/
+// disabledEnv. Assert no site reverts to a bespoke `process.env.X === "1"` /
+// `!== "1"` / `=== "off"` literal — the same drift-regression style as item #8's
+// `? 64 : 256` guard, so a future "simplify" that re-inlines the literal fails here.
+describe("env-flag conventions stay centralized (item #12 drift guard)", () => {
+  const read = (rel: string) => readFileSync(new URL(rel, import.meta.url), "utf8");
+  const SITES = [
+    { flag: "CHAR_MIGRATE_NONFATAL", file: "../instrumentation.ts", helper: "truthyEnv" },
+    { flag: "CHAR_ALLOW_UNRESERVED_REASONING", file: "../instrumentation.ts", helper: "truthyEnv" },
+    { flag: "CHAR_PROMPT_INSPECTOR", file: "./prepare-chat-turn.ts", helper: "truthyEnv" },
+    { flag: "REQUIRE_EMAIL_VERIFICATION", file: "./auth/auth.ts", helper: "truthyEnv" },
+    { flag: "NEXT_PUBLIC_REQUIRE_EMAIL_VERIFICATION", file: "../components/auth-form.tsx", helper: "truthyEnv" },
+    { flag: "CHAR_IMPORT_MODERATION", file: "./card-moderation.ts", helper: "disabledEnv" },
+  ];
+
+  for (const { flag, file, helper } of SITES) {
+    it(`${flag} is read via ${helper}(), not a bare literal`, () => {
+      const src = read(file);
+      // No `process.env.<flag> === "1"` / `!== "1"` / `=== "off"` literal remains.
+      const legacy = new RegExp(`process\\.env\\.${flag}\\s*[!=]==?\\s*"(?:1|off)"`);
+      expect(legacy.test(src), `${flag} still compared to a bare literal in ${file}`).toBe(false);
+      // ...and the file routes the flag through the shared parser.
+      expect(src.includes(`${helper}(process.env.${flag})`), `${flag} not routed through ${helper}() in ${file}`).toBe(true);
+    });
+  }
 });
 
 describe("numEnv", () => {

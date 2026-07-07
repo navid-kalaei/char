@@ -16,6 +16,15 @@ export function truthyEnv(value: string | undefined): boolean {
   return true;
 }
 
+/** True only when an operator EXPLICITLY set an off-token (`0`, `false`, `off`,
+ *  `no`, case/whitespace-insensitive). Absent/empty reads as NOT-disabled, so
+ *  this is the inverse guard for a DEFAULT-ON toggle — a safety feature that
+ *  ships on and should turn off only when someone deliberately says so. (Plain
+ *  `!truthyEnv(x)` is wrong there: it reads unset as "disabled".) */
+export function disabledEnv(value: string | undefined): boolean {
+  return value != null && value.trim() !== "" && !truthyEnv(value);
+}
+
 // Parse a numeric environment variable. The naive `Number(process.env.X) ?? fallback`
 // is a footgun: `??` only fires on `undefined`, but `Number("thirty")` is `NaN`, not
 // undefined — so a typo'd value sails through as NaN and every comparison against it is

@@ -1,4 +1,5 @@
 import { buildGenerateBody } from "./connection";
+import { disabledEnv } from "./env-flags";
 import { fenceUntrusted } from "./fence-untrusted";
 import { nonStreamNativeGenerate } from "./inference";
 import { readSecretValue } from "./secrets";
@@ -26,7 +27,8 @@ import { logUpstreamError } from "./upstream-error";
  *    imports when no LLM is reachable would break the feature for instances
  *    without inference configured. A positive flag — and only a positive flag —
  *    blocks.
- *  - Set CHAR_IMPORT_MODERATION=off to disable entirely.
+ *  - Set CHAR_IMPORT_MODERATION to an off-token (`off`/`0`/`false`/`no`) to
+ *    disable entirely.
  */
 
 export interface ModerationVerdict {
@@ -107,7 +109,7 @@ export function buildModerationPrompt(text: string): string {
  * logs — fail-open is intentional (see the file header).
  */
 export async function moderateCardText(args: ModerateArgs): Promise<ModerationVerdict> {
-  if (process.env.CHAR_IMPORT_MODERATION === "off") return ALLOW;
+  if (disabledEnv(process.env.CHAR_IMPORT_MODERATION)) return ALLOW;
   const text = args.text.trim();
   if (!text) return ALLOW;
   // No usable connection → nothing to classify with. Fail open, but note it.

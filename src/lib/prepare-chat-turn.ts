@@ -52,6 +52,7 @@ import { isManagedSource } from "./providers";
 import { resolveEffectiveSampling } from "./sampling";
 import { messageForCode } from "./upstream-error";
 import { readJsonBody } from "./validation";
+import { truthyEnv } from "./env-flags";
 
 const ChatRequestSchema = z.object({
   characterId: z.string().optional(),
@@ -155,7 +156,7 @@ export async function prepareChatTurn(req: Request, userId: string): Promise<Pre
   // authoring/debug surface, not something the chat UI needs, so it's off
   // unless explicitly enabled. Without this gate any caller could dump every
   // character's hidden prompt by POSTing {dryRun:true}.
-  if (dryRun && process.env.CHAR_PROMPT_INSPECTOR !== "1") {
+  if (dryRun && !truthyEnv(process.env.CHAR_PROMPT_INSPECTOR)) {
     return {
       ok: false,
       response: NextResponse.json(

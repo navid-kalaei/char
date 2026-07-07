@@ -439,11 +439,35 @@ chunk cluster are already well-named/commented — leave the values, they're fin
 
 `env-flags.ts` provides `truthyEnv()` (so `=0`/`false`/`off` read as off), but several flags bypass it:
 
-- [ ] `instrumentation.ts:53` `CHAR_ALLOW_UNRESERVED_REASONING === "1"` — the **boot-gate
-      override**. Setting `=true` during an incident does nothing. Route through `truthyEnv()`.
-- [ ] `instrumentation.ts:25` `CHAR_MIGRATE_NONFATAL === "1"`, `prepare-chat-turn.ts:157`
-      `CHAR_PROMPT_INSPECTOR !== "1"`, `auth.ts:32` `REQUIRE_EMAIL_VERIFICATION === "1"`,
-      `card-moderation.ts:96` `=== "off"` (yet another convention) → all through `truthyEnv()`.
+**Fix** — ✅ SHIPPED 2026-07-07 (`env-flags.ts`, `instrumentation.ts`, `prepare-chat-turn.ts`, `auth.ts`, `auth-form.tsx`, `card-moderation.ts`, `check-env.mjs` + `env-flags.test.ts`)
+- [x] `instrumentation.ts:53` `CHAR_ALLOW_UNRESERVED_REASONING` — the **boot-gate override**
+      footgun — now `truthyEnv(...)`, so `=true`/`=on` set mid-incident actually boots (was a
+      no-op: only literal `"1"` worked). Same for `instrumentation.ts:25` `CHAR_MIGRATE_NONFATAL`;
+      both `console.error` strings de-hardcoded off `=1` so they don't mislead a `=true` operator.
+      Static-imported `truthyEnv` (a pure, dependency-free leaf — can't pull node-only code into
+      the edge bundle).
+- [x] `prepare-chat-turn.ts:158` `CHAR_PROMPT_INSPECTOR` → `!truthyEnv(...)` (inverted gate);
+      `auth.ts:35` `REQUIRE_EMAIL_VERIFICATION` → `truthyEnv(...)`. **Also routed the client mirror**
+      `auth-form.tsx:30` `NEXT_PUBLIC_REQUIRE_EMAIL_VERIFICATION` through `truthyEnv` — routing only
+      the server side would let `=true` enable server-side gating while the browser stayed on `=== "1"`,
+      a NEW inconsistency (`env-flags.ts` is client-safe). `check:env`'s raw-string-equality assertion
+      between the two is left as-is — it correctly forces operators to set identical values.
+- [x] `card-moderation.ts:110` `CHAR_IMPORT_MODERATION === "off"` → **new `disabledEnv()` helper**
+      (sibling to `truthyEnv`/`numEnv`; `truthyEnv` can't express a DEFAULT-ON flag — absent must read
+      as ON). The whole off-set (`off`/`0`/`false`/`no`) now disables it; `check:env` broadened to flag
+      ALL of them in prod (was `=== "off"` only). **One deliberate behavior change** (recorded): an
+      operator who set `=0` today (moderation stayed ON — inert) now DISABLES it — the item's intent,
+      and prod is guarded. These are the only comparisons; `check:env`'s `CHAR_PROMPT_INSPECTOR` is a
+      stricter "must not be present at all in prod" hygiene check, deliberately left as presence-not-truthy.
+- [x] **Tested:** `env-flags.test.ts` unit-covers `truthyEnv` (uppercase/whitespace affirmatives incl.
+      `=true`) + `disabledEnv` (off-tokens disable; absent/empty/affirmative do NOT), PLUS a **source-drift
+      guard** (item #8 style) that reads all six sites and fails if any reverts to a `=== "1"`/`!== "1"`/
+      `=== "off"` literal or stops routing through the helper. **Live-verified** end-to-end via
+      `scripts/env-flags-live.mjs` (two isolated boots): `CHAR_PROMPT_INSPECTOR=true` ENABLES the dry-run
+      inspector (200 + composed prompt, not the old-behavior 403), absent reads as OFF (403), and
+      `CHAR_IMPORT_MODERATION=0` ALLOWS the harmful card that moderation-ON blocks 422 in
+      `fence-cleanup-live.mjs` — a true A/B on the flag. The two boot-gate flags (unreserved-reasoning /
+      migrate-nonfatal) are covered by the unit parse + source guard, not a bespoke boot harness (honest gap).
 
 ## 13. Model-name regex/family matching that silently degrades
 
