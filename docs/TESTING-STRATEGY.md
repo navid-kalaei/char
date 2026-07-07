@@ -75,8 +75,9 @@ The project runs **two distinct test orchestration systems**:
 
 ### 2.3 Test files & counts
 
-**Vitest (React layer) — 5 files** in `src/**/*.test.ts(x)`:
+**Vitest (React + lib layer) — 6 files** in `src/**/*.test.ts(x)`:
 - `src/lib/api-client.test.ts`
+- `src/lib/ssrf.test.ts` — import-by-URL SSRF guard (private-IP/redirect/DNS-rebinding), stubs `fetch` + `node:dns`
 - `src/lib/hooks/use-chat-messages.test.ts`
 - `src/lib/hooks/use-message-streaming.test.ts`
 - `src/lib/hooks/use-discover-filters.test.ts`
