@@ -101,6 +101,33 @@ async function main() {
         !previousSummaryBlock("s").includes("do not lose facts")
     );
     check("item#6 TASK_HEADER const matches the embedded header", TASK_HEADER === "### Task:");
+
+    // ── item#5: prompts centralized in src/lib/prompts/, byte-identical wire ──
+    // The extractor prose FRAME now lives in prompts/memory.ts (buildExtractorSystemPrompt);
+    // entity-extraction still derives the JSON shape from the parser (item #6). These
+    // goldens prove the move changed nothing on the wire.
+    const { COMBINED_SYSTEM_PROMPT } = await import("../src/lib/entity-extraction.ts");
+    const { SUMMARISER_PERSONA, buildExtractorSystemPrompt, COMBINED_SYSTEM_PROMPT_SUFFIX } =
+      await import("../src/lib/prompts/memory.ts");
+    check(
+      "item#5 extractor frame sourced from prompts/memory (builder reproduces SYSTEM_PROMPT)",
+      buildExtractorSystemPrompt(EXTRACTION_SHAPE_HINT) === SYSTEM_PROMPT
+    );
+    check(
+      "item#5 COMBINED_SYSTEM_PROMPT = SYSTEM_PROMPT + suffix (byte-identical)",
+      COMBINED_SYSTEM_PROMPT === SYSTEM_PROMPT + COMBINED_SYSTEM_PROMPT_SUFFIX
+    );
+    check(
+      "item#5 COMBINED_SYSTEM_PROMPT keeps the same-response summary instruction",
+      COMBINED_SYSTEM_PROMPT.includes("In the SAME response, ALSO produce `summary`")
+    );
+    // Independent literal — NOT reconstructed from the source under test.
+    const GOLDEN_SUMMARISER_PERSONA =
+      "You are a faithful continuity editor. Compress past roleplay events into a concise, third-person summary that preserves key facts, relationships, locations, and unresolved threads.";
+    check(
+      "item#5 SUMMARISER_PERSONA is byte-identical to the old hardcoded literal",
+      SUMMARISER_PERSONA === GOLDEN_SUMMARISER_PERSONA
+    );
   }
 
   if (!process.env.DATABASE_URL) {
