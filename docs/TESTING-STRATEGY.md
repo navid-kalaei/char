@@ -90,7 +90,8 @@ The project runs **two distinct test orchestration systems**:
 - *Feature/behavior (5):* connection-picker, connection-seed, sampling-resolution, analytics-smoke, analytics-chatrun
 - *Memory (1):* `memory-tests.ts` — the dynamic memory tier's eval harness (entity store,
   extraction via the deterministic fake seam, injection, rollback, billing, and Concern-6
-  co-gate + combined pass); scenarios **A–R**. In-process + DB-backed, runs in the CI `database`
+  co-gate + combined pass, entity resolution + canon seed, and the finish-reason vocabulary
+  regression); scenarios **A–T**. In-process + DB-backed, runs in the CI `database`
   job (§2.6).
 - *Other DB-backed:* url-search-state, validators, concurrency, public-library-native, import-native
 - *Schema/migration:* schema-drift (+ `db-rollback-roundtrip.mjs`)
@@ -109,7 +110,10 @@ The project runs **two distinct test orchestration systems**:
 **Gated live-provider probes** in `scripts/` (spend real money, SKIP without a catalog/key — never
 in CI): `roster-relevance-probe.ts` (`probe:roster`), `structured-nsfw-probe.ts`
 (`probe:structured-nsfw`), `combined-memory-probe.ts` (`probe:combined-memory` — the Concern-6
-A/B: SFW/NSFW/dense parity of the combined vs two-call path).
+A/B: SFW/NSFW/dense parity of the combined vs two-call path), `finish-reason-probe.ts`
+(`probe:finish-reason` — confirms the `FinishReason` normalizer maps what real providers actually
+emit; `stop`/`length`/`tool_calls` per provider, `content_filter` opt-in only via
+`PROBE_CONTENT_FILTER_PROMPT` since it needs a real refusal).
 
 ### 2.4 Test patterns
 
@@ -135,7 +139,7 @@ A/B: SFW/NSFW/dense parity of the combined vs two-call path).
 
 - **Job 1 `static`** (~30–60s): `drizzle-kit check`, `tsc --noEmit`, `npm run lint`.
 - **Job 2 `unit-tests`** (~30s): `npm test` (Vitest).
-- **Job 3 `database`** (~5–10 min): Postgres 18 + pgvector service container; bootstrap schema (Better Auth → Drizzle), migration gate, schema-drift guard, rollback round-trip, then 12 storage/ORM suites, the **memory-tier eval harness** (`test:memory`, scenarios A–R), lineage backfill, billing (wallet + reconcile), and vector memory (last — downloads embedding model).
+- **Job 3 `database`** (~5–10 min): Postgres 18 + pgvector service container; bootstrap schema (Better Auth → Drizzle), migration gate, schema-drift guard, rollback round-trip, then 12 storage/ORM suites, the **memory-tier eval harness** (`test:memory`, scenarios A–T), lineage backfill, billing (wallet + reconcile), and vector memory (last — downloads embedding model).
 
 ### 2.7 Database handling in tests
 
