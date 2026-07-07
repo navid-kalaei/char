@@ -40,6 +40,8 @@ function validateCategories(raw: unknown, source: string): readonly string[] {
       `Moderation policy ${source} is malformed: expected a YAML mapping with a \`categories\` list`
     );
   }
+  // `version` is intentionally NOT validated here — it is advisory forward-compat
+  // metadata for a future schema change, not a gate. Only `categories` is load-bearing.
   const categories = (raw as { categories?: unknown }).categories;
   if (!Array.isArray(categories)) {
     throw new Error(

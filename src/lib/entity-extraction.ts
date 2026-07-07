@@ -750,6 +750,13 @@ export async function extractEntities(args: ExtractArgs): Promise<ExtractResult>
   // floor it. Direct callers (tests) that omit it get a sensible default. The old
   // hard 800 ceiling is gone — a dense slice's larger cap flows straight through.
   const cap = Math.max(MIN_EXTRACTION_OUTPUT_TOKENS, Math.floor(args.maxOutputTokens ?? 400));
+  // NOTE (item #5 seam scope): the combined pass produces its summary as a SIDE
+  // output of the EXTRACTOR call, so its system voice is the extractor persona
+  // (COMBINED_SYSTEM_PROMPT), NOT the user's `settings.summaryPersona`. That seam
+  // is honored only on the two-call path (summariser.ts). Since memoryCombinedPass
+  // is OFF by default + experimental (pending the probe:combined-memory A/B),
+  // threading a second persona into this single structured call is deferred to that
+  // work — documented in docs/architecture/prompts.md, not a silent gap.
   const promptMessages: StMessage[] = [
     { role: "system", content: combined ? COMBINED_SYSTEM_PROMPT : SYSTEM_PROMPT },
     { role: "user", content: userContent },

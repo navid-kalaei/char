@@ -74,6 +74,7 @@
     "probe:structured-nsfw": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import ./scripts/ts-register.mjs scripts/structured-nsfw-probe.ts",
     "probe:roster": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import ./scripts/ts-register.mjs scripts/roster-relevance-probe.ts",
     "probe:combined-memory": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --env-file-if-exists=.env.local --import ./scripts/ts-register.mjs scripts/combined-memory-probe.ts",
+    "probe:moderation-policy": "node scripts/moderation-policy-live.mjs",
     "test:memory:cogate": "node scripts/memory-cogate-e2e.mjs",
     "db:introspect": "drizzle-kit introspect",
     "db:generate": "drizzle-kit generate",

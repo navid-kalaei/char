@@ -67,7 +67,7 @@ describe("moderation policy config (item #5)", () => {
   };
 
   it("loads the committed default policy (3 categories) and reproduces today's wire", () => {
-    // No env override → the real data/moderation-policy.yaml.
+    // No env override → the real image-bundled config/moderation-policy.yaml.
     __resetModerationPolicyCache();
     const cats = loadModerationPolicy();
     expect(cats).toHaveLength(3);

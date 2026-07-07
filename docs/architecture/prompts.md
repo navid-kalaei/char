@@ -61,6 +61,14 @@ unchanged out of the box (token counts are computed over the same
 `withUser`-guarded + zod-validated — so **no new endpoint** and no migration
 (JSONB doc-store).
 
+**Scope limitation:** `summaryPersona` applies to the **two-call** memory path
+(`summariser.ts`). The experimental **combined pass** (`memoryCombinedPass`, OFF by
+default) produces its summary as a side output of the *extractor* call, so its
+running summary is written in the extractor's voice, not the user's persona.
+Threading a second persona into that single structured call is deferred to the
+combined-pass work (`probe:combined-memory` A/B) — see the note at
+`entity-extraction.ts` where `COMBINED_SYSTEM_PROMPT` is selected.
+
 ## The moderation policy: file-backed, fail-closed
 
 The hard-block category list (CSAM etc.) is `config/moderation-policy.yaml`, a

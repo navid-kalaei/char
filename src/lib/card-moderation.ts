@@ -42,11 +42,13 @@ export interface ModerationVerdict {
 
 const ALLOW: ModerationVerdict = { allowed: true, categories: [], reason: "" };
 
-// The hard-block category list is now file-backed config (audit item #5):
-// data/moderation-policy.yaml via prompts/moderation-policy.ts, so a T&S owner
-// can edit categories without a TS deploy. It is loaded + validated LOUD; a
-// missing/malformed/empty policy THROWS (fail closed) rather than silently
-// moderating against nothing — see buildModerationSystemPrompt's placement below.
+// The hard-block category list is now file-backed config (audit item #5): the
+// image-bundled config/moderation-policy.yaml by default (CHAR_MODERATION_POLICY
+// overrides it to a data-volume path for no-redeploy edits), via
+// prompts/moderation-policy.ts — so a T&S owner can edit categories without a TS
+// deploy. It is loaded + validated LOUD; a missing/malformed/empty policy THROWS
+// (fail closed) rather than silently moderating against nothing — see
+// buildModerationSystemPrompt's placement below.
 
 /**
  * The classifier system prompt, with the file-backed policy interpolated.
