@@ -28,9 +28,35 @@ export interface ProviderField {
   help?: string;
 }
 
+/**
+ * Which client the inference seam builds for a provider (`buildModel` in
+ * `inference/provider.ts` switches on this with an exhaustive `assertNever`, so a
+ * new provider with an unhandled `sdk` is a COMPILE error, never a silent
+ * mis-route):
+ *   • `anthropic`     — `@ai-sdk/anthropic` createAnthropic (Claude).
+ *   • `openrouter`    — `@openrouter/ai-sdk-provider` (uses the SDK, not baseUrl).
+ *   • `openai-compat` — `@ai-sdk/openai` createOpenAI pointed at `baseUrl` (or a
+ *     per-connection reverse-proxy / custom / Workers-AI URL). The default bucket.
+ *   • `azure`         — Azure OpenAI's deployment-in-path + `?api-version=` +
+ *     `api-key`-header shape, which createOpenAI-with-baseURL can't express. Not
+ *     yet wired: the branch fails LOUD rather than silently hitting api.openai.com.
+ */
+export type ProviderSdk = "anthropic" | "openrouter" | "openai-compat" | "azure";
+
 export interface ProviderDef {
   /** ST `chat_completion_source` value. */
   id: string;
+  /** Inference client to build for this provider — see {@link ProviderSdk}. */
+  sdk: ProviderSdk;
+  /**
+   * Static OpenAI-compatible base URL for `openai-compat` sources with a fixed
+   * endpoint (and the `/models` listing base for `openrouter`). Omitted when the
+   * base is per-connection (`custom` → customUrl, `workers_ai` → account id) or
+   * the sdk doesn't use one (`anthropic`, `azure`). A reverse-proxy override
+   * always wins over this at call time. This is the ONLY provider base-URL list —
+   * there is no separate map to keep in sync.
+   */
+  baseUrl?: string;
   label: string;
   /** ST secret key (SECRET_KEYS value); empty when the source needs no key. */
   secretKey: string;
@@ -121,9 +147,16 @@ const AZURE_FIELDS: ProviderField[] = [
   },
 ];
 
-export const PROVIDERS: ProviderDef[] = [
+// Single source of truth. `as const satisfies` keeps each `id` a string literal
+// (so `Source` below is the exact union) while the check enforces the ProviderDef
+// shape — including the now-required `sdk`, so a new entry can't forget it.
+const PROVIDER_DEFS = [
   {
     id: "char",
+    // Managed: never routed directly — a managed turn swaps `source` to the
+    // backend credential's real provider (resolveBackendConnection) before
+    // buildModel. `sdk` is present only to satisfy exhaustiveness.
+    sdk: "openai-compat",
     label: "Char",
     secretKey: "",
     listsModels: false,
@@ -133,6 +166,8 @@ export const PROVIDERS: ProviderDef[] = [
   },
   {
     id: "openrouter",
+    sdk: "openrouter",
+    baseUrl: "https://openrouter.ai/api/v1",
     label: "OpenRouter",
     secretKey: "api_key_openrouter",
     listsModels: true,
@@ -143,6 +178,8 @@ export const PROVIDERS: ProviderDef[] = [
   },
   {
     id: "openai",
+    sdk: "openai-compat",
+    baseUrl: "https://api.openai.com/v1",
     label: "OpenAI",
     secretKey: "api_key_openai",
     listsModels: true,
@@ -155,6 +192,7 @@ export const PROVIDERS: ProviderDef[] = [
   },
   {
     id: "claude",
+    sdk: "anthropic",
     label: "Anthropic (Claude)",
     secretKey: "api_key_claude",
     listsModels: false,
@@ -175,6 +213,8 @@ export const PROVIDERS: ProviderDef[] = [
   },
   {
     id: "makersuite",
+    sdk: "openai-compat",
+    baseUrl: "https://generativelanguage.googleapis.com/v1beta/openai",
     label: "Google AI Studio (Gemini)",
     secretKey: "api_key_makersuite",
     listsModels: true,
@@ -187,6 +227,8 @@ export const PROVIDERS: ProviderDef[] = [
   },
   {
     id: "deepseek",
+    sdk: "openai-compat",
+    baseUrl: "https://api.deepseek.com/v1",
     label: "DeepSeek",
     secretKey: "api_key_deepseek",
     listsModels: true,
@@ -198,6 +240,8 @@ export const PROVIDERS: ProviderDef[] = [
   },
   {
     id: "xai",
+    sdk: "openai-compat",
+    baseUrl: "https://api.x.ai/v1",
     label: "xAI (Grok)",
     secretKey: "api_key_xai",
     listsModels: true,
@@ -208,6 +252,8 @@ export const PROVIDERS: ProviderDef[] = [
   },
   {
     id: "mistralai",
+    sdk: "openai-compat",
+    baseUrl: "https://api.mistral.ai/v1",
     label: "Mistral AI",
     secretKey: "api_key_mistralai",
     listsModels: true,
@@ -218,6 +264,8 @@ export const PROVIDERS: ProviderDef[] = [
   },
   {
     id: "groq",
+    sdk: "openai-compat",
+    baseUrl: "https://api.groq.com/openai/v1",
     label: "Groq",
     secretKey: "api_key_groq",
     listsModels: true,
@@ -226,6 +274,8 @@ export const PROVIDERS: ProviderDef[] = [
   },
   {
     id: "cohere",
+    sdk: "openai-compat",
+    baseUrl: "https://api.cohere.ai/compatibility/v1",
     label: "Cohere",
     secretKey: "api_key_cohere",
     listsModels: true,
@@ -234,6 +284,8 @@ export const PROVIDERS: ProviderDef[] = [
   },
   {
     id: "perplexity",
+    sdk: "openai-compat",
+    baseUrl: "https://api.perplexity.ai",
     label: "Perplexity",
     secretKey: "api_key_perplexity",
     listsModels: false,
@@ -242,6 +294,8 @@ export const PROVIDERS: ProviderDef[] = [
   },
   {
     id: "moonshot",
+    sdk: "openai-compat",
+    baseUrl: "https://api.moonshot.ai/v1",
     label: "Moonshot (Kimi)",
     secretKey: "api_key_moonshot",
     listsModels: true,
@@ -252,6 +306,8 @@ export const PROVIDERS: ProviderDef[] = [
   },
   {
     id: "fireworks",
+    sdk: "openai-compat",
+    baseUrl: "https://api.fireworks.ai/inference/v1",
     label: "Fireworks AI",
     secretKey: "api_key_fireworks",
     listsModels: true,
@@ -259,6 +315,8 @@ export const PROVIDERS: ProviderDef[] = [
   },
   {
     id: "nanogpt",
+    sdk: "openai-compat",
+    baseUrl: "https://nano-gpt.com/api/v1",
     label: "NanoGPT",
     secretKey: "api_key_nanogpt",
     listsModels: true,
@@ -266,6 +324,8 @@ export const PROVIDERS: ProviderDef[] = [
   },
   {
     id: "chutes",
+    sdk: "openai-compat",
+    baseUrl: "https://llm.chutes.ai/v1",
     label: "Chutes",
     secretKey: "api_key_chutes",
     listsModels: true,
@@ -273,6 +333,8 @@ export const PROVIDERS: ProviderDef[] = [
   },
   {
     id: "electronhub",
+    sdk: "openai-compat",
+    baseUrl: "https://api.electronhub.ai/v1",
     label: "ElectronHub",
     secretKey: "api_key_electronhub",
     listsModels: true,
@@ -280,6 +342,8 @@ export const PROVIDERS: ProviderDef[] = [
   },
   {
     id: "aimlapi",
+    sdk: "openai-compat",
+    baseUrl: "https://api.aimlapi.com/v1",
     label: "A/ML API",
     secretKey: "api_key_aimlapi",
     listsModels: true,
@@ -287,6 +351,8 @@ export const PROVIDERS: ProviderDef[] = [
   },
   {
     id: "ai21",
+    sdk: "openai-compat",
+    baseUrl: "https://api.ai21.com/studio/v1",
     label: "AI21 (Jamba)",
     secretKey: "api_key_ai21",
     listsModels: false,
@@ -295,6 +361,8 @@ export const PROVIDERS: ProviderDef[] = [
   },
   {
     id: "pollinations",
+    sdk: "openai-compat",
+    baseUrl: "https://text.pollinations.ai/openai",
     label: "Pollinations",
     secretKey: "api_key_pollinations",
     listsModels: true,
@@ -302,6 +370,8 @@ export const PROVIDERS: ProviderDef[] = [
   },
   {
     id: "custom",
+    // baseUrl is per-connection (the user's customUrl) — resolved at call time.
+    sdk: "openai-compat",
     label: "Custom (OpenAI-compatible)",
     secretKey: "api_key_custom",
     listsModels: true,
@@ -311,6 +381,8 @@ export const PROVIDERS: ProviderDef[] = [
   },
   {
     id: "azure_openai",
+    // Distinct URL/header shape — not wired yet; buildModel fails LOUD (see sdk docs).
+    sdk: "azure",
     label: "Azure OpenAI",
     secretKey: "api_key_azure_openai",
     listsModels: true,
@@ -318,6 +390,9 @@ export const PROVIDERS: ProviderDef[] = [
   },
   {
     id: "workers_ai",
+    // OpenAI-compatible, but the base is per-connection (built from the account id
+    // in resolveBaseUrl) — same dynamic-baseUrl mechanism as `custom`.
+    sdk: "openai-compat",
     label: "Cloudflare Workers AI",
     secretKey: "api_key_workers_ai",
     listsModels: true,
@@ -330,8 +405,38 @@ export const PROVIDERS: ProviderDef[] = [
       },
     ],
   },
-];
+] as const satisfies readonly ProviderDef[];
+
+/**
+ * The provider id union, derived from PROVIDER_DEFS so the two can never drift.
+ * This is the INTERNAL type: `ConnectionSettings.source` stays a raw `string`
+ * (it's parsed from untrusted request bodies / the doc-store), and the boundary
+ * where a string becomes a known provider is `getProvider()` — string in, typed
+ * `ProviderDef` out. Unknown source → `undefined` → callers' graceful fallback.
+ */
+export type Source = (typeof PROVIDER_DEFS)[number]["id"];
+
+/**
+ * The catalog as the wide `ProviderDef[]` every consumer iterates — optional
+ * fields (`suggestedModels`, `fields`, `blurb`…) stay accessible (the const array
+ * narrows each entry, which would break those reads). `Source` above is derived
+ * from the un-widened const; this binding is for iteration/lookup.
+ */
+export const PROVIDERS: readonly ProviderDef[] = PROVIDER_DEFS;
+
+/** The single managed provider id — used where the literal is written (not compared). */
+export const MANAGED_SOURCE = "char";
 
 export function getProvider(id: string): ProviderDef | undefined {
   return PROVIDERS.find((p) => p.id === id);
+}
+
+/**
+ * Managed (char's own credentials + prepaid wallet) vs BYOK — the ONE decider,
+ * reading the `managed` flag off the catalog. This is the billing seam: if it's
+ * wrong for a provider we'd meter BYOK (charge users for their own keys) or fail
+ * to meter managed (free inference). Tolerant of an unknown/edge source (→ false).
+ */
+export function isManagedSource(source: string): boolean {
+  return getProvider(source)?.managed === true;
 }

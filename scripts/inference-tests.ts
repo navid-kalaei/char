@@ -13,9 +13,12 @@ import {
   fullStreamToParts,
   structuredGenerateWithModel,
   normalizeFinishReason,
+  resolveBaseUrl,
+  buildModel,
   type GenPart,
 } from "../src/lib/inference/provider.ts";
 import { structuredExtractionCapability } from "../src/lib/model-capabilities.ts";
+import { PROVIDERS, getProvider, isManagedSource, MANAGED_SOURCE } from "../src/lib/providers.ts";
 import { streamText } from "ai";
 import { MockLanguageModelV3, simulateReadableStream } from "ai/test";
 import { z } from "zod";
@@ -334,6 +337,98 @@ async function main() {
     structuredExtractionCapability({ managed: true, catalogStructuredOutput: true, source: "char", hasCustomEndpoint: true })
       .supported === true
   );
+
+  // ── Provider routing table (Tier 1 #1) ──────────────────────────────────────
+  // The regression that would have caught moonshot/azure silently hitting
+  // api.openai.com. Pure — no live provider, no network (buildModel only
+  // CONSTRUCTS the SDK client; createOpenAI/Anthropic/OpenRouter don't fetch).
+  console.log("\n— provider routing table —");
+
+  // The intended sdk taxonomy, asserted per provider so a mis-tag is caught.
+  const EXPECTED_SDK: Record<string, string> = {
+    claude: "anthropic",
+    openrouter: "openrouter",
+    azure_openai: "azure",
+  };
+  for (const p of PROVIDERS) {
+    const expected = EXPECTED_SDK[p.id] ?? "openai-compat";
+    check(`sdk: ${p.id} → ${expected}`, p.sdk === expected, `got ${p.sdk}`);
+  }
+
+  // Every openai-compat provider with a STATIC base resolves to exactly it.
+  for (const p of PROVIDERS) {
+    if (p.sdk !== "openai-compat" || !p.baseUrl) continue; // custom/workers/char have no static base
+    check(`base: ${p.id} → ${p.baseUrl}`, resolveBaseUrl(p.id, {}) === p.baseUrl, `got ${resolveBaseUrl(p.id, {})}`);
+  }
+
+  // THE assertion: no provider silently resolves to OpenAI's host unless it IS
+  // openai. This is what moonshot/fireworks/…/azure_openai violated before the fix.
+  for (const p of PROVIDERS) {
+    const b = resolveBaseUrl(p.id, {});
+    const hitsOpenAi = !!b && b.includes("api.openai.com");
+    check(`no-misroute: ${p.id} does not resolve to api.openai.com (unless it is openai)`, hitsOpenAi === (p.id === "openai"));
+  }
+
+  // Dynamic bases + override precedence.
+  check(
+    "base: custom → user customUrl",
+    resolveBaseUrl("custom", { customUrl: "http://localhost:11434/v1" }) === "http://localhost:11434/v1"
+  );
+  check("base: custom with no url → null", resolveBaseUrl("custom", {}) === null);
+  check(
+    "base: workers_ai → built from account id",
+    resolveBaseUrl("workers_ai", { workersAiAccountId: "acct123" }) ===
+      "https://api.cloudflare.com/client/v4/accounts/acct123/ai/v1"
+  );
+  check("base: workers_ai with no account → null", resolveBaseUrl("workers_ai", {}) === null);
+  check(
+    "base: reverse-proxy override wins over the static base",
+    resolveBaseUrl("openai", { reverseProxy: "https://my-proxy.example/v1" }) === "https://my-proxy.example/v1"
+  );
+  check("base: unknown source → null", resolveBaseUrl("not-a-provider", {}) === null);
+  check("base: claude (anthropic, no static base) → null", resolveBaseUrl("claude", {}) === null);
+  check("base: azure_openai (fail-loud sdk, no base) → null", resolveBaseUrl("azure_openai", {}) === null);
+
+  // buildModel handles every sdk branch: constructs for all but azure (fail loud)
+  // and unknown (loud). Proves the exhaustive switch has no silent fall-through.
+  for (const p of PROVIDERS) {
+    if (p.id === "azure_openai") {
+      let threw = false;
+      try {
+        buildModel(p.id, "m", "sk-test", {});
+      } catch {
+        threw = true;
+      }
+      check(`buildModel: ${p.id} (azure) fails LOUD`, threw);
+      continue;
+    }
+    let ok = true;
+    try {
+      buildModel(p.id, "some-model", "sk-test", { custom_url: "http://x/v1", workers_ai_account_id: "a" });
+    } catch (e) {
+      ok = false;
+      console.error(`    buildModel(${p.id}) threw:`, e);
+    }
+    check(`buildModel: ${p.id} constructs a client`, ok);
+  }
+  {
+    let threw = false;
+    try {
+      buildModel("not-a-provider", "m", "sk-test", {});
+    } catch {
+      threw = true;
+    }
+    check("buildModel: unknown source fails LOUD", threw);
+  }
+
+  // The billing seam: isManagedSource is true IFF the provider is managed — and
+  // today `char` is the ONLY managed provider. Both directions, across the catalog.
+  for (const p of PROVIDERS) {
+    check(`managed: isManagedSource(${p.id}) === (${p.id} is char)`, isManagedSource(p.id) === (p.id === MANAGED_SOURCE));
+  }
+  check("managed: exactly one managed provider in the catalog", PROVIDERS.filter((p) => p.managed).length === 1);
+  check("managed: unknown source is not managed", isManagedSource("not-a-provider") === false);
+  check("managed: MANAGED_SOURCE resolves to a managed provider", getProvider(MANAGED_SOURCE)?.managed === true);
 
   console.log(`\n=== ${pass} passed, ${fail} failed ===`);
   if (fail > 0) process.exit(1);

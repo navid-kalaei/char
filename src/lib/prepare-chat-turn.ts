@@ -48,6 +48,7 @@ import { memoryBookForTurn } from "./chat-memory-entities";
 import { getActivePersona } from "./personas";
 import { type Persona } from "./persona-types";
 import { readEffectiveSettings, type AppSettings } from "./settings";
+import { isManagedSource } from "./providers";
 import { resolveEffectiveSampling } from "./sampling";
 import { messageForCode } from "./upstream-error";
 import { readJsonBody } from "./validation";
@@ -203,11 +204,11 @@ export async function prepareChatTurn(req: Request, userId: string): Promise<Pre
   // BYOK skips all of that. A "char" source whose model is unknown/disabled, or
   // a catalog that isn't configured, is a misconfiguration → 503.
   const charModel: CharModel | null =
-    settings.connection.source === "char"
+    isManagedSource(settings.connection.source)
       ? await resolveCatalogModel(settings.connection.model)
       : null;
   const isManaged = charModel !== null;
-  if (settings.connection.source === "char" && !charModel && !dryRun) {
+  if (isManagedSource(settings.connection.source) && !charModel && !dryRun) {
     const code = (await isCharCatalogEnabled()) ? "managed_model_unavailable" : "managed_unconfigured";
     return {
       ok: false,

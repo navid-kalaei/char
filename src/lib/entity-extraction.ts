@@ -37,7 +37,7 @@ import { nonStreamNativeGenerate, structuredGenerate } from "./inference";
 import { structuredExtractionCapability } from "./model-capabilities";
 import { isMemoryMaintenanceTurn } from "./memory-maintenance";
 import { readSecretValue } from "./secrets";
-import { getProvider } from "./providers";
+import { getProvider, MANAGED_SOURCE } from "./providers";
 import type { AppSettings, ConnectionSettings } from "./settings";
 import { type ContextBudget, splitElastic } from "./context-budget";
 import { debit as debitWallet } from "./billing/wallet";
@@ -1230,7 +1230,7 @@ export async function maybeExtractEntities(args: MaybeExtractArgs): Promise<void
         recordUsage({
           userId,
           kind: "extraction",
-          provider: usedModel ? "char" : settings.connection.source,
+          provider: usedModel ? MANAGED_SOURCE : settings.connection.source,
           model: modelId,
           chatId: chat.id,
           characterId,

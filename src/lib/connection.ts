@@ -115,7 +115,8 @@ export function buildGenerateBody(
     // by definition, and it absorbs prompt-cache discounts, reasoning-token
     // billing, tiered pricing, and any price change, none of which our static
     // price table can track. OpenRouter-only: OpenAI proper rejects this param.
-    ...(c.source === "openrouter" ? { usage: { include: true } } : {}),
+    // Keyed off the provider's `sdk` (the single routing seam), not a literal id.
+    ...(getProvider(c.source)?.sdk === "openrouter" ? { usage: { include: true } } : {}),
     ...(o.stop && o.stop.length ? { stop: o.stop } : {}),
     ...connectionFields(c),
   };

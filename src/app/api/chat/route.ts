@@ -20,6 +20,7 @@ import { computeContextBudget, resolveContextWindow } from "@/lib/context-budget
 import { getModelCapabilities } from "@/lib/model-capabilities";
 import { estimateMessagesTokens, estimateTokens } from "@/lib/tokens";
 import { recordUsage } from "@/lib/usage-log";
+import { MANAGED_SOURCE } from "@/lib/providers";
 import {
   estimateCost,
   effectiveMaxCompletion,
@@ -390,7 +391,7 @@ export const POST = withUser(async (req, _ctx, userId) => {
           kind: "chat",
           // A catalog turn logs the BRANDED model under provider "char" so admin
           // breakdowns group by branded model; BYOK logs the real source.
-          provider: charModel ? "char" : settings.connection.source,
+          provider: charModel ? MANAGED_SOURCE : settings.connection.source,
           model,
           chatId: chatIdForPersist,
           messageId,

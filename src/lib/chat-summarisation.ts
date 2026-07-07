@@ -20,6 +20,7 @@ import type { AppSettings } from "./settings";
 import { summariseSlice } from "./summariser";
 import { logUpstreamError } from "./upstream-error";
 import { recordUsage } from "./usage-log";
+import { MANAGED_SOURCE } from "./providers";
 import {
   estimateCost,
   quoteFromProviderCostMicro,
@@ -132,7 +133,7 @@ export async function maybeSummarise(args: SummariseArgs): Promise<void> {
     void recordUsage({
       userId,
       kind: "summary",
-      provider: charModel ? "char" : settings.connection.source,
+      provider: charModel ? MANAGED_SOURCE : settings.connection.source,
       model: sumModel,
       chatId: chat.id,
       characterId,

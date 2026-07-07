@@ -8,6 +8,7 @@ import { resolveContextWindow, computeContextBudget } from "./context-budget";
 import { effectiveMaxCompletion } from "./usage-pricing";
 import { preloadTokenizer, isExactTokenizer } from "./tokenizer";
 import { maybeExtractEntities } from "./entity-extraction";
+import { isManagedSource } from "./providers";
 
 // On-demand "Update memory now" (3.4). The per-turn extraction runs inside the
 // chat route where the turn model + context budget are already resolved; this is
@@ -52,7 +53,7 @@ export async function runManualExtraction(
   // Managed vs BYOK, resolved server-side exactly as the chat route does: the
   // turn model is a catalog CharModel only for the "char" source.
   const charModel: CharModel | null =
-    settings.connection.source === "char"
+    isManagedSource(settings.connection.source)
       ? await resolveCatalogModel(settings.connection.model)
       : null;
 

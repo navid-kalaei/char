@@ -3,6 +3,7 @@ import { parseOrDefault } from "./validation";
 import { defaultCatalogModel, defaultCatalogModelId } from "./billing/char-catalog";
 import { hasAnySecret } from "./secrets";
 import { seedManagedSampling } from "./sampling";
+import { isManagedSource, MANAGED_SOURCE } from "./providers";
 import {
   AppSettingsSchema,
   DEFAULT_CONNECTION,
@@ -156,10 +157,10 @@ export async function readEffectiveSettings(userId: string): Promise<AppSettings
   // Inert without a catalog to bill against (defaultCatalogModelId() is null), so
   // existing setups stay on BYOK until the operator authors data/char-models.yaml.
   // Clone the connection so we never mutate a shared default object.
-  if (effective.managedInferenceEnabled && effective.connection.source !== "char") {
+  if (effective.managedInferenceEnabled && !isManagedSource(effective.connection.source)) {
     const defaultId = await defaultCatalogModelId();
     if (defaultId) {
-      effective.connection = { ...effective.connection, source: "char", model: defaultId };
+      effective.connection = { ...effective.connection, source: MANAGED_SOURCE, model: defaultId };
     }
   }
   return effective;
@@ -295,7 +296,7 @@ async function seedProfilesForRead(userId: string, s: AppSettings): Promise<AppS
     const connection: ConnectionSettings = {
       ...s.connection,
       ...seededSampling,
-      source: "char",
+      source: MANAGED_SOURCE,
       model: managed.id,
     };
     // Label the seed with the model's BRANDED catalog name (e.g. "Char Prime"),

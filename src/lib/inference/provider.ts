@@ -16,6 +16,8 @@ import { createOpenRouter } from "@openrouter/ai-sdk-provider";
 import type { z } from "zod";
 import type { ConnectionSettings } from "../settings";
 import { parseModels, type ModelInfo } from "../connection";
+import { getProvider } from "../providers";
+import { assertNever } from "../utils";
 
 /**
  * Inference seam — direct-to-provider chat completions via the Vercel AI SDK.
@@ -28,18 +30,35 @@ import { parseModels, type ModelInfo } from "../connection";
  * chat route; this module is just the innermost generate call.
  */
 
-// ── OpenAI-compatible base URLs for sources the AI SDK has no first-party
-//    provider for. reverse_proxy / custom_url override these at call time.
-const OPENAI_COMPAT_BASE: Record<string, string> = {
-  openai: "https://api.openai.com/v1",
-  deepseek: "https://api.deepseek.com/v1",
-  xai: "https://api.x.ai/v1",
-  groq: "https://api.groq.com/openai/v1",
-  mistralai: "https://api.mistral.ai/v1",
-  perplexity: "https://api.perplexity.ai",
-  makersuite: "https://generativelanguage.googleapis.com/v1beta/openai",
-  cohere: "https://api.cohere.ai/compatibility/v1",
-};
+/**
+ * Resolve the OpenAI-compatible base URL for a source — the SINGLE base-URL seam
+ * (there is no separate map; the static default lives on `ProviderDef.baseUrl`).
+ * Precedence, matching the old buildModel/modelsBaseUrl logic:
+ *   1. reverse-proxy override (any proxyable source), else
+ *   2. `custom` → the user's customUrl, else
+ *   3. `workers_ai` → built from the Cloudflare account id, else
+ *   4. the provider's static `baseUrl`.
+ * Returns null when the source is unknown or has no base (e.g. claude/azure) and
+ * no override applies. Pure + exported so the base-URL table test can assert every
+ * provider routes to the RIGHT host with no live provider — the assertion that
+ * would have caught moonshot (→ api.openai.com) and azure.
+ */
+export function resolveBaseUrl(
+  source: string,
+  r: { reverseProxy?: string; customUrl?: string; workersAiAccountId?: string }
+): string | null {
+  const proxy = r.reverseProxy?.trim();
+  if (proxy) return proxy;
+  if (source === "custom") {
+    const url = r.customUrl?.trim();
+    return url || null;
+  }
+  if (source === "workers_ai") {
+    const acct = r.workersAiAccountId?.trim();
+    return acct ? `https://api.cloudflare.com/client/v4/accounts/${acct}/ai/v1` : null;
+  }
+  return getProvider(source)?.baseUrl ?? null;
+}
 
 /** A normalized streaming part — the only shape the SSE writer consumes. */
 export type GenPart =
@@ -60,36 +79,59 @@ interface GeneratePayload {
   reverse_proxy?: string;
   proxy_password?: string;
   custom_url?: string;
+  workers_ai_account_id?: string;
+  azure_base_url?: string;
+  azure_deployment_name?: string;
+  azure_api_version?: string;
 }
 
-/** Build the AI SDK language model for one source + key + routing. */
-function buildModel(source: string, modelId: string, apiKey: string | null, p: GeneratePayload): LanguageModel {
+/**
+ * Build the AI SDK language model for one source + key + routing. Switches on the
+ * provider's `sdk` (an exhaustive `assertNever`), so a new provider with an
+ * unhandled sdk is a COMPILE error — never the old silent fall-through to
+ * api.openai.com. An unknown source (not in the catalog) throws LOUD too.
+ */
+export function buildModel(source: string, modelId: string, apiKey: string | null, p: GeneratePayload): LanguageModel {
+  const provider = getProvider(source);
+  if (!provider) throw new Error(`unknown inference provider: ${source}`);
+
   // A reverse proxy (or the custom source) replaces the upstream base URL; its
   // password, when set, is the bearer the proxy expects instead of a provider key.
   const proxyUrl = p.reverse_proxy?.trim() || (source === "custom" ? p.custom_url?.trim() : "") || "";
   const key = (proxyUrl && p.proxy_password) ? p.proxy_password : apiKey ?? "";
 
-  if (source === "openrouter") {
-    // `usage: { include: true }` turns on OpenRouter's usage accounting so its
-    // billed cost rides back in providerMetadata.openrouter.usage.cost (captured
-    // below). All AI SDK v3 providers now share the LanguageModelV3 spec, so the
-    // historical `as unknown` cast this branch used to need is gone.
-    return createOpenRouter({ apiKey: key }).chat(modelId, { usage: { include: true } });
+  switch (provider.sdk) {
+    case "openrouter":
+      // `usage: { include: true }` turns on OpenRouter's usage accounting so its
+      // billed cost rides back in providerMetadata.openrouter.usage.cost (captured
+      // below). All AI SDK v3 providers now share the LanguageModelV3 spec, so the
+      // historical `as unknown` cast this branch used to need is gone.
+      return createOpenRouter({ apiKey: key }).chat(modelId, { usage: { include: true } });
+    case "anthropic":
+      return createAnthropic({ apiKey: key, ...(proxyUrl ? { baseURL: proxyUrl } : {}) })(modelId);
+    case "openai-compat": {
+      // openai + deepseek/xai/groq/mistral/perplexity/gemini-compat/cohere-compat/
+      // moonshot/fireworks/…/custom/workers_ai/reverse-proxied. `.chat()` pins the
+      // Chat Completions API: the bare `openai(id)` callable now defaults to the
+      // Responses API (/responses), which third-party OpenAI-compatible endpoints
+      // don't implement — they only speak /chat/completions.
+      const baseURL = resolveBaseUrl(source, {
+        reverseProxy: p.reverse_proxy,
+        customUrl: p.custom_url,
+        workersAiAccountId: p.workers_ai_account_id,
+      });
+      const openai = createOpenAI({ apiKey: key, ...(baseURL ? { baseURL } : {}) });
+      return openai.chat(modelId);
+    }
+    case "azure":
+      // Azure OpenAI's deployment-in-path + ?api-version= + api-key-header shape
+      // can't be expressed via createOpenAI's baseURL, and @ai-sdk/azure isn't a
+      // dependency. Fail LOUD (surfaces as a classified upstream error) rather than
+      // silently mis-routing the call to api.openai.com with the wrong host+key.
+      throw new Error("Azure OpenAI native inference is not wired yet");
+    default:
+      return assertNever(provider.sdk);
   }
-  if (source === "claude") {
-    return createAnthropic({ apiKey: key, ...(proxyUrl ? { baseURL: proxyUrl } : {}) })(modelId);
-  }
-  // Everything else is treated as OpenAI-compatible (openai + deepseek/xai/groq/
-  // mistral/perplexity/gemini-compat/cohere-compat/custom/reverse-proxied).
-  // `.chat()` pins the Chat Completions API: the bare `openai(id)` callable now
-  // defaults to the Responses API (/responses), which third-party OpenAI-compatible
-  // endpoints don't implement — they only speak /chat/completions.
-  const baseURL = proxyUrl || OPENAI_COMPAT_BASE[source];
-  const openai = createOpenAI({
-    apiKey: key,
-    ...(baseURL ? { baseURL } : {}),
-  });
-  return openai.chat(modelId);
 }
 
 /** Map an AI SDK / provider error to an HTTP-ish status so the route can classify + fail over. */
@@ -488,14 +530,17 @@ export async function structuredGenerateWithModel<T>(
   }
 }
 
-/** Base URL for a source's OpenAI-compatible `/models` listing. */
+/** Base URL for a source's OpenAI-compatible `/models` listing — the SAME
+ *  resolver the generate path uses, so a successful listing implies the same
+ *  routing the real chat will take. (OpenRouter's listing base is its
+ *  `ProviderDef.baseUrl`; azure/claude have none → "" → caller falls back.) */
 function modelsBaseUrl(connection: ConnectionSettings): string {
-  const source = connection.source;
-  const proxyUrl =
-    connection.reverseProxy?.trim() ||
-    (source === "custom" ? connection.customUrl?.trim() : "") ||
-    "";
-  const base = proxyUrl || (source === "openrouter" ? "https://openrouter.ai/api/v1" : OPENAI_COMPAT_BASE[source]) || "";
+  const base =
+    resolveBaseUrl(connection.source, {
+      reverseProxy: connection.reverseProxy,
+      customUrl: connection.customUrl,
+      workersAiAccountId: connection.workersAiAccountId,
+    }) ?? "";
   return base.replace(/\/+$/, "");
 }
 

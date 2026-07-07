@@ -3,7 +3,7 @@
 // favorites, recents, and saved profiles, it returns the grouped section list the
 // dialog renders. No React, no I/O.
 
-import { PROVIDERS, getProvider } from "@/lib/providers";
+import { PROVIDERS, getProvider, isManagedSource, MANAGED_SOURCE } from "@/lib/providers";
 
 export interface PickerProfile {
   id: string;
@@ -86,7 +86,7 @@ export function buildSections({
       for (const m of state.models) {
         if (!matchText(`${m.id} ${m.name ?? ""}`, label)) continue;
         const fav = isFavorite({ source, model: m.id });
-        const rank = (fav ? 0 : 2) + (source === "char" ? 0 : 1);
+        const rank = (fav ? 0 : 2) + (isManagedSource(source) ? 0 : 1);
         matches.push({ row: modelRow(source, m), rank });
       }
     }
@@ -134,13 +134,13 @@ export function buildSections({
     });
   }
 
-  const char = bySource["char"];
+  const char = bySource[MANAGED_SOURCE];
   if (char && (char.loading || char.models.length)) {
     out.push({
       key: "char",
       label: "Char — managed",
       hint: char.loading ? "loading…" : undefined,
-      rows: char.models.map((m) => modelRow("char", m)),
+      rows: char.models.map((m) => modelRow(MANAGED_SOURCE, m)),
     });
   }
 
@@ -162,7 +162,7 @@ export function buildSections({
   // One section per other configured provider, in catalog order (char handled
   // above; popular providers already sort first in PROVIDERS).
   for (const provider of PROVIDERS) {
-    if (provider.id === "char") continue;
+    if (provider.managed) continue;
     const state = bySource[provider.id];
     if (!state || (!state.loading && state.models.length === 0)) continue;
     out.push({
