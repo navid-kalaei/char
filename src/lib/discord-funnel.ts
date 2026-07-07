@@ -1,3 +1,5 @@
+import { z } from "zod";
+
 // Client-side state + gating for the Discord invite modal funnel
 // (docs/features/discord-growth.md). Single source of truth shared by the modal
 // and every Discord invite surface.
@@ -40,6 +42,22 @@ type FunnelState = {
   msgsSinceLastShown: number;
 };
 
+// Tolerant shape for the persisted blob (Item 21): all fields optional (we merge
+// over defaults), but each type-checked so a corrupt/garbage localStorage value
+// (hand-edited, half-written, or a shape from a future version) is rejected and we
+// fall through to the legacy-migration / defaults path instead of trusting a bare
+// `as Partial<FunnelState>` cast. `.loose()` keeps unknown keys harmless.
+const FunnelStateSchema = z
+  .object({
+    v: z.literal(1).optional(),
+    firstVisitDone: z.boolean().optional(),
+    totalShown: z.number().optional(),
+    lastShownAt: z.string().nullable().optional(),
+    lastClickedAt: z.string().nullable().optional(),
+    msgsSinceLastShown: z.number().optional(),
+  })
+  .loose();
+
 function defaultState(): FunnelState {
   return {
     v: 1,
@@ -78,8 +96,12 @@ function readState(): FunnelState {
   try {
     const raw = ls.getItem(STATE_KEY);
     if (raw) {
-      const parsed = JSON.parse(raw) as Partial<FunnelState>;
-      return { ...defaultState(), ...parsed, v: 1 };
+      const parsed = FunnelStateSchema.safeParse(JSON.parse(raw));
+      // Well-formed → merge over defaults. Malformed shape → fall through to the
+      // legacy migration / defaults below rather than trusting garbage.
+      if (parsed.success) {
+        return { ...defaultState(), ...parsed.data, v: 1 };
+      }
     }
   } catch {
     // fall through to legacy migration / defaults
