@@ -234,7 +234,8 @@ turned out to be — the codebase was in better shape than the initial evaluatio
 implied. Final status:
 
 - **P1 — Concurrency:** ✅ DONE. The real bug. `mutateDoc` + advisory locks;
-  in-process mutex deleted; `test:concurrency` proves it.
+  the doc-store in-process mutex deleted; `test:concurrency` proves it. (The chat
+  tree kept its own in-process mutex until item #15 — see the addendum below.)
 - **P2 — FKs/transactions:** ✅ RESOLVED. FK+cascade reversed (collided with the
   retain-for-audit design, operator kept it); multi-table flows are intentionally
   best-effort. Net: one real **security fix** (import trust fail-closed).
@@ -254,3 +255,42 @@ import trust hole — are fixed and verified.
   deletion). P2 became the import trust-marking security fix.
 - **P3:** read-failure policy = fail safe to default (log + null); writes throw.
 - **P4:** migration tooling = homegrown runner (no new dep).
+
+## Addendum — the chat tree joins the advisory-lock model (item #15, 2026-07-05)
+
+P1 (2026-06-23) converted the **doc-store** stores to `mutateDoc`. The **chat tree**
+(`chats.ts` — `appendMessage`, `editMessage`, `addSwipe`, `setSummary`,
+`commitExtraction`, the pointer ops) still used a separate **in-process mutex**
+(`chat-locks.ts` `writeChains` Map), the last "single-process only" serializer.
+Item #15 of `docs/CODE-FRAGILITY-AUDIT.md` closes it:
+
+- **`chat-locks.ts` `withChatTx(key, fn)`** replaces `withLock`: it opens one
+  `db.transaction`, takes `pg_advisory_xact_lock(hashtextextended(key,0))` at the
+  top, and runs the whole read-modify-write inside it — the same cross-process
+  pattern as `mutateDoc`. Lock + read + write are one atomic unit across replicas;
+  the lock releases at COMMIT/ROLLBACK. The pointer sentinel key uses a `\x01`
+  prefix (not `\0` — a text advisory-lock parameter can't contain a NUL byte).
+- **`chat.version` (migration 0012) + a CAS in `writeChatMeta`** make a metadata
+  write refuse to blind-clobber a concurrent one (the durable backstop; under the
+  advisory lock it never fires).
+- **`seq` is computed as `MAX(seq)+1` inside the locked tx**, so the fire-and-forget
+  assistant append in `chat/route.ts` can't collide on `UNIQUE(chat_id, seq)`.
+- **`commitExtraction`'s CAS is now cross-process**, so two replicas can't both bill
+  one extraction window.
+- **`characters.ts` edit/revert dropped its in-process lock entirely** — the
+  append-only history log's `UNIQUE(lineageId, seq)` → `CharacterEditConflict` is
+  the durable cross-process guard (see `docs/features/character-editing-code-review.md` §3).
+
+**Proof:** `test:concurrency` Tests 4–6 fork a **second OS process** sharing this
+Postgres (a genuine two-"replica" race — a single process can't expose the bug,
+since main's in-memory Map serializes same-process calls just as well). They fail
+on `main` (lost appends, double-bill, blind-clobbered summary) and pass on this
+branch. A true two-replica test is *simulated* with two processes, not real replicas.
+
+**Known residual (deferred):** `commitExtraction`'s `commit()` callback still writes
+entity rows on its own pooled connection (not the locked `tx`) — same atomicity as
+before, but it acquires a second connection while the outer tx holds one. No lock
+cycle (distinct tables/keys); only a pool-starvation risk if concurrent extractions
+approach the pool size. Extraction is off-critical-path and cadence-gated, so this is
+negligible at current scale; folding entity writes into the locked tx (threading `tx`
+through `applyExtraction`) is the future hardening.

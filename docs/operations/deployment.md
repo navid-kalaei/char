@@ -176,11 +176,17 @@ webhook URLs use your real domain in place of `char.chat`.
 > server-side for that.
 
 > **Wallet reconciliation** (only relevant if metered managed inference is on):
-> `CHAR_RECONCILE_INTERVAL_MS` turns on an **in-process** sweep loop (blank =
-> off, the default — use the `npm run billing:reconcile` cron job instead).
-> `CHAR_RECONCILE_GRACE_MIN` (default `15`), `CHAR_RECONCILE_ABANDON_MIN`
-> (default `60`), and `CHAR_RECONCILE_LIMIT` (default `500`) tune both the
-> in-process loop and the cron script identically. See
+> the **in-process** sweep loop is **ON by default** — it's the backstop that
+> recovers a leaked reserve (a config throw before settle) and a lost
+> fire-and-forget settle (a post-stream DB hiccup that would otherwise bill
+> nothing). Blank/unset `CHAR_RECONCILE_INTERVAL_MS` runs it every **5 min**
+> (`300000`ms); set an explicit value to change the cadence, or `=0` to turn it
+> **off** (e.g. if you run the `npm run billing:reconcile` cron instead — both
+> paths are idempotent, so running both is safe). A Postgres advisory lock makes
+> exactly one instance in a fleet sweep per tick. `CHAR_RECONCILE_GRACE_MIN`
+> (default `15`), `CHAR_RECONCILE_ABANDON_MIN` (default `60`), and
+> `CHAR_RECONCILE_LIMIT` (default `500`) tune both the in-process loop and the
+> cron script identically. See
 > `docs/roadmap/wallet-reconciliation-and-zod.md` for the reconciliation design.
 
 ### Validate `.env.production` before building

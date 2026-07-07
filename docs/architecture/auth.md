@@ -293,8 +293,13 @@ available at the challenge — they aren't mutually exclusive:
 - **Authenticator app (TOTP)** — the primary method, set up at enroll time
   (`totpOptions`). Enrolling returns an `otpauth://` URI rendered as a QR.
 - **Email code (OTP)** — fallback delivered through the existing Resend sender
-  (`otpOptions.sendOTP` → `sendEmail(twoFactorOtpEmail(...))`). Needs
-  `RESEND_API_KEY`; TOTP and backup codes work without email configured.
+  (`otpOptions.sendOTP` → `deliverTwoFactorOtp(...)` in `auth/auth-emails.ts`).
+  Needs `RESEND_API_KEY`; TOTP and backup codes work without email configured. A
+  send failure here is logged (raw detail server-side only) and re-thrown as a
+  **generic** error — never the raw provider string. This is deliberately unlike
+  the pre-auth reset/verification flows, which **swallow** a failure so the
+  response shape can't distinguish a real address from a fake one (anti-
+  enumeration); see `auth-emails.ts` and audit item #25.
 - **Backup codes** — one-time recovery codes shown once at enroll time.
 
 "Trust this device for 30 days" is offered on the challenge screen (Better Auth
@@ -379,6 +384,7 @@ system is correct.**
    `session.user.role === "admin"` by hand: those two helpers are also where 2FA
    enforcement lives, so a hand-rolled role check **silently skips the 2FA gate**.
    - **Admin elevation on a non-admin route:** if an otherwise user-facing `withUser`/`getSession` route has an admin-only branch (e.g. writing an admin setting key, unsafe-format import), gate it with `isActiveAdmin(user)` from `current-user.ts` (admin AND 2FA-satisfied), NOT a raw `role === "admin"` check — `withUser`/`getSession` don't enforce 2FA, so a raw check lets an un-enrolled admin keep the power. Current call sites: `api/settings` (PUT), `api/import/{url,upload}`, `prepare-chat-turn.ts` (rate-limit exemption).
+   - **`role`/`twoFactorEnabled` are already typed on `session.user` — never hand-cast them.** The Better Auth `admin` plugin types `role` (`string | null | undefined`) and the `twoFactor` plugin types `twoFactorEnabled` (`boolean | null | undefined`) directly on the session user; `birthdate`/`gender` come from `additionalFields`. Read `session.user.role` **with no cast**. A `session.user as { role?: string }` cast is a bug: it type-checks a typo *and* narrows away `twoFactorEnabled`, so the code can no longer see the 2FA gate (audit item #19). `role` is **`input:false` by construction** (plugin-managed, not an `additionalField`), so it is not user-writable via signup/`updateUser` — do NOT add `role` to `additionalFields` (double-declaration clash). Regression: `two-factor-tests.mjs` §7.
 
 5. **Making something public is a deliberate edit to `src/proxy.ts`.** Add the
    path to `PUBLIC_PATHS` (or an `isPublic` prefix) with a comment saying why.

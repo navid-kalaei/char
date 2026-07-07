@@ -124,10 +124,11 @@ Config (operator, read-only)
 - **Repository layer per entity** (`db/secrets.ts`, `db/chats.ts`, …) — the only
   place that touches SQL; routes/services call repositories, never `fs`/raw SQL.
 - **Parameterized queries only** (`$1,$2`) — never string-concatenate SQL.
-- **Atomic read-modify-write** — doc mutations go through `mutateDoc` (doc-store),
-  which holds a transaction-scoped advisory lock on (table, key) so concurrent
-  writers can't lose updates across instances. No in-process mutex. (Shipped in
-  the hardening Phase 1; see `STORAGE-HARDENING-PLAN.md`.)
+- **Atomic read-modify-write** — doc mutations go through `mutateDoc` (doc-store)
+  and chat-tree mutations through `withChatTx` (`chat-locks.ts`); both hold a
+  transaction-scoped advisory lock keyed on (table/chat, key) so concurrent writers
+  can't lose updates across instances. No in-process mutex remains. (doc-store:
+  hardening Phase 1; chat tree: item #15 — see `storage-guarantees.md`.)
 - **Validation at the boundary** — parse external/JSONB payloads with a schema
   (e.g. `zod`) before trusting them, so "parsing data" is explicit and safe.
   *(Hardening Phase 3 — not yet implemented; `readDoc` still casts.)*

@@ -801,6 +801,12 @@ nothing double-writes or double-bills. Covered by `memory-tests.ts` scenario **F
 (two concurrent `maybeExtractEntities` on one chat with divergent `total`s → exactly one
 write, one debit, one usage row); the assertions fail if the CAS re-check is removed.
 
+> **Update (item #15, 2026-07-05):** `commitExtraction`'s critical section moved from the
+> in-process `withLock` to the cross-process **advisory-locked transaction** (`withChatTx`).
+> The CAS is unchanged in spirit but now holds across replicas — so the double-bill can't
+> reappear on a second Next.js instance. `test:concurrency` Test 5 proves it with two OS
+> processes. See `docs/architecture/storage-guarantees.md` (chat-tree addendum).
+
 ---
 
 ## Concern 9 — A hard error stalls the pointer while the slice grows unbounded

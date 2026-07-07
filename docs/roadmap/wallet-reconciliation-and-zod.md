@@ -102,10 +102,11 @@ There is no scheduler in the repo; `instrumentation.ts` only runs migrations at 
    calls `reconcileUnsettledReserves`, prints the counts, exits non-zero only on its own crash (not
    on finding leaks). Wire to external cron / a deploy sidecar (e.g. every 5 min). Mirrors the
    existing ops-script convention (`stats:threads`, `audit:billing`, `check:env`).
-2. **Optional in-process interval**, gated by an env flag (`CHAR_RECONCILE_INTERVAL_MS`, default off),
-   started from `instrumentation.ts` and **advisory-locked** (same `pg_advisory_lock` pattern as
-   `src/db/migrate.ts`) so multiple app instances don't sweep concurrently. Off by default so prod
-   can choose external cron instead.
+2. **In-process interval**, started from `instrumentation.ts` and **advisory-locked** (same
+   `pg_advisory_lock` pattern as `src/db/migrate.ts`) so multiple app instances don't sweep
+   concurrently. **Shipped ON by default** (audit #23): `CHAR_RECONCILE_INTERVAL_MS` blank/unset =
+   the 5-min (`300000`ms) default; an explicit value changes the cadence; `=0` opts out (e.g. to run
+   the external cron instead — both are idempotent, so running both is safe).
 
 The existing lazy per-user TTL sweep inside `reserveForTurn` stays — it's complementary (catches the
 common case on the user's next turn); the global sweep catches users who *don't* come back.
@@ -197,7 +198,7 @@ Admin-gated routes are low-severity (per the assessment) so this is polish, not 
 - [ ] Migration adds `actual_cost_micro` + `settle_meta` + the partial unsettled index; `db:migrate` clean.
 - [ ] `recordSettleInputs` awaited before the `void settleTurn` in `route.ts`; settle contract unchanged.
 - [ ] `reconcileUnsettledReserves` + `scripts/billing-reconcile.ts` (`npm run billing:reconcile`).
-- [ ] Optional advisory-locked in-process interval, env-gated, off by default.
+- [ ] Advisory-locked in-process interval, env-gated, ON by default (`CHAR_RECONCILE_INTERVAL_MS=0` opts out).
 - [ ] `test:billing:reconcile` green and chained into `test:billing`; uses per-run unique user ids.
 - [ ] Four route schemas tightened; hand-rolled bound checks deleted; `settings` PUT returns 400 (not 500) on a bad body.
 - [ ] `npm run typecheck` + `next lint` clean.

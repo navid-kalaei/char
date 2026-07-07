@@ -69,16 +69,45 @@ Plus the managed-vs-BYOK discriminator `source === "char"` is repeated ~9× even
 `chat/route.ts:393`, `chat-summarisation.ts:135`, `entity-extraction.ts:1233`.
 UI copies: `model-picker-sections.ts:89,137,140,143,165`, `use-model-sources.ts:46`.
 
-**Fix**
-- [ ] Derive the union: `export type Source = typeof PROVIDERS[number]["id"]`; change every
-      `source: string` to `source: Source`.
-- [ ] Move routing onto `ProviderDef`: add `sdk: "anthropic" | "openrouter" | "openai-compat"`,
-      `baseUrl: string`, and use the existing `managed` flag. `buildModel`/`modelsBaseUrl`
-      switch on `provider.sdk` (with `assertNever`), not on literal ids.
-- [ ] Replace all `source === "char"` with a helper `isManagedSource(source)` that reads
-      `getProvider(source)?.managed`.
-- [ ] Delete `OPENAI_COMPAT_BASE`; read `baseUrl` off the `ProviderDef` so there's one list.
-- [ ] Verify `azure_openai`/`workers_ai`/`moonshot` now route correctly (probe each).
+**Fix** — ✅ SHIPPED 2026-07-06 (`providers.ts` + `inference/provider.ts`)
+- [x] Derived the union `export type Source = (typeof PROVIDER_DEFS)[number]["id"]`
+      via `as const satisfies readonly ProviderDef[]`. **Deliberately did NOT change
+      `ConnectionSettings.source` to `Source`** — it's parsed from untrusted request
+      bodies + the doc-store (`settings-schema.ts` `source: z.string()`), so typing it
+      `Source` would be a false guarantee at the edge. The type-level link is instead
+      **`getProvider(id: string): ProviderDef | undefined`** (string in, typed def out);
+      routing switches on the resolved `provider.sdk`, so a new provider can't be added
+      without giving it a handled sdk. This preserves the wider-than-union graceful path
+      in `connection/active/route.ts` (raw string → `getProvider` → `400 "Unknown
+      provider"`, left per item #2's HARD RULE). `PROVIDERS` stays the wide
+      `readonly ProviderDef[]` for consumers (the const-narrowed element type breaks
+      optional-field access — verified — so the union is derived off the private const).
+- [x] Moved routing onto `ProviderDef`: added `sdk` + `baseUrl`, reused `managed`.
+      **SDK taxonomy = `"anthropic" | "openrouter" | "openai-compat" | "azure"`.**
+      `azure` is its own value because Azure's deployment-in-path + `?api-version=` +
+      `api-key`-header shape can't be expressed via `createOpenAI({baseURL})`; `workers_ai`
+      folds into `openai-compat` with a per-connection (account-id) base URL, same
+      mechanism as `custom`. `buildModel`/`modelsBaseUrl` now switch on `provider.sdk`
+      with `default: assertNever(provider.sdk)`; an unknown source throws LOUD.
+      **Azure: FAIL LOUD (owner's call).** No `@ai-sdk/azure` dependency added — the
+      `azure` branch throws `"Azure OpenAI native inference is not wired yet"` (a
+      classified upstream error), strictly better than the old silent api.openai.com
+      mis-route, and the type system now forces whoever wires it to handle the branch.
+- [x] Replaced every `source === "char"` **comparison** with `isManagedSource(source)`
+      (`prepare-chat-turn.ts`, `settings.ts`, `memory-extract-on-demand.ts`,
+      `model-picker-sections.ts`). The remaining `? "char" :` sites are usage-log
+      literal-*writes* (not comparisons) — routed through a `MANAGED_SOURCE` const.
+      `isManagedSource` is now the SOLE managed-vs-BYOK billing decider; `test:inference`
+      asserts it's true iff the provider is `managed` (only `char`), both directions.
+- [x] Deleted `OPENAI_COMPAT_BASE`; `baseUrl` lives on `ProviderDef`, read via one pure
+      exported resolver `resolveBaseUrl()` (proxy → custom → workers → static). One list.
+- [x] Verified structurally, not by live probe (no keys for 21 providers): `test:inference`
+      table-asserts every provider resolves to its correct base and **NO provider resolves
+      to api.openai.com unless it IS openai** — the exact assertion that would have caught
+      moonshot + azure. Providers that were silently hitting api.openai.com before and now
+      route correctly: `moonshot, fireworks, nanogpt, chutes, electronhub, aimlapi, ai21,
+      pollinations` (missing from the old map) and `workers_ai` (no branch → now a built
+      base); `azure_openai` now fails loud instead of mis-routing.
 
 ## 2. Zero exhaustiveness guards — `assertNever` appears 0 times in `src/`
 
@@ -93,14 +122,39 @@ at runtime) instead of **loudly** (compile error) when a variant is added.
 - Representative of 100+ guardless switches repo-wide.
 
 **Fix**
-- [ ] Add `export function assertNever(x: never): never { throw new Error(\`unreachable: ${x}\`) }`
-      to `src/lib/utils.ts`.
-- [ ] Add `default: return assertNever(x)` to every switch over a finite union. Start with:
-      `char-models/edit/route.ts:47`, `tokenizer.ts:82`, `settings.ts` (3 switches),
-      `admin-analytics.ts` (6 switches), `lorebooks.ts` (2), `prompt-composer.ts` (2),
-      `usage-log.ts`, `response-cleaner.ts`, `connection/active/route.ts` (5).
-- [ ] `char-models/edit/route.ts:47` — give `view` no `let`; return directly from each case
-      so a missing case is a compile error, not a runtime `undefined`.
+- [x] Added `export function assertNever(x: never): never { throw new Error(\`unreachable: ${JSON.stringify(x)}\`) }`
+      to `src/lib/utils.ts` (used `JSON.stringify` so the message renders object discriminants, not `[object Object]`).
+- [x] Added `default: return assertNever(x)` to every switch that is genuinely
+      exhaustive over a finite union: **`tokenizer.ts:83`** (`switch(id)` over the
+      5-member `TokenizerId`) and **`char-models/edit/route.ts`** (`switch(body.action)`
+      over the discriminated-union action). A whole-tree `grep 'switch ('` shows these
+      are the only two literal switches over a closed union in `src/`.
+      **The other sites the audit named no longer have finite-union switches** — the
+      rebrand/refactor since this audit removed them, so there was nothing to guard:
+      - `settings.ts` (claimed 3), `admin-analytics.ts` (6), `usage-log.ts`,
+        `response-cleaner.ts` — **zero literal switches** now; the union handling that
+        remained is plain code, not a branch that a new variant silently breaks.
+      - `connection/active/route.ts` (claimed 5) — routes on a **raw `source` string**
+        via `getProvider(source)` with a `400 "Unknown provider"` fallback (input is
+        wider than any union — a graceful default, **left per the HARD RULE**).
+      - `lorebooks.ts:691` (`switch(logic)`) — `selectiveLogic` is a raw `integer` DB
+        column fed by `numberOr(...)` from ST imports, so its `default → AND_ANY` is a
+        legitimate wider-than-union runtime path; **left, not converted to assertNever**.
+      - `prompt-composer.ts` — `roleFromNoteRole(role: string)` takes a raw string with
+        a `return "system"` catch-all (wider input, left); `roleFromPersonaRole` /
+        `roleFromEntryPosition` are if-chains with a deliberate `"system"` default, not
+        switches — left as graceful maps.
+      - Also found (not in the audit) and **left deliberately**: `demographics.ts:42`
+        `switch(gender)` (input is `string | null`, graceful `default → ""`) and
+        `billing/stripe.ts:219` `switch(event.type)` (Stripe's open-ended event union;
+        the `default` is the correct "ignore unhandled event" path).
+- [x] `char-models/edit/route.ts` — removed the uninitialized `let view: AdminCatalogView`;
+      each case now `return NextResponse.json({ view: await admin…(…) })` directly, with
+      `default: return assertNever(body)`. A new/renamed action that isn't handled is now
+      a **compile error** (body only narrows to `never` when every case is covered),
+      never a runtime `undefined` returned to the admin billing UI or a "used before
+      assigned". Verified: `tsc --noEmit` + `lint` clean, `test:route-guard` (73 pass),
+      `test:billing:catalog` (40 pass, covers the delegated `admin*` edit fns).
 
 ## 3. `finishReason` string vocabulary gates safety + billing, normalized by hand across 4 files
 
@@ -207,10 +261,16 @@ The same schema exists as prose-in-prompt, lenient Zod, and strict Zod — nothi
 
 ## 8. Duplicated constants that must stay in sync (the dangerous kind)
 
-- [ ] **`SAFETY_MARGIN`** — `context-budget.ts:11-12` *exports* `SAFETY_MARGIN_EXACT=64` /
+- [x] **`SAFETY_MARGIN`** — `context-budget.ts:11-12` *exports* `SAFETY_MARGIN_EXACT=64` /
       `SAFETY_MARGIN_HEURISTIC=256` (its comment even claims the composer uses them), but
-      `prompt-composer.ts:549` **re-hardcodes `64`/`256`**. Import them. *(One-line fix, real
-      latent overflow bug — do this first in Tier 3.)*
+      `prompt-composer.ts:549` **re-hardcoded `64`/`256`**. **Fixed:** the composer now imports
+      both consts (`? SAFETY_MARGIN_EXACT : SAFETY_MARGIN_HEURISTIC`) — single source of truth,
+      so tuning the export can no longer leave the composer overflowing on heuristic-tokenizer
+      turns. **No relocation needed**: `context-budget.ts` imports nothing (a leaf module) and
+      the composer already imports from it, so no cycle. Grep found the sole copy was this one
+      (no other `? 64 : 256` in `src/`). `test:context-budget` now measures the composer's
+      effective margin on the legacy path and pins it to the export, plus a source guard that
+      fails if the `? 64 : 256` literal returns (drift regression verified to fail the suite).
 - [ ] **`600`** means summary-token-cap (`summariser.ts:85-86`), summary-tier fallback
       (`entity-extraction.ts:1120`), AND canon *characters* (`chat-memory-entities.ts:407`).
       Introduce `SUMMARY_MAX_TOKENS` and a separate `CANON_MAX_CHARS`.
@@ -377,11 +437,26 @@ Cross-replica failure modes:
 - **Double-billed extraction.** `commitExtraction` CAS on `extractedThrough` (`chats.ts:769`) is
   atomic only in-process; two replicas both pass → both bill (distinct refIds, both land).
 
-**Fix**
-- [ ] Replace `withLock` with the `pg_advisory_xact_lock` pattern already used in `doc-store.mutateDoc`
-      (`db/doc-store.ts:82-104`) — that's the correct cross-process version, already in the codebase.
-- [ ] Add a `version` column + CAS to `writeChatMeta` so metadata updates can't blind-clobber.
-- [ ] Compute `seq` server-side atomically (e.g. `SELECT max(seq)+1 … FOR UPDATE` or a DB sequence).
+**Fix** — ✅ FIXED 2026-07-05 (`chat-locks.ts`, `chats.ts`, `characters.ts`, migration 0012)
+- [x] Replaced `withLock`/`writeChains` with **`withChatTx(key, fn)`** — one `db.transaction`
+      that takes `pg_advisory_xact_lock(hashtextextended(key,0))` at the top, then reads+writes
+      inside it (the `doc-store.mutateDoc` pattern). Every `chats.ts` mutator now does lock + read
+      + write as one cross-process unit (`persistChatTx`/`commitMessageChange` take the ambient
+      `tx`; the read moved inside via `readChatByIdWith(tx, …)`). Pointer sentinel key changed `\0`
+      → `\x01` (a text advisory-lock param can't hold a NUL byte).
+- [x] Added a **`version` column (migration 0012) + CAS in `writeChatMeta`** — a metadata write
+      refuses to blind-clobber a concurrent one (durable backstop; never fires under the lock).
+- [x] `appendMessage` computes **`seq = MAX(seq)+1` inside the locked tx**, so the fire-and-forget
+      assistant append can't collide on `UNIQUE(chat_id, seq)`.
+- [x] `commitExtraction`'s CAS is now **cross-process** (advisory-locked tx) → no two-replica
+      double-bill. `characters.ts` edit/revert **dropped its in-process lock** — the history-log
+      `UNIQUE(lineageId, seq)` → `CharacterEditConflict` was already the durable cross-process guard.
+- [x] **Real 2-replica test:** `test:concurrency` Tests 4–6 fork a second OS process on the shared
+      Postgres (seq-collision / double-bill / metadata blind-clobber) — they FAIL on `main` and PASS
+      after. Honest limitation: a true two-replica race is *simulated* with two processes (a single
+      process can't expose it — main's in-memory Map serializes same-process calls). Residual (deferred):
+      `commitExtraction`'s `commit()` still writes entity rows on a second pooled connection — see the
+      addendum in `docs/architecture/storage-guarantees.md`.
 
 ## 16. Local-disk blobs a second replica can't see
 
@@ -430,19 +505,50 @@ typed `role`, and every admin check hand-casts it — 8+ independent, un-linked 
 type-checks clean and fails silently. The `{ role?: string }` casts are also *wider* than `AuthzUser`
 — they drop `twoFactorEnabled`, so a page casting to `{ role?: string }` can't see the 2FA gate.
 
-**Fix**
-- [ ] Declare `role` (and `twoFactorEnabled` if not already) in Better Auth `additionalFields` so
-      `session.user.role` is typed everywhere; delete all inline casts.
-- [ ] Route every admin decision through `requireAdmin`/`withAdmin`/`isActiveAdmin` (per CLAUDE.md rule 4), never a raw cast+`=== "admin"`.
+**Fix** — ✅ FIXED 2026-07-06 (`current-user.ts`, the 7 page/layout sites, `nsfw-gate.ts`; `two-factor-tests.mjs` §7)
+- [x] `session.user.role` is typed everywhere; all inline casts deleted. **NOT via `additionalFields`** —
+      empirically (throwaway `tsc` probe) the loaded **`admin` plugin already types `role` as
+      `string | null | undefined`** and the **`twoFactor` plugin types `twoFactorEnabled` as
+      `boolean | null | undefined`** directly on `session.user`, with no cast. Re-declaring `role` in
+      `additionalFields` would be a **double-declaration/column clash** with the admin plugin, so the fix
+      was to trust the plugin types and drop the ~8 redundant `session.user as {…}` casts (they were the
+      *cause* of the drift, and each widened to `{ role?: string }`, dropping `twoFactorEnabled`). No
+      migration — the `role` column already exists (admin-plugin managed, written at `auth.ts:226`).
+- [x] Every admin decision already routes through `requireAdmin`/`withAdmin`/`isActiveAdmin`; the deleted
+      casts only *read* `role` for UI affordances (`isAdmin` → show/hide a button) — the enforcing gates
+      were never the casts. `role` is **`input:false` by construction**: it's plugin-managed, not a
+      user-writable `additionalField`, so a normal user cannot self-elevate via the signup body
+      (Better Auth rejects it) or `updateUser` (stripped). Proven in `two-factor-tests.mjs` §7.
 
 ## 20. `Number(process.env.X)` with no NaN guard — can silently disable the rate limiter
 
 The `??` default only fires on `undefined`, not on a non-numeric string, so `CHAT_RATE_PER_MIN=thirty`
 makes the limit `NaN` and every `count > NaN` is `false` → **rate limiter silently off**.
-- [ ] `chat-rate-limit.ts:17-18` (worst — safety brake), `char-catalog.ts:229` (TTL),
-      `settings-schema.ts:28,29,169` (temperature/maxTokens). Fix pattern already used elsewhere:
-      `Number(x) || fallback` or `Number.isFinite(x) ? x : fallback` (see `instrumentation-node.ts:21`,
-      `model-capabilities.ts:70`).
+
+**Fix** — ✅ FIXED 2026-07-06 (`env-flags.ts`, `billing/chat-rate-limit.ts`, `billing/char-catalog.ts`, `settings-schema.ts`)
+- [x] Added a **`numEnv(value, fallback)` helper** as the single pattern (sibling to `truthyEnv` in
+      `src/lib/env-flags.ts`, with a doc-comment explaining the footgun). It uses
+      **`Number.isFinite(n) ? n : fallback`, NOT `Number(x) || fallback`** — because `|| fallback` is
+      wrong wherever `0` is meaningful: temperature `0` (deterministic sampling) and the rate limiter's
+      explicit `<= 0` "disabled" signal would both be silently rewritten to the default. Only
+      `Number.isFinite` sends garbage/NaN to the default *and* lets a deliberate `0`/negative survive.
+      (`Number("")` is a finite `0`, so an explicitly-empty var still reads as `0` exactly as the prior
+      `Number(env ?? d)` did — behavior preserved, tested.)
+- [x] Routed every unguarded numeric env read through it: `chat-rate-limit.ts:17-18` (PER_MIN/PER_DAY —
+      the safety brake), `char-catalog.ts:229` (RELOAD_TTL_MS), and the three zod `.default(() => …)`
+      shapes in `settings-schema.ts:28,29,169` (temperature/maxTokens/maxContextTokens — kept as
+      defaults, just swapped the parse). Grep (`Number(process.env|parseInt(process.env|parseFloat(process.env`)
+      surfaced no sites beyond the audit's list.
+- [x] **Left deliberately** (already correctly guarded; would NOT be behavior-preserving to convert):
+      `instrumentation-node.ts:35-37` (`Number(…) || 15/60/500` — `0` isn't meaningful for
+      grace/abandon/limit minutes; the audit's own reference "good" pattern) and
+      `model-capabilities.ts:70` (`Math.max(60, Number(…) || 900)` — NaN→900, floored). Converting them
+      to `numEnv` would newly let a literal `"0"` survive as `0`, a behavior change, so they stayed.
+- [x] Tests (`src/lib/env-flags.test.ts`): `numEnv` covers garbage/`"thirty"`/`""`/undefined/±Infinity
+      → fallback (except `""`→0), valid `"0"`→0 (NOT fallback), `"30"`→30, negatives/decimals preserved;
+      plus a failure-path assertion that a garbage `CHAT_RATE_PER_MIN` keeps `PER_MIN > 0` true (brake
+      stays ON) while `"0"` keeps it false (operator-disabled survives). `npm run test:billing` green
+      (TEST 8 still trips the limiter at 30/min).
 
 ## 21. External data cast to a typed shape with no validation
 
@@ -476,10 +582,19 @@ rejects → the POST 500s → the reserve (`route.ts:266`) is **never released**
 `reconcileUnsettledReserves`, is **off by default** (`instrumentation-node.ts:21`). A config hiccup
 during a spike holds every in-flight user's max reserve for `RESERVE_TTL` (10 min), blocking their
 next turns at the gate.
-- [ ] Wrap the reserve in try/finally that releases on any thrown path, OR move `loadCharConfig()`
-      inside `resolveUpstream`'s try so it returns a terminal error like everything else.
-- [ ] Enable `reconcileUnsettledReserves` by default (set a sane `CHAR_RECONCILE_INTERVAL_MS`) — it's
-      the backstop for both this and the fire-and-forget settle (#23).
+- [x] FIXED — moved `loadCharConfig()` inside a try in `resolveUpstream`'s charModel branch
+      (`chat-inference.ts`), so a malformed/unreadable `char-models.yaml` returns a
+      `backend_unreachable` terminalError instead of rejecting. Chosen over a `route.ts`
+      try/finally: the happy path does NOT release in the route (it hands the reserve to the
+      fire-and-forget `settleTurn`, which debits only a `held`/`expired` reserve), so a blanket
+      `finally { releaseReserve }` would fire before settle and no-op the debit → free inference.
+      Restoring the "never throws" contract instead routes the throw into the EXISTING release
+      path (`route.ts:300`, `if (!upstreamResp) releaseReserve`), which is mutually exclusive with
+      settle by construction (`upstreamResp` null XOR non-null) — releases on the throw path,
+      cannot double-release on the settle path. Regression: `scripts/billing-reserve-leak-tests.ts`.
+- [x] FIXED — `reconcileUnsettledReserves` sweep is now ON by default
+      (`instrumentation-node.ts`: blank/unset `CHAR_RECONCILE_INTERVAL_MS` = 5-min default; `=0`
+      opts out). It's the backstop for both this residual and the fire-and-forget settle (#23).
 
 ## 23. Fire-and-forget settle is a revenue hole unless the sweep is enabled
 
@@ -487,7 +602,11 @@ next turns at the gate.
 `recordSettleInputs` IS awaited first (good, recoverable), but the recovery sweep is opt-in. With the
 default config, a post-stream DB hiccup on the debit = **free inference, silently** (a `console.warn`
 is the only trace).
-- [ ] Same fix as #22: turn the reconcile sweep on by default.
+- [x] FIXED with #22: the reconcile sweep is now ON by default (`instrumentation-node.ts`,
+      5-min cadence, `CHAR_RECONCILE_INTERVAL_MS=0` opts out). Safe alongside the normal settle —
+      `settleTurn` is idempotent (ledger unique `(source, ref_id)` + `held`/`expired` status guard),
+      the sweep only touches reserves past the grace window (15min > the 10-min `RESERVE_TTL`), and
+      a Postgres advisory lock runs one instance per tick.
 
 ## 24. Upstream socket leaked on the two stream-error exits
 
@@ -504,8 +623,27 @@ deliberate drain-to-persist-after-disconnect design is separate and correct.)
 to the client, bypassing `upstream-error.ts` classification; (b) it defeats the anti-enumeration intent
 — a nonexistent address no-ops silently but a real address whose send fails *errors*, so response shape
 leaks account existence.
-- [ ] Wrap `sendEmail` in try/catch-and-log in the auth flows (as `notify.ts:36` and `stripe.ts:355`
-      already correctly do), so a send failure doesn't change the response shape or leak.
+- [x] **Fixed.** The three callbacks are factored into `src/lib/auth/auth-emails.ts` (Option A —
+      `sendEmail` keeps its throwing contract; per-site handling is required because the flows are
+      NOT symmetric):
+      - `deliverPasswordReset` / `deliverEmailVerification` (pre-auth, enumeration-sensitive) route
+        through a new `sendEmailBestEffort` in `email/send.ts` that **catches + logs and swallows**,
+        mirroring the `notify.ts:37` / `stripe.ts:366` try/catch-log pattern. Rationale: the response
+        shape stays **identical whether or not the address exists** (a failed send no longer errors
+        while a nonexistent one no-ops), closing the account-enumeration side-channel.
+      - `deliverTwoFactorOtp` (mid-challenge 2FA — user already identified, so enumeration is moot;
+        deliverability is the concern) **logs the raw provider detail via `upstream-error.ts`'s
+        `logUpstreamError` and re-throws a GENERIC `APIError`**, never the raw Resend string.
+      - Note (defense-in-depth): current Better Auth already catches these callbacks internally
+        (`runInBackgroundOrAwait` try/catches reset+verification; `send-otp` `.catch`es the OTP and
+        returns `{status:true}` regardless), so the raw string wasn't actively reaching the client on
+        this version — but the fix moves the guarantee into our layer so it no longer depends on the
+        framework, and gives operators a clearly-scoped server log. The Better-Auth `send-otp`
+        contract means the OTP failure can't currently surface to the client at all (it always
+        returns success); flagged in the change report.
+      - Coverage: `src/lib/auth/auth-emails.test.ts` (vitest) injects a failure at the `resend`
+        boundary and asserts (1) the pre-auth flows resolve identically on failure vs no-op, (2) no
+        raw provider string escapes on any of the three flows.
 
 ## 26. SSR pages degrade DB outages to empty product state
 

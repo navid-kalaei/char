@@ -81,12 +81,17 @@ wins + loser is a 409 not a raw error + single consistent history append (#3).
   lineageId`.
 
 ### 3. Lineage edit/revert path has no lock — concurrent-edit race (robustness)
-- **✅ Fixed:** `updateCharacterCard`/`revertCharacter` now run inside `withLock(lockKey(userId,
-  lineageId))` (like `chats.ts` pointer ops), so the loser sees the moved current snapshot and
-  surfaces a clean `CharacterEditConflict`. `setLineageCurrent` is now a single transaction
-  (pointer move + history append can't half-write), and the history-PK unique violation is
-  mapped to `CharacterEditConflict` (409) via `cstore.isUniqueViolation` as a cross-process
-  backstop. Covered by the concurrent-edit test (one wins, loser is a 409, single history row).
+- **✅ Fixed (cross-process, no lock):** `setLineageCurrent` is a single transaction (pointer
+  move + history append can't half-write), and the append-only history log's
+  `UNIQUE(lineageId, seq)` constraint rejects the loser of any concurrent edit/revert — mapped
+  to `CharacterEditConflict` (409) via `cstore.isUniqueViolation`. This is the DURABLE
+  cross-process guard; the optimistic `baseCardId` check catches the common case first. Covered
+  by the concurrent-edit test (one wins, loser is a 409, single history row).
+- **Update (item #15, 2026-07-05):** the interim `withLock(lockKey(userId, lineageId))` wrapper
+  was **removed** — it was an in-process mutex that couldn't serialize across replicas anyway,
+  and the unique-constraint backstop above already makes edit/revert correct at any replica
+  count (a same-instance race now costs at most one redundant, content-addressed `putCard`
+  before the 409). See `docs/architecture/storage-guarantees.md` (chat-tree section).
 - **File:** `src/lib/character-store.ts` `nextSeq` / `appendLineageHistory` (invoked by
   `setLineageCurrent`); `src/lib/characters.ts` `updateCharacterCard` / `revertCharacter`
 - **Issue:** `nextSeq` is a read-then-insert with no lock/transaction; the edit path isn't
