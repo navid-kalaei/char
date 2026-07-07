@@ -17,6 +17,7 @@ import {
   SAFETY_MARGIN_HEURISTIC,
 } from "../src/lib/context-budget.ts";
 import { compose } from "../src/lib/prompt-composer.ts";
+import { toWireRole } from "../src/lib/message-roles.ts";
 import { parseOpenRouterModels } from "../src/lib/model-capabilities.ts";
 import { getModelContextLimit, getModelCapsSnapshot } from "../src/lib/tokenizer.ts";
 import { resolveContextWindow } from "../src/lib/context-budget.ts";
@@ -105,6 +106,44 @@ const tiny = computeContextBudget({ contextWindow: 8192, maxOutput: 8192, target
   const rSmall = compose({ character, persona: null, settings, lorebooks: [], history, summary: "", budget: tiny });
   check("200k keeps more history than 8k", rBig.budget.includedHistory > rSmall.budget.includedHistory, `${rBig.budget.includedHistory} vs ${rSmall.budget.includedHistory}`);
   check("8k still keeps the latest turn", rSmall.budget.includedHistory >= 1);
+}
+
+// --- Tier-1 #4: message role vocabularies + the ONE storage→wire bridge ------
+// Storage is StoredRole ("user" | "character"); the wire is WireRole
+// ("user" | "assistant" | "system"). `toWireRole` is the single converter, and
+// it must stay byte-identical to the pre-#4 ternary for today's two roles
+// (character→assistant, user→user) while making a *third* stored role a COMPILE
+// error instead of a silent "user".
+{
+  check("toWireRole: character → assistant", toWireRole("character") === "assistant");
+  check("toWireRole: user → user", toWireRole("user") === "user");
+
+  // Source guard: the bridge is an EXHAUSTIVE switch ending in `assertNever(r)`,
+  // so adding a StoredRole variant fails `npx tsc --noEmit` rather than silently
+  // collapsing to "user". If this regresses to a ternary / graceful default, the
+  // compile-time guarantee (the whole point of #4) is gone.
+  const rolesSrc = readFileSync(new URL("../src/lib/message-roles.ts", import.meta.url), "utf8");
+  check("toWireRole is exhaustive (assertNever, not a silent default)", /return assertNever\(r\)/.test(rolesSrc));
+  const composerSrc = readFileSync(new URL("../src/lib/prompt-composer.ts", import.meta.url), "utf8");
+  check("composer has no ad-hoc storage→wire ternary", !/=== "character" \? "assistant"/.test(composerSrc));
+  check("composer routes history through toWireRole", composerSrc.includes("toWireRole(m.role)"));
+
+  // Golden: a known stored transcript composes to the exact wire-role sequence.
+  // Markers are macro-free, so templating leaves them intact and findable.
+  const goldenHistory: ChatMessage[] = [
+    { id: "g0", role: "user", content: "GOLDEN-marker-U0" },
+    { id: "g1", role: "character", content: "GOLDEN-marker-C1" },
+    { id: "g2", role: "user", content: "GOLDEN-marker-U2" },
+    { id: "g3", role: "character", content: "GOLDEN-marker-C3" },
+  ] as ChatMessage[];
+  const gold = compose({ character, persona: null, settings, lorebooks: [], history: goldenHistory, summary: "", budget: big });
+  const wireFor = (marker: string) => gold.messages.find((m) => m.content.includes(marker))?.role;
+  const goldenWire = ["GOLDEN-marker-U0", "GOLDEN-marker-C1", "GOLDEN-marker-U2", "GOLDEN-marker-C3"].map(wireFor);
+  check(
+    "golden wire roles === [user, assistant, user, assistant]",
+    JSON.stringify(goldenWire) === JSON.stringify(["user", "assistant", "user", "assistant"]),
+    JSON.stringify(goldenWire)
+  );
 }
 
 // --- SAFETY_MARGIN is a single source of truth (Tier-3 #8) ------------------
