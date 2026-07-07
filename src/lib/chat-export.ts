@@ -1,6 +1,7 @@
 import { getCharacter, getCharacterSnapshot } from "./characters";
 import { listAllChatsForExport, type ChatSessionForExport } from "./chats";
 import { chatUsageRowsForUser, type ChatUsageRow } from "./usage-log";
+import type { StoredRole } from "./message-roles";
 
 /**
  * Admin-side export of one user's entire chat history. This is the only path
@@ -37,7 +38,7 @@ export interface ExportedMessageGeneration {
 interface ExportedChatMessage {
   /** Stable message id; absent on messages created before message-ids shipped. */
   id?: string;
-  role: "user" | "character";
+  role: StoredRole;
   content: string;
   at: number;
   hidden?: boolean;

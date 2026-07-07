@@ -5,9 +5,10 @@
 
 import type { ConnectionSettings } from "./settings";
 import { getProvider } from "./providers";
+import type { WireRole } from "./message-roles";
 
 export interface StMessage {
-  role: "system" | "user" | "assistant";
+  role: WireRole;
   content: string;
 }
 

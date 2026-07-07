@@ -2,8 +2,10 @@
 // (streaming + CRUD), and the message row. Kept framework-free so the swipe
 // invariants live in one place (and could be node-tested).
 
+import type { StoredRole } from "./message-roles";
+
 export interface Message {
-  role: "user" | "character";
+  role: StoredRole;
   content: string;
   /** ST-style swipes: every alternative version of a character reply,
    * including the active one (content === swipes[swipeId]). A swipeId equal to

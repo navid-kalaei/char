@@ -28,8 +28,12 @@ import {
 } from "./tokenizer";
 import { estimateTokens } from "./tokens";
 import type { MemoryItem } from "./vector-memory";
+import { type WireRole, toWireRole } from "./message-roles";
 
-type Role = "system" | "user" | "assistant";
+// The wire vocabulary (the role the model receives). `Role` is a local alias for
+// the shared `WireRole` so this file's many internal uses stay put; the single
+// source of truth lives in ./message-roles.
+type Role = WireRole;
 
 interface ComposedMessage {
   role: Role;
@@ -642,10 +646,13 @@ export function compose(args: ComposeArgs): ComposeResult {
   }
 
   for (const { m } of includedHistory) {
+    // The ONE storage→wire bridge (Tier-1 #4): exhaustive, so a future stored
+    // role can't silently collapse to "user". source mirrors the wire role.
+    const wireRole = toWireRole(m.role);
     annotated.push({
-      role: m.role === "character" ? "assistant" : "user",
+      role: wireRole,
       content: tmpl(m.content),
-      source: m.role === "character" ? "history(assistant)" : "history(user)",
+      source: `history(${wireRole})`,
     });
   }
 
