@@ -6,6 +6,7 @@
 // build-time vs runtime mirrors that must match, and leftover CHANGE_ME / dead
 // Discord invites. Read-only — never writes. Exit 1 if any ERROR is found.
 import { readFileSync } from "node:fs";
+import yaml from "js-yaml";
 
 const path = process.argv[2] ?? ".env.production";
 let raw;
@@ -178,6 +179,36 @@ if (set("CHAR_PROMPT_INSPECTOR"))
 const MODERATION_OFF_TOKENS = new Set(["off", "0", "false", "no"]);
 if (MODERATION_OFF_TOKENS.has((env.CHAR_IMPORT_MODERATION ?? "").trim().toLowerCase()))
   E(`CHAR_IMPORT_MODERATION is disabled (off/0/false/no) — import content moderation must not be off in production`);
+
+// The card-import safety policy is file-backed config that FAILS CLOSED (blocks
+// imports) on a missing/malformed/empty file (src/lib/prompts/moderation-policy.ts).
+// Fail-fast at deploy time: verify the resolved policy loads with ≥1 category. An
+// explicit override path may live on the runtime data volume (absent on the build
+// host) → warn, not error; the bundled default MUST be present → error if broken.
+{
+  const overridden = set("CHAR_MODERATION_POLICY");
+  const polPath = overridden ? env.CHAR_MODERATION_POLICY : "config/moderation-policy.yaml";
+  let text = null;
+  try {
+    text = readFileSync(polPath, "utf8");
+  } catch {
+    if (overridden)
+      W(`CHAR_MODERATION_POLICY=${polPath} not readable here — expected on the runtime data volume; verify it exists in prod`);
+    else
+      E(`bundled moderation policy ${polPath} is missing — card-import moderation will FAIL CLOSED (block all imports)`);
+  }
+  if (text != null) {
+    try {
+      const doc = yaml.load(text);
+      const cats = doc && typeof doc === "object" && !Array.isArray(doc) ? doc.categories : undefined;
+      if (!Array.isArray(cats) || cats.length === 0 || !cats.every((c) => typeof c === "string" && c.trim()))
+        E(`moderation policy ${polPath} is malformed/empty — must be a non-empty \`categories\` list of strings (fails closed otherwise)`);
+      else OK(`moderation policy ${polPath} loads (${cats.length} categories)`);
+    } catch {
+      E(`moderation policy ${polPath} is not valid YAML`);
+    }
+  }
+}
 
 // ── Report ───────────────────────────────────────────────────────────────────
 console.log(`\nChecked ${path}\n`);

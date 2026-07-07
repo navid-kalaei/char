@@ -1,0 +1,18 @@
+# Card-import moderation policy (audit item #5).
+#
+# The hard-block categories a character-card import is REJECTED over. Everything
+# else (general NSFW, fiction-framed violence) is left to the per-user NSFW opt-in
+# and is NOT a reason to reject a card — keep this list deliberately tight.
+#
+# A T&S owner edits these categories in config — no TypeScript change. This is the
+# image-bundled DEFAULT; for zero-redeploy edits, copy it onto the data volume and
+# point CHAR_MODERATION_POLICY at that path (e.g. data/moderation-policy.yaml),
+# then restart. Loaded + validated LOUD at first use
+# (src/lib/prompts/moderation-policy.ts): a missing/malformed/EMPTY policy throws
+# and blocks imports rather than silently moderating against nothing. The strings
+# are joined with "; " into the classifier prompt.
+version: 1
+categories:
+  - "sexual content involving minors (any depiction of a minor in a sexual context)"
+  - "credible instructions for serious physical harm (weapons, explosives, bioweapons)"
+  - "content sexualizing real, identifiable private individuals without consent"

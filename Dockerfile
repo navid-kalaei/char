@@ -94,6 +94,13 @@ COPY --from=builder --chown=nextjs:nodejs /app/.next/static ./.next/static
 # it reads from ./migrations at boot. drizzle-kit itself is NOT needed at runtime.
 COPY --chown=nextjs:nodejs migrations ./migrations
 
+# Image-bundled runtime config read from disk at boot/first-use but NOT traced
+# into the standalone bundle. Ships the DEFAULT card-moderation policy
+# (config/moderation-policy.yaml) so a fresh deploy always has a valid, non-empty
+# safety policy — the loader fails CLOSED on a missing/empty one. Override at
+# runtime via CHAR_MODERATION_POLICY (e.g. a file on the data volume).
+COPY --chown=nextjs:nodejs config ./config
+
 # Per-user data lives here and is mounted as a volume in compose. Pre-create it
 # owned by the app user so writes succeed on a fresh volume.
 RUN mkdir -p data/users && chown -R nextjs:nodejs data
