@@ -49,6 +49,20 @@ export async function readDoc<T>(
   return null;
 }
 
+/**
+ * Cheap freshness probe: a document's `updated_at` (ms epoch) or null if absent.
+ * Used by short-TTL cross-instance caches (e.g. the managed catalog, item #17) to
+ * decide whether to re-read the full JSONB each tick without pulling the whole
+ * row. `updated_at` is a bigint; pg returns it as a string, coerced to number
+ * (values fit in 2^53).
+ */
+export async function readDocVersion(table: string, key: string): Promise<number | null> {
+  const { rows } = await db.execute<{ updated_at: string | number }>(
+    sql`SELECT updated_at FROM ${sql.identifier(ident(table))} WHERE id = ${key}`
+  );
+  return rows[0] ? Number(rows[0].updated_at) : null;
+}
+
 /** Upsert a document by key. When `schema` is given, the value is validated and
  *  a malformed write THROWS (never persisted). */
 export async function writeDoc<T>(

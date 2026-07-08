@@ -11,6 +11,7 @@ export * from "./lorebook";
 export * from "./persona";
 export * from "./settings";
 export * from "./health";
+export * from "./catalog";
 export * from "./account";
 export * from "./secrets";
 export * from "./usage";
