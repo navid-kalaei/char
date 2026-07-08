@@ -39,7 +39,7 @@
 | Admin settings | `data/admin-settings.json` | config singleton | ✅ `app_settings` (singleton doc) |
 | Catalog health snapshot | `data/char-health.json` | ephemeral cache | ✅ `char_health` (singleton doc) |
 | Account-deletion tombstone | `data/users/<id>/deleted-account.json` | audit record | ✅ `deleted_account_audit` |
-| Managed catalog + keys | `data/char-models.yaml` | operator config, **secret-bearing** | ⏸ stays a mounted config file (or secret manager) — see §4 |
+| Managed catalog + keys | `data/char-models.yaml` (now **seed-only**) | operator config, **secret-bearing** | ✅ `char_catalog` (singleton doc; keys **encrypted at rest**). Item #17 — Postgres is the source of truth so admin edits propagate to every replica; the YAML seeds an empty catalog once + is a runtime fallback. |
 | **Avatar images** | `char-store/avatars/<sha256>.png`, `persona-avatars/<id>.png` | **binary blobs** | ⏸ content-addressed files — NOT the DB (see §3) |
 
 ## 2. Why files-for-structured-data is the smell (and the fix)
@@ -86,11 +86,11 @@ and an S3 implementation later — swappable by config. The DB stores the
 - `admin-settings.json` → a single-row `app_settings` table (or `settings(key,value)`).
   It's edited at runtime by admins, so a DB row beats a file (concurrent edits,
   no container-rebuild).
-- `char-models.yaml` holds provider **API keys** + the managed catalog. This is
-  operator-managed config, not user data. Best practice for the keys is a secret
-  manager (Vault/Doppler/cloud SM) or DB-encrypted rows; a **read-only mounted
-  config file** is an acceptable middle ground for self-host. Leave as a file for
-  now, but treat it as a secret (already gitignored).
+- `char-models.yaml` is now the **seed file** for the managed catalog, whose source
+  of truth is the `char_catalog` singleton row (item #17). The provider **API keys**
+  are stored **DB-encrypted at rest** (AES-256-GCM, same key as `user_secret`) — the
+  DB-encrypted-rows best practice. The YAML seeds an empty catalog once and stays a
+  runtime fallback; keep it gitignored + treat it as a secret.
 - `char-health.json` is a regenerable cache → a small DB table (or Redis if added).
 
 ## 5. Target architecture
@@ -110,13 +110,14 @@ PostgreSQL (structured, transactional, queryable)
   ├─ chat_state(user_id, character_id, active_chat_id), chat_trash, char_archive…
   ├─ publish_map(source_user_id, character_id, public_id)
   ├─ app_settings(id=1, data JSONB)  + char_health(checked_at, report JSONB)
+  ├─ char_catalog(id='global', data JSONB — catalog plaintext + credentials_enc)
   └─ ON DELETE CASCADE from user(id) everywhere
 
 Object storage / content-addressed files (blobs only)
   └─ avatars/<sha256>.png, persona avatars  (BlobStore: fs now, S3 later)
 
-Config (operator, read-only)
-  └─ char-models.yaml (catalog + keys — gitignored; secret-manager later)
+Config seed (operator, read-only)
+  └─ char-models.yaml (SEED for char_catalog — gitignored; keys DB-encrypted after seed)
 ```
 
 ## 6. Engineering conventions ("good industry project")

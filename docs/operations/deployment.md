@@ -64,6 +64,13 @@ curl -fsS http://127.0.0.1:3000/api/health && echo OK
 - **If error monitoring (§8) is enabled**, this stack runs two compose files —
   replace `./scripts/deploy.sh` with the two-`-f` `up` command in §9, and never
   run with a single `-f` while GlitchTip is up.
+- **Managed catalog (item #17):** the catalog's source of truth is now Postgres.
+  Migration `0013` (applied in step 1) just adds the `char_catalog` table. The new
+  app **auto-seeds** it from `data/char-models.yaml` on first boot (credentials
+  encrypted); until then reads fall back to the YAML, so managed inference stays up
+  the whole time — **no extra step, zero downtime**. Thereafter edit via `/admin` →
+  "Char models"; push a later YAML hand-edit with `npm run catalog:seed -- --force`.
+  Requires `CHAR_SECRETS_KEY`/`BETTER_AUTH_SECRET` (already set for BYOK).
 
 **Before step 2, diff for new env vars** — `git pull` can bring in vars added to
 `.env.production.example` since your `.env.production` was last filled in. These
@@ -453,16 +460,40 @@ character, send a chat message (requires connecting a provider key in settings).
 > i.e. `OPENROUTER_MANAGED_KEY` is set and "Metered billing" is ON. BYOK-only
 > deploys (users bring their own key) need none of this.
 
-The branded model catalog lives in `data/char-models.yaml` (inside the `char-data`
-volume). Copy the template and edit it:
+The branded model catalog's **source of truth is Postgres** (the `char_catalog`
+singleton row) — so an admin edit propagates to **every replica** and all users bill
+at the same price (fixes fragility item #17: a disk file + per-process cache diverged
+across replicas). The provider **API keys inside it are encrypted at rest** with
+`CHAR_SECRETS_KEY`/`BETTER_AUTH_SECRET` (the same key BYOK uses).
+
+`data/char-models.yaml` (inside the `char-data` volume) is now the **SEED** file.
+Author it as before:
 
 ```bash
 cp data/char-models.example.yaml data/char-models.yaml   # then fill in real keys + models
 ```
 
+At first boot, when the DB catalog is empty, it is **imported once** into Postgres
+(credentials encrypted) — automatically by the boot seed, or explicitly:
+
+```bash
+npm run catalog:seed            # absent-only: seed the DB from the YAML (no-op if present)
+npm run catalog:seed -- --force # RE-IMPORT: overwrite the DB catalog from the YAML
+```
+
+After the first seed, **edit via `/admin` → "Char models"** (DB-backed; changes
+hot-reload across replicas within a few seconds — no restart, no button). The admin
+page edits **every model field** (price, name, description, context window, reasoning
+flag + reserve multiplier, tokenizer, structured-output, visibility, default
+sampling), **adds/removes models**, and **adds/replaces/removes failover backends** —
+each edit is re-validated server-side and rejected inline if invalid. (Editing
+credential **keys** through the UI is Phase 3; until then add/rotate keys in the seed
+file + `--force`.) **Hand-edits to the YAML after the seed are ignored** unless you
+re-import with `--force`. If the DB catalog is empty (pre-seed, or a fresh replica) the
+YAML stays a **runtime fallback**, so managed inference never turns off mid-deploy.
+
 Each model's `price` (USD per 1M input/output tokens) is **exactly what users are
-charged** — the all-in price; no commission is added on top. Reload after edits from
-`/admin` → "Char models" (no restart needed).
+charged** — the all-in price; no commission is added on top.
 
 > **💡 Set a dedicated memory-extraction model to cut COGS.** Per-turn memory
 > extraction is pure structured JSON work — it doesn't need your premium turn model.

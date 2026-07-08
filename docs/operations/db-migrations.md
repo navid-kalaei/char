@@ -75,7 +75,7 @@ Two jobs run on every push/PR:
 ## Verification done
 
 Bootstrapped a clean database from empty and proved the whole pipeline:
-`db:setup` (Better Auth → drizzle) → 37 tables, all migrations tracked → the full
+`db:setup` (Better Auth → drizzle) → 38 tables, all migrations tracked → the full
 rollback↔re-migrate cycle (single + multi-step) keeps schema and tracking
 consistent → `test:schema-drift` passes → the enum `CHECK` constraints **reject a
 bad value at the DB** → and the real suites (secrets, concurrency, chat-store,

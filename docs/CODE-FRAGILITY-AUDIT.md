@@ -711,8 +711,54 @@ the calling process's cache. Admin catalog edits / "Reload" (`admin/char-models/
 replicas keep serving a stale catalog → **users on different replicas see different models / get billed
 at different prices.**
 
-**Fix**
-- [ ] Move the catalog to Postgres (source of truth) with a short TTL cache, or a shared cache with pub/sub invalidation. The yaml becomes seed-only.
+**Fix** — ✅ SHIPPED 2026-07-08 (`billing/char-catalog.ts`, new `crypto/secret-box.ts`,
+`db/doc-store.ts`, `db/schema/catalog.ts` + migration 0013, `instrumentation.ts`, new
+`scripts/catalog-seed.ts` + `catalog-replica-tests.ts`, `secrets.ts`, docs/env)
+- [x] **Postgres is the source of truth** — a singleton `char_catalog` JSONB doc-store row
+      (reusing the `char_health`/`mutateDoc` pattern; the whole config validated atomically by
+      the unchanged `validateConfig`, so a malformed doc still throws **LOUD**). Admin
+      mutations moved from `fs.rename` to `mutateDoc` — a **cross-process** advisory-locked
+      read-modify-write, so two replicas editing can't clobber each other and every replica
+      **bills at the same price**. The YAML is now **seed-only**.
+- [x] **Short-TTL invalidation, not pub/sub** — kept the exact loader shape, swapping the
+      freshness token from `fs.stat` mtime to the doc's `updated_at` (new `readDocVersion`): a
+      tiny `SELECT updated_at` at most once per `RELOAD_TTL_MS`, full re-read + re-validate only
+      on change. An admin edit converges on every replica within the TTL. Pub/sub would add
+      infra (LISTEN/NOTIFY / Redis) the app doesn't have for zero gain on an instance-global
+      config. **Correction to the item text:** since this was written a mtime-aware TTL
+      auto-reload had already made a *shared* volume converge; the real remaining gap was (a)
+      the write landing on one replica and (b) *separate/ephemeral* disks — both now closed.
+- [x] **Credentials encrypted at rest** (security posture bump, owner's call) — the doc keeps
+      the catalog/prices plaintext but stores the credentials block as ONE AES-256-GCM
+      ciphertext (`credentials_enc`), reusing the BYOK crypto (extracted to
+      `crypto/secret-box.ts`, same `CHAR_SECRETS_KEY`/`BETTER_AUTH_SECRET` key → **no new env
+      var**). Decrypted server-side only; `getPublicCatalog`/`getAdminCatalogView` stay
+      key-stripped. Verified in the DB: `credentials_enc` is `enc:v1:…` and no raw key appears.
+- [x] **Zero-window seeding** — `seedCatalogIfAbsent()` runs at boot (after migrations,
+      absent-only + advisory-locked so one replica seeds and admin edits are never clobbered).
+      **The YAML stays a runtime fallback whenever the DB doc is absent** (pre-seed / unmigrated
+      / DB-unreachable), so managed inference **never turns off** during the upgrade. Migration
+      0013 is purely additive; rollback (`down/0013`) drops the table → falls back to YAML.
+      `CHAR_MODELS_CONFIG` is now the seed path; `npm run catalog:seed [-- --force]` re-imports.
+- [x] **Behavior change (documented):** after the first seed, hand-edits to the YAML are
+      ignored (the DB is authoritative) unless re-imported with `--force`; live edits go through
+      `/admin` → "Char models". `CHAR_CATALOG_SOURCE=file` forces YAML-only (the pure no-DB
+      catalog tests + an ops escape hatch).
+- [x] **Byte-identical billing verified:** `test:billing` green (branded prices unchanged);
+      the admin write-path round-trip/rollback/no-catalog cases moved to the DB-backed
+      `test:catalog:replica`, which also proves the **cross-replica property** — a forked 2nd
+      OS process sees a parent's edit through Postgres with **no same-process reload** (honest
+      limitation, like `test:concurrency`: two processes *simulate* two replicas). Instance-
+      global — does not touch per-user isolation.
+- [x] **Phase 2 (admin UI editing, owner-requested):** the `/admin` "Char models" page now
+      edits **every model field** (price/name/description/context/reasoning+multiplier/
+      tokenizer/structured/visibility/sampling), **adds+removes models**, and **adds/replaces/
+      removes backends** — new `adminSetModelFields`/`adminAddModel`/`adminDeleteModel`/
+      `adminUpsertBackend`/`adminDeleteBackend`, a widened `withAdmin` zod-union edit route
+      (still `assertNever`-exhaustive), and controlled-input forms. Every save re-runs
+      `validateConfig` server-side and rejects **inline** (the "live check"); all cases covered
+      in `test:catalog:replica`. Credential (API-key) entry UI + extraction-config UI are the
+      remaining Phase 3/4 follow-ups.
 
 ## 18. In-memory throttles/debounces (lower severity — cosmetic, not data loss)
 
