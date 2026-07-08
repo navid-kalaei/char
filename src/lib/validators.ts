@@ -61,6 +61,11 @@ const PublicCharModelSchema = z.object({
 /** GET /api/char-models — the keys-stripped branded catalog projection. */
 export const CharModelsResponseSchema = z.object({
   models: z.array(PublicCharModelSchema).optional(),
+  // The route returns 200 with `error: "catalog_unavailable"` when the catalog
+  // fails to LOAD (vs. a genuinely empty catalog, which omits `error`). Surfaced
+  // so the client can tell an outage from "no models configured" (audit #26) —
+  // without a 200 empty body masquerading as a valid empty catalog.
+  error: z.string().optional(),
 });
 
 /** GET /api/billing/balance — the viewer's spendable µUSD balance, in dollars. */
