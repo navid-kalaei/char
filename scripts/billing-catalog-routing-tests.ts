@@ -33,6 +33,14 @@ if (!process.env.DATABASE_URL) {
 }
 const cfgPath = path.join(os.tmpdir(), `char-routing-test-${process.pid}.yaml`);
 process.env.CHAR_MODELS_CONFIG = cfgPath;
+// Pin the catalog to the YAML fixture below, not the dev DB's char_catalog doc.
+// Since the catalog→Postgres migration (#17) loadCharConfig() prefers the DB doc
+// when present, so without this a seeded dev DB silently shadows the fixture and
+// resolveCatalogModel("char-fast") returns null. Same discipline as
+// billing-catalog-tests.ts. (CHAR_SECRETS_KEY is only needed on the DB path, but
+// default it too so the test never depends on an ambient key.)
+process.env.CHAR_CATALOG_SOURCE = "file";
+process.env.CHAR_SECRETS_KEY ??= "routing-tests-key";
 process.env.CHAR_FAKE_INFERENCE = "1"; // the seam; NODE_ENV stays non-production
 
 const USER = "audit-catalog-routing-user";

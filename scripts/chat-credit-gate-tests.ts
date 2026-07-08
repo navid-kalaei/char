@@ -36,9 +36,14 @@ if (!process.env.DATABASE_URL) {
 }
 
 // CHAR_MODELS_CONFIG is captured when char-catalog is first imported, so point
-// it at a temp fixture BEFORE any import below.
+// it at a temp fixture BEFORE any import below. Pin catalog resolution to that
+// fixture (not the dev DB's char_catalog doc): since the catalog→Postgres
+// migration (#17) loadCharConfig() prefers the DB doc when present, so on a
+// seeded dev DB the fixture is silently shadowed, "char-fast" doesn't resolve,
+// and the gate fails open (blocked:false). Same discipline as billing-catalog-tests.ts.
 const cfgPath = path.join(os.tmpdir(), `char-models-credit-gate-test-${process.pid}.yaml`);
 process.env.CHAR_MODELS_CONFIG = cfgPath;
+process.env.CHAR_CATALOG_SOURCE = "file";
 writeFileSync(
   cfgPath,
   `

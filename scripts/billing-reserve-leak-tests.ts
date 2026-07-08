@@ -41,6 +41,15 @@ if (!process.env.DATABASE_URL) {
 // overwrite this same path with a malformed one to force loadCharConfig() to throw.
 const cfgPath = path.join(os.tmpdir(), `char-models-reserve-leak-test-${process.pid}.yaml`);
 process.env.CHAR_MODELS_CONFIG = cfgPath;
+// Pin catalog resolution to this fixture file — REQUIRED here, not just cosmetic:
+// since the catalog→Postgres migration (#17) loadCharConfig() prefers the DB doc
+// when present, so on a seeded dev DB (a) decrypting the doc without a key throws
+// and (b) — worse — overwriting the YAML with malformed content below would be a
+// no-op, so the "config throws" regression scenario (audit #22) would never fire.
+// Forcing file-only makes the malformed-YAML throw real again. Same discipline as
+// billing-catalog-tests.ts.
+process.env.CHAR_CATALOG_SOURCE = "file";
+process.env.CHAR_SECRETS_KEY ??= "reserve-leak-tests-key";
 const VALID_YAML = `
 credentials:
   or-primary:
