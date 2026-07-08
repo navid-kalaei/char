@@ -46,6 +46,7 @@
     "check:env": "node scripts/check-env.mjs",
     "check:catalog": "node scripts/check-catalog.mjs",
     "catalog:seed": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import ./scripts/ts-register.mjs scripts/catalog-seed.ts",
+    "avatars:backfill": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import ./scripts/ts-register.mjs scripts/avatars-backfill.ts",
     "deploy": "bash scripts/deploy.sh",
     "health:char": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import ./scripts/ts-register.mjs scripts/char-health.ts",
     "promptgen": "node scripts/promptgen.mjs",

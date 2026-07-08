@@ -77,6 +77,23 @@ export async function register() {
         }
       }
     }
+    // Item #16 — backfill on-disk avatar blobs into Postgres bytea. Fire-and-
+    // forget + best-effort: the read path falls back to disk until the row exists
+    // (character-store.getAvatar / personas.readAvatar), so a slow/failed backfill
+    // must NOT delay readiness or crash boot. Instant no-op once the on-disk avatar
+    // trees are empty/removed (the documented post-cutover cleanup). The controlled
+    // path is `npm run avatars:backfill` as a one-off before/during a deploy.
+    void import("./lib/avatar-backfill")
+      .then(({ backfillAvatarsIfNeeded }) => backfillAvatarsIfNeeded())
+      .then((r) => {
+        if (r && !("skipped" in r)) {
+          console.log(
+            `[instrumentation] avatar backfill — character: ${r.characterInserted} inserted, persona: ${r.personaUpdated} updated.`,
+          );
+        }
+      })
+      .catch((err) => console.warn("[instrumentation] avatar backfill skipped:", err));
+
     // In-process wallet-settle reconciliation — the backstop for leaked reserves
     // and lost fire-and-forget settles. ON by default (CHAR_RECONCILE_INTERVAL_MS=0
     // opts out; prod can run `npm run billing:reconcile` from external cron instead).
