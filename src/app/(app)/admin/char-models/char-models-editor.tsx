@@ -14,9 +14,15 @@ import { Label } from "@/components/ui/label";
 import { Select } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import type { AdminCatalogView } from "@/lib/billing/char-catalog";
+import { PROVIDERS } from "@/lib/providers";
 
 type Model = AdminCatalogView["catalog"][number];
 type Credential = AdminCatalogView["credentials"][number];
+
+// Providers that CAN hold an API key — the exact set validateConfig accepts for a
+// credential (a non-empty ST secretKey slot). Managed "char" (secretKey "") and any
+// keyless source are excluded. providers.ts is dependency-free + client-safe.
+const KEY_SLOT_PROVIDERS = PROVIDERS.filter((p) => p.secretKey);
 /** Throwing submit — resolves on success, rejects with the server error text. */
 export type EditFn = (action: Record<string, unknown>) => Promise<void>;
 
@@ -180,7 +186,7 @@ export function BackendsEditor({ model, credentials, edit }: { model: Model; cre
         </Button>
       )}
       {credentials.length === 0 && (
-        <p className="mt-1 text-xs text-muted-foreground">Define a credential first (Phase 3 / seed file).</p>
+        <p className="mt-1 text-xs text-muted-foreground">Add a credential first (Credentials section above).</p>
       )}
     </div>
   );
@@ -314,6 +320,123 @@ export function AddModelForm({ credentials, edit }: { credentials: Credential[];
           {busy ? "Creating…" : "Create model"}
         </Button>
         <Button size="sm" variant="ghost" onClick={() => setOpen(false)} disabled={busy}>
+          Cancel
+        </Button>
+      </div>
+    </div>
+  );
+}
+
+/**
+ * Add or edit a named catalog credential (Phase 3). The API key + proxy password
+ * are WRITE-ONLY: never pre-filled, and a blank box on edit keeps the current
+ * secret (the server retains it). Add mode requires a key; edit mode locks the
+ * name (it's the key backends reference by name — rename = delete + re-add). The
+ * reverse-proxy URL is a non-secret routing URL, so it IS pre-filled on edit.
+ */
+export function CredentialForm({
+  initial,
+  edit,
+  onDone,
+}: {
+  initial?: Credential;
+  edit: EditFn;
+  onDone: () => void;
+}) {
+  const editing = initial !== undefined;
+  const [name, setName] = useState(initial?.name ?? "");
+  const [provider, setProvider] = useState(initial?.provider ?? KEY_SLOT_PROVIDERS[0]?.id ?? "");
+  const [apiKey, setApiKey] = useState("");
+  const [reverseProxy, setReverseProxy] = useState(initial?.reverseProxy ?? "");
+  const [proxyPassword, setProxyPassword] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+
+  async function save() {
+    setBusy(true);
+    setErr(null);
+    try {
+      await edit({
+        action: "upsertCredential",
+        name,
+        provider,
+        // Write-only: send only when the operator typed something, so a blank box
+        // on edit keeps the current key/password server-side.
+        apiKey: apiKey.trim() || undefined,
+        reverseProxy, // non-secret; "" clears it
+        proxyPassword: proxyPassword.trim() || undefined,
+      });
+      onDone();
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : "Save failed");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div className="mt-2 space-y-2 rounded-md border bg-muted/30 p-3">
+      <FieldRow label="Name">
+        {editing ? (
+          <code className="rounded bg-muted px-1.5 py-0.5 text-xs">{name}</code>
+        ) : (
+          <Input className="w-56" placeholder="e.g. or-primary" value={name} onChange={(e) => setName(e.target.value)} />
+        )}
+      </FieldRow>
+      <FieldRow label="Provider">
+        <Select className="w-56" value={provider} onChange={(e) => setProvider(e.target.value)} aria-label="provider">
+          {KEY_SLOT_PROVIDERS.map((p) => (
+            <option key={p.id} value={p.id}>
+              {p.label} ({p.id})
+            </option>
+          ))}
+        </Select>
+      </FieldRow>
+      <FieldRow label="API key">
+        <Input
+          className="w-72"
+          type="password"
+          autoComplete="off"
+          placeholder={editing ? "•••• leave blank to keep current key" : "required"}
+          value={apiKey}
+          onChange={(e) => setApiKey(e.target.value)}
+          aria-label="api key"
+        />
+      </FieldRow>
+      <FieldRow label="Reverse proxy (opt)">
+        <Input
+          className="w-72"
+          placeholder="https://my-proxy.example.com/v1"
+          value={reverseProxy}
+          onChange={(e) => setReverseProxy(e.target.value)}
+          aria-label="reverse proxy url"
+        />
+      </FieldRow>
+      {reverseProxy.trim() !== "" && (
+        <FieldRow label="Proxy password (opt)">
+          <Input
+            className="w-72"
+            type="password"
+            autoComplete="off"
+            placeholder={
+              editing && initial?.hasProxyPassword ? "•••• leave blank to keep current" : "sent as the proxy bearer token"
+            }
+            value={proxyPassword}
+            onChange={(e) => setProxyPassword(e.target.value)}
+            aria-label="proxy password"
+          />
+        </FieldRow>
+      )}
+      {err && <p className="text-sm text-red-600 dark:text-red-500">✗ {err}</p>}
+      <div className="flex items-center gap-2 pt-1">
+        <Button
+          size="sm"
+          onClick={save}
+          disabled={busy || !name.trim() || !provider || (!editing && !apiKey.trim())}
+        >
+          {busy ? "Saving…" : editing ? "Save credential" : "Add credential"}
+        </Button>
+        <Button size="sm" variant="ghost" onClick={onDone} disabled={busy}>
           Cancel
         </Button>
       </div>

@@ -8,7 +8,7 @@ import { apiSend } from "@/lib/api-client";
 import { useApiQuery } from "@/lib/hooks/use-api-query";
 import { useAsyncAction } from "@/lib/hooks/use-async-action";
 import { CharHealthResponseSchema } from "@/lib/validators";
-import { ModelFieldsForm, BackendsEditor, BackendForm, AddModelForm, type EditFn } from "./char-models-editor";
+import { ModelFieldsForm, BackendsEditor, BackendForm, AddModelForm, CredentialForm, type EditFn } from "./char-models-editor";
 
 function Price({ inputPerMillion, outputPerMillion }: { inputPerMillion: number; outputPerMillion: number }) {
   return (
@@ -34,6 +34,8 @@ export function CharModelsView({ initial }: { initial: AdminCatalogView }) {
   const [editingId, setEditingId] = useState<string | null>(null);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [editingBackend, setEditingBackend] = useState<string | null>(null); // `${modelId}:${index}`
+  const [editingCred, setEditingCred] = useState<string | null>(null); // credential name, or "" = add
+  const [confirmDeleteCred, setConfirmDeleteCred] = useState<string | null>(null);
 
   // Show the last persisted report (from the poller or a prior button press) on
   // load — no probing, so it's instant. SWR reads it once and caches it; the
@@ -116,7 +118,8 @@ export function CharModelsView({ initial }: { initial: AdminCatalogView }) {
 
       {view.ok && (
         <>
-          {/* Credentials (names + providers; keys never leave the server). */}
+          {/* Credentials (names + providers; keys never leave the server — the
+              key/password inputs are write-only and never pre-filled). */}
           <section className="rounded-lg border p-4">
             <h2 className="mb-3 text-sm font-semibold">Credentials</h2>
             {view.credentials.length === 0 ? (
@@ -124,19 +127,71 @@ export function CharModelsView({ initial }: { initial: AdminCatalogView }) {
             ) : (
               <ul className="space-y-1 text-sm">
                 {view.credentials.map((c) => (
-                  <li key={c.name} className="flex items-center gap-2">
-                    <code className="rounded bg-muted px-1.5 py-0.5 text-xs">{c.name}</code>
-                    <span className="text-muted-foreground">→ {c.provider}</span>
-                    <span className={c.hasKey ? "text-green-600 dark:text-green-500" : "text-red-600 dark:text-red-500"}>
-                      {c.hasKey ? "key set" : "NO KEY"}
-                    </span>
-                    {c.hasReverseProxy && <span className="text-muted-foreground">· proxy</span>}
+                  <li key={c.name}>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <code className="rounded bg-muted px-1.5 py-0.5 text-xs">{c.name}</code>
+                      <span className="text-muted-foreground">→ {c.provider}</span>
+                      <span className={c.hasKey ? "text-green-600 dark:text-green-500" : "text-red-600 dark:text-red-500"}>
+                        {c.hasKey ? "key set" : "NO KEY"}
+                      </span>
+                      {c.hasReverseProxy && <span className="text-muted-foreground">· proxy</span>}
+                      {c.hasProxyPassword && <span className="text-muted-foreground">· proxy pw</span>}
+                      <span className="ml-auto flex items-center gap-0.5">
+                        <Button
+                          size="sm"
+                          variant={editingCred === c.name ? "secondary" : "ghost"}
+                          disabled={edit.busy}
+                          onClick={() => setEditingCred(editingCred === c.name ? null : c.name)}
+                        >
+                          {editingCred === c.name ? "Close" : "Edit"}
+                        </Button>
+                        {confirmDeleteCred === c.name ? (
+                          <>
+                            <Button
+                              size="sm"
+                              variant="outline"
+                              className="border-red-500 text-red-600 dark:text-red-500"
+                              disabled={edit.busy}
+                              onClick={async () => {
+                                await edit.run({ action: "deleteCredential", name: c.name });
+                                setConfirmDeleteCred(null);
+                              }}
+                            >
+                              Remove
+                            </Button>
+                            <Button size="sm" variant="ghost" disabled={edit.busy} onClick={() => setConfirmDeleteCred(null)}>
+                              Cancel
+                            </Button>
+                          </>
+                        ) : (
+                          <Button
+                            size="sm"
+                            variant="ghost"
+                            className="text-red-600 dark:text-red-500"
+                            disabled={edit.busy}
+                            onClick={() => setConfirmDeleteCred(c.name)}
+                          >
+                            Remove
+                          </Button>
+                        )}
+                      </span>
+                    </div>
+                    {editingCred === c.name && (
+                      <CredentialForm initial={c} edit={submitEdit} onDone={() => setEditingCred(null)} />
+                    )}
                   </li>
                 ))}
               </ul>
             )}
+            {editingCred === "" ? (
+              <CredentialForm edit={submitEdit} onDone={() => setEditingCred(null)} />
+            ) : (
+              <Button variant="outline" size="sm" className="mt-3" onClick={() => setEditingCred("")} disabled={edit.busy}>
+                + Add credential
+              </Button>
+            )}
             <p className="mt-2 text-xs text-muted-foreground">
-              Editing credential keys through the UI ships in Phase 3 — until then add/rotate keys in the seed file + <code>npm run catalog:seed -- --force</code>.
+              API keys and proxy passwords are write-only — they&apos;re encrypted at rest and never shown again. Leave a key blank when editing to keep the current one.
             </p>
           </section>
 
