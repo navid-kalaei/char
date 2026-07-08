@@ -129,29 +129,88 @@ export function ApiKeyField({
   );
 }
 
+/** An inline "couldn't load" affordance with a Retry button — used per section
+ *  so a balance/catalog outage surfaces honestly instead of masquerading as an
+ *  empty product state (audit #26). `text-destructive` (not the amber empty-state
+ *  note) marks it as a genuine failure. */
+function LoadError({
+  message,
+  onRetry,
+  retrying,
+  retryLabel,
+}: {
+  message: string;
+  onRetry: () => void;
+  retrying: boolean;
+  retryLabel: string;
+}) {
+  return (
+    <div role="alert" aria-live="polite" className="flex flex-wrap items-center gap-x-2 gap-y-1">
+      <span className="text-sm text-destructive">{message}</span>
+      <Button
+        type="button"
+        variant="outline"
+        size="sm"
+        onClick={onRetry}
+        disabled={retrying}
+        aria-label={retryLabel}
+      >
+        {retrying ? "Retrying…" : "Retry"}
+      </Button>
+    </div>
+  );
+}
+
 /** Char's managed catalog as a radiogroup of priced model cards. */
 export function CharModelPicker({
   balanceUsd,
   loading,
   models,
+  catalogError,
+  balanceError,
+  onRetryCatalog,
+  onRetryBalance,
+  retryingCatalog,
+  retryingBalance,
   selectedModel,
   onSelect,
 }: {
   balanceUsd: number | null;
   loading: boolean;
   models: PublicCharModel[];
+  /** The catalog / balance failed to load — show retry, not an empty state. */
+  catalogError: boolean;
+  balanceError: boolean;
+  onRetryCatalog: () => void;
+  onRetryBalance: () => void;
+  retryingCatalog: boolean;
+  retryingBalance: boolean;
   selectedModel: string;
   onSelect: (id: string) => void;
 }) {
   return (
     <div className="space-y-3">
-      {balanceUsd !== null ? (
+      {balanceError ? (
+        <LoadError
+          message="Couldn’t load your balance."
+          onRetry={onRetryBalance}
+          retrying={retryingBalance}
+          retryLabel="Retry loading your balance"
+        />
+      ) : balanceUsd !== null ? (
         <p className="text-sm text-muted-foreground">
           Spendable balance:{" "}
           <span className="font-medium text-foreground">${balanceUsd.toFixed(2)}</span>
         </p>
       ) : null}
-      {loading ? (
+      {catalogError ? (
+        <LoadError
+          message="Couldn’t load the model catalog."
+          onRetry={onRetryCatalog}
+          retrying={retryingCatalog}
+          retryLabel="Retry loading models"
+        />
+      ) : loading ? (
         <p className="text-sm text-muted-foreground">Loading models…</p>
       ) : models.length === 0 ? (
         <p className="text-sm text-amber-300">

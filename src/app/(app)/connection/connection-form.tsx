@@ -6,7 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Select } from "@/components/ui/select";
 import { PROVIDERS, getProvider } from "@/lib/providers";
 import type { ConnectionProfile, ConnectionSettings } from "@/lib/settings";
-import type { ModelInfo, PublicCharModel, SecretState } from "@/lib/connection-types";
+import type { InitialCharPanel, ModelInfo, SecretState } from "@/lib/connection-types";
 import { apiSend, ApiError } from "@/lib/api-client";
 import { useAsyncAction } from "@/lib/hooks/use-async-action";
 import { useOpenRouterOAuth } from "@/lib/hooks/use-openrouter-oauth";
@@ -32,8 +32,10 @@ export function ConnectionForm({
   /** A proxy password is stored server-side (never sent here). Show "saved". */
   proxyPasswordSet?: boolean;
   /** Server-prefetched Char catalog + balance when the active source is managed
-   *  (FE-12) — seeds useConnectionSettings so it renders without a mount fetch. */
-  initialChar?: { models: PublicCharModel[]; availableUsd: number | null };
+   *  (FE-12) — seeds useConnectionSettings so it renders without a mount fetch.
+   *  Carries a per-source loaded/failed discriminant so an outage surfaces as an
+   *  error rather than a fake empty state (audit #26). */
+  initialChar?: InitialCharPanel;
 }) {
   const router = useRouter();
   const [form, setForm] = useState<ConnectionSettings>(initial);
@@ -50,7 +52,17 @@ export function ConnectionForm({
 
   // Char managed catalog: the branded models + the user's spendable balance,
   // loaded (via SWR) only when the "char" (managed) provider is selected.
-  const { charModels, loadingChar, balanceUsd } = useConnectionSettings(isChar, initialChar);
+  const {
+    charModels,
+    loadingChar,
+    balanceUsd,
+    catalogError,
+    balanceError,
+    retryCatalog,
+    retryBalance,
+    retryingCatalog,
+    retryingBalance,
+  } = useConnectionSettings(isChar, initialChar);
 
   // OpenRouter OAuth (PKCE) flow — generate/stash a verifier, bounce to the
   // authorize page, and exchange the returned ?code= for a server-side key.
@@ -328,6 +340,12 @@ export function ConnectionForm({
             balanceUsd={balanceUsd}
             loading={loadingChar}
             models={charModels}
+            catalogError={catalogError}
+            balanceError={balanceError}
+            onRetryCatalog={retryCatalog}
+            onRetryBalance={retryBalance}
+            retryingCatalog={retryingCatalog}
+            retryingBalance={retryingBalance}
             selectedModel={form.model}
             onSelect={(id) => update("model", id)}
           />

@@ -1,15 +1,14 @@
 import { requireUserId } from "@/lib/auth/current-user";
 import { readSettings, redactSettingsForClient, secretFlags } from "@/lib/settings";
 import { readMaskedSecrets } from "@/lib/secrets";
-import { getProvider } from "@/lib/providers";
-import { getPublicCatalog } from "@/lib/billing/char-catalog";
-import { getBalance } from "@/lib/billing/wallet";
-import { MICRO_PER_USD } from "@/lib/usage-pricing";
+import { loadInitialChar } from "@/lib/connection/char-panel";
 import { ConnectionForm } from "./connection-form";
 
 export const dynamic = "force-dynamic";
 
-/** Best-effort read of which provider keys are saved for THIS user (masked). */
+/** Best-effort read of which provider keys are saved for THIS user (masked).
+ *  Scoped out of audit #26: a failure hides the "key saved" chips (degrades to
+ *  "add a key"), not to a scary money-gone state, so the empty fallback is safe. */
 async function readKeyState(userId: string) {
   try {
     return await readMaskedSecrets(userId);
@@ -18,27 +17,13 @@ async function readKeyState(userId: string) {
   }
 }
 
-/** When the active source is the managed (Char) provider, prefetch the catalog
- *  + balance server-side so the form renders them on first paint (FE-12). */
-async function readInitialChar(userId: string, source: string) {
-  if (getProvider(source)?.managed !== true) return undefined;
-  const [models, balance] = await Promise.all([
-    getPublicCatalog().catch(() => []),
-    getBalance(userId).catch(() => null),
-  ]);
-  return {
-    models,
-    availableUsd: balance ? balance.availableMicro / MICRO_PER_USD : null,
-  };
-}
-
 export default async function ConnectionPage() {
   const userId = await requireUserId();
   const [settings, keyState] = await Promise.all([readSettings(userId), readKeyState(userId)]);
   const flags = secretFlags(settings);
   const safe = redactSettingsForClient(settings);
   const safeConnection = safe.connection;
-  const initialChar = await readInitialChar(userId, safeConnection.source);
+  const initialChar = await loadInitialChar(userId, safeConnection.source);
 
   return (
     <main className="container mx-auto max-w-3xl py-10">
