@@ -40,7 +40,7 @@ auto-triggered by the `/feature` Claude Code skill.
 ## features/ — how shipped product features work *(current truth)*
 - [analytics-dashboard.md](features/analytics-dashboard.md) — /admin/analytics dashboard (Phase 0 live; Phase 1 behavioral events pending)
 - [publish-to-discover.md](features/publish-to-discover.md) — admin publish/unpublish of characters to the public library
-- [recall-benchmark.md](features/recall-benchmark.md) — measured recall behavior of the shipped memory system
+- [recall-benchmark.md](features/recall-benchmark.md) — measured recall behavior of the memory system (historical; benchmark harness since removed)
 - [discord-growth.md](features/discord-growth.md) — the live Discord community funnel (navbar, modal, nudges, showcase)
 - [discord-growth-prompts.md](features/discord-growth-prompts.md) — phased implementation prompts used to build the funnel
 

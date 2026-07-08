@@ -1,13 +1,20 @@
 # char — Recall & Context Benchmark
 
+> **Historical (script removed).** The `scripts/recall-benchmark.mjs` harness and
+> its `npm run bench:recall` entry have been removed (part of the filesystem-era
+> test flow retired when structured data moved to Postgres). The run commands
+> below are no longer executable; this page is retained for the **measured
+> results and methodology** it captured. Rerunning would require porting the
+> harness to the current auth + storage model.
+
 How far can a character stay on-topic, avoid hallucinating, and remember earlier
 references? This benchmark measures the parts char controls — *what context the
 model is given* — and is honest about the part it can't yet measure (the model's
 actual words, blocked by a stale provider key at the time of writing).
 
-- **Script:** `scripts/recall-benchmark.mjs`
-- **Run:** `CHAR_PROMPT_INSPECTOR=1 npm run dev` in one shell, then
-  `node scripts/recall-benchmark.mjs` in another.
+- **Script (removed):** `scripts/recall-benchmark.mjs`
+- **Run (no longer executable):** `CHAR_PROMPT_INSPECTOR=1 npm run dev` in one
+  shell, then `node scripts/recall-benchmark.mjs` in another.
 - **Date of the numbers below:** captured on this machine against the live
   SillyTavern container (`transformers` local embeddings) and model
   `aion-labs/aion-rp-llama-3.1-8b`.
@@ -206,7 +213,9 @@ recalled block sits last, closest to generation, for maximum effect.
   ST's local embedding model to a retrieval-tuned one (`bge`/`e5`) instead of
   the quantized `all-mpnet`.
 
-### Reproduce
+### Reproduce (historical — harness removed)
+These commands are how the numbers above were originally captured, kept for
+reference; they are no longer runnable since the harness was removed:
 `CHAR_PROMPT_INSPECTOR=1 npm run dev`, then
 `BENCH_EMBED_SOURCE=openrouter BENCH_EMBED_MODEL=openai/text-embedding-3-large npm run bench:recall`.
-(Dry-run is read-only — it no longer triggers summarisation.)
+(The dry-run was read-only — it did not trigger summarisation.)
