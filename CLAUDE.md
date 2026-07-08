@@ -85,8 +85,10 @@ ignores these rules opens a hole**. Full detail + rationale:
    `requireUserId`/`withUser` if the new cohort isn't admins. (Planned: privacy-
    bundle users will be required — see `docs/architecture/auth.md` §11.)
 
-8. **After touching auth/2FA, run `npm run test:2fa`** and, for tenancy,
-   `node scripts/isolation-tests.mjs`. Rules 2 and 4 are also enforced statically
+8. **After touching auth/2FA, run `npm run test:2fa`** and, for tenancy, the
+   store suites that assert cross-user isolation (`npm run test:secrets`,
+   `test:character-store`, `test:chat-export`, `test:characters-native`). Rules
+   2 and 4 are also enforced statically
    by **`npm run test:route-guard`** (every admin route must use `withAdmin`;
    every API route must reference an auth check or be explicitly allowlisted) —
    if you add a route, this is what catches a missing guard.

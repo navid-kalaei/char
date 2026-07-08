@@ -144,16 +144,16 @@ greppable.
 - Better Auth is authoritative for identity/role/ban; ST disable is a mirrored
   side effect (belt-and-suspenders).
 
-### 4.7 Data migration — `scripts/migrate-to-multiuser.mjs`
+### 4.7 Data migration (historical — completed, script removed)
 
-Moves the pre-auth global data into the first admin's namespaces:
-
-- `data/*` → `data/users/<adminId>/*`
-- ST `data/default-user/*` → `data/<stHandle(adminId)>/*` (merged)
-
-Dry-run by default (`--apply` to execute), idempotent (`data/.migrated` marker),
-non-clobber (never overwrites an existing target file). Resolves the admin from
-the earliest Postgres `user` row, or `--admin-id`.
+The one-time pre-auth → multi-user data migration has run and its script
+(`scripts/migrate-to-multiuser.mjs`) has been removed. It moved global data into
+the first admin's namespaces (`data/*` → `data/users/<adminId>/*`, and ST
+`data/default-user/*` → `data/<stHandle(adminId)>/*`), dry-run by default,
+idempotent (`data/.migrated` marker), non-clobber. Note that the filesystem
+`data/*` layout it targeted has itself since been superseded — structured data
+now lives in Postgres (see `docs/README.md`), so this section is retained only as
+a record of how the initial multi-user cutover happened.
 
 ---
 
@@ -180,7 +180,7 @@ the earliest Postgres `user` row, or `--admin-id`.
 
 ## 6. A real bug the isolation tests caught
 
-`scripts/isolation-tests.mjs` surfaced an **intermittent cross-tenant leak**:
+The cross-user isolation tests surfaced an **intermittent cross-tenant leak**:
 under fresh signups, a new user occasionally saw another user's personas.
 
 **Root cause:** `readStore` returned `{ ...DEFAULT_STORE }` on `ENOENT` — a
@@ -230,13 +230,15 @@ npm run dev                                                   # register the fir
 ### Verification
 
 ```bash
-node scripts/isolation-tests.mjs        # A-cannot-see-B assertions (needs app + ST up)
-node scripts/migrate-to-multiuser.mjs   # dry-run the legacy-data migration
+npm run test:route-guard                # every route is auth-guarded (static)
+npm run test:secrets                     # A-cannot-see-B secret isolation
+npm run test:character-store             # cross-user character/lineage isolation
+npm run test:characters-native          # tenancy at the route layer
 ```
 
-`scripts/test-auth.mjs` bootstraps an authenticated session for the
-`context-tests` / `recall-benchmark` harnesses (they now require auth + a
-`TEST_CHARACTER` in the test user's library).
+(Historical: `scripts/test-auth.mjs`, which bootstrapped an authenticated
+session for the `context-tests` / `recall-benchmark` harnesses, has since been
+removed along with the filesystem-era test flow.)
 
 ---
 
@@ -244,9 +246,8 @@ node scripts/migrate-to-multiuser.mjs   # dry-run the legacy-data migration
 
 - The Postgres DB ships **empty**, so the **first registration becomes the
   admin**.
-- The pre-auth single-user data is **preserved on disk** (chats, settings,
-  personas, ST characters). Run `scripts/migrate-to-multiuser.mjs --apply`
-  **after** registering the real first-admin account to import it.
+- The pre-auth single-user data cutover is **complete** (its one-time migration
+  script has been removed — see §4.7); structured data now lives in Postgres.
 - **Follow-up:** wire PostHog `identifyUser` to the session `userId` now that
   auth exists (the analytics provider already has the hook stub).
 
@@ -265,7 +266,9 @@ node scripts/migrate-to-multiuser.mjs   # dry-run the legacy-data migration
 - `src/app/admin/{layout.tsx,page.tsx,admin-users-table.tsx}`
 - `src/app/api/admin/users/route.ts`
 - `src/components/{auth-form.tsx,sign-out-button.tsx}`
-- `scripts/{migrate-to-multiuser.mjs,isolation-tests.mjs,test-auth.mjs}`
+- `scripts/{migrate-to-multiuser.mjs,isolation-tests.mjs,test-auth.mjs}` (all
+  since removed — one-time migration done; tenancy assertions moved into the
+  co-scoped store suites, e.g. `test:secrets` / `test:character-store`)
 
 **Reworked**
 
@@ -275,7 +278,8 @@ node scripts/migrate-to-multiuser.mjs   # dry-run the legacy-data migration
 - `src/lib/{settings,personas,lorebooks,chat-archive,chat-trash,character-archive,vector-memory,summariser,import}.ts`
   — `userId` threading; fresh-array ENOENT defaults.
 - All `src/app/**` pages + `src/app/api/**` routes — resolve and thread `userId`.
-- `scripts/{context-tests,recall-benchmark}.mjs` — authenticate via `test-auth.mjs`.
+- `scripts/{context-tests,recall-benchmark}.mjs` — authenticated via the
+  (since-removed) `test-auth.mjs`; both scripts have since been removed.
 
 ---
 
@@ -397,8 +401,9 @@ system is correct.**
 7. **To change who must use 2FA, edit `twoFactorRequired()`** (§11) — and gate
    `requireUserId`/`withUser` too if the new cohort isn't admins.
 
-8. **After touching the auth/2FA flow, run `npm run test:2fa`** (and
-   `node scripts/isolation-tests.mjs` for tenancy). The 2FA suite asserts no
+8. **After touching the auth/2FA flow, run `npm run test:2fa`** (and, for
+   tenancy, the cross-user store suites: `npm run test:secrets`,
+   `test:character-store`, `test:chat-export`, `test:characters-native`). The 2FA suite asserts no
    bypass, single-use backup codes, the admin gate, the email path, and
    trust-device.
 
