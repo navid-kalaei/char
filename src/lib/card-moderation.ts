@@ -42,6 +42,10 @@ export interface ModerationVerdict {
 
 const ALLOW: ModerationVerdict = { allowed: true, categories: [], reason: "" };
 
+/** Sampling temperature for the moderation classifier — 0 for a deterministic
+ *  policy verdict (audit #10, per-task temp). */
+const MODERATION_TEMPERATURE = 0;
+
 // The hard-block category list is now file-backed config (audit item #5): the
 // image-bundled config/moderation-policy.yaml by default (CHAR_MODERATION_POLICY
 // overrides it to a data-volume path for no-redeploy edits), via
@@ -136,7 +140,7 @@ export async function moderateCardText(args: ModerateArgs): Promise<ModerationVe
       { role: "system", content: buildModerationSystemPrompt() },
       { role: "user", content: buildModerationPrompt(text) },
     ],
-    temperature: 0,
+    temperature: MODERATION_TEMPERATURE,
     maxTokens: 200,
     stream: false,
   });

@@ -56,6 +56,11 @@ function joinContinuation(base: string, next: string): string {
   return `${b} ${next}`;
 }
 
+// Fraction of the context window at which the budget trace escalates to a "near
+// the limit" warning (below this it's info-level). A heads-up threshold only —
+// the allocator itself never overflows.
+const NEAR_LIMIT_WARN_RATIO = 0.9;
+
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
@@ -210,7 +215,7 @@ export const POST = withUser(async (req, _ctx, userId) => {
   // wrong override is debuggable, while the user only ever sees the friendly
   // upstream-error message. Warn when degraded or near the limit; info otherwise.
   const windowSrc = charModel ? "catalog" : detected != null ? "detected" : (settings.connection.contextWindowOverride > 0 ? "override" : "fallback");
-  const near = composed.budget.estimatedTokens >= contextWindow * 0.9;
+  const near = composed.budget.estimatedTokens >= contextWindow * NEAR_LIMIT_WARN_RATIO;
   const trace =
     `[chat:budget] user=${userId} model=${settings.connection.model} src=${settings.connection.source} ` +
     `window=${contextWindow}(${windowSrc}) override=${settings.connection.contextWindowOverride} maxOut=${maxOutput} ` +

@@ -393,6 +393,9 @@ const DEFAULT_EXTRACTION_OUTPUT_CAP = 800;
  *  is a ceiling the slice-scaling formula reduces from, whereas this is a flat
  *  standalone default when no scaling ran. Named per audit #8 (was a bare literal). */
 const FALLBACK_EXTRACTION_OUTPUT_TOKENS = 400;
+/** Sampling temperature for the extraction call — low so entity capture is
+ *  near-deterministic (audit #10, per-task temp). */
+const EXTRACTION_TEMPERATURE = 0.2;
 
 /** Concern 4/10 — INPUT-side roster budget. The roster the extractor sees is
  *  RELEVANCE-SELECTED and sized off the input-token budget (its share of the 3.2
@@ -1027,7 +1030,7 @@ export async function extractEntities(args: ExtractArgs): Promise<ExtractResult>
   const body = buildGenerateBody(conn, {
     model: genModel,
     messages: promptMessages,
-    temperature: 0.2,
+    temperature: EXTRACTION_TEMPERATURE,
     maxTokens: cap,
     stream: false,
   });

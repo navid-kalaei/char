@@ -17,6 +17,11 @@ import type { ConnectionSettings } from "./settings";
 import { preloadTokenizer } from "./tokenizer";
 import { estimateMessagesTokens, estimateTokens } from "./tokens";
 
+/** Sampling temperature for the summary call — slightly higher than extraction so
+ *  the recap reads naturally, still low for faithfulness (audit #10, per-task temp).
+ *  One const shared by the managed + BYOK branches (was duplicated). */
+const SUMMARY_TEMPERATURE = 0.3;
+
 interface GenerateResponse {
   choices?: Array<{ message?: { content?: string }; text?: string }>;
   usage?: {
@@ -137,7 +142,7 @@ export async function summariseSlice(args: SummariseArgs): Promise<SummariseResu
     const body = buildGenerateBody(conn, {
       model: primary.model,
       messages: promptMessages,
-      temperature: 0.3,
+      temperature: SUMMARY_TEMPERATURE,
       maxTokens: sumCap,
       stream: false,
     });
@@ -147,7 +152,7 @@ export async function summariseSlice(args: SummariseArgs): Promise<SummariseResu
     const body = buildGenerateBody(args.connection, {
       model: sumModel,
       messages: promptMessages,
-      temperature: 0.3,
+      temperature: SUMMARY_TEMPERATURE,
       maxTokens: sumCap,
       stream: false,
     });

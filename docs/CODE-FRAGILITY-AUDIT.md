@@ -476,13 +476,21 @@ chunk cluster are already well-named/commented — leave the values, they're fin
 
 ## 10. Smaller magic-number cleanups
 
-- [ ] `chat/route.ts:201` — bare `contextWindow * 0.9` near-limit warning threshold → named const.
-- [ ] `chat-memory-entities.ts:547,552,554` — memory-book `probability:100`, `depth:4`,
-      `scanDepth:6` ("a little deeper than the default" — from where?). Name them.
-- [ ] Sampling temps scattered: `0.2` (extraction `entity-extraction.ts:967`), `0.3` (summary,
-      `summariser.ts:134,145` — duplicated across two branches), `0` (moderation). Centralize per-task.
-- [ ] `tokens.ts:15` `PER_MESSAGE_OVERHEAD=4` visually collides with `tokenizer.ts:34`
-      `CHARS_PER_TOKEN=4` (unrelated). Fine values, but a comment cross-ref would prevent confusion.
+**Fix** — ✅ SHIPPED 2026-07-08 (`chat/route.ts`, `chat-memory-entities.ts`, `entity-extraction.ts`,
+`summariser.ts`, `card-moderation.ts`, `tokens.ts`, `tokenizer.ts`). Pure naming — **no value changed**.
+
+- [x] `chat/route.ts` — `contextWindow * 0.9` → **`NEAR_LIMIT_WARN_RATIO`** (module const, commented as
+      a trace heads-up threshold only; the allocator never overflows).
+- [x] `chat-memory-entities.ts` — memory-book `probability:100`/`depth:4`/`scanDepth:6` →
+      **`MEMORY_BOOK_PROBABILITY`/`MEMORY_BOOK_DEPTH`/`MEMORY_BOOK_SCAN_DEPTH`**, each commented
+      (scanDepth's "a little deeper than the default" now says the default IS the depth).
+- [x] Sampling temps named **per task** (the audit's "centralize per-task"): **`EXTRACTION_TEMPERATURE=0.2`**
+      (`entity-extraction.ts`), **`SUMMARY_TEMPERATURE=0.3`** (`summariser.ts` — ONE const now shared by the
+      managed + BYOK branches, was duplicated), **`MODERATION_TEMPERATURE=0`** (`card-moderation.ts`). Kept
+      as per-file consts, NOT a shared module — they span unrelated domains (memory vs safety) and coupling
+      them would be a new fragility.
+- [x] `tokens.ts` `PER_MESSAGE_OVERHEAD=4` / `tokenizer.ts` `CHARS_PER_TOKEN=4` — added **cross-ref
+      comments** on both (a per-message overhead vs a chars-per-token ratio; unrelated, coincidentally 4).
 
 ---
 
@@ -614,11 +622,15 @@ audit (`billing-e2e-audit.mjs` asserts `baseCostEstimated` on both the provider-
 
 ## 14. Duplicated config readers
 
-- [ ] `PUBLIC_LIBRARY_USER_ID` read as a literal in **two** files (`public-library.ts:58`,
-      `publish-map.ts:20` — the latter's comment says it duplicates to avoid a module cycle). Single reader.
-- [ ] `CHAR_MODELS_CONFIG` (`char-catalog.ts:22`) — a **missing** file silently means "feature off"
-      while a **malformed** file throws loud. A typo'd path silently disables all managed inference.
-      Consider distinguishing "unset" from "set-but-missing" (loud on the latter).
+- [x] **`PUBLIC_LIBRARY_USER_ID` single reader** — ✅ SHIPPED 2026-07-08. Both env reads
+      (`public-library.ts`, `publish-map.ts`) now import **`publicLibraryUserId()`** from a new leaf
+      `src/lib/public-library-user.ts` (reads only `process.env` → no module cycle, which is what forced
+      the duplicate). The two copies can no longer silently disagree. `test:public-library-native` green.
+- [~] **`CHAR_MODELS_CONFIG` missing-vs-malformed — CLOSED as superseded by #17.** The premise
+      ("a typo'd path silently disables all managed inference") no longer holds: since the
+      catalog→Postgres migration (#17) `loadCharConfig()` reads the DB `char_catalog` doc first and
+      YAML is seed-only, so a bad `CHAR_MODELS_CONFIG` path affects only SEEDING, not live inference.
+      Not worth adding an unset-vs-missing distinction to a seed path. No action.
 
 ---
 
@@ -852,10 +864,16 @@ at different prices.**
 
 ## 18. In-memory throttles/debounces (lower severity — cosmetic, not data loss)
 
-- [ ] `topup/create/route.ts:22` `lastCreate` Map — cross-replica double-click opens 2 Checkout sessions (webhook credits idempotently, so no double-charge; just messy).
-- [ ] `billing/notify.ts:16` `lastNotified` — N low-balance emails (one per replica) instead of 1/24h.
-- [ ] `chat-stats.ts:48` `statsState` — redundant recomputes; self-healing via backfill.
-- [ ] `db/doc-store.ts:54` `writeDoc` is a blind last-write-wins upsert (footgun) — no current unsafe caller, but document "compute-and-replace only; use `mutateDoc` for read-modify-write."
+- [x] `db/doc-store.ts` `writeDoc` — ✅ SHIPPED 2026-07-08. Documented the footgun on the function:
+      "COMPUTE-AND-REPLACE ONLY — blind last-write-wins, no CAS; use `mutateDoc` for any
+      read-modify-write." (No unsafe caller today; this stops one being added.)
+- [~] `topup/create/route.ts` `lastCreate`, `billing/notify.ts` `lastNotified`,
+      `chat-stats.ts` `statsState` — **WON'T FIX (accepted).** All three are the audit's own
+      "cosmetic, not data loss" category: the topup double-click is caught idempotently by the
+      Stripe webhook (no double-charge), the notify duplication is at most N low-balance emails, and
+      chat-stats self-heals via backfill. Moving them to Postgres/Redis is infra cost for no
+      correctness gain on a single-instance deploy. Revisit only if/when horizontally scaled AND
+      the cosmetic effect is observed to matter.
 
 *(Note: `chat-rate-limit.ts`, `presence.ts:19`, `chat-stats.ts` throttles are backed by Postgres/are
 idempotent, so they're replica-safe by design — don't "fix" them.)*

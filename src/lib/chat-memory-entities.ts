@@ -60,6 +60,16 @@ const PINNED_PRIORITY_BOOST = SALIENCE_CAP;
  *  coincidentally equals SUMMARY_MAX_TOKENS — do NOT unify (different unit). */
 const CANON_MAX_CHARS = 600;
 
+// ── Memory-book entry shape (audit #10: named, not bare literals) ────────────
+// How a memory entity is projected into a SillyTavern-style world-book entry.
+/** Always-fire probability for a memory entry (we gate via keys/constant, not %). */
+const MEMORY_BOOK_PROBABILITY = 100;
+/** Injection depth — how many messages from the end the entry is inserted. */
+const MEMORY_BOOK_DEPTH = 4;
+/** Keyword scan depth — a little deeper than ST's default (which is DEPTH) so a
+ *  recent mention still triggers the entry. */
+const MEMORY_BOOK_SCAN_DEPTH = 6;
+
 export type EntityType = "character" | "location" | "fact";
 // The closed entity-type vocabulary. Exported as the SINGLE source for both
 // `isEntityType` (runtime guard) and the DERIVED prose shape hint in
@@ -566,15 +576,14 @@ export function buildMemoryBook(entities: MemoryEntity[]): Lorebook | null {
       secondaryKeys: [],
       selectiveLogic: SELECTIVE_LOGIC.AND_ANY,
       useProbability: false,
-      probability: 100,
+      probability: MEMORY_BOOK_PROBABILITY,
       content: body,
       // Pinned ("never forget") ⇒ always include. Others keyword-gate on name.
       constant: e.pinned,
       priority: e.salience + (e.pinned ? PINNED_PRIORITY_BOOST : 0),
       position: ENTRY_POSITION.BEFORE_CHAR,
-      depth: 4,
-      // Scan a little deeper than the default so a recent mention still fires.
-      scanDepth: 6,
+      depth: MEMORY_BOOK_DEPTH,
+      scanDepth: MEMORY_BOOK_SCAN_DEPTH,
       enabled: true,
       caseInsensitive: true,
       matchWholeWord: true,

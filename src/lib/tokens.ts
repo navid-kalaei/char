@@ -11,7 +11,9 @@
 // sync counts are exact rather than heuristic.
 import { countTokens, type TokenizerId } from "./tokenizer";
 
-/** Per-message framing overhead (role tag, separators) charged by chat APIs. */
+/** Per-message framing overhead (role tag, separators) charged by chat APIs.
+ *  NOTE: unrelated to `CHARS_PER_TOKEN` in tokenizer.ts, which also happens to be
+ *  4 — a message-count overhead vs a chars-per-token ratio (audit #10). */
 const PER_MESSAGE_OVERHEAD = 4;
 
 /** Token count of a single string under `model`'s tokenizer. Never < 0.

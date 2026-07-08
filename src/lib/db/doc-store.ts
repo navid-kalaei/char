@@ -64,7 +64,13 @@ export async function readDocVersion(table: string, key: string): Promise<number
 }
 
 /** Upsert a document by key. When `schema` is given, the value is validated and
- *  a malformed write THROWS (never persisted). */
+ *  a malformed write THROWS (never persisted).
+ *
+ *  ⚠️ COMPUTE-AND-REPLACE ONLY (audit #18): this is a blind last-write-wins upsert
+ *  with no version/CAS guard — two concurrent writers each clobber the other. Use
+ *  it only when the caller already holds the complete next document. For any
+ *  read-modify-write (read current → mutate → write), use `mutateDoc` below, which
+ *  serializes across instances with a transaction-scoped advisory lock. */
 export async function writeDoc<T>(
   table: string,
   key: string,

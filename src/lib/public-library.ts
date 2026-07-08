@@ -9,6 +9,7 @@ import {
 } from "./characters";
 import { archiveCharacter, readArchivedIds, removeFromArchive } from "./character-archive";
 import { getPublishedId, readPublishMap, setPublished } from "./publish-map";
+import { publicLibraryUserId } from "./public-library-user";
 import {
   addPointer,
   createLineage,
@@ -53,10 +54,6 @@ const PUBLIC_LIBRARY_TAG = "public-library";
  *   4. Sign in as that account and create/import the characters you want public.
  */
 
-/** The configured public-library account id, or null when unconfigured. */
-function publicLibraryUserId(): string | null {
-  return process.env.PUBLIC_LIBRARY_USER_ID || null;
-}
 
 /**
  * Build the public character set: the shared account's (non-archived) library,

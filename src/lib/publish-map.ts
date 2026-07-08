@@ -3,6 +3,7 @@ import { and, eq } from "drizzle-orm";
 // strip-only script loader (scripts/ts-register.mjs), which honours neither the
 // "@/" alias nor a bare directory import.
 import { db, publishedCharacter } from "../db/index";
+import { publicLibraryUserId } from "./public-library-user";
 
 /**
  * Persistent mapping from an admin's source card to its published copy in the
@@ -13,12 +14,6 @@ import { db, publishedCharacter } from "../db/index";
  * (no whole-map read-modify-write), so concurrent publish/unpublish can't
  * clobber each other.
  */
-
-// Mirrors publicLibraryUserId() in public-library.ts — read directly from env
-// here (never request input) to avoid a module cycle between the two files.
-function libraryUserId(): string | null {
-  return process.env.PUBLIC_LIBRARY_USER_ID || null;
-}
 
 // published_character is owned by drizzle migrations (migrations/0000_baseline.sql);
 // the table is guaranteed to exist by the boot-time migrator.
@@ -36,7 +31,7 @@ function assertIds(sourceUserId: string, sourceCharacterId: string): void {
  * when no library account is configured. Shape preserved for existing callers.
  */
 export async function readPublishMap(): Promise<Record<string, string>> {
-  if (!libraryUserId()) return {};
+  if (!publicLibraryUserId()) return {};
   const rows = await db
     .select({
       sourceUserId: publishedCharacter.sourceUserId,
@@ -55,7 +50,7 @@ export async function getPublishedId(
   sourceCharacterId: string
 ): Promise<string | null> {
   assertIds(sourceUserId, sourceCharacterId);
-  if (!libraryUserId()) return null;
+  if (!publicLibraryUserId()) return null;
   const rows = await db
     .select({ publicId: publishedCharacter.publicId })
     .from(publishedCharacter)
@@ -76,7 +71,7 @@ export async function setPublished(
 ): Promise<void> {
   assertIds(sourceUserId, sourceCharacterId);
   if (!isSafeId(publicCharacterId)) throw new Error("Invalid character id");
-  if (!libraryUserId()) throw new Error("Public library account is not configured");
+  if (!publicLibraryUserId()) throw new Error("Public library account is not configured");
   await db
     .insert(publishedCharacter)
     .values({

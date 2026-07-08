@@ -31,7 +31,9 @@ export type TokenizerId =
 /** What `countTokens` falls back to when no real tokenizer is loaded. */
 export const HEURISTIC: "heuristic" = "heuristic";
 
-/** Chars per token for the fallback heuristic (English + light markup). */
+/** Chars per token for the fallback heuristic (English + light markup).
+ *  NOTE: unrelated to `PER_MESSAGE_OVERHEAD` in tokens.ts, which also happens to
+ *  be 4 — a chars-per-token ratio vs a per-message overhead (audit #10). */
 const CHARS_PER_TOKEN = 4;
 
 type CountFn = (text: string) => number;
