@@ -572,6 +572,12 @@ interface AdminCredentialView {
   /** Whether an API key is present (the key itself is NEVER returned). */
   hasKey: boolean;
   hasReverseProxy: boolean;
+  /** The reverse-proxy URL (a routing URL, NOT a secret) — surfaced so the admin
+   *  editor can pre-fill it for non-destructive edits. Absent when unset. */
+  reverseProxy?: string;
+  /** Whether a proxy password is present (the password itself is NEVER returned —
+   *  it's a write-only secret like the API key). */
+  hasProxyPassword: boolean;
 }
 interface AdminBackendView {
   credential: string;
@@ -650,6 +656,10 @@ export async function getAdminCatalogView(): Promise<AdminCatalogView> {
       provider: c.provider,
       hasKey: Boolean(c.apiKey),
       hasReverseProxy: Boolean(c.reverseProxy?.trim()),
+      // The reverse-proxy URL is a routing URL, not a secret — surfaced so the
+      // editor can pre-fill it. apiKey + proxyPassword are secrets and stay stripped.
+      reverseProxy: c.reverseProxy?.trim() ? c.reverseProxy : undefined,
+      hasProxyPassword: Boolean(c.proxyPassword),
     })),
     catalog: cfg.catalog.map((m) => ({
       id: m.id,
@@ -992,5 +1002,95 @@ export function adminDeleteBackend(modelId: string, index: number): Promise<Admi
     if (arr.length <= 1) throw new Error("A model must keep at least one backend.");
     arr.splice(index, 1);
     arr.forEach((b, idx) => (b.priority = idx + 1));
+  });
+}
+
+// --- Phase 3: credential editing (write-only secrets) -----------------------
+// Named provider API keys live in the ENCRYPTED credentials block. Inside
+// mutateCatalog the block is already DECRYPTED (fromStoredDoc), so we can read the
+// current plaintext key to RETAIN it, mutate the plain object, and re-encrypt on
+// the way out (toStoredDoc). validateConfig (run inside the tx) rejects an unknown
+// or keyless provider and a backend referencing a missing credential — a bad edit
+// rolls back and never lands. The raw apiKey/proxyPassword NEVER leave the server.
+
+function credentialsMap(root: Record<string, unknown>): Record<string, Record<string, unknown>> {
+  if (!root.credentials || typeof root.credentials !== "object" || Array.isArray(root.credentials))
+    root.credentials = {};
+  return root.credentials as Record<string, Record<string, unknown>>;
+}
+
+/** Blank/whitespace → true (an "unset" box). Keeps write-only-secret retain logic
+ *  and reverse-proxy clearing consistent. */
+function isBlank(v: string | undefined): boolean {
+  return v === undefined || v.trim() === "";
+}
+
+/**
+ * Add or edit a named catalog credential. WRITE-ONLY KEY: on an EXISTING credential
+ * a blank/omitted `apiKey` RETAINS the current key (the box is never pre-filled in
+ * the UI); a NEW credential REQUIRES a key. `reverseProxy` (a non-secret routing
+ * URL) is set when non-blank and cleared when blank. `proxyPassword` is a write-only
+ * secret meaningful only alongside a `reverseProxy`: set when non-blank, retained
+ * when blank, dropped when there is no reverseProxy. Provider correctness (known +
+ * has an API-key slot) is enforced by validateConfig → the tx rolls back on a bad one.
+ */
+export function adminUpsertCredential(input: {
+  name: string;
+  provider: string;
+  apiKey?: string;
+  reverseProxy?: string;
+  proxyPassword?: string;
+}): Promise<AdminCatalogView> {
+  return mutateCatalog((root) => {
+    const creds = credentialsMap(root);
+    const existing = creds[input.name];
+
+    // Key: retain the current one when the box is blank on an existing credential;
+    // a brand-new credential must carry a key.
+    let apiKey: string;
+    if (!isBlank(input.apiKey)) {
+      apiKey = input.apiKey!.trim();
+    } else if (existing && typeof existing.apiKey === "string" && existing.apiKey) {
+      apiKey = existing.apiKey; // write-only: keep the encrypted-at-rest key untouched
+    } else {
+      throw new Error(`A new credential requires an API key.`);
+    }
+
+    const entry: Record<string, unknown> = { name: input.name, provider: input.provider, apiKey };
+
+    // reverseProxy: non-secret. Non-blank sets it; blank clears it (and its password).
+    const reverseProxy = isBlank(input.reverseProxy) ? "" : input.reverseProxy!.trim();
+    if (reverseProxy) {
+      entry.reverseProxy = reverseProxy;
+      // proxyPassword: write-only secret, only meaningful with a reverseProxy.
+      if (!isBlank(input.proxyPassword)) entry.proxyPassword = input.proxyPassword!.trim();
+      else if (existing && typeof existing.proxyPassword === "string" && existing.proxyPassword)
+        entry.proxyPassword = existing.proxyPassword; // retain
+    }
+
+    creds[input.name] = entry;
+  });
+}
+
+/**
+ * Remove a named credential. A friendly pre-check rejects a credential still
+ * referenced by any backend (validateConfig would also reject it, but with a less
+ * actionable message). Unknown name → throws. The tx rolls back on either throw.
+ */
+export function adminDeleteCredential(name: string): Promise<AdminCatalogView> {
+  return mutateCatalog((root) => {
+    const creds = credentialsMap(root);
+    if (!creds[name]) throw new Error(`No credential "${name}".`);
+    const usedBy = catalogArray(root)
+      .filter((m) =>
+        Array.isArray(m.backends) &&
+        (m.backends as Array<Record<string, unknown>>).some((b) => b.credential === name)
+      )
+      .map((m) => String(m.id));
+    if (usedBy.length)
+      throw new Error(
+        `Credential "${name}" is used by model(s) ${usedBy.join(", ")} — remove or repoint those backends first.`
+      );
+    delete creds[name];
   });
 }
