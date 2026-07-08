@@ -757,8 +757,16 @@ at different prices.**
       `adminUpsertBackend`/`adminDeleteBackend`, a widened `withAdmin` zod-union edit route
       (still `assertNever`-exhaustive), and controlled-input forms. Every save re-runs
       `validateConfig` server-side and rejects **inline** (the "live check"); all cases covered
-      in `test:catalog:replica`. Credential (API-key) entry UI + extraction-config UI are the
-      remaining Phase 3/4 follow-ups.
+      in `test:catalog:replica`.
+- [x] **Phase 3 (credential editing UI, owner-requested):** the Credentials section is now
+      editable — **add / edit / rotate / remove** named provider credentials via new
+      `adminUpsertCredential`/`adminDeleteCredential` and two more `assertNever`-exhaustive edit-route
+      variants. API keys + proxy passwords are **write-only** (never returned; a blank key on edit
+      RETAINS the current one) and stay **encrypted at rest** (`credentials_enc`, `enc:v1:…`) — the
+      admin/public views remain key-stripped. A credential referenced by a backend can't be removed
+      (friendly error; `validateConfig` is the backstop); unknown/keyless providers are rejected.
+      DB-backed coverage in `test:catalog:replica` asserts encryption-at-rest, retain-on-rotate, and
+      no-key-in-any-response. Extraction-config UI is the remaining **Phase 4** follow-up.
 
 ## 18. In-memory throttles/debounces (lower severity — cosmetic, not data loss)
 

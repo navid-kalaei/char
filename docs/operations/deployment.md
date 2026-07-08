@@ -485,10 +485,13 @@ After the first seed, **edit via `/admin` → "Char models"** (DB-backed; change
 hot-reload across replicas within a few seconds — no restart, no button). The admin
 page edits **every model field** (price, name, description, context window, reasoning
 flag + reserve multiplier, tokenizer, structured-output, visibility, default
-sampling), **adds/removes models**, and **adds/replaces/removes failover backends** —
-each edit is re-validated server-side and rejected inline if invalid. (Editing
-credential **keys** through the UI is Phase 3; until then add/rotate keys in the seed
-file + `--force`.) **Hand-edits to the YAML after the seed are ignored** unless you
+sampling), **adds/removes models**, **adds/replaces/removes failover backends**, and
+**adds/edits/rotates/removes credential keys** — each edit is re-validated
+server-side and rejected inline if invalid. Credential **API keys and proxy
+passwords are write-only**: they're encrypted at rest, never shown again, and leaving
+a key blank on edit keeps the current one (so a rotate is just typing the new key). A
+credential still referenced by a backend can't be removed. **Hand-edits to the YAML
+after the seed are ignored** unless you
 re-import with `--force`. If the DB catalog is empty (pre-seed, or a fresh replica) the
 YAML stays a **runtime fallback**, so managed inference never turns off mid-deploy.
 
