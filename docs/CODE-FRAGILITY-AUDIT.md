@@ -9,6 +9,34 @@
 > This is a checklist — tick items as you land them. Keep the "why" when you write
 > the commit message so the fix doesn't get "simplified" back into a smell later.
 
+## Prevention & enforcement (added 2026-07-08)
+
+Fixing each item once isn't enough — a new feature can reintroduce the same class.
+Prose guidance has a ceiling (several items below — #0 IDOR, #19 role casts, #21
+unchecked casts, #25 raw provider strings — landed in areas `CLAUDE.md` *already*
+governed). So the recurring classes are now enforced **mechanically** so `npm run
+lint` catches a reintroduction:
+
+- **#2** silent non-exhaustive switch → `@typescript-eslint/switch-exhaustiveness-check`
+  (typed lint on `src/**`, `considerDefaultExhaustiveForUnions`). Use
+  `default: return assertNever(x)`.
+- **#12** boolean env flag `=== "1"` → banned via `no-restricted-syntax`; route
+  through `truthyEnv`/`disabledEnv`. (Enforcing this surfaced two surviving
+  instances the original audit missed — `NEXT_PUBLIC_FORCE_CAPTCHA` and
+  `NEXT_PUBLIC_DISCORD_AUTH_ENABLED`, now fixed.)
+- **#20** `Number(process.env.X)` → banned via `no-restricted-syntax`; use
+  `numEnv`. The two `Number(x) || fallback` sites where `0` isn't meaningful keep
+  a scoped `eslint-disable` + rationale.
+
+The rest stay convention + review + test, captured in `CLAUDE.md` "Code hygiene"
+and `docs/feature-playbook.md` §2 (single-source constants, zod at every
+boundary, discriminated unions over string lists, data-layer isolation +
+cross-user test, no error-into-empty-state).
+
+**Considered, deferred (needs its own pass):** `tsconfig noUncheckedIndexedAccess`
+would kill a class of silent-`undefined` bugs (Tier 6 baseline notes it's OFF) but
+currently surfaces **182** errors — a dedicated fix effort, not a lint-config edit.
+
 > ## ✅ FIXED 2026-07-05 — was: FIX FIRST, a live security bug
 >
 > **Cross-user destructive IDOR in `deleteLineage`** (`character-store.ts:461-471`) —

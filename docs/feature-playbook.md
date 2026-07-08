@@ -70,6 +70,38 @@ reinvent an existing pattern.
 `@better-auth/cli migrate` (`npm run db:setup`) — don't hand-write a Drizzle
 migration for an auth/plugin table.
 
+**Code hygiene (fragility prevention).** These are the conventions that stop the
+recurring bug classes catalogued in `docs/CODE-FRAGILITY-AUDIT.md`. The ones
+marked *(lint)* are enforced by `eslint.config.mjs` and will fail `npm run lint`;
+the rest are review/test conventions — follow them anyway:
+
+- **Exhaustive switches** over a finite union end in `default: return
+  assertNever(x)` (`src/lib/utils.ts`) so a new variant is a compile error, not a
+  silent wrong branch. *(lint: `switch-exhaustiveness-check`.)*
+- **Env flags/numbers go through `src/lib/env-flags.ts`** — `truthyEnv` /
+  `disabledEnv` (so `=true`/`=on`/`=off` work, not only `=1`) and `numEnv`
+  (so a garbage value falls back instead of `NaN`-disabling a guard). Never
+  `process.env.X === "1"` or `Number(process.env.X)`. *(lint.)*
+- **Single-source constants; import, never copy.** No bare magic numbers — name
+  them, and when two sites must agree, derive one from the other (see the
+  `SAFETY_MARGIN` / `timing.ts` pattern). A value duplicated across files is the
+  trap, not the value itself.
+- **Validate at EVERY external boundary with zod `safeParse`**, not just request
+  bodies (`readJsonBody` covers those). Stored JSONB, provider/API responses, and
+  `localStorage` are external too — parse and degrade deliberately, don't `as T`
+  a raw shape.
+- **Model closed sets as discriminated unions / derived types**, not parallel
+  string lists compared with `===` (see `ProviderDef` + the derived `Source`).
+  One list; adding a member should force the compiler to make you handle it.
+- **Isolation is a data-layer property, not just an auth-layer one.** Every
+  read/mutation of user data is scoped by `userId` — including child tables (a
+  child with no `userId` column must be scoped through an owned-parent subquery).
+  This is where the one live IDOR came from (`deleteLineage`); an isolation test
+  is what actually catches it (§3).
+- **Never swallow a load error into an empty product state.** Distinguish
+  "couldn't load" from "genuinely empty" (`Loaded<T>` discriminant); an outage
+  must surface, not render as "$0 / no data".
+
 ## 3. Tests — prove it WORKS and that it FAILS correctly
 
 - Add or extend a focused `scripts/…` suite (wired as `test:<name>` in
@@ -80,13 +112,22 @@ migration for an auth/plugin table.
   wrong/invalid input rejected, unauthorized blocked (401/403), no-bypass,
   single-use / attempt-lockout where relevant, wrong-password gates, direct hits
   without the required cookie.
+- **Any route that reads or mutates user data → add a cross-user isolation
+  assertion** (user B cannot see/modify/delete user A's rows, child tables
+  included), the way the store suites (`test:secrets`, `test:character-store`,
+  `test:characters-native`) do. This is the test that catches an IDOR; a passing
+  auth-wrapper check does not.
 - Adding or changing routes → run `npm run test:route-guard`.
 - UI work → a `/browse` pass that includes **at least one error path** (e.g. a
   wrong code shows an inline error and does not navigate), not just success.
 
 ## 4. Verify before claiming done
 
-- `npx tsc --noEmit` and `npm run lint` — both clean.
+- `npx tsc --noEmit` and `npm run lint` — both clean. Lint now mechanically
+  enforces part of the §2 hygiene (exhaustive switches, env-flag/number helpers);
+  a failure there is a fragility guard, not noise — fix the code, don't disable
+  the rule (a genuine, documented exception uses a scoped `eslint-disable` with a
+  one-line rationale, as in `instrumentation-node.ts`).
 - Run the relevant `test:*` suites; report the real counts.
 - Don't run `next build` against the live `.next` (it clobbers a running dev
   server) — boot a separate port with `NEXT_DIST_DIR`, then tear it down and

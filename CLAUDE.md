@@ -44,6 +44,39 @@ be careful. In short:
 
 ---
 
+## Code hygiene — the fragility guards (they prevent whole bug classes)
+
+These conventions exist because each maps to a real recurring bug in
+`docs/CODE-FRAGILITY-AUDIT.md`. The ones marked *(lint)* are enforced by
+`eslint.config.mjs` and fail `npm run lint` — a hit is a fragility guard, not
+noise; fix the code, don't disable the rule (a genuine exception uses a scoped
+`eslint-disable` + one-line rationale, see `instrumentation-node.ts`).
+
+1. **Exhaustive `switch` over a finite union ends in `default: return
+   assertNever(x)`** (`src/lib/utils.ts`) — a new variant becomes a compile
+   error, not a silent wrong branch. *(lint: `switch-exhaustiveness-check`.)*
+2. **Env flags/numbers go through `src/lib/env-flags.ts`** — `truthyEnv` /
+   `disabledEnv` (so `=true`/`=on`/`=off` work, not only `=1`) and `numEnv` (so a
+   garbage value falls back instead of `NaN`-disabling a guard). Never
+   `process.env.X === "1"` or `Number(process.env.X)`. *(lint.)*
+3. **Single-source constants; import, never copy.** Name magic numbers; when two
+   sites must agree, derive one from the other (`SAFETY_MARGIN`, `billing/timing.ts`).
+4. **zod `safeParse` at EVERY external boundary** — not just request bodies:
+   stored JSONB, provider/API responses, `localStorage`. Never `as T` a raw shape.
+5. **Closed sets are discriminated unions / derived types, not parallel string
+   lists** compared with `===` (`ProviderDef` → derived `Source`). One list.
+6. **Isolation is a data-layer property.** Every read/mutation of user data is
+   scoped by `userId`, child tables included (no-`userId` child → scope via an
+   owned-parent subquery). Add a cross-user isolation test — that, not the auth
+   wrapper, is what catches an IDOR (the one live bug was `deleteLineage`).
+7. **Never swallow a load error into an empty product state** — distinguish
+   "couldn't load" from "empty" (`Loaded<T>`); an outage must surface, not read
+   as "$0 / no data".
+
+Full rationale + the enforcement/prevention analysis: `docs/CODE-FRAGILITY-AUDIT.md`.
+
+---
+
 ## Security & auth — non-negotiable (read before adding any route or page)
 
 The auth and two-factor gates are correct centrally, but a **new feature that
