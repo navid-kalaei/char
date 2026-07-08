@@ -21,10 +21,17 @@ import path from "path";
 // temp fixture BEFORE the dynamic import below, then rewrite + reload per case.
 const cfgPath = path.join(os.tmpdir(), `char-models-test-${process.pid}.yaml`);
 process.env.CHAR_MODELS_CONFIG = cfgPath;
+// Item #17 — force the FILE source so these pure, no-DB tests exercise the YAML
+// validation/pricing path deterministically (never probe Postgres). The cross-
+// replica DB-source property is covered by scripts/catalog-replica-tests.ts.
+process.env.CHAR_CATALOG_SOURCE = "file";
+// A key so the shared at-rest crypto (secret-box) can run in the round-trip test.
+process.env.CHAR_SECRETS_KEY ??= "catalog-tests-key";
 
 const cat = await import("../src/lib/billing/char-catalog.ts");
 const pricing = await import("../src/lib/usage-pricing.ts");
 const fake = await import("../src/lib/billing/fake-inference.ts");
+const secretBox = await import("../src/lib/crypto/secret-box.ts");
 
 let pass = 0;
 let fail = 0;
@@ -222,33 +229,16 @@ catalog:
     check("failStatus=400 attempt 0 returns 400", fake.fakeChatStreamResponse(cfg400, 0).status === 400);
   }
 
-  console.log("\nTEST 7 — adminSetStructuredOutput round-trips through the YAML");
+  console.log("\nTEST 7 — admin VIEW read-only defaults (mutations are DB-backed)");
   {
+    // Item #17 — admin MUTATIONS (adminSet*/adminMove*) now write to Postgres
+    // (mutateDoc), so their round-trip + validation-rollback + unknown-model + no-
+    // catalog coverage lives in the DB-backed scripts/catalog-replica-tests.ts.
+    // Here we only assert the read-only projection defaults over the file source.
     await writeCfg(VALID);
-    // Default off — the flag is absent in VALID.
-    let view = await cat.getAdminCatalogView();
-    const before = view.catalog.find((m) => m.id === "char-smart")!;
-    check("structuredOutput defaults off", before.structuredOutput === false);
-
-    // Enable → view flips true AND the on-disk config validates + reloads to true.
-    view = await cat.adminSetStructuredOutput("char-smart", true);
-    check("enable returns view with flag on", view.catalog.find((m) => m.id === "char-smart")!.structuredOutput === true);
-    const reloaded = await cat.reloadCharConfig();
-    check("flag persisted to disk", reloaded!.catalog.find((m) => m.id === "char-smart")!.structuredOutput === true);
-    check("other models untouched", (await cat.getAdminCatalogView()).catalog.find((m) => m.id === "char-fast")!.structuredOutput === false);
-
-    // Disable → flag cleared (key removed keeps YAML clean, view reads false).
-    view = await cat.adminSetStructuredOutput("char-smart", false);
-    check("disable returns view with flag off", view.catalog.find((m) => m.id === "char-smart")!.structuredOutput === false);
-
-    // Unknown model id rejects (the route surfaces this as a 400).
-    let threw = false;
-    try {
-      await cat.adminSetStructuredOutput("no-such-model", true);
-    } catch {
-      threw = true;
-    }
-    check("unknown model id throws", threw);
+    const view = await cat.getAdminCatalogView();
+    check("structuredOutput defaults off", view.catalog.find((m) => m.id === "char-smart")!.structuredOutput === false);
+    check("admin view exposes no api keys", JSON.stringify(view).includes("sk-or-") === false);
   }
 
   console.log("\nTEST 8 — Item 11: optional backend `cost` (real COGS) parses + degrades");
@@ -389,6 +379,21 @@ catalog:
       - { credential: a, model: x, priority: 1 }
 `);
     await writeCfg(VALID); // restore
+  }
+
+  // ── Item #17: at-rest credential crypto (secret-box) round-trips ────────────
+  // The catalog stores its credentials block as ONE AES-256-GCM ciphertext; a
+  // round-trip must be lossless (else a managed turn resolves the wrong key), the
+  // ciphertext must NOT reveal the plaintext, and a plaintext legacy value must
+  // pass through unchanged (lazy migration).
+  {
+    const creds = JSON.stringify({
+      "or-primary": { name: "or-primary", provider: "openrouter", apiKey: "sk-or-SECRET-123" },
+    });
+    const enc = secretBox.encryptString(creds);
+    check("secret-box: ciphertext is prefixed + not plaintext", secretBox.isEncrypted(enc) && !enc.includes("sk-or-SECRET-123"));
+    check("secret-box: decrypt round-trips exactly", secretBox.decryptString(enc) === creds);
+    check("secret-box: plaintext legacy passes through", secretBox.decryptString("plain-value") === "plain-value");
   }
 
   rmSync(cfgPath, { force: true });
