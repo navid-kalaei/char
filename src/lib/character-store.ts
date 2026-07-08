@@ -1,9 +1,11 @@
 // Content-addressed character store. Structured data (card records + per-user
-// ownership pointers) lives in Postgres; the avatar IMAGES are content-addressed
-// blobs on disk (avatars/<sha256>.png) — blobs deliberately do NOT go in the DB
-// (see docs/architecture/data-storage.md §3). Realizes the ~200MB→~200KB win:
-// one shared, immutable card record + one avatar blob, with ownership as a
-// pointer row per user.
+// ownership pointers) AND the avatar IMAGES now live in Postgres. Avatars are
+// content-addressed, deduped blobs (bytea, keyed by sha256) so distinct cards
+// still share one blob; moving them off local disk fixes the multi-replica 404
+// (fragility audit #16 — reverses the "no bytea" note in
+// docs/architecture/data-storage.md §3). Realizes the ~200MB→~200KB win: one
+// shared, immutable card record + one avatar blob, with ownership as a pointer
+// row per user.
 //
 // Consumed by characters.ts (CRUD), public-library.ts (publish/clone), import.ts.
 
@@ -18,6 +20,7 @@ import { and, asc, desc, eq, inArray, max } from "drizzle-orm";
 import {
   db,
   characterCard,
+  characterAvatar,
   characterPointer,
   characterLineage,
   characterLineageHistory,
@@ -45,38 +48,40 @@ const CardSchema = z.looseObject({
 
 const TagsOverrideSchema = z.array(z.string());
 
-// ── Avatar blobs (content-addressed files; NOT the DB) ───────────────────────
+// ── Avatar blobs (content-addressed; Postgres bytea, deduped by hash) ─────────
+// AVATAR_DIR is kept ONLY as the rollout disk-fallback + backfill source (item
+// #16): blobs written before the cutover still live here until backfilled.
 const AVATAR_DIR = path.join(process.cwd(), "data", "char-store", "avatars");
 
 function sha256(bytes: Buffer | string): string {
   return createHash("sha256").update(bytes).digest("hex");
 }
 
-async function exists(file: string): Promise<boolean> {
-  try {
-    await fs.access(file);
-    return true;
-  } catch {
-    return false;
-  }
-}
-
 /** Store a PNG once, keyed by content hash. Returns the sha256. Idempotent. */
 export async function putAvatar(bytes: Buffer): Promise<string> {
   const hash = sha256(bytes);
-  const file = path.join(AVATAR_DIR, `${hash}.png`);
-  if (!(await exists(file))) {
-    await fs.mkdir(AVATAR_DIR, { recursive: true });
-    const tmp = `${file}.tmp`;
-    await fs.writeFile(tmp, bytes);
-    await fs.rename(tmp, file);
-  }
+  // ON CONFLICT DO NOTHING preserves the content-addressed dedup: an identical
+  // blob (same hash) is written once, and a concurrent/cross-user re-upload of
+  // the same image is a harmless no-op.
+  await db
+    .insert(characterAvatar)
+    .values({ hash, bytes, createdAt: Date.now() })
+    .onConflictDoNothing({ target: characterAvatar.hash });
   return hash;
 }
 
 /** Read an avatar blob by hash, or null if absent. */
 export async function getAvatar(hash: string): Promise<Buffer | null> {
   if (!/^[a-f0-9]{64}$/.test(hash)) return null; // hash is path-safe by construction
+  const rows = await db
+    .select({ bytes: characterAvatar.bytes })
+    .from(characterAvatar)
+    .where(eq(characterAvatar.hash, hash))
+    .limit(1);
+  if (rows[0]) return rows[0].bytes;
+  // ROLLOUT FALLBACK — remove once the backfill is confirmed on all envs. A blob
+  // written to disk before the cutover (and not yet backfilled) is served from
+  // disk so a mid-deploy GET never 404s. The regex guard above keeps this path-safe.
   try {
     return await fs.readFile(path.join(AVATAR_DIR, `${hash}.png`));
   } catch {

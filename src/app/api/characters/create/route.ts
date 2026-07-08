@@ -3,6 +3,7 @@ import { withUser } from "@/lib/auth/current-user";
 import { publicErrorMessage } from "@/lib/upstream-error";
 import { createCharacterCard } from "@/lib/characters";
 import { normalizeCharacterCard, type CharacterCardInput } from "@/lib/character-card";
+import { readValidatedImage } from "@/lib/image-validation";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -50,11 +51,11 @@ export const POST = withUser(async (req, _ctx, userId) => {
   const avatarField = form.get("avatar");
   let avatar: File | null = null;
   if (avatarField instanceof File && avatarField.size > 0) {
-    if (avatarField.size > MAX_AVATAR_BYTES) {
-      return NextResponse.json(
-        { error: `Avatar exceeds ${Math.round(MAX_AVATAR_BYTES / 1024 / 1024)} MB limit` },
-        { status: 413 }
-      );
+    // Enforce the size cap (413) AND that it's really an image (415) — the bytes
+    // are re-read from the File inside createCharacterCard (a Blob re-reads fine).
+    const valid = await readValidatedImage(avatarField, MAX_AVATAR_BYTES);
+    if (!valid.ok) {
+      return NextResponse.json({ error: valid.message }, { status: valid.status });
     }
     avatar = avatarField;
   }

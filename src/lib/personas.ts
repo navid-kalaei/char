@@ -60,10 +60,6 @@ function rowToPersona(r: PersonaRow): Persona {
   };
 }
 
-async function ensureDirs(userId: string): Promise<void> {
-  await fs.mkdir(avatarDir(userId), { recursive: true });
-}
-
 function normaliseInput(input: PersonaInput): Required<PersonaInput> {
   const position = input.position ?? PERSONA_POSITION.IN_PROMPT;
   const role = input.role ?? PERSONA_ROLE.SYSTEM;
@@ -261,15 +257,15 @@ export async function saveAvatar(
 ): Promise<Persona> {
   const existing = await getPersona(userId, id);
   if (!existing) throw new PersonaError(404, "Persona not found");
-  await ensureDirs(userId);
-  await fs.writeFile(path.join(avatarDir(userId), `${id}.png`), data);
-  // Version the URL by write time so a freshly uploaded avatar isn't masked by
-  // the old cached image (the route serves bytes as immutable for a year).
+  // Bytes now live ON the user-scoped persona row (fragility audit #16 — off
+  // local disk so a second replica can serve them). Version the URL by write
+  // time so a freshly uploaded avatar isn't masked by the old cached image (the
+  // route serves bytes as immutable for a year).
   const now = Date.now();
   const avatarPath = `/api/personas/avatar/${id}?v=${now}`;
   await db
     .update(personaTable)
-    .set({ avatarPath, updatedAt: now })
+    .set({ avatarBlob: Buffer.from(data), avatarPath, updatedAt: now })
     .where(and(eq(personaTable.id, id), eq(personaTable.userId, userId)));
   return { ...existing, avatarPath, updatedAt: now };
 }
@@ -281,6 +277,18 @@ const SAFE_ID = /^[A-Za-z0-9_-]+$/;
 
 export async function readAvatar(userId: string, id: string): Promise<Buffer | null> {
   if (!SAFE_ID.test(id)) return null;
+  // Isolation boundary: the blob is scoped to (id AND user_id) — user B can't
+  // read user A's avatar even with a valid persona id.
+  const rows = await db
+    .select({ avatarBlob: personaTable.avatarBlob })
+    .from(personaTable)
+    .where(and(eq(personaTable.id, id), eq(personaTable.userId, userId)))
+    .limit(1);
+  if (rows[0]?.avatarBlob) return rows[0].avatarBlob;
+  // ROLLOUT FALLBACK — remove once the backfill is confirmed on all envs. A
+  // persona avatar written to disk before the cutover (and not yet backfilled)
+  // is served from disk so a mid-deploy GET never 404s. Both traversal guards
+  // (SAFE_ID above + the dir-containment check) still apply.
   const dir = avatarDir(userId);
   const target = path.resolve(dir, `${id}.png`);
   if (path.dirname(target) !== path.resolve(dir)) return null;
