@@ -140,6 +140,66 @@ async function main() {
   await cat.adminSetStructuredOutput("char-fast", false);
   check("structuredOutput cleared on disable", (await cat.reloadCharConfig())!.catalog.find((m) => m.id === "char-fast")!.structuredOutput === false);
 
+  // ── Phase 4: memory-extraction model (catalog root, feeds the metered path) ──
+  console.log("\n  Phase 4 extraction-model edits:");
+
+  // SET → persists to the root + resolveExtractionModel() returns that model.
+  await cat.adminSetExtractionModel("char-keep");
+  check("setExtraction persists extractionModelId", (await cat.reloadCharConfig())!.extractionModelId === "char-keep");
+  check("resolveExtractionModel() returns the selected model", (await cat.resolveExtractionModel())?.id === "char-keep");
+
+  // CLEAR (null) → pointer removed + resolveExtractionModel() null (reuse turn model).
+  await cat.adminSetExtractionModel(null);
+  check("clear removes extractionModelId", (await cat.reloadCharConfig())!.extractionModelId === undefined);
+  check("resolveExtractionModel() null when unset (reuse turn model)", (await cat.resolveExtractionModel()) === null);
+
+  // INVALID unknown id → domain error, doc unchanged.
+  let exUnknown = false;
+  try {
+    await cat.adminSetExtractionModel("no-such-model");
+  } catch (err) {
+    exUnknown = /No model/.test(String(err));
+  }
+  check("setExtraction unknown model rejected", exUnknown);
+  check("rejected setExtraction did not set the pointer", (await cat.reloadCharConfig())!.extractionModelId === undefined);
+
+  // DISABLED model → validateConfig loud gate ("does not match an enabled catalog model").
+  await cat.adminSetModelEnabled("char-keep", false);
+  let exDisabled = false;
+  try {
+    await cat.adminSetExtractionModel("char-keep");
+  } catch (err) {
+    exDisabled = /does not match an enabled catalog model/.test(String(err));
+  }
+  check("setExtraction to a DISABLED model rejected", exDisabled);
+  check("rejected disabled-set left pointer unset", (await cat.reloadCharConfig())!.extractionModelId === undefined);
+  await cat.adminSetModelEnabled("char-keep", true); // restore
+
+  // DISABLE-BLOCK: while a model is the active extractor, disabling it is rejected
+  // (billing safety — no silent fallback to the pricier turn model) and rolled back.
+  await cat.adminSetExtractionModel("char-keep");
+  let disableBlocked = false;
+  try {
+    await cat.adminSetModelEnabled("char-keep", false);
+  } catch (err) {
+    disableBlocked = /does not match an enabled catalog model/.test(String(err));
+  }
+  check("disabling the active extractor is blocked", disableBlocked);
+  const afterBlock = (await cat.reloadCharConfig())!;
+  check(
+    "blocked disable rolled back — model still enabled + still the extractor",
+    afterBlock.catalog.find((m) => m.id === "char-keep")!.enabled === true && afterBlock.extractionModelId === "char-keep"
+  );
+
+  // DELETE the extractor model → extractionModelId auto-clears (adminDeleteModel).
+  await cat.adminAddModel({ id: "char-ex-tmp", name: "Temp Extractor", credential: "or-primary", backendModel: "openai/gpt-4o-mini" });
+  await cat.adminSetExtractionModel("char-ex-tmp");
+  check("extractor pointer set to the temp model", (await cat.reloadCharConfig())!.extractionModelId === "char-ex-tmp");
+  await cat.adminDeleteModel("char-ex-tmp");
+  check("deleting the extractor model auto-clears extractionModelId", (await cat.reloadCharConfig())!.extractionModelId === undefined);
+
+  await cat.adminSetExtractionModel(null); // leave the pointer unset for the rest of the suite
+
   // Credentials never surface in the admin view (keys stay server-side).
   check("admin view exposes no api keys", JSON.stringify(await cat.getAdminCatalogView()).includes("sk-or-") === false);
 

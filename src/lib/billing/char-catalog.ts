@@ -786,8 +786,28 @@ export function adminSetDefaultModel(id: string): Promise<AdminCatalogView> {
   });
 }
 
+/** Set (or clear) the dedicated memory-extraction model (Concern 3). `null`
+ * removes the pointer so extraction reuses the turn model — we delete the key
+ * (rather than persist an empty string) to keep the doc/YAML clean, matching
+ * the delete-on-off convention. A non-null id must reference an ENABLED catalog
+ * model; `validateConfig` inside `mutateCatalog` is the loud gate and rolls back
+ * a bad value. Note: this is intentionally independent of `showToUsers` — the
+ * extractor is internal and typically hidden. */
+export function adminSetExtractionModel(id: string | null): Promise<AdminCatalogView> {
+  return mutateCatalog((root) => {
+    if (id === null) delete root.extractionModelId;
+    else {
+      findModel(root, id);
+      root.extractionModelId = id;
+    }
+  });
+}
+
 /** Enable/disable a model. Disabling the current default repoints it to the
- * first remaining enabled model (or clears it) so the file stays valid. */
+ * first remaining enabled model (or clears it) so the file stays valid.
+ * Disabling the model currently set as `extractionModelId` is intentionally NOT
+ * auto-cleared here — `validateConfig` rejects the disable so the operator gets
+ * a loud error instead of a silent (pricier) fallback to the turn model. */
 export function adminSetModelEnabled(id: string, enabled: boolean): Promise<AdminCatalogView> {
   return mutateCatalog((root) => {
     const m = findModel(root, id);

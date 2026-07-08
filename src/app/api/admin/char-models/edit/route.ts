@@ -5,6 +5,7 @@ import { readJsonBody } from "@/lib/validation";
 import { assertNever } from "@/lib/utils";
 import {
   adminSetDefaultModel,
+  adminSetExtractionModel,
   adminSetModelEnabled,
   adminSetStructuredOutput,
   adminMoveModel,
@@ -52,6 +53,10 @@ const EditSchema = z.discriminatedUnion("action", [
   z.object({ action: z.literal("setDefault"), modelId: z.string().min(1) }),
   z.object({ action: z.literal("setEnabled"), modelId: z.string().min(1), enabled: z.boolean() }),
   z.object({ action: z.literal("setStructured"), modelId: z.string().min(1), structuredOutput: z.boolean() }),
+  // Phase 4 — dedicated memory-extraction model (catalog root). null clears the
+  // pointer (extraction reuses the turn model). A non-null id must reference an
+  // ENABLED model; validateConfig rejects otherwise.
+  z.object({ action: z.literal("setExtraction"), modelId: z.string().min(1).nullable() }),
   z.object({ action: z.literal("moveModel"), modelId: z.string().min(1), dir: z.enum(["up", "down"]).default("down") }),
   z.object({
     action: z.literal("moveBackend"),
@@ -118,6 +123,8 @@ export const POST = withAdmin(async (req, _ctx, _userId) => {
         return NextResponse.json({ view: await adminSetModelEnabled(body.modelId, body.enabled) });
       case "setStructured":
         return NextResponse.json({ view: await adminSetStructuredOutput(body.modelId, body.structuredOutput) });
+      case "setExtraction":
+        return NextResponse.json({ view: await adminSetExtractionModel(body.modelId) });
       case "moveModel":
         return NextResponse.json({ view: await adminMoveModel(body.modelId, body.dir) });
       case "moveBackend":
