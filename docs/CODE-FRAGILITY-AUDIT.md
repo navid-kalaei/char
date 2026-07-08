@@ -1049,7 +1049,33 @@ leaks account existence.
 
 `(app)/connection/page.tsx:26-27` `getBalance(userId).catch(() => null)` — a DB outage renders the
 page as "$0 / no balance" rather than an error, i.e. an outage looks like an empty wallet.
-- [ ] Distinguish "no balance" from "couldn't load" so an outage surfaces instead of masquerading as a product state.
+- [x] **FIXED 2026-07-08** — Distinguish "no balance" from "couldn't load" so an outage surfaces instead
+      of masquerading as a product state.
+  - The two `.catch(() => [])/(=> null)` are gone. Load moved to `src/lib/connection/char-panel.ts`
+    `loadInitialChar`, which uses `Promise.allSettled` and returns a per-source `Loaded<T> =
+    { ok:true; value } | { ok:false }` discriminant (`connection-types.ts`). A failed load is **never**
+    seeded as empty; a genuinely-empty catalog / `$0` balance stays `ok`.
+  - Client: `resolveCharPanel` (pure) folds the seed with the live SWR result — reports an error **only**
+    when there is nothing to show (no seed data + no fetched data), keeps stale seed data through a later
+    background blip, and lets a recovered fetch clear the error with no user action. `CharModelPicker`
+    renders an inline `role="alert"` "Couldn’t load … / **Retry**" affordance (SWR `mutate`) per section,
+    `text-destructive` (distinct from the amber "empty catalog" note). One section failing never blanks
+    the other or the page; `requireUserId()` gate unchanged.
+  - **Second layer, found by live-testing the real stack:** `/api/char-models` was itself swallowing a
+    catalog LOAD failure into `200 { models: [], error: "catalog_unavailable" }` (so it can't leak a parse
+    error), so the client SWR fetch never errored and the outage rendered as the *empty* state — the same
+    #26 bug one layer down, which defeated the catalog half of the page fix. Fix: surface the route's
+    `error` field (added to `CharModelsResponseSchema`) and treat `error === "catalog_unavailable"` as "not
+    loaded" in `useConnectionSettings` (status code + other consumers unchanged). The balance route has no
+    such swallow (it throws → 500 → SWR error), so no route change there.
+  - Tests (DB-free, in `npm test`): `src/lib/connection/char-panel.test.ts` (server discriminant — throw →
+    `{ok:false}`, empty/zero → `ok`; render decision — error vs empty vs success, cross-section
+    independence, recovery, stale-but-honest) + `char-model-picker.test.tsx` (RTL: failure renders Retry
+    NOT "$0 / no models"; empty still shows the admin note; happy path renders balance + cards).
+  - **Sibling scan** (`page.tsx`/`layout.tsx` catch-to-empty): only `connection/page.tsx` had the real
+    anti-pattern. Explicitly scoped out: `readKeyState` (same file) → `{}` degrades to "add a key," not a
+    money-gone state; `settings/account/page.tsx` `hasPassword=true` fails **safe** by design (asks for a
+    password); `admin/users/[userId]` `fmtDate` and the forgot/reset-password catches aren't SSR data loads.
 
 ## 27. (Verify) SSRF surface in URL import
 
