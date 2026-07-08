@@ -81,6 +81,11 @@ export const ADMIN_SETTING_KEYS = [
   "maxContextTokens",
   "commissionPercent",
   "managedInferenceEnabled",
+  // Memory-extraction operator knobs (Phase 4): the shared-pass rollout gate and
+  // the per-chat failure breaker are instance-wide cost/behaviour decisions, not
+  // user preferences — an admin default that overrides every user at read time.
+  "memoryCombinedPass",
+  "extractionFailureBreaker",
 ] as const;
 type AdminSettingKey = (typeof ADMIN_SETTING_KEYS)[number];
 export type AdminSettings = Pick<AppSettings, AdminSettingKey>;
@@ -97,6 +102,8 @@ const AdminSettingsSchema = AppSettingsSchema.pick({
   maxContextTokens: true,
   commissionPercent: true,
   managedInferenceEnabled: true,
+  memoryCombinedPass: true,
+  extractionFailureBreaker: true,
 });
 
 function pickAdminKeys(source: Partial<AppSettings>): Partial<AdminSettings> {
@@ -137,6 +144,11 @@ export async function writeAdminSettings(
     next.commissionPercent = Math.min(
       1000,
       Math.max(0, Number(next.commissionPercent) || 0)
+    );
+    // Breaker: a positive integer in [1,20]; blank/NaN falls back to the default.
+    next.extractionFailureBreaker = Math.min(
+      20,
+      Math.max(1, Math.floor(Number(next.extractionFailureBreaker) || DEFAULT_SETTINGS.extractionFailureBreaker))
     );
     return next;
   }, AdminSettingsSchema); // validates the admin subset before persisting

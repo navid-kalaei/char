@@ -187,7 +187,8 @@ export async function memoryView(userId: string, chatId: string): Promise<Memory
     cast: all.filter((e) => e.type === "character"),
     places: all.filter((e) => e.type === "location"),
     facts: all.filter((e) => e.type === "fact"),
-    autoExtractionPaused: chat.extractionFailures >= EXTRACTION_FAILURE_BREAKER,
+    autoExtractionPaused:
+      chat.extractionFailures >= (settings.extractionFailureBreaker ?? EXTRACTION_FAILURE_BREAKER),
     memoryEnabled: settings.memoryEnabled,
   };
 }

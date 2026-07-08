@@ -380,6 +380,44 @@ export function SettingsForm({ initial, isAdmin }: { initial: AppSettings; isAdm
             model, so this only trades cost, never memory quality.
           </span>
         </div>
+
+        {isAdmin ? (
+          <div className="mt-4">
+            <Field label="Combined memory pass (applies to all users)">
+              <Toggle
+                label="Run summary + entity extraction in one metered call"
+                checked={form.memoryCombinedPass}
+                onChange={(v) => update("memoryCombinedPass", v)}
+              />
+              <span className="text-xs text-muted-foreground">
+                Experimental cost optimisation: one structured call per maintenance
+                boundary returns both the rolling summary and the memory upserts,
+                billed once, instead of a separate summariser + extractor. Requires a
+                structured-output-capable extractor; leave OFF until validated against
+                the two-call path (the probe:combined-memory A/B).
+              </span>
+            </Field>
+          </div>
+        ) : null}
+
+        {isAdmin ? (
+          <Field label="Auto-extraction failure breaker (applies to all users)">
+            <Input
+              type="number"
+              min={1}
+              max={20}
+              step={1}
+              value={form.extractionFailureBreaker}
+              onChange={(e) => update("extractionFailureBreaker", Number(e.target.value))}
+            />
+            <span className="text-xs text-muted-foreground">
+              After this many consecutive extractor failures on a chat, background
+              memory updates pause for that chat until a success or a message edit —
+              a cost guard against a stuck extractor. A user&apos;s manual &ldquo;Update
+              memory now&rdquo; always overrides it.
+            </span>
+          </Field>
+        ) : null}
       </Section>
 
       {save.error ? (

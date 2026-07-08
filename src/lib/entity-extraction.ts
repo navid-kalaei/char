@@ -1180,7 +1180,7 @@ export async function maybeExtractEntities(args: MaybeExtractArgs): Promise<void
   // runs WITHIN each pre-breaker attempt, so only genuinely-stuck chats trip it.
   // A manual pass is the user's escape hatch — it runs even on a paused chat, and
   // a resulting success resets the streak (commitExtraction) to un-pause auto runs.
-  if (!manual && chat.extractionFailures >= EXTRACTION_FAILURE_BREAKER) return;
+  if (!manual && chat.extractionFailures >= (settings.extractionFailureBreaker ?? EXTRACTION_FAILURE_BREAKER)) return;
 
   const windowMsgs = history.slice(fromSeq, total);
   // Even an all-hidden window advances the pointer so it isn't reprocessed.

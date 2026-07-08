@@ -144,6 +144,12 @@ export const AppSettingsSchema = z.object({
   // is skipped and the combined pass runs post-reply, so the refreshed summary
   // applies to the NEXT turn (a bounded one-turn lag).
   memoryCombinedPass: z.boolean().default(false),
+  // Concern 7 — the per-chat circuit breaker: after this many CONSECUTIVE
+  // extractor failures, AUTO extraction pauses for the chat until a success or a
+  // pointer rewind (edit/truncate). An operator cost-guard, not a user preference
+  // — promoted to an admin instance setting (ADMIN_SETTING_KEYS). Default 3 mirrors
+  // the historical EXTRACTION_FAILURE_BREAKER constant.
+  extractionFailureBreaker: z.number().int().min(1).max(20).default(3),
   trimIncompleteSentences: z.boolean().default(true),
   collapseNewlines: z.boolean().default(false),
   namesAsStopStrings: z.boolean().default(true),

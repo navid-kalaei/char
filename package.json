@@ -57,6 +57,7 @@
     "test:import-native": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import ./scripts/ts-register.mjs scripts/import-native-tests.ts",
     "test:concurrency": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import ./scripts/ts-register.mjs scripts/concurrency-tests.ts",
     "test:catalog:replica": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import ./scripts/ts-register.mjs scripts/catalog-replica-tests.ts",
+    "test:settings-admin": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import ./scripts/ts-register.mjs scripts/settings-admin-tests.ts",
     "test:2fa": "node scripts/two-factor-tests.mjs",
     "test:route-guard": "node scripts/route-guard-tests.mjs",
     "test:onboarding": "node scripts/onboarding-gate-tests.mjs",
