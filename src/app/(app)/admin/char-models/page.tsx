@@ -7,11 +7,11 @@ import { CharModelsView } from "./char-models-view";
 
 export const dynamic = "force-dynamic";
 
-// Admin view of the Char managed-inference catalog. The config is the source of
-// truth (data/char-models.yaml, edited on the server) — this surface is
-// read-only plus a "reload" action. API keys are never sent to the browser
-// (getAdminCatalogView strips them). Guarded by requireAdmin in admin/layout.tsx;
-// re-checked here for defence in depth.
+// Admin view + editor of the Char managed-inference catalog. Source of truth is
+// Postgres (item #17); this surface edits it live (fields, models, backends) with
+// server-side validation, and the YAML is seed-only. API keys are never sent to
+// the browser (getAdminCatalogView strips them). Guarded by requireAdmin in
+// admin/layout.tsx; re-checked here for defence in depth.
 export default async function AdminCharModelsPage() {
   await requireAdmin();
   const view = await getAdminCatalogView();
@@ -27,10 +27,10 @@ export default async function AdminCharModelsPage() {
       <header className="mb-8 space-y-1">
         <h1 className="text-3xl font-semibold tracking-tight">Char models</h1>
         <p className="text-sm text-muted-foreground">
-          The managed-inference catalog. Branded models, all-in prices, and the
-          ordered backends they route through. Edit{" "}
-          <code className="rounded bg-muted px-1 py-0.5 text-xs">data/char-models.yaml</code>{" "}
-          on the server, then reload. API keys live server-side and never appear here.
+          The managed-inference catalog (stored in Postgres — edits apply to every
+          replica). Branded models, all-in prices, and the ordered backends they
+          route through, editable here with live server-side validation. API keys
+          live server-side and never appear here.
         </p>
       </header>
       <AdminTabs />

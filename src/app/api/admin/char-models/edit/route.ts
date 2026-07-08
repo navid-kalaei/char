@@ -9,10 +9,39 @@ import {
   adminSetStructuredOutput,
   adminMoveModel,
   adminMoveBackend,
+  adminSetModelFields,
+  adminAddModel,
+  adminDeleteModel,
+  adminUpsertBackend,
+  adminDeleteBackend,
+  TOKENIZER_IDS,
+  type ModelFieldsPatch,
 } from "@/lib/billing/char-catalog";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
+
+// z.enum needs a non-empty string tuple; the catalog exports the same list the
+// loader validates against, so the UI can't send a tokenizer the loader rejects.
+const TokenizerEnum = z.enum(TOKENIZER_IDS as unknown as [string, ...string[]]);
+
+// Per-model editable fields. `.optional()` = leave as-is; `.nullable()` (where
+// present) = clear the field. Bounds mirror validateConfig (price ≥ 0, multiplier
+// 1–10) so a bad value 400s at the edge before it ever reaches the write path.
+const ModelFieldsSchema = z.object({
+  name: z.string().min(1).optional(),
+  description: z.string().optional(),
+  inputPerMillion: z.number().min(0).optional(),
+  outputPerMillion: z.number().min(0).optional(),
+  contextWindow: z.number().int().positive().nullable().optional(),
+  reasoning: z.boolean().optional(),
+  reasoningReserveMultiplier: z.number().min(1).max(10).nullable().optional(),
+  tokenizer: TokenizerEnum.nullable().optional(),
+  showToUsers: z.boolean().optional(),
+  structuredOutput: z.boolean().optional(),
+  temperature: z.number().min(0).max(2).nullable().optional(),
+  topP: z.number().min(0).max(1).nullable().optional(),
+});
 
 // One variant per structural edit — the discriminator carries exactly the fields
 // that action needs, so the handler reads typed values (no String()/Number()
@@ -28,14 +57,35 @@ const EditSchema = z.discriminatedUnion("action", [
     index: z.number().int().min(0),
     dir: z.enum(["up", "down"]).default("down"),
   }),
+  // Phase 2 — full field + model + backend editing.
+  z.object({ action: z.literal("setFields"), modelId: z.string().min(1), fields: ModelFieldsSchema }),
+  z.object({
+    action: z.literal("addModel"),
+    modelId: z.string().min(1),
+    name: z.string().min(1),
+    credential: z.string().min(1),
+    backendModel: z.string().min(1),
+  }),
+  z.object({ action: z.literal("deleteModel"), modelId: z.string().min(1) }),
+  z.object({
+    action: z.literal("upsertBackend"),
+    modelId: z.string().min(1),
+    // null = append a new backend; ≥ 0 = replace the backend at that index.
+    index: z.number().int().min(0).nullable(),
+    credential: z.string().min(1),
+    model: z.string().min(1),
+    costIn: z.number().min(0).nullable().optional(),
+    costOut: z.number().min(0).nullable().optional(),
+  }),
+  z.object({ action: z.literal("deleteBackend"), modelId: z.string().min(1), index: z.number().int().min(0) }),
 ]);
 
 /**
- * Admin-only structural edits to data/char-models.yaml — set the default model,
- * enable/disable, toggle structured-output, reorder models, reorder a model's
- * failover backends. Each
- * re-validates, atomically rewrites the file, and hot-reloads, then returns the
- * fresh admin view. No restart. A bad edit returns 400 and never reaches disk.
+ * Admin-only structural edits to the managed catalog (Postgres source of truth).
+ * Set default / enable / structured-output / reorder, plus Phase 2: edit any model
+ * field, add/remove models, add/replace/remove failover backends. Each re-validates
+ * and atomically writes the DB doc (cross-process advisory lock) then hot-reloads,
+ * returning the fresh admin view. No restart. A bad edit returns 400 and never lands.
  */
 export const POST = withAdmin(async (req, _ctx, _userId) => {
   const parsed = await readJsonBody(req, EditSchema);
@@ -43,11 +93,9 @@ export const POST = withAdmin(async (req, _ctx, _userId) => {
   const body = parsed.data;
 
   try {
-    // Return the fresh view directly from each case — no pre-declared `view`
-    // that a missing case could leave undefined. A new action variant that
-    // isn't handled here fails to compile at `assertNever` (body narrows to
-    // never only when every case is covered), never returns `undefined` to
-    // the admin UI.
+    // Return the fresh view directly from each case — a new action variant that
+    // isn't handled here fails to compile at `assertNever` (body narrows to never
+    // only when every case is covered), never returns `undefined` to the admin UI.
     switch (body.action) {
       case "setDefault":
         return NextResponse.json({ view: await adminSetDefaultModel(body.modelId) });
@@ -59,6 +107,30 @@ export const POST = withAdmin(async (req, _ctx, _userId) => {
         return NextResponse.json({ view: await adminMoveModel(body.modelId, body.dir) });
       case "moveBackend":
         return NextResponse.json({ view: await adminMoveBackend(body.modelId, body.index, body.dir) });
+      case "setFields":
+        return NextResponse.json({ view: await adminSetModelFields(body.modelId, body.fields as ModelFieldsPatch) });
+      case "addModel":
+        return NextResponse.json({
+          view: await adminAddModel({
+            id: body.modelId,
+            name: body.name,
+            credential: body.credential,
+            backendModel: body.backendModel,
+          }),
+        });
+      case "deleteModel":
+        return NextResponse.json({ view: await adminDeleteModel(body.modelId) });
+      case "upsertBackend":
+        return NextResponse.json({
+          view: await adminUpsertBackend(body.modelId, body.index, {
+            credential: body.credential,
+            model: body.model,
+            costIn: body.costIn ?? null,
+            costOut: body.costOut ?? null,
+          }),
+        });
+      case "deleteBackend":
+        return NextResponse.json({ view: await adminDeleteBackend(body.modelId, body.index) });
       default:
         return assertNever(body);
     }

@@ -8,6 +8,7 @@ import { apiSend } from "@/lib/api-client";
 import { useApiQuery } from "@/lib/hooks/use-api-query";
 import { useAsyncAction } from "@/lib/hooks/use-async-action";
 import { CharHealthResponseSchema } from "@/lib/validators";
+import { ModelFieldsForm, BackendsEditor, BackendForm, AddModelForm, type EditFn } from "./char-models-editor";
 
 function Price({ inputPerMillion, outputPerMillion }: { inputPerMillion: number; outputPerMillion: number }) {
   return (
@@ -30,6 +31,9 @@ function relativeTime(iso: string): string {
 
 export function CharModelsView({ initial }: { initial: AdminCatalogView }) {
   const [view, setView] = useState<AdminCatalogView>(initial);
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+  const [editingBackend, setEditingBackend] = useState<string | null>(null); // `${modelId}:${index}`
 
   // Show the last persisted report (from the poller or a prior button press) on
   // load — no probing, so it's instant. SWR reads it once and caches it; the
@@ -51,9 +55,12 @@ export function CharModelsView({ initial }: { initial: AdminCatalogView }) {
     await mutateHealth({ report: d.report }, { revalidate: false });
   });
 
-  // Apply a structural edit (default/enable/reorder); the server rewrites the
-  // YAML, hot-reloads, and returns the fresh view so the list re-renders live.
-  const edit = useAsyncAction(async (action: Record<string, unknown>) => {
+  // The catalog edit primitive: post an action, and on the server's fresh view
+  // re-render live. THROWS the server's validation message on a 400 so a form can
+  // show it inline and stay open (the "live check"). Quick summary-row actions use
+  // the `edit` useAsyncAction wrapper; the field/backend forms call submitEdit
+  // directly (they need close-on-success + local error).
+  const submitEdit: EditFn = async (action) => {
     const d = await apiSend<{ view?: AdminCatalogView; error?: string }>(
       "POST",
       "/api/admin/char-models/edit",
@@ -61,7 +68,8 @@ export function CharModelsView({ initial }: { initial: AdminCatalogView }) {
     );
     if (d.view) setView(d.view);
     else throw new Error(d.error ?? "Edit failed");
-  });
+  };
+  const edit = useAsyncAction(submitEdit);
 
   const credByName = new Map(view.credentials.map((c) => [c.name, c]));
   const healthByModel = new Map<string, ModelHealth>(
@@ -74,11 +82,11 @@ export function CharModelsView({ initial }: { initial: AdminCatalogView }) {
         <div className="text-sm">
           {!view.present ? (
             <span className="text-muted-foreground">
-              No <code>data/char-models.yaml</code> found — managed inference is off.
+              No managed catalog yet — seed one from <code>data/char-models.yaml</code> (<code>npm run catalog:seed</code>).
             </span>
           ) : view.ok ? (
             <span className="text-green-600 dark:text-green-500">
-              ✓ Config loaded — {view.catalog.length} model{view.catalog.length === 1 ? "" : "s"},{" "}
+              ✓ Catalog loaded — {view.catalog.length} model{view.catalog.length === 1 ? "" : "s"},{" "}
               {view.credentials.length} credential{view.credentials.length === 1 ? "" : "s"}.
             </span>
           ) : (
@@ -92,7 +100,7 @@ export function CharModelsView({ initial }: { initial: AdminCatalogView }) {
             </Button>
           )}
           <Button variant="outline" size="sm" onClick={() => reload.run()} disabled={reload.busy}>
-            {reload.busy ? "Reloading…" : "Reload config"}
+            {reload.busy ? "Reloading…" : "Reload from DB"}
           </Button>
         </div>
       </div>
@@ -127,6 +135,9 @@ export function CharModelsView({ initial }: { initial: AdminCatalogView }) {
                 ))}
               </ul>
             )}
+            <p className="mt-2 text-xs text-muted-foreground">
+              Editing credential keys through the UI ships in Phase 3 — until then add/rotate keys in the seed file + <code>npm run catalog:seed -- --force</code>.
+            </p>
           </section>
 
           {/* Branded models + their ordered backends. */}
@@ -144,6 +155,7 @@ export function CharModelsView({ initial }: { initial: AdminCatalogView }) {
                     {view.defaultModelId === m.id && (
                       <span className="text-xs text-primary">default</span>
                     )}
+                    {m.reasoning && <span className="text-xs text-purple-600 dark:text-purple-400">reasoning</span>}
                     {m.structuredOutput && (
                       <span className="text-xs text-blue-600 dark:text-blue-400">structured output</span>
                     )}
@@ -177,6 +189,14 @@ export function CharModelsView({ initial }: { initial: AdminCatalogView }) {
                   </Button>
                   <Button
                     size="sm"
+                    variant={editingId === m.id ? "secondary" : "ghost"}
+                    disabled={edit.busy}
+                    onClick={() => setEditingId(editingId === m.id ? null : m.id)}
+                  >
+                    {editingId === m.id ? "Close" : "Edit"}
+                  </Button>
+                  <Button
+                    size="sm"
                     variant="ghost"
                     disabled={edit.busy}
                     onClick={() => edit.run({ action: "setEnabled", modelId: m.id, enabled: !m.enabled })}
@@ -204,7 +224,42 @@ export function CharModelsView({ initial }: { initial: AdminCatalogView }) {
                   >
                     {m.structuredOutput ? "Structured output: on" : "Structured output: off"}
                   </Button>
+                  {confirmDeleteId === m.id ? (
+                    <span className="ml-auto flex items-center gap-1">
+                      <span className="text-xs text-muted-foreground">Delete {m.id}?</span>
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        className="border-red-500 text-red-600 dark:text-red-500"
+                        disabled={edit.busy}
+                        onClick={async () => {
+                          await edit.run({ action: "deleteModel", modelId: m.id });
+                          setConfirmDeleteId(null);
+                        }}
+                      >
+                        Delete
+                      </Button>
+                      <Button size="sm" variant="ghost" disabled={edit.busy} onClick={() => setConfirmDeleteId(null)}>
+                        Cancel
+                      </Button>
+                    </span>
+                  ) : (
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      className="ml-auto text-red-600 dark:text-red-500"
+                      disabled={edit.busy}
+                      onClick={() => setConfirmDeleteId(m.id)}
+                    >
+                      Delete
+                    </Button>
+                  )}
                 </div>
+
+                {editingId === m.id && (
+                  <ModelFieldsForm model={m} edit={submitEdit} onDone={() => setEditingId(null)} />
+                )}
+
                 {/* structuredOutput routes memory extraction through the strict-JSON
                     generateObject path; a backend that can't do it hard-errors every
                     turn. The flag isn't verified on save — link the admin to the
@@ -222,6 +277,21 @@ export function CharModelsView({ initial }: { initial: AdminCatalogView }) {
                     const bh = healthByModel
                       .get(m.id)
                       ?.backends.find((x) => x.priority === b.priority && x.credential === b.credential);
+                    const bkey = `${m.id}:${i}`;
+                    if (editingBackend === bkey) {
+                      return (
+                        <li key={i}>
+                          <BackendForm
+                            model={m}
+                            credentials={view.credentials}
+                            index={i}
+                            initial={b}
+                            edit={submitEdit}
+                            onDone={() => setEditingBackend(null)}
+                          />
+                        </li>
+                      );
+                    }
                     return (
                       <li key={i} className="flex items-center gap-2">
                         <span className="text-muted-foreground tabular-nums">#{b.priority}</span>
@@ -233,6 +303,11 @@ export function CharModelsView({ initial }: { initial: AdminCatalogView }) {
                         ) : (
                           <span className="text-muted-foreground">({credByName.get(b.credential)?.provider})</span>
                         )}
+                        {b.cost && (
+                          <span className="text-xs text-muted-foreground">
+                            COGS ${b.cost.inputPerMillion}/{b.cost.outputPerMillion}
+                          </span>
+                        )}
                         {bh &&
                           (bh.ok ? (
                             <span className="text-green-600 dark:text-green-500">✓ {bh.latencyMs}ms</span>
@@ -241,34 +316,54 @@ export function CharModelsView({ initial }: { initial: AdminCatalogView }) {
                               ✗ {bh.status ?? "—"} {bh.code ?? bh.error ?? "failed"}
                             </span>
                           ))}
-                        {m.backends.length > 1 && (
-                          <span className="ml-auto flex items-center gap-0.5">
+                        <span className="ml-auto flex items-center gap-0.5">
+                          {m.backends.length > 1 && (
+                            <>
+                              <Button
+                                size="sm"
+                                variant="ghost"
+                                disabled={edit.busy || i === 0}
+                                onClick={() => edit.run({ action: "moveBackend", modelId: m.id, index: i, dir: "up" })}
+                                title="Try earlier"
+                              >
+                                ↑
+                              </Button>
+                              <Button
+                                size="sm"
+                                variant="ghost"
+                                disabled={edit.busy || i === m.backends.length - 1}
+                                onClick={() => edit.run({ action: "moveBackend", modelId: m.id, index: i, dir: "down" })}
+                                title="Try later"
+                              >
+                                ↓
+                              </Button>
+                            </>
+                          )}
+                          <Button size="sm" variant="ghost" disabled={edit.busy} onClick={() => setEditingBackend(bkey)}>
+                            Edit
+                          </Button>
+                          {m.backends.length > 1 && (
                             <Button
                               size="sm"
                               variant="ghost"
-                              disabled={edit.busy || i === 0}
-                              onClick={() => edit.run({ action: "moveBackend", modelId: m.id, index: i, dir: "up" })}
-                              title="Try earlier"
+                              className="text-red-600 dark:text-red-500"
+                              disabled={edit.busy}
+                              onClick={() => edit.run({ action: "deleteBackend", modelId: m.id, index: i })}
+                              title="Remove backend"
                             >
-                              ↑
+                              ✕
                             </Button>
-                            <Button
-                              size="sm"
-                              variant="ghost"
-                              disabled={edit.busy || i === m.backends.length - 1}
-                              onClick={() => edit.run({ action: "moveBackend", modelId: m.id, index: i, dir: "down" })}
-                              title="Try later"
-                            >
-                              ↓
-                            </Button>
-                          </span>
-                        )}
+                          )}
+                        </span>
                       </li>
                     );
                   })}
                 </ol>
+                <BackendsEditor model={m} credentials={view.credentials} edit={submitEdit} />
               </div>
             ))}
+
+            <AddModelForm credentials={view.credentials} edit={submitEdit} />
           </section>
         </>
       )}

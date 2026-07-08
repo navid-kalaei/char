@@ -6,9 +6,11 @@ export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 /**
- * Admin-only: clear the memoized catalog loader and re-read data/char-models.yaml
- * so an edited file takes effect without a process restart. Returns the fresh
- * admin view (keys stripped) including any validation error from the new file.
+ * Admin-only: clear the memoized catalog loader so the next load re-probes
+ * Postgres (the source of truth) — picking up another replica's edit immediately
+ * instead of waiting for the TTL. Falls back to the YAML seed file when no DB doc
+ * exists. Returns the fresh admin view (keys stripped) including any validation
+ * error from the reloaded config.
  */
 export const POST = withAdmin(async (_req, _ctx, _userId) => {
   try {
