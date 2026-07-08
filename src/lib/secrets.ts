@@ -1,9 +1,12 @@
-import { randomBytes, randomUUID, scryptSync, createCipheriv, createDecipheriv } from "crypto";
+import { randomUUID } from "crypto";
 import { and, eq } from "drizzle-orm";
 // Relative + explicit /index (not "@/db"): this module is also loaded by the
 // strip-only script loader (scripts/ts-register.mjs), which honours neither the
 // "@/" alias nor a bare directory import.
 import { db, userSecret } from "../db/index";
+// The at-rest AES-256-GCM seam — shared with the managed-catalog credentials
+// store (billing/char-catalog.ts) so both encrypt with the identical format+key.
+import { encryptString, decryptString } from "./crypto/secret-box";
 
 /**
  * Provider API-key storage — char-owned, encrypted, in Postgres.
@@ -23,36 +26,11 @@ export interface SecretState {
 }
 
 // ── At-rest encryption (AES-256-GCM) ─────────────────────────────────────────
-const ENC_PREFIX = "enc:v1:";
-
-function encryptionKey(): Buffer {
-  const secret = process.env.CHAR_SECRETS_KEY || process.env.BETTER_AUTH_SECRET;
-  if (!secret) {
-    throw new Error(
-      "char secret store needs CHAR_SECRETS_KEY or BETTER_AUTH_SECRET to encrypt keys at rest"
-    );
-  }
-  return scryptSync(secret, "char-secrets-v1", 32);
-}
-
-function encrypt(plain: string): string {
-  const iv = randomBytes(12);
-  const cipher = createCipheriv("aes-256-gcm", encryptionKey(), iv);
-  const ct = Buffer.concat([cipher.update(plain, "utf8"), cipher.final()]);
-  const tag = cipher.getAuthTag();
-  return ENC_PREFIX + [iv, tag, ct].map((b) => b.toString("base64")).join(":");
-}
-
-function decrypt(stored: string): string {
-  if (!stored.startsWith(ENC_PREFIX)) return stored; // tolerate a plaintext legacy value
-  const [ivB64, tagB64, ctB64] = stored.slice(ENC_PREFIX.length).split(":");
-  const decipher = createDecipheriv("aes-256-gcm", encryptionKey(), Buffer.from(ivB64, "base64"));
-  decipher.setAuthTag(Buffer.from(tagB64, "base64"));
-  return Buffer.concat([
-    decipher.update(Buffer.from(ctB64, "base64")),
-    decipher.final(),
-  ]).toString("utf8");
-}
+// The encrypt/decrypt primitives moved to lib/crypto/secret-box.ts (shared with
+// the managed-catalog credentials store). Local aliases keep the call sites below
+// unchanged; the wire format + key are identical, so existing rows still decrypt.
+const encrypt = encryptString;
+const decrypt = decryptString;
 
 function maskKey(raw: string): string {
   const tail = raw.length > 4 ? raw.slice(-4) : "";
