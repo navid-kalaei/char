@@ -6,6 +6,10 @@
 // (A top-level definition in instrumentation.ts is NOT pruned and 500s every
 // route in dev; see the matching migrations import for the pattern.)
 
+// Pure constants module (no pg/crypto), so a static import here is safe — it
+// doesn't defeat the edge/client prune this file's header guards against.
+import { DEFAULT_GRACE_MIN, DEFAULT_ABANDON_MIN } from "./lib/billing/timing";
+
 // Distinct from the migration lock — coordinates the reconcile sweep across a
 // fleet so only one instance sweeps per tick.
 const RECONCILE_LOCK_KEY = 4915_2027;
@@ -32,8 +36,10 @@ export function startReconcileLoop() {
   const intervalMs =
     raw === undefined || raw === "" ? DEFAULT_RECONCILE_INTERVAL_MS : Number(raw);
   if (!Number.isFinite(intervalMs) || intervalMs <= 0) return; // explicit 0/invalid = off
-  const graceMinutes = Number(process.env.CHAR_RECONCILE_GRACE_MIN) || 15;
-  const abandonMinutes = Number(process.env.CHAR_RECONCILE_ABANDON_MIN) || 60;
+  // Defaults from the shared timing module (audit #9a); reconcileUnsettledReserves
+  // re-clamps so grace can never drop below RESERVE_TTL even via a bad env value.
+  const graceMinutes = Number(process.env.CHAR_RECONCILE_GRACE_MIN) || DEFAULT_GRACE_MIN;
+  const abandonMinutes = Number(process.env.CHAR_RECONCILE_ABANDON_MIN) || DEFAULT_ABANDON_MIN;
   const limit = Number(process.env.CHAR_RECONCILE_LIMIT) || 500;
   let running = false; // skip a tick if the previous sweep is still in flight
 

@@ -25,6 +25,10 @@ import {
 } from "../../db/index";
 import { reqNum } from "../../db/coerce";
 import { parseOrThrow } from "../validation";
+// Reserve/reconcile timing invariant lives in one pure module (audit #9a): the
+// TTL string, the grace/abandon defaults, and the ordering clamp all derive from
+// shared minute constants there, so `RESERVE_TTL < grace <= abandon` can't drift.
+import { RESERVE_TTL_INTERVAL, resolveReconcileWindow } from "./timing";
 
 // Drizzle transaction handle — the query-builder surface scoped to the open
 // transaction. Derived from db.transaction's callback so we don't depend on
@@ -35,10 +39,9 @@ type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
 // the backstop only enforces it's a JSON object, preserving all keys.
 const LedgerMetaSchema = z.record(z.string(), z.unknown());
 
-/** How long a held reserve may live before the lazy sweep expires it. Must be
- * comfortably longer than the longest possible turn so a real in-flight stream
- * is never swept out from under itself. */
-const RESERVE_TTL = "10 minutes";
+// RESERVE_TTL (how long a held reserve may live before the lazy sweep expires
+// it) is derived in ./timing as RESERVE_TTL_INTERVAL — see the ordering invariant
+// there. Consumed below as `${RESERVE_TTL_INTERVAL}::interval`.
 
 /** The kinds a `wallet_ledger` row can take. Single source of truth — the
  * `LedgerKind` union is derived from these values. Use these at JS expression
@@ -319,7 +322,7 @@ export async function reserveForTurn(args: {
         and(
           eq(walletReserve.userId, userId),
           eq(walletReserve.status, "held"),
-          lt(walletReserve.createdAt, sql`now() - ${RESERVE_TTL}::interval`)
+          lt(walletReserve.createdAt, sql`now() - ${RESERVE_TTL_INTERVAL}::interval`)
         )
       );
     if (args.unpriced) {
@@ -474,7 +477,9 @@ export interface ReconcileResult {
  *    logged, the only un-recoverable case (the rare double-write failure).
  *
  * `graceMinutes` must exceed the longest real turn (cf. RESERVE_TTL) so an
- * in-flight stream is never reconciled out from under itself. All time math is
+ * in-flight stream is never reconciled out from under itself — enforced, not
+ * assumed: resolveReconcileWindow (./timing, audit #9a) clamps grace above the
+ * TTL even under an opts/env override. All time math is
  * DB-side (no app/DB clock-skew). Reads outside the per-user lock; settleTurn /
  * the abandon update re-check status atomically, so a turn that settles
  * concurrently just no-ops here.
@@ -482,8 +487,9 @@ export interface ReconcileResult {
 export async function reconcileUnsettledReserves(
   opts: { graceMinutes?: number; abandonMinutes?: number; limit?: number } = {}
 ): Promise<ReconcileResult> {
-  const grace = Math.max(1, opts.graceMinutes ?? 15);
-  const abandon = Math.max(grace, opts.abandonMinutes ?? 60);
+  // Defaults + the ordering clamp (RESERVE_TTL < grace <= abandon) are applied
+  // centrally so no caller/env override can violate the invariant (audit #9a).
+  const { graceMin: grace, abandonMin: abandon } = resolveReconcileWindow(opts);
   const limit = Math.min(1000, Math.max(1, opts.limit ?? 500));
   const { rows } = await db.execute<{
     id: string;

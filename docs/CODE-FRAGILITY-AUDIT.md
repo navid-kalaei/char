@@ -430,11 +430,30 @@ The same schema exists as prose-in-prompt, lenient Zod, and strict Zod — nothi
 
 ## 9. Cross-unit invariants enforced only by hand
 
-- [ ] `wallet.ts:41` `RESERVE_TTL = "10 minutes"` (SQL string) must stay ordered below
-      `graceMinutes ?? 15` and `abandonMinutes ?? 60` (`:485`). Derive them from shared minute
-      constants so `10m < 15m < 60m` can't silently break; one is a string and two are ints today.
-- [ ] `chat-rate-limit.ts:52-53` advertises `retryAfterSec: 60`/`3600` that must match SQL
-      `interval '1 minute'`/`'1 day'` windows (`:42-46`). Derive the header from the window.
+**Fix** — ✅ SHIPPED 2026-07-08 (new pure module `src/lib/billing/timing.ts` +
+`timing.test.ts`; `wallet.ts`, `chat-rate-limit.ts`, `instrumentation-node.ts`,
+`scripts/billing-reconcile.ts`). Both invariants are now STRUCTURAL — derived from one
+shared source, matching the derive-don't-duplicate pattern from #8/#11. **No production
+values changed** (10m/15m/60m TTLs, per-min/day limits, window durations all intact).
+
+- [x] `wallet.ts` `RESERVE_TTL` ↔ reconcile grace/abandon ordering. The `15`/`60` defaults
+      were duplicated in **three** places (`wallet.ts`, `instrumentation-node.ts`,
+      `scripts/billing-reconcile.ts`); now single-sourced as `RESERVE_TTL_MIN=10`,
+      `DEFAULT_GRACE_MIN=15`, `DEFAULT_ABANDON_MIN=60` in `timing.ts`. `RESERVE_TTL_INTERVAL`
+      derives the `::interval` string from the minutes (call shape at wallet.ts unchanged).
+      The ordering `RESERVE_TTL < grace < abandon` is now a **compile-time guard** (tuple-based
+      `LessThan<…>` types fail `tsc` if a constant is reordered — proven to trip) AND enforced
+      at runtime by `resolveReconcileWindow()`, which clamps `grace` to strictly exceed the TTL
+      and `abandon ≥ grace` **even under an opts/env override** (`CHAR_RECONCILE_GRACE_MIN=5`
+      can no longer make the sweep reclaim in-flight turns) and NaN-guards typo'd env values.
+- [x] `chat-rate-limit.ts` `retryAfterSec` ↔ SQL window. Windows now sourced from
+      `MINUTE_WINDOW_MINUTES`/`DAY_WINDOW_DAYS` (SQL via `make_interval(mins/days => …)` —
+      exactly `interval '1 minute'`/`'1 day'`, calendar/DST day preserved) and the header
+      derives from the SAME constants via `retryAfterSecFor()`. **3600-vs-1-day decision:**
+      kept the historical 1h hint (no behavior change) but as an explicit named
+      `RETRY_AFTER_CAP_SEC = 3600` with a documented rationale (the day window is sliding, so a
+      shorter honest re-check beats "come back in 24h") — `header = min(windowSec, cap)`:
+      minute→60, day→3600. The 3600 is now a deliberate, commented cap, not a stray literal.
 
 *(Note: `RESERVE_PAD=1.3`, `EXTRACTION_FAILURE_BREAKER=3`, `MICRO_PER_USD`, the extraction
 chunk cluster are already well-named/commented — leave the values, they're fine.)*

@@ -16,6 +16,7 @@
 // module's pg Pool constructs eagerly at import time.
 import "../src/db/load-env.ts";
 import { reconcileUnsettledReserves } from "../src/lib/billing/wallet.ts";
+import { DEFAULT_GRACE_MIN, DEFAULT_ABANDON_MIN } from "../src/lib/billing/timing.ts";
 import { pgPool } from "../src/lib/auth/db.ts";
 
 const num = (v: string | undefined, fallback: number) => {
@@ -28,8 +29,10 @@ async function main() {
     console.log("\x1b[33m⊘ SKIP\x1b[0m billing:reconcile — DATABASE_URL not set / .env.local not found");
     return;
   }
-  const graceMinutes = num(process.env.CHAR_RECONCILE_GRACE_MIN, 15);
-  const abandonMinutes = num(process.env.CHAR_RECONCILE_ABANDON_MIN, 60);
+  // Defaults come from the shared timing module (audit #9a); reconcile re-clamps
+  // so an override below RESERVE_TTL still can't break the ordering.
+  const graceMinutes = num(process.env.CHAR_RECONCILE_GRACE_MIN, DEFAULT_GRACE_MIN);
+  const abandonMinutes = num(process.env.CHAR_RECONCILE_ABANDON_MIN, DEFAULT_ABANDON_MIN);
   const limit = num(process.env.CHAR_RECONCILE_LIMIT, 500);
 
   const started = Date.now();

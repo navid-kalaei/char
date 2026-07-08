@@ -14,6 +14,16 @@ import { and, eq, lt, sql } from "drizzle-orm";
 // loader (scripts/ts-register.mjs), which honours neither alias nor dir import.
 import { db, chatRateHit } from "../../db/index";
 import { numEnv } from "../env-flags";
+// Window sizes + the Retry-After derivation live in one pure module (audit #9b):
+// the SQL windows below and the retryAfterSec headers derive from the SAME
+// constants, so the header can't advertise a window it doesn't enforce.
+import {
+  MINUTE_WINDOW_MINUTES,
+  DAY_WINDOW_DAYS,
+  MINUTE_WINDOW_SEC,
+  DAY_WINDOW_SEC,
+  retryAfterSecFor,
+} from "./timing";
 
 // numEnv (not `Number(x) ?? 30`): a typo'd CHAT_RATE_PER_MIN=thirty would be NaN, and
 // `minOn = PER_MIN > 0` would read false → the safety brake silently OFF. A deliberate
@@ -41,20 +51,30 @@ export async function checkChatRateLimit(userId: string): Promise<ChatRateResult
   if (!minOn && !dayOn) return { ok: true };
   try {
     // Keep the table bounded: drop this user's rows older than the day window.
+    // make_interval(days => 1) is exactly `interval '1 day'` (calendar/DST day),
+    // sourced from DAY_WINDOW_DAYS so the prune, the day count, and the day-scope
+    // Retry-After all move together.
     await db
       .delete(chatRateHit)
-      .where(and(eq(chatRateHit.userId, userId), lt(chatRateHit.createdAt, sql`now() - interval '1 day'`)));
+      .where(
+        and(
+          eq(chatRateHit.userId, userId),
+          lt(chatRateHit.createdAt, sql`now() - make_interval(days => ${DAY_WINDOW_DAYS})`)
+        )
+      );
     const rows = await db
       .select({
-        minute: sql<number>`COUNT(*) FILTER (WHERE created_at > now() - interval '1 minute')::int`,
+        minute: sql<number>`COUNT(*) FILTER (WHERE created_at > now() - make_interval(mins => ${MINUTE_WINDOW_MINUTES}))::int`,
         day: sql<number>`COUNT(*)::int`,
       })
       .from(chatRateHit)
       .where(eq(chatRateHit.userId, userId));
     const minute = rows[0]?.minute ?? 0;
     const day = rows[0]?.day ?? 0;
-    if (minOn && minute >= PER_MIN) return { ok: false, scope: "minute", limit: PER_MIN, retryAfterSec: 60 };
-    if (dayOn && day >= PER_DAY) return { ok: false, scope: "day", limit: PER_DAY, retryAfterSec: 3600 };
+    if (minOn && minute >= PER_MIN)
+      return { ok: false, scope: "minute", limit: PER_MIN, retryAfterSec: retryAfterSecFor(MINUTE_WINDOW_SEC) };
+    if (dayOn && day >= PER_DAY)
+      return { ok: false, scope: "day", limit: PER_DAY, retryAfterSec: retryAfterSecFor(DAY_WINDOW_SEC) };
     await db.insert(chatRateHit).values({ userId });
     return { ok: true };
   } catch (err) {
