@@ -19,9 +19,13 @@ import { getProvider } from "../providers";
 import { numEnv } from "../env-flags";
 import type { CatalogPrice } from "../usage-pricing";
 import { resolveTokenizerId, type TokenizerId } from "../tokenizer";
+// At-rest AES-256-GCM (shared with lib/secrets.ts) — encrypts ONLY the
+// credentials block of the stored catalog doc (item #17). Pure node leaf.
+import { encryptString, decryptString } from "../crypto/secret-box";
 
-/** The tokenizer ids a catalog `tokenizer` field may name (Item 13, SITE B). */
-const TOKENIZER_IDS: readonly TokenizerId[] = [
+/** The tokenizer ids a catalog `tokenizer` field may name (Item 13, SITE B).
+ *  Exported so the admin edit route can validate the field against the same list. */
+export const TOKENIZER_IDS: readonly TokenizerId[] = [
   "o200k_base",
   "cl100k_base",
   "llama3",
@@ -115,6 +119,21 @@ export interface CharModel {
   structuredOutput?: boolean;
   /** Backends sorted ascending by priority (primary first). */
   backends: CharBackend[];
+}
+
+/**
+ * The catalog as PERSISTED in Postgres (item #17) — one singleton JSONB row.
+ * Identical to the raw config object EXCEPT the secret `credentials` block is
+ * replaced by `credentials_enc`: `encryptString(JSON.stringify(credentials))`.
+ * The catalog/prices stay plaintext (non-secret); only the API keys are
+ * encrypted at rest. Never projected to the browser. `fromStoredDoc`/`toStoredDoc`
+ * convert to/from the plaintext raw object that `validateConfig` consumes.
+ */
+export interface StoredCatalogDoc {
+  credentials_enc?: string;
+  defaultModelId?: string;
+  extractionModelId?: string;
+  catalog: unknown[];
 }
 
 export interface CharConfig {
@@ -279,27 +298,93 @@ function validateConfig(parsed: unknown): CharConfig {
   return { credentials, defaultModelId, extractionModelId, catalog };
 }
 
-// --- loader (mtime-aware, auto-reloading) -----------------------------------
+// --- loader (Postgres source of truth, TTL-aware, YAML seed-fallback) --------
 
-// The catalog is cached with the file's mtime. To pick up edits WITHOUT a
-// restart, we re-stat the file at most once per RELOAD_TTL_MS: if the mtime
-// changed (or the file appeared/disappeared) we re-read + re-validate, else we
-// serve the cache. So a hand-edit OR a dashboard write goes live within a few
-// seconds on every process — no button required (the Reload button and the
-// admin edits still force an immediate refresh via reloadCharConfig).
-// Concurrent callers share one in-flight load. A MISSING file caches as null
-// (feature off); a PRESENT-but-malformed file throws LOUD and is NOT cached, so
-// the next call after a fix recovers.
+// Item #17. Postgres is the SOURCE OF TRUTH (singleton char_catalog doc); the
+// YAML file is SEED-ONLY + a runtime fallback. Precedence on each (TTL-gated)
+// load:
+//   DB doc present  → decrypt creds + validate + serve (authoritative)
+//   DB doc absent    → fall back to the YAML file (pre-seed / BYOK-only deploy)
+//   DB unreachable   → fall back to the YAML file (logged; the wallet path needs
+//                      the DB anyway, so a turn can't silently misbill while it's
+//                      down — better than turning managed inference off)
+// A PRESENT-but-malformed config in EITHER source throws LOUD and is NOT cached.
+//
+// Cross-replica convergence: an admin edit bumps the doc's updated_at; every
+// process re-probes (a cheap `SELECT updated_at`) at most once per RELOAD_TTL_MS
+// and reloads on change — same shape the old mtime cache had, keyed on the DB row
+// instead of a local file, so replicas on separate disks now converge.
+//
+// CHAR_CATALOG_SOURCE=file forces file-only (skips the DB probe) — used by the
+// pure no-DB catalog unit tests and as an ops escape hatch.
 const RELOAD_TTL_MS = numEnv(process.env.CHAR_MODELS_RELOAD_TTL_MS, 5000);
+const CATALOG_TABLE = "char_catalog";
+const CATALOG_KEY = "global";
+const FILE_ONLY = process.env.CHAR_CATALOG_SOURCE === "file";
 
+type CatalogSource = "db" | "file";
 interface CatalogCache {
   config: CharConfig | null;
-  /** File mtime at read time; null when the file was absent. */
-  mtimeMs: number | null;
+  source: CatalogSource;
+  /** Freshness token: the DB doc's updated_at (db), or the file mtime (file);
+   *  null when the file was absent. */
+  token: number | null;
 }
 let cache: CatalogCache | null = null;
 let lastCheckAt = 0;
 let inflight: Promise<CharConfig | null> | null = null;
+
+// --- stored-doc ↔ raw-config conversion (credentials encrypted at rest) ------
+
+/** Persisted doc → the plaintext raw object `validateConfig` consumes (decrypts
+ *  the credentials block). */
+function fromStoredDoc(stored: StoredCatalogDoc): Record<string, unknown> {
+  const credentials = stored.credentials_enc
+    ? (JSON.parse(decryptString(stored.credentials_enc)) as Record<string, unknown>)
+    : {};
+  const { credentials_enc: _enc, ...rest } = stored;
+  void _enc;
+  return { ...rest, credentials };
+}
+
+/** Plaintext raw object → the persisted doc (encrypts the credentials block).
+ *  Everything except `credentials` (catalog, defaults, extractionModelId, …)
+ *  stays plaintext. */
+function toStoredDoc(raw: Record<string, unknown>): StoredCatalogDoc {
+  const { credentials, ...rest } = raw;
+  return {
+    ...(rest as Omit<StoredCatalogDoc, "credentials_enc">),
+    credentials_enc: encryptString(JSON.stringify(credentials ?? {})),
+  };
+}
+
+// --- DB source (lazy db import so this module stays importable without a DB) --
+
+/** Cheap freshness probe: the doc's updated_at, or null when absent/unreachable.
+ *  A missing table (unmigrated / pure unit test) or a DB error degrades to the
+ *  YAML fallback; a non-missing-table error is logged for observability. */
+async function probeDbVersion(): Promise<number | null> {
+  try {
+    const { readDocVersion } = await import("../db/doc-store");
+    return await readDocVersion(CATALOG_TABLE, CATALOG_KEY);
+  } catch (err) {
+    if ((err as { code?: string }).code !== "42P01") {
+      console.warn("[char-catalog] DB probe failed; falling back to YAML seed:", err);
+    }
+    return null;
+  }
+}
+
+/** Read + decrypt + validate the persisted doc. A present-but-malformed doc
+ *  throws LOUD (same discipline as a malformed YAML). */
+async function readDbConfig(): Promise<CharConfig> {
+  const { readDoc } = await import("../db/doc-store");
+  const stored = await readDoc<StoredCatalogDoc>(CATALOG_TABLE, CATALOG_KEY);
+  if (!stored) throw new Error("char_catalog doc vanished between probe and read");
+  return validateConfig(fromStoredDoc(stored));
+}
+
+// --- file source (seed + fallback) -------------------------------------------
 
 async function statMtime(): Promise<number | null> {
   try {
@@ -311,14 +396,23 @@ async function statMtime(): Promise<number | null> {
 }
 
 async function readAndValidate(): Promise<CharConfig | null> {
-  let raw: string;
+  const raw = await readRawFromFile();
+  return raw ? validateConfig(raw) : null;
+}
+
+/** Parse the YAML seed file into the raw config object, or null if absent. */
+async function readRawFromFile(): Promise<Record<string, unknown> | null> {
+  let text: string;
   try {
-    raw = await fs.readFile(CONFIG_PATH, "utf-8");
+    text = await fs.readFile(CONFIG_PATH, "utf-8");
   } catch (err) {
     if ((err as NodeJS.ErrnoException).code === "ENOENT") return null;
     throw err;
   }
-  return validateConfig(yaml.load(raw, { filename: CONFIG_PATH }));
+  const root = yaml.load(text, { filename: CONFIG_PATH });
+  if (!root || typeof root !== "object" || Array.isArray(root))
+    throw new Error("Config root is not a mapping.");
+  return root as Record<string, unknown>;
 }
 
 // Item 13 SITE A — the reasoning-model name REGEX has moved OUT of this module.
@@ -369,16 +463,28 @@ export function loadCharConfig(): Promise<CharConfig | null> {
   if (inflight) return inflight;
   inflight = (async () => {
     const now = Date.now();
-    // Warm + within the TTL → trust the cache, skip the stat entirely.
+    // Warm + within the TTL → trust the cache, skip the probe entirely.
     if (cache && now - lastCheckAt < RELOAD_TTL_MS) return cache.config;
-    const mtimeMs = await statMtime();
     lastCheckAt = now;
-    // Unchanged since we cached it (covers present AND absent) → reuse.
-    if (cache && cache.mtimeMs === mtimeMs) return cache.config;
-    // New/changed/first-load → re-read. A malformed file throws here and we
-    // leave the cache untouched, so the next call retries after a fix.
+
+    // Source of truth: the DB doc when present (and not forced file-only). The
+    // probe is a tiny SELECT updated_at; only re-read + re-validate on change.
+    if (!FILE_ONLY) {
+      const dbVersion = await probeDbVersion();
+      if (dbVersion !== null) {
+        if (cache && cache.source === "db" && cache.token === dbVersion) return cache.config;
+        // A malformed doc throws here; cache untouched → recovers after a fix.
+        const config = await readDbConfig();
+        cache = { config, source: "db", token: dbVersion };
+        return config;
+      }
+    }
+
+    // Fallback: the YAML seed file (pre-seed / unmigrated / DB down / forced).
+    const mtimeMs = await statMtime();
+    if (cache && cache.source === "file" && cache.token === mtimeMs) return cache.config;
     const config = await readAndValidate();
-    cache = { config, mtimeMs };
+    cache = { config, source: "file", token: mtimeMs };
     return config;
   })().finally(() => {
     inflight = null;
@@ -387,7 +493,8 @@ export function loadCharConfig(): Promise<CharConfig | null> {
 }
 
 /** Force an immediate re-read on the next load — used by the Reload button and
- * by every admin edit after it writes the file. */
+ * by every admin edit after it writes the doc. Clears the local cache so the next
+ * load re-probes the DB (picking up another replica's edit immediately). */
 export function reloadCharConfig(): Promise<CharConfig | null> {
   cache = null;
   lastCheckAt = 0;
@@ -488,8 +595,13 @@ interface AdminModelView {
   structuredOutput: boolean;
   /** Operator-declared reasoning model (Item 13) — the boot gate keys off this. */
   reasoning: boolean;
+  /** Reasoning completion-reserve multiplier, if set (pairs with `reasoning`). */
+  reasoningReserveMultiplier?: number;
   /** Explicit tokenizer id (Item 13), if set; else undefined (name-sniffed). */
   tokenizer?: TokenizerId;
+  /** Default sampling, if the model tunes it (surfaced for the admin editor). */
+  temperature?: number;
+  topP?: number;
   backends: AdminBackendView[];
 }
 export interface AdminCatalogView {
@@ -550,7 +662,10 @@ export async function getAdminCatalogView(): Promise<AdminCatalogView> {
       contextWindow: m.contextWindow,
       structuredOutput: Boolean(m.structuredOutput),
       reasoning: Boolean(m.reasoning),
+      reasoningReserveMultiplier: m.reasoningReserveMultiplier,
       tokenizer: m.tokenizer,
+      temperature: m.defaultSampling?.temperature,
+      topP: m.defaultSampling?.topP,
       backends: m.backends.map((b) => ({
         credential: b.credential,
         model: b.model,
@@ -578,41 +693,67 @@ export async function getPublicCatalog(): Promise<PublicModel[]> {
     }));
 }
 
-// --- admin mutations (write-back + hot reload) ------------------------------
+// --- seeding (YAML → Postgres) ----------------------------------------------
 
-// Apply a structural edit to the YAML and persist it. We parse the RAW file
-// (keeping the user's field shape), mutate the plain object, RE-VALIDATE the
-// result (so a bad edit can never reach disk), then dump + atomically replace
-// the file and force a reload. js-yaml doesn't preserve comments, so a dashboard
-// edit reformats the file — the documented template lives in
-// data/char-models.example.yaml.
-const MANAGED_HEADER =
-  "# Char managed-inference catalog.\n" +
-  "# Edited via the admin \"Char models\" page (hand-edits are fine too — changes\n" +
-  "# hot-reload within a few seconds). Field docs: data/char-models.example.yaml.\n\n";
+/**
+ * Idempotent boot seed (item #17): if the char_catalog doc is ABSENT, import the
+ * YAML seed file into Postgres (encrypting the credentials block). Validates
+ * first so a malformed seed surfaces LOUD. Absent-only + advisory-locked, so
+ * concurrent boots seed exactly once and an existing doc (admin edits) is NEVER
+ * clobbered. No file → nothing to seed (BYOK-only deploy). After the seed the DB
+ * is authoritative and hand-edits to the YAML are ignored — re-import with
+ * `reimportCatalogFromFile()` / `npm run catalog:seed --force`.
+ */
+export async function seedCatalogIfAbsent(): Promise<{ seeded: boolean; reason: string }> {
+  const { readDoc, mutateDoc } = await import("../db/doc-store");
+  if (await readDoc<StoredCatalogDoc>(CATALOG_TABLE, CATALOG_KEY))
+    return { seeded: false, reason: "already-present" };
+  const raw = await readRawFromFile();
+  if (!raw) return { seeded: false, reason: "no-seed-file" };
+  validateConfig(raw); // fail LOUD on a malformed seed before it lands
+  const doc = toStoredDoc(raw);
+  // Absent-only inside the advisory lock: a racing boot that already seeded wins;
+  // we don't overwrite it (returns the existing doc unchanged).
+  await mutateDoc<StoredCatalogDoc>(CATALOG_TABLE, CATALOG_KEY, (cur) => cur ?? doc);
+  await reloadCharConfig();
+  return { seeded: true, reason: "seeded-from-file" };
+}
 
+/** Force-import the YAML seed file, OVERWRITING the DB doc (operator action:
+ *  `npm run catalog:seed --force`). Validates first (fail LOUD). */
+export async function reimportCatalogFromFile(): Promise<{ imported: boolean; reason: string }> {
+  const raw = await readRawFromFile();
+  if (!raw) return { imported: false, reason: "no-seed-file" };
+  validateConfig(raw);
+  const { writeDoc } = await import("../db/doc-store");
+  await writeDoc<StoredCatalogDoc>(CATALOG_TABLE, CATALOG_KEY, toStoredDoc(raw));
+  await reloadCharConfig();
+  return { imported: true, reason: "imported-from-file" };
+}
+
+// --- admin mutations (Postgres write-back + hot reload) ---------------------
+
+// Apply a structural edit to the catalog and persist it to Postgres. mutateDoc
+// takes a transaction-scoped advisory lock (cross-process, unlike the old file
+// write), reads the current doc, we DECRYPT the credentials, mutate the plain
+// object, RE-VALIDATE (so a bad edit can never land — the tx rolls back on
+// throw), then RE-ENCRYPT + persist. updated_at bumps → every other replica
+// re-probes and converges within RELOAD_TTL_MS. reloadCharConfig() refreshes
+// this process immediately.
 async function mutateCatalog(
   mutate: (root: Record<string, unknown>) => void
 ): Promise<AdminCatalogView> {
-  let raw: string;
-  try {
-    raw = await fs.readFile(CONFIG_PATH, "utf-8");
-  } catch (err) {
-    if ((err as NodeJS.ErrnoException).code === "ENOENT")
-      throw new Error("No data/char-models.yaml to edit.");
-    throw err;
-  }
-  const root = yaml.load(raw, { filename: CONFIG_PATH });
-  if (!root || typeof root !== "object" || Array.isArray(root))
-    throw new Error("Config root is not a mapping.");
-  const obj = root as Record<string, unknown>;
-  mutate(obj);
-  validateConfig(obj); // throws LOUD if the edit produced something invalid
-  const out = MANAGED_HEADER + yaml.dump(obj, { lineWidth: 100, noRefs: true });
-  await fs.mkdir(path.dirname(CONFIG_PATH), { recursive: true });
-  const tmp = `${CONFIG_PATH}.tmp`;
-  await fs.writeFile(tmp, out, "utf-8");
-  await fs.rename(tmp, CONFIG_PATH);
+  const { mutateDoc } = await import("../db/doc-store");
+  await mutateDoc<StoredCatalogDoc>(CATALOG_TABLE, CATALOG_KEY, (current) => {
+    if (!current)
+      throw new Error(
+        "No managed catalog to edit. Seed it from data/char-models.yaml first (npm run catalog:seed)."
+      );
+    const obj = fromStoredDoc(current);
+    mutate(obj);
+    validateConfig(obj); // throws LOUD if the edit produced something invalid
+    return toStoredDoc(obj);
+  });
   await reloadCharConfig();
   return getAdminCatalogView();
 }
@@ -692,6 +833,164 @@ export function adminMoveBackend(
     const j = dir === "up" ? i - 1 : i + 1;
     if (i < 0 || i >= arr.length || j < 0 || j >= arr.length) return;
     [arr[i], arr[j]] = [arr[j], arr[i]];
+    arr.forEach((b, idx) => (b.priority = idx + 1));
+  });
+}
+
+// --- Phase 2: full field + model + backend editing --------------------------
+// Every mutation below runs through mutateCatalog → mutateDoc (advisory-locked,
+// cross-process) → validateConfig (fails LOUD; the tx rolls back so a bad edit
+// never lands). A `null` field means "clear it" (the key is deleted so the doc
+// stays clean, mirroring adminSetStructuredOutput's delete-on-off).
+
+/** Scalar per-model fields the admin UI can patch. `undefined` = leave as-is;
+ *  `null` (where allowed) = clear. Price/sampling are flattened for the wire. */
+export interface ModelFieldsPatch {
+  name?: string;
+  description?: string;
+  inputPerMillion?: number;
+  outputPerMillion?: number;
+  contextWindow?: number | null;
+  reasoning?: boolean;
+  reasoningReserveMultiplier?: number | null;
+  tokenizer?: TokenizerId | null;
+  showToUsers?: boolean;
+  structuredOutput?: boolean;
+  temperature?: number | null;
+  topP?: number | null;
+}
+
+/** Patch a model's editable fields (name, price, context, reasoning, tokenizer,
+ *  visibility, structured-output, default sampling). Unknown model → throws. */
+export function adminSetModelFields(id: string, fields: ModelFieldsPatch): Promise<AdminCatalogView> {
+  return mutateCatalog((root) => {
+    const m = findModel(root, id);
+    if (fields.name !== undefined) m.name = fields.name;
+    if (fields.description !== undefined) {
+      if (fields.description) m.description = fields.description;
+      else delete m.description;
+    }
+    if (fields.inputPerMillion !== undefined || fields.outputPerMillion !== undefined) {
+      const price =
+        m.price && typeof m.price === "object" ? (m.price as Record<string, unknown>) : {};
+      if (fields.inputPerMillion !== undefined) price.inputPerMillion = fields.inputPerMillion;
+      if (fields.outputPerMillion !== undefined) price.outputPerMillion = fields.outputPerMillion;
+      m.price = price;
+    }
+    if (fields.contextWindow !== undefined) {
+      if (fields.contextWindow === null) delete m.contextWindow;
+      else m.contextWindow = fields.contextWindow;
+    }
+    if (fields.reasoning !== undefined) {
+      if (fields.reasoning) m.reasoning = true;
+      else delete m.reasoning;
+    }
+    if (fields.reasoningReserveMultiplier !== undefined) {
+      if (fields.reasoningReserveMultiplier === null) delete m.reasoningReserveMultiplier;
+      else m.reasoningReserveMultiplier = fields.reasoningReserveMultiplier;
+    }
+    if (fields.tokenizer !== undefined) {
+      if (fields.tokenizer === null) delete m.tokenizer;
+      else m.tokenizer = fields.tokenizer;
+    }
+    if (fields.showToUsers !== undefined) m.showToUsers = fields.showToUsers;
+    if (fields.structuredOutput !== undefined) {
+      if (fields.structuredOutput) m.structuredOutput = true;
+      else delete m.structuredOutput;
+    }
+    if (fields.temperature !== undefined || fields.topP !== undefined) {
+      const s =
+        m.defaultSampling && typeof m.defaultSampling === "object"
+          ? (m.defaultSampling as Record<string, unknown>)
+          : {};
+      if (fields.temperature !== undefined) {
+        if (fields.temperature === null) delete s.temperature;
+        else s.temperature = fields.temperature;
+      }
+      if (fields.topP !== undefined) {
+        if (fields.topP === null) delete s.topP;
+        else s.topP = fields.topP;
+      }
+      if (Object.keys(s).length) m.defaultSampling = s;
+      else delete m.defaultSampling;
+    }
+  });
+}
+
+/** Create a new branded model — a minimal valid skeleton (one backend on an
+ *  existing credential, zero price). The admin then edits fields + backends.
+ *  Duplicate id / unknown credential → throws (validateConfig). */
+export function adminAddModel(args: {
+  id: string;
+  name: string;
+  credential: string;
+  backendModel: string;
+}): Promise<AdminCatalogView> {
+  return mutateCatalog((root) => {
+    const arr = catalogArray(root);
+    if (arr.some((x) => x.id === args.id)) throw new Error(`Model "${args.id}" already exists.`);
+    arr.push({
+      id: args.id,
+      name: args.name,
+      description: "",
+      price: { inputPerMillion: 0, outputPerMillion: 0 },
+      backends: [{ credential: args.credential, model: args.backendModel, priority: 1 }],
+    });
+  });
+}
+
+/** Delete a model, repointing defaultModelId to the first remaining enabled model
+ *  (or clearing it) and clearing extractionModelId if it referenced this one, so
+ *  the config stays valid. */
+export function adminDeleteModel(id: string): Promise<AdminCatalogView> {
+  return mutateCatalog((root) => {
+    const arr = catalogArray(root);
+    const i = arr.findIndex((x) => x.id === id);
+    if (i < 0) throw new Error(`No model "${id}".`);
+    arr.splice(i, 1);
+    if (root.defaultModelId === id) {
+      const next = arr.find((x) => x.enabled !== false);
+      if (next) root.defaultModelId = next.id;
+      else delete root.defaultModelId;
+    }
+    if (root.extractionModelId === id) delete root.extractionModelId;
+  });
+}
+
+/** Add (index = null) or replace (index ≥ 0) a backend on a model. Priorities are
+ *  renumbered to array order afterwards (1 = tried first). `cost` is set only when
+ *  BOTH costIn + costOut are given (the operator's real COGS), else cleared. */
+export function adminUpsertBackend(
+  modelId: string,
+  index: number | null,
+  backend: { credential: string; model: string; costIn?: number | null; costOut?: number | null }
+): Promise<AdminCatalogView> {
+  return mutateCatalog((root) => {
+    const m = findModel(root, modelId);
+    if (!Array.isArray(m.backends)) m.backends = [];
+    const arr = m.backends as Array<Record<string, unknown>>;
+    const entry: Record<string, unknown> = { credential: backend.credential, model: backend.model, priority: 1 };
+    if (backend.costIn != null && backend.costOut != null)
+      entry.cost = { inputPerMillion: backend.costIn, outputPerMillion: backend.costOut };
+    if (index === null) arr.push(entry);
+    else {
+      if (index < 0 || index >= arr.length) throw new Error("backend index out of range");
+      arr[index] = entry;
+    }
+    arr.forEach((b, idx) => (b.priority = idx + 1));
+  });
+}
+
+/** Remove a backend. A model must keep at least one (validateConfig enforces it
+ *  too, but we throw a friendlier message first). Priorities renumber to order. */
+export function adminDeleteBackend(modelId: string, index: number): Promise<AdminCatalogView> {
+  return mutateCatalog((root) => {
+    const m = findModel(root, modelId);
+    if (!Array.isArray(m.backends)) throw new Error("backends is not a list");
+    const arr = m.backends as Array<Record<string, unknown>>;
+    if (index < 0 || index >= arr.length) throw new Error("backend index out of range");
+    if (arr.length <= 1) throw new Error("A model must keep at least one backend.");
+    arr.splice(index, 1);
     arr.forEach((b, idx) => (b.priority = idx + 1));
   });
 }

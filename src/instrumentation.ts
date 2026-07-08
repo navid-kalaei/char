@@ -32,6 +32,18 @@ export async function register() {
         throw err;
       }
     }
+    // Item #17 — seed the managed catalog into Postgres (source of truth) from
+    // the YAML seed file IF the char_catalog doc is absent. Best-effort + logged:
+    // the loader falls back to the YAML file until the doc exists, so a seed hiccup
+    // (or a malformed seed, which surfaces LOUD on first managed use) must not crash
+    // boot. Absent-only + advisory-locked → one replica seeds, admin edits survive.
+    try {
+      const { seedCatalogIfAbsent } = await import("./lib/billing/char-catalog");
+      const r = await seedCatalogIfAbsent();
+      if (r.seeded) console.log("[instrumentation] managed catalog seeded to Postgres from YAML.");
+    } catch (err) {
+      console.warn("[instrumentation] catalog seed skipped (YAML fallback stays active):", err);
+    }
     // Catalog reasoning-reserve gate (FAIL FAST). A managed catalog model flagged
     // `reasoning: true` but lacking `reasoningReserveMultiplier > 1` under-reserves
     // the pre-flight HOLD (reasoning tokens are billed as completion beyond
