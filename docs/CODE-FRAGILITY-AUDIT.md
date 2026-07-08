@@ -766,7 +766,22 @@ at different prices.**
       admin/public views remain key-stripped. A credential referenced by a backend can't be removed
       (friendly error; `validateConfig` is the backstop); unknown/keyless providers are rejected.
       DB-backed coverage in `test:catalog:replica` asserts encryption-at-rest, retain-on-rotate, and
-      no-key-in-any-response. Extraction-config UI is the remaining **Phase 4** follow-up.
+      no-key-in-any-response.
+- [x] **Phase 4 (memory-extraction config UI, owner-requested):** the memory-extraction knobs are
+      now admin-settable at runtime (no YAML re-seed / redeploy). (1) A catalog-root **"Memory
+      extraction" dropdown** on `/admin` → "Char models" sets/clears `extractionModelId` via a new
+      `adminSetExtractionModel(id | null)` + one more `assertNever`-exhaustive edit-route variant;
+      `validateConfig` stays the loud gate (must reference an **enabled** model) and disabling the
+      **active extractor** is now **blocked** (rolled back with a clear error) rather than silently
+      falling back to the pricier turn model. (2) Two instance-global operator knobs moved into the
+      `app_settings` admin doc (`ADMIN_SETTING_KEYS`, gated by `isActiveAdmin` — admin+2FA — on
+      `PUT /api/settings`): `memoryCombinedPass` (was per-user schema, no UI) and a new
+      `extractionFailureBreaker` (was the hardcoded `EXTRACTION_FAILURE_BREAKER=3`), both surfaced as
+      admin-only fields in **Settings → Character memory** and overriding every user at read time
+      (`readEffectiveSettings`). Metering is **byte-identical** for an unchanged config (defaults
+      match the old constants). Coverage: `test:catalog:replica` (set/clear/invalid/disabled/
+      disable-block/delete-clears) + new `test:settings-admin` (admin-override, clamp, reset-to-
+      default); `test:memory`/`test:billing` unchanged-green.
 
 ## 18. In-memory throttles/debounces (lower severity — cosmetic, not data loss)
 

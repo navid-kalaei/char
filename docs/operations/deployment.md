@@ -485,9 +485,13 @@ After the first seed, **edit via `/admin` → "Char models"** (DB-backed; change
 hot-reload across replicas within a few seconds — no restart, no button). The admin
 page edits **every model field** (price, name, description, context window, reasoning
 flag + reserve multiplier, tokenizer, structured-output, visibility, default
-sampling), **adds/removes models**, **adds/replaces/removes failover backends**, and
-**adds/edits/rotates/removes credential keys** — each edit is re-validated
-server-side and rejected inline if invalid. Credential **API keys and proxy
+sampling), **adds/removes models**, **adds/replaces/removes failover backends**,
+**adds/edits/rotates/removes credential keys**, and sets the dedicated
+**memory-extraction model** (the "Memory extraction" dropdown → `extractionModelId`;
+"None" reuses the turn model). Each edit is re-validated
+server-side and rejected inline if invalid — including a **block on disabling the
+model currently used as the extractor** (it would otherwise silently fall back to the
+pricier turn model). Credential **API keys and proxy
 passwords are write-only**: they're encrypted at rest, never shown again, and leaving
 a key blank on edit keeps the current one (so a rotate is just typing the new key). A
 credential still referenced by a backend can't be removed. **Hand-edits to the YAML
@@ -502,11 +506,21 @@ charged** — the all-in price; no commission is added on top.
 > extraction is pure structured JSON work — it doesn't need your premium turn model.
 > Point `extractionModelId` (config root, next to `defaultModelId`) at a cheap,
 > NSFW-tolerant, JSON-good model (`showToUsers:false`, `structuredOutput:true`) — the
-> template ships `char-extract` → `mistralai/mistral-nemo`. Managed chats then extract
+> template ships `char-extract` → `mistralai/mistral-nemo`. **Set it at runtime** from
+> the admin "Char models" page ("Memory extraction" dropdown) — no YAML re-seed, no
+> redeploy — or in the YAML seed. Managed chats then extract
 > on it by default; on a content-filter refusal the extractor **escalates once to the
 > user's turn model** (permissive by construction), so a too-strict cheap model degrades
 > cost, not correctness. Unset → extraction reuses the turn model (prior behavior). No
 > new env var. See Concern 3 in `docs/roadmap/memory-extraction-improvements.md`.
+>
+> Two related memory-extraction operator knobs are also **admin-settable at runtime**
+> in **Settings → Character memory** (admin-only fields, stored instance-wide in
+> `app_settings`, overriding every user): **Combined memory pass** (`memoryCombinedPass`,
+> the one-call summary+extraction A/B — default OFF) and the **auto-extraction failure
+> breaker** (`extractionFailureBreaker`, default 3 — after N consecutive extractor
+> failures a chat's background memory updates pause until a success or a message edit).
+> No env var, no redeploy.
 
 > **⚠ Reasoning models cost MORE than their visible reply — price and reserve for it.**
 > A reasoning model (e.g. DeepSeek-R1, OpenAI o-series, QwQ, `aion-labs/aion-2.0`)

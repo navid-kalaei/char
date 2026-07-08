@@ -172,7 +172,9 @@ sequenceDiagram
   so a shown alias merges rather than duplicating.
 - **NSFW-safe (§10.2):** the extractor is NSFW-tolerant by construction. Managed
   chats default to a **dedicated cheap extractor** (Concern 3 — catalog
-  `extractionModelId`, e.g. `char-extract`) instead of the premium turn model;
+  `extractionModelId`, e.g. `char-extract`; **admin-settable at runtime** via the
+  "Memory extraction" dropdown on the admin "Char models" page →
+  `adminSetExtractionModel`, or the YAML seed) instead of the premium turn model;
   BYOK defaults to `memoryModel`/`summaryModel` (the turn model when unset). On a
   **content-filter refusal** the primary extractor **escalates once to the turn
   model** (permissive by construction) — for managed that's the branded turn model,
@@ -291,8 +293,10 @@ sequenceDiagram
     (Pre-1b a single `refused` boolean collapsed all four and advanced the pointer
     anyway, permanently losing a failed window's facts.)
 - **Circuit-breaker + refund (Concern 7).** `chat.extraction_failures` counts
-  *consecutive* failures (any `failed` outcome **or** a hard error). At
-  `EXTRACTION_FAILURE_BREAKER` (=3, `chat-memory-entities.ts`) the per-turn **auto**
+  *consecutive* failures (any `failed` outcome **or** a hard error). At the
+  breaker threshold (**admin-settable** `extractionFailureBreaker`, default 3 — an
+  instance `app_settings` knob overriding every user; `EXTRACTION_FAILURE_BREAKER`
+  in `chat-memory-entities.ts` is the default constant) the per-turn **auto**
   pass short-circuits — no model call, no bill — so a persistently-stuck chat can't
   keep burning tokens (or hammering a BYOK key). The streak resets on any committed
   success/empty (`commitExtraction`) and on any message edit/hide/swipe/truncate
@@ -455,7 +459,7 @@ delivered; the active-scene pointer + write-back-on-exit are not.
 | Routes (GET/POST/PATCH/DELETE/promote) | `src/app/api/chat-sessions/[chatId]/memory/**` |
 | Authored-lore read view (read-only) | `authoredLoreView()` (`src/lib/lorebooks.ts`) → `GET /api/chat-sessions/[chatId]/lore`; rendered by the `AuthoredLoreSection` in `memory-drawer.tsx`, badge in `chat-panel.tsx` |
 | Memory drawer + capture | `src/components/memory-drawer.tsx`, `src/app/chat/[id]/memory-selection-toolbar.tsx`, `message-row.tsx`, `chat-panel.tsx` |
-| Settings | `memoryEnabled` / `memoryExtractionEveryNTurns` / `memoryModel` / `memoryCombinedPass` (Concern 6, default OFF) (`settings-schema.ts`) |
+| Settings | **Per-user:** `memoryEnabled` / `memoryExtractionEveryNTurns` / `memoryModel` (`settings-schema.ts`). **Admin instance (`ADMIN_SETTING_KEYS`, `PUT /api/settings` gated by `isActiveAdmin`, override every user at read time):** `memoryCombinedPass` (Concern 6, default OFF), `extractionFailureBreaker` (Concern 7, default 3), plus the catalog-root `extractionModelId` (Concern 3, admin "Char models" dropdown). Editable in **Settings → Character memory** (admin-only fields) + the admin Char-models page |
 | Memory-cost metering + co-gate (Concern 6) | `memoryMaintenance()` (`admin-analytics.ts`), `memory_extraction` event + `memoryExtractionStats()` (`analytics-events.ts`), `isMemoryMaintenanceTurn()` (`memory-maintenance.ts`); combined pass `StructuredCombinedSchema` / `extractEntities({combined})` (`entity-extraction.ts`); A/B probe `scripts/combined-memory-probe.ts` (`npm run probe:combined-memory`) |
 | Tests | `scripts/memory-tests.ts` (`npm run test:memory`) — CRUD, isolation, extraction (fake-seam), injection, untrusted, invalidation, refusal, tri-state, structured-output capability + both paths (scenario H), dedicated-extractor escalation + refusal-refund (I/J), circuit-breaker + refund-on-refusal (scenario L), input budgeting + chunking (Concern 9, scenario M/N), output-cap sizing + truncation recovery (Concern 5, scenario O), cadence gate + on-demand manual pass + breaker-bypass (3.4, scenario P), relevance roster (Concern 4/10, scenario Q), meter-together + path/refusal telemetry + co-gate + combined-pass-bills-once (Concern 6, scenario R), best-match resolution + forget safety + canon seed + roster labeling (Concern 4b + Smaller gaps, scenario S), eval (planted fact + state mutation), promotion. Route-level co-gate end-to-end (Concern 6): `scripts/memory-cogate-e2e.mjs` (`npm run test:memory:cogate`) — an isolated fake-inference/fake-extraction server proving `/api/chat` respects the cadence setting and that `memoryCombinedPass` skips the pre-compose summariser (a summary is written but ZERO `kind='summary'` usage rows). Structured-call mapping: `scripts/inference-tests.ts` (`structuredGenerateWithModel` + `normalizeFinishReason`, mock model). Route contract (auth-gated `POST /memory/extract` → 200 + view shape, 401 no-session): `scripts/e2e-smoke.mjs` |
 | Deterministic test seam | `CHAR_FAKE_EXTRACTION` (NODE_ENV-guarded + `check:env` denylist) |
