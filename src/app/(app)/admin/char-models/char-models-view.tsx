@@ -195,6 +195,37 @@ export function CharModelsView({ initial }: { initial: AdminCatalogView }) {
             </p>
           </section>
 
+          {/* Memory extraction (catalog root): the dedicated cheap model that runs
+              self-writing memory extraction. Usually a hidden (showToUsers:false)
+              model. "None" reuses each turn's model (pricier). The server rejects
+              disabling a model while it's selected here. */}
+          <section className="rounded-lg border p-4">
+            <h2 className="mb-1 text-sm font-semibold">Memory extraction</h2>
+            <p className="mb-3 text-xs text-muted-foreground">
+              The dedicated model that runs self-writing memory extraction. Choose an enabled
+              catalog model (typically an internal, hidden one) or <em>None</em> to reuse each
+              chat&apos;s turn model — which is usually pricier.
+            </p>
+            <label className="flex flex-wrap items-center gap-2 text-sm">
+              <span className="text-muted-foreground">Extraction model</span>
+              <select
+                className="rounded-md border bg-background px-2 py-1 text-sm"
+                value={view.extractionModelId ?? ""}
+                disabled={edit.busy}
+                onChange={(e) => edit.run({ action: "setExtraction", modelId: e.target.value || null })}
+              >
+                <option value="">None (reuse the turn model)</option>
+                {view.catalog
+                  .filter((m) => m.enabled)
+                  .map((m) => (
+                    <option key={m.id} value={m.id}>
+                      {m.name} ({m.id}){m.showToUsers ? "" : " · hidden"}
+                    </option>
+                  ))}
+              </select>
+            </label>
+          </section>
+
           {/* Branded models + their ordered backends. */}
           <section className="space-y-4">
             {view.catalog.map((m, mi) => (
