@@ -43,7 +43,12 @@ import { isMemoryMaintenanceTurn } from "./memory-maintenance";
 import { readSecretValue } from "./secrets";
 import { getProvider, MANAGED_SOURCE } from "./providers";
 import type { AppSettings, ConnectionSettings } from "./settings";
-import { type ContextBudget, splitElastic } from "./context-budget";
+import {
+  type ContextBudget,
+  splitElastic,
+  MIN_TOKEN_BLOCK,
+  SUMMARY_MAX_TOKENS,
+} from "./context-budget";
 import { debit as debitWallet } from "./billing/wallet";
 import { recordUsage } from "./usage-log";
 import { recordEvent } from "./analytics-events";
@@ -359,8 +364,9 @@ function classifyExtraction(
  *  the whole window. */
 const MAX_EXTRACTION_CHUNKS_PER_TURN = 8;
 /** Floor on a chunk's transcript budget — a degenerate (tiny-context) model still
- *  gets a non-trivial chunk rather than one call per message. */
-const MIN_EXTRACTION_SLICE_TOKENS = 256;
+ *  gets a non-trivial chunk rather than one call per message. Shares the
+ *  "min useful token block" floor (context-budget.ts) so the two can't drift. */
+const MIN_EXTRACTION_SLICE_TOKENS = MIN_TOKEN_BLOCK;
 /** Rough token overhead for the fixed prompt scaffolding (the three "### …" section
  *  headers + the task line) on top of SYSTEM_PROMPT + the rendered roster. */
 const EXTRACTION_PROMPT_OVERHEAD_TOKENS = 48;
@@ -375,16 +381,25 @@ const MIN_EXTRACTION_OUTPUT_TOKENS = 128;
  *  the transcript it distills; ~0.5 leaves headroom for verbose descriptions
  *  without letting a huge slice demand an unbounded completion. */
 const OUTPUT_CAP_SLICE_RATIO = 0.5;
-/** Output ceiling when no context budget is supplied (older callers/tests that
- *  can't derive a budget-driven bound). Replaces the old hard-coded 800 clamp. */
+/** Output CEILING when no context budget is supplied (older callers/tests that
+ *  can't derive a budget-driven bound). This is the UPPER BOUND fed into
+ *  `extractionOutputCap()`, NOT a final value — distinct from
+ *  FALLBACK_EXTRACTION_OUTPUT_TOKENS below (the value used when a direct caller
+ *  skips the cap computation entirely). Replaces the old hard-coded 800 clamp. */
 const DEFAULT_EXTRACTION_OUTPUT_CAP = 800;
+/** Final output cap used ONLY when a direct/test caller omits `maxOutputTokens`
+ *  (the production path always passes a slice-sized, budget-bounded cap — see
+ *  `maybeExtractEntities`). Deliberately below DEFAULT_EXTRACTION_OUTPUT_CAP: that
+ *  is a ceiling the slice-scaling formula reduces from, whereas this is a flat
+ *  standalone default when no scaling ran. Named per audit #8 (was a bare literal). */
+const FALLBACK_EXTRACTION_OUTPUT_TOKENS = 400;
 
 /** Concern 4/10 — INPUT-side roster budget. The roster the extractor sees is
  *  RELEVANCE-SELECTED and sized off the input-token budget (its share of the 3.2
  *  allocator's world/entities tier), not a magic 60. Floor so a few of the most
  *  relevant entities always fit even on a tiny model; DEFAULT applies when no
  *  budget is supplied (direct callers/tests). */
-const MIN_ROSTER_TOKENS = 256;
+const MIN_ROSTER_TOKENS = MIN_TOKEN_BLOCK;
 const DEFAULT_ROSTER_TOKENS = 1200;
 
 /**
@@ -749,7 +764,10 @@ export async function extractEntities(args: ExtractArgs): Promise<ExtractResult>
   // The cap is already slice-sized + budget-bounded by the caller (Concern 5); just
   // floor it. Direct callers (tests) that omit it get a sensible default. The old
   // hard 800 ceiling is gone — a dense slice's larger cap flows straight through.
-  const cap = Math.max(MIN_EXTRACTION_OUTPUT_TOKENS, Math.floor(args.maxOutputTokens ?? 400));
+  const cap = Math.max(
+    MIN_EXTRACTION_OUTPUT_TOKENS,
+    Math.floor(args.maxOutputTokens ?? FALLBACK_EXTRACTION_OUTPUT_TOKENS)
+  );
   // NOTE (item #5 seam scope): the combined pass produces its summary as a SIDE
   // output of the EXTRACTOR call, so its system voice is the extractor persona
   // (COMBINED_SYSTEM_PROMPT), NOT the user's `settings.summaryPersona`. That seam
@@ -1162,7 +1180,7 @@ export async function maybeExtractEntities(args: MaybeExtractArgs): Promise<void
   // TOP of the slice-sized entity cap; without this a dense slice truncates the
   // summary once the flag is enabled (surfaced by probe:combined-memory). 0 when
   // not combined or no budget → identical to prior behavior.
-  const combinedSummaryOutput = combined ? (budget ? splitElastic(budget, 0).summary : 600) : 0;
+  const combinedSummaryOutput = combined ? (budget ? splitElastic(budget, 0).summary : SUMMARY_MAX_TOKENS) : 0;
 
   const total = history.length;
   const fromSeq = chat.extractedThrough;

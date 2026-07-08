@@ -11,7 +11,30 @@
  * (`prompt-composer.ts`) so both the budget allocator and the legacy input-ceiling
  * path stay in sync. Do not re-hardcode these literals anywhere. */
 export const SAFETY_MARGIN_EXACT = 64;
+// NOTE: `256` here is a TOKENIZER MARGIN and only *coincidentally* equals
+// MIN_TOKEN_BLOCK below — a different concept. Do NOT dedup the two (audit #8).
 export const SAFETY_MARGIN_HEURISTIC = 256;
+
+// ── Shared token/reserve constants (audit #8: "the dangerous kind") ──────────
+// These were each duplicated across files that must stay in sync. This leaf
+// module imports nothing, so it's the cycle-safe single home; consumers
+// (entity-extraction, summariser, char-catalog) import from here.
+
+/** The smallest token block worth allocating — below this a tier/slice/roster is
+ * starved past usefulness. One source for the per-tier floors here AND the
+ * extraction slice/roster minimums (entity-extraction.ts). */
+export const MIN_TOKEN_BLOCK = 256;
+
+/** Upper bound on a reasoning model's completion-reserve multiplier. Caps both
+ * the on-load config clamp (char-catalog.ts) and the defensive budget-side clamp
+ * (clampMult below) so a typo can't lock a huge wallet HOLD — the two MUST agree,
+ * so they share this const. */
+export const MAX_REASONING_MULTIPLIER = 10;
+
+/** Hard ceiling on summariser output tokens (the summariser's `summaryBudgetTokens`
+ * is clamped to this; the combined-pass fallback in entity-extraction uses it too).
+ * A token cap — distinct from CANON_MAX_CHARS (chars) which happens to share 600. */
+export const SUMMARY_MAX_TOKENS = 600;
 
 /**
  * Resolve C for the model about to be called. Auto-detection always wins:
@@ -39,9 +62,9 @@ export const DEFAULT_WEIGHTS: BudgetWeights = { world: 0.15, mem: 0.15, summary:
 /** Per-tier clamps so a huge window doesn't bloat one tier and a tiny one isn't
  * starved below something useful. Tuned empirically; scale with the window. */
 const CLAMPS = {
-  world: { min: 256, max: 8000 },
-  mem: { min: 256, max: 8000 },
-  summary: { min: 256, max: 4000 },
+  world: { min: MIN_TOKEN_BLOCK, max: 8000 },
+  mem: { min: MIN_TOKEN_BLOCK, max: 8000 },
+  summary: { min: MIN_TOKEN_BLOCK, max: 4000 },
 };
 
 export interface BudgetInputs {
@@ -133,5 +156,5 @@ function clamp(v: number, min: number, max: number, ceil: number): number {
 function clampMult(m: number): number {
   const n = Number(m);
   if (!Number.isFinite(n) || n < 1) return 1;
-  return Math.min(10, n);
+  return Math.min(MAX_REASONING_MULTIPLIER, n);
 }

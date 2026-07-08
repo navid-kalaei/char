@@ -15,6 +15,9 @@ import {
   DEFAULT_WEIGHTS,
   SAFETY_MARGIN_EXACT,
   SAFETY_MARGIN_HEURISTIC,
+  MIN_TOKEN_BLOCK,
+  MAX_REASONING_MULTIPLIER,
+  SUMMARY_MAX_TOKENS,
 } from "../src/lib/context-budget.ts";
 import { compose } from "../src/lib/prompt-composer.ts";
 import { toWireRole } from "../src/lib/message-roles.ts";
@@ -243,6 +246,81 @@ const tiny = computeContextBudget({ contextWindow: 8192, maxOutput: 8192, target
   check("composer does not re-hardcode `? 64 : 256`", !/\?\s*64\s*:\s*256/.test(composerSrc));
   // Guard the export values themselves so an intentional change is a conscious edit.
   check("exported margins are 64 / 256", SAFETY_MARGIN_EXACT === 64 && SAFETY_MARGIN_HEURISTIC === 256);
+}
+
+// --- Tier-3 #8: duplicated constants single-sourced (the dangerous kind) -----
+// Each was a bare literal copied across files that must stay in sync. We pin
+// (a) the exported values (a conscious-edit guard), (b) behaviour where a pure
+// seam exposes it, and (c) SOURCE guards that fail if a literal is re-inlined or
+// a consumer stops importing the shared const — the item#8 SAFETY_MARGIN pattern.
+{
+  const cbSrc = readFileSync(new URL("../src/lib/context-budget.ts", import.meta.url), "utf8");
+  const extractionSrc = readFileSync(new URL("../src/lib/entity-extraction.ts", import.meta.url), "utf8");
+  const catalogSrc = readFileSync(new URL("../src/lib/billing/char-catalog.ts", import.meta.url), "utf8");
+  const summariserSrc = readFileSync(new URL("../src/lib/summariser.ts", import.meta.url), "utf8");
+  const memSrc = readFileSync(new URL("../src/lib/chat-memory-entities.ts", import.meta.url), "utf8");
+
+  // 8a — MIN_TOKEN_BLOCK (256): context-budget tier floors + extraction slice/roster.
+  check("MIN_TOKEN_BLOCK === 256", MIN_TOKEN_BLOCK === 256);
+  const starved = splitElastic(
+    computeContextBudget({ contextWindow: 2000, maxOutput: 2000, targetReply: 512, reasoningReserveMultiplier: 1, exactTokenizer: false }),
+    0
+  );
+  check(
+    "starved tiers floor to MIN_TOKEN_BLOCK",
+    starved.world === MIN_TOKEN_BLOCK && starved.mem === MIN_TOKEN_BLOCK && starved.summary === MIN_TOKEN_BLOCK,
+    `${starved.world}/${starved.mem}/${starved.summary}`
+  );
+  check(
+    "extraction slice/roster mins derive from MIN_TOKEN_BLOCK",
+    extractionSrc.includes("MIN_EXTRACTION_SLICE_TOKENS = MIN_TOKEN_BLOCK") &&
+      extractionSrc.includes("MIN_ROSTER_TOKENS = MIN_TOKEN_BLOCK")
+  );
+  check("context-budget tier floors are not bare `min: 256`", !/min:\s*256/.test(cbSrc));
+
+  // 8b — MAX_REASONING_MULTIPLIER (10): budget clamp + catalog on-load clamp (money).
+  check("MAX_REASONING_MULTIPLIER === 10", MAX_REASONING_MULTIPLIER === 10);
+  const bigMult = computeContextBudget({ contextWindow: 200000, maxOutput: 200000, targetReply: 1000, reasoningReserveMultiplier: 999, exactTokenizer: true });
+  check(
+    "clampMult caps reply reserve at targetReply × MAX_REASONING_MULTIPLIER",
+    bigMult.replyReserve === 1000 * MAX_REASONING_MULTIPLIER,
+    String(bigMult.replyReserve)
+  );
+  check("char-catalog imports MAX_REASONING_MULTIPLIER", catalogSrc.includes("MAX_REASONING_MULTIPLIER"));
+  check("neither reasoning-cap site re-hardcodes `Math.min(10,`", !/Math\.min\(10,/.test(catalogSrc) && !/Math\.min\(10,/.test(cbSrc));
+
+  // 8c — SUMMARY_MAX_TOKENS (600, TOKENS) shared by summariser + combined extractor.
+  check("SUMMARY_MAX_TOKENS === 600", SUMMARY_MAX_TOKENS === 600);
+  check(
+    "summariser imports SUMMARY_MAX_TOKENS, drops bare `Math.min(600,`",
+    summariserSrc.includes("SUMMARY_MAX_TOKENS") && !/Math\.min\(600,/.test(summariserSrc)
+  );
+  check("extractor combined fallback uses SUMMARY_MAX_TOKENS", extractionSrc.includes(": SUMMARY_MAX_TOKENS)"));
+
+  // 8d — extraction output: 800 CEILING vs 400 FALLBACK are DISTINCT, both named.
+  check(
+    "extractor names the 400 fallback (no bare `?? 400`)",
+    extractionSrc.includes("FALLBACK_EXTRACTION_OUTPUT_TOKENS = 400") && !/\?\?\s*400/.test(extractionSrc)
+  );
+  check("extractor keeps the 800 ceiling distinct + named", extractionSrc.includes("DEFAULT_EXTRACTION_OUTPUT_CAP = 800"));
+
+  // 8e — salience cluster + canon: named, pinned-boost/cap collision STRUCTURAL.
+  check(
+    "salience seed named (no bare `salience: 100`)",
+    memSrc.includes("SALIENCE_SEED = 100") && !/salience:\s*100\b/.test(memSrc)
+  );
+  check(
+    "salience cap/increment named (no bare `Math.min(1000,` / `+ 5`)",
+    memSrc.includes("SALIENCE_CAP = 1000") && memSrc.includes("SALIENCE_INCREMENT = 5") && !/Math\.min\(1000,/.test(memSrc)
+  );
+  check(
+    "pinned boost is SALIENCE_CAP by construction (collision intentional, no bare `? 1000 :`)",
+    memSrc.includes("PINNED_PRIORITY_BOOST = SALIENCE_CAP") && !/\?\s*1000\s*:/.test(memSrc)
+  );
+  check(
+    "canon max is CHARS, named + NOT unified with SUMMARY_MAX_TOKENS",
+    memSrc.includes("CANON_MAX_CHARS = 600") && !/max = 600/.test(memSrc)
+  );
 }
 
 // --- graceful degradation (§3.2): tiny model, latest turn protected ---------

@@ -415,18 +415,34 @@ The same schema exists as prose-in-prompt, lenient Zod, and strict Zod — nothi
       (no other `? 64 : 256` in `src/`). `test:context-budget` now measures the composer's
       effective margin on the legacy path and pins it to the export, plus a source guard that
       fails if the `? 64 : 256` literal returns (drift regression verified to fail the suite).
-- [ ] **`600`** means summary-token-cap (`summariser.ts:85-86`), summary-tier fallback
-      (`entity-extraction.ts:1120`), AND canon *characters* (`chat-memory-entities.ts:407`).
-      Introduce `SUMMARY_MAX_TOKENS` and a separate `CANON_MAX_CHARS`.
-- [ ] **reasoning multiplier cap `10`** duplicated in `context-budget.ts:134` and
-      `char-catalog.ts:187` → shared `MAX_REASONING_MULTIPLIER`.
-- [ ] **`entity-extraction.ts:714`** defaults output to `?? 400`, contradicting
-      `DEFAULT_EXTRACTION_OUTPUT_CAP = 800` (`:337`). Pick one.
-- [ ] **`256`** is the de-facto "minimum useful token block" (context-budget clamps +
-      `MIN_EXTRACTION_SLICE_TOKENS` + `MIN_ROSTER_TOKENS`) → shared `MIN_TOKEN_BLOCK`.
-- [ ] **`salience` cluster** (`chat-memory-entities.ts`): seed `100` (×3: `:225,383,467`),
-      cap `1000` (`:369`), increment `5`, and pinned-priority boost `1000` (`:550` — collides
-      numerically with the cap). Name them all.
+**The five remaining sub-bullets** — ✅ SHIPPED 2026-07-08 (`context-budget.ts` new shared consts,
+`entity-extraction.ts`, `summariser.ts`, `billing/char-catalog.ts`, `chat-memory-entities.ts` +
+`scripts/context-budget-tests.ts` #8 block). **No production value changed** (600/10/400/800/256/
+100/1000/5 all intact) — pure structure, same derive-don't-duplicate pattern as SAFETY_MARGIN / #9 /
+#11. New shared consts live in the pure leaf `context-budget.ts` (imports nothing → cycle-safe for
+char-catalog/summariser/entity-extraction). Guards proven to trip (flip a const → the suite fails).
+
+- [x] **`600`** → **`SUMMARY_MAX_TOKENS`** (summariser cap + combined-extractor fallback both import
+      it) and a SEPARATE **`CANON_MAX_CHARS`** (`chat-memory-entities.ts`). Kept distinct on purpose:
+      one is TOKENS, one is CHARS — the shared `600` was the trap; a comment on each says "do not unify."
+- [x] **reasoning multiplier cap `10`** → **`MAX_REASONING_MULTIPLIER`** in `context-budget.ts`,
+      imported by both `char-catalog.ts` (on-load config clamp) and `clampMult` (budget-side clamp).
+      Money-adjacent (sizes the reserve HOLD); the two clamps now provably agree.
+- [x] **`entity-extraction.ts` `?? 400` vs `DEFAULT_EXTRACTION_OUTPUT_CAP = 800`** — **NOT a
+      contradiction, resolved as two named layers (no behavior change).** Investigation showed the
+      production caller always passes a slice-sized, budget-bounded `maxOutputTokens`; `800` is the
+      no-budget *ceiling* fed into `extractionOutputCap()`, while the `400` is only reached when a
+      direct/test caller omits the arg entirely. Named the `400` **`FALLBACK_EXTRACTION_OUTPUT_TOKENS`**
+      with a comment stating the distinction from the `800` ceiling. (Unifying to one value would have
+      silently doubled the test/direct-caller output cap — deliberately avoided.)
+- [x] **`256`** → **`MIN_TOKEN_BLOCK`** (`context-budget.ts`): the three tier floors + extraction
+      `MIN_EXTRACTION_SLICE_TOKENS` / `MIN_ROSTER_TOKENS` all derive from it. `SAFETY_MARGIN_HEURISTIC=256`
+      is a DIFFERENT concept (tokenizer margin) that only coincidentally equals 256 — left separate with
+      a comment so it's never "deduped." (`MIN_EXTRACTION_OUTPUT_TOKENS=128` is an output floor — untouched.)
+- [x] **`salience` cluster** → named `SALIENCE_SEED=100`, `SALIENCE_CAP=1000`, `SALIENCE_INCREMENT=5`,
+      `PINNED_PRIORITY_BOOST` (local to `chat-memory-entities.ts`). The pinned-boost/cap collision is now
+      **structural**: `PINNED_PRIORITY_BOOST = SALIENCE_CAP`, so "any pinned outranks any unpinned" is
+      guaranteed by construction, not by two literals that happen to both be 1000.
 
 ## 9. Cross-unit invariants enforced only by hand
 

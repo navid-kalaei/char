@@ -42,6 +42,24 @@ import { normalizeCharacterCard } from "./character-card";
  */
 export const EXTRACTION_FAILURE_BREAKER = 3;
 
+// ── Salience tuning (audit #8: named, not bare literals) ────────────────────
+// Salience ranks entities for roster/injection priority. All local to this file.
+/** Starting salience for a newly-captured entity (user- or extraction-origin). */
+const SALIENCE_SEED = 100;
+/** Ceiling so a frequently re-mentioned entity's salience can't grow unbounded. */
+const SALIENCE_CAP = 1000;
+/** Bump applied each time an existing entity is re-mentioned. */
+const SALIENCE_INCREMENT = 5;
+/** Priority boost for a pinned ("never forget") entity in the injection sort.
+ *  Set to SALIENCE_CAP BY CONSTRUCTION so any pinned entity outranks any
+ *  unpinned one (max unpinned priority is SALIENCE_CAP) — the numeric equality
+ *  is intentional, not a coincidence. */
+const PINNED_PRIORITY_BOOST = SALIENCE_CAP;
+/** Max chars for a canon identity blob — a compact anchor, since the full card
+ *  description already lives in the system prompt. CHARS, not tokens: only
+ *  coincidentally equals SUMMARY_MAX_TOKENS — do NOT unify (different unit). */
+const CANON_MAX_CHARS = 600;
+
 export type EntityType = "character" | "location" | "fact";
 // The closed entity-type vocabulary. Exported as the SINGLE source for both
 // `isEntityType` (runtime guard) and the DERIVED prose shape hint in
@@ -227,7 +245,7 @@ export async function createEntity(
     description: (input.description ?? "").trim(),
     state: (input.state ?? "").trim(),
     pinned: false,
-    salience: 100,
+    salience: SALIENCE_SEED,
     origin: "user" as const, // user-captured: survives derived-memory rollback
     sourceSeq: null,
     firstSeenSeq: null,
@@ -371,7 +389,7 @@ export async function applyExtraction(
       if (match.origin === "extracted") {
         if (u.description?.trim()) set.description = u.description.trim();
         if (u.state?.trim()) set.state = u.state.trim();
-        set.salience = Math.min(1000, match.salience + 5); // re-mention raises salience
+        set.salience = Math.min(SALIENCE_CAP, match.salience + SALIENCE_INCREMENT); // re-mention raises salience
       }
       await db.update(entityTable).set(set).where(eq(entityTable.id, match.id));
     } else {
@@ -385,7 +403,7 @@ export async function applyExtraction(
         description: (u.description ?? "").trim(),
         state: (u.state ?? "").trim(),
         pinned: false,
-        salience: 100,
+        salience: SALIENCE_SEED,
         origin: "extracted",
         sourceSeq,
         firstSeenSeq: sourceSeq,
@@ -409,7 +427,7 @@ export interface CanonSeed {
 /** Cap a canon blob so a verbose card can't dominate the injection/roster budget.
  *  The full card description already lives in the system prompt; the memory entity
  *  only needs a compact identity anchor. */
-function clampCanon(s: string | undefined, max = 600): string {
+function clampCanon(s: string | undefined, max = CANON_MAX_CHARS): string {
   const t = (s ?? "").replace(/\s+/g, " ").trim();
   return t.length > max ? t.slice(0, max - 1).trimEnd() + "…" : t;
 }
@@ -469,7 +487,7 @@ export async function seedCanonEntities(
       description,
       state,
       pinned: false,
-      salience: 100,
+      salience: SALIENCE_SEED,
       // Turn-0 extracted anchor: dedups the roster AND stays evolvable by extraction.
       origin: "extracted" as const,
       sourceSeq: 0,
@@ -552,7 +570,7 @@ export function buildMemoryBook(entities: MemoryEntity[]): Lorebook | null {
       content: body,
       // Pinned ("never forget") ⇒ always include. Others keyword-gate on name.
       constant: e.pinned,
-      priority: e.salience + (e.pinned ? 1000 : 0),
+      priority: e.salience + (e.pinned ? PINNED_PRIORITY_BOOST : 0),
       position: ENTRY_POSITION.BEFORE_CHAR,
       depth: 4,
       // Scan a little deeper than the default so a recent mention still fires.

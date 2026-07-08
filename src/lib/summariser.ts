@@ -6,6 +6,7 @@ import {
 } from "./billing/fake-inference";
 import type { ChatMessage } from "./chats";
 import { applyTemplating } from "./templating";
+import { SUMMARY_MAX_TOKENS } from "./context-budget";
 import { renderTranscript, previousSummaryBlock, TASK_HEADER } from "./memory-prompts";
 import { SUMMARISER_PERSONA } from "./prompts/memory";
 import { buildGenerateBody, resolveBackendConnection, type StMessage } from "./connection";
@@ -91,8 +92,8 @@ export async function summariseSlice(args: SummariseArgs): Promise<SummariseResu
   const transcript = renderTranscript(messages, characterName, userName);
   // Hard length ceiling: target ~3.5 chars/token, leave headroom for the cap.
   const sumCap = args.summaryBudgetTokens && args.summaryBudgetTokens > 0
-    ? Math.max(64, Math.min(600, Math.floor(args.summaryBudgetTokens)))
-    : 600;
+    ? Math.max(64, Math.min(SUMMARY_MAX_TOKENS, Math.floor(args.summaryBudgetTokens)))
+    : SUMMARY_MAX_TOKENS;
   const lengthRule = args.summaryBudgetTokens
     ? `Compress to at most ${sumCap} tokens. Preserve, in priority order: the current scene/location, who is present, pinned facts, and unresolved threads.\n\n`
     : "";

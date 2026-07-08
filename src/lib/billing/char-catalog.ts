@@ -19,6 +19,9 @@ import { getProvider } from "../providers";
 import { numEnv } from "../env-flags";
 import type { CatalogPrice } from "../usage-pricing";
 import { resolveTokenizerId, type TokenizerId } from "../tokenizer";
+// Cap shared with the budget-side clamp (context-budget.ts) — the two must agree,
+// so the reasoning-multiplier ceiling lives in ONE place (audit #8).
+import { MAX_REASONING_MULTIPLIER } from "../context-budget";
 // At-rest AES-256-GCM (shared with lib/secrets.ts) — encrypts ONLY the
 // credentials block of the stored catalog doc (item #17). Pure node leaf.
 import { encryptString, decryptString } from "../crypto/secret-box";
@@ -254,7 +257,7 @@ function validateConfig(parsed: unknown): CharConfig {
           : undefined,
       reasoningReserveMultiplier:
         Number.isFinite(Number(o.reasoningReserveMultiplier)) && Number(o.reasoningReserveMultiplier) >= 1
-          ? Math.min(10, Number(o.reasoningReserveMultiplier)) // cap so a typo can't lock huge holds
+          ? Math.min(MAX_REASONING_MULTIPLIER, Number(o.reasoningReserveMultiplier)) // cap so a typo can't lock huge holds
           : undefined,
       structuredOutput: o.structuredOutput === true,
       // Item 13 SITE A — lenient boolean like structuredOutput (absent = false, so
