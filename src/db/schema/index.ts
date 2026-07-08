@@ -7,6 +7,7 @@
 export * from "./chat";
 export * from "./chat-memory";
 export * from "./character";
+export * from "./avatar";
 export * from "./lorebook";
 export * from "./persona";
 export * from "./settings";

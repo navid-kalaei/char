@@ -7,6 +7,7 @@ import {
   boolean,
   bigint,
 } from "drizzle-orm/pg-core";
+import { bytea } from "./avatar";
 
 // personas.ts — persona + per-user active/default pref (FK SET NULL).
 
@@ -25,6 +26,10 @@ export const persona = pgTable(
     lockToCharacter: boolean("lock_to_character").default(false).notNull(),
     lockToChat: boolean("lock_to_chat").default(false).notNull(),
     avatarPath: text("avatar_path"),
+    // Persona avatar bytes (fragility audit #16 — moved off local disk). Per-user
+    // by construction (lives on the user-scoped persona row); `avatar_path` is the
+    // served-URL string the frontend reads. Nullable until backfilled/uploaded.
+    avatarBlob: bytea("avatar_blob"),
     createdAt: bigint("created_at", { mode: "number" }).notNull(),
     updatedAt: bigint("updated_at", { mode: "number" }).notNull(),
   },
