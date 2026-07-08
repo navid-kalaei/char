@@ -59,8 +59,13 @@ noise; fix the code, don't disable the rule (a genuine exception uses a scoped
    `disabledEnv` (so `=true`/`=on`/`=off` work, not only `=1`) and `numEnv` (so a
    garbage value falls back instead of `NaN`-disabling a guard). Never
    `process.env.X === "1"` or `Number(process.env.X)`. *(lint.)*
-3. **Single-source constants; import, never copy.** Name magic numbers; when two
-   sites must agree, derive one from the other (`SAFETY_MARGIN`, `billing/timing.ts`).
+3. **Single-source constants + strings; import, never copy.** Name magic numbers;
+   when two sites must agree, derive one from the other (`SAFETY_MARGIN`,
+   `billing/timing.ts`) and pin it with a drift-guard test that fails if the bare
+   literal returns (the audit's enforcement for magic numbers — `no-magic-numbers`
+   lint is too noisy here). LLM prompts + duplicated wire/contract strings live in
+   `src/lib/prompts/` (`docs/architecture/prompts.md`), derived from one schema —
+   not scattered or re-typed.
 4. **zod `safeParse` at EVERY external boundary** — not just request bodies:
    stored JSONB, provider/API responses, `localStorage`. Never `as T` a raw shape.
 5. **Closed sets are discriminated unions / derived types, not parallel string
@@ -72,6 +77,11 @@ noise; fix the code, don't disable the rule (a genuine exception uses a scoped
 7. **Never swallow a load error into an empty product state** — distinguish
    "couldn't load" from "empty" (`Loaded<T>`); an outage must surface, not read
    as "$0 / no data".
+8. **DB access goes through the `db` client, scoped and lock-safe.** No raw
+   `pgPool.query`/`pgPool.connect` in app code *(lint)*. Scope every user-data
+   query by `userId` (rule 6). A read-modify-write that must stay correct across
+   replicas goes through `mutateDoc` / `withChatTx` (advisory-locked transaction),
+   never a naive read-then-write — see `docs/architecture/storage-guarantees.md`.
 
 Full rationale + the enforcement/prevention analysis: `docs/CODE-FRAGILITY-AUDIT.md`.
 

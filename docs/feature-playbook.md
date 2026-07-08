@@ -82,10 +82,13 @@ the rest are review/test conventions — follow them anyway:
   `disabledEnv` (so `=true`/`=on`/`=off` work, not only `=1`) and `numEnv`
   (so a garbage value falls back instead of `NaN`-disabling a guard). Never
   `process.env.X === "1"` or `Number(process.env.X)`. *(lint.)*
-- **Single-source constants; import, never copy.** No bare magic numbers — name
-  them, and when two sites must agree, derive one from the other (see the
-  `SAFETY_MARGIN` / `timing.ts` pattern). A value duplicated across files is the
-  trap, not the value itself.
+- **Single-source constants + strings; import, never copy.** No bare magic
+  numbers — name them, and when two sites must agree, derive one from the other
+  (see the `SAFETY_MARGIN` / `timing.ts` pattern) and pin it with a drift-guard
+  test that fails if the literal returns (`no-magic-numbers` lint is too noisy for
+  this codebase, so the test is the guard). LLM prompts + duplicated wire/contract
+  strings live in `src/lib/prompts/` (`docs/architecture/prompts.md`), derived
+  from one schema — a value or string duplicated across files is the trap.
 - **Validate at EVERY external boundary with zod `safeParse`**, not just request
   bodies (`readJsonBody` covers those). Stored JSONB, provider/API responses, and
   `localStorage` are external too — parse and degrade deliberately, don't `as T`
@@ -98,6 +101,10 @@ the rest are review/test conventions — follow them anyway:
   child with no `userId` column must be scoped through an owned-parent subquery).
   This is where the one live IDOR came from (`deleteLineage`); an isolation test
   is what actually catches it (§3).
+- **DB access through the `db` client, lock-safe.** No raw `pgPool.query`/`connect`
+  in app code *(lint)*. A read-modify-write that must stay correct across replicas
+  goes through `mutateDoc` / `withChatTx` (advisory-locked transaction), not a
+  naive read-then-write (`docs/architecture/storage-guarantees.md`).
 - **Never swallow a load error into an empty product state.** Distinguish
   "couldn't load" from "genuinely empty" (`Loaded<T>` discriminant); an outage
   must surface, not render as "$0 / no data".
