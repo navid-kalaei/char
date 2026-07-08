@@ -700,8 +700,40 @@ Cross-replica failure modes:
 - `personas.ts:33` persona avatars under `process.cwd()/data/users`; `saveAvatar`/`readAvatar` use `fs`.
 Upload lands on replica A's disk; a `GET` load-balanced to replica B `fs.readFile`s a missing path → 404 / broken image.
 
-**Fix**
-- [ ] Move blobs to Postgres (bytea) or object storage (S3/R2). Structured data already moved to PG; these blobs + the yaml are the last disk coupling.
+**Fix** — ✅ SHIPPED 2026-07-08 (`db/schema/avatar.ts` + `persona.ts` + migration `0014`,
+`character-store.ts`, `personas.ts`, new `image-validation.ts` + `avatar-backfill.ts`,
+`instrumentation.ts`, the two character upload routes + persona upload route, new
+`scripts/backup.sh`/`restore.sh`, `test:avatar:replica` + `e2e-smoke` avatar block,
+`docs/architecture/data-storage.md` §3, `docs/operations/backups.md`)
+- [x] **Moved blobs to Postgres `bytea`** (not S3/R2 — no object store, avatars are small,
+      keeps deploy + backups simple; deliberately reverses `data-storage.md` §3, updated).
+      **Character avatars** → hash-keyed **`character_avatar(hash PK, bytes bytea, created_at)`**,
+      preserving the content-addressed **dedup** (distinct cards share one blob;
+      `putAvatar` = `INSERT … ON CONFLICT (hash) DO NOTHING`). **Persona avatars** →
+      **`persona.avatar_blob`** column (per-user by construction — `WHERE id=? AND user_id=?`
+      is the isolation boundary; both path-traversal guards preserved). Character avatars are
+      shared content served by the **public** `/api/public-avatar` route, so they are NOT
+      per-user-scoped — content-addressing prevents cross-user corruption (same bytes → same
+      hash → idempotent no-op).
+- [x] **Zero-downtime rollout:** reads **fall back to disk** until the row exists
+      (`getAvatar`/`readAvatar`), backed by an **idempotent** disk→PG backfill
+      (`npm run avatars:backfill`, also best-effort at boot). Serving routes/URLs +
+      `image/png` content-type unchanged.
+- [x] **Upload hardening:** shared magic-byte + size validator (`readValidatedImage`,
+      PNG/JPEG/WebP) applied to ALL upload routes — the character create/edit routes had
+      **no content-type check** before (arbitrary bytes stored + served from our origin);
+      now 415 (bad type) / 413 (oversize).
+- [x] **Backups simplified:** avatars fold into `pg_dump`; the `data/` archive drops the
+      avatar trees. Authored the missing `scripts/backup.sh`/`restore.sh` (the doc referenced
+      scripts that didn't exist) + updated `docs/operations/backups.md`. Verified a real
+      backup→restore round-trip: the scratch DB restores `character_avatar` + persona blobs.
+- [x] **Tests:** `test:avatar:replica` (2-process fork — the exact cross-replica read, plus
+      round-trip, per-user isolation, oversize/bad-type rejection, and disk→PG fallback) +
+      an avatar upload/serve/reject block in `e2e-smoke` over the real HTTP stack.
+      **Honest limitation:** 2 processes SIMULATE 2 replicas (same caveat as
+      `test:catalog:replica` / `test:concurrency`), not a real load-balanced deploy. The
+      disk read-fallback + on-disk trees are removable in a follow-up once backfill is
+      confirmed on every env.
 
 ## 17. `char-models.yaml` is disk + per-process cache — admin edits apply to one replica only
 

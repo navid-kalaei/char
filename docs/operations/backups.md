@@ -1,11 +1,16 @@
 # Backups
 
-Char's state lives in two places, and a backup must cover both:
+Char's state now lives almost entirely in **Postgres**:
 
-1. **Postgres** (`char-postgres` container, db `char`) — auth users, accounts,
-   sessions (Better Auth).
-2. **`data/`** — everything else: chats, personas, lorebooks, settings,
-   archive/trash registries, and the per-user trees under `data/users/<id>`.
+1. **Postgres** (`char-postgres` container, db `char`) — auth (Better Auth) AND
+   all app data: chats, personas, lorebooks, settings, archive/trash registries,
+   the managed catalog, and — since fragility audit #16 (2026-07-08) — **avatar
+   image blobs** (`character_avatar` + `persona.avatar_blob`, Postgres `bytea`).
+   So `pg_dump` alone captures nearly everything, avatars included.
+2. **`data/`** — now just the operator config/seed file `char-models.yaml` (plus,
+   during a rollout, pre-cutover avatar files kept only as a read-fallback until
+   backfilled — those are redundant with the dump and are **excluded** from the
+   archive).
 
 `scripts/backup.sh` captures both into a single timestamped archive;
 `scripts/restore.sh` restores an archive into a **scratch** target (it refuses
@@ -24,11 +29,11 @@ scripts/backup.sh
 
 Writes `backups/char-backup-<YYYYMMDD-HHMMSS>.tar.gz` containing:
 
-| entry           | contents                                          |
-| --------------- | ------------------------------------------------- |
-| `db.dump`       | `pg_dump -Fc` of the `char` database              |
-| `data/`         | full copy of the `data/` directory                |
-| `manifest.json` | timestamp, git rev, db name, data file count      |
+| entry           | contents                                                          |
+| --------------- | ----------------------------------------------------------------- |
+| `db.dump`       | `pg_dump -Fc` of the `char` database (**avatars included**)        |
+| `data/`         | config/seed only — avatar trees (`char-store/avatars`, `users`) excluded |
+| `manifest.json` | timestamp, git rev, db name, data file count                      |
 
 Requirements: the `char-postgres` container must be running
 (`docker compose up -d`). The `backups/` directory is gitignored.
@@ -70,14 +75,20 @@ rm -rf /tmp/char-restore-check
 ### Verifying a backup is good
 
 ```sh
-# files: should print nothing (identical trees)
-diff -r data /tmp/char-restore-check/data
+# config files: should print nothing (identical). NOTE: the live data/ still has
+# the pre-cutover avatar trees (a rollout read-fallback) which are intentionally
+# NOT in the archive, so exclude them — they're in the dump, verified below.
+diff -r --exclude=avatars --exclude=users data /tmp/char-restore-check/data
 
-# db: compare row counts per table
-for t in account rateLimit session user verification; do
+# db: compare row counts per table — avatars now live here (character_avatar +
+# persona.avatar_blob), so this is what proves the images survived the backup.
+for t in account session user character_avatar persona chat; do
   echo "$t: $(docker exec char-postgres psql -U char -d char -tAc "SELECT count(*) FROM \"$t\"") vs \
 $(docker exec char-postgres psql -U char -d char_restore_check -tAc "SELECT count(*) FROM \"$t\"")"
 done
+# avatar blobs specifically:
+docker exec char-postgres psql -U char -d char_restore_check -tAc \
+  "SELECT count(*) FROM character_avatar; SELECT count(*) FROM persona WHERE avatar_blob IS NOT NULL;"
 ```
 
 ### Promoting a restore to production (deliberate, manual)
@@ -88,6 +99,8 @@ Only after verifying on a scratch target, and only with the app stopped:
    reversible).
 2. Stop `next dev` / the app container.
 3. Files: `mv data data.pre-restore && cp -R /tmp/char-restore-check/data data`
+   (this restores only config/seed — **avatars come back with the database**, step 4,
+   since they now live in Postgres).
 4. Database: restore into a new db and swap names, or
    `pg_restore --clean --if-exists -d char` — understand that this drops and
    recreates objects in the live db before running it.

@@ -63,7 +63,8 @@ console.
   **Better Auth**.
 - **Product data** lives in Postgres — relational tables for chats, messages,
   personas, lorebooks and their bindings, plus a JSONB document store for settings
-  and health. Avatar image blobs and the managed-model catalog file stay on disk.
+  and health. Avatar image blobs also live in Postgres (`bytea`, fragility audit
+  #16 — cross-replica); only the managed-model catalog **seed** file stays on disk.
 - **Inference is pluggable.** Historically each user ran their own SillyTavern
   engine; the platform has been progressively decoupled so character storage,
   prompt composition, memory, and the model catalog are now first-class Char
@@ -524,12 +525,14 @@ raw provider or inference bodies ever reach the browser.
 
 ### 25. Backups & data
 
-A one-archive backup (`scripts/backup.sh`) captures both halves of state: a
-`pg_dump -Fc` of Postgres *and* the on-disk `data/` tree (avatars, per-user files),
-plus a manifest (timestamp, git rev, file count). It runs `pg_dump` / `pg_restore`
-*inside* the container so client and server versions always match. Restore
-(`restore.sh`) is deliberately scratch-only — it refuses to touch the live database
-or `data/`, so testing a restore can never clobber production. See
+A one-archive backup (`scripts/backup.sh`) captures state: a `pg_dump -Fc` of
+Postgres — which now holds the avatar blobs too (item #16) — *and* the trimmed
+on-disk `data/` tree (config/seed only; the avatar trees are excluded because
+they're already in the dump), plus a manifest (timestamp, git rev, file count). It
+runs `pg_dump` / `pg_restore` *inside* the container so client and server versions
+always match. Restore (`restore.sh`) is deliberately scratch-only — it refuses to
+touch the live database or `data/`, so testing a restore can never clobber
+production. See
 [`operations/backups.md`](operations/backups.md).
 
 ### 26. Deploy & migrations

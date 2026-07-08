@@ -58,12 +58,16 @@ client ──► host nginx (TLS) ──► char-app (Next.js, :3000) ──► 
   embedder for vector memory. Managed metered inference uses char's own OpenRouter key.
 - **char-postgres** — Better Auth tables + billing/usage tables + pgvector vector memory.
   Internal only.
-- **Per-user data**: encrypted BYOK secrets + the content-addressed character store (cards
-  + sha256-keyed avatar blobs) live on the filesystem under `data/` (+ instance config in
-  `data/admin-settings.json`). Relational app data (chats, personas, lorebooks, billing,
-  usage, vector memory) lives in Postgres.
+- **Per-user data**: encrypted BYOK secrets live on the filesystem under `data/`
+  (+ instance config in `data/admin-settings.json`). Almost everything else —
+  chats, personas, lorebooks, billing, usage, vector memory, the character store,
+  and (since fragility audit #16) the **avatar image blobs** (`character_avatar` +
+  `persona.avatar_blob`, Postgres `bytea`) — lives in Postgres. `data/` now holds
+  mostly config/seed (pre-cutover avatar files linger only as a rollout read-fallback).
 
-State lives in: Postgres and the `char-data` volume. Back up both.
+State lives in: Postgres (incl. avatars now) and the `char-data` volume — the
+Postgres dump is the authoritative avatar backup. Back up both; see
+`docs/operations/deployment.md` §10.
 
 ## Repo layout
 

@@ -14,9 +14,10 @@ The stack runs two containers on a private network:
 
 `https://char.chat` → host nginx → `127.0.0.1:3000` → char → (internal) Postgres.
 
-Persistent data lives in named Docker volumes: `char-pgdata` (Postgres) and
-`char-data` (per-user filesystem data — encrypted BYOK secrets, the content-addressed
-character store, and instance admin settings).
+Persistent data lives in named Docker volumes: `char-pgdata` (Postgres — now
+includes **avatar image blobs**, item #16) and `char-data` (encrypted BYOK secrets,
+instance admin settings, the `char-models.yaml` catalog seed; avatars no longer
+live here except as a pre-cutover rollout fallback).
 
 **Deploy order at a glance** (each step is a section below):
 
@@ -71,6 +72,40 @@ curl -fsS http://127.0.0.1:3000/api/health && echo OK
   the whole time — **no extra step, zero downtime**. Thereafter edit via `/admin` →
   "Char models"; push a later YAML hand-edit with `npm run catalog:seed -- --force`.
   Requires `CHAR_SECRETS_KEY`/`BETTER_AUTH_SECRET` (already set for BYOK).
+- **Avatars in Postgres (item #16):** avatar blobs moved off local disk into
+  `bytea`. Migration `0014` (applied in step 1) is **additive** — it only adds the
+  `character_avatar` table + a nullable `persona.avatar_blob` column, so existing
+  chats, sessions, personas, and characters are **untouched**. The new app
+  **auto-backfills** existing on-disk avatars at boot and **reads fall back to disk**
+  until each row exists, so images never break — **zero downtime, no data loss**.
+
+  For a controlled, verifiable deploy, run the backfill explicitly as a one-off.
+  It is **idempotent** (re-running is safe). It MUST mount the `char-data` **volume**
+  (where prod avatars live) — the repo checkout's `data/` is empty in prod:
+
+  ```bash
+  PGPW="$(grep '^POSTGRES_PASSWORD=' .env.production | cut -d= -f2-)"
+  docker run --rm --network char_internal --env-file .env.production \
+    -e DATABASE_URL="postgres://char:${PGPW}@postgres:5432/char" \
+    -v "$PWD":/repo -v char_char-data:/repo/data -w /repo node:20-alpine \
+    sh -c "npm ci --no-audit --no-fund && npm run avatars:backfill"
+  # → prints "character: N inserted …, persona: M updated …"
+  ```
+
+  **Verify it's complete:** run the exact command again — a second run must print
+  `0 inserted` / `0 updated` (everything is now in Postgres). Only AFTER that may you
+  optionally reclaim disk by deleting the on-disk trees (avatars are safely inside
+  `pg_dump` from then on):
+
+  ```bash
+  docker run --rm -v char_char-data:/data alpine \
+    sh -c "rm -rf /data/char-store/avatars /data/users/*/persona-avatars"
+  ```
+
+  Deleting the trees is optional — leaving them costs only disk. **Rollback is
+  lossless:** rolling back to the previous app image keeps serving avatars from disk
+  (they're untouched); the new table/column simply go unused. `migrations/down/0014_*.sql`
+  drops them if you fully revert the schema.
 
 **Before step 2, diff for new env vars** — `git pull` can bring in vars added to
 `.env.production.example` since your `.env.production` was last filled in. These
@@ -740,26 +775,31 @@ migration, `npm run db:rollback -- --yes`. Full reference + rollback details:
 
 ## 10. Backups
 
-Two things hold all state: the Postgres DB (auth, billing/usage, chats, personas,
-lorebooks, vector memory) and the char data volume (encrypted BYOK secrets, the
-content-addressed character store, admin settings). (`docs/operations/backups.md`
-covers the dev/local flow; in prod the data dirs live in named volumes, so back
-them up like this:)
+Almost all state is in **Postgres** now: auth, billing/usage, chats, personas,
+lorebooks, vector memory, the character store, AND — since item #16 — the **avatar
+image blobs** (`character_avatar` + `persona.avatar_blob`, `bytea`). So the `pg_dump`
+below captures avatars too. The char data volume now holds only encrypted BYOK
+secrets, admin settings, and the `char-models.yaml` seed (plus pre-cutover avatar
+files kept as a rollout read-fallback, redundant with the dump).
+(`docs/operations/backups.md` + `scripts/backup.sh`/`restore.sh` cover the dev/local
+flow; in prod the data dirs live in named volumes, so back them up like this:)
 
 ```bash
 mkdir -p ~/char-backups && cd ~/char-backups
 
-# 1. Postgres (custom format — restorable with pg_restore)
+# 1. Postgres (custom format — restorable with pg_restore). Includes avatars.
 docker exec char-postgres pg_dump -U char -d char -Fc > char-db-$(date +%F).dump
 
-# 2. char data volume (per-user secrets + character store + admin settings)
+# 2. char data volume (BYOK secrets + admin settings + catalog seed). Avatars are
+#    already in the dump above, so this is small — you can exclude the avatar trees.
 docker run --rm -v char_char-data:/data -v "$PWD":/out alpine \
-  tar czf /out/char-data-$(date +%F).tar.gz -C /data .
+  tar czf /out/char-data-$(date +%F).tar.gz \
+    --exclude='./char-store/avatars' --exclude='./users' -C /data .
 ```
 
 Run it from cron and ship the archives off-box. To restore: stop the stack,
-restore the volumes with the inverse `tar xzf` runs, `pg_restore` the dump into
-a fresh DB, then `up -d`.
+restore the volume with the inverse `tar xzf`, `pg_restore` the dump into a fresh
+DB (which brings the avatars back with it), then `up -d`.
 
 ## 11. Common operations
 

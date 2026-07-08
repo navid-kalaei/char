@@ -5,9 +5,10 @@
 > reasoning, and the phased migration.
 >
 > **STATUS — DONE (2026-06-23).** Every structured store below has been migrated
-> to Postgres. The only things left on disk are binary blobs (avatar PNGs) and
-> one operator config file (`char-models.yaml`) — both by design (§3, §4). See
-> the Status column and §7.
+> to Postgres. **Avatar blobs also moved into Postgres `bytea` (2026-07-08,
+> fragility audit #16 — §3).** The only thing left on disk is one operator config
+> file (`char-models.yaml`, §4) plus pre-cutover avatar files kept only as a
+> rollout read-fallback until backfilled. See the Status column and §7.
 >
 > **Follow-up — normalized (2026-06-23):** the stores that were relational data
 > in a JSONB doc were moved to proper relational tables — registries, publish
@@ -40,7 +41,7 @@
 | Catalog health snapshot | `data/char-health.json` | ephemeral cache | ✅ `char_health` (singleton doc) |
 | Account-deletion tombstone | `data/users/<id>/deleted-account.json` | audit record | ✅ `deleted_account_audit` |
 | Managed catalog + keys | `data/char-models.yaml` (now **seed-only**) | operator config, **secret-bearing** | ✅ `char_catalog` (singleton doc; keys **encrypted at rest**). Item #17 — Postgres is the source of truth so admin edits propagate to every replica; the YAML seeds an empty catalog once + is a runtime fallback. |
-| **Avatar images** | `char-store/avatars/<sha256>.png`, `persona-avatars/<id>.png` | **binary blobs** | ⏸ content-addressed files — NOT the DB (see §3) |
+| **Avatar images** | was `char-store/avatars/<sha256>.png`, `persona-avatars/<id>.png` | **binary blobs** | ✅ Postgres `bytea` — `character_avatar` (deduped, hash-keyed) + `persona.avatar_blob`. Item #16 — cross-replica; folds into `pg_dump`. Disk kept only as a rollout read-fallback (§3). |
 
 ## 2. Why files-for-structured-data is the smell (and the fix)
 
@@ -63,23 +64,43 @@ Auth + analytics + vector_memory). Use JSONB columns where a sub-document is
 genuinely free-form (e.g. a chat's message array), real columns where we query/sort
 (owner, createdAt, source, tags).
 
-## 3. The important nuance — blobs do NOT belong in the DB
+## 3. Avatar blobs — now in Postgres `bytea` (was: on-disk files)
 
-"No files at all" is **not** best practice. Large binary blobs (avatar PNGs) should
-**not** be stored as Postgres `BYTEA`:
-- bloats the DB and every `pg_dump`,
-- evicts useful pages from the buffer cache,
-- no HTTP range/streaming, no CDN edge-caching.
+> **DECISION REVERSED 2026-07-08 (fragility audit #16).** Avatars are now stored in
+> Postgres `bytea`, not on local disk. The multi-replica correctness win outweighed
+> the `pg_dump`-size cost for our small avatars. What follows records both the
+> original reasoning and why it was overridden.
 
-The industry pattern is **object storage** (S3 / MinIO / R2) holding the bytes,
-with the **DB holding the key + metadata**. For a single-host self-hosted instance,
-**content-addressed files on a mounted volume** (what the character store already
-does: `avatars/<sha256>.png`) are a perfectly good, simpler equivalent.
+**Original reasoning (still true in the general case):** large binary blobs should
+generally **not** live in Postgres `BYTEA` — it bloats every `pg_dump`, evicts useful
+pages from the buffer cache, and gives up HTTP range/streaming + CDN edge-caching.
+The industry pattern is **object storage** (S3 / MinIO / R2) for the bytes with the
+**DB holding the key + metadata**; content-addressed files on a mounted volume are a
+simpler single-host equivalent.
 
-**Plan:** keep avatars as files behind a small `BlobStore` interface
-(`put(bytes)→key`, `get(key)`, `delete(key)`) with a filesystem implementation now
-and an S3 implementation later — swappable by config. The DB stores the
-`avatarKey`/hash, never the bytes.
+**Why we overrode it here:** on-disk blobs are invisible to a second replica — an
+upload lands on replica A's disk and a `GET` load-balanced to replica B `fs.readFile`s
+a missing path → **404 / broken image** (the last multi-replica data-loss coupling).
+There is no object store today, and Char's avatars are small (a few hundred KB, ≤10 MB
+capped), so `bytea` is the pragmatic fix: the bytes become cross-replica for free, fold
+into the existing `pg_dump` backup (simplifying it — no separate blob archive), and add
+no new env var or external service. If avatars ever grow large or need CDN edge-caching,
+migrate to object storage behind a `BlobStore` seam — the store functions
+(`character-store.putAvatar/getAvatar`, `personas.saveAvatar/readAvatar`) are the single
+swap point.
+
+**Shape:**
+- **Character avatars** — content-addressed + **deduped**: a hash-keyed
+  `character_avatar(hash PK, bytes bytea, created_at)` table so distinct cards still
+  share one blob. Not per-user (shared content, served publicly for Discover); the
+  content hash prevents cross-user corruption (same bytes → same hash → idempotent
+  no-op write).
+- **Persona avatars** — bytes on the user-scoped `persona.avatar_blob` column (natural
+  `WHERE id = ? AND user_id = ?` per-user isolation).
+- **Rollout:** reads fall back to the on-disk file until the row exists, and an
+  idempotent one-shot (`npm run avatars:backfill`, also best-effort at boot) copies
+  pre-cutover disk blobs into PG — so no GET 404s mid-deploy and no downtime. Serving
+  routes/URLs and the `image/png` content-type are unchanged. Migration `0014`.
 
 ## 4. Operator config
 
@@ -113,8 +134,9 @@ PostgreSQL (structured, transactional, queryable)
   ├─ char_catalog(id='global', data JSONB — catalog plaintext + credentials_enc)
   └─ ON DELETE CASCADE from user(id) everywhere
 
-Object storage / content-addressed files (blobs only)
-  └─ avatars/<sha256>.png, persona avatars  (BlobStore: fs now, S3 later)
+Avatar blobs → Postgres bytea (item #16; was on-disk files)
+  ├─ character_avatar(hash PK, bytes bytea, created_at)   (content-addressed, deduped, shared)
+  └─ persona.avatar_blob bytea                            (per-user, on the persona row)
 
 Config seed (operator, read-only)
   └─ char-models.yaml (SEED for char_catalog — gitignored; keys DB-encrypted after seed)
@@ -140,7 +162,10 @@ Config seed (operator, read-only)
   once at startup, plus numbered migrations for changes.
 - **At-rest encryption** for secrets stays (AES-256-GCM) — store ciphertext in the
   column; DB access control is defense-in-depth on top.
-- **Keep blobs out of the DB** (§3).
+- **Blobs:** avatars now live in Postgres `bytea` for cross-replica correctness
+  (§3, item #16). This is a deliberate exception to the general "keep large blobs
+  out of the DB" guidance — justified because avatars are small and there is no
+  object store; revisit if they ever grow or need CDN edge-caching.
 
 ## 7. Phased migration — COMPLETE
 
@@ -150,7 +175,8 @@ decoupling), so no per-user file→row backfill was needed.
 
 1. ✅ **Secrets** → `user_secret` (encrypted column; `secrets.ts` seam unchanged).
 2. ✅ **Settings** → `user_settings`.
-3. ✅ **Personas** → `user_personas` (persona avatar PNGs stay blob files).
+3. ✅ **Personas** → `user_personas` (persona avatar bytes later moved to
+   `persona.avatar_blob` bytea — see item 8 / §3).
 4. ✅ **Lorebooks** → `user_lorebooks`.
 5. ✅ **Character pointers + registries** → `character_pointer` / `character_card`,
    `user_archived_characters`, `user_archived_chats`, `user_deleted_chats`,
@@ -158,9 +184,11 @@ decoupling), so no per-user file→row backfill was needed.
 6. ✅ **Chats + messages** → `chat` (row + messages JSONB) + `user_chat_active`.
 7. ✅ **Admin settings + char-health + deletion tombstone** → `app_settings`,
    `char_health`, `deleted_account_audit`.
-8. ⏸ **Avatars** — still content-addressed files (by design, §3). A `BlobStore`
-   seam (fs now / S3 later) remains the optional next step; not required for the
-   "no raw structured files" goal.
+8. ✅ **Avatars** → Postgres `bytea` (2026-07-08, fragility audit #16 — §3). A
+   hash-keyed `character_avatar` (deduped, shared) + `persona.avatar_blob`
+   (per-user). Migration `0014`; idempotent disk→PG backfill
+   (`npm run avatars:backfill`) + read-fallback for a zero-downtime rollout. The
+   `BlobStore`/S3 seam remains the future option if avatars ever grow.
 
 ### Implementation notes (how it actually shipped)
 
