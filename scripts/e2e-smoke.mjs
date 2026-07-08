@@ -236,6 +236,59 @@ async function runSmoke() {
     );
   }
 
+  // ── Avatar upload → serve round-trip + rejection (real HTTP, item #16) ──────
+  // Avatars now live in Postgres bytea (off local disk). This proves the full
+  // upload → PG → serve path through the real routes AND that the content-type +
+  // size gates reject bad uploads (the character routes had NO check before).
+  console.log("\nAvatar upload/serve round-trip (Postgres bytea)");
+  const pngHeader = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
+  const avatarBytes = Buffer.from([...pngHeader, ...Array.from({ length: 48 }, (_, i) => (i * 7) % 256)]);
+
+  const avForm = new FormData();
+  avForm.append("payload", JSON.stringify({ name: "E2E Avatar Char", firstMessage: "hi" }));
+  avForm.append("avatar", new Blob([avatarBytes], { type: "image/png" }), "a.png");
+  const avCreate = await f("/api/characters/create", { method: "POST", body: avForm });
+  const avBody = await avCreate.json().catch(() => ({}));
+  check("POST create with a valid avatar → ok + avatarFile", avCreate.ok && typeof avBody.avatarFile === "string", `status ${avCreate.status} ${JSON.stringify(avBody)}`);
+  if (typeof avBody.avatarFile === "string") {
+    const cardId = avBody.avatarFile.replace(/\.png$/, "");
+    const getAv = await f(`/api/avatar/${encodeURIComponent(cardId)}`);
+    const served = getAv.ok ? Buffer.from(await getAv.arrayBuffer()) : null;
+    check("GET /api/avatar/:id → 200 image/png (served from Postgres)", getAv.status === 200 && (getAv.headers.get("content-type") ?? "").includes("image/png"), `status ${getAv.status}`);
+    check("served character avatar bytes match the upload (round-trip via PG)", !!served && avatarBytes.equals(served));
+  }
+  // Non-image + oversized uploads are refused at the route (415 / 413).
+  const txtForm = new FormData();
+  txtForm.append("payload", JSON.stringify({ name: "E2E Bad Avatar", firstMessage: "hi" }));
+  txtForm.append("avatar", new Blob([Buffer.from("this is definitely not an image")], { type: "text/plain" }), "a.txt");
+  check("POST create with a non-image avatar → 415", (await f("/api/characters/create", { method: "POST", body: txtForm })).status === 415);
+  const bigForm = new FormData();
+  bigForm.append("payload", JSON.stringify({ name: "E2E Big Avatar", firstMessage: "hi" }));
+  bigForm.append("avatar", new Blob([new Uint8Array(11 * 1024 * 1024)], { type: "image/png" }), "big.png");
+  // An 11 MB body trips the platform's multipart parse limit first (formData()
+  // throws → 400) before our 10 MB cap (413). Either way the upload is REFUSED
+  // and never stored — the security property. The exact 413 boundary is unit-
+  // covered by readValidatedImage in test:avatar:replica.
+  const bigStatus = (await f("/api/characters/create", { method: "POST", body: bigForm })).status;
+  check("POST create with an oversized avatar → refused (413/400, never stored)", bigStatus === 413 || bigStatus === 400, `status ${bigStatus}`);
+
+  // Persona avatar (per-user) — upload, serve, and reject a non-image.
+  const avpRes = await f("/api/personas", json({ name: "E2E Avatar Persona" }));
+  const avpId = (await avpRes.json().catch(() => ({})))?.persona?.id;
+  check("created a persona for the avatar test", typeof avpId === "string", `status ${avpRes.status}`);
+  if (typeof avpId === "string") {
+    const pForm = new FormData();
+    pForm.append("avatar", new Blob([avatarBytes], { type: "image/png" }), "p.png");
+    const pUp = await f(`/api/personas/${encodeURIComponent(avpId)}/avatar`, { method: "POST", body: pForm });
+    check("POST persona avatar → 200", pUp.status === 200, `status ${pUp.status}`);
+    const pGet = await f(`/api/personas/avatar/${encodeURIComponent(avpId)}`);
+    const pServed = pGet.ok ? Buffer.from(await pGet.arrayBuffer()) : null;
+    check("GET persona avatar → bytes match (round-trip via PG)", pGet.status === 200 && !!pServed && avatarBytes.equals(pServed));
+    const pBad = new FormData();
+    pBad.append("avatar", new Blob([Buffer.from("nope")], { type: "text/plain" }), "p.txt");
+    check("POST persona non-image avatar → 415", (await f(`/api/personas/${encodeURIComponent(avpId)}/avatar`, { method: "POST", body: pBad })).status === 415);
+  }
+
   // ── Archive / restore ────────────────────────────────────────────────────────
   if (chatId && characterId) {
     console.log("\nArchive / restore round-trip");
