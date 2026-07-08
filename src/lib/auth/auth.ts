@@ -49,7 +49,7 @@ const requireEmailVerification = truthyEnv(process.env.REQUIRE_EMAIL_VERIFICATIO
 const turnstileSecretRaw = process.env.TURNSTILE_SECRET_KEY?.trim();
 const captchaEnabled =
   !!turnstileSecretRaw &&
-  (process.env.NODE_ENV === "production" || process.env.NEXT_PUBLIC_FORCE_CAPTCHA === "1");
+  (process.env.NODE_ENV === "production" || truthyEnv(process.env.NEXT_PUBLIC_FORCE_CAPTCHA));
 const turnstileSecret = captchaEnabled ? turnstileSecretRaw : undefined;
 
 // Discord social login. Only wired when BOTH the OAuth client id and secret are

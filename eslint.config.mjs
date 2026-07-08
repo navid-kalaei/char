@@ -1,5 +1,18 @@
 import { defineConfig, globalIgnores } from "eslint/config";
 import nextCoreWebVitals from "eslint-config-next/core-web-vitals";
+import tseslint from "typescript-eslint";
+
+// The enforcement rules below are the mechanical half of the CODE-FRAGILITY-AUDIT
+// prevention strategy (see docs/CODE-FRAGILITY-AUDIT.md + CLAUDE.md "Code
+// hygiene"). Prose conventions have a ceiling; these turn the recurring
+// fragility classes into lint errors so a new feature can't reintroduce them:
+//   - switch-exhaustiveness-check  → audit #2  (silent wrong-branch on a new union member)
+//   - no `process.env.X === "1"`   → audit #12 (=1 works but =true silently doesn't)
+//   - no `Number(process.env.X)`   → audit #20 (garbage env → NaN → limiter silently off)
+
+// esquery fragment matching a `process.env.<NAME>` member access (its `object`
+// is the `process.env` member, so `object.object` is the `process` identifier).
+const PROCESS_ENV = "[object.object.name='process'][object.property.name='env']";
 
 export default defineConfig([
   // Build output (incl. the NEXT_DIST_DIR scratch dirs used by the verify/test
@@ -32,11 +45,39 @@ export default defineConfig([
     },
   },
 
+  // Type-aware rules for source. Scoped to src/** so scripts/*.ts (excluded from
+  // tsconfig) keep using the fast syntactic config. projectService resolves each
+  // file against the nearest tsconfig for the type information the rule needs.
+  {
+    files: ["src/**/*.ts", "src/**/*.tsx"],
+    languageOptions: {
+      parser: tseslint.parser,
+      parserOptions: {
+        projectService: true,
+        tsconfigRootDir: import.meta.dirname,
+      },
+    },
+    plugins: { "@typescript-eslint": tseslint.plugin },
+    rules: {
+      // Audit #2: a switch over a finite union that is missing members is a
+      // compile-clean silent bug the moment a new variant is added. This forces
+      // every such switch to either handle all members or carry an explicit
+      // default (use `default: return assertNever(x)` from src/lib/utils.ts). A
+      // default counts as exhaustive, so the deliberately-graceful switches
+      // (Stripe event.type, demographics gender, lorebook selectiveLogic) pass.
+      "@typescript-eslint/switch-exhaustiveness-check": [
+        "error",
+        { considerDefaultExhaustiveForUnions: true },
+      ],
+    },
+  },
+
   // All DB access funnels through the single Drizzle client (`db`): the query
   // builder where it reads cleanly, or db.execute(sql`…`) / db.transaction(…)
   // for genuinely-raw SQL (analytics aggregations, pgvector, FOR UPDATE locks,
   // dynamic table names). Direct pgPool.query / pgPool.connect in app code
-  // bypasses that single seam, so flag it.
+  // bypasses that single seam, so flag it. The env-flag restrictions
+  // (audit #12 / #20) live here too so they cover all of src/**.
   {
     files: ["src/**/*.ts", "src/**/*.tsx"],
     rules: {
@@ -53,6 +94,28 @@ export default defineConfig([
           property: "connect",
           message:
             "Use db.transaction(async (tx) => …) instead of a raw pooled connection. A session-pinned pgPool.connect is reserved for boot infra (src/db, src/instrumentation-node).",
+        },
+      ],
+      "no-restricted-syntax": [
+        "error",
+        {
+          // Audit #12: a boolean env flag compared to a literal ("1"/"true"/…)
+          // honors `=1` but silently ignores `=true`/`=on`/`=off`. Route it
+          // through truthyEnv()/disabledEnv() in src/lib/env-flags.ts. Mode/enum
+          // comparisons (NODE_ENV === "production", CHAR_CATALOG_SOURCE ===
+          // "file", NEXT_RUNTIME === "nodejs") are NOT matched — only
+          // boolean-shaped right-hand literals are.
+          selector: `BinaryExpression[operator=/^[=!]==?$/][left.object.object.name='process'][left.object.property.name='env'][right.value=/^(1|0|true|false|on|off|yes|no)$/i]`,
+          message:
+            "Boolean env flag compared to a literal — use truthyEnv()/disabledEnv() from src/lib/env-flags.ts so =true/=on/=off all work, not just =1 (audit #12).",
+        },
+        {
+          // Audit #20: Number(process.env.X) is NaN on a garbage value, and NaN
+          // defeats every `count > limit` guard (rate limiter silently off). Use
+          // numEnv() from src/lib/env-flags.ts (Number.isFinite-based).
+          selector: `CallExpression[callee.name=/^(Number|parseInt|parseFloat)$/] > MemberExpression${PROCESS_ENV}`,
+          message:
+            "Number(process.env.X) is NaN on garbage input — use numEnv() from src/lib/env-flags.ts so a bad value falls back instead of silently disabling the guard (audit #20).",
         },
       ],
     },

@@ -33,7 +33,7 @@ const requireVerify = truthyEnv(process.env.NEXT_PUBLIC_REQUIRE_EMAIL_VERIFICATI
 // Mirror of the server's "Discord OAuth is configured" state. When off the
 // button never renders, so an email-only instance is visually unchanged. Set
 // NEXT_PUBLIC_DISCORD_AUTH_ENABLED=1 alongside the server DISCORD_CLIENT_ID/SECRET.
-const discordAuthEnabled = process.env.NEXT_PUBLIC_DISCORD_AUTH_ENABLED === "1";
+const discordAuthEnabled = truthyEnv(process.env.NEXT_PUBLIC_DISCORD_AUTH_ENABLED);
 
 export function AuthForm({
   mode,

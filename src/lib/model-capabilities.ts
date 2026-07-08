@@ -86,6 +86,10 @@ async function fetchModelMap(source: string): Promise<Record<string, ModelCapabi
 // the window (default 900s = 15min; clamped to ≥60s). A failure returns {} which
 // only caches briefly, so a blip recovers fast. unstable_cache is the same
 // primitive the discover/library lists use.
+// `Number(x) || 900` is NaN-safe and floored to ≥60 (0 isn't meaningful for a
+// TTL), so numEnv would only differ by letting a literal "0" through — audit #20
+// deliberately left this; see docs/CODE-FRAGILITY-AUDIT.md #20.
+// eslint-disable-next-line no-restricted-syntax -- audit #20 exception (see note above)
 const TTL_SECONDS = Math.max(60, Number(process.env.CHAR_MODEL_CAPS_TTL_SECONDS) || 900);
 const cachedMap = (source: string) =>
   unstable_cache(() => fetchModelMap(source), ["model-caps", source], {

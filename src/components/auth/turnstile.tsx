@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useEffectEvent, useRef } from "react";
+import { truthyEnv } from "@/lib/env-flags";
 
 /**
  * Cloudflare Turnstile widget. Pairs with the server-side `captcha` plugin in
@@ -25,7 +26,7 @@ const SCRIPT_SRC =
 export const captchaEnabled =
   Boolean(SITE_KEY) &&
   (process.env.NODE_ENV === "production" ||
-    process.env.NEXT_PUBLIC_FORCE_CAPTCHA === "1");
+    truthyEnv(process.env.NEXT_PUBLIC_FORCE_CAPTCHA));
 
 declare global {
   interface Window {

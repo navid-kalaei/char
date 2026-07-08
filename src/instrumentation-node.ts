@@ -38,9 +38,14 @@ export function startReconcileLoop() {
   if (!Number.isFinite(intervalMs) || intervalMs <= 0) return; // explicit 0/invalid = off
   // Defaults from the shared timing module (audit #9a); reconcileUnsettledReserves
   // re-clamps so grace can never drop below RESERVE_TTL even via a bad env value.
+  // `Number(x) || fallback` is NaN-safe here (0 isn't a meaningful minute/limit),
+  // so numEnv would only differ by letting a literal "0" through — audit #20
+  // deliberately left these three; see docs/CODE-FRAGILITY-AUDIT.md #20.
+  /* eslint-disable no-restricted-syntax -- see the note above (audit #20 exception) */
   const graceMinutes = Number(process.env.CHAR_RECONCILE_GRACE_MIN) || DEFAULT_GRACE_MIN;
   const abandonMinutes = Number(process.env.CHAR_RECONCILE_ABANDON_MIN) || DEFAULT_ABANDON_MIN;
   const limit = Number(process.env.CHAR_RECONCILE_LIMIT) || 500;
+  /* eslint-enable no-restricted-syntax */
   let running = false; // skip a tick if the previous sweep is still in flight
 
   const tick = async () => {
