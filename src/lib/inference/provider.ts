@@ -418,7 +418,7 @@ export async function nonStreamNativeGenerate(
  *  entity-extraction's `classifyExtraction` branches identically whichever path
  *  produced it. `object` is null on a filtered/failed generation (finishReason then
  *  carries the why). */
-export interface StructuredGenerateResult<T> {
+interface StructuredGenerateResult<T> {
   object: T | null;
   finishReason: FinishReason;
   promptTokens: number;

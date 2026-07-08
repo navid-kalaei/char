@@ -353,7 +353,7 @@ async function updateMessageRow(tx: Tx, chatId: string, m: ChatMessage): Promise
  *  since it was read this cycle. Under the per-chat advisory lock (withChatTx)
  *  this is unreachable; it's the durable backstop against a writer that skipped
  *  the lock, so "no blind clobber" holds structurally. */
-export class ChatMetaConflict extends Error {
+class ChatMetaConflict extends Error {
   constructor() {
     super("Chat was modified concurrently. Reload and try again.");
     this.name = "ChatMetaConflict";

@@ -33,7 +33,7 @@ export function renderTranscript(
 /** Header for the "fold the prior summary in" block, shared by the summariser and
  *  the combined extraction pass. One spelling ("don't") — this converged a real
  *  drift (summariser previously said "do not"); the extractor's wire is unchanged. */
-export const PREVIOUS_SUMMARY_HEADER = "### Previous summary (rewrite & extend, don't lose facts):";
+const PREVIOUS_SUMMARY_HEADER = "### Previous summary (rewrite & extend, don't lose facts):";
 
 /** The full prior-summary block both call sites embed: header + trimmed summary +
  *  a trailing blank line. Returns "" for an empty/blank summary is NOT this

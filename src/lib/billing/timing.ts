@@ -101,7 +101,9 @@ type AssertTrue<T extends true> = T;
 
 // If either line errors, an edit broke `RESERVE_TTL_MIN < DEFAULT_GRACE_MIN <
 // DEFAULT_ABANDON_MIN`. Do not "fix" by loosening these — fix the constants.
-export type _GraceExceedsTtl = AssertTrue<LessThan<typeof RESERVE_TTL_MIN, typeof DEFAULT_GRACE_MIN>>;
-export type _AbandonExceedsGrace = AssertTrue<
+// Not exported: the `AssertTrue<LessThan<…>>` constraint is checked at this
+// declaration regardless of export, so the invariant is enforced module-locally.
+type _GraceExceedsTtl = AssertTrue<LessThan<typeof RESERVE_TTL_MIN, typeof DEFAULT_GRACE_MIN>>;
+type _AbandonExceedsGrace = AssertTrue<
   LessThan<typeof DEFAULT_GRACE_MIN, typeof DEFAULT_ABANDON_MIN>
 >;

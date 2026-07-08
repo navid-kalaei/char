@@ -17,7 +17,7 @@ export interface ModelRef {
   model: string;
 }
 
-export interface ModelInfo {
+interface ModelInfo {
   id: string;
   name?: string;
 }

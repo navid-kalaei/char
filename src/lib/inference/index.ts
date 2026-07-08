@@ -9,4 +9,3 @@ export {
   structuredGenerate,
   nativeListModels,
 } from "./provider";
-export type { StructuredGenerateResult } from "./provider";

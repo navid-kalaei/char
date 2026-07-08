@@ -462,7 +462,7 @@ export async function characterLoreView(
   return view;
 }
 
-export interface AuthoredLoreEntry {
+interface AuthoredLoreEntry {
   id: string;
   title: string;
   keys: string[];
@@ -473,7 +473,7 @@ export interface AuthoredLoreEntry {
   enabled: boolean;
 }
 
-export interface AuthoredLoreBook {
+interface AuthoredLoreBook {
   id: string;
   name: string;
   /** Injects into every chat regardless of the character it's viewed under. */

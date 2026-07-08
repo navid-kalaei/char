@@ -38,5 +38,4 @@ export const {
   requestPasswordReset,
   resetPassword,
   sendVerificationEmail,
-  twoFactor,
 } = authClient;

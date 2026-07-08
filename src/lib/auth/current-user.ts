@@ -63,7 +63,7 @@ type AuthzUser = { role?: string | null; twoFactorEnabled?: boolean | null };
  * Enforcing it for normal users will also mean gating requireUserId/withUser,
  * not just the admin guards below.
  */
-export function twoFactorRequired(user: AuthzUser): boolean {
+function twoFactorRequired(user: AuthzUser): boolean {
   return user.role === "admin";
 }
 

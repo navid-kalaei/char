@@ -65,6 +65,7 @@ export const session = pgTable("session", {
 // migrate`, excluded from drizzle-kit's diff like the other Better-Auth tables.
 // `secret` and `backupCodes` are stored encrypted at rest (BETTER_AUTH_SECRET);
 // the plugin reads/writes this — app code generally shouldn't touch it directly.
+/** @public — framework-owned table mirror; kept for schema-surface parity. */
 export const twoFactor = pgTable("twoFactor", {
   id: text().primaryKey().notNull(),
   userId: text("userId").notNull(),

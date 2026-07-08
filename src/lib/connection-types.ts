@@ -49,7 +49,7 @@ export type KeyState = Record<string, SecretState[] | null>;
  * load." Fragility audit #26: `.catch(() => [])` conflated a Postgres outage with
  * an empty catalog / a $0 wallet, so a blip looked like the user's money vanished.
  */
-export type Loaded<T> = { ok: true; value: T } | { ok: false };
+type Loaded<T> = { ok: true; value: T } | { ok: false };
 
 /**
  * Server-prefetched Char panel (FE-12): the branded catalog + the viewer's

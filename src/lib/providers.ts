@@ -41,7 +41,7 @@ export interface ProviderField {
  *     `api-key`-header shape, which createOpenAI-with-baseURL can't express. Not
  *     yet wired: the branch fails LOUD rather than silently hitting api.openai.com.
  */
-export type ProviderSdk = "anthropic" | "openrouter" | "openai-compat" | "azure";
+type ProviderSdk = "anthropic" | "openrouter" | "openai-compat" | "azure";
 
 export interface ProviderDef {
   /** ST `chat_completion_source` value. */
@@ -437,7 +437,7 @@ const PROVIDER_DEFS = [
  * where a string becomes a known provider is `getProvider()` — string in, typed
  * `ProviderDef` out. Unknown source → `undefined` → callers' graceful fallback.
  */
-export type Source = (typeof PROVIDER_DEFS)[number]["id"];
+type Source = (typeof PROVIDER_DEFS)[number]["id"];
 
 /**
  * The catalog as the wide `ProviderDef[]` every consumer iterates — optional
