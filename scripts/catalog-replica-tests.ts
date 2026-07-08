@@ -213,6 +213,116 @@ async function main() {
   }
   check("cannot delete the last backend", lastBackend);
 
+  // ── Phase 3: credential editing (write-only secrets, encrypted at rest) ──────
+  console.log("\n  Phase 3 credential edits:");
+
+  // Raw DB read: the persisted JSONB doc, exactly as it sits on disk. Used to prove
+  // the credentials block is encrypted (enc:v1:) and never holds a plaintext key.
+  async function rawDocJson(): Promise<string> {
+    const { rows } = await pgPool.query<{ data: unknown }>(
+      "SELECT data FROM char_catalog WHERE id = 'global'"
+    );
+    return JSON.stringify(rows[0]?.data ?? null);
+  }
+
+  // Add a new credential with a fresh key.
+  await cat.adminUpsertCredential({ name: "or-secondary", provider: "openrouter", apiKey: "sk-or-NEW" });
+  const afterAdd = await cat.getAdminCatalogView();
+  check(
+    "add credential → hasKey, no key/password leaked in admin view",
+    afterAdd.credentials.some((c) => c.name === "or-secondary" && c.hasKey) &&
+      !JSON.stringify(afterAdd).includes("sk-or-NEW")
+  );
+  const rawAfterAdd = await rawDocJson();
+  check(
+    "credentials block encrypted at rest (enc:v1:) — plaintext key NOT in the DB",
+    rawAfterAdd.includes("enc:v1:") && !rawAfterAdd.includes("sk-or-NEW")
+  );
+
+  // A backend on the new credential resolves + DECRYPTS to the real key in-process.
+  await cat.adminUpsertBackend("char-fast", null, { credential: "or-secondary", model: "openai/gpt-4o" });
+  const cfgAdd = (await cat.reloadCharConfig())!;
+  check("backend on new credential decrypts to the real key", cat.getCredentialFrom(cfgAdd, "or-secondary").apiKey === "sk-or-NEW");
+  await cat.adminDeleteBackend("char-fast", 1); // detach so the delete-unreferenced test below is clean
+
+  // ROTATE: replace the key → new value decrypts, old plaintext gone from the DB.
+  await cat.adminUpsertCredential({ name: "or-secondary", provider: "openrouter", apiKey: "sk-or-ROTATED" });
+  const cfgRot = (await cat.reloadCharConfig())!;
+  const rawAfterRot = await rawDocJson();
+  check(
+    "rotate → new key decrypts, old key gone from the DB",
+    cat.getCredentialFrom(cfgRot, "or-secondary").apiKey === "sk-or-ROTATED" &&
+      !rawAfterRot.includes("sk-or-NEW") &&
+      !rawAfterRot.includes("sk-or-ROTATED")
+  );
+
+  // EDIT provider/reverseProxy WITHOUT a key → the key is RETAINED (write-only).
+  await cat.adminUpsertCredential({ name: "or-secondary", provider: "openrouter", reverseProxy: "https://proxy.example/v1" });
+  const cfgKept = (await cat.reloadCharConfig())!;
+  check(
+    "edit reverseProxy with blank key → key retained + proxy set",
+    cat.getCredentialFrom(cfgKept, "or-secondary").apiKey === "sk-or-ROTATED" &&
+      cat.getCredentialFrom(cfgKept, "or-secondary").reverseProxy === "https://proxy.example/v1"
+  );
+  // The reverseProxy URL (a non-secret routing URL) IS surfaced for pre-fill.
+  check(
+    "admin view surfaces reverseProxy URL (non-secret) for pre-fill",
+    (await cat.getAdminCatalogView()).credentials.find((c) => c.name === "or-secondary")?.reverseProxy ===
+      "https://proxy.example/v1"
+  );
+
+  // DELETE unreferenced → gone.
+  await cat.adminDeleteCredential("or-secondary");
+  check("delete unreferenced credential → gone", !(await cat.reloadCharConfig())!.credentials["or-secondary"]);
+
+  // DELETE referenced (or-primary backs char-fast) → rejected + doc unchanged.
+  let refDelRejected = false;
+  try {
+    await cat.adminDeleteCredential("or-primary");
+  } catch (err) {
+    refDelRejected = /is used by model/.test(String(err));
+  }
+  check("delete REFERENCED credential rejected (friendly error)", refDelRejected);
+  check("referenced-delete rolled back — credential still present", !!(await cat.reloadCharConfig())!.credentials["or-primary"]);
+
+  // Unknown / keyless provider → rejected (validateConfig gate), doc unchanged.
+  let unknownProv = false;
+  try {
+    await cat.adminUpsertCredential({ name: "bad-prov", provider: "nope", apiKey: "x" });
+  } catch (err) {
+    unknownProv = /unknown provider/.test(String(err));
+  }
+  check("unknown provider rejected", unknownProv);
+  let keylessProv = false;
+  try {
+    // "char" is the managed provider — no API-key slot (secretKey ""), so it can't hold a key.
+    await cat.adminUpsertCredential({ name: "bad-keyless", provider: "char", apiKey: "x" });
+  } catch (err) {
+    keylessProv = /no API-key slot/.test(String(err));
+  }
+  check("keyless provider (char) rejected", keylessProv);
+  check(
+    "rejected credential edits did not land",
+    !(await cat.reloadCharConfig())!.credentials["bad-prov"] && !(await cat.reloadCharConfig())!.credentials["bad-keyless"]
+  );
+
+  // A NEW credential with no key is rejected (write-only key required on create).
+  let noKeyNew = false;
+  try {
+    await cat.adminUpsertCredential({ name: "keyless-new", provider: "openrouter" });
+  } catch (err) {
+    noKeyNew = /requires an API key/.test(String(err));
+  }
+  check("new credential without a key rejected", noKeyNew);
+
+  // Final guard: no raw key surfaces in EITHER the admin view or the public catalog.
+  const adminJson = JSON.stringify(await cat.getAdminCatalogView());
+  const publicJson = JSON.stringify(await cat.getPublicCatalog());
+  check(
+    "no raw key in admin view or public catalog JSON",
+    !adminJson.includes("sk-or-") && !publicJson.includes("sk-or-")
+  );
+
   // With the doc absent, an edit fails loudly (no silent file re-creation).
   await pgPool.query("DELETE FROM char_catalog WHERE id = 'global'");
   await cat.reloadCharConfig();
