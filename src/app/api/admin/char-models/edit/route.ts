@@ -14,6 +14,8 @@ import {
   adminDeleteModel,
   adminUpsertBackend,
   adminDeleteBackend,
+  adminUpsertCredential,
+  adminDeleteCredential,
   TOKENIZER_IDS,
   type ModelFieldsPatch,
 } from "@/lib/billing/char-catalog";
@@ -78,6 +80,19 @@ const EditSchema = z.discriminatedUnion("action", [
     costOut: z.number().min(0).nullable().optional(),
   }),
   z.object({ action: z.literal("deleteBackend"), modelId: z.string().min(1), index: z.number().int().min(0) }),
+  // Phase 3 — credential editing. apiKey/proxyPassword are WRITE-ONLY: a blank/
+  // omitted value RETAINS the current secret on an existing credential (never
+  // pre-filled). Provider validity (known + API-key slot) is enforced server-side
+  // by validateConfig, which 400s a bad one. Secrets stay encrypted at rest.
+  z.object({
+    action: z.literal("upsertCredential"),
+    name: z.string().min(1),
+    provider: z.string().min(1),
+    apiKey: z.string().optional(),
+    reverseProxy: z.string().optional(),
+    proxyPassword: z.string().optional(),
+  }),
+  z.object({ action: z.literal("deleteCredential"), name: z.string().min(1) }),
 ]);
 
 /**
@@ -131,6 +146,18 @@ export const POST = withAdmin(async (req, _ctx, _userId) => {
         });
       case "deleteBackend":
         return NextResponse.json({ view: await adminDeleteBackend(body.modelId, body.index) });
+      case "upsertCredential":
+        return NextResponse.json({
+          view: await adminUpsertCredential({
+            name: body.name,
+            provider: body.provider,
+            apiKey: body.apiKey,
+            reverseProxy: body.reverseProxy,
+            proxyPassword: body.proxyPassword,
+          }),
+        });
+      case "deleteCredential":
+        return NextResponse.json({ view: await adminDeleteCredential(body.name) });
       default:
         return assertNever(body);
     }
