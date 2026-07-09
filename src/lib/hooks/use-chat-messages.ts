@@ -42,7 +42,8 @@ export function useChatMessages({
   // message. `/api/chat` with no `message` composes from history as-is.
   async function retryReply() {
     if (pending || messages.length === 0) return;
-    if (messages[messages.length - 1].role !== "user") return;
+    const last = messages[messages.length - 1];
+    if (!last || last.role !== "user") return;
     setError(null);
     setMessages((m) => [...m, { role: "character", content: "" }]);
     await streamReply(undefined);
@@ -53,13 +54,15 @@ export function useChatMessages({
   async function swipeNew() {
     if (pending || messages.length === 0) return;
     const lastIdx = messages.length - 1;
-    const m = greetingFallback(messages[lastIdx], lastIdx, messages.length, allGreetings);
+    const current = messages[lastIdx];
+    if (!current) return; // length checked above
+    const m = greetingFallback(current, lastIdx, messages.length, allGreetings);
     if (m.role !== "character") return;
     setError(null);
     const base = m.swipes ?? [m.content];
     // Legacy greeting carousel: persist the full greeting set before the
     // generated text joins it, so server and client indices line up.
-    if (!messages[lastIdx].swipes?.length && base.length > 1) {
+    if (!current.swipes?.length && base.length > 1) {
       try {
         await patchSession(chatId, {
           setSwipes: { index: lastIdx, swipes: base, swipeId: m.swipeId ?? 0 },
@@ -84,22 +87,26 @@ export function useChatMessages({
   async function swipeTo(targetId: number) {
     if (pending || messages.length === 0 || targetId < 0) return;
     const lastIdx = messages.length - 1;
-    const m = greetingFallback(messages[lastIdx], lastIdx, messages.length, allGreetings);
+    const current = messages[lastIdx];
+    if (!current) return; // length checked above
+    const m = greetingFallback(current, lastIdx, messages.length, allGreetings);
     if (m.role !== "character") return;
     const swipes = m.swipes ?? [m.content];
     if (targetId >= swipes.length) {
       await swipeNew();
       return;
     }
+    const selected = swipes[targetId];
+    if (selected === undefined) return; // targetId < swipes.length guaranteed above
     setError(null);
     setMessages((prev) => {
       const copy = [...prev];
-      copy[lastIdx] = { ...m, content: swipes[targetId], swipes, swipeId: targetId };
+      copy[lastIdx] = { ...m, content: selected, swipes, swipeId: targetId };
       return copy;
     });
     // Persist: selectSwipe when the server already has the swipe set; otherwise
     // (greeting fallback on a legacy chat) sync the whole set in one shot.
-    const body = messages[lastIdx].swipes?.length
+    const body = current.swipes?.length
       ? { selectSwipe: { index: lastIdx, swipeId: targetId } }
       : { setSwipes: { index: lastIdx, swipes, swipeId: targetId } };
     try {
@@ -115,7 +122,7 @@ export function useChatMessages({
   async function continueReply() {
     if (pending || messages.length === 0) return;
     const last = messages[messages.length - 1];
-    if (last.role !== "character" || last.hidden || !last.content) return;
+    if (!last || last.role !== "character" || last.hidden || !last.content) return;
     setError(null);
     await streamReply(undefined, { continueBase: last.content });
   }
@@ -124,11 +131,15 @@ export function useChatMessages({
   // (greyed out) but becomes invisible to the model.
   async function toggleHidden(index: number) {
     if (pending) return;
-    const hidden = !messages[index].hidden;
+    const target = messages[index];
+    if (!target) return;
+    const hidden = !target.hidden;
     setError(null);
     setMessages((m) => {
       const copy = [...m];
-      copy[index] = { ...copy[index], hidden };
+      const cur = copy[index];
+      if (!cur) return m;
+      copy[index] = { ...cur, hidden };
       return copy;
     });
     try {
@@ -156,7 +167,9 @@ export function useChatMessages({
   async function saveMessageEdit(index: number, content: string) {
     setMessages((m) => {
       const copy = [...m];
-      copy[index] = { ...copy[index], content };
+      const cur = copy[index];
+      if (!cur) return m;
+      copy[index] = { ...cur, content };
       return copy;
     });
     try {

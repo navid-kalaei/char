@@ -43,7 +43,7 @@ describe("useMessageStreaming", () => {
       await result.current.streamReply("hi");
     });
 
-    expect(last().content).toBe("Hello!");
+    expect(last()?.content).toBe("Hello!");
     expect(result.current.pending).toBe(false);
     expect(result.current.error).toBeNull();
     expect(refresh).toHaveBeenCalledOnce();
@@ -69,7 +69,7 @@ describe("useMessageStreaming", () => {
     expect(track).toHaveBeenCalledWith("balance_exhausted");
     // placeholder dropped → only the user turn remains
     expect(box.messages).toHaveLength(1);
-    expect(box.messages[0].role).toBe("user");
+    expect(box.messages[0]?.role).toBe("user");
   });
 
   it("routes a mid-stream ERROR_MARKER to the error channel and drops an empty bubble", async () => {

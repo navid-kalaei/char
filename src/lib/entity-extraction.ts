@@ -438,8 +438,9 @@ function planChunkRanges(
   let tokens = 0;
   let hasVisible = false;
   for (let i = fromSeq; i < total; i++) {
-    if (history[i].hidden) continue; // no tokens; stays in the range via `to`
-    const t = estimateMessagesTokens([history[i]], modelId);
+    const msg = history[i];
+    if (!msg || msg.hidden) continue; // absent or no tokens; stays in the range via `to`
+    const t = estimateMessagesTokens([msg], modelId);
     // Close the current chunk BEFORE this message when it would overflow — but only
     // once the chunk already holds a visible message, so an over-budget lone message
     // still forms its own chunk instead of an empty one.
@@ -893,21 +894,29 @@ export async function extractEntities(args: ExtractArgs): Promise<ExtractResult>
       recovered
     );
     const u = json.usage;
-    const haveProvider =
-      !!u &&
+    const providerUsage =
+      u &&
       typeof u.prompt_tokens === "number" &&
       typeof u.completion_tokens === "number" &&
       Number.isFinite(u.prompt_tokens) &&
-      Number.isFinite(u.completion_tokens);
+      Number.isFinite(u.completion_tokens)
+        ? u
+        : null;
+    const haveProvider = providerUsage !== null;
     return finalize({
       upserts,
       outcome,
       reason,
-      promptTokens: haveProvider ? (u!.prompt_tokens as number) : 0,
-      completionTokens: haveProvider ? (u!.completion_tokens as number) : 0,
+      promptTokens: providerUsage ? (providerUsage.prompt_tokens as number) : 0,
+      completionTokens: providerUsage ? (providerUsage.completion_tokens as number) : 0,
       hasProviderUsage: haveProvider,
       costUsd:
-        haveProvider && typeof u!.cost === "number" && Number.isFinite(u!.cost) && u!.cost >= 0 ? u!.cost : null,
+        providerUsage &&
+        typeof providerUsage.cost === "number" &&
+        Number.isFinite(providerUsage.cost) &&
+        providerUsage.cost >= 0
+          ? providerUsage.cost
+          : null,
       text,
       summary: combinedParse?.summary ?? "",
     });
@@ -1017,6 +1026,7 @@ export async function extractEntities(args: ExtractArgs): Promise<ExtractResult>
     const cfg = await loadCharConfig();
     if (!cfg) throw new Error("Char catalog not configured");
     const primary = args.charModel.backends[0];
+    if (!primary) throw new Error("Char model has no backends");
     const cred = getCredentialFrom(cfg, primary.credential);
     conn = resolveBackendConnection(args.connection, cred, primary, cap, args.charModel.defaultSampling);
     apiKey = cred.apiKey;
@@ -1544,7 +1554,9 @@ export async function maybeExtractEntities(args: MaybeExtractArgs): Promise<void
       // Re-read the roster for chunks after the first so a later chunk dedups
       // against entities earlier chunks just wrote (single-chunk = one read).
       const roster = ci === 0 ? initialRoster : await listEntities(userId, chat.id);
-      const cont = await processChunk(ranges[ci].from, ranges[ci].to, roster);
+      const range = ranges[ci];
+      if (!range) continue; // index within bounds; guard for the type system
+      const cont = await processChunk(range.from, range.to, roster);
       if (!cont) break; // failure / lost race → hold the pointer here; retry next turn
     }
 

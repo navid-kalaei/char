@@ -342,8 +342,9 @@ function readPngChunks(bytes: Uint8Array): PngChunk[] {
     }
     let type = "";
     for (let i = 0; i < 4; i++) {
+      // offset + 4 + i < offset + 8 <= bytes.length (outer while guard)
       const c = bytes[offset + 4 + i];
-      if ((c < 65 || c > 90) && (c < 97 || c > 122)) {
+      if (c === undefined || ((c < 65 || c > 90) && (c < 97 || c > 122))) {
         throw new CardSanitizeError("PNG is corrupt (bad chunk type).");
       }
       type += String.fromCharCode(c);
@@ -355,10 +356,10 @@ function readPngChunks(bytes: Uint8Array): PngChunk[] {
     offset += 12 + length;
     if (type === "IEND") break; // anything after IEND is ignored by design
   }
-  if (chunks.length === 0 || chunks[0].type !== "IHDR") {
+  if (chunks[0]?.type !== "IHDR") {
     throw new CardSanitizeError("PNG is corrupt (missing IHDR).");
   }
-  if (chunks[chunks.length - 1].type !== "IEND") {
+  if (chunks[chunks.length - 1]?.type !== "IEND") {
     throw new CardSanitizeError("PNG is corrupt (missing IEND).");
   }
   return chunks;
@@ -380,7 +381,9 @@ function crc32(...parts: Uint8Array[]): number {
   let crc = 0xffffffff;
   for (const part of parts) {
     for (let i = 0; i < part.length; i++) {
-      crc = CRC_TABLE[(crc ^ part[i]) & 0xff] ^ (crc >>> 8);
+      // i < part.length, and the mask keeps the CRC_TABLE index in 0..255
+      const byte = part[i] ?? 0;
+      crc = (CRC_TABLE[(crc ^ byte) & 0xff] ?? 0) ^ (crc >>> 8);
     }
   }
   return (crc ^ 0xffffffff) >>> 0;

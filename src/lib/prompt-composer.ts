@@ -430,7 +430,7 @@ export function compose(args: ComposeArgs): ComposeResult {
   const dropPart = (source: string): boolean => {
     const before = systemParts.length;
     for (let i = systemParts.length - 1; i >= 0; i--) {
-      if (systemParts[i].source === source) systemParts.splice(i, 1);
+      if (systemParts[i]?.source === source) systemParts.splice(i, 1);
     }
     if (systemParts.length === before) return false;
     systemContent = renderSystem();
@@ -611,7 +611,8 @@ export function compose(args: ComposeArgs): ComposeResult {
       .filter((p) => p.source.startsWith("lorebook:"))
       .map((p) => p.source);
     for (let i = worldSources.length - 1; i >= 0 && fixedTokens > inputBudget; i--) {
-      if (dropPart(worldSources[i])) dropped.push(worldSources[i]);
+      const src = worldSources[i];
+      if (src && dropPart(src)) dropped.push(src);
     }
     // 3. Trim recalled memories. 4. Shorten the summary further.
     if (fixedTokens > inputBudget && memoryCandidates.length) {
@@ -629,9 +630,11 @@ export function compose(args: ComposeArgs): ComposeResult {
   const includedRev: Array<{ m: ChatMessage; originalIndex: number }> = [];
   let spent = 0;
   for (let i = eligible.length - 1; i >= 0; i--) {
-    const cost = count(tmpl(eligible[i].m.content)) + 4;
+    const entry = eligible[i];
+    if (!entry) continue; // index within bounds; guard for the type system
+    const cost = count(tmpl(entry.m.content)) + 4;
     if (includedRev.length > 0 && spent + cost > historyBudget) break;
-    includedRev.push(eligible[i]);
+    includedRev.push(entry);
     spent += cost;
   }
   const includedHistory = includedRev.reverse();
@@ -674,8 +677,7 @@ export function compose(args: ComposeArgs): ComposeResult {
   // Recalled memories: inject only those NOT already shown verbatim. The first
   // verbatim message sits at this index; anything earlier has aged out of the
   // raw window (summarised or budget-dropped), so recalling it adds real value.
-  const includedStartIndex =
-    includedHistory.length > 0 ? includedHistory[0].originalIndex : history.length;
+  const includedStartIndex = includedHistory[0]?.originalIndex ?? history.length;
   const injectMemories = memoryCandidates
     .filter((m) => m.index < includedStartIndex)
     .sort((a, b) => a.index - b.index);

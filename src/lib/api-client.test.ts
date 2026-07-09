@@ -16,7 +16,7 @@ describe("apiSend", () => {
     const fetchMock = stubFetch(ok({ saved: true }));
     await apiSend("PATCH", "/api/x", { a: 1 });
 
-    const init = fetchMock.mock.calls[0][1] as RequestInit;
+    const init = fetchMock.mock.calls[0]?.[1] as RequestInit;
     expect(init.body).toBe(JSON.stringify({ a: 1 }));
     expect((init.headers as Record<string, string>)["Content-Type"]).toBe("application/json");
   });
@@ -27,7 +27,7 @@ describe("apiSend", () => {
     fd.append("avatar", new Blob(["x"]), "a.png");
     await apiSend("POST", "/api/upload", fd);
 
-    const init = fetchMock.mock.calls[0][1] as RequestInit;
+    const init = fetchMock.mock.calls[0]?.[1] as RequestInit;
     expect(init.body).toBeInstanceOf(FormData);
     // The browser sets multipart Content-Type + boundary — we must NOT force JSON.
     expect((init.headers as Record<string, string>)["Content-Type"]).toBeUndefined();

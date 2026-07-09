@@ -94,7 +94,7 @@ export function PersonaForm({ persona, isDefault }: PersonaFormProps) {
         lockToCharacter: form.lockToCharacter,
         lockToChat: form.lockToChat,
       };
-      const url = isEdit ? `/api/personas/${persona!.id}` : "/api/personas";
+      const url = persona ? `/api/personas/${persona.id}` : "/api/personas";
       const method = isEdit ? "PUT" : "POST";
       const data = await apiSend<{ persona?: Persona; error?: string }>(method, url, payload);
       if (!data.persona) {

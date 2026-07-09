@@ -326,8 +326,10 @@ async function insertMessageRow(
   seq: number,
   m: ChatMessage
 ): Promise<void> {
+  // eslint-disable-next-line @typescript-eslint/no-non-null-assertion -- message id is assigned upstream (appendMessage/compose) before any row write
+  const id = m.id!;
   await tx.insert(chatMessageTable).values({
-    id: m.id!,
+    id,
     chatId,
     seq,
     role: m.role,
@@ -336,17 +338,19 @@ async function insertMessageRow(
     hidden: m.hidden ?? false,
     swipeId: m.swipes ? m.swipe_id ?? 0 : null,
   });
-  if (m.swipes && m.swipes.length) await insertSwipes(tx, m.id!, m.swipes);
+  if (m.swipes && m.swipes.length) await insertSwipes(tx, id, m.swipes);
 }
 
 /** Update one message row + re-sync its (few) swipe rows, by id. */
 async function updateMessageRow(tx: Tx, chatId: string, m: ChatMessage): Promise<void> {
+  // eslint-disable-next-line @typescript-eslint/no-non-null-assertion -- an existing row is being updated by its id, which is always present on persisted messages
+  const id = m.id!;
   await tx
     .update(chatMessageTable)
     .set({ content: m.content, hidden: m.hidden ?? false, swipeId: m.swipes ? m.swipe_id ?? 0 : null })
-    .where(and(eq(chatMessageTable.id, m.id!), eq(chatMessageTable.chatId, chatId)));
-  await tx.delete(messageSwipeTable).where(eq(messageSwipeTable.messageId, m.id!));
-  if (m.swipes && m.swipes.length) await insertSwipes(tx, m.id!, m.swipes);
+    .where(and(eq(chatMessageTable.id, id), eq(chatMessageTable.chatId, chatId)));
+  await tx.delete(messageSwipeTable).where(eq(messageSwipeTable.messageId, id));
+  if (m.swipes && m.swipes.length) await insertSwipes(tx, id, m.swipes);
 }
 
 /** Raised when writeChatMeta's version CAS fails — i.e. the metadata row moved
@@ -411,8 +415,9 @@ async function writeChatMeta(tx: Tx, userId: string, chat: ChatSession): Promise
     .returning({ version: chatTable.version });
   // No row came back ⇒ the ON CONFLICT fired but the CAS WHERE was false (someone
   // wrote between our read and this write — impossible under the advisory lock).
-  if (rows.length === 0) throw new ChatMetaConflict();
-  return rows[0].version;
+  const row = rows[0];
+  if (!row) throw new ChatMetaConflict();
+  return row.version;
 }
 
 /** Replace ALL of a chat's message rows (only the whole-session write path). */
@@ -423,8 +428,8 @@ async function replaceMessages(
 ): Promise<void> {
   // CASCADE drops the message_swipe rows with the messages.
   await tx.delete(chatMessageTable).where(eq(chatMessageTable.chatId, chatId));
-  for (let i = 0; i < messages.length; i++) {
-    await insertMessageRow(tx, chatId, i, messages[i]);
+  for (const [i, message] of messages.entries()) {
+    await insertMessageRow(tx, chatId, i, message);
   }
 }
 
@@ -728,8 +733,9 @@ export async function getResumeChatId(
 ): Promise<string | null> {
   // Archived chats are hidden from the UI, so never resume into one.
   const chats = (await listChatsForCharacter(userId, lineageId)).filter((c) => !c.archived);
-  if (chats.length === 0) return null;
-  return (chats.find(hasUserTurn) ?? chats[0]).id;
+  const pick = chats.find(hasUserTurn) ?? chats[0];
+  if (!pick) return null; // length guard: empty list has no resume target
+  return pick.id;
 }
 
 /**
@@ -948,13 +954,15 @@ export async function editMessage(
       throw new Error("Message index out of range");
     }
     const msg = chat.messages[index];
+    if (!msg) throw new Error("Message index out of range"); // range checked above
     // Editing a swiped message edits its ACTIVE swipe — keep the swipes array
     // in sync so the content === swipes[swipe_id] invariant holds.
     const swipes = msg.swipes ? [...msg.swipes] : undefined;
     if (swipes) swipes[Math.min(msg.swipe_id ?? 0, swipes.length - 1)] = content;
-    chat.messages[index] = { ...msg, content, ...(swipes ? { swipes } : {}) };
+    const updated = { ...msg, content, ...(swipes ? { swipes } : {}) };
+    chat.messages[index] = updated;
     invalidateDerivedFrom(chat, index);
-    return commitMessageChange(tx, userId, chat, (c) => updateMessageRow(c, chat.id, chat.messages[index]));
+    return commitMessageChange(tx, userId, chat, (c) => updateMessageRow(c, chat.id, updated));
   });
 }
 
@@ -973,7 +981,9 @@ export async function setMessageHidden(
     if (index < 0 || index >= chat.messages.length) {
       throw new Error("Message index out of range");
     }
-    const msg = { ...chat.messages[index] };
+    const current = chat.messages[index];
+    if (!current) throw new Error("Message index out of range"); // range checked above
+    const msg = { ...current };
     if (hidden) msg.hidden = true;
     else delete msg.hidden;
     chat.messages[index] = msg;
@@ -989,6 +999,7 @@ function swipeTarget(chat: ChatSession, index: number): ChatMessage {
     throw new Error("Message index out of range");
   }
   const msg = chat.messages[index];
+  if (!msg) throw new Error("Message index out of range"); // range checked above
   if (msg.role !== "character") {
     throw new Error("Swipes only apply to character messages");
   }
@@ -1009,9 +1020,10 @@ export async function addSwipe(
   return mutateChat(userId, chatId, async (chat, tx) => {
     const msg = swipeTarget(chat, index);
     const swipes = [...(msg.swipes ?? [msg.content]), content];
-    chat.messages[index] = { ...msg, content, swipes, swipe_id: swipes.length - 1 };
+    const updated = { ...msg, content, swipes, swipe_id: swipes.length - 1 };
+    chat.messages[index] = updated;
     invalidateDerivedFrom(chat, index);
-    return commitMessageChange(tx, userId, chat, (c) => updateMessageRow(c, chat.id, chat.messages[index]));
+    return commitMessageChange(tx, userId, chat, (c) => updateMessageRow(c, chat.id, updated));
   });
 }
 
@@ -1027,9 +1039,11 @@ export async function selectSwipe(
     if (!msg.swipes || swipeId < 0 || swipeId >= msg.swipes.length) {
       throw new Error("Swipe index out of range");
     }
-    chat.messages[index] = { ...msg, content: msg.swipes[swipeId], swipe_id: swipeId };
+    // swipeId is in range (checked above); `?? msg.content` only guards the type.
+    const updated = { ...msg, content: msg.swipes[swipeId] ?? msg.content, swipe_id: swipeId };
+    chat.messages[index] = updated;
     invalidateDerivedFrom(chat, index);
-    return commitMessageChange(tx, userId, chat, (c) => updateMessageRow(c, chat.id, chat.messages[index]));
+    return commitMessageChange(tx, userId, chat, (c) => updateMessageRow(c, chat.id, updated));
   });
 }
 
@@ -1051,14 +1065,17 @@ export async function setSwipes(
     if (cleaned.length === 0 || swipeId < 0 || swipeId >= cleaned.length) {
       throw new Error("Swipe index out of range");
     }
-    chat.messages[index] = {
+    // swipeId is in range of `cleaned` (checked above); `?? msg.content` only
+    // guards the type.
+    const updated = {
       ...msg,
-      content: cleaned[swipeId],
+      content: cleaned[swipeId] ?? msg.content,
       swipes: cleaned,
       swipe_id: swipeId,
     };
+    chat.messages[index] = updated;
     invalidateDerivedFrom(chat, index);
-    return commitMessageChange(tx, userId, chat, (c) => updateMessageRow(c, chat.id, chat.messages[index]));
+    return commitMessageChange(tx, userId, chat, (c) => updateMessageRow(c, chat.id, updated));
   });
 }
 

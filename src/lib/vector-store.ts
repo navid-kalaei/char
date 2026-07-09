@@ -32,14 +32,19 @@ export async function nativeInsert(
   await db
     .insert(vectorMemory)
     .values(
-      items.map((it, i) => ({
-        userId,
-        collectionId,
-        idx: it.index,
-        hash: it.hash,
-        content: it.text,
-        embedding: vectors[i],
-      }))
+      items.map((it, i) => {
+        // vectors is embedMany(items…), so it is 1:1 with items by index.
+        const embedding = vectors[i];
+        if (embedding === undefined) throw new Error("Missing embedding for item.");
+        return {
+          userId,
+          collectionId,
+          idx: it.index,
+          hash: it.hash,
+          content: it.text,
+          embedding,
+        };
+      })
     )
     .onConflictDoNothing();
   return true;

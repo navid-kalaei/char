@@ -68,8 +68,9 @@ export function budgetKeepFrom(
   let spent = 0;
   let kept = 0;
   for (let i = history.length - 1; i >= summarisedThrough; i--) {
-    if (history[i].hidden) continue;
-    const cost = countTokens(history[i].content, model) + 4;
+    const msg = history[i];
+    if (!msg || msg.hidden) continue;
+    const cost = countTokens(msg.content, model) + 4;
     if (kept >= 2 && spent + cost > historyBudget) break;
     spent += cost;
     kept++;

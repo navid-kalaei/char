@@ -115,7 +115,7 @@ describe("safeFetch (redirect-safe)", () => {
     expect(res.status).toBe(200);
     expect(await res.text()).toBe("card-bytes");
     // Redirects are followed manually, not by the runtime.
-    expect(fetchMock.mock.calls[0][1]).toMatchObject({ redirect: "manual" });
+    expect(fetchMock.mock.calls[0]?.[1]).toMatchObject({ redirect: "manual" });
   });
 
   it("blocks a redirect that points at cloud metadata", async () => {

@@ -129,10 +129,11 @@ async function fetchSession(id: string): Promise<SessionRow> {
     })
     .from(session)
     .where(eq(session.userId, id));
-  if (rows.length === 0) {
+  const first = rows[0];
+  if (!first) {
     return { lastSeenAt: null, ipAddress: null, userAgent: null, activeSessions: 0 };
   }
-  let latest = rows[0];
+  let latest = first;
   let activeSessions = 0;
   for (const r of rows) {
     if (new Date(r.expiresAt).getTime() > nowMs) activeSessions += 1;

@@ -283,7 +283,10 @@ export function AdminChatViewer({
               ) : (
                 selected.messages.map((m, i) => (
                   <Fragment key={i}>
-                    {sepByIndex.has(i) && <SwitchSeparator {...sepByIndex.get(i)!} />}
+                    {(() => {
+                      const sep = sepByIndex.get(i);
+                      return sep ? <SwitchSeparator {...sep} /> : null;
+                    })()}
                     <div
                       className={cn(
                         "flex flex-col",

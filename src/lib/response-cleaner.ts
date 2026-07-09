@@ -66,9 +66,11 @@ function trimToEndSentence(input: string): string {
   const characters = Array.from(input);
   for (let i = characters.length - 1; i >= 0; i--) {
     const char = characters[i];
+    if (char === undefined) continue;
     const emoji = isEmoji(char);
     if (punctuation.has(char) || emoji) {
-      if (!emoji && i > 0 && /[\s\n]/.test(characters[i - 1])) {
+      const prev = i > 0 ? characters[i - 1] : undefined;
+      if (!emoji && prev !== undefined && /[\s\n]/.test(prev)) {
         last = i - 1;
       } else {
         last = i;

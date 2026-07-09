@@ -113,7 +113,9 @@ export const auth = betterAuth({
     ? {
         socialProviders: {
           discord: {
+            // eslint-disable-next-line @typescript-eslint/no-non-null-assertion -- discordAuthEnabled is `!!(discordClientId && discordClientSecret)`; this block is only spread when both are truthy
             clientId: discordClientId!,
+            // eslint-disable-next-line @typescript-eslint/no-non-null-assertion -- see above: discordAuthEnabled guarantees discordClientSecret is set here
             clientSecret: discordClientSecret!,
           },
         },
@@ -222,8 +224,11 @@ export const auth = betterAuth({
         // (Low-concurrency bootstrap moment — a simultaneous double-signup race
         // is acceptable for a self-hosted instance; promote/demote at /admin.)
         before: async (newUser) => {
-          const [{ n }] = await db.select({ n: count() }).from(user);
-          const isFirst = n === 0;
+          const [row] = await db.select({ n: count() }).from(user);
+          // count() always returns one row; guard fail-closed (throw, don't
+          // default to admin) so a missing row can never grant admin.
+          if (!row) throw new Error("Failed to count users for admin bootstrap");
+          const isFirst = row.n === 0;
           return { data: { ...newUser, role: isFirst ? "admin" : "user" } };
         },
       },

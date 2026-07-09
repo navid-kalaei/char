@@ -68,7 +68,7 @@ function normaliseInput(input: PersonaInput): Required<PersonaInput> {
     description: (input.description ?? "").trim(),
     title: (input.title ?? "").trim(),
     position: VALID_POSITIONS.has(position) ? (position as PersonaPosition) : 0,
-    depth: Number.isFinite(input.depth) ? Math.max(0, Math.floor(input.depth!)) : 2,
+    depth: typeof input.depth === "number" && Number.isFinite(input.depth) ? Math.max(0, Math.floor(input.depth)) : 2,
     role: VALID_ROLES.has(role) ? (role as PersonaRole) : 0,
     lorebook: (input.lorebook ?? "").trim(),
     lockToCharacter: Boolean(input.lockToCharacter),

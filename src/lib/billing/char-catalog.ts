@@ -200,8 +200,9 @@ function validateConfig(parsed: unknown): CharConfig {
   for (const [name, raw] of Object.entries(credsRaw)) {
     const o = asObject(raw, `credential "${name}"`);
     const provider = asString(o.provider, `credential "${name}".provider`);
-    if (!getProvider(provider)) fail(`credential "${name}" references unknown provider "${provider}"`);
-    if (!getProvider(provider)!.secretKey)
+    const providerDef = getProvider(provider);
+    if (!providerDef) fail(`credential "${name}" references unknown provider "${provider}"`);
+    if (!providerDef.secretKey)
       fail(`credential "${name}" provider "${provider}" has no API-key slot and can't hold a key`);
     credentials[name] = {
       name,
@@ -649,6 +650,7 @@ export async function getAdminCatalogView(): Promise<AdminCatalogView> {
   if (!cfg) {
     return { ok: false, present: false, credentials: [], catalog: [] };
   }
+  const loaded = cfg; // non-null after the guard; captured so the nested map closure below narrows without `!`
   return {
     ok: true,
     present: true,
@@ -683,7 +685,7 @@ export async function getAdminCatalogView(): Promise<AdminCatalogView> {
         credential: b.credential,
         model: b.model,
         priority: b.priority,
-        credentialResolved: Boolean(cfg!.credentials[b.credential]),
+        credentialResolved: Boolean(loaded.credentials[b.credential]),
         cost: b.cost,
       })),
     })),
@@ -847,7 +849,12 @@ export function adminMoveModel(id: string, dir: "up" | "down"): Promise<AdminCat
     if (i < 0) throw new Error(`No model "${id}".`);
     const j = dir === "up" ? i - 1 : i + 1;
     if (j < 0 || j >= arr.length) return;
-    [arr[i], arr[j]] = [arr[j], arr[i]];
+    // both indices are in range (i from findIndex, j bounds-checked above)
+    const a = arr[i];
+    const b = arr[j];
+    if (a === undefined || b === undefined) return;
+    arr[i] = b;
+    arr[j] = a;
   });
 }
 
@@ -865,8 +872,13 @@ export function adminMoveBackend(
     const i = fromIndex;
     const j = dir === "up" ? i - 1 : i + 1;
     if (i < 0 || i >= arr.length || j < 0 || j >= arr.length) return;
-    [arr[i], arr[j]] = [arr[j], arr[i]];
-    arr.forEach((b, idx) => (b.priority = idx + 1));
+    // both indices bounds-checked above
+    const a = arr[i];
+    const b = arr[j];
+    if (a === undefined || b === undefined) return;
+    arr[i] = b;
+    arr[j] = a;
+    arr.forEach((bk, idx) => (bk.priority = idx + 1));
   });
 }
 
@@ -1042,12 +1054,6 @@ function credentialsMap(root: Record<string, unknown>): Record<string, Record<st
   return root.credentials as Record<string, Record<string, unknown>>;
 }
 
-/** Blank/whitespace → true (an "unset" box). Keeps write-only-secret retain logic
- *  and reverse-proxy clearing consistent. */
-function isBlank(v: string | undefined): boolean {
-  return v === undefined || v.trim() === "";
-}
-
 /**
  * Add or edit a named catalog credential. WRITE-ONLY KEY: on an EXISTING credential
  * a blank/omitted `apiKey` RETAINS the current key (the box is never pre-filled in
@@ -1071,8 +1077,9 @@ export function adminUpsertCredential(input: {
     // Key: retain the current one when the box is blank on an existing credential;
     // a brand-new credential must carry a key.
     let apiKey: string;
-    if (!isBlank(input.apiKey)) {
-      apiKey = input.apiKey!.trim();
+    const trimmedApiKey = input.apiKey?.trim();
+    if (trimmedApiKey) {
+      apiKey = trimmedApiKey;
     } else if (existing && typeof existing.apiKey === "string" && existing.apiKey) {
       apiKey = existing.apiKey; // write-only: keep the encrypted-at-rest key untouched
     } else {
@@ -1082,11 +1089,12 @@ export function adminUpsertCredential(input: {
     const entry: Record<string, unknown> = { name: input.name, provider: input.provider, apiKey };
 
     // reverseProxy: non-secret. Non-blank sets it; blank clears it (and its password).
-    const reverseProxy = isBlank(input.reverseProxy) ? "" : input.reverseProxy!.trim();
+    const reverseProxy = input.reverseProxy?.trim() ?? "";
     if (reverseProxy) {
       entry.reverseProxy = reverseProxy;
       // proxyPassword: write-only secret, only meaningful with a reverseProxy.
-      if (!isBlank(input.proxyPassword)) entry.proxyPassword = input.proxyPassword!.trim();
+      const trimmedProxyPassword = input.proxyPassword?.trim();
+      if (trimmedProxyPassword) entry.proxyPassword = trimmedProxyPassword;
       else if (existing && typeof existing.proxyPassword === "string" && existing.proxyPassword)
         entry.proxyPassword = existing.proxyPassword; // retain
     }

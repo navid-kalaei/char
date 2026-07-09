@@ -69,6 +69,13 @@ export default defineConfig([
         "error",
         { considerDefaultExhaustiveForUnions: true },
       ],
+
+      // Companion to tsconfig `noUncheckedIndexedAccess`: that flag makes
+      // `arr[i]`/`map.get(k)` `T | undefined`, and a `!` non-null assertion is
+      // exactly how you'd silently defeat it. Ban `!` so index access must be
+      // guarded/defaulted, not asserted away. A genuinely-proven-safe assertion
+      // uses a scoped eslint-disable + one-line rationale.
+      "@typescript-eslint/no-non-null-assertion": "error",
     },
   },
 

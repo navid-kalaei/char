@@ -21,7 +21,8 @@ export function AdminTabs() {
     <nav aria-label="Admin sections" className="mb-8 flex items-stretch gap-1 border-b">
       {TABS.map((tab, i) => {
         const active = pathname === tab.href;
-        const newGroup = i > 0 && tab.group !== TABS[i - 1].group;
+        const prev = i > 0 ? TABS[i - 1] : undefined;
+        const newGroup = prev !== undefined && tab.group !== prev.group;
         return (
           <div key={tab.href} className="flex items-stretch">
             {newGroup && <span aria-hidden className="mx-2 h-5 w-px self-center bg-border" />}

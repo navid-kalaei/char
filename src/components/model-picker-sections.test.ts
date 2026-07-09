@@ -30,8 +30,8 @@ describe("buildSections", () => {
       "src:openrouter",
     ]);
     // The favorite row resolves its display name from the loaded catalog.
-    expect(sections[0].rows).toHaveLength(1);
-    expect(sections[0].rows[0].name).toBe("OR One");
+    expect(sections[0]?.rows).toHaveLength(1);
+    expect(sections[0]?.rows[0]?.name).toBe("OR One");
   });
 
   it("drops a recent that is also a favorite", () => {
@@ -54,9 +54,9 @@ describe("buildSections", () => {
       profiles: [],
     });
     expect(sections).toHaveLength(1);
-    expect(sections[0].key).toBe("results");
+    expect(sections[0]?.key).toBe("results");
     // Only "OR One" matches "one".
-    expect(sections[0].rows.map((r) => r.model)).toEqual(["or-1"]);
+    expect(sections[0]?.rows.map((r) => r.model)).toEqual(["or-1"]);
   });
 
   it("ranks a matching profile, then favorite, then char, then plain BYOK", () => {
@@ -77,7 +77,7 @@ describe("buildSections", () => {
       recents: [],
       profiles: [{ id: "p1", name: "Model Profile", source: "openrouter", model: "or-fav" }],
     });
-    expect(sections[0].rows.map((r) => r.key)).toEqual([
+    expect(sections[0]?.rows.map((r) => r.key)).toEqual([
       "p:p1", // profile (rank -1)
       "m:openrouter:or-fav", // favorite BYOK (rank 1)
       "m:char:char-model", // non-fav char (rank 2)
@@ -94,7 +94,7 @@ describe("buildSections", () => {
       recents: [],
       profiles: [],
     });
-    expect(sections[0].rows).toHaveLength(60);
-    expect(sections[0].hint).toContain("showing 60 of 70");
+    expect(sections[0]?.rows).toHaveLength(60);
+    expect(sections[0]?.hint).toContain("showing 60 of 70");
   });
 });

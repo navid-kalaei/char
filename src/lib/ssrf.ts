@@ -40,8 +40,10 @@ export class SsrfError extends Error {
 function mappedHexToV4(tail: string): string | null {
   const groups = tail.split(":");
   if (groups.length !== 2) return null;
-  const hi = parseInt(groups[0], 16);
-  const lo = parseInt(groups[1], 16);
+  const [hiStr, loStr] = groups;
+  if (hiStr === undefined || loStr === undefined) return null;
+  const hi = parseInt(hiStr, 16);
+  const lo = parseInt(loStr, 16);
   if (!Number.isInteger(hi) || !Number.isInteger(lo) || hi < 0 || lo < 0 || hi > 0xffff || lo > 0xffff) {
     return null;
   }
@@ -59,8 +61,10 @@ export function isPrivateAddr(addr: string): boolean {
   const mapped = /^::ffff:(.+)$/.exec(h);
   if (mapped) {
     const tail = mapped[1];
-    const v4 = isIP(tail) === 4 ? tail : mappedHexToV4(tail);
-    if (v4) return PRIVATE_V4.test(v4);
+    if (tail !== undefined) {
+      const v4 = isIP(tail) === 4 ? tail : mappedHexToV4(tail);
+      if (v4) return PRIVATE_V4.test(v4);
+    }
   }
   const kind = isIP(h);
   if (kind === 4) return PRIVATE_V4.test(h);

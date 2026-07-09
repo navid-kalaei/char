@@ -107,8 +107,9 @@ export function useConnectionTest({
       const found = data.models ?? [];
       setModels(found);
       // If the saved model isn't in a freshly-fetched list, pick the first.
-      if (found.length > 0 && !found.some((m) => m.id === form.model)) {
-        setModel(found[0].id);
+      const first = found[0];
+      if (first && !found.some((m) => m.id === form.model)) {
+        setModel(first.id);
       }
       setTest({ kind: "ok", count: found.length, listed: Boolean(data.listed) });
       // The key was just written server-side — reflect that and clear the input.

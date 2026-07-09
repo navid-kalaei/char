@@ -439,8 +439,8 @@ function readOpenRouterCost(meta: ProviderMetadata | undefined): number | null {
 }
 
 function usageTokens(u: LanguageModelUsage | undefined): { prompt: number; completion: number; ok: boolean } {
-  const prompt = Number.isFinite(u?.inputTokens) ? (u!.inputTokens as number) : 0;
-  const completion = Number.isFinite(u?.outputTokens) ? (u!.outputTokens as number) : 0;
+  const prompt = Number.isFinite(u?.inputTokens) ? (u?.inputTokens ?? 0) : 0;
+  const completion = Number.isFinite(u?.outputTokens) ? (u?.outputTokens ?? 0) : 0;
   return { prompt, completion, ok: prompt > 0 || completion > 0 };
 }
 

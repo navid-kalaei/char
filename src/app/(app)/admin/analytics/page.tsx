@@ -322,12 +322,12 @@ async function CharactersTab({ range, rangeKey }: { range: Range; rangeKey: stri
                 .map(([label, value]) => ({
                   label,
                   value,
-                  className: PALETTE[genderKeys.indexOf(label) % PALETTE.length],
+                  className: PALETTE[genderKeys.indexOf(label) % PALETTE.length] ?? "",
                 }));
               const ageSegs = AGE_ORDER.filter((a) => d.age.has(a)).map((label, i) => ({
                 label,
                 value: d.age.get(label) ?? 0,
-                className: PALETTE[i % PALETTE.length],
+                className: PALETTE[i % PALETTE.length] ?? "",
               }));
               return (
                 <div key={character} className="rounded-lg border p-3">
@@ -430,7 +430,7 @@ export default async function AdminAnalyticsPage(
   // above, so this find can't miss today — but drop the non-null assertion (Item
   // 21) so a future edit to that guard degrades to the 30d default instead of a
   // null-deref crash. Mirrors ui.tsx's `?? RANGES[1]`.
-  const days = (RANGES.find((r) => r.key === rangeKey) ?? RANGES[1]).days;
+  const days = (RANGES.find((r) => r.key === rangeKey) ?? RANGES[1])?.days ?? null;
   const range: Range = { from: days ? new Date(nowMs() - days * 86_400_000) : null, to: null };
 
   const tab = TABS.some((t) => t.key === firstParam(searchParams.tab))

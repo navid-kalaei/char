@@ -32,11 +32,15 @@ export const GET = withAdmin(async (req, _ctx, _userId) => {
   }
 
   // The acting admin (for the audit trail embedded in the export + server log).
+  // withAdmin guarantees a live session; this guard just narrows the type.
   const session = await getSession();
+  if (!session) {
+    return NextResponse.json({ error: "Unauthorized." }, { status: 401 });
+  }
   const admin: ExportedUser = {
-    id: session!.user.id,
-    email: session!.user.email ?? null,
-    name: session!.user.name ?? null,
+    id: session.user.id,
+    email: session.user.email ?? null,
+    name: session.user.name ?? null,
   };
 
   // Resolve the target against the identity store. A 404 here means we never
@@ -48,10 +52,11 @@ export const GET = withAdmin(async (req, _ctx, _userId) => {
       .from(user)
       .where(eq(user.id, targetId))
       .limit(1);
-    if (rows.length === 0) {
+    const row = rows[0];
+    if (!row) {
       return NextResponse.json({ error: "User not found." }, { status: 404 });
     }
-    target = { id: rows[0].id, email: rows[0].email, name: rows[0].name };
+    target = { id: row.id, email: row.email, name: row.name };
   } catch (err) {
     return NextResponse.json(
       { error: publicErrorMessage(err, "Failed to look up user.") },

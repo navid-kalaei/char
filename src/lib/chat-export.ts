@@ -229,7 +229,8 @@ export async function buildUserChatExport(
     cardId: string
   ): Promise<string | null> {
     const key = `${lineageId ?? ""}:${cardId}`;
-    if (nameCache.has(key)) return nameCache.get(key)!;
+    const cached = nameCache.get(key);
+    if (cached !== undefined) return cached;
     let name: string | null = null;
     try {
       const c = lineageId

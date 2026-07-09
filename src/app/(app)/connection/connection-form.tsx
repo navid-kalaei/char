@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import { Select } from "@/components/ui/select";
 import { PROVIDERS, getProvider } from "@/lib/providers";
+import type { ProviderDef } from "@/lib/providers";
 import type { ConnectionProfile, ConnectionSettings } from "@/lib/settings";
 import type { InitialCharPanel, ModelInfo, SecretState } from "@/lib/connection-types";
 import { apiSend, ApiError } from "@/lib/api-client";
@@ -47,7 +48,7 @@ export function ConnectionForm({
   const [savedKeys, setSavedKeys] = useState(keyState);
   const [showAdvanced, setShowAdvanced] = useState(false);
 
-  const provider = getProvider(form.source) ?? PROVIDERS[0];
+  const provider = resolveProvider(form.source);
   const isChar = provider.managed === true;
 
   // Char managed catalog: the branded models + the user's spendable balance,
@@ -141,8 +142,9 @@ export function ConnectionForm({
   // Reads the latest form.model/update (effect event) so it triggers only on the
   // catalog loading, not on every form edit.
   const selectDefaultModel = useEffectEvent(() => {
-    if (!charModels.some((m) => m.id === form.model)) {
-      update("model", charModels[0].id);
+    const first = charModels[0];
+    if (first && !charModels.some((m) => m.id === form.model)) {
+      update("model", first.id);
     }
   });
   useEffect(() => {
@@ -155,7 +157,7 @@ export function ConnectionForm({
   }
 
   function changeProvider(id: string) {
-    const next = getProvider(id) ?? PROVIDERS[0];
+    const next = resolveProvider(id);
     setTest({ kind: "idle" });
     setModels([]);
     setApiKey("");
@@ -408,6 +410,17 @@ export function ConnectionForm({
       </div>
     </div>
   );
+}
+
+/**
+ * The provider for a source id, or the first catalog entry as the default.
+ * PROVIDERS is non-empty by construction (PROVIDER_DEFS), so the fallback is
+ * always defined; the throw only guards an impossible empty catalog.
+ */
+function resolveProvider(id: string): ProviderDef {
+  const provider = getProvider(id) ?? PROVIDERS[0];
+  if (!provider) throw new Error("Provider catalog is empty");
+  return provider;
 }
 
 /** Default label for an unnamed connection: "source · model". */

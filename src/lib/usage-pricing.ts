@@ -114,7 +114,10 @@ const PRICE_KEYS: { key: string; segs: string[] }[] = Object.keys(PRICES)
 function priceFor(model: string): { price: Price; matched: boolean } {
   const segs = segments(model);
   for (const { key, segs: keySegs } of PRICE_KEYS) {
-    if (containsSegmentRun(segs, keySegs)) return { price: PRICES[key], matched: true };
+    if (containsSegmentRun(segs, keySegs)) {
+      const price = PRICES[key]; // key came from Object.keys(PRICES) → always present
+      if (price) return { price, matched: true };
+    }
   }
   return { price: UNKNOWN, matched: false };
 }

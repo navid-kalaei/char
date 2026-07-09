@@ -120,6 +120,7 @@ export async function resolveUpstream(args: ResolveUpstreamArgs): Promise<Upstre
     const backends = charModel.backends;
     for (let i = 0; i < backends.length; i++) {
       const backend = backends[i];
+      if (!backend) continue; // index within bounds; guard for the type system
       const hasNext = i < backends.length - 1;
       const tag = `chat/generate[char:${charModel.id}#${i}]`;
       let resp: Response;
@@ -132,9 +133,11 @@ export async function resolveUpstream(args: ResolveUpstreamArgs): Promise<Upstre
           resp = fakeChatStreamResponse(resolveFakeConfig(args.fakeOverride), i);
         } else {
           // config is non-null on the real path (a charModel only resolves when
-          // the catalog loaded); the fake path above never reaches here. The `!`
-          // strips the file-absent null, not a throw (now handled above).
-          const cred = getCredentialFrom(config!, backend.credential);
+          // the catalog loaded); the fake path above never reaches here. Guard
+          // the file-absent null so it fails over like any transport error
+          // (caught below) rather than a raw property-access TypeError.
+          if (!config) throw new Error("char catalog not loaded");
+          const cred = getCredentialFrom(config, backend.credential);
           // Don't pass the model's defaultSampling here: the effective sampling
           // (model default → user connection → character → chat) is already
           // resolved into `connection` upstream (prepare-chat-turn + adoption

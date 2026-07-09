@@ -42,6 +42,9 @@ export function encryptString(plain: string): string {
 export function decryptString(stored: string): string {
   if (!isEncrypted(stored)) return stored; // tolerate a plaintext legacy value
   const [ivB64, tagB64, ctB64] = stored.slice(ENC_PREFIX.length).split(":");
+  if (ivB64 === undefined || tagB64 === undefined || ctB64 === undefined) {
+    throw new Error("Malformed encrypted value (expected iv:tag:ct).");
+  }
   const decipher = createDecipheriv("aes-256-gcm", encryptionKey(), Buffer.from(ivB64, "base64"));
   decipher.setAuthTag(Buffer.from(tagB64, "base64"));
   return Buffer.concat([

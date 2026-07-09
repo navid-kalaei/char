@@ -150,9 +150,9 @@ function CharacterFormShell({
     form.depthPrompt.prompt, // 7
   ];
   const { counts, exact } = useTokenCounts(tokenTexts);
-  const tok = (i: number) => (tokenTexts[i].trim() ? counts?.[i] ?? null : null);
+  const tok = (i: number) => (tokenTexts[i]?.trim() ? counts?.[i] ?? null : null);
   const permanentTokens =
-    counts && [0, 1, 2, 3, 5, 6, 7].some((i) => tokenTexts[i].trim())
+    counts && [0, 1, 2, 3, 5, 6, 7].some((i) => tokenTexts[i]?.trim())
       ? [0, 1, 2, 3, 5, 6, 7].reduce((sum, i) => sum + (counts[i] ?? 0), 0)
       : null;
 

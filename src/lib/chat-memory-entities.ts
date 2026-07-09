@@ -562,7 +562,8 @@ export async function rollbackEntities(
  */
 export function buildMemoryBook(entities: MemoryEntity[]): Lorebook | null {
   const usable = entities.filter((e) => e.name.trim() && (e.description.trim() || e.state.trim()));
-  if (usable.length === 0) return null;
+  const firstUsable = usable[0];
+  if (!firstUsable) return null;
   const now = Date.now();
   const entries: LorebookEntry[] = usable.map((e) => {
     const label = e.type === "character" ? "Character" : e.type === "location" ? "Place" : "Fact";
@@ -592,7 +593,7 @@ export function buildMemoryBook(entities: MemoryEntity[]): Lorebook | null {
     };
   });
   return {
-    id: `memory:${usable[0].chatId}`,
+    id: `memory:${firstUsable.chatId}`,
     name: "Memory",
     description: "Auto-written conversation memory",
     globallyEnabled: false,

@@ -36,6 +36,7 @@ async function getPipeline(): Promise<FeatureExtractor> {
 /** Embed one text → a normalized 384-dim vector. */
 export async function embed(text: string): Promise<number[]> {
   const [v] = await embedMany([text]);
+  if (!v) throw new Error("Embedding produced no vector.");
   return v;
 }
 

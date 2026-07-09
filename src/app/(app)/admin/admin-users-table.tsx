@@ -437,7 +437,11 @@ export function AdminUsersTable({
                     {u.lastActiveAt || u.lastSeenAt ? (
                       <>
                         <div>
-                          {u.lastActiveAt ? fmtRelative(u.lastActiveAt) : fmtDate(u.lastSeenAt!)}
+                          {u.lastActiveAt
+                            ? fmtRelative(u.lastActiveAt)
+                            : u.lastSeenAt
+                              ? fmtDate(u.lastSeenAt)
+                              : null}
                         </div>
                         <div className="text-xs text-muted-foreground/70">
                           {[device, u.activeSessions > 0 ? `${u.activeSessions} active` : ""]

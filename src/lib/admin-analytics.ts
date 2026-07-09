@@ -394,10 +394,12 @@ function bucketDurations(durations: number[]): ChatRunStats {
   const counts = DURATION_BUCKETS.map((b) => ({ label: b.label, count: 0 }));
   for (const d of durations) {
     const i = DURATION_BUCKETS.findIndex((b) => d < b.maxMs);
-    counts[i === -1 ? counts.length - 1 : i].count++;
+    // index is always in range (findIndex hit, or the last bucket on -1)
+    const bucket = counts[i === -1 ? counts.length - 1 : i];
+    if (bucket) bucket.count++;
   }
   const sorted = [...durations].sort((a, b) => a - b);
-  const median = sorted.length ? sorted[Math.floor(sorted.length / 2)] : 0;
+  const median = sorted.length ? sorted[Math.floor(sorted.length / 2)] ?? 0 : 0;
   const avg = durations.length ? durations.reduce((s, d) => s + d, 0) / durations.length : 0;
   return { count: durations.length, avgMs: avg, medianMs: median, buckets: counts };
 }

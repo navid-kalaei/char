@@ -289,12 +289,14 @@ export function ChatPanel({
     const forget = text.match(/^\(\s*forget:\s*([\s\S]+?)\s*\)$/i);
     if (remember) {
       setDraft("");
-      await rememberText(remember[1]);
+      // Group 1 is a mandatory `[\s\S]+?` capture, so it's present whenever the
+      // overall match succeeds; the `?? ""` only satisfies the type.
+      await rememberText(remember[1] ?? "");
       return;
     }
     if (forget) {
       setDraft("");
-      await forgetByName(forget[1]);
+      await forgetByName(forget[1] ?? "");
       return;
     }
     setError(null);
@@ -524,7 +526,7 @@ export function ChatPanel({
                 editing={edit.editingIndex === i}
                 editDraft={edit.editDraft}
                 onEditDraftChange={edit.setEditDraft}
-                onBeginEdit={() => edit.beginEdit(i, messages[i].content)}
+                onBeginEdit={() => edit.beginEdit(i, m.content)}
                 onSaveEdit={edit.save}
                 onCancelEdit={edit.cancel}
                 onDeleteFrom={() => deleteFrom(i)}
@@ -537,7 +539,7 @@ export function ChatPanel({
                     : undefined
                 }
                 onToggleHidden={() => toggleHidden(i)}
-                onRemember={() => rememberText(messages[i].content)}
+                onRemember={() => rememberText(m.content)}
                 swipe={swipeCtl}
                 disabled={pending}
               />
@@ -549,7 +551,7 @@ export function ChatPanel({
             controls. Offer to generate the reply in place. */}
         {!pending &&
         messages.length > 0 &&
-        messages[messages.length - 1].role === "user" ? (
+        messages[messages.length - 1]?.role === "user" ? (
           <div className="pl-11">
             <button
               onClick={retryReply}

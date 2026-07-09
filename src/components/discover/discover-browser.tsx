@@ -181,6 +181,7 @@ export function DiscoverBrowser({
     const pool = results.length ? results : visible;
     if (!pool.length) return;
     const pick = pool[Math.floor(Math.random() * pool.length)];
+    if (!pick) return;
     router.push(pick.card.href);
   }, [results, visible, router]);
 

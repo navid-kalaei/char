@@ -30,6 +30,7 @@ export function withLastContent(m: Message[], content: string): Message[] {
   if (m.length === 0) return m;
   const copy = [...m];
   const last = copy[copy.length - 1];
+  if (!last) return m; // length checked above; guards the index access
   const swipes =
     last.swipes && (last.swipeId ?? 0) < last.swipes.length
       ? last.swipes.map((s, si) => (si === last.swipeId ? content : s))
@@ -46,7 +47,14 @@ export function settleSwipe(m: Message[]): Message[] {
   if (!last?.swipes || last.swipeId !== last.swipes.length) return m;
   const settled: Message = last.content
     ? { ...last, swipes: [...last.swipes, last.content], swipeId: last.swipes.length }
-    : { ...last, content: last.swipes[last.swipes.length - 1], swipeId: last.swipes.length - 1 };
+    : {
+        ...last,
+        // Roll back to the previous alternative. A swipe-in-progress always has
+        // ≥1 real swipe, so this element exists; `?? last.content` only guards
+        // the degenerate empty-array case (keeps content a string, not undefined).
+        content: last.swipes[last.swipes.length - 1] ?? last.content,
+        swipeId: last.swipes.length - 1,
+      };
   return [...m.slice(0, -1), settled];
 }
 

@@ -156,7 +156,8 @@ export function useMessageStreaming({
       setMessages((m) => {
         if (isContinue) return m; // partial text stays; the server persists the whole reply
         if (isSwipe) return settleSwipe(m);
-        if (m.length && m[m.length - 1].content === "") {
+        const lastMsg = m[m.length - 1];
+        if (lastMsg && lastMsg.content === "") {
           plainSendRolledBack = true;
           return m.slice(0, -1);
         }

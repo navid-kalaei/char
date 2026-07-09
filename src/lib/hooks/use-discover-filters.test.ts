@@ -21,7 +21,7 @@ describe("useDiscoverFilters", () => {
     act(() => result.current.commit("anime", ""));
 
     expect(push).toHaveBeenCalledOnce();
-    expect(push.mock.calls[0][2]).toBe("/?tag=anime");
+    expect(push.mock.calls[0]?.[2]).toBe("/?tag=anime");
     expect(replace).not.toHaveBeenCalled();
     expect(result.current.activeTag).toBe("anime");
     expect(result.current.filtering).toBe(true);
@@ -36,7 +36,7 @@ describe("useDiscoverFilters", () => {
     act(() => result.current.commit("anime", "cute")); // refine
 
     expect(replace).toHaveBeenCalledOnce();
-    expect(replace.mock.calls[0][2]).toBe("/?tag=anime&q=cute");
+    expect(replace.mock.calls[0]?.[2]).toBe("/?tag=anime&q=cute");
     expect(push).not.toHaveBeenCalled();
   });
 

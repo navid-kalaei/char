@@ -237,7 +237,9 @@ export function LineChart({
   fmt?: (n: number) => string;
   height?: number;
 }) {
-  if (points.length === 0) {
+  const first = points[0];
+  const last = points[points.length - 1];
+  if (!first || !last) {
     return <p className="text-sm text-muted-foreground">No data in range</p>;
   }
   const w = 600;
@@ -251,7 +253,7 @@ export function LineChart({
   const y = (v: number) => pad.t + innerH - (v / max) * innerH;
   const line = points.map((p, i) => `${x(i)},${y(p.value)}`).join(" ");
   const area = `${pad.l},${pad.t + innerH} ${line} ${x(points.length - 1)},${pad.t + innerH}`;
-  const peak = points.reduce((a, b) => (b.value > a.value ? b : a), points[0]);
+  const peak = points.reduce((a, b) => (b.value > a.value ? b : a), first);
   return (
     <div>
       <svg viewBox={`0 0 ${w} ${h}`} className="w-full" preserveAspectRatio="none" role="img">
@@ -259,9 +261,9 @@ export function LineChart({
         <polyline points={line} className="fill-none stroke-primary" strokeWidth={2} vectorEffect="non-scaling-stroke" />
       </svg>
       <div className="mt-1 flex justify-between text-[11px] text-muted-foreground">
-        <span>{points[0].label}</span>
+        <span>{first.label}</span>
         <span>peak {fmt(peak.value)}</span>
-        <span>{points[points.length - 1].label}</span>
+        <span>{last.label}</span>
       </div>
     </div>
   );

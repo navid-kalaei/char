@@ -245,12 +245,15 @@ export function CharModelsView({ initial }: { initial: AdminCatalogView }) {
                     {m.structuredOutput && (
                       <span className="text-xs text-blue-600 dark:text-blue-400">structured output</span>
                     )}
-                    {healthByModel.has(m.id) &&
-                      (healthByModel.get(m.id)!.available ? (
+                    {(() => {
+                      const health = healthByModel.get(m.id);
+                      if (!health) return null;
+                      return health.available ? (
                         <span className="text-xs text-green-600 dark:text-green-500">● available</span>
                       ) : (
                         <span className="text-xs text-red-600 dark:text-red-500">● unavailable</span>
-                      ))}
+                      );
+                    })()}
                   </div>
                   <Price inputPerMillion={m.inputPerMillion} outputPerMillion={m.outputPerMillion} />
                 </div>

@@ -55,7 +55,7 @@ function defaultEntry(input: LorebookEntryInput): LorebookEntry {
     probability: clampProbability(input.probability),
     content: input.content ?? "",
     constant: Boolean(input.constant),
-    priority: Number.isFinite(input.priority) ? Math.floor(input.priority!) : 100,
+    priority: typeof input.priority === "number" && Number.isFinite(input.priority) ? Math.floor(input.priority) : 100,
     position: (input.position ?? ENTRY_POSITION.BEFORE_CHAR) as LorebookEntry["position"],
     depth: Math.max(0, Math.floor(input.depth ?? 4)),
     scanDepth: Math.max(1, Math.floor(input.scanDepth ?? 4)),
@@ -201,7 +201,7 @@ export async function getLorebook(userId: string, id: string): Promise<Lorebook 
     .from(lorebook)
     .where(and(eq(lorebook.id, id), eq(lorebook.userId, userId)))
     .limit(1);
-  return rows[0] ? (await assemble(rows))[0] : null;
+  return rows[0] ? (await assemble(rows))[0] ?? null : null;
 }
 
 export async function createLorebook(userId: string, input: LorebookInput): Promise<Lorebook> {
@@ -250,7 +250,8 @@ export async function updateLorebook(
     .where(and(eq(lorebook.id, id), eq(lorebook.userId, userId)));
   if (Array.isArray(input.characterIds)) await setCharacterLinks(id, input.characterIds);
   const updated = await getLorebook(userId, id);
-  return updated!;
+  if (!updated) throw new LorebookError(404, "Lorebook not found");
+  return updated;
 }
 
 export async function deleteLorebook(userId: string, id: string): Promise<void> {
@@ -638,7 +639,7 @@ export async function lorebookByRef(
     // Exact-id match wins over a name match; then oldest first.
     .orderBy(sql`(${lorebook.id} = ${wanted}) desc`, asc(lorebook.createdAt))
     .limit(1);
-  return rows[0] ? (await assemble(rows))[0] : null;
+  return rows[0] ? (await assemble(rows))[0] ?? null : null;
 }
 
 function escapeRegex(s: string): string {
@@ -649,7 +650,7 @@ function escapeRegex(s: string): string {
 function parseRegexKey(key: string): { source: string; flags: string } | null {
   const m = /^\/(.+)\/([a-z]*)$/i.exec(key.trim());
   if (!m) return null;
-  return { source: m[1], flags: m[2] };
+  return { source: m[1] ?? "", flags: m[2] ?? "" };
 }
 
 function matchesKey(haystack: string, key: string, caseInsensitive: boolean, wholeWord: boolean): boolean {

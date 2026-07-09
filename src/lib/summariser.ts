@@ -131,6 +131,7 @@ export async function summariseSlice(args: SummariseArgs): Promise<SummariseResu
     const cfg = await loadCharConfig();
     if (!cfg) throw new Error("Char catalog not configured");
     const primary = args.charModel.backends[0];
+    if (!primary) throw new Error("Char model has no backends");
     const cred = getCredentialFrom(cfg, primary.credential);
     const conn = resolveBackendConnection(
       args.connection,

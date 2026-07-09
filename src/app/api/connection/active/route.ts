@@ -130,9 +130,10 @@ async function resolveSourceModel(
   if (exact) {
     return { update: { connection: { ...exact.connection }, activeProfileId: exact.id } };
   }
-  if (bySource.length > 0) {
+  const firstBySource = bySource[0];
+  if (firstBySource) {
     return {
-      update: { connection: { ...bySource[0].connection, model }, activeProfileId: "" },
+      update: { connection: { ...firstBySource.connection, model }, activeProfileId: "" },
     };
   }
 

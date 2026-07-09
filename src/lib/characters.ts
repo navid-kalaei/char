@@ -251,7 +251,7 @@ function splitList(value: string): string[] {
 
 function sentenceFromTraits(traits: string[]): string {
   const lower = traits.map((t) => t.toLowerCase());
-  if (lower.length === 1) return titleCase(lower[0]) + ".";
+  if (lower.length === 1) return titleCase(lower[0] ?? "") + ".";
   const head = lower.slice(0, -1).join(", ");
   return titleCase(`${head}, and ${lower[lower.length - 1]}.`);
 }
@@ -272,9 +272,9 @@ function parseCardSummary(raw: string): CardSummary {
   if (!text) return { blurb: "", traits: [] };
 
   // Everything before example dialogue / the first chat turn is the description.
-  const head = text
-    .split(/<START>/i)[0]
-    .split(/\{\{(?:user|char)\}\}\s*:/i)[0];
+  // split() always yields at least one element; `?? ""` only satisfies the checker.
+  const head =
+    (text.split(/<START>/i)[0] ?? "").split(/\{\{(?:user|char)\}\}\s*:/i)[0] ?? "";
 
   // Flatten both shapes: brackets become separators, then split on ';' and
   // newlines into "Key: value" / "Key= value" chunks.
@@ -290,8 +290,8 @@ function parseCardSummary(raw: string): CardSummary {
     const m = chunk.match(/^([A-Za-z][\w'’ -]{0,28}?)\s*[:=]\s*([\s\S]+)$/);
     if (m) {
       // Normalise "Seraphina's Personality" -> "personality".
-      const key = m[1].trim().toLowerCase().replace(/^.*?['’]s\s+/, "");
-      if (!fields.has(key)) fields.set(key, m[2].trim());
+      const key = (m[1] ?? "").trim().toLowerCase().replace(/^.*?['’]s\s+/, "");
+      if (!fields.has(key)) fields.set(key, (m[2] ?? "").trim());
     } else if (chunk.length > 24 && HAS_SPACE.test(chunk)) {
       freeProse.push(chunk);
     }

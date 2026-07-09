@@ -93,7 +93,8 @@ async function fetchUsersPage(opts: {
         ORDER BY ${orderBy}
         LIMIT ${opts.limit} OFFSET ${opts.offset}`
   );
-  return { rows, total: rows.length > 0 ? Number(rows[0].total) : 0 };
+  const firstRow = rows[0];
+  return { rows, total: firstRow ? Number(firstRow.total) : 0 };
 }
 
 /** How many users are online right now (active within ONLINE_WINDOW_MS). */

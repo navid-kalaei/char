@@ -120,6 +120,9 @@ export const PATCH = withUser(async (
       } else if (body.selectSwipe) {
         chat = await selectSwipe(userId, chatId, index, body.selectSwipe.swipeId);
       } else {
+        // Provably non-null: the enclosing `if` requires one of selectSwipe/
+        // addSwipe/setSwipes, and the two prior branches eliminated the others.
+        // eslint-disable-next-line @typescript-eslint/no-non-null-assertion -- guarded by the outer selectSwipe||addSwipe||setSwipes check; this else is the setSwipes branch
         const { swipes, swipeId } = body.setSwipes!;
         if (!Array.isArray(swipes) || typeof swipeId !== "number") {
           return NextResponse.json({ error: "swipes + swipeId required" }, { status: 400 });

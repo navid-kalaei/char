@@ -34,8 +34,9 @@ export default async function AdminUserChatsPage(
     .from(user)
     .where(eq(user.id, targetId))
     .limit(1);
-  if (rows.length === 0) notFound();
-  const target: ExportedUser = { id: rows[0].id, email: rows[0].email, name: rows[0].name };
+  const row = rows[0];
+  if (!row) notFound();
+  const target: ExportedUser = { id: row.id, email: row.email, name: row.name };
 
   const admin: ExportedUser = { id: adminId, email: null, name: null };
   const [doc, modelTimelines] = await Promise.all([

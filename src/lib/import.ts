@@ -61,6 +61,7 @@ function extToFileType(filename: string): string | null {
   const m = filename.toLowerCase().match(/\.([a-z0-9]+)$/);
   if (!m) return null;
   const ext = m[1];
+  if (!ext) return null;
   return ALLOWED_FILE_TYPES.has(ext) ? ext : null;
 }
 
@@ -80,10 +81,12 @@ function parseFilenameFromContentDisposition(value: string | null): string | nul
     value.match(/filename\*=(?:UTF-8'')?([^;]+)/i) ??
     value.match(/filename="?([^";]+)"?/i);
   if (!m) return null;
+  const name = m[1];
+  if (name === undefined) return null;
   try {
-    return decodeURIComponent(m[1]);
+    return decodeURIComponent(name);
   } catch {
-    return m[1];
+    return name;
   }
 }
 

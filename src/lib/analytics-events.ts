@@ -303,10 +303,13 @@ export async function sessionize(
   );
   if (rows.length === 0) return { sessions: 0, totalMs: 0, avgMs: 0, activeDays: 0, lastAt: null };
   const times = rows.map((x) => new Date(x.ts).getTime());
+  // rows.length is non-zero (checked above), so times has at least one element.
+  const first = times[0];
+  if (first === undefined) return { sessions: 0, totalMs: 0, avgMs: 0, activeDays: 0, lastAt: null };
   const days = new Set<string>();
   let sessions = 1;
-  let start = times[0];
-  let prev = times[0];
+  let start = first;
+  let prev = first;
   let total = 0;
   for (const t of times) {
     days.add(new Date(t).toISOString().slice(0, 10));
@@ -323,7 +326,7 @@ export async function sessionize(
     totalMs: total,
     avgMs: total / sessions,
     activeDays: days.size,
-    lastAt: new Date(times[times.length - 1]).toISOString(),
+    lastAt: new Date(times[times.length - 1] ?? prev).toISOString(),
   };
 }
 

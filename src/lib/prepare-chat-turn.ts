@@ -329,7 +329,7 @@ export async function prepareChatTurn(req: Request, userId: string): Promise<Pre
   // turn. Capture the base text now so the persist step appends to exactly
   // what was composed against.
   const continueIndex = chat.messages.length - 1;
-  const continueBase = continueTurn ? chat.messages[continueIndex] : null;
+  const continueBase = continueTurn ? (chat.messages[continueIndex] ?? null) : null;
   if (continueTurn) {
     if (!continueBase || continueBase.role !== "character") {
       return {

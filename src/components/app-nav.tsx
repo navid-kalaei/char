@@ -38,7 +38,8 @@ const PRIMARY: NavItem[] = [
 ];
 
 function initialsFrom(nameOrEmail: string) {
-  const base = nameOrEmail.includes("@") ? nameOrEmail.split("@")[0] : nameOrEmail;
+  // split() always yields at least one element, so [0] is never truly undefined.
+  const base = nameOrEmail.includes("@") ? nameOrEmail.split("@")[0] ?? "" : nameOrEmail;
   const parts = base.split(/[\s._-]+/).filter(Boolean);
   const letters = (parts[0]?.[0] ?? "") + (parts[1]?.[0] ?? "");
   return (letters || base.slice(0, 2)).toUpperCase();
