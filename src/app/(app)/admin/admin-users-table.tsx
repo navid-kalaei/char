@@ -261,7 +261,7 @@ export function AdminUsersTable({
         </span>
       </div>
 
-      {/* Mobile (<lg): stacked cards — the 7-col table would force horizontal
+      {/* Mobile (<lg): stacked cards — the 8-col table would force horizontal
           scroll on a phone. Desktop keeps the exact table below. */}
       <ul className="space-y-2 lg:hidden">
         {users.map((u) => {
@@ -316,7 +316,11 @@ export function AdminUsersTable({
                       {u.banned ? "Banned" : "Active"}
                     </dd>
                   </div>
-                  <div className="col-span-2 flex justify-between gap-2">
+                  <div className="flex justify-between gap-2">
+                    <dt className="text-muted-foreground">Joined</dt>
+                    <dd className="text-muted-foreground">{fmtDate(u.createdAt)}</dd>
+                  </div>
+                  <div className="flex justify-between gap-2">
                     <dt className="text-muted-foreground">Last active</dt>
                     <dd className="text-muted-foreground">
                       {u.lastActiveAt
@@ -339,7 +343,7 @@ export function AdminUsersTable({
       </ul>
 
       <div className="hidden overflow-x-auto rounded-xl border lg:block">
-        <table className="w-full min-w-[820px] text-sm">
+        <table className="w-full min-w-[920px] text-sm">
           <thead className="bg-muted/40 text-left text-xs uppercase tracking-wide text-muted-foreground">
             <tr>
               <SortHeader label="User" col="name" sort={sort} dir={dir} onSort={onSort} />
@@ -348,6 +352,7 @@ export function AdminUsersTable({
               <SortHeader label="Messages" col="messages" align="right" sort={sort} dir={dir} onSort={onSort} />
               <SortHeader label="Tokens (↑in ↓out)" col="tokens" align="right" sort={sort} dir={dir} onSort={onSort} />
               <th className="px-4 py-3 font-medium">Status</th>
+              <SortHeader label="Joined" col="joined" sort={sort} dir={dir} onSort={onSort} />
               <SortHeader label="Last active" col="active" sort={sort} dir={dir} onSort={onSort} />
             </tr>
           </thead>
@@ -433,6 +438,9 @@ export function AdminUsersTable({
                       </span>
                     )}
                   </td>
+                  <td className="px-4 py-3 text-muted-foreground whitespace-nowrap">
+                    {fmtDate(u.createdAt)}
+                  </td>
                   <td className="px-4 py-3 text-muted-foreground">
                     {u.lastActiveAt || u.lastSeenAt ? (
                       <>
@@ -458,7 +466,7 @@ export function AdminUsersTable({
             })}
             {users.length === 0 && (
               <tr>
-                <td colSpan={7} className="px-4 py-10 text-center text-sm text-muted-foreground">
+                <td colSpan={8} className="px-4 py-10 text-center text-sm text-muted-foreground">
                   No users match.
                 </td>
               </tr>
