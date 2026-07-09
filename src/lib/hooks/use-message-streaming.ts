@@ -3,11 +3,13 @@
 import { useState } from "react";
 import type { useRouter } from "next/navigation";
 import { track } from "@/lib/analytics-client";
+import { recordEvent } from "@/lib/analytics-events-client";
 import { decodeLiveText, decodeError } from "@/lib/inference/protocol";
 import {
   type ChatError,
   type Message,
   friendlyHttpError,
+  sendFailureReason,
   settleSwipe,
   withLastContent,
 } from "@/lib/chat-message";
@@ -59,6 +61,25 @@ export function useMessageStreaming({
     const isSwipe = opts.swipe === true;
     const isContinue = opts.continueBase !== undefined;
     const base = opts.continueBase ?? "";
+    // Only a brand-new user turn is a "send" for the activation funnel. Swipes,
+    // continues, and regenerate/retry (all called with no `message`) reuse this
+    // pump but must NOT emit message_send_failed — else success rate
+    // (message_sent − message_send_failed per chat) would count re-rolls.
+    const isFreshSend = message !== undefined && !isSwipe && !isContinue;
+    // Dual-sink (PostHog + Postgres) the failure, deriving `reason` from the
+    // server code (passed through) or the network fallback. No-op unless this
+    // is a fresh send. Never carries message text — metadata only.
+    const reportSendFailed = (code: string | null | undefined, httpStatus: number | null) => {
+      if (!isFreshSend) return;
+      const props = {
+        character_id: characterId,
+        chat_id: chatId,
+        reason: sendFailureReason(code, httpStatus),
+        http_status: httpStatus,
+      };
+      track("message_send_failed", props);
+      recordEvent("message_send_failed", props);
+    };
     // On failure: drop a brand-new placeholder turn, roll a swipe back to its
     // previous alternative, or restore a continued reply to its base text —
     // never destroy the existing reply.
@@ -86,6 +107,7 @@ export function useMessageStreaming({
         if (errBody.code === "insufficient_credit") {
           track("balance_exhausted");
         }
+        reportSendFailed(errBody.code, res.status);
         setError({
           message: errBody.error ?? friendlyHttpError(res.status),
           code: errBody.code,
@@ -94,6 +116,7 @@ export function useMessageStreaming({
         return false;
       }
       if (!res.body) {
+        reportSendFailed(undefined, res.status);
         setError({ message: "The server sent an empty reply. Try again." });
         rollback();
         return false;
@@ -134,11 +157,13 @@ export function useMessageStreaming({
         });
         // Nothing usable made it into the bubble — drop the placeholder.
         if (!lastShown) {
+          reportSendFailed(streamErr.code, null);
           rollback();
           return false;
         }
       }
       if (!gotChunk) {
+        reportSendFailed(undefined, res.status);
         setError({ message: "No response from the model. Try again." });
         rollback();
         return false;
@@ -148,7 +173,9 @@ export function useMessageStreaming({
       return true;
     } catch {
       // The raw error here is browser plumbing ("Failed to fetch") — say
-      // something the user can act on instead.
+      // something the user can act on instead. No HTTP response, so the funnel
+      // reason resolves to "network".
+      reportSendFailed(undefined, null);
       setError({
         message: "The connection was interrupted — check your internet connection and try again.",
       });

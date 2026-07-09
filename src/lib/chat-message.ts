@@ -73,6 +73,22 @@ export function greetingFallback(
   return { ...m, swipes: allGreetings, swipeId: idx === -1 ? 0 : idx };
 }
 
+/**
+ * Derive the `reason` for a `message_send_failed` analytics event from what the
+ * failed send actually saw. The server-classified error code (from
+ * classifyUpstreamError — e.g. "no_key", "insufficient_credit", "auth") is the
+ * source of truth and passes straight through, so the failure funnel groups by
+ * a code we already own. With no code:
+ *   - no response at all (transport/network drop, httpStatus === null) → "network"
+ *   - a response arrived but carried no code (empty body / empty stream) → "unknown"
+ * Pure + framework-free so it's unit-testable and shared by the streaming hook.
+ */
+export function sendFailureReason(code: string | null | undefined, httpStatus: number | null): string {
+  if (code) return code;
+  if (httpStatus === null) return "network";
+  return "unknown";
+}
+
 // Fallback when an error response carries no JSON body (proxy HTML pages,
 // dropped connections). Status-class buckets only — nothing upstream-specific.
 export function friendlyHttpError(status: number): string {

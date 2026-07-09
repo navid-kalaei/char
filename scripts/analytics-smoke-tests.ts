@@ -12,6 +12,9 @@
 // Needs DATABASE_URL (loaded from .env.local below, mirroring the other suites).
 
 import { readFileSync } from "fs";
+// Pure + framework-free (no DB) so it's imported statically and always tested,
+// even on the DATABASE_URL-less SKIP path below.
+import { sendFailureReason } from "../src/lib/chat-message.ts";
 if (!process.env.DATABASE_URL) {
   try {
     const m = readFileSync(".env.local", "utf8").match(/^\s*DATABASE_URL\s*=\s*(.*)$/m);
@@ -48,9 +51,50 @@ const isArr = (r: unknown) => Array.isArray(r);
 const isObj = (r: unknown) => typeof r === "object" && r !== null;
 const isNum = (r: unknown) => typeof r === "number" && Number.isFinite(r);
 
+/** Synchronous boolean assertion (for pure functions / membership checks). */
+function assert(name: string, cond: boolean): void {
+  if (cond) {
+    pass++;
+    console.log(`  \x1b[32m✓\x1b[0m ${name}`);
+  } else {
+    fail++;
+    console.log(`  \x1b[31m✗ ${name}\x1b[0m`);
+  }
+}
+
+/**
+ * Pure checks that don't need the DB — the send-failure reason mapping (the
+ * server code → analytics `reason` derivation), so a regression there fails
+ * even without a database. Mirrors the streaming hook's call sites:
+ *   - a server-classified code passes straight through (incl. the BYOK "no_key")
+ *   - no response at all (httpStatus === null) → "network"
+ *   - a response with no code (empty body / empty stream) → "unknown"
+ */
+function pureChecks(): void {
+  console.log("\nsendFailureReason (server code → analytics reason)");
+  // BYOK "no API key" (ST credential guard → classifyUpstreamError) must stay
+  // distinguishable — it's a code, so it passes through verbatim.
+  assert('no_key code passes through', sendFailureReason("no_key", 400) === "no_key");
+  assert('insufficient_credit passes through', sendFailureReason("insufficient_credit", 402) === "insufficient_credit");
+  assert('auth passes through', sendFailureReason("auth", 401) === "auth");
+  // Mid-stream error carrying a code but no HTTP status → still the code.
+  assert('code wins over null status', sendFailureReason("provider_down", null) === "provider_down");
+  // Transport/network failure: no response at all.
+  assert('undefined + null status → network', sendFailureReason(undefined, null) === "network");
+  assert('null code + null status → network', sendFailureReason(null, null) === "network");
+  // A response arrived (has a status) but carried no code → unknown, not network.
+  assert('undefined code + 200 → unknown', sendFailureReason(undefined, 200) === "unknown");
+  assert('empty code is falsy → unknown', sendFailureReason("", 500) === "unknown");
+}
+
 async function main() {
+  // DB-free checks run regardless (the reason-mapping regression guard).
+  pureChecks();
+
   if (!process.env.DATABASE_URL) {
-    console.log("  \x1b[33m⊘ SKIP\x1b[0m DATABASE_URL not set / .env.local not found");
+    console.log("\n  \x1b[33m⊘ SKIP\x1b[0m DATABASE_URL not set / .env.local not found (DB checks)");
+    console.log(`\n${pass} passed, ${fail} failed\n`);
+    if (fail > 0) process.exit(1);
     return;
   }
   // Dynamic import AFTER env is set so the db client picks up DATABASE_URL.
@@ -114,6 +158,94 @@ async function main() {
   await run("userBehavior", () => E.userBehavior(UID, range), isObj);
   await run("sessionize", () => E.sessionize(UID, range), isObj);
   await run("visitorsPerDay", () => E.visitorsPerDay(range), isArr);
+
+  // ── Activation-funnel events: allowlist + write→read round-trip ─────────────
+  // These are the three names the chat composer now emits. The route silently
+  // drops any name not in CLIENT_EVENTS, so first assert membership; then prove
+  // recordEvent persists each one's metadata props (lenient, never throws) so
+  // the admin funnel can read them back out of analytics_event.
+  console.log("\nactivation funnel (allowlist + recordEvent round-trip)");
+  assert('CLIENT_EVENTS has message_sent', E.CLIENT_EVENTS.has("message_sent"));
+  assert('CLIENT_EVENTS has message_send_failed', E.CLIENT_EVENTS.has("message_send_failed"));
+  assert('CLIENT_EVENTS has composer_focused', E.CLIENT_EVENTS.has("composer_focused"));
+
+  const { pgPool } = await import("../src/lib/auth/db.ts");
+  const EVT_UID = "__smoke_funnel_user__";
+  await pgPool.query(`DELETE FROM analytics_event WHERE user_id=$1`, [EVT_UID]).catch(() => {});
+  // Read back the most-recent props blob for (user, name).
+  async function readBack(name: string): Promise<Record<string, unknown> | null> {
+    const { rows } = await pgPool.query(
+      `SELECT props FROM analytics_event WHERE user_id=$1 AND name=$2 ORDER BY ts DESC LIMIT 1`,
+      [EVT_UID, name]
+    );
+    return (rows[0]?.props as Record<string, unknown> | undefined) ?? null;
+  }
+
+  await run(
+    "message_sent round-trips is_first_user_message",
+    async () => {
+      await E.recordEvent({
+        userId: EVT_UID,
+        name: "message_sent",
+        props: { character_id: "lin_1", card_id: "card_1", chat_id: "c1", is_first_user_message: true, message_count: 1 },
+      });
+      return readBack("message_sent");
+    },
+    (r) => isObj(r) && (r as { is_first_user_message?: unknown }).is_first_user_message === true
+  );
+
+  await run(
+    "message_send_failed round-trips reason=no_key + http_status",
+    async () => {
+      await E.recordEvent({
+        userId: EVT_UID,
+        name: "message_send_failed",
+        props: { character_id: "lin_1", chat_id: "c1", reason: sendFailureReason("no_key", 400), http_status: 400 },
+      });
+      return readBack("message_send_failed");
+    },
+    (r) => {
+      const p = r as { reason?: unknown; http_status?: unknown };
+      return isObj(r) && p.reason === "no_key" && p.http_status === 400;
+    }
+  );
+
+  await run(
+    "message_send_failed round-trips network fallback",
+    async () => {
+      // Clear the prior no_key row so readBack (ORDER BY ts) is unambiguous even
+      // if the two inserts land in the same timestamp tick.
+      await pgPool.query(`DELETE FROM analytics_event WHERE user_id=$1 AND name=$2`, [
+        EVT_UID,
+        "message_send_failed",
+      ]);
+      await E.recordEvent({
+        userId: EVT_UID,
+        name: "message_send_failed",
+        // No response → null status → "network"; null http_status is dropped by
+        // JSON.stringify, so it reads back absent (not a string "null").
+        props: { character_id: "lin_1", chat_id: "c1", reason: sendFailureReason(undefined, null), http_status: null },
+      });
+      return readBack("message_send_failed");
+    },
+    (r) => isObj(r) && (r as { reason?: unknown }).reason === "network"
+  );
+
+  await run(
+    "composer_focused round-trips character_id",
+    async () => {
+      await E.recordEvent({
+        userId: EVT_UID,
+        name: "composer_focused",
+        props: { character_id: "lin_1", chat_id: "c1" },
+      });
+      return readBack("composer_focused");
+    },
+    (r) => isObj(r) && (r as { character_id?: unknown }).character_id === "lin_1"
+  );
+
+  // Clean up the throwaway rows.
+  await pgPool.query(`DELETE FROM analytics_event WHERE user_id=$1`, [EVT_UID]).catch(() => {});
 
   console.log("\nwallet stats (raw aggregate reads + reqNum drift guards)");
   await run("getBalance", () => W.getBalance(UID), isObj);

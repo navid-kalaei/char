@@ -82,6 +82,20 @@ ts, name, props jsonb) and a `recordEvent()` helper (fire-and-forget, like
 | `character_opened` | open a character (already exists in PostHog) | characterId | jumps between characters |
 | `model_switched` | in-chat model change | chatId, from, to | mid-chat switches (also cross-checked vs `usage_event`) |
 | `app_heartbeat` | every N s while active | — | session duration, time-on-platform |
+| `composer_focused` | message textarea gains focus (deduped once per chat mount) | characterId, chatId | intent-to-send; composer-to-send drop-off |
+| `message_sent` | a send is **dispatched** (an attempt, not success) | characterId, cardId, chatId, `is_first_user_message`, message_count | activation (first message), send volume, thread shape |
+| `message_send_failed` | a dispatched send is rejected | characterId, chatId, `reason` (server code, or `network`; `no_key` for BYOK-missing-key), http_status | send success rate = `message_sent` − a following `message_send_failed` per chat; failure-reason funnel |
+
+> **Send semantics (deliberate).** `message_sent` fires at *dispatch*, not on
+> success, so the failure funnel is computable: success rate for a chat is
+> `count(message_sent) − count(message_send_failed)`. `message_send_failed` is
+> emitted only for a genuine new user send (not swipe / continue / regenerate,
+> which reuse the same streaming pump). `reason` passes the server-classified
+> upstream code straight through (`no_key`, `insufficient_credit`, `auth`, …) via
+> `sendFailureReason()` in `chat-message.ts`; a transport failure with no response
+> is `network`, a response with no code is `unknown`. `character_id` on these is
+> the **lineage id** (matches `character_opened`, so the funnel joins);
+> `message_sent` also carries the snapshot `card_id` for snapshot-grained slicing.
 
 Then surface in-app (new cards on `/admin/analytics` + per-user on the detail
 page): visit frequency, top pages, chat/character jump rate, resume-vs-new,

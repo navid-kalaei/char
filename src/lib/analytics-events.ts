@@ -14,7 +14,19 @@ import { parseLenient } from "./validation";
 import type { Range } from "./admin-analytics";
 
 /** Allowlisted event names — the client POST endpoint rejects anything else. */
-export const CLIENT_EVENTS = new Set(["page_view", "character_opened", "app_heartbeat"]);
+export const CLIENT_EVENTS = new Set([
+  "page_view",
+  "character_opened",
+  "app_heartbeat",
+  // Activation-funnel events fired from the chat composer (chat-panel.tsx +
+  // the streaming hook). `message_sent` is a dispatch/attempt (not success);
+  // a following `message_send_failed` for the same chat_id marks the failure,
+  // so success rate = message_sent − message_send_failed. `composer_focused`
+  // is the engagement signal (deduped once per chat mount client-side).
+  "message_sent",
+  "message_send_failed",
+  "composer_focused",
+]);
 
 // Per-event props schemas, dispatched by event name (a discriminated union over
 // `name`, which lives in its own column alongside `props`). `z.looseObject`
@@ -31,6 +43,30 @@ const EVENT_PROPS: Record<string, z.ZodType> = {
   }),
   chat_started: z.looseObject({
     mode: z.enum(["new", "resume"]).optional(),
+    character_id: z.string().optional(),
+    chat_id: z.string().optional(),
+  }),
+  // Activation funnel (client-emitted from the chat composer). Props are
+  // metadata only — never message text or any user content. `character_id` is
+  // the lineage id (matches character_opened, so the funnel joins).
+  message_sent: z.looseObject({
+    character_id: z.string().optional(),
+    card_id: z.string().optional(),
+    chat_id: z.string().optional(),
+    // The key activation moment: the first user-role message in the chat.
+    is_first_user_message: z.boolean().optional(),
+    message_count: z.number().optional(),
+  }),
+  message_send_failed: z.looseObject({
+    character_id: z.string().optional(),
+    chat_id: z.string().optional(),
+    // Server error code passed through (e.g. "no_key"), or "network" for a
+    // transport failure with no response. See sendFailureReason() in
+    // chat-message.ts — the single source of this mapping.
+    reason: z.string().optional(),
+    http_status: z.number().nullish(),
+  }),
+  composer_focused: z.looseObject({
     character_id: z.string().optional(),
     chat_id: z.string().optional(),
   }),

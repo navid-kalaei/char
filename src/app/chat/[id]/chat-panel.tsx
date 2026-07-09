@@ -14,6 +14,7 @@ import { apiSend } from "@/lib/api-client";
 import { applyTemplating } from "@/lib/templating";
 import { recordMessageSent } from "@/lib/discord-funnel";
 import { track } from "@/lib/analytics-client";
+import { recordEvent } from "@/lib/analytics-events-client";
 import { type Message, greetingFallback } from "@/lib/chat-message";
 import { useMessageStreaming } from "@/lib/hooks/use-message-streaming";
 import { useChatMessages } from "@/lib/hooks/use-chat-messages";
@@ -154,6 +155,16 @@ export function ChatPanel({
   const edit = useInlineEdit({ onSave: saveMessageEdit });
 
   const inputRef = useRef<HTMLTextAreaElement | null>(null);
+  // composer_focused fires at most once per chat mount. The ref remembers which
+  // chat we've already recorded a focus for, so refocusing the textarea doesn't
+  // spam, yet an in-place chat switch (the prevChatId swap below) re-arms it.
+  // recordEvent-only — this engagement signal doesn't need a PostHog mirror.
+  const composerFocusedFor = useRef<string | null>(null);
+  const onComposerFocus = useCallback(() => {
+    if (composerFocusedFor.current === chatId) return;
+    composerFocusedFor.current = chatId;
+    recordEvent("composer_focused", { character_id: characterId, chat_id: chatId });
+  }, [chatId, characterId]);
   const { scrollRef, atBottom, onScroll, jumpToLatest, pinToBottom } = useChatScroll({
     messages,
     pending,
@@ -300,6 +311,9 @@ export function ChatPanel({
       return;
     }
     setError(null);
+    // Is this the chat's first user turn? Computed from the pre-send state
+    // (before the optimistic append below) — the key activation moment.
+    const isFirstUserMessage = !messages.some((m) => m.role === "user");
     // Sending always re-pins to the bottom so you follow your own turn.
     pinToBottom();
     setMessages([
@@ -309,18 +323,27 @@ export function ChatPanel({
     ]);
     // Engagement signal for the Discord re-ask funnel; read back on calm pages.
     recordMessageSent();
-    // Thread-shape telemetry: one event per user turn carrying the running
-    // thread length. In PostHog, max(message_count) grouped by chat_id gives the
-    // messages-per-thread distribution (p50/p90/p99), and the timestamp spread
-    // per chat_id gives thread age (one-and-done vs resumed over days/weeks).
-    // Drives the context/summary/vector-memory architecture decision post-launch.
-    track("message_sent", {
+    // message_sent fires at DISPATCH (an attempt, not success) so the failure
+    // funnel is computable: a following message_send_failed for the same
+    // chat_id marks the failure (success rate = message_sent − send_failed).
+    // Dual-sink — PostHog for ad-hoc exploration, our Postgres analytics_event
+    // for the admin dashboard. Props are metadata only (never message text).
+    // `character_id` is the lineage id so this joins with character_opened;
+    // message_count preserved for the thread-shape telemetry (max per chat_id
+    // gives the messages-per-thread distribution / thread age post-launch).
+    const sentProps = {
+      character_id: characterId,
+      // The pinned snapshot — preserves the prior snapshot-grained thread signal
+      // now that character_id is the lineage id (the funnel join key).
+      card_id: cardId,
       chat_id: chatId,
-      character_id: cardId,
+      is_first_user_message: isFirstUserMessage,
       // Real messages after this user turn (greeting + prior turns + this one);
       // the empty character placeholder isn't counted until it streams in.
       message_count: messages.length + 1,
-    });
+    };
+    track("message_sent", sentProps);
+    recordEvent("message_sent", sentProps);
     setDraft("");
     // Keep focus so the next message can be fired without reaching for the mouse.
     inputRef.current?.focus();
@@ -592,6 +615,7 @@ export function ChatPanel({
             value={draft}
             onChange={(e) => setDraft(e.target.value)}
             onKeyDown={onKeyDown}
+            onFocus={onComposerFocus}
             placeholder={`Message ${characterName}…`}
             rows={1}
             // Auto-grow handles height (see effect above); start at one row,
