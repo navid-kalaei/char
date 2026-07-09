@@ -50,6 +50,7 @@ auto-triggered by the `/feature` Claude Code skill.
 ## roadmap/ — planned, not-yet-built work *(proposals, not current truth)*
 - [roadmap.md](roadmap/roadmap.md) — ordered priority list for what to build next
 - [pricing.md](roadmap/pricing.md) — proposed pricing tiers & monetization model
+- [monetization-opportunities.md](roadmap/monetization-opportunities.md) — brainstorm menu of *additional* monetization levers to consider (image gen, voice, creator marketplace, etc.); candidates for `pricing.md`, not committed
 - [memory-and-dynamic-characters.md](roadmap/memory-and-dynamic-characters.md) — long-RP memory, scene state, self-writing lorebook (design)
 - [character-editing-and-revisions.md](roadmap/character-editing-and-revisions.md) — user-editable characters: v1 = simple edit + automatic invisible history, read-only public cards (clone-to-edit), per-chat snapshot pinning; named revisions deferred to Phase 2 (design)
 - [homepage-discovery-ux.md](roadmap/homepage-discovery-ux.md) — proposed Discover/homepage redesign
