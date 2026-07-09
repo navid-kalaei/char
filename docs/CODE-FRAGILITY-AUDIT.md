@@ -27,15 +27,18 @@ lint` catches a reintroduction:
 - **#20** `Number(process.env.X)` → banned via `no-restricted-syntax`; use
   `numEnv`. The two `Number(x) || fallback` sites where `0` isn't meaningful keep
   a scoped `eslint-disable` + rationale.
+- **Tier 6 baseline** `tsconfig noUncheckedIndexedAccess` is now **ON** (2026-07-08).
+  The one-time enablement fixed **182** unchecked index/`Map.get` sites across 37
+  files with real guards/defaults (a few surfaced genuinely-safer failure modes,
+  e.g. a fail-closed admin-count guard in `auth.ts`). Paired with
+  `@typescript-eslint/no-non-null-assertion` so the flag can't be defeated by `!`
+  (33 pre-existing assertions resolved — mostly guards, a handful of scoped
+  `eslint-disable` + rationale for provably-safe cases).
 
 The rest stay convention + review + test, captured in `CLAUDE.md` "Code hygiene"
-and `docs/feature-playbook.md` §2 (single-source constants, zod at every
+and `docs/feature-playbook.md` §2 (single-source constants + prompts, zod at every
 boundary, discriminated unions over string lists, data-layer isolation +
 cross-user test, no error-into-empty-state).
-
-**Considered, deferred (needs its own pass):** `tsconfig noUncheckedIndexedAccess`
-would kill a class of silent-`undefined` bugs (Tier 6 baseline notes it's OFF) but
-currently surfaces **182** errors — a dedicated fix effort, not a lint-config edit.
 
 > ## ✅ FIXED 2026-07-05 — was: FIX FIRST, a live security bug
 >

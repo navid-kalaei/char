@@ -108,6 +108,11 @@ the rest are review/test conventions — follow them anyway:
 - **Never swallow a load error into an empty product state.** Distinguish
   "couldn't load" from "genuinely empty" (`Loaded<T>` discriminant); an outage
   must surface, not render as "$0 / no data".
+- **Index access is `T | undefined`** (`noUncheckedIndexedAccess` is on) —
+  `arr[i]` / `map.get(k)` may be absent, so guard, default (`?? x`), or use
+  `.at()`. Never `!` past it (a non-null assertion defeats the flag) *(lint:
+  `no-non-null-assertion`)*; a proven-safe assertion uses a scoped `eslint-disable`
+  + rationale.
 
 ## 3. Tests — prove it WORKS and that it FAILS correctly
 

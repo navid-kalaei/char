@@ -82,6 +82,11 @@ noise; fix the code, don't disable the rule (a genuine exception uses a scoped
    query by `userId` (rule 6). A read-modify-write that must stay correct across
    replicas goes through `mutateDoc` / `withChatTx` (advisory-locked transaction),
    never a naive read-then-write — see `docs/architecture/storage-guarantees.md`.
+9. **Index access is `T | undefined`** (`noUncheckedIndexedAccess` is on) — `arr[i]`
+   and `map.get(k)` may be absent, so guard (capture into a const + check), default
+   (`?? x`), or use `.at()`. **Never `!` past it** — a non-null assertion silently
+   defeats the flag *(lint: `no-non-null-assertion`)*; a genuinely-proven-safe
+   assertion uses a scoped `eslint-disable` + one-line rationale.
 
 Full rationale + the enforcement/prevention analysis: `docs/CODE-FRAGILITY-AUDIT.md`.
 
