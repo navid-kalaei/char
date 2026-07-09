@@ -1,7 +1,9 @@
 # char — Pricing Plan
 
-> **One principle:** you pay for **memory, not the model.** The plan unlocks how much your
-> companion remembers; the model that does the talking is a separate, pay-for-what-you-use choice.
+> **One principle:** you pay for **memory**. The plan unlocks how much your companion
+> remembers — and, on our models, **which of our models you can reach** (better tiers →
+> better models). The talking is a separate pay-as-you-go choice: **bring your own key and
+> any model is yours; use our managed models and your tier decides the lineup.**
 
 > ⚠️ Prices below are committed recommendations anchored to the companion-app market
 > (Character.AI+ ~$9.99, Replika Pro ~$19.99 — recalled ~2026, verify live). Allowance/credit
@@ -16,12 +18,39 @@ Pricing is split across three independent things, so each is priced cleanly:
 
 | Rail | What it is | How it's billed |
 |---|---|---|
-| **Plan** (subscription) | Memory + features | Recurring monthly/annual charge (fixed, predictable) |
-| **Credits** (model usage) | Chatting on **our** models | **Prepaid**, pay-as-you-go, always cost + margin |
-| **BYOK** | Chatting on **your own** key | You pay your provider directly; $0 inference to us |
+| **Plan** (subscription) | Memory + features + **which of our models you can use** | Recurring monthly/annual charge (fixed, predictable) |
+| **Credits** (model usage) | Paying for tokens on **our** models (the ones your tier unlocks) | **Prepaid**, pay-as-you-go, always cost + margin |
+| **BYOK** | Chatting on **your own** key — **any** model it supports, never gated by us | You pay your provider directly; $0 inference to us |
 
 Memory is the product we charge a subscription for. Inference is never subsidized — it's prepaid
 or BYOK. So the platform never fronts uncovered model cost.
+
+**Model access — the one place a plan touches *which* model, not just memory.** On **BYOK**, the
+user brings any model their key supports and we never gate it. On our **managed** models, the
+**plan tier decides which of our models are available** — starter models on Free, premium/frontier
+models higher up. This is a deliberate, small softening of "not the model," **scoped to our own
+catalog only** (BYOK keeps full model freedom). Two separate things: the **tier gates *access*** to
+a managed model; **credits/allowance pay for the *usage*** on top.
+
+> ### What the subscription includes (and what it doesn't)
+> A plan buys **memory + features** — *not* a blank cheque for model usage. Chatting on
+> our models is paid through **prepaid credits**, or is free on **BYOK** — a separate
+> thing from the plan. The honest one-liner: **the plan makes your companion remember and
+> do more; the credits (or your own key) pay for the talking.**
+>
+> **Can a plan just "include" the tokens?** *Partly* — and it should (see the bounded
+> allowance under *Model usage & billing* below). But a plan can **never** include a full
+> plan-price worth of tokens, because the gap between the price and the included tokens is
+> exactly where the memory margin lives:
+>
+> ```
+> Plan price   =   memory + features margin   +   included token allowance
+>                  └──── must be > 0 ────┘         └──── so this is < price ────┘
+> ```
+>
+> A "$20 plan = $20 of tokens + all the features" bundle would give the memory away for
+> free and lose money on compute — the exact *subsidize-inference* trap this model avoids.
+> **So: include *some* usage to kill the double-charge friction, never *all* of it.**
 
 ---
 
@@ -34,27 +63,34 @@ or BYOK. So the platform never fronts uncovered model cost.
 | **Premium** | **$19.99** | **$149.99/yr** ($12.50) | **Perfect memory** — Privacy Pack included |
 
 ### Free — $0
-- Chat **free with your own key**, or use our models with **pay-as-you-go credits**
+- Chat **free with your own key** (any model it supports), or use our **starter models**
+  with **pay-as-you-go credits**
 - Remembers the recent conversation (short-term memory only)
-- A handful of characters
-- Edit your characters — **current version only** (no saved revision history)
+- A handful of characters, **personas** (~2), and **lorebooks** (~2)
+- Edit your characters freely, with a **one-step undo** if a change goes wrong
 - Baseline privacy: never trained on, never sold, encrypted, deletable — and **portable**: export & import your characters and chat sessions anytime
 
 ### Plus — $9.99/mo
 Everything in Free, plus:
 - Remembers your **whole story**, start to now (long-term memory & recall)
-- Your **cast of characters**, kept consistent
+- Chat on **more of our models** — the standard lineup, beyond the free starters
+- Your **cast of characters**, kept consistent — plus room to build with **more
+  personas** (~5) and **more lorebooks** (~10)
 - **Pin** facts that must never be forgotten
 - Turn anyone you meet into a **saved character**
-- Keep **3 saved revisions** per character — revert a bad edit, branch a personality
+- **Go back** through your recent character edits — undo a bad change or try a new
+  personality (keeps your last few versions)
 - Far richer memory in every reply (larger context)
 
 ### Premium — $19.99/mo
 Everything in Plus, plus:
 - Remembers you **across every chat** (cross-chat / persistent companion memory)
 - The **deepest memory** offered (largest context)
-- **Unlimited** characters remembered
-- Keep **10 saved revisions** per character — a creator's deep iteration trail
+- Chat on **our best / premium models** — the full managed lineup, including the
+  frontier tier
+- **Unlimited** characters, **personas**, and **lorebooks**
+- A **long edit history** for every character — jump back to an earlier version whenever
+  you want
 - **Privacy Pack included**
 - Priority on everything
 
@@ -115,14 +151,15 @@ the top of the privacy axis.
 
 ## Character revisions (version history)
 
-When you edit a character, every save is kept as a restorable **revision** — so you can
-revert a bad edit or branch a personality. How many we keep is tiered:
+When you edit a character, Char quietly keeps the earlier versions — so you can **go
+back** if a change goes wrong (or you just liked them better before). Think of it as
+**undo for your characters.** How far back you can go is tiered:
 
-| Plan | Revisions kept per character | What it feels like |
+| Plan | How far back you can go | In plain words |
 |---|---|---|
-| **Free** | **1** (current only — no restore points) | Edit freely, but no undo trail |
-| **Plus** | **3** | A safety net: revert recent mistakes |
-| **Premium** | **10** | A creator's workbench: iterate deeply |
+| **Free** | **1 step** — undo your last edit | "Oops — undo that." |
+| **Plus** | **~3 steps** — your recent versions | A safety net for everyday editing |
+| **Premium** | **~10 steps** — a long history | Go back to almost any earlier version |
 
 > **Naming note:** this gates the *automatic* save history (depth-capped), **not** the
 > deferred Phase-2 *named* revisions. See `docs/roadmap/character-editing-and-revisions.md`.
@@ -145,10 +182,11 @@ it's pure value segmentation. Why:
 for *willingness to pay and ladder differentiation*, never to recover COGS.
 
 ### User impact
-- **Free (1):** can edit, but a bad edit is unrecoverable — a small, on-brand "short memory"
-  limit. ⚠️ Trade-off: v1 already ships invisible history + revert to *everyone*, so this
-  *removes* a built safety net from free users and may raise "I ruined my character" support
-  load. Milder option: give Free a single undo (revert last edit only).
+- **Free (1 undo):** can undo the most recent edit — a basic "oops" safety net, while the
+  deeper history stays a paid perk. **Chosen over "current-only" (zero undo):** version
+  history + revert already ship to *everyone* today, so removing undo from free users would
+  feel like a takeaway and likely spike "I ruined my character" support load. One undo keeps
+  the safety net while still reserving the deep trail for Plus/Premium.
 - **Plus (3):** comfortable safety net for normal editing; enough to A/B a couple of
   personality tweaks.
 - **Premium (10):** the power-creator tier — heavy iteration, a deep trail. Reinforces
@@ -164,6 +202,41 @@ for *willingness to pay and ladder differentiation*, never to recover COGS.
   add SKU/billing complexity for a free-to-serve feature.
 - Contrast with the **Privacy Pack**, which *is* an add-on precisely because privacy is
   orthogonal to memory. Revisions are not — they belong **inside** the ladder.
+
+---
+
+## Personas & lorebooks (value segmentation)
+
+Two more cheap-to-serve levers, priced on the **same logic as revisions**: for
+*willingness to pay and ladder differentiation*, **never to recover COGS**.
+
+| Asset | Free | Plus | Premium | What it is |
+|---|---|---|---|---|
+| **Personas** (who *you* are in a story) | ~2 | ~5 | **∞** | Saved identities you switch between |
+| **Lorebooks** (reusable worlds) | ~2 | ~10 | **∞** | Canon authored once, reused across many characters |
+
+_(Counts are placeholders — tune from real usage, not cost.)_
+
+### Server-cost impact: effectively zero
+Like revisions, these are **stored text, not inference**. A persona is a small record
+(+ a deduplicated avatar); a lorebook is keyword-triggered text entries. Neither ever
+makes an LLM call, so 2 vs 10 vs unlimited all cost the same ≈ $0 of compute. Price them
+for *how much a user wants them*, not to recover anything.
+
+### Why they ladder well
+- **Personas** are core to immersive roleplay — a light cap on Free nudges invested
+  users up without blocking the core loop (everyone gets at least one). ⚠️ Keep Free's
+  cap generous enough that the *first* experience never feels crippled.
+- **Lorebooks** reward the worldbuilders — the power users who exploit the
+  **author-once, reuse-everywhere** model (one book bound to many characters). Deep
+  worldbuilding is a Premium-shaped behaviour, so an unlimited tier is a natural
+  "serious creator" hook, paralleling the 10-revision workbench.
+
+### Bundle, don't sell as add-ons
+Same call as revisions: **include these in the plans**, don't fragment into plugins.
+They're on the core *depth* axis (more selves, more worlds = more of the product), so
+they thicken the Plus/Premium bullets rather than becoming standalone SKUs. Only
+*orthogonal* value (privacy) earns a separate add-on.
 
 ---
 
@@ -186,12 +259,25 @@ for *willingness to pay and ladder differentiation*, never to recover COGS.
 
 **BYOK:** bring your own key → pay us **nothing** for chat. Still requires a memory plan.
 
-### Optional "feels unlimited" hybrid _(decision pending)_
-The companion audience expects flat/unlimited chatting; a bare credit meter can feel stingy. The
-**safe** way to meet that expectation is a **dollar-bounded included allowance**: the plan price
-already covers $X of usage _(placeholder)_, so it *feels* unlimited for normal use but can never
-lose money (included credit ≤ price). Past it, prepaid credits resume. Default for now: **pure
-prepaid** (strictest, no subsidy); enable the bounded allowance if friction in conversion shows up.
+### Included allowance — "feels unlimited" without losing money _(recommended default)_
+The companion audience expects flat/unlimited chatting; a bare credit meter *on top of* a
+subscription feels stingy **and confusing** — a user who paid reasonably assumes "I can now chat."
+The fix is a **dollar-bounded included allowance**: each plan bakes in **$X of model usage**
+_(placeholder)_, so normal use *feels* unlimited and never touches the wallet; prepaid credits only
+resume once a heavy user exceeds it. The invariant that keeps it safe: **included allowance <
+plan price** (the difference is the memory margin), so it can never lose money.
+
+**Recommendation: make the bounded allowance the DEFAULT, not an afterthought.** A subscription a
+user can't actually chat on without a *second* payment converts poorly and reads as double-charging.
+
+> **Worked example — Premium ($19.99):** ≈ **$12** memory/features margin **+ ≈ $8 included token
+> usage**. A normal user staying under ~$8/mo of usage never sees a wallet; a heavy user tops up
+> prepaid past it. We never lose money (included ≤ price − memory margin), and the product feels
+> like a normal subscription.
+
+_(**Fallback — pure prepaid:** plan buys features only, every managed token paid separately.
+Strictest margin, most signup friction. Keep it for cases with no managed tokens to include —
+notably **BYOK plans**, where the user's own key already covers inference.)_
 
 ---
 
@@ -210,6 +296,9 @@ prepaid** (strictest, no subsidy); enable the bounded allowance if friction in c
 4. **Regional pricing** — high geographic elasticity in this category.
 5. **Revision caps (1 / 3 / 10)** — free to serve, so tune for behavior not cost: raise
    Free toward 1-undo if support load spikes; raise Premium if creators ask.
+6. **Persona & lorebook caps (~2 / ~5–10 / ∞)** — also free to serve; keep Free
+   generous enough that the first session never feels crippled, and let unlimited be a
+   Premium worldbuilder hook. Tune from `stats:threads` usage, not cost.
 
 ---
 
