@@ -221,22 +221,27 @@ If you want to cut memory COGS by roughly one call per memory boundary:
 
 ---
 
-## 6. The catch: there is no on/off switch yet
+## 6. The switch: it's an ADMIN toggle (not a per-user one)
 
-`memoryCombinedPass` today is a **per-user setting, defaulting to off, with no UI**.
-That means **there is currently no way to turn it on from the admin panel** — the
-only ways to enable it are a small code change:
+`memoryCombinedPass` is an **instance-wide admin setting** (`ADMIN_SETTING_KEYS` in
+`src/lib/settings.ts`), stored once in the `app_settings` singleton and **overriding
+every user at read time**. It's the right scope: this is a platform-wide COGS lever,
+not a user preference.
 
-| Option | What it means | Best for |
-|---|---|---|
-| 1. Flip the default to `true` in `src/lib/settings-schema.ts` | Turns it on platform-wide in one line | Quick, if you're confident after the A/B |
-| 2. Promote it to an **instance/admin setting** | Adds a proper admin-panel toggle | The clean long-term answer for an operator cost lever |
-| 3. Add a per-user UI toggle | Lets each user choose | Only if you want per-user control |
+- **To turn it on:** sign in as an **active admin** (admin + 2FA enrolled — an
+  un-enrolled admin is treated as a normal user here) and flip it in
+  **Settings → Character memory**. That's one deliberate switch, after the A/B passes.
+- **A per-user `PUT /api/settings` carrying it does nothing** — the key is stripped
+  from a non-admin body, and a stale per-user value is overridden on every read.
+  (This bit the route-level e2e, which flipped it per-user and so silently stopped
+  exercising combined mode at all. It now writes the admin doc directly.)
+- Default stays **off**. Deploying does not enable it.
 
-**Recommendation:** because this is a **platform-wide COGS lever**, a per-user flag is
-the wrong scope. If you decide to use it, promote it to an **admin/instance setting**
-(Option 2) so it's a single deliberate switch you flip after the A/B passes. That
-piece isn't built yet — it's a small follow-up whenever you want it.
+**The safety invariant you're relying on** (`docs/architecture/memory.md`, Concern 6):
+skipping the summariser and writing the combined summary share **one gate**,
+`combinedOwnsSummary()`. If the combined pass can't or doesn't produce a summary, the
+standalone summariser runs as a fallback — so turning this on can cost you an extra
+call in the failure case, but it can never silently leave a chat with **no summary**.
 
 ---
 
@@ -255,7 +260,8 @@ piece isn't built yet — it's a small follow-up whenever you want it.
 
 | Thing | File |
 |---|---|
-| The `memoryCombinedPass` setting | `src/lib/settings-schema.ts` |
+| The `memoryCombinedPass` setting | `src/lib/settings-schema.ts` (schema) + `src/lib/settings.ts` (`ADMIN_SETTING_KEYS` — it's an instance setting) |
+| The shared skip/write gate | `src/lib/memory-maintenance.ts` (`combinedOwnsSummary`) |
 | Memory-cost dashboard query | `src/lib/admin-analytics.ts` (`memoryMaintenance`) |
 | Extraction-health telemetry | `src/lib/analytics-events.ts` (`memoryExtractionStats`) |
 | The shared cadence boundary | `src/lib/memory-maintenance.ts` |

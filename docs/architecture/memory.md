@@ -132,6 +132,41 @@ sequenceDiagram
     summary, the refresh lands next turn). Left **OFF** pending the live A/B
     (`npm run probe:combined-memory`, `scripts/combined-memory-probe.ts`) — quality
     parity vs. the two-call path must be confirmed before it's enabled.
+
+    > ### ⚠️ THE INVARIANT: the skip and the write share ONE gate
+    > Skipping the summariser and writing the combined summary are two halves of
+    > one decision, and they must be gated on **the same condition**. They weren't:
+    > the route skipped on the flags alone, while the write additionally required a
+    > non-null `budget` (it derives `budgetKeepFrom` from it) and a boundary that had
+    > actually moved. **Any input satisfying the skip but not the write left the chat
+    > with NO summary at all** — the dangerous half (skipping a billed call) worked
+    > and the useful half (writing the summary) didn't, silently, forever.
+    >
+    > The gate is now one exported predicate — **`combinedOwnsSummary()`**
+    > (`src/lib/memory-maintenance.ts`) — called by `src/app/api/chat/route.ts` to
+    > decide the SKIP and by `maybeExtractEntities` to decide the WRITE, with the same
+    > settings, chat and budget. It says no whenever the write is impossible: no
+    > budget, memory/summaries disabled, a dry-run preview, or a chat whose extractor
+    > is **breaker-paused** (a paused extractor makes no call, so nothing can carry the
+    > summary — `extractionPaused()` is likewise the one shared breaker expression).
+    >
+    > What a predicate *cannot* foresee — the model refusing, truncating, or returning
+    > an empty `summary` — is handled by **failing SAFE, not silent**: if the pass ends
+    > owing a refresh it never delivered, `ensureSummary()` (`entity-extraction.ts`)
+    > falls back to the standalone summariser. That costs the second call **only** in
+    > the failure case; on the happy path the write advances `summarisedThrough`, the
+    > fallback is a no-op, and the combined pass still bills exactly once.
+    >
+    > Pinned by `src/lib/memory-maintenance.test.ts` (the gate + the boundary maths,
+    > DB-free) and end-to-end by `npm run test:memory:cogate`.
+
+    **Enabling it is an ADMIN action, not a per-user one.** `memoryCombinedPass` is in
+    `ADMIN_SETTING_KEYS` — an instance-wide knob in the `app_settings` singleton that
+    overrides every user at read time. A per-user `PUT /api/settings` carrying it is
+    **stripped** (non-admin) and would be overridden anyway. This is a live trap: the
+    route-level e2e used to flip it with a per-user PUT and therefore silently stopped
+    exercising combined mode at all — it now writes the admin doc directly (and
+    restores it). Toggle it in **Settings → Character memory** as an active admin.
 - **Upsert-not-duplicate / coreference:** the existing roster is handed to the
   model so it *extends* rather than duplicates; a name/alias normalize collapses
   "the innkeeper" / "Marra" onto one entity as a safety net.
@@ -473,6 +508,6 @@ delivered; the active-scene pointer + write-back-on-exit are not.
 | Authored-lore read view (read-only) | `authoredLoreView()` (`src/lib/lorebooks.ts`) → `GET /api/chat-sessions/[chatId]/lore`; rendered by the `AuthoredLoreSection` in `memory-drawer.tsx`, badge in `chat-panel.tsx` |
 | Memory drawer + capture | `src/components/memory-drawer.tsx`, `src/app/chat/[id]/memory-selection-toolbar.tsx`, `message-row.tsx`, `chat-panel.tsx` |
 | Settings | **Per-user:** `memoryEnabled` / `memoryExtractionEveryNTurns` / `memoryModel` (`settings-schema.ts`). **Admin instance (`ADMIN_SETTING_KEYS`, `PUT /api/settings` gated by `isActiveAdmin`, override every user at read time):** `memoryCombinedPass` (Concern 6, default OFF), `extractionFailureBreaker` (Concern 7, default 3), plus the catalog-root `extractionModelId` (Concern 3, admin "Char models" dropdown). Editable in **Settings → Character memory** (admin-only fields) + the admin Char-models page |
-| Memory-cost metering + co-gate (Concern 6) | `memoryMaintenance()` (`admin-analytics.ts`), `memory_extraction` event + `memoryExtractionStats()` (`analytics-events.ts`), `isMemoryMaintenanceTurn()` (`memory-maintenance.ts`); combined pass `StructuredCombinedSchema` / `extractEntities({combined})` (`entity-extraction.ts`); A/B probe `scripts/combined-memory-probe.ts` (`npm run probe:combined-memory`) |
-| Tests | `scripts/memory-tests.ts` (`npm run test:memory`) — CRUD, isolation, extraction (fake-seam), injection, untrusted, invalidation, refusal, tri-state, structured-output capability + both paths (scenario H), dedicated-extractor escalation + refusal-refund (I/J), circuit-breaker + refund-on-refusal (scenario L), input budgeting + chunking (Concern 9, scenario M/N), output-cap sizing + truncation recovery (Concern 5, scenario O), cadence gate + on-demand manual pass + breaker-bypass (3.4, scenario P), relevance roster (Concern 4/10, scenario Q), meter-together + path/refusal telemetry + co-gate + combined-pass-bills-once (Concern 6, scenario R), best-match resolution + forget safety + canon seed + roster labeling (Concern 4b + Smaller gaps, scenario S), eval (planted fact + state mutation), promotion. Route-level co-gate end-to-end (Concern 6): `scripts/memory-cogate-e2e.mjs` (`npm run test:memory:cogate`) — an isolated fake-inference/fake-extraction server proving `/api/chat` respects the cadence setting and that `memoryCombinedPass` skips the pre-compose summariser (a summary is written but ZERO `kind='summary'` usage rows). Structured-call mapping: `scripts/inference-tests.ts` (`structuredGenerateWithModel` + `normalizeFinishReason`, mock model). Route contract (auth-gated `POST /memory/extract` → 200 + view shape, 401 no-session): `scripts/e2e-smoke.mjs` |
+| Memory-cost metering + co-gate (Concern 6) | `memoryMaintenance()` (`admin-analytics.ts`), `memory_extraction` event + `memoryExtractionStats()` (`analytics-events.ts`); **the shared gates** `isMemoryMaintenanceTurn()` / `combinedOwnsSummary()` / `extractionPaused()` (`memory-maintenance.ts`) — one predicate for the summariser SKIP and the combined WRITE, with `ensureSummary()` (`entity-extraction.ts`) as the fail-safe fallback; combined pass `StructuredCombinedSchema` / `extractEntities({combined})` (`entity-extraction.ts`); A/B probe `scripts/combined-memory-probe.ts` (`npm run probe:combined-memory`) |
+| Tests | `scripts/memory-tests.ts` (`npm run test:memory`) — CRUD, isolation, extraction (fake-seam), injection, untrusted, invalidation, refusal, tri-state, structured-output capability + both paths (scenario H), dedicated-extractor escalation + refusal-refund (I/J), circuit-breaker + refund-on-refusal (scenario L), input budgeting + chunking (Concern 9, scenario M/N), output-cap sizing + truncation recovery (Concern 5, scenario O), cadence gate + on-demand manual pass + breaker-bypass (3.4, scenario P), relevance roster (Concern 4/10, scenario Q), meter-together + path/refusal telemetry + co-gate + combined-pass-bills-once (Concern 6, scenario R), best-match resolution + forget safety + canon seed + roster labeling (Concern 4b + Smaller gaps, scenario S), eval (planted fact + state mutation), promotion. Shared skip/write gate + boundary maths (Concern 6, DB-free unit): `src/lib/memory-maintenance.test.ts` (`npm test`). Route-level co-gate end-to-end (Concern 6): `scripts/memory-cogate-e2e.mjs` (`npm run test:memory:cogate`) — an isolated fake-inference/fake-extraction server proving `/api/chat` respects the cadence setting and that `memoryCombinedPass` (enabled the way an admin would: via the `app_settings` doc, restored on cleanup) skips the pre-compose summariser (a summary is written but ZERO `kind='summary'` usage rows). Structured-call mapping: `scripts/inference-tests.ts` (`structuredGenerateWithModel` + `normalizeFinishReason`, mock model). Route contract (auth-gated `POST /memory/extract` → 200 + view shape, 401 no-session): `scripts/e2e-smoke.mjs` |
 | Deterministic test seam | `CHAR_FAKE_EXTRACTION` (NODE_ENV-guarded + `check:env` denylist) |
