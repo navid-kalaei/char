@@ -79,7 +79,7 @@ export interface ChatSession {
    * Circuit-breaker (memory-extraction Concern 7): count of CONSECUTIVE extractor
    * failures on this chat (a refusal/truncation/drift outcome or a hard error).
    * Reset to 0 on any committed success/empty turn and on any pointer rewind. At
-   * `EXTRACTION_FAILURE_BREAKER` (chat-memory-entities.ts) the per-turn auto pass
+   * `EXTRACTION_FAILURE_BREAKER` (memory-maintenance.ts) the per-turn auto pass
    * stops running so a persistently-failing chat can't keep burning tokens.
    */
   extractionFailures: number;

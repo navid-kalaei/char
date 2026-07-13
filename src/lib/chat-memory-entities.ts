@@ -32,15 +32,12 @@ import {
 import { createCharacterCard } from "./characters";
 import { normalizeCharacterCard } from "./character-card";
 
-/**
- * Circuit-breaker threshold (memory-extraction Concern 7): after this many
- * CONSECUTIVE extractor failures on a chat (refusal / truncation / drift / hard
- * error), the per-turn auto-extraction pass stops running for that chat until a
- * success or a pointer rewind (edit/truncate) clears the streak. Lives here (not
- * in entity-extraction.ts) so both the writer and the drawer's `memoryView` can
- * read it without an import cycle — entity-extraction already imports from here.
- */
-export const EXTRACTION_FAILURE_BREAKER = 3;
+// Circuit-breaker threshold (Concern 7) — single-sourced in the pure
+// memory-maintenance module, which also owns the `extractionPaused` predicate the
+// extractor, this module's `memoryView`, and the combined-pass gate all share.
+// Re-exported here because callers have always imported it from this module.
+export { EXTRACTION_FAILURE_BREAKER } from "./memory-maintenance";
+import { extractionPaused } from "./memory-maintenance";
 
 // ── Salience tuning (audit #8: named, not bare literals) ────────────────────
 // Salience ranks entities for roster/injection priority. All local to this file.
@@ -215,8 +212,7 @@ export async function memoryView(userId: string, chatId: string): Promise<Memory
     cast: all.filter((e) => e.type === "character"),
     places: all.filter((e) => e.type === "location"),
     facts: all.filter((e) => e.type === "fact"),
-    autoExtractionPaused:
-      chat.extractionFailures >= (settings.extractionFailureBreaker ?? EXTRACTION_FAILURE_BREAKER),
+    autoExtractionPaused: extractionPaused(chat.extractionFailures, settings),
     memoryEnabled: settings.memoryEnabled,
   };
 }

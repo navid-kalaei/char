@@ -22,13 +22,12 @@ import {
 } from "./billing/char-catalog";
 import { isFakeInferenceEnabled, resolveFakeConfig, fakeSummaryResponse } from "./billing/fake-inference";
 import { setExtracted, commitExtraction, recordExtractionFailure, setSummary, type ChatMessage, type ChatSession } from "./chats";
-import { budgetKeepFrom } from "./chat-summarisation";
+import { budgetKeepFrom, maybeSummarise } from "./chat-summarisation";
 import {
   applyExtraction,
   listEntities,
   isEntityType,
   ENTITY_TYPES,
-  EXTRACTION_FAILURE_BREAKER,
   type EntityUpsert,
   type MemoryEntity,
 } from "./chat-memory-entities";
@@ -39,7 +38,11 @@ import { buildGenerateBody, resolveBackendConnection, type StMessage } from "./c
 import { nonStreamNativeGenerate, structuredGenerate } from "./inference";
 import { normalizeFinishReason, type FinishReason } from "./inference/finish-reason";
 import { structuredExtractionCapability } from "./model-capabilities";
-import { isMemoryMaintenanceTurn } from "./memory-maintenance";
+import {
+  combinedOwnsSummary,
+  extractionPaused,
+  isMemoryMaintenanceTurn,
+} from "./memory-maintenance";
 import { readSecretValue } from "./secrets";
 import { getProvider, MANAGED_SOURCE } from "./providers";
 import type { AppSettings, ConnectionSettings } from "./settings";
@@ -1195,13 +1198,63 @@ export async function maybeExtractEntities(args: MaybeExtractArgs): Promise<void
 
   // Concern 6 — the SHARED PASS. When on, each extraction call ALSO returns the
   // refreshed rolling summary, and this pass owns the summary write, so the
-  // pre-compose standalone summariser is skipped (route.ts). OFF by default; the
-  // route only skips the summariser when this is on, so the two stay consistent.
-  const combined = settings.memoryCombinedPass === true && settings.summaryEnabled;
+  // pre-compose standalone summariser is skipped (route.ts). OFF by default.
+  //
+  // ⚠️ THE INVARIANT: the SKIP and the WRITE share ONE gate — `combinedOwnsSummary`,
+  // called here with the same settings/chat/budget the route calls it with. They
+  // used to be gated on different conditions (the route skipped on the flags alone;
+  // the write additionally required a budget), and when they disagreed the chat got
+  // NO summary at all: summariser skipped, combined summary never written. Anything
+  // the gate can't predict (a refusal, a truncation, an empty `summary` field) is
+  // handled by failing SAFE — see `ensureSummary` below.
+  const combined = combinedOwnsSummary({
+    settings,
+    extractionFailures: chat.extractionFailures,
+    hasBudget: budget != null,
+    dryRun,
+    manual,
+  });
   // The summary pointer advances to the SAME verbatim-tail boundary the standalone
   // summariser uses, so the combined summary never swallows the most-recent turns.
   const summaryKeepFrom =
     combined && budget ? budgetKeepFrom(history, chat.summarisedThrough, budget, args.model) : null;
+
+  /**
+   * The other half of the shared gate — FAIL SAFE, never fail silent.
+   *
+   * The route skipped the pre-compose summariser because THIS pass owns the
+   * summary. If the pass ends without persisting a refresh that was due — the model
+   * refused, truncated, returned an empty `summary`, lost the commit race, or the
+   * window was all-hidden — run the standalone summariser rather than leave the
+   * chat with no summary at all.
+   *
+   * On the happy path this is a NO-OP: the combined write below advances
+   * `chat.summarisedThrough` to `summaryKeepFrom`, so the guard is false and the
+   * combined pass still bills exactly ONE call (scenario R). The second call is
+   * paid only in the failure case, which is exactly where the old code silently
+   * lost the summary.
+   */
+  const ensureSummary = async (): Promise<void> => {
+    if (!combined || summaryKeepFrom == null || summaryKeepFrom <= chat.summarisedThrough) return;
+    console.warn(
+      `[memory] combined pass produced no summary — falling back to the standalone summariser chat=${chat.id}`
+    );
+    // Best-effort by contract (maybeSummarise swallows its own failures).
+    await maybeSummarise({
+      userId,
+      chat,
+      history,
+      settings,
+      characterName,
+      characterId,
+      personaName: args.personaName,
+      userNameFallback: args.userNameFallback,
+      charModel,
+      budget,
+      model: args.model,
+      dryRun: false,
+    });
+  };
   // Concern 6 — the combined response carries a prose summary AND the entity
   // upserts, so it needs MORE output room than an entities-only call. Reserve the
   // summary tier's budget (the same allocation the standalone summariser gets) on
@@ -1216,6 +1269,8 @@ export async function maybeExtractEntities(args: MaybeExtractArgs): Promise<void
   // Wait until we reach the shared memory-maintenance boundary (Concern 6) — the
   // SAME predicate the pre-compose summariser is co-gated on, so the two calls
   // fire on the same turns. A manual "Update memory now" pass runs regardless.
+  // No fail-safe here on purpose: off-boundary the route didn't summarise either
+  // (that IS the co-gate), so there is nothing to make good.
   if (!manual && !isMemoryMaintenanceTurn(fromSeq, total, everyN)) return;
 
   // Circuit-breaker (Concern 7): a chat whose extractor has failed N consecutive
@@ -1226,12 +1281,17 @@ export async function maybeExtractEntities(args: MaybeExtractArgs): Promise<void
   // runs WITHIN each pre-breaker attempt, so only genuinely-stuck chats trip it.
   // A manual pass is the user's escape hatch — it runs even on a paused chat, and
   // a resulting success resets the streak (commitExtraction) to un-pause auto runs.
-  if (!manual && chat.extractionFailures >= (settings.extractionFailureBreaker ?? EXTRACTION_FAILURE_BREAKER)) return;
+  // No fail-safe here either: a paused chat fails `combinedOwnsSummary`, so the
+  // route did NOT skip the summariser — it already ran pre-compose.
+  if (!manual && extractionPaused(chat.extractionFailures, settings)) return;
 
   const windowMsgs = history.slice(fromSeq, total);
   // Even an all-hidden window advances the pointer so it isn't reprocessed.
   if (windowMsgs.every((m) => m.hidden)) {
     await setExtracted(userId, chat.id, total).catch(() => {});
+    // …but the summary slice is a DIFFERENT range than the extraction window: an
+    // all-hidden window can still owe a summary refresh, and the route skipped it.
+    await ensureSummary();
     return;
   }
 
@@ -1575,6 +1635,11 @@ export async function maybeExtractEntities(args: MaybeExtractArgs): Promise<void
       if (!cont) break; // failure / lost race → hold the pointer here; retry next turn
     }
 
+    // The pass is over. If it owed a summary and didn't deliver one (refusal,
+    // truncation, empty `summary`, lost race, deferred chunk), make it good — the
+    // route already skipped the summariser on our behalf. No-op on the happy path.
+    await ensureSummary();
+
     // Flush the accumulated side effects of the COMMITTED chunks in one settle so
     // the test seam can await the whole turn's async tail deterministically.
     const settled = Promise.allSettled(allSideEffects);
@@ -1587,5 +1652,8 @@ export async function maybeExtractEntities(args: MaybeExtractArgs): Promise<void
     // grows and would re-fail deterministically every turn — the breaker caps that
     // bleed. Best-effort; never rethrow (extraction is off the reply path).
     await recordExtractionFailure(userId, chat.id).catch(() => {});
+    // Same fail-safe on the hard-error path: a dead extractor must not also mean a
+    // dead summariser just because the flag is on.
+    await ensureSummary().catch(() => {});
   }
 }

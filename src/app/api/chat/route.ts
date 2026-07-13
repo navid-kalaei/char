@@ -12,7 +12,7 @@ import { prepareChatTurn } from "@/lib/prepare-chat-turn";
 import { recallMemories } from "@/lib/chat-memory";
 import { maybeSummarise } from "@/lib/chat-summarisation";
 import { maybeExtractEntities } from "@/lib/entity-extraction";
-import { isMemoryMaintenanceTurn } from "@/lib/memory-maintenance";
+import { combinedOwnsSummary, isMemoryMaintenanceTurn } from "@/lib/memory-maintenance";
 import { rollbackEntities } from "@/lib/chat-memory-entities";
 import { compose } from "@/lib/prompt-composer";
 import { preloadTokenizer, isExactTokenizer } from "@/lib/tokenizer";
@@ -155,9 +155,18 @@ export const POST = withUser(async (req, _ctx, userId) => {
   // returns and writes the summary, so skip the standalone pre-compose summariser
   // to avoid a second billed call. This turn uses the prior summary; the combined
   // refresh lands next turn (a bounded one-turn lag). OFF by default.
-  const combinedOwnsSummary =
-    settings.memoryCombinedPass && settings.memoryEnabled && settings.summaryEnabled;
-  if (maintenanceDue && !combinedOwnsSummary) {
+  //
+  // THE SKIP AND THE WRITE SHARE ONE GATE: `combinedOwnsSummary` is the same
+  // predicate maybeExtractEntities uses to decide whether to ask for and persist the
+  // summary — same settings, same chat, same budget. Skipping on a weaker condition
+  // than the write requires is exactly how a chat ended up with no summary at all.
+  const combinedOwns = combinedOwnsSummary({
+    settings,
+    extractionFailures: chat.extractionFailures,
+    hasBudget: true, // contextBudget above is always constructed
+    dryRun: dryRun === true,
+  });
+  if (maintenanceDue && !combinedOwns) {
     await maybeSummarise({
       userId,
       chat,
