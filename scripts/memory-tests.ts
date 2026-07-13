@@ -1881,6 +1881,34 @@ async function main() {
     await settled5b;
     check("R.4 COMBINED: a re-processed window adds NO new extraction usage rows (idempotent)", (await countExtractionUsage(rc5.id)) === exRowsBefore);
     check("R.4 COMBINED: a re-processed window adds NO new extraction debits", (await exDebits()).length === exDebitsBefore);
+
+    // ── R.5 THE SHARED GATE: fail SAFE, never fail silent ──────────────────────
+    // The route skips the pre-compose summariser because the combined pass owns the
+    // summary. If that pass then produces NO summary — here a content_filter refusal,
+    // but equally a truncation or an empty `summary` field — the old code left the
+    // chat with NO summary at all and `summarisedThrough` stuck at 0, silently and
+    // permanently. `ensureSummary` now falls back to the standalone summariser.
+    const rc6 = await freshEvalChat("The southern pass is snowed in and the column halts.");
+    for (let i = 0; i < 14; i++) {
+      await chats.appendMessage(userA, rc6.id, { role: i % 2 ? "character" : "user", content: `Turn ${i}: the defenders regroup and discuss the coming assault at length.` });
+    }
+    const rc6live = (await chats.readChatById(userA, rc6.id))!;
+    const expectKeepFrom6 = budgetKeepFrom(rc6live.messages, 0, smallBudget, undefined);
+    const extractedBefore6 = rc6live.extractedThrough;
+    await walletCredit({ userId: userA, amountMicro: 1_000_000, source: "test", refId: "r5-seed" });
+    // The combined call REFUSES → failed(refusal): no upserts, no summary, no bill.
+    const settled6 = await runExtraction(rc6.id, combinedCanned, { charModel: STRUCTURED_MODEL, settings: combinedSettings, budget: smallBudget, finish: "content_filter" });
+    await settled6;
+    const rc6after = (await chats.readChatById(userA, rc6.id))!;
+    check("R.5 FAIL-SAFE: a refused combined pass still HOLDS the extraction pointer (unchanged)", rc6after.extractedThrough === extractedBefore6, `extracted=${rc6after.extractedThrough}`);
+    check("R.5 FAIL-SAFE: the chat is NOT left without a summary — the standalone summariser ran", rc6after.summary.trim().length > 0, `summary="${rc6after.summary.slice(0, 40)}"`);
+    check("R.5 FAIL-SAFE: summarisedThrough advanced to the SAME verbatim-tail boundary", rc6after.summarisedThrough === expectKeepFrom6, `got=${rc6after.summarisedThrough} want=${expectKeepFrom6}`);
+    const sumRows6 = async () => (await pgPool.query("SELECT count(*)::int AS n FROM usage_event WHERE kind='summary' AND chat_id=$1", [rc6.id])).rows[0]?.n ?? 0;
+    // The fallback's second call is billed ONLY here, in the failure case — the happy
+    // path above still bills exactly one (ZERO summary rows). That's the trade: a
+    // refused combined pass costs a summariser call instead of losing the memory.
+    check("R.5 FAIL-SAFE: the fallback summariser is billed (1 summary row) — the cost is paid ONLY on failure", (await sumRows6()) === 1, `sum=${await sumRows6()}`);
+    check("R.5 FAIL-SAFE: the refused extraction call itself is still NOT billed", (await countExtractionUsage(rc6.id)) === 0);
   }
 
   // ── S. Entity-resolution disambiguation + forget safety + canon seed + roster
