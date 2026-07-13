@@ -1,10 +1,11 @@
 # Open-World AI Roleplay & Monetization — Research Dossier
 
-> **Status:** Research/strategy input, not a build plan. Compiled 2026-07-10 from four
-> adversarially-verified deep-research passes (each: fan-out web search → source fetch →
-> 3-vote claim verification → synthesis). **Confidence and sources are flagged inline.**
-> Numbers marked _(modeled)_ are the author's estimates from verified cost inputs, not
-> sourced figures. Pricing is a mid-2026 snapshot and drifts quarterly.
+> **Status:** Research/strategy input, not a build plan. Compiled 2026-07-10, extended
+> 2026-07-12 (§7, company-scale pass), from five adversarially-verified deep-research
+> passes (each: fan-out web search → source fetch → 3-vote claim verification →
+> synthesis). **Confidence and sources are flagged inline.** Numbers marked _(modeled)_
+> are the author's estimates from verified cost inputs, not sourced figures. Pricing is a
+> mid-2026 snapshot and drifts quarterly.
 
 ## Contents
 
@@ -14,8 +15,9 @@
 4. [Competitor pricing teardown](#4-competitor-pricing-teardown)
 5. [Full tier ladders + profit model](#5-full-tier-ladders--profit-model)
 6. [Strategic implications for Char](#6-strategic-implications-for-char)
-7. [Open questions & caveats](#7-open-questions--caveats)
-8. [Sources](#8-sources)
+7. [Company scale: funding, MAU & valuation](#7-company-scale-funding-mau--valuation)
+8. [Open questions & caveats](#8-open-questions--caveats)
+9. [Sources](#9-sources)
 
 ---
 
@@ -429,7 +431,118 @@ perspective-bounded knowledge tagging.
 
 ---
 
-## 7. Open questions & caveats
+## 7. Company scale: funding, MAU & valuation
+
+> Companion to §4's pricing teardown — a separate deep-research pass (compiled
+> 2026-07-12) targeting *company-level* scale (money raised, users, valuation) rather
+> than product tiers. Same confidence discipline as elsewhere in this doc, spelled out
+> per-figure: **[Hard]** = company disclosure or corroborated by 2+ financial-press
+> outlets · **[Soft]** = single analyst estimate, directionally corroborated ·
+> **[Refuted]** = circulates online but failed 3-vote adversarial verification (shown so
+> it isn't silently missing, not to be cited as fact) · **[Gap]** = no sourceable figure
+> found in this pass (opacity, not smallness).
+
+### 7.1 The headline: coverage is almost entirely one company
+
+Of the 13 platforms checked (the ones in §4/§5 above), **verified hard data exists
+almost exclusively for Character.AI** — it is the only one with a marquee, press-covered
+corporate event (the Aug 2024 Google reverse-acquihire, see §3.3), which pulled in
+Bloomberg, Reuters, Axios, and The Information as sources. Replika, Chai, Janitor AI,
+SpicyChat, CrushOn AI, Talkie, Nomi, Kindroid, DreamGF, Candy AI, Muah AI, and Chub.ai
+are privately held with far thinner disclosure; the numbers that circulate for them
+(SimilarWeb traffic, GetLatka revenue/valuation) did **not** survive verification — see
+§7.3. **A "Gap" below means unverified in this pass, not small or unimportant.**
+
+### 7.2 Comparison table
+
+| Platform | MAU / traffic | Funding raised | Valuation | Revenue estimate |
+|---|---|---|---|---|
+| **Character.AI** | **>20M** _(Aug 2024)_ [Hard] | **$193M total** (seed + Series A) [Hard] | **$1B** _(Mar 2023 priced round)_ [Hard] | **~$30M ARR** _(Jul 2025, →~$50M proj.)_ [Soft] |
+| Replika | Gap | Gap | Refuted (Latka: $41.9M) | Refuted (Latka: $14M '24 / $4.8M '26) |
+| Chai | Gap | Gap | Gap | Gap |
+| Janitor AI | Refuted (SimilarWeb: 126.8M/3mo, +14.9% MoM) | Gap | Gap | Gap |
+| SpicyChat | Refuted (SimilarWeb: 74.1M/3mo) | Gap | Gap | Gap |
+| CrushOn AI | Gap | Gap | Gap | Gap |
+| Talkie | Gap | Gap | Gap | Gap |
+| Nomi | Gap | Gap | Gap | Gap |
+| Kindroid | Gap | Soft (CB Insights: Pear VC round, amount undisclosed) | Gap | Gap |
+| DreamGF | Gap | Gap | Gap | Gap |
+| Candy AI | Gap | Gap | Gap | Gap |
+| Muah AI | Gap | Gap | Gap | Gap |
+| Chub.ai | Gap | Gap | Gap | Gap |
+
+### 7.3 Character.AI — the one fully documented case
+
+- **Dec 2021** — $43M seed (Elad Gil, SV Angel).
+- **Mar 2023** — $150M Series A led by Andreessen Horowitz (Sarah Wang joined the
+  board), pricing the company at a **$1B** post-money valuation. Total raised: **$193M**
+  — no priced equity round has closed since.
+- **Sep–Nov 2023** — reports (Bloomberg, then Reuters) of Google in talks to invest at a
+  valuation "over $5B" (as high as $10B floated). **That round never closed.**
+- **Aug 2024** — instead, Google hired co-founders Noam Shazeer and Daniel De Freitas
+  plus ~30 researchers, and took a non-exclusive tech license — a "reverse acquihire,"
+  not a formal acquisition (see §3.3). Character.AI stayed independent under an interim
+  CEO, self-reporting **>20M MAU** at the time (Sensor Tower's independent estimate:
+  ~22M peak, directionally consistent). Reported deal value elsewhere (~$2.7B / $2.5B
+  "buyout valuation") did **not** survive verification (0-3) — treat as unconfirmed.
+- **Jul–Aug 2025** — Sacra (independently corroborated by The Information) put
+  annualized revenue at **~$30M**, projected to reach **~$50M** by end of 2025. This is
+  analyst estimation, not an audited disclosure, but multiple outlets converge on the
+  same number.
+- **No verified figure exists past mid-2025.** Reports that Character.AI was again in
+  sale/fundraise talks (Aug 2025, The Information) have no confirmed resolution as of
+  this pass (compiled Jul 2026).
+
+### 7.4 What circulates but didn't survive verification
+
+Shown so you can see what's out there — **do not cite these as fact**:
+
+| Claim | Vote |
+|---|---|
+| SpicyChat — SimilarWeb: 74.1M monthly visits (trailing 3-mo) | 0–3 |
+| Janitor AI — SimilarWeb: 126.8M visits/3mo, +14.9% MoM growth | 0–3 |
+| Character.AI — SimilarWeb: 180.7M visits in Apr 2026; DemandSage repeats the figure | 0–3 |
+| Character.AI — DemandSage: valuation "dropped from $2.5B peak (2024) to $1B (2025)" | 0–3 |
+| Character.AI — GetLatka: 2024 ARR $32.2M (up from $15.2M in 2023) | 1–2 |
+| Character.AI — Google's Aug 2024 deal "bought out investors at a $2.5B valuation" | 0–3 |
+| Replika — GetLatka: $14M 2024 revenue; $4.8M by mid-2026 | 0–3 |
+| Replika — GetLatka: valuation estimate $41.9M | 1–2 |
+
+**Why SimilarWeb kept failing verification**, worth flagging for future research: these
+are mobile-app-first or Discord-distributed products a web-traffic panel plausibly
+under/over-counts inconsistently. Treat any SimilarWeb figure for this category with
+skepticism generally, not just the ones flagged here.
+
+### 7.5 Industry-wide (not per-platform)
+
+The one verified data point covering the whole category, not a single company —
+Appfigures mobile app-store spend data via TechCrunch (12 Aug 2025) [Soft]:
+
+- **$82M** in H1 2025 consumer spend, **+64% YoY**
+- On track for **>$120M** for full-year 2025
+- **$221M** lifetime consumer spend across **220M** lifetime downloads
+- Revenue-per-download rose **$0.52 (2024) → $1.18 (2025)**
+
+Caveat: this is Apple App Store + Google Play **gross consumer spend** (pre-store-cut),
+a third-party analytics estimate, not audited company revenue — and it **structurally
+excludes web-only billing**, which likely understates Character.AI (large web presence)
+and fully misses Chub.ai (web-only distribution).
+
+### 7.6 Follow-up leads for the next research pass
+
+- **Targeted per-platform searches** (company blog posts, app-store ranking proxies,
+  investor press releases, alternative traffic estimators) for Replika, Chai, CrushOn
+  AI, Talkie, Nomi, Kindroid, DreamGF, Candy AI, and Muah AI — none returned a single
+  corroborated claim in this pass; a narrower, platform-by-platform pass (rather than a
+  single 13-platform sweep) may surface something.
+- **Did Character.AI's reported Aug 2025 sale/fundraise talks conclude**, and at what
+  terms? Unresolved as of this compile date.
+- **Is the $120M FY2025 industry projection confirmed** now that the year has closed,
+  and does a version exist that includes web billing (would materially raise the total)?
+
+---
+
+## 8. Open questions & caveats
 
 **Resolved in the latest round** (was previously unknown): Candy AI is a **single paid plan +
 tokens** (not 3 tiers); Kindroid's full Free/Standard/Ultra/MAX feature caps; Nomi is confirmed
@@ -470,7 +583,7 @@ costs).
   blocks + 59-msg cap; SpicyChat model-per-tier map; several stale Kindroid/Replika/Nomi tier
   structures.
 
-## 8. Sources
+## 9. Sources
 
 **Generative agents / technical (primary):**
 - Park et al. 2023, "Generative Agents" — arXiv 2304.03442 (ar5iv.labs.arxiv.org/html/2304.03442)
@@ -492,6 +605,17 @@ costs).
 - RevenueCat AI margins — revenuecat.com/blog/growth/ai-feature-cost-subscription-app-margins
 - Inworld funding — news.crunchbase.com; Naavik AI NPCs — naavik.co/digest/ai-npcs-the-future-of-game-characters
 - Hidden Door — forbes.com (Aug 2025), skywork.ai guide
+
+**Company scale / funding & valuation (§7):**
+- Reuters via Calcalist (Nov 2023 talks) — calcalistech.com/ctechnews/article/sy06wllflg
+- DeepLearning.AI The Batch (Aug 2024 deal) — deeplearning.ai/the-batch/google-acquires-character-ai-talent-and-tech-in-strategic-move
+- Yahoo Finance (MAU, valuation history) — finance.yahoo.com/news/google-paid-2-7b-rehire-182946950.html
+- CB Insights — cbinsights.com/company/kindroid
+- **Refuted/unreliable in this pass — cited only to document what circulates, not as fact:**
+  GetLatka (getlatka.com/companies/character.ai, getlatka.com/companies/replika.ai),
+  SimilarWeb (similarweb.com/website/{character.ai,janitorai.com,spicychat.ai}),
+  DemandSage (demandsage.com/character-ai-statistics)
+- TechCrunch / Appfigures (industry-wide app-store spend) — techcrunch.com/2025/08/12/ai-companion-apps-on-track-to-pull-in-120m-in-2025
 
 **Vendor pricing pages (primary):**
 - Poe — poe.com/subscription_plans, help.poe.com
