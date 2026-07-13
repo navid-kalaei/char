@@ -163,17 +163,26 @@ export const clawbackReview = pgTable(
   ],
 );
 
-// billing/chat-rate-limit.ts — fixed-window limiter. Heap table, no PK; NOT yet
+// lib/rate-limit.ts — fixed-window limiter. Heap table, no PK; NOT yet
 // present in the dev DB (no rate-limit hit recorded), so absent from introspect.
 export const chatRateHit = pgTable(
   "chat_rate_hit",
   {
+    // The BUCKET this hit counts against ("chat", "chat_import", "chat_export", …).
+    // Without it every limited action would share one budget — importing a chat
+    // would eat the user's message allowance. Defaults to 'chat' so the rows that
+    // existed before this column keep counting as chat turns, unchanged.
+    bucket: text().default("chat").notNull(),
+    // The SUBJECT being limited. A user id for a per-user bucket; a hashed client
+    // IP (never the raw IP — it's PII) for a per-IP one. The column name predates
+    // per-IP limiting; `bucket` is what disambiguates.
     userId: text("user_id").notNull(),
     createdAt: timestamp("created_at", { withTimezone: true, mode: "string" }).defaultNow().notNull(),
   },
   (table) => [
-    index("chat_rate_hit_user_created_idx").using(
+    index("chat_rate_hit_bucket_user_created_idx").using(
       "btree",
+      table.bucket.asc().nullsLast(),
       table.userId.asc().nullsLast(),
       table.createdAt.desc().nullsFirst(),
     ),

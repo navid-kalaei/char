@@ -1,8 +1,10 @@
+import { sql } from "drizzle-orm";
 import {
   pgTable,
   index,
   foreignKey,
   unique,
+  uniqueIndex,
   primaryKey,
   text,
   integer,
@@ -48,6 +50,15 @@ export const chat = pgTable(
     // never fires; it's the durable backstop that makes "no blind clobber" hold
     // structurally, not just by lock convention.
     version: integer().default(0).notNull(),
+    // SHA-256 of the bytes of the SillyTavern .jsonl this chat was imported from.
+    // NULL for every natively-created chat, so it doubles as "was this imported?".
+    // Unique per user (partial index below) — re-dropping the same file on the
+    // import screen is reported as "already imported" instead of silently making a
+    // second copy. NOTE deleteChat is a SOFT delete (chat_deleted registry, the row
+    // survives), so re-importing a file whose chat was deleted would collide here
+    // forever; createImportedChat releases the dead row's hash (sets it NULL) inside
+    // the same transaction. See src/lib/chat-import/commit.ts.
+    sourceHash: text("source_hash"),
   },
   (table) => [
     index("chat_user_char_idx").using(
@@ -56,6 +67,11 @@ export const chat = pgTable(
       table.characterId.asc().nullsLast(),
     ),
     index("chat_user_idx").using("btree", table.userId.asc().nullsLast()),
+    // Partial: only imported chats carry a hash, and two users may legitimately
+    // import the very same file.
+    uniqueIndex("chat_user_source_hash_key")
+      .on(table.userId, table.sourceHash)
+      .where(sql`${table.sourceHash} IS NOT NULL`),
   ],
 );
 
@@ -99,6 +115,59 @@ export const messageSwipe = pgTable(
       name: "message_swipe_message_id_fkey",
     }).onDelete("cascade"),
     primaryKey({ columns: [table.idx, table.messageId], name: "message_swipe_pkey" }),
+  ],
+);
+
+// Durable queue for MEMORY BACKFILL work on a chat (src/lib/memory-jobs.ts).
+//
+// Why a queue at all: importing a 1000-message history means embedding every
+// message (local, free, but CPU-heavy) and — if the user opts in — dozens of
+// metered extractor calls. Doing that inline in the import request would spike the
+// server and lose everything on a crash. So the request only ENQUEUES; a worker
+// (startMemoryBackfillLoop, instrumentation-node.ts) drains it in bounded slices
+// with retry + backoff.
+//
+// Restartability is free: the chat's memory POINTERS (extracted_through /
+// summarised_through / vector_indexed_through) are the progress cursor, so a job
+// that dies mid-way simply resumes from the pointer. Nothing is done twice —
+// commitExtraction's CAS and the wallet's (source, ref_id) unique key already make
+// the underlying work idempotent, so a retry can never double-bill.
+export const chatMemoryJob = pgTable(
+  "chat_memory_job",
+  {
+    id: text().primaryKey().notNull(),
+    userId: text("user_id").notNull(),
+    chatId: text("chat_id").notNull(),
+    /** MemoryJobKind — "vector_backfill" | "memory_backfill". */
+    kind: text().notNull(),
+    /** MemoryJobStatus — "queued" | "running" | "done" | "failed". */
+    status: text().default("queued").notNull(),
+    attempts: integer().default(0).notNull(),
+    /** Backoff gate: the worker only leases rows whose time has come. */
+    nextAttemptAt: bigint("next_attempt_at", { mode: "number" }).notNull(),
+    /** Sanitized reason for the last failure — surfaced in the Memory drawer. */
+    lastError: text("last_error"),
+    createdAt: bigint("created_at", { mode: "number" }).notNull(),
+    updatedAt: bigint("updated_at", { mode: "number" }).notNull(),
+  },
+  (table) => [
+    foreignKey({
+      columns: [table.chatId],
+      foreignColumns: [chat.id],
+      name: "chat_memory_job_chat_id_fkey",
+    }).onDelete("cascade"),
+    // The worker's lease query: oldest due job first.
+    index("chat_memory_job_lease_idx").using(
+      "btree",
+      table.status.asc().nullsLast(),
+      table.nextAttemptAt.asc().nullsLast(),
+    ),
+    index("chat_memory_job_user_idx").using("btree", table.userId.asc().nullsLast()),
+    // At most ONE live job per (chat, kind) — makes enqueue idempotent, so
+    // double-clicking "Build memory" cannot queue the work twice.
+    uniqueIndex("chat_memory_job_live_key")
+      .on(table.chatId, table.kind)
+      .where(sql`${table.status} IN ('queued', 'running')`),
   ],
 );
 
