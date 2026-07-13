@@ -278,16 +278,41 @@ export async function buildUserChatExport(
 }
 
 /**
+ * Reduce an arbitrary string to a filename-safe slug: lowercase, and nothing but
+ * [a-z0-9_-]. This is the ONLY thing standing between an attacker-controlled string
+ * (a chat title, an email local-part) and a `Content-Disposition` header, so it is an
+ * ALLOWLIST — a CR, an LF, a quote or a `;` cannot survive it, so neither can header
+ * injection. Every export route derives its filename through this; none interpolates
+ * a raw title.
+ *
+ * Returns "" when nothing survives, so callers must supply their own fallback.
+ */
+export function slugForFilename(raw: string, maxLength = 40): string {
+  return raw
+    .toLowerCase()
+    .replace(/[^a-z0-9_-]+/g, "-")
+    .replace(/^-+|-+$/g, "")
+    .slice(0, maxLength)
+    .replace(/-+$/g, "");
+}
+
+/**
  * A filesystem-safe download filename for an export. Derives from the user's
  * email local-part / id (never raw, to avoid header injection or odd chars).
  */
 export function exportFilename(user: ExportedUser, nowIso: string): string {
-  const base =
-    (user.email?.split("@")[0] || user.id || "user")
-      .toLowerCase()
-      .replace(/[^a-z0-9_-]+/g, "-")
-      .replace(/^-+|-+$/g, "")
-      .slice(0, 40) || "user";
+  const base = slugForFilename(user.email?.split("@")[0] || user.id || "user") || "user";
   const date = nowIso.slice(0, 10); // YYYY-MM-DD
   return `char-chats-${base}-${date}.json`;
+}
+
+/**
+ * Download filename for the user-facing, ST-compatible export of ONE chat. The chat
+ * title is attacker-controlled (it comes from an imported filename, or the user's own
+ * rename), so it goes through slugForFilename — never into the header raw.
+ */
+export function stChatExportFilename(title: string, nowIso: string): string {
+  const base = slugForFilename(title) || "chat";
+  const date = nowIso.slice(0, 10); // YYYY-MM-DD
+  return `char-${base}-${date}.jsonl`;
 }

@@ -27,6 +27,18 @@ const nextConfig = {
   // standard .next when unset, so dev and normal prod builds are unaffected.
   ...(process.env.NEXT_DIST_DIR ? { distDir: process.env.NEXT_DIST_DIR } : {}),
 
+  // Because this app has middleware (src/proxy.ts), Next buffers each request body
+  // before the route handler runs, capped here. The DEFAULT IS 10MB and it TRUNCATES
+  // past that ("Only the first 10MB will be available") — which silently broke chat
+  // import for anyone bringing over more than a couple of SillyTavern logs at once,
+  // and still caps the 25MB the character-card import advertises.
+  //
+  // This is the hard ceiling the chat-import caps are sized against; keep it in sync
+  // with MAX_REQUEST_BODY_CONFIG in src/lib/chat-import/limits.ts (a drift-guard test
+  // in scripts/chat-import-tests.ts fails if they diverge). It is deliberately NOT
+  // huge: it bounds how much an unauthenticated POST can make us buffer.
+  middlewareClientMaxBodySize: "24mb",
+
   // Baseline security headers for every response. nosniff is the load-bearing
   // one: user-imported files are served from API routes, and it guarantees the
   // browser never re-interprets an image response as HTML/script. The CSP here
