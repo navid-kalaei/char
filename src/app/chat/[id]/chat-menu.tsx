@@ -4,7 +4,7 @@ import { useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { apiSend } from "@/lib/api-client";
+import { apiBlob, apiSend, ApiError } from "@/lib/api-client";
 
 export interface SiblingChatRef {
   id: string;
@@ -34,6 +34,7 @@ export function ChatMenu({
   const router = useRouter();
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
   const [renaming, setRenaming] = useState(false);
   const currentTitle = siblings.find((s) => s.id === chatId)?.title ?? "";
   const [titleDraft, setTitleDraft] = useState(currentTitle);
@@ -91,6 +92,31 @@ export function ChatMenu({
       // or seeds a fresh one with the opener.
       router.push(`/chat/${encodeURIComponent(characterId)}`);
       router.refresh();
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  /** Download this chat as SillyTavern-compatible JSONL — the no-lock-in escape hatch. */
+  async function downloadChat() {
+    setBusy(true);
+    setError(null);
+    try {
+      const { blob, filename } = await apiBlob(
+        `/api/chat-sessions/${encodeURIComponent(chatId)}/export`
+      );
+      const href = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = href;
+      // The server already sanitized the filename; this is only the fallback.
+      a.download = filename ?? "char-chat.jsonl";
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(href);
+      setOpen(false);
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : "Download failed.");
     } finally {
       setBusy(false);
     }
@@ -182,6 +208,21 @@ export function ChatMenu({
                 >
                   Clear messages
                 </button>
+                <button
+                  className="block w-full px-3 py-2 text-left text-sm hover:bg-accent"
+                  onClick={downloadChat}
+                  disabled={busy}
+                >
+                  Download chat
+                  <span className="block text-xs text-muted-foreground">
+                    SillyTavern-compatible .jsonl
+                  </span>
+                </button>
+                {error ? (
+                  <p className="px-3 pb-2 text-xs text-destructive" role="alert">
+                    {error}
+                  </p>
+                ) : null}
                 <div className="border-t" />
                 <button
                   className="block w-full px-3 py-2 text-left text-sm text-destructive hover:bg-destructive/10"
