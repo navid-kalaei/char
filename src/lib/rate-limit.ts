@@ -1,0 +1,93 @@
+// The app's ONE rate limiter. Coarse, Postgres-backed, fixed-window.
+//
+// It began life as the per-user brake on /api/chat (billing/chat-rate-limit.ts) and
+// was generalized here when chat import/export needed limiting too. The generalization
+// is a BUCKET column, and it is load-bearing: the old query counted every row for a
+// user, so reusing the table as-is would have made importing a chat eat into the
+// user's message allowance (and vice versa). A bucket keeps each limited action on
+// its own budget, and lets the same machinery limit a per-IP subject (a hashed IP)
+// alongside a per-user one.
+//
+// Soft cap by design: count-then-insert isn't atomic, so a tight burst may admit a
+// few over the limit. That's fine — this is an abuse/infra brake, not a money gate
+// (the prepaid wallet is the hard one). It also fails OPEN: a limiter hiccup must
+// never lock a paying user out of their own data.
+
+import { and, eq, lt, sql } from "drizzle-orm";
+// Relative + explicit /index (not "@/db"): also loaded by the strip-only script
+// loader (scripts/ts-register.mjs), which honours neither alias nor dir import.
+import { db, chatRateHit } from "../db/index";
+import {
+  MINUTE_WINDOW_MINUTES,
+  DAY_WINDOW_DAYS,
+  MINUTE_WINDOW_SEC,
+  DAY_WINDOW_SEC,
+  retryAfterSecFor,
+} from "./billing/timing";
+
+/**
+ * The limited actions. A closed set, so adding one forces you to give it limits
+ * rather than silently sharing another action's budget.
+ */
+export type RateBucket = "chat" | "chat_import" | "chat_export";
+
+export type RateScope = "minute" | "day";
+
+export type RateResult =
+  | { ok: true }
+  | { ok: false; scope: RateScope; limit: number; retryAfterSec: number };
+
+export interface RateLimitArgs {
+  bucket: RateBucket;
+  /** Who/what is limited: a userId, or a HASHED ip (see client-ip.ts). */
+  subject: string;
+  /** Per-minute allowance. <= 0 disables the minute window. */
+  perMin: number;
+  /** Per-day allowance. <= 0 disables the day window. */
+  perDay: number;
+}
+
+/**
+ * Record-and-check one hit. Returns ok:false (naming the window that tripped) when
+ * the bucket is exhausted for this subject; otherwise records the hit and returns
+ * ok:true. Both limits <= 0 → disabled. A DB error fails OPEN (allow).
+ */
+export async function checkRateLimit(args: RateLimitArgs): Promise<RateResult> {
+  const { bucket, subject, perMin, perDay } = args;
+  const minOn = perMin > 0;
+  const dayOn = perDay > 0;
+  if (!minOn && !dayOn) return { ok: true };
+  try {
+    // Keep the table bounded: drop this subject's rows older than the day window.
+    // make_interval(days => 1) is exactly `interval '1 day'` (calendar/DST day),
+    // sourced from DAY_WINDOW_DAYS so the prune, the day count, and the day-scope
+    // Retry-After all move together.
+    await db
+      .delete(chatRateHit)
+      .where(
+        and(
+          eq(chatRateHit.bucket, bucket),
+          eq(chatRateHit.userId, subject),
+          lt(chatRateHit.createdAt, sql`now() - make_interval(days => ${DAY_WINDOW_DAYS})`)
+        )
+      );
+    const rows = await db
+      .select({
+        minute: sql<number>`COUNT(*) FILTER (WHERE created_at > now() - make_interval(mins => ${MINUTE_WINDOW_MINUTES}))::int`,
+        day: sql<number>`COUNT(*)::int`,
+      })
+      .from(chatRateHit)
+      .where(and(eq(chatRateHit.bucket, bucket), eq(chatRateHit.userId, subject)));
+    const minute = rows[0]?.minute ?? 0;
+    const day = rows[0]?.day ?? 0;
+    if (minOn && minute >= perMin)
+      return { ok: false, scope: "minute", limit: perMin, retryAfterSec: retryAfterSecFor(MINUTE_WINDOW_SEC) };
+    if (dayOn && day >= perDay)
+      return { ok: false, scope: "day", limit: perDay, retryAfterSec: retryAfterSecFor(DAY_WINDOW_SEC) };
+    await db.insert(chatRateHit).values({ bucket, userId: subject });
+    return { ok: true };
+  } catch (err) {
+    console.warn(`[rate-limit] check failed for ${bucket} (allowing):`, err);
+    return { ok: true };
+  }
+}
