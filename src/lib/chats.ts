@@ -105,6 +105,13 @@ export interface ChatSession {
    * app settings. Position/depth/role always come from settings.
    */
   authorsNote: string;
+  /**
+   * SHA-256 of the SillyTavern .jsonl this chat was imported from; null for a chat
+   * created natively. So: non-null ⟺ "this chat was imported", which is what the
+   * memory-backfill affordance keys off (its history was deliberately left
+   * unprocessed — see createImportedChat).
+   */
+  sourceHash: string | null;
 }
 
 // All chat storage is per-user in Postgres, fully relational:
@@ -147,6 +154,7 @@ function rowToChat(r: ChatRow): ChatSession {
     version: r.version,
     archived: false,
     authorsNote: r.authorsNote,
+    sourceHash: r.sourceHash,
   };
 }
 
@@ -295,6 +303,7 @@ function newChatShell(characterId: string, lineageId: string | null): ChatSessio
     version: 0,
     archived: false,
     authorsNote: "",
+    sourceHash: null, // natively created — only an import sets this
   };
 }
 
@@ -632,6 +641,185 @@ export async function getOrCreateActiveChat(
   return chat;
 }
 
+/** What createImportedChat needs to build a chat out of a parsed ST file. */
+export interface ImportedChatInput {
+  lineageId: string;
+  /** The lineage's currentCardId — the snapshot the chat is PINNED to. */
+  cardId: string;
+  title: string;
+  authorsNote: string;
+  messages: Array<Omit<ChatMessage, "id">>;
+  /** SHA-256 of the source file's bytes; the per-user idempotency key. */
+  sourceHash: string;
+}
+
+export type ImportedChatResult =
+  | { kind: "created"; chat: ChatSession }
+  /** This user already imported these exact bytes; `chatId` is the existing chat. */
+  | { kind: "duplicate"; chatId: string };
+
+/**
+ * Create a chat from an imported SillyTavern history, in ONE advisory-locked
+ * transaction. This is deliberately NOT `startNewChat` + N × `appendMessage`:
+ *
+ *  - `appendMessage` takes the chat lock, re-reads the whole chat, does a MAX(seq)
+ *    query and schedules a stats refresh PER MESSAGE. For a 1000-message import
+ *    that's 1000 locks and 1000 stats refreshes.
+ *  - `persistChatTx` would be closer, but it loops `insertMessageRow` (one INSERT
+ *    per message, plus one per swipe set) and stomps `updatedAt` to Date.now().
+ *
+ * So we write the metadata row, then bulk-insert messages and swipes in batched
+ * multi-row INSERTs. `seq` is the array index — dense from 0, satisfying
+ * UNIQUE(chat_id, seq) by construction.
+ *
+ * NO OPENER IS SEEDED. The file's first line already IS the greeting; running
+ * seedOpener here would prepend a duplicate first_mes.
+ *
+ * Memory pointers (see docs/architecture/chat-import-export.md):
+ *  - summarised/extracted → N, so the user's next reply doesn't silently drag the
+ *    whole imported history through the METERED summariser/extractor.
+ *  - vectorIndexed → 0, because vector memory is embedded locally (free), and a
+ *    chat whose own history it cannot recall is a broken import. The backfill is
+ *    QUEUED (chat_memory_job), never done inline — see src/lib/memory-jobs.ts.
+ */
+export async function createImportedChat(
+  userId: string,
+  input: ImportedChatInput
+): Promise<ImportedChatResult> {
+  const messages: ChatMessage[] = input.messages.map((m) => ({ ...m, id: randomUUID() }));
+  const now = Date.now();
+  const lastAt = messages[messages.length - 1]?.at ?? now;
+  const firstAt = messages[0]?.at ?? now;
+
+  // The POINTERS lock (not a per-chat one): the chat row doesn't exist yet, so
+  // there's nothing to lock on, and this serializes concurrent imports BY THE SAME
+  // USER — which is what makes the duplicate check below race-free across replicas.
+  const result = await withChatTx(lockKey(userId, POINTERS_KEY), async (tx): Promise<ImportedChatResult> => {
+    const existing = await tx
+      .select({ id: chatTable.id })
+      .from(chatTable)
+      .where(and(eq(chatTable.userId, userId), eq(chatTable.sourceHash, input.sourceHash)))
+      .limit(1);
+
+    const prior = existing[0];
+    if (prior) {
+      // A LIVE chat from these bytes → a true duplicate; the caller reports
+      // "already imported" and writes nothing.
+      const deleted = await readDeletedChatIds(userId);
+      if (!deleted.has(prior.id)) return { kind: "duplicate", chatId: prior.id };
+      // The prior import was DELETED (soft — the row survives). Without this the
+      // partial unique index would refuse the re-import forever, and the user would
+      // have no way to get their chat back. Release the dead row's claim on the hash.
+      await tx
+        .update(chatTable)
+        .set({ sourceHash: null })
+        .where(and(eq(chatTable.id, prior.id), eq(chatTable.userId, userId)));
+    }
+
+    const shell: ChatSession = {
+      id: randomUUID(),
+      characterId: input.cardId,
+      lineageId: input.lineageId,
+      title: input.title,
+      messages,
+      summary: "",
+      summarisedThrough: messages.length,
+      vectorIndexedThrough: 0,
+      extractedThrough: messages.length,
+      extractionFailures: 0,
+      createdAt: firstAt,
+      // The imported chat's real last activity, so it sorts correctly in the
+      // history list (byRecentActivity → lastActivityAt) instead of jumping to
+      // the top as if it had just been written.
+      updatedAt: lastAt,
+      version: 0,
+      archived: false,
+      authorsNote: input.authorsNote,
+      // The idempotency key AND the "this chat was imported" signal the memory-backfill
+      // affordance keys off (memory-backfill.ts).
+      sourceHash: input.sourceHash,
+    };
+    assertSafeId(shell.id);
+
+    // writeChatMeta with syncMessages:false semantics — we do the message rows
+    // ourselves, in bulk, below. On a fresh id this is a plain INSERT at version 0.
+    await tx.insert(chatTable).values({
+      id: shell.id,
+      userId,
+      characterId: shell.characterId,
+      lineageId: shell.lineageId,
+      title: shell.title,
+      summary: shell.summary,
+      summarisedThrough: shell.summarisedThrough,
+      vectorIndexedThrough: shell.vectorIndexedThrough,
+      extractedThrough: shell.extractedThrough,
+      extractionFailures: shell.extractionFailures,
+      authorsNote: shell.authorsNote,
+      createdAt: shell.createdAt,
+      updatedAt: shell.updatedAt,
+      version: 0,
+      sourceHash: input.sourceHash,
+    });
+
+    const messageRows = messages.map((m, i) => ({
+      id: m.id ?? randomUUID(),
+      chatId: shell.id,
+      seq: i, // dense from 0 — the UNIQUE(chat_id, seq) contract
+      role: m.role,
+      content: m.content,
+      at: m.at,
+      hidden: m.hidden ?? false,
+      swipeId: m.swipes ? m.swipe_id ?? 0 : null,
+    }));
+    const swipeRows = messages.flatMap((m) =>
+      (m.swipes ?? []).map((content, idx) => ({ messageId: m.id ?? "", idx, content }))
+    );
+
+    // Batched so a very long chat can't blow Postgres's 65535-parameter ceiling
+    // (8 columns × 1000 rows = 8000 params per statement).
+    for (const batch of chunk(messageRows, BULK_INSERT_ROWS)) {
+      await tx.insert(chatMessageTable).values(batch);
+    }
+    for (const batch of chunk(swipeRows, BULK_INSERT_ROWS)) {
+      await tx.insert(messageSwipeTable).values(batch);
+    }
+
+    return { kind: "created", chat: shell };
+  });
+
+  if (result.kind === "created") scheduleStatsRefresh(userId);
+  return result;
+}
+
+/**
+ * The source-file hashes this user has already imported (live chats only — a
+ * soft-deleted import doesn't count, because createImportedChat lets those be
+ * re-imported). Scoped by userId in the query itself: one user's import history can
+ * never be probed by another.
+ */
+export async function readImportedHashes(userId: string): Promise<Set<string>> {
+  const rows = await db
+    .select({ id: chatTable.id, sourceHash: chatTable.sourceHash })
+    .from(chatTable)
+    .where(and(eq(chatTable.userId, userId), sql`${chatTable.sourceHash} IS NOT NULL`));
+  if (rows.length === 0) return new Set();
+  const deleted = await readDeletedChatIds(userId);
+  const out = new Set<string>();
+  for (const row of rows) {
+    if (row.sourceHash && !deleted.has(row.id)) out.add(row.sourceHash);
+  }
+  return out;
+}
+
+/** Rows per multi-row INSERT. Keeps us clear of Postgres's 65535-param limit. */
+const BULK_INSERT_ROWS = 1000;
+
+function chunk<T>(rows: T[], size: number): T[][] {
+  const out: T[][] = [];
+  for (let i = 0; i < rows.length; i += size) out.push(rows.slice(i, i + size));
+  return out;
+}
+
 export async function startNewChat(
   userId: string,
   lineageId: string,
@@ -850,6 +1038,28 @@ export async function setExtracted(
     return true;
   });
   if (advanced) scheduleStatsRefresh(userId);
+}
+
+/**
+ * Rewind the METERED memory pointers to 0 so the lazy pipeline re-derives memory
+ * over the chat's whole history — the "Build memory from this history" lever for an
+ * imported chat, whose history was deliberately left unprocessed (createImportedChat).
+ *
+ * Only the metered pointers: `vectorIndexedThrough` is left alone because vector
+ * indexing is local/free and is already backfilled by its own queued job — rewinding
+ * it here would just make the worker re-embed what it already has.
+ *
+ * The caller is responsible for deleting the entity rows this un-covers
+ * (`rollbackEntities(userId, chatId, 0)`) — same contract the edit/truncate paths have.
+ */
+export async function resetMeteredMemory(userId: string, chatId: string): Promise<void> {
+  await mutateChat(userId, chatId, async (chat, tx) => {
+    chat.summary = "";
+    chat.summarisedThrough = 0;
+    chat.extractedThrough = 0;
+    chat.extractionFailures = 0; // a fresh start also clears the circuit breaker
+    await persistChatTx(tx, userId, chat, { syncMessages: false });
+  });
 }
 
 /**
