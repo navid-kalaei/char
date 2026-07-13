@@ -2,12 +2,13 @@ import Link from "next/link";
 import { Button } from "@/components/ui/button";
 import { getSession } from "@/lib/auth/current-user";
 import { redirect } from "next/navigation";
-import { ImportPanel } from "./import-panel";
+import { ImportTabs } from "./import-tabs";
 
 export default async function ImportPage() {
   // Importing is open to every signed-in user. PNG/JSON cards are sanitized
   // server-side; the zip/yaml formats are admin-only, so the panel only
-  // advertises them to admins.
+  // advertises them to admins. Chat (.jsonl) import is open to everyone — it can only
+  // ever write into a character the session user already owns.
   const session = await getSession();
   if (!session?.user) redirect("/login");
   const isAdmin = session.user.role === "admin";
@@ -20,14 +21,7 @@ export default async function ImportPage() {
           </Button>
         </Link>
       </div>
-      <header className="mb-8 space-y-1 border-b pb-6">
-        <h1 className="text-3xl font-semibold tracking-tight">Import a character</h1>
-        <p className="text-sm text-muted-foreground">
-          Upload a character card file, or import one by URL from chub.ai, characterhub,
-          janitorai, pygmalion.chat, AICharacterCards, RisuAI, or Perchance.
-        </p>
-      </header>
-      <ImportPanel allowUnsafeFormats={isAdmin} />
+      <ImportTabs allowUnsafeFormats={isAdmin} />
     </main>
   );
 }
