@@ -375,8 +375,23 @@ const EXTRACTION_PROMPT_OVERHEAD_TOKENS = 48;
  *  slice it reads, not a magic 800: a fact-dense slice introduces more entities and
  *  needs a larger JSON allowance. The allowance scales with the slice's token count
  *  and is bounded above by the budget allocator's world tier (`extractionOutputCap`)
- *  and below by a floor so a tiny slice still has room for one object. */
-const MIN_EXTRACTION_OUTPUT_TOKENS = 128;
+ *  and below by this floor.
+ *
+ *  The floor was 128, and 128 was too small — because output need scales with HOW MANY
+ *  ENTITIES a scene introduces, not with how long it is, and an opening scene is
+ *  entity-dense. A ~250-token slice introducing five entities (two characters, an aunt,
+ *  a city, a shop) got a 128-token allowance, truncated after two objects, and held its
+ *  pointer.
+ *
+ *  In a live chat that self-heals invisibly: the pointer holds, the window keeps
+ *  growing, the cap grows with it, and it eventually fits. It was the chat-import
+ *  BACKFILL that exposed it — there the window is FIXED (the whole imported history),
+ *  so the identical slice re-truncates forever and the backfill can never finish.
+ *
+ *  A truncated call is absorbed as COGS (not billed to the user), so the old floor was
+ *  paying for calls we threw away. Raising it costs nothing when the room isn't needed
+ *  — only tokens actually emitted are billed. */
+const MIN_EXTRACTION_OUTPUT_TOKENS = 512;
 /** Output tokens allowed per input-slice token. Extraction JSON is a fraction of
  *  the transcript it distills; ~0.5 leaves headroom for verbose descriptions
  *  without letting a huge slice demand an unbounded completion. */

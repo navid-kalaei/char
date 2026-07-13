@@ -1487,7 +1487,17 @@ async function main() {
       "CAP: the cap is bounded ABOVE by the budget ceiling (no magic 800)",
       extractionOutputCap(1_000_000, 4000) === 4000 && extractionOutputCap(1_000_000, 8000) === 8000
     );
-    check("CAP: a tiny slice still gets a non-trivial floor", extractionOutputCap(4, 8000) === 128);
+    // The floor is 512, not 128. Output need scales with how many ENTITIES a scene
+    // introduces, not with how long it is — and an opening scene is entity-dense. At
+    // 128 a short intro (5 entities) truncated after 2 objects and held its pointer.
+    // A live chat hid that (the window grows, so the cap grows), but the chat-import
+    // BACKFILL has a FIXED window, so the same slice re-truncated forever and the
+    // backfill could never finish. See MIN_EXTRACTION_OUTPUT_TOKENS.
+    check("CAP: a tiny slice still gets a non-trivial floor", extractionOutputCap(4, 8000) === 512);
+    check(
+      "CAP: the floor is big enough for an entity-dense opening scene (the backfill deadlock)",
+      extractionOutputCap(250, 8000) >= 512
+    );
 
     // ── O.2 a truncated (length) response recovers complete objects ─────────────
     const exDebitCount = async (chatId: string): Promise<number> =>

@@ -323,8 +323,21 @@ sequenceDiagram
   every turn.
 - **Output-cap sizing + truncation recovery (Concern 5).** The output cap is sized
   off the slice (`extractionOutputCap`) — denser new messages get a larger JSON
-  allowance — floored and **ceiled by the budget allocator's world tier**, never a
-  magic 800. On a `length` truncation the response is not dropped: `recoverPartialUpserts`
+  allowance — floored (`MIN_EXTRACTION_OUTPUT_TOKENS`, **512**) and **ceiled by the
+  budget allocator's world tier**, never a magic 800.
+
+  > **Why the floor is 512 and not 128.** Output need scales with **how many entities a
+  > scene introduces**, not with how long the scene is — and an opening scene is
+  > entity-dense. At a 128-token floor, a ~250-token intro introducing five entities (two
+  > characters, an aunt, a city, a shop) truncated after two objects and held its pointer.
+  > In a live chat that self-heals *invisibly* (the pointer holds, the window keeps
+  > growing, the cap grows with it, it eventually fits), which is why it went unnoticed —
+  > it only ever cost silent, unbilled COGS on the discarded calls. The **chat-import
+  > backfill** is what exposed it: there the window is FIXED (the whole imported history),
+  > so the identical slice re-truncated forever and the backfill could never finish. Raising
+  > the floor costs nothing when the room isn't needed (only emitted tokens are billed).
+
+  On a `length` truncation the response is not dropped: `recoverPartialUpserts`
   pulls every COMPLETE `{…}` object out of the cut-off `entities` array (brace-depth +
   string-escape aware, on the free-text body or `NoObjectGeneratedError.text` for the
   structured path) and **writes them** (best-effort, dedup-by-name), then HOLDS the
