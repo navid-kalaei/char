@@ -19,8 +19,16 @@
 // A note on the fake seam: CHAR_FAKE_EXTRACTION is one canned object for the whole
 // process. The combined JSON `{summary, status, entities}` doubles as a plain
 // extraction fixture (the non-combined parser just ignores the extra `summary`
-// key), so ONE boot serves both checks; combined mode is toggled per-user via
-// PUT /api/settings (memoryCombinedPass), not a reboot.
+// key), so ONE boot serves both checks; combined mode is toggled mid-run, not by
+// a reboot.
+//
+// How the flag is toggled — and why NOT via PUT /api/settings: `memoryCombinedPass`
+// is an ADMIN_SETTING_KEY (settings.ts), i.e. an INSTANCE-wide knob stored in the
+// `app_settings` singleton doc. A non-admin PUT has it stripped, and even a stored
+// per-user value is overridden at read time by readEffectiveSettings. So this test
+// writes the admin doc directly over SQL (the same doc writeAdminSettings owns) and
+// RESTORES the prior value on cleanup. Driving it through the per-user PUT is what
+// silently made this suite stop exercising combined mode at all.
 
 import { spawn } from "node:child_process";
 import { readFileSync } from "node:fs";
@@ -82,9 +90,40 @@ async function chatRow(p, uid) { const { rows } = await p.query(`SELECT id, extr
 async function msgCount(p, chatId) { const { rows } = await p.query(`SELECT count(*)::int n FROM chat_message WHERE chat_id=$1`, [chatId]); return rows[0]?.n ?? 0; }
 async function usageCount(p, uid, kind) { const { rows } = await p.query(`SELECT count(*)::int AS n FROM usage_event WHERE user_id=$1 AND kind=$2`, [uid, kind]); return rows[0]?.n ?? 0; }
 
+// ── The instance-wide admin doc (app_settings:"global") ──────────────────────
+// memoryCombinedPass lives here, not in per-user settings (see the header note).
+// Snapshot it before we touch it, restore it in cleanup — this is a SHARED
+// singleton, so a leaked `true` would flip the combined pass on for the whole dev
+// instance. `undefined` = no row existed (restore by deleting).
+let PRIOR_ADMIN;
+async function snapshotAdmin(p) {
+  const { rows } = await p.query(`SELECT data FROM app_settings WHERE id='global'`);
+  PRIOR_ADMIN = rows[0] ? rows[0].data : null;
+}
+/** Set memoryCombinedPass instance-wide, preserving every other admin key. */
+async function setCombinedPass(p, on) {
+  const { rows } = await p.query(`SELECT data FROM app_settings WHERE id='global'`);
+  const next = { ...(rows[0]?.data ?? {}), memoryCombinedPass: on };
+  await p.query(
+    `INSERT INTO app_settings (id, data, updated_at) VALUES ('global', $1, $2)
+     ON CONFLICT (id) DO UPDATE SET data=EXCLUDED.data, updated_at=EXCLUDED.updated_at`,
+    [JSON.stringify(next), Date.now()]
+  );
+}
+async function restoreAdmin(p) {
+  if (PRIOR_ADMIN === undefined) return; // never snapshotted → never touched
+  if (PRIOR_ADMIN === null) { await p.query(`DELETE FROM app_settings WHERE id='global'`); return; }
+  await p.query(
+    `INSERT INTO app_settings (id, data, updated_at) VALUES ('global', $1, $2)
+     ON CONFLICT (id) DO UPDATE SET data=EXCLUDED.data, updated_at=EXCLUDED.updated_at`,
+    [JSON.stringify(PRIOR_ADMIN), Date.now()]
+  );
+}
+
 async function cleanup() {
   const p = pool();
-  try { const uid = await userId(p); if (!uid) return;
+  try { await restoreAdmin(p).catch(() => {});
+    const uid = await userId(p); if (!uid) return;
     for (const t of ["user_settings", "persona_pref", "persona", "lorebook"]) await p.query(`DELETE FROM ${t} WHERE id=$1`, [uid]).catch(() => {});
     for (const t of ["wallet_ledger", "wallet_reserve", "usage_event", "wallet", "user_secret", "character_pointer", "character_lineage", "chat", "chat_active", "character_imported", "analytics_event"]) await p.query(`DELETE FROM ${t} WHERE user_id=$1`, [uid]).catch(() => {});
     await p.query(`DELETE FROM "user" WHERE id=$1`, [uid]).catch(() => {});
@@ -99,6 +138,7 @@ async function run() {
   // CHAR_FAKE_EXTRACTION fakes extraction, so no real provider call is ever made.
   await f("/api/connection/key", json({ source: "openrouter", value: "sk-or-v1-cogate-dummy-key", label: "QA" }));
   const p = pool();
+  await snapshotAdmin(p);
   const uid = await userId(p);
   check("signed up + resolved user id", !!uid);
 
@@ -111,7 +151,8 @@ async function run() {
   // (a turn stores 2 messages — the greeting isn't one — so exact message-count
   // boundaries are brittle; toggle the cadence instead.) With a very high everyN a
   // turn must NOT extract; drop it to 1 and the next turn must.
-  await putSettings(f, { connection: { source: "openrouter", model: "openai/gpt-4o-mini" }, memoryEnabled: true, summaryEnabled: true, memoryCombinedPass: false, memoryExtractionEveryNTurns: 50 });
+  await setCombinedPass(p, false); // instance-wide: the two-call path for check 1
+  await putSettings(f, { connection: { source: "openrouter", model: "openai/gpt-4o-mini" }, memoryEnabled: true, summaryEnabled: true, memoryExtractionEveryNTurns: 50 });
   await turn(f, id, "We set out from the village at dawn.");
   let c = await chatRow(p, uid);
   check("CADENCE: below everyN the extractor is a no-op (pointer held at 0)", Number(c?.extracted_through) === 0, `extracted_through=${c?.extracted_through}`);
@@ -132,7 +173,8 @@ async function run() {
   // turns: the route must skip the pre-compose summariser and let the single
   // combined pass write the summary — so a summary appears but ZERO usage rows of
   // kind 'summary' ever exist (the summariser was never called).
-  await putSettings(f, { connection: { source: "openrouter", model: "myco/private-llm-cogate", contextWindowOverride: 1200, maxTokens: 256 }, memoryEnabled: true, summaryEnabled: true, memoryCombinedPass: true, memoryExtractionEveryNTurns: 1 });
+  await setCombinedPass(p, true); // instance-wide (admin key) — a per-user PUT would be dropped
+  await putSettings(f, { connection: { source: "openrouter", model: "myco/private-llm-cogate", contextWindowOverride: 1200, maxTokens: 256 }, memoryEnabled: true, summaryEnabled: true, memoryExtractionEveryNTurns: 1 });
   for (let i = 0; i < 12; i++) await turn(f, id, `${FILLER.repeat(3)}(${i})`);
   await sleep(800);
   c = await chatRow(p, uid);
