@@ -26,6 +26,9 @@ const USER_ID_COL_TABLES = [
   "user_secret",
   "character_pointer",
   "character_lineage",
+  // Before `chat`: the FK cascade would take these anyway, but being explicit keeps
+  // the wipe honest if the constraint ever changes.
+  "chat_memory_job",
   "chat",
   "chat_active",
   "character_archive",

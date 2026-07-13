@@ -1,0 +1,78 @@
+// XSS: imported SillyTavern messages are UNTRUSTED HTML, and we render them.
+//
+// ST message bodies legitimately contain raw HTML and ST renders it, so people's real
+// chat logs are full of it — which means chat import hands attacker-authorable markup
+// straight to our renderer. MessageContent runs rehype-raw (so raw HTML is PARSED,
+// not escaped) and then rehype-sanitize. The plugin ORDER is the whole defence, and
+// order is exactly the kind of thing a future refactor reshuffles by accident.
+//
+// So this asserts the DOM, not the intention: script/iframe/object elements must not
+// exist, event handlers must not survive, and javascript: URLs must be dropped.
+
+import { render, screen, cleanup } from "@testing-library/react";
+import { afterEach, describe, expect, it } from "vitest";
+import { MessageContent } from "./message-content";
+
+afterEach(cleanup);
+
+function renderText(text: string): HTMLElement {
+  const { container } = render(<MessageContent text={text} />);
+  return container;
+}
+
+describe("MessageContent — hostile imported content renders inert", () => {
+  it("strips <script> entirely", () => {
+    const c = renderText('Hi <script>window.__pwned = 1</script> there');
+    expect(c.querySelector("script")).toBeNull();
+    expect(c.innerHTML).not.toContain("__pwned");
+  });
+
+  it("drops onerror from an <img> (img itself is allowed)", () => {
+    const c = renderText('<img src=x onerror="window.__pwned=1">');
+    const img = c.querySelector("img");
+    expect(img?.getAttribute("onerror")).toBeNull();
+    expect(c.innerHTML).not.toContain("onerror");
+  });
+
+  it("strips <iframe> and <object>", () => {
+    const c = renderText('<iframe src="https://evil.example"></iframe><object data="x"></object>');
+    expect(c.querySelector("iframe")).toBeNull();
+    expect(c.querySelector("object")).toBeNull();
+  });
+
+  it("drops javascript: hrefs", () => {
+    const c = renderText('<a href="javascript:alert(1)">click</a>');
+    const href = c.querySelector("a")?.getAttribute("href");
+    expect(href ?? "").not.toContain("javascript:");
+  });
+
+  it("drops javascript: in a MARKDOWN link too (not just raw HTML)", () => {
+    const c = renderText("[click](javascript:alert(1))");
+    const href = c.querySelector("a")?.getAttribute("href");
+    expect(href ?? "").not.toContain("javascript:");
+  });
+
+  it("strips inline event handlers from any allowed element", () => {
+    const c = renderText('<p onmouseover="window.__pwned=1">hover</p><b onclick="x()">b</b>');
+    expect(c.innerHTML).not.toContain("onmouseover");
+    expect(c.innerHTML).not.toContain("onclick");
+  });
+
+  it("neutralizes HTML wrapped in markdown emphasis/blockquote", () => {
+    const c = renderText("> *<script>bad()</script>* and **<iframe></iframe>**");
+    expect(c.querySelector("script")).toBeNull();
+    expect(c.querySelector("iframe")).toBeNull();
+  });
+
+  it("does not execute an svg/onload payload", () => {
+    const c = renderText('<svg onload="window.__pwned=1"><circle r="10"/></svg>');
+    expect(c.innerHTML).not.toContain("onload");
+  });
+
+  it("still renders the legitimate content ST users actually write", () => {
+    renderText("*She smiles.* **Bold** and `code`");
+    expect(screen.getByText("She smiles.")).toBeInTheDocument();
+    expect(screen.getByText("Bold")).toBeInTheDocument();
+    expect(screen.getByText("code")).toBeInTheDocument();
+  });
+});
