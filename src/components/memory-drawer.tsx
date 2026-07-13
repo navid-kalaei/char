@@ -24,6 +24,7 @@ import { Button } from "@/components/ui/button";
 import { IconButton } from "@/components/ui/icon-button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
+import { MemoryBackfillPanel } from "@/components/memory-backfill-panel";
 import { cn } from "@/lib/utils";
 
 // In-chat "Memory" surface (P4): the dynamic per-chat entity store rendered as
@@ -217,6 +218,9 @@ export function MemoryDrawer({ chatId, characterId, open, onClose, refreshKey, l
 
         <div className="flex flex-col gap-5 px-4 py-4">
           <AuthoredLoreSection books={loreBooks} characterId={characterId} />
+
+          {/* Only renders on a chat with unprocessed history — i.e. an imported one. */}
+          {view.memoryEnabled ? <MemoryBackfillPanel chatId={chatId} refreshKey={refreshKey} /> : null}
 
           {view.autoExtractionPaused ? (
             <div

@@ -1,0 +1,173 @@
+"use client";
+
+import { useCallback, useEffect, useState } from "react";
+import { History, Loader2 } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { ConfirmDialog } from "@/components/ui/confirm-dialog";
+
+// "Build memory from this history" — shown only on a chat that HAS unprocessed
+// history (i.e. an imported one). An imported chat deliberately lands with its metered
+// memory pointers at the end, so bringing a year of roleplay across doesn't silently
+// run a thousand messages through the summariser and extractor and bill for it. This
+// is where the user says "actually, do that" — with the number in front of them first.
+
+interface BackfillEstimate {
+  messageCount: number;
+  extractedThrough: number;
+  unprocessed: number;
+  /** "Imported, and its memory has never been built." NOT `extractedThrough < count`
+   *  — an imported chat's pointer sits at the end on purpose. See memory-backfill.ts. */
+  needsBuild: boolean;
+  estimatedCostUsd: number | null;
+  priceKnown: boolean;
+}
+
+interface JobView {
+  kind: "vector_backfill" | "memory_backfill";
+  status: "queued" | "running" | "done" | "failed";
+  lastError: string | null;
+}
+
+interface Payload {
+  estimate: BackfillEstimate;
+  jobs: JobView[];
+}
+
+function formatCost(usd: number): string {
+  // Sub-cent estimates are the norm for a cheap extraction model; "$0.00" would read
+  // as free, which is a lie. Show the smallest honest figure instead.
+  if (usd > 0 && usd < 0.01) return "less than $0.01";
+  return `about $${usd.toFixed(2)}`;
+}
+
+export function MemoryBackfillPanel({ chatId, refreshKey }: { chatId: string; refreshKey: number }) {
+  const [data, setData] = useState<Payload | null>(null);
+  const [confirming, setConfirming] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const url = `/api/chat-sessions/${encodeURIComponent(chatId)}/memory/backfill`;
+
+  const load = useCallback(async () => {
+    try {
+      const res = await fetch(url, { cache: "no-store" });
+      if (!res.ok) return; // a failure here just hides an optional affordance
+      setData((await res.json()) as Payload);
+    } catch {
+      /* non-critical */
+    }
+  }, [url]);
+
+  // Fetch the quote when the drawer mounts (and whenever the drawer's key bumps).
+  // load() flips state as the fetch resolves, which is the intended data-fetch sync —
+  // not a derived-state cascade. (Same accepted exception as memory-drawer.tsx:122.)
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    void load();
+  }, [load, refreshKey]);
+
+  async function start() {
+    setBusy(true);
+    setError(null);
+    try {
+      const res = await fetch(url, { method: "POST" });
+      if (!res.ok) {
+        const body = (await res.json().catch(() => ({}))) as { error?: string };
+        setError(body.error ?? "Couldn’t start the memory build.");
+        return;
+      }
+      setConfirming(false);
+      await load();
+    } catch {
+      setError("Couldn’t start the memory build.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  if (!data) return null;
+
+  const { estimate, jobs } = data;
+  const live = jobs.find((j) => j.kind === "memory_backfill" && (j.status === "queued" || j.status === "running"));
+  const failed = jobs.find((j) => j.kind === "memory_backfill" && j.status === "failed");
+
+  // In progress — the work is queued, so this survives a reload and a server restart.
+  if (live) {
+    // The extraction pointer IS the progress cursor (see memory-jobs.ts), so this is
+    // real progress, not a spinner guess.
+    const done = estimate.extractedThrough;
+    return (
+      <div
+        role="status"
+        className="flex items-start gap-2 rounded-lg border bg-muted/40 p-3 text-xs text-muted-foreground"
+      >
+        <Loader2 className="mt-0.5 h-4 w-4 shrink-0 animate-spin" aria-hidden />
+        <p>
+          <span className="font-medium text-foreground">Building memory from this history…</span>
+          <br />
+          {done} of {estimate.messageCount} messages processed. This runs in the background — you can keep chatting.
+        </p>
+      </div>
+    );
+  }
+
+  if (failed) {
+    return (
+      <div
+        role="alert"
+        className="flex items-start gap-2 rounded-lg border border-destructive/40 bg-destructive/10 p-3 text-xs text-destructive"
+      >
+        <History className="mt-0.5 h-4 w-4 shrink-0" aria-hidden />
+        <p>
+          <span className="font-medium">Memory build stopped.</span>
+          <br />
+          {failed.lastError ?? "It kept failing."} Nothing was lost — you can try again.
+        </p>
+      </div>
+    );
+  }
+
+  // Nothing to offer: a natively-created chat (its memory builds as you chat), or an
+  // imported one whose memory has already been built.
+  if (!estimate.needsBuild) return null;
+
+  return (
+    <>
+      <div className="flex flex-col gap-1.5 rounded-lg border border-amber-500/40 bg-amber-500/10 p-3">
+        <p className="text-xs text-amber-700 dark:text-amber-300">
+          <span className="font-medium">This chat’s history isn’t in memory yet.</span>{" "}
+          {estimate.unprocessed} imported message{estimate.unprocessed === 1 ? "" : "s"} haven’t been read by the
+          memory system — so the character won’t remember them once they scroll out of context.
+        </p>
+        <Button type="button" variant="outline" size="sm" onClick={() => setConfirming(true)} className="w-full">
+          <History className="h-4 w-4" aria-hidden />
+          Build memory from this history
+        </Button>
+        {error ? (
+          <p className="text-xs text-destructive" role="alert">
+            {error}
+          </p>
+        ) : null}
+      </div>
+
+      <ConfirmDialog
+        open={confirming}
+        title="Build memory from this history?"
+        description={
+          estimate.priceKnown && estimate.estimatedCostUsd !== null
+            ? `This reads all ${estimate.unprocessed} imported messages and costs ${formatCost(
+                estimate.estimatedCostUsd
+              )} — an estimate, charged to your balance as it runs.`
+            : `This reads all ${estimate.unprocessed} imported messages. It runs on your own provider key, so it's billed by your provider, not by us.`
+        }
+        confirmLabel="Build memory"
+        busy={busy}
+        onConfirm={() => void start()}
+        onCancel={() => setConfirming(false)}
+      >
+        <p className="text-xs text-muted-foreground">
+          It runs in the background in small batches — you can keep chatting while it works.
+        </p>
+      </ConfirmDialog>
+    </>
+  );
+}
