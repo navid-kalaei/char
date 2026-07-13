@@ -9,6 +9,8 @@
 // Pure constants module (no pg/crypto), so a static import here is safe — it
 // doesn't defeat the edge/client prune this file's header guards against.
 import { DEFAULT_GRACE_MIN, DEFAULT_ABANDON_MIN } from "./lib/billing/timing";
+// Also pure (no pg/crypto) — same reasoning.
+import { numEnv } from "./lib/env-flags";
 
 // Distinct from the migration lock — coordinates the reconcile sweep across a
 // fleet so only one instance sweeps per tick.
@@ -82,4 +84,45 @@ export function startReconcileLoop() {
   const timer = setInterval(() => void tick(), intervalMs);
   timer.unref?.(); // never keep the process alive just for the sweep
   console.log(`[reconcile-loop] enabled — every ${Math.round(intervalMs / 1000)}s`);
+}
+
+// The memory-backfill worker (chat import). Imported histories are embedded — and,
+// if the user opts in, summarised/extracted — by draining chat_memory_job in BOUNDED
+// slices, so a 1000-message import never runs inline in a request and never hogs the
+// process. See src/lib/memory-jobs.ts.
+//
+// Unlike the reconcile sweep this does NOT take a fleet-wide advisory lock: the queue
+// leases rows with FOR UPDATE SKIP LOCKED, so every replica can drain it concurrently
+// without colliding. That's the point of a queue over a sweep.
+const DEFAULT_MEMORY_JOB_INTERVAL_MS = 5_000;
+
+/**
+ * Drain the memory-backfill queue on a cadence. ON by default; set
+ * CHAR_MEMORY_JOB_INTERVAL_MS=0 to disable (e.g. to run the drain from an external
+ * worker instead). One job per tick keeps the footprint predictable — a big backlog
+ * takes more ticks, not more memory.
+ */
+export function startMemoryBackfillLoop() {
+  const intervalMs = numEnv(process.env.CHAR_MEMORY_JOB_INTERVAL_MS, DEFAULT_MEMORY_JOB_INTERVAL_MS);
+  if (intervalMs <= 0) return; // explicit 0 = off
+  let running = false; // never overlap ticks — a slow slice must not stack up
+
+  const tick = async () => {
+    if (running) return;
+    running = true;
+    try {
+      const { leaseNextJob } = await import("./lib/memory-jobs");
+      const { runMemoryJob } = await import("./lib/memory-job-runner");
+      const job = await leaseNextJob();
+      if (job) await runMemoryJob(job);
+    } catch (err) {
+      console.error("[memory-jobs] tick failed (will retry):", err);
+    } finally {
+      running = false;
+    }
+  };
+
+  const timer = setInterval(() => void tick(), intervalMs);
+  timer.unref?.();
+  console.log(`[memory-jobs] worker enabled — every ${Math.round(intervalMs / 1000)}s`);
 }
