@@ -26,6 +26,12 @@ tsconfig.tsbuildinfo
 .next-cogate/
 # Isolated dist dir for the 2FA test server (scripts/two-factor-tests.mjs).
 .next-2fa/
+
+# chat-import HTTP e2e suite (npm run test:chat-import:e2e)
+.next-chatimport/
+
+# chat-import LIVE suite (npm run test:chat-import:live)
+.next-live/
 screenshots/
 st/data/
 /backups

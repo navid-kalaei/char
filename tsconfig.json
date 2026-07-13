@@ -49,7 +49,9 @@
     ".next-cogate/types/**/*.ts",
     ".next-cogate/dev/types/**/*.ts",
     ".next-2fa/types/**/*.ts",
-    ".next-2fa/dev/types/**/*.ts"
+    ".next-2fa/dev/types/**/*.ts",
+    ".next-chatimport/types/**/*.ts",
+    ".next-chatimport/dev/types/**/*.ts"
   ],
   "exclude": [
     "node_modules",

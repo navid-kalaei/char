@@ -10,7 +10,7 @@ Snapshot as of 2026-06-04 — see the closing section for what char already cove
 - **Continue** — extend the last AI message in place (char only has regenerate + swipe)
 - **Impersonate** — have the model write a message *as the user*
 - **Hide/exclude message from prompt** — per-message "ghost" toggle that keeps it visible but out of context
-- **Chat import/export** — download chat as JSONL/TXT, import ST chat files
+- ~~**Chat import/export**~~ — **DONE**: import loose ST `.jsonl` chats (review screen, character matching, group chats skipped) and download any chat as ST-compatible JSONL (round-trip verified against a real ST container). See `docs/architecture/chat-import-export.md`. (TXT export still out — lossy and not re-importable.)
 - **Multimodal messages** — attach/inline images in chat, image captioning
 - **Data Bank / chat-with-files** — attach documents and RAG over them (char's vector memory only covers chat history)
 - **STscript + slash commands** — `/sys`, `/send`, `/gen`, scripting automation

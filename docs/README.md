@@ -36,6 +36,7 @@ auto-triggered by the `/feature` Claude Code skill.
 - [prompts.md](architecture/prompts.md) — where the large LLM prompts live: the centralized `src/lib/prompts/` seam, the summariser persona seam, and the fail-closed file-backed card-moderation policy
 - [memory.md](architecture/memory.md) — the dynamic **per-chat** memory tier (the self-writing entity store + "Memory" panel): extraction, injection via `selectEntries()`, the Tier-A safety/rollback model, and capture UX
 - [memory-pipeline.md](architecture/memory-pipeline.md) — end-to-end walkthrough of the **three memory tiers**: entity extraction (cadence, latency, cost formula + worked examples), summarisation triggers, entity + vector recall, and the exact **prompt composition order** — the reference for the recurring "how does memory work" questions
+- [chat-import-export.md](architecture/chat-import-export.md) — SillyTavern chat import + ST-compatible export: the real ST wire format (and the three things its reputation gets wrong), the mapping contract + swipe-invariant repair, group-chat detection, the analyze→commit trust boundary, the queued memory backfill, and the security posture for untrusted-file ingest + data egress
 
 ## features/ — how shipped product features work *(current truth)*
 - [analytics-dashboard.md](features/analytics-dashboard.md) — /admin/analytics dashboard (Phase 0 live; Phase 1 behavioral events pending)

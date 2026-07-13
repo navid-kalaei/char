@@ -181,6 +181,13 @@ ignores these rules opens a hole**. Full detail + rationale:
   smoke). Keep §0 + `.env.production.example` accurate when a feature adds env vars,
   build args, services, or steps. Every `NEXT_PUBLIC_*` must be wired Dockerfile
   ARG + compose build arg or it's silently empty in prod; run `npm run check:env`.
+- **Uploads have a PLATFORM body ceiling, not just your route's cap.** Because we have
+  middleware (`src/proxy.ts`), Next buffers each request body up to
+  `middlewareClientMaxBodySize` (`next.config.mjs`) and **TRUNCATES past it** — the
+  default 10 MB silently broke chat import, and still caps the 25 MB `/api/import/upload`
+  advertises. A route cap above this value is a cap you cannot honour: size yours under
+  it (see `src/lib/chat-import/limits.ts` + its drift-guard test), and raise the config
+  deliberately — it bounds how much any POST can make us buffer.
 - **Errors/observability:** report failures via `src/lib/report-error.ts`
   (Sentry → self-hosted GlitchTip); never leak raw provider/ST errors to the
   client — classify with `src/lib/upstream-error.ts`, scrub with
