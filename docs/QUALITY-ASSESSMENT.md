@@ -1501,6 +1501,170 @@ and flag it — those are asserted on by name in billing-catalog-tests.ts.
 
 ---
 
+### 11.18 — Validate catalog `contextWindow` against the backend's REAL limit (P1 · DIRECT)
+
+> **This item was written by §11.3's end-to-end verification, not by the original audit.** It is the one
+> gap the fix cannot close by itself, and it was demonstrated live, against a real provider — see the
+> evidence below. §11.3 makes the composer honour the window the catalog *declares*. Nothing checks that
+> the declared window is one the backend can actually accept.
+
+**The evidence (observed 2026-07-14, real OpenRouter turns, ~$0.001).** Same over-stuffed payload, same
+real model — `gryphe/mythomax-l2-13b`, whose context limit really is 4096 — with the catalog declaring
+that window truthfully:
+
+| | pre-§11.3 | post-§11.3 |
+|---|---|---|
+| composed prompt | **9155 tokens** (2.2× the model's limit) | **2067** (`depthTrimmed=7088`) |
+| result | **HTTP 502**, upstream `Failed after 3 attempts` | **HTTP 200**, real reply |
+| what the user saw | *"The AI provider is having trouble right now."* | the character's reply |
+| wallet | **$0.012058 held** on a doomed turn, then released | settled $0.001515 |
+
+So the fix works — **but it works by trusting `charModel.contextWindow`.** `resolveContextWindow()`
+(`context-budget.ts:46`) prefers `detected` (= the catalog's declared window) over everything else, and
+nothing validates it: `char-catalog.ts:256` only enforces `> 0`, and the admin validator
+(`validators.ts:58`) is a bare `z.number().optional()`. **Set a catalog `contextWindow` HIGHER than the
+backend's true limit and every symptom in the "pre-§11.3" column comes straight back** — an over-window
+prompt, a provider 502, and the app blaming the provider for its own mistake. That is a one-typo
+regression of a P0, and it is invisible until a user hits it.
+
+```
+Add a deploy-time check that no Char-catalog model declares a `contextWindow` larger than its backends
+can actually accept, and make the admin editor warn about it.
+
+WHY (verified live, not theorised): src/lib/context-budget.ts:46 resolveContextWindow() trusts the
+catalog's declared contextWindow above all other sources, so the entire §11.3 budget/clamp/overflow
+chain is only as correct as that number. Nothing validates it today:
+  - src/lib/billing/char-catalog.ts:256 accepts any contextWindow > 0
+  - src/lib/validators.ts:58 is `contextWindow: z.number().optional()`
+A declared window ABOVE the backend's real limit reproduces the exact pre-§11.3 failure: we compose to
+the declared size, the provider rejects the prompt, and the user is shown "The AI provider is having
+trouble right now" (upstream-error.ts `provider_down`) for what is really our own misconfiguration.
+This was reproduced end-to-end on gryphe/mythomax-l2-13b (real limit 4096): a 9155-token prompt →
+HTTP 502 + a $0.012 wallet hold on a turn that could never have succeeded.
+
+1. EXTEND scripts/check-catalog.mjs (do NOT write a new script — it already fetches
+   https://openrouter.ai/api/v1/models and already has the ERROR/WARN + exit-1 semantics you need, and
+   it is already wired as `npm run check:catalog`). The models payload carries `context_length` per
+   model, alongside the `supported_parameters` the script reads today.
+   For every catalog entry with a declared `contextWindow`, and for EVERY backend it lists (not just the
+   primary — failover means any of them can serve the turn):
+     - declared > backend.context_length          → ERROR (exit 1). This is the money/UX bug.
+     - backend not found in the OpenRouter payload → WARN (unknown/private backend; do not fail the build)
+     - declared absent                             → WARN (we fall back to maxContextTokens; say so)
+   The effective ceiling for a multi-backend model is the MINIMUM context_length across its backends —
+   a turn that fails over to the smallest one must still fit. Print the offending model, the declared
+   window, each backend and its real limit.
+   Follow the file's existing conventions exactly: the same fetch/caching shape, the same ERROR/WARN
+   vocabulary, the same "authoritative for openrouter-provider backends" caveat it already documents for
+   the reasoning check.
+
+2. WARN IN THE ADMIN EDITOR (/admin/char-models). When an admin sets a contextWindow for a model whose
+   backend limit is known, show a non-blocking warning next to the field — same treatment the reasoning/
+   multiplier mismatch gets. Do NOT hard-block the save: a private or self-hosted backend legitimately
+   has no OpenRouter entry, and the operator may know better than we do. This is an advisory, and the
+   deploy-time ERROR in step 1 is the enforcement.
+
+3. DOCUMENT the invariant where it will be read: the contextWindow field in docs/architecture (catalog /
+   deployment §8) and a one-line comment at char-catalog.ts:256 stating that the value is TRUSTED by
+   resolveContextWindow() and cross-checked by check:catalog — so the next person to relax it knows what
+   it is load-bearing for.
+
+DO NOT try to auto-clamp the declared window to the detected one at runtime. That would silently
+override an operator's deliberate choice for a private backend, and it hides the misconfiguration
+instead of surfacing it. Fail loud at deploy; warn in the UI; leave runtime alone.
+
+VERIFY: npm run check:catalog against the current catalog (must pass — the four live models are all
+correctly declared), then deliberately set one model's contextWindow above its backend's limit and
+confirm it EXITS 1 with a message naming the model, the declared window, and the real limit. Restore it.
+Also: npm run test:billing:catalog, npx tsc --noEmit, npm run lint, and a browser pass on
+/admin/char-models that includes the warning state (the error path, not just the happy one).
+```
+
+---
+
+### 11.19 — Tell the user their at-depth content was truncated (P2 · **`/feature`**)
+
+> §11.3 chose **truncate over drop**, and that is the right call — but today the truncation is *silent*.
+> `budget.depthTrimmed` is already computed and already returned; nothing renders it. A user whose 3500-token
+> character's-note was cut to ~1000 tokens has no way to know why the character stopped following it. Silent
+> degradation reading as "it just doesn't work" is precisely the failure mode CLAUDE.md hygiene rule 7 is
+> about.
+>
+> `/feature` because it adds a user-visible state to the chat surface.
+
+```
+Surface the depth-injection truncation that §11.3 introduced. Today it is invisible to the user.
+
+BACKGROUND: compose() clamps each depth injection (persona@depth, settings.authorsNote@depth, lorebook
+AT_DEPTH_* entries, the card's characterNote) to a per-source ceiling and reports the total tokens cut as
+`budget.depthTrimmed` (src/lib/prompt-composer.ts, ComposeResult.budget). The chat route already has this
+value on every turn. No surface consumes it, so a user whose author's note is being silently cut in half
+just sees a character that ignores their instructions.
+
+1. Decide the smallest honest surface — do NOT build a new panel. A quiet, dismissible chip/notice in the
+   chat composer area ("Your author's note and character's note were shortened to fit this model's context
+   window") shown only when depthTrimmed > 0, with the model's name and a link to Connection settings, is
+   enough. Copy must name WHICH sources were trimmed if that is cheap to thread through; a generic message
+   is acceptable if it is not.
+2. It must be per-turn state, not sticky: switching to a larger model makes the condition disappear, and the
+   notice must disappear with it (the budget is recomputed every turn — see the in-chat model switcher).
+3. Do not fire it for the ordinary case. On a normal setup depthTrimmed is 0 (verified: a sane persona +
+   note on a 32k window trims nothing). A notice that cries wolf on every turn is worse than no notice.
+
+WHERE THE DATA IS: the chat route composes and already returns/streams budget metadata; check how the
+existing degradation signals (budget.degraded, droppedForBudget) reach the client — if they do not, the
+smallest change is to thread depthTrimmed through the SAME channel rather than inventing a second one.
+Reuse; do not add a parallel path.
+
+VERIFY: npx tsc --noEmit, npm run lint, npm run test:composer-degradation (must still pass unchanged —
+this item changes no composer behaviour). Browser pass: an oversized author's note on a small-window model
+shows the notice; the same chat on a large-window model does not. Include the error path, not just success.
+```
+
+---
+
+### 11.20 — Cap the four depth sources at the edit boundary (P2 · DIRECT)
+
+> §11.3's clamp is the safety net at *compose* time. This is the feedback at *edit* time. Today all four
+> sources are unbounded — which is what made the overflow reachable in the first place — so a user can still
+> paste a 50,000-character note, save it successfully, and only discover it was 94% discarded when the
+> character ignores it. (Observed: a 49,861-char note went out as 2,938 chars.)
+
+```
+Add length caps to the four at-depth prompt sources. §11.3 clamps them at compose time; nothing stops a
+user from authoring them oversized in the first place, and they get no feedback when they do.
+
+THE FOUR UNCAPPED SOURCES (all confirmed missing a `.max()`):
+  - persona.description        — src/lib/persona-types.ts (PersonaInputSchema)
+  - settings.authorsNote        — src/lib/settings-schema.ts
+  - lorebook entry.content      — src/lib/lorebook-types.ts (LorebookEntryInputSchema)
+  - the card's depthPrompt.prompt — the native character create/edit route has NO zod body schema at all
+    (src/app/api/characters/create/route.ts parses `payload` with JSON.parse into
+    Partial<CharacterCardInput>); this is also a CLAUDE.md rule-6 (zod at every external boundary) gap,
+    not only a length one.
+
+1. Pick ONE shared constant for the ceiling and derive the schemas from it — do not sprinkle four magic
+   numbers (CLAUDE.md hygiene rule 3). Size it generously: this is a guard-rail against pathological input,
+   NOT a product limit, and it must sit comfortably above what the largest catalog window can absorb, so a
+   legitimate power user on a 131k model is never blocked by it. Put it next to the existing token
+   constants and pin it with a drift-guard test.
+2. Give the character create/edit route a real zod body schema (rule 6). That is the actual boundary bug
+   here; the length cap is one field on it.
+3. The UI must SHOW the cap, not just enforce it: a character counter on the author's note / character's
+   note / persona description fields, and a clear validation message on save — not a silent 400.
+
+DO NOT make the cap so tight that it substitutes for §11.3's clamp. The clamp stays: a note that fits the
+cap can still exceed a small model's window, and truncate-not-drop remains the behaviour there. These two
+mechanisms answer different questions ("is this input insane?" vs "does this input fit THIS model?").
+
+VERIFY: npm run test:validators, npm run test:character-store, npm run test:character-edit,
+npm run test:route-guard (the create route gains a schema), npx tsc --noEmit, npm run lint. Add a test for
+the OVER-cap path on each of the four sources (the failure path, not just the happy one). Browser pass on
+the character editor and the persona editor, including the over-cap validation message.
+```
+
+---
+
 ## 12. Dependency graph — what can run in parallel
 
 Two different things can force two items apart, and they are worth separating:
@@ -1581,6 +1745,16 @@ Everything else touches disjoint files. In particular **11.1 (`wallet-analytics.
   ── BATCH 3 ─────────────────────────────────────────────────────────────────────────────┐
      P3  11.16 compose() decomposition (4-6h) ................. needs 11.3                │
   ────────────────────────────────────────────────────────────────────────────────────────┘
+                                    │
+                                    ▼  (all three need 11.3's shipped behaviour)
+  ── BATCH 4 — written by 11.3's e2e verification; the gaps the fix does NOT close ───────┐
+     P1  11.18 catalog contextWindow cross-check (2-3h) ....... a declared window ABOVE   │
+                                                                the backend's real limit  │
+                                                                re-opens the P0           │
+     P2  11.19 surface depthTrimmed to the user (2-3h) ........ truncation is silent today│
+     P2  11.20 cap the 4 depth sources at the edit boundary (3h) + zod on the create route│
+  ────────────────────────────────────────────────────────────────────────────────────────┘
+     (Mutually independent — 3 agents at once. None blocks 11.16.)
 
   ── NEVER ────────────────────────────────────────────────────────────────────────────────
       11.10b consolidate the card schemas  (§6.3 — REFUTED; the `name` asymmetry is deliberate
@@ -1597,6 +1771,7 @@ Everything else touches disjoint files. In particular **11.1 (`wallet-analytics.
 | **1** | `11.1`, `11.2`, `11.4`, `11.5`, `11.6`, `11.7`, `11.10`, `11.11`, `11.13`, `11.14`, `11.15` | up to 11 | none (but hold `11.7` until `11.8` lands — they share `scripts/memory-tests.ts`) |
 | **2** | `11.3`, `11.12` | 2 | `11.3` needs Batch 0 landed (frees `route.ts` + `prompt-composer.ts`); `11.12` needs `11.11` |
 | **3** | `11.16` | 1 | needs `11.3` |
+| **4** | `11.18`, `11.19`, `11.20` | 3 | needs `11.3` **shipped** — these close the gaps its verification found, they do not gate it |
 
 ### 12.4 Recommended schedule
 
@@ -1610,6 +1785,7 @@ it edits. So run Batch 0 first and start `11.3` the moment it lands, in parallel
 | **1 — the big fan-out** | `11.1`, `11.2`, `11.4`, `11.5`, `11.6`, `11.7`, `11.10`, `11.11`, `11.13`, `11.14`, `11.15` | up to 11 agents | ~5h (bounded by 11.13) |
 | **2 — the gated work** | `11.3` (`route.ts` now free — can run alongside Batch 1), `11.12` (after 11.11) | 2 agents | ~9h (bounded by 11.3) |
 | **3 — the follow-on** | `11.16` (after 11.3) | 1 agent | ~6h |
+| **4 — what 11.3 left open** | `11.18`, `11.19`, `11.20` (after 11.3 ships) | 3 agents | ~3h |
 
 One sequencing detail inside Batch 1: **`11.7` and `11.8` both edit `scripts/memory-tests.ts`** (different
 lines — 11.7 fixes three `entity-extraction` imports, 11.8 fixes the `lorebooks` import at L147). Since
@@ -2034,6 +2210,23 @@ Every card's gate also runs the four always-on checks first: `npx tsc --noEmit`,
 | **Prerequisites** | `11.3` merged **and** `test:composer-degradation` green. It is verified *against* that suite — running it before `11.3` lands would hide a behavior fix inside a move diff. If Batch 2 stopped on the reproduce gate, **Batch 3 does not run.** |
 | **Gate (DB-backed, serial)** | Same as Batch 2, plus the golden suite `11.3` wrote. |
 | **Stop conditions** | Pure decomposition — zero behavior change. Every one of `11.3`'s degradation tests must still pass **unchanged**. An agent that edits that suite to make its refactor pass has failed the item. |
+
+---
+
+---
+
+**BATCH 4** — *what `11.3` left open. 3 subagents. Written by the fix's own end-to-end verification.*
+
+| | |
+|---|---|
+| **Items** | §11.18 (P1), §11.19 (P2 · `/feature`), §11.20 (P2) |
+| **Prerequisites** | `11.3` **shipped** (its behaviour is what these three build on). They do **not** gate `11.3` or `11.16` — run them whenever. Mutually independent: three agents at once, disjoint files. |
+| **Provenance** | These are not audit findings. They came out of proving `11.3` end-to-end through real HTTP, a real Postgres, and a real provider (2026-07-14). Each one names the observation that produced it. |
+| **`/feature` items** | `11.19` — it adds a user-visible chat state, so its definition of done includes a browser pass with the error path. |
+| **Why `11.18` is the P1** | `11.3`'s correctness is downstream of a number **nothing validates**. A catalog `contextWindow` set above the backend's real limit reproduces the whole P0 — over-window prompt, provider 502, a wallet hold on a doomed turn, and the user told *"The AI provider is having trouble right now"* for our own misconfiguration. Reproduced live on `gryphe/mythomax-l2-13b` (real limit 4096): a 9155-token prompt → HTTP 502 + a $0.012 hold. One typo in the admin editor re-opens it. |
+| **Gate (DB-backed, serial)** | `check:catalog` (`11.18` — must pass on the live catalog, then fail-1 on a deliberately bad window), `test:billing:catalog`, `test:validators`, `test:character-store`, `test:character-edit`, `test:route-guard` (`11.20` gives the create route its first zod schema), `test:composer-degradation` (must stay green **unchanged** — none of these three changes composer behaviour) |
+| **Stop conditions** | `11.18` must **not** auto-clamp the declared window at runtime — that hides the misconfiguration it exists to surface; fail loud at deploy, advise in the UI, leave runtime alone. `11.20`'s caps must **not** be tight enough to substitute for `11.3`'s clamp — the two answer different questions ("is this input insane?" vs "does this fit THIS model?"). An agent that removes the clamp because it added a cap has failed the item. |
+| **Deliberately NOT in this batch** | Sampling more models / more real-provider turns. The composer is model-agnostic and the tokenizer path is already covered; more sampling buys cost, not confidence. |
 
 ---
 
