@@ -22,6 +22,11 @@
 //      of refund + dispute events (total clawed <= the charge, == max cumulative).
 //   4. Reserve (ceil) >= settle (round) for the same turn — never under-reserved.
 //   5. Replaying any (source, refId) is a no-op.
+//
+// Plus a non-property sweep (D): verifyAllBalanceInvariants — the instance-wide
+// form of invariant 1, run daily by `npm run billing:integrity` and by the admin
+// integrity panel — actually DETECTS a drifted balance cache, and stays quiet on
+// a clean one.
 
 import { readFileSync } from "node:fs";
 import fc from "fast-check";
@@ -74,7 +79,7 @@ async function main() {
   const {
     credit, debit, adjust, clawbackForCharge,
     reserveForTurn, settleTurn, releaseReserve,
-    getBalance, verifyBalanceInvariant,
+    getBalance, verifyBalanceInvariant, verifyAllBalanceInvariants,
   } = await import("../src/lib/billing/wallet.ts");
   const { quoteMaxFromPriceMicro, quoteFromTokensPriceMicro, quoteMaxMicro, quoteFromTokensMicro } =
     await import("../src/lib/usage-pricing.ts");
@@ -293,6 +298,55 @@ async function main() {
       check("invariant 4 holds: reserve ceiling >= settled actual (incl. estimate drift within pad)", true);
     } catch (e) {
       check("invariant 4 holds: reserve ceiling >= settled actual (incl. estimate drift within pad)", false, (e as Error).message);
+    }
+
+    // ── Sweep D — verifyAllBalanceInvariants DETECTS invariant-1 drift ─────────
+    // The properties above prove the wallet API never breaks invariant 1. This
+    // proves the instance-wide CHECK would actually catch it if something ever
+    // did (a balance write that escaped applyLedger's transaction) — a detector
+    // that can't detect is worse than none. So: corrupt one wallet's cache behind
+    // the wallet API's back, and assert the sweep names it. Also asserts the clean
+    // set is EMPTY, i.e. the check doesn't cry drift on a healthy instance.
+    console.log("\nSweep D — verifyAllBalanceInvariants catches a drifted balance cache");
+    {
+      await wipe();
+      await credit({ userId: USER, amountMicro: 250_000, source: "integrity", refId: "seed" });
+
+      const clean = await verifyAllBalanceInvariants();
+      check("clean instance → drifted: []", clean.drifted.length === 0, JSON.stringify(clean.drifted));
+      check("clean instance → checked counts the wallet", clean.checked >= 1, `checked=${clean.checked}`);
+
+      // The deliberate corruption: +1µUSD straight onto the cache, no ledger row.
+      // This is exactly the shape of the bug the invariant exists to catch.
+      await pool.query("UPDATE wallet SET balance_micro = balance_micro + 1 WHERE user_id=$1", [USER]);
+
+      const dirty = await verifyAllBalanceInvariants();
+      const row = dirty.drifted.find((d) => d.userId === USER);
+      check("drifted wallet is reported", row !== undefined, `drifted=${JSON.stringify(dirty.drifted)}`);
+      check(
+        "reported cached/summed are the real values (cache 1µUSD ahead of the ledger)",
+        row?.cached === 250_001 && row?.summed === 250_000,
+        `cached=${row?.cached} summed=${row?.summed}`
+      );
+      check(
+        "the sweep and the per-user check agree",
+        (await verifyBalanceInvariant(USER)).ok === false,
+        "verifyBalanceInvariant still reports ok on a drifted wallet"
+      );
+      check(
+        "checked still counts every wallet (drift doesn't shrink coverage)",
+        dirty.checked === clean.checked,
+        `${dirty.checked} != ${clean.checked}`
+      );
+
+      // Repair → the sweep must go quiet again (no sticky/false-positive state).
+      await pool.query("UPDATE wallet SET balance_micro = balance_micro - 1 WHERE user_id=$1", [USER]);
+      const repaired = await verifyAllBalanceInvariants();
+      check(
+        "repaired instance → drifted: [] again",
+        repaired.drifted.length === 0,
+        JSON.stringify(repaired.drifted)
+      );
     }
   } finally {
     await wipe();

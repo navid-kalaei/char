@@ -1,0 +1,37 @@
+import { NextResponse } from "next/server";
+import { withAdmin } from "@/lib/auth/current-user";
+import { verifyAllBalanceInvariants } from "@/lib/billing/wallet";
+import { MICRO_PER_USD } from "@/lib/usage-pricing";
+
+export const runtime = "nodejs";
+export const dynamic = "force-dynamic";
+
+// A drifted wallet is an emergency, not a list to page through — render a bounded
+// sample and let `driftedCount` carry the true size (the daily billing:integrity
+// cron is what alerts on every one of them).
+const MAX_DRIFT_ROWS = 50;
+
+/**
+ * Admin ledger-integrity check: does every wallet's cached balance still equal
+ * SUM(its ledger)? Read-only, admin-gated (withAdmin — never a hand-rolled role
+ * check; it's also the 2FA gate). No user input: the scan covers every wallet.
+ *
+ * This is an O(ledger rows) scan — it runs on demand when an admin opens the
+ * panel, and daily from `npm run billing:integrity`. It is deliberately NOT in
+ * the 5-minute reconcile loop.
+ */
+export const GET = withAdmin(async (_req, _ctx, _userId) => {
+  const { checked, drifted } = await verifyAllBalanceInvariants();
+  return NextResponse.json({
+    checked,
+    driftedCount: drifted.length,
+    drifted: drifted.slice(0, MAX_DRIFT_ROWS).map((d) => ({
+      userId: d.userId,
+      cachedUsd: d.cached / MICRO_PER_USD,
+      summedUsd: d.summed / MICRO_PER_USD,
+      // Positive = the cache over-states the ledger (the user was credited money
+      // no ledger row backs); negative = it under-states it.
+      deltaUsd: (d.cached - d.summed) / MICRO_PER_USD,
+    })),
+  });
+});

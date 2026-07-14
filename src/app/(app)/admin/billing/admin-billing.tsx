@@ -205,22 +205,136 @@ function Stat({
 function Section({
   title,
   description,
+  action,
   children,
 }: {
   title: string;
   description?: string;
+  action?: React.ReactNode;
   children: React.ReactNode;
 }) {
   return (
     <section className="space-y-4 rounded-xl border bg-card p-6">
-      <header className="space-y-1">
-        <h2 className="text-lg font-semibold">{title}</h2>
-        {description ? (
-          <p className="text-sm text-muted-foreground">{description}</p>
-        ) : null}
+      <header className="flex items-start justify-between gap-3">
+        <div className="space-y-1">
+          <h2 className="text-lg font-semibold">{title}</h2>
+          {description ? (
+            <p className="text-sm text-muted-foreground">{description}</p>
+          ) : null}
+        </div>
+        {action}
       </header>
       {children}
     </section>
+  );
+}
+
+interface Drift {
+  userId: string;
+  cachedUsd: number;
+  summedUsd: number;
+  deltaUsd: number;
+}
+interface Integrity {
+  checked: number;
+  driftedCount: number;
+  drifted: Drift[];
+}
+
+/**
+ * The wallet's core correctness property, surfaced: cached balance ==
+ * SUM(ledger) for every wallet. Drift means a balance write escaped the ledger
+ * transaction — money mis-stated — so "couldn't load" must NEVER render as "all
+ * clean" (fragility guard #7); the two states are separate branches below.
+ *
+ * The scan is O(ledger rows), so it runs once per mount (no focus revalidation)
+ * and is refreshed explicitly. The daily `billing:integrity` cron is the real
+ * backstop; this panel is the human read of it.
+ */
+function LedgerIntegrity({ users }: { users: UserOption[] }) {
+  const emailFor = React.useMemo(() => new Map(users.map((u) => [u.id, u.email])), [users]);
+  const { data, error: loadError, isLoading, isValidating, mutate } = useApiQuery<Integrity>(
+    "/api/admin/billing/integrity",
+    undefined,
+    { revalidateOnFocus: false },
+  );
+
+  return (
+    <Section
+      title="Ledger integrity"
+      description="Every wallet's cached balance must equal the sum of its append-only ledger. A mismatch means a balance write escaped the ledger transaction — investigate before touching credit."
+      action={
+        <Button variant="outline" size="sm" onClick={() => void mutate()} disabled={isValidating}>
+          {isValidating ? "Checking…" : "Re-check"}
+        </Button>
+      }
+    >
+      {loadError ? (
+        <p className="text-sm text-destructive" role="alert">
+          Couldn&apos;t run the integrity check — this is NOT a clean result. Retry, and if it keeps
+          failing check the database.
+        </p>
+      ) : !data && isLoading ? (
+        <p className="text-sm text-muted-foreground">Checking every wallet against its ledger…</p>
+      ) : data ? (
+        <>
+          <div className="flex flex-wrap gap-8">
+            <Stat label="Wallets checked" value={String(data.checked)} />
+            <div>
+              <div className="text-xs uppercase tracking-wide text-muted-foreground">Drifted</div>
+              <div
+                className={`text-xl font-semibold tabular-nums ${
+                  data.driftedCount > 0 ? "text-destructive" : "text-emerald-500"
+                }`}
+              >
+                {data.driftedCount}
+              </div>
+              <div className="text-xs text-muted-foreground">
+                {data.driftedCount > 0 ? "balance ≠ ledger" : "balance = ledger"}
+              </div>
+            </div>
+          </div>
+
+          {data.driftedCount === 0 ? (
+            <p className="text-sm text-muted-foreground">
+              All {data.checked} wallet{data.checked === 1 ? "" : "s"} reconcile with their ledger.
+            </p>
+          ) : (
+            <div className="overflow-x-auto rounded-lg border">
+              <table className="w-full min-w-[560px] text-sm">
+                <thead className="bg-muted/40 text-left text-xs uppercase tracking-wide text-muted-foreground">
+                  <tr>
+                    <th className="px-4 py-2 font-medium">User</th>
+                    <th className="px-4 py-2 text-right font-medium">Cached balance</th>
+                    <th className="px-4 py-2 text-right font-medium">Ledger sum</th>
+                    <th className="px-4 py-2 text-right font-medium">Delta</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y">
+                  {data.drifted.map((d) => (
+                    <tr key={d.userId} className="hover:bg-muted/20">
+                      <td className="px-4 py-2 break-all">{emailFor.get(d.userId) ?? d.userId}</td>
+                      <td className="px-4 py-2 text-right tabular-nums">{usdFine(d.cachedUsd)}</td>
+                      <td className="px-4 py-2 text-right tabular-nums">{usdFine(d.summedUsd)}</td>
+                      <td className="px-4 py-2 text-right tabular-nums text-destructive">
+                        {d.deltaUsd >= 0 ? "+" : ""}
+                        {usdFine(d.deltaUsd)}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+              {data.driftedCount > data.drifted.length ? (
+                <p className="border-t px-4 py-2 text-xs text-muted-foreground">
+                  Showing {data.drifted.length} of {data.driftedCount}. See the{" "}
+                  <code className="font-mono">wallet-balance-drift</code> alerts for the rest.
+                </p>
+              ) : null}
+            </div>
+          )}
+        </>
+      ) : null}
+    </Section>
   );
 }
 
@@ -478,6 +592,10 @@ export function AdminBilling({ users }: { users: UserOption[] }) {
           </ul>
         )}
       </Section>
+
+      {/* Instance-wide, not per-user: the ledger invariant is a property of the
+          whole wallet system, so it doesn't move with the user picker above. */}
+      <LedgerIntegrity users={users} />
     </div>
   );
 }

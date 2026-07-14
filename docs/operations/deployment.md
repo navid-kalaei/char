@@ -234,6 +234,28 @@ webhook URLs use your real domain in place of `char.chat`.
 > cron script identically. See
 > `docs/roadmap/wallet-reconciliation-and-zod.md` for the reconciliation design.
 
+> **Wallet ledger integrity** (`npm run billing:integrity`, `scripts/billing-integrity.ts`):
+> a **separate, DAILY** cron — not part of the reconcile sweep above. It asserts the
+> wallet's core correctness property across every wallet: the cached
+> `wallet.balance_micro` (what the credit gate spends against) equals
+> `SUM(wallet_ledger.amount_micro)` (the append-only truth). Drift means a balance
+> write escaped `applyLedger`'s transaction, i.e. money is mis-stated — the check is
+> the only thing that would ever notice. Each drifted wallet fires a
+> `wallet-balance-drift` payment anomaly (container log **+** GlitchTip, same channel
+> as `wallet-went-negative`), and the script **exits 1** so cron monitoring pages on
+> it; a clean run exits 0. It takes no env vars.
+>
+> It is deliberately NOT in the 5-minute in-process loop: it is an O(ledger rows)
+> scan, so it belongs on a daily cadence. Admins can also run it on demand — the
+> **Ledger integrity** panel on `/admin/billing` calls the same function via
+> `GET /api/admin/billing/integrity`. Example crontab entry (host, next to the
+> reconcile cron if you run one):
+>
+> ```cron
+> # 04:15 daily — wallet balance == ledger sum, for every wallet. Non-zero exit = drift.
+> 15 4 * * * cd /srv/char && docker compose -f docker-compose.prod.yml exec -T app npm run billing:integrity
+> ```
+
 ### Validate `.env.production` before building
 
 Run the env validator — it checks required vars, build-vs-runtime mirrors, live-vs-test

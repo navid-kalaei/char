@@ -717,3 +717,55 @@ export async function verifyBalanceInvariant(
   const summed = Number(rows[0]?.summed ?? 0);
   return { ok: cached === summed, cached, summed };
 }
+
+/** One wallet whose cached balance disagrees with its ledger. `summed` is the
+ * authoritative value (the ledger is append-only); `cached` is what the app
+ * gated and spent against, so a non-zero delta is real money mis-stated. */
+export interface BalanceDrift {
+  userId: string;
+  cached: number;
+  summed: number;
+}
+
+export interface BalanceIntegrityReport {
+  /** Wallet rows examined. */
+  checked: number;
+  /** Wallets that broke the invariant. Empty = the whole instance is consistent. */
+  drifted: BalanceDrift[];
+}
+
+/**
+ * Instance-wide form of verifyBalanceInvariant: cached balance == SUM(ledger)
+ * for EVERY wallet. This is the wallet's core correctness property — the balance
+ * column is only ever a cache of the append-only ledger (see applyLedger, which
+ * writes both in one transaction), so any drift means a write escaped that path.
+ *
+ * ONE set-based query (a GROUP BY … HAVING over the join), never a per-user loop
+ * — but it is still an **O(ledger rows) scan**, so it belongs on a DAILY cadence
+ * (`npm run billing:integrity` from cron, or an admin opening the integrity
+ * panel), NOT in the every-5-min in-process reconcile loop.
+ */
+export async function verifyAllBalanceInvariants(): Promise<BalanceIntegrityReport> {
+  const [drift, total] = await Promise.all([
+    db.execute<{ user_id: string; balance_micro: string; summed: string }>(
+      sql`SELECT w.user_id, w.balance_micro, COALESCE(SUM(l.amount_micro), 0) AS summed
+            FROM wallet w
+            LEFT JOIN wallet_ledger l ON l.user_id = w.user_id
+           GROUP BY w.user_id, w.balance_micro
+          HAVING w.balance_micro <> COALESCE(SUM(l.amount_micro), 0)
+           ORDER BY w.user_id`
+    ),
+    // Separate count: the HAVING above returns only the BROKEN rows, so it can't
+    // also report how many wallets were covered (a 0-row result must read as
+    // "all clean", never as "nothing looked at").
+    db.execute<{ count: string }>(sql`SELECT count(*) AS count FROM wallet`),
+  ]);
+  return {
+    checked: reqNum(total.rows[0]?.count, "wallet count"),
+    drifted: drift.rows.map((r) => ({
+      userId: r.user_id,
+      cached: Number(r.balance_micro),
+      summed: Number(r.summed),
+    })),
+  };
+}
