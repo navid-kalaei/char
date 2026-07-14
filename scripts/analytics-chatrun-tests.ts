@@ -41,6 +41,18 @@ async function main() {
   // prior run left a chat_deleted row for these ids.
   await pgPool.query(`DELETE FROM chat_deleted WHERE user_id = ANY($1)`, [[userA, userB]]);
 
+  // chatRunStats() is PLATFORM-wide: it sees every qualifying chat in the database,
+  // not just the ones seeded here. On a clean DB (CI) that is exactly our 4 chats; on
+  // a dev DB — or simply after another suite in the same serial run left chats behind —
+  // it is ours PLUS theirs. So measure a baseline first and assert the DELTA we caused.
+  // Exact median/avg are a property of the whole population, which no delta can recover,
+  // so those are asserted only when the platform starts empty (and SKIP loudly otherwise,
+  // rather than fail on foreign data). The per-user assertions below stay exact and
+  // hermetic — they are what actually pin the median/avg SQL.
+  const baseline = await A.chatRunStats();
+  const baseBucket = (label: string) => baseline.buckets.find((b) => b.label === label)?.count ?? 0;
+  const cleanPlatform = baseline.count === 0;
+
   const insChat = (uid: string, id: string) =>
     pgPool.query(
       `INSERT INTO chat (id, user_id, character_id, title, summary, created_at, updated_at)
@@ -92,18 +104,26 @@ async function main() {
   check("userB count = 1 (scoped — no userA chats)", b.count === 1, `got ${b.count}`);
   check("userB median = 10000", b.medianMs === 10000, `got ${b.medianMs}`);
 
-  // ── chatRunStats(): platform-wide = userA(3) + userB(1) = 4 ──
+  // ── chatRunStats(): platform-wide — asserted as a DELTA over the baseline, so
+  //    foreign chats (dev data, or an earlier suite's leftovers) can't fail us ──
   const p = await A.chatRunStats();
-  check("platform count = 4 (both users)", p.count === 4, `got ${p.count}`);
-  check("platform <1m = 2 (cb, cg)", bucket(p, "<1m") === 2);
-  check("platform 1–5m = 1 (ca)", bucket(p, "1–5m") === 1);
-  check("platform 2h+ = 1 (cf)", bucket(p, "2h+") === 1);
-  check("platform median = 90000", p.medianMs === 90000, `got ${p.medianMs}`);
-  check(
-    "platform avg = 1825500.25",
-    p.avgMs === (2000 + 10000 + 90000 + 7200001) / 4,
-    `got ${p.avgMs}`
-  );
+  check("platform count += 4 (both users)", p.count === baseline.count + 4, `got ${p.count} (baseline ${baseline.count})`);
+  check("platform <1m += 2 (cb, cg)", bucket(p, "<1m") === baseBucket("<1m") + 2);
+  check("platform 1–5m += 1 (ca)", bucket(p, "1–5m") === baseBucket("1–5m") + 1);
+  check("platform 2h+ += 1 (cf)", bucket(p, "2h+") === baseBucket("2h+") + 1);
+  if (cleanPlatform) {
+    check("platform median = 90000", p.medianMs === 90000, `got ${p.medianMs}`);
+    check(
+      "platform avg = 1825500.25",
+      p.avgMs === (2000 + 10000 + 90000 + 7200001) / 4,
+      `got ${p.avgMs}`
+    );
+  } else {
+    console.log(
+      `  \x1b[33m⊘ SKIP\x1b[0m platform median/avg — ${baseline.count} pre-existing qualifying chat(s) in this DB;` +
+        " exact population stats need a clean DB (they run in CI). The per-user assertions above cover the same SQL."
+    );
+  }
 
   // ── maxChats cap bounds the qualifying chats ──
   const capped = await A.chatRunStats(1);
