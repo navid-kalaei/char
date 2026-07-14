@@ -25,6 +25,22 @@ function rangeSql(r: Range, col: SQL = sql`created_at`): SQL {
 
 const CHAR_KEY = sql`coalesce(nullif(character_name, ''), character_id)`;
 
+/** Age bucket from the stored ISO birthdate — the ONE definition, shared by the
+ * per-character demographics grid and a character's audience breakdown (they must
+ * agree, or the same user lands in two different buckets across the two views;
+ * `test:analytics-demographics` pins that). Every call site joins the "user"
+ * table aliased `u`, so the fragment can reference `u.birthdate` unparameterized.
+ * A malformed / NULL birthdate is 'unknown', never a silent 0-year age. */
+const AGE_CASE = sql`
+  CASE WHEN u.birthdate ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}$' THEN
+    CASE
+      WHEN date_part('year', age((u.birthdate)::date)) < 18 THEN '<18'
+      WHEN date_part('year', age((u.birthdate)::date)) < 25 THEN '18-24'
+      WHEN date_part('year', age((u.birthdate)::date)) < 35 THEN '25-34'
+      WHEN date_part('year', age((u.birthdate)::date)) < 45 THEN '35-44'
+      ELSE '45+' END
+  ELSE 'unknown' END`;
+
 // ── Overview ────────────────────────────────────────────────────────────────
 export interface Overview {
   totalUsers: number;
@@ -284,22 +300,10 @@ export interface DemographicCell {
 
 export async function demographicsPerCharacter(r: Range): Promise<DemographicCell[]> {
   const where = rangeSql(r, sql`ue.created_at`);
-  const ageExpr = sql`
-    CASE
-      WHEN u.birthdate ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}$' THEN
-        CASE
-          WHEN date_part('year', age((u.birthdate)::date)) < 18 THEN '<18'
-          WHEN date_part('year', age((u.birthdate)::date)) < 25 THEN '18-24'
-          WHEN date_part('year', age((u.birthdate)::date)) < 35 THEN '25-34'
-          WHEN date_part('year', age((u.birthdate)::date)) < 45 THEN '35-44'
-          ELSE '45+'
-        END
-      ELSE 'unknown'
-    END`;
   const { rows } = await db.execute(
     sql`SELECT ${CHAR_KEY} AS character,
                coalesce(nullif(u.gender, ''), 'unknown') AS gender,
-               ${ageExpr} AS age_bucket,
+               ${AGE_CASE} AS age_bucket,
                count(DISTINCT ue.user_id) AS users
           FROM usage_event ue
           JOIN "user" u ON u.id = ue.user_id
@@ -639,15 +643,36 @@ export interface CharacterDetail {
   daily: { day: string; requests: number }[];
 }
 
-const AGE_CASE = sql`
-  CASE WHEN u.birthdate ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}$' THEN
-    CASE
-      WHEN date_part('year', age((u.birthdate)::date)) < 18 THEN '<18'
-      WHEN date_part('year', age((u.birthdate)::date)) < 25 THEN '18-24'
-      WHEN date_part('year', age((u.birthdate)::date)) < 35 THEN '25-34'
-      WHEN date_part('year', age((u.birthdate)::date)) < 45 THEN '35-44'
-      ELSE '45+' END
-  ELSE 'unknown' END`;
+/** The heaviest users of whatever `where` selects (a character, a model — the
+ * fragment is a trusted bound predicate over usage_event, never user input).
+ * Shared verbatim by characterDetail/modelDetail: same columns, same ordering,
+ * same cap. */
+async function topUsersByWhere(where: SQL): Promise<UserSlice[]> {
+  const { rows } = await db.execute(
+    sql`SELECT user_id, u.email, count(*) AS requests, count(DISTINCT chat_id) AS sessions,
+               coalesce(sum(total_tokens),0) AS tokens, extract(epoch FROM max(created_at)) * 1000 AS last_at
+          FROM usage_event LEFT JOIN "user" u ON u.id = user_id
+         WHERE ${where} GROUP BY user_id, u.email ORDER BY requests DESC LIMIT 15`
+  );
+  return rows.map((x) => ({
+    userId: String(x.user_id),
+    email: x.email ? String(x.email) : null,
+    requests: num(x.requests),
+    sessions: num(x.sessions),
+    tokens: num(x.tokens),
+    lastAtMs: num(x.last_at),
+  }));
+}
+
+/** Requests per day for whatever `where` selects — the detail pages' sparkline.
+ * (NOT dailySeries, which aggregates a much richer per-day shape platform-wide.) */
+async function dailyRequestsByWhere(where: SQL): Promise<{ day: string; requests: number }[]> {
+  const { rows } = await db.execute(
+    sql`SELECT to_char(date_trunc('day', created_at),'YYYY-MM-DD') AS day, count(*) AS requests
+          FROM usage_event WHERE ${where} GROUP BY 1 ORDER BY 1`
+  );
+  return rows.map((x) => ({ day: String(x.day), requests: num(x.requests) }));
+}
 
 export async function characterDetail(r: Range, key: string): Promise<CharacterDetail | null> {
   const where = sql`${CHAR_KEY} = ${key} AND ${rangeSql(r)}`;
@@ -672,16 +697,8 @@ export async function characterDetail(r: Range, key: string): Promise<CharacterD
             FROM usage_event JOIN "user" u ON u.id = user_id
            WHERE ${where} GROUP BY 1, 2`
     ),
-    db.execute(
-      sql`SELECT user_id, u.email, count(*) AS requests, count(DISTINCT chat_id) AS sessions,
-                 coalesce(sum(total_tokens),0) AS tokens, extract(epoch FROM max(created_at)) * 1000 AS last_at
-            FROM usage_event LEFT JOIN "user" u ON u.id = user_id
-           WHERE ${where} GROUP BY user_id, u.email ORDER BY requests DESC LIMIT 15`
-    ),
-    db.execute(
-      sql`SELECT to_char(date_trunc('day', created_at),'YYYY-MM-DD') AS day, count(*) AS requests
-            FROM usage_event WHERE ${where} GROUP BY 1 ORDER BY 1`
-    ),
+    topUsersByWhere(where),
+    dailyRequestsByWhere(where),
   ]);
   const s = summary.rows[0];
   if (!s || num(s.requests) === 0) return null;
@@ -694,8 +711,8 @@ export async function characterDetail(r: Range, key: string): Promise<CharacterD
     costUsd: num(s.cost),
     models: models.rows.map((x) => ({ model: String(x.model), requests: num(x.requests), tokens: num(x.tokens), costUsd: num(x.cost) })),
     audience: audience.rows.map((x) => ({ character: key, gender: String(x.gender), ageBucket: String(x.age_bucket), users: num(x.users) })),
-    topUsers: topUsers.rows.map((x) => ({ userId: String(x.user_id), email: x.email ? String(x.email) : null, requests: num(x.requests), sessions: num(x.sessions), tokens: num(x.tokens), lastAtMs: num(x.last_at) })),
-    daily: daily.rows.map((x) => ({ day: String(x.day), requests: num(x.requests) })),
+    topUsers,
+    daily,
   };
 }
 
@@ -726,16 +743,8 @@ export async function modelDetail(r: Range, model: string): Promise<ModelDetail 
             FROM usage_event WHERE ${where} AND character_id IS NOT NULL
            GROUP BY 1 ORDER BY requests DESC LIMIT 15`
     ),
-    db.execute(
-      sql`SELECT user_id, u.email, count(*) AS requests, count(DISTINCT chat_id) AS sessions,
-                 coalesce(sum(total_tokens),0) AS tokens, extract(epoch FROM max(created_at)) * 1000 AS last_at
-            FROM usage_event LEFT JOIN "user" u ON u.id = user_id
-           WHERE ${where} GROUP BY user_id, u.email ORDER BY requests DESC LIMIT 15`
-    ),
-    db.execute(
-      sql`SELECT to_char(date_trunc('day', created_at),'YYYY-MM-DD') AS day, count(*) AS requests
-            FROM usage_event WHERE ${where} GROUP BY 1 ORDER BY 1`
-    ),
+    topUsersByWhere(where),
+    dailyRequestsByWhere(where),
   ]);
   const s = summary.rows[0];
   if (!s || num(s.requests) === 0) return null;
@@ -747,8 +756,8 @@ export async function modelDetail(r: Range, model: string): Promise<ModelDetail 
     tokens: num(s.tokens),
     costUsd: num(s.cost),
     topCharacters: chars.rows.map((x) => ({ character: String(x.character), requests: num(x.requests), users: num(x.users), tokens: num(x.tokens) })),
-    topUsers: topUsers.rows.map((x) => ({ userId: String(x.user_id), email: x.email ? String(x.email) : null, requests: num(x.requests), sessions: num(x.sessions), tokens: num(x.tokens), lastAtMs: num(x.last_at) })),
-    daily: daily.rows.map((x) => ({ day: String(x.day), requests: num(x.requests) })),
+    topUsers,
+    daily,
   };
 }
 
