@@ -1,7 +1,7 @@
 // Integration tests for the NORMALIZED lorebook store (N3): lorebook +
 // lorebook_entry + lorebook_character. Proves CRUD, the character junction,
 // entry assembly, ON DELETE CASCADE, and per-user ownership scoping. The pure
-// matching engine (selectEntries) is covered by scripts/lorebook-tests.ts.
+// matching engine (selectEntries) is covered by scripts/lorebook-matching-tests.ts.
 //
 //   Run: node --import ./scripts/ts-register.mjs scripts/lorebook-store-tests.ts
 

@@ -5,7 +5,7 @@ import {
   type Lorebook,
   type LorebookEntry,
 } from "./lorebook-types";
-import { selectEntries } from "./lorebooks";
+import { selectEntries } from "./lorebook-matching";
 import {
   PERSONA_POSITION,
   PERSONA_ROLE,

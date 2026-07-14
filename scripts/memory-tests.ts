@@ -144,7 +144,7 @@ async function main() {
   // gap-2 — inject a mock model so extractEntities runs its REAL structured branch
   // (structuredGenerate → generateObject) with no live provider and no fake seam.
   const { __setTestStructuredModel } = await import("../src/lib/inference/provider.ts");
-  const { selectEntries } = await import("../src/lib/lorebooks.ts");
+  const { selectEntries } = await import("../src/lib/lorebook-matching.ts");
   const { AppSettingsSchema } = await import("../src/lib/settings-schema.ts");
   const { computeContextBudget } = await import("../src/lib/context-budget.ts");
   const { getLedger, credit: walletCredit, debit: walletDebit } = await import("../src/lib/billing/wallet.ts");
