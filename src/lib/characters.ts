@@ -700,14 +700,18 @@ export async function updateCharacterCard(
   baseCardId: string
 ): Promise<CharacterMutationResult & { changed: boolean; version: number | null }> {
   // Concurrent edits/reverts of the same lineage (two tabs / double-click Save)
-  // are made safe cross-process by the append-only history log, NOT by an
-  // in-process lock: `moveLineageCurrent` writes the pointer move + history append
-  // in a single transaction and the `UNIQUE(lineageId, seq)` constraint on
-  // character_lineage_history rejects the loser, which is mapped to
-  // CharacterEditConflict (409). The optimistic `baseCardId` check catches the
-  // common case first; a same-instance race that slips past it costs at most one
-  // redundant (content-addressed, dedup'd) putCard before the 409 — so no lock is
-  // needed (item #15: the last in-process mutex is gone).
+  // are made safe cross-process WITHOUT an in-process lock (item #15: the last
+  // in-process mutex is gone), by two layers inside `moveLineageCurrent`:
+  //   1. the pointer move is a COMPARE-AND-SWAP on `baseCardId` — the loser of a
+  //      race finds the lineage already moved and gets a CharacterEditConflict (409);
+  //   2. the UNIQUE(lineageId, seq) history constraint is a backstop for the narrow
+  //      window where both writers read the same MAX(seq).
+  // The CAS is load-bearing: the UNIQUE alone is NOT sufficient, because two edits
+  // that serialize rather than overlap read different maxima, never collide, and the
+  // loser's stale pointer write would silently clobber the winner.
+  // The optimistic `baseCardId` check below catches the common case first; a race
+  // that slips past it costs at most one redundant (content-addressed, dedup'd)
+  // putCard before the 409.
   const lineage = await cstore.getLineage(userId, lineageId);
   if (!lineage) throw new Error("Character not found");
   if (baseCardId !== lineage.currentCardId) throw new CharacterEditConflict();
@@ -746,12 +750,17 @@ async function moveLineageCurrent(
   cardId: string,
   now: number
 ): Promise<void> {
+  let moved: boolean;
   try {
-    await cstore.setLineageCurrent(lineage.id, cardId, now);
+    // CAS on the snapshot this edit was based on: the loser of a race sees the
+    // pointer already moved and gets `false` back.
+    moved = await cstore.setLineageCurrent(lineage.id, cardId, now, lineage.currentCardId);
   } catch (err) {
+    // Backstop: two writers that overlapped on the same MAX(seq).
     if (cstore.isUniqueViolation(err)) throw new CharacterEditConflict();
     throw err;
   }
+  if (!moved) throw new CharacterEditConflict();
   await cstore.addPointer(userId, cardId, lineage.source, now);
 }
 
@@ -765,8 +774,9 @@ export async function revertCharacter(
   lineageId: string,
   targetCardId: string
 ): Promise<CharacterMutationResult> {
-  // No lock (see updateCharacterCard): the history-log UNIQUE(lineageId, seq)
-  // constraint → CharacterEditConflict is the durable cross-process guard.
+  // No lock (see updateCharacterCard): the pointer-move CAS in moveLineageCurrent
+  // → CharacterEditConflict is the durable cross-process guard, with the
+  // history-log UNIQUE(lineageId, seq) constraint as a backstop.
   const lineage = await cstore.getLineage(userId, lineageId);
   if (!lineage) throw new Error("Character not found");
   if (!(await cstore.lineageOwnsCard(lineageId, targetCardId))) {

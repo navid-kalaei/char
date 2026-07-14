@@ -370,13 +370,29 @@ export async function findLineagesByCurrentCard(
 export async function setLineageCurrent(
   lineageId: string,
   cardId: string,
-  at: number
-): Promise<void> {
-  await db.transaction(async (tx) => {
-    await tx
+  at: number,
+  expectedCardId?: string
+): Promise<boolean> {
+  return await db.transaction(async (tx) => {
+    // Compare-and-swap when the caller states the snapshot it based its edit on:
+    // the UPDATE matches only while the lineage still points there, so a racing
+    // edit that already moved the pointer loses and gets `false` (→ 409).
+    //
+    // The UNIQUE(lineageId, seq) constraint below is a BACKSTOP, not the guard —
+    // it only fires when both writers read the same MAX(seq) inside an overlapping
+    // window. Two edits that serialize instead read different maxima, so the
+    // loser's insert never collides and, without this CAS, its stale pointer write
+    // would land and silently clobber the winner (lost update).
+    const moved = await tx
       .update(characterLineage)
       .set({ currentCardId: cardId })
-      .where(eq(characterLineage.id, lineageId));
+      .where(
+        expectedCardId === undefined
+          ? eq(characterLineage.id, lineageId)
+          : and(eq(characterLineage.id, lineageId), eq(characterLineage.currentCardId, expectedCardId))
+      )
+      .returning({ id: characterLineage.id });
+    if (!moved.length) return false;
     const rows = await tx
       .select({ m: max(characterLineageHistory.seq) })
       .from(characterLineageHistory)
@@ -384,6 +400,7 @@ export async function setLineageCurrent(
     const m = rows[0]?.m;
     const seq = m === null || m === undefined ? 0 : m + 1;
     await tx.insert(characterLineageHistory).values({ lineageId, cardId, seq, at });
+    return true;
   });
 }
 
