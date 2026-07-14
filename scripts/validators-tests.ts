@@ -10,6 +10,9 @@ import {
   AppliedConnectionSchema,
   UsageResultSchema,
   CharHealthResponseSchema,
+  MemoryViewSchema,
+  MemoryEntityResponseSchema,
+  AuthoredLoreViewSchema,
 } from "../src/lib/validators.ts";
 
 let pass = 0;
@@ -146,6 +149,86 @@ rejects("CharHealth: backend missing latencyMs rejected", CharHealthResponseSche
       },
     ],
   },
+});
+
+console.log("\nValidators — in-chat memory drawer");
+// The route serves the FULL server-side MemoryEntity (salience, seq pointers,
+// timestamps); the drawer's schema mirrors only what it renders and strips the
+// rest — the intended tolerance, asserted below rather than assumed.
+const serverEntity = {
+  id: "e1",
+  chatId: "c1",
+  type: "character",
+  name: "Mira",
+  aliases: ["The Innkeeper"],
+  description: "Runs the Silver Stag.",
+  state: "behind the bar",
+  pinned: true,
+  salience: 7,
+  origin: "extracted",
+  sourceSeq: 12,
+  firstSeenSeq: 3,
+  lastSeenSeq: 12,
+  promotedTo: null,
+  createdAt: 0,
+  updatedAt: 0,
+};
+const memoryView = {
+  cast: [serverEntity],
+  places: [],
+  facts: [],
+  autoExtractionPaused: false,
+  memoryEnabled: true,
+};
+accepts("MemoryView: real route payload", MemoryViewSchema, memoryView);
+const parsedView = MemoryViewSchema.parse(memoryView);
+check("MemoryView: strips server-only fields (salience)", !("salience" in (parsedView.cast[0] ?? {})));
+accepts("MemoryView: all groups empty", MemoryViewSchema, {
+  cast: [],
+  places: [],
+  facts: [],
+  autoExtractionPaused: true,
+  memoryEnabled: false,
+});
+rejects("MemoryView: unknown entity type rejected", MemoryViewSchema, {
+  ...memoryView,
+  facts: [{ ...serverEntity, type: "relationship" }],
+});
+rejects("MemoryView: missing memoryEnabled rejected", MemoryViewSchema, {
+  cast: [],
+  places: [],
+  facts: [],
+  autoExtractionPaused: false,
+});
+accepts("MemoryEntityResponse: PATCH shape", MemoryEntityResponseSchema, { entity: serverEntity });
+accepts("MemoryEntityResponse: promote adds lineageId", MemoryEntityResponseSchema, {
+  lineageId: "lin1",
+  entity: { ...serverEntity, promotedTo: "lin1" },
+});
+rejects("MemoryEntityResponse: missing entity rejected", MemoryEntityResponseSchema, { ok: true });
+accepts("AuthoredLoreView: books with entries", AuthoredLoreViewSchema, {
+  books: [
+    {
+      id: "b1",
+      name: "Silver Stag",
+      globallyEnabled: false,
+      entries: [
+        { id: "en1", title: "The tavern", keys: ["stag"], content: "…", constant: false, enabled: true },
+      ],
+    },
+  ],
+  entryCount: 1,
+});
+accepts("AuthoredLoreView: no books", AuthoredLoreViewSchema, { books: [], entryCount: 0 });
+rejects("AuthoredLoreView: entryCount as string rejected", AuthoredLoreViewSchema, {
+  books: [],
+  entryCount: "0",
+});
+rejects("AuthoredLoreView: entry missing enabled rejected", AuthoredLoreViewSchema, {
+  books: [
+    { id: "b1", name: "B", globallyEnabled: false, entries: [{ id: "e", title: "t", keys: [], content: "" , constant: false }] },
+  ],
+  entryCount: 0,
 });
 
 console.log(`\n${fail === 0 ? "\x1b[32m" : "\x1b[31m"}${pass} passed, ${fail} failed\x1b[0m\n`);

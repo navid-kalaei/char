@@ -137,3 +137,78 @@ const HealthReportSchema = z.object({
 
 /** GET /api/admin/char-models/health — the last persisted health snapshot. */
 export const CharHealthResponseSchema = z.object({ report: HealthReportSchema.optional() });
+
+// ── in-chat memory drawer ───────────────────────────────────────────────────
+// The dynamic per-chat entity store (Cast · Places · Facts) + the read-only
+// authored lore rendered beside it. The routes serve the server-side
+// `MemoryEntity` / `MemoryView` / `AuthoredLoreView` shapes; these schemas mirror
+// only the fields the drawer renders — `z.object` strips the rest (salience,
+// seq pointers, timestamps), which is the intended tolerance.
+
+/** One remembered entity, as the Memory drawer renders it. */
+export const MemoryEntitySchema = z.object({
+  id: z.string(),
+  type: z.enum(["character", "location", "fact"]),
+  name: z.string(),
+  aliases: z.array(z.string()),
+  description: z.string(),
+  state: z.string(),
+  pinned: z.boolean(),
+  /** Set once the entity has been promoted to a real character card. */
+  promotedTo: z.string().nullable(),
+});
+
+/**
+ * GET /api/chat-sessions/[chatId]/memory — the grouped view.
+ * POST …/memory/extract returns the same shape (the fresh view after a pass).
+ */
+export const MemoryViewSchema = z.object({
+  cast: z.array(MemoryEntitySchema),
+  places: z.array(MemoryEntitySchema),
+  facts: z.array(MemoryEntitySchema),
+  /** Circuit-breaker (Concern 7): auto-extraction paused after repeated failures. */
+  autoExtractionPaused: z.boolean(),
+  /** Memory tier on for this user — gates the "Update memory now" action. */
+  memoryEnabled: z.boolean(),
+});
+
+/**
+ * PATCH …/memory/[entityId] and POST …/memory/[entityId]/promote — the mutated
+ * entity. Promote also returns the new character's `lineageId` (the drawer just
+ * refreshes), so it's optional here rather than a second schema.
+ */
+export const MemoryEntityResponseSchema = z.object({
+  entity: MemoryEntitySchema,
+  lineageId: z.string().optional(),
+});
+
+export const AuthoredLoreEntrySchema = z.object({
+  id: z.string(),
+  title: z.string(),
+  keys: z.array(z.string()),
+  content: z.string(),
+  /** Always-injected (no keyword needed). */
+  constant: z.boolean(),
+  /** Authored but currently switched off — never injects. */
+  enabled: z.boolean(),
+});
+
+export const AuthoredLoreBookSchema = z.object({
+  id: z.string(),
+  name: z.string(),
+  globallyEnabled: z.boolean(),
+  entries: z.array(AuthoredLoreEntrySchema),
+});
+
+/** GET /api/chat-sessions/[chatId]/lore — the character's authored lorebooks. */
+export const AuthoredLoreViewSchema = z.object({
+  books: z.array(AuthoredLoreBookSchema),
+  /** Total enabled entries across all books — the "Lore (N)" count. */
+  entryCount: z.number(),
+});
+
+export type MemoryEntityDTO = z.infer<typeof MemoryEntitySchema>;
+export type MemoryViewDTO = z.infer<typeof MemoryViewSchema>;
+export type AuthoredLoreEntryDTO = z.infer<typeof AuthoredLoreEntrySchema>;
+export type AuthoredLoreBookDTO = z.infer<typeof AuthoredLoreBookSchema>;
+export type AuthoredLoreViewDTO = z.infer<typeof AuthoredLoreViewSchema>;

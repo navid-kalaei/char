@@ -25,6 +25,16 @@ import { IconButton } from "@/components/ui/icon-button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { MemoryBackfillPanel } from "@/components/memory-backfill-panel";
+import { apiGet, apiSend, ApiError } from "@/lib/api-client";
+import {
+  MemoryViewSchema,
+  MemoryEntityResponseSchema,
+  type MemoryEntityDTO,
+  type MemoryViewDTO,
+  type AuthoredLoreViewDTO,
+  type AuthoredLoreBookDTO,
+  type AuthoredLoreEntryDTO,
+} from "@/lib/validators";
 import { cn } from "@/lib/utils";
 
 // In-chat "Memory" surface (P4): the dynamic per-chat entity store rendered as
@@ -33,51 +43,12 @@ import { cn } from "@/lib/utils";
 // (mirrors the chat history drawer's CSS pattern, anchored right); full-width on
 // mobile. Capture happens elsewhere (per-message "Remember", "(remember: …)", and
 // select-text) — this panel manages what's been remembered.
-
-export interface MemoryEntityDTO {
-  id: string;
-  type: "character" | "location" | "fact";
-  name: string;
-  aliases: string[];
-  description: string;
-  state: string;
-  pinned: boolean;
-  promotedTo: string | null;
-}
-
-interface MemoryViewDTO {
-  cast: MemoryEntityDTO[];
-  places: MemoryEntityDTO[];
-  facts: MemoryEntityDTO[];
-  /** Circuit-breaker (Concern 7): auto-extraction paused after repeated failures. */
-  autoExtractionPaused: boolean;
-  /** Memory tier on for this user — gates the "Update memory now" action. */
-  memoryEnabled: boolean;
-}
-
-// Authored lore — the read-only counterpart to the dynamic entity store above.
-// These are lorebook entries the character's owner *wrote* (or imported), shown
-// so "what this character knows" is discoverable mid-chat without entering the
-// editor. Fetched by the parent (chat-panel) and passed in, since the same data
-// drives the header's "Lore (N)" badge. Editing stays in the character editor.
-export interface AuthoredLoreEntryDTO {
-  id: string;
-  title: string;
-  keys: string[];
-  content: string;
-  constant: boolean;
-  enabled: boolean;
-}
-export interface AuthoredLoreBookDTO {
-  id: string;
-  name: string;
-  globallyEnabled: boolean;
-  entries: AuthoredLoreEntryDTO[];
-}
-export interface AuthoredLoreViewDTO {
-  books: AuthoredLoreBookDTO[];
-  entryCount: number;
-}
+//
+// The response shapes (MemoryView / the authored-lore view) live in
+// `@/lib/validators` so the fetches here validate at the boundary instead of
+// casting; the authored lore itself is fetched by the parent (chat-panel) and
+// passed in, since the same data drives the header's "Lore (N)" badge. Editing
+// authored lore stays in the character editor.
 
 interface Props {
   chatId: string;
@@ -106,9 +77,7 @@ export function MemoryDrawer({ chatId, characterId, open, onClose, refreshKey, l
     setLoading(true);
     setError(null);
     try {
-      const res = await fetch(base, { cache: "no-store" });
-      if (!res.ok) throw new Error("Could not load memory");
-      setView((await res.json()) as MemoryViewDTO);
+      setView(await apiGet(base, MemoryViewSchema, { cache: "no-store" }));
     } catch {
       setError("Could not load memory. Try reopening.");
     } finally {
@@ -134,23 +103,37 @@ export function MemoryDrawer({ chatId, characterId, open, onClose, refreshKey, l
     return () => document.removeEventListener("keydown", onKey);
   }, [open, onClose]);
 
+  // Pin / edit / forget / promote all used to swallow a failed response entirely
+  // (`if (res.ok) …`), leaving the drawer silently stale. api-client throws an
+  // ApiError carrying the server's message, so a failure lands in the same `error`
+  // slot a failed load does. (load() clears it again on the next success.)
+  function fail(err: unknown, fallback: string) {
+    setError(err instanceof ApiError ? err.message : fallback);
+  }
+
   async function patch(id: string, body: Record<string, unknown>) {
-    const res = await fetch(`${base}/${encodeURIComponent(id)}`, {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(body),
-    });
-    if (res.ok) await load();
+    try {
+      await apiSend("PATCH", `${base}/${encodeURIComponent(id)}`, body, MemoryEntityResponseSchema);
+      await load();
+    } catch (err) {
+      fail(err, "Couldn’t save that change. Try again.");
+    }
   }
   async function forget(id: string) {
-    const res = await fetch(`${base}/${encodeURIComponent(id)}`, { method: "DELETE" });
-    if (res.ok) await load();
+    try {
+      await apiSend("DELETE", `${base}/${encodeURIComponent(id)}`);
+      await load();
+    } catch (err) {
+      fail(err, "Couldn’t forget that. Try again.");
+    }
   }
   async function promote(id: string) {
-    const res = await fetch(`${base}/${encodeURIComponent(id)}/promote`, { method: "POST" });
-    if (res.ok) {
+    try {
+      await apiSend("POST", `${base}/${encodeURIComponent(id)}/promote`, undefined, MemoryEntityResponseSchema);
       await load();
       router.refresh(); // a new character now exists in the library
+    } catch (err) {
+      fail(err, "Couldn’t save that as a character. Try again.");
     }
   }
 
@@ -161,18 +144,13 @@ export function MemoryDrawer({ chatId, characterId, open, onClose, refreshKey, l
     setUpdating(true);
     setUpdateError(null);
     try {
-      const res = await fetch(`${base}/extract`, { method: "POST" });
-      if (!res.ok) {
-        setUpdateError(
-          res.status === 409
-            ? "Memory is turned off — enable it in Settings → Character memory."
-            : "Couldn’t update memory. Try again."
-        );
-        return;
-      }
-      setView((await res.json()) as MemoryViewDTO);
-    } catch {
-      setUpdateError("Couldn’t update memory. Try again.");
+      setView(await apiSend("POST", `${base}/extract`, undefined, MemoryViewSchema));
+    } catch (err) {
+      setUpdateError(
+        err instanceof ApiError && err.status === 409
+          ? "Memory is turned off — enable it in Settings → Character memory."
+          : "Couldn’t update memory. Try again."
+      );
     } finally {
       setUpdating(false);
     }

@@ -10,7 +10,8 @@ import { Textarea } from "@/components/ui/textarea";
 import { ContextInfoButton } from "@/components/token-count";
 import { ConnectionSwitcher, type SwitcherProfile } from "@/components/connection-switcher";
 import type { ModelRef } from "@/components/model-picker-dialog";
-import { apiSend } from "@/lib/api-client";
+import { apiGet, apiSend } from "@/lib/api-client";
+import { MemoryViewSchema, type AuthoredLoreViewDTO } from "@/lib/validators";
 import { applyTemplating } from "@/lib/templating";
 import { recordMessageSent } from "@/lib/discord-funnel";
 import { track } from "@/lib/analytics-client";
@@ -25,7 +26,6 @@ import { ChatMenu, type SiblingChatRef } from "./chat-menu";
 import { MessageRow } from "./message-row";
 // The Memory panel is opened on demand — load it only when first needed.
 const MemoryDrawer = dynamic(() => import("@/components/memory-drawer").then((m) => m.MemoryDrawer));
-import type { AuthoredLoreViewDTO } from "@/components/memory-drawer";
 const MemorySelectionToolbar = dynamic(() =>
   import("./memory-selection-toolbar").then((m) => m.MemorySelectionToolbar)
 );
@@ -228,13 +228,7 @@ export function ChatPanel({
       const q = query.trim().toLowerCase();
       if (!q) return;
       try {
-        const res = await fetch(memoryBase, { cache: "no-store" });
-        if (!res.ok) return;
-        const v = (await res.json()) as {
-          cast: { id: string; name: string; aliases: string[] }[];
-          places: { id: string; name: string; aliases: string[] }[];
-          facts: { id: string; name: string; aliases: string[] }[];
-        };
+        const v = await apiGet(memoryBase, MemoryViewSchema, { cache: "no-store" });
         const all = [...v.cast, ...v.places, ...v.facts];
         const hit =
           all.find((e) => e.name.toLowerCase() === q || e.aliases.some((a) => a.toLowerCase() === q)) ??
