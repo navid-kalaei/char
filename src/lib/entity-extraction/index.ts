@@ -30,6 +30,7 @@ import {
   type MemoryEntity,
 } from "../chat-memory-entities";
 import { renderTranscript, previousSummaryBlock, TASK_HEADER } from "../memory-prompts";
+import { clampMessagesToBudget } from "../token-clamp";
 import { buildGenerateBody, resolveBackendConnection, type StMessage } from "../connection";
 import { nonStreamNativeGenerate, structuredGenerate } from "../inference";
 import { structuredExtractionCapability } from "../model-capabilities";
@@ -885,6 +886,13 @@ export async function maybeExtractEntities(args: MaybeExtractArgs): Promise<void
     // back to a single chunk = the whole window (prior behavior). The pointer
     // advances PER committed chunk, so a chunk failure can't lose the whole window.
     let ranges: Array<{ from: number; to: number }>;
+    // Also the per-message ceiling for the call (§11.22): planChunkRanges must emit a
+    // chunk for a message that busts the budget ALL BY ITSELF (an empty chunk would
+    // stall the pointer forever), so that lone message is over-budget by construction
+    // and has to be CLAMPED before it is sent — otherwise the call is over-context by
+    // definition, hard-errors, and drives the chat's extraction circuit breaker.
+    // Infinity when there is no budget (older callers/tests keep prior behaviour).
+    let sliceBudget = Infinity;
     if (budget) {
       await preloadTokenizer(primary.modelId).catch(() => null);
       // Concern 4 — the roster is now relevance-selected and bounded by `rosterBudget`
@@ -903,7 +911,7 @@ export async function maybeExtractEntities(args: MaybeExtractArgs): Promise<void
       // subtract the output CEILING (the most a chunk's slice-sized cap can reach)
       // plus the combined pass's extra summary reserve (0 when not combined) so
       // input + output ≤ context even for the densest chunk.
-      const sliceBudget = Math.max(
+      sliceBudget = Math.max(
         MIN_EXTRACTION_SLICE_TOKENS,
         budget.inputBudget - fixedTokens - outputCeiling - combinedSummaryOutput
       );
@@ -930,7 +938,21 @@ export async function maybeExtractEntities(args: MaybeExtractArgs): Promise<void
     // lock, meter. Returns whether to CONTINUE to the next chunk (a failure / lost
     // race stops the loop with the pointer held at `from`, so the tail retries).
     const processChunk = async (from: number, to: number, roster: MemoryEntity[]): Promise<boolean> => {
-      const chunkMsgs = history.slice(from, to).filter((m) => !m.hidden);
+      const rawChunk = history.slice(from, to).filter((m) => !m.hidden);
+      // Bound any single oversized message to the slice budget — see `sliceBudget`.
+      // The stored message is untouched; only the copy we send is truncated. Loud, not
+      // silent: a swallowed trim reads as "the model saw everything" when it did not.
+      const { messages: chunkMsgs, trimmed: chunkTrimmed } = clampMessagesToBudget(
+        rawChunk,
+        sliceBudget,
+        primary.modelId
+      );
+      if (chunkTrimmed > 0) {
+        console.warn(
+          `[memory] extraction slice clamped: a single message exceeded the slice budget ` +
+            `(${chunkTrimmed} tokens trimmed, budget=${sliceBudget}) chat=${chat.id}`
+        );
+      }
       if (chunkMsgs.length === 0) {
         // Defensive: an all-hidden sub-range — advance over it (no call, no bill).
         const ok = await commitExtraction(userId, chat.id, from, to, async () => {});

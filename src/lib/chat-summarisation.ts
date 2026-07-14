@@ -13,8 +13,14 @@
 
 import { setSummary, type ChatMessage, type ChatSession } from "./chats";
 import { type CharModel } from "./billing/char-catalog";
-import { type ContextBudget, splitElastic } from "./context-budget";
+import {
+  type ContextBudget,
+  MIN_TOKEN_BLOCK,
+  SUMMARY_MAX_TOKENS,
+  splitElastic,
+} from "./context-budget";
 import { countTokens } from "./tokenizer";
+import { takeSliceWithinBudget } from "./token-clamp";
 import { debit as debitWallet } from "./billing/wallet";
 import type { AppSettings } from "./settings";
 import { summariseSlice } from "./summariser";
@@ -78,6 +84,35 @@ export function budgetKeepFrom(
   return Math.min(history.length - 2, Math.max(summarisedThrough, history.length - kept));
 }
 
+/** Prompt scaffolding around the transcript: the task header, the summariser persona,
+ *  the length rule, and the block labels (see summariser.ts). A reserve, not a
+ *  measurement — it only has to be generous enough that the transcript we size against
+ *  it cannot push the call over the window. */
+const SUMMARY_PROMPT_OVERHEAD_TOKENS = 200;
+
+/**
+ * How many transcript tokens one summariser call may fold in: the model's input budget
+ * minus what the call itself must spend — the summary it will WRITE (output), the prior
+ * summary it carries in, the instruction template, and the scaffolding.
+ *
+ * Only the OUTPUT was ever bounded. This is the input side (§11.22): without it, an
+ * over-budget slice is a call that cannot succeed, and (because the pointer only moves
+ * on success) it is retried identically on every subsequent turn.
+ */
+export function summaryInputBudget(
+  budget: ContextBudget,
+  promptTemplate: string,
+  previousSummary: string,
+  model: string | undefined
+): number {
+  const reserved =
+    SUMMARY_MAX_TOKENS + // the summary it writes
+    countTokens(promptTemplate, model) +
+    countTokens(previousSummary, model) +
+    SUMMARY_PROMPT_OVERHEAD_TOKENS;
+  return Math.max(MIN_TOKEN_BLOCK, budget.inputBudget - reserved);
+}
+
 /**
  * Refresh the rolling summary if the verbatim window has grown past the
  * threshold. Mutates `chat.summary` / `chat.summarisedThrough` in place on
@@ -95,12 +130,54 @@ export async function maybeSummarise(args: SummariseArgs): Promise<void> {
     : Math.max(chat.summarisedThrough, total - settings.summaryKeepRecent);
   if (!budget && total - chat.summarisedThrough <= settings.summaryThreshold) return;
   if (keepFrom <= chat.summarisedThrough) return;
-  // Hidden messages are excluded from the prompt — keep them out of the
-  // summary too, or their content would leak back in through it.
-  const slice = history
-    .slice(chat.summarisedThrough, keepFrom)
-    .filter((m) => !m.hidden);
-  if (slice.length === 0) return;
+
+  // === Bound the summariser's INPUT (§11.22). ================================
+  // Only the summariser's OUTPUT was ever budgeted (`summaryBudgetTokens`); the
+  // transcript it folds in was rendered WHOLE, however big the backlog. That is fine
+  // turn-to-turn — the pointer advances, so each refresh sees a handful of new
+  // messages — but the pointer RESETS to 0 whenever a message inside the summarised
+  // range is edited or truncated (chats.ts invalidateDerivedFrom). On a long chat that
+  // hands one call the entire history: measured, a 300-message chat on an 8k model
+  // produces a 19,661-token call against a 7,424-token budget. It hard-errors, the
+  // failure is swallowed (summarising is best-effort), and the SAME doomed slice is
+  // retried every single turn — the chat's summary is dead for good.
+  //
+  // So: take the longest prefix that FITS, fold it, and advance the pointer to what we
+  // actually folded (not to keepFrom). A backlog then DRAINS over successive turns —
+  // one call per turn, exactly as before, no billing surprise — instead of stalling
+  // forever. A lone message bigger than the whole budget is clamped so the pointer can
+  // still move (takeSliceWithinBudget guarantees progress).
+  const foldable = budget
+    ? takeSliceWithinBudget(
+        history,
+        chat.summarisedThrough,
+        keepFrom,
+        summaryInputBudget(budget, settings.summaryPrompt, chat.summary, args.model),
+        args.model
+      )
+    : {
+        end: keepFrom,
+        // Hidden messages are excluded from the prompt — keep them out of the
+        // summary too, or their content would leak back in through it.
+        messages: history.slice(chat.summarisedThrough, keepFrom).filter((m) => !m.hidden),
+        trimmed: 0,
+        partial: false,
+      };
+  const slice = foldable.messages;
+  const foldTo = foldable.end;
+  if (slice.length === 0 || foldTo <= chat.summarisedThrough) return;
+  if (foldable.partial) {
+    console.warn(
+      `[memory] summary backlog draining: folding ${chat.summarisedThrough}→${foldTo} of ${keepFrom} ` +
+        `(${keepFrom - foldTo} messages remain, next turn resumes) chat=${chat.id}`
+    );
+  }
+  if (foldable.trimmed > 0) {
+    console.warn(
+      `[memory] summary slice clamped: a single message exceeded the input budget ` +
+        `(${foldable.trimmed} tokens trimmed) chat=${chat.id}`
+    );
+  }
 
   try {
     const summary = await summariseSlice({
@@ -116,9 +193,9 @@ export async function maybeSummarise(args: SummariseArgs): Promise<void> {
       charModel: charModel ?? undefined,
       summaryBudgetTokens: budget ? splitElastic(budget, 0).summary : undefined,
     });
-    await setSummary(userId, chat.id, summary.text, keepFrom);
+    await setSummary(userId, chat.id, summary.text, foldTo);
     chat.summary = summary.text;
-    chat.summarisedThrough = keepFrom;
+    chat.summarisedThrough = foldTo;
 
     // Usage-log model + provider: a catalog turn records the BRANDED model id
     // under provider "char" (so admin breakdowns group by branded model);
@@ -171,7 +248,11 @@ export async function maybeSummarise(args: SummariseArgs): Promise<void> {
         userId,
         amountMicro: sumMicro,
         source: "summary",
-        refId: `${chat.id}:${keepFrom}`,
+        // Keyed on the point we ACTUALLY folded to. It used to key on keepFrom — which,
+        // now that a backlog drains across several turns, would be the SAME value on each
+        // drain turn, so the second and later chunks would look like a duplicate debit and
+        // silently go unbilled. foldTo is distinct per chunk and still idempotent per point.
+        refId: `${chat.id}:${foldTo}`,
         meta: {
           kind: "summary",
           model: charModel.id,
