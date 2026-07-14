@@ -1,0 +1,108 @@
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
+import { describe, expect, it } from "vitest";
+import {
+  costMicroSql,
+  marginMicroSql,
+  pricedDebitPredicateSql,
+  revenueMicroSql,
+} from "./margin-sql";
+
+// These tests pin the fragility-guard-3 property, not just today's text: the
+// revenue leg and the cost leg of every money aggregate in wallet-analytics.ts
+// must sum over the IDENTICAL row subset, and that subset must be defined in ONE
+// place. The regression they guard is real — the topModels/topCharacters
+// breakdown used to sum revenue over ALL debits and cost over only the rows
+// carrying meta.baseCostMicro, making per-model margin a subtraction across two
+// different sets of rows.
+
+const PRICED_DEBIT = "kind = 'debit' AND meta ? 'baseCostMicro'";
+
+describe("fragment text (unaliased and joined forms)", () => {
+  it("emits the priced-debit predicate at both aliases", () => {
+    expect(pricedDebitPredicateSql()).toBe(PRICED_DEBIT);
+    expect(pricedDebitPredicateSql("")).toBe(PRICED_DEBIT);
+    expect(pricedDebitPredicateSql("l.")).toBe(
+      "l.kind = 'debit' AND l.meta ? 'baseCostMicro'"
+    );
+  });
+
+  it("emits revenue as the negated debit sum over the priced subset", () => {
+    expect(revenueMicroSql()).toBe(
+      `COALESCE(-SUM(amount_micro) FILTER (WHERE ${PRICED_DEBIT}), 0)`
+    );
+    expect(revenueMicroSql("l.")).toBe(
+      "COALESCE(-SUM(l.amount_micro) FILTER (WHERE l.kind = 'debit' AND l.meta ? 'baseCostMicro'), 0)"
+    );
+  });
+
+  it("emits cost as the recorded COGS sum over the priced subset", () => {
+    expect(costMicroSql()).toBe(
+      `COALESCE( SUM((meta->>'baseCostMicro')::bigint) FILTER (WHERE ${PRICED_DEBIT}), 0)`
+    );
+    expect(costMicroSql("l.")).toBe(
+      "COALESCE( SUM((l.meta->>'baseCostMicro')::bigint) FILTER (WHERE l.kind = 'debit' AND l.meta ? 'baseCostMicro'), 0)"
+    );
+  });
+
+  it("emits margin as revenue − cost, composed from the same two fragments", () => {
+    expect(marginMicroSql()).toBe(`${revenueMicroSql()} - ${costMicroSql()}`);
+    expect(marginMicroSql("l.")).toBe(`${revenueMicroSql("l.")} - ${costMicroSql("l.")}`);
+  });
+});
+
+describe("the subset invariant (the bug this module fixes)", () => {
+  // Pull the FILTER clause out of each leg and compare. If a future edit narrows
+  // (or drops) one leg's filter, margin starts subtracting cost-over-priced-rows
+  // from revenue-over-some-other-rows — exactly the drift that shipped in the
+  // breakdown query — and this fails.
+  const filterOf = (fragment: string): string => {
+    const m = /FILTER \(WHERE (.+?)\), 0\)$/.exec(fragment);
+    if (!m?.[1]) throw new Error(`no FILTER clause in: ${fragment}`);
+    return m[1];
+  };
+
+  it("filters revenue and cost on an IDENTICAL predicate (unaliased)", () => {
+    expect(filterOf(revenueMicroSql())).toBe(filterOf(costMicroSql()));
+    expect(filterOf(revenueMicroSql())).toBe(pricedDebitPredicateSql());
+  });
+
+  it("filters revenue and cost on an IDENTICAL predicate (aliased)", () => {
+    expect(filterOf(revenueMicroSql("l."))).toBe(filterOf(costMicroSql("l.")));
+    expect(filterOf(revenueMicroSql("l."))).toBe(pricedDebitPredicateSql("l."));
+  });
+
+  it("requires BOTH legs to be inference debits AND to carry a recorded base cost", () => {
+    for (const leg of [revenueMicroSql(), costMicroSql()]) {
+      expect(filterOf(leg)).toContain("kind = 'debit'");
+      expect(filterOf(leg)).toContain("meta ? 'baseCostMicro'");
+    }
+  });
+});
+
+describe("single-source drift guard", () => {
+  // Fragility guard 3: import, never copy. The four money aggregates in
+  // wallet-analytics.ts (per-user leaderboard, platform totals, daily series,
+  // top-models/top-characters) must splice these fragments, not re-type the
+  // arithmetic — a hand-written copy is how the legs drifted apart last time.
+  // Read from the repo root (vitest's cwd) — under the jsdom environment
+  // import.meta.url is an http: URL, so it can't locate the file.
+  const analyticsSrc = readFileSync(
+    resolve(process.cwd(), "src/lib/billing/wallet-analytics.ts"),
+    "utf8"
+  );
+
+  it("leaves no hand-written baseCostMicro arithmetic in wallet-analytics.ts", () => {
+    expect(analyticsSrc).not.toContain("meta->>'baseCostMicro')::bigint");
+  });
+
+  it("sources every money aggregate from margin-sql.ts", () => {
+    expect(analyticsSrc).toContain('from "./margin-sql"');
+    // 1 × marginMicroSql (per-user leaderboard) + 1 × marginMicroSql (daily series)
+    // + costMicroSql/revenueMicroSql (platform totals) + both again (breakdowns).
+    const spliced = analyticsSrc.match(
+      /sql\.raw\((?:marginMicroSql|revenueMicroSql|costMicroSql)\(/g
+    );
+    expect(spliced?.length).toBe(6);
+  });
+});

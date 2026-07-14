@@ -10,6 +10,11 @@ import { sql } from "drizzle-orm";
 // loader (scripts/ts-register.mjs), which honours neither alias nor dir import.
 import { db } from "../../db/index";
 import { reqNum } from "../../db/coerce";
+// The revenue/cost/margin expression is defined ONCE (./margin-sql) and spliced in
+// with sql.raw — the four aggregates below must agree on the priced-debit subset
+// (`kind='debit' AND meta ? 'baseCostMicro'`) or margin subtracts across mismatched
+// row sets. The fragments are internal literal text; every value stays a bound param.
+import { costMicroSql, marginMicroSql, revenueMicroSql } from "./margin-sql";
 
 // ── Risk / chargeback review ────────────────────────────────────────────────
 
@@ -242,8 +247,7 @@ export async function getUserBreakdown(sinceDays = 30): Promise<UserSpendRow[]> 
           COALESCE( SUM(l.amount_micro) FILTER (WHERE l.amount_micro > 0 AND l.source IN ('stripe','paypal')), 0) AS topups,
           COALESCE( SUM(l.amount_micro) FILTER (WHERE l.amount_micro > 0 AND l.source = 'admin'), 0) AS comped,
           COALESCE(-SUM(l.amount_micro) FILTER (WHERE l.kind = 'debit'), 0) AS spent,
-          COALESCE(-SUM(l.amount_micro) FILTER (WHERE l.kind = 'debit' AND l.meta ? 'baseCostMicro'), 0)
-            - COALESCE( SUM((l.meta->>'baseCostMicro')::bigint) FILTER (WHERE l.kind = 'debit' AND l.meta ? 'baseCostMicro'), 0) AS margin,
+          ${sql.raw(marginMicroSql("l."))} AS margin,
           COUNT(*) FILTER (WHERE l.kind = 'debit') AS turns,
           COALESCE(MAX(w.balance_micro), 0) AS balance
         FROM wallet_ledger l
@@ -289,8 +293,8 @@ export async function getPlatformStats(sinceDays = 30): Promise<PlatformStats> {
           COALESCE( SUM(amount_micro) FILTER (WHERE amount_micro > 0 AND source IN ('stripe','paypal')), 0) AS topups,
           COALESCE( SUM(amount_micro) FILTER (WHERE amount_micro > 0 AND source = 'admin'), 0) AS comped,
           COALESCE(-SUM(amount_micro) FILTER (WHERE kind = 'debit'), 0) AS spent,
-          COALESCE( SUM((meta->>'baseCostMicro')::bigint) FILTER (WHERE kind = 'debit' AND meta ? 'baseCostMicro'), 0) AS provider_cost,
-          COALESCE(-SUM(amount_micro) FILTER (WHERE kind = 'debit' AND meta ? 'baseCostMicro'), 0) AS revenue_with_base,
+          ${sql.raw(costMicroSql())} AS provider_cost,
+          ${sql.raw(revenueMicroSql())} AS revenue_with_base,
           COALESCE(-SUM(amount_micro) FILTER (WHERE kind IN ('refund','chargeback')), 0) AS refunded
         FROM wallet_ledger WHERE TRUE${win}`
   );
@@ -306,19 +310,22 @@ export async function getPlatformStats(sinceDays = 30): Promise<PlatformStats> {
     sql`SELECT date_trunc('day', created_at) AS day,
           COALESCE( SUM(amount_micro) FILTER (WHERE amount_micro > 0 AND source IN ('stripe','paypal')), 0) AS added,
           COALESCE(-SUM(amount_micro) FILTER (WHERE kind = 'debit'), 0) AS spent,
-          COALESCE(-SUM(amount_micro) FILTER (WHERE kind = 'debit' AND meta ? 'baseCostMicro'), 0)
-            - COALESCE( SUM((meta->>'baseCostMicro')::bigint) FILTER (WHERE kind = 'debit' AND meta ? 'baseCostMicro'), 0) AS margin
+          ${sql.raw(marginMicroSql())} AS margin
         FROM wallet_ledger${winOnly}
         GROUP BY 1 ORDER BY 1`
   );
 
   // Breakdowns: group inference debits by a meta key (bound as a param — it's a
-  // fixed internal key, never user input). revenue = charged, cost = base cost.
+  // fixed internal key, never user input). revenue = charged, cost = base cost —
+  // both over the SAME priced-debit subset. (Before margin-sql.ts the revenue leg
+  // here summed ALL debits while the cost leg summed only priced ones, so this
+  // margin was a subtraction across two subsets; the WHERE below already pins
+  // kind = 'debit', so the shared predicate only adds the missing base-cost leg.)
   const breakdown = (metaKey: string) =>
     db.execute<{ key: string; revenue: string; cost: string; turns: string }>(
       sql`SELECT meta->>${metaKey} AS key,
-            COALESCE(-SUM(amount_micro), 0) AS revenue,
-            COALESCE( SUM((meta->>'baseCostMicro')::bigint) FILTER (WHERE meta ? 'baseCostMicro'), 0) AS cost,
+            ${sql.raw(revenueMicroSql())} AS revenue,
+            ${sql.raw(costMicroSql())} AS cost,
             COUNT(*) AS turns
           FROM wallet_ledger
           WHERE kind = 'debit' AND meta ? ${metaKey}${win}

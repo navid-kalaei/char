@@ -1,0 +1,57 @@
+// Margin SQL — the SINGLE definition of "revenue / cost / margin over PRICED
+// debit rows", the expression every money dashboard in wallet-analytics.ts sums.
+// It was hand-copied at four call sites (per-user leaderboard, platform totals,
+// daily series, top-models/top-characters breakdowns) and had already drifted:
+// the breakdown's revenue leg summed ALL debits while its cost leg summed only
+// rows carrying meta.baseCostMicro, so per-model margin was a subtraction over
+// two different subsets. Dormant (every debit producer sets baseCostMicro today)
+// but a live trap. One definition here = the four sites cannot disagree again.
+//
+// The subset: `kind = 'debit' AND meta ? 'baseCostMicro'` — an inference debit
+// whose provider COGS we recorded. Revenue is what the user was charged (ledger
+// amounts are negative for debits, hence the leading `-`); cost is that recorded
+// COGS; margin is the difference over the SAME rows.
+//
+// NOTE — meta.baseCostMicro is a CONVENTION, not a constraint. The four debit
+// producers (chat-billing → settleTurn, chat-summarisation → debit,
+// entity-extraction → debit, and reconcileUnsettledReserves replaying the
+// persisted settle_meta) each set it by hand; the DB check constraint only
+// requires meta be a JSON object. A future producer that omits it type-checks and
+// inserts cleanly — it would then be excluded from BOTH legs consistently (margin
+// stays coherent) but silently invisible to margin analytics. Making it
+// structurally required at the debit seam is a separate, open item.
+//
+// Pure module by design: NO db import (mirrors ./timing). The fragments are 100%
+// internal literal text — no user input ever reaches them — so wallet-analytics
+// splices them into its sql`` templates with sql.raw(). Bound params (the meta
+// key of a breakdown) stay bound params.
+
+/** Table alias prefix for the wallet_ledger columns: "" (unaliased FROM) or "l." (joined). */
+export type LedgerAlias = "" | "l.";
+
+/** The meta key holding provider COGS (µUSD) on an inference debit row. */
+const BASE_COST_KEY = "baseCostMicro";
+
+/**
+ * The row subset all four money aggregates share: an inference debit that
+ * recorded its provider cost. Both the revenue and the cost leg MUST filter on
+ * this same predicate, or margin subtracts across mismatched subsets.
+ */
+export function pricedDebitPredicateSql(alias: LedgerAlias = ""): string {
+  return `${alias}kind = 'debit' AND ${alias}meta ? '${BASE_COST_KEY}'`;
+}
+
+/** Revenue charged to users over the priced-debit subset (µUSD, positive). */
+export function revenueMicroSql(alias: LedgerAlias = ""): string {
+  return `COALESCE(-SUM(${alias}amount_micro) FILTER (WHERE ${pricedDebitPredicateSql(alias)}), 0)`;
+}
+
+/** Provider COGS over the priced-debit subset (µUSD, positive). */
+export function costMicroSql(alias: LedgerAlias = ""): string {
+  return `COALESCE( SUM((${alias}meta->>'${BASE_COST_KEY}')::bigint) FILTER (WHERE ${pricedDebitPredicateSql(alias)}), 0)`;
+}
+
+/** Gross margin = revenue − cost, over the SAME priced-debit subset (µUSD). */
+export function marginMicroSql(alias: LedgerAlias = ""): string {
+  return `${revenueMicroSql(alias)} - ${costMicroSql(alias)}`;
+}
