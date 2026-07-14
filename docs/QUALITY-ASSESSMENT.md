@@ -1852,10 +1852,11 @@ gap named.
 > project skill, assigned to `11.4` and `11.13`). Everything else is a plain-English instruction to an
 > agent. **Nothing needs plan mode any more** — both former plan-mode items are resolved (§13.5).
 
-**Option A — have Claude fan them out (recommended).** Ask in plain English: *"dispatch batch 1."* Each
-item is spawned as a subagent with its own git worktree (so eleven concurrent `tsc` runs can't trip over
-each other), the §13.1 preamble, and its §11 prompt. DB-backed suites are held for the serial gate in
-§13.6, and the report distinguishes what actually passed from what was only checked statically.
+**Option A — have Claude fan them out (recommended).** Paste **§13.10, the dispatch prompt**, with the
+batch number filled in. Each item is spawned as a subagent with its own git worktree (so eleven concurrent
+`tsc` runs can't trip over each other), the §13.1 preamble, and its §11 prompt. DB-backed suites are held
+for the serial gate in §13.6, and the report distinguishes what actually passed from what was only checked
+statically.
 
 **Option B — run them yourself.** For each item: create the branch from §13.3/§13.4, open a session, paste
 the §13.1 preamble followed by the item's §11 prompt. Use `/feature` as the prefix for `11.4` and `11.13`.
@@ -1871,3 +1872,171 @@ the critical path (§12.4). It no longer waits on a decision from you, only on t
 
 **The one-afternoon path**, if you want the risk gone without orchestrating anything: `11.2` (20 min) then
 `11.1` (2h). That is the entire correctness-of-money and correctness-of-belief exposure in the audit.
+
+---
+
+### 13.10 The dispatch prompt — paste this, once per batch
+
+Fill in the batch number and paste into a fresh session. It is the *orchestrator's* prompt: it does not
+implement anything itself, it drives §13.1 + §11 + §13.6 to a green batch.
+
+**How the work gets back to you.** Subagents run in **throwaway git worktrees** and, per §13.1, **do not
+commit**. So there is nothing to `git merge` — §13.6's "merge the batch's branches" means: **collect each
+worktree's diff as a patch and apply it to the integration branch.** The dispatch prompt below does that.
+Nothing is committed until the whole batch is green, and then only via the `git-committer` agent.
+
+```
+Dispatch BATCH <N> of docs/QUALITY-ASSESSMENT.md in /Users/navid/typescript/loob.
+
+You are the DISPATCHER, not an implementer. You do not write feature code. You fan the batch's items
+out to subagents, integrate their work, run the serial test gate, and drive failures to green.
+
+STEP 1 — READ, DON'T GUESS.
+Read docs/QUALITY-ASSESSMENT.md: §13.11's card for BATCH <N> (items, branches, sequencing, gate
+suites, stop conditions), §13.1 (the preamble), §13.7 (which items owe a new test file), §13.8 (the
+definition of done), and the §11 prompt for each item in the batch. Do not paraphrase a §11 prompt —
+they are precise, and they encode decisions already made. They get pasted VERBATIM.
+
+STEP 2 — PRE-FLIGHT (§13.0).
+Postgres up via Colima (`docker context show` → colima; `colima start`; `docker compose up -d postgres`;
+prove it with `psql "$DATABASE_URL" -c 'select 1'`). Be on the integration branch
+`chore/quality-remediation` (create it off main if it doesn't exist). Confirm the working tree is clean
+before you fan out — a dirty tree makes the patch-collection step ambiguous. Leave any running
+`next dev` alone; never pkill it, never `next build` against the live .next.
+
+STEP 3 — FAN OUT.
+Spawn ONE subagent per item, ALL IN A SINGLE MESSAGE so they run concurrently, each with
+isolation: "worktree" (they each run `npx tsc --noEmit` and `npm run lint`; a shared checkout makes
+them report each other's half-written files as phantom failures). Honor the card's in-batch
+sequencing — if it says an item is held until another lands, hold it and launch it after.
+
+Each subagent's prompt is exactly, in this order:
+  a. the §13.1 preamble, verbatim;
+  b. "Your branch name is <branch from the card>. Your item is §11.<x>.";
+  c. the item's §11 prompt, verbatim (prefixed with `/feature` if the card marks it /feature);
+  d. this closing instruction:
+     "Do NOT commit and do NOT push. When you are done, report: (1) the ABSOLUTE PATH of your
+      worktree, (2) `git status --porcelain` from it, (3) every file you added or changed, (4) the
+      exact DB-free checks you ran and their result — tsc, lint, and any new DB-free test file you
+      own per §13.7, (5) the DB-backed suites your change requires, named but NOT run, (6) any
+      deliberate behavior change, stated plainly, and (7) anything you did not verify. If you
+      concluded the task's premise was wrong, say so and stop — that is a success, not a failure."
+
+STEP 4 — TRIAGE THE REPORTS BEFORE INTEGRATING.
+For each item, check it against §13.8. Reject and re-dispatch (with the gap named) any item that:
+skipped a test file it owes per §13.7; added an `eslint-disable` without a one-line rationale;
+claims a zero-behavior-change refactor whose diff isn't a pure move (§13.8 rule 5, explicitly binding
+on 11.7 and 11.9); or reports "done" while naming an unverified check. An item that reports a STOP
+(e.g. 11.3's "could not reproduce") is NOT re-dispatched — surface it to the user and drop it from
+the batch.
+
+STEP 5 — INTEGRATE.
+On the integration branch, for each accepted item, in the card's listed order:
+    git -C <worktree> add -A
+    git -C <worktree> diff --cached > <scratchpad>/<item>.patch
+    git apply --3way --index <scratchpad>/<item>.patch     # in the main checkout
+Files are disjoint by design (§12.2) — EXCEPT package.json, where several items each append one
+`test:*` script. Expect that conflict, resolve it by keeping ALL of the new scripts, and move on.
+If any other file conflicts, STOP: that is an unplanned collision and it means two agents overlapped.
+Report it rather than force-resolving it.
+
+STEP 6 — THE SERIAL GATE (§13.6). This is where "fully tested, no errors" is actually earned.
+Run in the main checkout, in this order, and NEVER concurrently — the DB-backed suites seed and
+truncate the same tables (§13.2):
+    npx tsc --noEmit
+    npm run lint
+    npm test
+    npm run test:route-guard
+  then the batch's DB-backed suites from the §13.11 card, ONE AT A TIME. Do not background them.
+  Do not chain them with && into one line — you want a readable failure.
+
+STEP 7 — DRIVE TO GREEN. A failure here is real (§13.6): the worktrees were isolated and the
+agents' DB-free checks were clean, so a failure at the gate is a genuine regression or a cross-item
+interaction. Do NOT re-run it hoping it passes. Read it, attribute it to the item that caused it,
+and fix it — either by re-dispatching that item's agent with the failure output and its original
+prompt, or, for something trivial and obvious, directly. Then re-run the FULL gate from STEP 6, not
+just the suite that failed. Repeat until tsc, lint, `npm test`, `test:route-guard`, and every named
+DB-backed suite are green.
+
+STEP 8 — REPORT, THEN STOP.
+Report per item: shipped / stopped-on-premise / rejected. Then the gate: each command and its actual
+result. Then, called out separately for a human read (§12.5): every DELIBERATE BEHAVIOR CHANGE in the
+batch, and every check you did NOT run. Do not claim a suite passed unless you saw it pass.
+
+Do NOT commit. When the batch is green, ask the user whether to commit — and if they say yes, use the
+git-committer agent (CLAUDE.md), never `git commit` directly.
+
+HARD RULES, all binding:
+- Subagents never run DB-backed suites (§13.2). Only you do, only at the gate, only serially.
+- Never work on main. Never commit or push without being asked.
+- Never touch a running `next dev`; never `next build` against the live .next.
+- "Partially done" is reported as partially done. Green is a fact you observed, not a plan.
+```
+
+### 13.11 Batch cards — the batch-specific half of the dispatch prompt
+
+The dispatch prompt is generic; these are the facts it needs per batch. Items, branches, and modes are
+**not repeated here** — they are the tables in §13.3/§13.4/§13.5, which stay the single source. A card adds
+only what a dispatcher needs and those tables don't say: in-batch sequencing, the gate's suite list, and the
+batch's stop conditions.
+
+Every card's gate also runs the four always-on checks first: `npx tsc --noEmit`, `npm run lint`, `npm test`,
+`npm run test:route-guard`.
+
+---
+
+**BATCH 0** — *clears file contention. Run before anything else.*
+
+| | |
+|---|---|
+| **Items** | §13.3 table: `11.9`, `11.8` (2 subagents) |
+| **Sequencing** | None. Both start at once; they touch disjoint files. |
+| **Agent-run (DB-free)** | `11.8` **must** produce `scripts/lorebook-matching-tests.ts` and run it green — it is DB-free and it is the first direct coverage of a matcher that runs on every chat turn. No file, no pass → the item is not done. |
+| **Gate (DB-backed, serial)** | `test:billing`, `test:pump`, `test:memory:cogate`, `test:lorebooks`, `test:lorebook-store`, `test:memory` |
+| **Stop conditions** | `11.9` is a pure split — if its diff is not byte-identical code moved (§13.8 rule 5), reject it. |
+| **Unblocks** | `11.3` (frees `route.ts` + `prompt-composer.ts`) and `11.7` (frees `scripts/memory-tests.ts`). |
+
+---
+
+**BATCH 1** — *the big fan-out. Up to 11 subagents.*
+
+| | |
+|---|---|
+| **Items** | §13.4 table: `11.1`, `11.2`, `11.4`, `11.5`, `11.6`, `11.7`, `11.10`, `11.11`, `11.13`, `11.14`, `11.15` |
+| **Sequencing** | Hold `11.7` until Batch 0's `11.8` has landed on the integration branch — they share `scripts/memory-tests.ts` (different lines). Everything else launches at once. |
+| **`/feature` items** | `11.4`, `11.13` — prefix their §11 prompt with `/feature`. Their definition of done includes a **browser pass with an error path**, not just a green suite. |
+| **Agent-run (DB-free)** | `11.1` → `src/lib/billing/margin-sql.test.ts` (vitest). `11.10` → `scripts/card-sanitizer-tests.ts` (pure). Both must exist and pass in the agent's own worktree. |
+| **Gate (DB-backed, serial)** | `test:billing`, `test:memory`, `test:analytics`, `test:analytics-chatrun`, the new `analytics-demographics-parity` suite from `11.6`, `test:context-budget`, `test:import-native`, `test:validators`, `test:settings-admin`, `test:catalog:replica`, `test:character-edit`, `test:character-store` |
+| **Stop conditions** | `11.2` and `11.5` owe **no tests, deliberately** (§13.7) — do not let an agent invent one. `11.6` is a dedup of **3 fragments only**; an agent that dedups more has left its scope. |
+| **Expected conflict** | `package.json` — `11.1`, `11.6`, `11.10` each append a `test:*` script. Keep all of them. |
+
+---
+
+**BATCH 2** — *the gated work. 2 subagents. Can start the moment Batch 0 lands — do not wait for Batch 1.*
+
+| | |
+|---|---|
+| **Items** | §13.5 table: `11.3` (critical path), `11.12` |
+| **Prerequisites** | `11.3` needs **Batch 0** merged. `11.12` needs **`11.11`** (Batch 1) merged — it consumes its `AuthoredLoreViewSchema`. Verify both on the integration branch before launching; do not take an agent's word for it. |
+| **`/feature` items** | `11.12`. |
+| **Agent-run (DB-free)** | `11.3` → `scripts/prompt-composer-degradation-tests.ts`, which must assert `estimatedTokens <= limit` as an invariant (asserted nowhere in the repo today). |
+| **Gate (DB-backed, serial)** | *(derived from the files `11.3` and `11.12` touch — §13.5 names no suites.)* `test:context-budget`, `test:context-budget:e2e`, `test:memory`, `test:realchat`, `test:pipeline`, `test:validators` |
+| **⚠ STOP condition on `11.3`** | Its **STEP 0 is a reproduce gate and it is not decoration.** The overflow finding is static-only (§4.1) and may be wrong. If the agent cannot reproduce it, it must stop and say so — **that is a successful outcome.** Do not re-dispatch it, do not let it "fix" an unreproduced bug, and do not proceed to Batch 3. Surface it to the user. |
+| **Decisions already made** | `11.3` truncates over-budget at-depth content via the existing `clampToTokens()` (decided 2026-07-13). The agent does not get to relitigate this. |
+
+---
+
+**BATCH 3** — *the follow-on. 1 subagent.*
+
+| | |
+|---|---|
+| **Items** | §13.5 table: `11.16` |
+| **Prerequisites** | `11.3` merged **and** `test:composer-degradation` green. It is verified *against* that suite — running it before `11.3` lands would hide a behavior fix inside a move diff. If Batch 2 stopped on the reproduce gate, **Batch 3 does not run.** |
+| **Gate (DB-backed, serial)** | Same as Batch 2, plus the golden suite `11.3` wrote. |
+| **Stop conditions** | Pure decomposition — zero behavior change. Every one of `11.3`'s degradation tests must still pass **unchanged**. An agent that edits that suite to make its refactor pass has failed the item. |
+
+---
+
+**Never dispatch:** `11.10b` (card-schema consolidation — premise refuted, §6.3), `11.17` (split
+`char-catalog.ts` — §5.5), and the `maybeExtractEntities`/`extractEntities` rewrite (§4.2/§4.3). These are
+recommendations *against* work, and they are as load-bearing as the rest of the document.
