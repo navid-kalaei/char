@@ -50,7 +50,7 @@ import {
   StructuredExtractionSchema,
   STRUCTURED_SCHEMA_NAME,
   STRUCTURED_SCHEMA_DESCRIPTION,
-} from "../src/lib/entity-extraction.ts";
+} from "../src/lib/entity-extraction";
 
 function loadEnvFrom(path: string) {
   let raw = "";

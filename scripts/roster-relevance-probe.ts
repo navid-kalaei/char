@@ -29,7 +29,7 @@
 
 import { ConnectionSchema } from "../src/lib/settings-schema.ts";
 import { loadCharConfig, resolveExtractionModel } from "../src/lib/billing/char-catalog.ts";
-import { extractEntities, selectRoster } from "../src/lib/entity-extraction.ts";
+import { extractEntities, selectRoster } from "../src/lib/entity-extraction";
 import type { MemoryEntity, EntityUpsert } from "../src/lib/chat-memory-entities.ts";
 
 // Never let a stray .env fake-seam flag turn this into a synthetic run — a fake

@@ -255,7 +255,24 @@ const tiny = computeContextBudget({ contextWindow: 8192, maxOutput: 8192, target
 // a consumer stops importing the shared const — the item#8 SAFETY_MARGIN pattern.
 {
   const cbSrc = readFileSync(new URL("../src/lib/context-budget.ts", import.meta.url), "utf8");
-  const extractionSrc = readFileSync(new URL("../src/lib/entity-extraction.ts", import.meta.url), "utf8");
+  // The extractor is a DIRECTORY module now (entity-extraction/), so each derived
+  // constant is guarded in the file that actually owns it — a plain fs read can't
+  // follow a barrel, and a stale path would ENOENT rather than fail loudly.
+  const extractionIndexSrc = readFileSync(
+    new URL("../src/lib/entity-extraction/index.ts", import.meta.url),
+    "utf8"
+  );
+  const extractionBudgetingSrc = readFileSync(
+    new URL("../src/lib/entity-extraction/budgeting.ts", import.meta.url),
+    "utf8"
+  );
+  const extractionRosterSrc = readFileSync(
+    new URL("../src/lib/entity-extraction/roster.ts", import.meta.url),
+    "utf8"
+  );
+  // The NEGATIVE guards (a re-inlined literal) must still see the whole extractor,
+  // whichever of its modules the literal creeps back into.
+  const extractionSrc = extractionIndexSrc + extractionBudgetingSrc + extractionRosterSrc;
   const catalogSrc = readFileSync(new URL("../src/lib/billing/char-catalog.ts", import.meta.url), "utf8");
   const summariserSrc = readFileSync(new URL("../src/lib/summariser.ts", import.meta.url), "utf8");
   const memSrc = readFileSync(new URL("../src/lib/chat-memory-entities.ts", import.meta.url), "utf8");
@@ -273,8 +290,8 @@ const tiny = computeContextBudget({ contextWindow: 8192, maxOutput: 8192, target
   );
   check(
     "extraction slice/roster mins derive from MIN_TOKEN_BLOCK",
-    extractionSrc.includes("MIN_EXTRACTION_SLICE_TOKENS = MIN_TOKEN_BLOCK") &&
-      extractionSrc.includes("MIN_ROSTER_TOKENS = MIN_TOKEN_BLOCK")
+    extractionBudgetingSrc.includes("MIN_EXTRACTION_SLICE_TOKENS = MIN_TOKEN_BLOCK") &&
+      extractionRosterSrc.includes("MIN_ROSTER_TOKENS = MIN_TOKEN_BLOCK")
   );
   check("context-budget tier floors are not bare `min: 256`", !/min:\s*256/.test(cbSrc));
 
@@ -295,14 +312,21 @@ const tiny = computeContextBudget({ contextWindow: 8192, maxOutput: 8192, target
     "summariser imports SUMMARY_MAX_TOKENS, drops bare `Math.min(600,`",
     summariserSrc.includes("SUMMARY_MAX_TOKENS") && !/Math\.min\(600,/.test(summariserSrc)
   );
-  check("extractor combined fallback uses SUMMARY_MAX_TOKENS", extractionSrc.includes(": SUMMARY_MAX_TOKENS)"));
+  check(
+    "extractor combined fallback uses SUMMARY_MAX_TOKENS",
+    extractionIndexSrc.includes(": SUMMARY_MAX_TOKENS)")
+  );
 
   // 8d — extraction output: 800 CEILING vs 400 FALLBACK are DISTINCT, both named.
   check(
     "extractor names the 400 fallback (no bare `?? 400`)",
-    extractionSrc.includes("FALLBACK_EXTRACTION_OUTPUT_TOKENS = 400") && !/\?\?\s*400/.test(extractionSrc)
+    extractionBudgetingSrc.includes("FALLBACK_EXTRACTION_OUTPUT_TOKENS = 400") &&
+      !/\?\?\s*400/.test(extractionSrc)
   );
-  check("extractor keeps the 800 ceiling distinct + named", extractionSrc.includes("DEFAULT_EXTRACTION_OUTPUT_CAP = 800"));
+  check(
+    "extractor keeps the 800 ceiling distinct + named",
+    extractionBudgetingSrc.includes("DEFAULT_EXTRACTION_OUTPUT_CAP = 800")
+  );
 
   // 8e — salience cluster + canon: named, pinned-boost/cap collision STRUCTURAL.
   check(

@@ -63,7 +63,7 @@ async function main() {
   // The golden pins below are the drift alarm: editing the schema/vocab or a shared
   // fragment changes the derived wire and trips these, forcing acknowledgement.
   {
-    const { SYSTEM_PROMPT, EXTRACTION_SHAPE_HINT } = await import("../src/lib/entity-extraction.ts");
+    const { SYSTEM_PROMPT, EXTRACTION_SHAPE_HINT } = await import("../src/lib/entity-extraction");
     const { renderTranscript, previousSummaryBlock, TASK_HEADER } = await import("../src/lib/memory-prompts.ts");
     // Independent literal — NOT reconstructed from the source under test.
     const GOLDEN_SYSTEM_PROMPT =
@@ -106,7 +106,7 @@ async function main() {
     // The extractor prose FRAME now lives in prompts/memory.ts (buildExtractorSystemPrompt);
     // entity-extraction still derives the JSON shape from the parser (item #6). These
     // goldens prove the move changed nothing on the wire.
-    const { COMBINED_SYSTEM_PROMPT } = await import("../src/lib/entity-extraction.ts");
+    const { COMBINED_SYSTEM_PROMPT } = await import("../src/lib/entity-extraction");
     const { SUMMARISER_PERSONA, buildExtractorSystemPrompt, COMBINED_SYSTEM_PROMPT_SUFFIX } =
       await import("../src/lib/prompts/memory.ts");
     check(
@@ -138,7 +138,7 @@ async function main() {
   const chats = await import("../src/lib/chats.ts");
   const mem = await import("../src/lib/chat-memory-entities.ts");
   const { maybeExtractEntities, extractEntities, extractionOutputCap, selectRoster, renderRoster } = await import(
-    "../src/lib/entity-extraction.ts"
+    "../src/lib/entity-extraction"
   );
   const { structuredExtractionCapability } = await import("../src/lib/model-capabilities.ts");
   // gap-2 — inject a mock model so extractEntities runs its REAL structured branch

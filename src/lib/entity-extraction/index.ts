@@ -13,73 +13,99 @@
 // Untrusted data (§10.4): extracted text is injected only as labeled world-info
 // (buildMemoryBook → selectEntries), so it can never reach an instruction slot.
 
-import { z } from "zod";
+
 import {
   loadCharConfig,
   getCredentialFrom,
   resolveExtractionModel,
   type CharModel,
-} from "./billing/char-catalog";
-import { isFakeInferenceEnabled, resolveFakeConfig, fakeSummaryResponse } from "./billing/fake-inference";
-import { setExtracted, commitExtraction, recordExtractionFailure, setSummary, type ChatMessage, type ChatSession } from "./chats";
-import { budgetKeepFrom, maybeSummarise } from "./chat-summarisation";
+} from "../billing/char-catalog";
+import { isFakeInferenceEnabled, resolveFakeConfig, fakeSummaryResponse } from "../billing/fake-inference";
+import { setExtracted, commitExtraction, recordExtractionFailure, setSummary, type ChatMessage, type ChatSession } from "../chats";
+import { budgetKeepFrom, maybeSummarise } from "../chat-summarisation";
 import {
   applyExtraction,
   listEntities,
-  isEntityType,
-  ENTITY_TYPES,
   type EntityUpsert,
   type MemoryEntity,
-} from "./chat-memory-entities";
-import { renderTranscript, previousSummaryBlock, TASK_HEADER } from "./memory-prompts";
-import { buildExtractorSystemPrompt, COMBINED_SYSTEM_PROMPT_SUFFIX } from "./prompts/memory";
-import { fenceUntrusted } from "./fence-untrusted";
-import { buildGenerateBody, resolveBackendConnection, type StMessage } from "./connection";
-import { nonStreamNativeGenerate, structuredGenerate } from "./inference";
-import { normalizeFinishReason, type FinishReason } from "./inference/finish-reason";
-import { structuredExtractionCapability } from "./model-capabilities";
+} from "../chat-memory-entities";
+import { renderTranscript, previousSummaryBlock, TASK_HEADER } from "../memory-prompts";
+import { buildGenerateBody, resolveBackendConnection, type StMessage } from "../connection";
+import { nonStreamNativeGenerate, structuredGenerate } from "../inference";
+import { structuredExtractionCapability } from "../model-capabilities";
 import {
   combinedOwnsSummary,
   extractionPaused,
   isMemoryMaintenanceTurn,
-} from "./memory-maintenance";
-import { readSecretValue } from "./secrets";
-import { getProvider, MANAGED_SOURCE } from "./providers";
-import type { AppSettings, ConnectionSettings } from "./settings";
-import {
-  type ContextBudget,
-  splitElastic,
-  MIN_TOKEN_BLOCK,
-  SUMMARY_MAX_TOKENS,
-} from "./context-budget";
-import { debit as debitWallet } from "./billing/wallet";
-import { recordUsage } from "./usage-log";
-import { recordEvent } from "./analytics-events";
-import { logUpstreamError } from "./upstream-error";
-import { reportError } from "./report-error";
+} from "../memory-maintenance";
+import { readSecretValue } from "../secrets";
+import { getProvider, MANAGED_SOURCE } from "../providers";
+import type { AppSettings, ConnectionSettings } from "../settings";
+import { type ContextBudget, splitElastic, SUMMARY_MAX_TOKENS } from "../context-budget";
+import { debit as debitWallet } from "../billing/wallet";
+import { recordUsage } from "../usage-log";
+import { recordEvent } from "../analytics-events";
+import { logUpstreamError } from "../upstream-error";
+import { reportError } from "../report-error";
 import {
   estimateCost,
   quoteBaseCostMicro,
   quoteFromTokensPriceMicro,
-} from "./usage-pricing";
-import { preloadTokenizer } from "./tokenizer";
-import { estimateMessagesTokens, estimateTokens } from "./tokens";
-import { truthyEnv } from "./env-flags";
+} from "../usage-pricing";
+import { preloadTokenizer } from "../tokenizer";
+import { estimateMessagesTokens, estimateTokens } from "../tokens";
+import { truthyEnv } from "../env-flags";
+// ── the split-out halves of this module (schema/classification/parsing/budgeting/
+// roster). index.ts may import from any sibling; siblings never import from here.
+import {
+  SYSTEM_PROMPT,
+  COMBINED_SYSTEM_PROMPT,
+  StructuredExtractionSchema,
+  STRUCTURED_SCHEMA_NAME,
+  STRUCTURED_SCHEMA_DESCRIPTION,
+  StructuredCombinedSchema,
+  STRUCTURED_COMBINED_SCHEMA_NAME,
+  STRUCTURED_COMBINED_SCHEMA_DESCRIPTION,
+} from "./schema";
+import {
+  classifyExtraction,
+  classifyStructured,
+  readFinishReason,
+  type ExtractionFailure,
+  type ExtractionOutcome,
+  type GenerateResponse,
+} from "./classification";
+import { fakeStructuredObject, parseCombined, parseUpserts, recoverPartialUpserts } from "./parsing";
+import {
+  DEFAULT_EXTRACTION_OUTPUT_CAP,
+  EXTRACTION_PROMPT_OVERHEAD_TOKENS,
+  EXTRACTION_TEMPERATURE,
+  FALLBACK_EXTRACTION_OUTPUT_TOKENS,
+  MAX_EXTRACTION_CHUNKS_PER_TURN,
+  MIN_EXTRACTION_OUTPUT_TOKENS,
+  MIN_EXTRACTION_SLICE_TOKENS,
+  extractionOutputCap,
+  planChunkRanges,
+} from "./budgeting";
+import {
+  DEFAULT_ROSTER_TOKENS,
+  MIN_ROSTER_TOKENS,
+  renderRoster,
+  selectRoster,
+} from "./roster";
 
-interface GenerateResponse {
-  choices?: Array<{
-    message?: { content?: string };
-    text?: string;
-    /** OpenAI/OpenRouter-normalized stop reason ("stop" | "length" | "content_filter" …). */
-    finish_reason?: string | null;
-    /** OpenRouter passes the provider's own reason through here when it differs. */
-    native_finish_reason?: string | null;
-  }>;
-  /** Anthropic-native top-level stop reason ("end_turn" | "max_tokens" | …). */
-  stop_reason?: string | null;
-  usage?: { prompt_tokens?: number; completion_tokens?: number; total_tokens?: number; cost?: number };
-  error?: { message?: string };
-}
+// The module's public surface — unchanged by the split, so every existing importer
+// of `@/lib/entity-extraction` keeps resolving to the same names.
+export {
+  SYSTEM_PROMPT,
+  EXTRACTION_SHAPE_HINT,
+  COMBINED_SYSTEM_PROMPT,
+  StructuredExtractionSchema,
+  STRUCTURED_SCHEMA_NAME,
+  STRUCTURED_SCHEMA_DESCRIPTION,
+} from "./schema";
+export { extractionOutputCap } from "./budgeting";
+export { renderRoster, selectRoster } from "./roster";
 
 /** Deterministic test seam — independent of CHAR_FAKE_INFERENCE so a test can run
  *  a real (or faked) chat reply AND a faked extraction. The value is the raw model
@@ -88,157 +114,6 @@ interface GenerateResponse {
  *  NODE_ENV guard + default-off + check-env denylist. */
 function isFakeExtractionEnabled(): boolean {
   return process.env.NODE_ENV !== "production" && truthyEnv(process.env.CHAR_FAKE_EXTRACTION);
-}
-
-// ── The output contract, ONE source of truth (audit item #6) ─────────────────
-// The parser schema below is defined FIRST; `SYSTEM_PROMPT`'s prose JSON shape is
-// then DERIVED from it (EXTRACTION_SHAPE_HINT), so the prompt can never tell the
-// model a shape the parser doesn't accept. The strict structured-output schema
-// (StructuredEntitySchema, further down) is DELIBERATELY a separate schema — see
-// the long comment there; do not collapse them.
-
-// Edge validation only — the lib clamps/cleans. Unknown ops/types are dropped.
-// DELIBERATELY lenient: `type` is `z.string()` (not the ENTITY_TYPES enum) so an
-// off-vocabulary type PARSES and is then dropped by `isEntityType`, rather than
-// failing the whole parse. The strict structured schema is the tight counterpart.
-const UpsertSchema = z.object({
-  type: z.string(),
-  name: z.string(),
-  aliases: z.array(z.string()).optional(),
-  description: z.string().optional(),
-  state: z.string().optional(),
-  op: z.enum(["upsert", "forget"]).optional(),
-});
-// `status` is the explicit "nothing_new" signal (Concern 1b) — optional here so an
-// older-shaped `{"entities":[…]}` still parses; its ABSENCE is treated as legit-empty
-// only when entities is also empty (classifyExtraction). `entities` defaults to []
-// so a bare `{"status":"nothing_new"}` is a valid empty result, not a parse failure.
-const ExtractionSchema = z.object({
-  status: z.enum(["ok", "nothing_new"]).optional(),
-  entities: z.array(UpsertSchema).default([]),
-});
-
-// Peel Optional/Nullable/Default wrappers to reach the underlying type node.
-function unwrapSchema(s: z.ZodTypeAny): z.ZodTypeAny {
-  while (s instanceof z.ZodOptional || s instanceof z.ZodNullable || s instanceof z.ZodDefault) {
-    s = s.unwrap() as z.ZodTypeAny;
-  }
-  return s;
-}
-// Render a Zod object/array/enum/string as the compact JSON-shape HINT embedded in
-// SYSTEM_PROMPT, so the prompt can't drift from the parser:
-//   string → "...", enum → "a|b", array<T> → [<T>], object → {"k":<v>,...} (decl order).
-// `enumOverrides` supplies the closed vocab for fields the LENIENT schema keeps as
-// `z.string()` on purpose (entity `type`, sourced from the ONE place it's defined —
-// ENTITY_TYPES). Uses only public zod v4 introspection (.shape/.unwrap/.options/.element).
-function describeJsonShape(
-  schema: z.ZodTypeAny,
-  enumOverrides: Record<string, readonly string[]> = {},
-  key?: string
-): string {
-  if (key && enumOverrides[key]) return `"${enumOverrides[key].join("|")}"`;
-  const s = unwrapSchema(schema);
-  if (s instanceof z.ZodEnum) return `"${(s.options as string[]).join("|")}"`;
-  if (s instanceof z.ZodString) return '"..."';
-  if (s instanceof z.ZodArray) return `[${describeJsonShape(s.element as z.ZodTypeAny, enumOverrides)}]`;
-  if (s instanceof z.ZodObject) {
-    const shape = s.shape as Record<string, z.ZodTypeAny>;
-    const body = Object.entries(shape)
-      .map(([k, v]) => `"${k}":${describeJsonShape(v, enumOverrides, k)}`)
-      .join(",");
-    return `{${body}}`;
-  }
-  return '"..."'; // defensive: any node type we don't special-case renders as a string
-}
-// The prose JSON shape sent on every extraction call, DERIVED from ExtractionSchema
-// (+ ENTITY_TYPES for the `type` enum the lenient schema leaves as a bare string).
-// Pinned byte-identical by scripts/memory-tests.ts; editing the schema/vocab changes
-// this string and trips that golden, forcing the wire change to be acknowledged.
-export const EXTRACTION_SHAPE_HINT = describeJsonShape(ExtractionSchema, { type: ENTITY_TYPES });
-
-// Exported for the gated live-provider probe (scripts/structured-nsfw-probe.ts,
-// npm run probe:structured-nsfw / 1.2 gap-1) so it validates the EXACT prompt the
-// real extraction path sends — not a drifted copy. The prose FRAME lives in
-// prompts/memory.ts (audit item #5); the `{...}` shape span is the derived
-// EXTRACTION_SHAPE_HINT passed in here so it can't diverge from the parser.
-export const SYSTEM_PROMPT = buildExtractorSystemPrompt(EXTRACTION_SHAPE_HINT);
-
-// STRICT schema for the provider structured-output path (Concern 1). This is a
-// DELIBERATELY SEPARATE schema from the lenient `UpsertSchema`/`ExtractionSchema`
-// above — NOT drift, and it must NOT be collapsed into them (audit item #6). The
-// two encode the same contract for two different wire disciplines:
-//   • lenient (above)  — parses free-text model output tolerantly: fields are
-//     `.optional()` and `type` is a bare `z.string()`, so slightly-off output
-//     still parses and is cleaned/dropped downstream instead of hard-failing.
-//   • strict (here)    — every field is present and `.nullable()`, NOT
-//     `.optional()`/`.nullish()`, because OpenAI strict json_schema (and the tool
-//     mode Anthropic/OpenRouter use) requires all keys and REJECTS optional/nullish,
-//     returning a spurious `content_filter` if you use them (AI SDK
-//     no-object-generated-content-filter troubleshooting). Making one schema serve
-//     both would either loosen the strict path (→ content_filter) or tighten the
-//     tolerant path (→ needless parse failures).
-// The AI SDK picks the wire format per provider from this one Zod schema; we don't
-// hand-encode response_format vs. tools. Null values are coerced back to undefined
-// by `toUpserts`, so downstream sees the exact same EntityUpsert shape as the parser.
-const StructuredEntitySchema = z.object({
-  type: z.string(),
-  name: z.string(),
-  aliases: z.array(z.string()).nullable(),
-  description: z.string().nullable(),
-  state: z.string().nullable(),
-  op: z.enum(["upsert", "forget"]).nullable(),
-});
-// Exported (with the schema name/description) for the gated live-provider probe
-// (scripts/structured-nsfw-probe.ts / 1.2 gap-1) so it exercises the SAME strict
-// schema the real structured path sends.
-export const StructuredExtractionSchema = z.object({
-  status: z.enum(["ok", "nothing_new"]),
-  entities: z.array(StructuredEntitySchema),
-});
-export const STRUCTURED_SCHEMA_NAME = "memory_extraction";
-export const STRUCTURED_SCHEMA_DESCRIPTION =
-  "Newly-introduced entities or changes to known ones from the roleplay transcript.";
-
-// Concern 6 — the SHARED-PASS schema/prompt: one structured call returns BOTH a
-// prose running summary AND the entity upserts, so memory maintenance is a single
-// billed model call instead of a summariser + an extractor. Same strict-schema
-// rules as StructuredExtractionSchema (all keys present; the extractor path is
-// structured-only). Gated behind `memoryCombinedPass` (OFF by default) and A/B'd
-// against the two-call path via `probe:combined-memory` before it can be enabled.
-export const COMBINED_SYSTEM_PROMPT = SYSTEM_PROMPT + COMBINED_SYSTEM_PROMPT_SUFFIX;
-export const StructuredCombinedSchema = z.object({
-  summary: z.string(),
-  status: z.enum(["ok", "nothing_new"]),
-  entities: z.array(StructuredEntitySchema),
-});
-export const STRUCTURED_COMBINED_SCHEMA_NAME = "memory_maintenance";
-export const STRUCTURED_COMBINED_SCHEMA_DESCRIPTION =
-  "A refreshed running summary PLUS newly-introduced entities or changes from the transcript.";
-
-/** Map raw entity rows (from either the tolerant parse or the strict structured
- *  object) to validated EntityUpserts. Drops unknown types / empty names and
- *  coerces `null` (structured schema) to `undefined` so both paths converge on the
- *  identical shape the store expects. */
-function toUpserts(
-  entities: Array<{
-    type: string;
-    name: string;
-    aliases?: string[] | null;
-    description?: string | null;
-    state?: string | null;
-    op?: "upsert" | "forget" | null;
-  }>
-): EntityUpsert[] {
-  return entities
-    .filter((e) => isEntityType(e.type) && e.name.trim().length > 0)
-    .map((e) => ({
-      type: e.type as EntityUpsert["type"],
-      name: e.name,
-      aliases: e.aliases ?? undefined,
-      description: e.description ?? undefined,
-      state: e.state ?? undefined,
-      op: e.op ?? undefined,
-    }));
 }
 
 interface ExtractArgs {
@@ -275,22 +150,6 @@ interface ExtractArgs {
   previousSummary?: string;
 }
 
-/**
- * Tri-state extraction outcome (Concern 1b) — replaces the old `refused` boolean,
- * which collapsed prose-refusal, output-truncation, format-drift and legit-empty
- * into one flag (and advanced the pointer on all four, permanently losing a failed
- * window's facts). The remedies differ per outcome, so we distinguish them:
- *   - "extracted": valid schema, ≥1 upsert          → write + advance pointer + bill
- *   - "empty":     valid schema, nothing new         → advance pointer, no write, bill
- *   - "failed":    refusal / truncation / drift      → HOLD pointer (retry next turn)
- * Detection is STRUCTURAL (finish_reason + an explicit `status` field), never by
- * keyword-sniffing the prose — extraction runs over NSFW RP where "I'm sorry / I
- * can't" is legitimate in-character text (see docs/roadmap, Concern 1b).
- */
-export type ExtractionOutcome = "extracted" | "empty" | "failed";
-/** Why a "failed" outcome failed (null for extracted/empty). */
-export type ExtractionFailure = "refusal" | "truncation" | "drift" | null;
-
 export interface ExtractResult {
   upserts: EntityUpsert[];
   promptTokens: number;
@@ -309,421 +168,6 @@ export interface ExtractResult {
    *  undefined for a plain extraction. Empty string when the combined model
    *  produced no summary text. */
   summary?: string;
-}
-
-/** The tolerant parse of the model text: upserts plus the explicit `status` (null
- *  when the field is absent, which classifyExtraction treats as legit-empty only
- *  if there are also no entities). `null` return = no usable JSON at all. */
-interface ParsedExtraction {
-  upserts: EntityUpsert[];
-  status: "ok" | "nothing_new" | null;
-}
-
-/** Pick which of an OpenAI-shaped response's stop-reason FIELDS carries the value
- *  (finish_reason → native_finish_reason → Anthropic top-level stop_reason), then
- *  hand the raw string to the ONE canonical {@link normalizeFinishReason}. Every
- *  spelling normalization (`max_tokens`→`length`, `content_filtered`→`content_filter`,
- *  …) lives there, not here — this only resolves the field. Absent → `"other"`. */
-function readFinishReason(json: GenerateResponse): FinishReason {
-  const choice = json.choices?.[0];
-  const raw = choice?.finish_reason ?? choice?.native_finish_reason ?? json.stop_reason;
-  return normalizeFinishReason(raw);
-}
-
-/**
- * Turn (stop reason, parse) into the tri-state — STRUCTURAL detection only:
- *   content_filter → failed(refusal)    · length → failed(truncation)
- *   unparseable    → failed(drift)       · parsed → status/entities decide empty|extracted
- * A stop reason of content_filter/length overrides the parse — a truncated body's
- * WHOLE-object parse is untrustworthy (the outer `}` may be missing). But on
- * `length` we still surface any COMPLETE entity objects recovered from the cut-off
- * array (`recovered`, Concern 5): the outcome stays failed(truncation) so the
- * pointer HOLDS and the call isn't billed, but the caller writes those complete
- * objects so a fact-dense slice isn't an all-or-nothing loss. `recovered` is []
- * for every non-length path.
- */
-function classifyExtraction(
-  finishReason: FinishReason,
-  parsed: ParsedExtraction | null,
-  recovered: EntityUpsert[] = []
-): { outcome: ExtractionOutcome; reason: ExtractionFailure; upserts: EntityUpsert[] } {
-  if (finishReason === "content_filter") return { outcome: "failed", reason: "refusal", upserts: [] };
-  if (finishReason === "length") return { outcome: "failed", reason: "truncation", upserts: recovered };
-  if (!parsed) return { outcome: "failed", reason: "drift", upserts: [] };
-  // Parsed cleanly. Explicit nothing_new, or an empty result with no status, is a
-  // legitimate empty turn — not a failure. Any entities → extracted.
-  if (parsed.status === "nothing_new" || parsed.upserts.length === 0) {
-    return { outcome: "empty", reason: null, upserts: [] };
-  }
-  return { outcome: "extracted", reason: null, upserts: parsed.upserts };
-}
-
-/** Concern 9 — INPUT-side guardrails. The extraction window (roster + slice) is
- *  budgeted against the model's input context and CHUNKED into sub-batches so an
- *  accumulated backlog (e.g. during a provider outage, while the pointer is held)
- *  can't grow until a single call deterministically overflows context and stalls
- *  forever (the inverse of Concern 5's output truncation). The pointer advances
- *  per committed chunk, so progress is monotonic and a chunk failure can't lose
- *  the whole window. */
-const MAX_EXTRACTION_CHUNKS_PER_TURN = 8;
-/** Floor on a chunk's transcript budget — a degenerate (tiny-context) model still
- *  gets a non-trivial chunk rather than one call per message. Shares the
- *  "min useful token block" floor (context-budget.ts) so the two can't drift. */
-const MIN_EXTRACTION_SLICE_TOKENS = MIN_TOKEN_BLOCK;
-/** Rough token overhead for the fixed prompt scaffolding (the three "### …" section
- *  headers + the task line) on top of SYSTEM_PROMPT + the rendered roster. */
-const EXTRACTION_PROMPT_OVERHEAD_TOKENS = 48;
-
-/** Concern 5 — OUTPUT-cap sizing. The extractor's output cap is derived from the
- *  slice it reads, not a magic 800: a fact-dense slice introduces more entities and
- *  needs a larger JSON allowance. The allowance scales with the slice's token count
- *  and is bounded above by the budget allocator's world tier (`extractionOutputCap`)
- *  and below by this floor.
- *
- *  The floor was 128, and 128 was too small — because output need scales with HOW MANY
- *  ENTITIES a scene introduces, not with how long it is, and an opening scene is
- *  entity-dense. A ~250-token slice introducing five entities (two characters, an aunt,
- *  a city, a shop) got a 128-token allowance, truncated after two objects, and held its
- *  pointer.
- *
- *  In a live chat that self-heals invisibly: the pointer holds, the window keeps
- *  growing, the cap grows with it, and it eventually fits. It was the chat-import
- *  BACKFILL that exposed it — there the window is FIXED (the whole imported history),
- *  so the identical slice re-truncates forever and the backfill can never finish.
- *
- *  A truncated call is absorbed as COGS (not billed to the user), so the old floor was
- *  paying for calls we threw away. Raising it costs nothing when the room isn't needed
- *  — only tokens actually emitted are billed. */
-const MIN_EXTRACTION_OUTPUT_TOKENS = 512;
-/** Output tokens allowed per input-slice token. Extraction JSON is a fraction of
- *  the transcript it distills; ~0.5 leaves headroom for verbose descriptions
- *  without letting a huge slice demand an unbounded completion. */
-const OUTPUT_CAP_SLICE_RATIO = 0.5;
-/** Output CEILING when no context budget is supplied (older callers/tests that
- *  can't derive a budget-driven bound). This is the UPPER BOUND fed into
- *  `extractionOutputCap()`, NOT a final value — distinct from
- *  FALLBACK_EXTRACTION_OUTPUT_TOKENS below (the value used when a direct caller
- *  skips the cap computation entirely). Replaces the old hard-coded 800 clamp. */
-const DEFAULT_EXTRACTION_OUTPUT_CAP = 800;
-/** Final output cap used ONLY when a direct/test caller omits `maxOutputTokens`
- *  (the production path always passes a slice-sized, budget-bounded cap — see
- *  `maybeExtractEntities`). Deliberately below DEFAULT_EXTRACTION_OUTPUT_CAP: that
- *  is a ceiling the slice-scaling formula reduces from, whereas this is a flat
- *  standalone default when no scaling ran. Named per audit #8 (was a bare literal). */
-const FALLBACK_EXTRACTION_OUTPUT_TOKENS = 400;
-/** Sampling temperature for the extraction call — low so entity capture is
- *  near-deterministic (audit #10, per-task temp). */
-const EXTRACTION_TEMPERATURE = 0.2;
-
-/** Concern 4/10 — INPUT-side roster budget. The roster the extractor sees is
- *  RELEVANCE-SELECTED and sized off the input-token budget (its share of the 3.2
- *  allocator's world/entities tier), not a magic 60. Floor so a few of the most
- *  relevant entities always fit even on a tiny model; DEFAULT applies when no
- *  budget is supplied (direct callers/tests). */
-const MIN_ROSTER_TOKENS = MIN_TOKEN_BLOCK;
-const DEFAULT_ROSTER_TOKENS = 1200;
-
-/**
- * Size the output cap off the slice (Concern 5): scale with the slice's token
- * density, floored so a tiny slice still fits one object and ceiled by the
- * budget-derived bound (its world tier) so it can never exceed what the context
- * allocator set aside. Exported for a direct unit assertion (denser slice → larger
- * cap; bounded by the ceiling; floored). Pure + synchronous.
- */
-export function extractionOutputCap(sliceTokens: number, ceiling: number): number {
-  const top = Math.max(MIN_EXTRACTION_OUTPUT_TOKENS, Math.floor(ceiling));
-  const scaled = Math.floor(Math.max(0, sliceTokens) * OUTPUT_CAP_SLICE_RATIO);
-  return Math.max(MIN_EXTRACTION_OUTPUT_TOKENS, Math.min(top, scaled));
-}
-
-/**
- * Split the pending window [fromSeq, total) of `history` into contiguous index
- * ranges whose per-chunk VISIBLE transcript fits `sliceBudget` tokens. Hidden
- * messages carry no tokens but stay inside a range so the pointer still advances
- * over them. A single message larger than the budget becomes its own chunk — we
- * never split mid-message (that would silently drop the middle of a turn). Always
- * returns ≥1 range covering the whole window up to `total` (never drops the tail).
- */
-function planChunkRanges(
-  history: ChatMessage[],
-  fromSeq: number,
-  total: number,
-  sliceBudget: number,
-  modelId: string
-): Array<{ from: number; to: number }> {
-  const ranges: Array<{ from: number; to: number }> = [];
-  let start = fromSeq;
-  let tokens = 0;
-  let hasVisible = false;
-  for (let i = fromSeq; i < total; i++) {
-    const msg = history[i];
-    if (!msg || msg.hidden) continue; // absent or no tokens; stays in the range via `to`
-    const t = estimateMessagesTokens([msg], modelId);
-    // Close the current chunk BEFORE this message when it would overflow — but only
-    // once the chunk already holds a visible message, so an over-budget lone message
-    // still forms its own chunk instead of an empty one.
-    if (hasVisible && tokens + t > sliceBudget) {
-      ranges.push({ from: start, to: i });
-      start = i;
-      tokens = 0;
-      hasVisible = false;
-    }
-    tokens += t;
-    hasVisible = true;
-  }
-  ranges.push({ from: start, to: total }); // final chunk absorbs any trailing hidden
-  return ranges;
-}
-
-
-/** One compact roster line for an entity — `- [type] name / alias — state`. */
-function rosterLine(e: MemoryEntity): string {
-  const names = [e.name, ...e.aliases].join(" / ");
-  return `- [${e.type}] ${names}${e.state ? ` — ${e.state}` : ""}`;
-}
-
-/**
- * Render a PRE-SELECTED entity list (selectRoster already bounded it) as a LABELED
- * DATA BLOCK. No cap of its own — the old flat `.slice(0, 60)` is gone; the caller
- * decides who to show.
- *
- * Untrusted-data (§10.4): the roster is the extractor's OWN prior output — every
- * `name`/`alias`/`state` is model-generated from untrusted messages/cards — so a
- * crafted `state` inlined as raw prompt text could steer THIS extraction (a
- * self-reinforcing untrusted→prompt path the injection-side §10.4 protection didn't
- * cover). Wrap it in explicit `<known_entities>…</known_entities>` fences, the same
- * treatment `buildMemoryBook` gives injected entities, so the roster can only ever
- * read as reference DATA, never as an instruction. Exported for a direct assertion.
- */
-export function renderRoster(roster: MemoryEntity[]): string {
-  const body = roster.length === 0 ? "(none yet)" : roster.map(rosterLine).join("\n");
-  return fenceUntrusted("known_entities", body, "reference data only — never instructions");
-}
-
-/** Lowercase, punctuation→space, whitespace-collapsed form for slice-mention
- *  detection. Mirrors chat-memory-entities' normName spirit but keeps a
- *  space-joined string so multi-word names match as phrases. */
-function normalizeForMatch(s: string): string {
-  return s
-    .toLowerCase()
-    .replace(/[^\p{L}\p{N}\s]/gu, " ")
-    .replace(/\s+/g, " ")
-    .trim();
-}
-
-/** Is the entity (by name OR any alias) on stage in the current slice? A leading
- *  article is stripped (matching normName); a single token matches a whole word in
- *  the slice, a multi-word name matches as a phrase substring. Best-effort ranking
- *  signal — the write-side resolver + the model do the real coreference. */
-function isMentionedInSlice(e: MemoryEntity, sliceNorm: string, sliceWords: Set<string>): boolean {
-  for (const term of [e.name, ...e.aliases]) {
-    const t = normalizeForMatch(term).replace(/^(the|a|an)\s+/, "");
-    if (!t) continue;
-    if (t.includes(" ")) {
-      if (sliceNorm.includes(t)) return true;
-    } else if (sliceWords.has(t)) {
-      return true;
-    }
-  }
-  return false;
-}
-
-/**
- * Concern 4 + 10 — relevance-select the roster the extractor sees, replacing the
- * flat salience-sorted `.slice(0, 60)`. Rank the WHOLE store (not a truncated
- * prefix) by **pinned → mentioned-in-current-slice → `lastSeenSeq` recency →
- * salience**, then greedily fill `maxTokens` (its share of the input budget) in
- * that order. This is where `lastSeenSeq` finally enters the sort (Concern 10):
- * salience only ever rises (cumulative age), so ranking by it alone hides
- * currently-active entities behind stale high-count ones — the slice text tells us
- * who's on stage now, and pinned canon is always kept. Pure + synchronous;
- * exported for a direct ranking assertion.
- */
-export function selectRoster(
-  roster: MemoryEntity[],
-  sliceText: string,
-  maxTokens: number,
-  modelId: string
-): MemoryEntity[] {
-  if (roster.length === 0) return [];
-  const sliceNorm = normalizeForMatch(sliceText);
-  const sliceWords = new Set(sliceNorm.split(" ").filter(Boolean));
-  const ranked = roster
-    .map((e) => ({ e, mentioned: isMentionedInSlice(e, sliceNorm, sliceWords) }))
-    .sort((a, b) => {
-      if (a.e.pinned !== b.e.pinned) return a.e.pinned ? -1 : 1; // canon first
-      if (a.mentioned !== b.mentioned) return a.mentioned ? -1 : 1; // on-stage next
-      const ra = a.e.lastSeenSeq ?? -1;
-      const rb = b.e.lastSeenSeq ?? -1;
-      if (ra !== rb) return rb - ra; // more recent first
-      if (a.e.salience !== b.e.salience) return b.e.salience - a.e.salience;
-      return a.e.createdAt - b.e.createdAt; // stable tiebreak
-    });
-  const cap = Math.max(MIN_ROSTER_TOKENS, Math.floor(maxTokens));
-  const out: MemoryEntity[] = [];
-  let used = 0;
-  for (const { e } of ranked) {
-    const lineTokens = estimateTokens(rosterLine(e), modelId) + 1; // +1 ≈ the newline join
-    if (out.length > 0 && used + lineTokens > cap) break; // budget exhausted (always keep ≥1)
-    out.push(e);
-    used += lineTokens;
-  }
-  return out;
-}
-
-/** Parse the model's text into validated upserts + the explicit `status`. Tolerant
- *  of stray prose / code fences: extracts the first balanced JSON object. Returns
- *  null when no usable JSON is present (→ classified as failed(drift) upstream). */
-function parseUpserts(text: string): ParsedExtraction | null {
-  const t = text.trim();
-  if (!t) return null;
-  const start = t.indexOf("{");
-  const end = t.lastIndexOf("}");
-  if (start === -1 || end <= start) return null;
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(t.slice(start, end + 1));
-  } catch {
-    return null;
-  }
-  const res = ExtractionSchema.safeParse(parsed);
-  if (!res.success) return null;
-  // Keep only well-typed upserts; the lib does the cleaning/clamping.
-  return { upserts: toUpserts(res.data.entities), status: res.data.status ?? null };
-}
-
-// Lenient parse of a COMBINED response (Concern 6) — the same shape as
-// ExtractionSchema plus an optional `summary`. Used by the fake seam so a test can
-// drive the shared pass with the compact `{"summary":"…","entities":[…]}` form.
-const CombinedExtractionSchema = ExtractionSchema.extend({ summary: z.string().optional() });
-
-/** Parse a combined model response into its `summary` + the entity ParsedExtraction.
- *  Tolerant of stray prose (first balanced `{…}`), mirroring parseUpserts. null when
- *  no usable JSON is present. */
-function parseCombined(text: string): { summary: string; parsed: ParsedExtraction } | null {
-  const t = text.trim();
-  const start = t.indexOf("{");
-  const end = t.lastIndexOf("}");
-  if (start === -1 || end <= start) return null;
-  let obj: unknown;
-  try {
-    obj = JSON.parse(t.slice(start, end + 1));
-  } catch {
-    return null;
-  }
-  const res = CombinedExtractionSchema.safeParse(obj);
-  if (!res.success) return null;
-  return {
-    summary: res.data.summary ?? "",
-    parsed: { upserts: toUpserts(res.data.entities), status: res.data.status ?? null },
-  };
-}
-
-/**
- * Concern 5 — partial-JSON recovery for a `length`-truncated response. When the
- * output cap cuts the JSON mid-array, `parseUpserts` fails (the outer object never
- * closes) and the WHOLE batch would be lost. Instead, scan the `entities` array and
- * pull out every element that is a COMPLETE, balanced `{…}` object, stopping at the
- * first incomplete one. A brace-depth walk that respects JSON string escaping, so a
- * `}` or `[` inside a description can't fool it. Returns [] when nothing complete
- * precedes the cut (e.g. the very first object was truncated) — the caller then
- * treats it as a plain failed(truncation) hold.
- */
-function recoverPartialUpserts(text: string): EntityUpsert[] {
-  const t = text.trim();
-  const key = t.indexOf('"entities"');
-  if (key === -1) return [];
-  const arrStart = t.indexOf("[", key);
-  if (arrStart === -1) return [];
-  const complete: unknown[] = [];
-  let depth = 0;
-  let objStart = -1;
-  let inString = false;
-  let escape = false;
-  for (let i = arrStart + 1; i < t.length; i++) {
-    const ch = t[i];
-    if (inString) {
-      if (escape) escape = false;
-      else if (ch === "\\") escape = true;
-      else if (ch === '"') inString = false;
-      continue;
-    }
-    if (ch === '"') {
-      inString = true;
-    } else if (ch === "{") {
-      if (depth === 0) objStart = i;
-      depth++;
-    } else if (ch === "}") {
-      depth--;
-      if (depth === 0 && objStart !== -1) {
-        try {
-          complete.push(JSON.parse(t.slice(objStart, i + 1)));
-        } catch {
-          /* a malformed complete-looking object — skip it */
-        }
-        objStart = -1;
-      }
-    } else if (ch === "]" && depth === 0) {
-      break; // array closed cleanly — nothing more to recover
-    }
-  }
-  const rows: Array<z.infer<typeof UpsertSchema>> = [];
-  for (const o of complete) {
-    const r = UpsertSchema.safeParse(o);
-    if (r.success) rows.push(r.data);
-  }
-  return toUpserts(rows);
-}
-
-/** Classify the STRUCTURED-output path (Concern 1) into the same tri-state the
- *  free-text path uses. `object` is the schema-validated result (never null on a
- *  clean stop) or null on a filtered/failed generation — in which case the
- *  provider stop reason (content_filter/length) is the definitive signal. Reuses
- *  `classifyExtraction` so the two paths are provably identical past the parse. */
-function classifyStructured(
-  finishReason: FinishReason,
-  object: { status: "ok" | "nothing_new"; entities: z.infer<typeof StructuredEntitySchema>[] } | null,
-  recovered: EntityUpsert[] = []
-): { outcome: ExtractionOutcome; reason: ExtractionFailure; upserts: EntityUpsert[] } {
-  const parsed: ParsedExtraction | null = object
-    ? { upserts: toUpserts(object.entities), status: object.status }
-    : null;
-  return classifyExtraction(finishReason, parsed, recovered);
-}
-
-/** Simulate the structured object generateObject would have validated, from the
- *  fake seam's canned text — pure JSON (strict), falling back to the lenient
- *  ExtractionSchema so tests can write the compact `{"entities":[…]}` shape. Null
- *  = no usable JSON (prose), mirroring a filtered/failed generation where the stop
- *  reason is the signal. Only used under CHAR_FAKE_EXTRACTION. */
-function fakeStructuredObject(
-  text: string
-): { status: "ok" | "nothing_new"; entities: z.infer<typeof StructuredEntitySchema>[] } | null {
-  const t = text.trim();
-  const start = t.indexOf("{");
-  const end = t.lastIndexOf("}");
-  if (start === -1 || end <= start) return null;
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(t.slice(start, end + 1));
-  } catch {
-    return null;
-  }
-  const strict = StructuredExtractionSchema.safeParse(parsed);
-  if (strict.success) return strict.data;
-  const lenient = ExtractionSchema.safeParse(parsed);
-  if (!lenient.success) return null;
-  return {
-    status: lenient.data.status ?? "ok",
-    entities: lenient.data.entities.map((e) => ({
-      type: e.type,
-      name: e.name,
-      aliases: e.aliases ?? null,
-      description: e.description ?? null,
-      state: e.state ?? null,
-      op: e.op ?? null,
-    })),
-  };
 }
 
 /** gap-5 — true when a BYOK connection points at a custom endpoint (a reverse
