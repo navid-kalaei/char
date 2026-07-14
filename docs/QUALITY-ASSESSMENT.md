@@ -596,8 +596,13 @@ Separately: `card-sanitizer.ts` has **no dedicated unit test file at all** —
 | **P2** | `char-models-view` ModelCard + 3 unions | 7.2 | §11.13 | 5h | **`/feature`** |
 | **P2** | `admin-users-table` shared cells | 7.4 | §11.14 | 2.5h | **DIRECT** |
 | **P2** | Move `CharacterHistory` to its own file | 7.4 | §11.15 | 1h | **DIRECT** |
-| **P0** | Newest history turn escapes the clamp + the overflow gate ⁴ | 4.1 | §11.21 | 3–4h | **DIRECT** |
-| **P3** | `compose()` decomposition (after §11.3 + §11.21) | 4.1 | §11.16 | 4–6h | **DIRECT** |
+| ✅ **P0** | Newest history turn escapes the clamp + the overflow gate ⁴ | 4.1 | §11.21 | 3–4h | **DIRECT** |
+| ✅ **P0** | The other three unbounded non-droppable sources ⁵ | 4.1 | §11.22 | 6h | **DIRECT** |
+| **P1** | Validate catalog `contextWindow` vs the backend's real limit | — | §11.18 | 4h | **DIRECT** |
+| **P1** | Surface the three trims (re-rated from P2 ⁶) | — | §11.19 | 4h | **`/feature`** |
+| **P1** | Combined pass claims summary coverage it lacks | — | §11.23 | 4h | **DIRECT** |
+| **P2** | Cap the depth sources + give the create route a zod schema ⁷ | — | §11.20 | 4h | **DIRECT** |
+| **P2** | `compose()` decomposition + **close the accounting loop** ⁸ | 4.1 | §11.16 | 7–9h | **DIRECT** |
 | **DON'T** | Consolidate the two card schemas ² | 6.3 | §11.10b | 20m ³ | gated |
 | **DON'T** | Split `char-catalog.ts` | 5.5 | §11.17 | — | gated |
 | **DON'T** | Rewrite `maybeExtractEntities`/`extractEntities` | 4.2 | — | — | — |
@@ -615,14 +620,39 @@ deliberate and pinned by a test that seeds a nameless card on purpose. Consolida
 depth injections; the newest history turn is the *other* unbounded non-droppable source, it is
 force-included whatever it costs, and `overflow` is computed before history selection so it cannot see it.
 A pasted message composes to 12,351 tokens against a 4,096-token window with `overflow: false`. Same money
-+ wrong-error-message shape as the P0 it re-opens, and easier to reach. It outranks §11.16, which is a P3
-readability move: **do §11.21 first.**
++ wrong-error-message shape as the P0 it re-opens, and easier to reach.
+
+⁵ Found by attacking §11.21's own fix: the card body (a 2,000-token description on a 4k model → **every turn
+400s forever**), the memory extractor's lone chunk (15,004 tokens vs a 2,328-token budget → circuit breaker),
+and the summariser's un-chunked input (a 300-message chat on 8k → 19,661 tokens vs 7,424, **retried
+identically every turn — the summary dead permanently**). All three measured before being touched. One shared
+`src/lib/token-clamp.ts` now serves all five clamp sites — writing this fix a *sixth* time in a sixth file is
+how the class stays alive.
+
+⁶ **Re-rated P2 → P1 by §11.21/§11.22.** They added two more silent trims, firing on **580 of 3,000** fuzz
+configs. We converted loud failures into quiet degradations; that trade is only correct if the degradation is
+visible, and it currently isn't.
+
+⁷ Filed as a length-cap item, but the real finding is that the native character create/edit route has **no
+zod body schema at all** — a live CLAUDE.md rule-6 boundary violation.
+
+⁸ **No longer a P3.** The decomposition is cosmetic; its **follow-on commit** (re-measure the assembled
+prompt rather than trusting three separate predictive accounting formulas) is the structural fix for the bug
+class that has now bitten five times. Do it last, but do it — it is what stops a sixth.
 
 **P0 ≈ 1.5 days · P1 ≈ 2 days · P2 ≈ 1.5 days.** **~6 engineer-days total** (was ~6–7; §11.10b's 3h
-came out).
+came out). The audit's own estimate held — but the work it *spawned* did not fit in it: §11.21 + §11.22
+added ~1.5 days that no amount of reading would have found, because they came out of **verifying** the
+fixes rather than reviewing them.
 
-**Ordering constraint:** §11.11 (memory-drawer zod) must land **before** §11.12 (chat-panel),
-which reuses its `AuthoredLoreViewSchema`. Everything else is independent.
+**REMAINING (2026-07-14): ~2.5 engineer-days.** Batch 5 (`11.18`, `11.19`, `11.20`, `11.23` — four agents,
+disjoint files, ~16h wall-clock ÷ 4) then Batch 6 (`11.16` + its follow-on, ~8h). See §13.11's **CURRENT
+STATE** block, which is the dispatch source of truth; everything else in §13 is a record of how the shipped
+batches were run.
+
+**Ordering constraint:** §11.11 (memory-drawer zod) landed before §11.12 (chat-panel), which reuses its
+`AuthoredLoreViewSchema`. The one live constraint left is **§11.19 before §11.16** — file contention on
+`route.ts` / `prompt-composer.ts`, not semantics.
 
 ---
 
@@ -1637,7 +1667,18 @@ Also: npm run test:billing:catalog, npx tsc --noEmit, npm run lint, and a browse
 
 ---
 
-### 11.19 — Tell the user their at-depth content was truncated (P2 · **`/feature`**)
+### 11.19 — Tell the user their content was truncated (**P1** · **`/feature`**)
+
+> **RE-RATED P2 → P1 on 2026-07-14, by the work that shipped that day.** This item was filed when
+> `depthTrimmed` was the only silent trim. §11.21 and §11.22 added **two more** — `historyTrimmed` (the
+> user's own message) and `fixedTrimmed` (the character card) — and they fire *often*: on the same
+> 3,000-config fuzz, **580 of 3,000 turns now clamp** where they previously threw a hard 400. That trade
+> (a working, degraded turn instead of a dead one) is only correct **if the degradation is visible**, and
+> today it exists nowhere but a server log line. We converted loud failures into quiet ones and have not
+> yet paid the other half of the bill. A user on a small-context model currently watches the character
+> answer half their question, or ignore a description they wrote, with no way to know why — which is
+> precisely what CLAUDE.md fragility rule 7 exists to prevent. **Surface all three counters, not just the
+> two named below.**
 
 > §11.3 chose **truncate over drop**, and that is the right call — but today the truncation is *silent*.
 > `budget.depthTrimmed` is already computed and already returned; nothing renders it. A user whose 3500-token
@@ -1671,12 +1712,22 @@ existing degradation signals (budget.degraded, droppedForBudget) reach the clien
 smallest change is to thread depthTrimmed through the SAME channel rather than inventing a second one.
 Reuse; do not add a parallel path.
 
-AMENDED 2026-07-14 — SURFACE `budget.historyTrimmed` TOO, and make IT the louder of the two. §11.21 added
-a second clamp with the same shape: when the newest turn is too big for the window, the composer truncates
-the copy it sends (the stored message is untouched) and reports historyTrimmed. That is the user's OWN
-message being cut, which is a strictly worse thing to hide than a trimmed author's note — they will watch
-the character answer half their question. Same surface, same per-turn rule, different copy ("Your message
-was too long for this model's context window and was shortened — the full text is saved in the chat").
+AMENDED 2026-07-14 — THERE ARE NOW **THREE** SILENT TRIMS, NOT ONE. Surface all of them, through the SAME
+channel and the same per-turn rule. They differ only in copy, and in how badly they need saying:
+
+  budget.historyTrimmed  — the user's OWN message was truncated (§11.21). The LOUDEST of the three: they
+                           will watch the character answer half their question. The stored message is
+                           whole; only the prompt copy was cut. Copy: "Your message was too long for this
+                           model's context window and was shortened — the full text is saved in the chat."
+  budget.fixedTrimmed    — the CHARACTER CARD was shrunk to fit (§11.22), i.e. the description/personality/
+                           scenario/persona the roleplay is built on. Also announced as "card-shrunk" in
+                           budget.degraded. Copy should name the model and point at a larger-window one:
+                           this is the signal that the user has outgrown their model, not that they did
+                           anything wrong.
+  budget.depthTrimmed    — the at-depth notes (the original item, below).
+
+DO NOT build three separate notices. One dismissible chip that names what was shortened, driven by whichever
+counters are non-zero this turn. And do not fire it for the ordinary case: on a sane setup all three are 0.
 
 VERIFY: npx tsc --noEmit, npm run lint, npm run test:composer-degradation (must still pass unchanged —
 this item changes no composer behaviour). Browser pass: an oversized author's note on a small-window model
@@ -1873,6 +1924,66 @@ advances `summarisedThrough` to the full `keepFrom` while the model only ever sa
 chunk — it claims summary coverage it does not have. It is **OFF by default** (`memoryCombinedPass`), and
 correcting it needs its own analysis against the co-gate tests, so it is a separate item rather than a
 drive-by edit.
+
+---
+
+### 11.23 — The combined memory pass claims summary coverage it does not have (P1 · DIRECT)
+
+> **Filed by §11.22, not fixed by it** — deliberately, because it is OFF by default and correcting it needs
+> its own analysis against the co-gate tests rather than a drive-by edit inside a five-file change.
+
+**The defect.** `src/lib/entity-extraction/index.ts:1075` — the combined pass (extractor + summariser in one
+call) writes the summary and then sets:
+
+```ts
+chat.summarisedThrough = summaryKeepFrom;   // the FULL keep-from boundary
+```
+
+But the model only ever saw the **bounded extraction chunk** (`planChunkRanges` + the slice budget +
+`MAX_EXTRACTION_CHUNKS_PER_TURN`). So on any turn where the chunk is narrower than `summaryKeepFrom` — which
+is exactly what happens on a backlog, the case chunking exists FOR — the pointer jumps past messages the
+summariser never read. Those messages are now marked "covered by the summary" forever: `compose()` drops them
+from the verbatim window (`droppedAsSummarised`) because the summary is supposed to stand in for them, and the
+summary does not mention them. **The events are gone from the model's world.** Silent — no error, no log, and
+the summary looks fine.
+
+This is the same family as §11.22 (a pointer advancing past what was actually processed), which is why it was
+found there. §11.22 fixed the STANDALONE summariser: it now folds what fits and advances only to what it
+folded (`foldTo`), draining a backlog across turns. The combined pass never got the same treatment.
+
+```
+Make the combined memory pass advance `summarisedThrough` only over what the model ACTUALLY summarised.
+
+STEP 0 — REPRODUCE (do not skip; this is a static finding).
+Turn the combined pass ON (settings.memoryCombinedPass — it is an admin setting, see the catalog editor).
+Build a chat whose extraction backlog needs MORE than one chunk (planChunkRanges returns >1 range, or the
+MAX_EXTRACTION_CHUNKS_PER_TURN deferral fires). Assert that after the pass, chat.summarisedThrough >
+the last message the summariser's slice actually contained. That gap is the bug. If you cannot produce it,
+STOP and report that — a false alarm is a successful outcome.
+
+THE FIX. The standalone summariser already models this correctly — read
+src/lib/chat-summarisation.ts (the §11.22 block: takeSliceWithinBudget → fold → advance to `foldTo`) and
+mirror its CONTRACT, do not invent a second one:
+  - The combined pass may only advance `summarisedThrough` to the end of the message range whose text was
+    actually in the call it made.
+  - If that is short of `summaryKeepFrom`, the remaining messages stay unsummarised and are folded on a
+    later turn. Log the deferral — a backlog draining is normal; a backlog silently skipped is the bug.
+  - Preserve the verbatim-tail invariant that budgetKeepFrom exists to protect: the summary must never
+    swallow the most-recent turns.
+  - The debit refId is keyed on the point actually folded (§11.22 changed the standalone one from
+    `keepFrom` to `foldTo` for exactly this reason — two turns folding different ranges under the SAME
+    refId look like a duplicate debit and the second silently goes unbilled). Check the combined pass has
+    not inherited the same collision.
+
+TESTS: extend scripts/memory-tests.ts (the combined-pass scenario) and npm run test:memory:cogate — the
+existing assertion "COMBINED: summarisedThrough advanced (verbatim-tail boundary)" is TRUE TODAY and stays
+true; add the one it is missing: summarisedThrough never advances past the text the model was given. Also
+assert the no-double-bill property on a two-turn drain.
+
+VERIFY: npm run test:memory, npm run test:memory:cogate, npm run test:token-clamp,
+npm run test:composer-degradation (must stay green unchanged — this item does not touch the composer),
+npx tsc --noEmit, npm run lint.
+```
 
 ---
 
@@ -2372,7 +2483,28 @@ Every card's gate also runs the four always-on checks first: `npx tsc --noEmit`,
 
 ---
 
-**BATCH 0** — *clears file contention. Run before anything else.*
+> ## ⚠ CURRENT STATE (2026-07-14) — READ THIS BEFORE DISPATCHING ANYTHING
+>
+> **Batches 0, 1, 2 are SHIPPED**, as are `11.21` and `11.22` (which were written *after* the audit, by
+> verifying its fixes). Their cards are kept below as a record of how the work was run — **do not
+> re-dispatch them.** Check `git log` before starting: an item already in history is done.
+>
+> | | Items | State |
+> |---|---|---|
+> | Batch 0 | `11.9`, `11.8` | ✅ shipped |
+> | Batch 1 | `11.1` `11.2` `11.4` `11.5` `11.6` `11.7` `11.10` `11.11` `11.13` `11.14` `11.15` | ✅ shipped |
+> | Batch 2 | `11.3`, `11.12` | ✅ shipped |
+> | — | `11.21`, `11.22` | ✅ shipped (found by verifying `11.3`; five clamp-not-drop defects, all measured) |
+> | **Batch 5** | **`11.18`, `11.19`, `11.20`, `11.23`** | **⬅ DISPATCH THIS NEXT — 4 agents, disjoint files** |
+> | **Batch 6** | **`11.16`** (+ its follow-on commit) | **after Batch 5** — `11.19` and `11.16` both edit `route.ts`/`prompt-composer.ts` |
+> | Batch 3 / Batch 4 | — | **DISSOLVED.** Batch 3 was `11.16` alone → now Batch 6. Batch 4's `11.21` shipped; its other three moved into Batch 5, joined by `11.23`. The old cards are struck through below. |
+>
+> **The two remaining batches cover every open item in this document.** After Batch 6 there is nothing left
+> to dispatch except the explicit DON'Ts (`11.10b`, `11.17`, the `4.2` rewrite).
+
+---
+
+**BATCH 0** — ✅ *SHIPPED. Kept for the record; do not dispatch.*
 
 | | |
 |---|---|
@@ -2385,7 +2517,7 @@ Every card's gate also runs the four always-on checks first: `npx tsc --noEmit`,
 
 ---
 
-**BATCH 1** — *the big fan-out. Up to 11 subagents.*
+**BATCH 1** — ✅ *SHIPPED. Kept for the record; do not dispatch.*
 
 | | |
 |---|---|
@@ -2399,7 +2531,7 @@ Every card's gate also runs the four always-on checks first: `npx tsc --noEmit`,
 
 ---
 
-**BATCH 2** — *the gated work. 2 subagents. Can start the moment Batch 0 lands — do not wait for Batch 1.*
+**BATCH 2** — ✅ *SHIPPED. Kept for the record; do not dispatch.*
 
 | | |
 |---|---|
@@ -2413,7 +2545,7 @@ Every card's gate also runs the four always-on checks first: `npx tsc --noEmit`,
 
 ---
 
-**BATCH 3** — *the follow-on. 1 subagent.*
+**BATCH 3** — ~~dissolved~~ *→ its only item (`11.16`) is now **Batch 6**, and it now waits on `11.19`, not just on `11.3`.*
 
 | | |
 |---|---|
@@ -2427,7 +2559,7 @@ Every card's gate also runs the four always-on checks first: `npx tsc --noEmit`,
 
 ---
 
-**BATCH 4** — *what `11.3` left open. 3 subagents. Written by the fix's own end-to-end verification.*
+**BATCH 4** — ~~dissolved~~ *→ `11.21` SHIPPED; `11.18`/`11.19`/`11.20` moved into **Batch 5**. Its notes below still apply to those three — read them.*
 
 | | |
 |---|---|
@@ -2440,6 +2572,38 @@ Every card's gate also runs the four always-on checks first: `npx tsc --noEmit`,
 | **Gate (DB-backed, serial)** | `check:catalog` (`11.18` — must pass on the live catalog, then fail-1 on a deliberately bad window), `test:billing:catalog`, `test:validators`, `test:character-store`, `test:character-edit`, `test:route-guard` (`11.20` gives the create route its first zod schema), `test:context-budget`, `test:context-budget:e2e`, `test:realchat`, `test:composer-degradation` (**`11.21` EXTENDS this suite with a section 8 and tightens `assertFits`; sections 1–7 must still pass unchanged.** For `11.18`/`11.19`/`11.20` it must stay green **unchanged** — none of those three changes composer behaviour) |
 | **Stop conditions** | `11.21`'s **STEP 0 is a reproduce gate**, like `11.3`'s: observe `estimatedTokens ≫ inputBudget` with `overflow === false` before fixing anything. Cannot reproduce → stop and say so. `11.18` must **not** auto-clamp the declared window at runtime — that hides the misconfiguration it exists to surface; fail loud at deploy, advise in the UI, leave runtime alone. `11.20`'s and `11.21`'s edge caps must **not** be tight enough to substitute for the compose-time clamps — they answer different questions ("is this input insane?" vs "does this fit THIS model?"). An agent that removes a clamp because it added a cap has failed the item. |
 | **Deliberately NOT in this batch** | Sampling more models / more real-provider turns. The composer is model-agnostic and the tokenizer path is already covered; more sampling buys cost, not confidence. |
+
+---
+
+**BATCH 5** — *everything still open except the composer decomposition. 4 subagents, disjoint files.*
+
+| | |
+|---|---|
+| **Items** | `11.18` (P1 · DIRECT), `11.19` (**P1** · **`/feature`**), `11.20` (P2 · DIRECT), `11.23` (P1 · DIRECT) |
+| **Prerequisites** | None. `11.3`, `11.21` and `11.22` are all shipped — these four build on that behaviour and are mutually independent. Launch all four at once. |
+| **Files, so you can see they're disjoint** | `11.18` → `scripts/check-catalog.mjs`, `char-catalog.ts`, `validators.ts`, the admin model editor. `11.19` → `api/chat/route.ts` + the chat UI. `11.20` → `persona-types.ts`, `settings-schema.ts`, `lorebook-types.ts`, `api/characters/create/route.ts`, `text-limits.ts`, the character/persona editors. `11.23` → `entity-extraction/index.ts`, `chat-summarisation.ts`. |
+| **`/feature` items** | `11.19` — it adds a user-visible chat state, so its definition of done includes a **browser pass with the error path**. |
+| **Why `11.19` is now a P1** | Read its re-rating note. `11.21`/`11.22` added two more silent trims (`historyTrimmed`, `fixedTrimmed`) on top of `depthTrimmed`, and they fire on **580 of 3,000** fuzz configs. We traded loud failures for quiet degradations; this is the unpaid half of that trade. It must surface **all three** counters, not the one the original prompt names. |
+| **Why `11.23` is a P1** | It is a **silent data-loss** bug: the combined pass advances `summarisedThrough` past messages the summariser never read, so `compose()` drops them as "already covered" and the events leave the model's world with no error anywhere. Mitigated only by being OFF by default — which is a config away from not mitigating anything. |
+| **Hidden scope in `11.20` — do not miss it** | It is filed as a "length cap" item, but the real finding inside it is that **`src/app/api/characters/create/route.ts` has NO zod body schema at all** — it `JSON.parse`s `payload` into a `Partial<CharacterCardInput>`. That is a live CLAUDE.md **rule-6 boundary violation**, not a cosmetic cap. The route gains a real schema; the cap is one field on it. (The sibling half — `ChatRequestSchema.message` — was closed by `11.21`; take its shared `MAX_MESSAGE_CHARS` from `src/lib/text-limits.ts`, do not type a new literal.) |
+| **Agent-run (DB-free)** | `11.18` must run `npm run check:catalog` green on the live catalog **and** demonstrate it exits 1 on a deliberately bad window. `11.20` extends `scripts/validators-tests.ts` with the OVER-cap path on each source. |
+| **Gate (DB-backed, serial)** | `check:catalog`, `test:billing:catalog`, `test:validators`, `test:character-store`, `test:character-edit`, `test:settings-admin`, `test:memory`, `test:memory:cogate`, `test:token-clamp`, `test:composer-degradation`, `test:context-budget`, `test:message-cap:e2e` |
+| **Stop conditions** | `11.18` must **not** auto-clamp the declared window at runtime — that hides the misconfiguration it exists to surface; fail loud at deploy, advise in the UI, leave runtime alone. `11.20`'s caps must **not** be tight enough to substitute for the compose-time clamps ("is this input insane?" vs "does this fit THIS model?"); an agent that removes a clamp because it added a cap has failed the item. `11.23` must not touch the composer. **No item in this batch may edit `scripts/prompt-composer-degradation-tests.ts` or `scripts/token-clamp-tests.ts`** — they are the golden suites for `11.21`/`11.22` and must pass **unchanged**. |
+| **Expected conflict** | `11.18` and `11.19` may both touch `src/lib/validators.ts` (different schemas). Trivial merge; keep both. |
+
+---
+
+**BATCH 6** — *the structural one. 1 subagent, 2 commits.*
+
+| | |
+|---|---|
+| **Items** | `11.16` — decompose `compose()`, **then** its follow-on commit (close the accounting loop) |
+| **Prerequisites** | **Batch 5's `11.19` merged.** Not a semantic dependency — a file-contention one (⇄): `11.19` threads the trim counters out through `api/chat/route.ts` and may touch `prompt-composer.ts` to name *which* sources were cut, and `11.16` is a whole-file move of that same file. Landing them concurrently is a guaranteed conflict in the worst possible diff (a move diff hides a behaviour change). |
+| **Read the AMENDED prompt, not the original** | §11.16 now carries three things the first version lacked: the **source-guard trap** (`scripts/context-budget-tests.ts` greps the composer's source TEXT at `:136-138`, `:186-189`, `:243-246` — re-point each guard at the file that now owns the line and keep it as strict; that mandatory test edit is **not** the forbidden kind), a **keep-it-one-file** instruction, and the **follow-on commit** below. |
+| **Why this is no longer a P3** | The audit rated `11.16` a readability refactor. Its follow-on — **re-measure the assembled prompt instead of trusting three separate predictive accounting formulas** — is the structural fix for a bug class that has now bitten **five times in five places** (§11.3, §11.21, §11.22 a/b/c). Everything shipped this week was a per-source patch. This is the one that makes a sixth instance impossible rather than merely findable. |
+| **Two commits, never one** | Commit 1 = the pure move (ZERO behaviour change; `test:composer-degradation` and `test:token-clamp` must produce **zero output diff**). Commit 2 = closing the loop (a behaviour change, with its own tests). Bundling them hides the behaviour change inside a move diff — the exact review failure the item exists to avoid. |
+| **Gate (DB-backed, serial)** | `test:composer-degradation`, `test:token-clamp`, `test:context-budget`, `test:context-budget:e2e`, `test:realchat`, `test:memory`, `test:message-cap:e2e` |
+| **Stop conditions** | Commit 1 is pure decomposition. **Every `11.3`/`11.21`/`11.22` assertion must still pass UNCHANGED.** An agent that edits a behavioural assertion to make its refactor pass has failed the item — re-pointing a source-text drift guard at a moved file is the ONE permitted test edit, and it must stay equally strict. |
 
 ---
 
