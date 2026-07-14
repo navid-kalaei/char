@@ -110,7 +110,17 @@ async function OverviewTab({ range }: { range: Range }) {
           value={fmtNum(ov.tokensIn + ov.tokensOut)}
           sub={`${fmtNum(ov.tokensIn)} in · ${fmtNum(ov.tokensOut)} out`}
         />
-        <StatCard label="Cost" value={fmtUsd(ov.costUsd)} sub="in range" />
+        {/* NOT revenue, and not "what char spent": usage_event covers EVERY
+            inference — a managed row carries char's provider COGS, a BYOK row
+            carries the user's own spend (money char never touched). char's
+            actual revenue is the wallet-ledger debit on Admin → Billing, which
+            is managed-only. The two structurally never match; the gap tracks
+            BYOK adoption. See docs/architecture/payments-billing.md. */}
+        <StatCard
+          label="Inference cost (est.)"
+          value={fmtUsd(ov.costUsd)}
+          sub="all traffic: managed COGS + BYOK — not char revenue, see Billing"
+        />
       </div>
       <Grid>
         <Card title="Active users" subtitle="Distinct users with activity per day">

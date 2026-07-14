@@ -324,7 +324,15 @@ export function PlatformOverview({ users }: { users: UserOption[] }) {
               hint={stats.compedUsd > 0 ? `+ ${usd(stats.compedUsd)} comped` : "top-ups"}
               tone="pos"
             />
-            <StatCard label="Spent (revenue)" value={usd(stats.spentUsd)} hint="on inference" />
+            {/* Wallet-ledger debits only, so this is MANAGED inference: BYOK
+                turns are a no-op for the wallet and never appear here. The
+                (larger) "Inference cost" on Admin → Analytics counts all
+                traffic incl. BYOK — different question, not a mismatch. */}
+            <StatCard
+              label="Spent (revenue)"
+              value={usd(stats.spentUsd)}
+              hint="managed inference only — BYOK isn't billed here"
+            />
             <StatCard
               label="Provider cost"
               value={usd(stats.providerCostUsd)}

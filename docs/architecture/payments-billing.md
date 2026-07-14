@@ -39,6 +39,36 @@
 
 ---
 
+## The two "cost" numbers are deliberately different (not a bug)
+
+The admin UI shows two money figures that will **never** reconcile, and forcing
+them to agree would be wrong. They answer different questions:
+
+- **`usage_event.cost_usd`** (Admin → Analytics, "Inference cost") is an
+  **observability** figure covering **EVERY inference, including BYOK** — the
+  usage log records a row whatever connection served the turn (`src/lib/usage-log.ts`;
+  a catalog turn logs the branded model under provider `char`, BYOK logs the real
+  source). For a managed turn it holds char's **provider COGS** (the provider's own
+  reported cost when we get one, else our market-rate estimate from
+  `src/lib/usage-pricing.ts`); for a BYOK turn it holds **the user's own spend**,
+  money char never touched. Writes are best-effort — `recordUsage` never throws, so
+  a row can be missing.
+- **`wallet_ledger` debits** (Admin → Billing, "Spent (revenue)") are
+  **money**: the branded all-in charge (COGS + commission) actually debited from a
+  user's prepaid balance. `settleMeteredTurn` is a documented **no-op for BYOK**
+  (`src/lib/chat-billing.ts`), so BYOK contributes **nothing** here. This is char's
+  revenue; `providerCostUsd` on the same ledger row is what we paid, and the gap is
+  margin.
+
+So Analytics ≥ Billing structurally, and the gap tracks **BYOK adoption** (plus the
+estimate error on unpriced models and any dropped best-effort write) — it is not a
+drift signal. **Do not add reconciliation logic between them, and do not alert on
+their delta.** If you need "what did char earn/spend on inference", read the wallet
+ledger (Billing); if you need "how much inference is happening across the whole
+platform", read `usage_event` (Analytics).
+
+---
+
 ## Planning Prompt
 
 ```
