@@ -1,0 +1,234 @@
+"use client";
+
+import { useRouter } from "next/navigation";
+import { useEffect, useState } from "react";
+import { Pencil } from "lucide-react";
+import { apiGet, apiSend } from "@/lib/api-client";
+import { useAsyncAction } from "@/lib/hooks/use-async-action";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+
+interface HistoryEntry {
+  cardId: string;
+  version: number;
+  seq: number;
+  at: number;
+  name: string;
+  label: string | null;
+  isCurrent: boolean;
+}
+
+/**
+ * History & versions: a low-prominence, collapsed-by-default list of this
+ * character's distinct versions (the append-only log collapsed by snapshot, so a
+ * revert just moves the "Current" badge — no duplicate rows). Each version can be
+ * renamed inline, made current ("Use"), or opened in a fresh chat ("Chat →")
+ * pinned to that version. Loaded lazily on first open (the Google-Docs model).
+ */
+export function CharacterHistory({
+  lineageId,
+  reloadSignal = 0,
+}: {
+  lineageId: string;
+  /** Bumped by the edit form on each successful save: open + reload the list so
+   *  the just-created version shows up with its "Current" badge. */
+  reloadSignal?: number;
+}) {
+  const router = useRouter();
+  const [open, setOpen] = useState(false);
+  const [entries, setEntries] = useState<HistoryEntry[] | null>(null);
+  // Which row's Use/Chat button is mid-flight (drives the per-row spinner; the
+  // boolean `.busy` flags disable every row's buttons at once).
+  const [busyId, setBusyId] = useState<string | null>(null);
+  // The version being renamed (its cardId) + the in-progress name.
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [draft, setDraft] = useState("");
+
+  const load = useAsyncAction(async () => {
+    const data = await apiGet<{ entries: HistoryEntry[] }>(
+      `/api/characters/${encodeURIComponent(lineageId)}/history`
+    );
+    setEntries(data.entries);
+  });
+
+  // "Use" = make this version current. Still append-only underneath; the list
+  // re-renders with the badge moved (no new row, thanks to the distinct-version view).
+  const makeCurrent = useAsyncAction(async (cardId: string) => {
+    setBusyId(cardId);
+    try {
+      await apiSend("POST", `/api/characters/${encodeURIComponent(lineageId)}/history`, { cardId });
+      await load.run();
+      router.refresh();
+    } finally {
+      setBusyId(null);
+    }
+  });
+
+  // "Chat →" = start a fresh chat pinned to this exact version.
+  const chatFrom = useAsyncAction(async (cardId: string) => {
+    setBusyId(cardId);
+    try {
+      const data = await apiSend<{ chat?: { id?: string } }>(
+        "POST",
+        `/api/chats/${encodeURIComponent(lineageId)}`,
+        { action: "new", cardId }
+      );
+      const newId = data.chat?.id;
+      if (newId) {
+        router.push(`/chat/${encodeURIComponent(lineageId)}/${encodeURIComponent(newId)}`);
+      } else {
+        router.refresh();
+      }
+    } finally {
+      setBusyId(null);
+    }
+  });
+
+  const rename = useAsyncAction(async (cardId: string, label: string) => {
+    await apiSend("PATCH", `/api/characters/${encodeURIComponent(lineageId)}/history`, { cardId, label });
+    setEditingId(null);
+    await load.run();
+  });
+
+  // On each successful save upstream, open the panel and reload so the new
+  // version appears. (load.run is recreated per render; we key only on the
+  // signal on purpose.)
+  useEffect(() => {
+    if (reloadSignal === 0) return; // nothing saved yet on this mount
+    // A new version exists. Keep versions secondary: DON'T pop the panel open.
+    // Invalidate the cached list so the next open is fresh, and refresh in place
+    // only if the user happens to be viewing it right now.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    setEntries(null);
+    if (open) void load.run();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [reloadSignal]);
+
+  const error = load.error ?? makeCurrent.error ?? chatFrom.error ?? rename.error;
+  const rowBusy = makeCurrent.busy || chatFrom.busy;
+
+  function toggle() {
+    const next = !open;
+    setOpen(next);
+    if (next && entries === null) void load.run();
+  }
+
+  function startEdit(e: HistoryEntry) {
+    setEditingId(e.cardId);
+    setDraft(e.label ?? "");
+  }
+
+  return (
+    <section className="rounded-xl border bg-card/50 p-4">
+      <button
+        type="button"
+        onClick={toggle}
+        aria-expanded={open}
+        className="flex w-full items-center justify-between text-sm text-muted-foreground hover:text-foreground"
+      >
+        <span>{open ? "▾" : "▸"} History &amp; versions</span>
+        <span className="text-xs">Name, restore, or chat with any version</span>
+      </button>
+
+      {open ? (
+        <div className="mt-3 space-y-2">
+          {load.busy && entries === null ? (
+            <p className="text-sm text-muted-foreground">Loading…</p>
+          ) : entries && entries.length > 0 ? (
+            <ul className="divide-y rounded-md border">
+              {entries.map((e) => (
+                <li key={e.seq} className="flex items-start justify-between gap-3 px-3 py-2 text-sm">
+                  <div className="min-w-0 flex-1">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="font-medium text-foreground">v{e.version}</span>
+                      {editingId === e.cardId ? (
+                        <span className="flex items-center gap-1">
+                          <Input
+                            value={draft}
+                            onChange={(ev) => setDraft(ev.target.value)}
+                            onKeyDown={(ev) => {
+                              if (ev.key === "Enter") {
+                                ev.preventDefault();
+                                void rename.run(e.cardId, draft);
+                              } else if (ev.key === "Escape") {
+                                setEditingId(null);
+                              }
+                            }}
+                            maxLength={80}
+                            autoFocus
+                            placeholder="Name this version"
+                            className="h-7 w-48"
+                            aria-label={`Name for version ${e.version}`}
+                          />
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="ghost"
+                            disabled={rename.busy}
+                            onClick={() => void rename.run(e.cardId, draft)}
+                          >
+                            Save
+                          </Button>
+                          <Button type="button" size="sm" variant="ghost" onClick={() => setEditingId(null)}>
+                            Cancel
+                          </Button>
+                        </span>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => startEdit(e)}
+                          className="group flex items-center gap-1 text-left"
+                          title="Rename this version"
+                        >
+                          <span className={e.label ? "text-foreground" : "italic text-muted-foreground"}>
+                            {e.label ?? "Unnamed"}
+                          </span>
+                          <Pencil className="h-3 w-3 text-muted-foreground opacity-0 transition-opacity group-hover:opacity-100" />
+                        </button>
+                      )}
+                      {e.isCurrent ? (
+                        <span className="rounded-full bg-primary/10 px-2 py-0.5 text-xs text-primary">
+                          Current
+                        </span>
+                      ) : null}
+                    </div>
+                    <time dateTime={new Date(e.at).toISOString()} className="text-xs text-muted-foreground">
+                      {new Date(e.at).toLocaleString()}
+                    </time>
+                  </div>
+                  {e.isCurrent ? null : (
+                    <div className="flex shrink-0 items-center gap-2">
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        disabled={rowBusy}
+                        onClick={() => void makeCurrent.run(e.cardId)}
+                        title="Make this the current version"
+                      >
+                        {makeCurrent.busy && busyId === e.cardId ? "…" : "Use"}
+                      </Button>
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        disabled={rowBusy}
+                        onClick={() => void chatFrom.run(e.cardId)}
+                        title="Start a new chat with this version"
+                      >
+                        {chatFrom.busy && busyId === e.cardId ? "…" : "Chat →"}
+                      </Button>
+                    </div>
+                  )}
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p className="text-sm text-muted-foreground">No versions yet.</p>
+          )}
+          {error ? <p className="text-sm text-destructive">{error}</p> : null}
+        </div>
+      ) : null}
+    </section>
+  );
+}
