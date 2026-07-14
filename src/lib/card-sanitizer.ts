@@ -45,14 +45,33 @@ const MAX_OUTPUT_EDGE = 2048;
 const MAX_CARD_JSON_BYTES = 8 * 1024 * 1024;
 /** Long prose fields (description, greetings, lorebook content, ...). */
 const MAX_LONG_TEXT = 100_000;
-/** Short identity fields (name, creator, version, tags, keys). */
+/** Short identity fields (name, creator, version, keys). */
 const MAX_SHORT_TEXT = 2_000;
 const MAX_NAME = 200;
 const MAX_TAGS = 100;
+/** A single tag — a label, not prose. */
+const MAX_TAG_TEXT = 100;
 const MAX_GREETINGS = 50;
 const MAX_BOOK_ENTRIES = 1_000;
 const MAX_ENTRY_KEYS = 500;
 const MAX_PNG_CHUNKS = 10_000;
+
+/**
+ * The caps above, as one exported object — `scripts/card-sanitizer-tests.ts`
+ * pins the clamping behaviour against these instead of re-typing the numbers.
+ */
+export const CARD_LIMITS = {
+  cardJsonBytes: MAX_CARD_JSON_BYTES,
+  longText: MAX_LONG_TEXT,
+  shortText: MAX_SHORT_TEXT,
+  name: MAX_NAME,
+  tags: MAX_TAGS,
+  tagText: MAX_TAG_TEXT,
+  greetings: MAX_GREETINGS,
+  bookEntries: MAX_BOOK_ENTRIES,
+  entryKeys: MAX_ENTRY_KEYS,
+  pngChunks: MAX_PNG_CHUNKS,
+} as const;
 
 // ---------------------------------------------------------------------------
 // String / scalar cleaning
@@ -109,8 +128,18 @@ function asRecord(value: unknown): Record<string, unknown> {
 // ---------------------------------------------------------------------------
 // Card schema (Character Card V2 allowlist)
 // ---------------------------------------------------------------------------
+//
+// The sanitizer's output shape is declared here as ordinary object types (not
+// `interface`s — a type alias gets an implicit index signature, so the rebuilt
+// card still satisfies the `Record<string, unknown>` the card store takes). Each
+// type is the *literal* shape the matching `sanitize*` function builds field by
+// field: because nothing is copied wholesale, the types are exact, and callers
+// (`moderationTextFromCard`, `sanitizeCardPng`) need no casts to read them.
 
-interface SanitizedBookEntry {
+/** Scalar-only extension bag. Anything non-scalar or unlisted is dropped. */
+type SanitizedScalarExtensions = Record<string, string | number | boolean>;
+
+type SanitizedBookEntry = {
   keys: string[];
   secondary_keys: string[];
   content: string;
@@ -124,8 +153,75 @@ interface SanitizedBookEntry {
   selective: boolean;
   constant: boolean;
   position: "before_char" | "after_char";
-  extensions: Record<string, string | number | boolean>;
-}
+  extensions: SanitizedScalarExtensions;
+};
+
+type SanitizedCharacterBook = {
+  name: string;
+  description: string;
+  scan_depth: number;
+  token_budget: number;
+  recursive_scanning: boolean;
+  /** Always empty — book-level extensions carry no field we allow through. */
+  extensions: SanitizedScalarExtensions;
+  entries: SanitizedBookEntry[];
+};
+
+type SanitizedDepthPrompt = {
+  prompt: string;
+  depth: number;
+  role: DepthRole;
+};
+
+type SanitizedSampling = {
+  temperature?: number;
+  topP?: number;
+  frequencyPenalty?: number;
+  presencePenalty?: number;
+};
+
+type SanitizedCardExtensions = {
+  talkativeness: number;
+  fav: boolean;
+  world?: string;
+  depth_prompt?: SanitizedDepthPrompt;
+  sampling?: SanitizedSampling;
+};
+
+/** The V2 `data` block — every field present, cleaned, and length-capped. */
+type SanitizedCardData = {
+  name: string;
+  description: string;
+  personality: string;
+  scenario: string;
+  first_mes: string;
+  mes_example: string;
+  creator_notes: string;
+  system_prompt: string;
+  post_history_instructions: string;
+  alternate_greetings: string[];
+  tags: string[];
+  creator: string;
+  character_version: string;
+  extensions: SanitizedCardExtensions;
+  character_book?: SanitizedCharacterBook;
+};
+
+/** The rebuilt card: V2 under `data`, with the V1 flat fields mirrored on top. */
+export type SanitizedCardObject = {
+  name: string;
+  description: string;
+  personality: string;
+  scenario: string;
+  first_mes: string;
+  mes_example: string;
+  creator_notes: string;
+  tags: string[];
+  talkativeness: number;
+  spec: "chara_card_v2";
+  spec_version: "2.0";
+  data: SanitizedCardData;
+};
 
 // ST keeps world-info tuning knobs (probability, depth, selective logic, ...)
 // in entry.extensions. All are scalars; anything non-scalar or unlisted is
@@ -152,9 +248,9 @@ const ENTRY_EXTENSION_KEYS = new Set([
 function sanitizeScalarExtensions(
   raw: unknown,
   allowedKeys: Set<string>
-): Record<string, string | number | boolean> {
+): SanitizedScalarExtensions {
   const src = asRecord(raw);
-  const out: Record<string, string | number | boolean> = {};
+  const out: SanitizedScalarExtensions = {};
   for (const key of Object.keys(src)) {
     if (!allowedKeys.has(key)) continue;
     const v = src[key];
@@ -185,7 +281,7 @@ function sanitizeBookEntry(raw: unknown, index: number): SanitizedBookEntry {
   };
 }
 
-function sanitizeCharacterBook(raw: unknown): Record<string, unknown> | undefined {
+function sanitizeCharacterBook(raw: unknown): SanitizedCharacterBook | undefined {
   const book = asRecord(raw);
   const entries = Array.isArray(book.entries) ? book.entries : null;
   if (!entries || entries.length === 0) return undefined;
@@ -205,18 +301,20 @@ function sanitizeCharacterBook(raw: unknown): Record<string, unknown> | undefine
   };
 }
 
-const DEPTH_ROLES = new Set(["system", "user", "assistant"]);
+type DepthRole = "system" | "user" | "assistant";
+const DEPTH_ROLES: readonly DepthRole[] = ["system", "user", "assistant"];
 
-function sanitizeCardExtensions(raw: unknown): Record<string, unknown> {
+/** The card's depth-prompt role, or `system` for anything unrecognized. */
+function cleanDepthRole(value: unknown): DepthRole {
+  return DEPTH_ROLES.find((role) => role === value) ?? "system";
+}
+
+function sanitizeCardExtensions(raw: unknown): SanitizedCardExtensions {
   const src = asRecord(raw);
-  const out: Record<string, unknown> = {};
-  const talkativeness = cleanNumber(src.talkativeness, {
-    min: 0,
-    max: 1,
-    fallback: 0.5,
-  });
-  out.talkativeness = talkativeness;
-  out.fav = cleanBool(src.fav);
+  const out: SanitizedCardExtensions = {
+    talkativeness: cleanNumber(src.talkativeness, { min: 0, max: 1, fallback: 0.5 }),
+    fav: cleanBool(src.fav),
+  };
   const world = cleanString(src.world, MAX_SHORT_TEXT);
   if (world) out.world = world;
   const dp = asRecord(src.depth_prompt);
@@ -225,7 +323,7 @@ function sanitizeCardExtensions(raw: unknown): Record<string, unknown> {
     out.depth_prompt = {
       prompt: dpPrompt,
       depth: cleanNumber(dp.depth, { min: 0, max: 999, integer: true, fallback: 4 }),
-      role: DEPTH_ROLES.has(dp.role as string) ? dp.role : "system",
+      role: cleanDepthRole(dp.role),
     };
   }
   // Per-character creativity override. Only carry fields the card actually sets,
@@ -236,7 +334,7 @@ function sanitizeCardExtensions(raw: unknown): Record<string, unknown> {
     typeof v === "number" && Number.isFinite(v)
       ? cleanNumber(v, { min, max, fallback: v })
       : undefined;
-  const sampling: Record<string, number> = {};
+  const sampling: SanitizedSampling = {};
   const sTemp = sampField(samp.temperature, 0, 2);
   if (sTemp !== undefined) sampling.temperature = sTemp;
   const sTopP = sampField(samp.topP, 0, 1);
@@ -253,7 +351,7 @@ function sanitizeCardExtensions(raw: unknown): Record<string, unknown> {
  * Rebuild an untrusted card object (V1 flat, V2, or V3) as a clean V2 card.
  * Every output field is freshly constructed; nothing is copied wholesale.
  */
-function sanitizeCardObject(raw: unknown): Record<string, unknown> {
+function sanitizeCardObject(raw: unknown): SanitizedCardObject {
   const top = asRecord(raw);
   // V2/V3 keep fields under `data`; V1 cards are flat. Merge with `data`
   // winning so partial/hybrid cards still import.
@@ -266,7 +364,7 @@ function sanitizeCardObject(raw: unknown): Record<string, unknown> {
     );
   }
 
-  const sanitized: Record<string, unknown> = {
+  const sanitized: SanitizedCardData = {
     name,
     description: cleanString(data.description, MAX_LONG_TEXT),
     personality: cleanString(data.personality, MAX_LONG_TEXT),
@@ -279,7 +377,7 @@ function sanitizeCardObject(raw: unknown): Record<string, unknown> {
       cleanString(data.post_history_instructions, MAX_LONG_TEXT)
     ),
     alternate_greetings: cleanStringArray(data.alternate_greetings, MAX_GREETINGS, MAX_LONG_TEXT),
-    tags: cleanStringArray(data.tags, MAX_TAGS, 100),
+    tags: cleanStringArray(data.tags, MAX_TAGS, MAX_TAG_TEXT),
     creator: cleanString(data.creator, MAX_SHORT_TEXT),
     character_version: cleanString(data.character_version, MAX_SHORT_TEXT),
     extensions: sanitizeCardExtensions(data.extensions),
@@ -297,7 +395,7 @@ function sanitizeCardObject(raw: unknown): Record<string, unknown> {
     mes_example: sanitized.mes_example,
     creator_notes: sanitized.creator_notes,
     tags: sanitized.tags,
-    talkativeness: (sanitized.extensions as Record<string, unknown>).talkativeness,
+    talkativeness: sanitized.extensions.talkativeness,
     spec: "chara_card_v2",
     spec_version: "2.0",
     data: sanitized,
@@ -462,7 +560,7 @@ async function reencodeImage(bytes: Uint8Array): Promise<Buffer> {
   }
 }
 
-function embedCardChunk(pngBytes: Uint8Array, card: Record<string, unknown>): Buffer {
+function embedCardChunk(pngBytes: Uint8Array, card: SanitizedCardObject): Buffer {
   const chunks = readPngChunks(pngBytes);
   const base64 = Buffer.from(JSON.stringify(card), "utf8").toString("base64");
   const keyword = Buffer.from("chara", "latin1");
@@ -488,19 +586,23 @@ export interface SanitizedCard {
   /** Clean bytes to forward to storage. */
   bytes: Buffer;
   /** The rebuilt, allowlisted card object (for the char-native store record). */
-  card: Record<string, unknown>;
+  card: SanitizedCardObject;
   /** The sanitized character name (for filenames / preserved_name). */
   name: string;
   /** All human-readable card text, concatenated — fed to import moderation. */
   moderationText: string;
 }
 
-/** Concatenate the card's human-readable fields for a moderation scan. */
-function moderationTextFromCard(card: Record<string, unknown>): string {
-  const d = card.data as Record<string, unknown>;
+/**
+ * Concatenate the card's human-readable fields for a moderation scan. It only
+ * ever sees a REBUILT card (`SanitizedCardObject`), so every field it reads is
+ * present and of the right type by construction — no shape guards needed.
+ */
+function moderationTextFromCard(card: SanitizedCardObject): string {
+  const d = card.data;
   const parts: string[] = [];
-  const push = (v: unknown) => {
-    if (typeof v === "string" && v.trim()) parts.push(v);
+  const push = (v: string) => {
+    if (v.trim()) parts.push(v);
   };
   push(d.name);
   push(d.description);
@@ -511,12 +613,9 @@ function moderationTextFromCard(card: Record<string, unknown>): string {
   push(d.creator_notes);
   push(d.system_prompt);
   push(d.post_history_instructions);
-  if (Array.isArray(d.alternate_greetings)) d.alternate_greetings.forEach(push);
-  if (Array.isArray(d.tags)) d.tags.forEach(push);
-  const book = d.character_book as Record<string, unknown> | undefined;
-  if (book && Array.isArray(book.entries)) {
-    for (const e of book.entries as Array<Record<string, unknown>>) push(e.content);
-  }
+  d.alternate_greetings.forEach(push);
+  d.tags.forEach(push);
+  for (const e of d.character_book?.entries ?? []) push(e.content);
   return parts.join("\n\n").slice(0, MAX_CARD_JSON_BYTES);
 }
 
@@ -529,7 +628,7 @@ export async function sanitizeCardPng(input: Uint8Array): Promise<SanitizedCard>
   const card = sanitizeCardObject(rawCard);
   const cleanImage = await reencodeImage(input);
   const bytes = embedCardChunk(cleanImage, card);
-  return { bytes, card, name: card.name as string, moderationText: moderationTextFromCard(card) };
+  return { bytes, card, name: card.name, moderationText: moderationTextFromCard(card) };
 }
 
 /** Sanitize an uploaded JSON character card. Returns clean re-serialized JSON. */
@@ -547,7 +646,7 @@ export function sanitizeCardJson(input: Uint8Array): SanitizedCard {
   return {
     bytes: Buffer.from(JSON.stringify(card), "utf8"),
     card,
-    name: card.name as string,
+    name: card.name,
     moderationText: moderationTextFromCard(card),
   };
 }
