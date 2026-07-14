@@ -83,8 +83,8 @@ async function buildPublicCharacters(): Promise<Character[]> {
 /**
  * The public character set, cached. The library is admin-curated and changes
  * rarely, yet the homepage is the hottest, most-shared route and re-read the
- * entire shared library from SillyTavern on every visit. Cache it behind a
- * short revalidate window so repeat visits skip the ST round-trip + card
+ * entire shared library on every visit. Cache it behind a short revalidate
+ * window so repeat visits skip the store round-trip + card
  * parsing. Safe to share across users: the source is the env-pinned public
  * account, not the viewer (see buildPublicCharacters). Bust on demand with
  * revalidateTag(PUBLIC_LIBRARY_TAG) when an admin edits the library.

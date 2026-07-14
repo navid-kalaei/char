@@ -20,12 +20,10 @@ import {
  *
  * Design notes that matter for data isolation:
  *  - The verified `session.user.id` produced here is the ONLY thing that ever
- *    scopes a user's data (filesystem dir + ST account). It is never taken from
- *    the request body/params. See lib/auth/current-user.ts.
+ *    scopes a user's data. It is never taken from the request body/params.
+ *    See lib/auth/current-user.ts.
  *  - The first account to register becomes the admin (see the create.before
  *    hook); everyone after is a normal user. Admins manage users at /admin.
- *  - On create we provision a matching SillyTavern account so the user gets an
- *    isolated ST data dir for their characters + BYOK secrets (st-provision.ts).
  */
 const isProd = process.env.NODE_ENV === "production";
 
@@ -107,8 +105,8 @@ export const auth = betterAuth({
   // One-tap sign up / sign in with Discord. Present only when the OAuth app is
   // configured; otherwise the key is omitted and the instance stays email-only.
   // A Discord signup flows through the SAME user.create hook below, so it gets
-  // the first-user-admin role assignment and an isolated ST account just like an
-  // email signup. The redirect/callback lives at /api/auth/callback/discord.
+  // the first-user-admin role assignment just like an email signup. The
+  // redirect/callback lives at /api/auth/callback/discord.
   ...(discordAuthEnabled
     ? {
         socialProviders: {

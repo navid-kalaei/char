@@ -16,8 +16,9 @@ const MAX_AVATAR_BYTES = 10 * 1024 * 1024;
  *   - `payload`: JSON-encoded CharacterCardInput (all the card fields)
  *   - `avatar`:  optional image File (PNG / JPG / WebP)
  *
- * The card is forwarded to SillyTavern, which embeds it in a PNG and returns
- * the saved filename. We hand the derived character id back to the client.
+ * The card is stored char-natively: the avatar blob and the card JSON become
+ * content-addressed records, seeded into a new lineage (no PNG-embedding step).
+ * We hand the derived character id (the lineageId) back to the client.
  */
 export const POST = withUser(async (req, _ctx, userId) => {
   let form: FormData;

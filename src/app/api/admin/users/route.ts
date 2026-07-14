@@ -18,11 +18,10 @@ const PostSchema = z.object({
 });
 
 /**
- * Admin user management. Better Auth is the authority for identity/role/ban;
- * disabling a user is mirrored to their SillyTavern account too (belt-and-
- * suspenders — a banned user can't get a char session anyway, but disabling ST
- * closes any direct path and frees nothing they can reach). ST mirroring is
- * best-effort: a user who never touched ST has no account to disable.
+ * Admin user management. Better Auth is the SOLE authority for identity, role
+ * and ban state — there is no second account system to keep in sync. Banning
+ * sets the ban flag/reason/expiry and revokes the user's live sessions (a ban
+ * alone only blocks new logins). The user's data is retained either way.
  */
 
 // GET — list all users (for the admin table / client refresh).
@@ -39,7 +38,7 @@ const MAX_REASON_LEN = 500;
 // POST — { action, userId, reason?, expiresInDays? }
 //   ban   (alias: disable) — ban + revoke live sessions so the ban bites now.
 //                            Optional `reason` and `expiresInDays` (omit = permanent).
-//   unban (alias: enable)  — lift the ban and re-enable the ST account.
+//   unban (alias: enable)  — lift the ban so the user can sign in again.
 //   revoke                 — force-logout only; no ban (kills a lingering/stolen session).
 export const POST = withAdmin(async (req, _ctx, _userId) => {
   const parsed = await readJsonBody(req, PostSchema);

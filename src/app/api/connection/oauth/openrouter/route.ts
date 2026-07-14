@@ -17,7 +17,8 @@ const PostSchema = z.object({
  * Completes OpenRouter's OAuth (PKCE) flow. The browser sends the `code` it got
  * back from openrouter.ai plus the `codeVerifier` it generated before the
  * redirect. We exchange them for a real API key and store it server-side in
- * SillyTavern's secrets — the minted key never lingers in client code.
+ * char's own encrypted secrets store (writeSecret) — the minted key never
+ * lingers in client code.
  */
 export const POST = withUser(async (req, _ctx, userId) => {
   const parsed = await readJsonBody(req, PostSchema);

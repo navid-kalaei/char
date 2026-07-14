@@ -4,16 +4,17 @@
 //   npm run health:char -- --watch # same, then re-probe every 5 minutes (Ctrl-C to stop)
 //   npm run health:char -- --json  # machine-readable: print the JSON report only
 //
-// It probes each branded model's backends down the REAL managed path
-// (stForCredential + a 1-token generate) — so green here means /api/chat would
-// route. It writes data/char-health.json, which the admin dashboard reads, so a
-// cron/`--watch` run keeps the dashboard's status fresh without anyone clicking.
+// It probes each branded model's backends down the REAL managed path (a direct
+// provider call with the catalog credential's key + a 1-token generate) — so
+// green here means /api/chat would route. It writes data/char-health.json, which
+// the admin dashboard reads, so a cron/`--watch` run keeps the dashboard's
+// status fresh without anyone clicking.
 //
 // For a real cron instead of --watch (survives restarts):
 //   */5 * * * * cd /path/to/char && npm run health:char >> /var/log/char-health.log 2>&1
 //
-// Needs the same env as the app (ST_BASE_URL, ST_ADMIN_*, ST_USER_SECRET,
-// DATABASE_URL, …). It loads .env.local automatically for keys not already set.
+// Needs the same env as the app (DATABASE_URL, …). It loads .env.local
+// automatically for keys not already set.
 
 import { readFileSync } from "node:fs";
 

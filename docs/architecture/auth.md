@@ -34,8 +34,8 @@ violated by construction, because there were no users.
 | --- | --- | --- |
 | Auth library | **Better Auth** (TypeScript, in-app) | Self-hosted, data in our own Postgres, agent-inspectable. Its admin plugin gives list/ban/role out of the box. |
 | Auth storage | **Postgres** via Docker Compose (Colima) | Required by Better Auth anyway; queryable by the AI agent. |
-| char app-data tenancy | **Filesystem namespacing** `data/users/<userId>/` | Keeps the battle-tested JSON storage + locking code; lowest-risk migration. |
-| ST tenancy | **One ST account per char user** | Reuses ST's per-directory isolation for characters + secrets; ST stays a localhost engine. |
+| char app-data tenancy | **Filesystem namespacing** `data/users/<userId>/` | Keeps the battle-tested JSON storage + locking code; lowest-risk migration. **Superseded:** structured data now lives in Postgres, scoped by a `userId` column (§4.4). |
+| ST tenancy | **One ST account per char user** | Reused ST's per-directory isolation for characters + secrets. **Superseded:** SillyTavern has been removed entirely (§4.5). |
 | Registration policy | **First user = admin**, then open signup | Simple bootstrap; admin can disable accounts afterwards. |
 
 ### The single invariant that guarantees isolation
@@ -50,15 +50,17 @@ violated by construction, because there were no users.
 ## 3. Trust boundaries
 
 ```
-Browser ──(Better Auth session cookie)──► Next.js ──(per-user ST login)──► SillyTavern (127.0.0.1)
-            middleware + per-handler guard     data/users/<userId>/           data/<stHandle>/
+Browser ──(Better Auth session cookie)──► Next.js ──(server-side only)──► Postgres (userId-scoped)
+            proxy.ts + per-handler guard                                └─► provider APIs (BYOK / managed)
 ```
 
-1. **Browser → Next.js** — Better Auth session cookie. `middleware.ts` gate +
-   per-handler `requireUserId()` (defense in depth).
-2. **char app data** — filesystem namespace `data/users/<userId>/…`.
-3. **ST data** — per-user ST account; per-handle session in `st.ts`; ST on
-   loopback only.
+1. **Browser → Next.js** — Better Auth session cookie. `proxy.ts` gate +
+   per-handler `requireUserId()` / `withUser()` (defense in depth).
+2. **char app data** — Postgres; every user-data read and mutation is scoped by
+   the server-derived `userId` (child tables via an owned-parent subquery).
+3. **Provider credentials** — BYOK keys live in char's own Postgres store,
+   encrypted at rest (AES-256-GCM, `src/lib/secrets.ts`). Inference calls are
+   made server-side; the browser never holds a provider key.
 
 ---
 
@@ -73,8 +75,8 @@ Browser ──(Better Auth session cookie)──► Next.js ──(per-user ST l
   - email/password, `admin` plugin, `nextCookies()`.
   - cookie flags: `httpOnly`, `sameSite: "lax"`, `secure` in prod.
   - **rate limiting** on auth endpoints (Postgres-backed).
-  - `databaseHooks.user.create.before` → **first user becomes admin**.
-  - `databaseHooks.user.create.after` → provisions the user's ST account.
+  - `databaseHooks.user.create.before` → **first user becomes admin**. This is
+    the only user-create hook; a Discord signup flows through it too.
   - `trustedOrigins` — dev trusts localhost on any port; prod uses
     `BETTER_AUTH_TRUSTED_ORIGINS`.
 - **`src/app/api/auth/[...all]/route.ts`** — all Better Auth endpoints.
@@ -91,58 +93,72 @@ Browser ──(Better Auth session cookie)──► Next.js ──(per-user ST l
 - `getSession()` — resolves the session fresh per call (deliberately **not**
   wrapped in React `cache()`; see §6).
 - `requireUserId()` — pages: returns `userId` or redirects to `/login`.
-- `requireUserIdApi()` / `withUser()` — route handlers: returns `userId` or 401.
-- `requireAdmin()` / `requireAdminApi()` — admin-only (redirect / 403).
+- `withUser()` — route handlers: passes the `userId` or returns 401.
+- `requireAdmin()` / `withAdmin()` — admin-only (redirect / 403). These are also
+  where **2FA enforcement** lives, so a hand-rolled `role === "admin"` check
+  silently skips the 2FA gate (§12). Inside a `withUser` route, branch on
+  `isActiveAdmin(user)`, never on the raw role.
 
 Rule: every data-layer function takes `userId` as its **first parameter** —
 explicit threading, so omissions are compile errors and the boundary is
 greppable.
 
-### 4.3 Middleware — `src/middleware.ts`
+### 4.3 Middleware — `src/proxy.ts`
 
-- Gates all routes except `/login`, `/signup`, `/api/auth/*`, static assets.
+- Gates all routes except the `PUBLIC_PATHS` allowlist (`/login`, `/signup`,
+  `/api/auth/*`, `/two-factor`, static assets). Making a route public is a
+  deliberate edit to that single allowlist, and a public route must do its own
+  verification.
 - Optimistic session-cookie check (Edge-safe, no DB); redirect pages → `/login`,
   return 401 JSON for `/api/*`.
 - **CSRF**: rejects cross-origin state-changing requests (Origin ≠ host → 403).
 
-### 4.4 Per-user filesystem tenancy
+### 4.4 Per-user data tenancy
 
-- **`src/lib/user-paths.ts`** — `userDataDir(userId)` → `data/users/<userId>`,
-  with a strict `^[A-Za-z0-9_-]+$` guard (kills traversal).
-- Threaded `userId` through `chats.ts`, `settings.ts`, `personas.ts`,
-  `lorebooks.ts`, and the `chat-archive` / `chat-trash` / `character-archive`
-  registries — plus every route handler and server-component caller.
-- In `chats.ts`, the per-key write-lock keys are **namespaced per user**
-  (`lockKey(userId, …)`) so one tenant's locks can't collide with another's.
+**Isolation is a data-layer property.** Every read and mutation of user data is
+scoped by the server-derived `userId`:
 
-### 4.5 Per-user SillyTavern sessions
+- Structured data lives in **Postgres**, each row carrying a `userId`. Child
+  tables without their own `userId` are scoped via an owned-parent subquery.
+- `userId` is threaded through the data layer as the **first parameter** of every
+  function, so an omission is a compile error and the boundary is greppable.
+- A cross-user isolation test — not the auth wrapper — is what catches an IDOR.
+  The one live bug of this class (`deleteLineage`) was found exactly that way.
+- **`src/lib/user-paths.ts`** survives for the remaining on-disk artifacts
+  (legacy avatar read-fallback, export staging), with a strict
+  `^[A-Za-z0-9_-]+$` guard that kills traversal.
 
-- **`src/lib/st.ts`** — reworked from one global session to a **per-handle
-  session map**; real login per ST account (cookie + per-session CSRF).
-  Exposes `stForUser(handle, password)` and `stAdmin()`.
-- **`src/lib/auth/st-provision.ts`**:
-  - `stHandle(userId)` = `char-<slug(userId)>`.
-  - `stPassword(userId)` = `HMAC-SHA256(userId, ST_USER_SECRET)` — derived, never
-    stored (char recomputes it to log in as the user).
-  - `ensureStUser()` — idempotent admin provisioning (signup hook + lazy
-    first-touch fallback).
-  - `stForCurrentUser(userId)` — the user's bound ST client.
-- All ST-touching code (`characters.ts`, `vector-memory.ts`, `summariser.ts`,
-  `import.ts`, the connection/chat routes) now goes through the per-user client.
-- **Removed** the `unstable_cache` in `characters.ts` — a process-global cache
-  would have served one user's character list to another.
-- ST runs with `enableUserAccounts: true`; ST's built-in passwordless
-  `default-user` serves as the admin account char uses to provision.
+See `docs/architecture/storage-guarantees.md` for the locking and read-modify-write
+rules that keep those writes correct across replicas.
+
+### 4.5 SillyTavern — removed
+
+char originally ran a **SillyTavern instance per user** as its inference and
+character engine, with an ST account per char user (`src/lib/st.ts`,
+`src/lib/auth/st-provision.ts`, and an `ST_USER_SECRET`-derived password).
+
+**None of that exists any more.** ST was fully decoupled: there is no `st`
+service in either compose file, no ST module in `src/`, and zero ST HTTP calls.
+Characters, secrets, and chats are char-native in Postgres, and inference goes
+directly to the provider. The `ST_BASE_URL` / `ST_ADMIN_*` / `ST_USER_SECRET`
+env vars are dead — nothing reads them; delete them from any old `.env.local`.
+
+What survives is the **file format**, not the service: chat import/export is
+still SillyTavern-JSONL-compatible, cards follow the V2/V3 card spec, and the
+prompt templating deliberately mirrors ST's macro conventions.
+
+Full record: `docs/archive/sillytavern-decoupling/decoupling-complete.md`.
 
 ### 4.6 Admin user management
 
 - **`src/app/admin/`** — guarded by `requireAdmin()`; lists users (name, email,
   role, status, joined) with disable/enable buttons.
-- **`src/app/api/admin/users/route.ts`** — `requireAdmin`-guarded; disable =
-  Better Auth `banUser` **and** mirror `POST /api/users/disable` to ST; enable =
-  the inverse.
-- Better Auth is authoritative for identity/role/ban; ST disable is a mirrored
-  side effect (belt-and-suspenders).
+- **`src/app/api/admin/users/route.ts`** — `withAdmin`-guarded; banning a user
+  calls Better Auth's `banUser` (ban flag + reason + expiry) **and**
+  `revokeUserSessions`, so they are logged out immediately and blocked from
+  signing in again. Unbanning is the inverse.
+- Better Auth is the **sole** authority for identity, role, and ban — there is no
+  second account system to mirror the change to. A banned user's data is retained.
 
 ### 4.7 Data migration (historical — completed, script removed)
 
@@ -160,17 +176,18 @@ a record of how the initial multi-user cutover happened.
 ## 5. Security hardening checklist
 
 - ✅ `userId` only from the verified session — never client input.
-- ✅ Middleware gate **plus** per-handler `requireUserIdApi()` (defense in depth).
+- ✅ `proxy.ts` gate **plus** per-handler `withUser()` / `withAdmin()` (defense in
+  depth). Enforced statically by `npm run test:route-guard`.
 - ✅ Cross-tenant reads return **404, not 403/200** (no existence oracle) — falls
-  out of filesystem scoping.
-- ✅ BYOK keys isolated in each user's own ST secrets store; still write-only over
-  the wire (`redactSettingsForClient`).
-- ✅ ST bound to `127.0.0.1` (`listen: false`); Postgres published to loopback
-  only.
+  out of `userId`-scoped queries.
+- ✅ BYOK keys held in char's own Postgres store, **encrypted at rest**
+  (AES-256-GCM, `src/lib/secrets.ts`); still write-only over the wire
+  (`redactSettingsForClient`) — the browser never receives a key.
+- ✅ Postgres published to loopback only.
 - ✅ Same-origin CSRF check on mutating requests + `SameSite=Lax` cookies.
 - ✅ Login rate-limiting / lockout (Better Auth, Postgres-backed).
-- ✅ Disabling a user revokes their session, blocks login, and disables their ST
-  account.
+- ✅ Banning a user revokes their live sessions and blocks future logins; their
+  data is retained.
 - ✅ Two-factor authentication available to all users; **required for admins** —
   an admin without 2FA cannot reach any admin page or `withAdmin` API (§11).
 - ✅ The second factor cannot be bypassed: a password-only sign-in for a 2FA
@@ -212,19 +229,20 @@ Verified: 12/12 fresh-signup isolation runs pass after the fix.
 | `DATABASE_URL` | Postgres connection (matches docker-compose, port 55432). |
 | `BETTER_AUTH_SECRET` | Session signing secret (`openssl rand -base64 32`). |
 | `BETTER_AUTH_URL` | Public base URL (cookie domain / secure flags). |
-| `ST_ADMIN_HANDLE` / `ST_ADMIN_PASSWORD` | ST admin account char uses to provision users (dev: `default-user`). |
-| `ST_USER_SECRET` | HMAC key to derive each user's ST password (`openssl rand -hex 32`). |
 | `BETTER_AUTH_TRUSTED_ORIGINS` | (prod) comma-separated allowed origins. |
+
+> The `ST_BASE_URL` / `ST_ADMIN_HANDLE` / `ST_ADMIN_PASSWORD` / `ST_USER_SECRET`
+> vars this table used to list are **dead** — nothing in `src/` reads them (§4.5).
+> Remove them from any `.env.local` carried over from before the decoupling.
 
 ---
 
 ## 8. Running it
 
 ```bash
-docker compose up -d                                          # Postgres on 127.0.0.1:55432
-npx @better-auth/cli migrate --config src/lib/auth/auth.ts    # create auth tables
-# Ensure ST runs with enableUserAccounts: true (set in st/config.yaml), on 127.0.0.1:9779
-npm run dev                                                   # register the first account → admin
+docker compose up -d      # Postgres on 127.0.0.1:55432
+npm run db:setup          # Better Auth tables (@better-auth/cli migrate) + Drizzle migrations
+npm run dev               # register the first account → admin
 ```
 
 ### Verification
@@ -258,9 +276,10 @@ removed along with the filesystem-era test flow.)
 **New**
 
 - `docker-compose.yml`, `.env.local.example`
-- `src/middleware.ts`
+- `src/middleware.ts` (since renamed `src/proxy.ts`)
 - `src/lib/user-paths.ts`
 - `src/lib/auth/{auth.ts,db.ts,current-user.ts,st-provision.ts,client.ts}`
+  (`st-provision.ts` since removed with the ST decoupling — §4.5)
 - `src/app/api/auth/[...all]/route.ts`
 - `src/app/{login,signup}/page.tsx`
 - `src/app/admin/{layout.tsx,page.tsx,admin-users-table.tsx}`
@@ -272,9 +291,11 @@ removed along with the filesystem-era test flow.)
 
 **Reworked**
 
-- `src/lib/st.ts` — per-handle ST sessions (linchpin of ST isolation).
+- `src/lib/st.ts` — per-handle ST sessions (linchpin of ST isolation at the time;
+  **since removed** — ST is gone, §4.5).
 - `src/lib/chats.ts` — per-user paths + per-user lock keys.
-- `src/lib/characters.ts` — per-user ST client; dropped the leaky cache.
+- `src/lib/characters.ts` — per-user ST client (now char-native storage); dropped
+  the leaky cache.
 - `src/lib/{settings,personas,lorebooks,chat-archive,chat-trash,character-archive,vector-memory,summariser,import}.ts`
   — `userId` threading; fresh-array ENOENT defaults.
 - All `src/app/**` pages + `src/app/api/**` routes — resolve and thread `userId`.

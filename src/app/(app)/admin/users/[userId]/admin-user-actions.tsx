@@ -149,7 +149,7 @@ export function AdminUserActions({ user, isSelf }: { user: ActionUser; isSelf: b
           setError(null);
         }}
         onConfirm={() => void confirmBan()}
-        description="Logs them out immediately, blocks future logins, and disables their SillyTavern account. Their data is retained."
+        description="Logs them out immediately and blocks future logins. Their data is retained."
       >
         <div className="space-y-3">
           <label className="block text-sm">
