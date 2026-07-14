@@ -535,11 +535,65 @@ single long author's note could push the prompt past the model's whole context w
 with nothing left to degrade (a 3.5k-token character note on a 4k model composed to
 9.2k). Truncated beats vanished.
 
+**The newest history turn is clamped too — same reason, different source.** The history
+loop force-includes the most recent turn whatever it costs (the model must have something
+to answer), which made it the *other* unbounded non-droppable source: `budget.overflow` is
+computed from the **fixed** block, and history is not in it, so an oversized newest turn was
+invisible to the very flag meant to catch an overflow. A pasted message therefore composed
+to **12,351 tokens against a 4,096-token window with `overflow: false`** — through the
+pre-flight gate, into the wallet reserve, out to the provider, and back to the user as
+*"The AI provider is having trouble right now."* It is now clamped to what the history
+budget can hold (same `clampToTokens`, same `[…]` marker), reported as
+`budget.historyTrimmed`, and the `[chat:budget]` trace warns whenever it fires — we
+truncated the user's own words, which must never be silent. **The message is still
+STORED whole**; only the prompt copy is bounded.
+
+Two mechanisms, two different questions, and neither substitutes for the other:
+`MAX_MESSAGE_CHARS` (`text-limits.ts`, enforced by zod on `ChatRequestSchema.message` and
+shared with the card sanitizer and the chat importer) asks *"is this input insane?"*; the
+compose-time clamp asks *"does it fit **this** model's window?"* A message four orders of
+magnitude under the cap still overflows a 4k model.
+
+**The card itself is shrunk to fit — it is not a reason to refuse the chat.** Graceful
+degradation can only shed the *expendable* tiers. What survives it — the card's
+`description` / `personality` / `scenario`, the persona, the notes, the opener, the
+post-history slot — is non-droppable (deleting a character's description erases the
+character) and was unclamped, so a big card on a small model overflowed with nothing left
+to shed: a **2,000-token description on a 4k model made every turn 400 forever**. Now the
+fixed block is shrunk **proportionally** (the biggest source gives up the most), reported
+as `budget.fixedTrimmed` and announced as `card-shrunk` in `degraded[]`, with a
+`MIN_TOKEN_BLOCK` floor held back for the newest turn. `isShrinkable()` is an explicit
+allowlist: the **precedence preamble** (the prompt-injection guard), the style guard and
+the continuity reminder are NEVER cut — trading a context overflow for a safety or
+behaviour regression is a bad trade at any window size.
+
+**The same rule binds the memory pipeline** (`src/lib/token-clamp.ts` — one shared
+implementation, because this fix had already been written three times in three files):
+
+- **The extractor.** `planChunkRanges` must still emit a chunk for a message that exceeds
+  the slice budget all by itself (an empty chunk would stall the pointer forever), so that
+  chunk is over-budget *by construction* and is clamped before the call
+  (`clampMessagesToBudget`, message count preserved). Unclamped it was a 15,004-token call
+  against a 2,328-token budget → a hard error → three of those trip the chat's extraction
+  circuit breaker and memory quietly pauses.
+- **The summariser.** Only its OUTPUT was ever budgeted; the transcript it folds in was
+  rendered whole. Harmless turn-to-turn — but `invalidateDerivedFrom` **resets
+  `summarisedThrough` to 0** whenever a message inside the summarised range is edited or
+  truncated, and a 300-message chat on an 8k model then produced a 19,661-token call
+  against a 7,424-token budget, failed, swallowed the failure, and **retried the identical
+  doomed slice every turn — the summary was dead for good**. It now takes the longest slice
+  that fits (`takeSliceWithinBudget`), folds it, and advances the pointer to **what it
+  actually folded**, so a backlog *drains* across turns (one call per turn, same billing
+  shape). The guarantee that makes it safe: the pointer always advances, even for a message
+  wider than the whole budget — which is clamped rather than skipped.
+
 If even the clamped fixed block still won't fit (a pathological config — e.g. a catalog
 `contextWindow` smaller than the prompt scaffolding), `compose()` sets `budget.overflow`
 and `/api/chat` rejects the turn **before** the wallet reserve and the provider call,
 with the standard `context_overflow` message from `upstream-error.ts`. Covered by
-`npm run test:composer-degradation`.
+`npm run test:composer-degradation` (pure), `npm run test:token-clamp` (pure — the two
+memory-pipeline reproductions above), and `npm run test:message-cap:e2e` (real HTTP: the
+400 at the edge cap, the clamp on a 4k window, and a truncated-not-refused 200).
 
 ---
 

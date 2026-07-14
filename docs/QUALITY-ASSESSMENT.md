@@ -596,7 +596,8 @@ Separately: `card-sanitizer.ts` has **no dedicated unit test file at all** —
 | **P2** | `char-models-view` ModelCard + 3 unions | 7.2 | §11.13 | 5h | **`/feature`** |
 | **P2** | `admin-users-table` shared cells | 7.4 | §11.14 | 2.5h | **DIRECT** |
 | **P2** | Move `CharacterHistory` to its own file | 7.4 | §11.15 | 1h | **DIRECT** |
-| **P3** | `compose()` decomposition (after §11.3 lands) | 4.1 | §11.16 | 4–6h | **DIRECT** |
+| **P0** | Newest history turn escapes the clamp + the overflow gate ⁴ | 4.1 | §11.21 | 3–4h | **DIRECT** |
+| **P3** | `compose()` decomposition (after §11.3 + §11.21) | 4.1 | §11.16 | 4–6h | **DIRECT** |
 | **DON'T** | Consolidate the two card schemas ² | 6.3 | §11.10b | 20m ³ | gated |
 | **DON'T** | Split `char-catalog.ts` | 5.5 | §11.17 | — | gated |
 | **DON'T** | Rewrite `maybeExtractEntities`/`extractEntities` | 4.2 | — | — | — |
@@ -609,6 +610,13 @@ STEP 0 (reproduce before fixing) remains a **hard stop**.
 deliberate and pinned by a test that seeds a nameless card on purpose. Consolidating would break it.
 
 ³ The only surviving work is a comment so this isn't re-filed a third time — see §11.10b.
+
+⁴ **Not an audit finding — found on 2026-07-14 while scoping §11.16, and reproduced.** §11.3 clamped the
+depth injections; the newest history turn is the *other* unbounded non-droppable source, it is
+force-included whatever it costs, and `overflow` is computed before history selection so it cannot see it.
+A pasted message composes to 12,351 tokens against a 4,096-token window with `overflow: false`. Same money
++ wrong-error-message shape as the P0 it re-opens, and easier to reach. It outranks §11.16, which is a P3
+readability move: **do §11.21 first.**
 
 **P0 ≈ 1.5 days · P1 ≈ 2 days · P2 ≈ 1.5 days.** **~6 engineer-days total** (was ~6–7; §11.10b's 3h
 came out).
@@ -1443,25 +1451,72 @@ of the history API calls to fail and confirm the red error line (~L851,
 
 ---
 
-### 11.16 — Decompose `compose()` (P3 · DIRECT — **only after §11.3 has landed**)
+### 11.16 — Decompose `compose()` (P3 · DIRECT — **only after §11.3 and §11.21 have landed**)
+
+> **Amended 2026-07-14.** Two things the original prompt did not say. (a) It is a *pure move*, so on its
+> own it buys readability and **no reliability** — the reliability comes from the follow-on commit
+> described at the bottom, which the split is what makes cheap. (b) `scripts/context-budget-tests.ts`
+> **greps the composer's source text**, so a move that relocates code will break guards that have nothing
+> to do with behaviour. An agent that isn't warned will either "fix" them by weakening them or be blocked
+> by a stop condition that was never aimed at them.
 
 ```
-ONLY START THIS AFTER §11.3 (the depth-injection overflow fix) has landed and
-npm run test:composer-degradation is green. Do not combine the two — bundling a behavior fix into a move
-diff hides it from review.
+ONLY START THIS AFTER §11.3 (depth-injection clamp) and §11.21 (newest-turn clamp) have landed and
+npm run test:composer-degradation is green. Do not combine a behavior fix with this — bundling one into a
+move diff hides it from review.
 
-Decompose src/lib/prompt-composer.ts's compose() (currently ~555 lines, L184-738) into the five sections the
-file ALREADY marks with `// === 1..5 ===` comments (at ~L195, 223, 441, 536, 643):
+Decompose src/lib/prompt-composer.ts's compose() into the five sections the file ALREADY marks with
+`// === 1..5 ===` comments (at ~L206, 234, 452, 547, 677):
   1. selectLoreEntries    2. buildSystemParts    3. computeFixedTokens (incl. depth injections)
   4. selectHistoryWindow  5. assembleMessages
-Extract each as a named private function, threading a small explicit state object between them rather than
-relying on shared closure scope.
+Extract each as a named function, threading a small explicit state object between them rather than relying
+on shared closure scope. Today renderSystem() / dropPart() / fixedNonSystem() MUTATE systemContent,
+fixedTokens and memoryCandidates in place, so correctness depends on statement order (clamp before
+fixedTokens is finalised; degrade before overflow is computed). The state object is what turns an ordering
+mistake into a compile error instead of a silently wrong prompt — that is the point of the exercise, not
+the line count.
 
-This is a ZERO-BEHAVIOR-CHANGE mechanical refactor. Verify it against the golden/characterization suite
-written in §11.3 — npm run test:composer-degradation must produce ZERO output diff — plus
-npm run test:context-budget, npx tsc --noEmit, npm run lint.
+KEEP IT ONE FILE. Do not create a prompt-composer/ directory module. Export the five stages so they can be
+unit-tested directly, but keep them in prompt-composer.ts — see the source-guard trap below, which a
+directory module multiplies by five.
 
-If any test output changes, you have changed behavior; stop and investigate rather than updating the test.
+⚠ THE SOURCE-GUARD TRAP. scripts/context-budget-tests.ts readFileSync()s prompt-composer.ts and asserts on
+its SOURCE TEXT, in three places:
+  :136-138  — routes history through `toWireRole(m.role)`; has no ad-hoc `=== "character" ? "assistant"`
+  :186-189  — does not re-inline the preamble/continuity literals; imports `from "./prompts/composer"`
+  :243-246  — references SAFETY_MARGIN_EXACT / SAFETY_MARGIN_HEURISTIC; no re-hardcoded `? 64 : 256`
+If a guarded line moves to another file, that guard silently stops guarding anything (it greps a file the
+code has left). Re-point each one at the file that NOW owns the line, and keep it exactly as strict. That
+is a MANDATORY test edit and it is NOT the forbidden kind. The forbidden kind is weakening a BEHAVIOURAL
+assertion to make a refactor pass. Precedent: the entity-extraction directory split (§11.7) hit this
+exact problem — see the comment at scripts/context-budget-tests.ts:257.
+
+This is a ZERO-BEHAVIOR-CHANGE mechanical refactor. Verify against the golden suites — npm run
+test:composer-degradation must produce ZERO output diff (every §11.3 and §11.21 assertion still passing,
+UNCHANGED) — plus npm run test:context-budget, npm run test:realchat, npx tsc --noEmit, npm run lint.
+If any behavioural test output changes, you have changed behavior; stop and investigate rather than
+updating the test.
+```
+
+**Then, as a SEPARATE commit with its own tests** (this half is a behaviour change, so it must not ride
+inside the move diff — but it is only cheap once the stages exist, which is the real argument for doing
+§11.16 at all):
+
+```
+1. MAKE `overflow`'s INVARIANCE STRUCTURAL. src/app/api/chat/route.ts:175's pre-flight probe is correct
+   ONLY because `overflow` is computed after the droppable tiers are dropped, so it cannot depend on the
+   summary or the recalled memories — which that probe does not pass. Today that contract is a comment
+   plus one test (degradation suite §7). Give the fixed-token/overflow stage a parameter list that CANNOT
+   SEE the droppables, and the contract becomes a type-level fact instead of a convention.
+
+2. CLOSE THE ACCOUNTING LOOP — the single biggest reliability win available in this file. Three different
+   token formulas are in flight: fixedNonSystem() charges +8/memory and a +16 base, the history loop
+   charges +4/message, and the final estimatedTokens re-charges +4 across everything assembled. Assembly
+   happens AFTER every budget decision, so NOTHING ever checks the assembled prompt against inputBudget —
+   the budget is predictive, never verified. Make assembleMessages RE-MEASURE the assembled result and shed
+   history until it fits (only then setting overflow). That makes every FUTURE injection site bounded by
+   construction, instead of each one needing its own bespoke clamp discovered after it ships — which is the
+   bug class this document has now hit twice (§11.3 depth injections, §11.21 the newest turn).
 ```
 
 ---
@@ -1616,6 +1671,13 @@ existing degradation signals (budget.degraded, droppedForBudget) reach the clien
 smallest change is to thread depthTrimmed through the SAME channel rather than inventing a second one.
 Reuse; do not add a parallel path.
 
+AMENDED 2026-07-14 — SURFACE `budget.historyTrimmed` TOO, and make IT the louder of the two. §11.21 added
+a second clamp with the same shape: when the newest turn is too big for the window, the composer truncates
+the copy it sends (the stored message is untouched) and reports historyTrimmed. That is the user's OWN
+message being cut, which is a strictly worse thing to hide than a trimmed author's note — they will watch
+the character answer half their question. Same surface, same per-turn rule, different copy ("Your message
+was too long for this model's context window and was shortened — the full text is saved in the chat").
+
 VERIFY: npx tsc --noEmit, npm run lint, npm run test:composer-degradation (must still pass unchanged —
 this item changes no composer behaviour). Browser pass: an oversized author's note on a small-window model
 shows the notice; the same chat on a large-window model does not. Include the error path, not just success.
@@ -1662,6 +1724,155 @@ npm run test:route-guard (the create route gains a schema), npx tsc --noEmit, np
 the OVER-cap path on each of the four sources (the failure path, not just the happy one). Browser pass on
 the character editor and the persona editor, including the over-cap validation message.
 ```
+
+---
+
+### 11.21 — The newest history turn escapes both the clamp and the overflow gate (P0 · DIRECT)
+
+> **Reproduced 2026-07-14, at the `compose()` level, on the shipped code.** §11.3 bounded the depth
+> injections and taught the route to reject a turn that cannot fit. It left a second unbounded,
+> non-droppable source: **the newest history turn.** The composer force-includes it whatever it costs, and
+> `overflow` is computed before history selection — so it cannot see it. Same failure shape as the P0
+> (over-window prompt → wallet reserve on a doomed turn → provider 400/502 → the user is told *"The AI
+> provider is having trouble right now"* for our own input handling), reached through a different door, and
+> reached by **a user pasting a long message** rather than by an exotic depth configuration.
+
+**The reproduction.** Six ordinary turns plus one pasted ~8,000-token message, against the same
+4,096-token window §11.3 was reproduced on:
+
+```
+contextWindow  : 4096      estimatedTokens : 12351   (3.0× the window)
+inputBudget    : 3328      overflow        : false   ← the pre-flight gate PASSES it
+degraded       : []        depthTrimmed    : 0
+includedHistory: 1         droppedForBudget: 5
+```
+
+**The two lines.** `src/lib/prompt-composer.ts:670` — `if (includedRev.length > 0 && spent + cost >
+historyBudget) break;` — the guard short-circuits on iteration 1, so the newest turn is admitted
+**regardless of cost**, and nothing clamps it. `:658` — `overflow = inputBudget !== Infinity && fixedTokens
+> inputBudget` — `fixedTokens` is the *fixed* block, computed **before** the history loop runs. So the turn
+that overflows the budget is structurally invisible to the flag that exists to catch an overflow.
+
+**Nothing caps it upstream.** `src/lib/prepare-chat-turn.ts:63` is `message: z.string().optional()` — no
+`.max()`. The only ceiling is the platform body limit (`middlewareClientMaxBodySize`). Note the *import*
+path does this correctly (`src/lib/chat-import/limits.ts` caps a message body at 100k chars); the live chat
+path simply never got the same treatment.
+
+**Honesty about the evidence.** The over-window prompt is reproduced and deterministic (pure `compose()`,
+no server). The wallet-hold and 502 *consequences* are inferred from §11.18's live evidence of the
+identical shape (a 9,155-token prompt → HTTP 502 + a $0.012 hold), not re-observed end-to-end here.
+
+```
+Bound the newest history turn in src/lib/prompt-composer.ts. It is the second unbounded non-droppable
+source, and it escapes BOTH mechanisms §11.3 added.
+
+STEP 0 — REPRODUCE IT FIRST (as §11.3 did; do not skip). Compose six short turns plus one ~8000-token
+newest user turn against a 4096-token budget (computeContextBudget: contextWindow 4096, maxOutput 4096,
+targetReply 512, multiplier 1, exactTokenizer false). You must observe estimatedTokens ≫ inputBudget with
+budget.overflow === false. If you cannot, STOP and report that — that is a successful outcome.
+
+THE FIX, in the shape §11.3 already established (clamp, don't drop — the newest turn is what the user is
+replying to, so it can never be dropped, only bounded):
+1. Clamp the force-included newest turn to what the history budget can actually hold, reusing the existing
+   clampToTokens() (prompt-composer.ts:779 — same binary-search truncator, same " […]" marker).
+2. Report it: add `historyTrimmed` to ComposeResult.budget, next to `depthTrimmed`. A trim is NEVER silent
+   (CLAUDE.md fragility rule 7 — "couldn't fit" must not read as "the user said nothing").
+3. Only if even the CLAMPED newest turn cannot fit does `overflow` go true. Preserve §11.3's contract:
+   `overflow` must stay INVARIANT to the summary and the recalled memories — scripts/
+   prompt-composer-degradation-tests.ts section 7 explains why (src/app/api/chat/route.ts:175's pre-flight
+   probe passes neither, and a false positive there is a wrongly-400'd turn). Do not move the flag's
+   computation to a point where it can see them.
+4. Cap `message` at the request edge too: src/lib/prepare-chat-turn.ts:63 (ChatRequestSchema). Size it
+   generously and take it from ONE shared constant (CLAUDE.md hygiene rule 3) — do NOT type a third copy
+   of the literal: the same ceiling already exists TWICE as hand-kept twins, card-sanitizer.ts's
+   MAX_LONG_TEXT and chat-import/limits.ts's MAX_CONTENT_CHARS ("matching the card sanitizer's
+   MAX_LONG_TEXT" — a comment is not a guard). Promote it to a leaf module and derive all three.
+   This is §11.20's sibling and the same rule applies: the edge cap answers "is this input insane?", the
+   clamp answers "does it fit THIS model?". Neither substitutes for the other, and an agent that deletes
+   the clamp because it added a cap has failed the item.
+
+TESTS — extend scripts/prompt-composer-degradation-tests.ts (a new section 8; do not weaken sections 1-7):
+  - The STEP 0 reproduction, pinned: the same inputs now fit, the newest turn SURVIVES (clamped, carrying
+    the "[…]" marker), and historyTrimmed > 0.
+  - Tighten the shared invariant: assertFits() currently asserts `estimatedTokens <= budget.limit`, and
+    `limit` is the full contextWindow (prompt-composer.ts:762) — which leaves the whole reply reserve as
+    slack. Assert against `inputBudget` as well. That is the number the provider actually holds us to.
+  - The turn is clamped, not dropped: includedHistory >= 1 and the newest content is still on the wire.
+  - No budget → no clamp (the unbudgeted caller keeps sending everything).
+
+Also add a REAL-HTTP suite (playbook §3 — the edge cap is a route boundary, and a boundary is proven by
+driving it, not by reading the schema). Zero money: an isolated `next dev` + CHAR_FAKE_INFERENCE, BYOK
+with a dummy key, an undetectable model name + contextWindowOverride to get a 4k window. Assert: the
+over-cap message 400s AND is not persisted; the under-cap paste is clamped (dry-run budget shows
+historyTrimmed > 0, est ≤ window, overflow false); the same paste sent FOR REAL returns 200 with a reply
+(truncated, not refused); the message is STORED whole; and the trim shows up in the [chat:budget] trace.
+
+VERIFY: npm run test:composer-degradation, npm run test:context-budget, npm run test:card-sanitizer,
+npm run test:chat-import, npm run test:validators, npm test, npm run test:route-guard, npx tsc --noEmit,
+npm run lint.
+```
+
+**SHIPPED 2026-07-14.** `MAX_MESSAGE_CHARS` (`src/lib/text-limits.ts`) is the one ceiling — `card-sanitizer`
+and `chat-import/limits` now derive from it instead of keeping twin literals, and `ChatRequestSchema.message`
+finally has a `.max()`. `compose()` clamps the newest turn to the history budget and reports
+`budget.historyTrimmed`; `MESSAGE_FRAMING_TOKENS` replaces the bare `+ 4` the history loop and the final
+estimate each carried separately. `scripts/prompt-composer-degradation-tests.ts` gains sections 8–9 (99
+assertions, and `assertFits` now asserts against **C − R** rather than the whole window — the old slack is
+where the 12,351-token prompt hid), plus `npm run test:message-cap:e2e` (14 assertions over real HTTP:
+observed `historyTrimmed: 8748`, est 3,593 of a 4,096 window, HTTP 200 with a reply, message stored whole).
+
+---
+
+### 11.22 — The other three unbounded non-droppable sources (P0/P1 · SHIPPED 2026-07-14)
+
+> **Found by attacking §11.21's own fix, and all three MEASURED before being touched.** §11.3 clamped the
+> depth injections. §11.21 clamped the newest history turn. The pattern was now obvious enough to go
+> looking for the rest of the family — *what else does this codebase force-feed a model after deciding it
+> is too big?* — and there were three more. This is the item that closes the class rather than another
+> instance of it.
+
+**The three, with the numbers that were observed:**
+
+| # | Where | The measurement | What the user saw |
+|---|---|---|---|
+| **a** | **The card body** — `description` / `personality` / `scenario` / persona / notes / opener / post-history. Degradation can only shed the *expendable* tiers; these survive it, and nothing clamped them. | A **2,000-token description on a 4k model** → `overflow: true`. 1,000 fitted; 2,000 did not. The cliff is that sharp. | **Every turn 400s, forever.** The character is permanently unusable on that model — and the copy said *"This conversation is too long"* on a brand-new **empty** chat. |
+| **b** | **The memory extractor.** `planChunkRanges` must emit a chunk for a message that busts the slice budget alone (an empty chunk would stall the pointer) — and that chunk went out unclamped. | A 60k-char paste on a 4k model → a **15,004-token call against a 2,328-token slice budget**. | Extraction hard-errors; three of those trip the per-chat circuit breaker and **memory silently pauses**. |
+| **c** | **The summariser.** Its OUTPUT was budgeted (`summaryBudgetTokens`); its INPUT never was — the transcript was rendered whole. Invisible turn-to-turn, because the pointer advances… until it **RESETS to 0**, which `chats.ts` `invalidateDerivedFrom` does whenever a message inside the summarised range is edited or truncated. | A **300-message chat on an 8k model → a 19,661-token call against a 7,424-token budget.** | The call fails, the failure is swallowed (best-effort), and **the identical doomed slice is retried every single turn.** The chat's summary is dead permanently. |
+
+**What shipped.** One shared module, `src/lib/token-clamp.ts`, because writing this fix a fourth time in a
+fourth file is how the bug class stays alive:
+
+- `clampToTokens` moved here out of `prompt-composer.ts` — and **it was overshooting its own cap**: it
+  clamped the body to `cap` and *then* appended the `[…]` marker, so `cap: 100` returned 101 tokens. Every
+  caller treats it as "at most cap" while sizing against a hard provider limit. Now it budgets for the
+  marker and verifies the result (a real tokenizer can merge tokens across the join).
+- `clampMessagesToBudget` — bound each message, **preserving message COUNT** (a dropped turn is a lost turn,
+  and the callers' pointer arithmetic is indexed on it). Used by the extractor (b).
+- `takeSliceWithinBudget` — the longest prefix that fits, with a **guaranteed-progress** contract: the
+  pointer always advances, even for a message wider than the whole budget (which gets clamped). Used by the
+  summariser (c), which now **drains a backlog across turns** — one call per turn, same billing shape —
+  instead of stalling on a call that can never succeed. Its debit `refId` moved from `keepFrom` to the point
+  actually folded, or the second and later drain turns would have looked like duplicate debits and gone
+  **unbilled**.
+- `compose()` gains **shrink-to-fit** for (a): when the fixed block still won't fit after degradation, the
+  card's prose is shrunk **proportionally** (biggest hog gives up the most), reported as `budget.fixedTrimmed`
+  and announced in `degraded[]` as `card-shrunk`. `isShrinkable()` is an explicit **allowlist**, and what it
+  leaves out is the point: the precedence preamble (the prompt-injection guard), the style guard and the
+  continuity reminder are never cut — trading a context overflow for a safety regression is a bad trade at
+  any window size. A `MIN_TOKEN_BLOCK` floor is reserved for the newest turn so the shrink can't starve the
+  message the model has to answer.
+
+**Effect, measured on the same 3,000-config fuzz:** turns rejected as unsendable fell from **1,134 → 555**.
+~580 turns that used to be a hard 400 now compose and send. Zero prompts exceeded `C − R` before or after.
+
+**Tests:** `npm run test:token-clamp` (36, new — pins both memory-pipeline reproductions and the
+guaranteed-progress contract) and `test:composer-degradation` §10 (119 total).
+
+**Still open, deliberately (filed, not fixed):** the **combined memory pass** (`entity-extraction/index.ts:1075`)
+advances `summarisedThrough` to the full `keepFrom` while the model only ever saw the bounded extraction
+chunk — it claims summary coverage it does not have. It is **OFF by default** (`memoryCombinedPass`), and
+correcting it needs its own analysis against the co-gate tests, so it is a separate item rather than a
+drive-by edit.
 
 ---
 
@@ -2207,7 +2418,8 @@ Every card's gate also runs the four always-on checks first: `npx tsc --noEmit`,
 | | |
 |---|---|
 | **Items** | §13.5 table: `11.16` |
-| **Prerequisites** | `11.3` merged **and** `test:composer-degradation` green. It is verified *against* that suite — running it before `11.3` lands would hide a behavior fix inside a move diff. If Batch 2 stopped on the reproduce gate, **Batch 3 does not run.** |
+| **Prerequisites** | `11.3` **and `11.21`** merged, with `test:composer-degradation` green. It is verified *against* that suite — running it before either behaviour fix lands would hide a behavior fix inside a move diff, and `11.21` rewrites the very history loop `11.16` moves. If Batch 2 stopped on the reproduce gate, **Batch 3 does not run.** |
+| **Amended (2026-07-14)** | Read §11.16's amended prompt, not the original: it now carries the **source-guard trap** (`scripts/context-budget-tests.ts` greps the composer's source text at `:136-138`, `:186-189`, `:243-246` — re-point each guard at the file that now owns the line, keep it as strict; that mandatory test edit is NOT the forbidden kind), a **keep-it-one-file** instruction, and a **follow-on commit** carrying the reliability half (structural `overflow` invariance + closing the accounting loop). |
 | **Gate (DB-backed, serial)** | Same as Batch 2, plus the golden suite `11.3` wrote. |
 | **Stop conditions** | Pure decomposition — zero behavior change. Every one of `11.3`'s degradation tests must still pass **unchanged**. An agent that edits that suite to make its refactor pass has failed the item. |
 
@@ -2219,13 +2431,14 @@ Every card's gate also runs the four always-on checks first: `npx tsc --noEmit`,
 
 | | |
 |---|---|
-| **Items** | §11.18 (P1), §11.19 (P2 · `/feature`), §11.20 (P2) |
-| **Prerequisites** | `11.3` **shipped** (its behaviour is what these three build on). They do **not** gate `11.3` or `11.16` — run them whenever. Mutually independent: three agents at once, disjoint files. |
-| **Provenance** | These are not audit findings. They came out of proving `11.3` end-to-end through real HTTP, a real Postgres, and a real provider (2026-07-14). Each one names the observation that produced it. |
+| **Items** | §11.21 (**P0 — do this one first**), §11.18 (P1), §11.19 (P2 · `/feature`), §11.20 (P2) |
+| **Prerequisites** | `11.3` **shipped** (its behaviour is what these four build on). They do **not** gate `11.3` — run them whenever. `11.16` (Batch 3) now waits on `11.21`: it must not move code that is about to change. Mutually independent otherwise: four agents at once, disjoint files. |
+| **Provenance** | These are not audit findings. `11.18`/`11.19`/`11.20` came out of proving `11.3` end-to-end through real HTTP, a real Postgres, and a real provider (2026-07-14). **`11.21` came out of scoping `11.16`** — reading the composer to decompose it surfaced the second unbounded non-droppable source, reproduced the same day. Each one names the observation that produced it. |
+| **Why `11.21` is the P0** | `11.3` closed one door and left the next one open: the newest history turn is force-included at any cost and `overflow` is computed before history selection, so a **pasted message** composes to 12,351 tokens against a 4,096-token window with `overflow: false` — through the pre-flight gate, into the wallet reserve, out to the provider, and back as *"The AI provider is having trouble right now."* Its STEP 0 is a reproduce gate, like `11.3`'s. |
 | **`/feature` items** | `11.19` — it adds a user-visible chat state, so its definition of done includes a browser pass with the error path. |
 | **Why `11.18` is the P1** | `11.3`'s correctness is downstream of a number **nothing validates**. A catalog `contextWindow` set above the backend's real limit reproduces the whole P0 — over-window prompt, provider 502, a wallet hold on a doomed turn, and the user told *"The AI provider is having trouble right now"* for our own misconfiguration. Reproduced live on `gryphe/mythomax-l2-13b` (real limit 4096): a 9155-token prompt → HTTP 502 + a $0.012 hold. One typo in the admin editor re-opens it. |
-| **Gate (DB-backed, serial)** | `check:catalog` (`11.18` — must pass on the live catalog, then fail-1 on a deliberately bad window), `test:billing:catalog`, `test:validators`, `test:character-store`, `test:character-edit`, `test:route-guard` (`11.20` gives the create route its first zod schema), `test:composer-degradation` (must stay green **unchanged** — none of these three changes composer behaviour) |
-| **Stop conditions** | `11.18` must **not** auto-clamp the declared window at runtime — that hides the misconfiguration it exists to surface; fail loud at deploy, advise in the UI, leave runtime alone. `11.20`'s caps must **not** be tight enough to substitute for `11.3`'s clamp — the two answer different questions ("is this input insane?" vs "does this fit THIS model?"). An agent that removes the clamp because it added a cap has failed the item. |
+| **Gate (DB-backed, serial)** | `check:catalog` (`11.18` — must pass on the live catalog, then fail-1 on a deliberately bad window), `test:billing:catalog`, `test:validators`, `test:character-store`, `test:character-edit`, `test:route-guard` (`11.20` gives the create route its first zod schema), `test:context-budget`, `test:context-budget:e2e`, `test:realchat`, `test:composer-degradation` (**`11.21` EXTENDS this suite with a section 8 and tightens `assertFits`; sections 1–7 must still pass unchanged.** For `11.18`/`11.19`/`11.20` it must stay green **unchanged** — none of those three changes composer behaviour) |
+| **Stop conditions** | `11.21`'s **STEP 0 is a reproduce gate**, like `11.3`'s: observe `estimatedTokens ≫ inputBudget` with `overflow === false` before fixing anything. Cannot reproduce → stop and say so. `11.18` must **not** auto-clamp the declared window at runtime — that hides the misconfiguration it exists to surface; fail loud at deploy, advise in the UI, leave runtime alone. `11.20`'s and `11.21`'s edge caps must **not** be tight enough to substitute for the compose-time clamps — they answer different questions ("is this input insane?" vs "does this fit THIS model?"). An agent that removes a clamp because it added a cap has failed the item. |
 | **Deliberately NOT in this batch** | Sampling more models / more real-provider turns. The composer is model-agnostic and the tokenizer path is already covered; more sampling buys cost, not confidence. |
 
 ---
