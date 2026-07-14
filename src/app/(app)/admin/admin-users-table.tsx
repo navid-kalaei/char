@@ -4,8 +4,10 @@ import { useEffect, useEffectEvent, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
+import { Select } from "@/components/ui/select";
 import { buildSearchParams, useDebouncedValue } from "@/lib/hooks/use-url-search-state";
 import { StatusBadge } from "@/components/ui/status-badge";
+import { BannedStatus, OnlineDot, TokensCell } from "./admin-user-cells";
 
 // Mirror of the server's DEFAULT_PAGE_SIZE / DEFAULT_SORT: a URL with no ?size=
 // /?sort=/?dir= means these, so we omit those params when the selection equals
@@ -98,13 +100,6 @@ function fmtRelative(d: string | Date): string {
   const hr = Math.floor(min / 60);
   if (hr < 24) return `${hr}h ago`;
   return fmtDate(d);
-}
-
-/** Compact token count: 1234 → "1.2k", 1_200_000 → "1.2M". */
-function fmtTokens(n: number): string {
-  if (n < 1000) return String(n);
-  if (n < 1_000_000) return `${(n / 1000).toFixed(n < 10_000 ? 1 : 0)}k`;
-  return `${(n / 1_000_000).toFixed(1)}M`;
 }
 
 // Same heuristic as the account page's session list — coarse browser family only.
@@ -266,7 +261,6 @@ export function AdminUsersTable({
       <ul className="space-y-2 lg:hidden">
         {users.map((u) => {
           const href = `/admin/users/${encodeURIComponent(u.id)}`;
-          const tokens = u.tokensSent + u.tokensReceived;
           return (
             <li key={u.id}>
               <Link
@@ -274,14 +268,7 @@ export function AdminUsersTable({
                 className="block rounded-xl border p-4 hover:bg-muted/30"
               >
                 <div className="flex items-center gap-2 font-medium">
-                  <span
-                    className={
-                      u.online
-                        ? "h-2 w-2 shrink-0 animate-pulse rounded-full bg-emerald-500"
-                        : "h-2 w-2 shrink-0 rounded-full bg-transparent"
-                    }
-                    aria-label={u.online ? "Online now" : undefined}
-                  />
+                  <OnlineDot online={u.online} />
                   <span className="truncate">{u.name || u.email}</span>
                   {u.id === currentAdminId && (
                     <span className="text-xs font-normal text-muted-foreground">(you)</span>
@@ -307,13 +294,13 @@ export function AdminUsersTable({
                   <div className="flex justify-between gap-2">
                     <dt className="text-muted-foreground">Tokens</dt>
                     <dd className="tabular-nums">
-                      {tokens > 0 ? `${fmtTokens(u.tokensSent)}/${fmtTokens(u.tokensReceived)}` : "—"}
+                      <TokensCell sent={u.tokensSent} received={u.tokensReceived} />
                     </dd>
                   </div>
                   <div className="flex justify-between gap-2">
                     <dt className="text-muted-foreground">Status</dt>
-                    <dd className={u.banned ? "text-destructive" : "text-emerald-600 dark:text-emerald-400"}>
-                      {u.banned ? "Banned" : "Active"}
+                    <dd>
+                      <BannedStatus banned={u.banned} />
                     </dd>
                   </div>
                   <div className="flex justify-between gap-2">
@@ -373,15 +360,7 @@ export function AdminUsersTable({
                       className="block hover:underline"
                     >
                       <div className="flex items-center gap-2 font-medium">
-                        <span
-                          className={
-                            u.online
-                              ? "h-2 w-2 shrink-0 animate-pulse rounded-full bg-emerald-500"
-                              : "h-2 w-2 shrink-0 rounded-full bg-transparent"
-                          }
-                          title={u.online ? "Online now" : undefined}
-                          aria-label={u.online ? "Online now" : undefined}
-                        />
+                        <OnlineDot online={u.online} />
                         <span className="truncate">{u.name || u.email}</span>
                         {u.id === currentAdminId && (
                           <span className="text-xs font-normal text-muted-foreground">(you)</span>
@@ -414,29 +393,10 @@ export function AdminUsersTable({
                     )}
                   </td>
                   <td className="px-4 py-3 text-right tabular-nums whitespace-nowrap">
-                    {u.tokensSent + u.tokensReceived > 0 ? (
-                      <span title={`${u.tokensSent.toLocaleString()} sent · ${u.tokensReceived.toLocaleString()} received`}>
-                        <span className="text-muted-foreground">↑</span>
-                        {fmtTokens(u.tokensSent)}{" "}
-                        <span className="text-muted-foreground">↓</span>
-                        {fmtTokens(u.tokensReceived)}
-                      </span>
-                    ) : (
-                      <span className="text-muted-foreground/50">—</span>
-                    )}
+                    <TokensCell sent={u.tokensSent} received={u.tokensReceived} withArrows />
                   </td>
                   <td className="px-4 py-3">
-                    {u.banned ? (
-                      <span className="inline-flex items-center gap-1.5 text-destructive">
-                        <span className="h-1.5 w-1.5 rounded-full bg-destructive" />
-                        Banned
-                      </span>
-                    ) : (
-                      <span className="inline-flex items-center gap-1.5 text-emerald-600 dark:text-emerald-400">
-                        <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
-                        Active
-                      </span>
-                    )}
+                    <BannedStatus banned={u.banned} />
                   </td>
                   <td className="px-4 py-3 text-muted-foreground whitespace-nowrap">
                     {fmtDate(u.createdAt)}
@@ -478,17 +438,17 @@ export function AdminUsersTable({
       <div className="flex flex-wrap items-center justify-between gap-3">
         <label className="flex items-center gap-2 text-xs text-muted-foreground">
           Per page
-          <select
+          <Select
             value={pageSize}
             onChange={(e) => go({ size: Number(e.target.value), page: 1 })}
-            className="rounded-md border bg-background px-2 py-1 text-base sm:text-sm text-foreground"
+            className="h-8 w-auto px-2 py-1 text-base sm:text-sm text-foreground"
           >
             {pageSizes.map((s) => (
               <option key={s} value={s}>
                 {s}
               </option>
             ))}
-          </select>
+          </Select>
         </label>
         {totalPages > 1 && (
           <div className="flex items-center gap-3">
