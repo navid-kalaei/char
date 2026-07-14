@@ -7,6 +7,8 @@
 // The caps are checked BEFORE the file is parsed, so a hostile file is rejected
 // on its size/shape rather than OOM-ing us mid-parse.
 
+import { MAX_MESSAGE_CHARS } from "../text-limits";
+
 /** Max `.jsonl` files accepted in one analyze/commit request. */
 export const MAX_FILES_PER_REQUEST = 20;
 
@@ -51,10 +53,12 @@ export const MAX_MESSAGES_PER_CHAT = 20_000;
 /** Max alternates kept per message (ST's `swipes[]`). */
 export const MAX_SWIPES_PER_MESSAGE = 64;
 
-/** Max characters of a single message body (`mes`), matching the card sanitizer's
- *  MAX_LONG_TEXT. Longer content is rejected, not silently truncated — a truncated
- *  roleplay message is data loss the user never asked for. */
-export const MAX_CONTENT_CHARS = 100_000;
+/** Max characters of a single message body (`mes`). DERIVED from the shared
+ *  MAX_MESSAGE_CHARS (which the card sanitizer and the live chat path also use) —
+ *  it used to be a hand-kept copy of the sanitizer's MAX_LONG_TEXT, which is the
+ *  trap fragility rule 3 exists to close. Longer content is rejected, not silently
+ *  truncated — a truncated roleplay message is data loss the user never asked for. */
+export const MAX_CONTENT_CHARS = MAX_MESSAGE_CHARS;
 
 /** Max characters of a chat title (derived from the sanitized filename). */
 export const MAX_TITLE_CHARS = 200;

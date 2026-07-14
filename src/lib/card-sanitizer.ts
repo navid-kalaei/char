@@ -1,4 +1,5 @@
 import sharp from "sharp";
+import { MAX_MESSAGE_CHARS } from "./text-limits";
 
 /**
  * Character-card import sanitizer.
@@ -43,8 +44,10 @@ const MAX_INPUT_PIXELS = 36_000_000; // ~6000x6000
 const MAX_OUTPUT_EDGE = 2048;
 /** Cap on a single decoded metadata payload (large embedded lorebooks fit). */
 const MAX_CARD_JSON_BYTES = 8 * 1024 * 1024;
-/** Long prose fields (description, greetings, lorebook content, ...). */
-const MAX_LONG_TEXT = 100_000;
+/** Long prose fields (description, greetings, lorebook content, ...). Shares the
+ *  one message-prose ceiling (chat import and the live chat path derive from it
+ *  too) rather than keeping a fourth copy of the literal. */
+const MAX_LONG_TEXT = MAX_MESSAGE_CHARS;
 /** Short identity fields (name, creator, version, keys). */
 const MAX_SHORT_TEXT = 2_000;
 const MAX_NAME = 200;

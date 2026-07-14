@@ -53,14 +53,21 @@ import { resolveEffectiveSampling } from "./sampling";
 import { messageForCode } from "./upstream-error";
 import { readJsonBody } from "./validation";
 import { truthyEnv } from "./env-flags";
+import { MAX_MESSAGE_CHARS } from "./text-limits";
 
 const ChatRequestSchema = z.object({
   characterId: z.string().optional(),
   /** Specific chat session to use. Defaults to the character's active chat. */
   chatId: z.string().optional(),
   /** When provided we'll persist this as the next user turn. Pass null/empty
-   * to "regenerate" — reuse the existing history without appending. */
-  message: z.string().optional(),
+   * to "regenerate" — reuse the existing history without appending.
+   *
+   * Capped at the one shared message-prose ceiling (§11.21). This is the
+   * "is this input insane?" guard — it does NOT replace the composer's
+   * per-turn clamp, which answers the different question "does this fit THIS
+   * model's window?". A message far under this cap can still overflow a
+   * 4k-context model, and the composer is what bounds it there. */
+  message: z.string().max(MAX_MESSAGE_CHARS).optional(),
   userName: z.string().optional(),
   /** ST-style swipe: regenerate the LAST character reply as a new alternative. */
   swipe: z.boolean().optional(),
