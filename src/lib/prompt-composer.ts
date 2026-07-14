@@ -16,6 +16,7 @@ import {
 import type { AppSettings } from "./settings";
 import {
   type ContextBudget,
+  depthInjectionCap,
   SAFETY_MARGIN_EXACT,
   SAFETY_MARGIN_HEURISTIC,
   splitElastic,
@@ -140,6 +141,16 @@ export interface ComposeResult {
     degraded: string[];
     /** Summary tokens that were trimmed off to fit summaryBudget (0 = fit). */
     summaryTrimmed: number;
+    /** Depth-injection tokens clamped off to fit the per-source ceiling (0 = fit).
+     * Depth content is never dropped, only bounded — see depthInjectionCap. */
+    depthTrimmed: number;
+    /** True when even the CLAMPED must-send block can't fit `inputBudget` — the
+     * prompt we'd send is knowingly over the model's window (a pathological
+     * config: a misconfigured catalog contextWindow, a window smaller than the
+     * fixed scaffolding). The caller rejects the turn instead of paying for a
+     * reserve + a provider 400. False in normal operation, and always false when
+     * budgeting is off. */
+    overflow: boolean;
   };
 }
 
@@ -569,6 +580,21 @@ export function compose(args: ComposeArgs): ComposeResult {
       ? Math.max(0, args.maxContextTokens - reservedReply - SAFETY_MARGIN)
       : Infinity;
 
+  // Bound the depth injections BEFORE fixedTokens is finalised. Graceful
+  // degradation below deliberately never drops them (the user placed them close to
+  // generation so they'd survive), and none of their sources is length-capped — so
+  // an oversized author's note / persona / character note would otherwise blow past
+  // the whole window with nothing left to degrade. Clamp, don't drop: a truncated
+  // author's note beats a vanished one.
+  const depthCap = depthInjectionCap(inputBudget);
+  let depthTrimmed = 0;
+  for (const inj of depthInjections) {
+    const before = count(inj.content);
+    if (before <= depthCap) continue;
+    inj.content = clampToTokens(inj.content, depthCap, count);
+    depthTrimmed += before - count(inj.content);
+  }
+
   // Upper-bound the recalled-memory cost before history selection so the budget
   // reserves room for it (we filter down to the non-duplicated set below). With
   // a budget, cap to the mem tier — keep the lowest-index (oldest) recalls first.
@@ -622,6 +648,14 @@ export function compose(args: ComposeArgs): ComposeResult {
     }
     if (fixedTokens > inputBudget && dropPart("chat.summary")) dropped.push("summary");
   }
+
+  // Backstop. Every source we control is now either droppable (above) or clamped
+  // (depth), so this only fires on a pathological configuration — a window smaller
+  // than the fixed scaffolding, e.g. an admin-misconfigured catalog contextWindow
+  // (validators.ts only enforces positive()). Say so DISTINCTLY rather than shipping
+  // a prompt we already know exceeds the window: the chat route turns this into a
+  // cheap pre-flight rejection instead of a wasted wallet reserve + a provider 400.
+  const overflow = inputBudget !== Infinity && fixedTokens > inputBudget;
 
   const historyBudget = inputBudget === Infinity ? Infinity : Math.max(0, inputBudget - fixedTokens);
 
@@ -733,6 +767,8 @@ export function compose(args: ComposeArgs): ComposeResult {
       tokenizer: activeTokenizer(args.model, args.tokenizer),
       degraded: dropped,
       summaryTrimmed,
+      depthTrimmed,
+      overflow,
     },
   };
 }

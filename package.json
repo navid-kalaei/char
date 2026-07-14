@@ -75,6 +75,7 @@
     "test:validators": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import ./scripts/ts-register.mjs scripts/validators-tests.ts",
     "test:url-search-state": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import ./scripts/ts-register.mjs scripts/url-search-state-tests.ts",
     "test:context-budget": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import ./scripts/ts-register.mjs scripts/context-budget-tests.ts",
+    "test:composer-degradation": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import ./scripts/ts-register.mjs scripts/prompt-composer-degradation-tests.ts",
     "test:context-budget:e2e": "node scripts/context-budget-e2e.mjs",
     "models:refresh": "node scripts/fetch-model-windows.mjs",
     "test:realchat": "node scripts/e2e-realchat.mjs",

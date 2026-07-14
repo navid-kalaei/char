@@ -149,6 +149,58 @@ export const POST = withUser(async (req, _ctx, userId) => {
   // cadence), so the two memory-write calls fire on the same turns instead of
   // independently. maybeSummarise keeps its own window/budget necessity check;
   // this only decides WHICH turns it's allowed to run on.
+  // Imported cards are untrusted for prompt overrides — the composer demotes
+  // their system_prompt/PHI so they can't replace the operator prompt or take
+  // the jailbreak slot. Cards authored here aren't in the registry → trusted.
+  // Resolved BEFORE the pre-flight gate below: it changes the system prompt, so
+  // the gate's compose() must see the same value the real compose() will.
+  const cardOverridesTrusted = !(await isImported(userId, lineageId));
+
+  // === Pre-flight context gate (runs BEFORE anything billable). =============
+  // The composer clamps depth injections and degrades the droppable tiers, so
+  // `overflow` means even the must-send block doesn't fit this window — a
+  // pathological config (e.g. a catalog contextWindow smaller than the prompt
+  // scaffolding). Reject here, ahead of the summariser (which debits the wallet
+  // on a managed turn), the wallet reserve, and the provider call.
+  //
+  // Composing twice is safe AND cheap: `overflow` is computed only after the
+  // summary and the recalled memories have already been dropped (prompt-composer
+  // §degradation), so it is INVARIANT to both. Passing the pre-refresh summary
+  // and no memories therefore yields the same flag the real compose() will —
+  // and it can only under-report, never falsely reject, because this probe's
+  // fixed block is a subset of the real one. The authoritative gate stays below.
+  // Dry-run is exempt: the inspector must still be able to show the overflowing
+  // prompt, which is the surface you debug it on.
+  if (!dryRun) {
+    const preflight = compose({
+      character,
+      persona,
+      settings,
+      lorebooks,
+      history,
+      summary: chat.summary,
+      summarisedThrough: chat.summarisedThrough,
+      maxContextTokens: settings.maxContextTokens,
+      reservedReplyTokens: effMaxTokens,
+      budget: contextBudget,
+      retrievedMemories: [],
+      userNameOverride: body.userName,
+      model: settings.connection.model,
+      tokenizer: turnTokenizerId ?? undefined,
+      cardOverridesTrusted,
+    });
+    if (preflight.budget.overflow) {
+      console.warn(
+        `[chat:budget] overflow (pre-flight) user=${userId} model=${settings.connection.model} ` +
+          `window=${contextWindow} est=${preflight.budget.estimatedTokens}`
+      );
+      return NextResponse.json(
+        { error: messageForCode("context_overflow"), code: "context_overflow" },
+        { status: 400 }
+      );
+    }
+  }
+
   const memoryEveryN = Math.max(1, Math.floor(settings.memoryExtractionEveryNTurns || 1));
   const maintenanceDue = isMemoryMaintenanceTurn(chat.extractedThrough, history.length, memoryEveryN);
   // Concern 6 — when the shared combined pass is on, the post-reply extractor ALSO
@@ -196,11 +248,6 @@ export const POST = withUser(async (req, _ctx, userId) => {
     userNameFallback: body.userName,
     dryRun: dryRun === true,
   });
-
-  // Imported cards are untrusted for prompt overrides — the composer demotes
-  // their system_prompt/PHI so they can't replace the operator prompt or take
-  // the jailbreak slot. Cards authored here aren't in the registry → trusted.
-  const cardOverridesTrusted = !(await isImported(userId, lineageId));
 
   const composed = compose({
     character,
@@ -258,6 +305,25 @@ export const POST = withUser(async (req, _ctx, userId) => {
       summarisedThrough: chat.summarisedThrough,
       budget: composed.budget,
     });
+  }
+
+  // === Pre-flight context gate — the authoritative one. =====================
+  // The pre-flight probe above rejects the overflowing turn before the summariser
+  // debits anything, but it composes without the recalled memories. This gate sees
+  // the REAL composed prompt, so it is the one that decides. It should be
+  // unreachable in practice (overflow is invariant to the droppable tiers); it
+  // stays because a silent divergence must still be a cheap 400 and not a held
+  // reserve plus a provider error. Dry-run falls through above so the inspector
+  // can still show the overflowing prompt.
+  if (composed.budget.overflow) {
+    console.warn(
+      `[chat:budget] overflow user=${userId} model=${settings.connection.model} ` +
+        `window=${contextWindow}(${windowSrc}) est=${composed.budget.estimatedTokens}`
+    );
+    return NextResponse.json(
+      { error: messageForCode("context_overflow"), code: "context_overflow" },
+      { status: 400 }
+    );
   }
 
   const model = settings.connection.model;

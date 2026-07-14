@@ -65,7 +65,32 @@ const CLAMPS = {
   world: { min: MIN_TOKEN_BLOCK, max: 8000 },
   mem: { min: MIN_TOKEN_BLOCK, max: 8000 },
   summary: { min: MIN_TOKEN_BLOCK, max: 4000 },
+  // Not an elastic tier — a ceiling on ONE depth injection (see depthInjectionCap).
+  depth: { min: MIN_TOKEN_BLOCK, max: 4000 },
 };
+
+/** Share of the input budget one depth injection may take. Same 0.15 shape as the
+ * elastic tiers, but a CAP, not an allocation: depth content is non-droppable, so
+ * it's bounded rather than trimmed away. */
+const DEPTH_INJECTION_WEIGHT = 0.15;
+
+/**
+ * Ceiling (tokens) for a SINGLE depth injection — persona@depth, author's note
+ * @depth, a lorebook AT_DEPTH_* entry, or the card's character note.
+ *
+ * Depth content is pinned right next to the generation point precisely because the
+ * user wants it to survive; graceful degradation (§3.2) therefore never drops it.
+ * Non-droppable content must instead be BOUNDED, or it silently eats the window:
+ * none of its sources carries a length cap (persona.description, settings.authorsNote,
+ * lorebook entry.content, and the card's `depth_prompt`), so one oversized note could
+ * push the fixed block past `inputBudget` with nothing left to degrade. Truncated
+ * beats vanished. `Infinity` (budgeting disabled) means no clamp.
+ */
+export function depthInjectionCap(inputBudget: number): number {
+  if (!Number.isFinite(inputBudget)) return Infinity;
+  const ceil = Math.max(0, inputBudget);
+  return clamp(ceil * DEPTH_INJECTION_WEIGHT, CLAMPS.depth.min, CLAMPS.depth.max, ceil);
+}
 
 export interface BudgetInputs {
   /** C — model context length (input+output total). */

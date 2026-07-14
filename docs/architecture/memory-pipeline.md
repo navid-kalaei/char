@@ -521,6 +521,26 @@ at the top, then the **conversation message array**. Top to bottom:
 A single turn can carry **all three** channels at once: entity facts near the top,
 the summary mid-system, vector-recalled moments at the bottom.
 
+**Depth injections are clamped, never dropped.** The four things injected *inline in
+the history* — persona@depth, author's note@depth, lorebook `AT_DEPTH_*` entries, and
+the card's character note (`depth_prompt`) — sit next to the generation point precisely
+because the user wants them to survive, so graceful degradation may not shed them. That
+makes them the one part of the fixed block that must be **bounded** instead: each source
+is clamped to a per-source ceiling (`depthInjectionCap` in `context-budget.ts`, a share
+of `inputBudget` floored at `MIN_TOKEN_BLOCK`) *before* `fixedTokens` is finalised, and
+the trimmed amount is reported as `budget.depthTrimmed`. None of the sources is
+length-capped upstream — `persona.description`, `settings.authorsNote`, lorebook
+`entry.content` and `depth_prompt` all accept arbitrary text — so without the clamp a
+single long author's note could push the prompt past the model's whole context window
+with nothing left to degrade (a 3.5k-token character note on a 4k model composed to
+9.2k). Truncated beats vanished.
+
+If even the clamped fixed block still won't fit (a pathological config — e.g. a catalog
+`contextWindow` smaller than the prompt scaffolding), `compose()` sets `budget.overflow`
+and `/api/chat` rejects the turn **before** the wallet reserve and the provider call,
+with the standard `context_overflow` message from `upstream-error.ts`. Covered by
+`npm run test:composer-degradation`.
+
 ---
 
 ## Appendix A — Settings & defaults (`settings-schema.ts`)
