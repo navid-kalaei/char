@@ -276,9 +276,13 @@ export const POST = withUser(async (req, _ctx, userId) => {
     `[chat:budget] user=${userId} model=${settings.connection.model} src=${settings.connection.source} ` +
     `window=${contextWindow}(${windowSrc}) override=${settings.connection.contextWindowOverride} maxOut=${maxOutput} ` +
     `est=${composed.budget.estimatedTokens} history=${composed.budget.includedHistory} ` +
+    `trimmed=depth:${composed.budget.depthTrimmed},history:${composed.budget.historyTrimmed} ` +
     `degraded=[${composed.budget.degraded.join(",")}]`;
-  if (composed.budget.degraded.length > 0 || near) console.warn(trace);
-  else console.info(trace);
+  // A clamped newest turn means we truncated the user's OWN message to fit the
+  // window — always worth a warn, never a silent info line (fragility rule 7).
+  if (composed.budget.degraded.length > 0 || composed.budget.historyTrimmed > 0 || near) {
+    console.warn(trace);
+  } else console.info(trace);
 
   // Continue mode: one last user-role nudge AFTER everything (continuity
   // reminder and jailbreak included) telling the model to extend its reply.

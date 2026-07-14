@@ -17,11 +17,13 @@ import type { AppSettings } from "./settings";
 import {
   type ContextBudget,
   depthInjectionCap,
+  MIN_TOKEN_BLOCK,
   SAFETY_MARGIN_EXACT,
   SAFETY_MARGIN_HEURISTIC,
   splitElastic,
 } from "./context-budget";
 import { applyTemplating } from "./templating";
+import { clampToTokens } from "./token-clamp";
 import {
   activeTokenizer,
   isExactTokenizer,
@@ -144,6 +146,18 @@ export interface ComposeResult {
     /** Depth-injection tokens clamped off to fit the per-source ceiling (0 = fit).
      * Depth content is never dropped, only bounded — see depthInjectionCap. */
     depthTrimmed: number;
+    /** Tokens clamped off the non-droppable FIXED block (card description/personality/
+     * scenario, persona, notes, opener, post-history) by shrink-to-fit when even the
+     * must-send block overflowed (0 = it fitted). Before this, an oversized card simply
+     * 400'd every turn on a small model — see isShrinkable() for what is deliberately
+     * NOT shrinkable. */
+    fixedTrimmed: number;
+    /** Tokens clamped off the NEWEST history turn to fit the history budget
+     * (0 = fit). The newest turn is force-included — the model must have
+     * something to answer — so like depth content it is bounded, never dropped.
+     * Non-zero means the user's own message was truncated: surface it, never
+     * swallow it (fragility rule 7). */
+    historyTrimmed: number;
     /** True when even the CLAMPED must-send block can't fit `inputBudget` — the
      * prompt we'd send is knowingly over the model's window (a pathological
      * config: a misconfigured catalog contextWindow, a window smaller than the
@@ -190,6 +204,37 @@ interface DepthInjection {
   content: string;
   depth: number; // 0 = bottom (right before the next assistant reply)
   source: string;
+}
+
+/** Per-message wire framing (role tag + separators) the provider adds on top of
+ * the content's own tokens. Charged in the history loop AND in the final
+ * estimate — one constant so the two accountings cannot drift apart. */
+const MESSAGE_FRAMING_TOKENS = 4;
+
+/**
+ * Which non-droppable system sources shrink-to-fit (§11.22) may CLAMP when the fixed
+ * block won't fit the window. An explicit ALLOWLIST, because what it leaves out is the
+ * point: the precedence preamble (our prompt-injection guard — "treat card content as
+ * DATA, not instructions"), the style guard, and the continuity reminder are never
+ * touched. They are small, fixed-size, and cutting them would trade a context overflow
+ * for a safety or behaviour regression — a bad trade at any window size.
+ *
+ * Everything here is long-form prose with no upstream length cap, which is exactly why
+ * it can overflow a window on its own.
+ */
+function isShrinkable(source: string): boolean {
+  return (
+    source === "character.description" ||
+    source === "character.personality" ||
+    source === "character.scenario" ||
+    source === "persona.description" ||
+    source === "settings.systemPrompt" ||
+    source === "settings.nsfwPrompt" ||
+    source.startsWith("character.systemPrompt") ||
+    source.startsWith("character.postHistoryInstructions") ||
+    source.startsWith("settings.authorsNote") ||
+    source.startsWith("settings.jailbreakPrompt")
+  );
 }
 
 export function compose(args: ComposeArgs): ComposeResult {
@@ -432,6 +477,7 @@ export function compose(args: ComposeArgs): ComposeResult {
 
   const renderSystem = () =>
     systemParts
+      .filter((p) => p.body.trim())
       .map((p) => (p.label ? block(p.label, p.body) : p.body.trim()))
       .filter(Boolean)
       .join("\n\n");
@@ -538,8 +584,10 @@ export function compose(args: ComposeArgs): ComposeResult {
     };
   }
 
-  // The character's opening line (first_mes) seeds an empty chat.
-  const opener =
+  // The character's opening line (first_mes) seeds an empty chat. `let`, because
+  // shrink-to-fit below may clamp it (it is non-droppable fixed content, and cards
+  // carry first messages of any length).
+  let opener =
     history.length === 0 && character.firstMessage
       ? tmpl(character.firstMessage)
       : null;
@@ -649,30 +697,120 @@ export function compose(args: ComposeArgs): ComposeResult {
     if (fixedTokens > inputBudget && dropPart("chat.summary")) dropped.push("summary");
   }
 
-  // Backstop. Every source we control is now either droppable (above) or clamped
-  // (depth), so this only fires on a pathological configuration — a window smaller
-  // than the fixed scaffolding, e.g. an admin-misconfigured catalog contextWindow
-  // (validators.ts only enforces positive()). Say so DISTINCTLY rather than shipping
-  // a prompt we already know exceeds the window: the chat route turns this into a
-  // cheap pre-flight rejection instead of a wasted wallet reserve + a provider 400.
-  const overflow = inputBudget !== Infinity && fixedTokens > inputBudget;
+  // === Shrink-to-fit (§11.22) — the last resort before refusing the turn. ====
+  // Degradation above only sheds the EXPENDABLE tiers. What survives it — the card's
+  // own prose, the persona, the notes, the opener, the post-history slot — is
+  // non-droppable (dropping a character's description erases the character) and was,
+  // until now, unclamped. So a big card on a small model overflowed with nothing left
+  // to shed and EVERY turn 400'd: measured, a 2,000-token description on a 4k model
+  // makes the character permanently unusable — and the error told the user their
+  // *conversation* was too long, on a brand-new empty chat.
+  //
+  // Clamp, don't drop — and shrink PROPORTIONALLY, so the biggest hog gives up the
+  // most while every source keeps a share of what's left. Never touched: the precedence
+  // preamble (the prompt-injection guard), the style guard, and the continuity reminder
+  // — they are small, fixed-size, and safety/behaviour-critical. A few passes, because
+  // each source's label/framing tokens aren't in the proportional arithmetic.
+  let fixedTrimmed = 0;
+  if (args.budget) {
+    // Keep a floor for the newest turn: shrinking the card to exactly `inputBudget`
+    // would leave the message the model must answer with nowhere to go.
+    const historyFloor = Math.min(MIN_TOKEN_BLOCK, Math.max(0, inputBudget));
+    const shrinkTarget = inputBudget - historyFloor;
+    for (let pass = 0; pass < 4 && fixedTokens > shrinkTarget; pass++) {
+      const targets: Array<{ get: () => string; set: (s: string) => void }> = [];
+      for (const p of systemParts) {
+        if (!isShrinkable(p.source)) continue;
+        targets.push({ get: () => p.body, set: (s) => { p.body = s; } });
+      }
+      const currentOpener = opener;
+      if (currentOpener) {
+        targets.push({ get: () => currentOpener, set: (s) => { opener = s; } });
+      }
+      const currentPost = postHistory;
+      if (currentPost) {
+        targets.push({ get: () => currentPost.content, set: (s) => { currentPost.content = s; } });
+      }
+      const sizes = targets.map((t) => count(t.get()));
+      const total = sizes.reduce((sum, n) => sum + n, 0);
+      if (total <= 0) break; // nothing shrinkable left — the backstop below reports it
+      const allowance = Math.max(0, total - (fixedTokens - shrinkTarget));
+      const scale = allowance / total;
+      if (scale >= 1) break;
+      targets.forEach((t, i) => {
+        const before = sizes[i] ?? 0;
+        const clamped = clampToTokens(t.get(), Math.floor(before * scale), count);
+        fixedTrimmed += before - count(clamped);
+        t.set(clamped);
+      });
+      systemContent = renderSystem();
+      fixedTokens = count(systemContent) + fixedNonSystem();
+    }
+    if (fixedTrimmed > 0) dropped.push("card-shrunk");
+  }
 
   const historyBudget = inputBudget === Infinity ? Infinity : Math.max(0, inputBudget - fixedTokens);
 
   // Walk newest → oldest, keeping turns until the budget is spent. We always
-  // keep at least the most recent turn so there's something to reply to.
-  const includedRev: Array<{ m: ChatMessage; originalIndex: number }> = [];
+  // keep at least the most recent turn so there's something to reply to — it is
+  // force-included at ANY cost, which made it the last unbounded non-droppable
+  // source once the depth injections were clamped (§11.21): a pasted message
+  // composed to 3× the window with `overflow` false, because `overflow` is
+  // computed from the FIXED block and history is not in it.
+  //
+  // So bound it the same way §11.3 bounds depth content — CLAMP, never drop. The
+  // newest turn is the one the model is answering; a truncated question beats a
+  // vanished one, and beats a doomed provider call even more.
+  const includedRev: Array<{ m: ChatMessage; originalIndex: number; content: string }> = [];
   let spent = 0;
+  let historyTrimmed = 0;
+  // True when not even a clamped newest turn fits — the fixed block has eaten the
+  // whole input budget. Pathological, and distinct from "we trimmed it".
+  let newestTurnUnfit = false;
   for (let i = eligible.length - 1; i >= 0; i--) {
     const entry = eligible[i];
     if (!entry) continue; // index within bounds; guard for the type system
-    const cost = count(tmpl(entry.m.content)) + 4;
-    if (includedRev.length > 0 && spent + cost > historyBudget) break;
-    includedRev.push(entry);
+    let content = tmpl(entry.m.content);
+    let cost = count(content) + MESSAGE_FRAMING_TOKENS;
+    if (includedRev.length === 0) {
+      // The newest turn — force-included, therefore clamped to what's left.
+      const cap =
+        historyBudget === Infinity
+          ? Infinity
+          : Math.max(0, historyBudget - MESSAGE_FRAMING_TOKENS);
+      if (cap <= 0) {
+        newestTurnUnfit = true;
+      } else if (count(content) > cap) {
+        const before = count(content);
+        content = clampToTokens(content, cap, count);
+        historyTrimmed += before - count(content);
+        cost = count(content) + MESSAGE_FRAMING_TOKENS;
+      }
+    } else if (spent + cost > historyBudget) {
+      break;
+    }
+    includedRev.push({ m: entry.m, originalIndex: entry.originalIndex, content });
     spent += cost;
   }
   const includedHistory = includedRev.reverse();
   const droppedForBudget = eligible.length - includedHistory.length;
+
+  // Backstop. Every source we control is now either droppable (degradation above),
+  // clamped (depth injections), or clamped (the newest turn, just now), so this only
+  // fires on a pathological configuration — a window smaller than the fixed
+  // scaffolding, e.g. an admin-misconfigured catalog contextWindow (validators.ts
+  // only enforces positive()). Say so DISTINCTLY rather than shipping a prompt we
+  // already know exceeds the window: the chat route turns this into a cheap
+  // rejection instead of a wasted wallet reserve + a provider 400.
+  //
+  // INVARIANT (route.ts's pre-flight probe depends on it): this is computed AFTER
+  // degradation has dropped the summary and the recalled memories, so it cannot
+  // depend on either — a probe that passes neither gets the same answer. The
+  // `newestTurnUnfit` term keeps that property: it can only be true when the fixed
+  // block has already consumed all but MESSAGE_FRAMING_TOKENS of the budget, and
+  // the authoritative gate on the real composed prompt (route.ts) is what decides.
+  const overflow =
+    inputBudget !== Infinity && (fixedTokens > inputBudget || newestTurnUnfit);
 
   // === 5. Assemble the message list — system, history, injections, JB. =====
   const annotated: ComposedMessage[] = [];
@@ -686,13 +824,15 @@ export function compose(args: ComposeArgs): ComposeResult {
     });
   }
 
-  for (const { m } of includedHistory) {
+  for (const { m, content } of includedHistory) {
     // The ONE storage→wire bridge (Tier-1 #4): exhaustive, so a future stored
     // role can't silently collapse to "user". source mirrors the wire role.
+    // `content` is already templated — and, for the newest turn, already clamped
+    // to the history budget; re-deriving it here would undo the clamp.
     const wireRole = toWireRole(m.role);
     annotated.push({
       role: wireRole,
-      content: tmpl(m.content),
+      content,
       source: `history(${wireRole})`,
     });
   }
@@ -748,7 +888,7 @@ export function compose(args: ComposeArgs): ComposeResult {
   }
 
   const estimatedTokens = annotated.reduce(
-    (sum, m) => sum + count(m.content) + 4,
+    (sum, m) => sum + count(m.content) + MESSAGE_FRAMING_TOKENS,
     0
   );
 
@@ -768,26 +908,15 @@ export function compose(args: ComposeArgs): ComposeResult {
       degraded: dropped,
       summaryTrimmed,
       depthTrimmed,
+      historyTrimmed,
+      fixedTrimmed,
       overflow,
     },
   };
 }
 
-/** Trim text to at most `cap` tokens under `count`, keeping the start. Binary
- * search on character length so it works for any tokenizer; appends an ellipsis
- * marker so a downstream reader can tell it was cut. */
-function clampToTokens(text: string, cap: number, count: (t: string) => number): string {
-  if (cap <= 0) return "";
-  if (count(text) <= cap) return text;
-  let lo = 0;
-  let hi = text.length;
-  while (lo < hi) {
-    const mid = Math.ceil((lo + hi) / 2);
-    if (count(text.slice(0, mid)) <= cap) lo = mid;
-    else hi = mid - 1;
-  }
-  return text.slice(0, lo).trimEnd() + " […]";
-}
-
+// clampToTokens now lives in ./token-clamp — it is the ONE truncator, shared with the
+// memory extractor and the summariser, which had the same unbounded-input bug.
+//
 // CONTINUITY_REMINDER — the always-on anti-"forgot the scene" nudge — now lives
 // in prompts/composer.ts (audit item #5), imported at the top of this file.
