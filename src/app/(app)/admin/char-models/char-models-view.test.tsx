@@ -1,0 +1,158 @@
+// Pins the panel-state contract of the admin catalog editor (§11.13): the three
+// panels are single-slot discriminated unions, so opening one member of a scope
+// CLOSES the other (the old independent boolean-ish flags left an edit form and a
+// delete confirm rendered at once) — while the model panel and the backend panel
+// are SEPARATE scopes and must still be able to coexist. Also covers the error
+// path: a rejected edit surfaces the "✗ {error}" banner. Renders the real
+// component (jsdom + RTL); no DB, no network.
+
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import type { AdminCatalogView } from "@/lib/billing/char-catalog";
+import { apiSend } from "@/lib/api-client";
+import { CharModelsView } from "./char-models-view";
+
+// The health poll is the component's only mount-time fetch — stub the hook so the
+// test never touches the network.
+vi.mock("@/lib/hooks/use-api-query", () => ({
+  useApiQuery: () => ({ data: undefined, mutate: vi.fn() }),
+}));
+vi.mock("@/lib/api-client", () => ({ apiSend: vi.fn() }));
+
+const VIEW: AdminCatalogView = {
+  ok: true,
+  present: true,
+  defaultModelId: "char-a",
+  credentials: [
+    { name: "or-primary", provider: "openrouter", hasKey: true, hasReverseProxy: false, hasProxyPassword: false },
+  ],
+  catalog: [
+    {
+      id: "char-a",
+      name: "Char A",
+      description: "Test model",
+      enabled: true,
+      showToUsers: true,
+      inputPerMillion: 1,
+      outputPerMillion: 2,
+      structuredOutput: false,
+      reasoning: false,
+      backends: [
+        { credential: "or-primary", model: "vendor/one", priority: 1, credentialResolved: true },
+        { credential: "or-primary", model: "vendor/two", priority: 2, credentialResolved: true },
+      ],
+    },
+  ],
+};
+
+/** The model's card element — scopes queries away from the credentials section. */
+function modelCard(): HTMLElement {
+  const card = screen.getByRole("heading", { name: "Char A", level: 3 }).closest("div.rounded-lg");
+  if (!(card instanceof HTMLElement)) throw new Error("model card not found");
+  return card;
+}
+
+/** The i-th button with this accessible name inside `scope` (0 = first in DOM). */
+function btn(scope: HTMLElement, name: string | RegExp, i = 0): HTMLElement {
+  const found = within(scope).getAllByRole("button", { name })[i];
+  if (!found) throw new Error(`button "${String(name)}" #${i} not found`);
+  return found;
+}
+
+/** The credentials <li> for the one seeded credential (the name also appears on
+ *  the backend rows, so scope the lookup to the Credentials section). */
+function credRow(): HTMLElement {
+  const section = screen.getByRole("heading", { name: "Credentials" }).closest("section");
+  if (!(section instanceof HTMLElement)) throw new Error("credentials section not found");
+  const row = within(section).getAllByRole("listitem")[0];
+  if (!row) throw new Error("credential row not found");
+  return row;
+}
+
+beforeEach(() => {
+  vi.mocked(apiSend).mockReset();
+});
+
+describe("CharModelsView — modelPanel is one slot", () => {
+  it("clicking Delete on the SAME model closes the open Edit form", () => {
+    render(<CharModelsView initial={VIEW} />);
+    // The model's own Edit is the first Edit inside its card (the button row
+    // precedes the backend list, whose rows each have their own Edit).
+    fireEvent.click(btn(modelCard(), "Edit"));
+    expect(screen.getByRole("button", { name: "Save fields" })).toBeInTheDocument();
+
+    fireEvent.click(btn(modelCard(), "Delete"));
+    // The fix: one slot, so the field form is gone — not rendered alongside the
+    // confirm, as the two independent flags used to leave it.
+    expect(screen.queryByRole("button", { name: "Save fields" })).not.toBeInTheDocument();
+    expect(screen.getByText("Delete char-a?")).toBeInTheDocument();
+  });
+
+  it("clicking Edit while the delete confirm is open closes the confirm", () => {
+    render(<CharModelsView initial={VIEW} />);
+    fireEvent.click(btn(modelCard(), "Delete"));
+    expect(screen.getByText("Delete char-a?")).toBeInTheDocument();
+
+    fireEvent.click(btn(modelCard(), "Edit"));
+    expect(screen.queryByText("Delete char-a?")).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Save fields" })).toBeInTheDocument();
+  });
+});
+
+describe("CharModelsView — backendPanel is a SEPARATE slot", () => {
+  it("a backend-row form and the model's field form stay open together", () => {
+    render(<CharModelsView initial={VIEW} />);
+    fireEvent.click(btn(modelCard(), "Edit")); // model field form
+    // Its trigger now reads "Close", so the card's remaining Edits are the two
+    // backend rows — open the first one on top of the still-open field form.
+    fireEvent.click(btn(modelCard(), "Edit"));
+
+    expect(screen.getByRole("button", { name: "Save fields" })).toBeInTheDocument();
+    expect(screen.getByLabelText("upstream model id")).toHaveValue("vendor/one");
+  });
+
+  it("opening a second backend row replaces the first (one backend slot)", () => {
+    render(<CharModelsView initial={VIEW} />);
+    fireEvent.click(btn(modelCard(), "Edit", 1));
+    expect(screen.getByLabelText("upstream model id")).toHaveValue("vendor/one");
+
+    // With row 0 in a form, row 1's Edit is now the 2nd Edit in the card.
+    fireEvent.click(btn(modelCard(), "Edit", 1));
+    expect(screen.getAllByLabelText("upstream model id")).toHaveLength(1);
+    expect(screen.getByLabelText("upstream model id")).toHaveValue("vendor/two");
+  });
+});
+
+describe("CharModelsView — credPanel is one slot", () => {
+  it("clicking Remove on the SAME credential closes the open Edit form", () => {
+    render(<CharModelsView initial={VIEW} />);
+    fireEvent.click(btn(credRow(), "Edit"));
+    expect(screen.getByRole("button", { name: "Save credential" })).toBeInTheDocument();
+
+    fireEvent.click(btn(credRow(), "Remove"));
+    expect(screen.queryByRole("button", { name: "Save credential" })).not.toBeInTheDocument();
+    expect(btn(credRow(), "Cancel")).toBeInTheDocument();
+  });
+
+  it("the add form is the { mode: 'add' } member, not a \"\"-named credential", () => {
+    render(<CharModelsView initial={VIEW} />);
+    fireEvent.click(screen.getByRole("button", { name: "+ Add credential" }));
+
+    expect(screen.getByRole("button", { name: "Add credential" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "+ Add credential" })).not.toBeInTheDocument();
+    // The add form is its own slot — the existing credential's row is untouched.
+    expect(screen.queryByRole("button", { name: "Save credential" })).not.toBeInTheDocument();
+  });
+});
+
+describe("CharModelsView — error path", () => {
+  it("a rejected edit still surfaces the inline ✗ banner", async () => {
+    vi.mocked(apiSend).mockRejectedValue(new Error("inputPerMillion: expected number"));
+    render(<CharModelsView initial={VIEW} />);
+
+    fireEvent.click(btn(modelCard(), "Disable"));
+    await waitFor(() =>
+      expect(screen.getByText("✗ inputPerMillion: expected number")).toBeInTheDocument(),
+    );
+  });
+});

@@ -2,22 +2,22 @@
 
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
+import { Select } from "@/components/ui/select";
 import type { AdminCatalogView } from "@/lib/billing/char-catalog";
 import type { HealthReport, ModelHealth } from "@/lib/billing/char-health";
 import { apiSend } from "@/lib/api-client";
 import { useApiQuery } from "@/lib/hooks/use-api-query";
 import { useAsyncAction } from "@/lib/hooks/use-async-action";
 import { CharHealthResponseSchema } from "@/lib/validators";
-import { ModelFieldsForm, BackendsEditor, BackendForm, AddModelForm, CredentialForm, type EditFn } from "./char-models-editor";
+import { ModelCard, type BackendPanel, type ModelPanel } from "./char-models-card";
+import { AddModelForm, CredentialForm, type EditFn } from "./char-models-editor";
 
-function Price({ inputPerMillion, outputPerMillion }: { inputPerMillion: number; outputPerMillion: number }) {
-  return (
-    <span className="text-sm tabular-nums">
-      ${inputPerMillion.toFixed(2)} in / ${outputPerMillion.toFixed(2)} out
-      <span className="text-muted-foreground"> per 1M tok</span>
-    </span>
-  );
-}
+/**
+ * The open credential-scoped panel — ONE slot, like ModelPanel: opening the
+ * delete confirm closes the edit form and vice versa. `{ mode: "add" }` is the
+ * add form (it has no name yet); it replaced a `""`-name sentinel.
+ */
+type CredPanel = { name: string; mode: "edit" | "confirmDelete" } | { mode: "add" };
 
 function relativeTime(iso: string): string {
   const secs = Math.max(0, Math.round((Date.now() - new Date(iso).getTime()) / 1000));
@@ -31,11 +31,12 @@ function relativeTime(iso: string): string {
 
 export function CharModelsView({ initial }: { initial: AdminCatalogView }) {
   const [view, setView] = useState<AdminCatalogView>(initial);
-  const [editingId, setEditingId] = useState<string | null>(null);
-  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
-  const [editingBackend, setEditingBackend] = useState<string | null>(null); // `${modelId}:${index}`
-  const [editingCred, setEditingCred] = useState<string | null>(null); // credential name, or "" = add
-  const [confirmDeleteCred, setConfirmDeleteCred] = useState<string | null>(null);
+  // Three independent single-slot panels. A model's field form and one of its
+  // backend forms edit different fields with different save actions, so
+  // backendPanel stays SEPARATE from modelPanel and the two can coexist.
+  const [modelPanel, setModelPanel] = useState<ModelPanel | null>(null);
+  const [backendPanel, setBackendPanel] = useState<BackendPanel | null>(null);
+  const [credPanel, setCredPanel] = useState<CredPanel | null>(null);
 
   // Show the last persisted report (from the poller or a prior button press) on
   // load — no probing, so it's instant. SWR reads it once and caches it; the
@@ -126,67 +127,80 @@ export function CharModelsView({ initial }: { initial: AdminCatalogView }) {
               <p className="text-sm text-muted-foreground">None defined.</p>
             ) : (
               <ul className="space-y-1 text-sm">
-                {view.credentials.map((c) => (
-                  <li key={c.name}>
-                    <div className="flex flex-wrap items-center gap-2">
-                      <code className="rounded bg-muted px-1.5 py-0.5 text-xs">{c.name}</code>
-                      <span className="text-muted-foreground">→ {c.provider}</span>
-                      <span className={c.hasKey ? "text-green-600 dark:text-green-500" : "text-red-600 dark:text-red-500"}>
-                        {c.hasKey ? "key set" : "NO KEY"}
-                      </span>
-                      {c.hasReverseProxy && <span className="text-muted-foreground">· proxy</span>}
-                      {c.hasProxyPassword && <span className="text-muted-foreground">· proxy pw</span>}
-                      <span className="ml-auto flex items-center gap-0.5">
-                        <Button
-                          size="sm"
-                          variant={editingCred === c.name ? "secondary" : "ghost"}
-                          disabled={edit.busy}
-                          onClick={() => setEditingCred(editingCred === c.name ? null : c.name)}
-                        >
-                          {editingCred === c.name ? "Close" : "Edit"}
-                        </Button>
-                        {confirmDeleteCred === c.name ? (
-                          <>
+                {view.credentials.map((c) => {
+                  // This row's slice of the single credential panel, if it's ours.
+                  const panel =
+                    credPanel && credPanel.mode !== "add" && credPanel.name === c.name ? credPanel : null;
+                  return (
+                    <li key={c.name}>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <code className="rounded bg-muted px-1.5 py-0.5 text-xs">{c.name}</code>
+                        <span className="text-muted-foreground">→ {c.provider}</span>
+                        <span className={c.hasKey ? "text-green-600 dark:text-green-500" : "text-red-600 dark:text-red-500"}>
+                          {c.hasKey ? "key set" : "NO KEY"}
+                        </span>
+                        {c.hasReverseProxy && <span className="text-muted-foreground">· proxy</span>}
+                        {c.hasProxyPassword && <span className="text-muted-foreground">· proxy pw</span>}
+                        <span className="ml-auto flex items-center gap-0.5">
+                          <Button
+                            size="sm"
+                            variant={panel?.mode === "edit" ? "secondary" : "ghost"}
+                            disabled={edit.busy}
+                            onClick={() =>
+                              setCredPanel(panel?.mode === "edit" ? null : { name: c.name, mode: "edit" })
+                            }
+                          >
+                            {panel?.mode === "edit" ? "Close" : "Edit"}
+                          </Button>
+                          {panel?.mode === "confirmDelete" ? (
+                            <>
+                              <Button
+                                size="sm"
+                                variant="outline"
+                                className="border-red-500 text-red-600 dark:text-red-500"
+                                disabled={edit.busy}
+                                onClick={async () => {
+                                  await edit.run({ action: "deleteCredential", name: c.name });
+                                  setCredPanel(null);
+                                }}
+                              >
+                                Remove
+                              </Button>
+                              <Button size="sm" variant="ghost" disabled={edit.busy} onClick={() => setCredPanel(null)}>
+                                Cancel
+                              </Button>
+                            </>
+                          ) : (
                             <Button
                               size="sm"
-                              variant="outline"
-                              className="border-red-500 text-red-600 dark:text-red-500"
+                              variant="ghost"
+                              className="text-red-600 dark:text-red-500"
                               disabled={edit.busy}
-                              onClick={async () => {
-                                await edit.run({ action: "deleteCredential", name: c.name });
-                                setConfirmDeleteCred(null);
-                              }}
+                              onClick={() => setCredPanel({ name: c.name, mode: "confirmDelete" })}
                             >
                               Remove
                             </Button>
-                            <Button size="sm" variant="ghost" disabled={edit.busy} onClick={() => setConfirmDeleteCred(null)}>
-                              Cancel
-                            </Button>
-                          </>
-                        ) : (
-                          <Button
-                            size="sm"
-                            variant="ghost"
-                            className="text-red-600 dark:text-red-500"
-                            disabled={edit.busy}
-                            onClick={() => setConfirmDeleteCred(c.name)}
-                          >
-                            Remove
-                          </Button>
-                        )}
-                      </span>
-                    </div>
-                    {editingCred === c.name && (
-                      <CredentialForm initial={c} edit={submitEdit} onDone={() => setEditingCred(null)} />
-                    )}
-                  </li>
-                ))}
+                          )}
+                        </span>
+                      </div>
+                      {panel?.mode === "edit" && (
+                        <CredentialForm initial={c} edit={submitEdit} onDone={() => setCredPanel(null)} />
+                      )}
+                    </li>
+                  );
+                })}
               </ul>
             )}
-            {editingCred === "" ? (
-              <CredentialForm edit={submitEdit} onDone={() => setEditingCred(null)} />
+            {credPanel?.mode === "add" ? (
+              <CredentialForm edit={submitEdit} onDone={() => setCredPanel(null)} />
             ) : (
-              <Button variant="outline" size="sm" className="mt-3" onClick={() => setEditingCred("")} disabled={edit.busy}>
+              <Button
+                variant="outline"
+                size="sm"
+                className="mt-3"
+                onClick={() => setCredPanel({ mode: "add" })}
+                disabled={edit.busy}
+              >
                 + Add credential
               </Button>
             )}
@@ -208,8 +222,8 @@ export function CharModelsView({ initial }: { initial: AdminCatalogView }) {
             </p>
             <label className="flex flex-wrap items-center gap-2 text-sm">
               <span className="text-muted-foreground">Extraction model</span>
-              <select
-                className="rounded-md border bg-background px-2 py-1 text-sm"
+              <Select
+                className="h-8 w-auto text-sm"
                 value={view.extractionModelId ?? ""}
                 disabled={edit.busy}
                 onChange={(e) => edit.run({ action: "setExtraction", modelId: e.target.value || null })}
@@ -222,234 +236,29 @@ export function CharModelsView({ initial }: { initial: AdminCatalogView }) {
                       {m.name} ({m.id}){m.showToUsers ? "" : " · hidden"}
                     </option>
                   ))}
-              </select>
+              </Select>
             </label>
           </section>
 
           {/* Branded models + their ordered backends. */}
           <section className="space-y-4">
             {view.catalog.map((m, mi) => (
-              <div key={m.id} className="rounded-lg border p-4">
-                <div className="flex flex-wrap items-baseline justify-between gap-2">
-                  <div className="flex items-center gap-2">
-                    <h3 className="font-semibold">{m.name}</h3>
-                    <code className="rounded bg-muted px-1.5 py-0.5 text-xs">{m.id}</code>
-                    {!m.enabled && <span className="text-xs text-red-600 dark:text-red-500">disabled</span>}
-                    {m.enabled && !m.showToUsers && (
-                      <span className="text-xs text-muted-foreground">hidden from users</span>
-                    )}
-                    {view.defaultModelId === m.id && (
-                      <span className="text-xs text-primary">default</span>
-                    )}
-                    {m.reasoning && <span className="text-xs text-purple-600 dark:text-purple-400">reasoning</span>}
-                    {m.structuredOutput && (
-                      <span className="text-xs text-blue-600 dark:text-blue-400">structured output</span>
-                    )}
-                    {(() => {
-                      const health = healthByModel.get(m.id);
-                      if (!health) return null;
-                      return health.available ? (
-                        <span className="text-xs text-green-600 dark:text-green-500">● available</span>
-                      ) : (
-                        <span className="text-xs text-red-600 dark:text-red-500">● unavailable</span>
-                      );
-                    })()}
-                  </div>
-                  <Price inputPerMillion={m.inputPerMillion} outputPerMillion={m.outputPerMillion} />
-                </div>
-                <div className="mt-2 flex flex-wrap items-center gap-1.5">
-                  <Button
-                    size="sm"
-                    variant="ghost"
-                    disabled={edit.busy || mi === 0}
-                    onClick={() => edit.run({ action: "moveModel", modelId: m.id, dir: "up" })}
-                    title="Move up"
-                  >
-                    ↑
-                  </Button>
-                  <Button
-                    size="sm"
-                    variant="ghost"
-                    disabled={edit.busy || mi === view.catalog.length - 1}
-                    onClick={() => edit.run({ action: "moveModel", modelId: m.id, dir: "down" })}
-                    title="Move down"
-                  >
-                    ↓
-                  </Button>
-                  <Button
-                    size="sm"
-                    variant={editingId === m.id ? "secondary" : "ghost"}
-                    disabled={edit.busy}
-                    onClick={() => setEditingId(editingId === m.id ? null : m.id)}
-                  >
-                    {editingId === m.id ? "Close" : "Edit"}
-                  </Button>
-                  <Button
-                    size="sm"
-                    variant="ghost"
-                    disabled={edit.busy}
-                    onClick={() => edit.run({ action: "setEnabled", modelId: m.id, enabled: !m.enabled })}
-                  >
-                    {m.enabled ? "Disable" : "Enable"}
-                  </Button>
-                  {m.enabled && view.defaultModelId !== m.id && (
-                    <Button
-                      size="sm"
-                      variant="ghost"
-                      disabled={edit.busy}
-                      onClick={() => edit.run({ action: "setDefault", modelId: m.id })}
-                    >
-                      Set default
-                    </Button>
-                  )}
-                  <Button
-                    size="sm"
-                    variant="ghost"
-                    disabled={edit.busy}
-                    onClick={() =>
-                      edit.run({ action: "setStructured", modelId: m.id, structuredOutput: !m.structuredOutput })
-                    }
-                    title="Force provider structured output for memory extraction on this model"
-                  >
-                    {m.structuredOutput ? "Structured output: on" : "Structured output: off"}
-                  </Button>
-                  {confirmDeleteId === m.id ? (
-                    <span className="ml-auto flex items-center gap-1">
-                      <span className="text-xs text-muted-foreground">Delete {m.id}?</span>
-                      <Button
-                        size="sm"
-                        variant="outline"
-                        className="border-red-500 text-red-600 dark:text-red-500"
-                        disabled={edit.busy}
-                        onClick={async () => {
-                          await edit.run({ action: "deleteModel", modelId: m.id });
-                          setConfirmDeleteId(null);
-                        }}
-                      >
-                        Delete
-                      </Button>
-                      <Button size="sm" variant="ghost" disabled={edit.busy} onClick={() => setConfirmDeleteId(null)}>
-                        Cancel
-                      </Button>
-                    </span>
-                  ) : (
-                    <Button
-                      size="sm"
-                      variant="ghost"
-                      className="ml-auto text-red-600 dark:text-red-500"
-                      disabled={edit.busy}
-                      onClick={() => setConfirmDeleteId(m.id)}
-                    >
-                      Delete
-                    </Button>
-                  )}
-                </div>
-
-                {editingId === m.id && (
-                  <ModelFieldsForm model={m} edit={submitEdit} onDone={() => setEditingId(null)} />
-                )}
-
-                {/* structuredOutput routes memory extraction through the strict-JSON
-                    generateObject path; a backend that can't do it hard-errors every
-                    turn. The flag isn't verified on save — link the admin to the
-                    pre-deploy capability guard. */}
-                {m.structuredOutput && (
-                  <p className="mt-2 text-xs text-amber-600 dark:text-amber-500">
-                    ⚠ Structured output forces the strict-JSON extraction path. Verify the backend
-                    actually supports it with <code className="rounded bg-muted px-1 py-0.5">npm run check:catalog</code>{" "}
-                    (also runs pre-deploy) — a mis-flagged model silently stops writing memory.
-                  </p>
-                )}
-                {m.description && <p className="mt-1 text-sm text-muted-foreground">{m.description}</p>}
-                <ol className="mt-3 space-y-1 text-sm">
-                  {m.backends.map((b, i) => {
-                    const bh = healthByModel
-                      .get(m.id)
-                      ?.backends.find((x) => x.priority === b.priority && x.credential === b.credential);
-                    const bkey = `${m.id}:${i}`;
-                    if (editingBackend === bkey) {
-                      return (
-                        <li key={i}>
-                          <BackendForm
-                            model={m}
-                            credentials={view.credentials}
-                            index={i}
-                            initial={b}
-                            edit={submitEdit}
-                            onDone={() => setEditingBackend(null)}
-                          />
-                        </li>
-                      );
-                    }
-                    return (
-                      <li key={i} className="flex items-center gap-2">
-                        <span className="text-muted-foreground tabular-nums">#{b.priority}</span>
-                        <code className="rounded bg-muted px-1.5 py-0.5 text-xs">{b.model}</code>
-                        <span className="text-muted-foreground">via</span>
-                        <code className="rounded bg-muted px-1.5 py-0.5 text-xs">{b.credential}</code>
-                        {!b.credentialResolved ? (
-                          <span className="text-red-600 dark:text-red-500">unknown credential!</span>
-                        ) : (
-                          <span className="text-muted-foreground">({credByName.get(b.credential)?.provider})</span>
-                        )}
-                        {b.cost && (
-                          <span className="text-xs text-muted-foreground">
-                            COGS ${b.cost.inputPerMillion}/{b.cost.outputPerMillion}
-                          </span>
-                        )}
-                        {bh &&
-                          (bh.ok ? (
-                            <span className="text-green-600 dark:text-green-500">✓ {bh.latencyMs}ms</span>
-                          ) : (
-                            <span className="text-red-600 dark:text-red-500">
-                              ✗ {bh.status ?? "—"} {bh.code ?? bh.error ?? "failed"}
-                            </span>
-                          ))}
-                        <span className="ml-auto flex items-center gap-0.5">
-                          {m.backends.length > 1 && (
-                            <>
-                              <Button
-                                size="sm"
-                                variant="ghost"
-                                disabled={edit.busy || i === 0}
-                                onClick={() => edit.run({ action: "moveBackend", modelId: m.id, index: i, dir: "up" })}
-                                title="Try earlier"
-                              >
-                                ↑
-                              </Button>
-                              <Button
-                                size="sm"
-                                variant="ghost"
-                                disabled={edit.busy || i === m.backends.length - 1}
-                                onClick={() => edit.run({ action: "moveBackend", modelId: m.id, index: i, dir: "down" })}
-                                title="Try later"
-                              >
-                                ↓
-                              </Button>
-                            </>
-                          )}
-                          <Button size="sm" variant="ghost" disabled={edit.busy} onClick={() => setEditingBackend(bkey)}>
-                            Edit
-                          </Button>
-                          {m.backends.length > 1 && (
-                            <Button
-                              size="sm"
-                              variant="ghost"
-                              className="text-red-600 dark:text-red-500"
-                              disabled={edit.busy}
-                              onClick={() => edit.run({ action: "deleteBackend", modelId: m.id, index: i })}
-                              title="Remove backend"
-                            >
-                              ✕
-                            </Button>
-                          )}
-                        </span>
-                      </li>
-                    );
-                  })}
-                </ol>
-                <BackendsEditor model={m} credentials={view.credentials} edit={submitEdit} />
-              </div>
+              <ModelCard
+                key={m.id}
+                model={m}
+                isFirst={mi === 0}
+                isLast={mi === view.catalog.length - 1}
+                isDefault={view.defaultModelId === m.id}
+                health={healthByModel.get(m.id)}
+                credByName={credByName}
+                credentials={view.credentials}
+                panel={modelPanel && modelPanel.modelId === m.id ? modelPanel : null}
+                backendPanel={backendPanel && backendPanel.modelId === m.id ? backendPanel : null}
+                edit={edit}
+                submitEdit={submitEdit}
+                onOpenPanel={setModelPanel}
+                onOpenBackend={setBackendPanel}
+              />
             ))}
 
             <AddModelForm credentials={view.credentials} edit={submitEdit} />

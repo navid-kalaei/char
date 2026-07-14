@@ -16,8 +16,8 @@ import { Textarea } from "@/components/ui/textarea";
 import type { AdminCatalogView } from "@/lib/billing/char-catalog";
 import { PROVIDERS } from "@/lib/providers";
 
-type Model = AdminCatalogView["catalog"][number];
-type Credential = AdminCatalogView["credentials"][number];
+export type Model = AdminCatalogView["catalog"][number];
+export type Credential = AdminCatalogView["credentials"][number];
 
 // Providers that CAN hold an API key — the exact set validateConfig accepts for a
 // credential (a non-empty ST secretKey slot). Managed "char" (secretKey "") and any
