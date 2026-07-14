@@ -60,11 +60,24 @@ interface Props {
   refreshKey: number;
   /** Authored lore for this chat's character (read-only), or null while loading. */
   lore: AuthoredLoreViewDTO | null;
+  /** The lore fetch FAILED — render the retry banner, never a silent "no lore". */
+  loreError: boolean;
+  /** Re-runs the parent's lore fetch. Resolves when the retry settles. */
+  onRetryLore: () => Promise<unknown>;
 }
 
 const EMPTY: MemoryViewDTO = { cast: [], places: [], facts: [], autoExtractionPaused: false, memoryEnabled: true };
 
-export function MemoryDrawer({ chatId, characterId, open, onClose, refreshKey, lore }: Props) {
+export function MemoryDrawer({
+  chatId,
+  characterId,
+  open,
+  onClose,
+  refreshKey,
+  lore,
+  loreError,
+  onRetryLore,
+}: Props) {
   const router = useRouter();
   const [view, setView] = useState<MemoryViewDTO>(EMPTY);
   const [loading, setLoading] = useState(false);
@@ -159,12 +172,14 @@ export function MemoryDrawer({ chatId, characterId, open, onClose, refreshKey, l
   const total = view.cast.length + view.places.length + view.facts.length;
   const loreBooks = (lore?.books ?? []).filter((b) => b.entries.length > 0);
   const loreCount = lore?.entryCount ?? 0;
+  // A failed lore load must not read as "nothing yet" in the summary either — it
+  // says so, and the section below offers the retry.
   const headerSummary =
-    total === 0 && loreCount === 0
+    total === 0 && loreCount === 0 && !loreError
       ? "nothing yet"
       : [
           total > 0 ? `${total} remembered` : null,
-          loreCount > 0 ? `${loreCount} lore` : null,
+          loreError ? "lore unavailable" : loreCount > 0 ? `${loreCount} lore` : null,
         ]
           .filter(Boolean)
           .join(" · ");
@@ -195,7 +210,12 @@ export function MemoryDrawer({ chatId, characterId, open, onClose, refreshKey, l
         </header>
 
         <div className="flex flex-col gap-5 px-4 py-4">
-          <AuthoredLoreSection books={loreBooks} characterId={characterId} />
+          <AuthoredLoreSection
+            books={loreBooks}
+            characterId={characterId}
+            loreError={loreError}
+            onRetryLore={onRetryLore}
+          />
 
           {/* Only renders on a chat with unprocessed history — i.e. an imported one. */}
           {view.memoryEnabled ? <MemoryBackfillPanel chatId={chatId} refreshKey={refreshKey} /> : null}
@@ -272,13 +292,58 @@ export function MemoryDrawer({ chatId, characterId, open, onClose, refreshKey, l
 // Read-only authored-lore section, rendered above the dynamic Cast/Places/Facts.
 // Visually distinct from auto-memory: a book icon, a "from the character" cue,
 // no per-item actions (read-only), and a "Manage in editor →" escape hatch.
+//
+// A FAILED load is its own state: the same "Couldn’t load… / Retry" affordance the
+// connection page uses (audit #26) — text-destructive marks a genuine failure, and
+// the section renders even with zero books, because "we couldn't read the lore" is
+// not "this character has none".
 function AuthoredLoreSection({
   books,
   characterId,
+  loreError,
+  onRetryLore,
 }: {
   books: AuthoredLoreBookDTO[];
   characterId: string;
+  loreError: boolean;
+  onRetryLore: () => Promise<unknown>;
 }) {
+  const [retrying, setRetrying] = useState(false);
+
+  async function retry() {
+    setRetrying(true);
+    try {
+      await onRetryLore();
+    } finally {
+      setRetrying(false);
+    }
+  }
+
+  if (loreError) {
+    return (
+      <section className="rounded-lg border border-dashed bg-muted/30 p-3">
+        <div className="mb-1 flex items-center gap-1.5">
+          <BookOpen className="h-3.5 w-3.5 text-muted-foreground" />
+          <h3 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+            {"Authored lore"}
+          </h3>
+        </div>
+        <div role="alert" aria-live="polite" className="flex flex-wrap items-center gap-x-2 gap-y-1">
+          <span className="text-sm text-destructive">{"Couldn’t load authored lore."}</span>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={retry}
+            disabled={retrying}
+            aria-label="Retry loading authored lore"
+          >
+            {retrying ? "Retrying…" : "Retry"}
+          </Button>
+        </div>
+      </section>
+    );
+  }
   if (books.length === 0) return null;
   return (
     <section className="rounded-lg border border-dashed bg-muted/30 p-3">

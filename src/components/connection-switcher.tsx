@@ -20,6 +20,20 @@ export interface SwitcherProfile {
   model: string;
 }
 
+/** The live connection as the header needs it. Named (and exported) so callers —
+ *  chat-panel, and the server component feeding it — can pass it as ONE plain,
+ *  RSC-serializable object instead of seven parallel props that only ever travel
+ *  together. */
+export interface ConnectionSwitcherProps {
+  profiles: SwitcherProfile[];
+  activeProfileId: string;
+  activeSource: string;
+  activeSourceLabel: string;
+  activeModel: string;
+  favorites: ModelRef[];
+  recents: ModelRef[];
+}
+
 /**
  * In-chat connection picker (chat header). The pill shows the live model; tapping
  * it opens the command-palette ModelPickerDialog, which lists every configured
@@ -35,15 +49,7 @@ export function ConnectionSwitcher({
   activeModel,
   favorites,
   recents,
-}: {
-  profiles: SwitcherProfile[];
-  activeProfileId: string;
-  activeSource: string;
-  activeSourceLabel: string;
-  activeModel: string;
-  favorites: ModelRef[];
-  recents: ModelRef[];
-}) {
+}: ConnectionSwitcherProps) {
   const router = useRouter();
   const [open, setOpen] = useState(false);
   // Local mirror of the live connection so the pill updates the instant a switch

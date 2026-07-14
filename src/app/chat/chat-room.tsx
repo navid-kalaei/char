@@ -234,10 +234,8 @@ export async function ChatRoom({ characterId, requestedChatId }: ChatRoomProps) 
             characterId={character.id}
             cardId={character.cardId}
             newerSnapshotAvailable={newerSnapshotAvailable}
-            pinnedVersion={pinnedVersion?.version ?? null}
-            pinnedVersionLabel={pinnedVersion?.label ?? null}
-            currentVersion={currentVersion?.version ?? null}
-            currentVersionLabel={currentVersion?.label ?? null}
+            pinnedVersion={pinnedVersion}
+            currentVersion={currentVersion}
             chatId={chat.id}
             characterName={character.name}
             avatarPath={character.avatarPath}
@@ -256,23 +254,24 @@ export async function ChatRoom({ characterId, requestedChatId }: ChatRoomProps) 
               updatedAt: c.updatedAt,
               isActive: c.id === chat.id,
             }))}
-            // Slim view of saved connections for the chat-header switcher — no
-            // secrets cross to the client, only id/name/source/model.
-            connectionProfiles={settings.connectionProfiles.map((p) => ({
-              id: p.id,
-              name: p.name,
-              source: p.connection.source,
-              model: p.connection.model,
-            }))}
-            activeProfileId={settings.activeProfileId}
-            activeSource={settings.connection.source}
-            activeSourceLabel={
-              getProvider(settings.connection.source)?.label ?? settings.connection.source
-            }
-            activeModel={settings.connection.model}
-            // Quick-access lists for the model picker (no secrets — just refs).
-            favorites={settings.favoriteModels}
-            recents={settings.recentModels.map((r) => ({ source: r.source, model: r.model }))}
+            // Everything the chat-header switcher needs, as one plain object. No
+            // secrets cross to the client — saved connections are a slim view
+            // (id/name/source/model) and the quick-access lists are bare refs.
+            connection={{
+              profiles: settings.connectionProfiles.map((p) => ({
+                id: p.id,
+                name: p.name,
+                source: p.connection.source,
+                model: p.connection.model,
+              })),
+              activeProfileId: settings.activeProfileId,
+              activeSource: settings.connection.source,
+              activeSourceLabel:
+                getProvider(settings.connection.source)?.label ?? settings.connection.source,
+              activeModel: settings.connection.model,
+              favorites: settings.favoriteModels,
+              recents: settings.recentModels.map((r) => ({ source: r.source, model: r.model })),
+            }}
             insufficientCreditNoByok={creditGate.blocked}
           />
         }

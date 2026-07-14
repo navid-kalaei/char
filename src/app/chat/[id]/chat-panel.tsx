@@ -8,10 +8,10 @@ import { ZoomableAvatar } from "@/components/ui/zoomable-avatar";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { ContextInfoButton } from "@/components/token-count";
-import { ConnectionSwitcher, type SwitcherProfile } from "@/components/connection-switcher";
-import type { ModelRef } from "@/components/model-picker-dialog";
+import { ConnectionSwitcher, type ConnectionSwitcherProps } from "@/components/connection-switcher";
 import { apiGet, apiSend } from "@/lib/api-client";
-import { MemoryViewSchema, type AuthoredLoreViewDTO } from "@/lib/validators";
+import { MemoryViewSchema, AuthoredLoreViewSchema } from "@/lib/validators";
+import { useApiQuery } from "@/lib/hooks/use-api-query";
 import { applyTemplating } from "@/lib/templating";
 import { recordMessageSent } from "@/lib/discord-funnel";
 import { track } from "@/lib/analytics-client";
@@ -38,6 +38,13 @@ function versionText(version: number, label: string | null): string {
   return label ? `v${version} · ${label}` : `v${version}`;
 }
 
+/** A character version as the header names it — the shape `getVersionInfo()`
+ *  already returns, so the server component passes it straight through. */
+interface VersionRef {
+  version: number;
+  label: string | null;
+}
+
 interface ChatPanelProps {
   /** lineageId — the character identity, used for routing + the inference call. */
   characterId: string;
@@ -46,13 +53,11 @@ interface ChatPanelProps {
   /** True when the character was edited after this chat started — surfaces the
    *  passive "use latest" chip. State-derived, not an event. */
   newerSnapshotAvailable: boolean;
-  /** The version this chat is pinned to (number + optional name), or null for a
-   *  legacy chat whose snapshot isn't in the lineage's history. */
-  pinnedVersion: number | null;
-  pinnedVersionLabel: string | null;
+  /** The version this chat is pinned to, or null for a legacy chat whose snapshot
+   *  isn't in the lineage's history. */
+  pinnedVersion: VersionRef | null;
   /** The lineage's current version (only set when newer than the pinned one). */
-  currentVersion: number | null;
-  currentVersionLabel: string | null;
+  currentVersion: VersionRef | null;
   chatId: string;
   characterName: string;
   avatarPath: string;
@@ -63,13 +68,8 @@ interface ChatPanelProps {
   initialMessages: Message[];
   summary: string;
   siblingChats: SiblingChatRef[];
-  connectionProfiles: SwitcherProfile[];
-  activeProfileId: string;
-  activeSource: string;
-  activeSourceLabel: string;
-  activeModel: string;
-  favorites: ModelRef[];
-  recents: ModelRef[];
+  /** The live connection, passed through verbatim to the header switcher. */
+  connection: ConnectionSwitcherProps;
   /** Server-resolved: managed connection, no usable BYOK, insufficient credit
    *  for even a minimal turn. Only meaningful before the first user message. */
   insufficientCreditNoByok: boolean;
@@ -80,9 +80,7 @@ export function ChatPanel({
   cardId,
   newerSnapshotAvailable,
   pinnedVersion,
-  pinnedVersionLabel,
   currentVersion,
-  currentVersionLabel,
   chatId,
   characterName,
   avatarPath,
@@ -93,13 +91,7 @@ export function ChatPanel({
   initialMessages,
   summary,
   siblingChats,
-  connectionProfiles,
-  activeProfileId,
-  activeSource,
-  activeSourceLabel,
-  activeModel,
-  favorites,
-  recents,
+  connection,
   insufficientCreditNoByok,
 }: ChatPanelProps) {
   const router = useRouter();
@@ -179,29 +171,18 @@ export function ChatPanel({
   const [memoryOpen, setMemoryOpen] = useState(false);
   const [memoryRefresh, setMemoryRefresh] = useState(0);
   const memoryBase = `/api/chat-sessions/${encodeURIComponent(chatId)}/memory`;
-  // Authored lore (read-only) for this chat's character — drives the "Lore (N)"
-  // badge on the brain button and the drawer's authored-lore section. Fetched
-  // here (not in the drawer) so the count shows without opening the panel.
-  // Best-effort: a failure just leaves the badge/section empty.
-  const [lore, setLore] = useState<AuthoredLoreViewDTO | null>(null);
-  useEffect(() => {
-    let cancelled = false;
-    void (async () => {
-      try {
-        const res = await fetch(`/api/chat-sessions/${encodeURIComponent(chatId)}/lore`, {
-          cache: "no-store",
-        });
-        if (!res.ok) return;
-        const data = (await res.json()) as AuthoredLoreViewDTO;
-        if (!cancelled) setLore(data);
-      } catch {
-        /* best-effort */
-      }
-    })();
-    return () => {
-      cancelled = true;
-    };
-  }, [chatId]);
+  // Authored lore (read-only) for this chat's character — drives the lore dot on
+  // the brain button and the drawer's authored-lore section. Fetched here (not in
+  // the drawer) so the dot shows without opening the panel. A failed load is NOT
+  // swallowed into `loreCount === 0` (audit #7): it's a third state the button and
+  // the drawer both surface, with a retry, so an outage never reads as "this
+  // character has no lore". SWR keys the fetch by chatId, so switching chats can't
+  // land a stale response (the old hand-rolled `cancelled` flag is gone).
+  const { data: lore, error: loreErrorObj, mutate: retryLore } = useApiQuery(
+    `/api/chat-sessions/${encodeURIComponent(chatId)}/lore`,
+    AuthoredLoreViewSchema
+  );
+  const loreError = !!loreErrorObj;
   const loreCount = lore?.entryCount ?? 0;
   // Capture selected/typed text as a remembered fact, then reveal the panel so
   // the user can refine it. Best-effort — a failure is silent (the panel shows
@@ -374,12 +355,12 @@ export function ChatPanel({
                 a later version, or a newer one is available); silent for the
                 common single-version case. */}
             {pinnedVersion != null &&
-            (pinnedVersion > 1 || pinnedVersionLabel != null || newerSnapshotAvailable) ? (
+            (pinnedVersion.version > 1 || pinnedVersion.label != null || newerSnapshotAvailable) ? (
               <span
                 className="shrink-0 rounded-full bg-muted px-1.5 py-0.5 text-[10px] font-normal text-muted-foreground"
-                title={pinnedVersionLabel ?? undefined}
+                title={pinnedVersion.label ?? undefined}
               >
-                {versionText(pinnedVersion, pinnedVersionLabel)}
+                {versionText(pinnedVersion.version, pinnedVersion.label)}
               </span>
             ) : null}
           </span>
@@ -388,15 +369,7 @@ export function ChatPanel({
           </span>
         </div>
         <div className="ml-auto flex items-center gap-1">
-          <ConnectionSwitcher
-            profiles={connectionProfiles}
-            activeProfileId={activeProfileId}
-            activeSource={activeSource}
-            activeSourceLabel={activeSourceLabel}
-            activeModel={activeModel}
-            favorites={favorites}
-            recents={recents}
-          />
+          <ConnectionSwitcher {...connection} />
           <ContextInfoButton
             characterId={characterId}
             chatId={chatId}
@@ -408,17 +381,36 @@ export function ChatPanel({
             variant="ghost"
             size="icon"
             className="relative h-8 w-8"
-            aria-label={loreCount > 0 ? `Memory — ${loreCount} authored lore entries` : "Memory"}
-            title={loreCount > 0 ? "What this chat remembers · authored lore" : "What this chat remembers"}
+            aria-label={
+              loreError
+                ? "Memory — couldn’t load lore"
+                : loreCount > 0
+                  ? `Memory — ${loreCount} authored lore entries`
+                  : "Memory"
+            }
+            title={
+              loreError
+                ? "Memory — couldn’t load lore"
+                : loreCount > 0
+                  ? "What this chat remembers · authored lore"
+                  : "What this chat remembers"
+            }
             aria-expanded={memoryOpen}
             onClick={() => setMemoryOpen((v) => !v)}
           >
             <Brain className="h-4 w-4" />
-            {/* A small, muted dot signals "this character has authored lore"
-                without a loud notification badge — it sits quietly alongside the
-                other ghost header icons. The exact count lives in the drawer;
-                screen readers get it via aria-label. */}
-            {loreCount > 0 ? (
+            {/* Three states, not two. An amber dot (the same amber the drawer uses
+                for a degraded-memory notice) means the lore FAILED to load — open
+                the drawer to retry. A muted dot means "this character has authored
+                lore", without a loud notification badge. No dot means genuinely
+                empty. The exact count lives in the drawer; screen readers get the
+                state via aria-label. */}
+            {loreError ? (
+              <span
+                className="absolute right-1 top-1 h-1.5 w-1.5 rounded-full bg-amber-500"
+                aria-hidden
+              />
+            ) : loreCount > 0 ? (
               <span
                 className="absolute right-1 top-1 h-1.5 w-1.5 rounded-full bg-muted-foreground"
                 aria-hidden
@@ -441,14 +433,14 @@ export function ChatPanel({
               <>
                 You&rsquo;re on{" "}
                 <span className="font-medium text-foreground">
-                  {versionText(pinnedVersion, pinnedVersionLabel)}
+                  {versionText(pinnedVersion.version, pinnedVersion.label)}
                 </span>
                 {currentVersion != null ? (
                   <>
                     {" "}
                     —{" "}
                     <span className="font-medium text-foreground">
-                      {versionText(currentVersion, currentVersionLabel)}
+                      {versionText(currentVersion.version, currentVersion.label)}
                     </span>{" "}
                     is available.
                   </>
@@ -660,7 +652,9 @@ export function ChatPanel({
         open={memoryOpen}
         onClose={() => setMemoryOpen(false)}
         refreshKey={memoryRefresh}
-        lore={lore}
+        lore={lore ?? null}
+        loreError={loreError}
+        onRetryLore={retryLore}
       />
     </section>
   );
