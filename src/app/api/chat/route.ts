@@ -30,7 +30,7 @@ import {
 import { releaseReserve } from "@/lib/billing/wallet";
 import { resolveUpstream } from "@/lib/chat-inference";
 import { reserveTurn, settleMeteredTurn } from "@/lib/chat-billing";
-import { pumpTurn } from "@/lib/inference/pump";
+import { pumpTurn, type PumpResult } from "@/lib/inference/pump";
 import { buildStopStrings, cleanResponse } from "@/lib/response-cleaner";
 import { applyTemplating } from "@/lib/templating";
 import {
@@ -334,6 +334,124 @@ export const POST = withUser(async (req, _ctx, userId) => {
   const upstream: Response = upstreamResp;
 
   const chatIdForPersist = chat.id;
+
+  // Usage capture + settle. Prefer the provider's exact counts (the figure they
+  // bill, and the only source that sees hidden reasoning tokens); otherwise
+  // estimate — prompt tokens are exact, completion counts `assembled` (the raw
+  // text generated THIS call, not `cleaned` which strips billed text, nor the
+  // continue base which isn't in `assembled`).
+  async function settleBilling(
+    args: Pick<
+      PumpResult,
+      "assembled" | "cleaned" | "providerUsage" | "messageId" | "swipeId" | "ttftMs" | "durationMs"
+    >,
+  ): Promise<void> {
+    if (args.cleaned) {
+      const promptTokens = args.providerUsage
+        ? args.providerUsage.promptTokens
+        : estimateMessagesTokens(composed.messages, model, turnTokenizerId);
+      const completionTokens = args.providerUsage
+        ? args.providerUsage.completionTokens
+        : estimateTokens(args.assembled, model, turnTokenizerId);
+      // Prefer the provider's OWN billed cost (OpenRouter usage.cost) — exact
+      // and inclusive of cache discounts / reasoning / tiers. Else estimate.
+      const cost =
+        args.providerUsage?.costUsd != null
+          ? { costUsd: args.providerUsage.costUsd, priceKnown: true }
+          : estimateCost(model, promptTokens, completionTokens);
+      void recordUsage({
+        userId,
+        kind: "chat",
+        // A catalog turn logs the BRANDED model under provider "char" so admin
+        // breakdowns group by branded model; BYOK logs the real source.
+        provider: charModel ? MANAGED_SOURCE : settings.connection.source,
+        model,
+        chatId: chatIdForPersist,
+        messageId: args.messageId,
+        swipeId: args.swipeId,
+        characterId,
+        characterName: character?.name ?? null,
+        promptTokens,
+        completionTokens,
+        // Reasoning/thinking tokens (subset of completion) when the provider
+        // reports them; null on the estimate path (we can't infer thinking).
+        reasoningTokens: args.providerUsage ? args.providerUsage.reasoningTokens : null,
+        tokenSource: args.providerUsage ? "provider" : "estimated",
+        ttftMs: args.ttftMs,
+        generationDurationMs: args.durationMs,
+        costUsd: cost.costUsd,
+        priceKnown: cost.priceKnown,
+      });
+      // Managed: settle the reserve — debit the ACTUAL cost, release the unused
+      // hold (idempotent on reserveId; durable anchor written first). No-op for
+      // BYOK. Branded all-in charge + REAL-backend base cost for margin.
+      await settleMeteredTurn({
+        userId,
+        charModel,
+        isManaged,
+        reserveId,
+        billable: true,
+        promptTokens,
+        completionTokens,
+        providerCostUsd: args.providerUsage?.costUsd ?? null,
+        servedBackend,
+        chatId: chatIdForPersist,
+        characterId,
+      });
+    } else {
+      // No billable output (empty/aborted before any text) — release the hold
+      // so the reserved credit returns to available immediately.
+      await settleMeteredTurn({
+        userId,
+        charModel,
+        isManaged,
+        reserveId,
+        billable: false,
+        promptTokens: 0,
+        completionTokens: 0,
+        providerCostUsd: null,
+        servedBackend: null,
+        chatId: chatIdForPersist,
+        characterId,
+      });
+    }
+  }
+
+  // Post-reply memory write (P3): off the critical path — the stream is
+  // already finished. If we mutated an existing reply (swipe/continue), roll
+  // back its now-stale extracted entities first, then re-extract over the fresh
+  // history (which now includes the just-persisted reply). Fire-and-forget +
+  // best-effort so it never delays settle or the close. Everything it needs is
+  // an outer local of this handler — it takes no arguments.
+  function scheduleMemoryMaintenance(): void {
+    void (async () => {
+      try {
+        if (swipe || continueTurn) {
+          await rollbackEntities(userId, chatIdForPersist, swipe ? swipeIndex : continueIndex);
+        }
+        const fresh = await readChatById(userId, chatIdForPersist);
+        if (fresh) {
+          await maybeExtractEntities({
+            userId,
+            chat: fresh,
+            history: fresh.messages,
+            settings,
+            characterName: character.name,
+            characterId,
+            personaName: persona?.name,
+            userNameFallback: body.userName,
+            charModel,
+            budget: contextBudget,
+            model: settings.connection.model,
+            dryRun: false,
+          });
+        }
+      } catch (err) {
+        console.warn("Post-reply entity extraction failed", err);
+      }
+    })();
+  }
+
   const stream = pumpTurn(upstream, {
     // Cleanup the finished reply: cut where the model starts writing the user's
     // turn, strip leaked speaker labels, drop a dangling half-sentence. Fall back
@@ -392,112 +510,21 @@ export const POST = withUser(async (req, _ctx, userId) => {
         message: "The connection to the model was interrupted. Try regenerating the reply.",
       };
     },
-    // Usage capture + settle (fire-and-forget). Prefer the provider's exact
-    // counts (the figure they bill, and the only source that sees hidden
-    // reasoning tokens); otherwise estimate — prompt tokens are exact, completion
-    // counts `assembled` (the raw text generated THIS call, not `cleaned` which
-    // strips billed text, nor the continue base which isn't in `assembled`).
+    // Usage capture + settle, then the memory write (fire-and-forget: the pump
+    // never awaits this). Ordering is load-bearing — the memory pass only starts
+    // once settlement has resolved, and only for a billable reply, so a failed
+    // settle takes the memory work with it.
     async meterTurn({ assembled, cleaned, providerUsage, messageId, swipeId, ttftMs, durationMs }) {
-      if (cleaned) {
-        const promptTokens = providerUsage
-          ? providerUsage.promptTokens
-          : estimateMessagesTokens(composed.messages, model, turnTokenizerId);
-        const completionTokens = providerUsage
-          ? providerUsage.completionTokens
-          : estimateTokens(assembled, model, turnTokenizerId);
-        // Prefer the provider's OWN billed cost (OpenRouter usage.cost) — exact
-        // and inclusive of cache discounts / reasoning / tiers. Else estimate.
-        const cost =
-          providerUsage?.costUsd != null
-            ? { costUsd: providerUsage.costUsd, priceKnown: true }
-            : estimateCost(model, promptTokens, completionTokens);
-        void recordUsage({
-          userId,
-          kind: "chat",
-          // A catalog turn logs the BRANDED model under provider "char" so admin
-          // breakdowns group by branded model; BYOK logs the real source.
-          provider: charModel ? MANAGED_SOURCE : settings.connection.source,
-          model,
-          chatId: chatIdForPersist,
-          messageId,
-          swipeId,
-          characterId,
-          characterName: character?.name ?? null,
-          promptTokens,
-          completionTokens,
-          // Reasoning/thinking tokens (subset of completion) when the provider
-          // reports them; null on the estimate path (we can't infer thinking).
-          reasoningTokens: providerUsage ? providerUsage.reasoningTokens : null,
-          tokenSource: providerUsage ? "provider" : "estimated",
-          ttftMs,
-          generationDurationMs: durationMs,
-          costUsd: cost.costUsd,
-          priceKnown: cost.priceKnown,
-        });
-        // Managed: settle the reserve — debit the ACTUAL cost, release the unused
-        // hold (idempotent on reserveId; durable anchor written first). No-op for
-        // BYOK. Branded all-in charge + REAL-backend base cost for margin.
-        await settleMeteredTurn({
-          userId,
-          charModel,
-          isManaged,
-          reserveId,
-          billable: true,
-          promptTokens,
-          completionTokens,
-          providerCostUsd: providerUsage?.costUsd ?? null,
-          servedBackend,
-          chatId: chatIdForPersist,
-          characterId,
-        });
-        // Post-reply memory write (P3): off the critical path — the stream is
-        // already finished. If we mutated an existing reply (swipe/continue),
-        // roll back its now-stale extracted entities first, then re-extract over
-        // the fresh history (which now includes the just-persisted reply).
-        // Fire-and-forget + best-effort so it never delays settle or the close.
-        void (async () => {
-          try {
-            if (swipe || continueTurn) {
-              await rollbackEntities(userId, chatIdForPersist, swipe ? swipeIndex : continueIndex);
-            }
-            const fresh = await readChatById(userId, chatIdForPersist);
-            if (fresh) {
-              await maybeExtractEntities({
-                userId,
-                chat: fresh,
-                history: fresh.messages,
-                settings,
-                characterName: character.name,
-                characterId,
-                personaName: persona?.name,
-                userNameFallback: body.userName,
-                charModel,
-                budget: contextBudget,
-                model: settings.connection.model,
-                dryRun: false,
-              });
-            }
-          } catch (err) {
-            console.warn("Post-reply entity extraction failed", err);
-          }
-        })();
-      } else {
-        // No billable output (empty/aborted before any text) — release the hold
-        // so the reserved credit returns to available immediately.
-        await settleMeteredTurn({
-          userId,
-          charModel,
-          isManaged,
-          reserveId,
-          billable: false,
-          promptTokens: 0,
-          completionTokens: 0,
-          providerCostUsd: null,
-          servedBackend: null,
-          chatId: chatIdForPersist,
-          characterId,
-        });
-      }
+      await settleBilling({
+        assembled,
+        cleaned,
+        providerUsage,
+        messageId,
+        swipeId,
+        ttftMs,
+        durationMs,
+      });
+      if (cleaned) scheduleMemoryMaintenance();
     },
   });
 
