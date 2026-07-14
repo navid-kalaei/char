@@ -51,7 +51,9 @@
     ".next-2fa/types/**/*.ts",
     ".next-2fa/dev/types/**/*.ts",
     ".next-chatimport/types/**/*.ts",
-    ".next-chatimport/dev/types/**/*.ts"
+    ".next-chatimport/dev/types/**/*.ts",
+    ".next-msgcap/types/**/*.ts",
+    ".next-msgcap/dev/types/**/*.ts"
   ],
   "exclude": [
     "node_modules",

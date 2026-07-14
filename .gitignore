@@ -24,6 +24,8 @@ tsconfig.tsbuildinfo
 .next-e2e/
 # Isolated build dir for the memory co-gate e2e (scripts/memory-cogate-e2e.mjs).
 .next-cogate/
+# Isolated build dir for the message-cap e2e (scripts/message-cap-e2e.mjs).
+.next-msgcap/
 # Isolated dist dir for the 2FA test server (scripts/two-factor-tests.mjs).
 .next-2fa/
 

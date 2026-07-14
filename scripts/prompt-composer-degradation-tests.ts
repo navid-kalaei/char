@@ -37,7 +37,7 @@ import {
 import { compose, type ComposeArgs, type ComposeResult } from "../src/lib/prompt-composer.ts";
 import { estimateTokens } from "../src/lib/tokens.ts";
 import { DEFAULT_SETTINGS } from "../src/lib/settings-schema.ts";
-import { CONTINUITY_REMINDER } from "../src/lib/prompts/composer.ts";
+import { CONTINUITY_REMINDER, PRECEDENCE_PREAMBLE } from "../src/lib/prompts/composer.ts";
 import { PERSONA_POSITION, PERSONA_ROLE, type Persona } from "../src/lib/persona-types.ts";
 import {
   ENTRY_POSITION,
@@ -47,6 +47,8 @@ import {
 } from "../src/lib/lorebook-types.ts";
 import type { Character } from "../src/lib/characters.ts";
 import type { ChatMessage } from "../src/lib/chats.ts";
+import { MAX_MESSAGE_CHARS } from "../src/lib/text-limits.ts";
+import { MAX_CONTENT_CHARS } from "../src/lib/chat-import/limits.ts";
 
 let pass = 0;
 let fail = 0;
@@ -144,12 +146,29 @@ const filler = (word: string, n: number) => `${word} `.repeat(n);
 // The whole point of the fix, asserted the same way everywhere: the assembled prompt
 // never exceeds the model's window, the newest turn is still there, and the continuity
 // reminder — the anti-"forgot the scene" nudge — still rides last.
-function assertFits(label: string, r: ComposeResult): void {
+//
+// `budget` is optional only so the older sections read unchanged; pass it and the
+// invariant TIGHTENS from "≤ the whole context window" to "≤ C − R" — the prompt must
+// leave the reply reserve intact, because a prompt that eats it makes the model's own
+// answer impossible even though the prompt itself "fit". C − R is inputBudget + the
+// safety margin, and the margin is exactly the per-message framing headroom the
+// composer's estimate can drift by. Asserting against the window alone (what this
+// suite did before §11.21) leaves the entire reply reserve as slack — and that slack
+// is where a 12,351-token prompt hid.
+function assertFits(label: string, r: ComposeResult, budget?: ContextBudget): void {
   check(
     `${label}: estimatedTokens ≤ limit`,
     r.budget.estimatedTokens <= r.budget.limit,
     `${r.budget.estimatedTokens} > ${r.budget.limit}`
   );
+  if (budget) {
+    const ceiling = budget.inputBudget + budget.safetyMargin; // C − R
+    check(
+      `${label}: estimatedTokens ≤ C − R (the reply reserve survives)`,
+      r.budget.estimatedTokens <= ceiling,
+      `${r.budget.estimatedTokens} > ${ceiling}`
+    );
+  }
   check(`${label}: no overflow flag`, r.budget.overflow === false);
   check(`${label}: latest turn kept`, r.messages.some((m) => m.content.includes(LATEST)));
   check(
@@ -178,7 +197,7 @@ console.log("\n1. Repro: oversized character note + author's note at depth (4096
     },
   });
   const r = compose(args);
-  assertFits("repro", r);
+  assertFits("repro", r, SMALL);
   check(
     "repro: was 9198 tokens pre-fix, now inside the window",
     r.budget.estimatedTokens < SMALL.contextWindow,
@@ -247,7 +266,7 @@ console.log("\n2. Each depth source individually oversized vs a small budget");
 
   for (const [label, args] of cases) {
     const r = compose(args);
-    assertFits(label, r);
+    assertFits(label, r, SMALL);
     // Each injection is bounded by the ceiling (+ the marker's own few tokens).
     const injected = r.annotated.filter((m) => m.source.includes("@depth"));
     check(`${label}: injection present`, injected.length > 0);
@@ -284,7 +303,7 @@ console.log("\n3. All four depth sources stacked (each modest, oversized only to
       ],
     })
   );
-  assertFits("stacked", r);
+  assertFits("stacked", r, SMALL);
   const src = sourcesOf(r);
   check(
     "stacked: all four depth sources survive",
@@ -351,7 +370,7 @@ console.log("\n4. Degradation order unchanged; depth content is the last thing t
       retrievedMemories: [{ index: 0, text: filler("recall", 500) }],
     })
   );
-  assertFits("priority", r);
+  assertFits("priority", r, SMALL);
 
   const order = r.budget.degraded;
   check("example dialogue is dropped first", order[0] === "example-dialogue", JSON.stringify(order));
@@ -479,6 +498,194 @@ console.log("\n7. overflow is invariant to the droppable tiers (the pre-flight g
     "fitting window: the droppables really were exercised (degraded or absorbed)",
     fitsLaden.budget.estimatedTokens <= fitsLaden.budget.limit
   );
+}
+
+// ── 8. §11.21 — the NEWEST history turn is bounded too ──────────────────────
+// The second unbounded non-droppable source, and the one §11.3 left open. The history
+// loop force-includes the newest turn at ANY cost (`includedRev.length > 0 &&` short-
+// circuits on the first iteration) and `overflow` is computed from the FIXED block,
+// before history selection — so the turn that blows the budget is invisible to the flag
+// whose whole job is to catch an overflow. Nothing capped it upstream either
+// (ChatRequestSchema.message was a bare `z.string()`).
+//
+// PRE-FIX, reproduced 2026-07-14 on the shipped code: six short turns + one pasted
+// ~8000-token message against the same 4096-token window → estimatedTokens 12351 (3.0×
+// the window), overflow FALSE, degraded [] — straight through the route's pre-flight
+// gate, into the wallet reserve, out to the provider, and back to the user as "The AI
+// provider is having trouble right now."
+//
+// POST-FIX: the newest turn is CLAMPED to the history budget (same clampToTokens, same
+// "[…]" marker as the depth fix) and the trim is REPORTED as historyTrimmed. Clamped,
+// never dropped — it is the message the model is answering.
+console.log("\n8. §11.21 — the newest turn is clamped to the history budget, not force-fed");
+{
+  const paste = filler("wordy", 8000);
+  const pasted: ChatMessage[] = [
+    ...Array.from({ length: 5 }, (_, i) => ({
+      id: `m${i}`,
+      role: i % 2 ? "character" : "user",
+      content: `Turn ${i}: the tavern door creaks.`,
+    })),
+    { id: "m5", role: "user", content: paste },
+  ] as ChatMessage[];
+
+  const r = compose(baseArgs({ history: pasted }));
+
+  // The invariant the whole item exists for. Pre-fix: 12351 vs an inputBudget of 3328.
+  check(
+    "pasted turn: estimatedTokens ≤ inputBudget (was 12351 vs 3328 pre-fix)",
+    r.budget.estimatedTokens <= SMALL.inputBudget + SMALL.safetyMargin,
+    `${r.budget.estimatedTokens} > ${SMALL.inputBudget + SMALL.safetyMargin}`
+  );
+  check("pasted turn: overflow stays false (it FITS now, it isn't refused)", r.budget.overflow === false);
+  check("pasted turn: the trim is reported, not silent", r.budget.historyTrimmed > 0);
+
+  // Clamped, NOT dropped: the user's own message is still what the model answers.
+  const newest = r.annotated.filter((m) => m.source.startsWith("history(")).at(-1);
+  check("pasted turn: the newest turn is still on the wire", (newest?.content ?? "").startsWith("wordy wordy"));
+  check("pasted turn: it carries the truncation marker", (newest?.content ?? "").endsWith("[…]"));
+  check("pasted turn: at least one history turn survives", r.budget.includedHistory >= 1);
+
+  // A normal-sized newest turn is untouched — the clamp is a ceiling, not a haircut.
+  const normal = compose(baseArgs());
+  check("normal turn: nothing trimmed", normal.budget.historyTrimmed === 0);
+  check(
+    "normal turn: the newest turn is byte-identical to what was stored",
+    normal.messages.some((m) => m.content === "Turn 5: the tavern door creaks. ordinary words here.")
+  );
+
+  // No budget → no clamp. The unbudgeted caller still sends everything (the documented
+  // contract on ComposeArgs.maxContextTokens), exactly as with the depth clamp.
+  const unbounded = compose(baseArgs({ history: pasted, budget: undefined }));
+  check(
+    "no budget → the pasted turn is NOT clamped",
+    unbounded.budget.historyTrimmed === 0 &&
+      unbounded.messages.some((m) => m.content.trimEnd().endsWith("wordy"))
+  );
+
+  // A 200k window has room for the whole paste — the clamp scales with the budget.
+  const roomy = compose(baseArgs({ history: pasted, budget: BIG }));
+  check("200k window → the pasted turn fits whole, untrimmed", roomy.budget.historyTrimmed === 0);
+
+  // The pathological end: a window so small that not even a clamped newest turn fits.
+  // This must be the DISTINCT signal (overflow), not a silently over-budget prompt —
+  // the route turns it into a cheap 400 rather than a held reserve + a provider error.
+  const doomed: ContextBudget = {
+    contextWindow: 300, replyReserve: 0, safetyMargin: 0, inputBudget: 200,
+    weights: { world: 0.15, mem: 0.15, summary: 0.15 },
+  };
+  check(
+    "window too small for even a clamped turn → overflow, not a silent over-budget prompt",
+    compose(baseArgs({ history: pasted, budget: doomed })).budget.overflow === true
+  );
+
+  // And the §11.3 contract still holds with a pasted turn in play: `overflow` must not
+  // start depending on the droppable tiers, or route.ts's pre-flight probe (which passes
+  // neither) would disagree with the real compose() and 400 a sendable turn.
+  const laden = compose(
+    baseArgs({
+      history: pasted,
+      summary: filler("summary", 2000),
+      summarisedThrough: 2,
+      retrievedMemories: [{ index: 0, text: filler("recall", 500) }],
+    })
+  );
+  check(
+    "a pasted turn + a fat summary + memories still do NOT flip overflow on (no false 400)",
+    laden.budget.overflow === false
+  );
+  check("laden: still within budget", laden.budget.estimatedTokens <= SMALL.inputBudget + SMALL.safetyMargin);
+}
+
+// ── 9. The edge cap and the compose-time clamp are DIFFERENT mechanisms ─────
+// §11.21 also gave ChatRequestSchema.message a `.max()`. That is the "is this input
+// insane?" guard; the clamp above is the "does it fit THIS model?" guard. Neither
+// substitutes for the other — a message four orders of magnitude under the cap still
+// overflows a 4k model — and the constant is single-sourced rather than re-typed
+// (fragility rule 3: it used to be a hand-kept copy in two files).
+console.log("\n9. §11.21 — the edge cap is a single-sourced guard-rail, not the clamp");
+{
+  check(
+    "MAX_MESSAGE_CHARS is the shared ceiling the import path uses too",
+    MAX_CONTENT_CHARS === MAX_MESSAGE_CHARS,
+    `import ${MAX_CONTENT_CHARS} vs shared ${MAX_MESSAGE_CHARS}`
+  );
+  check("MAX_MESSAGE_CHARS is a guard-rail, not a product limit", MAX_MESSAGE_CHARS >= 100_000);
+
+  // The cap does NOT make the clamp redundant: a message well inside it still needs
+  // clamping on a small model. This is the assertion that fails if someone "simplifies"
+  // by deleting one of the two mechanisms.
+  const underCap = filler("wordy", 8000);
+  check("a message far UNDER the edge cap…", underCap.length < MAX_MESSAGE_CHARS);
+  check(
+    "…still gets clamped by the composer on a 4k model (the two are not redundant)",
+    compose(baseArgs({
+      history: [{ id: "m0", role: "user", content: underCap }] as ChatMessage[],
+    })).budget.historyTrimmed > 0
+  );
+}
+
+// ── 10. §11.22 — shrink-to-fit: an oversized CARD no longer bricks the chat ──
+// The third unbounded non-droppable family. Degradation only sheds the expendable
+// tiers; what survives it (the card's description/personality/scenario, the persona,
+// the notes, the opener, the post-history slot) could not be dropped OR clamped, so it
+// overflowed with nothing left to shed.
+//
+// PRE-FIX, measured on a 4096-token window: a 2,000-token description → overflow=true →
+// the route 400s EVERY turn. The character is permanently unusable on that model, and
+// the error copy even told the user their *conversation* was too long — on a brand-new
+// empty chat. (1,000 tokens fit; 2,000 did not; the cliff is that sharp.)
+//
+// POST-FIX: the fixed block is shrunk PROPORTIONALLY to fit, reported as fixedTrimmed.
+// The chat works, with a degraded character, instead of not working at all.
+console.log("\n10. §11.22 — a big card on a small model shrinks to fit instead of 400ing");
+{
+  for (const descTokens of [2000, 4000, 8000]) {
+    const r = compose(
+      baseArgs({
+        character: character({ description: filler("desc", descTokens) }),
+        history: [{ id: "m0", role: "user", content: "Hello there." }] as ChatMessage[],
+      })
+    );
+    // The property that matters to a user: the turn is SENDABLE. Pre-fix every one of
+    // these 400'd, forever, on this model.
+    check(`card ${descTokens}t: no overflow — the turn is sendable (was a 400)`, r.budget.overflow === false);
+    check(
+      `card ${descTokens}t: prompt fits the window`,
+      r.budget.estimatedTokens <= SMALL.inputBudget + SMALL.safetyMargin,
+      `${r.budget.estimatedTokens}`
+    );
+    check(`card ${descTokens}t: the user's message still gets room`, r.budget.includedHistory >= 1);
+    // Shrunk, NOT dropped — the character still has a description. (At 2000 the fixed
+    // block can still fit once the expendable tiers are shed, so the shrink tier is only
+    // REQUIRED to fire above that — asserting it at 2000 would be asserting an artifact
+    // of this fixture, not the contract.)
+    const sys = r.messages.find((m) => m.role === "system")?.content ?? "";
+    check(`card ${descTokens}t: the description survives (clamped, not deleted)`, sys.includes("desc desc"));
+    if (descTokens >= 4000) {
+      check(`card ${descTokens}t: the shrink fired and is reported`, r.budget.fixedTrimmed > 0);
+      check(`card ${descTokens}t: the shrink is announced in degraded[]`, r.budget.degraded.includes("card-shrunk"));
+    }
+  }
+
+  // The SAFETY floor: shrink-to-fit must never cut the precedence preamble (our
+  // prompt-injection guard) or the style guard, however tight the window. This is the
+  // assertion that fails if someone adds them to isShrinkable() to buy a few tokens.
+  const tight = compose(
+    baseArgs({
+      character: character({ description: filler("desc", 8000) }),
+      history: [{ id: "m0", role: "user", content: "Hello." }] as ChatMessage[],
+    })
+  );
+  const sys = tight.messages.find((m) => m.role === "system")?.content ?? "";
+  check("shrink-to-fit NEVER cuts the precedence preamble (the injection guard)", sys.includes(PRECEDENCE_PREAMBLE));
+  check("shrink-to-fit NEVER cuts the continuity reminder", tight.messages.some((m) => m.content.includes(CONTINUITY_REMINDER)));
+
+  // A normal card on a normal window is untouched — the tier only fires under pressure.
+  const normal = compose(baseArgs({ character: character({ description: filler("desc", 300) }) }));
+  check("a normal card is not shrunk", normal.budget.fixedTrimmed === 0);
+  const roomy = compose(baseArgs({ character: character({ description: filler("desc", 8000) }), budget: BIG }));
+  check("a big card on a 200k window is not shrunk either", roomy.budget.fixedTrimmed === 0);
 }
 
 const color = fail === 0 ? "\x1b[32m" : "\x1b[31m";
