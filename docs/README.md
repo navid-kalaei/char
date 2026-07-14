@@ -19,6 +19,20 @@ auto-triggered by the `/feature` Claude Code skill.
 
 ---
 
+## Point-in-time reviews *(dated snapshots, not standing truth)*
+- [QUALITY-ASSESSMENT.md](QUALITY-ASSESSMENT.md) — **2026-07-13** code-quality audit:
+  measured size/churn/growth, the god-component claims that did and did not hold up, a
+  prioritized ~6 day remediation list, and **§11: a ready-to-paste agent prompt per
+  issue** (each tagged paste-directly / `/feature`). Headline: the codebase is
+  disciplined (0 `any`, 49 test suites), but the two newest subsystems are accreting fast,
+  and a 371-line file duplicates the platform's margin formula four times — one copy has
+  already diverged. **Three items are recommendations *against* work** — including one a
+  third verification pass refuted outright (the card-schema `name` asymmetry is deliberate
+  and pinned by a test; "fixing" it breaks the test). Findings are as of that date —
+  verify before acting on any single item.
+
+---
+
 ## operations/ — running the service in production *(current truth)*
 - [deployment.md](operations/deployment.md) — authoritative deploy guide; **§0 is an AI-agent runbook** (read-and-deploy: migrate → gated deploy → smoke), then env, Docker, Drizzle migrations, GlitchTip error monitoring, updates
 - [backups.md](operations/backups.md) — one-archive backup + scratch-only restore, verify & cron recipe
