@@ -1,5 +1,7 @@
 # Char — Platform Overview & Feature Handover
 
+> **Status:** Current-truth narrative tour (plain-language, all-audiences). For engineering detail see docs/architecture/.
+
 *A complete, plain-language tour of what Char does — every capability, from the
 user side and the admin side, down to the infrastructure that holds it together.
 Written to bring a new contributor or partner up to speed on the whole platform
@@ -7,8 +9,8 @@ in one read.*
 
 > **Where this sits vs. other docs:** this is the **breadth** document (what
 > exists). For **depth** on any one system, follow the linked doc — e.g.
-> [`architecture/memory-pipeline.md`](architecture/memory-pipeline.md) for memory,
-> [`architecture/auth.md`](architecture/auth.md) for auth/isolation/2FA. This file
+> [`architecture/memory-pipeline.md`](../architecture/memory-pipeline.md) for memory,
+> [`architecture/auth.md`](../architecture/auth.md) for auth/isolation/2FA. This file
 > should stay accurate on *what features exist*; the linked docs own the mechanics.
 
 ---
@@ -84,7 +86,7 @@ console.
 > API handler is wrapped in `withUser` or `withAdmin`; every protected page calls
 > `requireUserId()` / `requireAdmin()`. This is what makes isolation true *by
 > construction* rather than by discipline. See
-> [`architecture/auth.md`](architecture/auth.md) §12.
+> [`architecture/auth.md`](../architecture/auth.md) §12.
 
 **Platform at a glance**
 
@@ -148,7 +150,7 @@ admin analytics.
 > inherits no gate — this caused a real onboarding-gate bypass once. Adding a new
 > route group is the dangerous moment; gates must be re-wired deliberately and
 > verified with runtime probes across user states. See
-> [`architecture/auth.md`](architecture/auth.md) §13.
+> [`architecture/auth.md`](../architecture/auth.md) §13.
 
 ### 3. Characters
 
@@ -264,8 +266,8 @@ select-text → "Remember this".
 
 *Files: `entity-extraction.ts`, `chat-summarisation.ts`, `vector-memory.ts`,
 `prompt-composer.ts`, `memory-drawer.tsx`. Deep dive:
-[`architecture/memory-pipeline.md`](architecture/memory-pipeline.md),
-[`architecture/memory.md`](architecture/memory.md).*
+[`architecture/memory-pipeline.md`](../architecture/memory-pipeline.md),
+[`architecture/memory.md`](../architecture/memory.md).*
 
 ### 6. Reply-quality machinery
 
@@ -349,7 +351,7 @@ billing entirely (the cost lands on the user's own provider account).
 
 Memory extraction and summarisation are metered the same way on managed chats (at the
 branded catalog price), and are free on BYOK chats. Deep dive:
-[`BILLING-RESERVE-AND-REASONING.md`](BILLING-RESERVE-AND-REASONING.md).
+[`BILLING-RESERVE-AND-REASONING.md`](../architecture/billing-reserve-and-reasoning.md).
 
 ### 12. Settings
 
@@ -477,7 +479,7 @@ each with drill-down pages:
 | **Characters** | Top characters by inference volume, top model per character, audience demographics per character, per-character drill-downs. |
 | **Models** | Model usage (requests / tokens / cost), initial-model distribution, mid-chat model switches, per-model drill-downs. |
 
-Deep dive: [`features/analytics-dashboard.md`](features/analytics-dashboard.md).
+Deep dive: [`features/analytics-dashboard.md`](../features/analytics-dashboard.md).
 
 ### 21. Char models catalog
 
@@ -533,14 +535,14 @@ runs `pg_dump` / `pg_restore` *inside* the container so client and server versio
 always match. Restore (`restore.sh`) is deliberately scratch-only — it refuses to
 touch the live database or `data/`, so testing a restore can never clobber
 production. See
-[`operations/backups.md`](operations/backups.md).
+[`operations/backups.md`](../operations/backups.md).
 
 ### 26. Deploy & migrations
 
 App tables are Drizzle-managed migrations applied at boot; Better Auth owns its own
 tables via its CLI migrate. Deployment follows a documented runbook (migrate before
 boot, a gated deploy script, then a smoke test — see
-[`operations/deployment.md`](operations/deployment.md) §0).
+[`operations/deployment.md`](../operations/deployment.md) §0).
 
 > **⚠️ Env gotcha.** Every `NEXT_PUBLIC_*` variable must be wired as both a
 > Dockerfile ARG and a compose build arg or it is silently empty in production —
@@ -562,7 +564,7 @@ boot, a gated deploy script, then a smoke test — see
   avatars.
 - **Test suites** — dozens of focused suites: `test:2fa`, `test:route-guard`,
   `test:memory`, `test:billing`, isolation tests, e2e smoke, and more. See
-  [`TESTING-STRATEGY.md`](TESTING-STRATEGY.md).
+  [`TESTING-STRATEGY.md`](../roadmap/testing-strategy.md).
 
 ---
 

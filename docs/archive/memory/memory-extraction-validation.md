@@ -7,7 +7,7 @@ browser-facing memory surface.*
 
 Companion docs: [`memory-extraction-improvements.md`](./memory-extraction-improvements.md)
 (the concern-by-concern design), [`memory-extraction-implementation-prompts.md`](./memory-extraction-implementation-prompts.md)
-(the shippable-PR pack), [`../architecture/memory.md`](../architecture/memory.md)
+(the shippable-PR pack), [`../architecture/memory.md`](../../architecture/memory.md)
 (the architecture).
 
 ---
@@ -109,7 +109,7 @@ making reconciliation durable. The test drove the fix, not the other way around.
 ### Live probes (real provider, key-gated, cost real money)
 
 Not re-run this cycle (they cost real spend on live keys); status carried from prior
-runs, recorded in [`../architecture/memory.md`](../architecture/memory.md):
+runs, recorded in [`../architecture/memory.md`](../../architecture/memory.md):
 
 - `probe:structured-nsfw` — managed OpenRouter `mistral-nemo` + Anthropic tool-mode
   PASSED on an adult fixture (no `content_filter`); BYOK `openai` pending a key.

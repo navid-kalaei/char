@@ -1,6 +1,6 @@
 # Memory-extraction gap-closing — `/feature` prompt pack
 
-Ready-to-paste prompts for the [`/feature`](../feature-playbook.md) skill, one per
+Ready-to-paste prompts for the [`/feature`](../../feature-playbook.md) skill, one per
 **shippable PR**, grouped into the five batches from
 [`memory-extraction-improvements.md` § Suggested sequencing](./memory-extraction-improvements.md#suggested-sequencing).
 
@@ -751,7 +751,7 @@ Done when: memory quality no longer caps at 60 entities; recently-active entitie
 > toggle) so it's a single deliberate switch after the A/B passes. Until then it stays inert in prod.
 >
 > Owner-facing explainer (what it costs, how the A/B works, how to enable):
-> [`../operations/memory-cost-and-combined-pass.md`](../operations/memory-cost-and-combined-pass.md).
+> [`../operations/memory-cost-and-combined-pass.md`](../../operations/memory-cost-and-combined-pass.md).
 > Notes: Concern 6 in [`memory-extraction-improvements.md`](./memory-extraction-improvements.md).
 >
 > *The prompt below is the original spec, kept for provenance.*

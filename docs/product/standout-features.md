@@ -1,5 +1,7 @@
 # Char — What We've Built & Why It Wins
 
+> **Status:** Marketing / pitch narrative — NOT engineering truth. For how features actually work, see docs/features/ and docs/architecture/.
+
 *A plain-language tour of Char's features, written for founders, operators, and
 anyone telling our story. Each feature is framed by **what it does for the user** and
 **why it matters competitively** — not how it's wired. For the engineering depth
@@ -71,7 +73,7 @@ category, and we've built it with production-grade reliability — it self-corre
 (retries partial results, pauses itself if a chat keeps failing), absorbs the cost of
 a failed extraction rather than charging the user for it, and never lets memory drift
 out of sync with what's on screen. *(Deep dive:
-[`architecture/memory-pipeline.md`](architecture/memory-pipeline.md).)*
+[`architecture/memory-pipeline.md`](../architecture/memory-pipeline.md).)*
 
 ## 🔓 Any model you want — including uncensored — on one simple wallet
 
@@ -109,7 +111,7 @@ you're billed matches what the turn really cost — no padded round-ups.
 > remember and do, plus **which of our managed models you can use** (BYOK stays open to
 > any model), with token usage as cheap pay-as-you-go on top. The prepaid wallet above
 > is live today; the tiered subscription is a roadmap proposal.
-> *(See [`roadmap/pricing.md`](roadmap/pricing.md).)*
+> *(See [`roadmap/pricing.md`](../roadmap/pricing.md).)*
 
 **Why it matters:** transparency builds trust in a category full of surprise
 paywalls, and metering to real cost means we don't lose money on a heavy user.
@@ -355,7 +357,7 @@ harm) while allowing ordinary adult fiction.
 **Why it matters:** this is how you support creative freedom *and* sleep at night —
 and it's the exact combination that lets us serve an audience mainstream apps won't,
 without the recklessness that gets platforms shut down. *(Detail:
-[`architecture/auth.md`](architecture/auth.md).)*
+[`architecture/auth.md`](../architecture/auth.md).)*
 
 ---
 
@@ -391,7 +393,7 @@ blind.
 > inference, a single commission seam, Stripe top-ups, BYOK-bypass) is **live
 > today**. The **subscription ladder and the tier gates below are the plan**, not yet
 > built — this section is the revenue map, grounded in
-> [`roadmap/pricing.md`](roadmap/pricing.md).
+> [`roadmap/pricing.md`](../roadmap/pricing.md).
 
 ## The model: three clean rails
 

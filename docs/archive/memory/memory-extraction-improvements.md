@@ -5,7 +5,7 @@ walking the live extractor end-to-end. This is a decision doc — pick the optio
 you want; nothing here is built.*
 
 *Context: how the dynamic "Memory" tier works today is documented in
-[`../architecture/memory.md`](../architecture/memory.md) (the entity store,
+[`../architecture/memory.md`](../../architecture/memory.md) (the entity store,
 extraction, injection) and [`memory-and-dynamic-characters.md`](memory-and-dynamic-characters.md)
 (its §6 / §10 — note: bare `§N` elsewhere in *this* doc always means Concern N here, never
 those external sections). This doc only covers **how facts are extracted and what it

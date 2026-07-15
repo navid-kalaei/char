@@ -2,7 +2,7 @@
 
 > Hand this file to the `/feature` skill. It is the brief, not the plan — the agent
 > still plans first and gets sign-off before writing code. Closes the "Chat
-> import/export" gap in [`st-feature-gaps.md`](./st-feature-gaps.md).
+> import/export" gap in [`st-feature-gaps.md`](../../roadmap/sillytavern-parity/st-feature-gaps.md).
 >
 > Decisions already made (don't re-litigate): loose `.jsonl` only (no folder/zip),
 > memory pointers land at the end of imported history with an opt-in rebuild,

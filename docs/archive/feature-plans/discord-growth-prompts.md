@@ -1,6 +1,6 @@
 # Discord Funnel — Plan-Mode Prompts
 
-Companion to [discord-growth.md](./discord-growth.md). Three
+Companion to [discord-growth.md](../../features/discord-growth.md). Three
 self-contained prompts, one per PR, in dependency order. Each is written for a
 **fresh Claude Code session in plan mode** (shift+tab → plan mode, paste the
 prompt). They're self-contained because a new session won't have prior chat

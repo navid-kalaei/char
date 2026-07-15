@@ -411,7 +411,7 @@ Same backend, new surface. The dynamic entity store (§6) **is** this UI's data 
 > runtime and closed.
 >
 > **✅ Resolved (2026-06-30) — the in-chat *read* surface.** The Tier-1 self-writing "Memory" panel
-> shipped (entity store + extraction, roadmap P3/P4; [`memory.md`](../architecture/memory.md)), and
+> shipped (entity store + extraction, roadmap P3/P4; [`memory.md`](../../architecture/memory.md)), and
 > the drawer now **also** surfaces a character's **authored lore read-only** — a 📖 "Authored lore"
 > section above Cast/Places/Facts listing the books/entries that inject for this character (title ·
 > keys · injected text on expand), clearly distinguished from auto-memory and with a "Manage in

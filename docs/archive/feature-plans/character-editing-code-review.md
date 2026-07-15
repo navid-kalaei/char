@@ -2,7 +2,7 @@
 
 Review of the character-editing diff (`git diff 7c906196b^..HEAD`) on
 `feat/character-editing`, run at high effort (recall-biased). Companion to
-[`character-editing.md`](./character-editing.md).
+[`character-editing.md`](../../features/character-editing.md).
 
 **Overall: solid and mergeable after addressing the top few.** The diff honors the §3.1
 data model and the dedup trap, separates concerns cleanly (shared form shell + variants;

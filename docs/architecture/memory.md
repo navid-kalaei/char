@@ -1,7 +1,7 @@
 # Dynamic memory — the per-chat entity store ("Memory")
 
 *Current truth as of 2026-06-29. Design rationale + roadmap:
-[`docs/roadmap/memory-and-dynamic-characters.md`](../roadmap/memory-and-dynamic-characters.md)
+[`docs/roadmap/memory-and-dynamic-characters.md`](../archive/memory/memory-and-dynamic-characters.md)
 §6, §4.1, §7, §10. Composes with — and is the automatic counterpart to — the
 authored lore surface in [`lorebooks.md`](lorebooks.md).*
 

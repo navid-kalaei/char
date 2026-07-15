@@ -224,7 +224,7 @@ It also **warns** when a backend looks like reasoning but `reasoning: true` is u
 static name list (with a warning) when the API is unreachable or for non-OpenRouter
 providers; exits 0 when there's no catalog (BYOK-only). Run it after any catalog edit
 — see the deploy doc's
-[Managed model catalog & reasoning costs](operations/deployment.md#managed-model-catalog--reasoning-costs).
+[Managed model catalog & reasoning costs](../operations/deployment.md#managed-model-catalog--reasoning-costs).
 
 ---
 

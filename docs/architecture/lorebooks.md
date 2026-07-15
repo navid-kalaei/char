@@ -1,7 +1,7 @@
 # Lorebooks — how lore reaches a chat, and how it binds to a character
 
 *Current truth as of 2026-06-29. Design rationale + roadmap:
-[`docs/roadmap/memory-and-dynamic-characters.md`](../roadmap/memory-and-dynamic-characters.md)
+[`docs/roadmap/memory-and-dynamic-characters.md`](../archive/memory/memory-and-dynamic-characters.md)
 §7 / §7.0. This doc is the "how it works today" companion.*
 
 A **lorebook** (a.k.a. world-info) is a set of **entries**. Each entry holds a
