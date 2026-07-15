@@ -237,21 +237,126 @@ function isShrinkable(source: string): boolean {
   );
 }
 
-export function compose(args: ComposeArgs): ComposeResult {
-  const { character, persona, settings, lorebooks, history, summary } = args;
-  const userName =
-    (args.userNameOverride ?? persona?.name ?? "User").trim() || "User";
-  const charName = character.name;
+// One block of the layered system message: a labeled (or bare) slice tagged with
+// its `source` so degradation / shrink-to-fit can target it by name.
+interface SystemPart {
+  label?: string;
+  body: string;
+  source: string;
+}
 
-  const tmpl = (text: string) => applyTemplating(text, charName, userName);
-  // All budget math counts with the active model's real tokenizer (falls back
-  // to char/4 for models we don't have one for — see ./tokenizer).
-  const count = (text: string) => estimateTokens(text, args.model, args.tokenizer);
+type Count = (text: string) => number;
+type Tmpl = (text: string) => string;
 
-  // === 1. Pick lorebook entries that should fire this turn. =================
-  // Hidden messages (ST's "exclude from prompt") never reach the model: they
-  // don't trigger lorebooks, don't join the verbatim window, and don't count
-  // against the history budget.
+/**
+ * Per-compose invariants shared by every stage: the resolved names plus the two
+ * pure text helpers (templating + tokenizer-aware counting). Threaded explicitly
+ * so no stage reaches into another's closure for them.
+ */
+interface ComposeCtx {
+  userName: string;
+  charName: string;
+  tmpl: Tmpl;
+  count: Count;
+}
+
+// --- Progressive state, threaded stage → stage. Each stage takes the previous
+// stage's output and returns it widened, so calling a stage before the one that
+// produces its inputs is a COMPILE error rather than a silently wrong prompt —
+// that is the point of the split. The old single-function form relied on
+// statement order in shared closure scope (clamp before fixedTokens is
+// finalised; degrade before overflow is computed); the state hand-off makes an
+// ordering mistake fail to type-check instead. ------------------------------
+
+interface LoreState {
+  triggeredEntries: LorebookEntry[];
+  wiBefore: LorebookEntry[];
+  wiAfter: LorebookEntry[];
+  wiDepth: LorebookEntry[];
+}
+
+interface SystemState extends LoreState {
+  systemParts: SystemPart[];
+  /** Whether the card may take the operator's override slots (imported = false). */
+  overridesTrusted: boolean;
+  systemContent: string;
+  /** Sources shed by degradation / shrink — appended to in stage 3. */
+  dropped: string[];
+  summaryTrimmed: number;
+}
+
+interface FixedState extends SystemState {
+  continuityReminder: string;
+  depthInjections: DepthInjection[];
+  postHistory: { content: string; source: string } | null;
+  opener: string | null;
+  memoryCandidates: MemoryItem[];
+  inputBudget: number;
+  limit: number;
+  fixedTokens: number;
+  depthTrimmed: number;
+  fixedTrimmed: number;
+}
+
+interface HistoryState extends FixedState {
+  includedHistory: Array<{ m: ChatMessage; originalIndex: number; content: string }>;
+  droppedAsSummarised: number;
+  droppedForBudget: number;
+  historyTrimmed: number;
+  overflow: boolean;
+}
+
+/** Render the layered system message: labeled blocks joined, empty parts dropped.
+ * Pure over the current parts — re-run after any mutation (drop / shrink). */
+function renderSystem(systemParts: SystemPart[]): string {
+  return systemParts
+    .filter((p) => p.body.trim())
+    .map((p) => (p.label ? block(p.label, p.body) : p.body.trim()))
+    .filter(Boolean)
+    .join("\n\n");
+}
+
+/** Upper-bound token reserve for the recalled-memory block (text + 8 framing per
+ * item, 16 for the wrapper) — reserved before history so the budget accounts for it. */
+function memReserve(memoryCandidates: MemoryItem[], count: Count): number {
+  return memoryCandidates.reduce(
+    (sum, m) => sum + count(m.text) + 8,
+    memoryCandidates.length ? 16 : 0
+  );
+}
+
+/** The non-system fixed cost that shares the window with history: continuity
+ * reminder, memory reserve, opener, post-history, depth injections. Read fresh
+ * each call so a drop / clamp is reflected immediately. */
+function fixedNonSystem(fb: FixedState, count: Count): number {
+  return (
+    count(fb.continuityReminder) +
+    memReserve(fb.memoryCandidates, count) +
+    (fb.opener ? count(fb.opener) : 0) +
+    (fb.postHistory ? count(fb.postHistory.content) : 0) +
+    fb.depthInjections.reduce((sum, inj) => sum + count(inj.content), 0)
+  );
+}
+
+/** Remove a system part by source, re-render, recompute fixedTokens on the state.
+ * Used by graceful degradation. Returns true if a part was actually removed. */
+function dropPart(state: FixedState, source: string, count: Count): boolean {
+  const before = state.systemParts.length;
+  for (let i = state.systemParts.length - 1; i >= 0; i--) {
+    if (state.systemParts[i]?.source === source) state.systemParts.splice(i, 1);
+  }
+  if (state.systemParts.length === before) return false;
+  state.systemContent = renderSystem(state.systemParts);
+  state.fixedTokens = count(state.systemContent) + fixedNonSystem(state, count);
+  return true;
+}
+
+// === 1. Pick lorebook entries that should fire this turn. =================
+// Hidden messages (ST's "exclude from prompt") never reach the model: they
+// don't trigger lorebooks, don't join the verbatim window, and don't count
+// against the history budget.
+export function selectLoreEntries(args: ComposeArgs): LoreState {
+  const { settings, lorebooks, history } = args;
   const recentTexts = history
     .filter((m) => !m.hidden)
     .slice(-12)
@@ -276,8 +381,20 @@ export function compose(args: ComposeArgs): ComposeResult {
     depthPositions.includes(e.position)
   );
 
-  // === 2. Build the system message — the canonical layered prompt. =========
-  const systemParts: Array<{ label?: string; body: string; source: string }> = [];
+  return { triggeredEntries, wiBefore, wiAfter, wiDepth };
+}
+
+// === 2. Build the system message — the canonical layered prompt. =========
+export function buildSystemParts(
+  args: ComposeArgs,
+  ctx: ComposeCtx,
+  lore: LoreState
+): SystemState {
+  const { character, persona, settings, summary } = args;
+  const { charName, userName, tmpl, count } = ctx;
+  const { wiBefore, wiAfter } = lore;
+
+  const systemParts: SystemPart[] = [];
 
   // Whether the card may take the operator's override slots. Imported cards are
   // untrusted: their system_prompt / PHI are demoted to labeled character blocks
@@ -475,29 +592,24 @@ export function compose(args: ComposeArgs): ComposeResult {
     source: "composer.style",
   });
 
-  const renderSystem = () =>
-    systemParts
-      .filter((p) => p.body.trim())
-      .map((p) => (p.label ? block(p.label, p.body) : p.body.trim()))
-      .filter(Boolean)
-      .join("\n\n");
-  let systemContent = renderSystem();
-  // Remove a system part by source, re-render, recompute fixedTokens. Used by
-  // graceful degradation. Returns true if a part was actually removed.
-  const dropPart = (source: string): boolean => {
-    const before = systemParts.length;
-    for (let i = systemParts.length - 1; i >= 0; i--) {
-      if (systemParts[i]?.source === source) systemParts.splice(i, 1);
-    }
-    if (systemParts.length === before) return false;
-    systemContent = renderSystem();
-    fixedTokens = count(systemContent) + fixedNonSystem();
-    return true;
-  };
+  const systemContent = renderSystem(systemParts);
 
-  // === 3. Compute the fixed (non-trimmable) extras up front. ===============
-  // We estimate their token cost before selecting history, so the history
-  // budget accounts for everything that will share the context window.
+  return { ...lore, systemParts, overridesTrusted, systemContent, dropped, summaryTrimmed };
+}
+
+// === 3. Compute the fixed (non-trimmable) extras up front, then finalise the
+// fixed token cost. We estimate their token cost before selecting history, so
+// the history budget accounts for everything that will share the context window.
+// Graceful degradation and shrink-to-fit run here (they only touch the fixed
+// block), so stage 4 receives a settled `fixedTokens`.
+export function computeFixedTokens(
+  args: ComposeArgs,
+  ctx: ComposeCtx,
+  sys: SystemState
+): FixedState {
+  const { character, persona, settings, history } = args;
+  const { userName, tmpl, count } = ctx;
+  const { wiDepth, overridesTrusted } = sys;
 
   // Continuity reminder — sits right before the model's reply (the strongest
   // position for a small model). This is the core anti-"forgot the scene" nudge:
@@ -584,30 +696,13 @@ export function compose(args: ComposeArgs): ComposeResult {
     };
   }
 
-  // The character's opening line (first_mes) seeds an empty chat. `let`, because
-  // shrink-to-fit below may clamp it (it is non-droppable fixed content, and cards
-  // carry first messages of any length).
-  let opener =
+  // The character's opening line (first_mes) seeds an empty chat. It is
+  // non-droppable fixed content (and cards carry first messages of any length),
+  // so shrink-to-fit below may clamp it in place via `state.opener`.
+  const opener =
     history.length === 0 && character.firstMessage
       ? tmpl(character.firstMessage)
       : null;
-
-  // === 4. Pick the history window that fits the budget. ====================
-  // Messages already folded into the running summary are dropped — the summary
-  // stands in for them, so re-sending them raw would just duplicate events and
-  // burn budget. Whatever remains is the verbatim window.
-  const summaryActive =
-    summary.trim().length > 0 && (args.summarisedThrough ?? 0) > 0;
-  const verbatimStart = summaryActive
-    ? Math.min(Math.max(0, args.summarisedThrough ?? 0), history.length)
-    : 0;
-  // Entries carry their original history index so the memory-injection dedup
-  // below stays exact even when hidden messages are filtered out mid-window.
-  const eligible = history
-    .map((m, originalIndex) => ({ m, originalIndex }))
-    .slice(verbatimStart)
-    .filter(({ m }) => !m.hidden);
-  const droppedAsSummarised = verbatimStart;
 
   const reservedReply = Math.max(0, args.reservedReplyTokens ?? 0);
   const limit = args.maxContextTokens && args.maxContextTokens > 0 ? args.maxContextTokens : Infinity;
@@ -661,40 +756,48 @@ export function compose(args: ComposeArgs): ComposeResult {
     }
     memoryCandidates = kept;
   }
-  const memReserve = () =>
-    memoryCandidates.reduce((sum, m) => sum + count(m.text) + 8, memoryCandidates.length ? 16 : 0);
 
-  const fixedNonSystem = () =>
-    count(continuityReminder) +
-    memReserve() +
-    (opener ? count(opener) : 0) +
-    (postHistory ? count(postHistory.content) : 0) +
-    depthInjections.reduce((sum, inj) => sum + count(inj.content), 0);
-
-  let fixedTokens = count(systemContent) + fixedNonSystem();
+  // The finalisable fixed-block state. fixedTokens is computed next so
+  // fixedNonSystem / dropPart see a complete FixedState; depthTrimmed is already
+  // final and fixedTrimmed is filled by shrink-to-fit below. Mutating helpers
+  // (dropPart, shrink-to-fit) update `state` in place from here.
+  const state: FixedState = {
+    ...sys,
+    continuityReminder,
+    depthInjections,
+    postHistory,
+    opener,
+    memoryCandidates,
+    inputBudget,
+    limit,
+    fixedTokens: 0,
+    depthTrimmed,
+    fixedTrimmed: 0,
+  };
+  state.fixedTokens = count(state.systemContent) + fixedNonSystem(state, count);
 
   // === Graceful degradation (§3.2) — drop in a defined priority order when even
   // the fixed (must-send) block won't fit. Never silent: log every drop. Never
   // drop scene/pinned/continuity/the latest turn (those aren't in this list). ===
-  if (args.budget && fixedTokens > inputBudget) {
+  if (args.budget && state.fixedTokens > inputBudget) {
     // 1. Example dialogue first.
-    if (dropPart("character.messageExample")) dropped.push("example-dialogue");
+    if (dropPart(state, "character.messageExample", count)) state.dropped.push("example-dialogue");
     // 2. Low-salience world/lorebook entries (entries are appended lowest-last
     //    by selectEntries), drop from the end until it fits.
-    const worldSources = systemParts
+    const worldSources = state.systemParts
       .filter((p) => p.source.startsWith("lorebook:"))
       .map((p) => p.source);
-    for (let i = worldSources.length - 1; i >= 0 && fixedTokens > inputBudget; i--) {
+    for (let i = worldSources.length - 1; i >= 0 && state.fixedTokens > inputBudget; i--) {
       const src = worldSources[i];
-      if (src && dropPart(src)) dropped.push(src);
+      if (src && dropPart(state, src, count)) state.dropped.push(src);
     }
     // 3. Trim recalled memories. 4. Shorten the summary further.
-    if (fixedTokens > inputBudget && memoryCandidates.length) {
-      memoryCandidates = [];
-      fixedTokens = count(systemContent) + fixedNonSystem();
-      dropped.push("memories");
+    if (state.fixedTokens > inputBudget && state.memoryCandidates.length) {
+      state.memoryCandidates = [];
+      state.fixedTokens = count(state.systemContent) + fixedNonSystem(state, count);
+      state.dropped.push("memories");
     }
-    if (fixedTokens > inputBudget && dropPart("chat.summary")) dropped.push("summary");
+    if (state.fixedTokens > inputBudget && dropPart(state, "chat.summary", count)) state.dropped.push("summary");
   }
 
   // === Shrink-to-fit (§11.22) — the last resort before refusing the turn. ====
@@ -717,24 +820,24 @@ export function compose(args: ComposeArgs): ComposeResult {
     // would leave the message the model must answer with nowhere to go.
     const historyFloor = Math.min(MIN_TOKEN_BLOCK, Math.max(0, inputBudget));
     const shrinkTarget = inputBudget - historyFloor;
-    for (let pass = 0; pass < 4 && fixedTokens > shrinkTarget; pass++) {
+    for (let pass = 0; pass < 4 && state.fixedTokens > shrinkTarget; pass++) {
       const targets: Array<{ get: () => string; set: (s: string) => void }> = [];
-      for (const p of systemParts) {
+      for (const p of state.systemParts) {
         if (!isShrinkable(p.source)) continue;
         targets.push({ get: () => p.body, set: (s) => { p.body = s; } });
       }
-      const currentOpener = opener;
+      const currentOpener = state.opener;
       if (currentOpener) {
-        targets.push({ get: () => currentOpener, set: (s) => { opener = s; } });
+        targets.push({ get: () => currentOpener, set: (s) => { state.opener = s; } });
       }
-      const currentPost = postHistory;
+      const currentPost = state.postHistory;
       if (currentPost) {
         targets.push({ get: () => currentPost.content, set: (s) => { currentPost.content = s; } });
       }
       const sizes = targets.map((t) => count(t.get()));
       const total = sizes.reduce((sum, n) => sum + n, 0);
       if (total <= 0) break; // nothing shrinkable left — the backstop below reports it
-      const allowance = Math.max(0, total - (fixedTokens - shrinkTarget));
+      const allowance = Math.max(0, total - (state.fixedTokens - shrinkTarget));
       const scale = allowance / total;
       if (scale >= 1) break;
       targets.forEach((t, i) => {
@@ -743,11 +846,41 @@ export function compose(args: ComposeArgs): ComposeResult {
         fixedTrimmed += before - count(clamped);
         t.set(clamped);
       });
-      systemContent = renderSystem();
-      fixedTokens = count(systemContent) + fixedNonSystem();
+      state.systemContent = renderSystem(state.systemParts);
+      state.fixedTokens = count(state.systemContent) + fixedNonSystem(state, count);
     }
-    if (fixedTrimmed > 0) dropped.push("card-shrunk");
+    if (fixedTrimmed > 0) state.dropped.push("card-shrunk");
   }
+  state.fixedTrimmed = fixedTrimmed;
+
+  return state;
+}
+
+// === 4. Pick the history window that fits the budget. ====================
+export function selectHistoryWindow(
+  args: ComposeArgs,
+  ctx: ComposeCtx,
+  fixed: FixedState
+): HistoryState {
+  const { history, summary } = args;
+  const { tmpl, count } = ctx;
+  const { inputBudget, fixedTokens } = fixed;
+
+  // Messages already folded into the running summary are dropped — the summary
+  // stands in for them, so re-sending them raw would just duplicate events and
+  // burn budget. Whatever remains is the verbatim window.
+  const summaryActive =
+    summary.trim().length > 0 && (args.summarisedThrough ?? 0) > 0;
+  const verbatimStart = summaryActive
+    ? Math.min(Math.max(0, args.summarisedThrough ?? 0), history.length)
+    : 0;
+  // Entries carry their original history index so the memory-injection dedup
+  // below stays exact even when hidden messages are filtered out mid-window.
+  const eligible = history
+    .map((m, originalIndex) => ({ m, originalIndex }))
+    .slice(verbatimStart)
+    .filter(({ m }) => !m.hidden);
+  const droppedAsSummarised = verbatimStart;
 
   const historyBudget = inputBudget === Infinity ? Infinity : Math.max(0, inputBudget - fixedTokens);
 
@@ -812,7 +945,37 @@ export function compose(args: ComposeArgs): ComposeResult {
   const overflow =
     inputBudget !== Infinity && (fixedTokens > inputBudget || newestTurnUnfit);
 
-  // === 5. Assemble the message list — system, history, injections, JB. =====
+  return { ...fixed, includedHistory, droppedAsSummarised, droppedForBudget, historyTrimmed, overflow };
+}
+
+// === 5. Assemble the message list — system, history, injections, JB. =====
+export function assembleMessages(
+  args: ComposeArgs,
+  ctx: ComposeCtx,
+  hist: HistoryState
+): ComposeResult {
+  const { history } = args;
+  const { userName, tmpl, count } = ctx;
+  const {
+    systemContent,
+    opener,
+    includedHistory,
+    depthInjections,
+    memoryCandidates,
+    continuityReminder,
+    postHistory,
+    triggeredEntries,
+    droppedAsSummarised,
+    droppedForBudget,
+    historyTrimmed,
+    summaryTrimmed,
+    depthTrimmed,
+    fixedTrimmed,
+    overflow,
+    dropped,
+    limit,
+  } = hist;
+
   const annotated: ComposedMessage[] = [];
   annotated.push({ role: "system", content: systemContent, source: "system(composed)" });
 
@@ -913,6 +1076,29 @@ export function compose(args: ComposeArgs): ComposeResult {
       overflow,
     },
   };
+}
+
+export function compose(args: ComposeArgs): ComposeResult {
+  const { character, persona } = args;
+  const userName =
+    (args.userNameOverride ?? persona?.name ?? "User").trim() || "User";
+  const charName = character.name;
+
+  const tmpl = (text: string) => applyTemplating(text, charName, userName);
+  // All budget math counts with the active model's real tokenizer (falls back
+  // to char/4 for models we don't have one for — see ./tokenizer).
+  const count = (text: string) => estimateTokens(text, args.model, args.tokenizer);
+  const ctx: ComposeCtx = { userName, charName, tmpl, count };
+
+  // Five stages, threaded via the progressive state object above. Each stage's
+  // input type is the previous stage's output, so the ordering the old
+  // shared-closure form enforced only by statement position (clamp before
+  // fixedTokens; degrade before overflow) is now a compile constraint.
+  const lore = selectLoreEntries(args);
+  const sys = buildSystemParts(args, ctx, lore);
+  const fixed = computeFixedTokens(args, ctx, sys);
+  const hist = selectHistoryWindow(args, ctx, fixed);
+  return assembleMessages(args, ctx, hist);
 }
 
 // clampToTokens now lives in ./token-clamp — it is the ONE truncator, shared with the
