@@ -11,27 +11,27 @@
 // summary refresh — exactly as the inline block did. The debit is fire-and-forget
 // and idempotent, so a lost one is a bounded leak surfaced (not swallowed).
 
-import { setSummary, type ChatMessage, type ChatSession } from "./chats";
-import { type CharModel } from "./billing/char-catalog";
+import { setSummary, type ChatMessage, type ChatSession } from "@/lib/chats";
+import { type CharModel } from "@/lib/billing/char-catalog";
 import {
   type ContextBudget,
   MIN_TOKEN_BLOCK,
   SUMMARY_MAX_TOKENS,
   splitElastic,
-} from "./context-budget";
-import { countTokens } from "./tokenizer";
-import { takeSliceWithinBudget } from "./token-clamp";
-import { debit as debitWallet } from "./billing/wallet";
-import type { AppSettings } from "./settings";
-import { summariseSlice } from "./summariser";
-import { logUpstreamError } from "./upstream-error";
-import { recordUsage } from "./usage-log";
-import { MANAGED_SOURCE } from "./providers";
+} from "@/lib/context-budget";
+import { countTokens } from "@/lib/tokenizer";
+import { takeSliceWithinBudget } from "@/lib/token-clamp";
+import { debit as debitWallet } from "@/lib/billing/wallet";
+import type { AppSettings } from "@/lib/settings";
+import { summariseSlice } from "@/lib/summariser";
+import { logUpstreamError } from "@/lib/upstream-error";
+import { recordUsage } from "@/lib/usage-log";
+import { MANAGED_SOURCE } from "@/lib/providers";
 import {
   estimateCost,
   quoteBaseCostMicro,
   quoteFromTokensPriceMicro,
-} from "./usage-pricing";
+} from "@/lib/usage-pricing";
 
 export interface SummariseArgs {
   userId: string;

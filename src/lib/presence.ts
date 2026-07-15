@@ -1,8 +1,8 @@
 import { eq, sql } from "drizzle-orm";
-import { db } from "../db/index";
+import { db } from "@/db/index";
 // `user` is Better-Auth-owned (excluded from the schema barrel + drizzle-kit's
 // diff) but still has a typed handle here for the query builder.
-import { user } from "../db/schema/auth";
+import { user } from "@/db/schema/auth";
 
 /**
  * Lightweight user presence ("online now"). `touchUser` is called from the

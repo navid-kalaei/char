@@ -4,9 +4,9 @@
 // unchanged. The 400 fallback / 800 ceiling / MIN_TOKEN_BLOCK derivations are
 // pinned by scripts/context-budget-tests.ts (npm run test:context-budget).
 
-import type { ChatMessage } from "../chats";
-import { MIN_TOKEN_BLOCK } from "../context-budget";
-import { estimateMessagesTokens } from "../tokens";
+import type { ChatMessage } from "@/lib/chats";
+import { MIN_TOKEN_BLOCK } from "@/lib/context-budget";
+import { estimateMessagesTokens } from "@/lib/tokens";
 
 /** Concern 9 — INPUT-side guardrails. The extraction window (roster + slice) is
  *  budgeted against the model's input context and CHUNKED into sub-batches so an

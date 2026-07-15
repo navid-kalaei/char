@@ -7,7 +7,7 @@
  * BOTH auto-captured exceptions and the messages we report explicitly.
  */
 import type { Event } from "@sentry/nextjs";
-import { redactSecrets } from "./upstream-error";
+import { redactSecrets } from "@/lib/upstream-error";
 
 // Redact every string leaf in the event, in place. Going deep (rather than
 // scrubbing a known list of fields) matters: secrets can ride along in places

@@ -1,19 +1,19 @@
-import type { Character } from "./characters";
-import type { ChatMessage } from "./chats";
+import type { Character } from "@/lib/characters";
+import type { ChatMessage } from "@/lib/chats";
 import {
   ENTRY_POSITION,
   type Lorebook,
   type LorebookEntry,
-} from "./lorebook-types";
-import { selectEntries } from "./lorebook-matching";
+} from "@/lib/lorebook-types";
+import { selectEntries } from "@/lib/lorebook-matching";
 import {
   PERSONA_POSITION,
   PERSONA_ROLE,
   type Persona,
   type PersonaPosition,
   type PersonaRole,
-} from "./persona-types";
-import type { AppSettings } from "./settings";
+} from "@/lib/persona-types";
+import type { AppSettings } from "@/lib/settings";
 import {
   type ContextBudget,
   depthInjectionCap,
@@ -21,18 +21,18 @@ import {
   SAFETY_MARGIN_EXACT,
   SAFETY_MARGIN_HEURISTIC,
   splitElastic,
-} from "./context-budget";
-import { applyTemplating } from "./templating";
-import { clampToTokens } from "./token-clamp";
+} from "@/lib/context-budget";
+import { applyTemplating } from "@/lib/templating";
+import { clampToTokens } from "@/lib/token-clamp";
 import {
   activeTokenizer,
   isExactTokenizer,
   type TokenizerId,
-} from "./tokenizer";
-import { estimateTokens } from "./tokens";
-import type { MemoryItem } from "./vector-memory";
-import { type WireRole, toWireRole } from "./message-roles";
-import { PRECEDENCE_PREAMBLE, buildStyleGuard, CONTINUITY_REMINDER } from "./prompts/composer";
+} from "@/lib/tokenizer";
+import { estimateTokens } from "@/lib/tokens";
+import type { MemoryItem } from "@/lib/vector-memory";
+import { type WireRole, toWireRole } from "@/lib/message-roles";
+import { PRECEDENCE_PREAMBLE, buildStyleGuard, CONTINUITY_REMINDER } from "@/lib/prompts/composer";
 
 // The wire vocabulary (the role the model receives). `Role` is a local alias for
 // the shared `WireRole` so this file's many internal uses stay put; the single

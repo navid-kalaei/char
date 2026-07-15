@@ -12,9 +12,9 @@ import {
   SELECTIVE_LOGIC,
   type Lorebook,
   type LorebookEntry,
-} from "./lorebook-types";
-import { estimateTokens } from "./tokens";
-import type { TokenizerId } from "./tokenizer";
+} from "@/lib/lorebook-types";
+import { estimateTokens } from "@/lib/tokens";
+import type { TokenizerId } from "@/lib/tokenizer";
 
 export function clampProbability(p: number | undefined): number {
   const n = Number(p);

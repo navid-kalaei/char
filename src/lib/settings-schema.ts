@@ -11,11 +11,11 @@
 // Numeric CLAMPING (bounds) stays imperative in settings.ts writeSettings.
 
 import { z } from "zod";
-import { PERSONA_POSITION, PERSONA_ROLE } from "./persona-types";
-import { numEnv } from "./env-flags";
-import { MAX_DEPTH_SOURCE_CHARS, depthSourceTooLong } from "./text-limits";
-import { DEFAULT_SYSTEM_PROMPT, DEFAULT_SUMMARY_PROMPT } from "./prompts/defaults";
-import { SUMMARISER_PERSONA } from "./prompts/memory";
+import { PERSONA_POSITION, PERSONA_ROLE } from "@/lib/persona-types";
+import { numEnv } from "@/lib/env-flags";
+import { MAX_DEPTH_SOURCE_CHARS, depthSourceTooLong } from "@/lib/text-limits";
+import { DEFAULT_SYSTEM_PROMPT, DEFAULT_SUMMARY_PROMPT } from "@/lib/prompts/defaults";
+import { SUMMARISER_PERSONA } from "@/lib/prompts/memory";
 
 const positionSchema = z
   .union([z.literal(0), z.literal(1), z.literal(2), z.literal(3), z.literal(4), z.literal(9)])

@@ -1,21 +1,21 @@
-import { loadCharConfig, getCredentialFrom, type CharModel } from "./billing/char-catalog";
+import { loadCharConfig, getCredentialFrom, type CharModel } from "@/lib/billing/char-catalog";
 import {
   isFakeInferenceEnabled,
   resolveFakeConfig,
   fakeSummaryResponse,
-} from "./billing/fake-inference";
-import type { ChatMessage } from "./chats";
-import { applyTemplating } from "./templating";
-import { SUMMARY_MAX_TOKENS } from "./context-budget";
-import { renderTranscript, previousSummaryBlock, TASK_HEADER } from "./memory-prompts";
-import { SUMMARISER_PERSONA } from "./prompts/memory";
-import { buildGenerateBody, resolveBackendConnection, type StMessage } from "./connection";
-import { nonStreamNativeGenerate } from "./inference";
-import { readSecretValue } from "./secrets";
-import { getProvider } from "./providers";
-import type { ConnectionSettings } from "./settings";
-import { preloadTokenizer } from "./tokenizer";
-import { estimateMessagesTokens, estimateTokens } from "./tokens";
+} from "@/lib/billing/fake-inference";
+import type { ChatMessage } from "@/lib/chats";
+import { applyTemplating } from "@/lib/templating";
+import { SUMMARY_MAX_TOKENS } from "@/lib/context-budget";
+import { renderTranscript, previousSummaryBlock, TASK_HEADER } from "@/lib/memory-prompts";
+import { SUMMARISER_PERSONA } from "@/lib/prompts/memory";
+import { buildGenerateBody, resolveBackendConnection, type StMessage } from "@/lib/connection";
+import { nonStreamNativeGenerate } from "@/lib/inference";
+import { readSecretValue } from "@/lib/secrets";
+import { getProvider } from "@/lib/providers";
+import type { ConnectionSettings } from "@/lib/settings";
+import { preloadTokenizer } from "@/lib/tokenizer";
+import { estimateMessagesTokens, estimateTokens } from "@/lib/tokens";
 
 /** Sampling temperature for the summary call — slightly higher than extraction so
  *  the recap reads naturally, still low for faithfulness (audit #10, per-task temp).

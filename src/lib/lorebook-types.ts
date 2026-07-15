@@ -1,7 +1,7 @@
 // Shared types — safe to import from client components (no Node-only deps).
 
 import { z } from "zod";
-import { MAX_DEPTH_SOURCE_CHARS, depthSourceTooLong } from "./text-limits";
+import { MAX_DEPTH_SOURCE_CHARS, depthSourceTooLong } from "@/lib/text-limits";
 
 export const ENTRY_POSITION = {
   BEFORE_CHAR: 0,

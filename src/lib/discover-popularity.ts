@@ -12,7 +12,7 @@
 
 import { unstable_cache } from "next/cache";
 import { sql } from "drizzle-orm";
-import { db } from "../db/index";
+import { db } from "@/db/index";
 
 interface PopularityRow {
   character_id: string;

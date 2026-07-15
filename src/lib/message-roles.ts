@@ -16,7 +16,7 @@
 // This is NOT the auth/admin `role` (`user.role === "admin"`) — a completely
 // separate vocabulary handled by isActiveAdmin()/requireAdmin (Tier-6 #19).
 
-import { assertNever } from "./utils";
+import { assertNever } from "@/lib/utils";
 
 /** How a chat message author is persisted (see `ChatMessage.role`). */
 export type StoredRole = "user" | "character";

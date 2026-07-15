@@ -9,7 +9,7 @@
 // The `model` parameter is the active connection's model id. Callers on a hot
 // path should `await preloadTokenizer(model)` once at request entry so these
 // sync counts are exact rather than heuristic.
-import { countTokens, type TokenizerId } from "./tokenizer";
+import { countTokens, type TokenizerId } from "@/lib/tokenizer";
 
 /** Per-message framing overhead (role tag, separators) charged by chat APIs.
  *  NOTE: unrelated to `CHARS_PER_TOKEN` in tokenizer.ts, which also happens to be

@@ -22,9 +22,9 @@
 //
 // The stored record is never modified — only the copy we send to the model.
 
-import type { ChatMessage } from "./chats";
-import { estimateTokens } from "./tokens";
-import type { TokenizerId } from "./tokenizer";
+import type { ChatMessage } from "@/lib/chats";
+import { estimateTokens } from "@/lib/tokens";
+import type { TokenizerId } from "@/lib/tokenizer";
 
 /** Marker appended to any text this module cuts, so a reader (human or model) can tell
  *  the text was truncated rather than authored that way. */

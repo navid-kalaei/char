@@ -11,7 +11,7 @@ import {
   DAY_WINDOW_SEC,
   RETRY_AFTER_CAP_SEC,
   retryAfterSecFor,
-} from "./timing";
+} from "@/lib/billing/timing";
 
 // These tests assert the INVARIANTS behind fragility-audit #9, not just today's
 // numbers — a future edit that reorders the constants or unmaps a header from its

@@ -22,8 +22,8 @@ import { randomUUID } from "crypto";
 import { and, eq, sql } from "drizzle-orm";
 // Relative + explicit /index (not "@/db"): also loaded by the strip-only script
 // loader (scripts/ts-register.mjs), which honours neither alias nor dir import.
-import { db, chatMemoryJob } from "../db/index";
-import { assertNever } from "./utils";
+import { db, chatMemoryJob } from "@/db/index";
+import { assertNever } from "@/lib/utils";
 
 /** The closed set of backfill work. A new kind must be handled in runMemoryJob. */
 export type MemoryJobKind = "vector_backfill" | "memory_backfill";

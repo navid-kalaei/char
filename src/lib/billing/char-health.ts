@@ -16,13 +16,13 @@ import {
   type CharConfig,
   type CharModel,
   type CharBackend,
-} from "./char-catalog";
+} from "@/lib/billing/char-catalog";
 import { z } from "zod";
-import { buildGenerateBody, resolveBackendConnection } from "../connection";
-import { nonStreamNativeGenerate } from "../inference";
-import { DEFAULT_CONNECTION } from "../settings";
-import { readDoc, writeDoc } from "../db/doc-store";
-import { classifyUpstreamError, logUpstreamError } from "../upstream-error";
+import { buildGenerateBody, resolveBackendConnection } from "@/lib/connection";
+import { nonStreamNativeGenerate } from "@/lib/inference";
+import { DEFAULT_CONNECTION } from "@/lib/settings";
+import { readDoc, writeDoc } from "@/lib/db/doc-store";
+import { classifyUpstreamError, logUpstreamError } from "@/lib/upstream-error";
 
 // Regenerable catalog-health cache — a singleton doc in Postgres.
 const HEALTH_TABLE = "char_health";

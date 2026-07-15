@@ -13,9 +13,9 @@
 // must stay in a sane ratio are two knobs that will drift apart.
 
 import { NextResponse } from "next/server";
-import { numEnv } from "./env-flags";
-import { ipSubject } from "./client-ip";
-import { checkRateLimit, type RateBucket, type RateResult } from "./rate-limit";
+import { numEnv } from "@/lib/env-flags";
+import { ipSubject } from "@/lib/client-ip";
+import { checkRateLimit, type RateBucket, type RateResult } from "@/lib/rate-limit";
 
 /** How much more traffic an IP may make than a single user (shared NAT headroom). */
 const IP_MULTIPLIER = 4;

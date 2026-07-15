@@ -18,7 +18,7 @@
 // Each invocation logs a loud warning, and fake costs are clamped so a typo
 // cannot write a wild ledger entry.
 
-import { truthyEnv } from "../env-flags";
+import { truthyEnv } from "@/lib/env-flags";
 
 export interface FakeInferenceConfig {
   promptTokens: number;

@@ -6,7 +6,7 @@ import {
   marginMicroSql,
   pricedDebitPredicateSql,
   revenueMicroSql,
-} from "./margin-sql";
+} from "@/lib/billing/margin-sql";
 
 // These tests pin the fragility-guard-3 property, not just today's text: the
 // revenue leg and the cost leg of every money aggregate in wallet-analytics.ts
@@ -97,7 +97,7 @@ describe("single-source drift guard", () => {
   });
 
   it("sources every money aggregate from margin-sql.ts", () => {
-    expect(analyticsSrc).toContain('from "./margin-sql"');
+    expect(analyticsSrc).toContain('from "@/lib/billing/margin-sql"');
     // 1 × marginMicroSql (per-user leaderboard) + 1 × marginMicroSql (daily series)
     // + costMicroSql/revenueMicroSql (platform totals) + both again (breakdowns).
     const spliced = analyticsSrc.match(

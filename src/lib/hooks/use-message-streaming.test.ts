@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { useRouter } from "next/navigation";
 import type { Message } from "@/lib/chat-message";
 import { errorChunk, finalChunk, finalWithNoticeChunk, streamResponse } from "@/test/sse";
-import { useMessageStreaming } from "./use-message-streaming";
+import { useMessageStreaming } from "@/lib/hooks/use-message-streaming";
 
 // track() would reach for PostHog; stub it so we can assert the balance event.
 vi.mock("@/lib/analytics-client", () => ({ track: vi.fn() }));

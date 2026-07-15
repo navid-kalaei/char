@@ -19,7 +19,7 @@
 // This module is deliberately PURE (no db/service imports) so both the route and
 // the extractor — and DB-free unit tests — can call the same predicates.
 
-import type { AppSettings } from "./settings-schema";
+import type { AppSettings } from "@/lib/settings-schema";
 
 /**
  * Circuit-breaker threshold (memory-extraction Concern 7): after this many

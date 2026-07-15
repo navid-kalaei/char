@@ -2,8 +2,8 @@ import { and, eq } from "drizzle-orm";
 // Relative + explicit /index (not "@/db"): this module is also loaded by the
 // strip-only script loader (scripts/ts-register.mjs), which honours neither the
 // "@/" alias nor a bare directory import.
-import { db, publishedCharacter } from "../db/index";
-import { publicLibraryUserId } from "./public-library-user";
+import { db, publishedCharacter } from "@/db/index";
+import { publicLibraryUserId } from "@/lib/public-library-user";
 
 /**
  * Persistent mapping from an admin's source card to its published copy in the

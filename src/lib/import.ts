@@ -1,15 +1,15 @@
-import { logUpstreamError } from "./upstream-error";
-import { reportError } from "./report-error";
+import { logUpstreamError } from "@/lib/upstream-error";
+import { reportError } from "@/lib/report-error";
 import {
   CardSanitizeError,
   sanitizeCardJson,
   sanitizeCardPng,
   type SanitizedCard,
-} from "./card-sanitizer";
-import { moderateCardText } from "./card-moderation";
-import { markImported } from "./character-trust";
-import { importCharacterBook } from "./lorebooks";
-import { readEffectiveSettings } from "./settings";
+} from "@/lib/card-sanitizer";
+import { moderateCardText } from "@/lib/card-moderation";
+import { markImported } from "@/lib/character-trust";
+import { importCharacterBook } from "@/lib/lorebooks";
+import { readEffectiveSettings } from "@/lib/settings";
 import {
   putAvatar,
   putCard,
@@ -17,8 +17,8 @@ import {
   removePointer,
   createLineage,
   deleteLineage,
-} from "./character-store";
-import { safeFetch, SsrfError } from "./ssrf";
+} from "@/lib/character-store";
+import { safeFetch, SsrfError } from "@/lib/ssrf";
 
 // PNG and JSON cards go through the sanitizer (re-encoded image + rebuilt
 // metadata) and are open to every user. The remaining formats are zip- or

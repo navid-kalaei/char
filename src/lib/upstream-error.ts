@@ -189,7 +189,7 @@ export function logUpstreamError(scope: string, status: number | string | null, 
   // client component for its message helpers); fire-and-forget so logging
   // never blocks or throws into the request path. No-op without a DSN.
   if (typeof window === "undefined") {
-    void import("./report-error")
+    void import("@/lib/report-error")
       .then((m) => m.reportUpstream(scope, status, body))
       .catch(() => {});
   }

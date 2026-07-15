@@ -12,15 +12,15 @@ import { randomUUID } from "crypto";
 import { and, eq, sql } from "drizzle-orm";
 // Relative + explicit /index (not "@/db"): also loaded by the strip-only script
 // loader (scripts/ts-register.mjs), which honours neither alias nor dir import.
-import { db, paymentCustomer, paymentTopup, webhookEvent } from "../../db/index";
+import { db, paymentCustomer, paymentTopup, webhookEvent } from "@/db/index";
 // `user` is Better-Auth-owned (excluded from the schema barrel) but still has a
 // typed handle here for the query builder.
-import { user } from "../../db/schema/auth";
-import { credit, clawbackForCharge } from "./wallet";
-import { MICRO_PER_USD } from "../usage-pricing";
-import { sendEmail } from "../email/send";
-import { topupReceiptEmail } from "../email/templates";
-import { alertPaymentAnomaly } from "../report-error";
+import { user } from "@/db/schema/auth";
+import { credit, clawbackForCharge } from "@/lib/billing/wallet";
+import { MICRO_PER_USD } from "@/lib/usage-pricing";
+import { sendEmail } from "@/lib/email/send";
+import { topupReceiptEmail } from "@/lib/email/templates";
+import { alertPaymentAnomaly } from "@/lib/report-error";
 
 const MICRO_PER_CENT = 10_000;
 

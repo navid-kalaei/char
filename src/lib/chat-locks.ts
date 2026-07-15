@@ -28,7 +28,7 @@ import { sql } from "drizzle-orm";
 // Relative + explicit /index (not "@/db"): this module is loaded by the
 // strip-only script loader (scripts/ts-register.mjs), which honours neither the
 // "@/" alias nor a bare directory import.
-import { db } from "../db/index";
+import { db } from "@/db/index";
 
 /** Drizzle transaction handle — same query-builder surface as `db`, scoped to the
  *  open transaction. Derived from db.transaction's callback so we don't depend on

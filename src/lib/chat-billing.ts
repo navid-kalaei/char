@@ -18,27 +18,27 @@
 // anchor and is AWAITED before the fire-and-forget settleTurn, so a lost settle
 // is finished exactly by reconcileUnsettledReserves.
 
-import { resolveCatalogModel, type CharModel } from "./billing/char-catalog";
-import { maybeNotifyLowBalance } from "./billing/notify";
+import { resolveCatalogModel, type CharModel } from "@/lib/billing/char-catalog";
+import { maybeNotifyLowBalance } from "@/lib/billing/notify";
 import {
   getBalance,
   recordSettleInputs,
   releaseReserve,
   reserveForTurn,
   settleTurn,
-} from "./billing/wallet";
-import { type StMessage } from "./connection";
-import { getProvider } from "./providers";
-import { hasSecret } from "./secrets";
-import { type AppSettings } from "./settings";
-import { estimateMessagesTokens } from "./tokens";
-import { preloadTokenizer } from "./tokenizer";
+} from "@/lib/billing/wallet";
+import { type StMessage } from "@/lib/connection";
+import { getProvider } from "@/lib/providers";
+import { hasSecret } from "@/lib/secrets";
+import { type AppSettings } from "@/lib/settings";
+import { estimateMessagesTokens } from "@/lib/tokens";
+import { preloadTokenizer } from "@/lib/tokenizer";
 import {
   MICRO_PER_USD,
   quoteBaseCostMicro,
   quoteFromTokensPriceMicro,
   quoteMaxFromPriceMicro,
-} from "./usage-pricing";
+} from "@/lib/usage-pricing";
 
 // Safety margin on the WHOLE reserve estimate (prompt + completion). The provider
 // bills its own token counts, which can exceed ours on BOTH sides:

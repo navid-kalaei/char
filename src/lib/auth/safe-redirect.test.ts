@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { safeNextPath } from "./safe-redirect";
+import { safeNextPath } from "@/lib/auth/safe-redirect";
 
 describe("safeNextPath", () => {
   it("allows same-origin root-relative paths", () => {

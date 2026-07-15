@@ -18,7 +18,7 @@
 
 import { readFileSync } from "node:fs";
 import path from "node:path";
-import { assertNever } from "./utils";
+import { assertNever } from "@/lib/utils";
 
 /** Identifies which real tokenizer a model resolves to. */
 export type TokenizerId =

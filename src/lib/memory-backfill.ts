@@ -12,14 +12,14 @@
 //      more than an HTTP request should hold open. resetMeteredMemory rewinds the
 //      pointers, and the worker drains the backlog in bounded slices with retry.
 
-import { readChatById, resetMeteredMemory } from "./chats";
-import { readEffectiveSettings } from "./settings";
-import { rollbackEntities } from "./chat-memory-entities";
-import { enqueueMemoryJob, readJobsForChat } from "./memory-jobs";
-import { resolveExtractionModel } from "./billing/char-catalog";
-import { estimateMessagesTokens } from "./tokens";
-import { quoteFromTokensPriceMicro } from "./usage-pricing";
-import { isManagedSource } from "./providers";
+import { readChatById, resetMeteredMemory } from "@/lib/chats";
+import { readEffectiveSettings } from "@/lib/settings";
+import { rollbackEntities } from "@/lib/chat-memory-entities";
+import { enqueueMemoryJob, readJobsForChat } from "@/lib/memory-jobs";
+import { resolveExtractionModel } from "@/lib/billing/char-catalog";
+import { estimateMessagesTokens } from "@/lib/tokens";
+import { quoteFromTokensPriceMicro } from "@/lib/usage-pricing";
+import { isManagedSource } from "@/lib/providers";
 
 /**
  * Rough output tokens the extractor emits per message of input. The extractor returns

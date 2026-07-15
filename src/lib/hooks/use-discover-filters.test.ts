@@ -1,6 +1,6 @@
 import { act, renderHook } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { useDiscoverFilters } from "./use-discover-filters";
+import { useDiscoverFilters } from "@/lib/hooks/use-discover-filters";
 
 afterEach(() => {
   vi.restoreAllMocks();

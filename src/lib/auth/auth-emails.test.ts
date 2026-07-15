@@ -40,7 +40,7 @@ async function freshEmails(withKey: boolean) {
   vi.resetModules();
   if (withKey) vi.stubEnv("RESEND_API_KEY", "test-key-abc");
   else vi.stubEnv("RESEND_API_KEY", "");
-  return import("./auth-emails");
+  return import("@/lib/auth/auth-emails");
 }
 
 // Flatten a spy's call args into searchable text, including Error.message

@@ -6,10 +6,10 @@ import {
   normalizeTags,
   writeCharacterTags,
   type Character,
-} from "./characters";
-import { archiveCharacter, readArchivedIds, removeFromArchive } from "./character-archive";
-import { getPublishedId, readPublishMap, setPublished } from "./publish-map";
-import { publicLibraryUserId } from "./public-library-user";
+} from "@/lib/characters";
+import { archiveCharacter, readArchivedIds, removeFromArchive } from "@/lib/character-archive";
+import { getPublishedId, readPublishMap, setPublished } from "@/lib/publish-map";
+import { publicLibraryUserId } from "@/lib/public-library-user";
 import {
   addPointer,
   createLineage,
@@ -17,7 +17,7 @@ import {
   listLineages,
   setLineageCurrent,
   type Lineage,
-} from "./character-store";
+} from "@/lib/character-store";
 
 /** The library lineage whose CURRENT snapshot is `cardId` (the publish map stores
  *  the published cardId as public_id; we resolve it to the lineage at runtime via

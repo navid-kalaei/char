@@ -10,7 +10,7 @@ import { sql } from "drizzle-orm";
 // Relative + explicit /index (not "@/db"): this module is also loaded by the
 // strip-only script loader (scripts/ts-register.mjs), which honours neither the
 // "@/" alias nor a bare directory import.
-import { db } from "../../db/index";
+import { db } from "@/db/index";
 
 const SAFE_IDENT = /^[a-z_][a-z0-9_]*$/;
 function ident(name: string): string {

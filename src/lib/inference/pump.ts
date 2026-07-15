@@ -10,8 +10,8 @@
 // inline `ReadableStream.start`. The load-bearing invariants are called out
 // inline — see docs/archive/code-quality/priority-3-stream-pump-extraction.md.
 
-import { FINAL_MARKER, encodeError } from "./protocol";
-import { parseSseStream } from "./sse";
+import { FINAL_MARKER, encodeError } from "@/lib/inference/protocol";
+import { parseSseStream } from "@/lib/inference/sse";
 
 /** Provider-reported token counts (+ billed cost on OpenRouter), if the source
  * appended a usage chunk; null otherwise → caller estimates. */

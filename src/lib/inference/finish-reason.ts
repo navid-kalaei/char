@@ -15,7 +15,7 @@
 // This module is server-only (it logs via report-error). It is intentionally NOT
 // in protocol.ts, which must stay client-safe (zero server imports).
 
-import { reportError } from "../report-error";
+import { reportError } from "@/lib/report-error";
 
 /**
  * The canonical, provider-agnostic stop reason. A closed 5-member union so every

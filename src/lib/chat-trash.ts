@@ -1,4 +1,4 @@
-import { idSetStore } from "./db/id-set-store";
+import { idSetStore } from "@/lib/db/id-set-store";
 
 /**
  * Deleting a chat is a SOFT delete: the chat row is kept, but its id is recorded

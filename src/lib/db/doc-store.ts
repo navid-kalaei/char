@@ -14,8 +14,8 @@ import { sql } from "drizzle-orm";
 // Relative + explicit /index (not "@/db"): this module is also loaded by the
 // strip-only script loader (scripts/ts-register.mjs), which honours neither the
 // "@/" alias nor a bare directory import.
-import { db } from "../../db/index";
-import { parseOrThrow, type Schema } from "../validation";
+import { db } from "@/db/index";
+import { parseOrThrow, type Schema } from "@/lib/validation";
 
 // Doc tables (user_settings, app_settings, char_health, deleted_account_audit)
 // are owned by drizzle migrations (migrations/0000_baseline.sql) — declared in

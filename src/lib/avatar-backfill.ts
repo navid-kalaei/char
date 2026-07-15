@@ -16,7 +16,7 @@ import { promises as fs } from "fs";
 import path from "path";
 import { createHash } from "crypto";
 import { and, eq, isNull } from "drizzle-orm";
-import { db, characterAvatar, persona as personaTable } from "../db/index";
+import { db, characterAvatar, persona as personaTable } from "@/db/index";
 
 const CHAR_AVATAR_DIR = path.join(process.cwd(), "data", "char-store", "avatars");
 const USERS_ROOT = path.join(process.cwd(), "data", "users");

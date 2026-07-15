@@ -1,5 +1,5 @@
-import { getSession } from "./current-user";
-import { isAdultBirthdate } from "./demographics";
+import { getSession } from "@/lib/auth/current-user";
+import { isAdultBirthdate } from "@/lib/auth/demographics";
 
 /**
  * The NSFW age gate, server-side. Mature ("After Dark") content — both browsing

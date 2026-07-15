@@ -6,8 +6,8 @@
 // blocks a turn.
 
 import { unstable_cache } from "next/cache";
-import { getModelCapsSnapshot, baseModelName } from "./tokenizer";
-import { getProvider } from "./providers";
+import { getModelCapsSnapshot, baseModelName } from "@/lib/tokenizer";
+import { getProvider } from "@/lib/providers";
 
 export interface ModelCapabilities {
   /** C — total context length (tokens). */

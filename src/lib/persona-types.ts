@@ -2,7 +2,7 @@
 // Keep this file free of Node-only imports (fs, path, crypto, etc.).
 
 import { z } from "zod";
-import { MAX_DEPTH_SOURCE_CHARS, depthSourceTooLong } from "./text-limits";
+import { MAX_DEPTH_SOURCE_CHARS, depthSourceTooLong } from "@/lib/text-limits";
 
 export const PERSONA_POSITION = {
   IN_PROMPT: 0,

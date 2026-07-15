@@ -9,7 +9,7 @@
 //      *empty*, and a seed that succeeded keeps rendering through a later blip.
 
 import { describe, it, expect } from "vitest";
-import { loadInitialChar, type CharPanelDeps } from "./char-panel";
+import { loadInitialChar, type CharPanelDeps } from "@/lib/connection/char-panel";
 import { resolveCharPanel, type InitialCharPanel } from "@/lib/connection-types";
 
 const MODELS = [

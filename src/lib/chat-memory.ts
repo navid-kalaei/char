@@ -8,14 +8,14 @@
 // Best-effort throughout, exactly like the primitives it calls — any failure
 // here leaves recall empty and the chat proceeds on summary + verbatim history.
 
-import { setVectorIndexed, type ChatMessage, type ChatSession } from "./chats";
-import type { AppSettings } from "./settings";
+import { setVectorIndexed, type ChatMessage, type ChatSession } from "@/lib/chats";
+import type { AppSettings } from "@/lib/settings";
 import {
   fuseByRRF,
   insertMessages,
   queryMemory,
   type MemoryItem,
-} from "./vector-memory";
+} from "@/lib/vector-memory";
 
 export interface RecallArgs {
   userId: string;

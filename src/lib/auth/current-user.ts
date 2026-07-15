@@ -1,8 +1,8 @@
 import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { NextResponse } from "next/server";
-import { auth } from "./auth";
-import { touchUser } from "../presence";
+import { auth } from "@/lib/auth/auth";
+import { touchUser } from "@/lib/presence";
 
 /**
  * The single source of request identity. `userId` is ALWAYS read from the

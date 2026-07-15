@@ -16,44 +16,44 @@
 
 import { z } from "zod";
 import { NextResponse } from "next/server";
-import { getSession, isActiveAdmin } from "./auth/current-user";
-import { viewerIsAdult } from "./auth/nsfw-gate";
-import { checkChatRateLimit } from "./billing/chat-rate-limit";
+import { getSession, isActiveAdmin } from "@/lib/auth/current-user";
+import { viewerIsAdult } from "@/lib/auth/nsfw-gate";
+import { checkChatRateLimit } from "@/lib/billing/chat-rate-limit";
 import {
   resolveCatalogModel,
   isCharCatalogEnabled,
   type CharModel,
-} from "./billing/char-catalog";
-import { type FakeInferenceOverride } from "./billing/fake-inference";
+} from "@/lib/billing/char-catalog";
+import { type FakeInferenceOverride } from "@/lib/billing/fake-inference";
 import {
   getCharacter,
   getCharacterSnapshot,
   characterIsNsfw,
   type Character,
-} from "./characters";
+} from "@/lib/characters";
 import {
   appendMessage,
   getOrCreateActiveChat,
   readChatById,
   type ChatMessage,
   type ChatSession,
-} from "./chats";
+} from "@/lib/chats";
 import {
   lorebookByRef,
   lorebooksForCharacter,
   mergePersonaLorebook,
-} from "./lorebooks";
-import { type Lorebook } from "./lorebook-types";
-import { memoryBookForTurn } from "./chat-memory-entities";
-import { getActivePersona } from "./personas";
-import { type Persona } from "./persona-types";
-import { readEffectiveSettings, type AppSettings } from "./settings";
-import { isManagedSource } from "./providers";
-import { resolveEffectiveSampling } from "./sampling";
-import { messageForCode } from "./upstream-error";
-import { readJsonBody } from "./validation";
-import { truthyEnv } from "./env-flags";
-import { MAX_MESSAGE_CHARS } from "./text-limits";
+} from "@/lib/lorebooks";
+import { type Lorebook } from "@/lib/lorebook-types";
+import { memoryBookForTurn } from "@/lib/chat-memory-entities";
+import { getActivePersona } from "@/lib/personas";
+import { type Persona } from "@/lib/persona-types";
+import { readEffectiveSettings, type AppSettings } from "@/lib/settings";
+import { isManagedSource } from "@/lib/providers";
+import { resolveEffectiveSampling } from "@/lib/sampling";
+import { messageForCode } from "@/lib/upstream-error";
+import { readJsonBody } from "@/lib/validation";
+import { truthyEnv } from "@/lib/env-flags";
+import { MAX_MESSAGE_CHARS } from "@/lib/text-limits";
 
 const ChatRequestSchema = z.object({
   characterId: z.string().optional(),

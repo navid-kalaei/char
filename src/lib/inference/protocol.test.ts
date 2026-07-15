@@ -8,7 +8,7 @@ import {
   encodeError,
   encodeNotice,
   type TruncationNotice,
-} from "./protocol";
+} from "@/lib/inference/protocol";
 
 // The truncation-notice half of the wire contract (§11.19). The notice suffix
 // is appended AFTER FINAL_MARKER + the reply; the client must (a) route it to

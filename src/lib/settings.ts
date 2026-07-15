@@ -1,9 +1,9 @@
-import { readDoc, mutateDoc } from "./db/doc-store";
-import { parseOrDefault } from "./validation";
-import { defaultCatalogModel, defaultCatalogModelId } from "./billing/char-catalog";
-import { hasAnySecret } from "./secrets";
-import { seedManagedSampling } from "./sampling";
-import { isManagedSource, MANAGED_SOURCE } from "./providers";
+import { readDoc, mutateDoc } from "@/lib/db/doc-store";
+import { parseOrDefault } from "@/lib/validation";
+import { defaultCatalogModel, defaultCatalogModelId } from "@/lib/billing/char-catalog";
+import { hasAnySecret } from "@/lib/secrets";
+import { seedManagedSampling } from "@/lib/sampling";
+import { isManagedSource, MANAGED_SOURCE } from "@/lib/providers";
 import {
   AppSettingsSchema,
   DEFAULT_CONNECTION,
@@ -15,10 +15,10 @@ import {
   type ConnectionProfile,
   type ModelRef,
   type RecentModel,
-} from "./settings-schema";
+} from "@/lib/settings-schema";
 
 // Schema-derived types + defaults are the single source of truth — re-exported
-// here so existing `import { … } from "./settings"` call sites are unchanged.
+// here so existing `import { … } from "@/lib/settings"` call sites are unchanged.
 export {
   DEFAULT_CONNECTION,
   type AppSettings,

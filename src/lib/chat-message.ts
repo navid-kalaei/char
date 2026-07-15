@@ -2,7 +2,7 @@
 // (streaming + CRUD), and the message row. Kept framework-free so the swipe
 // invariants live in one place (and could be node-tested).
 
-import type { StoredRole } from "./message-roles";
+import type { StoredRole } from "@/lib/message-roles";
 
 export interface Message {
   role: StoredRole;

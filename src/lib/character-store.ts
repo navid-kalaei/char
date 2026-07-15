@@ -25,8 +25,8 @@ import {
   characterLineage,
   characterLineageHistory,
   characterCardLabel,
-} from "../db/index";
-import { parseOrThrow } from "./validation";
+} from "@/db/index";
+import { parseOrThrow } from "@/lib/validation";
 
 // Card validation backstop. The card is an EXTERNAL V2/V3 interchange document
 // (already metadata-allowlisted at import by card-sanitizer); this only enforces

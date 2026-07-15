@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { buildStopStrings, cleanResponse } from "./response-cleaner";
+import { buildStopStrings, cleanResponse } from "@/lib/response-cleaner";
 
 // `cleanResponse` runs several ST-parity passes; these tests pin the two
 // provider-coupled behaviours item #7 centralized: EOT-token truncation (now a

@@ -2,11 +2,11 @@
 // the settle path so it never delays a turn. Debounced per process so a user
 // isn't mailed on every cheap turn once they dip below the threshold.
 
-import { getBalance } from "./wallet";
-import { emailForUser } from "./stripe";
-import { MICRO_PER_USD } from "../usage-pricing";
-import { sendEmail } from "../email/send";
-import { lowBalanceNoticeEmail } from "../email/templates";
+import { getBalance } from "@/lib/billing/wallet";
+import { emailForUser } from "@/lib/billing/stripe";
+import { MICRO_PER_USD } from "@/lib/usage-pricing";
+import { sendEmail } from "@/lib/email/send";
+import { lowBalanceNoticeEmail } from "@/lib/email/templates";
 
 /** Notify when available balance drops below this (µUSD). $1.00. */
 const LOW_BALANCE_MICRO = 1 * MICRO_PER_USD;

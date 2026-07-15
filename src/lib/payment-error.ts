@@ -4,7 +4,7 @@
 // Raw provider bodies — request ids, customer ids, internal endpoints — never
 // reach the client.
 
-import { logUpstreamError } from "./upstream-error";
+import { logUpstreamError } from "@/lib/upstream-error";
 
 export type PaymentErrorCode =
   | "config" // provider not configured server-side

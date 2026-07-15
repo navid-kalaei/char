@@ -1,5 +1,5 @@
 import sharp from "sharp";
-import { MAX_MESSAGE_CHARS } from "./text-limits";
+import { MAX_MESSAGE_CHARS } from "@/lib/text-limits";
 
 /**
  * Character-card import sanitizer.

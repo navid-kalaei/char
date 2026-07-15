@@ -8,4 +8,4 @@ export {
   nonStreamNativeGenerate,
   structuredGenerate,
   nativeListModels,
-} from "./provider";
+} from "@/lib/inference/provider";

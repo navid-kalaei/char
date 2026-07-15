@@ -3,10 +3,10 @@
 // synchronous. Split out of the flat entity-extraction.ts; the code below is
 // unchanged.
 
-import type { MemoryEntity } from "../chat-memory-entities";
-import { MIN_TOKEN_BLOCK } from "../context-budget";
-import { fenceUntrusted } from "../fence-untrusted";
-import { estimateTokens } from "../tokens";
+import type { MemoryEntity } from "@/lib/chat-memory-entities";
+import { MIN_TOKEN_BLOCK } from "@/lib/context-budget";
+import { fenceUntrusted } from "@/lib/fence-untrusted";
+import { estimateTokens } from "@/lib/tokens";
 
 /** Concern 4/10 — INPUT-side roster budget. The roster the extractor sees is
  *  RELEVANCE-SELECTED and sized off the input-token budget (its share of the 3.2

@@ -15,16 +15,16 @@
 import { promises as fs } from "fs";
 import path from "path";
 import yaml from "js-yaml";
-import { getProvider } from "../providers";
-import { numEnv } from "../env-flags";
-import type { CatalogPrice } from "../usage-pricing";
-import { resolveTokenizerId, type TokenizerId } from "../tokenizer";
+import { getProvider } from "@/lib/providers";
+import { numEnv } from "@/lib/env-flags";
+import type { CatalogPrice } from "@/lib/usage-pricing";
+import { resolveTokenizerId, type TokenizerId } from "@/lib/tokenizer";
 // Cap shared with the budget-side clamp (context-budget.ts) — the two must agree,
 // so the reasoning-multiplier ceiling lives in ONE place (audit #8).
-import { MAX_REASONING_MULTIPLIER } from "../context-budget";
+import { MAX_REASONING_MULTIPLIER } from "@/lib/context-budget";
 // At-rest AES-256-GCM (shared with lib/secrets.ts) — encrypts ONLY the
 // credentials block of the stored catalog doc (item #17). Pure node leaf.
-import { encryptString, decryptString } from "../crypto/secret-box";
+import { encryptString, decryptString } from "@/lib/crypto/secret-box";
 
 /** The tokenizer ids a catalog `tokenizer` field may name (Item 13, SITE B).
  *  Exported so the admin edit route can validate the field against the same list. */
@@ -377,7 +377,7 @@ function toStoredDoc(raw: Record<string, unknown>): StoredCatalogDoc {
  *  YAML fallback; a non-missing-table error is logged for observability. */
 async function probeDbVersion(): Promise<number | null> {
   try {
-    const { readDocVersion } = await import("../db/doc-store");
+    const { readDocVersion } = await import("@/lib/db/doc-store");
     return await readDocVersion(CATALOG_TABLE, CATALOG_KEY);
   } catch (err) {
     if ((err as { code?: string }).code !== "42P01") {
@@ -390,7 +390,7 @@ async function probeDbVersion(): Promise<number | null> {
 /** Read + decrypt + validate the persisted doc. A present-but-malformed doc
  *  throws LOUD (same discipline as a malformed YAML). */
 async function readDbConfig(): Promise<CharConfig> {
-  const { readDoc } = await import("../db/doc-store");
+  const { readDoc } = await import("@/lib/db/doc-store");
   const stored = await readDoc<StoredCatalogDoc>(CATALOG_TABLE, CATALOG_KEY);
   if (!stored) throw new Error("char_catalog doc vanished between probe and read");
   return validateConfig(fromStoredDoc(stored));
@@ -734,7 +734,7 @@ export async function getCatalogBackendLimits(): Promise<Record<string, number>>
   const loaded = cfg; // narrow for the closures below without `!`
   // Dynamic import (like doc-store elsewhere in this file) keeps next/cache out of
   // the module graph for the file-source catalog tests, which never call this.
-  const { getModelCapabilities } = await import("../model-capabilities");
+  const { getModelCapabilities } = await import("@/lib/model-capabilities");
   const out: Record<string, number> = {};
   await Promise.all(
     loaded.catalog.map(async (m) => {
@@ -763,7 +763,7 @@ export async function getCatalogBackendLimits(): Promise<Record<string, number>>
  * `reimportCatalogFromFile()` / `npm run catalog:seed --force`.
  */
 export async function seedCatalogIfAbsent(): Promise<{ seeded: boolean; reason: string }> {
-  const { readDoc, mutateDoc } = await import("../db/doc-store");
+  const { readDoc, mutateDoc } = await import("@/lib/db/doc-store");
   if (await readDoc<StoredCatalogDoc>(CATALOG_TABLE, CATALOG_KEY))
     return { seeded: false, reason: "already-present" };
   const raw = await readRawFromFile();
@@ -783,7 +783,7 @@ export async function reimportCatalogFromFile(): Promise<{ imported: boolean; re
   const raw = await readRawFromFile();
   if (!raw) return { imported: false, reason: "no-seed-file" };
   validateConfig(raw);
-  const { writeDoc } = await import("../db/doc-store");
+  const { writeDoc } = await import("@/lib/db/doc-store");
   await writeDoc<StoredCatalogDoc>(CATALOG_TABLE, CATALOG_KEY, toStoredDoc(raw));
   await reloadCharConfig();
   return { imported: true, reason: "imported-from-file" };
@@ -801,7 +801,7 @@ export async function reimportCatalogFromFile(): Promise<{ imported: boolean; re
 async function mutateCatalog(
   mutate: (root: Record<string, unknown>) => void
 ): Promise<AdminCatalogView> {
-  const { mutateDoc } = await import("../db/doc-store");
+  const { mutateDoc } = await import("@/lib/db/doc-store");
   await mutateDoc<StoredCatalogDoc>(CATALOG_TABLE, CATALOG_KEY, (current) => {
     if (!current)
       throw new Error(

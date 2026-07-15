@@ -9,8 +9,8 @@
 // user and are assumed absent for a hostile client.
 
 import { z } from "zod";
-import { MAX_FILES_PER_REQUEST, MAX_FILE_BYTES, MAX_TOTAL_BYTES, LIMIT_LABELS } from "./limits";
-import type { UploadedFile } from "./commit";
+import { MAX_FILES_PER_REQUEST, MAX_FILE_BYTES, MAX_TOTAL_BYTES, LIMIT_LABELS } from "@/lib/chat-import/limits";
+import type { UploadedFile } from "@/lib/chat-import/commit";
 
 export type FilesResult =
   | { ok: true; files: UploadedFile[]; form: FormData }

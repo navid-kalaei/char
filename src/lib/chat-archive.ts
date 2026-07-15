@@ -1,4 +1,4 @@
-import { idSetStore } from "./db/id-set-store";
+import { idSetStore } from "@/lib/db/id-set-store";
 
 /**
  * Archiving a chat is a char-side concept — it just hides a conversation from

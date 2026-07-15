@@ -3,10 +3,10 @@ import { and, eq } from "drizzle-orm";
 // Relative + explicit /index (not "@/db"): this module is also loaded by the
 // strip-only script loader (scripts/ts-register.mjs), which honours neither the
 // "@/" alias nor a bare directory import.
-import { db, userSecret } from "../db/index";
+import { db, userSecret } from "@/db/index";
 // The at-rest AES-256-GCM seam — shared with the managed-catalog credentials
 // store (billing/char-catalog.ts) so both encrypt with the identical format+key.
-import { encryptString, decryptString } from "./crypto/secret-box";
+import { encryptString, decryptString } from "@/lib/crypto/secret-box";
 
 /**
  * Provider API-key storage — char-owned, encrypted, in Postgres.

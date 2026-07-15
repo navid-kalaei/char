@@ -13,12 +13,12 @@
 // be shown "12 messages from Akiko" and have something else land.
 
 import { createHash } from "crypto";
-import { listCharacters, getCharacter } from "../characters";
-import { createImportedChat } from "../chats";
-import { enqueueMemoryJob } from "../memory-jobs";
-import { assertNever } from "../utils";
-import { parseStChat, type ParsedStChat } from "./st-jsonl";
-import { MAX_FILES_PER_REQUEST, MAX_FILE_BYTES, MAX_TOTAL_BYTES, LIMIT_LABELS } from "./limits";
+import { listCharacters, getCharacter } from "@/lib/characters";
+import { createImportedChat } from "@/lib/chats";
+import { enqueueMemoryJob } from "@/lib/memory-jobs";
+import { assertNever } from "@/lib/utils";
+import { parseStChat, type ParsedStChat } from "@/lib/chat-import/st-jsonl";
+import { MAX_FILES_PER_REQUEST, MAX_FILE_BYTES, MAX_TOTAL_BYTES, LIMIT_LABELS } from "@/lib/chat-import/limits";
 
 /** One uploaded file, as the routes hand it to us. */
 export interface UploadedFile {

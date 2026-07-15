@@ -10,19 +10,19 @@ import {
   chatMessage as chatMessageTable,
   messageSwipe as messageSwipeTable,
   chatActive as chatActiveTable,
-} from "../db/index";
-import { readArchivedChatIds, removeFromArchive } from "./chat-archive";
-import { markChatDeleted, readDeletedChatIds, removeFromTrash } from "./chat-trash";
+} from "@/db/index";
+import { readArchivedChatIds, removeFromArchive } from "@/lib/chat-archive";
+import { markChatDeleted, readDeletedChatIds, removeFromTrash } from "@/lib/chat-trash";
 // Cross-process per-key serialization for every read-modify-write below: each
 // mutator opens ONE db.transaction, takes the per-key advisory lock at the top,
 // then reads + writes inside it (see withChatTx). Lock + read + write are atomic
 // across all instances.
-import { POINTERS_KEY, lockKey, withChatTx, type Tx } from "./chat-locks";
+import { POINTERS_KEY, lockKey, withChatTx, type Tx } from "@/lib/chat-locks";
 // Throttled denormalized-stats refresh, scheduled after each write. NOTE: a
 // deliberate runtime-safe import cycle — chat-stats imports listAllChatsForExport
 // from here, and neither binding is used at module-eval time.
-import { scheduleStatsRefresh } from "./chat-stats";
-import type { StoredRole } from "./message-roles";
+import { scheduleStatsRefresh } from "@/lib/chat-stats";
+import type { StoredRole } from "@/lib/message-roles";
 
 export interface ChatMessage {
   /**
@@ -583,7 +583,7 @@ interface GetOrCreateOpts {
 async function seedCanonForShell(userId: string, chatId: string, opts: GetOrCreateOpts): Promise<void> {
   if (!opts.seedCanon?.name?.trim()) return;
   try {
-    const { seedCanonEntities } = await import("./chat-memory-entities");
+    const { seedCanonEntities } = await import("@/lib/chat-memory-entities");
     await seedCanonEntities(userId, chatId, opts.seedCanon);
   } catch (err) {
     console.warn("[chats] canon seed skipped", err);

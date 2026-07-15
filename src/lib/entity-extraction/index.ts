@@ -19,43 +19,43 @@ import {
   getCredentialFrom,
   resolveExtractionModel,
   type CharModel,
-} from "../billing/char-catalog";
-import { isFakeInferenceEnabled, resolveFakeConfig, fakeSummaryResponse } from "../billing/fake-inference";
-import { setExtracted, commitExtraction, recordExtractionFailure, setSummary, type ChatMessage, type ChatSession } from "../chats";
-import { budgetKeepFrom, maybeSummarise } from "../chat-summarisation";
+} from "@/lib/billing/char-catalog";
+import { isFakeInferenceEnabled, resolveFakeConfig, fakeSummaryResponse } from "@/lib/billing/fake-inference";
+import { setExtracted, commitExtraction, recordExtractionFailure, setSummary, type ChatMessage, type ChatSession } from "@/lib/chats";
+import { budgetKeepFrom, maybeSummarise } from "@/lib/chat-summarisation";
 import {
   applyExtraction,
   listEntities,
   type EntityUpsert,
   type MemoryEntity,
-} from "../chat-memory-entities";
-import { renderTranscript, previousSummaryBlock, TASK_HEADER } from "../memory-prompts";
-import { clampMessagesToBudget } from "../token-clamp";
-import { buildGenerateBody, resolveBackendConnection, type StMessage } from "../connection";
-import { nonStreamNativeGenerate, structuredGenerate } from "../inference";
-import { structuredExtractionCapability } from "../model-capabilities";
+} from "@/lib/chat-memory-entities";
+import { renderTranscript, previousSummaryBlock, TASK_HEADER } from "@/lib/memory-prompts";
+import { clampMessagesToBudget } from "@/lib/token-clamp";
+import { buildGenerateBody, resolveBackendConnection, type StMessage } from "@/lib/connection";
+import { nonStreamNativeGenerate, structuredGenerate } from "@/lib/inference";
+import { structuredExtractionCapability } from "@/lib/model-capabilities";
 import {
   combinedOwnsSummary,
   extractionPaused,
   isMemoryMaintenanceTurn,
-} from "../memory-maintenance";
-import { readSecretValue } from "../secrets";
-import { getProvider, MANAGED_SOURCE } from "../providers";
-import type { AppSettings, ConnectionSettings } from "../settings";
-import { type ContextBudget, splitElastic, SUMMARY_MAX_TOKENS } from "../context-budget";
-import { debit as debitWallet } from "../billing/wallet";
-import { recordUsage } from "../usage-log";
-import { recordEvent } from "../analytics-events";
-import { logUpstreamError } from "../upstream-error";
-import { reportError } from "../report-error";
+} from "@/lib/memory-maintenance";
+import { readSecretValue } from "@/lib/secrets";
+import { getProvider, MANAGED_SOURCE } from "@/lib/providers";
+import type { AppSettings, ConnectionSettings } from "@/lib/settings";
+import { type ContextBudget, splitElastic, SUMMARY_MAX_TOKENS } from "@/lib/context-budget";
+import { debit as debitWallet } from "@/lib/billing/wallet";
+import { recordUsage } from "@/lib/usage-log";
+import { recordEvent } from "@/lib/analytics-events";
+import { logUpstreamError } from "@/lib/upstream-error";
+import { reportError } from "@/lib/report-error";
 import {
   estimateCost,
   quoteBaseCostMicro,
   quoteFromTokensPriceMicro,
-} from "../usage-pricing";
-import { preloadTokenizer } from "../tokenizer";
-import { estimateMessagesTokens, estimateTokens } from "../tokens";
-import { truthyEnv } from "../env-flags";
+} from "@/lib/usage-pricing";
+import { preloadTokenizer } from "@/lib/tokenizer";
+import { estimateMessagesTokens, estimateTokens } from "@/lib/tokens";
+import { truthyEnv } from "@/lib/env-flags";
 // ── the split-out halves of this module (schema/classification/parsing/budgeting/
 // roster). index.ts may import from any sibling; siblings never import from here.
 import {
@@ -67,7 +67,7 @@ import {
   StructuredCombinedSchema,
   STRUCTURED_COMBINED_SCHEMA_NAME,
   STRUCTURED_COMBINED_SCHEMA_DESCRIPTION,
-} from "./schema";
+} from "@/lib/entity-extraction/schema";
 import {
   classifyExtraction,
   classifyStructured,
@@ -75,8 +75,8 @@ import {
   type ExtractionFailure,
   type ExtractionOutcome,
   type GenerateResponse,
-} from "./classification";
-import { fakeStructuredObject, parseCombined, parseUpserts, recoverPartialUpserts } from "./parsing";
+} from "@/lib/entity-extraction/classification";
+import { fakeStructuredObject, parseCombined, parseUpserts, recoverPartialUpserts } from "@/lib/entity-extraction/parsing";
 import {
   DEFAULT_EXTRACTION_OUTPUT_CAP,
   EXTRACTION_PROMPT_OVERHEAD_TOKENS,
@@ -87,13 +87,13 @@ import {
   MIN_EXTRACTION_SLICE_TOKENS,
   extractionOutputCap,
   planChunkRanges,
-} from "./budgeting";
+} from "@/lib/entity-extraction/budgeting";
 import {
   DEFAULT_ROSTER_TOKENS,
   MIN_ROSTER_TOKENS,
   renderRoster,
   selectRoster,
-} from "./roster";
+} from "@/lib/entity-extraction/roster";
 
 // The module's public surface — unchanged by the split, so every existing importer
 // of `@/lib/entity-extraction` keeps resolving to the same names.
@@ -104,9 +104,9 @@ export {
   StructuredExtractionSchema,
   STRUCTURED_SCHEMA_NAME,
   STRUCTURED_SCHEMA_DESCRIPTION,
-} from "./schema";
-export { extractionOutputCap } from "./budgeting";
-export { renderRoster, selectRoster } from "./roster";
+} from "@/lib/entity-extraction/schema";
+export { extractionOutputCap } from "@/lib/entity-extraction/budgeting";
+export { renderRoster, selectRoster } from "@/lib/entity-extraction/roster";
 
 /** Deterministic test seam — independent of CHAR_FAKE_INFERENCE so a test can run
  *  a real (or faked) chat reply AND a faked extraction. The value is the raw model

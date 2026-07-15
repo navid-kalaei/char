@@ -8,13 +8,13 @@
 import { sql } from "drizzle-orm";
 // Relative + explicit /index (not "@/db"): also loaded by the strip-only script
 // loader (scripts/ts-register.mjs), which honours neither alias nor dir import.
-import { db } from "../../db/index";
-import { reqNum } from "../../db/coerce";
+import { db } from "@/db/index";
+import { reqNum } from "@/db/coerce";
 // The revenue/cost/margin expression is defined ONCE (./margin-sql) and spliced in
 // with sql.raw — the four aggregates below must agree on the priced-debit subset
 // (`kind='debit' AND meta ? 'baseCostMicro'`) or margin subtracts across mismatched
 // row sets. The fragments are internal literal text; every value stays a bound param.
-import { costMicroSql, marginMicroSql, revenueMicroSql } from "./margin-sql";
+import { costMicroSql, marginMicroSql, revenueMicroSql } from "@/lib/billing/margin-sql";
 
 // ── Risk / chargeback review ────────────────────────────────────────────────
 

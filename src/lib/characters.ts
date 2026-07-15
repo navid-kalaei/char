@@ -1,11 +1,11 @@
 import { z } from "zod";
-import type { CharacterCardInput, CharacterSampling } from "./character-card";
-import { clampCharacterSampling, normalizeCharacterCard } from "./character-card";
-import { readArchivedIds, removeFromArchive } from "./character-archive";
-import { removeFromImported } from "./character-trust";
-import { deleteChatsForCharacter } from "./chats";
-import { reportError } from "./report-error";
-import * as cstore from "./character-store";
+import type { CharacterCardInput, CharacterSampling } from "@/lib/character-card";
+import { clampCharacterSampling, normalizeCharacterCard } from "@/lib/character-card";
+import { readArchivedIds, removeFromArchive } from "@/lib/character-archive";
+import { removeFromImported } from "@/lib/character-trust";
+import { deleteChatsForCharacter } from "@/lib/chats";
+import { reportError } from "@/lib/report-error";
+import * as cstore from "@/lib/character-store";
 
 /**
  * Characters live in the char-owned, content-addressed store (character-store.ts):

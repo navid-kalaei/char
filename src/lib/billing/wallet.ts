@@ -22,13 +22,13 @@ import {
   walletLedger,
   walletReserve,
   clawbackReview,
-} from "../../db/index";
-import { reqNum } from "../../db/coerce";
-import { parseOrThrow } from "../validation";
+} from "@/db/index";
+import { reqNum } from "@/db/coerce";
+import { parseOrThrow } from "@/lib/validation";
 // Reserve/reconcile timing invariant lives in one pure module (audit #9a): the
 // TTL string, the grace/abandon defaults, and the ordering clamp all derive from
 // shared minute constants there, so `RESERVE_TTL < grace <= abandon` can't drift.
-import { RESERVE_TTL_INTERVAL, resolveReconcileWindow } from "./timing";
+import { RESERVE_TTL_INTERVAL, resolveReconcileWindow } from "@/lib/billing/timing";
 
 // Drizzle transaction handle — the query-builder surface scoped to the open
 // transaction. Derived from db.transaction's callback so we don't depend on
@@ -159,7 +159,7 @@ async function applyLedger(
   // settle, or a negative admin adjust. Lazy import keeps Sentry out of the
   // type-stripped test runner; never throws (alerting must not break billing).
   if (newBalance < 0 && amountMicro < 0) {
-    void import("../report-error")
+    void import("@/lib/report-error")
       .then((m) =>
         m.alertPaymentAnomaly("wallet-went-negative", {
           userId,
@@ -405,7 +405,7 @@ export async function settleTurn(args: {
       // balance then locks the gate, but never silent: flag it so the reserve pad
       // (chat-billing RESERVE_PROMPT_PAD) can be tuned. Log-only, lazy import so
       // the Sentry SDK never loads in the type-stripped test runner.
-      void import("../report-error")
+      void import("@/lib/report-error")
         .then((m) => m.alertPaymentAnomaly("settle-exceeds-reserve", { userId, reserveId, reservedMicro, settledMicro: cost }))
         .catch(() => {});
     }

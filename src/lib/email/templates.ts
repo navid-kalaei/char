@@ -1,4 +1,4 @@
-import type { EmailMessage } from "./send";
+import type { EmailMessage } from "@/lib/email/send";
 
 /**
  * Plain, dependency-free email templates. Kept deliberately minimal: inline

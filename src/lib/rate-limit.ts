@@ -16,14 +16,14 @@
 import { and, eq, lt, sql } from "drizzle-orm";
 // Relative + explicit /index (not "@/db"): also loaded by the strip-only script
 // loader (scripts/ts-register.mjs), which honours neither alias nor dir import.
-import { db, chatRateHit } from "../db/index";
+import { db, chatRateHit } from "@/db/index";
 import {
   MINUTE_WINDOW_MINUTES,
   DAY_WINDOW_DAYS,
   MINUTE_WINDOW_SEC,
   DAY_WINDOW_SEC,
   retryAfterSecFor,
-} from "./billing/timing";
+} from "@/lib/billing/timing";
 
 /**
  * The limited actions. A closed set, so adding one forces you to give it limits

@@ -2,7 +2,7 @@ import { act, renderHook, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { ConnectionSettings } from "@/lib/settings";
 import type { ProviderDef } from "@/lib/providers";
-import { useConnectionTest } from "./use-connection-test";
+import { useConnectionTest } from "@/lib/hooks/use-connection-test";
 
 vi.mock("@/lib/api-client", async (importActual) => {
   const actual = await importActual<typeof import("@/lib/api-client")>();

@@ -1,4 +1,4 @@
-import { idSetStore } from "./db/id-set-store";
+import { idSetStore } from "@/lib/db/id-set-store";
 
 /**
  * Archiving is a char-side concept: a small per-user registry of archived

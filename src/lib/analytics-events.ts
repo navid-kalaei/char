@@ -9,9 +9,9 @@
 import { randomUUID } from "crypto";
 import { z } from "zod";
 import { sql, type SQL } from "drizzle-orm";
-import { db } from "../db/index";
-import { parseLenient } from "./validation";
-import type { Range } from "./admin-analytics";
+import { db } from "@/db/index";
+import { parseLenient } from "@/lib/validation";
+import type { Range } from "@/lib/admin-analytics";
 
 /** Allowlisted event names — the client POST endpoint rejects anything else. */
 export const CLIENT_EVENTS = new Set([

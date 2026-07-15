@@ -9,8 +9,8 @@
 // derivation next to the schema is what makes prompt-vs-parser drift impossible.
 
 import { z } from "zod";
-import { isEntityType, ENTITY_TYPES, type EntityUpsert } from "../chat-memory-entities";
-import { buildExtractorSystemPrompt, COMBINED_SYSTEM_PROMPT_SUFFIX } from "../prompts/memory";
+import { isEntityType, ENTITY_TYPES, type EntityUpsert } from "@/lib/chat-memory-entities";
+import { buildExtractorSystemPrompt, COMBINED_SYSTEM_PROMPT_SUFFIX } from "@/lib/prompts/memory";
 
 // ── The output contract, ONE source of truth (audit item #6) ─────────────────
 // The parser schema below is defined FIRST; `SYSTEM_PROMPT`'s prose JSON shape is

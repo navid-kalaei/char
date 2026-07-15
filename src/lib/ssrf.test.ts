@@ -7,7 +7,7 @@ vi.mock("node:dns/promises", () => {
 });
 
 import { lookup } from "node:dns/promises";
-import { assertPublicUrl, checkPublicUrl, isPrivateAddr, safeFetch, SsrfError } from "./ssrf";
+import { assertPublicUrl, checkPublicUrl, isPrivateAddr, safeFetch, SsrfError } from "@/lib/ssrf";
 
 const lookupMock = vi.mocked(lookup);
 const PUBLIC_IP = "93.184.216.34"; // example.com

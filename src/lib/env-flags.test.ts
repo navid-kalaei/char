@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { disabledEnv, numEnv, truthyEnv } from "./env-flags";
+import { disabledEnv, numEnv, truthyEnv } from "@/lib/env-flags";
 
 describe("truthyEnv", () => {
   it("treats undefined, empty, 0, false, off, no as OFF", () => {

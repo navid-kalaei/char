@@ -7,13 +7,13 @@ import {
   buildModerationPrompt,
   buildModerationSystemPrompt,
   moderateCardText,
-} from "./card-moderation";
+} from "@/lib/card-moderation";
 import {
   loadModerationPolicy,
   moderationPolicyText,
   __resetModerationPolicyCache,
-} from "./prompts/moderation-policy";
-import type { ConnectionSettings } from "./settings";
+} from "@/lib/prompts/moderation-policy";
+import type { ConnectionSettings } from "@/lib/settings";
 
 // The classifier's user message is the one moderation "wire" we can assert
 // without a live LLM. It must fence the untrusted card text via the shared

@@ -8,14 +8,14 @@ import {
   type PersonaInput,
   type PersonaPosition,
   type PersonaRole,
-} from "./persona-types";
-import { userDataPath } from "./user-paths";
+} from "@/lib/persona-types";
+import { userDataPath } from "@/lib/user-paths";
 import { and, asc, eq, sql } from "drizzle-orm";
 // Relative + explicit /index (not "@/db"): this module is also loaded by the
 // strip-only script loader (scripts/ts-register.mjs), which honours neither the
 // "@/" alias nor a bare directory import. `persona` is aliased to `personaTable`
 // to avoid colliding with local `persona` variables below.
-import { db, persona as personaTable, personaPref } from "../db/index";
+import { db, persona as personaTable, personaPref } from "@/db/index";
 
 export {
   type Persona,

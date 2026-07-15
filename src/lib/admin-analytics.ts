@@ -6,8 +6,8 @@
 // read-only.
 
 import { and, asc, eq, isNotNull, sql, type SQL } from "drizzle-orm";
-import { db, usageEvent } from "../db/index";
-import { asNumOr0 as num } from "../db/coerce";
+import { db, usageEvent } from "@/db/index";
+import { asNumOr0 as num } from "@/db/coerce";
 
 export interface Range {
   from: Date | null;

@@ -16,7 +16,7 @@
 
 import { unstable_cache } from "next/cache";
 import { sql } from "drizzle-orm";
-import { db } from "../db/index";
+import { db } from "@/db/index";
 
 // Depth is only meaningful once a handful of distinct people have actually
 // chatted — this floor keeps a single heavy user from spiking a character onto

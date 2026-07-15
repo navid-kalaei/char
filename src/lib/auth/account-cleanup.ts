@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { writeDoc } from "../db/doc-store";
+import { writeDoc } from "@/lib/db/doc-store";
 
 /**
  * What happens OUTSIDE the auth DB when a user deletes their account. Better

@@ -7,7 +7,7 @@
 // The caps are checked BEFORE the file is parsed, so a hostile file is rejected
 // on its size/shape rather than OOM-ing us mid-parse.
 
-import { MAX_MESSAGE_CHARS } from "../text-limits";
+import { MAX_MESSAGE_CHARS } from "@/lib/text-limits";
 
 /** Max `.jsonl` files accepted in one analyze/commit request. */
 export const MAX_FILES_PER_REQUEST = 20;

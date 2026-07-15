@@ -13,7 +13,7 @@
 
 import { unstable_cache } from "next/cache";
 import { sql } from "drizzle-orm";
-import { db } from "../db/index";
+import { db } from "@/db/index";
 
 // The "now" window vs the prior window it is measured against. A character is
 // trending when its recent per-day pace outruns its baseline per-day pace.

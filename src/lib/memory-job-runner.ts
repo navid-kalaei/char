@@ -5,21 +5,21 @@
 // never reach another user's chat even if it were somehow written with a mismatched
 // pair.
 
-import { readChatById, setVectorIndexed } from "./chats";
-import { readEffectiveSettings } from "./settings";
-import { getCharacter } from "./characters";
-import { getActivePersona } from "./personas";
-import { insertMessages, type MemoryItem } from "./vector-memory";
-import { runManualExtraction } from "./memory-extract-on-demand";
+import { readChatById, setVectorIndexed } from "@/lib/chats";
+import { readEffectiveSettings } from "@/lib/settings";
+import { getCharacter } from "@/lib/characters";
+import { getActivePersona } from "@/lib/personas";
+import { insertMessages, type MemoryItem } from "@/lib/vector-memory";
+import { runManualExtraction } from "@/lib/memory-extract-on-demand";
 import {
   completeJob,
   failJob,
   requeueJob,
   type MemoryJob,
-} from "./memory-jobs";
-import { publicErrorMessage } from "./upstream-error";
-import { reportError } from "./report-error";
-import { assertNever } from "./utils";
+} from "@/lib/memory-jobs";
+import { publicErrorMessage } from "@/lib/upstream-error";
+import { reportError } from "@/lib/report-error";
+import { assertNever } from "@/lib/utils";
 
 /**
  * Messages embedded per vector slice. Embedding is local and free but CPU-bound, so

@@ -14,7 +14,7 @@ vi.mock("@/lib/api-client", async (importActual) => {
   return { ...actual, apiGet: vi.fn() };
 });
 import { apiGet } from "@/lib/api-client";
-import { useConnectionSettings } from "./use-connection-settings";
+import { useConnectionSettings } from "@/lib/hooks/use-connection-settings";
 import type { InitialCharPanel } from "@/lib/connection-types";
 
 const apiGetMock = vi.mocked(apiGet);

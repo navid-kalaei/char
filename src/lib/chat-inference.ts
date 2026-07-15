@@ -13,29 +13,29 @@
 // outlive a client disconnect); 200-but-unstreamable normalises to 502;
 // mid-stream failures are never failed over (the user has seen partial text).
 
-import { buildGenerateBody, resolveBackendConnection, type StMessage } from "./connection";
+import { buildGenerateBody, resolveBackendConnection, type StMessage } from "@/lib/connection";
 import {
   getCredentialFrom,
   loadCharConfig,
   type CharConfig,
   type CharModel,
-} from "./billing/char-catalog";
+} from "@/lib/billing/char-catalog";
 import {
   fakeChatStreamResponse,
   isFakeInferenceEnabled,
   resolveFakeConfig,
   type FakeInferenceOverride,
-} from "./billing/fake-inference";
-import { streamNativeGenerate } from "./inference";
-import { getProvider } from "./providers";
-import { readSecretValue } from "./secrets";
-import type { ConnectionSettings } from "./settings-schema";
+} from "@/lib/billing/fake-inference";
+import { streamNativeGenerate } from "@/lib/inference";
+import { getProvider } from "@/lib/providers";
+import { readSecretValue } from "@/lib/secrets";
+import type { ConnectionSettings } from "@/lib/settings-schema";
 import {
   classifyUpstreamError,
   handleUpstreamError,
   logUpstreamError,
   messageForCode,
-} from "./upstream-error";
+} from "@/lib/upstream-error";
 
 /**
  * Whether a failed Char-catalog backend attempt is worth failing over to the

@@ -1,4 +1,4 @@
-import { idSetStore } from "./db/id-set-store";
+import { idSetStore } from "@/lib/db/id-set-store";
 
 /**
  * Per-user registry of characters that were *imported* from an external source

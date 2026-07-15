@@ -20,24 +20,24 @@ import { and, asc, desc, eq, gte } from "drizzle-orm";
 // Relative + explicit /index (not "@/db"): also loaded by the strip-only script
 // loader (scripts/ts-register.mjs), which honours neither the "@/" alias nor a
 // bare directory import.
-import { db, chatMemoryEntity as entityTable } from "../db/index";
-import { readChatById } from "./chats";
-import { readEffectiveSettings } from "./settings";
+import { db, chatMemoryEntity as entityTable } from "@/db/index";
+import { readChatById } from "@/lib/chats";
+import { readEffectiveSettings } from "@/lib/settings";
 import {
   ENTRY_POSITION,
   SELECTIVE_LOGIC,
   type Lorebook,
   type LorebookEntry,
-} from "./lorebook-types";
-import { createCharacterCard } from "./characters";
-import { normalizeCharacterCard } from "./character-card";
+} from "@/lib/lorebook-types";
+import { createCharacterCard } from "@/lib/characters";
+import { normalizeCharacterCard } from "@/lib/character-card";
 
 // Circuit-breaker threshold (Concern 7) — single-sourced in the pure
 // memory-maintenance module, which also owns the `extractionPaused` predicate the
 // extractor, this module's `memoryView`, and the combined-pass gate all share.
 // Re-exported here because callers have always imported it from this module.
-export { EXTRACTION_FAILURE_BREAKER } from "./memory-maintenance";
-import { extractionPaused } from "./memory-maintenance";
+export { EXTRACTION_FAILURE_BREAKER } from "@/lib/memory-maintenance";
+import { extractionPaused } from "@/lib/memory-maintenance";
 
 // ── Salience tuning (audit #8: named, not bare literals) ────────────────────
 // Salience ranks entities for roster/injection priority. All local to this file.

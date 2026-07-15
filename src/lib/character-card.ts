@@ -26,8 +26,8 @@
  */
 
 import { z } from "zod";
-import type { SamplingOverride } from "./sampling";
-import { MAX_DEPTH_SOURCE_CHARS, depthSourceTooLong } from "./text-limits";
+import type { SamplingOverride } from "@/lib/sampling";
+import { MAX_DEPTH_SOURCE_CHARS, depthSourceTooLong } from "@/lib/text-limits";
 
 export const DEPTH_PROMPT_ROLES = ["system", "user", "assistant"] as const;
 type DepthPromptRole = (typeof DEPTH_PROMPT_ROLES)[number];

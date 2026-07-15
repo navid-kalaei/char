@@ -11,8 +11,8 @@
 // semantics, and the `chat` bucket is the column default, so rows written before
 // the bucket column existed still count exactly as they did.
 
-import { numEnv } from "../env-flags";
-import { checkRateLimit, type RateResult } from "../rate-limit";
+import { numEnv } from "@/lib/env-flags";
+import { checkRateLimit, type RateResult } from "@/lib/rate-limit";
 
 // numEnv (not `Number(x) ?? 30`): a typo'd CHAT_RATE_PER_MIN=thirty would be NaN, and
 // `minOn = PER_MIN > 0` would read false → the safety brake silently OFF. A deliberate

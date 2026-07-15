@@ -4,15 +4,15 @@
 // Split out of the flat entity-extraction.ts; the code below is unchanged.
 
 import { z } from "zod";
-import type { EntityUpsert } from "../chat-memory-entities";
-import type { ParsedExtraction } from "./classification";
+import type { EntityUpsert } from "@/lib/chat-memory-entities";
+import type { ParsedExtraction } from "@/lib/entity-extraction/classification";
 import {
   ExtractionSchema,
   StructuredExtractionSchema,
   UpsertSchema,
   toUpserts,
   type StructuredEntitySchema,
-} from "./schema";
+} from "@/lib/entity-extraction/schema";
 
 /** Parse the model's text into validated upserts + the explicit `status`. Tolerant
  *  of stray prose / code fences: extracts the first balanced JSON object. Returns

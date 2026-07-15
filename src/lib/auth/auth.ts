@@ -2,18 +2,18 @@ import { betterAuth } from "better-auth";
 import { admin, captcha, twoFactor } from "better-auth/plugins";
 import { nextCookies } from "better-auth/next-js";
 import { count } from "drizzle-orm";
-import { pgPool } from "./db";
-import { db } from "../../db/index";
+import { pgPool } from "@/lib/auth/db";
+import { db } from "@/db/index";
 // `user` is Better-Auth-owned (excluded from the schema barrel) but still has a
 // typed handle here for the query builder.
-import { user } from "../../db/schema/auth";
-import { retireDeletedUser } from "./account-cleanup";
-import { truthyEnv } from "../env-flags";
+import { user } from "@/db/schema/auth";
+import { retireDeletedUser } from "@/lib/auth/account-cleanup";
+import { truthyEnv } from "@/lib/env-flags";
 import {
   deliverEmailVerification,
   deliverPasswordReset,
   deliverTwoFactorOtp,
-} from "./auth-emails";
+} from "@/lib/auth/auth-emails";
 
 /**
  * The single Better Auth instance — char's source of truth for identity.

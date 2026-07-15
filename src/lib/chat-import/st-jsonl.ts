@@ -30,7 +30,7 @@
 //     is the real one. (promptgen already had to special-case "unused".)
 
 import { z } from "zod";
-import type { StoredRole } from "../message-roles";
+import type { StoredRole } from "@/lib/message-roles";
 import {
   MAX_AUTHORS_NOTE_CHARS,
   MAX_CONTENT_CHARS,
@@ -40,7 +40,7 @@ import {
   MAX_SWIPES_PER_MESSAGE,
   MAX_TITLE_CHARS,
   LIMIT_LABELS,
-} from "./limits";
+} from "@/lib/chat-import/limits";
 
 export interface ParsedStMessage {
   role: StoredRole;

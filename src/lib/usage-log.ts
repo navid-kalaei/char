@@ -12,11 +12,11 @@
 
 import { randomUUID } from "crypto";
 import { and, asc, eq, isNotNull, sql, type SQL } from "drizzle-orm";
-import { db, usageEvent } from "../db/index";
-import { asStr, asStrOrNull, asNum, asNumOrNull, asBool, asIso } from "../db/coerce";
+import { db, usageEvent } from "@/db/index";
+import { asStr, asStrOrNull, asNum, asNumOrNull, asBool, asIso } from "@/db/coerce";
 // `user` is Better-Auth-owned (excluded from the schema barrel) but still has a
 // typed handle here for the query builder.
-import { user } from "../db/schema/auth";
+import { user } from "@/db/schema/auth";
 
 export interface UsageEvent {
   userId: string;

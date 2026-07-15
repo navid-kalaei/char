@@ -22,7 +22,7 @@
 // not need to be able to name anyone.
 
 import { createHash } from "crypto";
-import { numEnv } from "./env-flags";
+import { numEnv } from "@/lib/env-flags";
 
 /**
  * How many reverse proxies append to X-Forwarded-For before the request reaches the

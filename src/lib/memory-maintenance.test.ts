@@ -16,10 +16,10 @@ import {
   combinedOwnsSummary,
   extractionPaused,
   isMemoryMaintenanceTurn,
-} from "./memory-maintenance";
-import { budgetKeepFrom } from "./chat-summarisation";
-import { computeContextBudget, splitElastic } from "./context-budget";
-import type { ChatMessage } from "./chats";
+} from "@/lib/memory-maintenance";
+import { budgetKeepFrom } from "@/lib/chat-summarisation";
+import { computeContextBudget, splitElastic } from "@/lib/context-budget";
+import type { ChatMessage } from "@/lib/chats";
 
 const SETTINGS = {
   memoryCombinedPass: true,

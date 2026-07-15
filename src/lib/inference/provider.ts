@@ -13,11 +13,11 @@ import { createOpenAI } from "@ai-sdk/openai";
 import { createAnthropic } from "@ai-sdk/anthropic";
 import { createOpenRouter } from "@openrouter/ai-sdk-provider";
 import { z } from "zod";
-import type { ConnectionSettings } from "../settings";
-import { parseModels, type ModelInfo } from "../connection";
-import { getProvider } from "../providers";
-import { assertNever } from "../utils";
-import { normalizeFinishReason, type FinishReason } from "./finish-reason";
+import type { ConnectionSettings } from "@/lib/settings";
+import { parseModels, type ModelInfo } from "@/lib/connection";
+import { getProvider } from "@/lib/providers";
+import { assertNever } from "@/lib/utils";
+import { normalizeFinishReason, type FinishReason } from "@/lib/inference/finish-reason";
 
 /**
  * Inference seam — direct-to-provider chat completions via the Vercel AI SDK.
