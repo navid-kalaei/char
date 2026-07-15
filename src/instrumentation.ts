@@ -99,13 +99,21 @@ export async function register() {
     // opts out; prod can run `npm run billing:reconcile` from external cron instead).
     // Lives in a separate node-only module imported INLINE here so webpack prunes it
     // (and its pg/crypto deps) from the edge/client builds — see instrumentation-node.ts.
-    const { startReconcileLoop, startMemoryBackfillLoop } = await import("./instrumentation-node");
+    const { startReconcileLoop, startMemoryBackfillLoop, startBalanceIntegrityLoop } =
+      await import("./instrumentation-node");
     startReconcileLoop();
 
     // Drains chat_memory_job: embeds imported chat history (local/free) and runs an
     // opted-in "Build memory from this history" backfill, in bounded slices with
     // retry/backoff. ON by default; CHAR_MEMORY_JOB_INTERVAL_MS=0 opts out.
     startMemoryBackfillLoop();
+
+    // Daily wallet ledger-integrity backstop: does every wallet's cached balance
+    // still equal SUM(its ledger)? Trust-but-verify — every debit is already
+    // row-locked — so DAILY (fleet advisory-locked), not the 5-min reconcile
+    // cadence. ON by default; CHAR_INTEGRITY_INTERVAL_MS=0 opts out (or run
+    // `npm run billing:integrity` from external cron instead).
+    startBalanceIntegrityLoop();
   }
   if (process.env.NEXT_RUNTIME === "edge") {
     await import("../sentry.edge.config");

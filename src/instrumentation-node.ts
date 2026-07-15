@@ -86,6 +86,115 @@ export function startReconcileLoop() {
   console.log(`[reconcile-loop] enabled — every ${Math.round(intervalMs / 1000)}s`);
 }
 
+// Distinct from the reconcile/migration locks — the daily integrity scan and the
+// 5-min settle sweep coordinate independently, so one instance can hold one lock
+// while a different instance holds the other. Exported so a test can hold the same
+// key and prove a concurrent scan skips (billing-invariants-tests.ts Sweep E).
+export const INTEGRITY_LOCK_KEY = 4915_2028;
+
+// The wallet ledger-integrity backstop runs ON by default (audit §11.4): it is
+// the periodic check that every wallet's cached `balance_micro` (what the credit
+// gate spends against) still equals SUM(its ledger rows) (the append-only truth).
+// applyLedger writes both in one transaction, so drift means a balance write
+// escaped that path — money mis-stated, silently, until someone looks. Every
+// debit is already row-locked, so this is trust-but-verify, not the primary
+// defense: a DAILY cadence, NOT the 5-min reconcile tick, and it's an O(ledger
+// rows) scan. Explicit CHAR_INTEGRITY_INTERVAL_MS=0 opts out (e.g. when running
+// `npm run billing:integrity` from external cron instead); any positive value
+// overrides the cadence.
+const DEFAULT_INTEGRITY_INTERVAL_MS = 86_400_000; // 24h
+// First scan fires shortly after boot, not a full day later, so a box that
+// restarts more than once a day is still checked at least once per boot.
+const INTEGRITY_WARMUP_MS = 60_000;
+
+/**
+ * One wallet ledger-integrity scan — the tick body, exported so it can be driven
+ * directly by a test against real Postgres (see billing-invariants-tests.ts
+ * Sweep E) rather than only through the 24h scheduler. Read-only: it reads
+ * balances and ledger sums; a drifted wallet fires a `wallet-balance-drift`
+ * payment anomaly (container log + Sentry/GlitchTip), the same channel as
+ * scripts/billing-integrity.ts and wallet.ts' 'wallet-went-negative'.
+ *
+ * A Postgres try-advisory-lock makes exactly one instance in a fleet run the scan
+ * each tick; when another instance holds it this returns `{ skipped: true }` and
+ * does nothing. On success returns the scan result; on error it logs and returns
+ * `{ error: true }` so the loop keeps ticking.
+ */
+export async function runBalanceIntegrityScan(): Promise<
+  { skipped: true } | { error: true } | { checked: number; drifted: number }
+> {
+  const { pgPool } = await import("./lib/auth/db");
+  const client = await pgPool.connect();
+  try {
+    // try-lock (non-blocking): if another instance holds it, skip this tick.
+    const { rows } = await client.query<{ got: boolean }>(
+      "SELECT pg_try_advisory_lock($1) AS got",
+      [INTEGRITY_LOCK_KEY]
+    );
+    if (!rows[0]?.got) return { skipped: true };
+    try {
+      const { verifyAllBalanceInvariants } = await import("./lib/billing/wallet");
+      const { checked, drifted } = await verifyAllBalanceInvariants();
+      if (drifted.length > 0) {
+        // Alert per drifted wallet, not once for the batch: each is its own money
+        // anomaly and needs its own trace. Lazy import so the Sentry SDK only
+        // loads on the path that actually reports (matching wallet.ts).
+        const { alertPaymentAnomaly } = await import("./lib/report-error");
+        for (const d of drifted) {
+          alertPaymentAnomaly("wallet-balance-drift", {
+            userId: d.userId,
+            cached: d.cached,
+            summed: d.summed,
+            deltaMicro: d.cached - d.summed,
+          });
+        }
+        console.error(
+          `[integrity-loop] DRIFT — ${drifted.length} of ${checked} wallet(s) disagree with their ledger`
+        );
+      }
+      return { checked, drifted: drifted.length };
+    } finally {
+      await client.query("SELECT pg_advisory_unlock($1)", [INTEGRITY_LOCK_KEY]).catch(() => {});
+    }
+  } catch (err) {
+    console.error("[integrity-loop] scan failed (will retry next tick):", err);
+    return { error: true };
+  } finally {
+    client.release();
+  }
+}
+
+/**
+ * In-process wallet ledger-integrity backstop. ON by default; set
+ * CHAR_INTEGRITY_INTERVAL_MS=0 to disable (prod can instead run
+ * `npm run billing:integrity` from external cron). Runs `runBalanceIntegrityScan`
+ * daily by default with an initial run ~1 min after boot; the scan's advisory
+ * lock makes exactly one instance in a fleet do the work each tick.
+ */
+export function startBalanceIntegrityLoop() {
+  const intervalMs = numEnv(process.env.CHAR_INTEGRITY_INTERVAL_MS, DEFAULT_INTEGRITY_INTERVAL_MS);
+  if (intervalMs <= 0) return; // explicit 0 (or garbage → default, never here) = off
+  let running = false; // never overlap a slow scan with the next tick
+
+  const tick = async () => {
+    if (running) return;
+    running = true;
+    try {
+      await runBalanceIntegrityScan();
+    } finally {
+      running = false;
+    }
+  };
+
+  const warmup = setTimeout(() => void tick(), INTEGRITY_WARMUP_MS);
+  warmup.unref?.(); // the first scan must never keep the process alive
+  const timer = setInterval(() => void tick(), intervalMs);
+  timer.unref?.();
+  console.log(
+    `[integrity-loop] enabled — every ${Math.round(intervalMs / 1000)}s (first scan in ${INTEGRITY_WARMUP_MS / 1000}s)`
+  );
+}
+
 // The memory-backfill worker (chat import). Imported histories are embedded — and,
 // if the user opts in, summarised/extracted — by draining chat_memory_job in BOUNDED
 // slices, so a 1000-message import never runs inline in a request and never hogs the

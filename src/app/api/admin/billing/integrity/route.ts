@@ -7,8 +7,8 @@ export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 // A drifted wallet is an emergency, not a list to page through — render a bounded
-// sample and let `driftedCount` carry the true size (the daily billing:integrity
-// cron is what alerts on every one of them).
+// sample and let `driftedCount` carry the true size (the daily in-process
+// integrity loop — startBalanceIntegrityLoop — alerts on every one of them).
 const MAX_DRIFT_ROWS = 50;
 
 /**
@@ -17,8 +17,9 @@ const MAX_DRIFT_ROWS = 50;
  * check; it's also the 2FA gate). No user input: the scan covers every wallet.
  *
  * This is an O(ledger rows) scan — it runs on demand when an admin opens the
- * panel, and daily from `npm run billing:integrity`. It is deliberately NOT in
- * the 5-minute reconcile loop.
+ * panel, daily in-process (startBalanceIntegrityLoop), and from the standalone
+ * `npm run billing:integrity` cron. It is deliberately NOT in the 5-minute
+ * reconcile loop.
  */
 export const GET = withAdmin(async (_req, _ctx, _userId) => {
   const { checked, drifted } = await verifyAllBalanceInvariants();

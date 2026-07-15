@@ -154,6 +154,9 @@ services:
       CHAR_RECONCILE_GRACE_MIN: ${CHAR_RECONCILE_GRACE_MIN:-15}
       CHAR_RECONCILE_ABANDON_MIN: ${CHAR_RECONCILE_ABANDON_MIN:-60}
       CHAR_RECONCILE_LIMIT: ${CHAR_RECONCILE_LIMIT:-500}
+      # Wallet ledger-integrity backstop. Blank = in-process DAILY scan ON (fleet
+      # advisory-locked); =0 opts out (e.g. run `npm run billing:integrity` cron).
+      CHAR_INTEGRITY_INTERVAL_MS: ${CHAR_INTEGRITY_INTERVAL_MS:-}
     volumes:
       # Mount the whole data dir, not just data/users: instance-wide admin
       # settings live at data/admin-settings.json and must survive rebuilds.

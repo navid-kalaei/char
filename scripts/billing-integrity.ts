@@ -7,9 +7,12 @@
 //
 //   npm run billing:integrity                 (needs DATABASE_URL / .env.local + DB up)
 //
-// A SIBLING of billing-reconcile.ts, deliberately NOT folded into it (nor into
-// the in-process reconcile loop): that sweep runs every ~5 min and this is an
-// O(ledger rows) scan — wire it to external cron on a DAILY cadence.
+// A SIBLING of billing-reconcile.ts, deliberately NOT folded into the 5-min
+// in-process reconcile sweep: this is an O(ledger rows) scan and belongs on a
+// DAILY cadence. That daily run happens automatically in-process by default
+// (startBalanceIntegrityLoop in src/instrumentation-node.ts); this standalone
+// twin is for when you'd rather drive it from external cron (set
+// CHAR_INTEGRITY_INTERVAL_MS=0 to turn the in-process loop off and use this).
 //
 // Exit codes are the monitoring contract:
 //   0 — every wallet reconciles (or the DB isn't configured → loud SKIP).

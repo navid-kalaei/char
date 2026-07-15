@@ -234,22 +234,29 @@ webhook URLs use your real domain in place of `char.chat`.
 > cron script identically. See
 > `docs/roadmap/wallet-reconciliation-and-zod.md` for the reconciliation design.
 
-> **Wallet ledger integrity** (`npm run billing:integrity`, `scripts/billing-integrity.ts`):
-> a **separate, DAILY** cron — not part of the reconcile sweep above. It asserts the
-> wallet's core correctness property across every wallet: the cached
-> `wallet.balance_micro` (what the credit gate spends against) equals
-> `SUM(wallet_ledger.amount_micro)` (the append-only truth). Drift means a balance
-> write escaped `applyLedger`'s transaction, i.e. money is mis-stated — the check is
-> the only thing that would ever notice. Each drifted wallet fires a
-> `wallet-balance-drift` payment anomaly (container log **+** GlitchTip, same channel
-> as `wallet-went-negative`), and the script **exits 1** so cron monitoring pages on
-> it; a clean run exits 0. It takes no env vars.
+> **Wallet ledger integrity** (`verifyAllBalanceInvariants`): a **DAILY** check —
+> not part of the 5-minute reconcile sweep above — that asserts the wallet's core
+> correctness property across every wallet: the cached `wallet.balance_micro` (what
+> the credit gate spends against) equals `SUM(wallet_ledger.amount_micro)` (the
+> append-only truth). Drift means a balance write escaped `applyLedger`'s
+> transaction, i.e. money is mis-stated — the check is the only thing that would
+> ever notice. Each drifted wallet fires a `wallet-balance-drift` payment anomaly
+> (container log **+** GlitchTip, same channel as `wallet-went-negative`).
 >
-> It is deliberately NOT in the 5-minute in-process loop: it is an O(ledger rows)
-> scan, so it belongs on a daily cadence. Admins can also run it on demand — the
-> **Ledger integrity** panel on `/admin/billing` calls the same function via
-> `GET /api/admin/billing/integrity`. Example crontab entry (host, next to the
-> reconcile cron if you run one):
+> It runs **automatically, in-process, by default** — `startBalanceIntegrityLoop()`
+> in `instrumentation-node.ts`, fleet advisory-locked (one instance scans per tick),
+> first scan ~1 min after boot then every 24h. `CHAR_INTEGRITY_INTERVAL_MS=0` opts
+> out; a positive value overrides the cadence (ms). So a stock prod deploy is
+> covered with no cron setup. It is deliberately NOT in the 5-minute reconcile loop:
+> it is an O(ledger rows) scan, so it belongs on a daily cadence.
+>
+> Two manual paths remain, for when you'd rather drive it externally:
+> - Admins can run it on demand — the **Ledger integrity** panel on `/admin/billing`
+>   calls the same function via `GET /api/admin/billing/integrity`.
+> - `npm run billing:integrity` (`scripts/billing-integrity.ts`) is a standalone
+>   twin that **exits 1** on drift so cron monitoring pages on it (clean run exits 0);
+>   it takes no env vars. If you prefer this to the in-process loop, set
+>   `CHAR_INTEGRITY_INTERVAL_MS=0` and add a crontab entry (host):
 >
 > ```cron
 > # 04:15 daily — wallet balance == ledger sum, for every wallet. Non-zero exit = drift.
