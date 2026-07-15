@@ -31,6 +31,8 @@ const MemorySelectionToolbar = dynamic(() =>
 );
 import { ChatErrorBanner } from "./chat-error-banner";
 import { ChatCreditNotice } from "./chat-credit-notice";
+import { ChatTruncationNotice } from "./chat-truncation-notice";
+import type { TruncationNotice } from "@/lib/inference/protocol";
 import { TypingIndicator } from "./typing-indicator";
 
 /** "v3" or "v3 · Spicier rewrite" for a version chip / banner. */
@@ -119,12 +121,17 @@ export function ChatPanel({
       setUpdating(false);
     }
   }
-  const { pending, error, setError, reset: resetStreaming, streamReply } = useMessageStreaming({
+  const { pending, error, setError, notice, reset: resetStreaming, streamReply } = useMessageStreaming({
     characterId,
     chatId,
     setMessages,
     router,
   });
+  // Which truncation notice (if any) the user has dismissed. Compared by object
+  // identity: the hook hands back a FRESH notice object each turn, so a dismissal
+  // never carries to the next send — a still-oversized turn re-surfaces it, and a
+  // turn that trims nothing (larger model) clears it outright.
+  const [dismissedNotice, setDismissedNotice] = useState<TruncationNotice | null>(null);
   const allGreetings = firstMessage ? [firstMessage, ...alternateGreetings] : alternateGreetings;
   // Re-derived from live client state (not just the server flag) so the notice
   // disappears the instant an optimistic send happens and never stacks with
@@ -590,6 +597,14 @@ export function ChatPanel({
         <ChatErrorBanner error={error} />
       ) : showCreditNotice ? (
         <ChatCreditNotice characterName={characterName} />
+      ) : null}
+
+      {/* Per-turn truncation advisory (§11.19) — independent of the error/credit
+          strip above (an error and a trim can co-occur). Hidden once dismissed
+          for THIS turn's notice; a new turn's notice is a new object, so it
+          re-appears if still oversized and vanishes on a larger-window model. */}
+      {notice && notice !== dismissedNotice ? (
+        <ChatTruncationNotice notice={notice} onDismiss={() => setDismissedNotice(notice)} />
       ) : null}
 
       {/* pb clears the home indicator on notched phones; env() is 0 on desktop

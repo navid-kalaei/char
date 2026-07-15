@@ -2,7 +2,7 @@ import { act, renderHook } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { useRouter } from "next/navigation";
 import type { Message } from "@/lib/chat-message";
-import { errorChunk, finalChunk, streamResponse } from "@/test/sse";
+import { errorChunk, finalChunk, finalWithNoticeChunk, streamResponse } from "@/test/sse";
 import { useMessageStreaming } from "./use-message-streaming";
 
 // track() would reach for PostHog; stub it so we can assert the balance event.
@@ -47,6 +47,52 @@ describe("useMessageStreaming", () => {
     expect(result.current.pending).toBe(false);
     expect(result.current.error).toBeNull();
     expect(refresh).toHaveBeenCalledOnce();
+  });
+
+  it("surfaces a per-turn truncation notice appended after the reply (§11.19)", async () => {
+    const { result, last } = setup(placeholder());
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue(
+        streamResponse([
+          "Hel",
+          "lo",
+          finalWithNoticeChunk("Hello!", { model: "tiny/model", trimmed: ["message", "notes"] }),
+        ]),
+      ),
+    );
+
+    await act(async () => {
+      await result.current.streamReply("a very long message");
+    });
+
+    // The notice suffix must NOT leak into the displayed reply…
+    expect(last()?.content).toBe("Hello!");
+    // …it rides the notice channel instead.
+    expect(result.current.notice).toEqual({ model: "tiny/model", trimmed: ["message", "notes"] });
+    expect(result.current.error).toBeNull();
+  });
+
+  it("leaves notice null on an ordinary turn, and clears a prior notice on the next send", async () => {
+    const { result } = setup(placeholder());
+    // Turn 1: trimmed → notice set.
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue(
+        streamResponse([finalWithNoticeChunk("Hi", { model: "tiny/model", trimmed: ["card"] })]),
+      ),
+    );
+    await act(async () => {
+      await result.current.streamReply("x");
+    });
+    expect(result.current.notice).not.toBeNull();
+
+    // Turn 2 (e.g. after switching to a larger model): plain FINAL, no notice.
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(streamResponse([finalChunk("Hi again")])));
+    await act(async () => {
+      await result.current.streamReply("y");
+    });
+    expect(result.current.notice).toBeNull();
   });
 
   it("surfaces an HTTP error, fires balance_exhausted, and rolls back the placeholder", async () => {

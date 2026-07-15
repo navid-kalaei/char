@@ -4,7 +4,7 @@ import { useState } from "react";
 import type { useRouter } from "next/navigation";
 import { track } from "@/lib/analytics-client";
 import { recordEvent } from "@/lib/analytics-events-client";
-import { decodeLiveText, decodeError } from "@/lib/inference/protocol";
+import { decodeLiveText, decodeError, decodeNotice, type TruncationNotice } from "@/lib/inference/protocol";
 import {
   type ChatError,
   type Message,
@@ -40,7 +40,11 @@ export function useMessageStreaming({
   pending: boolean;
   error: ChatError | null;
   setError: React.Dispatch<React.SetStateAction<ChatError | null>>;
-  /** Clear pending+error, e.g. when the parent switches to a different chat. */
+  /** The last turn's truncation notice (§11.19), or null when nothing was
+   * shortened. PER-TURN: re-derived on every `streamReply` (cleared when the turn
+   * trims nothing), so switching to a larger-window model makes it vanish. */
+  notice: TruncationNotice | null;
+  /** Clear pending+error+notice, e.g. when the parent switches to a different chat. */
   reset: () => void;
   /** Resolves false when the optimistic placeholder was fully rolled back
    *  (nothing persisted) — the caller should restore the draft it sent. */
@@ -48,10 +52,12 @@ export function useMessageStreaming({
 } {
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<ChatError | null>(null);
+  const [notice, setNotice] = useState<TruncationNotice | null>(null);
 
   function reset() {
     setPending(false);
     setError(null);
+    setNotice(null);
   }
 
   async function streamReply(
@@ -88,6 +94,9 @@ export function useMessageStreaming({
         isContinue ? withLastContent(m, base) : isSwipe ? settleSwipe(m) : m.slice(0, -1),
       );
     setPending(true);
+    // Per-turn: clear last turn's notice up front so a turn that trims nothing
+    // (e.g. after switching to a larger-window model) leaves no stale chip.
+    setNotice(null);
     try {
       const res = await fetch("/api/chat", {
         method: "POST",
@@ -168,6 +177,9 @@ export function useMessageStreaming({
         rollback();
         return false;
       }
+      // Surface any per-turn truncation notice (§11.19) the server appended after
+      // the reply. Null unless a non-droppable source was shortened this turn.
+      setNotice(decodeNotice(acc));
       // Fold a freshly generated swipe into its message's alternatives.
       setMessages(settleSwipe);
       return true;
@@ -201,5 +213,5 @@ export function useMessageStreaming({
     }
   }
 
-  return { pending, error, setError, reset, streamReply };
+  return { pending, error, setError, notice, reset, streamReply };
 }

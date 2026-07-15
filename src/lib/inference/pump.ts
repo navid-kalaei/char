@@ -71,13 +71,26 @@ export interface PumpHooks {
   classifyTransportError(err: unknown): { code: string; message: string };
 }
 
+/** Optional per-turn extras appended to the stream. */
+export interface PumpOptions {
+  /** A pre-built truncation-notice suffix (encodeNotice, §11.19) appended AFTER
+   * FINAL_MARKER + the reply, or "" / omitted when nothing was shortened. The
+   * pump forwards it verbatim — building it (and the trim policy) stays in the
+   * route, keeping this file provider/DB-agnostic. */
+  notice?: string;
+}
+
 /**
  * Build the response stream for one turn. `upstream` is the streamable 200 from
  * the provider (real, fake-inference, or our synthesized SSE). The returned
  * stream forwards live text to the client, then emits FINAL_MARKER + the
  * canonical reply once generation finishes.
  */
-export function pumpTurn(upstream: Response, hooks: PumpHooks): ReadableStream<Uint8Array> {
+export function pumpTurn(
+  upstream: Response,
+  hooks: PumpHooks,
+  options: PumpOptions = {},
+): ReadableStream<Uint8Array> {
   return new ReadableStream<Uint8Array>({
     async start(controller) {
       const encoder = new TextEncoder();
@@ -176,8 +189,10 @@ export function pumpTurn(upstream: Response, hooks: PumpHooks): ReadableStream<U
             swipeId = persisted.swipeId;
           }
           // Hand the client the canonical text so what stays on screen matches
-          // what we stored — no stale raw stream lingering until reload.
-          emit(FINAL_MARKER + finalText);
+          // what we stored — no stale raw stream lingering until reload. The
+          // truncation notice (§11.19), if any, trails the reply: the client
+          // strips it from the displayed text and routes it to the notice chip.
+          emit(FINAL_MARKER + finalText + (options.notice ?? ""));
         }
         try {
           if (!clientGone) controller.close();

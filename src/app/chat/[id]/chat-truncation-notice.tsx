@@ -1,0 +1,83 @@
+import Link from "next/link";
+import { X } from "lucide-react";
+import type { TrimSource, TruncationNotice } from "@/lib/inference/protocol";
+
+// What each shortened source is called in the copy. A Record over the closed
+// TrimSource union (fragility rule 5) — a new source is a compile error here,
+// not a silent gap in the notice.
+const SOURCE_LABEL: Record<TrimSource, string> = {
+  message: "your message",
+  card: "the character's details",
+  notes: "your author's and character's notes",
+};
+
+// Grammatical number of each label, so the verb agrees when a SINGLE source is
+// shortened ("your message WAS" vs "the character's details WERE"). A list of
+// two or more sources is always plural regardless.
+const SOURCE_PLURAL: Record<TrimSource, boolean> = {
+  message: false,
+  card: true,
+  notes: true,
+};
+
+/** "a" · "a and b" · "a, b and c" — for the human list of shortened sources. */
+function joinAnd(parts: string[]): string {
+  if (parts.length <= 1) return parts[0] ?? "";
+  const last = parts[parts.length - 1] ?? "";
+  return `${parts.slice(0, -1).join(", ")} and ${last}`;
+}
+
+/**
+ * Per-turn advisory (§11.19): the composer had to SHORTEN one or more
+ * non-droppable prompt sources — the newest turn (the user's own message,
+ * §11.21), the character card's must-send block (§11.22), or the at-depth notes
+ * (§11.3) — to fit the model's context window. Amber like ChatCreditNotice
+ * (advisory), never the destructive ChatErrorBanner: the user did nothing wrong,
+ * they've outgrown this model's window. Dismissible; PER-TURN, so switching to a
+ * larger-window model clears it on the next send (the parent replaces the notice
+ * object each turn — see chat-panel).
+ */
+export function ChatTruncationNotice({
+  notice,
+  onDismiss,
+}: {
+  notice: TruncationNotice;
+  onDismiss: () => void;
+}) {
+  const list = joinAnd(notice.trimmed.map((s) => SOURCE_LABEL[s]));
+  const sentence = list.charAt(0).toUpperCase() + list.slice(1);
+  const [firstSource] = notice.trimmed;
+  const plural =
+    notice.trimmed.length > 1 ||
+    (firstSource !== undefined && SOURCE_PLURAL[firstSource]);
+  const verb = plural ? "were" : "was";
+  // The loudest case: the user watched the model answer a truncated copy of
+  // their own message. Reassure them the full text is still stored.
+  const messageTrimmed = notice.trimmed.includes("message");
+  return (
+    <div
+      role="status"
+      className="flex flex-wrap items-center gap-x-3 gap-y-1 border-t border-amber-500/30 bg-amber-500/10 px-4 py-2 text-xs text-amber-200"
+    >
+      <span>
+        {sentence} {verb} shortened to fit{" "}
+        <span className="font-medium">{notice.model}</span>&rsquo;s context window.
+        {messageTrimmed ? " Your full message is saved in the chat." : ""}
+      </span>
+      <Link
+        href="/connection"
+        className="font-medium underline underline-offset-2 hover:opacity-80"
+      >
+        Use a larger model →
+      </Link>
+      <button
+        type="button"
+        onClick={onDismiss}
+        aria-label="Dismiss"
+        className="ml-auto rounded p-0.5 text-amber-200/70 transition-colors hover:text-amber-200"
+      >
+        <X className="h-3.5 w-3.5" />
+      </button>
+    </div>
+  );
+}

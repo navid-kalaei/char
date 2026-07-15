@@ -31,6 +31,7 @@ import { releaseReserve } from "@/lib/billing/wallet";
 import { resolveUpstream } from "@/lib/chat-inference";
 import { reserveTurn, settleMeteredTurn } from "@/lib/chat-billing";
 import { pumpTurn, type PumpResult } from "@/lib/inference/pump";
+import { encodeNotice, type TrimSource } from "@/lib/inference/protocol";
 import { buildStopStrings, cleanResponse } from "@/lib/response-cleaner";
 import { applyTemplating } from "@/lib/templating";
 import {
@@ -522,6 +523,23 @@ export const POST = withUser(async (req, _ctx, userId) => {
     })();
   }
 
+  // Per-turn truncation notice (§11.19). The composer CLAMPS (never drops) three
+  // non-droppable sources to fit the window — the newest turn (the user's own
+  // message), the must-send card block, and the at-depth notes — and reports the
+  // tokens cut as three budget counters. Any non-zero counter means the user is
+  // silently losing content this turn; surface which sources were shortened so a
+  // half-answered question or an ignored instruction isn't a mystery. All three
+  // are 0 on a sane setup (recomputed every turn: a larger window makes the
+  // notice vanish), so this stays empty in normal operation and no notice fires.
+  const trimmedSources: TrimSource[] = [];
+  if (composed.budget.historyTrimmed > 0) trimmedSources.push("message");
+  if (composed.budget.fixedTrimmed > 0) trimmedSources.push("card");
+  if (composed.budget.depthTrimmed > 0) trimmedSources.push("notes");
+  const truncationNotice =
+    trimmedSources.length > 0
+      ? encodeNotice({ model: settings.connection.model, trimmed: trimmedSources })
+      : "";
+
   const stream = pumpTurn(upstream, {
     // Cleanup the finished reply: cut where the model starts writing the user's
     // turn, strip leaked speaker labels, drop a dangling half-sentence. Fall back
@@ -596,7 +614,7 @@ export const POST = withUser(async (req, _ctx, userId) => {
       });
       if (cleaned) scheduleMemoryMaintenance();
     },
-  });
+  }, { notice: truncationNotice });
 
   return new Response(stream, {
     headers: {
