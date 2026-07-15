@@ -156,7 +156,7 @@ export const auth = betterAuth({
     max: 20,
     // The global 20/min is fine for chatty session checks, but far too loose for
     // the endpoints bots target. Tighten the costly ones to a per-IP hourly cap:
-    // each signup writes a user + provisions an ST account, and each reset
+    // each signup writes a user row, and each reset
     // request sends a real (rate-limited, quota-burning) email. These are EXACT
     // path matches against the path after /api/auth.
     customRules: {
@@ -185,9 +185,9 @@ export const auth = betterAuth({
     // the user's password against THEIR OWN session-derived id (no client-named
     // userId anywhere) and removes the user + session + account rows — so login
     // fails and the email can re-register as a brand-new account. The hook then
-    // RETIRES (not purges) everything outside the auth DB: data/users/<id> is
-    // retained with an audit tombstone and the ST account is disabled, keeping
-    // chats/characters inspectable by admins. See account-cleanup.ts.
+    // RETIRES (not purges) everything outside the auth DB: a deletion tombstone
+    // is written so admins can still map the opaque id to who owned it, while the
+    // user's chats/characters stay inspectable. See account-cleanup.ts.
     deleteUser: {
       enabled: true,
       afterDelete: async (user) => {

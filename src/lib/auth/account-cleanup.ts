@@ -6,7 +6,7 @@ import { writeDoc } from "../db/doc-store";
  * Auth has already removed the user/session/account rows (this runs as the
  * deleteUser afterDelete hook), so the login identity is gone and the email is
  * free to register again — a re-signup mints a NEW user id, which keys a new
- * (empty) data set and a new ST handle, i.e. a genuinely fresh account.
+ * (empty) data set, i.e. a genuinely fresh account.
  *
  * The old content is deliberately RETAINED for admin/audit purposes:
  *  - a deleted_account_audit tombstone (a Postgres doc keyed by the old user
