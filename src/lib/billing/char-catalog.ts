@@ -252,6 +252,14 @@ function validateConfig(parsed: unknown): CharConfig {
       enabled: o.enabled !== false, // default true
       showToUsers: o.showToUsers !== false, // default true
       price: asPrice(o.price, `catalog "${id}".price`),
+      // TRUSTED window: resolveContextWindow() (context-budget.ts) ranks this
+      // declared value ABOVE every other signal, so the whole §11.3
+      // budget/clamp/overflow chain composes to exactly this number. A value above
+      // a backend's real context_length makes us build a prompt the provider will
+      // reject (502 + a wasted wallet hold) — the §11.18 failure. `npm run
+      // check:catalog` cross-checks it against every backend's real limit at deploy
+      // (min across backends, since a failover turn must fit the smallest). Anyone
+      // relaxing the `> 0` guard here must keep that deploy check in force.
       contextWindow:
         Number.isFinite(Number(o.contextWindow)) && Number(o.contextWindow) > 0
           ? Number(o.contextWindow)
@@ -706,6 +714,41 @@ export async function getPublicCatalog(): Promise<PublicModel[]> {
       outputPerMillion: m.price.outputPerMillion,
       contextWindow: m.contextWindow,
     }));
+}
+
+/**
+ * Advisory backend context ceilings for the admin editor (§11.18): per branded
+ * model, the MINIMUM real `context_length` across its backends that a public
+ * provider catalog (OpenRouter) knows — the effective window a failover turn must
+ * fit. Omitted for a model whose backends are all private/self-hosted/unknown.
+ * Best-effort + cached (`getModelCapabilities`, 15-min shared fetch); never throws
+ * — a lookup miss simply drops that backend from the min. The DEPLOY-TIME
+ * enforcement is `npm run check:catalog` (fails the build on an overflow); this
+ * powers only the non-blocking warning next to the contextWindow field. Kept out
+ * of `getAdminCatalogView` so that pure/DB-only path stays network-free; the admin
+ * page calls both and passes this map alongside the view.
+ */
+export async function getCatalogBackendLimits(): Promise<Record<string, number>> {
+  const cfg = await loadCharConfig();
+  if (!cfg) return {};
+  const loaded = cfg; // narrow for the closures below without `!`
+  // Dynamic import (like doc-store elsewhere in this file) keeps next/cache out of
+  // the module graph for the file-source catalog tests, which never call this.
+  const { getModelCapabilities } = await import("../model-capabilities");
+  const out: Record<string, number> = {};
+  await Promise.all(
+    loaded.catalog.map(async (m) => {
+      let min: number | null = null;
+      for (const b of m.backends) {
+        const provider = loaded.credentials[b.credential]?.provider;
+        if (!provider) continue;
+        const caps = await getModelCapabilities(provider, b.model);
+        if (caps && (min === null || caps.contextWindow < min)) min = caps.contextWindow;
+      }
+      if (min !== null) out[m.id] = min;
+    })
+  );
+  return out;
 }
 
 // --- seeding (YAML → Postgres) ----------------------------------------------

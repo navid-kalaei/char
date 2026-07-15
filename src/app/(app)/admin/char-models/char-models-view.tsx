@@ -29,7 +29,17 @@ function relativeTime(iso: string): string {
   return `${Math.round(hrs / 24)}d ago`;
 }
 
-export function CharModelsView({ initial }: { initial: AdminCatalogView }) {
+export function CharModelsView({
+  initial,
+  backendLimits,
+}: {
+  initial: AdminCatalogView;
+  /** Per-model min real backend context length (§11.18), for the advisory window
+   *  warning. Computed once on the server at page load — a backend-model-id edit in
+   *  this session won't refresh it (a page reload does); it's advisory, and
+   *  `npm run check:catalog` is the enforcement. */
+  backendLimits: Record<string, number>;
+}) {
   const [view, setView] = useState<AdminCatalogView>(initial);
   // Three independent single-slot panels. A model's field form and one of its
   // backend forms edit different fields with different save actions, so
@@ -249,6 +259,7 @@ export function CharModelsView({ initial }: { initial: AdminCatalogView }) {
                 isFirst={mi === 0}
                 isLast={mi === view.catalog.length - 1}
                 isDefault={view.defaultModelId === m.id}
+                backendLimit={backendLimits[m.id]}
                 health={healthByModel.get(m.id)}
                 credByName={credByName}
                 credentials={view.credentials}

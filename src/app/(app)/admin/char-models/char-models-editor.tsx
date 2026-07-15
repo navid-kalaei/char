@@ -44,7 +44,19 @@ function FieldRow({ label, children }: { label: string; children: React.ReactNod
 
 /** Per-model field editor. Local state seeds from props on mount; the parent
  *  unmounts it on close, so re-opening always reflects the freshest saved value. */
-export function ModelFieldsForm({ model, edit, onDone }: { model: Model; edit: EditFn; onDone: () => void }) {
+export function ModelFieldsForm({
+  model,
+  backendLimit,
+  edit,
+  onDone,
+}: {
+  model: Model;
+  /** Min real backend context length (§11.18), if known — used only to warn when
+   *  the typed contextWindow exceeds it. Advisory; the deploy check enforces it. */
+  backendLimit: number | undefined;
+  edit: EditFn;
+  onDone: () => void;
+}) {
   const [name, setName] = useState(model.name);
   const [description, setDescription] = useState(model.description);
   const [inp, setInp] = useState(String(model.inputPerMillion));
@@ -58,6 +70,11 @@ export function ModelFieldsForm({ model, edit, onDone }: { model: Model; edit: E
   const [topP, setTopP] = useState(model.topP != null ? String(model.topP) : "");
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
+
+  // Parsed context window for the §11.18 advisory: a finite positive number, else
+  // null (empty/garbage box → no warning to show).
+  const ctxParsed = Number(ctx);
+  const ctxNum = ctx.trim() !== "" && Number.isFinite(ctxParsed) && ctxParsed > 0 ? ctxParsed : null;
 
   async function save() {
     setBusy(true);
@@ -107,6 +124,14 @@ export function ModelFieldsForm({ model, edit, onDone }: { model: Model; edit: E
       <FieldRow label="Context window">
         <Input className="w-40" type="number" min="1" placeholder="(sniffed)" value={ctx} onChange={(e) => setCtx(e.target.value)} />
       </FieldRow>
+      {ctxNum != null && backendLimit != null && ctxNum > backendLimit && (
+        <p className="text-xs text-amber-600 dark:text-amber-500">
+          ⚠ {ctxNum.toLocaleString()} exceeds the smallest backend&apos;s real limit ({backendLimit.toLocaleString()}
+          ). The window is trusted as-is, so a turn that fills it is rejected by the provider — and still costs a
+          wallet hold. Lower it (or clear it to use the sniffed limit).{" "}
+          <code className="rounded bg-muted px-1 py-0.5">npm run check:catalog</code> fails the deploy on this.
+        </p>
+      )}
       <FieldRow label="Tokenizer">
         <Select className="w-48" value={tokenizer} onChange={(e) => setTokenizer(e.target.value)}>
           {TOKENIZERS.map((t) => (

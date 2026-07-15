@@ -14,6 +14,18 @@
 // *caps* the stall; this stops the mis-flag shipping). See
 // docs/roadmap/memory-extraction-implementation-prompts.md (§1.2 gap-7 / §3.2).
 //
+// Third job (§11.18): FAIL the deploy if a model declares a `contextWindow` LARGER
+// than a backend can actually accept. resolveContextWindow() (src/lib/context-budget.ts)
+// TRUSTS the declared window above every other signal, so the whole §11.3
+// budget/clamp/overflow chain composes to exactly that number. A declared window
+// above the backend's real `context_length` reproduces the pre-§11.3 failure: we
+// compose to the declared size, the provider rejects the oversized prompt (502), and
+// the user is shown "the AI provider is having trouble" for what is really our own
+// misconfiguration — plus a wasted wallet HOLD on a turn that could never fit. The
+// effective ceiling of a multi-backend model is the MINIMUM context_length across its
+// backends (failover means the smallest one may serve the turn). Authoritative for
+// openrouter backends only; an unknown/private backend WARNs, never fails.
+//
 // Usage:
 //   node scripts/check-catalog.mjs [path]      (default: $CHAR_MODELS_CONFIG or data/char-models.yaml)
 //
@@ -95,6 +107,7 @@ async function loadOpenRouterMeta() {
     const map = new Map();
     for (const m of json.data ?? []) {
       const sp = m.supported_parameters ?? [];
+      const ctx = Number(m.context_length);
       map.set(m.id, {
         reasoning: sp.includes("reasoning") || sp.includes("include_reasoning"),
         // `structured_outputs` is the strict-json-schema signal our generateObject
@@ -102,6 +115,9 @@ async function loadOpenRouterMeta() {
         // but-capable model isn't false-failed — only a model supporting NEITHER is
         // a clear mis-flag.
         structured: sp.includes("structured_outputs") || sp.includes("response_format"),
+        // Real max context the backend accepts (§11.18) — the ceiling the declared
+        // catalog contextWindow is cross-checked against. null when absent/garbage.
+        contextLength: Number.isFinite(ctx) && ctx > 0 ? ctx : null,
       });
     }
     return { ok: true, map };
@@ -209,6 +225,53 @@ async function main() {
         );
       }
     }
+
+    // contextWindow vs backend real limits (§11.18). The declared window is TRUSTED
+    // by resolveContextWindow(); a value above a backend's real context_length makes
+    // the composer build a prompt the provider will reject. Check it against the
+    // MINIMUM real limit across the backends (any of them can serve a failover turn).
+    // OpenRouter is the only authoritative source (same caveat as the reasoning check):
+    // a backend it doesn't know WARNs; a declared-but-verifiable overflow is the ERROR.
+    const declared = Number(model?.contextWindow);
+    const hasDeclared = Number.isFinite(declared) && declared > 0;
+    if (!hasDeclared) {
+      warns.push(
+        `"${id}" declares no contextWindow — the budget allocator falls back to the operator maxContextTokens ceiling for this model. Set it to the backend's real limit so the window tracks the model.`
+      );
+    } else {
+      const known = []; // { backend, limit } for backends whose real limit we know
+      for (const b of backends) {
+        const cred = credentials[b?.credential];
+        const provider = cred?.provider;
+        const bm = b?.model ?? "";
+        if (provider === "openrouter" && or.ok && or.map.has(bm)) {
+          const lim = or.map.get(bm).contextLength;
+          if (lim != null) known.push({ backend: bm, limit: lim });
+          else
+            warns.push(
+              `"${id}" backend "${bm}" — OpenRouter reports no context_length; cannot verify the declared contextWindow ${declared} against it.`
+            );
+        } else {
+          warns.push(
+            `"${id}" backend "${bm}" not found in OpenRouter's list (unknown/private/non-openrouter) — cannot verify contextWindow ${declared} against it; confirm the backend really accepts ${declared} tokens.`
+          );
+        }
+      }
+      const overs = known.filter((k) => declared > k.limit);
+      if (overs.length > 0) {
+        const ceiling = Math.min(...known.map((k) => k.limit));
+        errors.push(
+          `"${id}" declares contextWindow ${declared} but that EXCEEDS backend real limit(s): [${overs
+            .map((k) => `${k.backend}=${k.limit}`)
+            .join(
+              ", "
+            )}]. The effective ceiling (min across backends) is ${ceiling}. resolveContextWindow() TRUSTS the declared window, so we would compose to ${declared} tokens and the provider would reject the prompt (502 + a wasted wallet hold on a turn that can never fit). Lower contextWindow to ≤ ${ceiling}.`
+        );
+      } else if (known.length > 0) {
+        const ceiling = Math.min(...known.map((k) => k.limit));
+        oks.push(`"${id}" — contextWindow ${declared} fits every known backend (min real limit ${ceiling}).`);
+      }
+    }
   }
 
   for (const o of oks) console.log(`  ✓ ${o}`);
@@ -217,7 +280,7 @@ async function main() {
 
   if (errors.length) {
     console.error(
-      `\n✗ catalog check FAILED: ${errors.length} error(s) — see the ✗ lines above (reasoning-reserve and/or structuredOutput capability).`
+      `\n✗ catalog check FAILED: ${errors.length} error(s) — see the ✗ lines above (reasoning-reserve, structuredOutput capability, and/or contextWindow vs backend limit).`
     );
     process.exit(1);
   }

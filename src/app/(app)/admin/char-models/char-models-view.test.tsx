@@ -75,7 +75,7 @@ beforeEach(() => {
 
 describe("CharModelsView — modelPanel is one slot", () => {
   it("clicking Delete on the SAME model closes the open Edit form", () => {
-    render(<CharModelsView initial={VIEW} />);
+    render(<CharModelsView initial={VIEW} backendLimits={{}} />);
     // The model's own Edit is the first Edit inside its card (the button row
     // precedes the backend list, whose rows each have their own Edit).
     fireEvent.click(btn(modelCard(), "Edit"));
@@ -89,7 +89,7 @@ describe("CharModelsView — modelPanel is one slot", () => {
   });
 
   it("clicking Edit while the delete confirm is open closes the confirm", () => {
-    render(<CharModelsView initial={VIEW} />);
+    render(<CharModelsView initial={VIEW} backendLimits={{}} />);
     fireEvent.click(btn(modelCard(), "Delete"));
     expect(screen.getByText("Delete char-a?")).toBeInTheDocument();
 
@@ -101,7 +101,7 @@ describe("CharModelsView — modelPanel is one slot", () => {
 
 describe("CharModelsView — backendPanel is a SEPARATE slot", () => {
   it("a backend-row form and the model's field form stay open together", () => {
-    render(<CharModelsView initial={VIEW} />);
+    render(<CharModelsView initial={VIEW} backendLimits={{}} />);
     fireEvent.click(btn(modelCard(), "Edit")); // model field form
     // Its trigger now reads "Close", so the card's remaining Edits are the two
     // backend rows — open the first one on top of the still-open field form.
@@ -112,7 +112,7 @@ describe("CharModelsView — backendPanel is a SEPARATE slot", () => {
   });
 
   it("opening a second backend row replaces the first (one backend slot)", () => {
-    render(<CharModelsView initial={VIEW} />);
+    render(<CharModelsView initial={VIEW} backendLimits={{}} />);
     fireEvent.click(btn(modelCard(), "Edit", 1));
     expect(screen.getByLabelText("upstream model id")).toHaveValue("vendor/one");
 
@@ -125,7 +125,7 @@ describe("CharModelsView — backendPanel is a SEPARATE slot", () => {
 
 describe("CharModelsView — credPanel is one slot", () => {
   it("clicking Remove on the SAME credential closes the open Edit form", () => {
-    render(<CharModelsView initial={VIEW} />);
+    render(<CharModelsView initial={VIEW} backendLimits={{}} />);
     fireEvent.click(btn(credRow(), "Edit"));
     expect(screen.getByRole("button", { name: "Save credential" })).toBeInTheDocument();
 
@@ -135,7 +135,7 @@ describe("CharModelsView — credPanel is one slot", () => {
   });
 
   it("the add form is the { mode: 'add' } member, not a \"\"-named credential", () => {
-    render(<CharModelsView initial={VIEW} />);
+    render(<CharModelsView initial={VIEW} backendLimits={{}} />);
     fireEvent.click(screen.getByRole("button", { name: "+ Add credential" }));
 
     expect(screen.getByRole("button", { name: "Add credential" })).toBeInTheDocument();
@@ -148,11 +148,51 @@ describe("CharModelsView — credPanel is one slot", () => {
 describe("CharModelsView — error path", () => {
   it("a rejected edit still surfaces the inline ✗ banner", async () => {
     vi.mocked(apiSend).mockRejectedValue(new Error("inputPerMillion: expected number"));
-    render(<CharModelsView initial={VIEW} />);
+    render(<CharModelsView initial={VIEW} backendLimits={{}} />);
 
     fireEvent.click(btn(modelCard(), "Disable"));
     await waitFor(() =>
       expect(screen.getByText("✗ inputPerMillion: expected number")).toBeInTheDocument(),
     );
+  });
+});
+
+// §11.18 — the contextWindow-vs-backend advisory. resolveContextWindow() trusts
+// the declared window, so a value above the backend's real limit builds a prompt
+// the provider rejects. The editor warns (non-blocking) when the known min backend
+// limit is exceeded; it stays SILENT when the window fits or no limit is known.
+describe("ModelFieldsForm — contextWindow backend warning", () => {
+  const VIEW_WITH_CTX: AdminCatalogView = {
+    ...VIEW,
+    catalog: VIEW.catalog.map((m) => ({ ...m, contextWindow: 131072 })),
+  };
+  const warnRe = /exceeds the smallest backend/i;
+
+  it("warns when the declared window exceeds the known backend limit", () => {
+    // char-a declares 131072 but the min real backend limit is 32768.
+    render(<CharModelsView initial={VIEW_WITH_CTX} backendLimits={{ "char-a": 32768 }} />);
+    fireEvent.click(btn(modelCard(), "Edit"));
+    expect(screen.getByText(warnRe)).toBeInTheDocument();
+  });
+
+  it("stays silent when the declared window fits the backend limit", () => {
+    render(<CharModelsView initial={VIEW_WITH_CTX} backendLimits={{ "char-a": 200000 }} />);
+    fireEvent.click(btn(modelCard(), "Edit"));
+    expect(screen.queryByText(warnRe)).not.toBeInTheDocument();
+  });
+
+  it("stays silent when no backend limit is known (private/self-hosted)", () => {
+    render(<CharModelsView initial={VIEW_WITH_CTX} backendLimits={{}} />);
+    fireEvent.click(btn(modelCard(), "Edit"));
+    expect(screen.queryByText(warnRe)).not.toBeInTheDocument();
+  });
+
+  it("updates live as the admin edits the field below the limit", () => {
+    render(<CharModelsView initial={VIEW_WITH_CTX} backendLimits={{ "char-a": 32768 }} />);
+    fireEvent.click(btn(modelCard(), "Edit"));
+    expect(screen.getByText(warnRe)).toBeInTheDocument();
+    // Lower the window to within the limit — the warning clears without a save.
+    fireEvent.change(within(modelCard()).getByDisplayValue("131072"), { target: { value: "32768" } });
+    expect(screen.queryByText(warnRe)).not.toBeInTheDocument();
   });
 });

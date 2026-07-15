@@ -280,8 +280,9 @@ aborts before deploying if any check fails):
 ```
 
 It runs `check:env` (step 1) and `check:catalog` (step 2 — fails if a reasoning
-model is missing `reasoningReserveMultiplier`, or if a `structuredOutput: true` model
-has an OpenRouter backend that doesn't actually support structured output, see §8),
+model is missing `reasoningReserveMultiplier`, if a `structuredOutput: true` model
+has an OpenRouter backend that doesn't actually support structured output, or if a
+declared `contextWindow` exceeds a backend's real limit (§11.18); see §8),
 then only on success runs:
 
 ```bash
@@ -619,13 +620,28 @@ for you:
 OPENROUTER_MANAGED_KEY=sk-or-… npm run check:catalog   # or: node scripts/check-catalog.mjs <path>
 ```
 
-It reads `data/char-models.yaml`, queries OpenRouter's model metadata to detect
-**reasoning** backends (`supported_parameters` includes `reasoning`), and **fails
-with exit 1** if any model that is *detected or flagged* (`reasoning: true`) is missing
-`reasoningReserveMultiplier`. It also **warns** when a backend looks like a reasoning
-model but `reasoning: true` is unset — set the flag so the boot gate (below) covers it.
-With the key it's authoritative; without it (or if the API is unreachable) it falls back
-to a static name list and warns. Exits 0 cleanly when there's no catalog (BYOK-only).
+It reads `data/char-models.yaml`, queries OpenRouter's model metadata, and **fails
+with exit 1** on any of three problems:
+
+1. **Reasoning reserve** — a model *detected or flagged* (`reasoning: true`) is missing
+   `reasoningReserveMultiplier`. It also **warns** when a backend looks like a reasoning
+   model but `reasoning: true` is unset — set the flag so the boot gate (below) covers it.
+2. **Structured output** — a model flagged `structuredOutput: true` whose OpenRouter
+   backend supports neither `structured_outputs` nor `response_format` (a mis-flag
+   hard-errors memory extraction every turn; see §8).
+3. **Context window (§11.18)** — a declared `contextWindow` **larger** than a backend can
+   actually accept (`context_length`). `resolveContextWindow()` *trusts* the declared
+   window, so an over-declared value makes the composer build a prompt the provider
+   rejects (502 + a wasted wallet hold) — the pre-§11.3 failure. The effective ceiling of
+   a multi-backend model is the **minimum** `context_length` across its backends (a
+   failover turn must still fit the smallest). The offending model, the declared window,
+   and each backend's real limit are printed. A model that declares **no** `contextWindow`
+   only warns (it falls back to `maxContextTokens`). The admin editor shows the same as a
+   non-blocking warning next to the field; **this deploy check is the enforcement.**
+
+With the key it's authoritative; without it (or if the API is unreachable) reasoning falls
+back to a static name list, and the structured-output/context-window checks warn instead of
+failing (unverifiable backend). Exits 0 cleanly when there's no catalog (BYOK-only).
 **Run it after any catalog edit and treat a non-zero exit as a blocker.** It also
 runs automatically as step 2 of `./scripts/deploy.sh` (see §3).
 
@@ -646,6 +662,16 @@ The per-turn budget allocator sizes the prompt to the **current** model's real
 context length `C`. It resolves `C` in order: branded catalog → **live OpenRouter
 `/models`** (keyless, cached globally) → bundled snapshot `data/model-context-windows.json`
 + family aliasing → per-user manual override → operator `maxContextTokens` (8192).
+
+> **The branded catalog `contextWindow` is TRUSTED and load-bearing (§11.18).** For a
+> managed model it ranks first — above the live/snapshot detection — so the whole
+> budget/clamp/overflow chain composes to exactly that number. Declaring it **above** a
+> backend's real limit reproduces the pre-§11.3 failure (compose too large → provider
+> 502 → user sees "provider having trouble" + a wasted wallet hold). It is **not**
+> auto-clamped at runtime (that would silently override a deliberate private-backend
+> choice and hide the misconfig); instead `npm run check:catalog` fails the deploy on it,
+> and the admin editor warns. Set it to the backend's real `context_length` (the min
+> across backends for a failover model). Leaving it unset falls back to detection above.
 
 - `CHAR_MODEL_CAPS_TTL_SECONDS` (default `900`, min `60`) controls how often the
   live catalog is re-fetched. Optional — blank uses the default.

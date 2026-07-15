@@ -48,6 +48,7 @@ export function ModelCard({
   isFirst,
   isLast,
   isDefault,
+  backendLimit,
   health,
   credByName,
   credentials,
@@ -62,6 +63,9 @@ export function ModelCard({
   isFirst: boolean;
   isLast: boolean;
   isDefault: boolean;
+  /** Min real backend context length (§11.18), if known — drives the advisory
+   *  warning when the declared contextWindow exceeds it. */
+  backendLimit: number | undefined;
   /** This model's entry in the last health report, if any (parent does the lookup). */
   health: ModelHealth | undefined;
   credByName: Map<string, Credential>;
@@ -187,7 +191,7 @@ export function ModelCard({
       </div>
 
       {panel?.mode === "edit" && (
-        <ModelFieldsForm model={model} edit={submitEdit} onDone={() => onOpenPanel(null)} />
+        <ModelFieldsForm model={model} backendLimit={backendLimit} edit={submitEdit} onDone={() => onOpenPanel(null)} />
       )}
 
       {/* structuredOutput routes memory extraction through the strict-JSON

@@ -2,7 +2,7 @@ import Link from "next/link";
 import { requireAdmin } from "@/lib/auth/current-user";
 import { Button } from "@/components/ui/button";
 import { AdminTabs } from "../admin-tabs";
-import { getAdminCatalogView } from "@/lib/billing/char-catalog";
+import { getAdminCatalogView, getCatalogBackendLimits } from "@/lib/billing/char-catalog";
 import { CharModelsView } from "./char-models-view";
 
 export const dynamic = "force-dynamic";
@@ -14,7 +14,10 @@ export const dynamic = "force-dynamic";
 // admin/layout.tsx; re-checked here for defence in depth.
 export default async function AdminCharModelsPage() {
   await requireAdmin();
-  const view = await getAdminCatalogView();
+  // The view is pure/DB-only; the backend limits do a cached OpenRouter lookup and
+  // feed only the advisory contextWindow warning (§11.18) — so fetch them alongside
+  // and pass them down, keeping getAdminCatalogView network-free.
+  const [view, backendLimits] = await Promise.all([getAdminCatalogView(), getCatalogBackendLimits()]);
   return (
     <main className="container mx-auto max-w-5xl py-10">
       <div className="mb-6">
@@ -34,7 +37,7 @@ export default async function AdminCharModelsPage() {
         </p>
       </header>
       <AdminTabs />
-      <CharModelsView initial={view} />
+      <CharModelsView initial={view} backendLimits={backendLimits} />
     </main>
   );
 }
