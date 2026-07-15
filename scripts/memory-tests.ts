@@ -1909,6 +1909,104 @@ async function main() {
     // refused combined pass costs a summariser call instead of losing the memory.
     check("R.5 FAIL-SAFE: the fallback summariser is billed (1 summary row) — the cost is paid ONLY on failure", (await sumRows6()) === 1, `sum=${await sumRows6()}`);
     check("R.5 FAIL-SAFE: the refused extraction call itself is still NOT billed", (await countExtractionUsage(rc6.id)) === 0);
+
+    // ── R.6 §11.23 — summarisedThrough only over what the model ACTUALLY read ────
+    // The combined summary rides on the EXTRACTION call, which is CHUNKED. When the
+    // backlog needs more chunks than one turn processes (the MAX_EXTRACTION_CHUNKS_-
+    // PER_TURN deferral), the pass folds only the chunks it ran this turn — so the
+    // summary pointer must stop at the last chunk actually read, NOT jump to the
+    // verbatim-tail boundary (summaryKeepFrom) over messages no call has seen. The old
+    // code advanced straight to summaryKeepFrom on the FIRST committed chunk, silently
+    // marking the deferred tail summarised though it was never folded — and, the
+    // pointer now being past them, they would never be. This mirrors the standalone
+    // summariser advancing to `foldTo`, not `keepFrom` (§11.22).
+    const { MAX_EXTRACTION_CHUNKS_PER_TURN } = await import("../src/lib/entity-extraction/budgeting.ts");
+    // Big messages (each well over the 256-token slice floor) so planChunkRanges emits
+    // ONE chunk per message; MORE of them than MAX_EXTRACTION_CHUNKS_PER_TURN so the
+    // turn MUST defer the tail. The tight `smallBudget` keeps only ~2 turns verbatim,
+    // so the summariser boundary (keepFrom) sits well past the per-turn chunk cap.
+    const bigLine =
+      "The column advanced through the pass while scouts described the terrain, the weather, the enemy positions, and the failing light in exhaustive tactical detail. ".repeat(
+        10
+      );
+    const rc7 = await freshEvalChat("A war council convenes at length before the march.");
+    const bigTurns = MAX_EXTRACTION_CHUNKS_PER_TURN + 6; // >cap chunks → deferral fires
+    for (let i = 0; i < bigTurns; i++) {
+      await chats.appendMessage(userA, rc7.id, { role: i % 2 ? "character" : "user", content: `Turn ${i}: ${bigLine}` });
+    }
+    const rc7live = (await chats.readChatById(userA, rc7.id))!;
+    const total7 = rc7live.messages.length;
+    const keepFrom7 = budgetKeepFrom(rc7live.messages, 0, smallBudget, undefined);
+    check(
+      "R.6 §11.23: fixture forces a deferral (keepFrom sits past the per-turn chunk cap)",
+      keepFrom7 > MAX_EXTRACTION_CHUNKS_PER_TURN,
+      `keepFrom=${keepFrom7} cap=${MAX_EXTRACTION_CHUNKS_PER_TURN}`
+    );
+    await walletCredit({ userId: userA, amountMicro: 5_000_000, source: "test", refId: "r6-seed" });
+
+    // Turn 1 — the backlog chunks one-message-per-chunk; only the first
+    // MAX_EXTRACTION_CHUNKS_PER_TURN commit, so extraction stops short of `total`.
+    const settled7a = await runExtraction(rc7.id, combinedCanned, { charModel: STRUCTURED_MODEL, settings: combinedSettings, budget: smallBudget });
+    await settled7a;
+    const rc7t1 = (await chats.readChatById(userA, rc7.id))!;
+    check(
+      "R.6 §11.23: turn 1 defers the tail (extraction stopped short of total)",
+      rc7t1.extractedThrough > 0 && rc7t1.extractedThrough < total7,
+      `extracted=${rc7t1.extractedThrough} total=${total7}`
+    );
+    check(
+      "R.6 §11.23: summarisedThrough stopped SHORT of the verbatim-tail boundary (did NOT jump to keepFrom)",
+      rc7t1.summarisedThrough < keepFrom7,
+      `summarised=${rc7t1.summarisedThrough} keepFrom=${keepFrom7}`
+    );
+    // THE bug this item fixes: the pointer must never claim more than the combined
+    // call(s) actually read — i.e. never past the extraction pointer this turn.
+    check(
+      "R.6 §11.23: summarisedThrough never advances past the text the model was given (≤ extractedThrough)",
+      rc7t1.summarisedThrough <= rc7t1.extractedThrough,
+      `summarised=${rc7t1.summarisedThrough} extracted=${rc7t1.extractedThrough}`
+    );
+    check(
+      "R.6 §11.23: it folded exactly to the last chunk actually read (== extractedThrough)",
+      rc7t1.summarisedThrough === rc7t1.extractedThrough,
+      `summarised=${rc7t1.summarisedThrough} extracted=${rc7t1.extractedThrough}`
+    );
+    // A PARTIAL (deferred) pass must NOT fall back to a standalone summariser — it
+    // folds again next turn. Falling back would fold a range no call has read yet.
+    const sumRows7 = async () => (await pgPool.query("SELECT count(*)::int AS n FROM usage_event WHERE kind='summary' AND chat_id=$1", [rc7.id])).rows[0]?.n ?? 0;
+    check("R.6 §11.23: a deferred (partial) pass does NOT fall back to the summariser (ZERO summary rows)", (await sumRows7()) === 0, `sum=${await sumRows7()}`);
+
+    // Two-turn drain + no-double-bill. The extraction debit refId keys on each chunk's
+    // `to` (the same fix §11.22 applied to the standalone summariser's own debit), so
+    // distinct chunks — across BOTH turns — never collide into a duplicate refId that
+    // would look like a re-bill and silently go unbilled.
+    const exRows7t1 = await countExtractionUsage(rc7.id);
+    const exDebits7 = () => getLedger(userA).then((l) => l.filter((r) => r.source === "extraction" && r.refId.startsWith(`${rc7.id}:`)));
+    const debits7t1 = (await exDebits7()).map((r) => r.refId);
+    check(
+      "R.6 §11.23: turn 1 billed one debit per committed chunk (debits == usage rows)",
+      debits7t1.length === exRows7t1 && exRows7t1 > 0,
+      `debits=${debits7t1.length} rows=${exRows7t1}`
+    );
+
+    const settled7b = await runExtraction(rc7.id, combinedCanned, { charModel: STRUCTURED_MODEL, settings: combinedSettings, budget: smallBudget });
+    await settled7b;
+    const rc7t2 = (await chats.readChatById(userA, rc7.id))!;
+    check("R.6 §11.23: turn 2 drains the rest (extraction reaches total)", rc7t2.extractedThrough === total7, `extracted=${rc7t2.extractedThrough} total=${total7}`);
+    check("R.6 §11.23: turn 2 catches the summary up to the verbatim-tail boundary", rc7t2.summarisedThrough === keepFrom7, `summarised=${rc7t2.summarisedThrough} keepFrom=${keepFrom7}`);
+    check(
+      "R.6 §11.23: the summary pointer still never exceeds what was read (≤ extractedThrough)",
+      rc7t2.summarisedThrough <= rc7t2.extractedThrough,
+      `summarised=${rc7t2.summarisedThrough} extracted=${rc7t2.extractedThrough}`
+    );
+    const debits7t2 = (await exDebits7()).map((r) => r.refId);
+    check("R.6 §11.23: the drain ADDED new debits (a backlog draining, not silently skipped)", debits7t2.length > debits7t1.length, `t1=${debits7t1.length} t2=${debits7t2.length}`);
+    check(
+      "R.6 §11.23: NO double-bill across the drain — every extraction debit refId is distinct",
+      new Set(debits7t2).size === debits7t2.length,
+      `distinct=${new Set(debits7t2).size} total=${debits7t2.length}`
+    );
+    check("R.6 §11.23: still billed as extraction ONLY across the drain (ZERO summary rows)", (await sumRows7()) === 0, `sum=${await sumRows7()}`);
   }
 
   // ── S. Entity-resolution disambiguation + forget safety + canon seed + roster

@@ -181,6 +181,11 @@ async function run() {
   console.log(`[dbg] after check2: msgs=${await msgCount(p, c.id)} extracted=${c?.extracted_through} summarised=${c?.summarised_through} summaryLen=${(c?.summary ?? "").length} extractionRows=${await usageCount(p, uid, "extraction")} summaryRows=${await usageCount(p, uid, "summary")}`);
   check("COMBINED: the combined pass persisted a summary", (c?.summary ?? "").includes(MARK), `summary="${(c?.summary ?? "").slice(0, 60)}"`);
   check("COMBINED: summarisedThrough advanced (verbatim-tail boundary)", Number(c?.summarised_through) > 0, `summarised_through=${c?.summarised_through}`);
+  // §11.23 — the combined summary rides on the EXTRACTION call, so it can only cover
+  // messages that call read: up to `extracted_through`. The pointer must never claim
+  // more than the model was given (deterministically proven under a forced chunk
+  // deferral by test:memory scenario R.6; asserted here as the route-level invariant).
+  check("COMBINED: summarisedThrough never advances past the text the model read (≤ extractedThrough)", Number(c?.summarised_through) <= Number(c?.extracted_through), `summarised=${c?.summarised_through} extracted=${c?.extracted_through}`);
   check("COMBINED: the extractor kept billing (≥1 extraction usage row)", (await usageCount(p, uid, "extraction")) >= 1);
   check("COMBINED: the pre-compose summariser was SKIPPED — ZERO summary usage rows", (await usageCount(p, uid, "summary")) === 0, `summary rows=${await usageCount(p, uid, "summary")}`);
 

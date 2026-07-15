@@ -659,16 +659,25 @@ export async function maybeExtractEntities(args: MaybeExtractArgs): Promise<void
     dryRun,
     manual,
   });
-  // The summary pointer advances to the SAME verbatim-tail boundary the standalone
-  // summariser uses, so the combined summary never swallows the most-recent turns.
+  // The summary pointer's UPPER BOUND for this turn: the SAME verbatim-tail boundary
+  // the standalone summariser uses, so the combined summary never swallows the
+  // most-recent turns. The pass advances the pointer only to what its calls actually
+  // fold (§11.23, mirrored below), which may fall SHORT of this on a chunked backlog.
   const summaryKeepFrom =
     combined && budget ? budgetKeepFrom(history, chat.summarisedThrough, budget, args.model) : null;
+  // §11.23 — did a committed chunk actually persist a summary this turn? Drives the
+  // fail-safe below: NO write at all (refusal / truncation / empty `summary` / lost
+  // race / all-hidden window) → run the standalone summariser; a PARTIAL write (a
+  // backlog whose chunks didn't reach `summaryKeepFrom` this turn) → DEFER the
+  // remainder to a later turn's combined pass, exactly as the standalone summariser
+  // drains its own backlog (§11.22), rather than pay for a second call now.
+  let combinedWroteSummary = false;
 
   /**
    * The other half of the shared gate — FAIL SAFE, never fail silent.
    *
    * The route skipped the pre-compose summariser because THIS pass owns the
-   * summary. If the pass ends without persisting a refresh that was due — the model
+   * summary. If the pass ends without persisting ANY refresh that was due — the model
    * refused, truncated, returned an empty `summary`, lost the commit race, or the
    * window was all-hidden — run the standalone summariser rather than leave the
    * chat with no summary at all.
@@ -676,11 +685,25 @@ export async function maybeExtractEntities(args: MaybeExtractArgs): Promise<void
    * On the happy path this is a NO-OP: the combined write below advances
    * `chat.summarisedThrough` to `summaryKeepFrom`, so the guard is false and the
    * combined pass still bills exactly ONE call (scenario R). The second call is
-   * paid only in the failure case, which is exactly where the old code silently
+   * paid only in the total-failure case, which is exactly where the old code silently
    * lost the summary.
+   *
+   * A PARTIAL write is NOT a failure (§11.23): the pass folded what its chunks read
+   * this turn and left `summarisedThrough` short of `summaryKeepFrom` because the
+   * backlog is longer than one turn's chunks (a MAX_EXTRACTION_CHUNKS_PER_TURN
+   * deferral, or a mid-window chunk that failed / lost its race). That remainder
+   * drains on a later combined turn — so we DEFER (log it) rather than pay for a
+   * standalone summariser that would fold a range no call has read yet.
    */
   const ensureSummary = async (): Promise<void> => {
     if (!combined || summaryKeepFrom == null || summaryKeepFrom <= chat.summarisedThrough) return;
+    if (combinedWroteSummary) {
+      console.warn(
+        `[memory] combined summary backlog draining: folded through ${chat.summarisedThrough} of ${summaryKeepFrom} ` +
+          `(${summaryKeepFrom - chat.summarisedThrough} messages remain, next turn resumes) chat=${chat.id}`
+      );
+      return;
+    }
     console.warn(
       `[memory] combined pass produced no summary — falling back to the standalone summariser chat=${chat.id}`
     );
@@ -1054,25 +1077,34 @@ export async function maybeExtractEntities(args: MaybeExtractArgs): Promise<void
       }
       chat.extractedThrough = to;
 
-      // Concern 6 — the combined pass owns the summary write. On a committed chunk
-      // carrying a refreshed summary, advance summarisedThrough to the SAME
-      // verbatim-tail boundary the standalone summariser uses (never past it) and
-      // persist. Best-effort + its own lock (mirrors the standalone summariser,
-      // which also writes outside the extraction CAS). Updating chat.summary makes
-      // the NEXT chunk fold the rolling summary. No extra billing — the summary
-      // rode on the single (already-metered) combined model call.
+      // Concern 6 / §11.23 — the combined pass owns the summary write. On a committed
+      // chunk carrying a refreshed summary, advance summarisedThrough to what THIS
+      // chunk's call ACTUALLY read: min(the chunk's end `to`, the verbatim-tail
+      // boundary summaryKeepFrom). The chunk transcript ends at `to`; a backlog longer
+      // than one turn's chunks (a MAX_EXTRACTION_CHUNKS_PER_TURN deferral, or a
+      // mid-window chunk that failed / lost its race) leaves the messages between `to`
+      // and summaryKeepFrom UN-read this turn — jumping the pointer to summaryKeepFrom
+      // would mark them summarised though no call ever saw them, and they'd never fold.
+      // So the pointer tracks the folded end (mirroring the standalone summariser
+      // advancing to `foldTo`, not `keepFrom`, §11.22); the remainder drains next turn.
+      // Best-effort + its own lock (mirrors the standalone summariser, which also writes
+      // outside the extraction CAS). Updating chat.summary makes the NEXT chunk fold the
+      // rolling summary. No extra billing — the summary rode on the single
+      // (already-metered) combined model call.
+      const summariseTo = summaryKeepFrom != null ? Math.min(to, summaryKeepFrom) : null;
       if (
         combined &&
-        summaryKeepFrom != null &&
-        summaryKeepFrom > chat.summarisedThrough &&
+        summariseTo != null &&
+        summariseTo > chat.summarisedThrough &&
         typeof result.summary === "string" &&
         result.summary.trim().length > 0
       ) {
-        await setSummary(userId, chat.id, result.summary, summaryKeepFrom).catch((e) =>
+        await setSummary(userId, chat.id, result.summary, summariseTo).catch((e) =>
           logUpstreamError("memory/combined-summary", null, e)
         );
         chat.summary = result.summary;
-        chat.summarisedThrough = summaryKeepFrom;
+        chat.summarisedThrough = summariseTo;
+        combinedWroteSummary = true;
       }
 
       // Fire-and-forget async tail (usage log + wallet debit). Meter the COMMITTED
