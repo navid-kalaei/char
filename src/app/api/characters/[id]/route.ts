@@ -8,7 +8,7 @@ import {
   updateCharacterCard,
   CharacterEditConflict,
 } from "@/lib/characters";
-import { normalizeCharacterCard, type CharacterCardInput } from "@/lib/character-card";
+import { normalizeCharacterCard, CharacterCardInputSchema, cardBodyError } from "@/lib/character-card";
 import { archiveCharacter, restoreCharacter } from "@/lib/character-archive";
 import { LineageNotFoundError } from "@/lib/character-store";
 import { readValidatedImage } from "@/lib/image-validation";
@@ -47,13 +47,19 @@ export const PUT = withUser(async (req, { params }: Ctx, userId) => {
   if (typeof rawPayload !== "string") {
     return NextResponse.json({ error: "Missing 'payload' field (JSON character data)" }, { status: 400 });
   }
-  let parsed: Partial<CharacterCardInput>;
+  let rawJson: unknown;
   try {
-    parsed = JSON.parse(rawPayload) as Partial<CharacterCardInput>;
+    rawJson = JSON.parse(rawPayload);
   } catch {
     return NextResponse.json({ error: "Invalid JSON in 'payload'" }, { status: 400 });
   }
-  const input = normalizeCharacterCard(parsed);
+  // rule 6: validate the body with zod (wrong types + over-cap prompt fields
+  // rejected at the edge) BEFORE normalize defaults/clamps the rest.
+  const validated = CharacterCardInputSchema.safeParse(rawJson);
+  if (!validated.success) {
+    return NextResponse.json({ error: cardBodyError(validated.error) }, { status: 400 });
+  }
+  const input = normalizeCharacterCard(validated.data);
   if (!input.name) {
     return NextResponse.json({ error: "Name is required." }, { status: 400 });
   }

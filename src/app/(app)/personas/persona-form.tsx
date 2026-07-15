@@ -10,6 +10,7 @@ import { Label } from "@/components/ui/label";
 import { Select } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
+import { CharCount } from "@/components/char-count";
 import {
   PERSONA_POSITION,
   PERSONA_ROLE,
@@ -190,6 +191,9 @@ export function PersonaForm({ persona, isDefault }: PersonaFormProps) {
             placeholder="What should characters know about you? Use {{user}} for your name and {{char}} for the character."
             rows={6}
           />
+          <div className="flex justify-end">
+            <CharCount value={form.description} />
+          </div>
         </Field>
       </section>
 

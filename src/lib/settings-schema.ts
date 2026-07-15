@@ -13,6 +13,7 @@
 import { z } from "zod";
 import { PERSONA_POSITION, PERSONA_ROLE } from "./persona-types";
 import { numEnv } from "./env-flags";
+import { MAX_DEPTH_SOURCE_CHARS, depthSourceTooLong } from "./text-limits";
 import { DEFAULT_SYSTEM_PROMPT, DEFAULT_SUMMARY_PROMPT } from "./prompts/defaults";
 import { SUMMARISER_PERSONA } from "./prompts/memory";
 
@@ -109,7 +110,12 @@ export const AppSettingsSchema = z.object({
   jailbreakPrompt: z.string().default(""),
   jailbreakEnabled: z.boolean().default(false),
   preferCardPrompts: z.boolean().default(true),
-  authorsNote: z.string().default(""),
+  // At-depth source (when authorsNotePosition = AT_DEPTH): guard-rail cap, not a
+  // product limit — §11.3 still clamps it to the live model at compose time.
+  authorsNote: z
+    .string()
+    .max(MAX_DEPTH_SOURCE_CHARS, depthSourceTooLong("Author's note"))
+    .default(""),
   authorsNotePosition: positionSchema,
   authorsNoteDepth: z.number().default(4),
   authorsNoteRole: roleSchema,

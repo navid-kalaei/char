@@ -9,6 +9,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
+import { CharCount } from "@/components/char-count";
 import {
   PERSONA_POSITION,
   PERSONA_ROLE,
@@ -122,6 +123,9 @@ export function SettingsForm({ initial, isAdmin }: { initial: AppSettings; isAdm
           onChange={(e) => update("authorsNote", e.target.value)}
           rows={4}
         />
+        <div className="flex justify-end">
+          <CharCount value={form.authorsNote} />
+        </div>
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
           <Field label="Position">
             <Select

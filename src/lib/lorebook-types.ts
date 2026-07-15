@@ -1,6 +1,7 @@
 // Shared types — safe to import from client components (no Node-only deps).
 
 import { z } from "zod";
+import { MAX_DEPTH_SOURCE_CHARS, depthSourceTooLong } from "./text-limits";
 
 export const ENTRY_POSITION = {
   BEFORE_CHAR: 0,
@@ -122,7 +123,12 @@ export const LorebookEntryInputSchema = z.object({
   selectiveLogic: z.enum(SELECTIVE_LOGIC).optional(),
   useProbability: z.boolean().optional(),
   probability: z.number().optional(),
-  content: z.string().optional(),
+  // Entry body — injected verbatim at AT_DEPTH_* positions. Guard-rail cap only;
+  // §11.3 still clamps it to the live model's budget at compose time.
+  content: z
+    .string()
+    .max(MAX_DEPTH_SOURCE_CHARS, depthSourceTooLong("Lorebook entry"))
+    .optional(),
   constant: z.boolean().optional(),
   priority: z.number().optional(),
   position: z.enum(ENTRY_POSITION).optional(),

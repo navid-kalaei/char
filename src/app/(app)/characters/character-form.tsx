@@ -12,6 +12,7 @@ import { Select } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { TokenBadge, useTokenCounts } from "@/components/token-count";
+import { CharCount } from "@/components/char-count";
 import {
   DEPTH_PROMPT_ROLES,
   emptyCharacterCard,
@@ -378,6 +379,9 @@ function CharacterFormShell({
             placeholder="Remember: {{char}} is hiding a wounded arm under her cloak."
             rows={3}
           />
+          <div className="flex justify-end">
+            <CharCount value={form.depthPrompt.prompt} />
+          </div>
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <Field label="Depth" hint="How many messages from the end to inject at.">
               <Input

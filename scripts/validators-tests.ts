@@ -14,6 +14,11 @@ import {
   MemoryEntityResponseSchema,
   AuthoredLoreViewSchema,
 } from "../src/lib/validators.ts";
+import { PersonaInputSchema } from "../src/lib/persona-types.ts";
+import { LorebookEntryInputSchema } from "../src/lib/lorebook-types.ts";
+import { AppSettingsSchema } from "../src/lib/settings-schema.ts";
+import { CharacterCardInputSchema } from "../src/lib/character-card.ts";
+import { MAX_DEPTH_SOURCE_CHARS } from "../src/lib/text-limits.ts";
 
 let pass = 0;
 let fail = 0;
@@ -230,6 +235,50 @@ rejects("AuthoredLoreView: entry missing enabled rejected", AuthoredLoreViewSche
   ],
   entryCount: 0,
 });
+
+console.log("\nAt-depth prompt-source caps (§11.20)");
+// The four at-depth sources (persona description, author's note, character's note,
+// lorebook entry body) share ONE guard-rail ceiling. Each schema must ACCEPT text
+// exactly at the cap and REJECT one character past it — the authoring guard §11.3's
+// compose-time clamp never provided. A string exactly AT the cap and one OVER it:
+const atCap = "a".repeat(MAX_DEPTH_SOURCE_CHARS);
+const overCap = "a".repeat(MAX_DEPTH_SOURCE_CHARS + 1);
+
+accepts("Persona description: at the cap accepted", PersonaInputSchema, { description: atCap });
+rejects("Persona description: one over the cap rejected", PersonaInputSchema, { description: overCap });
+
+accepts("Lorebook entry content: at the cap accepted", LorebookEntryInputSchema, { content: atCap });
+rejects("Lorebook entry content: one over the cap rejected", LorebookEntryInputSchema, { content: overCap });
+
+accepts("Author's note: at the cap accepted", AppSettingsSchema, { authorsNote: atCap });
+rejects("Author's note: one over the cap rejected", AppSettingsSchema, { authorsNote: overCap });
+
+accepts("Character's note: at the cap accepted", CharacterCardInputSchema, { depthPrompt: { prompt: atCap } });
+rejects("Character's note: one over the cap rejected", CharacterCardInputSchema, {
+  depthPrompt: { prompt: overCap },
+});
+// The create/edit route's schema is a real zod boundary (rule 6), not only a cap:
+// a wrong-typed field is rejected at the edge, where before it was cast blindly.
+rejects("Character card: wrong-typed name rejected (rule-6 boundary)", CharacterCardInputSchema, {
+  name: 123,
+});
+accepts("Character card: representative body accepted", CharacterCardInputSchema, {
+  name: "Seraphina",
+  description: "A guardian of the woods.",
+  depthPrompt: { prompt: "Remember the wounded arm.", depth: 4, role: "system" },
+  tags: ["fantasy"],
+});
+
+// Drift guard for the shared ceiling: it must stay a fixed, deliberate value AND
+// sit above what the largest catalog window can absorb, so a 131k-token power user
+// is never blocked (task requirement). 131,072 tokens × ~4 chars/token ≈ 524k chars.
+const LARGEST_CATALOG_WINDOW_TOKENS = 131_072;
+const CHARS_PER_TOKEN = 4;
+check("Depth-source cap: pinned at 1,000,000", MAX_DEPTH_SOURCE_CHARS === 1_000_000);
+check(
+  "Depth-source cap: above the largest window's char-equivalent",
+  MAX_DEPTH_SOURCE_CHARS > LARGEST_CATALOG_WINDOW_TOKENS * CHARS_PER_TOKEN
+);
 
 console.log(`\n${fail === 0 ? "\x1b[32m" : "\x1b[31m"}${pass} passed, ${fail} failed\x1b[0m\n`);
 process.exit(fail === 0 ? 0 : 1);

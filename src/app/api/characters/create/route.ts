@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { withUser } from "@/lib/auth/current-user";
 import { publicErrorMessage } from "@/lib/upstream-error";
 import { createCharacterCard } from "@/lib/characters";
-import { normalizeCharacterCard, type CharacterCardInput } from "@/lib/character-card";
+import { normalizeCharacterCard, CharacterCardInputSchema, cardBodyError } from "@/lib/character-card";
 import { readValidatedImage } from "@/lib/image-validation";
 
 export const runtime = "nodejs";
@@ -37,14 +37,20 @@ export const POST = withUser(async (req, _ctx, userId) => {
     );
   }
 
-  let parsed: Partial<CharacterCardInput>;
+  let rawJson: unknown;
   try {
-    parsed = JSON.parse(rawPayload) as Partial<CharacterCardInput>;
+    rawJson = JSON.parse(rawPayload);
   } catch {
     return NextResponse.json({ error: "Invalid JSON in 'payload'" }, { status: 400 });
   }
+  // rule 6: validate the body with zod (wrong types + over-cap prompt fields
+  // rejected at the edge) BEFORE normalize defaults/clamps the rest.
+  const validated = CharacterCardInputSchema.safeParse(rawJson);
+  if (!validated.success) {
+    return NextResponse.json({ error: cardBodyError(validated.error) }, { status: 400 });
+  }
 
-  const input = normalizeCharacterCard(parsed);
+  const input = normalizeCharacterCard(validated.data);
   if (!input.name) {
     return NextResponse.json({ error: "Name is required." }, { status: 400 });
   }

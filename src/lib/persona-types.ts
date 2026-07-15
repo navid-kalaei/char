@@ -2,6 +2,7 @@
 // Keep this file free of Node-only imports (fs, path, crypto, etc.).
 
 import { z } from "zod";
+import { MAX_DEPTH_SOURCE_CHARS, depthSourceTooLong } from "./text-limits";
 
 export const PERSONA_POSITION = {
   IN_PROMPT: 0,
@@ -60,7 +61,12 @@ export type PersonaInput = Partial<
 // the lib clamps them to the valid enum.
 export const PersonaInputSchema = z.object({
   name: z.string().optional(),
-  description: z.string().optional(),
+  // At-depth source (PERSONA_POSITION.AT_DEPTH): guard-rail cap, not a product
+  // limit — §11.3 still clamps it to the live model at compose time.
+  description: z
+    .string()
+    .max(MAX_DEPTH_SOURCE_CHARS, depthSourceTooLong("Persona description"))
+    .optional(),
   title: z.string().optional(),
   position: z.enum(PERSONA_POSITION).optional(),
   depth: z.number().optional(),

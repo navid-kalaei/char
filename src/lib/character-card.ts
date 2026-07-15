@@ -25,7 +25,9 @@
  *   depthPrompt.*           -> depth_prompt_prompt / _depth / _role (Character's Note)
  */
 
+import { z } from "zod";
 import type { SamplingOverride } from "./sampling";
+import { MAX_DEPTH_SOURCE_CHARS, depthSourceTooLong } from "./text-limits";
 
 export const DEPTH_PROMPT_ROLES = ["system", "user", "assistant"] as const;
 type DepthPromptRole = (typeof DEPTH_PROMPT_ROLES)[number];
@@ -72,6 +74,72 @@ export interface CharacterCardInput {
 
 const DEPTH_PROMPT_DEPTH_DEFAULT = 4;
 const TALKATIVENESS_DEFAULT = 0.5;
+
+/** A free-text card field: type-checked and bounded by the shared guard-rail cap
+ *  (fragility rule 3 — ONE ceiling for all authored prompt prose, never four
+ *  copies). The label is quoted back in the over-cap 400 so the user knows which
+ *  field to shorten. */
+const cappedText = (label: string) =>
+  z.string().max(MAX_DEPTH_SOURCE_CHARS, depthSourceTooLong(label));
+
+/**
+ * Request-body schema for the native character create/edit routes (the `payload`
+ * form field). Those routes previously `JSON.parse`d the payload and cast it
+ * straight to `Partial<CharacterCardInput>` — a CLAUDE.md rule-6 boundary with
+ * NO zod validation at all. This is that schema: every field optional (the lib
+ * defaults + clamps them in `normalizeCharacterCard`), wrong TYPES rejected at
+ * the edge, and every free-text prompt field — including the at-depth Character's
+ * Note (`depthPrompt.prompt`) — bounded by the shared guard-rail cap. Unknown
+ * keys are stripped. Numeric/role ranges stay imperative in normalize.
+ */
+export const CharacterCardInputSchema = z.object({
+  name: cappedText("Name").optional(),
+  description: cappedText("Description").optional(),
+  personality: cappedText("Personality summary").optional(),
+  scenario: cappedText("Scenario").optional(),
+  firstMessage: cappedText("First message").optional(),
+  messageExample: cappedText("Examples of dialogue").optional(),
+  alternateGreetings: z.array(cappedText("Alternate greeting")).optional(),
+  systemPrompt: cappedText("Main prompt override").optional(),
+  postHistoryInstructions: cappedText("Post-history instructions").optional(),
+  creatorNotes: cappedText("Creator's notes").optional(),
+  creator: cappedText("Creator").optional(),
+  characterVersion: cappedText("Character version").optional(),
+  tags: z.array(cappedText("Tag")).optional(),
+  talkativeness: z.number().optional(),
+  fav: z.boolean().optional(),
+  world: cappedText("Imported world name").optional(),
+  depthPrompt: z
+    .object({
+      prompt: cappedText("Character's note").optional(),
+      depth: z.number().optional(),
+      role: z.string().optional(),
+    })
+    .optional(),
+  sampling: z
+    .object({
+      temperature: z.number().optional(),
+      topP: z.number().optional(),
+      frequencyPenalty: z.number().optional(),
+      presencePenalty: z.number().optional(),
+    })
+    .optional(),
+});
+
+/** The validated, still-un-normalised card body (schema output). Every field
+ *  optional; `normalizeCharacterCard` turns it into a clean `CharacterCardInput`. */
+export type CharacterCardInputRaw = z.infer<typeof CharacterCardInputSchema>;
+
+/** Format a card-body validation failure into one client-facing message, mirroring
+ *  `readJsonBody`'s `path: message; …` shape (the payload arrives as a multipart
+ *  field, so the routes can't reuse readJsonBody directly). */
+export function cardBodyError(error: z.ZodError): string {
+  return (
+    error.issues
+      .map((i) => `${i.path.join(".") || "body"}: ${i.message}`)
+      .join("; ") || "Invalid character data"
+  );
+}
 
 function emptyDepthPrompt(): DepthPrompt {
   return { prompt: "", depth: DEPTH_PROMPT_DEPTH_DEFAULT, role: "system" };
@@ -122,9 +190,11 @@ export function clampCharacterSampling(
   return Object.keys(out).length ? out : undefined;
 }
 
-/** Normalise/clamp a raw form object into a clean, ST-ready card input. */
+/** Normalise/clamp a raw form object into a clean, ST-ready card input. Accepts
+ *  the zod-validated body (all fields optional) or any structurally-compatible
+ *  partial. */
 export function normalizeCharacterCard(
-  raw: Partial<CharacterCardInput>
+  raw: CharacterCardInputRaw
 ): CharacterCardInput {
   const base = emptyCharacterCard();
   const talk = Number(raw.talkativeness);
