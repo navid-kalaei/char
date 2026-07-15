@@ -348,6 +348,73 @@ async function main() {
         JSON.stringify(repaired.drifted)
       );
     }
+
+    // ── Sweep E — the DAILY loop's own scan wrapper (runBalanceIntegrityScan) ──
+    // Sweep D proved the underlying check. This proves the code the daily
+    // in-process loop actually runs (startBalanceIntegrityLoop → the exported
+    // runBalanceIntegrityScan): it catches the same drift end-to-end, stays quiet
+    // on a clean wallet, and its fleet advisory-lock makes a SECOND concurrent
+    // instance SKIP — so two replicas never double-scan/double-alert. This is what
+    // "the daily tick works" means, minus the 24h wait; the scheduler around the
+    // scan (setTimeout warmup + setInterval) is trivial glue not worth a timed test.
+    console.log("\nSweep E — the daily loop's scan (runBalanceIntegrityScan) end-to-end");
+    {
+      const { runBalanceIntegrityScan, INTEGRITY_LOCK_KEY } = await import(
+        "../src/instrumentation-node.ts"
+      );
+
+      await wipe();
+      await credit({ userId: USER, amountMicro: 250_000, source: "integrity", refId: "seed" });
+
+      // Clean wallet → the loop's scan runs (acquires the lock) and reports 0 drift.
+      const cleanScan = await runBalanceIntegrityScan();
+      check(
+        "loop scan runs on a clean instance (acquires lock, drifted=0)",
+        "checked" in cleanScan && cleanScan.checked >= 1 && cleanScan.drifted === 0,
+        JSON.stringify(cleanScan)
+      );
+
+      // Corrupt the cache behind the wallet API's back — the same +1µUSD as Sweep D.
+      await pool.query("UPDATE wallet SET balance_micro = balance_micro + 1 WHERE user_id=$1", [USER]);
+
+      // The loop's scan must catch it — the tick firing and finding real money drift.
+      const dirtyScan = await runBalanceIntegrityScan();
+      check(
+        "loop scan catches the drifted wallet (drifted >= 1)",
+        "checked" in dirtyScan && dirtyScan.drifted >= 1,
+        JSON.stringify(dirtyScan)
+      );
+
+      // Fleet safety: hold the SAME advisory key on a separate session and assert a
+      // concurrent scan SKIPS rather than double-scanning. A dedicated client keeps
+      // the lock on one session (a pooled query could land on any connection).
+      const lockClient = await pool.connect();
+      try {
+        await lockClient.query("SELECT pg_advisory_lock($1)", [INTEGRITY_LOCK_KEY]);
+        const skipped = await runBalanceIntegrityScan();
+        check(
+          "a second concurrent scan SKIPS while the advisory lock is held",
+          "skipped" in skipped && skipped.skipped === true,
+          JSON.stringify(skipped)
+        );
+      } finally {
+        await lockClient.query("SELECT pg_advisory_unlock($1)", [INTEGRITY_LOCK_KEY]).catch(() => {});
+        lockClient.release();
+      }
+
+      // Once released, the scan runs again — the lock wasn't left stuck.
+      const afterRelease = await runBalanceIntegrityScan();
+      check("loop scan re-acquires the lock after release", "checked" in afterRelease, JSON.stringify(afterRelease));
+
+      // Repair → the loop's scan goes quiet again (no sticky drift state).
+      await pool.query("UPDATE wallet SET balance_micro = balance_micro - 1 WHERE user_id=$1", [USER]);
+      const repairedScan = await runBalanceIntegrityScan();
+      check(
+        "repaired wallet → loop scan reports drifted=0",
+        "checked" in repairedScan && repairedScan.drifted === 0,
+        JSON.stringify(repairedScan)
+      );
+    }
   } finally {
     await wipe();
     await pool.end().catch(() => {});
