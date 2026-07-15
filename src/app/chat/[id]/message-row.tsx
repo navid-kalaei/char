@@ -16,7 +16,7 @@ import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { MessageContent } from "@/components/message-content";
 import { IconButton } from "@/components/ui/icon-button";
-import type { Message } from "@/lib/chat-message";
+import type { Message } from "@/lib/chat/chat-message";
 import { cn } from "@/lib/utils";
 
 /** ‹ n / N › controls for cycling a reply's alternatives. onNext past the

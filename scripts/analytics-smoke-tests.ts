@@ -14,7 +14,7 @@
 import { readFileSync } from "fs";
 // Pure + framework-free (no DB) so it's imported statically and always tested,
 // even on the DATABASE_URL-less SKIP path below.
-import { sendFailureReason } from "../src/lib/chat-message.ts";
+import { sendFailureReason } from "../src/lib/chat/chat-message.ts";
 if (!process.env.DATABASE_URL) {
   try {
     const m = readFileSync(".env.local", "utf8").match(/^\s*DATABASE_URL\s*=\s*(.*)$/m);

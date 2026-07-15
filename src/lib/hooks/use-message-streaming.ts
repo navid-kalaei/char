@@ -12,7 +12,7 @@ import {
   sendFailureReason,
   settleSwipe,
   withLastContent,
-} from "@/lib/chat-message";
+} from "@/lib/chat/chat-message";
 
 /**
  * The streaming reply pump. Owns `pending`/`error`; streams a reply into the

@@ -11,7 +11,7 @@
 // summary refresh — exactly as the inline block did. The debit is fire-and-forget
 // and idempotent, so a lost one is a bounded leak surfaced (not swallowed).
 
-import { setSummary, type ChatMessage, type ChatSession } from "@/lib/chats";
+import { setSummary, type ChatMessage, type ChatSession } from "@/lib/chat/chats";
 import { type CharModel } from "@/lib/billing/char-catalog";
 import {
   type ContextBudget,

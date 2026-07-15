@@ -72,7 +72,7 @@ describe("env-flag conventions stay centralized (item #12 drift guard)", () => {
   const SITES = [
     { flag: "CHAR_MIGRATE_NONFATAL", file: "../instrumentation.ts", helper: "truthyEnv" },
     { flag: "CHAR_ALLOW_UNRESERVED_REASONING", file: "../instrumentation.ts", helper: "truthyEnv" },
-    { flag: "CHAR_PROMPT_INSPECTOR", file: "./prepare-chat-turn.ts", helper: "truthyEnv" },
+    { flag: "CHAR_PROMPT_INSPECTOR", file: "./chat/prepare-chat-turn.ts", helper: "truthyEnv" },
     { flag: "REQUIRE_EMAIL_VERIFICATION", file: "./auth/auth.ts", helper: "truthyEnv" },
     { flag: "NEXT_PUBLIC_REQUIRE_EMAIL_VERIFICATION", file: "../components/auth-form.tsx", helper: "truthyEnv" },
     { flag: "CHAR_IMPORT_MODERATION", file: "./card-moderation.ts", helper: "disabledEnv" },

@@ -16,7 +16,7 @@ import { db } from "@/db/index";
 // `user` is Better-Auth-owned (excluded from the schema barrel) but still has a
 // typed handle for the query builder.
 import { user } from "@/db/schema/auth";
-import { listAllChatsForExport } from "@/lib/chats";
+import { listAllChatsForExport } from "@/lib/chat/chats";
 
 /** Compute a user's visible chat + message totals straight from the chat tree. */
 async function computeUserChatStats(

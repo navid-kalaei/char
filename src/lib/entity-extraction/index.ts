@@ -21,7 +21,7 @@ import {
   type CharModel,
 } from "@/lib/billing/char-catalog";
 import { isFakeInferenceEnabled, resolveFakeConfig, fakeSummaryResponse } from "@/lib/billing/fake-inference";
-import { setExtracted, commitExtraction, recordExtractionFailure, setSummary, type ChatMessage, type ChatSession } from "@/lib/chats";
+import { setExtracted, commitExtraction, recordExtractionFailure, setSummary, type ChatMessage, type ChatSession } from "@/lib/chat/chats";
 import { budgetKeepFrom, maybeSummarise } from "@/lib/chat-summarisation";
 import {
   applyExtraction,

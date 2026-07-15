@@ -3,7 +3,7 @@ import type { CharacterCardInput, CharacterSampling } from "@/lib/character-card
 import { clampCharacterSampling, normalizeCharacterCard } from "@/lib/character-card";
 import { readArchivedIds, removeFromArchive } from "@/lib/character-archive";
 import { removeFromImported } from "@/lib/character-trust";
-import { deleteChatsForCharacter } from "@/lib/chats";
+import { deleteChatsForCharacter } from "@/lib/chat/chats";
 import { reportError } from "@/lib/report-error";
 import * as cstore from "@/lib/character-store";
 

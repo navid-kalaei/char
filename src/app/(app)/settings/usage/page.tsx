@@ -1,6 +1,6 @@
 import { requireUserId } from "@/lib/auth/current-user";
 import { listCharacters } from "@/lib/characters";
-import { listChats } from "@/lib/chats";
+import { listChats } from "@/lib/chat/chats";
 import { usageFacets } from "@/lib/billing/usage-log";
 import { UsageTable } from "@/components/usage/usage-table";
 

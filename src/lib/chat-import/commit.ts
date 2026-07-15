@@ -14,7 +14,7 @@
 
 import { createHash } from "crypto";
 import { listCharacters, getCharacter } from "@/lib/characters";
-import { createImportedChat } from "@/lib/chats";
+import { createImportedChat } from "@/lib/chat/chats";
 import { enqueueMemoryJob } from "@/lib/memory-jobs";
 import { assertNever } from "@/lib/utils";
 import { parseStChat, type ParsedStChat } from "@/lib/chat-import/st-jsonl";

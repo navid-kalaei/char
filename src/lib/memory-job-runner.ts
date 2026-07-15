@@ -5,7 +5,7 @@
 // never reach another user's chat even if it were somehow written with a mismatched
 // pair.
 
-import { readChatById, setVectorIndexed } from "@/lib/chats";
+import { readChatById, setVectorIndexed } from "@/lib/chat/chats";
 import { readEffectiveSettings } from "@/lib/settings/settings";
 import { getCharacter } from "@/lib/characters";
 import { getActivePersona } from "@/lib/personas/personas";

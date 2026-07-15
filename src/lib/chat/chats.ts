@@ -11,17 +11,17 @@ import {
   messageSwipe as messageSwipeTable,
   chatActive as chatActiveTable,
 } from "@/db/index";
-import { readArchivedChatIds, removeFromArchive } from "@/lib/chat-archive";
-import { markChatDeleted, readDeletedChatIds, removeFromTrash } from "@/lib/chat-trash";
+import { readArchivedChatIds, removeFromArchive } from "@/lib/chat/chat-archive";
+import { markChatDeleted, readDeletedChatIds, removeFromTrash } from "@/lib/chat/chat-trash";
 // Cross-process per-key serialization for every read-modify-write below: each
 // mutator opens ONE db.transaction, takes the per-key advisory lock at the top,
 // then reads + writes inside it (see withChatTx). Lock + read + write are atomic
 // across all instances.
-import { POINTERS_KEY, lockKey, withChatTx, type Tx } from "@/lib/chat-locks";
+import { POINTERS_KEY, lockKey, withChatTx, type Tx } from "@/lib/chat/chat-locks";
 // Throttled denormalized-stats refresh, scheduled after each write. NOTE: a
 // deliberate runtime-safe import cycle — chat-stats imports listAllChatsForExport
 // from here, and neither binding is used at module-eval time.
-import { scheduleStatsRefresh } from "@/lib/chat-stats";
+import { scheduleStatsRefresh } from "@/lib/chat/chat-stats";
 import type { StoredRole } from "@/lib/inference/message-roles";
 
 export interface ChatMessage {

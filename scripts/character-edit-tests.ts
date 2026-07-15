@@ -52,8 +52,8 @@ async function main() {
     CharacterEditConflict,
   } = await import("../src/lib/characters.ts");
   const { getOrCreateActiveChat, setChatToCurrentSnapshot, readChatById, startNewChat } =
-    await import("../src/lib/chats.ts");
-  const { buildUserChatExport } = await import("../src/lib/chat-export.ts");
+    await import("../src/lib/chat/chats.ts");
+  const { buildUserChatExport } = await import("../src/lib/chat/chat-export.ts");
   const { isImported, markImported } = await import("../src/lib/character-trust.ts");
   const { clonePublicCharacter, publishCharacter } = await import("../src/lib/public-library.ts");
   const { getCard, findLineagesByCurrentCard } = await import("../src/lib/character-store.ts");

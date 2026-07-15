@@ -47,7 +47,7 @@ const msg = (over: Record<string, unknown> = {}) => ({
 async function main() {
   const { parseStChat, titleFromFilename } = await import("../src/lib/chat-import/st-jsonl.ts");
   const { toStJsonl } = await import("../src/lib/chat-import/st-export.ts");
-  const { stChatExportFilename, slugForFilename } = await import("../src/lib/chat-export.ts");
+  const { stChatExportFilename, slugForFilename } = await import("../src/lib/chat/chat-export.ts");
 
   // ────────────────────────────────────────────────────────────────────────────
   section("Parser — the happy path");
@@ -357,7 +357,7 @@ async function main() {
   }
 
   const cstore = await import("../src/lib/character-store.ts");
-  const { createImportedChat, readChatById, readImportedHashes, deleteChat } = await import("../src/lib/chats.ts");
+  const { createImportedChat, readChatById, readImportedHashes, deleteChat } = await import("../src/lib/chat/chats.ts");
   const { commitFiles, analyzeFiles, sha256 } = await import("../src/lib/chat-import/commit.ts");
   const { enqueueMemoryJob, leaseNextJob, readJobsForChat } = await import("../src/lib/memory-jobs.ts");
   const { pgPool } = await import("../src/lib/auth/db.ts");

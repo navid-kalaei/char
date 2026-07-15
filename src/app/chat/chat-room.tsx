@@ -11,8 +11,8 @@ import {
   readChatById,
   setActiveChat,
   type ChatSession,
-} from "@/lib/chats";
-import { isChatDeleted } from "@/lib/chat-trash";
+} from "@/lib/chat/chats";
+import { isChatDeleted } from "@/lib/chat/chat-trash";
 import {
   lorebookByRef,
   lorebooksForCharacter,

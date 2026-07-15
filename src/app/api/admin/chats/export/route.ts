@@ -3,7 +3,7 @@ import { eq } from "drizzle-orm";
 import { withAdmin, getSession } from "@/lib/auth/current-user";
 import { db } from "@/db/index";
 import { user } from "@/db/schema/auth";
-import { buildUserChatExport, exportFilename, type ExportedUser } from "@/lib/chat-export";
+import { buildUserChatExport, exportFilename, type ExportedUser } from "@/lib/chat/chat-export";
 import { publicErrorMessage } from "@/lib/inference/upstream-error";
 
 export const runtime = "nodejs";

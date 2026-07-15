@@ -1,7 +1,7 @@
 import { act, renderHook } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { useRouter } from "next/navigation";
-import type { Message } from "@/lib/chat-message";
+import type { Message } from "@/lib/chat/chat-message";
 import { errorChunk, finalChunk, finalWithNoticeChunk, streamResponse } from "@/test/sse";
 import { useMessageStreaming } from "@/lib/hooks/use-message-streaming";
 

@@ -12,7 +12,7 @@
 //      more than an HTTP request should hold open. resetMeteredMemory rewinds the
 //      pointers, and the worker drains the backlog in bounded slices with retry.
 
-import { readChatById, resetMeteredMemory } from "@/lib/chats";
+import { readChatById, resetMeteredMemory } from "@/lib/chat/chats";
 import { readEffectiveSettings } from "@/lib/settings/settings";
 import { rollbackEntities } from "@/lib/chat-memory-entities";
 import { enqueueMemoryJob, readJobsForChat } from "@/lib/memory-jobs";

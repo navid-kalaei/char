@@ -21,7 +21,7 @@ import { and, asc, desc, eq, gte } from "drizzle-orm";
 // loader (scripts/ts-register.mjs), which honours neither the "@/" alias nor a
 // bare directory import.
 import { db, chatMemoryEntity as entityTable } from "@/db/index";
-import { readChatById } from "@/lib/chats";
+import { readChatById } from "@/lib/chat/chats";
 import { readEffectiveSettings } from "@/lib/settings/settings";
 import {
   ENTRY_POSITION,

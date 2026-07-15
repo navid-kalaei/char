@@ -2,7 +2,7 @@
 
 import type { useRouter } from "next/navigation";
 import { apiSend } from "@/lib/api-client";
-import { type ChatError, type Message, greetingFallback } from "@/lib/chat-message";
+import { type ChatError, type Message, greetingFallback } from "@/lib/chat/chat-message";
 
 /** PATCH /api/chat-sessions/{chatId} with a JSON body (the chat mutation API). */
 function patchSession(chatId: string, body: unknown): Promise<unknown> {

@@ -1,4 +1,4 @@
-import { readChatById } from "@/lib/chats";
+import { readChatById } from "@/lib/chat/chats";
 import { readEffectiveSettings } from "@/lib/settings/settings";
 import { getCharacter } from "@/lib/characters";
 import { getActivePersona } from "@/lib/personas/personas";

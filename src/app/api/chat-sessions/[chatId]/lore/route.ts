@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { withUser } from "@/lib/auth/current-user";
-import { readChatById } from "@/lib/chats";
+import { readChatById } from "@/lib/chat/chats";
 import { authoredLoreView } from "@/lib/lorebooks/lorebooks";
 
 export const runtime = "nodejs";

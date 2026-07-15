@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { withUser } from "@/lib/auth/current-user";
 import { checkRequestCaps, commitFiles } from "@/lib/chat-import/commit";
 import { parseSelections, readUploadedFiles } from "@/lib/chat-import/multipart";
-import { enforceTransferLimit } from "@/lib/chat-transfer-rate";
+import { enforceTransferLimit } from "@/lib/chat/chat-transfer-rate";
 import { publicErrorMessage } from "@/lib/inference/upstream-error";
 import { reportError } from "@/lib/report-error";
 

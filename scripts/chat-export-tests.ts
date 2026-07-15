@@ -47,14 +47,14 @@ async function main() {
   const userA = "userA000";
   const userB = "userB000";
 
-  const { archiveChat } = await import("../src/lib/chat-archive.ts");
-  const { markChatDeleted } = await import("../src/lib/chat-trash.ts");
+  const { archiveChat } = await import("../src/lib/chat/chat-archive.ts");
+  const { markChatDeleted } = await import("../src/lib/chat/chat-trash.ts");
   const { wipeUsers } = await import("./test-support.ts");
   const { pgPool } = await import("../src/lib/auth/db.ts");
-  const chatsMod = await import("../src/lib/chats.ts");
+  const chatsMod = await import("../src/lib/chat/chats.ts");
   const { listAllChatsForExport } = chatsMod;
   const { exportFilename, modelSegmentsByChat, generationsByMessage } = await import(
-    "../src/lib/chat-export.ts"
+    "../src/lib/chat/chat-export.ts"
   );
 
   await wipeUsers(pgPool, [userA, userB]); // clean any prior run

@@ -7,8 +7,8 @@ import {
   editMessage,
   readChatById,
   type ChatMessage,
-} from "@/lib/chats";
-import { prepareChatTurn } from "@/lib/prepare-chat-turn";
+} from "@/lib/chat/chats";
+import { prepareChatTurn } from "@/lib/chat/prepare-chat-turn";
 import { recallMemories } from "@/lib/chat-memory";
 import { maybeSummarise } from "@/lib/chat-summarisation";
 import { maybeExtractEntities } from "@/lib/entity-extraction";

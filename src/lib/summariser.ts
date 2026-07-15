@@ -4,7 +4,7 @@ import {
   resolveFakeConfig,
   fakeSummaryResponse,
 } from "@/lib/billing/fake-inference";
-import type { ChatMessage } from "@/lib/chats";
+import type { ChatMessage } from "@/lib/chat/chats";
 import { applyTemplating } from "@/lib/prompts/templating";
 import { SUMMARY_MAX_TOKENS } from "@/lib/prompts/context-budget";
 import { renderTranscript, previousSummaryBlock, TASK_HEADER } from "@/lib/memory-prompts";

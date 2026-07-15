@@ -120,7 +120,7 @@ async function main() {
   );
 
   // ── Cross-process chat-tree tests (item #15). Two processes, one Postgres. ──
-  const chats = await import("../src/lib/chats.ts");
+  const chats = await import("../src/lib/chat/chats.ts");
 
   // ── Test 4: two replicas append to the SAME chat → distinct dense seqs, no loss.
   // On main both processes compute seq from an unlocked in-memory read and collide

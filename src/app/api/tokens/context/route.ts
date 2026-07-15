@@ -4,7 +4,7 @@ import { withUser } from "@/lib/auth/current-user";
 import { readJsonBody } from "@/lib/validation";
 import { getCharacter, getCharacterSnapshot } from "@/lib/characters";
 import { isImported } from "@/lib/character-trust";
-import { readChatById, type ChatMessage } from "@/lib/chats";
+import { readChatById, type ChatMessage } from "@/lib/chat/chats";
 import { lorebookByRef, lorebooksForCharacter } from "@/lib/lorebooks/lorebooks";
 import { getActivePersona } from "@/lib/personas/personas";
 import { compose } from "@/lib/prompts/prompt-composer";

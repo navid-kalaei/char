@@ -1,4 +1,4 @@
-import type { ChatSession } from "@/lib/chats";
+import type { ChatSession } from "@/lib/chat/chats";
 import { applyTemplating } from "@/lib/prompts/templating";
 
 /**

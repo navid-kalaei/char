@@ -5,7 +5,7 @@ import { requireAdmin } from "@/lib/auth/current-user";
 import { db } from "@/db/index";
 import { user } from "@/db/schema/auth";
 import { Button } from "@/components/ui/button";
-import { buildUserChatExport, type ExportedUser } from "@/lib/chat-export";
+import { buildUserChatExport, type ExportedUser } from "@/lib/chat/chat-export";
 import { chatModelTimelines } from "@/lib/analytics/admin-analytics";
 import { AdminChatViewer } from "./admin-chat-viewer";
 

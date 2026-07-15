@@ -10,7 +10,7 @@ import {
   setActiveChat,
   setChatToCurrentSnapshot,
   startNewChat,
-} from "@/lib/chats";
+} from "@/lib/chat/chats";
 import { getCharacter, getCharacterSnapshot } from "@/lib/characters";
 import { recordEvent } from "@/lib/analytics/analytics-events";
 

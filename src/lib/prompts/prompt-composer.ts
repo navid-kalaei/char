@@ -1,5 +1,5 @@
 import type { Character } from "@/lib/characters";
-import type { ChatMessage } from "@/lib/chats";
+import type { ChatMessage } from "@/lib/chat/chats";
 import {
   ENTRY_POSITION,
   type Lorebook,

@@ -37,7 +37,7 @@ import {
   readChatById,
   type ChatMessage,
   type ChatSession,
-} from "@/lib/chats";
+} from "@/lib/chat/chats";
 import {
   lorebookByRef,
   lorebooksForCharacter,

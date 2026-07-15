@@ -19,7 +19,7 @@ import {
 } from "@/lib/memory-maintenance";
 import { budgetKeepFrom } from "@/lib/chat-summarisation";
 import { computeContextBudget, splitElastic } from "@/lib/prompts/context-budget";
-import type { ChatMessage } from "@/lib/chats";
+import type { ChatMessage } from "@/lib/chat/chats";
 
 const SETTINGS = {
   memoryCombinedPass: true,

@@ -15,9 +15,9 @@ import {
   setMessageHidden,
   setSwipes,
   truncateMessages,
-} from "@/lib/chats";
-import { archiveChat, restoreChat } from "@/lib/chat-archive";
-import { isChatDeleted } from "@/lib/chat-trash";
+} from "@/lib/chat/chats";
+import { archiveChat, restoreChat } from "@/lib/chat/chat-archive";
+import { isChatDeleted } from "@/lib/chat/chat-trash";
 import { purgeChat } from "@/lib/vector-memory";
 import { rollbackEntities } from "@/lib/chat-memory-entities";
 

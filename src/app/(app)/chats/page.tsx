@@ -1,8 +1,8 @@
 import Link from "next/link";
-import { getActiveChatMap, lastActivityAt, listChats } from "@/lib/chats";
+import { getActiveChatMap, lastActivityAt, listChats } from "@/lib/chat/chats";
 import { requireUserId } from "@/lib/auth/current-user";
 import { listCharacters } from "@/lib/characters";
-import { previewFor } from "@/lib/chat-preview";
+import { previewFor } from "@/lib/chat/chat-preview";
 import { formatRelativeTime } from "@/lib/relative-time";
 import { listPersonas } from "@/lib/personas/personas";
 import { Button } from "@/components/ui/button";

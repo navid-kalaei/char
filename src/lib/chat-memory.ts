@@ -8,7 +8,7 @@
 // Best-effort throughout, exactly like the primitives it calls — any failure
 // here leaves recall empty and the chat proceeds on summary + verbatim history.
 
-import { setVectorIndexed, type ChatMessage, type ChatSession } from "@/lib/chats";
+import { setVectorIndexed, type ChatMessage, type ChatSession } from "@/lib/chat/chats";
 import type { AppSettings } from "@/lib/settings/settings";
 import {
   fuseByRRF,

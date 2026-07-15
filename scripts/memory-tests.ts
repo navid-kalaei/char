@@ -135,7 +135,7 @@ async function main() {
     return;
   }
   const { pgPool } = await import("../src/lib/auth/db.ts");
-  const chats = await import("../src/lib/chats.ts");
+  const chats = await import("../src/lib/chat/chats.ts");
   const mem = await import("../src/lib/chat-memory-entities.ts");
   const { maybeExtractEntities, extractEntities, extractionOutputCap, selectRoster, renderRoster } = await import(
     "../src/lib/entity-extraction"
@@ -179,7 +179,7 @@ async function main() {
   // not cadence, and append one turn at a time). The default is 3 (3.4); scenario P
   // overrides `memoryExtractionEveryNTurns` explicitly to exercise the cadence gate.
   const settings = AppSettingsSchema.parse({ memoryExtractionEveryNTurns: 1 });
-  const extractArgs = (chat: import("../src/lib/chats.ts").ChatSession) => ({
+  const extractArgs = (chat: import("../src/lib/chat/chats.ts").ChatSession) => ({
     userId: userA,
     chat,
     history: chat.messages,
@@ -449,7 +449,7 @@ async function main() {
   // ── 10. EVAL: planted fact retained + state MUTATION overwrites ───────────
   const chatE = await chats.getOrCreateActiveChat(userA, "eval-lin", "eval-card", { seedFirstMessage: "Scene begins." });
   await chats.appendMessage(userA, chatE.id, { role: "user", content: "I am wearing a white shirt. Codeword: Phoenix." });
-  const evalArgs = (c: import("../src/lib/chats.ts").ChatSession) => ({ ...extractArgs(c), chat: c, history: c.messages });
+  const evalArgs = (c: import("../src/lib/chat/chats.ts").ChatSession) => ({ ...extractArgs(c), chat: c, history: c.messages });
   fakeExtraction({
     entities: [
       { type: "fact", name: "Codeword", description: 'codeword is "Phoenix"' },
@@ -703,7 +703,7 @@ async function main() {
     const canned = { entities: [{ type: "character", name: "Sol", description: "a spice trader" }] };
     fakeExtraction(canned);
 
-    const racer = (history: import("../src/lib/chats.ts").ChatMessage[]) => {
+    const racer = (history: import("../src/lib/chat/chats.ts").ChatMessage[]) => {
       let settled: Promise<unknown> = Promise.resolve();
       const done = maybeExtractEntities({
         ...extractArgs(live),
@@ -1833,7 +1833,7 @@ async function main() {
       characterName: "Yara",
       userName: "Commander",
       roster: [],
-      messages: [{ id: "x1", role: "user", content: "The scout returns." }] as import("../src/lib/chats.ts").ChatMessage[],
+      messages: [{ id: "x1", role: "user", content: "The scout returns." }] as import("../src/lib/chat/chats.ts").ChatMessage[],
       connection: settings.connection,
       charModel: STRUCTURED_MODEL,
       combined: true,

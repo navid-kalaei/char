@@ -30,7 +30,7 @@
 // token counts, and the acting admin's identity. None of that belongs in a file a
 // user downloads about themselves — different audience, different document.
 
-import type { ChatMessage } from "@/lib/chats";
+import type { ChatMessage } from "@/lib/chat/chats";
 
 export interface StExportOptions {
   /** Display name for the character's messages (ST's per-message `name`). */

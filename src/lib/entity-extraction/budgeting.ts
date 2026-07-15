@@ -4,7 +4,7 @@
 // unchanged. The 400 fallback / 800 ceiling / MIN_TOKEN_BLOCK derivations are
 // pinned by scripts/context-budget-tests.ts (npm run test:context-budget).
 
-import type { ChatMessage } from "@/lib/chats";
+import type { ChatMessage } from "@/lib/chat/chats";
 import { MIN_TOKEN_BLOCK } from "@/lib/prompts/context-budget";
 import { estimateMessagesTokens } from "@/lib/prompts/tokens";
 

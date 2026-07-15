@@ -39,7 +39,7 @@ import { planChunkRanges } from "../src/lib/entity-extraction/budgeting.ts";
 import { computeContextBudget } from "../src/lib/prompts/context-budget.ts";
 import { estimateMessagesTokens, estimateTokens } from "../src/lib/prompts/tokens.ts";
 import { DEFAULT_SETTINGS } from "../src/lib/settings/settings-schema.ts";
-import type { ChatMessage } from "../src/lib/chats.ts";
+import type { ChatMessage } from "../src/lib/chat/chats.ts";
 
 let pass = 0;
 let fail = 0;

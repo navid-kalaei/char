@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { DiscordNudge } from "@/components/discord-nudge";
 import { isConnectionFixable } from "@/lib/inference/upstream-error";
-import type { ChatError } from "@/lib/chat-message";
+import type { ChatError } from "@/lib/chat/chat-message";
 
 /**
  * The inference-error strip below the message list. Beyond the message, it offers

@@ -16,7 +16,7 @@ import { applyTemplating } from "@/lib/prompts/templating";
 import { recordMessageSent } from "@/lib/discord/discord-funnel";
 import { track } from "@/lib/analytics/analytics-client";
 import { recordEvent } from "@/lib/analytics/analytics-events-client";
-import { type Message, greetingFallback } from "@/lib/chat-message";
+import { type Message, greetingFallback } from "@/lib/chat/chat-message";
 import { useMessageStreaming } from "@/lib/hooks/use-message-streaming";
 import { useChatMessages } from "@/lib/hooks/use-chat-messages";
 import { useInlineEdit } from "@/lib/hooks/use-inline-edit";

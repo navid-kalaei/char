@@ -22,7 +22,7 @@
 //
 // The stored record is never modified — only the copy we send to the model.
 
-import type { ChatMessage } from "@/lib/chats";
+import type { ChatMessage } from "@/lib/chat/chats";
 import { estimateTokens } from "@/lib/prompts/tokens";
 import type { TokenizerId } from "@/lib/prompts/tokenizer";
 

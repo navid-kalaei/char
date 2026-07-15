@@ -29,7 +29,7 @@ interface WorkerCfg {
 async function main() {
   const cfg: WorkerCfg = JSON.parse(process.argv[2]);
   const { pgPool } = await import("../src/lib/auth/db.ts");
-  const chats = await import("../src/lib/chats.ts");
+  const chats = await import("../src/lib/chat/chats.ts");
 
   // Warm the pool connection BEFORE the handshake so this "replica" isn't paying
   // TCP/connection setup on its first real query — otherwise a single fast op
