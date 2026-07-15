@@ -3,6 +3,13 @@
 > Planning prompt + decisions for char's prepaid credit wallet. Hand this to a
 > planning agent (it produces a PLAN, not code) or use it as the spec of record.
 
+> **Now implemented.** For the built reserve/settle mechanics (pre-flight reserve
+> gate, reasoning-model reserve multiplier, exact-cost settle) see
+> [`./billing-reserve-and-reasoning.md`](./billing-reserve-and-reasoning.md). The
+> "Planning Prompt" section below is the original historical spec; where its stack
+> notes disagree with today's code, the code is truth (this app now runs on
+> **Next.js 16** with **Drizzle ORM** + numbered migrations, not raw SQL).
+
 ## Decisions (locked)
 
 - **Model:** prepaid credit wallet, metered per token. User adds a card, tops up
@@ -27,7 +34,7 @@
     visible cap under-covers them. Each catalog model carries an optional
     `reasoningReserveMultiplier` that widens the reserved completion (the HOLD only —
     never the charge; the settle is always the exact branded cost for real tokens).
-    Full model + tuning reference: **`docs/BILLING-RESERVE-AND-REASONING.md`**.
+    Full model + tuning reference: **[`./billing-reserve-and-reasoning.md`](./billing-reserve-and-reasoning.md)**.
   - **Proactive UX notice (not a second enforcement point):** on a fresh/empty
     chat, `resolveChatCreditGate()` (`src/lib/chat-billing.ts`) runs a cheap,
     ADVISORY check — managed connection, no usable BYOK connection anywhere
@@ -72,7 +79,7 @@ platform", read `usage_event` (Analytics).
 ## Planning Prompt
 
 ```
-You are planning a payments + billing feature for "char" — a Next.js 14 (App Router,
+You are planning a payments + billing feature for "char" — a Next.js 16 (App Router,
 TypeScript) AI character-chat app. DO NOT write implementation code yet. Produce a
 complete, reviewable implementation PLAN. Enter plan mode and present it for my approval
 before any code is written.
@@ -102,10 +109,12 @@ A PREPAID CREDIT WALLET, metered per token:
   "credit the wallet" path.
 
 ## Stack you MUST conform to (read these before planning)
-- Next.js 14 App Router. API routes in src/app/api/* (see existing: auth, usage, admin,
+- Next.js 16 App Router. API routes in src/app/api/* (see existing: auth, usage, admin,
   settings, connection). Server route handlers, no separate backend.
-- Auth: Better Auth ^1.6.13 (src/lib/auth/auth.ts), admin plugin, Postgres via raw `pg`
-  Pool (src/lib/auth/db.ts) — NO ORM, schema via raw SQL migrations.
+- Auth: Better Auth ^1.6.13 (src/lib/auth/auth.ts), admin plugin. App data is Postgres
+  via **Drizzle ORM** (`src/db/schema/*`, the scoped `db` client), with numbered Drizzle
+  migrations in `migrations/` (`0000_baseline.sql` … `0015`) applied at boot. Better Auth
+  owns its own tables (created by `@better-auth/cli migrate`, not Drizzle).
 - IDENTITY INVARIANT (critical): the ONLY thing that scopes a user's data is the verified
   session.user.id (current-user.ts). NEVER take userId from request body/params. Every
   wallet row, ledger entry, and webhook reconciliation maps to that verified id.
@@ -117,7 +126,7 @@ A PREPAID CREDIT WALLET, metered per token:
     only when they're absent. Do not re-invent token counting.
   - The plan should make usage-pricing.ts the single home of per-model rates + the commission
     multiplier, and have the wallet debit flow through it.
-- Admin: /admin + data/admin-settings.json + readEffectiveSettings for instance-wide config.
+- Admin: /admin + the `app_settings` Postgres table (JSONB doc-store) + readEffectiveSettings for instance-wide config.
   The global commission % and (if applicable) the OpenRouter price-table refresh belong in
   the admin/settings layer so they're changeable without a deploy. Admin also needs to view a
   user's balance + ledger and comp/refund credit.
@@ -135,7 +144,7 @@ A PREPAID CREDIT WALLET, metered per token:
    is detected and how an unknown/new model is handled (fail safe: refuse rather than charge
    $0 or guess). Define the ONE pricing function: cost(model, promptTokens, completionTokens)
    = openRouterRate × tokens × (1 + commission). Show where commission lives and how I change it.
-2. **Data model** (raw SQL, matching existing pg migration style):
+2. **Data model** (Drizzle schema + a numbered migration, matching the existing `migrations/` style):
    - wallet/balance per user (keyed to session.user.id),
    - an append-only LEDGER (every credit from a top-up and every debit from an inference;
      balance is derived/checkable from the ledger — prove it can't drift),

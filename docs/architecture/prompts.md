@@ -9,22 +9,24 @@
 ## The one seam: `src/lib/prompts/`
 
 Every large prompt is centralized under `src/lib/prompts/` — one exported const
-(or a small builder, where the prompt interpolates runtime values) per prompt,
-plus a version tag. The module is a **pure, client-safe leaf**: it imports
-nothing server-only, so `settings-schema.ts` (imported by client code) can safely
-reference its defaults, and it can't create an import cycle.
+(or a small builder, where the prompt interpolates runtime values) per prompt. The
+**pure** modules (`composer.ts`, `defaults.ts`, `memory.ts`) are client-safe
+leaves: they import nothing server-only, so `settings-schema.ts` (imported by
+client code) can safely reference their defaults, and they can't create an import
+cycle. `moderation-policy.ts` is the one **server-only** module (it reads the
+filesystem).
 
 | File | Exports | Consumed by |
 |---|---|---|
-| `prompts/version.ts` | `PROMPTS_VERSION` | informational marker (bump on a deliberate retune) |
 | `prompts/composer.ts` | `PRECEDENCE_PREAMBLE`, `buildStyleGuard(char,user)`, `CONTINUITY_REMINDER` | `prompt-composer.ts` |
-| `prompts/memory.ts` | `SUMMARISER_PERSONA`, `buildExtractorSystemPrompt(shapeHint)`, `COMBINED_SYSTEM_PROMPT_SUFFIX` | `summariser.ts`, `entity-extraction.ts` |
+| `prompts/memory.ts` | `SUMMARISER_PERSONA`, `buildExtractorSystemPrompt(shapeHint)`, `COMBINED_SYSTEM_PROMPT_SUFFIX` | `summariser.ts`, `settings-schema.ts`, `entity-extraction/schema.ts` |
 | `prompts/defaults.ts` | `DEFAULT_SYSTEM_PROMPT`, `DEFAULT_SUMMARY_PROMPT` | `settings-schema.ts` `.default(…)` |
 | `prompts/moderation-policy.ts` | `loadModerationPolicy()`, `moderationPolicyText()` (server-only, fs) | `card-moderation.ts` |
-| `prompts/index.ts` | re-exports the **pure** consts only | anywhere client-safe |
 
-`prompts/index.ts` deliberately does **not** re-export `moderation-policy.ts` (it
-reads the filesystem), so a client import of the barrel can never pull `fs` in.
+There is **no barrel** — each consumer imports the specific module it needs
+directly (e.g. `import { PRECEDENCE_PREAMBLE } from "./prompts/composer"`). The
+server-only `moderation-policy.ts` is pulled in only by `card-moderation.ts`, so a
+client bundle can never reach `fs` through the pure prompt modules.
 
 ### Coexistence with `memory-prompts.ts` (Item #6)
 

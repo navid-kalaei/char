@@ -8,9 +8,9 @@ and worked examples.*
 
 *Companion docs: [`memory.md`](memory.md) is the canonical "current truth" for the
 dynamic entity store; [`lorebooks.md`](lorebooks.md) covers authored lore;
-[`../roadmap/memory-extraction-improvements.md`](../roadmap/memory-extraction-improvements.md)
+[`../roadmap/memory-extraction-improvements.md`](../archive/memory/memory-extraction-improvements.md)
 is the decision doc for the extraction reliability/cost work (Part 1.5 below);
-[`../BILLING-RESERVE-AND-REASONING.md`](../BILLING-RESERVE-AND-REASONING.md) is the
+[`./billing-reserve-and-reasoning.md`](./billing-reserve-and-reasoning.md) is the
 billing model (Part 1.6).*
 
 ---
@@ -68,8 +68,9 @@ slice = history.slice(chat.extractedThrough, total).filter(m => !m.hidden)
 - `chat.extractedThrough` is a **high-water-mark pointer**. Each pass reads
   everything added since the last pass, then advances the pointer to the end. So
   it's a **non-overlapping rolling window** — every message is read exactly **once**.
-- At the default cadence (`memoryExtractionEveryNTurns = 1`), that's just the new
-  turn (~the latest user message + the reply).
+- At the default cadence (`memoryExtractionEveryNTurns = 3`), the gate fires every
+  other turn (see 1.3), so the slice is typically ~2 turns (the last two user
+  messages + their replies).
 - The extractor does **not** re-send old message text. Beyond the new slice it only
   receives a compact **roster** (names + descriptions of known entities, via
   `renderRoster`) so it extends/dedupes rather than re-reading history.
@@ -99,9 +100,11 @@ if (total - fromSeq < everyN) return;   // total = history.length, fromSeq = ext
 > | 5 | every 5 turns | every **3rd** turn |
 > | 6 | every 5 turns | every 3rd turn (same as 5) |
 >
-> `2` buys nothing; `3` is the smallest value that actually reduces frequency.
-> Odd/even pairs collapse. Fixing this (count assistant turns, or rename the
-> setting) is tracked in the roadmap.
+> `2` buys nothing; `3` is the smallest value that actually reduces frequency —
+> and is the **default** (`memoryExtractionEveryNTurns` defaults to `3`, per
+> [`memory.md`](memory.md) and `settings-schema.ts`). Odd/even pairs collapse.
+> Fixing this (count assistant turns, or rename the setting) is tracked in the
+> roadmap.
 
 ### Worked example — a real dialogue at `everyN = 3`
 
@@ -172,7 +175,7 @@ works while paused.
 
 ## 1.5 Requirements & priorities — the three open concerns
 
-From [`../roadmap/memory-extraction-improvements.md`](../roadmap/memory-extraction-improvements.md)
+From [`../roadmap/memory-extraction-improvements.md`](../archive/memory/memory-extraction-improvements.md)
 (status: **proposed, not yet built**). All three compound: a long session does a
 **second premium-model call every turn that sometimes returns garbage**.
 
@@ -189,10 +192,11 @@ From [`../roadmap/memory-extraction-improvements.md`](../roadmap/memory-extracti
   must be **capability-gated, never the only path.**
 
 ### Concern 2 — Manual trigger + cheaper cadence
-- **Today:** cadence defaults to `1` (per turn); each run is a billed extraction
-  call. Free manual capture already exists (`(remember: …)`, "Remember this").
-- **Recommendation:** raise the default cadence off per-turn; add an explicit
-  **"Update memory now" button** in the Memory drawer; optionally a heuristic gate
+- **Today:** cadence defaults to `3` (every other turn — 1.3); each run is a billed
+  extraction call. Free manual capture already exists (`(remember: …)`, "Remember this").
+- **Recommendation:** keep the cadence off per-turn (already done — the default
+  moved from `1` to `3`); add an explicit **"Update memory now" button** in the
+  Memory drawer; optionally a heuristic gate
   (skip turns with no proper nouns / very short turns).
 - **Open:** keep auto-on at a higher cadence, or flip to **manual-first**?
 
@@ -295,7 +299,8 @@ PROFIT = CHARGE − cost = (COM − 1) · (B_RP + B_ME / N)
 
 ### Worked numeric example
 
-`TM=4000, GR=400, XI=700, XO=120, COM=1.25, N=1`. Prices per **million** tokens:
+`TM=4000, GR=400, XI=700, XO=120, COM=1.25, N=3` (the default cadence). Prices per
+**million** tokens:
 
 | Model | IN ($/M) | OUT ($/M) |
 |---|---|---|
@@ -303,13 +308,15 @@ PROFIT = CHARGE − cost = (COM − 1) · (B_RP + B_ME / N)
 | ME (cheap 8B) | 0.05 | 0.10 |
 
 ```
-B_RP = 4000·(3/1e6) + 400·(15/1e6)   = 0.012   + 0.006    = $0.01800
+B_RP = 4000·(3/1e6) + 400·(15/1e6)     = 0.012    + 0.006    = $0.01800
 B_ME = 700·(0.05/1e6) + 120·(0.10/1e6) = 0.000035 + 0.000012 = $0.0000470
-CHARGE = 1.25 · (0.01800 + 0.0000470) = $0.022559
-PROFIT = 0.25 · 0.018047               = $0.004512
+CHARGE = 1.25 · (0.01800 + 0.0000470/3) = $0.022520
+PROFIT = 0.25 · (0.01800 + 0.0000470/3) = $0.004504
 ```
 
-Extraction is **$0.000047 — ~0.26% of the turn.** That's the payoff of Concerns 2+3.
+A single extraction call is **$0.000047 — ~0.26% of the turn**, and amortised over
+the default cadence `N=3` it adds only ~$0.0000157 (~0.09%) per turn. That's the
+payoff of Concerns 2+3.
 
 **Contrast — reusing the roleplay model for extraction (today's `memoryModel=""`):**
 price `B_ME` at MRP rates → `700·(3/1e6) + 120·(15/1e6) = $0.00390` — **~83× more**,
@@ -602,7 +609,7 @@ memory-pipeline reproductions above), and `npm run test:message-cap:e2e` (real H
 | Setting | Default | Controls |
 |---|---|---|
 | `memoryEnabled` | `true` | entity extraction on/off |
-| `memoryExtractionEveryNTurns` | `1` | extraction **cadence** (counts messages — see 1.3) |
+| `memoryExtractionEveryNTurns` | `3` | extraction **cadence** (counts messages — see 1.3) |
 | `memoryModel` | `""` | extraction model override (`""` → falls back to summary/turn model) |
 | `summaryEnabled` | `true` | summarisation on/off |
 | `summaryThreshold` | `20` | legacy: un-summarised messages before a refresh |
@@ -622,9 +629,9 @@ memory-pipeline reproductions above), and `npm run test:message-cap:e2e` (real H
   3 (dedicated cheap extractor + refusal→turn-model router), 6/8 (metering idempotency +
   concurrency CAS), and **7 (circuit-breaker + refund-on-detected-refusal, 2026-07-04)**.
   Live status per concern lives in
-  [`../roadmap/memory-extraction-improvements.md`](../roadmap/memory-extraction-improvements.md);
+  [`../roadmap/memory-extraction-improvements.md`](../archive/memory/memory-extraction-improvements.md);
   execution order + progress in
-  [`../roadmap/memory-extraction-implementation-prompts.md`](../roadmap/memory-extraction-implementation-prompts.md).
+  [`../roadmap/memory-extraction-implementation-prompts.md`](../archive/memory/memory-extraction-implementation-prompts.md).
   Still open: Concern 4 (roster cap — the ⭐ ceiling-lifter), 5 (output-cap sizing), 9
   (input budget), 2 (cadence + manual button).
 - **BYOK extraction-model picker:** ✅ **shipped** — BYOK-only optional `memoryModel`

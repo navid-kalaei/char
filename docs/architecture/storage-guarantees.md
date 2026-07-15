@@ -1,6 +1,6 @@
 # Storage hardening plan — closing the post-migration gaps
 
-> Context: the JSON-files → Postgres migration (see `DATA-STORAGE-BEST-PRACTICE.md`)
+> Context: the JSON-files → Postgres migration (see [`./data-storage.md`](./data-storage.md))
 > moved the data but left a gap between what that doc *claims* and what the code
 > *delivers*. This plan closes those gaps. Ordered by risk, not convenience.
 >
@@ -75,6 +75,16 @@ export async function mutateDoc<T>(
   outside the mutator; only the store update goes inside.
 - `lorebooks.ts`, `settings.ts`, the archive/trash/trust registries: same swap
   anywhere they read-modify-write (pure overwrites via `writeDoc` are already fine).
+
+> **Superseded (current truth):** `personas.ts` and `lorebooks.ts` have since been
+> **normalized off the doc-store into relational Drizzle tables** — `persona` /
+> `persona_pref` and `lorebook` / `lorebook_entry` / `lorebook_character`
+> (`src/db/schema/persona.ts`, `src/db/schema/lorebook.ts`); neither module imports
+> the doc-store or `mutateDoc` any more. The chat registries were normalized too
+> (`src/db/schema/chat-registries.ts`). The stores still on the doc-store `mutateDoc`
+> path are the settings docs (`user_settings` / `app_settings`), `char_health`,
+> `deleted_account_audit`, the `char_catalog` singleton, and `chat-locks.ts`. This
+> section records what Phase 1 did in 2026-06-23; the relational moves came later.
 
 **Verify:** a new `test:concurrency` — fire N parallel `createPersona` for one user
 through `mutateDoc`, assert all N survive (the old mutex-less path drops some).
@@ -222,7 +232,7 @@ Reuse the `billing-tests.mjs` HTTP harness shape. Wire as `npm run test:e2e:smok
 
 ## Phase 6 — Reconcile the doc (continuous)
 
-After each phase, update `DATA-STORAGE-BEST-PRACTICE.md` so its claims match the
+After each phase, update [`./data-storage.md`](./data-storage.md) so its claims match the
 code: locking (P1), transactions/cascade (P2), validation (P3), migrations (P4).
 
 ---
