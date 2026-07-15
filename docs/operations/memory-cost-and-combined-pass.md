@@ -274,6 +274,6 @@ call in the failure case, but it can never silently leave a chat with **no summa
 - **Deploy** this to get any of it in production (merged ≠ deployed). No new env vars
   or migrations — a normal code deploy.
 - `memoryCombinedPass` ships **off**; production is unchanged until you enable it.
-- The `admin@loob.com` password was temporarily changed during the dashboard
+- The `admin@char.dev` password was temporarily changed during the dashboard
   verification (the value was shared with you directly, not stored here) — rotate it
   to a fresh password when convenient.

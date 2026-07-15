@@ -111,7 +111,7 @@ Only after verifying on a scratch target, and only with the app stopped:
 A nightly backup at 03:30 via cron (`crontab -e`):
 
 ```cron
-30 3 * * * cd /Users/navid/typescript/char && ./scripts/backup.sh >> backups/backup.log 2>&1
+30 3 * * * cd /Users/navid/typescript/loob && ./scripts/backup.sh >> backups/backup.log 2>&1
 ```
 
 On macOS, a `launchd` job survives the machine being asleep at the scheduled
