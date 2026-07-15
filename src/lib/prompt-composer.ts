@@ -303,8 +303,64 @@ interface HistoryState extends FixedState {
   droppedAsSummarised: number;
   droppedForBudget: number;
   historyTrimmed: number;
-  overflow: boolean;
 }
+
+/**
+ * The must-send prompt block — everything that CANNOT be shed to fit the budget:
+ * the core system message (WITHOUT the droppable summary block), the opener, the
+ * depth injections, the continuity reminder, and the post-history slot.
+ *
+ * It deliberately carries NO `summary` and NO `memoryCandidates` field. `overflow`
+ * is computed from this and so CANNOT depend on either droppable tier — the exact
+ * property src/app/api/chat/route.ts's pre-flight probe relies on (that probe
+ * passes the pre-refresh summary and NO recalled memories, yet must get the same
+ * flag the real compose() will). §11.16 item 1 makes that a type-level fact rather
+ * than an ordering convention: you cannot even reference the droppables here.
+ */
+export interface MustSendBlock {
+  coreSystemContent: string;
+  opener: string | null;
+  depthInjections: DepthInjection[];
+  continuityReminder: string;
+  postHistory: { content: string; source: string } | null;
+  inputBudget: number;
+}
+
+/**
+ * `overflow`: even the must-send block — re-measured with the SAME per-message
+ * framing the final estimate uses — leaves no room for the force-included newest
+ * turn. When true the chat route rejects the turn pre-flight rather than paying a
+ * wallet reserve + a provider 400. False when budgeting is off (Infinity).
+ *
+ * Invariant to the summary and the recalled memories BY CONSTRUCTION: `MustSendBlock`
+ * cannot carry them (§11.16 item 1), so no reordering can make `overflow` depend on
+ * a tier the route.ts probe omits.
+ */
+export function computeOverflow(mb: MustSendBlock, count: Count): boolean {
+  if (mb.inputBudget === Infinity) return false;
+  let tokens = count(mb.coreSystemContent) + MESSAGE_FRAMING_TOKENS;
+  if (mb.opener) tokens += count(mb.opener) + MESSAGE_FRAMING_TOKENS;
+  for (const inj of mb.depthInjections) tokens += count(inj.content) + MESSAGE_FRAMING_TOKENS;
+  tokens += count(mb.continuityReminder) + MESSAGE_FRAMING_TOKENS;
+  if (mb.postHistory) tokens += count(mb.postHistory.content) + MESSAGE_FRAMING_TOKENS;
+  // Room must remain for at least the framing of the newest turn (force-included).
+  return tokens + MESSAGE_FRAMING_TOKENS > mb.inputBudget;
+}
+
+// Compile-time guard (§11.16 item 1): `MustSendBlock` — the ONLY input to
+// `computeOverflow` — must NEVER gain a `summary` or `memoryCandidates` field.
+// route.ts's pre-flight probe passes the pre-refresh summary and NO recalled
+// memories, and is correct only because `overflow` structurally cannot depend on
+// either. If someone widens MustSendBlock with a droppable tier, the conditional
+// resolves to the error string and this assignment stops type-checking — the
+// ordering invariant becomes a compile error, which is the whole point of item 1.
+type OverflowBlindToDroppables = MustSendBlock extends
+  | { summary: unknown }
+  | { memoryCandidates: unknown }
+  ? "MustSendBlock must not expose the droppable tiers (summary / memories)"
+  : true;
+const _overflowBlindToDroppables: OverflowBlindToDroppables = true;
+void _overflowBlindToDroppables;
 
 /** Render the layered system message: labeled blocks joined, empty parts dropped.
  * Pure over the current parts — re-run after any mutation (drop / shrink). */
@@ -897,23 +953,20 @@ export function selectHistoryWindow(
   const includedRev: Array<{ m: ChatMessage; originalIndex: number; content: string }> = [];
   let spent = 0;
   let historyTrimmed = 0;
-  // True when not even a clamped newest turn fits — the fixed block has eaten the
-  // whole input budget. Pathological, and distinct from "we trimmed it".
-  let newestTurnUnfit = false;
   for (let i = eligible.length - 1; i >= 0; i--) {
     const entry = eligible[i];
     if (!entry) continue; // index within bounds; guard for the type system
     let content = tmpl(entry.m.content);
     let cost = count(content) + MESSAGE_FRAMING_TOKENS;
     if (includedRev.length === 0) {
-      // The newest turn — force-included, therefore clamped to what's left.
+      // The newest turn — force-included, therefore clamped to what's left. When
+      // cap ≤ 0 the fixed block has eaten the whole budget; leave the turn whole
+      // and let assembleMessages' authoritative re-measure set `overflow`.
       const cap =
         historyBudget === Infinity
           ? Infinity
           : Math.max(0, historyBudget - MESSAGE_FRAMING_TOKENS);
-      if (cap <= 0) {
-        newestTurnUnfit = true;
-      } else if (count(content) > cap) {
+      if (cap > 0 && count(content) > cap) {
         const before = count(content);
         content = clampToTokens(content, cap, count);
         historyTrimmed += before - count(content);
@@ -928,24 +981,13 @@ export function selectHistoryWindow(
   const includedHistory = includedRev.reverse();
   const droppedForBudget = eligible.length - includedHistory.length;
 
-  // Backstop. Every source we control is now either droppable (degradation above),
-  // clamped (depth injections), or clamped (the newest turn, just now), so this only
-  // fires on a pathological configuration — a window smaller than the fixed
-  // scaffolding, e.g. an admin-misconfigured catalog contextWindow (validators.ts
-  // only enforces positive()). Say so DISTINCTLY rather than shipping a prompt we
-  // already know exceeds the window: the chat route turns this into a cheap
-  // rejection instead of a wasted wallet reserve + a provider 400.
-  //
-  // INVARIANT (route.ts's pre-flight probe depends on it): this is computed AFTER
-  // degradation has dropped the summary and the recalled memories, so it cannot
-  // depend on either — a probe that passes neither gets the same answer. The
-  // `newestTurnUnfit` term keeps that property: it can only be true when the fixed
-  // block has already consumed all but MESSAGE_FRAMING_TOKENS of the budget, and
-  // the authoritative gate on the real composed prompt (route.ts) is what decides.
-  const overflow =
-    inputBudget !== Infinity && (fixedTokens > inputBudget || newestTurnUnfit);
-
-  return { ...fixed, includedHistory, droppedAsSummarised, droppedForBudget, historyTrimmed, overflow };
+  // NOTE: `overflow` is NOT computed here. History selection is PREDICTIVE — it
+  // uses looser per-source token formulas (fixedNonSystem's +8/memory + 16 base,
+  // the +4/message here) than the final assembled estimate (+4 across everything).
+  // The authoritative check that the ASSEMBLED prompt fits, and the `overflow`
+  // flag, both live in assembleMessages, which re-measures the real result and
+  // sheds history to fit before deciding (§11.16 item 2).
+  return { ...fixed, includedHistory, droppedAsSummarised, droppedForBudget, historyTrimmed };
 }
 
 // === 5. Assemble the message list — system, history, injections, JB. =====
@@ -957,6 +999,7 @@ export function assembleMessages(
   const { history } = args;
   const { userName, tmpl, count } = ctx;
   const {
+    systemParts,
     systemContent,
     opener,
     includedHistory,
@@ -965,13 +1008,13 @@ export function assembleMessages(
     continuityReminder,
     postHistory,
     triggeredEntries,
+    inputBudget,
     droppedAsSummarised,
     droppedForBudget,
     historyTrimmed,
     summaryTrimmed,
     depthTrimmed,
     fixedTrimmed,
-    overflow,
     dropped,
     limit,
   } = hist;
@@ -1050,9 +1093,50 @@ export function assembleMessages(
     });
   }
 
-  const estimatedTokens = annotated.reduce(
-    (sum, m) => sum + count(m.content) + MESSAGE_FRAMING_TOKENS,
-    0
+  // === Close the accounting loop (§11.16 item 2). ===========================
+  // Every budget decision above was PREDICTIVE — stage 4 selected history against
+  // fixedNonSystem's +8/memory + 16-base + +4/message formulas, but the assembled
+  // prompt re-charges +4 across EVERY message (system, opener, each depth
+  // injection, the memory block, continuity, post-history). Assembly happens after
+  // all of that, so nothing had yet checked the real result against the budget. So
+  // re-measure it and shed the OLDEST history turns until it fits inputBudget — the
+  // newest turn is never shed (the model must have something to answer). This makes
+  // every future injection site bounded by construction instead of each needing its
+  // own bespoke clamp discovered after it ships (the bug class of §11.3 / §11.21).
+  const framing = (text: string) => count(text) + MESSAGE_FRAMING_TOKENS;
+  let estimatedTokens = annotated.reduce((sum, m) => sum + framing(m.content), 0);
+  let shedForBudget = 0;
+  if (inputBudget !== Infinity) {
+    while (estimatedTokens > inputBudget) {
+      // The oldest history message that is not the newest (the last `history(...)`
+      // entry is force-included). Depth injections spliced into the history region
+      // are must-send and never match `history(`.
+      let oldestIdx = -1;
+      let lastHistoryIdx = -1;
+      for (let i = 0; i < annotated.length; i++) {
+        if (annotated[i]?.source.startsWith("history(")) {
+          if (oldestIdx === -1) oldestIdx = i;
+          lastHistoryIdx = i;
+        }
+      }
+      if (oldestIdx === -1 || oldestIdx === lastHistoryIdx) break; // only the newest remains
+      const [removed] = annotated.splice(oldestIdx, 1);
+      if (removed) estimatedTokens -= framing(removed.content);
+      shedForBudget++;
+    }
+  }
+
+  // `overflow` is decided from the MUST-SEND block only — re-measured, and blind to
+  // the summary and the recalled memories by construction (see MustSendBlock /
+  // computeOverflow). coreSystemContent drops the one droppable that lives INSIDE
+  // the composed system message (the summary block); the recalled-memory block is a
+  // separate message and simply isn't part of the must-send set.
+  const coreSystemContent = renderSystem(
+    systemParts.filter((p) => p.source !== "chat.summary")
+  );
+  const overflow = computeOverflow(
+    { coreSystemContent, opener, depthInjections, continuityReminder, postHistory, inputBudget },
+    count
   );
 
   return {
@@ -1063,9 +1147,9 @@ export function assembleMessages(
     budget: {
       estimatedTokens,
       limit: args.budget ? args.budget.contextWindow : limit,
-      includedHistory: includedHistory.length,
+      includedHistory: includedHistory.length - shedForBudget,
       droppedAsSummarised,
-      droppedForBudget,
+      droppedForBudget: droppedForBudget + shedForBudget,
       memoriesInjected: injectMemories.length,
       tokenizer: activeTokenizer(args.model, args.tokenizer),
       degraded: dropped,

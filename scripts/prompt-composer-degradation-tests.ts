@@ -34,7 +34,12 @@ import {
   MIN_TOKEN_BLOCK,
   type ContextBudget,
 } from "../src/lib/context-budget.ts";
-import { compose, type ComposeArgs, type ComposeResult } from "../src/lib/prompt-composer.ts";
+import {
+  compose,
+  computeOverflow,
+  type ComposeArgs,
+  type ComposeResult,
+} from "../src/lib/prompt-composer.ts";
 import { estimateTokens } from "../src/lib/tokens.ts";
 import { DEFAULT_SETTINGS } from "../src/lib/settings-schema.ts";
 import { CONTINUITY_REMINDER, PRECEDENCE_PREAMBLE } from "../src/lib/prompts/composer.ts";
@@ -686,6 +691,132 @@ console.log("\n10. §11.22 — a big card on a small model shrinks to fit instea
   check("a normal card is not shrunk", normal.budget.fixedTrimmed === 0);
   const roomy = compose(baseArgs({ character: character({ description: filler("desc", 8000) }), budget: BIG }));
   check("a big card on a 200k window is not shrunk either", roomy.budget.fixedTrimmed === 0);
+}
+
+// ── 11. §11.16 item 1 — `overflow` is structurally blind to the droppables ──
+// Commit 1 kept overflow invariant to the summary + recalled memories by ORDERING
+// (compute it only after degradation dropped them). Commit 2 makes it a type-level
+// fact: overflow is computed by computeOverflow(), whose only input is a
+// MustSendBlock that CANNOT carry summary or memoryCandidates (a compile-time guard
+// in prompt-composer.ts fails tsc if either field is added). Here we exercise that
+// function directly — it has no parameter through which a droppable could reach it.
+console.log("\n11. §11.16 item 1 — computeOverflow decides from the must-send block alone");
+{
+  const smallBlock = {
+    coreSystemContent: "a short system message",
+    opener: null,
+    depthInjections: [],
+    continuityReminder: "continue.",
+    postHistory: null,
+    inputBudget: 1000,
+  };
+  check("computeOverflow: a must-send block well under the budget does NOT overflow", computeOverflow(smallBlock, count) === false);
+  check(
+    "computeOverflow: a must-send block over the budget DOES overflow",
+    computeOverflow({ ...smallBlock, coreSystemContent: filler("x", 5000) }, count) === true,
+  );
+  check("computeOverflow: budgeting off (Infinity) never overflows", computeOverflow({ ...smallBlock, coreSystemContent: filler("x", 5000), inputBudget: Infinity }, count) === false);
+  // The post-history slot and depth injections are must-send and DO count toward it.
+  check(
+    "computeOverflow: a huge post-history slot alone can overflow (it is must-send)",
+    computeOverflow({ ...smallBlock, inputBudget: 200, postHistory: { content: filler("jb", 400), source: "x" } }, count) === true,
+  );
+
+  // Compose-level invariance is pinned in §7 (fitting + doomed windows agree with or
+  // without the droppables) and still holds under the re-measure loop below. Reassert
+  // it once more here on a window that FITS the must-send block but is stressed by a
+  // fat summary + memories that survive predictive degradation — the direction that
+  // would 400 a sendable turn if overflow ever leaked a droppable in.
+  const bare = compose(baseArgs());
+  const laden = compose(baseArgs({
+    summary: filler("summary", 2000),
+    summarisedThrough: 2,
+    retrievedMemories: [{ index: 0, text: filler("recall", 800) }],
+  }));
+  check("invariance: overflow false without the droppables", bare.budget.overflow === false);
+  check("invariance: a fat summary + memories do NOT flip overflow on", laden.budget.overflow === false);
+  check("invariance: the flag agrees either way", bare.budget.overflow === laden.budget.overflow);
+}
+
+// ── 12. §11.16 item 2 — the accounting loop: re-measure and shed to fit ──────
+// THE BUG. Three token formulas were in flight and never reconciled: fixedNonSystem
+// charges +8/memory + a 16 base, the history loop charges +4/message, and the final
+// estimatedTokens re-charges +4 across EVERYTHING assembled (system, each depth
+// injection, continuity, post-history). Assembly ran AFTER every budget decision, so
+// the assembled prompt was never checked against inputBudget — the budget was
+// predictive, never verified. A prompt whose PREDICTED size fit could assemble to
+// MORE than inputBudget on the +4-per-message re-charge and sail straight through.
+//
+// THE FIX: assembleMessages re-measures the assembled result and sheds the oldest
+// history turns until it fits inputBudget (the newest turn is never shed). So the
+// assembled prompt is now bounded by CONSTRUCTION, and this is the regression test:
+// a case engineered so the predicted budget fits but the re-measured prompt exceeds
+// inputBudget — it must come back at or under inputBudget, not over it.
+//
+// FAILS on Commit-1 (no re-measure): the same inputs assemble to inputBudget + the
+// framing gap (system + continuity + 3 depth injections = +20 tokens), which is >
+// inputBudget. PASSES here because the loop sheds a few of the tiny turns.
+console.log("\n12. §11.16 item 2 — the assembled prompt is re-measured and shed to fit inputBudget");
+{
+  // A budget with plenty of room for the must-send block, so what overflows is the
+  // history filling the remainder plus the per-message framing the predictive path
+  // under-counted. inputBudget 500; the fixed block (~250) leaves ~250 for history.
+  const acct: ContextBudget = {
+    contextWindow: 900, replyReserve: 128, safetyMargin: 256, inputBudget: 500,
+    weights: { world: 0.15, mem: 0.15, summary: 0.15 },
+  };
+  // Many tiny turns (≈1 token of content, +4 framing each) so history fills the
+  // remainder to within one turn of the edge and there is plenty to shed.
+  const tinyTurns: ChatMessage[] = Array.from({ length: 120 }, (_, i) => ({
+    id: `t${i}`, role: i % 2 ? "character" : "user", content: `t${i}`,
+  } as ChatMessage));
+  // Three depth injections (persona / author's note / character note at depth), each
+  // tiny — they are must-send and each adds +4 to the assembled estimate that the
+  // predictive fixedNonSystem never charged. This is the widest, most robust part of
+  // the +4-per-message gap the predictive path misses.
+  const r = compose({
+    character: character({ characterNote: { prompt: "N", depth: 2, role: "system" } }),
+    persona: persona({ description: "P", position: PERSONA_POSITION.AT_DEPTH, depth: 1 }),
+    settings: {
+      ...DEFAULT_SETTINGS,
+      authorsNote: "A",
+      authorsNotePosition: PERSONA_POSITION.AT_DEPTH,
+    },
+    lorebooks: [],
+    history: tinyTurns,
+    summary: "",
+    budget: acct,
+  });
+
+  // THE regression assertion: the assembled prompt fits the INPUT budget — not merely
+  // ≤ C − R (which the safety margin would mask), but ≤ inputBudget itself. On Commit-1
+  // this was inputBudget + the framing gap, i.e. strictly greater.
+  check(
+    "accounting loop: estimatedTokens ≤ inputBudget (re-measured, not predicted)",
+    r.budget.estimatedTokens <= acct.inputBudget,
+    `${r.budget.estimatedTokens} > ${acct.inputBudget}`,
+  );
+  // It fits by SHEDDING history, not by rejecting the turn — the must-send block fits.
+  check("accounting loop: overflow stays false (it fits by shedding, not rejecting)", r.budget.overflow === false);
+  check("accounting loop: the newest turn still survives", r.budget.includedHistory >= 1);
+  check("accounting loop: the newest turn is on the wire", r.messages.some((m) => m.content === "t119"));
+  // The three depth injections are must-send and were NOT shed.
+  const src = sourcesOf(r);
+  check(
+    "accounting loop: every must-send depth injection survives the shed",
+    src.includes("persona@depth") && src.includes("settings.authorsNote@depth") && src.includes("character.characterNote@depth"),
+    JSON.stringify(src.filter((s) => s.includes("@depth"))),
+  );
+
+  // Control: the SAME inputs on a 200k window need no shedding and fit trivially — the
+  // loop is a pressure valve, not a tax on every turn.
+  const roomy = compose({
+    character: character({ characterNote: { prompt: "N", depth: 2, role: "system" } }),
+    persona: persona({ description: "P", position: PERSONA_POSITION.AT_DEPTH, depth: 1 }),
+    settings: { ...DEFAULT_SETTINGS, authorsNote: "A", authorsNotePosition: PERSONA_POSITION.AT_DEPTH },
+    lorebooks: [], history: tinyTurns, summary: "", budget: BIG,
+  });
+  check("accounting loop: a 200k window keeps every turn (nothing shed)", roomy.budget.includedHistory === tinyTurns.length);
 }
 
 const color = fail === 0 ? "\x1b[32m" : "\x1b[31m";
