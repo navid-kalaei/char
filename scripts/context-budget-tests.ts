@@ -31,7 +31,7 @@ import { parseOpenRouterModels } from "../src/lib/model-capabilities.ts";
 import { getModelContextLimit, getModelCapsSnapshot, preloadTokenizer, isExactTokenizer } from "../src/lib/tokenizer.ts";
 import { resolveContextWindow } from "../src/lib/context-budget.ts";
 import { classifyUpstreamError, isConnectionFixable } from "../src/lib/upstream-error.ts";
-import { DEFAULT_SETTINGS } from "../src/lib/settings-schema.ts";
+import { DEFAULT_SETTINGS } from "../src/lib/settings/settings-schema.ts";
 import type { Character } from "../src/lib/characters.ts";
 import type { ChatMessage } from "../src/lib/chats.ts";
 

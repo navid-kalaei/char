@@ -5,7 +5,7 @@ import {
   readSettings,
   redactAdminFieldsForUser,
   redactSettingsForClient,
-} from "@/lib/settings";
+} from "@/lib/settings/settings";
 import { SettingsForm } from "./settings-form";
 
 export const dynamic = "force-dynamic";

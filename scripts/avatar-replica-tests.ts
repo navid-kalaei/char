@@ -61,7 +61,7 @@ async function main() {
     return;
   }
   const store = await import("../src/lib/character-store.ts");
-  const personas = await import("../src/lib/personas.ts");
+  const personas = await import("../src/lib/personas/personas.ts");
   const { readValidatedImage, looksLikeImage } = await import("../src/lib/image-validation.ts");
   const backfill = await import("../src/lib/avatar-backfill.ts");
   const { pgPool } = await import("../src/lib/auth/db.ts");

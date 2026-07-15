@@ -6,7 +6,7 @@ import { useState } from "react";
 import { ApiError, apiSend } from "@/lib/api-client";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Select } from "@/components/ui/select";
-import type { Persona } from "@/lib/persona-types";
+import type { Persona } from "@/lib/personas/persona-types";
 
 interface PersonaPickerProps {
   personas: Persona[];

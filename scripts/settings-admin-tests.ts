@@ -35,8 +35,8 @@ async function main(): Promise<void> {
     return;
   }
 
-  const s = await import("../src/lib/settings.ts");
-  const { DEFAULT_SETTINGS } = await import("../src/lib/settings-schema.ts");
+  const s = await import("../src/lib/settings/settings.ts");
+  const { DEFAULT_SETTINGS } = await import("../src/lib/settings/settings-schema.ts");
   const { pgPool } = await import("../src/lib/auth/db.ts");
 
   const USER = "settings-admin-test-user";

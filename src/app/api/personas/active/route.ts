@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { withUser } from "@/lib/auth/current-user";
 import { readJsonBody } from "@/lib/validation";
-import { PersonaError, setActivePersona, setDefaultPersona } from "@/lib/personas";
+import { PersonaError, setActivePersona, setDefaultPersona } from "@/lib/personas/personas";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";

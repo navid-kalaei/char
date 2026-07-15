@@ -33,7 +33,7 @@
 // no other data is touched. Exits 0/SKIPs when the catalog / key isn't configured.
 
 import pg from "pg";
-import { ConnectionSchema } from "../src/lib/settings-schema.ts";
+import { ConnectionSchema } from "../src/lib/settings/settings-schema.ts";
 import { loadCharConfig, resolveExtractionModel } from "../src/lib/billing/char-catalog.ts";
 import { extractEntities } from "../src/lib/entity-extraction";
 import { summariseSlice } from "../src/lib/summariser.ts";

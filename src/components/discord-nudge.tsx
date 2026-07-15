@@ -2,8 +2,8 @@
 
 import * as React from "react";
 import { DiscordIcon } from "@/components/brand-icons";
-import { track } from "@/lib/analytics-client";
-import { recordDiscordClick } from "@/lib/discord-funnel";
+import { track } from "@/lib/analytics/analytics-client";
+import { recordDiscordClick } from "@/lib/discord/discord-funnel";
 import { cn } from "@/lib/utils";
 
 // NEXT_PUBLIC_ vars are inlined at build time — static property access only.

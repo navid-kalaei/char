@@ -6,9 +6,9 @@
 // pair.
 
 import { readChatById, setVectorIndexed } from "@/lib/chats";
-import { readEffectiveSettings } from "@/lib/settings";
+import { readEffectiveSettings } from "@/lib/settings/settings";
 import { getCharacter } from "@/lib/characters";
-import { getActivePersona } from "@/lib/personas";
+import { getActivePersona } from "@/lib/personas/personas";
 import { insertMessages, type MemoryItem } from "@/lib/vector-memory";
 import { runManualExtraction } from "@/lib/memory-extract-on-demand";
 import {

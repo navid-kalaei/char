@@ -38,7 +38,7 @@ async function main() {
     console.log("  \x1b[33m⊘ SKIP\x1b[0m DATABASE_URL not set / .env.local not found");
     return;
   }
-  const settings = await import("../src/lib/settings.ts");
+  const settings = await import("../src/lib/settings/settings.ts");
   const { writeDoc } = await import("../src/lib/db/doc-store.ts");
   const { pgPool } = await import("../src/lib/auth/db.ts");
   const cleanup = () =>
@@ -54,7 +54,7 @@ async function main() {
   check("recent: re-use moves to front, no dupe", r3.length === 2 && r3[0].model === "a");
   const r4 = settings.withRecentModel(r3, { source: "openai", model: "a" }, 4);
   check("recent: same model id, different source is distinct", r4.length === 3 && r4[0].source === "openai");
-  let rc: import("../src/lib/settings.ts").RecentModel[] = [];
+  let rc: import("../src/lib/settings/settings.ts").RecentModel[] = [];
   for (let i = 0; i < 12; i++) rc = settings.withRecentModel(rc, { source: "s", model: `m${i}` }, i);
   check("recent: capped to 8", rc.length === 8);
 

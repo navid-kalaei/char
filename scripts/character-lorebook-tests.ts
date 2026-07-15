@@ -49,7 +49,7 @@ async function main() {
     getLorebook,
     importCharacterBook,
     LorebookError,
-  } = await import("../src/lib/lorebooks.ts");
+  } = await import("../src/lib/lorebooks/lorebooks.ts");
   const { getOrCreateActiveChat, readChatById } = await import("../src/lib/chats.ts");
   const { pgPool } = await import("../src/lib/auth/db.ts");
   await wipeUsers(pgPool, USERS);

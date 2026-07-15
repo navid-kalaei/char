@@ -13,7 +13,7 @@
 
 import { resolveEffectiveSampling, seedManagedSampling } from "../src/lib/sampling.ts";
 import { resolveBackendConnection } from "../src/lib/connection.ts";
-import { DEFAULT_CONNECTION } from "../src/lib/settings-schema.ts";
+import { DEFAULT_CONNECTION } from "../src/lib/settings/settings-schema.ts";
 
 let pass = 0;
 let fail = 0;

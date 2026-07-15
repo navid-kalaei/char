@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { withUser } from "@/lib/auth/current-user";
 import { readChatById } from "@/lib/chats";
-import { authoredLoreView } from "@/lib/lorebooks";
+import { authoredLoreView } from "@/lib/lorebooks/lorebooks";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";

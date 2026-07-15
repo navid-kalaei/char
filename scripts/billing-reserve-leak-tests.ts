@@ -104,7 +104,7 @@ async function main() {
   const { reserveTurn } = await import("../src/lib/chat-billing.ts");
   const { adjust, getBalance, releaseReserve } = await import("../src/lib/billing/wallet.ts");
   const { resolveCatalogModel, reloadCharConfig } = await import("../src/lib/billing/char-catalog.ts");
-  const { AppSettingsSchema } = await import("../src/lib/settings-schema.ts");
+  const { AppSettingsSchema } = await import("../src/lib/settings/settings-schema.ts");
 
   const cleanup = async () => {
     await pool.query("DELETE FROM wallet_ledger WHERE user_id=$1", [USER]);

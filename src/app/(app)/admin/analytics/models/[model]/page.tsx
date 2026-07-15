@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { requireAdmin } from "@/lib/auth/current-user";
-import { modelDetail } from "@/lib/admin-analytics";
+import { modelDetail } from "@/lib/analytics/admin-analytics";
 import { Button } from "@/components/ui/button";
 import { Card, StatCard, BarList, LineChart, TopUsersTable, fmtNum, fmtUsd } from "../../charts";
 import { RANGES, rangeFromKey, firstParam, qs } from "../../ui";

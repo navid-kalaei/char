@@ -20,7 +20,7 @@ import {
 import { z } from "zod";
 import { buildGenerateBody, resolveBackendConnection } from "@/lib/connection";
 import { nonStreamNativeGenerate } from "@/lib/inference";
-import { DEFAULT_CONNECTION } from "@/lib/settings";
+import { DEFAULT_CONNECTION } from "@/lib/settings/settings";
 import { readDoc, writeDoc } from "@/lib/db/doc-store";
 import { classifyUpstreamError, logUpstreamError } from "@/lib/upstream-error";
 

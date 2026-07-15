@@ -6,7 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Select } from "@/components/ui/select";
 import { PROVIDERS, getProvider } from "@/lib/providers";
 import type { ProviderDef } from "@/lib/providers";
-import type { ConnectionProfile, ConnectionSettings } from "@/lib/settings";
+import type { ConnectionProfile, ConnectionSettings } from "@/lib/settings/settings";
 import type { InitialCharPanel, ModelInfo, SecretState } from "@/lib/connection-types";
 import { apiSend, ApiError } from "@/lib/api-client";
 import { useAsyncAction } from "@/lib/hooks/use-async-action";

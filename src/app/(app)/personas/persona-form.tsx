@@ -17,7 +17,7 @@ import {
   type Persona,
   type PersonaPosition,
   type PersonaRole,
-} from "@/lib/persona-types";
+} from "@/lib/personas/persona-types";
 
 interface PersonaFormProps {
   persona?: Persona;

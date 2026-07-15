@@ -98,8 +98,8 @@ async function main() {
     return;
   }
   // Dynamic import AFTER env is set so the db client picks up DATABASE_URL.
-  const A = await import("../src/lib/admin-analytics.ts");
-  const E = await import("../src/lib/analytics-events.ts");
+  const A = await import("../src/lib/analytics/admin-analytics.ts");
+  const E = await import("../src/lib/analytics/analytics-events.ts");
   const W = await import("../src/lib/billing/wallet.ts");
   const WA = await import("../src/lib/billing/wallet-analytics.ts");
   // Discover rankings live one-per-file; bundle them so a missing module just
@@ -107,10 +107,10 @@ async function main() {
   const D = await (async () => {
     try {
       const [eng, trend, pop, seg] = await Promise.all([
-        import("../src/lib/discover-engaging.ts"),
-        import("../src/lib/discover-trending.ts"),
-        import("../src/lib/discover-popularity.ts"),
-        import("../src/lib/discover-segments.ts"),
+        import("../src/lib/discover/discover-engaging.ts"),
+        import("../src/lib/discover/discover-trending.ts"),
+        import("../src/lib/discover/discover-popularity.ts"),
+        import("../src/lib/discover/discover-segments.ts"),
       ]);
       return {
         getEngagingRanking: eng.getEngagingRanking,

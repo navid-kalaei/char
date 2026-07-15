@@ -13,7 +13,7 @@ import { createOpenAI } from "@ai-sdk/openai";
 import { createAnthropic } from "@ai-sdk/anthropic";
 import { createOpenRouter } from "@openrouter/ai-sdk-provider";
 import { z } from "zod";
-import type { ConnectionSettings } from "@/lib/settings";
+import type { ConnectionSettings } from "@/lib/settings/settings";
 import { parseModels, type ModelInfo } from "@/lib/connection";
 import { getProvider } from "@/lib/providers";
 import { assertNever } from "@/lib/utils";

@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { requireUserId } from "@/lib/auth/current-user";
-import { getPersona, listPersonas } from "@/lib/personas";
+import { getPersona, listPersonas } from "@/lib/personas/personas";
 import { Button } from "@/components/ui/button";
 import { PersonaForm } from "../persona-form";
 

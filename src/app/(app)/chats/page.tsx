@@ -4,7 +4,7 @@ import { requireUserId } from "@/lib/auth/current-user";
 import { listCharacters } from "@/lib/characters";
 import { previewFor } from "@/lib/chat-preview";
 import { formatRelativeTime } from "@/lib/relative-time";
-import { listPersonas } from "@/lib/personas";
+import { listPersonas } from "@/lib/personas/personas";
 import { Button } from "@/components/ui/button";
 import { DiscordNudge } from "@/components/discord-nudge";
 import { ChatsView } from "./chats-view";

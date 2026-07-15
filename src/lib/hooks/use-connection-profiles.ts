@@ -3,7 +3,7 @@
 import { useState } from "react";
 import type { useRouter } from "next/navigation";
 import { apiSend } from "@/lib/api-client";
-import type { ConnectionProfile, ConnectionSettings } from "@/lib/settings";
+import type { ConnectionProfile, ConnectionSettings } from "@/lib/settings/settings";
 
 /**
  * The saved-connections feature: the profile list + its switch/rename/delete

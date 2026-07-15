@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { withUser } from "@/lib/auth/current-user";
-import { deleteLorebook, getLorebook, LorebookError, updateLorebook } from "@/lib/lorebooks";
-import { LorebookInputSchema } from "@/lib/lorebook-types";
+import { deleteLorebook, getLorebook, LorebookError, updateLorebook } from "@/lib/lorebooks/lorebooks";
+import { LorebookInputSchema } from "@/lib/lorebooks/lorebook-types";
 import { readJsonBody } from "@/lib/validation";
 
 export const runtime = "nodejs";

@@ -31,7 +31,7 @@ async function main() {
   }
   const { pgPool } = await import("../src/lib/auth/db.ts");
   const { wipeUsers } = await import("./test-support.ts");
-  const A = await import("../src/lib/admin-analytics.ts");
+  const A = await import("../src/lib/analytics/admin-analytics.ts");
 
   const userA = "chatrunUserA0";
   const userB = "chatrunUserB0";

@@ -41,15 +41,15 @@ import {
   type ComposeResult,
 } from "../src/lib/prompt-composer.ts";
 import { estimateTokens } from "../src/lib/tokens.ts";
-import { DEFAULT_SETTINGS } from "../src/lib/settings-schema.ts";
+import { DEFAULT_SETTINGS } from "../src/lib/settings/settings-schema.ts";
 import { CONTINUITY_REMINDER, PRECEDENCE_PREAMBLE } from "../src/lib/prompts/composer.ts";
-import { PERSONA_POSITION, PERSONA_ROLE, type Persona } from "../src/lib/persona-types.ts";
+import { PERSONA_POSITION, PERSONA_ROLE, type Persona } from "../src/lib/personas/persona-types.ts";
 import {
   ENTRY_POSITION,
   SELECTIVE_LOGIC,
   type Lorebook,
   type LorebookEntry,
-} from "../src/lib/lorebook-types.ts";
+} from "../src/lib/lorebooks/lorebook-types.ts";
 import type { Character } from "../src/lib/characters.ts";
 import type { ChatMessage } from "../src/lib/chats.ts";
 import { MAX_MESSAGE_CHARS } from "../src/lib/text-limits.ts";

@@ -8,7 +8,7 @@ import {
   type PersonaInput,
   type PersonaPosition,
   type PersonaRole,
-} from "@/lib/persona-types";
+} from "@/lib/personas/persona-types";
 import { userDataPath } from "@/lib/user-paths";
 import { and, asc, eq, sql } from "drizzle-orm";
 // Relative + explicit /index (not "@/db"): this module is also loaded by the

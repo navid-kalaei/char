@@ -3,7 +3,7 @@ import "./globals.css";
 import { PostHogProvider } from "@/components/posthog-provider";
 import { AnalyticsTracker } from "@/components/analytics-tracker";
 import { AppFooter } from "@/components/app-footer";
-import { getDiscordOnlineCount } from "@/lib/discord-widget";
+import { getDiscordOnlineCount } from "@/lib/discord/discord-widget";
 
 export const metadata: Metadata = {
   metadataBase: new URL(process.env.BETTER_AUTH_URL || "https://char.chat"),

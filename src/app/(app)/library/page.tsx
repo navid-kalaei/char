@@ -3,7 +3,7 @@ import { redirect } from "next/navigation";
 import { getSession } from "@/lib/auth/current-user";
 import { listCharacters, type Character } from "@/lib/characters";
 import { listPublishedSourceIds } from "@/lib/public-library";
-import { listPersonas } from "@/lib/personas";
+import { listPersonas } from "@/lib/personas/personas";
 import { getResumeChatMap, lastActivityAt, listChats } from "@/lib/chats";
 import { previewFor } from "@/lib/chat-preview";
 import { applyTemplating } from "@/lib/templating";

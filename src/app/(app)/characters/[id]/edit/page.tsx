@@ -2,7 +2,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { requireUserId } from "@/lib/auth/current-user";
 import { getCharacter, characterToCardInput } from "@/lib/characters";
-import { characterLoreView } from "@/lib/lorebooks";
+import { characterLoreView } from "@/lib/lorebooks/lorebooks";
 import { Button } from "@/components/ui/button";
 import { EditCharacterForm } from "../../character-form";
 

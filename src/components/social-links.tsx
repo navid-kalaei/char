@@ -1,7 +1,7 @@
 "use client";
 
-import { track } from "@/lib/analytics-client";
-import { recordDiscordClick } from "@/lib/discord-funnel";
+import { track } from "@/lib/analytics/analytics-client";
+import { recordDiscordClick } from "@/lib/discord/discord-funnel";
 
 export type SocialPlatform = "discord" | "x" | "reddit" | "github";
 

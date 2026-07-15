@@ -5,7 +5,7 @@ import { useSearchParams } from "next/navigation";
 import { cn } from "@/lib/utils";
 import { StatusBadge } from "@/components/ui/status-badge";
 import type { ExportedChat } from "@/lib/chat-export";
-import type { ModelTimeline } from "@/lib/admin-analytics";
+import type { ModelTimeline } from "@/lib/analytics/admin-analytics";
 
 function fmtDur(ms: number): string {
   const s = Math.round(ms / 1000);

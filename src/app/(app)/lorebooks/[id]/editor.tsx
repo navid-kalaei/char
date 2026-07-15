@@ -19,7 +19,7 @@ import {
   type SelectiveLogic,
   type Lorebook,
   type LorebookEntry,
-} from "@/lib/lorebook-types";
+} from "@/lib/lorebooks/lorebook-types";
 
 interface CharRef {
   id: string;

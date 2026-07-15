@@ -2,7 +2,7 @@ import { notFound } from "next/navigation";
 import { requireUserId } from "@/lib/auth/current-user";
 import { viewerIsAdult } from "@/lib/auth/nsfw-gate";
 import { getCharacter, getCharacterSnapshot, getVersionInfo, characterIsNsfw } from "@/lib/characters";
-import { listPersonas } from "@/lib/personas";
+import { listPersonas } from "@/lib/personas/personas";
 import {
   getOrCreateActiveChat,
   getResumeChatId,
@@ -17,8 +17,8 @@ import {
   lorebookByRef,
   lorebooksForCharacter,
   mergePersonaLorebook,
-} from "@/lib/lorebooks";
-import { readEffectiveSettings } from "@/lib/settings";
+} from "@/lib/lorebooks/lorebooks";
+import { readEffectiveSettings } from "@/lib/settings/settings";
 import { getProvider } from "@/lib/providers";
 import { resolveChatCreditGate } from "@/lib/chat-billing";
 import { applyTemplating } from "@/lib/templating";

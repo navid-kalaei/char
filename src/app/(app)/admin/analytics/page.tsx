@@ -13,7 +13,7 @@ import {
   dailySeries,
   chatRunStats,
   type Range,
-} from "@/lib/admin-analytics";
+} from "@/lib/analytics/admin-analytics";
 import {
   behavioralOverview,
   memoryExtractionStats,
@@ -21,7 +21,7 @@ import {
   resumeVsNew,
   openStats,
   visitorsPerDay,
-} from "@/lib/analytics-events";
+} from "@/lib/analytics/analytics-events";
 import { Button } from "@/components/ui/button";
 import { AdminTabs } from "../admin-tabs";
 import { qs } from "./ui";

@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { withUser } from "@/lib/auth/current-user";
 import { readJsonBody } from "@/lib/validation";
-import { recordEvent, CLIENT_EVENTS } from "@/lib/analytics-events";
+import { recordEvent, CLIENT_EVENTS } from "@/lib/analytics/analytics-events";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";

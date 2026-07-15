@@ -2,7 +2,7 @@
 
 import { useEffect } from "react";
 import { usePostHog } from "posthog-js/react";
-import { recordEvent } from "@/lib/analytics-events-client";
+import { recordEvent } from "@/lib/analytics/analytics-events-client";
 
 /**
  * Emits a semantic `character_opened` event whenever a chat surface mounts for

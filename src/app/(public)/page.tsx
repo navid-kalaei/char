@@ -10,14 +10,14 @@ import { listPublicCharacters } from "@/lib/public-library";
 import {
   DISCOVER_SEGMENTS,
   getAllSegmentRankings,
-} from "@/lib/discover-segments";
-import { getTrendingRanking } from "@/lib/discover-trending";
-import { getEngagingRanking } from "@/lib/discover-engaging";
-import { getCharacterPopularityMap } from "@/lib/discover-popularity";
-import { listPersonas } from "@/lib/personas";
+} from "@/lib/discover/discover-segments";
+import { getTrendingRanking } from "@/lib/discover/discover-trending";
+import { getEngagingRanking } from "@/lib/discover/discover-engaging";
+import { getCharacterPopularityMap } from "@/lib/discover/discover-popularity";
+import { listPersonas } from "@/lib/personas/personas";
 import { getResumeChatMap, getCharacterActivityMap } from "@/lib/chats";
 import { applyTemplating } from "@/lib/templating";
-import { getDiscordOnlineCount } from "@/lib/discord-widget";
+import { getDiscordOnlineCount } from "@/lib/discord/discord-widget";
 import { Button } from "@/components/ui/button";
 import { AppNav } from "@/components/app-nav";
 import { DiscordIcon } from "@/components/brand-icons";

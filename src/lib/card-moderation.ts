@@ -5,7 +5,7 @@ import { moderationPolicyText } from "@/lib/prompts/moderation-policy";
 import { nonStreamNativeGenerate } from "@/lib/inference";
 import { readSecretValue } from "@/lib/secrets";
 import { getProvider } from "@/lib/providers";
-import type { ConnectionSettings } from "@/lib/settings";
+import type { ConnectionSettings } from "@/lib/settings/settings";
 import { logUpstreamError } from "@/lib/upstream-error";
 
 /**

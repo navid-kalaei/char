@@ -27,7 +27,7 @@
 // No database is touched (extractEntities is a pure model call). Exits 0/SKIPs when
 // the catalog / key isn't configured.
 
-import { ConnectionSchema } from "../src/lib/settings-schema.ts";
+import { ConnectionSchema } from "../src/lib/settings/settings-schema.ts";
 import { loadCharConfig, resolveExtractionModel } from "../src/lib/billing/char-catalog.ts";
 import { extractEntities, selectRoster } from "../src/lib/entity-extraction";
 import type { MemoryEntity, EntityUpsert } from "../src/lib/chat-memory-entities.ts";

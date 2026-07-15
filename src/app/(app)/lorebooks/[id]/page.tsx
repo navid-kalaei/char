@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { requireUserId } from "@/lib/auth/current-user";
-import { getLorebook } from "@/lib/lorebooks";
+import { getLorebook } from "@/lib/lorebooks/lorebooks";
 import { listCharacters } from "@/lib/characters";
 import { Button } from "@/components/ui/button";
 import { LorebookEditor } from "./editor";

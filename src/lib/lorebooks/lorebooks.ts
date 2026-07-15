@@ -7,10 +7,10 @@ import {
   type LorebookEntry,
   type LorebookEntryInput,
   type LorebookInput,
-} from "@/lib/lorebook-types";
+} from "@/lib/lorebooks/lorebook-types";
 // The pure matching engine lives in ./lorebook-matching; the store keeps only the
 // CRUD path. `clampProbability` is shared with it so there's one clamp.
-import { clampProbability } from "@/lib/lorebook-matching";
+import { clampProbability } from "@/lib/lorebooks/lorebook-matching";
 import { and, asc, eq, getTableColumns, inArray, or, sql } from "drizzle-orm";
 // Relative + explicit /index (not "@/db"): this module is also loaded by the
 // strip-only script loader (scripts/ts-register.mjs), which honours neither the
@@ -27,7 +27,7 @@ export {
 
 // Back-compat re-export: callers that reach for the matching engine through the
 // store keep working (the hot path imports ./lorebook-matching directly).
-export { selectEntries, type SelectOptions } from "@/lib/lorebook-matching";
+export { selectEntries, type SelectOptions } from "@/lib/lorebooks/lorebook-matching";
 
 // Normalized: a `lorebook` row, its `lorebook_entry` children (FK ON DELETE
 // CASCADE), and a `lorebook_character` junction for the character bindings.

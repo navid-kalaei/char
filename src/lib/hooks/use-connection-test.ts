@@ -4,7 +4,7 @@ import { useEffect, useEffectEvent, useState } from "react";
 import { apiSend, ApiError } from "@/lib/api-client";
 import { ConnectionTestResponseSchema } from "@/lib/validators";
 import type { ProviderDef } from "@/lib/providers";
-import type { ConnectionSettings } from "@/lib/settings";
+import type { ConnectionSettings } from "@/lib/settings/settings";
 import type { KeyState, ModelInfo, TestState } from "@/lib/connection-types";
 
 function maskKey(value: string): string {

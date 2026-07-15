@@ -103,7 +103,7 @@ async function main() {
   const { reloadCharConfig } = await import("../src/lib/billing/char-catalog.ts");
   const { adjust } = await import("../src/lib/billing/wallet.ts");
   const { writeSecret, deleteSecret } = await import("../src/lib/secrets.ts");
-  const { AppSettingsSchema } = await import("../src/lib/settings-schema.ts");
+  const { AppSettingsSchema } = await import("../src/lib/settings/settings-schema.ts");
   // Tables are owned by the boot-time migrator (migrations own the schema).
 
   const cleanup = async () => {

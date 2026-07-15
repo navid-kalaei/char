@@ -14,9 +14,9 @@ import {
   MemoryEntityResponseSchema,
   AuthoredLoreViewSchema,
 } from "../src/lib/validators.ts";
-import { PersonaInputSchema } from "../src/lib/persona-types.ts";
-import { LorebookEntryInputSchema } from "../src/lib/lorebook-types.ts";
-import { AppSettingsSchema } from "../src/lib/settings-schema.ts";
+import { PersonaInputSchema } from "../src/lib/personas/persona-types.ts";
+import { LorebookEntryInputSchema } from "../src/lib/lorebooks/lorebook-types.ts";
+import { AppSettingsSchema } from "../src/lib/settings/settings-schema.ts";
 import { CharacterCardInputSchema } from "../src/lib/character-card.ts";
 import { MAX_DEPTH_SOURCE_CHARS } from "../src/lib/text-limits.ts";
 

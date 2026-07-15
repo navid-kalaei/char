@@ -2,8 +2,8 @@
 
 import { useState } from "react";
 import type { useRouter } from "next/navigation";
-import { track } from "@/lib/analytics-client";
-import { recordEvent } from "@/lib/analytics-events-client";
+import { track } from "@/lib/analytics/analytics-client";
+import { recordEvent } from "@/lib/analytics/analytics-events-client";
 import { decodeLiveText, decodeError, decodeNotice, type TruncationNotice } from "@/lib/inference/protocol";
 import {
   type ChatError,

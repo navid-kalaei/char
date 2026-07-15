@@ -3,7 +3,7 @@
 // this keeps the chat route, summariser, and connection-test route in lockstep
 // with the SillyTavern contract (st/src/endpoints/backends/chat-completions.js).
 
-import type { ConnectionSettings } from "@/lib/settings";
+import type { ConnectionSettings } from "@/lib/settings/settings";
 import { getProvider } from "@/lib/providers";
 import type { WireRole } from "@/lib/message-roles";
 

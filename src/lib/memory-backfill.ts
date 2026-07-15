@@ -13,7 +13,7 @@
 //      pointers, and the worker drains the backlog in bounded slices with retry.
 
 import { readChatById, resetMeteredMemory } from "@/lib/chats";
-import { readEffectiveSettings } from "@/lib/settings";
+import { readEffectiveSettings } from "@/lib/settings/settings";
 import { rollbackEntities } from "@/lib/chat-memory-entities";
 import { enqueueMemoryJob, readJobsForChat } from "@/lib/memory-jobs";
 import { resolveExtractionModel } from "@/lib/billing/char-catalog";

@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { withUser } from "@/lib/auth/current-user";
-import { readAvatar } from "@/lib/personas";
+import { readAvatar } from "@/lib/personas/personas";
 
 export const runtime = "nodejs";
 

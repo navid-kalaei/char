@@ -3,7 +3,7 @@
 import { useEffect, useRef } from "react";
 import { usePathname } from "next/navigation";
 import { useSession } from "@/lib/auth/client";
-import { recordEvent, normalizePath } from "@/lib/analytics-events-client";
+import { recordEvent, normalizePath } from "@/lib/analytics/analytics-events-client";
 
 /**
  * Always-mounted behavioral tracker that writes to OUR Postgres (independent of

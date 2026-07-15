@@ -13,7 +13,7 @@ import {
   withRecentModel,
   type AppSettings,
   type ConnectionSettings,
-} from "@/lib/settings";
+} from "@/lib/settings/settings";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";

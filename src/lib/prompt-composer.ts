@@ -4,16 +4,16 @@ import {
   ENTRY_POSITION,
   type Lorebook,
   type LorebookEntry,
-} from "@/lib/lorebook-types";
-import { selectEntries } from "@/lib/lorebook-matching";
+} from "@/lib/lorebooks/lorebook-types";
+import { selectEntries } from "@/lib/lorebooks/lorebook-matching";
 import {
   PERSONA_POSITION,
   PERSONA_ROLE,
   type Persona,
   type PersonaPosition,
   type PersonaRole,
-} from "@/lib/persona-types";
-import type { AppSettings } from "@/lib/settings";
+} from "@/lib/personas/persona-types";
+import type { AppSettings } from "@/lib/settings/settings";
 import {
   type ContextBudget,
   depthInjectionCap,

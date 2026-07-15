@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { withUser } from "@/lib/auth/current-user";
 import { getProvider } from "@/lib/providers";
-import { DEFAULT_CONNECTION, readSettings, type ConnectionSettings } from "@/lib/settings";
+import { DEFAULT_CONNECTION, readSettings, type ConnectionSettings } from "@/lib/settings/settings";
 import { nativeListModels } from "@/lib/inference";
 import { hasCachedCatalog, listModelsCached } from "@/lib/model-capabilities";
 import { readSecretValue } from "@/lib/secrets";

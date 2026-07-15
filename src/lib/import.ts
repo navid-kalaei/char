@@ -8,8 +8,8 @@ import {
 } from "@/lib/card-sanitizer";
 import { moderateCardText } from "@/lib/card-moderation";
 import { markImported } from "@/lib/character-trust";
-import { importCharacterBook } from "@/lib/lorebooks";
-import { readEffectiveSettings } from "@/lib/settings";
+import { importCharacterBook } from "@/lib/lorebooks/lorebooks";
+import { readEffectiveSettings } from "@/lib/settings/settings";
 import {
   putAvatar,
   putCard,

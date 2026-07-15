@@ -74,7 +74,7 @@ async function main() {
     return;
   }
   const { pgPool } = await import("../src/lib/auth/db.ts");
-  const A = await import("../src/lib/admin-analytics.ts");
+  const A = await import("../src/lib/analytics/admin-analytics.ts");
 
   const ids = CASES.map((c) => c.id);
   const cleanup = async () => {

@@ -17,7 +17,7 @@
 import { readFileSync } from "node:fs";
 import { resolveSummaryPersona } from "../src/lib/summariser.ts";
 import { SUMMARISER_PERSONA } from "../src/lib/prompts/memory.ts";
-import { AppSettingsSchema, DEFAULT_SETTINGS } from "../src/lib/settings-schema.ts";
+import { AppSettingsSchema, DEFAULT_SETTINGS } from "../src/lib/settings/settings-schema.ts";
 
 let pass = 0;
 let fail = 0;

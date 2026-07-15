@@ -42,7 +42,7 @@
 // a harder transcript in locally via PROBE_TRANSCRIPT_FILE if you want a stronger test.
 
 import { readFileSync } from "node:fs";
-import { ConnectionSchema } from "../src/lib/settings-schema.ts";
+import { ConnectionSchema } from "../src/lib/settings/settings-schema.ts";
 import { buildGenerateBody } from "../src/lib/connection.ts";
 import { structuredGenerate } from "../src/lib/inference/provider.ts";
 import {

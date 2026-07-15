@@ -11,8 +11,8 @@ import {
   redactSettingsForClient,
   secretFlags,
   type AppSettings,
-} from "@/lib/settings";
-import { AppSettingsSchema, ConnectionSchema } from "@/lib/settings-schema";
+} from "@/lib/settings/settings";
+import { AppSettingsSchema, ConnectionSchema } from "@/lib/settings/settings-schema";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";

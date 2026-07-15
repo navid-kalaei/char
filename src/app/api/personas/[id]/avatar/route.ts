@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { withUser } from "@/lib/auth/current-user";
 import { publicErrorMessage } from "@/lib/upstream-error";
-import { PersonaError, saveAvatar } from "@/lib/personas";
+import { PersonaError, saveAvatar } from "@/lib/personas/personas";
 import { readValidatedImage } from "@/lib/image-validation";
 
 export const runtime = "nodejs";

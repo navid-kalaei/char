@@ -1,6 +1,6 @@
 import { act, renderHook, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { ConnectionSettings } from "@/lib/settings";
+import type { ConnectionSettings } from "@/lib/settings/settings";
 import type { ProviderDef } from "@/lib/providers";
 import { useConnectionTest } from "@/lib/hooks/use-connection-test";
 

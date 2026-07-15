@@ -6,8 +6,8 @@ import {
   userTopCharacters,
   userChatModels,
   type Range,
-} from "@/lib/admin-analytics";
-import { userBehavior, sessionize } from "@/lib/analytics-events";
+} from "@/lib/analytics/admin-analytics";
+import { userBehavior, sessionize } from "@/lib/analytics/analytics-events";
 import { nowMs } from "@/lib/now";
 import { StatusBadge } from "@/components/ui/status-badge";
 import {

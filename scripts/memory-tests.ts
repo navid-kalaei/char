@@ -144,12 +144,12 @@ async function main() {
   // gap-2 — inject a mock model so extractEntities runs its REAL structured branch
   // (structuredGenerate → generateObject) with no live provider and no fake seam.
   const { __setTestStructuredModel } = await import("../src/lib/inference/provider.ts");
-  const { selectEntries } = await import("../src/lib/lorebook-matching.ts");
-  const { AppSettingsSchema } = await import("../src/lib/settings-schema.ts");
+  const { selectEntries } = await import("../src/lib/lorebooks/lorebook-matching.ts");
+  const { AppSettingsSchema } = await import("../src/lib/settings/settings-schema.ts");
   const { computeContextBudget } = await import("../src/lib/context-budget.ts");
   const { getLedger, credit: walletCredit, debit: walletDebit } = await import("../src/lib/billing/wallet.ts");
   // Concern 6 — meter-together rollup + co-gate predicate + summariser boundary.
-  const { memoryMaintenance } = await import("../src/lib/admin-analytics.ts");
+  const { memoryMaintenance } = await import("../src/lib/analytics/admin-analytics.ts");
   const { recordUsage } = await import("../src/lib/usage-log.ts");
   const { isMemoryMaintenanceTurn } = await import("../src/lib/memory-maintenance.ts");
   const { budgetKeepFrom } = await import("../src/lib/chat-summarisation.ts");
@@ -264,7 +264,7 @@ async function main() {
        *  extractor refuses and the router re-runs on the turn model). */
       escalated?: { canned: unknown; finish?: string };
       /** Override AppSettings (e.g. a BYOK memoryModel + turn connection.model). */
-      settings?: import("../src/lib/settings.ts").AppSettings;
+      settings?: import("../src/lib/settings/settings.ts").AppSettings;
       /** Concern 9 — an input-context budget so the window is chunked/sized. */
       budget?: import("../src/lib/context-budget.ts").ContextBudget;
       /** Concern 9 — simulate a provider/network HARD ERROR (throws pre-result). */

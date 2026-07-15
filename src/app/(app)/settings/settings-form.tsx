@@ -15,8 +15,8 @@ import {
   PERSONA_ROLE,
   type PersonaPosition,
   type PersonaRole,
-} from "@/lib/persona-types";
-import type { AppSettings } from "@/lib/settings";
+} from "@/lib/personas/persona-types";
+import type { AppSettings } from "@/lib/settings/settings";
 import { MemoryModelField } from "./memory-model-field";
 
 /**

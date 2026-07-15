@@ -33,7 +33,7 @@ async function main() {
   const { pgPool } = await import("../src/lib/auth/db.ts");
   const { writeDoc, readDoc } = await import("../src/lib/db/doc-store.ts");
   const cstore = await import("../src/lib/character-store.ts");
-  const { recordEvent } = await import("../src/lib/analytics-events.ts");
+  const { recordEvent } = await import("../src/lib/analytics/analytics-events.ts");
 
   console.log("\nValidation — doc-store schema");
   const S = z.object({ n: z.number() });

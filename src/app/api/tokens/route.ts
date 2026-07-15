@@ -2,7 +2,7 @@ import { z } from "zod";
 import { NextResponse } from "next/server";
 import { withUser } from "@/lib/auth/current-user";
 import { readJsonBody } from "@/lib/validation";
-import { readEffectiveSettings } from "@/lib/settings";
+import { readEffectiveSettings } from "@/lib/settings/settings";
 import {
   activeTokenizer,
   getModelContextLimit,

@@ -8,7 +8,7 @@ import {
   createLorebook,
   setLorebookLinksForCharacter,
   LorebookError,
-} from "@/lib/lorebooks";
+} from "@/lib/lorebooks/lorebooks";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";

@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { requireUserId } from "@/lib/auth/current-user";
 import { listCharacters } from "@/lib/characters";
-import { listPersonas } from "@/lib/personas";
+import { listPersonas } from "@/lib/personas/personas";
 import { applyTemplating } from "@/lib/templating";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { CharacterPortrait } from "@/components/character-portrait";

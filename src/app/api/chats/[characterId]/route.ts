@@ -12,7 +12,7 @@ import {
   startNewChat,
 } from "@/lib/chats";
 import { getCharacter, getCharacterSnapshot } from "@/lib/characters";
-import { recordEvent } from "@/lib/analytics-events";
+import { recordEvent } from "@/lib/analytics/analytics-events";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";

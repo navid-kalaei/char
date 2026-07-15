@@ -30,7 +30,7 @@ import {
 import { type StMessage } from "@/lib/connection";
 import { getProvider } from "@/lib/providers";
 import { hasSecret } from "@/lib/secrets";
-import { type AppSettings } from "@/lib/settings";
+import { type AppSettings } from "@/lib/settings/settings";
 import { estimateMessagesTokens } from "@/lib/tokens";
 import { preloadTokenizer } from "@/lib/tokenizer";
 import {

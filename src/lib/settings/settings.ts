@@ -15,10 +15,10 @@ import {
   type ConnectionProfile,
   type ModelRef,
   type RecentModel,
-} from "@/lib/settings-schema";
+} from "@/lib/settings/settings-schema";
 
 // Schema-derived types + defaults are the single source of truth — re-exported
-// here so existing `import { … } from "@/lib/settings"` call sites are unchanged.
+// here so existing `import { … } from "@/lib/settings/settings"` call sites are unchanged.
 export {
   DEFAULT_CONNECTION,
   type AppSettings,

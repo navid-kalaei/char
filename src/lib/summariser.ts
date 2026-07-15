@@ -13,7 +13,7 @@ import { buildGenerateBody, resolveBackendConnection, type StMessage } from "@/l
 import { nonStreamNativeGenerate } from "@/lib/inference";
 import { readSecretValue } from "@/lib/secrets";
 import { getProvider } from "@/lib/providers";
-import type { ConnectionSettings } from "@/lib/settings";
+import type { ConnectionSettings } from "@/lib/settings/settings";
 import { preloadTokenizer } from "@/lib/tokenizer";
 import { estimateMessagesTokens, estimateTokens } from "@/lib/tokens";
 

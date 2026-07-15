@@ -6,8 +6,8 @@ import { errorChunk, finalChunk, finalWithNoticeChunk, streamResponse } from "@/
 import { useMessageStreaming } from "@/lib/hooks/use-message-streaming";
 
 // track() would reach for PostHog; stub it so we can assert the balance event.
-vi.mock("@/lib/analytics-client", () => ({ track: vi.fn() }));
-import { track } from "@/lib/analytics-client";
+vi.mock("@/lib/analytics/analytics-client", () => ({ track: vi.fn() }));
+import { track } from "@/lib/analytics/analytics-client";
 
 afterEach(() => {
   vi.unstubAllGlobals();

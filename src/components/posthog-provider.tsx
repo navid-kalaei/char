@@ -5,7 +5,7 @@ import { usePathname, useSearchParams } from "next/navigation";
 import posthog from "posthog-js";
 import { PostHogProvider as PHProvider } from "posthog-js/react";
 import { useSession } from "@/lib/auth/client";
-import { identifyUser, resetAnalytics } from "@/lib/analytics-client";
+import { identifyUser, resetAnalytics } from "@/lib/analytics/analytics-client";
 
 /**
  * Client-side PostHog bootstrap, mounted once in the root layout.

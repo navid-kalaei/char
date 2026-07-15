@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { withUser } from "@/lib/auth/current-user";
-import { deletePersona, getPersona, PersonaError, updatePersona } from "@/lib/personas";
-import { PersonaInputSchema } from "@/lib/persona-types";
+import { deletePersona, getPersona, PersonaError, updatePersona } from "@/lib/personas/personas";
+import { PersonaInputSchema } from "@/lib/personas/persona-types";
 import { readJsonBody } from "@/lib/validation";
 
 export const runtime = "nodejs";

@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { requireAdmin } from "@/lib/auth/current-user";
-import { modelList, type ModelListRow } from "@/lib/admin-analytics";
+import { modelList, type ModelListRow } from "@/lib/analytics/admin-analytics";
 import { Button } from "@/components/ui/button";
 import { fmtNum, fmtUsd } from "../charts";
 import { RANGES, rangeFromKey, firstParam, qs, RangeSelector, AnalyticsTable, type Column } from "../ui";

@@ -3,7 +3,7 @@ import { NextResponse } from "next/server";
 import { withUser } from "@/lib/auth/current-user";
 import { readJsonBody } from "@/lib/validation";
 import { getProvider } from "@/lib/providers";
-import { readSettings, writeSettings, toggleFavoriteModel } from "@/lib/settings";
+import { readSettings, writeSettings, toggleFavoriteModel } from "@/lib/settings/settings";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";

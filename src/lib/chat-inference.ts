@@ -29,7 +29,7 @@ import {
 import { streamNativeGenerate } from "@/lib/inference";
 import { getProvider } from "@/lib/providers";
 import { readSecretValue } from "@/lib/secrets";
-import type { ConnectionSettings } from "@/lib/settings-schema";
+import type { ConnectionSettings } from "@/lib/settings/settings-schema";
 import {
   classifyUpstreamError,
   handleUpstreamError,

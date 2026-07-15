@@ -22,13 +22,13 @@ import { and, asc, desc, eq, gte } from "drizzle-orm";
 // bare directory import.
 import { db, chatMemoryEntity as entityTable } from "@/db/index";
 import { readChatById } from "@/lib/chats";
-import { readEffectiveSettings } from "@/lib/settings";
+import { readEffectiveSettings } from "@/lib/settings/settings";
 import {
   ENTRY_POSITION,
   SELECTIVE_LOGIC,
   type Lorebook,
   type LorebookEntry,
-} from "@/lib/lorebook-types";
+} from "@/lib/lorebooks/lorebook-types";
 import { createCharacterCard } from "@/lib/characters";
 import { normalizeCharacterCard } from "@/lib/character-card";
 

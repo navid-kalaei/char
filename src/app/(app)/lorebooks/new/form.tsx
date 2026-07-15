@@ -7,7 +7,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
-import type { Lorebook } from "@/lib/lorebook-types";
+import type { Lorebook } from "@/lib/lorebooks/lorebook-types";
 
 export function NewLorebookForm() {
   const router = useRouter();

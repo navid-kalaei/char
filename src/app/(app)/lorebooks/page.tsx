@@ -1,8 +1,8 @@
 import Link from "next/link";
 import { requireUserId } from "@/lib/auth/current-user";
-import { listLorebooks, type Lorebook } from "@/lib/lorebooks";
+import { listLorebooks, type Lorebook } from "@/lib/lorebooks/lorebooks";
 import { listCharacters } from "@/lib/characters";
-import { listPersonas } from "@/lib/personas";
+import { listPersonas } from "@/lib/personas/personas";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { LorebookBindingPaths } from "@/components/lorebook-binding-paths";

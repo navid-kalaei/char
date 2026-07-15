@@ -7,7 +7,7 @@ import { requireAdmin } from "@/lib/auth/current-user";
 import { db } from "@/db/index";
 import { user, session } from "@/db/schema/auth";
 import { buildUserChatExport, type ExportedUser } from "@/lib/chat-export";
-import { chatModelTimelines } from "@/lib/admin-analytics";
+import { chatModelTimelines } from "@/lib/analytics/admin-analytics";
 import { ageFromBirthdate, genderLabel } from "@/lib/auth/demographics";
 import { ONLINE_WINDOW_MS } from "@/lib/presence";
 import { Button } from "@/components/ui/button";

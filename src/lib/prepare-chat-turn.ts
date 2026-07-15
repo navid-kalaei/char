@@ -42,12 +42,12 @@ import {
   lorebookByRef,
   lorebooksForCharacter,
   mergePersonaLorebook,
-} from "@/lib/lorebooks";
-import { type Lorebook } from "@/lib/lorebook-types";
+} from "@/lib/lorebooks/lorebooks";
+import { type Lorebook } from "@/lib/lorebooks/lorebook-types";
 import { memoryBookForTurn } from "@/lib/chat-memory-entities";
-import { getActivePersona } from "@/lib/personas";
-import { type Persona } from "@/lib/persona-types";
-import { readEffectiveSettings, type AppSettings } from "@/lib/settings";
+import { getActivePersona } from "@/lib/personas/personas";
+import { type Persona } from "@/lib/personas/persona-types";
+import { readEffectiveSettings, type AppSettings } from "@/lib/settings/settings";
 import { isManagedSource } from "@/lib/providers";
 import { resolveEffectiveSampling } from "@/lib/sampling";
 import { messageForCode } from "@/lib/upstream-error";

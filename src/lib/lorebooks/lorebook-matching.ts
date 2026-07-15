@@ -12,7 +12,7 @@ import {
   SELECTIVE_LOGIC,
   type Lorebook,
   type LorebookEntry,
-} from "@/lib/lorebook-types";
+} from "@/lib/lorebooks/lorebook-types";
 import { estimateTokens } from "@/lib/tokens";
 import type { TokenizerId } from "@/lib/tokenizer";
 

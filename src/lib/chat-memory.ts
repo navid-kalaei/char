@@ -9,7 +9,7 @@
 // here leaves recall empty and the chat proceeds on summary + verbatim history.
 
 import { setVectorIndexed, type ChatMessage, type ChatSession } from "@/lib/chats";
-import type { AppSettings } from "@/lib/settings";
+import type { AppSettings } from "@/lib/settings/settings";
 import {
   fuseByRRF,
   insertMessages,

@@ -28,7 +28,7 @@ async function main() {
   }
   const { pgPool } = await import("../src/lib/auth/db.ts");
   const { wipeUsers } = await import("./test-support.ts");
-  const lb = await import("../src/lib/lorebooks.ts");
+  const lb = await import("../src/lib/lorebooks/lorebooks.ts");
 
   const userA = "lbUserA00";
   const userB = "lbUserB00";

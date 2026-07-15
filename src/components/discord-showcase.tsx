@@ -1,8 +1,8 @@
 "use client";
 
 import * as React from "react";
-import { track } from "@/lib/analytics-client";
-import { recordDiscordClick } from "@/lib/discord-funnel";
+import { track } from "@/lib/analytics/analytics-client";
+import { recordDiscordClick } from "@/lib/discord/discord-funnel";
 
 // NEXT_PUBLIC_ vars are inlined at build time — static property access only.
 const INVITE_URL = process.env.NEXT_PUBLIC_DISCORD_INVITE_URL;

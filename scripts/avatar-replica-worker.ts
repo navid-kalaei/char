@@ -14,7 +14,7 @@ ensureDatabaseUrl();
 
 async function main() {
   const store = await import("../src/lib/character-store.ts");
-  const personas = await import("../src/lib/personas.ts");
+  const personas = await import("../src/lib/personas/personas.ts");
 
   process.send?.({ ready: true });
   process.on("message", async (m: unknown) => {

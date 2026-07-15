@@ -76,7 +76,7 @@ async function main() {
     console.log("  \x1b[33m⊘ SKIP\x1b[0m DATABASE_URL not set / .env.local not found");
     return;
   }
-  const settings = await import("../src/lib/settings.ts");
+  const settings = await import("../src/lib/settings/settings.ts");
   const { DEFAULT_CONNECTION } = settings;
   const { reloadCharConfig } = await import("../src/lib/billing/char-catalog.ts");
   const secrets = await import("../src/lib/secrets.ts");

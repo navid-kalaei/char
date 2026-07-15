@@ -22,8 +22,8 @@ import {
   SELECTIVE_LOGIC,
   type Lorebook,
   type LorebookEntry,
-} from "../src/lib/lorebook-types.ts";
-import { selectEntries } from "../src/lib/lorebook-matching.ts";
+} from "../src/lib/lorebooks/lorebook-types.ts";
+import { selectEntries } from "../src/lib/lorebooks/lorebook-matching.ts";
 import { estimateTokens } from "../src/lib/tokens.ts";
 
 let pass = 0;

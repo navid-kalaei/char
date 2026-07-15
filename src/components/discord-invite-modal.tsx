@@ -5,12 +5,12 @@ import { createPortal } from "react-dom";
 import { usePathname } from "next/navigation";
 import { DiscordIcon } from "@/components/brand-icons";
 import { Button, buttonVariants } from "@/components/ui/button";
-import { track } from "@/lib/analytics-client";
+import { track } from "@/lib/analytics/analytics-client";
 import {
   evaluateModal,
   markShown,
   recordDiscordClick,
-} from "@/lib/discord-funnel";
+} from "@/lib/discord/discord-funnel";
 import { cn } from "@/lib/utils";
 
 // NEXT_PUBLIC_ vars are inlined at build time — static property access only.

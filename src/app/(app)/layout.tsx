@@ -2,7 +2,7 @@ import { redirect } from "next/navigation";
 import { getSession } from "@/lib/auth/current-user";
 import { genderThemeClass, needsOnboarding } from "@/lib/auth/demographics";
 import { readArchivedIds } from "@/lib/character-archive";
-import { getDiscordOnlineCount } from "@/lib/discord-widget";
+import { getDiscordOnlineCount } from "@/lib/discord/discord-widget";
 import { AppNav } from "@/components/app-nav";
 import { AppThemeShell } from "@/components/app-theme-shell";
 import { DiscordInviteModal } from "@/components/discord-invite-modal";

@@ -13,7 +13,7 @@ import {
   moderationPolicyText,
   __resetModerationPolicyCache,
 } from "@/lib/prompts/moderation-policy";
-import type { ConnectionSettings } from "@/lib/settings";
+import type { ConnectionSettings } from "@/lib/settings/settings";
 
 // The classifier's user message is the one moderation "wire" we can assert
 // without a live LLM. It must fence the untrusted card text via the shared

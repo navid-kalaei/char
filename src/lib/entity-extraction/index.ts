@@ -41,11 +41,11 @@ import {
 } from "@/lib/memory-maintenance";
 import { readSecretValue } from "@/lib/secrets";
 import { getProvider, MANAGED_SOURCE } from "@/lib/providers";
-import type { AppSettings, ConnectionSettings } from "@/lib/settings";
+import type { AppSettings, ConnectionSettings } from "@/lib/settings/settings";
 import { type ContextBudget, splitElastic, SUMMARY_MAX_TOKENS } from "@/lib/context-budget";
 import { debit as debitWallet } from "@/lib/billing/wallet";
 import { recordUsage } from "@/lib/usage-log";
-import { recordEvent } from "@/lib/analytics-events";
+import { recordEvent } from "@/lib/analytics/analytics-events";
 import { logUpstreamError } from "@/lib/upstream-error";
 import { reportError } from "@/lib/report-error";
 import {

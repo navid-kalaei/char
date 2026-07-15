@@ -15,7 +15,7 @@
 // Run: node --import ./scripts/ts-register.mjs scripts/lorebook-tests.ts
 //      (or: npm run test:lorebooks)
 
-const { mergePersonaLorebook } = await import("../src/lib/lorebook-types.ts");
+const { mergePersonaLorebook } = await import("../src/lib/lorebooks/lorebook-types.ts");
 
 let pass = 0;
 let fail = 0;

@@ -11,7 +11,7 @@ import { z } from "zod";
 import { sql, type SQL } from "drizzle-orm";
 import { db } from "@/db/index";
 import { parseLenient } from "@/lib/validation";
-import type { Range } from "@/lib/admin-analytics";
+import type { Range } from "@/lib/analytics/admin-analytics";
 
 /** Allowlisted event names — the client POST endpoint rejects anything else. */
 export const CLIENT_EVENTS = new Set([

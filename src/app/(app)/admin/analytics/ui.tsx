@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 import Link from "next/link";
-import type { Range } from "@/lib/admin-analytics";
+import type { Range } from "@/lib/analytics/admin-analytics";
 
 export const RANGES = [
   { key: "7d", label: "7 days", days: 7 },
