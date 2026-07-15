@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { DiscordNudge } from "@/components/discord-nudge";
-import { isConnectionFixable } from "@/lib/upstream-error";
+import { isConnectionFixable } from "@/lib/inference/upstream-error";
 import type { ChatError } from "@/lib/chat-message";
 
 /**

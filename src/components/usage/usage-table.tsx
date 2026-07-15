@@ -6,7 +6,7 @@ import { cn } from "@/lib/utils";
 import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
 import { Button } from "@/components/ui/button";
-import { getProvider } from "@/lib/providers";
+import { getProvider } from "@/lib/connection/providers";
 import { useApiQuery } from "@/lib/hooks/use-api-query";
 import { buildSearchParams, useDebouncedValue } from "@/lib/hooks/use-url-search-state";
 import { UsageResultSchema } from "@/lib/validators";

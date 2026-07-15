@@ -1,6 +1,6 @@
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { getProvider } from "@/lib/providers";
+import { getProvider } from "@/lib/connection/providers";
 import { cn } from "@/lib/utils";
 import type { useConnectionProfiles } from "@/lib/hooks/use-connection-profiles";
 

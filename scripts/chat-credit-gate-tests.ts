@@ -99,10 +99,10 @@ async function main() {
     process.exit(0);
   }
 
-  const { resolveChatCreditGate } = await import("../src/lib/chat-billing.ts");
+  const { resolveChatCreditGate } = await import("../src/lib/billing/chat-billing.ts");
   const { reloadCharConfig } = await import("../src/lib/billing/char-catalog.ts");
   const { adjust } = await import("../src/lib/billing/wallet.ts");
-  const { writeSecret, deleteSecret } = await import("../src/lib/secrets.ts");
+  const { writeSecret, deleteSecret } = await import("../src/lib/connection/secrets.ts");
   const { AppSettingsSchema } = await import("../src/lib/settings/settings-schema.ts");
   // Tables are owned by the boot-time migrator (migrations own the schema).
 

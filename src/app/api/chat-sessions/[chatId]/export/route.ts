@@ -6,7 +6,7 @@ import { getActivePersona } from "@/lib/personas/personas";
 import { stChatExportFilename } from "@/lib/chat-export";
 import { toStJsonl } from "@/lib/chat-import/st-export";
 import { enforceTransferLimit } from "@/lib/chat-transfer-rate";
-import { publicErrorMessage } from "@/lib/upstream-error";
+import { publicErrorMessage } from "@/lib/inference/upstream-error";
 import { reportError } from "@/lib/report-error";
 
 export const runtime = "nodejs";

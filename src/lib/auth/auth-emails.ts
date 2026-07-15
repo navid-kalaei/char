@@ -1,7 +1,7 @@
 import { APIError } from "better-auth/api";
 import { sendEmail, sendEmailBestEffort } from "@/lib/email/send";
 import { resetPasswordEmail, twoFactorOtpEmail, verificationEmail } from "@/lib/email/templates";
-import { logUpstreamError } from "@/lib/upstream-error";
+import { logUpstreamError } from "@/lib/inference/upstream-error";
 
 /**
  * The three transactional emails Better Auth triggers, factored out of the

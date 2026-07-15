@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { verifyStripeEvent, handleStripeEvent } from "@/lib/billing/stripe";
-import { logPaymentError, publicPaymentMessage } from "@/lib/payment-error";
+import { logPaymentError, publicPaymentMessage } from "@/lib/billing/payment-error";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";

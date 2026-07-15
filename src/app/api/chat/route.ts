@@ -14,31 +14,31 @@ import { maybeSummarise } from "@/lib/chat-summarisation";
 import { maybeExtractEntities } from "@/lib/entity-extraction";
 import { combinedOwnsSummary, isMemoryMaintenanceTurn } from "@/lib/memory-maintenance";
 import { rollbackEntities } from "@/lib/chat-memory-entities";
-import { compose } from "@/lib/prompt-composer";
-import { preloadTokenizer, isExactTokenizer } from "@/lib/tokenizer";
+import { compose } from "@/lib/prompts/prompt-composer";
+import { preloadTokenizer, isExactTokenizer } from "@/lib/prompts/tokenizer";
 import { catalogTokenizerId } from "@/lib/billing/char-catalog";
-import { computeContextBudget, resolveContextWindow } from "@/lib/context-budget";
-import { getModelCapabilities } from "@/lib/model-capabilities";
-import { estimateMessagesTokens, estimateTokens } from "@/lib/tokens";
-import { recordUsage } from "@/lib/usage-log";
-import { MANAGED_SOURCE } from "@/lib/providers";
+import { computeContextBudget, resolveContextWindow } from "@/lib/prompts/context-budget";
+import { getModelCapabilities } from "@/lib/connection/model-capabilities";
+import { estimateMessagesTokens, estimateTokens } from "@/lib/prompts/tokens";
+import { recordUsage } from "@/lib/billing/usage-log";
+import { MANAGED_SOURCE } from "@/lib/connection/providers";
 import {
   estimateCost,
   effectiveMaxCompletion,
   MICRO_PER_USD,
-} from "@/lib/usage-pricing";
+} from "@/lib/billing/usage-pricing";
 import { releaseReserve } from "@/lib/billing/wallet";
-import { resolveUpstream } from "@/lib/chat-inference";
-import { reserveTurn, settleMeteredTurn } from "@/lib/chat-billing";
+import { resolveUpstream } from "@/lib/inference/chat-inference";
+import { reserveTurn, settleMeteredTurn } from "@/lib/billing/chat-billing";
 import { pumpTurn, type PumpResult } from "@/lib/inference/pump";
 import { encodeNotice, type TrimSource } from "@/lib/inference/protocol";
-import { buildStopStrings, cleanResponse } from "@/lib/response-cleaner";
-import { applyTemplating } from "@/lib/templating";
+import { buildStopStrings, cleanResponse } from "@/lib/inference/response-cleaner";
+import { applyTemplating } from "@/lib/prompts/templating";
 import {
   handleUpstreamError,
   logUpstreamError,
   messageForCode,
-} from "@/lib/upstream-error";
+} from "@/lib/inference/upstream-error";
 
 
 // ST-style continue nudge — the final user-role message in continue mode,

@@ -1,7 +1,7 @@
 import { requireUserId } from "@/lib/auth/current-user";
 import { listCharacters } from "@/lib/characters";
 import { listChats } from "@/lib/chats";
-import { usageFacets } from "@/lib/usage-log";
+import { usageFacets } from "@/lib/billing/usage-log";
 import { UsageTable } from "@/components/usage/usage-table";
 
 export const dynamic = "force-dynamic";

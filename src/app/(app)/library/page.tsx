@@ -6,7 +6,7 @@ import { listPublishedSourceIds } from "@/lib/public-library";
 import { listPersonas } from "@/lib/personas/personas";
 import { getResumeChatMap, lastActivityAt, listChats } from "@/lib/chats";
 import { previewFor } from "@/lib/chat-preview";
-import { applyTemplating } from "@/lib/templating";
+import { applyTemplating } from "@/lib/prompts/templating";
 import { ContinueStrip, type ContinueRow } from "./continue-strip";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { CharacterPortrait } from "@/components/character-portrait";

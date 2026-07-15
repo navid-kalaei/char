@@ -4,7 +4,7 @@
 
 import { getBalance } from "@/lib/billing/wallet";
 import { emailForUser } from "@/lib/billing/stripe";
-import { MICRO_PER_USD } from "@/lib/usage-pricing";
+import { MICRO_PER_USD } from "@/lib/billing/usage-pricing";
 import { sendEmail } from "@/lib/email/send";
 import { lowBalanceNoticeEmail } from "@/lib/email/templates";
 

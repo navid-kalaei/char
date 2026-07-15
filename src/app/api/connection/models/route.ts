@@ -1,12 +1,12 @@
 import { NextResponse } from "next/server";
 import { withUser } from "@/lib/auth/current-user";
-import { getProvider } from "@/lib/providers";
+import { getProvider } from "@/lib/connection/providers";
 import { DEFAULT_CONNECTION, readSettings, type ConnectionSettings } from "@/lib/settings/settings";
 import { nativeListModels } from "@/lib/inference";
-import { hasCachedCatalog, listModelsCached } from "@/lib/model-capabilities";
-import { readSecretValue } from "@/lib/secrets";
+import { hasCachedCatalog, listModelsCached } from "@/lib/connection/model-capabilities";
+import { readSecretValue } from "@/lib/connection/secrets";
 import { getPublicCatalog } from "@/lib/billing/char-catalog";
-import { logUpstreamError } from "@/lib/upstream-error";
+import { logUpstreamError } from "@/lib/inference/upstream-error";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";

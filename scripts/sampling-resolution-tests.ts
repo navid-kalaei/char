@@ -11,8 +11,8 @@
 //
 //   npm run test:sampling
 
-import { resolveEffectiveSampling, seedManagedSampling } from "../src/lib/sampling.ts";
-import { resolveBackendConnection } from "../src/lib/connection.ts";
+import { resolveEffectiveSampling, seedManagedSampling } from "../src/lib/inference/sampling.ts";
+import { resolveBackendConnection } from "../src/lib/connection/connection.ts";
 import { DEFAULT_CONNECTION } from "../src/lib/settings/settings-schema.ts";
 
 let pass = 0;

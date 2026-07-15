@@ -3,7 +3,7 @@
 import { useEffect, useEffectEvent, useState } from "react";
 import { apiGet, apiSend } from "@/lib/api-client";
 import { ConnectionKeysSchema, OAuthExchangeSchema } from "@/lib/validators";
-import type { KeyState, OAuthState } from "@/lib/connection-types";
+import type { KeyState, OAuthState } from "@/lib/connection/connection-types";
 
 const VERIFIER_STORAGE_KEY = "char_openrouter_code_verifier";
 

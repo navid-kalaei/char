@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { fenceUntrusted } from "@/lib/fence-untrusted";
+import { fenceUntrusted } from "@/lib/prompts/fence-untrusted";
 
 describe("fenceUntrusted", () => {
   it("wraps a body as a labeled data block with the note attribute", () => {

@@ -18,19 +18,19 @@ import {
   MIN_TOKEN_BLOCK,
   MAX_REASONING_MULTIPLIER,
   SUMMARY_MAX_TOKENS,
-} from "../src/lib/context-budget.ts";
-import { compose } from "../src/lib/prompt-composer.ts";
-import { toWireRole } from "../src/lib/message-roles.ts";
+} from "../src/lib/prompts/context-budget.ts";
+import { compose } from "../src/lib/prompts/prompt-composer.ts";
+import { toWireRole } from "../src/lib/inference/message-roles.ts";
 import {
   PRECEDENCE_PREAMBLE,
   buildStyleGuard,
   CONTINUITY_REMINDER,
 } from "../src/lib/prompts/composer.ts";
 import { DEFAULT_SYSTEM_PROMPT, DEFAULT_SUMMARY_PROMPT } from "../src/lib/prompts/defaults.ts";
-import { parseOpenRouterModels } from "../src/lib/model-capabilities.ts";
-import { getModelContextLimit, getModelCapsSnapshot, preloadTokenizer, isExactTokenizer } from "../src/lib/tokenizer.ts";
-import { resolveContextWindow } from "../src/lib/context-budget.ts";
-import { classifyUpstreamError, isConnectionFixable } from "../src/lib/upstream-error.ts";
+import { parseOpenRouterModels } from "../src/lib/connection/model-capabilities.ts";
+import { getModelContextLimit, getModelCapsSnapshot, preloadTokenizer, isExactTokenizer } from "../src/lib/prompts/tokenizer.ts";
+import { resolveContextWindow } from "../src/lib/prompts/context-budget.ts";
+import { classifyUpstreamError, isConnectionFixable } from "../src/lib/inference/upstream-error.ts";
 import { DEFAULT_SETTINGS } from "../src/lib/settings/settings-schema.ts";
 import type { Character } from "../src/lib/characters.ts";
 import type { ChatMessage } from "../src/lib/chats.ts";
@@ -131,9 +131,9 @@ const tiny = computeContextBudget({ contextWindow: 8192, maxOutput: 8192, target
   // so adding a StoredRole variant fails `npx tsc --noEmit` rather than silently
   // collapsing to "user". If this regresses to a ternary / graceful default, the
   // compile-time guarantee (the whole point of #4) is gone.
-  const rolesSrc = readFileSync(new URL("../src/lib/message-roles.ts", import.meta.url), "utf8");
+  const rolesSrc = readFileSync(new URL("../src/lib/inference/message-roles.ts", import.meta.url), "utf8");
   check("toWireRole is exhaustive (assertNever, not a silent default)", /return assertNever\(r\)/.test(rolesSrc));
-  const composerSrc = readFileSync(new URL("../src/lib/prompt-composer.ts", import.meta.url), "utf8");
+  const composerSrc = readFileSync(new URL("../src/lib/prompts/prompt-composer.ts", import.meta.url), "utf8");
   check("composer has no ad-hoc storage→wire ternary", !/=== "character" \? "assistant"/.test(composerSrc));
   check("composer routes history through toWireRole", composerSrc.includes("toWireRole(m.role)"));
 
@@ -183,7 +183,7 @@ const tiny = computeContextBudget({ contextWindow: 8192, maxOutput: 8192, target
   check("item#5 composed system message embeds the precedence preamble", sys5.includes(PRECEDENCE_PREAMBLE));
   check("item#5 composed system message embeds the style guard", sys5.includes(buildStyleGuard(character.name, "User")) || sys5.includes("Keep replies tight (1–3 short paragraphs)"));
 
-  const composerSrc5 = readFileSync(new URL("../src/lib/prompt-composer.ts", import.meta.url), "utf8");
+  const composerSrc5 = readFileSync(new URL("../src/lib/prompts/prompt-composer.ts", import.meta.url), "utf8");
   check("item#5 composer no longer inlines the preamble literal", !composerSrc5.includes("The sections below describe a fictional character for you to roleplay."));
   check("item#5 composer no longer inlines the continuity literal", !composerSrc5.includes("[Continuity] Continue the scene seamlessly"));
   check("item#5 composer imports the centralized composer prompts", composerSrc5.includes('from "./prompts/composer"'));
@@ -240,7 +240,7 @@ const tiny = computeContextBudget({ contextWindow: 8192, maxOutput: 8192, target
 
   // Source guard: the composer references the exported consts and does NOT
   // re-hardcode the `? 64 : 256` literal (the exact Tier-3 #8 regression).
-  const composerSrc = readFileSync(new URL("../src/lib/prompt-composer.ts", import.meta.url), "utf8");
+  const composerSrc = readFileSync(new URL("../src/lib/prompts/prompt-composer.ts", import.meta.url), "utf8");
   check("composer imports SAFETY_MARGIN_EXACT", composerSrc.includes("SAFETY_MARGIN_EXACT"));
   check("composer imports SAFETY_MARGIN_HEURISTIC", composerSrc.includes("SAFETY_MARGIN_HEURISTIC"));
   check("composer does not re-hardcode `? 64 : 256`", !/\?\s*64\s*:\s*256/.test(composerSrc));
@@ -254,7 +254,7 @@ const tiny = computeContextBudget({ contextWindow: 8192, maxOutput: 8192, target
 // seam exposes it, and (c) SOURCE guards that fail if a literal is re-inlined or
 // a consumer stops importing the shared const — the item#8 SAFETY_MARGIN pattern.
 {
-  const cbSrc = readFileSync(new URL("../src/lib/context-budget.ts", import.meta.url), "utf8");
+  const cbSrc = readFileSync(new URL("../src/lib/prompts/context-budget.ts", import.meta.url), "utf8");
   // The extractor is a DIRECTORY module now (entity-extraction/), so each derived
   // constant is guarded in the file that actually owns it — a plain fs read can't
   // follow a barrel, and a stale path would ENOENT rather than fail loudly.

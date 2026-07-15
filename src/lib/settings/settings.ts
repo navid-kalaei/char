@@ -1,9 +1,9 @@
 import { readDoc, mutateDoc } from "@/lib/db/doc-store";
 import { parseOrDefault } from "@/lib/validation";
 import { defaultCatalogModel, defaultCatalogModelId } from "@/lib/billing/char-catalog";
-import { hasAnySecret } from "@/lib/secrets";
-import { seedManagedSampling } from "@/lib/sampling";
-import { isManagedSource, MANAGED_SOURCE } from "@/lib/providers";
+import { hasAnySecret } from "@/lib/connection/secrets";
+import { seedManagedSampling } from "@/lib/inference/sampling";
+import { isManagedSource, MANAGED_SOURCE } from "@/lib/connection/providers";
 import {
   AppSettingsSchema,
   DEFAULT_CONNECTION,

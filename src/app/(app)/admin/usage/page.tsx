@@ -2,7 +2,7 @@ import Link from "next/link";
 import { headers } from "next/headers";
 import { auth } from "@/lib/auth/auth";
 import { requireAdmin } from "@/lib/auth/current-user";
-import { usageFacets } from "@/lib/usage-log";
+import { usageFacets } from "@/lib/billing/usage-log";
 import { Button } from "@/components/ui/button";
 import { UsageTable } from "@/components/usage/usage-table";
 import { AdminTabs } from "../admin-tabs";

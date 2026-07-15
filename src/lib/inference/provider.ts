@@ -14,8 +14,8 @@ import { createAnthropic } from "@ai-sdk/anthropic";
 import { createOpenRouter } from "@openrouter/ai-sdk-provider";
 import { z } from "zod";
 import type { ConnectionSettings } from "@/lib/settings/settings";
-import { parseModels, type ModelInfo } from "@/lib/connection";
-import { getProvider } from "@/lib/providers";
+import { parseModels, type ModelInfo } from "@/lib/connection/connection";
+import { getProvider } from "@/lib/connection/providers";
 import { assertNever } from "@/lib/utils";
 import { normalizeFinishReason, type FinishReason } from "@/lib/inference/finish-reason";
 

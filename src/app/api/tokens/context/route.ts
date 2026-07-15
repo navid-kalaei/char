@@ -7,11 +7,11 @@ import { isImported } from "@/lib/character-trust";
 import { readChatById, type ChatMessage } from "@/lib/chats";
 import { lorebookByRef, lorebooksForCharacter } from "@/lib/lorebooks/lorebooks";
 import { getActivePersona } from "@/lib/personas/personas";
-import { compose } from "@/lib/prompt-composer";
+import { compose } from "@/lib/prompts/prompt-composer";
 import { readEffectiveSettings } from "@/lib/settings/settings";
-import { getModelContextLimit, preloadTokenizer } from "@/lib/tokenizer";
+import { getModelContextLimit, preloadTokenizer } from "@/lib/prompts/tokenizer";
 import { resolveCatalogModel, catalogTokenizerId } from "@/lib/billing/char-catalog";
-import { isManagedSource } from "@/lib/providers";
+import { isManagedSource } from "@/lib/connection/providers";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";

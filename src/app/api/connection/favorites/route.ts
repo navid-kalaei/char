@@ -2,7 +2,7 @@ import { z } from "zod";
 import { NextResponse } from "next/server";
 import { withUser } from "@/lib/auth/current-user";
 import { readJsonBody } from "@/lib/validation";
-import { getProvider } from "@/lib/providers";
+import { getProvider } from "@/lib/connection/providers";
 import { readSettings, writeSettings, toggleFavoriteModel } from "@/lib/settings/settings";
 
 export const runtime = "nodejs";

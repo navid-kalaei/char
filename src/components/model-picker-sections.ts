@@ -3,7 +3,7 @@
 // favorites, recents, and saved profiles, it returns the grouped section list the
 // dialog renders. No React, no I/O.
 
-import { PROVIDERS, getProvider, isManagedSource, MANAGED_SOURCE } from "@/lib/providers";
+import { PROVIDERS, getProvider, isManagedSource, MANAGED_SOURCE } from "@/lib/connection/providers";
 
 export interface PickerProfile {
   id: string;

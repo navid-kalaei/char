@@ -5,8 +5,8 @@
 // pinned by scripts/context-budget-tests.ts (npm run test:context-budget).
 
 import type { ChatMessage } from "@/lib/chats";
-import { MIN_TOKEN_BLOCK } from "@/lib/context-budget";
-import { estimateMessagesTokens } from "@/lib/tokens";
+import { MIN_TOKEN_BLOCK } from "@/lib/prompts/context-budget";
+import { estimateMessagesTokens } from "@/lib/prompts/tokens";
 
 /** Concern 9 — INPUT-side guardrails. The extraction window (roster + slice) is
  *  budgeted against the model's input context and CHUNKED into sub-batches so an

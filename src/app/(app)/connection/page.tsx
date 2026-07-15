@@ -1,6 +1,6 @@
 import { requireUserId } from "@/lib/auth/current-user";
 import { readSettings, redactSettingsForClient, secretFlags } from "@/lib/settings/settings";
-import { readMaskedSecrets } from "@/lib/secrets";
+import { readMaskedSecrets } from "@/lib/connection/secrets";
 import { loadInitialChar } from "@/lib/connection/char-panel";
 import { ConnectionForm } from "./connection-form";
 

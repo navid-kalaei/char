@@ -1,5 +1,5 @@
 import type { ChatSession } from "@/lib/chats";
-import { applyTemplating } from "@/lib/templating";
+import { applyTemplating } from "@/lib/prompts/templating";
 
 /**
  * Last-message preview for chat lists, plus the "no real interaction yet"

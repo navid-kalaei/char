@@ -9,7 +9,7 @@ import { user, session } from "@/db/schema/auth";
 import { buildUserChatExport, type ExportedUser } from "@/lib/chat-export";
 import { chatModelTimelines } from "@/lib/analytics/admin-analytics";
 import { ageFromBirthdate, genderLabel } from "@/lib/auth/demographics";
-import { ONLINE_WINDOW_MS } from "@/lib/presence";
+import { ONLINE_WINDOW_MS } from "@/lib/auth/presence";
 import { Button } from "@/components/ui/button";
 import { StatusBadge } from "@/components/ui/status-badge";
 import { AdminUserActions } from "./admin-user-actions";

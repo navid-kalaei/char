@@ -3,9 +3,9 @@
 import { useEffect, useEffectEvent, useState } from "react";
 import { apiSend, ApiError } from "@/lib/api-client";
 import { ConnectionTestResponseSchema } from "@/lib/validators";
-import type { ProviderDef } from "@/lib/providers";
+import type { ProviderDef } from "@/lib/connection/providers";
 import type { ConnectionSettings } from "@/lib/settings/settings";
-import type { KeyState, ModelInfo, TestState } from "@/lib/connection-types";
+import type { KeyState, ModelInfo, TestState } from "@/lib/connection/connection-types";
 
 function maskKey(value: string): string {
   if (value.length <= 10) return "*".repeat(10);

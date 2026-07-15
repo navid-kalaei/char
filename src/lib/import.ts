@@ -1,4 +1,4 @@
-import { logUpstreamError } from "@/lib/upstream-error";
+import { logUpstreamError } from "@/lib/inference/upstream-error";
 import { reportError } from "@/lib/report-error";
 import {
   CardSanitizeError,

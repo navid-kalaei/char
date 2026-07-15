@@ -33,11 +33,11 @@ import {
   clampToTokens,
   takeSliceWithinBudget,
   TRUNCATION_MARKER,
-} from "../src/lib/token-clamp.ts";
+} from "../src/lib/prompts/token-clamp.ts";
 import { budgetKeepFrom, summaryInputBudget } from "../src/lib/chat-summarisation.ts";
 import { planChunkRanges } from "../src/lib/entity-extraction/budgeting.ts";
-import { computeContextBudget } from "../src/lib/context-budget.ts";
-import { estimateMessagesTokens, estimateTokens } from "../src/lib/tokens.ts";
+import { computeContextBudget } from "../src/lib/prompts/context-budget.ts";
+import { estimateMessagesTokens, estimateTokens } from "../src/lib/prompts/tokens.ts";
 import { DEFAULT_SETTINGS } from "../src/lib/settings/settings-schema.ts";
 import type { ChatMessage } from "../src/lib/chats.ts";
 

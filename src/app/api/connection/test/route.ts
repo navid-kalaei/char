@@ -3,11 +3,11 @@ import { NextResponse } from "next/server";
 import { withUser } from "@/lib/auth/current-user";
 import { readJsonBody } from "@/lib/validation";
 import { ConnectionSchema } from "@/lib/settings/settings-schema";
-import { getProvider } from "@/lib/providers";
-import { writeSecret, readSecretValue } from "@/lib/secrets";
+import { getProvider } from "@/lib/connection/providers";
+import { writeSecret, readSecretValue } from "@/lib/connection/secrets";
 import { nativeListModels, nonStreamNativeGenerate } from "@/lib/inference";
 import { DEFAULT_CONNECTION, readSettings, type ConnectionSettings } from "@/lib/settings/settings";
-import { buildGenerateBody } from "@/lib/connection";
+import { buildGenerateBody } from "@/lib/connection/connection";
 import {
   classifyUpstreamError,
   handleUpstreamError,
@@ -15,7 +15,7 @@ import {
   messageForCode,
   redactSecrets,
   safeProviderDetail,
-} from "@/lib/upstream-error";
+} from "@/lib/inference/upstream-error";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";

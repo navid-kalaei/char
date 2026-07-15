@@ -5,7 +5,7 @@ import { auth } from "@/lib/auth/auth";
 import { withUser } from "@/lib/auth/current-user";
 import { readJsonBody } from "@/lib/validation";
 import { isValidGender, validateBirthdate } from "@/lib/auth/demographics";
-import { publicErrorMessage } from "@/lib/upstream-error";
+import { publicErrorMessage } from "@/lib/inference/upstream-error";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";

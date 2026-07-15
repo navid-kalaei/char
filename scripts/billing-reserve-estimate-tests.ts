@@ -38,9 +38,9 @@ function check(name: string, cond: boolean, detail = "") {
 
 async function main() {
   console.log("\nReserve token-estimate regression (F1: real tokenizer ≥ char/4)");
-  const { estimateMessagesTokens } = await import("../src/lib/tokens.ts");
-  const { preloadTokenizer } = await import("../src/lib/tokenizer.ts");
-  const { quoteMaxFromPriceMicro, quoteFromTokensPriceMicro } = await import("../src/lib/usage-pricing.ts");
+  const { estimateMessagesTokens } = await import("../src/lib/prompts/tokens.ts");
+  const { preloadTokenizer } = await import("../src/lib/prompts/tokenizer.ts");
+  const { quoteMaxFromPriceMicro, quoteFromTokensPriceMicro } = await import("../src/lib/billing/usage-pricing.ts");
 
   await preloadTokenizer(REAL_MODEL); // REQUIRED — countTokens falls back to char/4 until loaded
 
@@ -89,7 +89,7 @@ async function main() {
   // Cross-tokenizer sanity: how far can a FAILOVER backend's count drift from the
   // estimate? Report the ratio for a couple of real model families so the pad can
   // be tuned. Informational + a loose bound (pad assumed to cover ≤ ~1.5×).
-  const { preloadTokenizer: pre2 } = await import("../src/lib/tokenizer.ts");
+  const { preloadTokenizer: pre2 } = await import("../src/lib/prompts/tokenizer.ts");
   await pre2("meta-llama/llama-3.1-70b-instruct").catch(() => null);
   const llamaCount = estimateMessagesTokens(DENSE, "meta-llama/llama-3.1-70b-instruct");
   console.log(`  ℹ cross-tokenizer counts: o200k=${realCount} llama3=${llamaCount}`);

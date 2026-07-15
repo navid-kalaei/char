@@ -8,7 +8,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { apiGet } from "@/lib/api-client";
 import { useApiQuery } from "@/lib/hooks/use-api-query";
-import { PROVIDERS, MANAGED_SOURCE } from "@/lib/providers";
+import { PROVIDERS, MANAGED_SOURCE } from "@/lib/connection/providers";
 import { ConnectionKeysSchema, ModelsResponseSchema } from "@/lib/validators";
 import type { PickerProfile, SourceState } from "@/components/model-picker-sections";
 

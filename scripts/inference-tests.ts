@@ -20,8 +20,8 @@ import {
   normalizeFinishReason,
   __setFinishReasonUnknownLogger,
 } from "../src/lib/inference/finish-reason.ts";
-import { structuredExtractionCapability } from "../src/lib/model-capabilities.ts";
-import { PROVIDERS, getProvider, isManagedSource, MANAGED_SOURCE } from "../src/lib/providers.ts";
+import { structuredExtractionCapability } from "../src/lib/connection/model-capabilities.ts";
+import { PROVIDERS, getProvider, isManagedSource, MANAGED_SOURCE } from "../src/lib/connection/providers.ts";
 import { streamText } from "ai";
 import { MockLanguageModelV3, simulateReadableStream } from "ai/test";
 import { z } from "zod";

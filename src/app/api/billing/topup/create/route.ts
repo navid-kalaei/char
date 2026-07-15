@@ -8,8 +8,8 @@ import {
   InvalidAmountError,
   MIN_TOPUP_MICRO,
 } from "@/lib/billing/stripe";
-import { MICRO_PER_USD } from "@/lib/usage-pricing";
-import { logPaymentError, publicPaymentMessage } from "@/lib/payment-error";
+import { MICRO_PER_USD } from "@/lib/billing/usage-pricing";
+import { logPaymentError, publicPaymentMessage } from "@/lib/billing/payment-error";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";

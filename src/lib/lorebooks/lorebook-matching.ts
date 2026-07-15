@@ -13,8 +13,8 @@ import {
   type Lorebook,
   type LorebookEntry,
 } from "@/lib/lorebooks/lorebook-types";
-import { estimateTokens } from "@/lib/tokens";
-import type { TokenizerId } from "@/lib/tokenizer";
+import { estimateTokens } from "@/lib/prompts/tokens";
+import type { TokenizerId } from "@/lib/prompts/tokenizer";
 
 export function clampProbability(p: number | undefined): number {
   const n = Number(p);

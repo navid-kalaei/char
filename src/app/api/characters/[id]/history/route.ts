@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { NextResponse } from "next/server";
 import { withUser } from "@/lib/auth/current-user";
-import { publicErrorMessage } from "@/lib/upstream-error";
+import { publicErrorMessage } from "@/lib/inference/upstream-error";
 import { readJsonBody } from "@/lib/validation";
 import { listCharacterHistory, revertCharacter, setVersionLabel } from "@/lib/characters";
 

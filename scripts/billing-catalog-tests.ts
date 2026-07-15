@@ -29,7 +29,7 @@ process.env.CHAR_CATALOG_SOURCE = "file";
 process.env.CHAR_SECRETS_KEY ??= "catalog-tests-key";
 
 const cat = await import("../src/lib/billing/char-catalog.ts");
-const pricing = await import("../src/lib/usage-pricing.ts");
+const pricing = await import("../src/lib/billing/usage-pricing.ts");
 const fake = await import("../src/lib/billing/fake-inference.ts");
 const secretBox = await import("../src/lib/crypto/secret-box.ts");
 

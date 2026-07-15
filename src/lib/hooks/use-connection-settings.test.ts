@@ -15,7 +15,7 @@ vi.mock("@/lib/api-client", async (importActual) => {
 });
 import { apiGet } from "@/lib/api-client";
 import { useConnectionSettings } from "@/lib/hooks/use-connection-settings";
-import type { InitialCharPanel } from "@/lib/connection-types";
+import type { InitialCharPanel } from "@/lib/connection/connection-types";
 
 const apiGetMock = vi.mocked(apiGet);
 afterEach(() => vi.clearAllMocks());

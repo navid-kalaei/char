@@ -17,7 +17,7 @@ import { db, paymentCustomer, paymentTopup, webhookEvent } from "@/db/index";
 // typed handle here for the query builder.
 import { user } from "@/db/schema/auth";
 import { credit, clawbackForCharge } from "@/lib/billing/wallet";
-import { MICRO_PER_USD } from "@/lib/usage-pricing";
+import { MICRO_PER_USD } from "@/lib/billing/usage-pricing";
 import { sendEmail } from "@/lib/email/send";
 import { topupReceiptEmail } from "@/lib/email/templates";
 import { alertPaymentAnomaly } from "@/lib/report-error";

@@ -19,9 +19,9 @@ import {
   mergePersonaLorebook,
 } from "@/lib/lorebooks/lorebooks";
 import { readEffectiveSettings } from "@/lib/settings/settings";
-import { getProvider } from "@/lib/providers";
-import { resolveChatCreditGate } from "@/lib/chat-billing";
-import { applyTemplating } from "@/lib/templating";
+import { getProvider } from "@/lib/connection/providers";
+import { resolveChatCreditGate } from "@/lib/billing/chat-billing";
+import { applyTemplating } from "@/lib/prompts/templating";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { ChatBackButton } from "./chat-back-button";
 import { ChatPanel } from "../chat/[id]/chat-panel";

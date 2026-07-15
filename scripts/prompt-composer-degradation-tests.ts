@@ -33,14 +33,14 @@ import {
   depthInjectionCap,
   MIN_TOKEN_BLOCK,
   type ContextBudget,
-} from "../src/lib/context-budget.ts";
+} from "../src/lib/prompts/context-budget.ts";
 import {
   compose,
   computeOverflow,
   type ComposeArgs,
   type ComposeResult,
-} from "../src/lib/prompt-composer.ts";
-import { estimateTokens } from "../src/lib/tokens.ts";
+} from "../src/lib/prompts/prompt-composer.ts";
+import { estimateTokens } from "../src/lib/prompts/tokens.ts";
 import { DEFAULT_SETTINGS } from "../src/lib/settings/settings-schema.ts";
 import { CONTINUITY_REMINDER, PRECEDENCE_PREAMBLE } from "../src/lib/prompts/composer.ts";
 import { PERSONA_POSITION, PERSONA_ROLE, type Persona } from "../src/lib/personas/persona-types.ts";

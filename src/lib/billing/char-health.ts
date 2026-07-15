@@ -18,11 +18,11 @@ import {
   type CharBackend,
 } from "@/lib/billing/char-catalog";
 import { z } from "zod";
-import { buildGenerateBody, resolveBackendConnection } from "@/lib/connection";
+import { buildGenerateBody, resolveBackendConnection } from "@/lib/connection/connection";
 import { nonStreamNativeGenerate } from "@/lib/inference";
 import { DEFAULT_CONNECTION } from "@/lib/settings/settings";
 import { readDoc, writeDoc } from "@/lib/db/doc-store";
-import { classifyUpstreamError, logUpstreamError } from "@/lib/upstream-error";
+import { classifyUpstreamError, logUpstreamError } from "@/lib/inference/upstream-error";
 
 // Regenerable catalog-health cache — a singleton doc in Postgres.
 const HEALTH_TABLE = "char_health";

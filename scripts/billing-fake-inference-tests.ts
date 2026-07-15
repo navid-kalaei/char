@@ -19,7 +19,7 @@ import {
 import {
   quoteFromProviderCostMicro,
   quoteFromTokensMicro,
-} from "../src/lib/usage-pricing.ts";
+} from "../src/lib/billing/usage-pricing.ts";
 
 let pass = 0;
 let fail = 0;

@@ -12,7 +12,7 @@ import { ConnectionSwitcher, type ConnectionSwitcherProps } from "@/components/c
 import { apiGet, apiSend } from "@/lib/api-client";
 import { MemoryViewSchema, AuthoredLoreViewSchema } from "@/lib/validators";
 import { useApiQuery } from "@/lib/hooks/use-api-query";
-import { applyTemplating } from "@/lib/templating";
+import { applyTemplating } from "@/lib/prompts/templating";
 import { recordMessageSent } from "@/lib/discord/discord-funnel";
 import { track } from "@/lib/analytics/analytics-client";
 import { recordEvent } from "@/lib/analytics/analytics-events-client";

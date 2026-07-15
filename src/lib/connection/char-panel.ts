@@ -9,11 +9,11 @@
 // client can render success / empty / error independently — a failure in one
 // source never blanks the other.
 
-import { getProvider } from "@/lib/providers";
+import { getProvider } from "@/lib/connection/providers";
 import { getPublicCatalog } from "@/lib/billing/char-catalog";
 import { getBalance } from "@/lib/billing/wallet";
-import { MICRO_PER_USD } from "@/lib/usage-pricing";
-import type { InitialCharPanel, PublicCharModel } from "@/lib/connection-types";
+import { MICRO_PER_USD } from "@/lib/billing/usage-pricing";
+import type { InitialCharPanel, PublicCharModel } from "@/lib/connection/connection-types";
 
 /** The data sources, injected so the failure path is testable without a live DB
  *  outage (see scripts/connection-panel-tests.ts). */

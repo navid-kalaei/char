@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { withUser } from "@/lib/auth/current-user";
 import { getBalance } from "@/lib/billing/wallet";
-import { MICRO_PER_USD } from "@/lib/usage-pricing";
+import { MICRO_PER_USD } from "@/lib/billing/usage-pricing";
 import { isCharCatalogEnabled } from "@/lib/billing/char-catalog";
 import { isStripeConfigured } from "@/lib/billing/stripe";
 

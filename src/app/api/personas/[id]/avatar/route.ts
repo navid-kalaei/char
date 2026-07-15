@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { withUser } from "@/lib/auth/current-user";
-import { publicErrorMessage } from "@/lib/upstream-error";
+import { publicErrorMessage } from "@/lib/inference/upstream-error";
 import { PersonaError, saveAvatar } from "@/lib/personas/personas";
 import { readValidatedImage } from "@/lib/image-validation";
 

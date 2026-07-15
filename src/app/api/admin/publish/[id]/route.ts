@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { withAdmin } from "@/lib/auth/current-user";
 import { publishCharacter, unpublishCharacter } from "@/lib/public-library";
-import { publicErrorMessage } from "@/lib/upstream-error";
+import { publicErrorMessage } from "@/lib/inference/upstream-error";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";

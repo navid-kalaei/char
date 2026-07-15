@@ -4,7 +4,7 @@ import { z } from "zod";
 import { auth } from "@/lib/auth/auth";
 import { withAdmin } from "@/lib/auth/current-user";
 import { readJsonBody } from "@/lib/validation";
-import { publicErrorMessage } from "@/lib/upstream-error";
+import { publicErrorMessage } from "@/lib/inference/upstream-error";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";

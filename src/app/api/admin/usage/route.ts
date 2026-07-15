@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { withAdmin } from "@/lib/auth/current-user";
-import { queryUsage, parseUsageParams } from "@/lib/usage-log";
+import { queryUsage, parseUsageParams } from "@/lib/billing/usage-log";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";

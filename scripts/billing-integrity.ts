@@ -24,7 +24,7 @@
 // module's pg Pool constructs eagerly at import time.
 import "../src/db/load-env.ts";
 import { verifyAllBalanceInvariants } from "../src/lib/billing/wallet.ts";
-import { MICRO_PER_USD } from "../src/lib/usage-pricing.ts";
+import { MICRO_PER_USD } from "../src/lib/billing/usage-pricing.ts";
 import { pgPool } from "../src/lib/auth/db.ts";
 
 async function main(): Promise<number> {

@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { withUser } from "@/lib/auth/current-user";
 import { getLedger } from "@/lib/billing/wallet";
-import { MICRO_PER_USD } from "@/lib/usage-pricing";
+import { MICRO_PER_USD } from "@/lib/billing/usage-pricing";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";

@@ -5,17 +5,17 @@ import {
   fakeSummaryResponse,
 } from "@/lib/billing/fake-inference";
 import type { ChatMessage } from "@/lib/chats";
-import { applyTemplating } from "@/lib/templating";
-import { SUMMARY_MAX_TOKENS } from "@/lib/context-budget";
+import { applyTemplating } from "@/lib/prompts/templating";
+import { SUMMARY_MAX_TOKENS } from "@/lib/prompts/context-budget";
 import { renderTranscript, previousSummaryBlock, TASK_HEADER } from "@/lib/memory-prompts";
 import { SUMMARISER_PERSONA } from "@/lib/prompts/memory";
-import { buildGenerateBody, resolveBackendConnection, type StMessage } from "@/lib/connection";
+import { buildGenerateBody, resolveBackendConnection, type StMessage } from "@/lib/connection/connection";
 import { nonStreamNativeGenerate } from "@/lib/inference";
-import { readSecretValue } from "@/lib/secrets";
-import { getProvider } from "@/lib/providers";
+import { readSecretValue } from "@/lib/connection/secrets";
+import { getProvider } from "@/lib/connection/providers";
 import type { ConnectionSettings } from "@/lib/settings/settings";
-import { preloadTokenizer } from "@/lib/tokenizer";
-import { estimateMessagesTokens, estimateTokens } from "@/lib/tokens";
+import { preloadTokenizer } from "@/lib/prompts/tokenizer";
+import { estimateMessagesTokens, estimateTokens } from "@/lib/prompts/tokens";
 
 /** Sampling temperature for the summary call — slightly higher than extraction so
  *  the recap reads naturally, still low for faithfulness (audit #10, per-task temp).

@@ -4,8 +4,8 @@
 // with the SillyTavern contract (st/src/endpoints/backends/chat-completions.js).
 
 import type { ConnectionSettings } from "@/lib/settings/settings";
-import { getProvider } from "@/lib/providers";
-import type { WireRole } from "@/lib/message-roles";
+import { getProvider } from "@/lib/connection/providers";
+import type { WireRole } from "@/lib/inference/message-roles";
 
 export interface StMessage {
   role: WireRole;

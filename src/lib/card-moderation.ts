@@ -1,12 +1,12 @@
-import { buildGenerateBody } from "@/lib/connection";
+import { buildGenerateBody } from "@/lib/connection/connection";
 import { disabledEnv } from "@/lib/env-flags";
-import { fenceUntrusted } from "@/lib/fence-untrusted";
+import { fenceUntrusted } from "@/lib/prompts/fence-untrusted";
 import { moderationPolicyText } from "@/lib/prompts/moderation-policy";
 import { nonStreamNativeGenerate } from "@/lib/inference";
-import { readSecretValue } from "@/lib/secrets";
-import { getProvider } from "@/lib/providers";
+import { readSecretValue } from "@/lib/connection/secrets";
+import { getProvider } from "@/lib/connection/providers";
 import type { ConnectionSettings } from "@/lib/settings/settings";
-import { logUpstreamError } from "@/lib/upstream-error";
+import { logUpstreamError } from "@/lib/inference/upstream-error";
 
 /**
  * Best-effort content moderation for imported character cards.

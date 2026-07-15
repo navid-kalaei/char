@@ -8,8 +8,8 @@ import {
   getModelContextLimit,
   isExactTokenizer,
   preloadTokenizer,
-} from "@/lib/tokenizer";
-import { estimateTokens } from "@/lib/tokens";
+} from "@/lib/prompts/tokenizer";
+import { estimateTokens } from "@/lib/prompts/tokens";
 import { resolveCatalogModel, catalogTokenizerId } from "@/lib/billing/char-catalog";
 
 export const runtime = "nodejs";

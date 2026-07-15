@@ -18,20 +18,20 @@ import {
   MIN_TOKEN_BLOCK,
   SUMMARY_MAX_TOKENS,
   splitElastic,
-} from "@/lib/context-budget";
-import { countTokens } from "@/lib/tokenizer";
-import { takeSliceWithinBudget } from "@/lib/token-clamp";
+} from "@/lib/prompts/context-budget";
+import { countTokens } from "@/lib/prompts/tokenizer";
+import { takeSliceWithinBudget } from "@/lib/prompts/token-clamp";
 import { debit as debitWallet } from "@/lib/billing/wallet";
 import type { AppSettings } from "@/lib/settings/settings";
 import { summariseSlice } from "@/lib/summariser";
-import { logUpstreamError } from "@/lib/upstream-error";
-import { recordUsage } from "@/lib/usage-log";
-import { MANAGED_SOURCE } from "@/lib/providers";
+import { logUpstreamError } from "@/lib/inference/upstream-error";
+import { recordUsage } from "@/lib/billing/usage-log";
+import { MANAGED_SOURCE } from "@/lib/connection/providers";
 import {
   estimateCost,
   quoteBaseCostMicro,
   quoteFromTokensPriceMicro,
-} from "@/lib/usage-pricing";
+} from "@/lib/billing/usage-pricing";
 
 export interface SummariseArgs {
   userId: string;

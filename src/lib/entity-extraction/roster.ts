@@ -4,9 +4,9 @@
 // unchanged.
 
 import type { MemoryEntity } from "@/lib/chat-memory-entities";
-import { MIN_TOKEN_BLOCK } from "@/lib/context-budget";
-import { fenceUntrusted } from "@/lib/fence-untrusted";
-import { estimateTokens } from "@/lib/tokens";
+import { MIN_TOKEN_BLOCK } from "@/lib/prompts/context-budget";
+import { fenceUntrusted } from "@/lib/prompts/fence-untrusted";
+import { estimateTokens } from "@/lib/prompts/tokens";
 
 /** Concern 4/10 — INPUT-side roster budget. The roster the extractor sees is
  *  RELEVANCE-SELECTED and sized off the input-token budget (its share of the 3.2

@@ -14,7 +14,7 @@ import { Label } from "@/components/ui/label";
 import { Select } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import type { AdminCatalogView } from "@/lib/billing/char-catalog";
-import { PROVIDERS } from "@/lib/providers";
+import { PROVIDERS } from "@/lib/connection/providers";
 
 export type Model = AdminCatalogView["catalog"][number];
 export type Credential = AdminCatalogView["credentials"][number];

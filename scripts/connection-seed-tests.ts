@@ -79,7 +79,7 @@ async function main() {
   const settings = await import("../src/lib/settings/settings.ts");
   const { DEFAULT_CONNECTION } = settings;
   const { reloadCharConfig } = await import("../src/lib/billing/char-catalog.ts");
-  const secrets = await import("../src/lib/secrets.ts");
+  const secrets = await import("../src/lib/connection/secrets.ts");
   const { pgPool } = await import("../src/lib/auth/db.ts");
 
   const cleanup = async () => {

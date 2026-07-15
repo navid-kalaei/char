@@ -21,17 +21,17 @@ import {
   SAFETY_MARGIN_EXACT,
   SAFETY_MARGIN_HEURISTIC,
   splitElastic,
-} from "@/lib/context-budget";
-import { applyTemplating } from "@/lib/templating";
-import { clampToTokens } from "@/lib/token-clamp";
+} from "@/lib/prompts/context-budget";
+import { applyTemplating } from "@/lib/prompts/templating";
+import { clampToTokens } from "@/lib/prompts/token-clamp";
 import {
   activeTokenizer,
   isExactTokenizer,
   type TokenizerId,
-} from "@/lib/tokenizer";
-import { estimateTokens } from "@/lib/tokens";
+} from "@/lib/prompts/tokenizer";
+import { estimateTokens } from "@/lib/prompts/tokens";
 import type { MemoryItem } from "@/lib/vector-memory";
-import { type WireRole, toWireRole } from "@/lib/message-roles";
+import { type WireRole, toWireRole } from "@/lib/inference/message-roles";
 import { PRECEDENCE_PREAMBLE, buildStyleGuard, CONTINUITY_REMINDER } from "@/lib/prompts/composer";
 
 // The wire vocabulary (the role the model receives). `Role` is a local alias for

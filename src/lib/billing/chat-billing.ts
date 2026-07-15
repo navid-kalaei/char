@@ -27,18 +27,18 @@ import {
   reserveForTurn,
   settleTurn,
 } from "@/lib/billing/wallet";
-import { type StMessage } from "@/lib/connection";
-import { getProvider } from "@/lib/providers";
-import { hasSecret } from "@/lib/secrets";
+import { type StMessage } from "@/lib/connection/connection";
+import { getProvider } from "@/lib/connection/providers";
+import { hasSecret } from "@/lib/connection/secrets";
 import { type AppSettings } from "@/lib/settings/settings";
-import { estimateMessagesTokens } from "@/lib/tokens";
-import { preloadTokenizer } from "@/lib/tokenizer";
+import { estimateMessagesTokens } from "@/lib/prompts/tokens";
+import { preloadTokenizer } from "@/lib/prompts/tokenizer";
 import {
   MICRO_PER_USD,
   quoteBaseCostMicro,
   quoteFromTokensPriceMicro,
   quoteMaxFromPriceMicro,
-} from "@/lib/usage-pricing";
+} from "@/lib/billing/usage-pricing";
 
 // Safety margin on the WHOLE reserve estimate (prompt + completion). The provider
 // bills its own token counts, which can exceed ours on BOTH sides:

@@ -17,7 +17,7 @@ import {
   requeueJob,
   type MemoryJob,
 } from "@/lib/memory-jobs";
-import { publicErrorMessage } from "@/lib/upstream-error";
+import { publicErrorMessage } from "@/lib/inference/upstream-error";
 import { reportError } from "@/lib/report-error";
 import { assertNever } from "@/lib/utils";
 

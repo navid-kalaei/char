@@ -2,7 +2,7 @@
 // pages call this while shaping card props).
 
 import type { Character } from "@/lib/characters";
-import { applyTemplating } from "@/lib/templating";
+import { applyTemplating } from "@/lib/prompts/templating";
 import type { CharacterPeekData } from "./character-peek";
 
 /**

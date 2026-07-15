@@ -82,7 +82,7 @@ async function main() {
     getBalance, verifyBalanceInvariant, verifyAllBalanceInvariants,
   } = await import("../src/lib/billing/wallet.ts");
   const { quoteMaxFromPriceMicro, quoteFromTokensPriceMicro, quoteMaxMicro, quoteFromTokensMicro } =
-    await import("../src/lib/usage-pricing.ts");
+    await import("../src/lib/billing/usage-pricing.ts");
 
   const wipe = async () => {
     await pool.query("DELETE FROM wallet_ledger WHERE user_id=$1", [USER]);

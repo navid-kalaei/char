@@ -1,10 +1,10 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
-import { getProvider } from "@/lib/providers";
+import { getProvider } from "@/lib/connection/providers";
 import { withUser } from "@/lib/auth/current-user";
 import { readJsonBody } from "@/lib/validation";
-import { logUpstreamError, messageForCode } from "@/lib/upstream-error";
-import { readMaskedSecrets, writeSecret, deleteSecret } from "@/lib/secrets";
+import { logUpstreamError, messageForCode } from "@/lib/inference/upstream-error";
+import { readMaskedSecrets, writeSecret, deleteSecret } from "@/lib/connection/secrets";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";

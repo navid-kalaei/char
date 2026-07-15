@@ -17,9 +17,9 @@ import { readEffectiveSettings } from "@/lib/settings/settings";
 import { rollbackEntities } from "@/lib/chat-memory-entities";
 import { enqueueMemoryJob, readJobsForChat } from "@/lib/memory-jobs";
 import { resolveExtractionModel } from "@/lib/billing/char-catalog";
-import { estimateMessagesTokens } from "@/lib/tokens";
-import { quoteFromTokensPriceMicro } from "@/lib/usage-pricing";
-import { isManagedSource } from "@/lib/providers";
+import { estimateMessagesTokens } from "@/lib/prompts/tokens";
+import { quoteFromTokensPriceMicro } from "@/lib/billing/usage-pricing";
+import { isManagedSource } from "@/lib/connection/providers";
 
 /**
  * Rough output tokens the extractor emits per message of input. The extractor returns

@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import Link from "next/link";
 import { Check, Search, Star } from "lucide-react";
-import { getProvider } from "@/lib/providers";
+import { getProvider } from "@/lib/connection/providers";
 import { cn } from "@/lib/utils";
 import { apiSend } from "@/lib/api-client";
 import { useModelSources } from "@/lib/hooks/use-model-sources";

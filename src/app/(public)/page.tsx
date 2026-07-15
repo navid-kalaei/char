@@ -16,7 +16,7 @@ import { getEngagingRanking } from "@/lib/discover/discover-engaging";
 import { getCharacterPopularityMap } from "@/lib/discover/discover-popularity";
 import { listPersonas } from "@/lib/personas/personas";
 import { getResumeChatMap, getCharacterActivityMap } from "@/lib/chats";
-import { applyTemplating } from "@/lib/templating";
+import { applyTemplating } from "@/lib/prompts/templating";
 import { getDiscordOnlineCount } from "@/lib/discord/discord-widget";
 import { Button } from "@/components/ui/button";
 import { AppNav } from "@/components/app-nav";

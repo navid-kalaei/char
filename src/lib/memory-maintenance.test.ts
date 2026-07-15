@@ -18,7 +18,7 @@ import {
   isMemoryMaintenanceTurn,
 } from "@/lib/memory-maintenance";
 import { budgetKeepFrom } from "@/lib/chat-summarisation";
-import { computeContextBudget, splitElastic } from "@/lib/context-budget";
+import { computeContextBudget, splitElastic } from "@/lib/prompts/context-budget";
 import type { ChatMessage } from "@/lib/chats";
 
 const SETTINGS = {

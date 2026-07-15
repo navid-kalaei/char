@@ -4,7 +4,7 @@ import { z } from "zod";
 import { withAdmin } from "@/lib/auth/current-user";
 import { readJsonBody } from "@/lib/validation";
 import { getBalance, getLedger, getLedgerStats, adjust } from "@/lib/billing/wallet";
-import { MICRO_PER_USD } from "@/lib/usage-pricing";
+import { MICRO_PER_USD } from "@/lib/billing/usage-pricing";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";

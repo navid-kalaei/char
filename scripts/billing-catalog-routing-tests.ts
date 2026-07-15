@@ -116,7 +116,7 @@ async function main() {
 
   const { reserveForTurn, settleTurn, releaseReserve, getBalance, adjust, verifyBalanceInvariant } =
     await import("../src/lib/billing/wallet.ts");
-  const { quoteMaxFromPriceMicro, quoteFromTokensPriceMicro } = await import("../src/lib/usage-pricing.ts");
+  const { quoteMaxFromPriceMicro, quoteFromTokensPriceMicro } = await import("../src/lib/billing/usage-pricing.ts");
   const { resolveCatalogModel } = await import("../src/lib/billing/char-catalog.ts");
   const { isFakeInferenceEnabled, resolveFakeConfig, fakeChatStreamResponse } = await import(
     "../src/lib/billing/fake-inference.ts"
@@ -125,7 +125,7 @@ async function main() {
   // test can never drift from production (no hand-maintained copy). The loop
   // below stays local only because it counts attempts / served index, which
   // resolveUpstream deliberately doesn't expose.
-  const { isFailoverWorthy } = await import("../src/lib/chat-inference.ts");
+  const { isFailoverWorthy } = await import("../src/lib/inference/chat-inference.ts");
 
   check("fake-inference seam is enabled (non-prod + flag)", isFakeInferenceEnabled() === true);
 

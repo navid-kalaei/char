@@ -43,7 +43,7 @@
 
 import { readFileSync } from "node:fs";
 import { ConnectionSchema } from "../src/lib/settings/settings-schema.ts";
-import { buildGenerateBody } from "../src/lib/connection.ts";
+import { buildGenerateBody } from "../src/lib/connection/connection.ts";
 import { structuredGenerate } from "../src/lib/inference/provider.ts";
 import {
   SYSTEM_PROMPT,

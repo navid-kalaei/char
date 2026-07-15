@@ -13,7 +13,7 @@ import pg from "pg";
 // Pure module (no DB at import) — safe to import statically. Used by the Item 11
 // COGS-base persistence section to build the meta EXACTLY as the chat/summary/
 // extraction call sites do, then assert it round-trips through the ledger JSONB.
-import { quoteBaseCostMicro } from "../src/lib/usage-pricing.ts";
+import { quoteBaseCostMicro } from "../src/lib/billing/usage-pricing.ts";
 
 // pgPool in lib/auth/db reads process.env.DATABASE_URL AT IMPORT — set it from
 // .env.local BEFORE importing the wallet module (hence the dynamic import below).

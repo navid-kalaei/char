@@ -22,7 +22,7 @@ import { POINTERS_KEY, lockKey, withChatTx, type Tx } from "@/lib/chat-locks";
 // deliberate runtime-safe import cycle — chat-stats imports listAllChatsForExport
 // from here, and neither binding is used at module-eval time.
 import { scheduleStatsRefresh } from "@/lib/chat-stats";
-import type { StoredRole } from "@/lib/message-roles";
+import type { StoredRole } from "@/lib/inference/message-roles";
 
 export interface ChatMessage {
   /**

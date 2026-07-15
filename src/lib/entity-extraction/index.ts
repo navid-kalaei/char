@@ -30,31 +30,31 @@ import {
   type MemoryEntity,
 } from "@/lib/chat-memory-entities";
 import { renderTranscript, previousSummaryBlock, TASK_HEADER } from "@/lib/memory-prompts";
-import { clampMessagesToBudget } from "@/lib/token-clamp";
-import { buildGenerateBody, resolveBackendConnection, type StMessage } from "@/lib/connection";
+import { clampMessagesToBudget } from "@/lib/prompts/token-clamp";
+import { buildGenerateBody, resolveBackendConnection, type StMessage } from "@/lib/connection/connection";
 import { nonStreamNativeGenerate, structuredGenerate } from "@/lib/inference";
-import { structuredExtractionCapability } from "@/lib/model-capabilities";
+import { structuredExtractionCapability } from "@/lib/connection/model-capabilities";
 import {
   combinedOwnsSummary,
   extractionPaused,
   isMemoryMaintenanceTurn,
 } from "@/lib/memory-maintenance";
-import { readSecretValue } from "@/lib/secrets";
-import { getProvider, MANAGED_SOURCE } from "@/lib/providers";
+import { readSecretValue } from "@/lib/connection/secrets";
+import { getProvider, MANAGED_SOURCE } from "@/lib/connection/providers";
 import type { AppSettings, ConnectionSettings } from "@/lib/settings/settings";
-import { type ContextBudget, splitElastic, SUMMARY_MAX_TOKENS } from "@/lib/context-budget";
+import { type ContextBudget, splitElastic, SUMMARY_MAX_TOKENS } from "@/lib/prompts/context-budget";
 import { debit as debitWallet } from "@/lib/billing/wallet";
-import { recordUsage } from "@/lib/usage-log";
+import { recordUsage } from "@/lib/billing/usage-log";
 import { recordEvent } from "@/lib/analytics/analytics-events";
-import { logUpstreamError } from "@/lib/upstream-error";
+import { logUpstreamError } from "@/lib/inference/upstream-error";
 import { reportError } from "@/lib/report-error";
 import {
   estimateCost,
   quoteBaseCostMicro,
   quoteFromTokensPriceMicro,
-} from "@/lib/usage-pricing";
-import { preloadTokenizer } from "@/lib/tokenizer";
-import { estimateMessagesTokens, estimateTokens } from "@/lib/tokens";
+} from "@/lib/billing/usage-pricing";
+import { preloadTokenizer } from "@/lib/prompts/tokenizer";
+import { estimateMessagesTokens, estimateTokens } from "@/lib/prompts/tokens";
 import { truthyEnv } from "@/lib/env-flags";
 // ── the split-out halves of this module (schema/classification/parsing/budgeting/
 // roster). index.ts may import from any sibling; siblings never import from here.

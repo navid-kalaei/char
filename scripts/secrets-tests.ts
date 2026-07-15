@@ -43,7 +43,7 @@ async function main() {
     console.log("  \x1b[33m⊘ SKIP\x1b[0m DATABASE_URL not set / .env.local not found");
     return;
   }
-  const secrets = await import("../src/lib/secrets.ts");
+  const secrets = await import("../src/lib/connection/secrets.ts");
   const { pgPool } = await import("../src/lib/auth/db.ts");
   const cleanup = () =>
     pgPool.query(`DELETE FROM user_secret WHERE user_id = ANY($1)`, [[USER, USER_B]]).catch(() => {});

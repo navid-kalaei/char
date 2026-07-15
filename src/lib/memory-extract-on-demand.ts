@@ -3,12 +3,12 @@ import { readEffectiveSettings } from "@/lib/settings/settings";
 import { getCharacter } from "@/lib/characters";
 import { getActivePersona } from "@/lib/personas/personas";
 import { resolveCatalogModel, catalogTokenizerId, type CharModel } from "@/lib/billing/char-catalog";
-import { getModelCapabilities } from "@/lib/model-capabilities";
-import { resolveContextWindow, computeContextBudget } from "@/lib/context-budget";
-import { effectiveMaxCompletion } from "@/lib/usage-pricing";
-import { preloadTokenizer, isExactTokenizer } from "@/lib/tokenizer";
+import { getModelCapabilities } from "@/lib/connection/model-capabilities";
+import { resolveContextWindow, computeContextBudget } from "@/lib/prompts/context-budget";
+import { effectiveMaxCompletion } from "@/lib/billing/usage-pricing";
+import { preloadTokenizer, isExactTokenizer } from "@/lib/prompts/tokenizer";
 import { maybeExtractEntities } from "@/lib/entity-extraction";
-import { isManagedSource } from "@/lib/providers";
+import { isManagedSource } from "@/lib/connection/providers";
 
 // On-demand "Update memory now" (3.4). The per-turn extraction runs inside the
 // chat route where the turn model + context budget are already resolved; this is

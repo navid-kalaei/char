@@ -24,7 +24,7 @@ import {
   type LorebookEntry,
 } from "../src/lib/lorebooks/lorebook-types.ts";
 import { selectEntries } from "../src/lib/lorebooks/lorebook-matching.ts";
-import { estimateTokens } from "../src/lib/tokens.ts";
+import { estimateTokens } from "../src/lib/prompts/tokens.ts";
 
 let pass = 0;
 let fail = 0;

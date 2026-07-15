@@ -3,14 +3,14 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { ModelSelect } from "@/components/ui/model-select";
 import { cn } from "@/lib/utils";
-import type { ProviderDef } from "@/lib/providers";
+import type { ProviderDef } from "@/lib/connection/providers";
 import type {
   ModelInfo,
   OAuthState,
   PublicCharModel,
   SecretState,
   TestState,
-} from "@/lib/connection-types";
+} from "@/lib/connection/connection-types";
 import { Field, StatusPill } from "./connection-form-fields";
 
 /**

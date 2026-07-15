@@ -14,7 +14,7 @@
 // `renderTranscript` — it embeds RAW message content (no templating) so recall
 // reflects the literal text. Do not unify it here.
 
-import { applyTemplating } from "@/lib/templating";
+import { applyTemplating } from "@/lib/prompts/templating";
 
 /** Render a conversation slice as `Speaker: text` lines joined by blank lines,
  *  with {{char}}/{{user}} macros expanded. The single source for the summariser

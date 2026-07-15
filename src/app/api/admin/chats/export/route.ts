@@ -4,7 +4,7 @@ import { withAdmin, getSession } from "@/lib/auth/current-user";
 import { db } from "@/db/index";
 import { user } from "@/db/schema/auth";
 import { buildUserChatExport, exportFilename, type ExportedUser } from "@/lib/chat-export";
-import { publicErrorMessage } from "@/lib/upstream-error";
+import { publicErrorMessage } from "@/lib/inference/upstream-error";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";

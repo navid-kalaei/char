@@ -1,7 +1,7 @@
 import { getCharacter, getCharacterSnapshot } from "@/lib/characters";
 import { listAllChatsForExport, type ChatSessionForExport } from "@/lib/chats";
-import { chatUsageRowsForUser, type ChatUsageRow } from "@/lib/usage-log";
-import type { StoredRole } from "@/lib/message-roles";
+import { chatUsageRowsForUser, type ChatUsageRow } from "@/lib/billing/usage-log";
+import type { StoredRole } from "@/lib/inference/message-roles";
 
 /**
  * Admin-side export of one user's entire chat history. This is the only path

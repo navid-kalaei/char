@@ -100,8 +100,8 @@ async function main() {
     process.exit(0);
   }
 
-  const { resolveUpstream } = await import("../src/lib/chat-inference.ts");
-  const { reserveTurn } = await import("../src/lib/chat-billing.ts");
+  const { resolveUpstream } = await import("../src/lib/inference/chat-inference.ts");
+  const { reserveTurn } = await import("../src/lib/billing/chat-billing.ts");
   const { adjust, getBalance, releaseReserve } = await import("../src/lib/billing/wallet.ts");
   const { resolveCatalogModel, reloadCharConfig } = await import("../src/lib/billing/char-catalog.ts");
   const { AppSettingsSchema } = await import("../src/lib/settings/settings-schema.ts");

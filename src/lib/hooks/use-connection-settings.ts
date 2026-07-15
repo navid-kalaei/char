@@ -2,7 +2,7 @@
 
 import { useApiQuery } from "@/lib/hooks/use-api-query";
 import { BalanceResponseSchema, CharModelsResponseSchema } from "@/lib/validators";
-import { resolveCharPanel, type CharPanelView, type InitialCharPanel } from "@/lib/connection-types";
+import { resolveCharPanel, type CharPanelView, type InitialCharPanel } from "@/lib/connection/connection-types";
 
 export interface CharPanelState extends CharPanelView {
   /** Revalidate a section after a load error (the Retry affordance). */

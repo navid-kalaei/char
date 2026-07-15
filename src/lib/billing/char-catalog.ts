@@ -15,13 +15,13 @@
 import { promises as fs } from "fs";
 import path from "path";
 import yaml from "js-yaml";
-import { getProvider } from "@/lib/providers";
+import { getProvider } from "@/lib/connection/providers";
 import { numEnv } from "@/lib/env-flags";
-import type { CatalogPrice } from "@/lib/usage-pricing";
-import { resolveTokenizerId, type TokenizerId } from "@/lib/tokenizer";
+import type { CatalogPrice } from "@/lib/billing/usage-pricing";
+import { resolveTokenizerId, type TokenizerId } from "@/lib/prompts/tokenizer";
 // Cap shared with the budget-side clamp (context-budget.ts) — the two must agree,
 // so the reasoning-multiplier ceiling lives in ONE place (audit #8).
-import { MAX_REASONING_MULTIPLIER } from "@/lib/context-budget";
+import { MAX_REASONING_MULTIPLIER } from "@/lib/prompts/context-budget";
 // At-rest AES-256-GCM (shared with lib/secrets.ts) — encrypts ONLY the
 // credentials block of the stored catalog doc (item #17). Pure node leaf.
 import { encryptString, decryptString } from "@/lib/crypto/secret-box";
@@ -734,7 +734,7 @@ export async function getCatalogBackendLimits(): Promise<Record<string, number>>
   const loaded = cfg; // narrow for the closures below without `!`
   // Dynamic import (like doc-store elsewhere in this file) keeps next/cache out of
   // the module graph for the file-source catalog tests, which never call this.
-  const { getModelCapabilities } = await import("@/lib/model-capabilities");
+  const { getModelCapabilities } = await import("@/lib/connection/model-capabilities");
   const out: Record<string, number> = {};
   await Promise.all(
     loaded.catalog.map(async (m) => {

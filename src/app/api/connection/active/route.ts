@@ -2,10 +2,10 @@ import { z } from "zod";
 import { NextResponse } from "next/server";
 import { withUser } from "@/lib/auth/current-user";
 import { readJsonBody } from "@/lib/validation";
-import { hasSecret } from "@/lib/secrets";
-import { getProvider } from "@/lib/providers";
+import { hasSecret } from "@/lib/connection/secrets";
+import { getProvider } from "@/lib/connection/providers";
 import { resolveCatalogModel } from "@/lib/billing/char-catalog";
-import { seedManagedSampling } from "@/lib/sampling";
+import { seedManagedSampling } from "@/lib/inference/sampling";
 import {
   DEFAULT_CONNECTION,
   readSettings,

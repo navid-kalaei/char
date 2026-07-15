@@ -30,7 +30,7 @@
 //     is the real one. (promptgen already had to special-case "unused".)
 
 import { z } from "zod";
-import type { StoredRole } from "@/lib/message-roles";
+import type { StoredRole } from "@/lib/inference/message-roles";
 import {
   MAX_AUTHORS_NOTE_CHARS,
   MAX_CONTENT_CHARS,

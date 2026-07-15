@@ -4,7 +4,7 @@ import { nowMs } from "@/lib/now";
 import { db } from "@/db/index";
 import { user, session } from "@/db/schema/auth";
 import { requireAdmin } from "@/lib/auth/current-user";
-import { ONLINE_WINDOW_MS } from "@/lib/presence";
+import { ONLINE_WINDOW_MS } from "@/lib/auth/presence";
 import { Button } from "@/components/ui/button";
 import { AdminUsersTable, type AdminUser, type AdminSortKey } from "./admin-users-table";
 import { StatusBadge } from "@/components/ui/status-badge";

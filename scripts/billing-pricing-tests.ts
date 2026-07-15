@@ -18,7 +18,7 @@ import {
   estimateCost,
   effectiveMaxCompletion,
   MICRO_PER_USD,
-} from "../src/lib/usage-pricing.ts";
+} from "../src/lib/billing/usage-pricing.ts";
 
 let pass = 0;
 let fail = 0;

@@ -1,8 +1,8 @@
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
-import type { ProviderField } from "@/lib/providers";
-import type { TestState } from "@/lib/connection-types";
+import type { ProviderField } from "@/lib/connection/providers";
+import type { TestState } from "@/lib/connection/connection-types";
 
 /** The test/probe status chip shown next to the "Test connection" button. */
 export function StatusPill({ test }: { test: TestState }) {
