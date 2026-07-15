@@ -645,14 +645,15 @@ came out). The audit's own estimate held — but the work it *spawned* did not f
 added ~1.5 days that no amount of reading would have found, because they came out of **verifying** the
 fixes rather than reviewing them.
 
-**REMAINING (2026-07-14): ~2.5 engineer-days.** Batch 5 (`11.18`, `11.19`, `11.20`, `11.23` — four agents,
-disjoint files, ~16h wall-clock ÷ 4) then Batch 6 (`11.16` + its follow-on, ~8h). See §13.11's **CURRENT
-STATE** block, which is the dispatch source of truth; everything else in §13 is a record of how the shipped
-batches were run.
+**REMAINING (2026-07-15): ~1 engineer-day.** Batch 5 (`11.18`, `11.19`, `11.20`, `11.23`) **shipped and
+verified against source 2026-07-15**; only Batch 6 (`11.16` + its follow-on, ~8h) is left. See §13.11's
+**CURRENT STATE** block, which is the dispatch source of truth; everything else in §13 is a record of how
+the shipped batches were run.
 
 **Ordering constraint:** §11.11 (memory-drawer zod) landed before §11.12 (chat-panel), which reuses its
-`AuthoredLoreViewSchema`. The one live constraint left is **§11.19 before §11.16** — file contention on
-`route.ts` / `prompt-composer.ts`, not semantics.
+`AuthoredLoreViewSchema`. The §11.19-before-§11.16 constraint (file contention on `route.ts` /
+`prompt-composer.ts`) is now **satisfied** — §11.19 shipped with Batch 5, so §11.16 (Batch 6) is clear to
+run. No live ordering constraints remain.
 
 ---
 
@@ -2483,9 +2484,9 @@ Every card's gate also runs the four always-on checks first: `npx tsc --noEmit`,
 
 ---
 
-> ## ⚠ CURRENT STATE (2026-07-14) — READ THIS BEFORE DISPATCHING ANYTHING
+> ## ⚠ CURRENT STATE (2026-07-15) — READ THIS BEFORE DISPATCHING ANYTHING
 >
-> **Batches 0, 1, 2 are SHIPPED**, as are `11.21` and `11.22` (which were written *after* the audit, by
+> **Batches 0, 1, 2, 5 are SHIPPED**, as are `11.21` and `11.22` (which were written *after* the audit, by
 > verifying its fixes). Their cards are kept below as a record of how the work was run — **do not
 > re-dispatch them.** Check `git log` before starting: an item already in history is done.
 >
@@ -2495,12 +2496,19 @@ Every card's gate also runs the four always-on checks first: `npx tsc --noEmit`,
 > | Batch 1 | `11.1` `11.2` `11.4` `11.5` `11.6` `11.7` `11.10` `11.11` `11.13` `11.14` `11.15` | ✅ shipped |
 > | Batch 2 | `11.3`, `11.12` | ✅ shipped |
 > | — | `11.21`, `11.22` | ✅ shipped (found by verifying `11.3`; five clamp-not-drop defects, all measured) |
-> | **Batch 5** | **`11.18`, `11.19`, `11.20`, `11.23`** | **⬅ DISPATCH THIS NEXT — 4 agents, disjoint files** |
-> | **Batch 6** | **`11.16`** (+ its follow-on commit) | **after Batch 5** — `11.19` and `11.16` both edit `route.ts`/`prompt-composer.ts` |
+> | Batch 5 | `11.18`, `11.19`, `11.20`, `11.23` | ✅ shipped (commits `131e891a8`, `6ab6d0a2e`, `c75f74561`, `438096815`; verified against source 2026-07-15, tsc + composer-degradation/token-clamp/validators/context-budget green) |
+> | **Batch 6** | **`11.16`** (+ its follow-on commit) | **⬅ DISPATCH THIS NEXT — 1 agent, 2 commits.** Its only prerequisite (Batch 5's `11.19` merged, for `route.ts`/`prompt-composer.ts` file contention) is now satisfied. |
 > | Batch 3 / Batch 4 | — | **DISSOLVED.** Batch 3 was `11.16` alone → now Batch 6. Batch 4's `11.21` shipped; its other three moved into Batch 5, joined by `11.23`. The old cards are struck through below. |
 >
-> **The two remaining batches cover every open item in this document.** After Batch 6 there is nothing left
-> to dispatch except the explicit DON'Ts (`11.10b`, `11.17`, the `4.2` rewrite).
+> **Batch 6 is the last batch — it covers every remaining open item in this document.** After it there is
+> nothing left to dispatch except the explicit DON'Ts (`11.10b`, `11.17`, the `4.2` rewrite).
+>
+> **One §11.19 nuance, recorded so it isn't re-filed as a gap:** its prompt asked to thread the trim
+> counters through "the SAME channel" as `budget.degraded`/`droppedForBudget`. Those signals turned out to
+> be server-log-only — no user-facing streaming channel existed to reuse — so the fix adds a `NOTICE_MARKER`
+> SSE sentinel on the existing marker protocol instead. Functionally complete (all three counters —
+> `depthTrimmed`/`historyTrimmed`/`fixedTrimmed` — surface in one per-turn chip); the deviation is
+> intentional, not an omission.
 
 ---
 
