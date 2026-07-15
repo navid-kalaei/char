@@ -1,25 +1,34 @@
-# Char Analytics Dashboard — Plan
+# Char Analytics Dashboard
+
+> **Status:** Shipped — current truth (as of 2026-07). Phase 0 (content/business
+> metrics) is live at `/admin/analytics`; the broad Phase-1 behavioral event set
+> is partly landed (activation funnel) and partly pending — see below.
 
 A self-serve admin analytics dashboard, **rendered entirely inside `/admin`**
 (charts, tables, summaries). Postgres is the primary source of truth; PostHog is
 used only where it's clearly the better engine (clickstream), and its data is
-pulled *into* your dashboard rather than viewed in PostHog's UI.
+pulled *into* the dashboard rather than viewed in PostHog's UI.
 
-**Decisions locked:** Hybrid architecture, surfaced in-app · build **content/
-business metrics first**.
+**Decisions locked:** Hybrid architecture, surfaced in-app · content/business
+metrics shipped first.
 
 ---
 
 ## TL;DR
 
-- **~6 of your 11 metrics are buildable now** from data you already store
-  (`usage_event` + `user`), with zero new instrumentation. That's Phase 0.
+- **~6 of the 11 metrics ship from data already stored** (`usage_event` +
+  `user`), with zero new instrumentation. That's Phase 0 — **live**.
 - The other ~5 are **behavioral/clickstream** (pages, visits, jumps, resume-vs-
   new, session duration). Those need event capture first, then they accrue over
-  days. That's Phase 1.
-- New tab: **`/admin/analytics`**. New data layer: `src/lib/admin-analytics.ts`
-  (SQL). Charts: dependency-free SVG/CSS (no chart lib installed; we don't need
-  one to start).
+  days. That's Phase 1 — the `analytics_event` table
+  (`src/db/schema/analytics.ts`) and `recordEvent` helper
+  (`src/lib/analytics-events.ts`) exist and the activation-funnel events
+  (`message_sent`, `message_send_failed`, `composer_focused`) fire; the wider
+  behavioral set (page_view, chat_started, heartbeat, …) is still pending.
+- Tab: **`/admin/analytics`** (`src/app/(app)/admin/analytics/` — `page.tsx`,
+  `charts.tsx`, `characters/`, `models/`). Data layer:
+  `src/lib/admin-analytics.ts` (SQL). Charts: dependency-free SVG/CSS (no chart
+  lib installed).
 
 ---
 
@@ -44,9 +53,9 @@ source via its query API later. **Nothing requires leaving your dashboard.**
 
 ---
 
-## Phase 0 — Content & business (build now, existing data)
+## Phase 0 — Content & business (shipped, existing data)
 
-New `/admin/analytics` tab. Each card = one SQL query in `admin-analytics.ts` +
+The `/admin/analytics` tab. Each card = one SQL query in `admin-analytics.ts` +
 a small in-app chart/table. All support a date-range filter (`?from=&to=`),
 defaulting to last 30 days.
 
@@ -68,11 +77,15 @@ chat files; see "Chat metadata → PG" below.
 
 ---
 
-## Phase 1 — Behavioral (instrument, then surface in-app)
+## Phase 1 — Behavioral (partly landed; remainder pending)
 
-Add a lightweight **`analytics_event`** table in Postgres (id, user_id, session_id,
-ts, name, props jsonb) and a `recordEvent()` helper (fire-and-forget, like
-`recordUsage`). Capture these events (client + server):
+The **`analytics_event`** table (`src/db/schema/analytics.ts`: id, user_id,
+session_id, ts, name, props jsonb) and the `recordEvent()` helper
+(`src/lib/analytics-events.ts`, fire-and-forget like `recordUsage`, with a
+`CLIENT_EVENTS` allowlist) are **shipped**. The activation-funnel events below
+(`message_sent`, `message_send_failed`, `composer_focused`) fire today; the rest
+of this table (page_view, chat_started/opened, heartbeat, model_switched) is the
+**remaining, not-yet-instrumented** Phase-1 work.
 
 | Event | Fires when | Key props | Powers |
 |-------|-----------|-----------|--------|
@@ -163,27 +176,28 @@ average session duration, lifetime on platform. Source = `analytics_event`
 
 ## Rendering
 
-No chart library is installed. Recommendation: **dependency-free SVG/CSS** charts
-(bars, sparklines, stacked bars, simple line) — zero new deps, fast, themable.
-If you later want interactive/zoomable charts, add Recharts. Start without.
+No chart library is installed. Charts are **dependency-free SVG/CSS**
+(`charts.tsx`: bars, sparklines, stacked bars, simple line) — zero new deps,
+fast, themable. If interactive/zoomable charts are wanted later, add Recharts.
 
 ---
 
-## Effort (rough)
+## Effort (as built / remaining)
 
-- **Phase 0:** the bulk is buildable now — `admin-analytics.ts` (≈8 queries) +
-  the `/admin/analytics` tab with cards/charts/tables + the `character_name`
-  denormalization. Ships as a real dashboard immediately.
-- **Phase 1:** `analytics_event` table + `recordEvent` + ~6 event call-sites +
-  surfacing cards. Data accrues from deploy onward.
+- **Phase 0 (shipped):** `admin-analytics.ts` SQL layer + the `/admin/analytics`
+  tab with cards/charts/tables + the `character_name` denormalization into
+  `usage_event`. A real dashboard, live.
+- **Phase 1 (partial):** `analytics_event` table + `recordEvent` + the
+  activation-funnel call-sites are in; the remaining behavioral call-sites and
+  their surfacing cards are the open work. Data accrues from deploy onward.
 - **Phase 2:** incremental, as needed.
 
 ---
 
-## Proposed start
+## What shipped (Phase 0)
 
-Build **Phase 0** now: the `/admin/analytics` tab with the Overview + top
-characters + model usage + model×character + initial model + mid-chat switches +
-age/gender-per-character + tokens/cost-over-time cards, plus the `character_name`
-write into `usage_event` so character cards are name-correct. Chat-run duration
-included via file-scan first, then moved to PG in the metadata migration.
+The `/admin/analytics` tab renders the Overview + top characters + model usage +
+model×character + initial model + mid-chat switches + age/gender-per-character +
+tokens/cost-over-time cards, backed by `admin-analytics.ts`, with the
+`character_name` written into `usage_event` so character cards are name-correct.
+Chat-run duration is computed from chat message timestamps in Postgres.

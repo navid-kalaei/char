@@ -1,17 +1,20 @@
-# Character Editing & Revisions — v1 (implementation)
+# Character Editing & Revisions — v1
 
-What shipped for **user-editable characters** on branch `feat/character-editing`. The
-design-of-record is [`docs/roadmap/character-editing-and-revisions.md`](../roadmap/character-editing-and-revisions.md);
+> **Status:** Shipped — current truth (as of 2026-07). This is the standing
+> feature doc for character editing; v1 is merged and live.
+
+What shipped for **user-editable characters**. The design-of-record is
+[`docs/roadmap/character-editing-and-revisions.md`](../roadmap/character-editing-and-revisions.md);
 this file records what was actually built.
 
 **Scope:** v1 = simple edit + automatic, quiet history with revert. Public characters are
 read-only (edit = "make a copy to edit"). Named/titled "revisions" are **Phase 2** and were
 not built.
 
-**Status:** complete and committed (10 commits); `tsc`, `eslint`, and `drizzle-kit check`
-clean; 130 test assertions green from an empty DB (incl. forward + rollback migration
-round-trips). Not yet done: manual browser walkthrough, applying migrations to the dev DB,
-and push/PR.
+**Verification:** `tsc`, `eslint`, and `drizzle-kit check` clean; the lineage
+migration + edit suites (`test:lineage-migration`, `test:character-edit`) are green
+from an empty DB, including forward + rollback migration round-trips, and run in
+CI's database job.
 
 ---
 
@@ -241,7 +244,7 @@ by cardId, never by lineageId.
 
 ## 11. Code-review pass (2026-06-26)
 
-The post-build review ([`character-editing-code-review.md`](./character-editing-code-review.md))
+The post-build review ([`character-editing-code-review.md`](../archive/feature-plans/character-editing-code-review.md))
 ran at high effort and found no happy-path data-corruption bugs. All ten findings are now
 resolved on `feat/character-editing` (commits 11–17 above): #1–#4, #7, #8 fixed with
 regression tests where constructible; #5, #9, #10 documented/clarified; #6 deferred with a
@@ -250,14 +253,8 @@ regression tests where constructible; #5, #9, #10 documented/clarified; #6 defer
 
 ---
 
-## 12. Not done / follow-ups
+## 12. Follow-ups / deferred
 
-- **Manual browser walkthrough** (spec §8): edit → new chat reflects it / old chat shows the
-  chip and stays pinned until tapped → revert restores → "make a copy to edit" yields a private
-  copy, original unchanged in Discover.
-- **Apply migrations to the dev DB** (`npm run db:migrate`, or a dev-server restart) — only
-  scratch DBs were migrated so far.
-- **Push / open a PR.**
 - **Review #6 (deferred):** `unpublishCharacter` 404s when the library lineage's current
   snapshot has moved off the recorded `publicCard`; needs a lookup by a historical snapshot.
 - **Character deletion is a hard delete** (out of editing scope): `deleteCharacterCard` →

@@ -1,9 +1,13 @@
-# Social Growth & Discord Funnel — Findings and Plan
+# Social Growth & Discord Funnel
 
-A practical guide for funneling **all char visitors and users** into our social
-channels, with an initial focus on **Discord**. Written to fit the existing
-stack: Next.js 14 (app router), Tailwind + shadcn-style UI, `lucide-react`,
-PostHog, better-auth.
+> **Status:** Shipped — current truth (as of 2026-07). The in-app surfaces
+> (nav icon, footer, community showcase, first-visit modal, contextual nudges)
+> are live; the emails in §4 remain deferred as noted there.
+
+How char funnels **all visitors and users** into our social channels, with an
+initial focus on **Discord**. Built on the existing stack: Next.js (app router),
+Tailwind + shadcn-style UI, `lucide-react`, PostHog, better-auth. Every Discord
+surface is gated on `NEXT_PUBLIC_DISCORD_INVITE_URL` being set.
 
 ---
 
@@ -76,42 +80,45 @@ cooldown/dismissal machinery.
 - Desktop: right side of `AppNav`, near the user menu. Mobile: a
   "Community" row in the existing drawer (`MobileNavLink` already supports
   icons).
-- `lucide-react@0.460` has **no Discord glyph** — use an inline brand SVG
-  (shared `BrandIcons` set with the footer, §2.2).
+- `lucide-react` has **no Discord glyph**, so the nav uses an inline brand SVG —
+  `DiscordIcon` from `src/components/brand-icons.tsx` (shared with the footer,
+  §2.2). `AppNav` renders it only when `NEXT_PUBLIC_DISCORD_INVITE_URL` is set
+  (`HAS_DISCORD`).
 - Opens the invite in a new tab; fires `social_link_clicked` with
   `location: "nav"`.
 
 ### 2.2 Footer with social links (every page, every visitor)
 
-We currently have **no app footer**. Add a lightweight one — the always-on
-baseline that also carries the secondary channels the nav icon doesn't.
+The app footer is the always-on baseline that also carries the secondary
+channels the nav icon doesn't.
 
-- New `src/components/app-footer.tsx`, rendered in the **root layout**
-  (`src/app/layout.tsx`) so it covers `(app)`, `(public)`, `/start/[id]`, and
-  the auth pages in one mount. Note: `(public)` has **no `layout.tsx`** today,
-  which is why the root layout is the right home (creating a public layout
-  just for a footer would duplicate the work).
-- Contents: small char wordmark, copyright, and a row of icon links — Discord
-  first, then whatever else we add (X/Twitter, Reddit, GitHub, etc.).
-- Icons: keep a tiny `BrandIcons` set of inline SVGs (shared with §2.1;
-  lucide's `x`/`twitter` are deprecated and `discord` doesn't exist).
-- Each link `target="_blank" rel="noopener noreferrer"`, `aria-label` set, and
-  fires a PostHog `social_link_clicked` event with `platform` + `location`
+- `src/components/app-footer.tsx`, rendered in the **root layout**
+  (`src/app/layout.tsx`, `<AppFooter discordOnline={…} />`) so it covers `(app)`,
+  `(public)`, `/start/[id]`, and the auth pages in one mount — `(public)` has
+  no `layout.tsx`, so the root layout is the single home.
+- Contents: a small char wordmark, copyright, and a row of icon links — Discord
+  first (via `src/components/social-links.tsx`), then the other channels.
+- Icons: an inline-SVG brand set (`src/components/brand-icons.tsx`, shared with
+  §2.1; lucide's `x`/`twitter` are deprecated and `discord` doesn't exist).
+- Each link is `target="_blank" rel="noopener noreferrer"` with an `aria-label`,
+  and fires a PostHog `social_link_clicked` event with `platform` + `location`
   properties.
 
 ### 2.3 Community showcase (anonymous visitors' reason to care)
 
 Passive links make Discord findable; this surface makes it *desirable*.
 Anonymous visitors get curious when they see **evidence of a living
-community**, not a request to join one:
+community**, not a request to join one. Shipped as
+`src/components/discord-showcase.tsx`, rendered on the Discover page
+(`src/app/(public)/page.tsx`, `<DiscordShowcase onlineCount={…} />`):
 
-- **Live social proof.** Discord's widget API
-  (`https://discord.com/api/guilds/<id>/widget.json`) returns the online
-  member count (requires enabling the server widget). A small strip on
-  Discover — *"🟢 312 people online in the char Discord"* — is evidence;
-  "Join our Discord" is just a request. Fetch server-side with a short cache
-  (revalidate ~5 min); render nothing if the fetch fails or the count is
-  embarrassingly low (set a floor, e.g. hide under 20 online).
+- **Live social proof.** `src/lib/discord-widget.ts`
+  (`getDiscordOnlineCount()`) reads Discord's widget API
+  (`https://discord.com/api/guilds/<id>/widget.json`) server-side with a short
+  cache (requires enabling the server widget). The strip on Discover —
+  *"🟢 312 people online in the char Discord"* — is evidence; "Join our
+  Discord" is just a request. It renders nothing when the fetch fails or the
+  count is `null`.
 - **Frame Discover's content as community output.** The characters on
   Discover *are* community work, but nothing says so. A strip like
   *"Characters shared by the char community — new drops land in Discord
@@ -166,20 +173,21 @@ Reuse the existing modal pattern from `src/components/ui/confirm-dialog.tsx`:
 Add a Discord brand accent (the blurple `#5865F2`) only on the primary button
 or the header icon, so it reads as "Discord" while staying on-theme.
 
-**Implementation sketch**
-- New client component `src/components/discord-invite-modal.tsx` (mirrors
-  `ConfirmDialog` structure, but with a Discord icon, headline, 2–3 bullet
-  value props, and the join CTA).
-- Mount it in the authenticated shell `src/app/(app)/layout.tsx` (it already
-  wraps every signed-in page), gated by the "seen" flag.
-- Invite URL comes from an env var, e.g. `NEXT_PUBLIC_DISCORD_INVITE_URL`, so
-  it's not hard-coded.
+**Implementation**
+- Client component `src/components/discord-invite-modal.tsx` (mirrors
+  `ConfirmDialog` structure, with a Discord icon, headline, value-prop bullets,
+  and the join CTA).
+- Mounted in the authenticated shell `src/app/(app)/layout.tsx`
+  (`<DiscordInviteModal />`, which wraps every signed-in page), gated by the
+  "seen" flag.
+- Invite URL comes from `NEXT_PUBLIC_DISCORD_INVITE_URL` (not hard-coded); the
+  modal renders nothing when it's unset.
 
 ### 2.5 Contextual post-value nudges (signed-in — ship early, they convert best)
 
-Soft, inline Discord prompts at moments the user just got value. These already
-exist as product moments and are the highest-converting ask pattern — they
-ship **right after the modal**, not last:
+Soft, inline Discord prompts at moments the user just got value, via
+`src/components/discord-nudge.tsx`. These are the highest-converting ask
+pattern — placed at post-value moments:
 
 - **After a successful character import** → "Find more cards and share yours
   in our Discord."
@@ -279,26 +287,29 @@ surface below inherits the server's conversion rate, so this is step zero:
 
 ---
 
-## 6. Rollout order
+## 6. Rollout order (shipped)
+
+Steps 1–6 are live; the emails in step 8 remain deferred (§4).
 
 1. **Discord server setup** (§3) — invite hygiene, widget enabled,
    onboarding, splash. Zero code, multiplies everything after it.
-2. **Env + config:** add `NEXT_PUBLIC_DISCORD_INVITE_URL` (and the guild id
-   for the widget) to `.env.local.example` and deployment config.
+2. **Env + config:** `NEXT_PUBLIC_DISCORD_INVITE_URL` (and the guild id for the
+   widget) wired through env + deployment config. Every Discord surface is
+   gated on it.
 3. **Navbar Discord icon** (§2.1) + **footer** in the root layout (§2.2) —
-   every page, every visitor, one small PR.
+   every page, every visitor.
 4. **First-visit modal** for signed-in users, localStorage-gated,
    PostHog-tracked (§2.4).
-5. **Contextual nudges** — import success + publish success first, then
-   error walls and empty states (§2.5).
+5. **Contextual nudges** — import/publish success, error walls, empty
+   states (§2.5).
 6. **Community showcase** on Discover and `/start/[id]` — widget member
    count, community attribution, "drops in Discord first" (§2.3).
 7. Measure (§7), kill underperformers, A/B copy on the winners.
 8. Later: move the modal "seen" flag to the user record; welcome /
    re-engagement emails (§4) once the in-app funnel is proven.
 
-Steps 2–6 are all client-side chrome plus one cached widget fetch — no schema
-changes — roughly a day or two of UI work total.
+Steps 2–6 are all client-side chrome plus one cached widget fetch, with no
+schema changes.
 
 ---
 
