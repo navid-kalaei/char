@@ -1,6 +1,6 @@
 # Automated Testing Strategy
 
-> **Status:** Proposal / research findings (2026-06-26). No code changes made — this is a strategy document.
+> **Status:** Proposal / research findings (2026-06-26) — **mostly still forward-looking**, with one recommendation adopted: **`fast-check` (property-based testing) has shipped** (`fast-check` in `package.json`; drives `scripts/billing-invariants-tests.ts`, run under `test:billing` — the §7.4 invariant suite). The other recommendations remain **NOT built** as of 2026-07-15: no **Playwright** (E2E/interactive flows), no **k6** (load testing), and no **`docs/USER-FLOWS.md`** catalog yet.
 > **Scope:** Frontend, backend, load testing, interactive flows, edge cases, and user-flow documentation.
 > **Current focus:** The active testing effort is scoped to the **billing + wallet domain** — see [§7 Billing & wallet — complete flow coverage plan](#7-billing--wallet--complete-flow-coverage-plan) for the flow map, coverage matrix, and prioritized checklist. The rest of this document is the broader backdrop.
 
@@ -24,7 +24,7 @@ The single most valuable asset for testing is the **`CHAR_FAKE_INFERENCE` seam**
 | Layer | Tool | Status | Why |
 |---|---|---|---|
 | Backend unit/integration | **Vitest (node project)** — migrate the 30 `*-tests.ts` incrementally | Consolidate | Parallelism, reporting, watch, CI annotations; one runner for FE+BE via Vitest *projects* |
-| Pure-logic correctness | **fast-check** (property-based) | Add | Billing math, token budgeting, prompt truncation, `cleanResponse` — exhaustive edge coverage cheaply |
+| Pure-logic correctness | **fast-check** (property-based) | ✅ Adopted | Billing math (`billing-invariants-tests.ts`); token budgeting, prompt truncation, `cleanResponse` still to fuzz |
 | Component tests | **Vitest browser mode** (Playwright provider) for the heavy components; keep jsdom for logic | Add | Real DOM for portals/focus-traps/scroll that jsdom fakes badly |
 | **E2E / interactive flows** | **Playwright** | **Add (highest priority)** | The missing layer: streaming, avatar upload, modals, keyboard nav, auth, mobile viewport, Stripe test mode |
 | **Load testing** | **k6** (Grafana) | **Add** | Scriptable JS, native SSE support, thresholds as CI pass/fail gates |

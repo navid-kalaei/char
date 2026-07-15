@@ -1,15 +1,21 @@
 # SillyTavern Feature Gaps
 
-Features SillyTavern has that char currently doesn't, grouped by area.
-Snapshot as of 2026-06-04 — see the closing section for what char already covers.
+> A **feature-gap wishlist** vs SillyTavern's behavior — features ST has that char could add,
+> grouped by area. Not dependency work: SillyTavern is **no longer vendored** in this repo
+> (the `st/` tree was removed). Since the 2026-06-04 snapshot, several of these have shipped
+> and are marked inline (**DONE**); the companion [st-parity-plan.md](./st-parity-plan.md) is
+> the ranked build plan for the rest.
+
+Snapshot as of 2026-06-04 (shipped items annotated since) — see the closing section for what
+char already covers.
 
 ## Core chat
 
 - **Group chats** — multi-character rooms, reply-order strategies, talkativeness-based auto-replies, mute/peek. (char stores `talkativeness` but nothing uses it)
 - **Chat branching & checkpoints** — fork a conversation from any message, named checkpoints, timeline navigation
-- **Continue** — extend the last AI message in place (char only has regenerate + swipe)
-- **Impersonate** — have the model write a message *as the user*
-- **Hide/exclude message from prompt** — per-message "ghost" toggle that keeps it visible but out of context
+- ~~**Continue**~~ — **DONE**: extend the last AI message in place (FINAL_MARKER carries the joined whole; cleanup won't re-trim the seam)
+- **Impersonate** — have the model write a message *as the user* (still open)
+- ~~**Hide/exclude message from prompt**~~ — **DONE**: per-message "hidden" toggle that keeps it visible but out of compose/summary/vector context
 - ~~**Chat import/export**~~ — **DONE**: import loose ST `.jsonl` chats (review screen, character matching, group chats skipped) and download any chat as ST-compatible JSONL (round-trip verified against a real ST container). See `docs/architecture/chat-import-export.md`. (TXT export still out — lossy and not re-importable.)
 - **Multimodal messages** — attach/inline images in chat, image captioning
 - **Data Bank / chat-with-files** — attach documents and RAG over them (char's vector memory only covers chat history)
@@ -28,8 +34,8 @@ Snapshot as of 2026-06-04 — see the closing section for what char already cove
 
 ## Characters & world info
 
-- **Character editing & export** — edit existing card fields after creation; export as PNG/JSON (char has create/import/archive only)
-- **Character duplication**
+- ~~**Character editing**~~ — **DONE**: edit existing card fields after creation, with automatic revision history and clone-to-edit for public cards (see [`../../features/character-editing.md`](../../features/character-editing.md)). (JSON export shipped via chat/character export; **PNG v3-card export for owners** is the one remaining piece — tracked in the roadmap "Smaller independent wins.")
+- ~~**Character duplication**~~ — **DONE**: "make a copy to edit" forks a private lineage.
 - **Embedded character-book extraction** — importing a card's built-in lorebook into the WI system (char honors the `world` link but doesn't materialize embedded books)
 - **Lorebook import/export** — ST world-info JSON files
 - **WI advanced mechanics** — recursive scanning, inclusion groups + group weights, sticky/cooldown/delay timed effects, vectorized entries, per-entry character filters, min-activations, automation IDs (char has keys/logic/probability/position/budget but not these)
@@ -56,4 +62,4 @@ Snapshot as of 2026-06-04 — see the closing section for what char already cove
 
 Summarization, vector memory, swipes, author's note (incl. per-chat override), depth prompts, personas with character/chat locks, secondary-key WI logic, reply cleanup, and 20+ chat-completion providers.
 
-The biggest *functional* gaps are: **group chats, branching/continue/impersonate, text-completion backends + instruct templates, prompt manager, advanced samplers, and the extensions ecosystem** (image gen, TTS, regex, quick replies).
+The biggest *remaining functional* gaps are: **group chats, branching/impersonate, text-completion backends + instruct templates, prompt manager, advanced samplers, and the extensions ecosystem** (image gen, TTS, regex, quick replies). (Continue, response swipes, hide-from-prompt, and character editing/duplication have since shipped — see the inline **DONE** marks.)

@@ -1,8 +1,26 @@
-# Plan: Closing the SillyTavern Parity Gap
+# SillyTavern parity — feature-gap wishlist
 
-Companion to [ST-DIVERGENCE.md](./ST-DIVERGENCE.md). Phases are ordered by
-experiential-impact-per-effort. Each phase ships independently and ends with a
-ready-to-paste prompt for Claude Code's `/goal` command.
+> **Status / framing:** This is a **behavioral wishlist** of SillyTavern features char could
+> match, ranked by experiential-impact-per-effort — **not dependency work.** SillyTavern is
+> **no longer vendored** in this repo (the `st/` tree has been removed), so the phases below
+> specify the *desired behavior* to match against upstream ST; they are not tied to reading a
+> local ST source tree. The old `st/public/...` file+line pointers have been dropped for that
+> reason.
+>
+> **Already shipped (not pending):**
+> - **Phase 1 — card prompt fields (PHI / depth prompt / system_prompt override):** ✅ done —
+>   `src/lib/prompt-composer.ts` composes `postHistoryInstructions`, `depthPrompt`, and the
+>   `systemPrompt` override (with `{{original}}` interpolation and untrusted-card demotion).
+> - **Phase 2 — response swipes:** ✅ shipped (swipes / active-index storage + arrow UI; greeting
+>   carousel unified).
+> - **Phase 3 — Continue:** ✅ shipped (extend the last reply in place). *Impersonate* is still open.
+>
+> Companion inventory: [st-feature-gaps.md](./st-feature-gaps.md). Phases below that remain open:
+> lorebook recursion / timed effects / groups (P4–P5), macro-engine expansion (P6), structured
+> example dialogue (P7), and Impersonate (P3 second half).
+
+Each remaining phase ships independently and ends with a ready-to-paste prompt for Claude
+Code's `/goal` command.
 
 ## How the `/goal` prompts are written
 
@@ -29,7 +47,12 @@ Usage: paste the block after `/goal ` in a session, or run
 
 ---
 
-## Phase 1 — Inject the ignored card prompt fields (PHI, depth prompt, system override)
+## Phase 1 — Inject the ignored card prompt fields (PHI, depth prompt, system override) — ✅ SHIPPED
+
+> **Shipped.** `src/lib/prompt-composer.ts` now injects all three fields
+> (`postHistoryInstructions`, `depthPrompt`, `systemPrompt` override) with `{{original}}`
+> interpolation and untrusted-card demotion. The design and `/goal` prompt below are kept as
+> the as-built record.
 
 **Impact: high. Effort: small.** Three V2-card fields are read by
 `src/lib/characters.ts` but never used in `src/lib/prompt-composer.ts`:
@@ -59,14 +82,18 @@ Done means ALL of the following are demonstrated in your output:
 3. npx tsc --noEmit and npm run lint both exit clean — paste the output.
 4. Settings include a "prefer card prompts" toggle (default on) that disables the card system_prompt/PHI override when off, mirroring ST's prefer_character_prompt behavior, and one test proves the off state.
 
-Constraints: do not change the existing composition order for cards without these fields; do not modify src/lib/response-cleaner.ts, vector memory, or summariser logic; keep ComposeResult.budget bookkeeping accurate (PHI and character note tokens must count in the budget reserve). Match ST's reference behavior in st/public/script.js (Generate, ~line 4400 and 4689) and st/public/scripts/openai.js when in doubt.
+Constraints: do not change the existing composition order for cards without these fields; do not modify src/lib/response-cleaner.ts, vector memory, or summariser logic; keep ComposeResult.budget bookkeeping accurate (PHI and character note tokens must count in the budget reserve). Match SillyTavern's documented Generate / chat-completion behavior for these fields when in doubt.
 
 Stop after 25 turns if not complete.
 ```
 
 ---
 
-## Phase 2 — Response swipes with kept alternatives
+## Phase 2 — Response swipes with kept alternatives — ✅ SHIPPED
+
+> **Shipped.** Swipes (array + active index) persist on assistant messages, the last message
+> renders arrow controls with an "n / N" counter, and the alternate-greeting carousel is
+> unified into the same mechanism. Kept as the as-built record.
 
 **Impact: high (most-felt UI gap). Effort: medium.** Today regenerate destructively
 replaces the last reply. ST keeps every alternative on the message (`swipes[]`,
@@ -102,7 +129,12 @@ Stop after 35 turns if not complete.
 
 ---
 
-## Phase 3 — Continue and Impersonate actions
+## Phase 3 — Continue and Impersonate actions — 🟡 Continue SHIPPED, Impersonate open
+
+> **Continue is shipped** — extend the last assistant reply in place (FINAL_MARKER carries the
+> joined whole; cleanup doesn't re-trim the seam). **Impersonate is still open** — generate the
+> *user's* next turn into the input box. The description below covers both; only the Impersonate
+> half remains.
 
 **Impact: medium. Effort: medium.** Two core RP workflow tools:
 
@@ -162,7 +194,7 @@ text of activated entries is itself scanned, so entries can chain. Implement in
 ```
 Char's lorebook engine in src/lib/lorebooks.ts supports SillyTavern-style recursive scanning with ST parity semantics, proven by tests.
 
-Behavior: after the initial scan over the recent-message window, the content of newly activated entries is itself scanned for further key matches, repeating until no new entries activate, a max recursion depth (cap 10) is hit, or the world-info token budget is exhausted. Per-entry flags match ST: excludeRecursion (this entry cannot be activated by another entry's content, only by chat text), preventRecursion (this entry's content is not used to activate others), and delayUntilRecursion (this entry can only activate during recursive passes, honoring ST's numeric recursion-level form where level N entries activate only at recursion step N or later). A global setting toggles recursive scanning, default on. Reference ST's implementation in st/public/scripts/world-info.js checkWorldInfo (~line 4597) when in doubt.
+Behavior: after the initial scan over the recent-message window, the content of newly activated entries is itself scanned for further key matches, repeating until no new entries activate, a max recursion depth (cap 10) is hit, or the world-info token budget is exhausted. Per-entry flags match ST: excludeRecursion (this entry cannot be activated by another entry's content, only by chat text), preventRecursion (this entry's content is not used to activate others), and delayUntilRecursion (this entry can only activate during recursive passes, honoring ST's numeric recursion-level form where level N entries activate only at recursion step N or later). A global setting toggles recursive scanning, default on. Match SillyTavern's `checkWorldInfo` recursion semantics when in doubt.
 
 Done means ALL of the following are demonstrated in your output:
 1. New context-tests in scripts/context-tests.mjs prove: (a) a two-link chain — entry A matched from chat text mentions a keyword that activates entry B which was NOT in chat text; (b) excludeRecursion blocks that chain; (c) preventRecursion on A blocks B; (d) a delayUntilRecursion entry does not fire on the first pass but fires when chained; (e) the budget cap still drops lowest-priority entries when a chain overflows it; (f) with the recursion setting off, only first-pass entries fire (regression guard).
@@ -196,7 +228,7 @@ Stop after 25 turns if not complete.
 ```
 Char's lorebook engine supports SillyTavern's timed effects (sticky, cooldown, delay) and inclusion groups with per-chat persistent state, proven by tests.
 
-Semantics (match st/public/scripts/world-info.js): sticky N keeps an activated entry active for the next N messages without key matches; cooldown N blocks re-activation for N messages after an activation (cooldown starts when sticky ends, if both set); delay N blocks activation until the chat has at least N messages. Inclusion groups: entries sharing a non-empty group label compete each turn — exactly one activates, selected by weighted random over groupWeight, unless an entry has groupOverride (highest priority wins) or useGroupScoring is on (most primary-key matches wins). Sticky entries win their group while sticky. Timed state (which entry is sticky/cooling and for how long) persists per chat on the chat session file and is rewound correctly when the user deletes-from-here or truncates.
+Semantics (match SillyTavern's world-info timed-effects behavior): sticky N keeps an activated entry active for the next N messages without key matches; cooldown N blocks re-activation for N messages after an activation (cooldown starts when sticky ends, if both set); delay N blocks activation until the chat has at least N messages. Inclusion groups: entries sharing a non-empty group label compete each turn — exactly one activates, selected by weighted random over groupWeight, unless an entry has groupOverride (highest priority wins) or useGroupScoring is on (most primary-key matches wins). Sticky entries win their group while sticky. Timed state (which entry is sticky/cooling and for how long) persists per chat on the chat session file and is rewound correctly when the user deletes-from-here or truncates.
 
 Done means ALL of the following are demonstrated in your output:
 1. New context-tests in scripts/context-tests.mjs prove: (a) a sticky entry stays in the composed prompt for N subsequent turns with no key match, then drops; (b) a cooldown entry that fired cannot fire again within its window even when keys match, then can; (c) a delay entry never fires before message N; (d) two same-group entries never both appear in one composed prompt across repeated turns; (e) groupOverride forces the winner; (f) truncating the chat below the activation point clears the timed state (entry behaves as never-fired). 
@@ -232,7 +264,7 @@ Implement the common set, ST-compatible:
 ```
 Char's macro templating in src/lib/templating.ts supports the common SillyTavern macro set with ST-compatible semantics, applied everywhere {{char}}/{{user}} are applied today, proven by tests.
 
-Required macros (semantics per st/public/scripts/macros.js and the macros/definitions modules): {{char}}, {{user}} (existing); {{random:a,b,c}} including the {{random::a::b}} double-colon form, re-rolled on every composition; {{pick:a,b,c}} like random but stable for the lifetime of a chat (seed on chat id + the macro's raw text so the same pick recurs); {{roll:dN}} and {{roll:N}} returning 1..N; {{time}}, {{date}}, {{weekday}}, {{isotime}}, {{isodate}} using the server locale; {{idle_duration}} as a humanized duration since the last user message; {{newline}}; {{trim}} (swallows surrounding whitespace/newlines at its position); and {{// comment}} which is removed entirely from output. Unknown macros must be left untouched in the text, never stripped. Macro expansion must run before lorebook key scanning uses the text, matching ST.
+Required macros (semantics matching SillyTavern's macro engine): {{char}}, {{user}} (existing); {{random:a,b,c}} including the {{random::a::b}} double-colon form, re-rolled on every composition; {{pick:a,b,c}} like random but stable for the lifetime of a chat (seed on chat id + the macro's raw text so the same pick recurs); {{roll:dN}} and {{roll:N}} returning 1..N; {{time}}, {{date}}, {{weekday}}, {{isotime}}, {{isodate}} using the server locale; {{idle_duration}} as a humanized duration since the last user message; {{newline}}; {{trim}} (swallows surrounding whitespace/newlines at its position); and {{// comment}} which is removed entirely from output. Unknown macros must be left untouched in the text, never stripped. Macro expansion must run before lorebook key scanning uses the text, matching ST.
 
 Done means ALL of the following are demonstrated in your output:
 1. New context-tests in scripts/context-tests.mjs prove: (a) a character greeting containing {{random:x,y,z}} composes to exactly one of x/y/z and never the literal macro; (b) {{pick}} yields the same value across two compositions in the same chat; (c) {{roll:d20}} lands in 1..20; (d) {{//note}} disappears; (e) an unknown macro like {{foobar}} survives verbatim; (f) a card using only {{char}}/{{user}} composes byte-identical to before (regression guard).
@@ -265,7 +297,7 @@ labeled system block.
 ```
 Char parses character example dialogue (mes_example / messageExample) into structured per-block example turns the way SillyTavern does, and trims example blocks by token budget before real chat history is touched, proven by tests.
 
-Behavior (reference st/public/scripts/openai.js parseExampleIntoIndividual ~line 720 and script.js parseMesExamples): split messageExample on <START> markers into blocks; within a block, split on {{user}}: and {{char}}: name prefixes into alternating example turns; in the composed chat-completion request, render examples as system messages with name example_user / example_assistant (ST's new_example_chat grouping), inserted at the same position the current single example block occupies. Budgeting: when the composed prompt exceeds the context budget, whole example blocks are dropped (earliest block first) BEFORE any verbatim history turn is dropped; a new "pin examples" setting (default off) exempts examples from budget trimming, matching ST's pin_examples.
+Behavior (matching SillyTavern's example-dialogue parsing — its `parseExampleIntoIndividual` / `parseMesExamples`): split messageExample on <START> markers into blocks; within a block, split on {{user}}: and {{char}}: name prefixes into alternating example turns; in the composed chat-completion request, render examples as system messages with name example_user / example_assistant (ST's new_example_chat grouping), inserted at the same position the current single example block occupies. Budgeting: when the composed prompt exceeds the context budget, whole example blocks are dropped (earliest block first) BEFORE any verbatim history turn is dropped; a new "pin examples" setting (default off) exempts examples from budget trimming, matching ST's pin_examples.
 
 Done means ALL of the following are demonstrated in your output:
 1. New context-tests in scripts/context-tests.mjs prove: (a) a card with two <START> blocks composes into structured example messages with the right names and order; (b) with a tight maxContextTokens, example blocks drop before any history message does, and ComposeResult.budget reports what was dropped; (c) with pin examples on, history drops instead; (d) a card whose messageExample has no <START> marker still works (treated as one block); (e) a card with empty messageExample composes byte-identical to before (regression guard).

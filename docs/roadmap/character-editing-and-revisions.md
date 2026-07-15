@@ -1,17 +1,19 @@
 # Character Editing & Revisions — Design Notes
 
-> Working notes from a design session (2026-06-26) on letting users **edit** their
-> characters through the UI. **Scope was deliberately cut on 2026-06-26** (see §0): v1 is
-> *simple editing + automatic, invisible history*. The heavier "named, user-managed
-> revisions" design is preserved but demoted to **Phase 2 (§10)**. Grounded in the current
-> content-addressed character store.
+> **Status:** v1 (Tier 1) **SHIPPED.** This is now a **Phase-2-only roadmap doc** — the
+> still-planned "named, user-managed revisions" (§10). Sections §0–§9 are preserved as the
+> **as-built design record** for v1; they describe live behavior, not pending work.
 >
-> **Status (built):** v1 (Tier 1) is implemented on `feat/character-editing` — the per-user
+> **v1 (Tier 1) is live** — simple editing + automatic, invisible history: the per-user
 > `character_lineage` (+ append-only history) identity layer over immutable `cardId`
 > snapshots, the idempotent backfill (migrations `0004`/`0005`), lineage-keyed chat grouping
 > with compose pinned to each chat's snapshot, the edit/revert/clone-to-edit endpoints, and
 > the UI (reusable edit form, History·revert, passive "use latest" chip, "make a copy to
-> edit"). Phase 2 (§10) remains deferred.
+> edit"). **For how it actually works, read the feature doc:**
+> [`../features/character-editing.md`](../features/character-editing.md).
+>
+> **Still planned:** Phase 2 — named, user-titled revisions (§10). Promote only when there's
+> evidence users want to name/organize their edits.
 
 ---
 
@@ -43,7 +45,7 @@ checkpoints are a feature designers love and users rarely touch; promote only on
 
 ---
 
-## 1. The ask (and how v1 meets it)
+## 1. The ask (and how v1 meets it) — ✅ shipped (§1–§9 are the as-built record)
 
 1. **Editing via an easy UI** → reuse the create form, pre-populated; Edit → Save.
 2. **Checkpoints** → delivered as **automatic, recoverable history** (every save is an
@@ -247,7 +249,7 @@ owner has since removed the character).
 
 ---
 
-## 10. Phase 2 (deferred — only if users ask): named revisions
+## 10. Phase 2 (deferred — only if users ask): named revisions — 🔜 the only still-planned work here
 
 Preserved from the original design; **not** part of v1. Promote only when there's
 evidence users want to name/organize their edits.

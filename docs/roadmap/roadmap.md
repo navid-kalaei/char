@@ -5,14 +5,20 @@ is now mostly shipped; this version replaces it with current truth. It is a **pr
 and sequencing doc** — the *what next and in what order*. The detailed designs live in their
 own docs and are linked per item; this file does not duplicate them.
 
-The headline: **the things still on the plate (memory, lorebook, tier planning, privacy,
-subscription gates) are not five independent projects — they are one dependency chain plus one
-orthogonal axis.** Sequencing matters more than scope here, which is what this doc fixes.
+The headline: **the things still on the plate (deeper memory — scene-state & promotion — tier
+planning, privacy, subscription gates) are not independent projects — they are one dependency
+chain plus one orthogonal axis.** Sequencing matters more than scope here, which is what this
+doc fixes. (The dynamic per-chat **memory tier** — entity store + "Memory" panel — and the
+lorebook binding UX have since **shipped**; see the shipped table and `../architecture/memory.md`.)
 
 Standing constraints baked into every item (repo footguns):
 - Never run `next build` while the dev server is live (shared `.next`) — verify with `npx tsc --noEmit` + `npx next lint`.
 - Never kill or restart the user's running `next dev` — reuse it.
 - Any new feature follows the [feature playbook](../feature-playbook.md) (auth/zod/test/docs bar).
+
+> **Engineering (non-product) track:** the code-quality refactor program is separate — Waves 0–5
+> are done; the still-open Wave 6 (test harness + finish line) is tracked in
+> [code-quality-wave-6.md](./code-quality-wave-6.md).
 
 ---
 
@@ -35,6 +41,8 @@ The 2026-06-03 list has largely landed. Verified shipped (audit 2026-06-28 + mem
 | Prepaid wallet / metering / Stripe | ✅ shipped | `docs/architecture/payments-billing.md` |
 | Analytics dashboard | ✅ shipped | `/admin/analytics` (Phase 0) |
 | Connection profiles / in-chat model switching | ✅ shipped | `connection-switcher.tsx`, `/api/connection/active` |
+| Dynamic per-chat memory tier (entity store + "Memory" panel) | ✅ shipped | `chat_memory_entity`, `src/lib/entity-extraction/`; design → [`../architecture/memory.md`](../architecture/memory.md) |
+| Model-capability-aware context budget allocator (P0) | ✅ shipped | `src/lib/context-budget.ts`, per-turn in `chat/route.ts` |
 
 **Still genuinely open from the old list (verified 2026-06-28):** **library** search (#8 — *chat*
 search is already built in `chats-view.tsx:36`; only the character **library** has none),
@@ -48,7 +56,7 @@ group chats (#13 — not built; folded into the memory plan below as §5 Layer 3
 Everything left clusters into **two axes**, and the first one is a strict chain:
 
 ### Axis 1 — Memory depth (a dependency chain). The product's retention engine.
-Source of truth: [`memory-and-dynamic-characters.md`](memory-and-dynamic-characters.md) §9.
+Source of truth: [`memory-and-dynamic-characters.md`](../archive/memory/memory-and-dynamic-characters.md) §9.
 
 ```
 [P0] Budget allocator ──┬──> [P2] Scene-state + presence ──> [P3] Entity store ──> [P4] Memory UX ──> [P5] Promotion

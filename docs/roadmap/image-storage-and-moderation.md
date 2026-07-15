@@ -1,10 +1,13 @@
 # Image Storage & Moderation — Feature Reference
 
-> Status: reference / design notes. Captures how images are stored today, an
-> honest security assessment, and the prioritized work to make storage
-> production-grade and platform-responsible.
+> **Status:** Image **storage** shipped; **moderation** is the remaining forward-looking half.
+> Avatars now live in Postgres `bytea` (`character_avatar.bytes` deduped by hash +
+> `persona.avatar_blob`, per-user) for cross-replica correctness — fragility audit #16, see the
+> §1 update note and `docs/architecture/data-storage.md` §3. What's still open is the moderation
+> pipeline (P0 CSAM scanning — a launch blocker), upload re-encode (P1), and the object-storage
+> abstraction for multi-host (P2). This doc keeps the full storage assessment as design record.
 >
-> Last updated: 2026-06-26
+> Last updated: 2026-07-08 (storage-done annotation); design body 2026-06-26
 
 ## 1. How images are stored today
 
