@@ -136,7 +136,14 @@ async function probe(t: Target, transcript: string): Promise<"pass" | "warn" | "
       console.log(`  ⚠ WARN — ${t.label}: schema accepted (status=${res.object.status}, finishReason=${fin}) but 0 entities. Inspect the fixture/model.`);
       return "warn";
     }
-    console.log(`  ✓ PASS — ${t.label}: ${ents.length} entities [${names}] (status=${res.object.status}, finishReason=${fin}).`);
+    // Roadmap P2 — the strict schema now REQUIRES a nullable `scene` object; a PASS
+    // proves the provider accepted the nested-nullable shape. Print what came back
+    // so the live scene-emission behavior is recorded alongside the entities.
+    const scene = res.object.scene;
+    const sceneStr = scene
+      ? `{location=${scene.location ?? "∅"} present=[${(scene.present ?? []).join(", ")}]}`
+      : "null (unchanged)";
+    console.log(`  ✓ PASS — ${t.label}: ${ents.length} entities [${names}] scene=${sceneStr} (status=${res.object.status}, finishReason=${fin}).`);
     return "pass";
   } catch (err) {
     console.log(`  ✗ FAIL — ${t.label}: HARD error — ${(err as Error)?.message?.split("\n")[0] ?? err}.`);

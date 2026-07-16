@@ -20,6 +20,7 @@ import {
   MIN_TOKEN_BLOCK,
   SAFETY_MARGIN_EXACT,
   SAFETY_MARGIN_HEURISTIC,
+  SCENE_STATE_CAP,
   splitElastic,
 } from "@/lib/prompts/context-budget";
 import { applyTemplating } from "@/lib/prompts/templating";
@@ -32,7 +33,15 @@ import {
 import { estimateTokens } from "@/lib/prompts/tokens";
 import type { MemoryItem } from "@/lib/memory/vector-memory";
 import { type WireRole, toWireRole } from "@/lib/inference/message-roles";
-import { PRECEDENCE_PREAMBLE, buildStyleGuard, CONTINUITY_REMINDER } from "@/lib/prompts/composer";
+import {
+  PRECEDENCE_PREAMBLE,
+  buildStyleGuard,
+  buildSceneStateBlock,
+  ABSENCE_DIRECTIVE,
+  CONTINUITY_REMINDER,
+  PERCEPTION_RULE,
+  type SceneBlockInput,
+} from "@/lib/prompts/composer";
 
 // The wire vocabulary (the role the model receives). `Role` is a local alias for
 // the shared `WireRole` so this file's many internal uses stay put; the single
@@ -109,6 +118,17 @@ export interface ComposeArgs {
    * `model` sniffing; BYOK omits it and keeps sniffing `model`.
    */
   tokenizer?: TokenizerId;
+  /**
+   * Roadmap P2 — the chat's tracked scene state, plus whether the bound
+   * character is present in it (decided by the CALLER via
+   * characterPresentInScene, keeping this module DB-free). When set, the scene
+   * block is injected as an always-on must-send system message right before the
+   * continuity reminder (CLAMPED to SCENE_STATE_CAP, never dropped), and the
+   * continuity reminder becomes presence-conditional: present → reminder +
+   * perception rule; absent → ABSENCE_DIRECTIVE (narrate, never refuse).
+   * Omitted/null → today's exact static reminder (fail open).
+   */
+  scene?: { state: SceneBlockInput; charPresent: boolean } | null;
 }
 
 export interface ComposeResult {
@@ -287,6 +307,9 @@ interface SystemState extends LoreState {
 
 interface FixedState extends SystemState {
   continuityReminder: string;
+  /** Roadmap P2 — the rendered scene-state block ("" when no scene is tracked).
+   *  Must-send: clamped to SCENE_STATE_CAP at build, never dropped/shrunk. */
+  sceneBlock: string;
   depthInjections: DepthInjection[];
   postHistory: { content: string; source: string } | null;
   opener: string | null;
@@ -322,6 +345,12 @@ export interface MustSendBlock {
   opener: string | null;
   depthInjections: DepthInjection[];
   continuityReminder: string;
+  /** Roadmap P2 — the scene-state block ("" when no scene). Always-on and
+   *  clamped (SCENE_STATE_CAP), so it belongs to the must-send measurement;
+   *  it is stable within a turn (extraction writes post-reply), so the route's
+   *  pre-flight probe and the real compose see the same value — probe parity
+   *  holds. NOT a droppable tier (the type guard below stays satisfied). */
+  sceneBlock: string;
   postHistory: { content: string; source: string } | null;
   inputBudget: number;
 }
@@ -342,6 +371,7 @@ export function computeOverflow(mb: MustSendBlock, count: Count): boolean {
   if (mb.opener) tokens += count(mb.opener) + MESSAGE_FRAMING_TOKENS;
   for (const inj of mb.depthInjections) tokens += count(inj.content) + MESSAGE_FRAMING_TOKENS;
   tokens += count(mb.continuityReminder) + MESSAGE_FRAMING_TOKENS;
+  if (mb.sceneBlock) tokens += count(mb.sceneBlock) + MESSAGE_FRAMING_TOKENS;
   if (mb.postHistory) tokens += count(mb.postHistory.content) + MESSAGE_FRAMING_TOKENS;
   // Room must remain for at least the framing of the newest turn (force-included).
   return tokens + MESSAGE_FRAMING_TOKENS > mb.inputBudget;
@@ -409,6 +439,7 @@ function memReserve(memoryCandidates: MemoryItem[], count: Count): number {
 function fixedNonSystem(fb: FixedState, count: Count): number {
   return (
     count(fb.continuityReminder) +
+    (fb.sceneBlock ? count(fb.sceneBlock) : 0) +
     memReserve(fb.memoryCandidates, count) +
     (fb.opener ? count(fb.opener) : 0) +
     (fb.postHistory ? count(fb.postHistory.content) : 0) +
@@ -692,7 +723,31 @@ export function computeFixedTokens(
   // Continuity reminder — sits right before the model's reply (the strongest
   // position for a small model). This is the core anti-"forgot the scene" nudge:
   // it tells the model to carry forward, not restart.
-  const continuityReminder = tmpl(CONTINUITY_REMINDER);
+  //
+  // Roadmap P2 — presence-conditional (design doc §5): with a tracked scene, a
+  // PRESENT character gets the reminder + the perception rule; an ABSENT one gets
+  // the absence directive INSTEAD (the static "never re-open the scene" would
+  // otherwise force an off-screen character to keep replying — the same mechanism
+  // that prevents unwanted resets blocks wanted scene changes). No scene → the
+  // exact static bytes as before (fail open).
+  const continuityReminder = args.scene
+    ? args.scene.charPresent
+      ? tmpl(CONTINUITY_REMINDER + PERCEPTION_RULE)
+      : tmpl(ABSENCE_DIRECTIVE)
+    : tmpl(CONTINUITY_REMINDER);
+
+  // Roadmap P2 — the structured scene block (design doc §4): small, always-on,
+  // CLAMPED to SCENE_STATE_CAP, never dropped (its write-time field caps make the
+  // clamp a backstop). "" when no scene is tracked → no message is emitted.
+  let sceneBlock = args.scene ? tmpl(buildSceneStateBlock(args.scene.state)) : "";
+  let sceneTrimmed = 0;
+  if (sceneBlock) {
+    const before = count(sceneBlock);
+    if (before > SCENE_STATE_CAP) {
+      sceneBlock = clampToTokens(sceneBlock, SCENE_STATE_CAP, count);
+      sceneTrimmed = before - count(sceneBlock);
+    }
+  }
 
   // Depth-based injections — author's note, persona, world info at depth.
   const depthInjections: DepthInjection[] = [];
@@ -842,6 +897,7 @@ export function computeFixedTokens(
   const state: FixedState = {
     ...sys,
     continuityReminder,
+    sceneBlock,
     depthInjections,
     postHistory,
     opener,
@@ -932,7 +988,9 @@ export function computeFixedTokens(
     }
     if (fixedTrimmed > 0) state.dropped.push("card-shrunk");
   }
-  state.fixedTrimmed = fixedTrimmed;
+  // The scene-block backstop clamp folds into the same "non-droppable content was
+  // trimmed" counter — it is fixed, must-send content like the card prose.
+  state.fixedTrimmed = fixedTrimmed + sceneTrimmed;
 
   return state;
 }
@@ -1031,6 +1089,7 @@ export function assembleMessages(
     depthInjections,
     memoryCandidates,
     continuityReminder,
+    sceneBlock,
     postHistory,
     triggeredEntries,
     inputBudget,
@@ -1100,6 +1159,17 @@ export function assembleMessages(
     });
   }
 
+  // Roadmap P2 — the scene-state block rides at low depth right before the reply
+  // (design doc §4), immediately ahead of the continuity reminder it conditions.
+  // Must-send: clamped at build, never dropped.
+  if (sceneBlock) {
+    annotated.push({
+      role: "system",
+      content: sceneBlock,
+      source: "composer.scene",
+    });
+  }
+
   // Continuity reminder rides at the very end — right before the model replies.
   annotated.push({
     role: "system",
@@ -1163,7 +1233,7 @@ export function assembleMessages(
     systemParts.filter((p) => !isDroppableSystemPart(p.source))
   );
   const overflow = computeOverflow(
-    { coreSystemContent, opener, depthInjections, continuityReminder, postHistory, inputBudget },
+    { coreSystemContent, opener, depthInjections, continuityReminder, sceneBlock, postHistory, inputBudget },
     count
   );
 

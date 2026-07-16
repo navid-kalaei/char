@@ -8,8 +8,13 @@
 
 import type { z } from "zod";
 import { normalizeFinishReason, type FinishReason } from "@/lib/inference/finish-reason";
-import type { EntityUpsert } from "@/lib/memory/chat-memory-entities";
-import { toUpserts, type StructuredEntitySchema } from "@/lib/entity-extraction/schema";
+import type { EntityUpsert, SceneState } from "@/lib/memory/chat-memory-entities";
+import {
+  toScene,
+  toUpserts,
+  type StructuredEntitySchema,
+  type StructuredSceneSchema,
+} from "@/lib/entity-extraction/schema";
 
 /** The OpenAI-shaped JSON body the free-text extraction path reads (also the shape
  *  the fake seam stands in for). Only the fields the extractor consumes. */
@@ -46,10 +51,13 @@ export type ExtractionFailure = "refusal" | "truncation" | "drift" | null;
 
 /** The tolerant parse of the model text: upserts plus the explicit `status` (null
  *  when the field is absent, which classifyExtraction treats as legit-empty only
- *  if there are also no entities). `null` return = no usable JSON at all. */
+ *  if there are also no entities), plus the optional `scene` update (roadmap P2 —
+ *  null when the model omitted it, i.e. unchanged). `null` return = no usable
+ *  JSON at all. */
 export interface ParsedExtraction {
   upserts: EntityUpsert[];
   status: "ok" | "nothing_new" | null;
+  scene: SceneState | null;
 }
 
 /** Pick which of an OpenAI-shaped response's stop-reason FIELDS carries the value
@@ -79,16 +87,28 @@ export function classifyExtraction(
   finishReason: FinishReason,
   parsed: ParsedExtraction | null,
   recovered: EntityUpsert[] = []
-): { outcome: ExtractionOutcome; reason: ExtractionFailure; upserts: EntityUpsert[] } {
-  if (finishReason === "content_filter") return { outcome: "failed", reason: "refusal", upserts: [] };
-  if (finishReason === "length") return { outcome: "failed", reason: "truncation", upserts: recovered };
-  if (!parsed) return { outcome: "failed", reason: "drift", upserts: [] };
+): {
+  outcome: ExtractionOutcome;
+  reason: ExtractionFailure;
+  upserts: EntityUpsert[];
+  scene: SceneState | null;
+} {
+  // A failed response's scene is never trusted — a refused/truncated/drifted body
+  // may carry a half-written or hallucinated scene, and a wrong `present` list
+  // would flip the presence gate. Scene only flows through on a clean parse.
+  if (finishReason === "content_filter")
+    return { outcome: "failed", reason: "refusal", upserts: [], scene: null };
+  if (finishReason === "length")
+    return { outcome: "failed", reason: "truncation", upserts: recovered, scene: null };
+  if (!parsed) return { outcome: "failed", reason: "drift", upserts: [], scene: null };
   // Parsed cleanly. Explicit nothing_new, or an empty result with no status, is a
-  // legitimate empty turn — not a failure. Any entities → extracted.
+  // legitimate empty turn — not a failure. Any entities → extracted. Either way
+  // the scene update (if any) is kept: "they walked to the cellar, nothing new to
+  // remember" is exactly a scene-only turn.
   if (parsed.status === "nothing_new" || parsed.upserts.length === 0) {
-    return { outcome: "empty", reason: null, upserts: [] };
+    return { outcome: "empty", reason: null, upserts: [], scene: parsed.scene };
   }
-  return { outcome: "extracted", reason: null, upserts: parsed.upserts };
+  return { outcome: "extracted", reason: null, upserts: parsed.upserts, scene: parsed.scene };
 }
 
 /** Classify the STRUCTURED-output path (Concern 1) into the same tri-state the
@@ -98,11 +118,20 @@ export function classifyExtraction(
  *  `classifyExtraction` so the two paths are provably identical past the parse. */
 export function classifyStructured(
   finishReason: FinishReason,
-  object: { status: "ok" | "nothing_new"; entities: z.infer<typeof StructuredEntitySchema>[] } | null,
+  object: {
+    status: "ok" | "nothing_new";
+    entities: z.infer<typeof StructuredEntitySchema>[];
+    scene?: z.infer<typeof StructuredSceneSchema> | null;
+  } | null,
   recovered: EntityUpsert[] = []
-): { outcome: ExtractionOutcome; reason: ExtractionFailure; upserts: EntityUpsert[] } {
+): {
+  outcome: ExtractionOutcome;
+  reason: ExtractionFailure;
+  upserts: EntityUpsert[];
+  scene: SceneState | null;
+} {
   const parsed: ParsedExtraction | null = object
-    ? { upserts: toUpserts(object.entities), status: object.status }
+    ? { upserts: toUpserts(object.entities), status: object.status, scene: toScene(object.scene) }
     : null;
   return classifyExtraction(finishReason, parsed, recovered);
 }

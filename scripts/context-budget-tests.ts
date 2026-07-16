@@ -24,7 +24,10 @@ import { toWireRole } from "../src/lib/inference/message-roles.ts";
 import {
   PRECEDENCE_PREAMBLE,
   buildStyleGuard,
+  buildSceneStateBlock,
+  ABSENCE_DIRECTIVE,
   CONTINUITY_REMINDER,
+  PERCEPTION_RULE,
 } from "../src/lib/prompts/composer.ts";
 import { DEFAULT_SYSTEM_PROMPT, DEFAULT_SUMMARY_PROMPT } from "../src/lib/prompts/defaults.ts";
 import { parseOpenRouterModels } from "../src/lib/connection/model-capabilities.ts";
@@ -187,6 +190,27 @@ const tiny = computeContextBudget({ contextWindow: 8192, maxOutput: 8192, target
   check("item#5 composer no longer inlines the preamble literal", !composerSrc5.includes("The sections below describe a fictional character for you to roleplay."));
   check("item#5 composer no longer inlines the continuity literal", !composerSrc5.includes("[Continuity] Continue the scene seamlessly"));
   check("item#5 composer imports the centralized composer prompts", composerSrc5.includes('from "@/lib/prompts/composer"'));
+
+  // Roadmap P2 — the scene/presence prompt strings live in prompts/composer.ts
+  // under the same single-source rule. Independent literals, not reconstructed.
+  const GOLDEN_PERCEPTION =
+    " Only the characters listed as present in the scene are there; {{char}} perceives only what is plausible from their own location — never events {{char}} cannot see or hear.";
+  const GOLDEN_ABSENCE =
+    "[Scene] {{char}} is NOT currently present in this scene and cannot perceive it. Do not write {{char}}'s dialogue, thoughts, or reactions as if they were here. Instead, narrate the scene without them — the surroundings, other characters, the passage of time — or portray {{char}} from wherever they actually are (a message, a call, their own location) without perceiving events here. Never refuse to reply or break the story; keep it moving until {{char}} re-enters.";
+  check("P2 PERCEPTION_RULE byte-identical", PERCEPTION_RULE === GOLDEN_PERCEPTION);
+  check("P2 ABSENCE_DIRECTIVE byte-identical", ABSENCE_DIRECTIVE === GOLDEN_ABSENCE);
+  check(
+    "P2 buildSceneStateBlock renders a representative scene byte-identically",
+    buildSceneStateBlock({
+      location: "the lighthouse",
+      time: "past midnight",
+      present: ["Mara", "Alex"],
+      inProgress: "ward-sign lesson, 3 of 5",
+      note: "storm outside",
+    }) ===
+      "[Scene state]\nLocation: the lighthouse\nTime: past midnight\nPresent: Mara, Alex\nIn progress: ward-sign lesson, 3 of 5\nNote from the user: storm outside"
+  );
+  check("P2 buildSceneStateBlock renders an all-empty scene as \"\"", buildSceneStateBlock({ present: [] }) === "");
 }
 
 // --- SAFETY_MARGIN is a single source of truth (Tier-3 #8) ------------------

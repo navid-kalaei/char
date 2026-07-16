@@ -53,7 +53,9 @@
     ".next-chatimport/types/**/*.ts",
     ".next-chatimport/dev/types/**/*.ts",
     ".next-msgcap/types/**/*.ts",
-    ".next-msgcap/dev/types/**/*.ts"
+    ".next-msgcap/dev/types/**/*.ts",
+    ".next-scene-qa/types/**/*.ts",
+    ".next-scene-qa/dev/types/**/*.ts"
   ],
   "exclude": [
     "node_modules",

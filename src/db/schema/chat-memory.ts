@@ -6,6 +6,7 @@ import {
   integer,
   boolean,
   bigint,
+  jsonb,
 } from "drizzle-orm/pg-core";
 
 import { chat } from "./chat";
@@ -65,6 +66,43 @@ export const chatMemoryEntity = pgTable(
       columns: [table.chatId],
       foreignColumns: [chat.id],
       name: "chat_memory_entity_chat_id_fkey",
+    }).onDelete("cascade"),
+  ],
+);
+
+// Scene-state snapshots (roadmap P2). Append-only, seq-keyed: the extraction
+// pass writes one row per committed chunk (seq = chunk end - 1) and a manual
+// override (Memory drawer / the "(scene: …)" verb) writes one at the current
+// message count. Current scene = ORDER BY seq DESC, created_at DESC LIMIT 1.
+// Rollback on edit/swipe/truncate deletes rows with seq >= index — ALL origins
+// (a scene is positional: an override at seq 40 is meaningless after
+// truncating to 20), instantly restoring the prior snapshot. Same isolation
+// pattern as chat_memory_entity: chat_id FK CASCADE, no user_id — scoped
+// transitively via chat.user_id (every read/write resolves ownership first).
+export const chatSceneState = pgTable(
+  "chat_scene_state",
+  {
+    id: text().primaryKey().notNull(),
+    chatId: text("chat_id").notNull(),
+    // Message index (seq) this snapshot derives from — the rollback key.
+    seq: integer().notNull(),
+    // 'extracted' | 'user'. Unlike entities, user rows do NOT survive rollback.
+    origin: text().default("extracted").notNull(),
+    // SceneStateSchema-validated payload (src/lib/memory/chat-memory-entities.ts):
+    // { location?, time?, inProgress?, present: string[], note? }.
+    scene: jsonb().$type<Record<string, unknown>>().notNull(),
+    createdAt: bigint("created_at", { mode: "number" }).notNull(),
+  },
+  (table) => [
+    index("chat_scene_state_chat_seq_idx").using(
+      "btree",
+      table.chatId.asc().nullsLast(),
+      table.seq.desc().nullsFirst(),
+    ),
+    foreignKey({
+      columns: [table.chatId],
+      foreignColumns: [chat.id],
+      name: "chat_scene_state_chat_id_fkey",
     }).onDelete("cascade"),
   ],
 );

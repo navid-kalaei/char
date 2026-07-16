@@ -44,7 +44,12 @@ import {
   mergePersonaLorebook,
 } from "@/lib/lorebooks/lorebooks";
 import { type Lorebook } from "@/lib/lorebooks/lorebook-types";
-import { memoryBookForTurn } from "@/lib/memory/chat-memory-entities";
+import {
+  characterPresentInScene,
+  memoryBookForTurn,
+  sceneForTurn,
+  type SceneState,
+} from "@/lib/memory/chat-memory-entities";
 import { getActivePersona } from "@/lib/personas/personas";
 import { type Persona } from "@/lib/personas/persona-types";
 import { readEffectiveSettings, type AppSettings } from "@/lib/settings/settings";
@@ -105,6 +110,11 @@ interface ChatTurnContext {
   swipeIndex: number;
   continueIndex: number;
   continueBase: ChatMessage | null;
+  /** Roadmap P2 — the chat's tracked scene + whether the bound character is
+   *  present in it. Loaded ONCE per turn (extraction writes post-reply, so it is
+   *  stable across the route's pre-flight probe and the real compose — probe
+   *  parity). Null when no scene is tracked or memory is disabled. */
+  scene: { state: SceneState; charPresent: boolean } | null;
 }
 
 export type PrepareResult =
@@ -273,6 +283,21 @@ export async function prepareChatTurn(req: Request, userId: string): Promise<Pre
   const character =
     (await getCharacterSnapshot(userId, lineageId, chat.characterId)) ?? current;
 
+  // Roadmap P2 — load the chat's scene snapshot and decide presence ONCE per
+  // turn, against the pinned snapshot's name (what the model roleplays as).
+  // Same memoryEnabled gate as the memory book; best-effort (sceneForTurn never
+  // throws). characterPresentInScene fails OPEN: no scene / empty present → present.
+  let scene: ChatTurnContext["scene"] = null;
+  if (settings.memoryEnabled) {
+    const snap = await sceneForTurn(chat.id);
+    if (snap) {
+      scene = {
+        state: snap.scene,
+        charPresent: characterPresentInScene(snap.scene, character.name),
+      };
+    }
+  }
+
   // Per-chat author's note wins over the settings default (ST parity: the note
   // travels with the chat; settings only provide the fallback). Position/depth/
   // role still come from settings either way.
@@ -380,6 +405,7 @@ export async function prepareChatTurn(req: Request, userId: string): Promise<Pre
       swipeIndex,
       continueIndex,
       continueBase,
+      scene,
     },
   };
 }

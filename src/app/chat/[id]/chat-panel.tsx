@@ -209,6 +209,23 @@ export function ChatPanel({
     },
     [memoryBase]
   );
+  // Conversational "(scene: …)" (roadmap P2) — the freeform text lands in the
+  // scene's `note` field as a user-origin snapshot (structured fields preserved);
+  // the extractor treats the note as authoritative and reconciles it into the
+  // structured fields on its next pass. No LLM call here. Best-effort.
+  const sceneNote = useCallback(
+    async (text: string) => {
+      const clean = text.trim();
+      if (!clean) return;
+      try {
+        await apiSend("PATCH", `${memoryBase}/scene`, { note: clean });
+        setMemoryRefresh((n) => n + 1);
+      } catch {
+        /* best-effort */
+      }
+    },
+    [memoryBase]
+  );
   // Conversational "(forget: …)" — match a remembered entity by name/alias and
   // drop it. Best-effort.
   const forgetByName = useCallback(
@@ -280,6 +297,7 @@ export function ChatPanel({
     // background extractor. Brackets/colon are literal, content is anything.
     const remember = text.match(/^\(\s*remember:\s*([\s\S]+?)\s*\)$/i);
     const forget = text.match(/^\(\s*forget:\s*([\s\S]+?)\s*\)$/i);
+    const scene = text.match(/^\(\s*scene:\s*([\s\S]+?)\s*\)$/i);
     if (remember) {
       setDraft("");
       // Group 1 is a mandatory `[\s\S]+?` capture, so it's present whenever the
@@ -290,6 +308,11 @@ export function ChatPanel({
     if (forget) {
       setDraft("");
       await forgetByName(forget[1] ?? "");
+      return;
+    }
+    if (scene) {
+      setDraft("");
+      await sceneNote(scene[1] ?? "");
       return;
     }
     setError(null);

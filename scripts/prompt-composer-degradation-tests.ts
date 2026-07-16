@@ -32,6 +32,7 @@ import {
   computeContextBudget,
   depthInjectionCap,
   MIN_TOKEN_BLOCK,
+  SCENE_STATE_CAP,
   type ContextBudget,
 } from "../src/lib/prompts/context-budget.ts";
 import {
@@ -707,6 +708,7 @@ console.log("\n11. §11.16 item 1 — computeOverflow decides from the must-send
     opener: null,
     depthInjections: [],
     continuityReminder: "continue.",
+    sceneBlock: "",
     postHistory: null,
     inputBudget: 1000,
   };
@@ -903,6 +905,123 @@ console.log("\n13. Finding #1 — overflow agrees with/without recalled memories
   const dp = compose({ ...mk(false), budget: doomed });
   const dr = compose({ ...mk(true), budget: doomed });
   check("doomed window still overflows on both (fix narrows overflow, doesn't defeat it)", dp.budget.overflow === true && dr.budget.overflow === true);
+}
+
+// ── 14. Roadmap P2 — the scene-state block + the presence-conditional reminder ─
+// The scene block is the third always-on trailing system message (design doc §4):
+// must-send, CLAMPED to SCENE_STATE_CAP (never dropped/shrunk), counted by
+// computeOverflow, and stable within a turn — so the pre-flight probe and the real
+// compose agree with a scene exactly as they do without one. The continuity
+// reminder becomes presence-conditional (§5): present → reminder + perception
+// rule; absent → the absence directive (narrate, never refuse); no scene → the
+// exact static bytes (fail open), which keeps §5's older pins honest.
+console.log("\n14. P2 — scene block is must-send + clamped; the reminder is presence-conditional");
+{
+  const scene = (present: string[], over: Partial<{ location: string; time: string; inProgress: string; note: string }> = {}) => ({
+    state: { location: "the lighthouse, upper gallery", time: "past midnight", present, ...over },
+    charPresent: present.length === 0 || present.some((n) => n.toLowerCase() === "mara"),
+  });
+
+  // Present: the scene block rides right before the continuity message, and the
+  // reminder carries the perception rule (templated — {{char}} → Mara).
+  const p = compose(baseArgs({ scene: scene(["Mara", "Alex"]) }));
+  const pSrc = sourcesOf(p);
+  check("P2: composer.scene message present when a scene is tracked", pSrc.includes("composer.scene"));
+  check(
+    "P2: scene block sits immediately before composer.continuity",
+    pSrc.indexOf("composer.scene") === pSrc.indexOf("composer.continuity") - 1
+  );
+  const pScene = p.annotated.find((m) => m.source === "composer.scene")?.content ?? "";
+  check(
+    "P2: scene block renders location/time/present as structured lines",
+    pScene.startsWith("[Scene state]") && pScene.includes("Location: the lighthouse") && pScene.includes("Present: Mara, Alex")
+  );
+  const pCont = p.annotated.find((m) => m.source === "composer.continuity")?.content ?? "";
+  check(
+    "P2: present → continuity reminder + perception rule (templated)",
+    pCont.includes(CONTINUITY_REMINDER) && pCont.includes("Only the characters listed as present")
+  );
+  assertFits("P2 present", p, SMALL);
+
+  // Absent: the absence directive REPLACES the reminder — a narration directive,
+  // never a refusal — and the static reminder text is gone.
+  const a = compose(baseArgs({ scene: scene(["Alex", "Joren"]) }));
+  const aCont = a.annotated.find((m) => m.source === "composer.continuity")?.content ?? "";
+  check(
+    "P2: absent → ABSENCE_DIRECTIVE replaces the reminder (templated to the char)",
+    aCont.includes("Mara is NOT currently present") && !aCont.includes("Never reset, re-introduce")
+  );
+  check(
+    "P2: the absence directive instructs narration, never refusal",
+    aCont.includes("Never refuse to reply")
+  );
+  // The scene block itself still rides (the model must see who IS there).
+  check("P2: scene block still present when the char is absent", sourcesOf(a).includes("composer.scene"));
+
+  // No scene → byte-identical to today's static reminder, and no scene message.
+  const n = compose(baseArgs());
+  const nCont = n.annotated.find((m) => m.source === "composer.continuity")?.content ?? "";
+  check("P2: no scene → the exact static CONTINUITY_REMINDER bytes (fail open)", nCont === CONTINUITY_REMINDER);
+  check("P2: no scene → no composer.scene message", !sourcesOf(n).includes("composer.scene"));
+
+  // Empty present list fails OPEN — the caller decides presence, but an all-empty
+  // scene renders "" and must not emit an empty message.
+  const empty = compose(baseArgs({ scene: { state: { present: [] }, charPresent: true } }));
+  check("P2: an all-empty scene renders no scene message", !sourcesOf(empty).includes("composer.scene"));
+
+  // Oversized scene → CLAMPED to SCENE_STATE_CAP with the truncation marker, never
+  // dropped, and reported via fixedTrimmed (the must-send trim counter).
+  const big = compose(baseArgs({ scene: scene(["Mara"], { inProgress: filler("ritual", 3000) }) }));
+  const bigScene = big.annotated.find((m) => m.source === "composer.scene")?.content ?? "";
+  check("P2: an oversized scene block survives (never dropped)", bigScene.length > 0);
+  check("P2: …but is clamped to SCENE_STATE_CAP with the […] marker", count(bigScene) <= SCENE_STATE_CAP && bigScene.includes("[…]"));
+  check("P2: the clamp is reported (fixedTrimmed > 0), not silent", big.budget.fixedTrimmed > 0);
+  assertFits("P2 oversized scene", big, SMALL);
+
+  // computeOverflow counts the scene block (it is must-send): a block bigger than
+  // the budget flips overflow even though everything else fits.
+  const mb = {
+    coreSystemContent: "short",
+    opener: null,
+    depthInjections: [],
+    continuityReminder: "continue.",
+    sceneBlock: "",
+    postHistory: null,
+    inputBudget: 300,
+  };
+  check("P2: computeOverflow ignores an empty scene block", computeOverflow(mb, count) === false);
+  check(
+    "P2: computeOverflow counts a non-empty scene block (must-send)",
+    computeOverflow({ ...mb, sceneBlock: filler("scene", 400) }, count) === true
+  );
+
+  // Probe parity: the route loads the scene ONCE per turn (extraction writes
+  // post-reply), so the pre-flight probe (no memories, pre-refresh summary) and the
+  // real compose (memories + summary) see the SAME scene — the §7/§13 invariance
+  // must hold with a scene in play.
+  const sc = scene(["Mara"]);
+  const probe = compose(baseArgs({ scene: sc }));
+  const real = compose(baseArgs({
+    scene: sc,
+    summary: filler("summary", 2000),
+    summarisedThrough: 2,
+    retrievedMemories: [{ index: 0, text: filler("recall", 800) }],
+  }));
+  check("P2: probe parity — overflow agrees with/without the droppable tiers, scene in play", probe.budget.overflow === real.budget.overflow);
+
+  // Planted-scenario eval (compose-level): the char exits the scene → the absence
+  // directive is composed; and the scene is MODEL-INDEPENDENT — switching the model
+  // arg (different tokenizer path) still composes the same directive + scene lines.
+  const exit = scene(["Alex"]); // Mara has left
+  for (const model of [undefined, "gpt-4o", "claude-haiku-4-5"]) {
+    const r = compose(baseArgs({ scene: exit, model }));
+    const cont = r.annotated.find((m) => m.source === "composer.continuity")?.content ?? "";
+    const sceneMsg = r.annotated.find((m) => m.source === "composer.scene")?.content ?? "";
+    check(
+      `P2 eval: char exited → absence directive + scene carried (model=${model ?? "none"})`,
+      cont.includes("Mara is NOT currently present") && sceneMsg.includes("Present: Alex")
+    );
+  }
 }
 
 const color = fail === 0 ? "\x1b[32m" : "\x1b[31m";

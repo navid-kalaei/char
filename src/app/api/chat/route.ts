@@ -89,6 +89,7 @@ export const POST = withUser(async (req, _ctx, userId) => {
     swipeIndex,
     continueIndex,
     continueBase,
+    scene,
   } = prep.ctx;
 
   // Item 13 SITE B — the tokenizer for THIS turn. For a managed turn
@@ -195,6 +196,9 @@ export const POST = withUser(async (req, _ctx, userId) => {
       model: settings.connection.model,
       tokenizer: turnTokenizerId ?? undefined,
       cardOverridesTrusted,
+      // Roadmap P2 — loaded once in prepareChatTurn; extraction writes post-reply,
+      // so the probe and the real compose below see the SAME scene (probe parity).
+      scene,
     });
     if (preflight.budget.overflow) {
       console.warn(
@@ -272,6 +276,7 @@ export const POST = withUser(async (req, _ctx, userId) => {
     model: settings.connection.model,
     tokenizer: turnTokenizerId ?? undefined,
     cardOverridesTrusted,
+    scene,
   });
 
   // Allocator trace for developers/auditing — full detail so an overflow or a

@@ -158,6 +158,16 @@ export const MemoryEntitySchema = z.object({
   promotedTo: z.string().nullable(),
 });
 
+/** The tracked scene state (roadmap P2), as the drawer's Scene section renders
+ *  it. PATCH …/memory/scene returns `{ scene }` of the same shape. */
+export const SceneDTOSchema = z.object({
+  location: z.string().optional(),
+  time: z.string().optional(),
+  inProgress: z.string().optional(),
+  present: z.array(z.string()),
+  note: z.string().optional(),
+});
+
 /**
  * GET /api/chat-sessions/[chatId]/memory — the grouped view.
  * POST …/memory/extract returns the same shape (the fresh view after a pass).
@@ -170,6 +180,8 @@ export const MemoryViewSchema = z.object({
   autoExtractionPaused: z.boolean(),
   /** Memory tier on for this user — gates the "Update memory now" action. */
   memoryEnabled: z.boolean(),
+  /** Current scene snapshot (roadmap P2); null when none tracked yet. */
+  scene: SceneDTOSchema.nullable(),
 });
 
 /**
@@ -209,6 +221,7 @@ export const AuthoredLoreViewSchema = z.object({
 
 export type MemoryEntityDTO = z.infer<typeof MemoryEntitySchema>;
 export type MemoryViewDTO = z.infer<typeof MemoryViewSchema>;
+export type SceneDTO = z.infer<typeof SceneDTOSchema>;
 export type AuthoredLoreEntryDTO = z.infer<typeof AuthoredLoreEntrySchema>;
 export type AuthoredLoreBookDTO = z.infer<typeof AuthoredLoreBookSchema>;
 export type AuthoredLoreViewDTO = z.infer<typeof AuthoredLoreViewSchema>;
