@@ -164,6 +164,26 @@ ignores these rules opens a hole**. Full detail + rationale:
 
 ---
 
+## Where code lives in `src/lib`
+
+`src/lib` is organized **by domain folder**, not as a flat dump — a new module goes
+in the folder that owns its concern, imported by its **exact path** (`@/lib/chat/chats`,
+`@/lib/memory/summariser`). Do **not** add per-domain barrels; the only `index.ts`
+barrels are the pre-existing `inference/` and `entity-extraction/` ones. The domains:
+`auth` · `billing` · `connection` · `inference` · `prompts` · `chat` · `chat-import` ·
+`memory` (summarisation, vector store, entity/memory jobs) · `entity-extraction` ·
+`characters` (cards, store, trust, moderation, public library, card import) ·
+`lorebooks` · `personas` · `settings` · `analytics` · `discover` · `discord` ·
+`email` · `crypto` · `db` · `hooks`.
+
+**The root is reserved for genuinely cross-cutting, domain-agnostic primitives** —
+`utils`, `validation`, `validators`, `env-flags`, `now`, `relative-time`, `user-paths`,
+`client-ip`, `api-client`, `report-error`, `sentry-scrub`, `text-limits`, `ssrf`,
+`rate-limit`, `image-validation`. If a new file belongs to a domain, put it in that
+folder; only add to the root when it is truly used across domains with no domain home.
+Intra-`lib` imports use the `@/lib/...` alias (never `../sibling`), so a file moves
+without touching its own import lines.
+
 ## Database & migrations
 
 - App tables are Drizzle-managed (`migrations/`, applied at boot). To add one, see
