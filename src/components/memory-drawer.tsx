@@ -6,6 +6,7 @@ import {
   Brain,
   Check,
   ChevronRight,
+  Clapperboard,
   MapPin,
   PauseCircle,
   Pencil,
@@ -31,6 +32,7 @@ import {
   MemoryEntityResponseSchema,
   type MemoryEntityDTO,
   type MemoryViewDTO,
+  type SceneDTO,
   type AuthoredLoreViewDTO,
   type AuthoredLoreBookDTO,
   type AuthoredLoreEntryDTO,
@@ -66,7 +68,14 @@ interface Props {
   onRetryLore: () => Promise<unknown>;
 }
 
-const EMPTY: MemoryViewDTO = { cast: [], places: [], facts: [], autoExtractionPaused: false, memoryEnabled: true };
+const EMPTY: MemoryViewDTO = {
+  cast: [],
+  places: [],
+  facts: [],
+  autoExtractionPaused: false,
+  memoryEnabled: true,
+  scene: null,
+};
 
 export function MemoryDrawer({
   chatId,
@@ -148,6 +157,29 @@ export function MemoryDrawer({
     } catch (err) {
       fail(err, "Couldn’t save that as a character. Try again.");
     }
+  }
+  // Scene overrides (roadmap P2) — a PATCH appends a user-origin snapshot; the
+  // presence gate reads it on the very next turn.
+  async function patchScene(body: Record<string, unknown>) {
+    try {
+      await apiSend("PATCH", `${base}/scene`, body);
+      await load();
+    } catch (err) {
+      fail(err, "Couldn’t update the scene. Try again.");
+    }
+  }
+  // Present/absent chips on Cast. Client-side matching is a trimmed
+  // case-insensitive compare (not the server's normName) — a leading-article
+  // mismatch can mis-render a chip until the next extraction reconciles; cosmetic.
+  const presentKeys = new Set((view.scene?.present ?? []).map((n) => n.trim().toLowerCase()));
+  function togglePresent(name: string) {
+    const scene = view.scene;
+    if (!scene) return;
+    const key = name.trim().toLowerCase();
+    const next = presentKeys.has(key)
+      ? scene.present.filter((n) => n.trim().toLowerCase() !== key)
+      : [...scene.present, name];
+    void patchScene({ present: next });
   }
 
   // Force one extraction pass over the unprocessed window on demand (3.4). Off the
@@ -267,11 +299,19 @@ export function MemoryDrawer({
             </p>
           ) : null}
 
+          {view.memoryEnabled ? <SceneSection scene={view.scene} onSave={patchScene} /> : null}
+
           <Section title="Cast" icon={<Users className="h-3.5 w-3.5" />} items={view.cast}
             onPin={(id, p) => patch(id, { pinned: p })}
             onSave={(id, b) => patch(id, b)}
             onForget={forget}
             onPromote={promote}
+            // Chips only when a present list EXISTS: an empty list means the
+            // presence gate fails open (everyone counts as present), so an
+            // "away" chip there would contradict the actual gate. The list gets
+            // established by extraction or the (scene:) verb.
+            isPresent={presentKeys.size > 0 ? (name) => presentKeys.has(name.trim().toLowerCase()) : undefined}
+            onTogglePresent={presentKeys.size > 0 ? togglePresent : undefined}
           />
           <Section title="Places" icon={<MapPin className="h-3.5 w-3.5" />} items={view.places}
             onPin={(id, p) => patch(id, { pinned: p })}
@@ -422,6 +462,115 @@ function AuthoredLoreItem({ entry }: { entry: AuthoredLoreEntryDTO }) {
   );
 }
 
+// The tracked scene (roadmap P2) — where the story currently is and who's there.
+// Read view + an inline edit form (the same interaction pattern as MemoryItem).
+// Rendered even when null: "no scene yet" with a set-scene affordance, so the
+// feature is discoverable before the extractor first writes one.
+function SceneSection({
+  scene,
+  onSave,
+}: {
+  scene: SceneDTO | null;
+  onSave: (body: Record<string, unknown>) => Promise<void>;
+}) {
+  const [editing, setEditing] = useState(false);
+  const [location, setLocation] = useState("");
+  const [time, setTime] = useState("");
+  const [inProgress, setInProgress] = useState("");
+
+  function begin() {
+    setLocation(scene?.location ?? "");
+    setTime(scene?.time ?? "");
+    setInProgress(scene?.inProgress ?? "");
+    setEditing(true);
+  }
+  async function save() {
+    // Explicit "" clears a field server-side; present list is untouched here
+    // (the Cast chips own it).
+    await onSave({ location: location.trim(), time: time.trim(), inProgress: inProgress.trim() });
+    setEditing(false);
+  }
+
+  return (
+    <section>
+      <h3 className="mb-2 flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+        <Clapperboard className="h-3.5 w-3.5" />
+        <span>{"Scene"}</span>
+      </h3>
+      {editing ? (
+        <div className="rounded-lg border bg-card p-2.5">
+          <Input
+            value={location}
+            onChange={(e) => setLocation(e.target.value)}
+            placeholder="Location (e.g. the lighthouse, upper gallery)"
+            className="mb-1.5 h-8"
+          />
+          <Input
+            value={time}
+            onChange={(e) => setTime(e.target.value)}
+            placeholder="Time / atmosphere (optional)"
+            className="mb-1.5 h-8"
+          />
+          <Input
+            value={inProgress}
+            onChange={(e) => setInProgress(e.target.value)}
+            placeholder="In progress… (optional)"
+            className="mb-2 h-8"
+          />
+          <div className="flex justify-end gap-1">
+            <IconButton aria-label="Cancel scene edit" onClick={() => setEditing(false)}>
+              <X className="h-4 w-4" />
+            </IconButton>
+            <IconButton aria-label="Save scene" onClick={save}>
+              <Check className="h-4 w-4" />
+            </IconButton>
+          </div>
+        </div>
+      ) : scene ? (
+        <div className="group rounded-lg border bg-card p-2.5">
+          <div className="flex items-start gap-2">
+            <div className="min-w-0 flex-1 text-xs text-muted-foreground">
+              {scene.location ? (
+                <p className="text-sm font-medium text-foreground">{scene.location}</p>
+              ) : (
+                <p className="text-sm italic">{"Location unknown"}</p>
+              )}
+              {scene.time ? <p className="mt-0.5">{scene.time}</p> : null}
+              {scene.inProgress ? (
+                <p className="mt-0.5">
+                  {"In progress: "}
+                  {scene.inProgress}
+                </p>
+              ) : null}
+              {scene.present.length > 0 ? (
+                <p className="mt-0.5">
+                  {"Present: "}
+                  {scene.present.join(", ")}
+                </p>
+              ) : null}
+              {scene.note ? <p className="mt-0.5 italic">{`Note: ${scene.note}`}</p> : null}
+            </div>
+            <div className="flex shrink-0 items-center opacity-0 transition-opacity group-hover:opacity-100 pointer-coarse:opacity-100">
+              <IconButton aria-label="Edit scene" title="Edit scene" onClick={begin}>
+                <Pencil className="h-4 w-4" />
+              </IconButton>
+            </div>
+          </div>
+        </div>
+      ) : (
+        <div className="flex items-center justify-between gap-2 rounded-lg border border-dashed p-2.5">
+          <p className="text-xs text-muted-foreground">
+            {"No scene tracked yet — it fills in as you chat, or set it yourself. You can also type “(scene: …)” in the chat."}
+          </p>
+          <Button type="button" variant="outline" size="sm" onClick={begin} className="shrink-0">
+            {"Set scene"}
+          </Button>
+        </div>
+      )}
+    </section>
+  );
+}
+
 interface SectionProps {
   title: string;
   icon: React.ReactNode;
@@ -430,9 +579,13 @@ interface SectionProps {
   onSave: (id: string, body: Record<string, unknown>) => void;
   onForget: (id: string) => void;
   onPromote?: (id: string) => void;
+  /** Scene presence (roadmap P2, Cast only): whether this name is in the tracked
+   *  scene's present list. Undefined → no scene tracked → no chips. */
+  isPresent?: (name: string) => boolean;
+  onTogglePresent?: (name: string) => void;
 }
 
-function Section({ title, icon, items, onPin, onSave, onForget, onPromote }: SectionProps) {
+function Section({ title, icon, items, onPin, onSave, onForget, onPromote, isPresent, onTogglePresent }: SectionProps) {
   if (items.length === 0) return null;
   return (
     <section>
@@ -449,6 +602,8 @@ function Section({ title, icon, items, onPin, onSave, onForget, onPromote }: Sec
             onSave={onSave}
             onForget={onForget}
             onPromote={onPromote}
+            present={isPresent ? isPresent(e.name) : undefined}
+            onTogglePresent={onTogglePresent ? () => onTogglePresent(e.name) : undefined}
           />
         ))}
       </ul>
@@ -462,12 +617,17 @@ function MemoryItem({
   onSave,
   onForget,
   onPromote,
+  present,
+  onTogglePresent,
 }: {
   entity: MemoryEntityDTO;
   onPin: (id: string, pinned: boolean) => void;
   onSave: (id: string, body: Record<string, unknown>) => void;
   onForget: (id: string) => void;
   onPromote?: (id: string) => void;
+  /** Roadmap P2 (Cast with a tracked scene only): in the scene's present list? */
+  present?: boolean;
+  onTogglePresent?: () => void;
 }) {
   const [editing, setEditing] = useState(false);
   const [name, setName] = useState(entity.name);
@@ -525,6 +685,23 @@ function MemoryItem({
               <span className="shrink-0 rounded-full bg-muted px-1.5 text-[10px] text-muted-foreground">
                 {"saved"}
               </span>
+            ) : null}
+            {onTogglePresent ? (
+              // Presence chip (roadmap P2): the manual override for the presence
+              // gate — toggles this cast member in/out of the scene's present list.
+              <button
+                type="button"
+                onClick={onTogglePresent}
+                title={present ? "In the scene — click to mark away" : "Away — click to mark present"}
+                className={cn(
+                  "shrink-0 rounded-full border px-1.5 text-[10px] transition-colors",
+                  present
+                    ? "border-primary/40 bg-primary/10 text-primary"
+                    : "border-transparent bg-muted text-muted-foreground"
+                )}
+              >
+                {present ? "present" : "away"}
+              </button>
             ) : null}
           </p>
           {entity.description ? (
