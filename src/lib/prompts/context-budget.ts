@@ -75,6 +75,17 @@ const CLAMPS = {
 const DEPTH_INJECTION_WEIGHT = 0.15;
 
 /**
+ * Ceiling (tokens) for the scene-state block (roadmap P2) — always-on, must-send,
+ * CLAMPED not dropped, like the depth injections. A defensive backstop only: the
+ * scene's fields are char-capped at write time (SCENE_CAPS in
+ * chat-memory-entities.ts, ~250 tokens worst case), so a normal scene never
+ * reaches this. A flat constant, not budget-derived — the block must survive on
+ * the smallest window (that is its whole point, design doc §4: "cheap, so it
+ * survives every truncation").
+ */
+export const SCENE_STATE_CAP = 400;
+
+/**
  * Ceiling (tokens) for a SINGLE depth injection — persona@depth, author's note
  * @depth, a lorebook AT_DEPTH_* entry, or the card's character note.
  *

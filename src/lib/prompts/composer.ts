@@ -43,3 +43,56 @@ export const CONTINUITY_REMINDER =
   "step, or list is in progress, advance it to the next item rather than " +
   "restarting it. Never reset, re-introduce, or re-open the scene as if this " +
   "were the first message.";
+
+// ── Scene state & presence (roadmap P2 / design doc §4, §5 Layers 1–2) ───────
+
+/**
+ * Perception rule (design doc §5 Layer 1) — appended to CONTINUITY_REMINDER when
+ * a scene is tracked and {{char}} IS present: the scene block above names who is
+ * in the scene, so the model shouldn't voice or react for anyone who isn't.
+ */
+export const PERCEPTION_RULE =
+  " Only the characters listed as present in the scene are there; {{char}} " +
+  "perceives only what is plausible from their own location — never events " +
+  "{{char}} cannot see or hear.";
+
+/**
+ * Presence gate (design doc §5 Layer 2) — REPLACES the continuity reminder when
+ * the tracked scene says {{char}} is absent. A narration directive, never a
+ * refusal: the user must always get a reply that keeps the story moving.
+ */
+export const ABSENCE_DIRECTIVE =
+  "[Scene] {{char}} is NOT currently present in this scene and cannot perceive " +
+  "it. Do not write {{char}}'s dialogue, thoughts, or reactions as if they were " +
+  "here. Instead, narrate the scene without them — the surroundings, other " +
+  "characters, the passage of time — or portray {{char}} from wherever they " +
+  "actually are (a message, a call, their own location) without perceiving " +
+  "events here. Never refuse to reply or break the story; keep it moving until " +
+  "{{char}} re-enters.";
+
+/** Input for the scene block — a structural (not import) match for the memory
+ *  lib's SceneState, kept local so this file stays a pure client-safe leaf. */
+export interface SceneBlockInput {
+  location?: string;
+  time?: string;
+  inProgress?: string;
+  present: string[];
+  note?: string;
+}
+
+/**
+ * Render the always-on structured scene block (design doc §4) — injected at low
+ * depth right before the reply, next to the continuity reminder. Only non-empty
+ * fields render; returns "" when nothing is tracked (caller then omits the
+ * message entirely). The composer runs the result through `tmpl()`.
+ */
+export function buildSceneStateBlock(s: SceneBlockInput): string {
+  const lines: string[] = [];
+  if (s.location?.trim()) lines.push(`Location: ${s.location.trim()}`);
+  if (s.time?.trim()) lines.push(`Time: ${s.time.trim()}`);
+  if (s.present.length > 0) lines.push(`Present: ${s.present.join(", ")}`);
+  if (s.inProgress?.trim()) lines.push(`In progress: ${s.inProgress.trim()}`);
+  if (s.note?.trim()) lines.push(`Note from the user: ${s.note.trim()}`);
+  if (lines.length === 0) return "";
+  return "[Scene state]\n" + lines.join("\n");
+}
