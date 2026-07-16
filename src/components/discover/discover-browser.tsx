@@ -2,7 +2,6 @@
 
 import * as React from "react";
 import { useRouter } from "next/navigation";
-import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { useCoarsePointer } from "@/lib/hooks/use-coarse-pointer";
 import { useNsfwGate } from "@/lib/hooks/use-nsfw-gate";
 import { useDiscoverFilters } from "@/lib/hooks/use-discover-filters";
@@ -10,7 +9,6 @@ import { type DiscoverCardData } from "./discover-card";
 import { DiscoverFilterContext } from "./discover-filter-context";
 import { DiscoverFeed } from "./discover-feed";
 import { DiscoverToolbar, type SortKey } from "./discover-toolbar";
-import { AgeGateModal } from "./age-gate-modal";
 
 // One catalog entry: the pre-resolved card plus the metadata the client needs
 // to search, filter, and sort without round-tripping to the server.
@@ -24,7 +22,7 @@ export interface DiscoverBrowserItem {
   lastUsedAt: number;
   /** Distinct lifetime chatters — the "Most popular" sort key; 0 if never used. */
   popularity: number;
-  /** Marked NSFW — hidden from the feed/search until the age gate is passed. */
+  /** Marked NSFW — shown in the feed/search only with the After Dark toggle on. */
   nsfw: boolean;
 }
 
@@ -45,10 +43,6 @@ interface Props {
   defaultSort?: SortKey;
   /** Hero + themed rows, rendered only in the unfiltered browse view. */
   children: React.ReactNode;
-  /** Logged-out visitor who hasn't answered the age check yet — show the
-   *  first-visit modal. The server has already withheld NSFW cards from this
-   *  payload, so the catalog is SFW until they confirm 18+ (which refreshes). */
-  needsAgeConfirm?: boolean;
 }
 
 // The reserved NSFW tag (mirrors NSFW_TAG in characters.ts). When the gate is
@@ -72,7 +66,6 @@ export function DiscoverBrowser({
   personalSections = null,
   defaultSort = "recent",
   children,
-  needsAgeConfirm = false,
 }: Props) {
   const router = useRouter();
   const coarse = useCoarsePointer();
@@ -80,28 +73,15 @@ export function DiscoverBrowser({
     useDiscoverFilters({ initialTag, initialQuery });
   const [sort, setSort] = React.useState<SortKey>(defaultSort);
 
-  // NSFW gate. `hasNsfw` is the server's permission signal: the page strips every
-  // NSFW card from the payload for viewers who aren't allowed them (logged-in
-  // non-adults — see page.tsx hideNsfw), so an empty NSFW set means "not allowed
-  // OR none exist". `showNsfw` is a separate client *preference* (the toggle,
-  // persisted in localStorage). They must never drift: the preference is only
-  // honored within what the server permitted, so the effective unlock is the AND
-  // of the two. This prevents a stale localStorage flag (set on this browser by an
-  // adult/logged-out session) from surfacing After Dark affordances to a viewer
+  // After Dark preference. `hasNsfw` is the server's permission signal: the
+  // page strips every NSFW card from the payload until the per-visit consent
+  // cookie is set (see page.tsx hideNsfw), so an empty NSFW set means "not
+  // consented yet OR none exist". `showNsfw` is a separate client *preference*
+  // (the toggle, persisted in localStorage); the effective unlock is the AND of
+  // the two so a stale localStorage flag never surfaces After Dark affordances
   // the server already excluded.
   const hasNsfw = React.useMemo(() => items.some((i) => i.nsfw), [items]);
-  const {
-    showNsfw,
-    nsfwUnlocked,
-    ageOpen,
-    closeAge,
-    confirmAge,
-    ageGateOpen,
-    requestToggleNsfw,
-    onAgeAdult,
-    onAgeMinor,
-    onAgeDismiss,
-  } = useNsfwGate({ hasNsfw, needsAgeConfirm, router });
+  const { showNsfw, nsfwUnlocked, toggleNsfw } = useNsfwGate({ hasNsfw });
 
   // Closing the gate while filtered on nsfw would strand the user on an empty
   // result (the nsfw cards just vanished) — clear the filter back to browse.
@@ -199,7 +179,7 @@ export function DiscoverBrowser({
           onSurprise={surprise}
           hasNsfw={hasNsfw}
           showNsfw={showNsfw}
-          onToggleNsfw={requestToggleNsfw}
+          onToggleNsfw={toggleNsfw}
           suggestions={displaySuggestions}
           tag={tag}
           nsfwTag={NSFW_TAG}
@@ -225,23 +205,6 @@ export function DiscoverBrowser({
           {children}
         </DiscoverFeed>
       </div>
-
-      <ConfirmDialog
-        open={ageOpen}
-        title="🌙 Step into After Dark"
-        description="After Dark unlocks our mature (18+) characters. Just confirm you're old enough and dive in."
-        confirmLabel="I'm 18+ — let me in"
-        cancelLabel="Maybe later"
-        onCancel={closeAge}
-        onConfirm={confirmAge}
-      />
-
-      <AgeGateModal
-        open={ageGateOpen}
-        onAdult={onAgeAdult}
-        onMinor={onAgeMinor}
-        onDismiss={onAgeDismiss}
-      />
     </DiscoverFilterContext.Provider>
   );
 }

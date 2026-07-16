@@ -137,7 +137,7 @@ export function DiscoverToolbar({
                   ? `border-transparent ${AD_GRADIENT} text-white shadow-[0_4px_16px_-4px_hsl(var(--ad-to)/0.5)] hover:brightness-110 hover:text-white`
                   : "border-[hsl(var(--ad-to)/0.4)] bg-[hsl(var(--ad-to)/0.06)] text-[hsl(var(--ad-to))] hover:border-[hsl(var(--ad-to)/0.7)] hover:bg-[hsl(var(--ad-to)/0.15)] hover:text-[hsl(var(--ad-to))]"
               )}
-              title={showNsfw ? "Back to safe-for-work" : "Step into After Dark (18+)"}
+              title={showNsfw ? "Hide After Dark — browse safe-for-work" : "Show After Dark"}
             >
               <Moon
                 className={cn(

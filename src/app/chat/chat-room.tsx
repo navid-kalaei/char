@@ -1,7 +1,6 @@
 import { notFound } from "next/navigation";
 import { requireUserId } from "@/lib/auth/current-user";
-import { viewerIsAdult } from "@/lib/auth/nsfw-gate";
-import { getCharacter, getCharacterSnapshot, getVersionInfo, characterIsNsfw } from "@/lib/characters/characters";
+import { getCharacter, getCharacterSnapshot, getVersionInfo } from "@/lib/characters/characters";
 import { listPersonas } from "@/lib/personas/personas";
 import {
   getOrCreateActiveChat,
@@ -29,7 +28,6 @@ import { PersonaPicker } from "../chat/[id]/persona-picker";
 import { ChatHistoryRail } from "./chat-history-rail";
 import { ChatMobileShell } from "./chat-mobile-shell";
 import { TrackCharacterOpen } from "@/components/track-character-open";
-import { NsfwRestricted } from "@/components/nsfw-restricted";
 
 interface ChatRoomProps {
   /** A lineageId (the character identity). Tolerant of legacy cardId values. */
@@ -45,12 +43,8 @@ export async function ChatRoom({ characterId, requestedChatId }: ChatRoomProps) 
   if (!current) notFound();
   const lineageId = current.id;
 
-  // NSFW age gate: an 18+ character won't open for a non-adult session. The chat
-  // API enforces the same rule, so this is the matching UI — a clear message
-  // rather than a broken/empty room (or a notFound that looks like a bug).
-  if (characterIsNsfw(current) && !(await viewerIsAdult())) {
-    return <NsfwRestricted />;
-  }
+  // No NSFW age gate here anymore: Char is 18+-only, every account that gets
+  // past requireUserId (which locks out stored minors) is an adult by invariant.
 
   let chat: ChatSession | null = null;
   if (requestedChatId) {

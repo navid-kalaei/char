@@ -17,7 +17,6 @@
 import { z } from "zod";
 import { NextResponse } from "next/server";
 import { getSession, isActiveAdmin } from "@/lib/auth/current-user";
-import { viewerIsAdult } from "@/lib/auth/nsfw-gate";
 import { checkChatRateLimit } from "@/lib/billing/chat-rate-limit";
 import {
   resolveCatalogModel,
@@ -28,7 +27,6 @@ import { type FakeInferenceOverride } from "@/lib/billing/fake-inference";
 import {
   getCharacter,
   getCharacterSnapshot,
-  characterIsNsfw,
   type Character,
 } from "@/lib/characters/characters";
 import {
@@ -200,19 +198,9 @@ export async function prepareChatTurn(req: Request, userId: string): Promise<Pre
   const lineageId = current.id;
   const characterBooks = await lorebooksForCharacter(userId, lineageId);
 
-  // NSFW age gate: chatting with an 18+ character requires a verified-adult
-  // session (derived from the stored birthdate, never the request). This is the
-  // authoritative block — the Discover/chat-page UI hides these from minors, but
-  // a hand-crafted POST still can't get a reply for a mature character.
-  if (characterIsNsfw(current) && !(await viewerIsAdult())) {
-    return {
-      ok: false,
-      response: NextResponse.json(
-        { error: "This character is marked 18+ and isn't available on your account.", code: "nsfw_age_restricted" },
-        { status: 403 }
-      ),
-    };
-  }
+  // No per-character NSFW age gate here anymore: Char is an 18+-only platform,
+  // so every account that reaches this point is an adult by invariant
+  // (validateBirthdate at signup/onboarding + the isMinor lockout in withUser).
 
   // Managed inference (Char catalog: char's own server-side credentials +
   // prepaid wallet) vs BYOK. A turn is managed iff the user picked the "char"
