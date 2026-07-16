@@ -440,5 +440,35 @@ const tiny = computeContextBudget({ contextWindow: 8192, maxOutput: 8192, target
   check("composer reports the explicit tokenizer for a managed turn", compose({ ...c, model: BRANDED, tokenizer: "o200k_base" }).budget.tokenizer === "o200k_base");
 }
 
+// --- §11.16 STEP 3 — the pre-flight overflow reject fires BEFORE any billable /
+// network side effect. A doomed turn (prompt can't fit the window → budget.overflow)
+// must 400 with `context_overflow` BEFORE the summariser debits the wallet, before the
+// reserve is held, and before the provider is called — it must cost nothing and never
+// round-trip. That is an ORDERING invariant in src/app/api/chat/route.ts; like the
+// composer source-guards above it is pinned against the source text, because tsc/lint
+// cannot see a reorder that moves reserveTurn ahead of the overflow gate. The behaviour
+// the order protects (overflow is set for an unfittable prompt) is proven in
+// scripts/prompt-composer-degradation-tests.ts §6/§8/§13; this pins that route.ts acts on
+// it before spending money or bytes.
+console.log("\n§11.16 STEP 3: pre-flight overflow reject precedes reserve + network");
+{
+  const routeSrc = readFileSync(new URL("../src/app/api/chat/route.ts", import.meta.url), "utf8");
+  const firstOverflow = routeSrc.indexOf('code: "context_overflow"'); // pre-flight gate
+  const lastOverflow = routeSrc.lastIndexOf('code: "context_overflow"'); // authoritative gate
+  const summariseAt = routeSrc.indexOf("await maybeSummarise("); // summariser debit (managed)
+  const reserveAt = routeSrc.indexOf("await reserveTurn("); // wallet reserve
+  const upstreamAt = routeSrc.indexOf("await resolveUpstream("); // provider / network
+
+  check(
+    "route: all overflow-ordering anchors present",
+    firstOverflow >= 0 && lastOverflow >= 0 && summariseAt >= 0 && reserveAt >= 0 && upstreamAt >= 0,
+    JSON.stringify({ firstOverflow, lastOverflow, summariseAt, reserveAt, upstreamAt })
+  );
+  check("route: pre-flight overflow reject precedes the summariser debit (maybeSummarise)", firstOverflow < summariseAt);
+  check("route: BOTH overflow rejects precede the wallet reserve (reserveTurn)", firstOverflow < reserveAt && lastOverflow < reserveAt);
+  check("route: the wallet reserve precedes the provider call (resolveUpstream)", reserveAt < upstreamAt);
+  check("route: overflow rejects precede the provider call (no doomed round-trip)", firstOverflow < upstreamAt && lastOverflow < upstreamAt);
+}
+
 console.log(`\n${pass} passed, ${fail} failed`);
 if (fail > 0) process.exit(1);
