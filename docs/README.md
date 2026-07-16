@@ -6,16 +6,37 @@ the top; if a folder and a doc ever disagree, the folder wins.
 
 | You want to… | Read |
 | --- | --- |
-| Understand the whole product, fast | [`product/platform-overview.md`](product/platform-overview.md) |
-| Build or operate the live system | [`operations/`](#operations--running-the-service-in-production-current-truth) + [`architecture/`](#architecture--how-the-system-works-today-current-truth) |
-| Know how a shipped feature works | [`features/`](#features--how-shipped-product-features-work-current-truth) |
-| Plan what's next | [`roadmap/`](#roadmap--planned-not-yet-built-work-proposals-not-current-truth) |
-| Ship a change | [`operations/deployment.md`](operations/deployment.md) (§0 is an AI-agent runbook) |
 | Build a feature the right way | [`feature-playbook.md`](feature-playbook.md) ← **read first** |
+| Understand the whole product, fast | [`product/platform-overview.md`](product/platform-overview.md) |
+| Know how the live system works | [`architecture/`](#architecture--how-the-system-works-today-current-truth) |
+| Operate / deploy the service | [`operations/deployment.md`](operations/deployment.md) (§0 is an AI-agent runbook) |
+| Know how a shipped feature works | [`features/`](#features--how-shipped-product-features-work-current-truth) |
+| Plan what product to build next | [`roadmap/roadmap.md`](roadmap/roadmap.md) |
+| See the latest state-of-the-project snapshot | [`reviews/`](#reviews--dated-point-in-time-snapshots-not-standing-truth) |
 
-> **`archive/` is completed/historical** — finished plans, executed migrations, and
-> point-in-time records. It is **not** a description of the current system; don't
-> treat it as current truth. See [`archive/README.md`](archive/README.md).
+> **Two folders are NOT current truth.** [`roadmap/`](#roadmap--planned-not-yet-built-work-proposals)
+> is proposals; [`archive/`](#archive--completed--historical-not-current-truth) is finished
+> history. For how the system actually works today, read `architecture/`, `operations/`,
+> `features/`, and `product/`.
+
+---
+
+## The layout at a glance
+
+```
+docs/
+  feature-playbook.md   ← the definition of done — read before building anything
+  product/              plain-language tours (all audiences)
+  architecture/         how the system works today (current truth)
+  operations/           running & deploying the service (current truth)
+  features/             how individual shipped features work (current truth)
+  reviews/              dated point-in-time snapshots (audits, state-of-project)
+  roadmap/              planned, not-yet-built work (proposals)
+    monetization/       pricing & monetization strategy
+    engineering/        technical backlog & tech-debt (not product roadmap)
+    sillytavern-parity/ remaining behavioral gaps vs. SillyTavern
+  archive/              completed & historical (NOT current truth)
+```
 
 **Building a feature? Read [`feature-playbook.md`](feature-playbook.md) first** — the
 definition of done (which skills to read, the auth/React/shadcn conventions, the
@@ -27,16 +48,6 @@ auto-triggered by the `/feature` Claude Code skill.
 ## product/ — plain-language tours *(narrative, all-audiences)*
 - [platform-overview.md](product/platform-overview.md) — a complete plain-language tour of everything char does (user + admin + infra), for onboarding a contributor or partner. Current-truth narrative; for engineering detail see `architecture/`.
 - [standout-features.md](product/standout-features.md) — the pitch: what we've built and why it wins, for founders/operators telling the story. **Marketing narrative, not engineering truth.**
-
-## Point-in-time reviews *(dated snapshots, not standing truth)*
-- [QUALITY-ASSESSMENT.md](QUALITY-ASSESSMENT.md) — **2026-07-13** code-quality audit: measured size/churn/growth, the god-component claims that did and did not hold up, a prioritized remediation list, and **§11: a ready-to-paste agent prompt per issue**. Findings are as of that date — verify before acting on any single item.
-
-## operations/ — running the service in production *(current truth)*
-- [deployment.md](operations/deployment.md) — authoritative deploy guide; **§0 is an AI-agent runbook** (migrate → gated deploy → smoke), then env, Docker, Drizzle migrations, GlitchTip error monitoring, updates
-- [backups.md](operations/backups.md) — one-archive backup + scratch-only restore, verify & cron recipe
-- [db-migrations.md](operations/db-migrations.md) — how migrations are owned (Better Auth + Drizzle), bootstrapped, verified, rolled back
-- [memory-cost-and-combined-pass.md](operations/memory-cost-and-combined-pass.md) — owner's guide to memory-maintenance COGS: the `/admin/analytics` cost cards, the co-gated summariser+extractor, and the optional combined-pass (`memoryCombinedPass`, OFF) + its A/B test
-- [postgres-major-upgrade.md](operations/postgres-major-upgrade.md) — major-version Postgres upgrade procedure
 
 ## architecture/ — how the system works today *(current truth)*
 - [data-storage.md](architecture/data-storage.md) — what lives in Postgres vs. on disk, and why
@@ -51,35 +62,51 @@ auto-triggered by the `/feature` Claude Code skill.
 - [memory-pipeline.md](architecture/memory-pipeline.md) — end-to-end walkthrough of the **three memory tiers**: cadence/latency/cost formula, summarisation triggers, entity + vector recall, and the exact **prompt composition order** (defers to `memory.md` on the entity store)
 - [chat-import-export.md](architecture/chat-import-export.md) — SillyTavern-**format** chat import + export: the real wire format, the mapping contract + swipe-invariant repair, the analyze→commit trust boundary, and the security posture for untrusted-file ingest
 
+## operations/ — running the service in production *(current truth)*
+- [deployment.md](operations/deployment.md) — authoritative deploy guide; **§0 is an AI-agent runbook** (migrate → gated deploy → smoke), then env, Docker, Drizzle migrations, GlitchTip error monitoring, updates
+- [backups.md](operations/backups.md) — one-archive backup + scratch-only restore, verify & cron recipe
+- [db-migrations.md](operations/db-migrations.md) — how migrations are owned (Better Auth + Drizzle), bootstrapped, verified, rolled back
+- [memory-cost-and-combined-pass.md](operations/memory-cost-and-combined-pass.md) — owner's guide to memory-maintenance COGS: the `/admin/analytics` cost cards, the co-gated summariser+extractor, and the optional combined-pass (`memoryCombinedPass`, OFF) + its A/B test
+- [postgres-major-upgrade.md](operations/postgres-major-upgrade.md) — major-version Postgres upgrade procedure
+
 ## features/ — how shipped product features work *(current truth)*
 - [character-editing.md](features/character-editing.md) — user-editable characters (v1 / Tier 1, shipped): per-user lineage identity, edit/revert/clone-to-edit, per-chat snapshot pinning
 - [analytics-dashboard.md](features/analytics-dashboard.md) — `/admin/analytics` dashboard (Phase 0 live; Phase 1 behavioral events pending)
 - [publish-to-discover.md](features/publish-to-discover.md) — admin publish/unpublish of characters to the public library (lineage + publish-map model)
 - [discord-growth.md](features/discord-growth.md) — the live Discord community funnel (navbar, modal, nudges, showcase)
 
-## characters/ — character content & curation
-- [character-card-audit-prompt.md](characters/character-card-audit-prompt.md) — reusable prompt to audit/sanitize untrusted character cards before import
+## reviews/ — dated point-in-time snapshots *(not standing truth)*
+Findings are as of their date — verify before acting on any single item.
+- [project-state-2026-07-15.md](reviews/project-state-2026-07-15.md) — **2026-07-15** state-of-the-project: what's verified shipped vs. open (against source), quality-remediation status, and the recommended next sequence
+- [quality-assessment-2026-07-13.md](reviews/quality-assessment-2026-07-13.md) — **2026-07-13** code-quality audit: measured size/churn/growth, the god-component claims that did and did not hold up, a prioritized remediation list, and **§11: a ready-to-paste agent prompt per issue**
 
 ## roadmap/ — planned, not-yet-built work *(proposals, not current truth)*
 - [roadmap.md](roadmap/roadmap.md) — ordered priority list for what to build next (with a shipped section)
-- [pricing.md](roadmap/pricing.md) — proposed pricing tiers & monetization model
-- [tier-subscription-planning.md](roadmap/tier-subscription-planning.md) — full planning reference for tiered-access + subscription billing (design; no subscription code exists yet)
-- [monetization-opportunities.md](roadmap/monetization-opportunities.md) — brainstorm menu of *additional* monetization levers (image gen, voice, creator marketplace, …)
-- [open-world-and-monetization-research.md](roadmap/open-world-and-monetization-research.md) — research dossier: open-world roleplay + monetization strategy input (not a build plan)
-- [character-editing-and-revisions.md](roadmap/character-editing-and-revisions.md) — v1 shipped (see `features/character-editing.md`); this doc now tracks only **Phase 2** named revisions
 - [image-storage-and-moderation.md](roadmap/image-storage-and-moderation.md) — avatar storage shipped (Postgres `bytea`); the **moderation** half is the remaining design
-- [wallet-reconciliation-and-zod.md](roadmap/wallet-reconciliation-and-zod.md) — durable settle anchor (`reserve_id`) + zod on remaining mutating routes
-- [ssrf-request-filtering-agent-migration.md](roadmap/ssrf-request-filtering-agent-migration.md) — replace the custom import-URL SSRF guard with `request-filtering-agent` (closes the rebinding TOCTOU)
-- [dependency-upgrades-phase-2.md](roadmap/dependency-upgrades-phase-2.md) — the Phase 2 isolated leaf-major bumps (transformers, sharp, lucide, js-yaml, TS 6)
-- [code-quality-wave-6.md](roadmap/code-quality-wave-6.md) — the never-started "Wave 6" hardening: test harness, eslint→0, the ~26 unvalidated cast migrations (surfaced out of the archived code-quality program)
-- [testing-strategy.md](roadmap/testing-strategy.md) — automated-testing strategy (fast-check adopted; Playwright / k6 / user-flow docs still pending)
-- **sillytavern-parity/** — remaining *behavioral* gaps vs. SillyTavern (ST is already removed; these are feature-gap wishlists, not a dependency)
-  - [st-parity-plan.md](roadmap/sillytavern-parity/st-parity-plan.md) — ordered plan to close remaining parity gaps
-  - [st-feature-gaps.md](roadmap/sillytavern-parity/st-feature-gaps.md) — checklist of ST features char still lacks
+- [character-editing-and-revisions.md](roadmap/character-editing-and-revisions.md) — v1 shipped (see `features/character-editing.md`); this doc now tracks only **Phase 2** named revisions
+
+### roadmap/monetization/ — pricing & monetization strategy
+- [pricing.md](roadmap/monetization/pricing.md) — proposed pricing tiers & monetization model
+- [tier-subscription-planning.md](roadmap/monetization/tier-subscription-planning.md) — full planning reference for tiered-access + subscription billing (design; no subscription code exists yet)
+- [monetization-opportunities.md](roadmap/monetization/monetization-opportunities.md) — brainstorm menu of *additional* monetization levers (image gen, voice, creator marketplace, …)
+- [open-world-and-monetization-research.md](roadmap/monetization/open-world-and-monetization-research.md) — research dossier: open-world roleplay + monetization strategy input (not a build plan)
+
+### roadmap/engineering/ — technical backlog & tech-debt *(not product roadmap)*
+- [code-quality-wave-6.md](roadmap/engineering/code-quality-wave-6.md) — the never-started "Wave 6" hardening: test harness, eslint→0, the ~26 unvalidated cast migrations (surfaced out of the archived code-quality program)
+- [testing-strategy.md](roadmap/engineering/testing-strategy.md) — automated-testing strategy (fast-check adopted; Playwright / k6 / user-flow docs still pending)
+- [wallet-reconciliation-and-zod.md](roadmap/engineering/wallet-reconciliation-and-zod.md) — durable settle anchor (`reserve_id`) + zod on remaining mutating routes
+- [ssrf-request-filtering-agent-migration.md](roadmap/engineering/ssrf-request-filtering-agent-migration.md) — replace the custom import-URL SSRF guard with `request-filtering-agent` (closes the rebinding TOCTOU)
+- [dependency-upgrades-phase-2.md](roadmap/engineering/dependency-upgrades-phase-2.md) — the Phase 2 isolated leaf-major bumps (transformers, sharp, lucide, js-yaml, TS 6)
+
+### roadmap/sillytavern-parity/ — remaining behavioral gaps vs. SillyTavern
+*(ST is already removed; these are feature-gap wishlists, not a dependency.)*
+- [st-parity-plan.md](roadmap/sillytavern-parity/st-parity-plan.md) — ordered plan to close remaining parity gaps
+- [st-feature-gaps.md](roadmap/sillytavern-parity/st-feature-gaps.md) — checklist of ST features char still lacks
 
 ## archive/ — completed & historical *(NOT current truth — see [archive/README.md](archive/README.md))*
 Finished refactor waves, executed migration plans, the SillyTavern decoupling record,
 the loob→char rebrand, realized design docs (memory tier, discovery UX), and
-implementation-time artifacts (build logs, plan-mode prompts, code-review notes).
-Kept for engineering history; consult `architecture/`, `operations/`, `features/`,
-and `product/` for how the system actually works today.
+implementation-time artifacts (build logs, plan-mode prompts, code-review notes, the
+reusable character-card audit prompt). Kept for engineering history; consult
+`architecture/`, `operations/`, `features/`, and `product/` for how the system actually
+works today.
