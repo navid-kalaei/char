@@ -125,7 +125,12 @@ catalog:
     price:
       inputPerMillion: 0.10
       outputPerMillion: 0.30
-    contextWindow: 131072
+    # Mistral Small 3 (2501) is a 32k-context model; extraction windows are
+    # input-budgeted + chunked, so the smaller window just means smaller chunks.
+    contextWindow: 32768
     structuredOutput: true
     backends:
-      - { credential: or-primary, model: mistralai/mistral-nemo, priority: 1 }
+      # Scene-evolve + explicit-NSFW validated (probe:presence, probe:structured-nsfw
+      # — docs/architecture/memory.md §6). Don't swap in mistral-nemo: it echoes the
+      # fenced current_scene back unchanged, so scene `present` goes stale.
+      - { credential: or-primary, model: mistralai/mistral-small-24b-instruct-2501, priority: 1 }

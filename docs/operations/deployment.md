@@ -574,7 +574,14 @@ charged** — the all-in price; no commission is added on top.
 > extraction is pure structured JSON work — it doesn't need your premium turn model.
 > Point `extractionModelId` (config root, next to `defaultModelId`) at a cheap,
 > NSFW-tolerant, JSON-good model (`showToUsers:false`, `structuredOutput:true`) — the
-> template ships `char-extract` → `mistralai/mistral-nemo`. **Set it at runtime** from
+> template ships `char-extract` → `mistralai/mistral-small-24b-instruct-2501`
+> (scene-evolve + explicit-NSFW validated; the full tested-model menu is in
+> `docs/architecture/memory.md` §6 — notably **do not use `mistralai/mistral-nemo`**,
+> which echoes the scene state back unchanged, so presence tracking goes stale).
+> **Upgrading an existing deployment** (seeded before 2026-07-17 with nemo): edit the
+> `char-extract` backend to `mistralai/mistral-small-24b-instruct-2501` in the admin
+> "Char models" page (also set its context window to 32768) — no YAML re-seed, no
+> redeploy. **Set it at runtime** from
 > the admin "Char models" page ("Memory extraction" dropdown) — no YAML re-seed, no
 > redeploy — or in the YAML seed. Managed chats then extract
 > on it by default; on a content-filter refusal the extractor **escalates once to the
