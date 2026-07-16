@@ -44,7 +44,7 @@ import {
   mergePersonaLorebook,
 } from "@/lib/lorebooks/lorebooks";
 import { type Lorebook } from "@/lib/lorebooks/lorebook-types";
-import { memoryBookForTurn } from "@/lib/chat-memory-entities";
+import { memoryBookForTurn } from "@/lib/memory/chat-memory-entities";
 import { getActivePersona } from "@/lib/personas/personas";
 import { type Persona } from "@/lib/personas/persona-types";
 import { readEffectiveSettings, type AppSettings } from "@/lib/settings/settings";

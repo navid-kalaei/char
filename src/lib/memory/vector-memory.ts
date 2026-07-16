@@ -8,7 +8,7 @@
 // Callers get empty/no-op results on error (logged), exactly like the
 // summariser — generation proceeds with whatever context we could assemble.
 
-import { nativeInsert, nativeQuery, nativePurge } from "@/lib/vector-store";
+import { nativeInsert, nativeQuery, nativePurge } from "@/lib/memory/vector-store";
 
 export interface MemoryItem {
   /** Original index of the source message within chat.messages. */

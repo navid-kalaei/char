@@ -8,7 +8,7 @@
 
 import type { z } from "zod";
 import { normalizeFinishReason, type FinishReason } from "@/lib/inference/finish-reason";
-import type { EntityUpsert } from "@/lib/chat-memory-entities";
+import type { EntityUpsert } from "@/lib/memory/chat-memory-entities";
 import { toUpserts, type StructuredEntitySchema } from "@/lib/entity-extraction/schema";
 
 /** The OpenAI-shaped JSON body the free-text extraction path reads (also the shape

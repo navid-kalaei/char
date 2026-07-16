@@ -18,8 +18,8 @@ import {
 } from "@/lib/chat/chats";
 import { archiveChat, restoreChat } from "@/lib/chat/chat-archive";
 import { isChatDeleted } from "@/lib/chat/chat-trash";
-import { purgeChat } from "@/lib/vector-memory";
-import { rollbackEntities } from "@/lib/chat-memory-entities";
+import { purgeChat } from "@/lib/memory/vector-memory";
+import { rollbackEntities } from "@/lib/memory/chat-memory-entities";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";

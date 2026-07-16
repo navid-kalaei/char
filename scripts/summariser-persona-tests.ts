@@ -15,7 +15,7 @@
 // test:billing (billing-fake-inference / wallet) and memory-tests R.4.
 
 import { readFileSync } from "node:fs";
-import { resolveSummaryPersona } from "../src/lib/summariser.ts";
+import { resolveSummaryPersona } from "../src/lib/memory/summariser.ts";
 import { SUMMARISER_PERSONA } from "../src/lib/prompts/memory.ts";
 import { AppSettingsSchema, DEFAULT_SETTINGS } from "../src/lib/settings/settings-schema.ts";
 
@@ -53,10 +53,10 @@ check("AppSettingsSchema round-trips a summaryPersona override", overridden.summ
 check("summaryPrompt (user turn) default unchanged too", typeof DEFAULT_SETTINGS.summaryPrompt === "string" && DEFAULT_SETTINGS.summaryPrompt.includes("bullet points"));
 
 // Source guards: the seam must actually be wired (settings → caller → summariser).
-const summariserSrc = readFileSync(new URL("../src/lib/summariser.ts", import.meta.url), "utf8");
+const summariserSrc = readFileSync(new URL("../src/lib/memory/summariser.ts", import.meta.url), "utf8");
 check("summariseSlice uses resolveSummaryPersona(args.persona)", summariserSrc.includes("resolveSummaryPersona(args.persona)"));
 check("summariser no longer inlines the old persona literal", !summariserSrc.includes("You are a faithful continuity editor. Compress past roleplay"));
-const callerSrc = readFileSync(new URL("../src/lib/chat-summarisation.ts", import.meta.url), "utf8");
+const callerSrc = readFileSync(new URL("../src/lib/memory/chat-summarisation.ts", import.meta.url), "utf8");
 check("chat-summarisation passes settings.summaryPersona into the summariser", callerSrc.includes("persona: settings.summaryPersona"));
 
 console.log(

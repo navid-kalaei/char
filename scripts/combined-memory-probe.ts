@@ -36,8 +36,8 @@ import pg from "pg";
 import { ConnectionSchema } from "../src/lib/settings/settings-schema.ts";
 import { loadCharConfig, resolveExtractionModel } from "../src/lib/billing/char-catalog.ts";
 import { extractEntities } from "../src/lib/entity-extraction";
-import { summariseSlice } from "../src/lib/summariser.ts";
-import type { EntityUpsert } from "../src/lib/chat-memory-entities.ts";
+import { summariseSlice } from "../src/lib/memory/summariser.ts";
+import type { EntityUpsert } from "../src/lib/memory/chat-memory-entities.ts";
 import type { ChatMessage } from "../src/lib/chat/chats.ts";
 
 // Force the real path — a stray fake-seam flag would make the A/B meaningless.

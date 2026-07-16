@@ -4,7 +4,7 @@
 // Split out of the flat entity-extraction.ts; the code below is unchanged.
 
 import { z } from "zod";
-import type { EntityUpsert } from "@/lib/chat-memory-entities";
+import type { EntityUpsert } from "@/lib/memory/chat-memory-entities";
 import type { ParsedExtraction } from "@/lib/entity-extraction/classification";
 import {
   ExtractionSchema,

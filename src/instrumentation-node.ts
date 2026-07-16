@@ -198,7 +198,7 @@ export function startBalanceIntegrityLoop() {
 // The memory-backfill worker (chat import). Imported histories are embedded — and,
 // if the user opts in, summarised/extracted — by draining chat_memory_job in BOUNDED
 // slices, so a 1000-message import never runs inline in a request and never hogs the
-// process. See src/lib/memory-jobs.ts.
+// process. See src/lib/memory/memory-jobs.ts.
 //
 // Unlike the reconcile sweep this does NOT take a fleet-wide advisory lock: the queue
 // leases rows with FOR UPDATE SKIP LOCKED, so every replica can drain it concurrently
@@ -220,8 +220,8 @@ export function startMemoryBackfillLoop() {
     if (running) return;
     running = true;
     try {
-      const { leaseNextJob } = await import("./lib/memory-jobs");
-      const { runMemoryJob } = await import("./lib/memory-job-runner");
+      const { leaseNextJob } = await import("./lib/memory/memory-jobs");
+      const { runMemoryJob } = await import("./lib/memory/memory-job-runner");
       const job = await leaseNextJob();
       if (job) await runMemoryJob(job);
     } catch (err) {

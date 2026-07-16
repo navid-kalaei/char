@@ -30,7 +30,7 @@ import {
   type TokenizerId,
 } from "@/lib/prompts/tokenizer";
 import { estimateTokens } from "@/lib/prompts/tokens";
-import type { MemoryItem } from "@/lib/vector-memory";
+import type { MemoryItem } from "@/lib/memory/vector-memory";
 import { type WireRole, toWireRole } from "@/lib/inference/message-roles";
 import { PRECEDENCE_PREAMBLE, buildStyleGuard, CONTINUITY_REMINDER } from "@/lib/prompts/composer";
 

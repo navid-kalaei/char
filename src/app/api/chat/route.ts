@@ -9,11 +9,11 @@ import {
   type ChatMessage,
 } from "@/lib/chat/chats";
 import { prepareChatTurn } from "@/lib/chat/prepare-chat-turn";
-import { recallMemories } from "@/lib/chat-memory";
-import { maybeSummarise } from "@/lib/chat-summarisation";
+import { recallMemories } from "@/lib/memory/chat-memory";
+import { maybeSummarise } from "@/lib/memory/chat-summarisation";
 import { maybeExtractEntities } from "@/lib/entity-extraction";
-import { combinedOwnsSummary, isMemoryMaintenanceTurn } from "@/lib/memory-maintenance";
-import { rollbackEntities } from "@/lib/chat-memory-entities";
+import { combinedOwnsSummary, isMemoryMaintenanceTurn } from "@/lib/memory/memory-maintenance";
+import { rollbackEntities } from "@/lib/memory/chat-memory-entities";
 import { compose } from "@/lib/prompts/prompt-composer";
 import { preloadTokenizer, isExactTokenizer } from "@/lib/prompts/tokenizer";
 import { catalogTokenizerId } from "@/lib/billing/char-catalog";

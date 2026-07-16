@@ -14,8 +14,8 @@
 
 import { readChatById, resetMeteredMemory } from "@/lib/chat/chats";
 import { readEffectiveSettings } from "@/lib/settings/settings";
-import { rollbackEntities } from "@/lib/chat-memory-entities";
-import { enqueueMemoryJob, readJobsForChat } from "@/lib/memory-jobs";
+import { rollbackEntities } from "@/lib/memory/chat-memory-entities";
+import { enqueueMemoryJob, readJobsForChat } from "@/lib/memory/memory-jobs";
 import { resolveExtractionModel } from "@/lib/billing/char-catalog";
 import { estimateMessagesTokens } from "@/lib/prompts/tokens";
 import { quoteFromTokensPriceMicro } from "@/lib/billing/usage-pricing";

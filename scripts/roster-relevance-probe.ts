@@ -30,7 +30,7 @@
 import { ConnectionSchema } from "../src/lib/settings/settings-schema.ts";
 import { loadCharConfig, resolveExtractionModel } from "../src/lib/billing/char-catalog.ts";
 import { extractEntities, selectRoster } from "../src/lib/entity-extraction";
-import type { MemoryEntity, EntityUpsert } from "../src/lib/chat-memory-entities.ts";
+import type { MemoryEntity, EntityUpsert } from "../src/lib/memory/chat-memory-entities.ts";
 
 // Never let a stray .env fake-seam flag turn this into a synthetic run — a fake
 // response would make the whole A/B meaningless. Force the real path.

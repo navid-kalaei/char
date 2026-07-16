@@ -3,7 +3,7 @@
 // synchronous. Split out of the flat entity-extraction.ts; the code below is
 // unchanged.
 
-import type { MemoryEntity } from "@/lib/chat-memory-entities";
+import type { MemoryEntity } from "@/lib/memory/chat-memory-entities";
 import { MIN_TOKEN_BLOCK } from "@/lib/prompts/context-budget";
 import { fenceUntrusted } from "@/lib/prompts/fence-untrusted";
 import { estimateTokens } from "@/lib/prompts/tokens";

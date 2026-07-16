@@ -36,8 +36,8 @@ import { normalizeCharacterCard } from "@/lib/character-card";
 // memory-maintenance module, which also owns the `extractionPaused` predicate the
 // extractor, this module's `memoryView`, and the combined-pass gate all share.
 // Re-exported here because callers have always imported it from this module.
-export { EXTRACTION_FAILURE_BREAKER } from "@/lib/memory-maintenance";
-import { extractionPaused } from "@/lib/memory-maintenance";
+export { EXTRACTION_FAILURE_BREAKER } from "@/lib/memory/memory-maintenance";
+import { extractionPaused } from "@/lib/memory/memory-maintenance";
 
 // ── Salience tuning (audit #8: named, not bare literals) ────────────────────
 // Salience ranks entities for roster/injection priority. All local to this file.

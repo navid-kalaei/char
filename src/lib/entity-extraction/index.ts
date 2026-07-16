@@ -22,14 +22,14 @@ import {
 } from "@/lib/billing/char-catalog";
 import { isFakeInferenceEnabled, resolveFakeConfig, fakeSummaryResponse } from "@/lib/billing/fake-inference";
 import { setExtracted, commitExtraction, recordExtractionFailure, setSummary, type ChatMessage, type ChatSession } from "@/lib/chat/chats";
-import { budgetKeepFrom, maybeSummarise } from "@/lib/chat-summarisation";
+import { budgetKeepFrom, maybeSummarise } from "@/lib/memory/chat-summarisation";
 import {
   applyExtraction,
   listEntities,
   type EntityUpsert,
   type MemoryEntity,
-} from "@/lib/chat-memory-entities";
-import { renderTranscript, previousSummaryBlock, TASK_HEADER } from "@/lib/memory-prompts";
+} from "@/lib/memory/chat-memory-entities";
+import { renderTranscript, previousSummaryBlock, TASK_HEADER } from "@/lib/memory/memory-prompts";
 import { clampMessagesToBudget } from "@/lib/prompts/token-clamp";
 import { buildGenerateBody, resolveBackendConnection, type StMessage } from "@/lib/connection/connection";
 import { nonStreamNativeGenerate, structuredGenerate } from "@/lib/inference";
@@ -38,7 +38,7 @@ import {
   combinedOwnsSummary,
   extractionPaused,
   isMemoryMaintenanceTurn,
-} from "@/lib/memory-maintenance";
+} from "@/lib/memory/memory-maintenance";
 import { readSecretValue } from "@/lib/connection/secrets";
 import { getProvider, MANAGED_SOURCE } from "@/lib/connection/providers";
 import type { AppSettings, ConnectionSettings } from "@/lib/settings/settings";

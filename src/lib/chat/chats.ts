@@ -583,7 +583,7 @@ interface GetOrCreateOpts {
 async function seedCanonForShell(userId: string, chatId: string, opts: GetOrCreateOpts): Promise<void> {
   if (!opts.seedCanon?.name?.trim()) return;
   try {
-    const { seedCanonEntities } = await import("@/lib/chat-memory-entities");
+    const { seedCanonEntities } = await import("@/lib/memory/chat-memory-entities");
     await seedCanonEntities(userId, chatId, opts.seedCanon);
   } catch (err) {
     console.warn("[chats] canon seed skipped", err);

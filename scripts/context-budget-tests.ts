@@ -274,8 +274,8 @@ const tiny = computeContextBudget({ contextWindow: 8192, maxOutput: 8192, target
   // whichever of its modules the literal creeps back into.
   const extractionSrc = extractionIndexSrc + extractionBudgetingSrc + extractionRosterSrc;
   const catalogSrc = readFileSync(new URL("../src/lib/billing/char-catalog.ts", import.meta.url), "utf8");
-  const summariserSrc = readFileSync(new URL("../src/lib/summariser.ts", import.meta.url), "utf8");
-  const memSrc = readFileSync(new URL("../src/lib/chat-memory-entities.ts", import.meta.url), "utf8");
+  const summariserSrc = readFileSync(new URL("../src/lib/memory/summariser.ts", import.meta.url), "utf8");
+  const memSrc = readFileSync(new URL("../src/lib/memory/chat-memory-entities.ts", import.meta.url), "utf8");
 
   // 8a — MIN_TOKEN_BLOCK (256): context-budget tier floors + extraction slice/roster.
   check("MIN_TOKEN_BLOCK === 256", MIN_TOKEN_BLOCK === 256);

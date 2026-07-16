@@ -9,14 +9,14 @@ import { readChatById, setVectorIndexed } from "@/lib/chat/chats";
 import { readEffectiveSettings } from "@/lib/settings/settings";
 import { getCharacter } from "@/lib/characters";
 import { getActivePersona } from "@/lib/personas/personas";
-import { insertMessages, type MemoryItem } from "@/lib/vector-memory";
-import { runManualExtraction } from "@/lib/memory-extract-on-demand";
+import { insertMessages, type MemoryItem } from "@/lib/memory/vector-memory";
+import { runManualExtraction } from "@/lib/memory/memory-extract-on-demand";
 import {
   completeJob,
   failJob,
   requeueJob,
   type MemoryJob,
-} from "@/lib/memory-jobs";
+} from "@/lib/memory/memory-jobs";
 import { publicErrorMessage } from "@/lib/inference/upstream-error";
 import { reportError } from "@/lib/report-error";
 import { assertNever } from "@/lib/utils";

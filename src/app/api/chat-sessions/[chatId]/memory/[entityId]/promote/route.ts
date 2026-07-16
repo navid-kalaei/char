@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { withUser } from "@/lib/auth/current-user";
-import { promoteEntity, MemoryError } from "@/lib/chat-memory-entities";
+import { promoteEntity, MemoryError } from "@/lib/memory/chat-memory-entities";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";

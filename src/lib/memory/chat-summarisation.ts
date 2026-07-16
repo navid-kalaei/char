@@ -23,7 +23,7 @@ import { countTokens } from "@/lib/prompts/tokenizer";
 import { takeSliceWithinBudget } from "@/lib/prompts/token-clamp";
 import { debit as debitWallet } from "@/lib/billing/wallet";
 import type { AppSettings } from "@/lib/settings/settings";
-import { summariseSlice } from "@/lib/summariser";
+import { summariseSlice } from "@/lib/memory/summariser";
 import { logUpstreamError } from "@/lib/inference/upstream-error";
 import { recordUsage } from "@/lib/billing/usage-log";
 import { MANAGED_SOURCE } from "@/lib/connection/providers";

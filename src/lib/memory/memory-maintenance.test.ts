@@ -16,8 +16,8 @@ import {
   combinedOwnsSummary,
   extractionPaused,
   isMemoryMaintenanceTurn,
-} from "@/lib/memory-maintenance";
-import { budgetKeepFrom } from "@/lib/chat-summarisation";
+} from "@/lib/memory/memory-maintenance";
+import { budgetKeepFrom } from "@/lib/memory/chat-summarisation";
 import { computeContextBudget, splitElastic } from "@/lib/prompts/context-budget";
 import type { ChatMessage } from "@/lib/chat/chats";
 

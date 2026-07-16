@@ -10,8 +10,8 @@
 
 import { and, eq, sql } from "drizzle-orm";
 import { db, vectorMemory } from "@/db/index";
-import { embed, embedMany } from "@/lib/embedder";
-import type { MemoryItem } from "@/lib/vector-memory";
+import { embed, embedMany } from "@/lib/memory/embedder";
+import type { MemoryItem } from "@/lib/memory/vector-memory";
 
 /** Format a JS number[] as a pgvector literal, e.g. "[0.1,0.2]". */
 function toVectorLiteral(v: number[]): string {

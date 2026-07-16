@@ -6,7 +6,7 @@ import {
   createEntity,
   memoryView,
   MemoryError,
-} from "@/lib/chat-memory-entities";
+} from "@/lib/memory/chat-memory-entities";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";

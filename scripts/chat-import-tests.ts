@@ -359,7 +359,7 @@ async function main() {
   const cstore = await import("../src/lib/character-store.ts");
   const { createImportedChat, readChatById, readImportedHashes, deleteChat } = await import("../src/lib/chat/chats.ts");
   const { commitFiles, analyzeFiles, sha256 } = await import("../src/lib/chat-import/commit.ts");
-  const { enqueueMemoryJob, leaseNextJob, readJobsForChat } = await import("../src/lib/memory-jobs.ts");
+  const { enqueueMemoryJob, leaseNextJob, readJobsForChat } = await import("../src/lib/memory/memory-jobs.ts");
   const { pgPool } = await import("../src/lib/auth/db.ts");
 
   await wipeUsers(pgPool, [USER_A, USER_B]);

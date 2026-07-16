@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { withUser } from "@/lib/auth/current-user";
-import { estimateBackfill, startBackfill } from "@/lib/memory-backfill";
-import { readJobsForChat } from "@/lib/memory-jobs";
+import { estimateBackfill, startBackfill } from "@/lib/memory/memory-backfill";
+import { readJobsForChat } from "@/lib/memory/memory-jobs";
 import { assertNever } from "@/lib/utils";
 
 export const runtime = "nodejs";

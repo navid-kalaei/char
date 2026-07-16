@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { withUser } from "@/lib/auth/current-user";
-import { memoryView, MemoryError } from "@/lib/chat-memory-entities";
-import { runManualExtraction } from "@/lib/memory-extract-on-demand";
+import { memoryView, MemoryError } from "@/lib/memory/chat-memory-entities";
+import { runManualExtraction } from "@/lib/memory/memory-extract-on-demand";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";

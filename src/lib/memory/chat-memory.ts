@@ -15,7 +15,7 @@ import {
   insertMessages,
   queryMemory,
   type MemoryItem,
-} from "@/lib/vector-memory";
+} from "@/lib/memory/vector-memory";
 
 export interface RecallArgs {
   userId: string;

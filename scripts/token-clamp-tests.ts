@@ -34,7 +34,7 @@ import {
   takeSliceWithinBudget,
   TRUNCATION_MARKER,
 } from "../src/lib/prompts/token-clamp.ts";
-import { budgetKeepFrom, summaryInputBudget } from "../src/lib/chat-summarisation.ts";
+import { budgetKeepFrom, summaryInputBudget } from "../src/lib/memory/chat-summarisation.ts";
 import { planChunkRanges } from "../src/lib/entity-extraction/budgeting.ts";
 import { computeContextBudget } from "../src/lib/prompts/context-budget.ts";
 import { estimateMessagesTokens, estimateTokens } from "../src/lib/prompts/tokens.ts";

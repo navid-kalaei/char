@@ -50,8 +50,8 @@ async function main() {
     return;
   }
   // Dynamic import AFTER env is set so pgPool picks up DATABASE_URL.
-  const { nativeInsert, nativeQuery, nativePurge } = await import("../src/lib/vector-store.ts");
-  const { stableHash } = await import("../src/lib/vector-memory.ts");
+  const { nativeInsert, nativeQuery, nativePurge } = await import("../src/lib/memory/vector-store.ts");
+  const { stableHash } = await import("../src/lib/memory/vector-memory.ts");
 
   console.log("loading embedder (first run downloads ~23MB)…");
   await nativePurge(USER, COLL).catch(() => {});
