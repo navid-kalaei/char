@@ -372,6 +372,28 @@ function renderSystem(systemParts: SystemPart[]): string {
     .join("\n\n");
 }
 
+/**
+ * Which system-message parts graceful degradation (§3.2) MAY shed — the exact set the
+ * degradation block in computeFixedTokens drops, in priority order: example dialogue →
+ * non-depth lorebook (`lorebook:` ≠ `lorebook@depth:`, which is must-send) → summary.
+ * (Recalled memories are also droppable but live in their own message, not a SystemPart.)
+ *
+ * `overflow` is measured over the MUST-SEND block, so it must exclude ALL of these: a
+ * droppable part only survives into the assembled system message when degradation didn't
+ * need to fire yet, and counting such a survivor let `overflow` depend on how deep
+ * degradation ran — which depends on the memory reserve, so the pre-flight probe (no
+ * recalled memories) could spuriously trip `overflow` on a turn the real compose() would
+ * degrade-and-send (a false context_overflow 400). This is the single source of truth for
+ * that set so the overflow measurement and the degradation targets can't drift (guard #3).
+ */
+function isDroppableSystemPart(source: string): boolean {
+  return (
+    source === "character.messageExample" ||
+    source.startsWith("lorebook:") ||
+    source === "chat.summary"
+  );
+}
+
 /** Upper-bound token reserve for the recalled-memory block (text + 8 framing per
  * item, 16 for the wrapper) — reserved before history so the budget accounts for it. */
 function memReserve(memoryCandidates: MemoryItem[], count: Count): number {
@@ -835,6 +857,9 @@ export function computeFixedTokens(
   // === Graceful degradation (§3.2) — drop in a defined priority order when even
   // the fixed (must-send) block won't fit. Never silent: log every drop. Never
   // drop scene/pinned/continuity/the latest turn (those aren't in this list). ===
+  // The system-part sources dropped below are exactly `isDroppableSystemPart` — keep the
+  // two in sync (that predicate is what `overflow` excludes; a divergence re-opens the
+  // false-reject it exists to prevent).
   if (args.budget && state.fixedTokens > inputBudget) {
     // 1. Example dialogue first.
     if (dropPart(state, "character.messageExample", count)) state.dropped.push("example-dialogue");
@@ -1128,11 +1153,14 @@ export function assembleMessages(
 
   // `overflow` is decided from the MUST-SEND block only — re-measured, and blind to
   // the summary and the recalled memories by construction (see MustSendBlock /
-  // computeOverflow). coreSystemContent drops the one droppable that lives INSIDE
-  // the composed system message (the summary block); the recalled-memory block is a
-  // separate message and simply isn't part of the must-send set.
+  // computeOverflow). coreSystemContent drops EVERY droppable that lives inside the
+  // composed system message — example dialogue, non-depth lorebook, and the summary
+  // (isDroppableSystemPart) — not just the summary: any of them can be shed by
+  // graceful degradation, so counting a survivor would make `overflow` depend on how
+  // deep degradation ran (hence on the memory reserve), letting the pre-flight probe
+  // false-reject. The recalled-memory block is a separate message and isn't in this set.
   const coreSystemContent = renderSystem(
-    systemParts.filter((p) => p.source !== "chat.summary")
+    systemParts.filter((p) => !isDroppableSystemPart(p.source))
   );
   const overflow = computeOverflow(
     { coreSystemContent, opener, depthInjections, continuityReminder, postHistory, inputBudget },

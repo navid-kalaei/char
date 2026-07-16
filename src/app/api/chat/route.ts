@@ -165,13 +165,17 @@ export const POST = withUser(async (req, _ctx, userId) => {
   // on a managed turn), the wallet reserve, and the provider call.
   //
   // Composing twice is safe AND cheap: `overflow` is derived (computeOverflow)
-  // from the must-send block ALONE, whose type (MustSendBlock) structurally
-  // cannot carry the summary or the recalled memories, so it is INVARIANT to
-  // both by construction — not by degradation ordering. Passing the pre-refresh
-  // summary and no memories therefore yields the same flag the real compose()
-  // will — and it can only under-report, never falsely reject, because this
-  // probe's fixed block is a subset of the real one. The authoritative gate
-  // stays below.
+  // from the must-send block ALONE — the NON-droppable core only. computeOverflow
+  // measures coreSystemContent, which excludes every part graceful degradation can
+  // shed (isDroppableSystemPart: example dialogue, non-depth lorebook, summary), plus
+  // the recalled-memory block is a separate message outside the must-send set. So the
+  // flag depends only on inputs this probe and the real compose() SHARE, and is
+  // invariant to the summary and the recalled memories — which is why passing the
+  // pre-refresh summary and no memories yields the same flag the real compose() will.
+  // (This must-send-only measurement is what closed a false-reject: counting a droppable
+  // survivor made overflow depend on how deep degradation ran, hence on the memory
+  // reserve the probe omits — see isDroppableSystemPart in prompt-composer.ts.) The
+  // authoritative gate stays below.
   // Dry-run is exempt: the inspector must still be able to show the overflowing
   // prompt, which is the surface you debug it on.
   if (!dryRun) {

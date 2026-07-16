@@ -819,6 +819,92 @@ console.log("\n12. §11.16 item 2 — the assembled prompt is re-measured and sh
   check("accounting loop: a 200k window keeps every turn (nothing shed)", roomy.budget.includedHistory === tinyTurns.length);
 }
 
+// ── 13. Finding #1 — `overflow` is invariant to the recalled-memory reserve ─────────
+// Found by re-auditing §11.16 (2026-07-15), same "verify the fix" lineage as §11.21/§11.22.
+// src/app/api/chat/route.ts rejects an overflowing turn in a PRE-FLIGHT compose() that runs
+// BEFORE the memories are recalled — so it composes with `retrievedMemories: []`. That is
+// safe ONLY if `overflow` is identical with and without those memories. It was NOT:
+// computeOverflow measured a must-send core (`coreSystemContent`) that still contained the
+// DROPPABLE example dialogue / non-depth lorebook, and recalled memories inflate fixedTokens
+// → drive graceful degradation deeper → drop those droppables → shrink the measured core. So
+// the memory-less probe degraded LESS, kept a fat droppable in its must-send block, and
+// reported overflow=TRUE for a turn the real compose() degrades-and-sends — a spurious
+// context_overflow 400. Reproduced by a 2D window×config sweep: a 6144-token window, three
+// ~775-token depth injections (persona/author's note/character note at depth) + a ~1450-token
+// example → probe.overflow=true (est 5382 > inputBudget 5376) vs real.overflow=false (est
+// 2535, example dropped). THE FIX: overflow excludes EVERY droppable part
+// (isDroppableSystemPart), not just the summary — so it depends only on inputs the probe and
+// the real compose() SHARE. This section is TRUE on the fixed code and FALSE (probe overflows)
+// on the pre-fix code.
+console.log("\n13. Finding #1 — overflow agrees with/without recalled memories (pre-flight can't false-reject)");
+{
+  const W6144: ContextBudget = computeContextBudget({
+    contextWindow: 6144, maxOutput: 6144, targetReply: 512,
+    reasoningReserveMultiplier: 1, exactTokenizer: false,
+  });
+  const mk = (withMem: boolean): ComposeArgs => ({
+    character: character({
+      description: filler("desc", 10),
+      messageExample: filler("example", 1450), // a big DROPPABLE that survives degradation in the probe
+      characterNote: { prompt: filler("note", 775), depth: 2, role: "system" },
+    }),
+    persona: persona({ description: filler("persona", 775) }),
+    settings: {
+      ...DEFAULT_SETTINGS,
+      authorsNote: filler("an", 775),
+      authorsNotePosition: PERSONA_POSITION.AT_DEPTH,
+      systemPrompt: "",
+      nsfwEnabled: false,
+    },
+    lorebooks: [],
+    history,
+    summary: "",
+    budget: W6144,
+    retrievedMemories: withMem ? [{ index: 0, text: filler("recall", 300) }] : [],
+  });
+  const probe = compose(mk(false)); // exactly what route.ts's pre-flight gate composes
+  const real = compose(mk(true));   // what actually gets sent
+  const probeSys = probe.messages.find((m) => m.role === "system")?.content ?? "";
+  const realSys = real.messages.find((m) => m.role === "system")?.content ?? "";
+
+  // The precondition that makes this a real test of the fix (not a coincidence): the asymmetry
+  // is memory-reserve-driven. In the probe, fixedTokens lands in (inputBudget − 256, inputBudget]
+  // so ONLY shrink-to-fit fires and the example is KEPT; the ~324-token reserve of the one recall
+  // pushes the real compose past inputBudget, so degradation fires and DROPS the example. So the
+  // memory-less probe's must-send block carried a fat droppable the real one shed — exactly the
+  // divergence the fix (overflow excludes droppables) neutralises.
+  check(
+    "repro: the example SURVIVES in the memory-less probe (only shrink fired, not the example-drop)",
+    probeSys.includes("example example") && !probe.budget.degraded.includes("example-dialogue")
+  );
+  check(
+    "repro: the real compose DROPS the example (the recall's reserve crossed the degradation threshold)",
+    !realSys.includes("example example") && real.budget.degraded.includes("example-dialogue")
+  );
+  check(
+    "repro: pre-flight probe does NOT overflow (was TRUE pre-fix, est 5382 > 5376)",
+    probe.budget.overflow === false,
+    `est ${probe.budget.estimatedTokens}`
+  );
+  check("repro: the real compose() does not overflow either", real.budget.overflow === false);
+  check("repro: the flag AGREES either way — no false context_overflow 400", probe.budget.overflow === real.budget.overflow);
+  // Both were genuinely sendable all along — the turn was never doomed, only mis-flagged.
+  const ceiling = W6144.inputBudget + W6144.safetyMargin;
+  check("repro: the probe prompt is within budget (C − R)", probe.budget.estimatedTokens <= ceiling, `${probe.budget.estimatedTokens} > ${ceiling}`);
+  check("repro: the real prompt is within budget (C − R)", real.budget.estimatedTokens <= ceiling, `${real.budget.estimatedTokens} > ${ceiling}`);
+
+  // A genuinely-doomed window still overflows on BOTH — the fix narrows overflow to the
+  // non-droppable core, it does not defeat it. (A 300-token window can't hold the fixed
+  // scaffolding + depth injections.)
+  const doomed: ContextBudget = {
+    contextWindow: 300, replyReserve: 0, safetyMargin: 0, inputBudget: 200,
+    weights: { world: 0.15, mem: 0.15, summary: 0.15 },
+  };
+  const dp = compose({ ...mk(false), budget: doomed });
+  const dr = compose({ ...mk(true), budget: doomed });
+  check("doomed window still overflows on both (fix narrows overflow, doesn't defeat it)", dp.budget.overflow === true && dr.budget.overflow === true);
+}
+
 const color = fail === 0 ? "\x1b[32m" : "\x1b[31m";
 console.log(`\n${color}=== ${pass} passed, ${fail} failed ===\x1b[0m`);
 process.exit(fail === 0 ? 0 : 1);
