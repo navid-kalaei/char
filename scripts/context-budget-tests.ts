@@ -186,7 +186,7 @@ const tiny = computeContextBudget({ contextWindow: 8192, maxOutput: 8192, target
   const composerSrc5 = readFileSync(new URL("../src/lib/prompts/prompt-composer.ts", import.meta.url), "utf8");
   check("item#5 composer no longer inlines the preamble literal", !composerSrc5.includes("The sections below describe a fictional character for you to roleplay."));
   check("item#5 composer no longer inlines the continuity literal", !composerSrc5.includes("[Continuity] Continue the scene seamlessly"));
-  check("item#5 composer imports the centralized composer prompts", composerSrc5.includes('from "./prompts/composer"'));
+  check("item#5 composer imports the centralized composer prompts", composerSrc5.includes('from "@/lib/prompts/composer"'));
 }
 
 // --- SAFETY_MARGIN is a single source of truth (Tier-3 #8) ------------------
