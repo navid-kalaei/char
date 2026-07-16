@@ -581,23 +581,46 @@ parity + presence branches + the char-exits planted eval, model-independent);
     (PROBE_EXTRACTOR_MODEL, 3 runs each, "Alex left Mara at the lighthouse,
     talks to Joren at the beach"):*
 
-    | Extractor backend | Evolve result |
+    | Extractor backend ($/M in·out) | Evolve result (all ✅ rows also PASS the explicit-NSFW structured probe) |
     |---|---|
-    | `mistralai/mistral-nemo` (the `char-extract` default) | ✗ echoed `current_scene` unchanged 3/3 (both prompt wordings) |
+    | `mistralai/mistral-nemo` (the `char-extract` default, 0.02·0.04) | ✗ echoed `current_scene` unchanged 3/3 (both prompt wordings) |
     | `openai/gpt-4o-mini` | ✗ echoed unchanged 3/3 |
     | `google/gemini-2.5-flash-lite` | ✗ partial 3/3 — moved `location` to the beach but kept Mara in `present` |
-    | `meta-llama/llama-3.3-70b-instruct` | ✅ **3/3** (`location=the beach, present=[Alex, Joren]`) — and PASSES the NSFW structured probe |
-    | `anthropic/claude-haiku-4.5` | ✅ **3/3** |
+    | `qwen/qwen3-30b-a3b-instruct-2507` (0.10·0.30) | ✗ echoed unchanged 3/3 (NSFW-structured itself passes) |
+    | `qwen/qwen3.5-flash-02-23` (0.07·0.26) | ✗ flaky — 1/3 ok, 2/3 unparseable (`drift` → held pointer, feeds the breaker) |
+    | `mistralai/ministral-14b-2512` (0.20·0.20) | ✗ flaky — 2/3, one split-scene confusion kept Mara present |
+    | `deepseek/deepseek-v4-flash` · `qwen/qwen3.5-9b` | ✗ blew the output cap (`length`, reasoning-token burn) on the NSFW structured probe — not evolve-tested |
+    | `z-ai/glm-4.7-flash` (0.06·0.40) · `z-ai/glm-4.7` (0.40·1.75) | ✗ reasoning tax — no refusal, but burn 1.3–1.7k hidden reasoning tokens per ~150-token JSON: blow slice-sized caps (`length` at 400) and cost ~4.5× the winner once output is billed. GLM 4.5/4.5-air lack `structured_outputs`; GLM 5.x is premium-priced |
+    | **`mistralai/mistral-small-24b-instruct-2501` (0.05·0.08)** | ✅ **9/9** — **the pick**: cheapest full passer (~2.4× nemo per pass), same family as the current default |
+    | `mistralai/ministral-8b-2512` (0.15·0.15) | ✅ 3/3 |
+    | `mistralai/mistral-small-3.2-24b-instruct` (0.10·0.30) | ✅ 3/3 |
+    | `meta-llama/llama-4-scout` (0.10·0.30) | ✅ 3/3 (fallback #1) |
+    | `meta-llama/llama-4-maverick` (0.20·0.80) | ✅ 3/3 |
+    | `meta-llama/llama-3.3-70b-instruct` (0.13·0.40) | ✅ 3/3 |
+    | `deepseek/deepseek-v3.2` (0.27·0.40) | ✅ 3/3 (fallback #2) |
+    | `anthropic/claude-haiku-4.5` | ✅ 3/3 |
+
+    The failure is MODEL-specific, not a size tier (ministral-8b passes where
+    gpt-4o-mini fails). Tiny llamas (3.2-3b/3.1-8b) were upstream-rate-limited on
+    both attempts and are priced at the winner anyway.
 
     The cheap tier derives a *fresh* scene fine (see the NSFW probe) but anchors
     on the fenced input when asked to *evolve* it. Consequence: on managed chats
     with the default cheap extractor, `present` can go stale until a stronger
     pass or a manual override; the drawer chips and `(scene: …)` verb are the
-    correction path. **If scene fidelity matters, point the catalog
-    `extractionModelId` at a probe-passing backend** —
-    `meta-llama/llama-3.3-70b-instruct` is the cheapest validated one — via the
-    admin "Char models" page. A stale-but-valid scene cannot trigger the
+    correction path. A stale-but-valid scene cannot trigger the
     refusal-escalation router by design.
+
+    **RESOLVED (2026-07-17): the `char-extract` backend was switched to
+    `mistralai/mistral-small-24b-instruct-2501`** (YAML seed + `catalog:seed
+    --force`; contextWindow corrected to 32768; real backend `cost` 0.05/0.08
+    added for the Item-11 COGS seam; user-facing `price` unchanged at 0.1/0.3).
+    Validated through the REAL `resolveExtractionModel` path: **16/18 (~89%)**
+    scene-evolve across the probe rounds vs nemo's 0/6 — and both misses kept
+    the character IN `present`, i.e. the failure direction is the old
+    always-present behavior, never wrong suppression; a later pass or the
+    drawer/`(scene: …)` override heals it. Fallback picks if its hosts degrade:
+    `meta-llama/llama-4-scout`, then `deepseek/deepseek-v3.2`.
 
 Still out of scope: the §4.1 active-scene **pointer + write-back-on-exit**
 (scene *history* rehydration beyond keyword re-fire), scene-change
