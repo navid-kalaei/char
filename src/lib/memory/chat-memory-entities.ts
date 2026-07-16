@@ -17,10 +17,11 @@
 
 import { randomUUID } from "crypto";
 import { and, asc, desc, eq, gte } from "drizzle-orm";
+import { z } from "zod";
 // Relative + explicit /index (not "@/db"): also loaded by the strip-only script
 // loader (scripts/ts-register.mjs), which honours neither the "@/" alias nor a
 // bare directory import.
-import { db, chatMemoryEntity as entityTable } from "@/db/index";
+import { db, chatMemoryEntity as entityTable, chatSceneState as sceneTable } from "@/db/index";
 import { readChatById } from "@/lib/chat/chats";
 import { readEffectiveSettings } from "@/lib/settings/settings";
 import {
@@ -75,6 +76,67 @@ export type EntityType = "character" | "location" | "fact";
 export const ENTITY_TYPES: readonly EntityType[] = ["character", "location", "fact"];
 export function isEntityType(v: unknown): v is EntityType {
   return typeof v === "string" && (ENTITY_TYPES as readonly string[]).includes(v);
+}
+
+// ── Scene state (roadmap P2) ─────────────────────────────────────────────────
+// The per-chat structured scene object — location / time / in-progress /
+// `present` (who is physically in the scene) — maintained by the SAME extraction
+// pass that writes the entity store and stored as append-only, seq-keyed
+// snapshots in chat_scene_state (rollback = delete rows >= index, restoring the
+// prior snapshot). Injected always-on at low depth by prompt-composer, where
+// `present` drives the presence-conditional continuity reminder.
+
+/** Field caps (chars / list length) — the single source both the zod contract
+ *  below and the write-time clamp derive from, so they can't drift. They bound
+ *  the composed scene block to ~250 tokens worst case by construction
+ *  (SCENE_STATE_CAP in the composer is a backstop, not the working limit). */
+export const SCENE_CAPS = {
+  location: 300,
+  time: 200,
+  inProgress: 600,
+  note: 600,
+  presentCount: 20,
+  presentName: 120,
+} as const;
+
+/** The JSONB contract for a chat_scene_state row. `note` is USER-only — the
+ *  "(scene: …)" verb payload, carried verbatim and shown to the extractor next
+ *  pass so it reconciles it into structured fields; the extractor itself never
+ *  emits it. */
+export const SceneStateSchema = z.object({
+  location: z.string().max(SCENE_CAPS.location).optional(),
+  time: z.string().max(SCENE_CAPS.time).optional(),
+  inProgress: z.string().max(SCENE_CAPS.inProgress).optional(),
+  present: z.array(z.string().max(SCENE_CAPS.presentName)).max(SCENE_CAPS.presentCount).default([]),
+  note: z.string().max(SCENE_CAPS.note).optional(),
+});
+export type SceneState = z.infer<typeof SceneStateSchema>;
+
+export interface SceneSnapshot {
+  scene: SceneState;
+  seq: number;
+  origin: "extracted" | "user";
+}
+
+/** Clamp a scene to the caps instead of rejecting — model output may overrun a
+ *  `.max` and a snapshot write must degrade, not throw mid-commit. */
+function clampScene(s: SceneState): SceneState {
+  const cut = (v: string | undefined, max: number) => {
+    const t = (v ?? "").trim();
+    if (!t) return undefined;
+    return t.length > max ? t.slice(0, max - 1).trimEnd() + "…" : t;
+  };
+  return {
+    location: cut(s.location, SCENE_CAPS.location),
+    time: cut(s.time, SCENE_CAPS.time),
+    inProgress: cut(s.inProgress, SCENE_CAPS.inProgress),
+    present: (s.present ?? [])
+      .map((n) => (n ?? "").trim())
+      .filter(Boolean)
+      .slice(0, SCENE_CAPS.presentCount)
+      .map((n) => (n.length > SCENE_CAPS.presentName ? n.slice(0, SCENE_CAPS.presentName) : n)),
+    note: cut(s.note, SCENE_CAPS.note),
+  };
 }
 
 export class MemoryError extends Error {
@@ -199,14 +261,17 @@ export interface MemoryView {
    * a disabled chat never extracts, on demand or otherwise.
    */
   memoryEnabled: boolean;
+  /** Current scene snapshot (roadmap P2) — null when none tracked yet. */
+  scene: SceneState | null;
 }
 export async function memoryView(userId: string, chatId: string): Promise<MemoryView> {
   // assertChatOwned is the isolation chokepoint AND gives us the breaker counter
   // in one read; listEntities re-asserts (cheap) but keeps its own guard intact.
-  const [chat, all, settings] = await Promise.all([
+  const [chat, all, settings, sceneSnap] = await Promise.all([
     assertChatOwned(userId, chatId),
     listEntities(userId, chatId),
     readEffectiveSettings(userId),
+    sceneForTurn(chatId), // ownership covered by assertChatOwned above
   ]);
   return {
     cast: all.filter((e) => e.type === "character"),
@@ -214,6 +279,7 @@ export async function memoryView(userId: string, chatId: string): Promise<Memory
     facts: all.filter((e) => e.type === "fact"),
     autoExtractionPaused: extractionPaused(chat.extractionFailures, settings),
     memoryEnabled: settings.memoryEnabled,
+    scene: sceneSnap?.scene ?? null,
   };
 }
 
@@ -512,11 +578,13 @@ export async function seedCanonEntities(
 }
 
 /**
- * Roll back extracted memory derived from message index >= fromSeq (edit / swipe
- * / regenerate / delete-from-here). Deletes ONLY `origin='extracted'`, NON-pinned
- * rows — user-captured and pinned entities are canon and survive. `fromSeq=0`
- * clears all extracted memory (truncate-to-zero / clear-chat). The entity analog
- * of vector-memory's purgeChat, but surgical. Returns the count removed.
+ * Roll back derived memory from message index >= fromSeq (edit / swipe /
+ * regenerate / delete-from-here). ENTITIES: deletes only `origin='extracted'`,
+ * NON-pinned rows — user-captured and pinned entities are canon and survive.
+ * SCENE snapshots: deletes rows of ALL origins — a scene is positional (an
+ * override at seq 40 is meaningless after truncating to 20), and deleting the
+ * tail instantly restores the prior snapshot. `fromSeq=0` clears everything
+ * derived (truncate-to-zero / clear-chat). Returns the entity count removed.
  */
 export async function rollbackEntities(
   userId: string,
@@ -537,7 +605,99 @@ export async function rollbackEntities(
       )
     )
     .returning({ id: entityTable.id });
+  await db
+    .delete(sceneTable)
+    .where(and(eq(sceneTable.chatId, chatId), gte(sceneTable.seq, fromSeq)));
   return removed.length;
+}
+
+// ── Scene state reads/writes ─────────────────────────────────────────────────
+
+/** Latest snapshot for a chat, no ownership check (internal). Corrupt JSONB →
+ *  null (log, never throw) so a bad row degrades to "no scene". */
+async function currentSceneRow(chatId: string): Promise<SceneSnapshot | null> {
+  const rows = await db
+    .select()
+    .from(sceneTable)
+    .where(eq(sceneTable.chatId, chatId))
+    // Latest write wins a same-seq tie (extraction commit vs. user override).
+    .orderBy(desc(sceneTable.seq), desc(sceneTable.createdAt), desc(sceneTable.id))
+    .limit(1);
+  const row = rows[0];
+  if (!row) return null;
+  const parsed = SceneStateSchema.safeParse(row.scene);
+  if (!parsed.success) {
+    console.warn("[memory] corrupt scene snapshot ignored", { chatId, id: row.id });
+    return null;
+  }
+  return {
+    scene: parsed.data,
+    seq: row.seq,
+    origin: row.origin === "user" ? "user" : "extracted",
+  };
+}
+
+/** The current scene for an owned chat (Memory drawer / scene PATCH route). */
+export async function readCurrentScene(
+  userId: string,
+  chatId: string
+): Promise<SceneSnapshot | null> {
+  await assertChatOwned(userId, chatId);
+  return currentSceneRow(chatId);
+}
+
+/** memoryBookForTurn's twin for the composer: ownership pre-verified by the
+ *  caller (prepare-chat-turn holds the turn's userId+chatId). Best-effort —
+ *  returns null on any error so a scene failure never breaks a chat. */
+export async function sceneForTurn(chatId: string): Promise<SceneSnapshot | null> {
+  try {
+    return await currentSceneRow(chatId);
+  } catch (err) {
+    console.warn("[memory] scene load failed; turn proceeds without it", err);
+    return null;
+  }
+}
+
+/** Append a scene snapshot — the ONE write chokepoint (extraction commit, the
+ *  drawer's PATCH, the "(scene: …)" verb). Clamps to the caps, never throws on
+ *  an oversized field. `seq`: extraction passes chunkEnd-1; user overrides pass
+ *  the current message count. */
+export async function appendSceneSnapshot(
+  userId: string,
+  chatId: string,
+  scene: SceneState,
+  seq: number,
+  origin: "extracted" | "user"
+): Promise<SceneState> {
+  await assertChatOwned(userId, chatId);
+  const clamped = clampScene(scene);
+  await db.insert(sceneTable).values({
+    id: randomUUID(),
+    chatId,
+    seq,
+    origin,
+    scene: clamped,
+    createdAt: Date.now(),
+  });
+  return clamped;
+}
+
+/**
+ * Presence gate predicate (roadmap P2 / design doc §5 Layer 2). FAIL OPEN: with
+ * no scene, or a scene whose `present` list is empty, the character counts as
+ * present — the absence directive only ever fires on positive evidence. Matching
+ * uses the same coreference key as entity dedup (normName), name-only: the bound
+ * character's card name is what the extractor sees in transcript labels, so it
+ * is what the model emits in `present`.
+ */
+export function characterPresentInScene(
+  scene: SceneState | null | undefined,
+  charName: string
+): boolean {
+  if (!scene || scene.present.length === 0) return true;
+  const key = normName(charName);
+  if (!key) return true;
+  return scene.present.some((n) => normName(n) === key);
 }
 
 // ── Injection ──────────────────────────────────────────────────────────────--
