@@ -7,10 +7,10 @@ import {
   deleteCharacterCard,
   updateCharacterCard,
   CharacterEditConflict,
-} from "@/lib/characters";
-import { normalizeCharacterCard, CharacterCardInputSchema, cardBodyError } from "@/lib/character-card";
-import { archiveCharacter, restoreCharacter } from "@/lib/character-archive";
-import { LineageNotFoundError } from "@/lib/character-store";
+} from "@/lib/characters/characters";
+import { normalizeCharacterCard, CharacterCardInputSchema, cardBodyError } from "@/lib/characters/character-card";
+import { archiveCharacter, restoreCharacter } from "@/lib/characters/character-archive";
+import { LineageNotFoundError } from "@/lib/characters/character-store";
 import { readValidatedImage } from "@/lib/image-validation";
 
 export const runtime = "nodejs";

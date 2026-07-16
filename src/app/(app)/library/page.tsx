@@ -1,8 +1,8 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { getSession } from "@/lib/auth/current-user";
-import { listCharacters, type Character } from "@/lib/characters";
-import { listPublishedSourceIds } from "@/lib/public-library";
+import { listCharacters, type Character } from "@/lib/characters/characters";
+import { listPublishedSourceIds } from "@/lib/characters/public-library";
 import { listPersonas } from "@/lib/personas/personas";
 import { getResumeChatMap, lastActivityAt, listChats } from "@/lib/chat/chats";
 import { previewFor } from "@/lib/chat/chat-preview";

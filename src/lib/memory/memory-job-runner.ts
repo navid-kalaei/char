@@ -7,7 +7,7 @@
 
 import { readChatById, setVectorIndexed } from "@/lib/chat/chats";
 import { readEffectiveSettings } from "@/lib/settings/settings";
-import { getCharacter } from "@/lib/characters";
+import { getCharacter } from "@/lib/characters/characters";
 import { getActivePersona } from "@/lib/personas/personas";
 import { insertMessages, type MemoryItem } from "@/lib/memory/vector-memory";
 import { runManualExtraction } from "@/lib/memory/memory-extract-on-demand";

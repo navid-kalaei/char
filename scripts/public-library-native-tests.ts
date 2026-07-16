@@ -5,7 +5,7 @@
 //   npm run test:public-library-native
 
 import { ensureDatabaseUrl, wipeUsers } from "./test-support.ts";
-import { emptyCharacterCard } from "../src/lib/character-card.ts";
+import { emptyCharacterCard } from "../src/lib/characters/character-card.ts";
 process.env.PUBLIC_LIBRARY_USER_ID = "publib-test-library";
 ensureDatabaseUrl();
 
@@ -42,15 +42,15 @@ async function main() {
     console.log("  \x1b[33m⊘ SKIP\x1b[0m DATABASE_URL not set / .env.local not found");
     return;
   }
-  const { createCharacterCard, getCharacter } = await import("../src/lib/characters.ts");
+  const { createCharacterCard, getCharacter } = await import("../src/lib/characters/characters.ts");
   const { clonePublicCharacter, publishCharacter, unpublishCharacter } = await import(
-    "../src/lib/public-library.ts"
+    "../src/lib/characters/public-library.ts"
   );
-  const { getPublishedId } = await import("../src/lib/publish-map.ts");
+  const { getPublishedId } = await import("../src/lib/characters/publish-map.ts");
   const { getCard, getOwned, listOwned, findLineagesByCurrentCard } = await import(
-    "../src/lib/character-store.ts"
+    "../src/lib/characters/character-store.ts"
   );
-  const { readArchivedIds } = await import("../src/lib/character-archive.ts");
+  const { readArchivedIds } = await import("../src/lib/characters/character-archive.ts");
   const { pgPool } = await import("../src/lib/auth/db.ts");
   await wipeUsers(pgPool, USERS);
 

@@ -7,7 +7,7 @@
 //   npm run test:character-edit
 
 import { ensureDatabaseUrl, wipeUsers } from "./test-support.ts";
-import { emptyCharacterCard } from "../src/lib/character-card.ts";
+import { emptyCharacterCard } from "../src/lib/characters/character-card.ts";
 process.env.PUBLIC_LIBRARY_USER_ID = "charedit-library";
 ensureDatabaseUrl();
 
@@ -50,13 +50,13 @@ async function main() {
     getCharacterSnapshot,
     listCharacterHistory,
     CharacterEditConflict,
-  } = await import("../src/lib/characters.ts");
+  } = await import("../src/lib/characters/characters.ts");
   const { getOrCreateActiveChat, setChatToCurrentSnapshot, readChatById, startNewChat } =
     await import("../src/lib/chat/chats.ts");
   const { buildUserChatExport } = await import("../src/lib/chat/chat-export.ts");
-  const { isImported, markImported } = await import("../src/lib/character-trust.ts");
-  const { clonePublicCharacter, publishCharacter } = await import("../src/lib/public-library.ts");
-  const { getCard, findLineagesByCurrentCard } = await import("../src/lib/character-store.ts");
+  const { isImported, markImported } = await import("../src/lib/characters/character-trust.ts");
+  const { clonePublicCharacter, publishCharacter } = await import("../src/lib/characters/public-library.ts");
+  const { getCard, findLineagesByCurrentCard } = await import("../src/lib/characters/character-store.ts");
   const { pgPool } = await import("../src/lib/auth/db.ts");
   await wipeUsers(pgPool, USERS);
 

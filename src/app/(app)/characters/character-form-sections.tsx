@@ -7,7 +7,7 @@ import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { TokenBadge } from "@/components/token-count";
 import { cn } from "@/lib/utils";
-import type { CharacterSampling } from "@/lib/character-card";
+import type { CharacterSampling } from "@/lib/characters/character-card";
 
 /** A labelled form row with an optional live token count and hint. */
 export function Field({

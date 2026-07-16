@@ -1,4 +1,4 @@
-import type { Character } from "@/lib/characters";
+import type { Character } from "@/lib/characters/characters";
 import type { ChatMessage } from "@/lib/chat/chats";
 import {
   ENTRY_POSITION,

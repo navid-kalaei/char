@@ -11,7 +11,7 @@
 // load-env MUST be the first import (populates DATABASE_URL before the pg Pool
 // constructs eagerly at import time).
 import "../src/db/load-env.ts";
-import { backfillAvatars } from "../src/lib/avatar-backfill.ts";
+import { backfillAvatars } from "../src/lib/characters/avatar-backfill.ts";
 import { pgPool } from "../src/lib/auth/db.ts";
 
 async function main() {

@@ -17,7 +17,7 @@ import {
 import { PersonaInputSchema } from "../src/lib/personas/persona-types.ts";
 import { LorebookEntryInputSchema } from "../src/lib/lorebooks/lorebook-types.ts";
 import { AppSettingsSchema } from "../src/lib/settings/settings-schema.ts";
-import { CharacterCardInputSchema } from "../src/lib/character-card.ts";
+import { CharacterCardInputSchema } from "../src/lib/characters/character-card.ts";
 import { MAX_DEPTH_SOURCE_CHARS } from "../src/lib/text-limits.ts";
 
 let pass = 0;

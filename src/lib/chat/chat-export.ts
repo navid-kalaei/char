@@ -1,4 +1,4 @@
-import { getCharacter, getCharacterSnapshot } from "@/lib/characters";
+import { getCharacter, getCharacterSnapshot } from "@/lib/characters/characters";
 import { listAllChatsForExport, type ChatSessionForExport } from "@/lib/chat/chats";
 import { chatUsageRowsForUser, type ChatUsageRow } from "@/lib/billing/usage-log";
 import type { StoredRole } from "@/lib/inference/message-roles";

@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { importCardFile } from "@/lib/import";
+import { importCardFile } from "@/lib/characters/import";
 import { getSession, isActiveAdmin } from "@/lib/auth/current-user";
 import { publicErrorMessage } from "@/lib/inference/upstream-error";
 

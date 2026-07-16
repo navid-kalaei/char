@@ -13,7 +13,7 @@ import { ensureDatabaseUrl } from "./test-support.ts";
 ensureDatabaseUrl();
 
 async function main() {
-  const store = await import("../src/lib/character-store.ts");
+  const store = await import("../src/lib/characters/character-store.ts");
   const personas = await import("../src/lib/personas/personas.ts");
 
   process.send?.({ ready: true });

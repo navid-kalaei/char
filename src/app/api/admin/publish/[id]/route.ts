@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { withAdmin } from "@/lib/auth/current-user";
-import { publishCharacter, unpublishCharacter } from "@/lib/public-library";
+import { publishCharacter, unpublishCharacter } from "@/lib/characters/public-library";
 import { publicErrorMessage } from "@/lib/inference/upstream-error";
 
 export const runtime = "nodejs";

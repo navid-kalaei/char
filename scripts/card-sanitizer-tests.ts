@@ -35,7 +35,7 @@ import {
   CardSanitizeError,
   sanitizeCardJson,
   sanitizeCardPng,
-} from "../src/lib/card-sanitizer.ts";
+} from "../src/lib/characters/card-sanitizer.ts";
 
 let pass = 0;
 let fail = 0;

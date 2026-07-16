@@ -29,8 +29,8 @@ import {
   type Lorebook,
   type LorebookEntry,
 } from "@/lib/lorebooks/lorebook-types";
-import { createCharacterCard } from "@/lib/characters";
-import { normalizeCharacterCard } from "@/lib/character-card";
+import { createCharacterCard } from "@/lib/characters/characters";
+import { normalizeCharacterCard } from "@/lib/characters/character-card";
 
 // Circuit-breaker threshold (Concern 7) — single-sourced in the pure
 // memory-maintenance module, which also owns the `extractionPaused` predicate the

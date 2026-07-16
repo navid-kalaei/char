@@ -3,7 +3,7 @@ import { and, eq } from "drizzle-orm";
 // strip-only script loader (scripts/ts-register.mjs), which honours neither the
 // "@/" alias nor a bare directory import.
 import { db, publishedCharacter } from "@/db/index";
-import { publicLibraryUserId } from "@/lib/public-library-user";
+import { publicLibraryUserId } from "@/lib/characters/public-library-user";
 
 /**
  * Persistent mapping from an admin's source card to its published copy in the

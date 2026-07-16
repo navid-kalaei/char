@@ -12,7 +12,7 @@
 //   npm run test:character-lorebook
 
 import { ensureDatabaseUrl, wipeUsers } from "./test-support.ts";
-import { emptyCharacterCard } from "../src/lib/character-card.ts";
+import { emptyCharacterCard } from "../src/lib/characters/character-card.ts";
 process.env.PUBLIC_LIBRARY_USER_ID = "charlore-library";
 ensureDatabaseUrl();
 
@@ -38,7 +38,7 @@ async function main() {
     console.log("  \x1b[33m⊘ SKIP\x1b[0m DATABASE_URL not set / .env.local not found");
     return;
   }
-  const { createCharacterCard, getCharacter } = await import("../src/lib/characters.ts");
+  const { createCharacterCard, getCharacter } = await import("../src/lib/characters/characters.ts");
   const {
     createLorebook,
     addEntry,

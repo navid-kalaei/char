@@ -5,9 +5,9 @@ import {
   sanitizeCardJson,
   sanitizeCardPng,
   type SanitizedCard,
-} from "@/lib/card-sanitizer";
-import { moderateCardText } from "@/lib/card-moderation";
-import { markImported } from "@/lib/character-trust";
+} from "@/lib/characters/card-sanitizer";
+import { moderateCardText } from "@/lib/characters/card-moderation";
+import { markImported } from "@/lib/characters/character-trust";
 import { importCharacterBook } from "@/lib/lorebooks/lorebooks";
 import { readEffectiveSettings } from "@/lib/settings/settings";
 import {
@@ -17,7 +17,7 @@ import {
   removePointer,
   createLineage,
   deleteLineage,
-} from "@/lib/character-store";
+} from "@/lib/characters/character-store";
 import { safeFetch, SsrfError } from "@/lib/ssrf";
 
 // PNG and JSON cards go through the sanitizer (re-encoded image + rebuilt

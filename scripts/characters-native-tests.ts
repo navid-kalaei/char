@@ -6,7 +6,7 @@
 //   npm run test:characters-native
 
 import { ensureDatabaseUrl, wipeUsers } from "./test-support.ts";
-import { emptyCharacterCard } from "../src/lib/character-card.ts";
+import { emptyCharacterCard } from "../src/lib/characters/character-card.ts";
 ensureDatabaseUrl();
 
 let pass = 0;
@@ -30,8 +30,8 @@ async function main() {
     return;
   }
   const { createCharacterCard, listCharacters, getCharacter, deleteCharacterCard, writeCharacterTags, characterIsNsfw, parseStoredCard } =
-    await import("../src/lib/characters.ts");
-  const cstore = await import("../src/lib/character-store.ts");
+    await import("../src/lib/characters/characters.ts");
+  const cstore = await import("../src/lib/characters/character-store.ts");
   const { pgPool } = await import("../src/lib/auth/db.ts");
   await wipeUsers(pgPool, [USER, USER_B]);
 
@@ -95,7 +95,7 @@ async function main() {
 
   // --- cross-user delete IDOR (fragility audit Tier 0 / item 0) -------------
   // USER_B must not be able to delete USER's character (or wipe its history).
-  const { LineageNotFoundError } = await import("../src/lib/character-store.ts");
+  const { LineageNotFoundError } = await import("../src/lib/characters/character-store.ts");
   let idorThrew = false;
   try {
     await deleteCharacterCard(USER_B, characterId, { deleteChats: false });

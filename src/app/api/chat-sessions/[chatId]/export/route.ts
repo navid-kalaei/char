@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { withUser } from "@/lib/auth/current-user";
 import { readChatById } from "@/lib/chat/chats";
-import { getCharacter } from "@/lib/characters";
+import { getCharacter } from "@/lib/characters/characters";
 import { getActivePersona } from "@/lib/personas/personas";
 import { stChatExportFilename } from "@/lib/chat/chat-export";
 import { toStJsonl } from "@/lib/chat-import/st-export";

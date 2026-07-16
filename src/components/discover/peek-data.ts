@@ -1,7 +1,7 @@
 // Server-safe builder for the character peek dialog's data (no "use client" —
 // pages call this while shaping card props).
 
-import type { Character } from "@/lib/characters";
+import type { Character } from "@/lib/characters/characters";
 import { applyTemplating } from "@/lib/prompts/templating";
 import type { CharacterPeekData } from "./character-peek";
 

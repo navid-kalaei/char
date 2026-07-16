@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { withUser } from "@/lib/auth/current-user";
 import { publicErrorMessage } from "@/lib/inference/upstream-error";
-import { clonePublicCharacter } from "@/lib/public-library";
+import { clonePublicCharacter } from "@/lib/characters/public-library";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";

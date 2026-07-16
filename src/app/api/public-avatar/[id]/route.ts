@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { fetchPublicAvatar } from "@/lib/public-library";
+import { fetchPublicAvatar } from "@/lib/characters/public-library";
 
 // Public character avatars: served from the shared public-library account, with
 // NO auth — logged-out visitors must see the public grid's portraits. The id is

@@ -79,7 +79,7 @@ async function main() {
   const { pgPool } = await import("../src/lib/auth/db.ts");
   const { wipeUsers } = await import("./test-support.ts");
   const personas = await import("../src/lib/personas/personas.ts");
-  const archive = await import("../src/lib/character-archive.ts");
+  const archive = await import("../src/lib/characters/character-archive.ts");
   const settings = await import("../src/lib/settings/settings.ts");
 
   const userId = "conctest0";

@@ -1,7 +1,7 @@
 import { redirect } from "next/navigation";
 import { getSession } from "@/lib/auth/current-user";
 import { genderThemeClass, needsOnboarding } from "@/lib/auth/demographics";
-import { readArchivedIds } from "@/lib/character-archive";
+import { readArchivedIds } from "@/lib/characters/character-archive";
 import { getDiscordOnlineCount } from "@/lib/discord/discord-widget";
 import { AppNav } from "@/components/app-nav";
 import { AppThemeShell } from "@/components/app-theme-shell";

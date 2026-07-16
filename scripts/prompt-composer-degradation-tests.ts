@@ -50,7 +50,7 @@ import {
   type Lorebook,
   type LorebookEntry,
 } from "../src/lib/lorebooks/lorebook-types.ts";
-import type { Character } from "../src/lib/characters.ts";
+import type { Character } from "../src/lib/characters/characters.ts";
 import type { ChatMessage } from "../src/lib/chat/chats.ts";
 import { MAX_MESSAGE_CHARS } from "../src/lib/text-limits.ts";
 import { MAX_CONTENT_CHARS } from "../src/lib/chat-import/limits.ts";

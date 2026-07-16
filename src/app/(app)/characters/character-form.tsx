@@ -17,7 +17,7 @@ import {
   DEPTH_PROMPT_ROLES,
   emptyCharacterCard,
   type CharacterCardInput,
-} from "@/lib/character-card";
+} from "@/lib/characters/character-card";
 import {
   Checkbox,
   Field,

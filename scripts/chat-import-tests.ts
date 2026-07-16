@@ -356,7 +356,7 @@ async function main() {
     return report();
   }
 
-  const cstore = await import("../src/lib/character-store.ts");
+  const cstore = await import("../src/lib/characters/character-store.ts");
   const { createImportedChat, readChatById, readImportedHashes, deleteChat } = await import("../src/lib/chat/chats.ts");
   const { commitFiles, analyzeFiles, sha256 } = await import("../src/lib/chat-import/commit.ts");
   const { enqueueMemoryJob, leaseNextJob, readJobsForChat } = await import("../src/lib/memory/memory-jobs.ts");

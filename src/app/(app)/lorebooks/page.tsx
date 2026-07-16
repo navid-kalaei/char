@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { requireUserId } from "@/lib/auth/current-user";
 import { listLorebooks, type Lorebook } from "@/lib/lorebooks/lorebooks";
-import { listCharacters } from "@/lib/characters";
+import { listCharacters } from "@/lib/characters/characters";
 import { listPersonas } from "@/lib/personas/personas";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";

@@ -11,7 +11,7 @@ import {
   setChatToCurrentSnapshot,
   startNewChat,
 } from "@/lib/chat/chats";
-import { getCharacter, getCharacterSnapshot } from "@/lib/characters";
+import { getCharacter, getCharacterSnapshot } from "@/lib/characters/characters";
 import { recordEvent } from "@/lib/analytics/analytics-events";
 
 export const runtime = "nodejs";

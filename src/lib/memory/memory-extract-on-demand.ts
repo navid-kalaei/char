@@ -1,6 +1,6 @@
 import { readChatById } from "@/lib/chat/chats";
 import { readEffectiveSettings } from "@/lib/settings/settings";
-import { getCharacter } from "@/lib/characters";
+import { getCharacter } from "@/lib/characters/characters";
 import { getActivePersona } from "@/lib/personas/personas";
 import { resolveCatalogModel, catalogTokenizerId, type CharModel } from "@/lib/billing/char-catalog";
 import { getModelCapabilities } from "@/lib/connection/model-capabilities";

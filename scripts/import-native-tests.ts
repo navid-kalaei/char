@@ -27,9 +27,9 @@ async function main() {
     console.log("  \x1b[33m⊘ SKIP\x1b[0m DATABASE_URL not set / .env.local not found");
     return;
   }
-  const { importCardFile, importCardFromUrl } = await import("../src/lib/import.ts");
-  const { getCharacter, listCharacters } = await import("../src/lib/characters.ts");
-  const { isImported } = await import("../src/lib/character-trust.ts");
+  const { importCardFile, importCardFromUrl } = await import("../src/lib/characters/import.ts");
+  const { getCharacter, listCharacters } = await import("../src/lib/characters/characters.ts");
+  const { isImported } = await import("../src/lib/characters/character-trust.ts");
   const { pgPool } = await import("../src/lib/auth/db.ts");
   await wipeUsers(pgPool, [USER]);
 

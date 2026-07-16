@@ -2,7 +2,7 @@ import { z } from "zod";
 import { NextResponse } from "next/server";
 import { withUser } from "@/lib/auth/current-user";
 import { readJsonBody } from "@/lib/validation";
-import { getCharacter } from "@/lib/characters";
+import { getCharacter } from "@/lib/characters/characters";
 import {
   characterLoreView,
   createLorebook,

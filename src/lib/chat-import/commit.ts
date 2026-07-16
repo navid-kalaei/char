@@ -13,7 +13,7 @@
 // be shown "12 messages from Akiko" and have something else land.
 
 import { createHash } from "crypto";
-import { listCharacters, getCharacter } from "@/lib/characters";
+import { listCharacters, getCharacter } from "@/lib/characters/characters";
 import { createImportedChat } from "@/lib/chat/chats";
 import { enqueueMemoryJob } from "@/lib/memory/memory-jobs";
 import { assertNever } from "@/lib/utils";

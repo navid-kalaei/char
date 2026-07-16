@@ -2,8 +2,8 @@ import { notFound, redirect } from "next/navigation";
 import { getSession } from "@/lib/auth/current-user";
 import { needsOnboarding } from "@/lib/auth/demographics";
 import { viewerIsAdult } from "@/lib/auth/nsfw-gate";
-import { getCharacter, characterIsNsfw } from "@/lib/characters";
-import { clonePublicCharacter, listPublicCharacters } from "@/lib/public-library";
+import { getCharacter, characterIsNsfw } from "@/lib/characters/characters";
+import { clonePublicCharacter, listPublicCharacters } from "@/lib/characters/public-library";
 import { NsfwRestricted } from "@/components/nsfw-restricted";
 
 export const dynamic = "force-dynamic";

@@ -7,7 +7,7 @@ import {
   buildModerationPrompt,
   buildModerationSystemPrompt,
   moderateCardText,
-} from "@/lib/card-moderation";
+} from "@/lib/characters/card-moderation";
 import {
   loadModerationPolicy,
   moderationPolicyText,

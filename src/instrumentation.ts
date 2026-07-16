@@ -83,7 +83,7 @@ export async function register() {
     // must NOT delay readiness or crash boot. Instant no-op once the on-disk avatar
     // trees are empty/removed (the documented post-cutover cleanup). The controlled
     // path is `npm run avatars:backfill` as a one-off before/during a deploy.
-    void import("./lib/avatar-backfill")
+    void import("./lib/characters/avatar-backfill")
       .then(({ backfillAvatarsIfNeeded }) => backfillAvatarsIfNeeded())
       .then((r) => {
         if (r && !("skipped" in r)) {

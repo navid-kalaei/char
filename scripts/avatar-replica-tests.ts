@@ -60,10 +60,10 @@ async function main() {
     console.log("  \x1b[33m⊘ SKIP\x1b[0m DATABASE_URL not set / .env.local not found");
     return;
   }
-  const store = await import("../src/lib/character-store.ts");
+  const store = await import("../src/lib/characters/character-store.ts");
   const personas = await import("../src/lib/personas/personas.ts");
   const { readValidatedImage, looksLikeImage } = await import("../src/lib/image-validation.ts");
-  const backfill = await import("../src/lib/avatar-backfill.ts");
+  const backfill = await import("../src/lib/characters/avatar-backfill.ts");
   const { pgPool } = await import("../src/lib/auth/db.ts");
   await wipeUsers(pgPool, [USER_A, USER_B]);
 

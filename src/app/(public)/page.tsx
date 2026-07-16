@@ -4,9 +4,9 @@ import { nowMs } from "@/lib/now";
 import { MessagesSquare } from "lucide-react";
 import { getSession } from "@/lib/auth/current-user";
 import { isAdultBirthdate } from "@/lib/auth/demographics";
-import { readArchivedIds } from "@/lib/character-archive";
-import { listCharacters, NO_DESCRIPTION, type Character } from "@/lib/characters";
-import { listPublicCharacters } from "@/lib/public-library";
+import { readArchivedIds } from "@/lib/characters/character-archive";
+import { listCharacters, NO_DESCRIPTION, type Character } from "@/lib/characters/characters";
+import { listPublicCharacters } from "@/lib/characters/public-library";
 import {
   DISCOVER_SEGMENTS,
   getAllSegmentRankings,

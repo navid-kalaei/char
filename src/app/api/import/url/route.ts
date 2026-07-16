@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
-import { importCardFromUrl } from "@/lib/import";
+import { importCardFromUrl } from "@/lib/characters/import";
 import { getSession, isActiveAdmin } from "@/lib/auth/current-user";
 import { readJsonBody } from "@/lib/validation";
 

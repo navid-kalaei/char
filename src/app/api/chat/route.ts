@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { withUser } from "@/lib/auth/current-user";
-import { isImported } from "@/lib/character-trust";
+import { isImported } from "@/lib/characters/character-trust";
 import {
   addSwipe,
   appendMessage,

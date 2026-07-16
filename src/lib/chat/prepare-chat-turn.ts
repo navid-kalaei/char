@@ -30,7 +30,7 @@ import {
   getCharacterSnapshot,
   characterIsNsfw,
   type Character,
-} from "@/lib/characters";
+} from "@/lib/characters/characters";
 import {
   appendMessage,
   getOrCreateActiveChat,

@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { withAdmin } from "@/lib/auth/current-user";
 import { readJsonBody } from "@/lib/validation";
-import { editCharacterTags } from "@/lib/public-library";
+import { editCharacterTags } from "@/lib/characters/public-library";
 import { publicErrorMessage } from "@/lib/inference/upstream-error";
 
 export const runtime = "nodejs";

@@ -1,7 +1,7 @@
 import { notFound } from "next/navigation";
 import { requireUserId } from "@/lib/auth/current-user";
 import { viewerIsAdult } from "@/lib/auth/nsfw-gate";
-import { getCharacter, getCharacterSnapshot, getVersionInfo, characterIsNsfw } from "@/lib/characters";
+import { getCharacter, getCharacterSnapshot, getVersionInfo, characterIsNsfw } from "@/lib/characters/characters";
 import { listPersonas } from "@/lib/personas/personas";
 import {
   getOrCreateActiveChat,

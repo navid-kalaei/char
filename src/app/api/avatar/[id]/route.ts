@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { withUser } from "@/lib/auth/current-user";
-import { fetchAvatar } from "@/lib/characters";
+import { fetchAvatar } from "@/lib/characters/characters";
 
 export const GET = withUser(async (
   _req,

@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { requireUserId } from "@/lib/auth/current-user";
-import { listCharacters } from "@/lib/characters";
+import { listCharacters } from "@/lib/characters/characters";
 import { listPersonas } from "@/lib/personas/personas";
 import { applyTemplating } from "@/lib/prompts/templating";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
