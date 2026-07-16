@@ -28,6 +28,11 @@ directly (e.g. `import { PRECEDENCE_PREAMBLE } from "./prompts/composer"`). The
 server-only `moderation-policy.ts` is pulled in only by `card-moderation.ts`, so a
 client bundle can never reach `fs` through the pure prompt modules.
 
+> This file maps where the prompt *text* lives. How `prompt-composer.ts` assembles those
+> pieces into a turn — the five-stage pipeline, the token budget, the "re-measure the
+> assembled prompt" accounting loop, and the pre-flight overflow reject — is documented in
+> [`memory-pipeline.md` §"Prompt composition order"](./memory-pipeline.md#part-4--prompt-composition-order).
+
 ### Coexistence with `memory-prompts.ts` (Item #6)
 
 `src/lib/memory-prompts.ts` is a separate leaf that owns the **shared render

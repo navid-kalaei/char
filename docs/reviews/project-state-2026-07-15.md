@@ -13,8 +13,9 @@ recommended sequence with the one real fork called out.
 
 - The **core product is built**: the memory engine's foundation (budget allocator →
   entity store → Memory panel) is shipped and verified in code.
-- **Two ~1-day items are unambiguous** and should just be done: finish the last quality
-  remediation batch (`§11.16`), and make the continuity reminder presence-aware (P1).
+- **The quality-remediation program is complete** — the last batch (`§11.16`) shipped
+  2026-07-15. The remaining unambiguous ~1-day win is making the continuity reminder
+  presence-aware (P1).
 - **The real decision is a fork**, and it's a business call, not a technical one:
   **P2 scene-state** (deepen retention) vs **P6 subscription tiers** (start charging).
   Both are greenfield from a solid base — neither exists in code yet.
@@ -71,32 +72,35 @@ items exist and the remaining item is genuinely still open.
 - `src/lib/billing/margin-sql.ts` — §11.1, the dormant margin-formula money-bug fix.
 - `src/lib/prompts/token-clamp.ts` — §11.22, the shared clamp module serving all five sites.
 - The `entity-extraction` module split — §11.7.
+- **Batch 6 (§11.16) — `src/lib/prompts/prompt-composer.ts`.** Decomposed into five exported
+  stages (`selectLoreEntries` → `buildSystemParts` → `computeFixedTokens` →
+  `selectHistoryWindow` → `assembleMessages`) threaded via a progressive state object, and the
+  **accounting loop is closed** (commit `db53f64b2`): `assembleMessages` re-measures the assembled
+  prompt and sheds oldest history to fit `inputBudget`, and `overflow` is decided by
+  `computeOverflow(MustSendBlock)` — no longer three separate predictive formulas. A re-audit
+  (2026-07-15) closed a sixth instance of the clamp/overflow bug class: the pre-flight probe's
+  `overflow` was not invariant to the recalled-memory reserve, so a surviving droppable could make
+  the memory-less probe spuriously 400 a sendable turn; fixed by measuring `overflow` over the
+  non-droppable core only (`isDroppableSystemPart`). Pinned by `prompt-composer-degradation-tests.ts`
+  §13 and the route ordering guard in `context-budget-tests.ts` (reject precedes summariser debit →
+  reserve → network).
 
-**Verified remaining — Batch 6 (§11.16), ~1 engineer-day:** decompose `compose()` and
-**close the prompt-accounting loop** (re-measure the assembled prompt instead of trusting
-three separate predictive formulas).
+**Verified remaining — none.** The quality-remediation program is complete; every batch has shipped.
 
-**Why this matters more now than when the audit was written:** the audit measured
-`prompt-composer.ts` at 757 LOC. It is now **1,192 LOC** — the overflow-clamp fixes grew
-it further. It's the biggest, hottest, most-churned function in the repo, and the
-predictive-accounting approach it still uses has mis-fired **five times** (silent context
-trims / doomed turns that reserve the wallet then 400). Closing the accounting loop is the
-structural fix for that whole bug class.
-
-> **Caveat for whoever picks this up:** the audit's file paths are **stale**. Everything
-> moved in last week's `src/lib` domain-folder refactor (e.g. `src/lib/prompt-composer.ts`
-> → `src/lib/prompts/prompt-composer.ts`, `entity-extraction.ts` → `entity-extraction/`).
-> The *findings* are still valid; the line numbers are not. Re-anchor before dispatching.
+> **Caveat for reading the audit:** the audit's file paths are **stale** by design (it's a
+> 2026-07-13 point-in-time doc). Everything moved in last week's `src/lib` domain-folder refactor
+> (e.g. `src/lib/prompt-composer.ts` → `src/lib/prompts/prompt-composer.ts`, `entity-extraction.ts`
+> → `entity-extraction/`). The *findings* are the record; the line numbers are not.
 
 ---
 
 ## 4. Recommended sequence
 
-**Tier 1 — just do these (~1.5 days, near-certain value):**
+**Tier 1 — just do these (near-certain value):**
 
-1. **Close quality Batch 6 (§11.16)** — decompose `compose()` + close the accounting loop.
-   Correctness-adjacent; stops a recurring bug class; the file's growth to 1,192 LOC makes
-   it more urgent, not less.
+1. ~~**Close quality Batch 6 (§11.16)**~~ — ✅ **done 2026-07-15** (decompose `compose()` +
+   close the accounting loop; a re-audit closed a sixth clamp/overflow instance). The quality
+   program is now complete.
 2. **P1 — presence-aware continuity reminder.** Same-day. Proves the P2 symptom before the
    big fix.
 

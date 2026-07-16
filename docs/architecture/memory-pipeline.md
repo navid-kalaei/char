@@ -40,7 +40,7 @@ Key source files:
 | Summarisation policy | `src/lib/chat-summarisation.ts` (LLM call in `src/lib/summariser.ts`) |
 | Vector recall | `src/lib/chat-memory.ts` (primitives in `src/lib/vector-memory.ts`) |
 | Injection/selection engine | `selectEntries()` in `src/lib/lorebooks.ts` |
-| Prompt assembly | `compose()` in `src/lib/prompt-composer.ts` |
+| Prompt assembly | `compose()` in `src/lib/prompts/prompt-composer.ts` |
 | Per-turn orchestration | `src/app/api/chat/route.ts` |
 | Settings + defaults | `src/lib/settings-schema.ts` |
 
@@ -411,7 +411,7 @@ the *same* `selectEntries()` engine the authored lorebooks use.
 - `position: BEFORE_CHAR`, `scanDepth: 6`
 
 **Step B — selection each turn** (`selectEntries`, `lorebooks.ts:731`), fed the
-**last 12 non-hidden messages** as `recentTexts` (`prompt-composer.ts:185-195`):
+**last 12 non-hidden messages** as `recentTexts` (`selectLoreEntries` in `prompt-composer.ts`):
 1. `constant`/pinned entries → **always included**.
 2. Everything else is **keyword-gated**: take the last `scanDepth` (6) recent texts,
    join them, check if any key matches (case-insensitive, whole-word). No hit → not
@@ -601,6 +601,55 @@ with the standard `context_overflow` message from `upstream-error.ts`. Covered b
 `npm run test:composer-degradation` (pure), `npm run test:token-clamp` (pure — the two
 memory-pipeline reproductions above), and `npm run test:message-cap:e2e` (real HTTP: the
 400 at the edge cap, the clamp on a 4k window, and a truncated-not-refused 200).
+
+### How the accounting is kept honest (§11.16)
+
+`compose()` is **five explicit stages** rather than one 555-line function, threaded via a
+progressive state object so calling a stage before the one that produces its inputs is a
+*compile* error, not a silently wrong prompt: `selectLoreEntries` → `buildSystemParts` →
+`computeFixedTokens` (depth clamp + graceful degradation + shrink-to-fit) →
+`selectHistoryWindow` → `assembleMessages`. Each is exported and unit-tested directly by
+`prompt-composer-degradation-tests.ts`.
+
+Every clamp above was found *after it shipped*, one unbounded source at a time, because the
+budget was **predictive**: three separate token formulas (`fixedNonSystem` charges +8/memory
+and a +16 base, the history loop charges +4/message, and the assembled estimate re-charges +4
+across *every* message) were never reconciled against the real assembled prompt. **The
+accounting loop closes that**: `assembleMessages` **re-measures the fully-assembled message
+list** and sheds the oldest history turns until it fits `inputBudget` (the newest turn is
+never shed). So the assembled prompt is bounded **by construction** — a future injection site
+is caught by the re-measure instead of needing its own bespoke clamp discovered in production.
+
+`overflow` is a **structural** decision, not an ordering convention. It is computed by
+`computeOverflow(MustSendBlock)`, whose input can only carry the genuinely **non-droppable**
+must-send core: `MustSendBlock` cannot even *name* the summary or the recalled memories (a
+compile-time guard, `OverflowBlindToDroppables`, fails `tsc` if either field is added), and
+the core it measures excludes **every** part graceful degradation can shed —
+`isDroppableSystemPart`: example dialogue, non-depth lorebook, and the summary. This is what
+makes `/api/chat`'s **pre-flight** gate correct: it composes *before* memories are recalled
+(with `retrievedMemories: []`), so `overflow` must be identical with and without them.
+
+> **Why the droppable-exclusion matters (a re-audit fix, 2026-07-15).** Recalled memories
+> inflate `fixedTokens`, which drives graceful degradation *deeper*. An earlier version measured
+> `overflow` over a core that still contained a *surviving* droppable (an example dialogue that
+> degradation simply hadn't needed to drop yet). So the memory-less pre-flight probe degraded
+> *less*, kept a fat droppable in its must-send block, and could report `overflow = true` — a
+> **spurious `context_overflow` 400 on a turn the real compose() would have sent**. Measuring
+> `overflow` over the non-droppable core only makes it invariant to the memory reserve. Pinned by
+> `prompt-composer-degradation-tests.ts` §13; the reject-before-money ordering is pinned by a
+> source-structure guard in `context-budget-tests.ts` (overflow 400 precedes `maybeSummarise` →
+> `reserveTurn` → `resolveUpstream`).
+
+**Two acknowledged residuals** (documented, not bugs):
+- The invariant the shed loop enforces is *`estimatedTokens ≤ inputBudget + safetyMargin`* (i.e.
+  `≤ C − R`), not raw `inputBudget`. When shedding bottoms out at the single newest turn, the
+  per-message framing the predictive path under-counts can leave the prompt a few tokens over
+  `inputBudget` — absorbed by the safety margin (the reply reserve stays intact). With the exact
+  tokenizer's small margin (64) and many depth injections this cushion is thin, but never negative.
+- `CONTINUE_NUDGE` (continue mode) is pushed onto the message list in `route.ts` *after*
+  `compose()` returns, so it is outside `estimatedTokens`/`overflow`. It is a bounded ~40-token
+  constant (not an unbounded source), and it *is* seen by the wallet reserve and the provider —
+  only the budget bookkeeping omits it.
 
 ---
 

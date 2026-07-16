@@ -9,7 +9,7 @@
 >
 > **Already shipped (not pending):**
 > - **Phase 1 — card prompt fields (PHI / depth prompt / system_prompt override):** ✅ done —
->   `src/lib/prompt-composer.ts` composes `postHistoryInstructions`, `depthPrompt`, and the
+>   `src/lib/prompts/prompt-composer.ts` composes `postHistoryInstructions`, `depthPrompt`, and the
 >   `systemPrompt` override (with `{{original}}` interpolation and untrusted-card demotion).
 > - **Phase 2 — response swipes:** ✅ shipped (swipes / active-index storage + arrow UI; greeting
 >   carousel unified).
@@ -49,13 +49,13 @@ Usage: paste the block after `/goal ` in a session, or run
 
 ## Phase 1 — Inject the ignored card prompt fields (PHI, depth prompt, system override) — ✅ SHIPPED
 
-> **Shipped.** `src/lib/prompt-composer.ts` now injects all three fields
+> **Shipped.** `src/lib/prompts/prompt-composer.ts` now injects all three fields
 > (`postHistoryInstructions`, `depthPrompt`, `systemPrompt` override) with `{{original}}`
 > interpolation and untrusted-card demotion. The design and `/goal` prompt below are kept as
 > the as-built record.
 
 **Impact: high. Effort: small.** Three V2-card fields are read by
-`src/lib/characters.ts` but never used in `src/lib/prompt-composer.ts`:
+`src/lib/characters.ts` but never used in `src/lib/prompts/prompt-composer.ts`:
 
 - `post_history_instructions` → must land **after chat history** (ST puts it last among
   system content, just before/with the jailbreak slot). Honor `{{original}}`: if the
@@ -74,7 +74,7 @@ ST's `prefer_character_prompt`/`prefer_character_jailbreak`. Extend
 ### `/goal` prompt
 
 ```
-Char injects the three character-card prompt fields that are currently read but ignored — post_history_instructions, data.extensions.depth_prompt (character note), and system_prompt override — into prompt composition in src/lib/prompt-composer.ts, with SillyTavern-compatible semantics, and the change is proven by tests.
+Char injects the three character-card prompt fields that are currently read but ignored — post_history_instructions, data.extensions.depth_prompt (character note), and system_prompt override — into prompt composition in src/lib/prompts/prompt-composer.ts, with SillyTavern-compatible semantics, and the change is proven by tests.
 
 Done means ALL of the following are demonstrated in your output:
 1. New context-tests in scripts/context-tests.mjs cover: (a) card PHI appearing after the chat history (and after depth injections) in the composed message list, (b) {{original}} in the global jailbreak being replaced by card PHI, (c) character note injected at its configured depth and role, (d) card system_prompt overriding the global system prompt with {{original}} interpolation, and (e) a card with none of these fields composing byte-identical to before (regression guard).
@@ -161,7 +161,7 @@ Continue: a button on the last assistant message extends that reply in place —
 Impersonate: a control near the chat input generates the USER's next turn (ST-style "write {{user}}'s next reply" instruction), streams it into the input box for editing, and never auto-commits to history; stop strings flip to cut at the character's name instead of the user's.
 
 Done means ALL of the following are demonstrated in your output:
-1. The chat API accepts a generationType (normal | continue | impersonate) and src/lib/prompt-composer.ts composes correctly for each; new context-tests in scripts/context-tests.mjs assert (a) continue requests end with the partial assistant message and a continue nudge, (b) impersonate requests contain the impersonation instruction and use flipped stop strings, (c) normal requests are byte-identical to before (regression guard).
+1. The chat API accepts a generationType (normal | continue | impersonate) and src/lib/prompts/prompt-composer.ts composes correctly for each; new context-tests in scripts/context-tests.mjs assert (a) continue requests end with the partial assistant message and a continue nudge, (b) impersonate requests contain the impersonation instruction and use flipped stop strings, (c) normal requests are byte-identical to before (regression guard).
 2. Lorebook entries support ST-style generation-trigger filtering (an entry can opt out of continue/impersonate scans) in src/lib/lorebooks.ts, with one test proving an entry excluded for impersonate does not fire there but fires normally.
 3. npm run test:context passes against a separate server you start on port 3100 with CHAR_PROMPT_INSPECTOR=1 and TURNSTILE_SECRET_KEY blank — paste the passing output. Never touch or kill the user's running next dev server; never run next build.
 4. npx tsc --noEmit and npm run lint exit clean — paste the output.

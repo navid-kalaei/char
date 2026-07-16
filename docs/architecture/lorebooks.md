@@ -283,7 +283,7 @@ and never fails an otherwise-good import (`src/lib/import.ts`).
 | Schema (3 tables) | `src/db/schema/lorebook.ts` |
 | Engine + binding lib | `src/lib/lorebooks.ts` (`selectEntries`, `lorebooksForCharacter`, `lorebookIdsForCharacter`, `setLorebookLinksForCharacter`, `characterLoreView`, `importCharacterBook`) |
 | Gather + merge for a turn | `src/lib/prepare-chat-turn.ts` (`mergePersonaLorebook`) |
-| Inject into prompt | `src/lib/prompt-composer.ts` |
+| Inject into prompt | `src/lib/prompts/prompt-composer.ts` |
 | Character-side route | `src/app/api/characters/[id]/lorebooks/route.ts` |
 | Character Lore UI | `src/app/(app)/characters/[id]/edit/CharacterLoreSection.tsx` |
 | 3-paths explainer (shared) | `src/components/lorebook-binding-paths.tsx` |

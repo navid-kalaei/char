@@ -155,6 +155,12 @@ Meanwhile the *older* hot files are improving (`chat-panel.tsx` −461 LOC,
 
 ### 4.1 `compose()` context overflow — **CONFIRMED, severity moderate (downgraded)**
 
+> **✅ SHIPPED (2026-07-15).** The whole §4.1 family is closed: §11.3 (depth clamp), §11.21 (newest turn),
+> §11.22 (card / summariser / extractor clamps), and §11.16 (decompose + close the accounting loop). `compose()`
+> now re-measures the assembled prompt and sheds to fit, decides `overflow` from the non-droppable must-send
+> core only, and `route.ts` rejects a doomed turn before the summariser debit / reserve / network. The
+> narrative below is the original finding, kept for the record.
+
 `src/lib/prompt-composer.ts` — one export, but `compose()` spans **lines 184–738: a
 555-line function**, the largest in the repo.
 
@@ -602,7 +608,7 @@ Separately: `card-sanitizer.ts` has **no dedicated unit test file at all** —
 | **P1** | Surface the three trims (re-rated from P2 ⁶) | — | §11.19 | 4h | **`/feature`** |
 | **P1** | Combined pass claims summary coverage it lacks | — | §11.23 | 4h | **DIRECT** |
 | **P2** | Cap the depth sources + give the create route a zod schema ⁷ | — | §11.20 | 4h | **DIRECT** |
-| **P2** | `compose()` decomposition + **close the accounting loop** ⁸ | 4.1 | §11.16 | 7–9h | **DIRECT** |
+| ✅ **P2** | `compose()` decomposition + **close the accounting loop** ⁸ | 4.1 | §11.16 | 7–9h | **DIRECT** |
 | **DON'T** | Consolidate the two card schemas ² | 6.3 | §11.10b | 20m ³ | gated |
 | **DON'T** | Split `char-catalog.ts` | 5.5 | §11.17 | — | gated |
 | **DON'T** | Rewrite `maybeExtractEntities`/`extractEntities` | 4.2 | — | — | — |
@@ -636,24 +642,30 @@ visible, and it currently isn't.
 ⁷ Filed as a length-cap item, but the real finding is that the native character create/edit route has **no
 zod body schema at all** — a live CLAUDE.md rule-6 boundary violation.
 
-⁸ **No longer a P3.** The decomposition is cosmetic; its **follow-on commit** (re-measure the assembled
-prompt rather than trusting three separate predictive accounting formulas) is the structural fix for the bug
-class that has now bitten five times. Do it last, but do it — it is what stops a sixth.
+⁸ **SHIPPED 2026-07-15** (commit `db53f64b2` + the domain-folder refactor). The decomposition is cosmetic;
+its **follow-on commit** (re-measure the assembled prompt rather than trusting three separate predictive
+accounting formulas) is the structural fix for the bug class that had bitten five times. `assembleMessages`
+now re-measures the assembled prompt and sheds oldest history to fit `inputBudget`; `overflow` is decided by
+`computeOverflow(MustSendBlock)` (a compile-time guard keeps the must-send block from naming the summary /
+memories). Re-auditing the shipped code (the same "verify the fix" pass that produced §11.21/§11.22) found a
+sixth, narrower instance and closed it: the pre-flight probe's `overflow` was **not** invariant to the
+recalled-memory reserve — a surviving *droppable* (example dialogue / non-depth lorebook) let the memory-less
+probe over-report and spuriously 400 a sendable turn. Fixed by measuring `overflow` over only the genuinely
+non-droppable core (`isDroppableSystemPart`); pinned by `prompt-composer-degradation-tests.ts` §13 and the
+route ordering guard in `context-budget-tests.ts` (STEP 3: reject precedes summariser debit → reserve →
+network).
 
 **P0 ≈ 1.5 days · P1 ≈ 2 days · P2 ≈ 1.5 days.** **~6 engineer-days total** (was ~6–7; §11.10b's 3h
 came out). The audit's own estimate held — but the work it *spawned* did not fit in it: §11.21 + §11.22
 added ~1.5 days that no amount of reading would have found, because they came out of **verifying** the
 fixes rather than reviewing them.
 
-**REMAINING (2026-07-15): ~1 engineer-day.** Batch 5 (`11.18`, `11.19`, `11.20`, `11.23`) **shipped and
-verified against source 2026-07-15**; only Batch 6 (`11.16` + its follow-on, ~8h) is left. See §13.11's
-**CURRENT STATE** block, which is the dispatch source of truth; everything else in §13 is a record of how
-the shipped batches were run.
+**REMAINING (2026-07-15): none — the remediation program is COMPLETE.** Batch 5 (`11.18`, `11.19`,
+`11.20`, `11.23`) shipped and was verified against source 2026-07-15; Batch 6 (`11.16` + its follow-on)
+**shipped 2026-07-15** and was re-verified (see footnote ⁸). Nothing is left to dispatch except the explicit
+DON'Ts (`11.10b`, `11.17`, the `4.2` rewrite). See §13.11's **CURRENT STATE** block for the batch record.
 
-**Ordering constraint:** §11.11 (memory-drawer zod) landed before §11.12 (chat-panel), which reuses its
-`AuthoredLoreViewSchema`. The §11.19-before-§11.16 constraint (file contention on `route.ts` /
-`prompt-composer.ts`) is now **satisfied** — §11.19 shipped with Batch 5, so §11.16 (Batch 6) is clear to
-run. No live ordering constraints remain.
+**Ordering constraints:** all resolved — every batch has shipped, so no live ordering constraint remains.
 
 ---
 
@@ -1482,7 +1494,17 @@ of the history API calls to fail and confirm the red error line (~L851,
 
 ---
 
-### 11.16 — Decompose `compose()` (P3 · DIRECT — **only after §11.3 and §11.21 have landed**)
+### 11.16 — Decompose `compose()` (✅ SHIPPED 2026-07-15)
+
+> **Shipped.** The decomposition (five exported stages threaded via a progressive state object) landed with
+> the `src/lib` domain-folder refactor, and the follow-on commit `db53f64b2` closed the accounting loop
+> (re-measure the assembled prompt + shed to fit; structural `MustSendBlock`/`computeOverflow` overflow). A
+> re-audit of the shipped code closed a sixth clamp/overflow instance — the pre-flight probe's `overflow` was
+> not invariant to the recalled-memory reserve, so a surviving *droppable* (example dialogue / non-depth
+> lorebook) could make the memory-less probe spuriously 400 a sendable turn; fixed by measuring `overflow`
+> over the non-droppable core only (`isDroppableSystemPart`), regression-pinned in
+> `prompt-composer-degradation-tests.ts` §13 and the route ordering guard in `context-budget-tests.ts`. The
+> original prompt is kept below for the record.
 
 > **Amended 2026-07-14.** Two things the original prompt did not say. (a) It is a *pure move*, so on its
 > own it buys readability and **no reliability** — the reliability comes from the follow-on commit
@@ -2484,11 +2506,11 @@ Every card's gate also runs the four always-on checks first: `npx tsc --noEmit`,
 
 ---
 
-> ## ⚠ CURRENT STATE (2026-07-15) — READ THIS BEFORE DISPATCHING ANYTHING
+> ## ✅ CURRENT STATE (2026-07-15) — THE REMEDIATION PROGRAM IS COMPLETE
 >
-> **Batches 0, 1, 2, 5 are SHIPPED**, as are `11.21` and `11.22` (which were written *after* the audit, by
-> verifying its fixes). Their cards are kept below as a record of how the work was run — **do not
-> re-dispatch them.** Check `git log` before starting: an item already in history is done.
+> **Every batch has SHIPPED**, including Batch 6 (`11.16`). `11.21`/`11.22` were written *after* the audit,
+> by verifying its fixes. The cards below are kept as a record of how the work was run — **do not
+> re-dispatch them.** Check `git log` before starting anything: an item already in history is done.
 >
 > | | Items | State |
 > |---|---|---|
@@ -2497,11 +2519,10 @@ Every card's gate also runs the four always-on checks first: `npx tsc --noEmit`,
 > | Batch 2 | `11.3`, `11.12` | ✅ shipped |
 > | — | `11.21`, `11.22` | ✅ shipped (found by verifying `11.3`; five clamp-not-drop defects, all measured) |
 > | Batch 5 | `11.18`, `11.19`, `11.20`, `11.23` | ✅ shipped (commits `131e891a8`, `6ab6d0a2e`, `c75f74561`, `438096815`; verified against source 2026-07-15, tsc + composer-degradation/token-clamp/validators/context-budget green) |
-> | **Batch 6** | **`11.16`** (+ its follow-on commit) | **⬅ DISPATCH THIS NEXT — 1 agent, 2 commits.** Its only prerequisite (Batch 5's `11.19` merged, for `route.ts`/`prompt-composer.ts` file contention) is now satisfied. |
-> | Batch 3 / Batch 4 | — | **DISSOLVED.** Batch 3 was `11.16` alone → now Batch 6. Batch 4's `11.21` shipped; its other three moved into Batch 5, joined by `11.23`. The old cards are struck through below. |
+> | **Batch 6** | **`11.16`** (+ its follow-on commit) | ✅ **shipped 2026-07-15** (`db53f64b2` + the domain-folder refactor). Decomposition into five exported stages + the accounting-loop re-measure. A re-audit found and closed a sixth clamp/overflow instance — the pre-flight probe's `overflow` was not invariant to the memory reserve (a surviving droppable let it false-reject); fixed by measuring `overflow` over the non-droppable core only (`isDroppableSystemPart`), pinned by `prompt-composer-degradation-tests.ts` §13 + the route ordering guard in `context-budget-tests.ts`. |
+> | Batch 3 / Batch 4 | — | **DISSOLVED.** Batch 3 was `11.16` alone → became Batch 6. Batch 4's `11.21` shipped; its other three moved into Batch 5, joined by `11.23`. The old cards are struck through below. |
 >
-> **Batch 6 is the last batch — it covers every remaining open item in this document.** After it there is
-> nothing left to dispatch except the explicit DON'Ts (`11.10b`, `11.17`, the `4.2` rewrite).
+> **Nothing is left to dispatch** except the explicit DON'Ts (`11.10b`, `11.17`, the `4.2` rewrite).
 >
 > **One §11.19 nuance, recorded so it isn't re-filed as a gap:** its prompt asked to thread the trim
 > counters through "the SAME channel" as `budget.degraded`/`droppedForBudget`. Those signals turned out to
