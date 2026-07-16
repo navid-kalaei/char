@@ -9,7 +9,12 @@
 // derivation next to the schema is what makes prompt-vs-parser drift impossible.
 
 import { z } from "zod";
-import { isEntityType, ENTITY_TYPES, type EntityUpsert } from "@/lib/memory/chat-memory-entities";
+import {
+  isEntityType,
+  ENTITY_TYPES,
+  type EntityUpsert,
+  type SceneState,
+} from "@/lib/memory/chat-memory-entities";
 import { buildExtractorSystemPrompt, COMBINED_SYSTEM_PROMPT_SUFFIX } from "@/lib/prompts/memory";
 
 // ── The output contract, ONE source of truth (audit item #6) ─────────────────
@@ -35,9 +40,21 @@ export const UpsertSchema = z.object({
 // older-shaped `{"entities":[…]}` still parses; its ABSENCE is treated as legit-empty
 // only when entities is also empty (classifyExtraction). `entities` defaults to []
 // so a bare `{"status":"nothing_new"}` is a valid empty result, not a parse failure.
+// Scene update (roadmap P2): the CURRENT scene the extractor maintains alongside
+// the entity upserts — same call, no extra model round-trip. Optional at the top
+// level because the prompt tells the model to OMIT it when the scene is
+// unchanged (omitted → no new snapshot row, the prior one stands). Note `note`
+// is deliberately absent — that field is user-only (the "(scene: …)" verb).
+export const SceneUpdateSchema = z.object({
+  location: z.string().optional(),
+  time: z.string().optional(),
+  inProgress: z.string().optional(),
+  present: z.array(z.string()).optional(),
+});
 export const ExtractionSchema = z.object({
   status: z.enum(["ok", "nothing_new"]).optional(),
   entities: z.array(UpsertSchema).default([]),
+  scene: SceneUpdateSchema.optional(),
 });
 
 // Peel Optional/Nullable/Default wrappers to reach the underlying type node.
@@ -113,9 +130,19 @@ export const StructuredEntitySchema = z.object({
 // Exported (with the schema name/description) for the gated live-provider probe
 // (scripts/structured-nsfw-probe.ts / 1.2 gap-1) so it exercises the SAME strict
 // schema the real structured path sends.
+// Strict counterpart of SceneUpdateSchema — all keys present, `.nullable()` (the
+// same strict-json_schema rule as StructuredEntitySchema). The whole object is
+// nullable: `scene: null` is the structured spelling of "unchanged, omit".
+export const StructuredSceneSchema = z.object({
+  location: z.string().nullable(),
+  time: z.string().nullable(),
+  inProgress: z.string().nullable(),
+  present: z.array(z.string()).nullable(),
+});
 export const StructuredExtractionSchema = z.object({
   status: z.enum(["ok", "nothing_new"]),
   entities: z.array(StructuredEntitySchema),
+  scene: StructuredSceneSchema.nullable(),
 });
 export const STRUCTURED_SCHEMA_NAME = "memory_extraction";
 export const STRUCTURED_SCHEMA_DESCRIPTION =
@@ -132,6 +159,7 @@ export const StructuredCombinedSchema = z.object({
   summary: z.string(),
   status: z.enum(["ok", "nothing_new"]),
   entities: z.array(StructuredEntitySchema),
+  scene: StructuredSceneSchema.nullable(),
 });
 export const STRUCTURED_COMBINED_SCHEMA_NAME = "memory_maintenance";
 export const STRUCTURED_COMBINED_SCHEMA_DESCRIPTION =
@@ -161,4 +189,28 @@ export function toUpserts(
       state: e.state ?? undefined,
       op: e.op ?? undefined,
     }));
+}
+
+/** Map a raw scene object (tolerant parse or strict structured, null-coerced) to
+ *  a SceneState, or null when there is no update. All-empty → null: an empty
+ *  scene object means "no update", never "wipe the scene". Trims every field;
+ *  the store's write chokepoint (appendSceneSnapshot) applies the size caps. */
+export function toScene(
+  raw:
+    | {
+        location?: string | null;
+        time?: string | null;
+        inProgress?: string | null;
+        present?: string[] | null;
+      }
+    | null
+    | undefined
+): SceneState | null {
+  if (!raw) return null;
+  const location = raw.location?.trim() || undefined;
+  const time = raw.time?.trim() || undefined;
+  const inProgress = raw.inProgress?.trim() || undefined;
+  const present = (raw.present ?? []).map((n) => (n ?? "").trim()).filter(Boolean);
+  if (!location && !time && !inProgress && present.length === 0) return null;
+  return { location, time, inProgress, present };
 }

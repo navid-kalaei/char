@@ -10,8 +10,10 @@ import {
   ExtractionSchema,
   StructuredExtractionSchema,
   UpsertSchema,
+  toScene,
   toUpserts,
   type StructuredEntitySchema,
+  type StructuredSceneSchema,
 } from "@/lib/entity-extraction/schema";
 
 /** Parse the model's text into validated upserts + the explicit `status`. Tolerant
@@ -32,7 +34,11 @@ export function parseUpserts(text: string): ParsedExtraction | null {
   const res = ExtractionSchema.safeParse(parsed);
   if (!res.success) return null;
   // Keep only well-typed upserts; the lib does the cleaning/clamping.
-  return { upserts: toUpserts(res.data.entities), status: res.data.status ?? null };
+  return {
+    upserts: toUpserts(res.data.entities),
+    status: res.data.status ?? null,
+    scene: toScene(res.data.scene),
+  };
 }
 
 // Lenient parse of a COMBINED response (Concern 6) — the same shape as
@@ -58,7 +64,11 @@ export function parseCombined(text: string): { summary: string; parsed: ParsedEx
   if (!res.success) return null;
   return {
     summary: res.data.summary ?? "",
-    parsed: { upserts: toUpserts(res.data.entities), status: res.data.status ?? null },
+    parsed: {
+      upserts: toUpserts(res.data.entities),
+      status: res.data.status ?? null,
+      scene: toScene(res.data.scene),
+    },
   };
 }
 
@@ -123,9 +133,11 @@ export function recoverPartialUpserts(text: string): EntityUpsert[] {
  *  ExtractionSchema so tests can write the compact `{"entities":[…]}` shape. Null
  *  = no usable JSON (prose), mirroring a filtered/failed generation where the stop
  *  reason is the signal. Only used under CHAR_FAKE_EXTRACTION. */
-export function fakeStructuredObject(
-  text: string
-): { status: "ok" | "nothing_new"; entities: z.infer<typeof StructuredEntitySchema>[] } | null {
+export function fakeStructuredObject(text: string): {
+  status: "ok" | "nothing_new";
+  entities: z.infer<typeof StructuredEntitySchema>[];
+  scene: z.infer<typeof StructuredSceneSchema> | null;
+} | null {
   const t = text.trim();
   const start = t.indexOf("{");
   const end = t.lastIndexOf("}");
@@ -150,5 +162,13 @@ export function fakeStructuredObject(
       state: e.state ?? null,
       op: e.op ?? null,
     })),
+    scene: lenient.data.scene
+      ? {
+          location: lenient.data.scene.location ?? null,
+          time: lenient.data.scene.time ?? null,
+          inProgress: lenient.data.scene.inProgress ?? null,
+          present: lenient.data.scene.present ?? null,
+        }
+      : null,
   };
 }
