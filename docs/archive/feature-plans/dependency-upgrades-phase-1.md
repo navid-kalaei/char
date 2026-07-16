@@ -71,7 +71,7 @@ npm update
 
 ## Phase 2 — Isolated leaf majors (one PR each, cheap)
 
-**Detailed, research-backed execution plan: [dependency-upgrades-phase-2.md](../../roadmap/dependency-upgrades-phase-2.md)**
+**Detailed, research-backed execution plan: [dependency-upgrades-phase-2.md](../../roadmap/engineering/dependency-upgrades-phase-2.md)**
 (each bump researched against the actual call sites — concrete edits, verification, rollback).
 
 Small blast radius. Recommended order is easiest-verifiable first, **typescript last**:

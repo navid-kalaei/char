@@ -11,12 +11,12 @@ The audit → plan → wave/priority series that decomposed the god-files and ad
 the route auth/validation helpers. **Waves 0–5 and Priorities 1–3 are complete and
 merged.** The never-started **Wave 6** (test harness, eslint→0, ~26 cast migrations)
 plus a few deferred polish items are tracked FORWARD in
-[`../roadmap/code-quality-wave-6.md`](../roadmap/code-quality-wave-6.md) — the plans
+[`../roadmap/engineering/code-quality-wave-6.md`](../roadmap/engineering/code-quality-wave-6.md) — the plans
 here are the detail those roadmap items point back to. The separately-tracked
-wallet-settle work lives in `../roadmap/wallet-reconciliation-and-zod.md`.
+wallet-settle work lives in `../roadmap/engineering/wallet-reconciliation-and-zod.md`.
 - `audit.md`, `assessment.md` — the original diagnoses
 - `improvement-plan.md` — the parent refactor playbook (hosts the Wave 6 detail)
-- `code-fragility-audit.md` — the 2026-07-05 eight-track fragility investigation (superseded as a live checklist by `../../QUALITY-ASSESSMENT.md`)
+- `code-fragility-audit.md` — the 2026-07-05 eight-track fragility investigation (superseded as a live checklist by `../../reviews/quality-assessment-2026-07-13.md`)
 - `eslint-react-hooks-sweep.md` — the React 19 react-hooks sweep (36→0)
 - `wave-1.md` … `wave-5.md` — per-wave execution plans
 - `priority-2-withuser-readjsonbody.md`, `priority-3-stream-pump-extraction.md` — executed pre-wave hardening

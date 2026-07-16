@@ -111,7 +111,7 @@ you're billed matches what the turn really cost — no padded round-ups.
 > remember and do, plus **which of our managed models you can use** (BYOK stays open to
 > any model), with token usage as cheap pay-as-you-go on top. The prepaid wallet above
 > is live today; the tiered subscription is a roadmap proposal.
-> *(See [`roadmap/pricing.md`](../roadmap/pricing.md).)*
+> *(See [`roadmap/pricing.md`](../roadmap/monetization/pricing.md).)*
 
 **Why it matters:** transparency builds trust in a category full of surprise
 paywalls, and metering to real cost means we don't lose money on a heavy user.
@@ -393,7 +393,7 @@ blind.
 > inference, a single commission seam, Stripe top-ups, BYOK-bypass) is **live
 > today**. The **subscription ladder and the tier gates below are the plan**, not yet
 > built — this section is the revenue map, grounded in
-> [`roadmap/pricing.md`](../roadmap/pricing.md).
+> [`roadmap/pricing.md`](../roadmap/monetization/pricing.md).
 
 ## The model: three clean rails
 

@@ -36,7 +36,7 @@ breaking the platform's simplicity. The content-addressed store lets us deliver 
 checkpoints are a feature designers love and users rarely touch; promote only on demand.
 
 > **Pricing gate (added 2026-06-26):** the number of restorable history snapshots is
-> **tier-gated** — Free 1 (current only), Plus 3, Premium 10 — per `docs/roadmap/pricing.md`
+> **tier-gated** — Free 1 (current only), Plus 3, Premium 10 — per `docs/roadmap/monetization/pricing.md`
 > § "Character revisions (version history)". Enforcement = cap the History list + revert
 > reachability to the tier depth; it does **not** delete snapshots (chats pin to them and the
 > store dedups), so it is a value lever, not a storage one — near-zero COGS either way. This

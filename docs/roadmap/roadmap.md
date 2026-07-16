@@ -18,7 +18,7 @@ Standing constraints baked into every item (repo footguns):
 
 > **Engineering (non-product) track:** the code-quality refactor program is separate — Waves 0–5
 > are done; the still-open Wave 6 (test harness + finish line) is tracked in
-> [code-quality-wave-6.md](./code-quality-wave-6.md).
+> [code-quality-wave-6.md](./engineering/code-quality-wave-6.md).
 
 ---
 
@@ -76,7 +76,7 @@ collapse onto it:
   the entity store needs a budget to inject into.
 
 ### Axis 2 — Privacy (orthogonal). A second revenue axis layered on top.
-Source: [`pricing.md`](pricing.md) + `memory-and-dynamic-characters.md` §12.10. The Privacy Pack
+Source: [`pricing.md`](monetization/pricing.md) + `memory-and-dynamic-characters.md` §12.10. The Privacy Pack
 and Incognito mode gate *on top of* the tier/billing system, so they sequence **after** P6.
 
 ### Axis 3 — Generative content (a mostly-parallel track). Imagery + AI authoring.
@@ -167,7 +167,7 @@ data model, and the **subscription gates** that enforce each plan's context wind
 one number) + feature flags (recall, entity store, cross-chat, revision depth). Two-rail billing:
 subscription = memory, wallet = inference (BYOK pays the platform fee too).
 - **Can start once P0 lands** (doesn't need P2–P5 to ship, but its *value* deepens as they do).
-- **Design:** [`pricing.md`](pricing.md) + memory doc §12. Numbers are market-anchored estimates;
+- **Design:** [`pricing.md`](monetization/pricing.md) + memory doc §12. Numbers are market-anchored estimates;
   validate COGS from `char-models.yaml` × `stats:threads` and conversion from `/admin/analytics`
   before committing.
 

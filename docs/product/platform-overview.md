@@ -564,7 +564,7 @@ boot, a gated deploy script, then a smoke test — see
   avatars.
 - **Test suites** — dozens of focused suites: `test:2fa`, `test:route-guard`,
   `test:memory`, `test:billing`, isolation tests, e2e smoke, and more. See
-  [`TESTING-STRATEGY.md`](../roadmap/testing-strategy.md).
+  [`TESTING-STRATEGY.md`](../roadmap/engineering/testing-strategy.md).
 
 ---
 

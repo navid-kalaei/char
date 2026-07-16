@@ -232,7 +232,7 @@ webhook URLs use your real domain in place of `char.chat`.
 > (default `15`), `CHAR_RECONCILE_ABANDON_MIN` (default `60`), and
 > `CHAR_RECONCILE_LIMIT` (default `500`) tune both the in-process loop and the
 > cron script identically. See
-> `docs/roadmap/wallet-reconciliation-and-zod.md` for the reconciliation design.
+> `docs/roadmap/engineering/wallet-reconciliation-and-zod.md` for the reconciliation design.
 
 > **Wallet ledger integrity** (`verifyAllBalanceInvariants`): a **DAILY** check —
 > not part of the 5-minute reconcile sweep above — that asserts the wallet's core
