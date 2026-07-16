@@ -43,6 +43,8 @@ The 2026-06-03 list has largely landed. Verified shipped (audit 2026-06-28 + mem
 | Connection profiles / in-chat model switching | ✅ shipped | `connection-switcher.tsx`, `/api/connection/active` |
 | Dynamic per-chat memory tier (entity store + "Memory" panel) | ✅ shipped | `chat_memory_entity`, `src/lib/entity-extraction/`; design → [`../architecture/memory.md`](../architecture/memory.md) |
 | Model-capability-aware context budget allocator (P0) | ✅ shipped | `src/lib/context-budget.ts`, per-turn in `chat/route.ts` |
+| Scene-state / presence object + presence-aware reminder (P1+P2) | ✅ shipped (2026-07-16) | `chat_scene_state`, scene ride-along in `src/lib/entity-extraction/`, `composer.scene` + `ABSENCE_DIRECTIVE` in the composer; → [`../architecture/memory.md`](../architecture/memory.md) §6 |
+| Promotion: entity → character card (P5) | ✅ shipped | `promoteEntity` (`chat-memory-entities.ts`), `POST …/memory/[entityId]/promote`, drawer "save as character" |
 
 **Still genuinely open from the old list (verified 2026-06-28):** **library** search (#8 — *chat*
 search is already built in `chats-view.tsx:36`; only the character **library** has none),
@@ -116,19 +118,25 @@ per-model `C` (`usage-pricing.ts`), and a per-model reasoning-reserve multiplier
   (recomputed per turn), `prompt-composer.ts` (split + §3.2 degradation), summary/keep-recent
   driven off budget in `chat-summarisation.ts` + `summariser.ts`; tests `npm run test:context-budget`.
 
-### P1 — Presence-aware continuity reminder (same-day quick win, rides with P0)
-Make the continuity reminder **conditional on character presence** + add a perception rule
-(§5 Layer 1). Today it's a static string (`prompt-composer.ts:636`).
-- **Note (verified 2026-06-28):** the *other* planned quick win — hardening the summariser to
-  restate scene/cast/facts — is **already done** (`summariser.ts:94`, `settings-schema.ts:117`),
-  so it's removed from this list.
-- **Why:** cheap, high-felt-impact, and it de-risks P2 by proving the symptom before the big fix.
+### P1 — Presence-aware continuity reminder ✅ shipped (2026-07-16, with P2)
+The continuity reminder is **conditional on character presence** + a perception rule
+(§5 Layer 1): present → `CONTINUITY_REMINDER + PERCEPTION_RULE`; absent →
+`ABSENCE_DIRECTIVE` (narrate, never refuse); no tracked scene → the old static bytes.
+- **Shipped:** `src/lib/prompts/composer.ts` (the three strings, byte-pinned in
+  `test:context-budget`), presence branch in `prompt-composer.ts` `computeFixedTokens`.
 
-### P2 — Scene-state / presence object  ⭐ the real architectural fix
-A small, structured, always-injected state block (location / present / in-progress / facts) with a
-presence gate so an off-screen character stops replying. Kills **both** failure modes (unwanted
-reset *and* unwanted off-screen persistence). **Depends on P0** (needs a budget to live in).
-- **Design:** memory doc §4, §5 Layer 2.
+### P2 — Scene-state / presence object  ⭐ ✅ shipped (2026-07-16)
+A small, structured, always-injected state block (location / time / present / in-progress)
+with a presence gate so an off-screen character stops replying. Kills **both** failure modes
+(unwanted reset *and* unwanted off-screen persistence).
+- **Design:** memory doc §4, §5 Layer 2. **Shipped:** seq-keyed `chat_scene_state`
+  snapshots (migration 0016) maintained by the SAME extraction pass (no extra model
+  call), injected as the must-send clamped `composer.scene` block; manual override via
+  the Memory drawer's Scene section + present/away chips + the `(scene: …)` verb.
+  Architecture: [`../architecture/memory.md`](../architecture/memory.md) §6; tests
+  `test:memory` scenario T + `test:composer-degradation` §14. **Residual (out of
+  scope):** the §4.1 active-scene pointer + write-back-on-exit, inferred scene-change
+  classification.
 
 ### P3 — Dynamic entity store + extraction (self-writing lorebook)  ⭐ ✅ shipped (2026-06-29)
 Per-chat entity registry (characters/locations/facts) written by a cloned-summariser extraction
@@ -157,9 +165,12 @@ plus three capture entry points — per-message "Remember this", conversational 
 - **Design:** memory doc §7, §7.0 (✅ manual surface), §7 Tier 1–3 (✅ panel). Architecture:
   [`memory.md`](../architecture/memory.md) §4. Market validation in §7.8.
 
-### P5 — Promotion: emergent entity → saved character card
+### P5 — Promotion: emergent entity → saved character card ✅ shipped (with P4)
 "Save as a real character" materializes a matured dynamic entity through the existing
-character-create pipeline. **Depends on P3.**
+character-create pipeline. **Shipped** as part of the Memory panel build (this entry was
+stale): `promoteEntity` (`src/lib/memory/chat-memory-entities.ts`) →
+`POST /api/chat-sessions/[chatId]/memory/[entityId]/promote`, the drawer's
+"save as character" action on Cast, one-directional `promotedTo` marker.
 
 ### P6 — Subscription tiers (Free / Plus / Premium)  — monetization
 Implement the plan layer: Stripe subscription rail (alongside the existing µUSD wallet), the tier

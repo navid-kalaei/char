@@ -272,9 +272,9 @@ sequenceDiagram
 
     | Wire path | Target | Result |
     |---|---|---|
-    | OpenRouter structured passthrough | managed `mistralai/mistral-nemo` | ✅ **PASS** (4 entities, `finish_reason=stop`, no filter) — 2026-07-04 |
-    | OpenRouter structured passthrough — **Claude model** | `anthropic/claude-haiku-4.5` (via `PROBE_MANAGED_MODEL`) | ✅ **PASS** (4 entities, `finish_reason=stop`, no filter) — 2026-07-04 |
-    | OpenAI `response_format: json_schema` strict | BYOK `openai` (`gpt-4o-mini`) | ⏳ pending an `OPENAI_API_KEY` |
+    | OpenRouter structured passthrough | managed `mistralai/mistral-nemo` | ✅ **PASS** (4 entities, `finish_reason=stop`, no filter) — 2026-07-04; re-PASS with the required nullable `scene` — 2026-07-16 |
+    | OpenRouter structured passthrough — **Claude model** | `anthropic/claude-haiku-4.5` (via `PROBE_MANAGED_MODEL`) | ✅ **PASS** (4 entities, `finish_reason=stop`, no filter) — 2026-07-04; re-PASS with `scene` — 2026-07-16 |
+    | OpenAI `response_format: json_schema` strict | BYOK `openai` (`gpt-4o-mini`) | ✅ **PASS** (2 entities + sane `scene`, `finish_reason=stop`, no filter) — 2026-07-16 |
     | **Anthropic single forced tool call** (`source: "claude"` → `@ai-sdk/anthropic`) | `claude-haiku-4-5` | ✅ **PASS** (4 entities, `finish_reason=stop`, no filter) — 2026-07-04 (gap-9) |
 
     **Two ways to back a managed Claude model, and they hit different wire paths:**
@@ -481,21 +481,146 @@ rollback (truncate-to-zero) clears extracted only.
 
 ---
 
-## 6. What's out of scope (flagged next)
+## 6. Scene state & presence (roadmap P1+P2)
 
-Deliberately **not** in this build (P3/P4): the full §4/§5 **scene-state /
-presence** object and group/narrator mode (P8); §10.9 **entity↔vector precedence
-dedup**; §11 **embedding-cost** work; §12/P6 **subscription gating** (extraction
-currently bills the wallet like the summariser does). Minimum rehydration (§3) is
-delivered; the active-scene pointer + write-back-on-exit are not.
+The §4/§5 scene-state / presence object, shipped 2026-07-16. Fixes both long-RP
+presence failure modes: (a) **unwanted scene reset** — prose drifts, so the model
+forgets location/situation and restarts; (b) **unwanted persistence** — a
+character who left the scene keeps replying as present, because the static
+continuity reminder ("never re-open the scene") actively forbids wanted scene
+changes. A structured scene object makes the reminder conditional, resolving both.
+
+**Storage — seq-keyed snapshots (`chat_scene_state`, migration 0016).**
+Append-only rows `{ id, chatId (FK CASCADE, no user_id — chat_message isolation
+pattern), seq, origin: extracted|user, scene jsonb, createdAt }`. Current scene =
+`ORDER BY seq DESC, created_at DESC LIMIT 1` (latest write wins a same-seq tie —
+deliberately no unique constraint, so an extraction commit can never clobber a
+user override). The JSONB is `SceneStateSchema` (`chat-memory-entities.ts`):
+`location? · time? · inProgress? · present: string[] · note?` — every field
+char-capped at write time (`SCENE_CAPS`), so the composed block is ~250 tokens
+worst case by construction. `note` is **user-only** (the `(scene: …)` verb); the
+extractor never emits it.
+
+**Writer — rides the SAME extraction pass (no extra model call).** The
+extraction contract gains an optional `scene` object (lenient `SceneUpdateSchema`
++ strict all-nullable `StructuredSceneSchema`, in `entity-extraction/schema.ts` —
+the shape hint stays schema-derived). The prompt instructs: maintain `present` as
+who is physically in the scene NOW, **omit `scene` entirely when unchanged**
+(omitted → no new row, the prior snapshot stands). The current snapshot rides
+into every call as fenced DATA (`fenceUntrusted("current_scene", …)`, same
+treatment as the roster) so the model **evolves** the scene rather than
+re-deriving it, and treats a user `note` as authoritative. All the entity safety
+machinery applies for free: a scene rides **both** `extracted` and `empty`
+outcomes (a walk-to-the-cellar turn is scene-only), is **never trusted on
+`failed`** (refusal/truncation/drift → no write, a wrong `present` list would
+flip the gate), is written inside the same `commitExtraction` CAS at
+`seq = chunkEnd − 1`, holds with the pointer, counts toward the breaker, and adds
+zero metering (same billed call).
+
+**Rollback.** `rollbackEntities` also deletes scene rows with `seq >= fromSeq` —
+**ALL origins**, unlike entities (a scene is positional: an override at seq 40 is
+meaningless after truncating to 20). Deleting the tail instantly restores the
+prior snapshot; every existing call site (edit/hide/swipe/truncate/clear/backfill)
+inherits it.
+
+**Injection — a third always-on trailing system message.** `prepare-chat-turn`
+loads the snapshot once per turn (`sceneForTurn`, best-effort, gated by
+`memoryEnabled`) and decides presence via `characterPresentInScene` (normName
+match of the pinned snapshot's card name against `present`; **fail open** — no
+scene or empty list = present). `compose()` renders
+`buildSceneStateBlock` (`prompts/composer.ts`) as `source: "composer.scene"`
+immediately before `composer.continuity` (§4: low depth, right before the reply).
+It is **must-send**: counted by `computeOverflow`/`fixedNonSystem`, never
+droppable/shrinkable, CLAMPED to `SCENE_STATE_CAP` (400, `context-budget.ts`) as
+a backstop (trims land in `fixedTrimmed`). Because extraction writes post-reply,
+the scene is stable within a turn — the route's pre-flight probe and the real
+compose see the same value, so **probe parity holds** (§11.16 unbroken).
+
+**The presence-conditional reminder (P1).** With a tracked scene:
+present → `CONTINUITY_REMINDER + PERCEPTION_RULE` (perceive only what's plausible
+from your location); absent → `ABSENCE_DIRECTIVE` **replaces** it — narrate the
+scene without the character / portray them from where they are, **never refuse to
+reply** (a prompt gate, not a generation gate). No scene / memory off → today's
+exact static bytes.
+
+**Manual override.** The drawer's **Scene** section (location/time/in-progress
+edit + per-cast **present/away** chips) and the conversational **`(scene: …)`**
+verb (client-consumed like `(remember:)`; text lands in `note`) both `PATCH
+/api/chat-sessions/[chatId]/memory/scene` (`withUser` + zod, caps from
+`SCENE_CAPS`): field-wise merge onto the current scene (omitted = keep, `""` =
+clear), appended as a **user-origin snapshot at the current message count**.
+`memoryView` carries `scene` so the drawer renders it.
+
+Tests: `npm run test:memory` scenario **T** (extraction write, scene-only empty
+turn, omit-unchanged, refusal never trusted + breaker, rollback restore,
+combined-pass carry, cross-user 404 isolation, presence predicate);
+`test:composer-degradation` §14 (must-send + clamp + overflow accounting + probe
+parity + presence branches + the char-exits planted eval, model-independent);
+`test:context-budget` byte-pins for the three new prompt strings.
+
+**Live-provider validation (gated probes, recorded 2026-07-16):**
+
+- **Strict schema with the required nullable `scene`** — `npm run probe:structured-nsfw`
+  PASSED on all four wire paths, each returning a sane scene over the adult
+  fixture: OpenRouter passthrough (`mistralai/mistral-nemo`,
+  `meta-llama/llama-3.3-70b-instruct`), OpenRouter-served Claude
+  (`anthropic/claude-haiku-4.5`), OpenAI `json_schema` strict (`gpt-4o-mini`),
+  and Anthropic native forced-tool-call (`claude-haiku-4-5`). The combined
+  schema also round-tripped live with zero refusals (`PROBE_RUNS=2
+  probe:combined-memory`; the A/B quality gate for enabling `memoryCombinedPass`
+  remains a separate, open question).
+- **Presence behavior** — `npm run probe:presence` (new; skips without
+  `OPENROUTER_MANAGED_KEY`, `PROBE_EXTRACTOR_MODEL`/`PROBE_REPLY_MODELS` to vary):
+  - *Absence directive obedience:* `anthropic/claude-haiku-4.5` **3/3 obeyed**
+    (narrated the scene without the absent character; only referenced her in
+    others' dialogue) and **3/3 control** (a present character still speaks
+    normally). `mistralai/mistral-nemo`'s reply arm was unmeasurable that day
+    (upstream 429s; the one remaining host, DekaLLM/vLLM, rejects the app's
+    long-standing trailing-system message shape — predates P2).
+  - *Extraction maintains `present`:* ⚠ **model-dependent — the swept menu
+    (PROBE_EXTRACTOR_MODEL, 3 runs each, "Alex left Mara at the lighthouse,
+    talks to Joren at the beach"):*
+
+    | Extractor backend | Evolve result |
+    |---|---|
+    | `mistralai/mistral-nemo` (the `char-extract` default) | ✗ echoed `current_scene` unchanged 3/3 (both prompt wordings) |
+    | `openai/gpt-4o-mini` | ✗ echoed unchanged 3/3 |
+    | `google/gemini-2.5-flash-lite` | ✗ partial 3/3 — moved `location` to the beach but kept Mara in `present` |
+    | `meta-llama/llama-3.3-70b-instruct` | ✅ **3/3** (`location=the beach, present=[Alex, Joren]`) — and PASSES the NSFW structured probe |
+    | `anthropic/claude-haiku-4.5` | ✅ **3/3** |
+
+    The cheap tier derives a *fresh* scene fine (see the NSFW probe) but anchors
+    on the fenced input when asked to *evolve* it. Consequence: on managed chats
+    with the default cheap extractor, `present` can go stale until a stronger
+    pass or a manual override; the drawer chips and `(scene: …)` verb are the
+    correction path. **If scene fidelity matters, point the catalog
+    `extractionModelId` at a probe-passing backend** —
+    `meta-llama/llama-3.3-70b-instruct` is the cheapest validated one — via the
+    admin "Char models" page. A stale-but-valid scene cannot trigger the
+    refusal-escalation router by design.
+
+Still out of scope: the §4.1 active-scene **pointer + write-back-on-exit**
+(scene *history* rehydration beyond keyword re-fire), scene-change
+classification of user messages, and group/narrator mode (P8).
 
 ---
 
-## 7. Key files
+## 7. What's out of scope (flagged next)
+
+Deliberately **not** in this build: group/narrator mode (P8) and the residual
+§4.1 scene-pointer work (see §6); §10.9 **entity↔vector precedence dedup**; §11
+**embedding-cost** work; §12/P6 **subscription gating** (extraction currently
+bills the wallet like the summariser does). Minimum rehydration (§3) is
+delivered.
+
+---
+
+## 8. Key files
 
 | Concern | File |
 |---|---|
-| Schema | `src/db/schema/chat-memory.ts` + `chat.extractedThrough` / `chat.extractionFailures` (`schema/chat.ts`; breaker column via migration `0011`) |
+| Schema | `src/db/schema/chat-memory.ts` (`chat_memory_entity` + `chat_scene_state`, migration `0016`) + `chat.extractedThrough` / `chat.extractionFailures` (`schema/chat.ts`; breaker column via migration `0011`) |
+| Scene state (P2): schema, CRUD, presence predicate | `SceneStateSchema` / `readCurrentScene` / `appendSceneSnapshot` / `sceneForTurn` / `characterPresentInScene` (`src/lib/memory/chat-memory-entities.ts`); prompt strings `buildSceneStateBlock` / `PERCEPTION_RULE` / `ABSENCE_DIRECTIVE` (`src/lib/prompts/composer.ts`); `SCENE_STATE_CAP` (`context-budget.ts`); override route `PATCH /api/chat-sessions/[chatId]/memory/scene`; the `(scene: …)` verb (`chat-panel.tsx`); live probe `scripts/presence-probe.ts` (`npm run probe:presence`) |
 | Entity lib (CRUD, dedup, rollback, buildMemoryBook, promote) | `src/lib/chat-memory-entities.ts` |
 | Extraction (clone of the summariser) | `src/lib/entity-extraction.ts` |
 | Structured-output policy + strict-schema call | `src/lib/model-capabilities.ts` (`structuredExtractionCapability`) + `structuredGenerate` (`src/lib/inference/provider.ts`); managed opt-in via the `structuredOutput` catalog flag (toggle on the admin "Char models" page → `adminSetStructuredOutput`) |
