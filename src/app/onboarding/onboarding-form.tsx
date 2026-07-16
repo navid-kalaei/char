@@ -21,8 +21,9 @@ function daysInMonth(year: number, month: number): number {
 
 /**
  * The demographics form. Posts to /api/onboarding, which re-validates the date
- * server-side — the constraints here are just fast feedback. Signup is open to
- * all ages; age is collected, not blocked on (it gates mature content later).
+ * server-side — the constraints here are just fast feedback. Char is 18+-only:
+ * the year list stops at 18 years ago (a client nicety; validateBirthdate is
+ * the authority and rejects under-18 regardless).
  * On success we hard-navigate to `next` so the (app) layout re-reads the
  * now-complete session and stops redirecting back here.
  */
@@ -38,10 +39,11 @@ export function OnboardingForm({ next }: { next: string }) {
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
-  // Year list: this year back 120 years, newest first.
+  // Year list: newest offered year is 18 years ago (18+ platform — an under-18
+  // date can't even be picked; the server still re-validates), back ~120 years.
   const currentYear = new Date().getFullYear();
   const years = useMemo(
-    () => Array.from({ length: 121 }, (_, i) => currentYear - i),
+    () => Array.from({ length: 103 }, (_, i) => currentYear - 18 - i),
     [currentYear]
   );
 
@@ -148,7 +150,7 @@ export function OnboardingForm({ next }: { next: string }) {
           </Select>
         </div>
         <p className="text-xs text-muted-foreground">
-          Used to keep mature content age-appropriate. Stays private.
+          Char is 18+ only — this confirms you&apos;re old enough. Stays private.
         </p>
       </div>
 
