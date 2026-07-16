@@ -350,6 +350,44 @@ export function SettingsForm({ initial, isAdmin }: { initial: AppSettings; isAdm
         ) : null}
       </Section>
 
+      {isAdmin && (
+        <Section
+          title="18+ platform copy"
+          description="Public wording shown in the consent modal, footer, and exit page. Jurisdiction-dependent — set the helpline your deployment should reference."
+          admin
+        >
+          <Field label="Helpline text (shown to everyone)">
+            <Input
+              value={form.helplineText}
+              onChange={(e) => update("helplineText", e.target.value)}
+              placeholder="988 Suicide & Crisis Lifeline — call or text 988 (US)"
+            />
+            <span className="text-xs text-muted-foreground">
+              Name + contact of the crisis helpline for your jurisdiction. Appears in
+              the 18+ consent modal, the footer, /terms, and the exit page.
+            </span>
+          </Field>
+          <Field label="Helpline URL">
+            <Input
+              value={form.helplineUrl}
+              onChange={(e) => update("helplineUrl", e.target.value)}
+              placeholder="https://988lifeline.org"
+            />
+          </Field>
+          <Field label="Safe-exit URL">
+            <Input
+              value={form.safeExitUrl}
+              onChange={(e) => update("safeExitUrl", e.target.value)}
+              placeholder="https://www.google.com"
+            />
+            <span className="text-xs text-muted-foreground">
+              Where the consent modal&apos;s &ldquo;Leave&rdquo; button and the 18+
+              exit page send people.
+            </span>
+          </Field>
+        </Section>
+      )}
+
       <Section
         title="Character memory"
         description="The self-writing memory tier reads each chat and remembers characters, places, and facts it introduces. On your own (BYOK) chats it extracts with your chat model by default; point it at a cheaper JSON-capable model to cut cost. Managed Char chats already use a dedicated extractor, so this only affects chats on your own provider."

@@ -180,6 +180,13 @@ export const AppSettingsSchema = z.object({
   maxContextTokens: z.number().default(() => numEnv(process.env.CHAR_MAX_CONTEXT_TOKENS, 8192)),
   commissionPercent: z.number().default(0),
   managedInferenceEnabled: z.boolean().default(false),
+  // Public 18+ platform copy — jurisdiction-dependent, so configurable per
+  // deployment (admin-editable, NOT redacted: this text is shown to everyone,
+  // logged-out visitors included, in the consent modal / footer / exit page).
+  helplineText: z.string().default("988 Suicide & Crisis Lifeline — call or text 988 (US)"),
+  helplineUrl: z.string().default("https://988lifeline.org"),
+  // Where the consent modal's "Leave" button and the 18+ exit page send people.
+  safeExitUrl: z.string().default("https://www.google.com"),
 });
 
 export type ConnectionSettings = z.infer<typeof ConnectionSchema>;

@@ -86,6 +86,12 @@ export const ADMIN_SETTING_KEYS = [
   // user preferences — an admin default that overrides every user at read time.
   "memoryCombinedPass",
   "extractionFailureBreaker",
+  // Public 18+ platform copy (consent modal / footer / exit page). Instance-wide
+  // and admin-EDITED, but user-VISIBLE — deliberately absent from
+  // redactAdminFieldsForUser (it blanks operator prompt texts, not public copy).
+  "helplineText",
+  "helplineUrl",
+  "safeExitUrl",
 ] as const;
 type AdminSettingKey = (typeof ADMIN_SETTING_KEYS)[number];
 export type AdminSettings = Pick<AppSettings, AdminSettingKey>;
@@ -104,6 +110,9 @@ const AdminSettingsSchema = AppSettingsSchema.pick({
   managedInferenceEnabled: true,
   memoryCombinedPass: true,
   extractionFailureBreaker: true,
+  helplineText: true,
+  helplineUrl: true,
+  safeExitUrl: true,
 });
 
 function pickAdminKeys(source: Partial<AppSettings>): Partial<AdminSettings> {
