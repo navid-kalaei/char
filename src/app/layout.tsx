@@ -1,27 +1,37 @@
 import type { Metadata, Viewport } from "next";
+import { cookies } from "next/headers";
 import "./globals.css";
 import { PostHogProvider } from "@/components/posthog-provider";
 import { AnalyticsTracker } from "@/components/analytics-tracker";
 import { AppFooter } from "@/components/app-footer";
+import { ConsentGate } from "@/components/consent-gate";
+import { CONSENT_COOKIE } from "@/lib/auth/consent";
 import { getDiscordOnlineCount } from "@/lib/discord/discord-widget";
+import { readAdminSettings } from "@/lib/settings/settings";
+
+const DESCRIPTION =
+  "AI character chat for adults (18+). Pick a character and start chatting. All characters are AI-generated fiction.";
 
 export const metadata: Metadata = {
   metadataBase: new URL(process.env.BETTER_AUTH_URL || "https://char.chat"),
-  title: "Char — Character Chat",
-  description: "Pick a character and start chatting.",
+  title: "Char — AI Character Chat (18+)",
+  description: DESCRIPTION,
   applicationName: "Char",
   appleWebApp: { title: "Char" },
   openGraph: {
-    title: "Char — Character Chat",
-    description: "Pick a character and start chatting.",
+    title: "Char — AI Character Chat (18+)",
+    description: DESCRIPTION,
     siteName: "Char",
     type: "website",
   },
   twitter: {
     card: "summary_large_image",
-    title: "Char — Character Chat",
-    description: "Pick a character and start chatting.",
+    title: "Char — AI Character Chat (18+)",
+    description: DESCRIPTION,
   },
+  // RTA (Restricted To Adults) content label — lets parental-control software
+  // and filtering DNS block the whole site. Standard, verbatim label string.
+  other: { rating: "RTA-5042-1996-1400-1577-RTA" },
 };
 
 // Explicit mobile viewport: device-width + scale 1 so phones don't render the
@@ -36,9 +46,18 @@ export const viewport: Viewport = {
 };
 
 export default async function RootLayout({ children }: { children: React.ReactNode }) {
-  // Cached 5 min in the fetch Data Cache and bounded by its own timeout —
-  // never stalls a page render (see getDiscordOnlineCount).
-  const discordOnline = await getDiscordOnlineCount();
+  // Discord count rides the fetch Data Cache (5 min) and is bounded by its own
+  // timeout — never stalls a page render. The consent cookie decides whether
+  // the 18+ consent modal is in the SSR HTML (per browser session — see
+  // ConsentGate); reading cookies() here makes every route dynamic, which is
+  // ~free: the app's pages are force-dynamic already. Helpline/exit copy is
+  // instance-configurable (jurisdiction-dependent), read from admin settings.
+  const [discordOnline, cookieStore, adminSettings] = await Promise.all([
+    getDiscordOnlineCount(),
+    cookies(),
+    readAdminSettings(),
+  ]);
+  const consented = cookieStore.get(CONSENT_COOKIE)?.value === "1";
 
   return (
     <html lang="en" className="dark">
@@ -48,7 +67,17 @@ export default async function RootLayout({ children }: { children: React.ReactNo
           {/* flex-1 keeps the footer at the viewport bottom on short pages
               instead of floating mid-screen. */}
           <div className="flex flex-1 flex-col">{children}</div>
-          <AppFooter discordOnline={discordOnline} />
+          <AppFooter
+            discordOnline={discordOnline}
+            helplineText={adminSettings.helplineText}
+            helplineUrl={adminSettings.helplineUrl}
+          />
+          <ConsentGate
+            open={!consented}
+            helplineText={adminSettings.helplineText}
+            helplineUrl={adminSettings.helplineUrl}
+            safeExitUrl={adminSettings.safeExitUrl}
+          />
         </PostHogProvider>
       </body>
     </html>
