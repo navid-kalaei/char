@@ -1,6 +1,6 @@
 import { redirect } from "next/navigation";
 import { getSession } from "@/lib/auth/current-user";
-import { genderThemeClass, needsOnboarding } from "@/lib/auth/demographics";
+import { genderThemeClass, isMinor, needsOnboarding } from "@/lib/auth/demographics";
 import { AppThemeShell } from "@/components/app-theme-shell";
 
 // The chat route lives OUTSIDE the (app) route group, so it never passes through
@@ -20,6 +20,8 @@ export default async function ChatLayout({
   children: React.ReactNode;
 }) {
   const session = await getSession();
+  // 18+ lockout first (stored minor account), then the demographics gate.
+  if (isMinor(session?.user)) redirect("/eighteen-plus");
   if (needsOnboarding(session?.user)) redirect("/onboarding");
   const themeClass = genderThemeClass(session?.user?.gender);
   const isAdmin = session?.user?.role === "admin";

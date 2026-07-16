@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
-import { getSession } from "@/lib/auth/current-user";
+import { ageRestrictedResponse, getSession } from "@/lib/auth/current-user";
+import { isMinor } from "@/lib/auth/demographics";
 import { readJsonBody } from "@/lib/validation";
 import {
   createTopupCheckout,
@@ -33,6 +34,9 @@ export async function POST(req: Request) {
   if (!session?.user) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
+  // Stored-minor lockout — a minor account must not be able to buy credits.
+  // (getSession route, so the 18+ invariant is applied here explicitly.)
+  if (isMinor(session.user)) return ageRestrictedResponse();
   const userId = session.user.id;
   const email = session.user.email ?? null;
 

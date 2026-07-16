@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { getSession, needsTwoFactorEnrollment } from "@/lib/auth/current-user";
+import { isMinor } from "@/lib/auth/demographics";
 import { safeNextPath } from "@/lib/auth/safe-redirect";
 import { AuthShell } from "@/components/auth/auth-ui";
 import {
@@ -32,6 +33,9 @@ export default async function OnboardingPage(
 
   const next = safeNextPath(searchParams.next);
   const user = session.user;
+  // A stored-minor account is locked out platform-wide — including this form
+  // (its API would reject any change; the birthdate is immutable anyway).
+  if (isMinor(user)) redirect("/eighteen-plus");
   // Already collected → nothing to do here.
   if (user.birthdate && user.gender) redirect(next);
 
@@ -45,10 +49,10 @@ export default async function OnboardingPage(
     <AuthShell>
       <Card>
         <CardHeader>
-          <CardTitle className="text-2xl">A couple of quick details</CardTitle>
+          <CardTitle className="text-2xl">Confirm your date of birth</CardTitle>
           <CardDescription>
-            We ask everyone this once. It stays private and helps us keep the platform
-            age-appropriate.
+            Char is available to adults 18 and older. Your date of birth is used only to
+            verify this — we don&apos;t show it to anyone.
           </CardDescription>
         </CardHeader>
         <CardContent>

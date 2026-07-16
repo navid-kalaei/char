@@ -31,6 +31,13 @@ const PUBLIC_PATHS = [
   // Discover (`/`) is the public landing: it renders a logged-out view and is
   // the shared character catalog anyone can browse before signing up.
   "/",
+  // The 18+-only exit page for accounts with a stored under-18 birthdate. Must
+  // be reachable without the layout gates (it's where they redirect TO) and
+  // renders no user data. See current-user.ts AGE_RESTRICTED_PATH.
+  "/eighteen-plus",
+  // Terms/legal. Deliberately public and exempt from the consent modal — a
+  // visitor must be able to read what they're consenting to before accepting.
+  "/terms",
 ];
 
 function isPublic(pathname: string): boolean {

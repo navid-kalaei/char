@@ -1,6 +1,6 @@
 import { redirect } from "next/navigation";
 import { getSession } from "@/lib/auth/current-user";
-import { needsOnboarding } from "@/lib/auth/demographics";
+import { isMinor, needsOnboarding } from "@/lib/auth/demographics";
 
 // The (public) group holds Discover (`/`) — reachable logged-out, but ALSO the
 // default post-auth landing (auth-form's `next` defaults to "/"). The demographics
@@ -17,6 +17,9 @@ export default async function PublicLayout({
   children: React.ReactNode;
 }) {
   const session = await getSession();
+  // 18+ lockout first (stored minor account), then the demographics gate.
+  // Logged-out visitors (no session) fall through to the public page.
+  if (isMinor(session?.user)) redirect("/eighteen-plus");
   if (needsOnboarding(session?.user)) redirect("/onboarding");
   return <>{children}</>;
 }

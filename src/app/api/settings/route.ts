@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
-import { getSession, isActiveAdmin } from "@/lib/auth/current-user";
+import { ageRestrictedResponse, getSession, isActiveAdmin } from "@/lib/auth/current-user";
+import { isMinor } from "@/lib/auth/demographics";
 import { readJsonBody } from "@/lib/validation";
 import {
   ADMIN_SETTING_KEYS,
@@ -37,6 +38,9 @@ const PutSchema = AppSettingsSchema.partial().extend({
 async function requireUser() {
   const session = await getSession();
   if (!session?.user) return null;
+  // Stored-minor lockout: same 18+ invariant withUser applies (this route is a
+  // getSession exception, so it must enforce it itself).
+  if (isMinor(session.user)) return "minor" as const;
   return {
     userId: session.user.id,
     // Admin WRITE of instance settings happens on this getSession route (not
@@ -49,6 +53,7 @@ async function requireUser() {
 export async function GET() {
   const who = await requireUser();
   if (!who) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  if (who === "minor") return ageRestrictedResponse();
   const [user, admin] = await Promise.all([readSettings(who.userId), readAdminSettings()]);
   const effective = redactSettingsForClient({ ...user, ...admin });
   return NextResponse.json({
@@ -60,6 +65,7 @@ export async function GET() {
 export async function PUT(req: Request) {
   const who = await requireUser();
   if (!who) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  if (who === "minor") return ageRestrictedResponse();
   const parsed = await readJsonBody(req, PutSchema);
   if (!parsed.ok) return NextResponse.json({ error: parsed.error }, { status: parsed.status });
   const body = parsed.data as Partial<AppSettings>;
