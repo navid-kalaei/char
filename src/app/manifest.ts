@@ -6,7 +6,8 @@ export default function manifest(): MetadataRoute.Manifest {
   return {
     name: "Char",
     short_name: "Char",
-    description: "Pick a character and start chatting.",
+    description:
+      "AI character chat for adults (18+). Pick a character and start chatting. All characters are AI-generated fiction.",
     start_url: "/",
     display: "standalone",
     background_color: "#0a0a0a",

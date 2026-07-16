@@ -3,7 +3,7 @@ import { cookies } from "next/headers";
 import { nowMs } from "@/lib/now";
 import { MessagesSquare } from "lucide-react";
 import { getSession } from "@/lib/auth/current-user";
-import { isAdultBirthdate } from "@/lib/auth/demographics";
+import { CONSENT_COOKIE } from "@/lib/auth/consent";
 import { readArchivedIds } from "@/lib/characters/character-archive";
 import { listCharacters, NO_DESCRIPTION, type Character } from "@/lib/characters/characters";
 import { listPublicCharacters } from "@/lib/characters/public-library";
@@ -331,22 +331,14 @@ export default async function Home(
   const tagRows = buildTagRows(sfwByName);
   const popularTags = buildPopularTags(sfwByName);
 
-  // NSFW age gate for Discover. We never just hide the toggle — NSFW cards are
-  // dropped from the payload entirely, so hasNsfw goes false in the browser and
-  // no After Dark affordance can render.
-  //   - Signed in: gated on the stored birthdate (the authoritative age).
-  //   - Logged out: gated on the `char_age` cookie the first-visit age modal
-  //     sets (we have no birthdate for them). Absent or "minor" → SFW only;
-  //     "adult" → mature content is sent. Self-attested, but a "no" actually
-  //     withholds the data rather than hiding it client-side. Chatting always
-  //     requires login + adult birthdate (chat room/API enforce the real block).
-  const ageCookie = (await cookies()).get("char_age")?.value;
-  const ageConfirmedAdult = ageCookie === "adult";
-  const hideNsfw = user
-    ? !isAdultBirthdate(user.birthdate)
-    : !ageConfirmedAdult;
-  // Show the first-visit modal only to logged-out visitors who haven't answered.
-  const needsAgeConfirm = !user && ageCookie == null;
+  // NSFW payload gate for Discover. Char is an 18+-only platform (accounts are
+  // adult by invariant), so the only condition is the per-visit consent cookie
+  // the ConsentGate modal sets: until it's accepted this session, NSFW cards
+  // are dropped from the payload entirely — hasNsfw goes false in the browser,
+  // no After Dark affordance can render, and the SSR HTML under the blocking
+  // consent overlay stays SFW. One rule for logged-in and logged-out alike.
+  const consented = (await cookies()).get(CONSENT_COOKIE)?.value === "1";
+  const hideNsfw = !consented;
   const browserSource = hideNsfw ? byName.filter((i) => !isNsfw(i.character)) : byName;
 
   // Gender-segment membership → synthetic search keywords. A character ranked
@@ -553,7 +545,6 @@ export default async function Home(
             initialQuery={initialQuery}
             personalSections={personalSections}
             defaultSort={userId ? "recent" : "popular"}
-            needsAgeConfirm={needsAgeConfirm}
           >
             {hero ? <DiscoverHero {...hero} /> : null}
 

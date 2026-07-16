@@ -55,7 +55,9 @@
     ".next-msgcap/types/**/*.ts",
     ".next-msgcap/dev/types/**/*.ts",
     ".next-scene-qa/types/**/*.ts",
-    ".next-scene-qa/dev/types/**/*.ts"
+    ".next-scene-qa/dev/types/**/*.ts",
+    ".next-onboard/types/**/*.ts",
+    ".next-onboard/dev/types/**/*.ts"
   ],
   "exclude": [
     "node_modules",

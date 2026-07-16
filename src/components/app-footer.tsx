@@ -86,9 +86,14 @@ function FooterColumn({
  */
 export function AppFooter({
   discordOnline = null,
+  helplineText,
+  helplineUrl,
 }: {
   /** Live member count from getDiscordOnlineCount — null hides the count. */
   discordOnline?: number | null;
+  /** Configurable helpline copy (instance settings — jurisdiction-dependent). */
+  helplineText: string;
+  helplineUrl: string;
 }) {
   const pathname = usePathname();
 
@@ -188,8 +193,34 @@ export function AppFooter({
           </div>
         </div>
 
-        <div className="mt-10 flex flex-col gap-2 border-t border-border/60 pt-6 text-xs text-muted-foreground sm:flex-row sm:items-center sm:justify-between">
-          <span>© 2026 Char</span>
+        {/* 18+ platform strip: always present (all pages except /chat, which
+            hides the whole footer for layout reasons — the consent modal covers
+            the disclaimer there). */}
+        <div className="mt-10 border-t border-border/60 pt-6 text-xs text-muted-foreground">
+          <p>
+            <span className="font-semibold text-foreground">18+ only.</span> All
+            characters and conversations on Char are AI-generated fiction — not real
+            people, and not a substitute for professional advice or human relationships.
+            Need support?{" "}
+            <a
+              href={helplineUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="font-medium underline underline-offset-4 hover:text-foreground"
+            >
+              {helplineText}
+            </a>
+            .
+          </p>
+        </div>
+
+        <div className="mt-6 flex flex-col gap-2 border-t border-border/60 pt-6 text-xs text-muted-foreground sm:flex-row sm:items-center sm:justify-between">
+          <span>
+            © 2026 Char ·{" "}
+            <Link href="/terms" className="underline underline-offset-4 hover:text-foreground">
+              Terms
+            </Link>
+          </span>
           {HAS_DISCORD && (
             <span>
               Questions or feedback?{" "}

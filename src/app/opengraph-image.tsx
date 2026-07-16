@@ -3,7 +3,7 @@ import { ImageResponse } from "next/og";
 // Social link-preview card (Open Graph). Generated at the edge from code so it
 // needs no binary asset and stays in lockstep with the brand. Mirrors the
 // gradient + chat-bubble mark of src/app/icon.svg.
-export const alt = "Char — Character Chat";
+export const alt = "Char — AI Character Chat (18+)";
 export const size = { width: 1200, height: 630 };
 export const contentType = "image/png";
 

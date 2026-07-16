@@ -1,7 +1,10 @@
 import { betterAuth } from "better-auth";
+import { APIError } from "better-auth/api";
 import { admin, captcha, twoFactor } from "better-auth/plugins";
 import { nextCookies } from "better-auth/next-js";
 import { count } from "drizzle-orm";
+import { z } from "zod";
+import { isValidGender, validateBirthdate } from "@/lib/auth/demographics";
 import { pgPool } from "@/lib/auth/db";
 import { db } from "@/db/index";
 // `user` is Better-Auth-owned (excluded from the schema barrel) but still has a
@@ -175,11 +178,36 @@ export const auth = betterAuth({
     // (/onboarding), which catches Discord users too since they never see the
     // signup form. `birthdate` is stored as an ISO "YYYY-MM-DD" string and age
     // is derived on read so it never goes stale; `gender` is a free-ish string
-    // constrained to a known set by the onboarding route. input:true lets
-    // updateUser write them from the user's own session.
+    // constrained to a known set. input:true lets updateUser write them from
+    // the user's own session.
+    //
+    // The `validator.input` schemas run inside Better Auth's parseUserInput on
+    // BOTH create and update — i.e. on the generic POST /api/auth/update-user
+    // endpoint and on sign-up field smuggling, not just our /api/onboarding
+    // route. Without them, any logged-in client could write an arbitrary
+    // birthdate and sidestep the 18+ floor (validateBirthdate). Char is an
+    // 18+-only platform, so the floor must hold at EVERY write path.
     additionalFields: {
-      birthdate: { type: "string", required: false, input: true },
-      gender: { type: "string", required: false, input: true },
+      birthdate: {
+        type: "string",
+        required: false,
+        input: true,
+        validator: {
+          input: z.custom<string>((v) => validateBirthdate(v).ok, {
+            message: "Enter a valid date of birth. Char is only available to users 18 and older.",
+          }),
+        },
+      },
+      gender: {
+        type: "string",
+        required: false,
+        input: true,
+        validator: {
+          input: z.custom<string>((v) => isValidGender(v), {
+            message: "Select an option for gender.",
+          }),
+        },
+      },
     },
     // Self-serve account deletion from /settings/account. Better Auth verifies
     // the user's password against THEIR OWN session-derived id (no client-named
@@ -228,6 +256,30 @@ export const auth = betterAuth({
           if (!row) throw new Error("Failed to count users for admin bootstrap");
           const isFirst = row.n === 0;
           return { data: { ...newUser, role: isFirst ? "admin" : "user" } };
+        },
+      },
+      update: {
+        // Birthdate is written once (at onboarding) and never self-edited: with
+        // the 18+ validator above a minor can't be WRITTEN, but without this a
+        // stored minor could still age themselves up via POST /api/auth/update-user
+        // with a fake adult date. Path-gated to /update-user, where
+        // ctx.context.session is the CALLER's own session (the admin plugin's
+        // user-management endpoints run under the admin's session and must not
+        // be blocked by the admin's own birthdate).
+        //
+        // MUST throw, never `return false`: updateWithHooks maps false → null,
+        // and update-user then refreshes the session cookie from
+        // {...session.user, ...input} — poisoning the cookie cache with the
+        // very value we rejected.
+        before: async (data, ctx) => {
+          const next = data.birthdate;
+          if (next === undefined || ctx?.path !== "/update-user") return;
+          const current = ctx.context.session?.user?.birthdate;
+          if (typeof current === "string" && current !== "" && current !== next) {
+            throw new APIError("BAD_REQUEST", {
+              message: "Date of birth can't be changed. Contact support if it was entered incorrectly.",
+            });
+          }
         },
       },
     },

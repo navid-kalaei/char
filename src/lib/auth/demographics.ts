@@ -71,9 +71,9 @@ export function needsOnboarding(
   return !!user && (!user.birthdate || !user.gender);
 }
 
-// The age at which a user counts as an adult and may access NSFW / "After Dark"
-// content. Signup itself is open to all ages (we collect age, we don't block on
-// it) — this threshold only gates mature content, enforced server-side. Adjust
+// The minimum age to use Char at all. Char is an adults-only (18+) platform:
+// signup/onboarding rejects younger birthdates (validateBirthdate) and existing
+// accounts below the floor are locked out (isMinor → /eighteen-plus). Adjust
 // here if the product decision changes.
 const ADULT_AGE = 18;
 // A sane upper bound to reject typos / garbage dates (e.g. year 1850).
@@ -81,13 +81,27 @@ const MAX_AGE = 120;
 
 /**
  * True when the stored birthdate makes the user an adult (>= ADULT_AGE). A
- * missing/unknown/malformed birthdate is treated as NOT adult, so mature content
- * stays gated unless we positively know the user is old enough. This is the
- * single source of truth for the NSFW age gate.
+ * missing/unknown/malformed birthdate is treated as NOT adult, so we never
+ * positively claim adulthood without knowing it. This is the single source of
+ * truth for the platform-wide 18+ invariant.
  */
 export function isAdultBirthdate(birthdate: string | null | undefined): boolean {
   const age = ageFromBirthdate(birthdate);
   return age != null && age >= ADULT_AGE;
+}
+
+/**
+ * True when the user has POSITIVELY told us they are under 18 — a stored
+ * birthdate below the floor. Deliberately distinct from !isAdultBirthdate: a
+ * missing birthdate means "demographics not collected yet", which is
+ * needsOnboarding's job, not a lockout. Gates must check isMinor FIRST (a minor
+ * missing gender must hit the /eighteen-plus exit page, not the onboarding
+ * form, whose API would reject them anyway).
+ */
+export function isMinor(
+  user: { birthdate?: string | null } | null | undefined
+): boolean {
+  return !!user?.birthdate && !isAdultBirthdate(user.birthdate);
 }
 
 const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
@@ -112,12 +126,17 @@ export type BirthdateCheck =
   | { ok: true; birthdate: string; age: number }
   | { ok: false; error: string };
 
+// The user-facing rejection for an under-18 birthdate. Exported so the
+// onboarding form and the Better Auth field validator show the same sentence.
+export const UNDERAGE_ERROR = "Char is only available to users 18 and older.";
+
 /**
  * Validate a submitted birthdate: well-formed ISO date, a real calendar date,
- * not in the future, and within a sane age range. Signup is open to all ages —
- * there is deliberately NO minimum-age rejection here; age only gates mature
- * content downstream (see isAdultBirthdate). Returns the normalized value and
- * derived age on success.
+ * not in the future, within a sane age range, and — Char being an 18+-only
+ * platform — at least ADULT_AGE years ago. This is the single validation seam
+ * for every birthdate write path (onboarding route + the Better Auth field
+ * validator in auth.ts). Returns the normalized value and derived age on
+ * success.
  */
 export function validateBirthdate(input: unknown): BirthdateCheck {
   if (typeof input !== "string" || !ISO_DATE.test(input)) {
@@ -137,6 +156,9 @@ export function validateBirthdate(input: unknown): BirthdateCheck {
   const age = ageFromBirthdate(input);
   if (age == null || age > MAX_AGE) {
     return { ok: false, error: "Enter a valid date of birth." };
+  }
+  if (age < ADULT_AGE) {
+    return { ok: false, error: UNDERAGE_ERROR };
   }
   return { ok: true, birthdate: input, age };
 }

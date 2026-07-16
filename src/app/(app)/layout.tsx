@@ -1,6 +1,6 @@
 import { redirect } from "next/navigation";
 import { getSession } from "@/lib/auth/current-user";
-import { genderThemeClass, needsOnboarding } from "@/lib/auth/demographics";
+import { genderThemeClass, isMinor, needsOnboarding } from "@/lib/auth/demographics";
 import { readArchivedIds } from "@/lib/characters/character-archive";
 import { getDiscordOnlineCount } from "@/lib/discord/discord-widget";
 import { AppNav } from "@/components/app-nav";
@@ -18,6 +18,12 @@ export default async function AppLayout({
 }) {
   const session = await getSession();
   if (!session?.user) redirect("/login");
+
+  // 18+ gate FIRST: an account with a stored under-18 birthdate is locked out
+  // of the whole platform (Char is adults-only). Checked before onboarding so a
+  // minor missing gender hits the exit page, not a form whose API rejects them.
+  // /eighteen-plus sits outside this route group, so the redirect can't loop.
+  if (isMinor(session.user)) redirect("/eighteen-plus");
 
   // Demographics gate: every authenticated user fills age + gender once before
   // reaching the app. This is the only place Discord users can be asked (they

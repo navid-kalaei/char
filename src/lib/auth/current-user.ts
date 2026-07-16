@@ -2,6 +2,7 @@ import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { NextResponse } from "next/server";
 import { auth } from "@/lib/auth/auth";
+import { isMinor } from "@/lib/auth/demographics";
 import { touchUser } from "@/lib/auth/presence";
 
 /**
@@ -38,10 +39,18 @@ export async function getUserId(): Promise<string | null> {
   return (await getSession())?.user?.id ?? null;
 }
 
+// Where accounts with a stored under-18 birthdate are sent. Char is an
+// 18+-only platform: new minors can't register (validateBirthdate), and
+// pre-existing minor accounts are locked out everywhere — pages redirect here,
+// API routes 403 (see AgeRestricted below). The page itself is proxy-public
+// and shows no user data.
+const AGE_RESTRICTED_PATH = "/eighteen-plus";
+
 /** Server components/pages: returns the user id or redirects to /login. */
 export async function requireUserId(): Promise<string> {
   const session = await getSession();
   if (!session?.user) redirect("/login");
+  if (isMinor(session.user)) redirect(AGE_RESTRICTED_PATH);
   return session.user.id;
 }
 
@@ -94,6 +103,7 @@ export async function requireAdmin(): Promise<string> {
   const session = await getSession();
   if (!session?.user) redirect("/login");
   const user = session.user;
+  if (isMinor(user)) redirect(AGE_RESTRICTED_PATH);
   if (user.role !== "admin") redirect("/");
   // Admins must have 2FA on. Bounce them to set it up before they can touch the
   // admin surface (the enrollment page itself is not admin-gated, so reachable).
@@ -109,11 +119,41 @@ class Unauthorized extends Error {
   }
 }
 
-/** Route handlers: returns the user id or throws Unauthorized (→ 401). */
+/**
+ * Thrown for a stored-minor account; mapped to a 403 by withUser/withAdmin.
+ * The layouts redirect minors to /eighteen-plus, but a live session can hit
+ * /api/* directly — the 18+ invariant must hold at the API chokepoint too,
+ * not only in page gates.
+ */
+class AgeRestricted extends Error {
+  constructor() {
+    super("Age restricted");
+    this.name = "AgeRestricted";
+  }
+}
+
+/**
+ * The 403 a stored-minor account gets from any API route. Exported for the few
+ * getSession-direct routes (multipart/raw-body exceptions) that can't use
+ * withUser — they must apply the same 18+ invariant beside their 401s.
+ */
+export function ageRestrictedResponse(): Response {
+  return NextResponse.json(
+    { error: "Char is only available to users 18 and older.", code: "age_restricted" },
+    { status: 403 }
+  );
+}
+
+/**
+ * Direct-use API guard (routes that need the session anyway use getSession +
+ * their own checks): returns the user id or throws Unauthorized (→ 401) /
+ * AgeRestricted (→ 403).
+ */
 async function requireUserIdApi(): Promise<string> {
-  const userId = await getUserId();
-  if (!userId) throw new Unauthorized();
-  return userId;
+  const session = await getSession();
+  if (!session?.user) throw new Unauthorized();
+  if (isMinor(session.user)) throw new AgeRestricted();
+  return session.user.id;
 }
 
 type RouteCtx = { params: Promise<Record<string, string | string[]>> };
@@ -138,6 +178,9 @@ export function withUser<C extends RouteCtx = RouteCtx>(handler: Handler<C>) {
       if (err instanceof Unauthorized) {
         return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
       }
+      if (err instanceof AgeRestricted) {
+        return ageRestrictedResponse();
+      }
       throw err;
     }
     return handler(req, ctx, userId);
@@ -158,6 +201,9 @@ export function withAdmin<C extends RouteCtx = RouteCtx>(handler: Handler<C>) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     }
     const user = session.user;
+    if (isMinor(user)) {
+      return ageRestrictedResponse();
+    }
     if (user.role !== "admin") {
       return NextResponse.json({ error: "Forbidden" }, { status: 403 });
     }

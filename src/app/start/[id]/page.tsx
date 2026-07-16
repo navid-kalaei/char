@@ -1,10 +1,8 @@
 import { notFound, redirect } from "next/navigation";
 import { getSession } from "@/lib/auth/current-user";
-import { needsOnboarding } from "@/lib/auth/demographics";
-import { viewerIsAdult } from "@/lib/auth/nsfw-gate";
-import { getCharacter, characterIsNsfw } from "@/lib/characters/characters";
-import { clonePublicCharacter, listPublicCharacters } from "@/lib/characters/public-library";
-import { NsfwRestricted } from "@/components/nsfw-restricted";
+import { isMinor, needsOnboarding } from "@/lib/auth/demographics";
+import { getCharacter } from "@/lib/characters/characters";
+import { clonePublicCharacter } from "@/lib/characters/public-library";
 
 export const dynamic = "force-dynamic";
 
@@ -28,7 +26,10 @@ export default async function StartPage(props: { params: Promise<{ id: string }>
   if (!user) {
     redirect(`/login?next=${encodeURIComponent(`/start/${encodeURIComponent(id)}`)}`);
   }
-  // Onboarding/age gate: an authenticated-but-un-onboarded user must complete
+  // 18+ lockout: a stored-minor account can't clone or chat — this proxy-public
+  // route inherits no layout gate, so it must self-gate (route-group trap).
+  if (isMinor(user)) redirect("/eighteen-plus");
+  // Onboarding gate: an authenticated-but-un-onboarded user must complete
   // /onboarding before cloning a card or entering chat (the gate isn't applied to
   // this proxy-public route otherwise). Preserve where they were headed.
   if (needsOnboarding(user)) {
@@ -36,18 +37,12 @@ export default async function StartPage(props: { params: Promise<{ id: string }>
   }
   const userId = user.id;
 
-  // Already theirs — just open it (the chat room runs its own NSFW age gate).
+  // Already theirs — just open it.
   const owned = await getCharacter(userId, id);
   if (owned) redirect(`/chat/${encodeURIComponent(id)}`);
 
-  // NSFW age gate: don't even clone an 18+ card into a non-adult's library —
-  // block here so the restricted state is shown before anything is copied.
-  const pub = (await listPublicCharacters()).find((c) => c.id === id);
-  if (pub && characterIsNsfw(pub) && !(await viewerIsAdult())) {
-    return <NsfwRestricted />;
-  }
-
-  // Copy the public card into their library, then chat with the copy.
+  // Copy the public card into their library, then chat with the copy. No NSFW
+  // gate here anymore: every account is 18+ by platform invariant.
   const clonedId = await clonePublicCharacter(userId, id);
   if (!clonedId) notFound();
   redirect(`/chat/${encodeURIComponent(clonedId)}`);

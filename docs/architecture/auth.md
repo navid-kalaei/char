@@ -457,28 +457,60 @@ probe), it still goes through `PUBLIC_PATHS` and must do its own verification
 | Layer | File | Enforces | Notes |
 | --- | --- | --- | --- |
 | Edge | `src/proxy.ts` | session-cookie **presence**; CSRF (same-origin on mutations) | Cookie presence only — NOT validity, NOT onboarding. `PUBLIC_PATHS` bypass it entirely. |
-| Group layout | `(app)/layout.tsx` | auth (redirect /login) + onboarding/age + gender theme | Covers all `(app)/*` routes. |
-| Group layout | `(public)/layout.tsx` | onboarding/age (logged-in only) | `/` (Discover) is public for logged-out, gated for un-onboarded logged-in. |
-| Group layout | `chat/layout.tsx` | onboarding/age | Auth itself is enforced downstream by `ChatRoom` (`requireUserId`) + proxy. |
-| Page (self-gate) | `start/[id]/page.tsx` | auth + onboarding/age + NSFW | `/start` is in `PUBLIC_PATHS`, so it MUST self-gate. |
+| Group layout | `(app)/layout.tsx` | auth (redirect /login) + 18+ lockout + onboarding + gender theme | Covers all `(app)/*` routes. |
+| Group layout | `(public)/layout.tsx` | 18+ lockout + onboarding (logged-in only) | `/` (Discover) is public for logged-out, gated for un-onboarded logged-in. |
+| Group layout | `chat/layout.tsx` | 18+ lockout + onboarding | Auth itself is enforced downstream by `ChatRoom` (`requireUserId`) + proxy. |
+| Page (self-gate) | `start/[id]/page.tsx` | auth + 18+ lockout + onboarding | `/start` is in `PUBLIC_PATHS`, so it MUST self-gate. |
 | Admin layout | `(app)/admin/layout.tsx` | admin role | Plus `withAdmin` on every admin API. |
-| Per-route | `requireUserId` / `requireAdmin` (pages), `withUser` / `withAdmin` (APIs) | auth + (admin) + 2FA-for-admins | The real per-request enforcement; APIs re-validate the session. |
+| Per-route | `requireUserId` / `requireAdmin` (pages), `withUser` / `withAdmin` (APIs) | auth + 18+ lockout + (admin) + 2FA-for-admins | The real per-request enforcement; APIs re-validate the session. |
+| Client overlay | `ConsentGate` in `src/app/layout.tsx` | per-visit 18+ consent modal (session cookie `char_consent`) | Consent UX, NOT a security boundary — covers every route incl. logged-out; exempts `/terms` + `/eighteen-plus`. |
 
-### The onboarding/age gate is enforced in FOUR places
+### The 18+ platform invariant (Char is adults-only)
+
+Every account is 18+ **by construction**; there is no conditional "minor mode":
+
+- **Write paths:** `validateBirthdate` (`src/lib/auth/demographics.ts`) rejects
+  under-18 dates and is enforced at `/api/onboarding` AND — via the field
+  `validator.input` on `birthdate` in `src/lib/auth/auth.ts` — inside Better
+  Auth's own `parseUserInput`, which covers the generic
+  `POST /api/auth/update-user` endpoint and sign-up field smuggling. Without the
+  field validator, any logged-in client could write an arbitrary birthdate
+  (this was a real, verified bypass).
+- **Immutability:** a `databaseHooks.user.update.before` hook (path-gated to
+  `/update-user`) rejects CHANGING a stored birthdate, so a legacy minor can't
+  self-age-up. The hook must **throw**, never `return false` — a false return
+  makes update-user fall back to `{...session.user, ...input}` when refreshing
+  the session cookie, poisoning the cookie cache with the rejected value.
+- **Legacy minors:** accounts with a stored under-18 birthdate are locked out via
+  `isMinor(user)` — pages 307 to `/eighteen-plus` (proxy-public exit page, no
+  user data), APIs 403 `{code:"age_restricted"}` from `withUser`/`withAdmin`
+  (plus the same check beside the 401 in the getSession-direct routes:
+  settings, import ×2, topup-create). `isMinor` is checked BEFORE
+  `needsOnboarding` (a minor missing gender must exit, not see the form).
+- **NSFW is not age-conditional anymore.** The old `viewerIsAdult()` /
+  `nsfw-gate.ts` branches are deleted; After Dark is a pure content preference,
+  **ON by default** once consented (the consent modal is the attestation, so
+  the toggle is a discretion/"SFW mode" filter — an explicit stored off is
+  respected). Discover withholds NSFW cards from the SSR payload only until
+  the per-visit consent cookie is present.
+
+### The 18+/onboarding gate is enforced in FOUR places
 
 `(app)/layout.tsx`, `(public)/layout.tsx`, `chat/layout.tsx`, and
-`start/[id]/page.tsx` — all via the single predicate `needsOnboarding(user)` in
-`src/lib/auth/demographics.ts`. There is **no single choke point**, so:
+`start/[id]/page.tsx` — via the predicates `isMinor(user)` then
+`needsOnboarding(user)` in `src/lib/auth/demographics.ts`. There is **no single
+choke point** for pages, so:
 
 - **Adding a new top-level route or route group is the dangerous moment.** Decide
-  explicitly: does it need auth? onboarding/age? admin? Then wire each gate.
+  explicitly: does it need auth? 18+ lockout/onboarding? admin? consent-modal
+  exemption? Then wire each gate.
 - **Enforce gates in a LAYOUT, not a page.** `redirect()` from a layout emits a
   clean HTTP 307; from a `force-dynamic` page it degrades to a 1-second
   `<meta http-equiv="refresh">` (flashable, unreliable). The one self-gating page
   (`/start`) is a pure redirect pass-through, so the mechanism is moot there.
-- **APIs gate auth, not onboarding** — by design. An un-onboarded user calling
-  `/api/personas` sees only their own (empty) data; NSFW is age-gated inside the
-  chat API. Onboarding is a UI/age gate, not an API auth gate.
+- **APIs gate auth + the 18+ lockout, not onboarding** — an un-onboarded user
+  calling `/api/personas` sees only their own (empty) data, but a stored minor
+  gets 403 everywhere (the lockout IS an API concern; onboarding isn't).
 
 ### Verified gate matrix (runtime, not code reading)
 
@@ -486,11 +518,16 @@ probe), it still goes through `PUBLIC_PATHS` and must do its own verification
 | --- | --- | --- | --- | --- | --- | --- |
 | Logged out | 200 (Discover) | 307 → /login | 307 → /login | 307 → /login | 401 | 401 |
 | Authed, not onboarded | 307 → /onboarding | 307 → /onboarding | 307 → /onboarding | 307 → /onboarding | 200 (own data) | 403 |
+| Stored minor (legacy) | 307 → /eighteen-plus | 307 → /eighteen-plus | 307 → /eighteen-plus | 307 → /eighteen-plus | 403 age_restricted | 403 |
 | Onboarded, non-admin | 200 | 200 | (200 / notFound) | 307 → / | 200 | 403 Forbidden |
 | Admin, no 2FA | 200 | 200 | 200 | 307 → /settings/account?enroll=2fa | 200 | 403 TwoFactorRequired |
 | Admin, 2FA enrolled | 200 | 200 | 200 | 200 | 200 | 200 |
 
-Regression coverage: `npm run test:onboarding` (the gate across routes + states),
+`/terms` and `/eighteen-plus` are proxy-public and consent-exempt in every state.
+
+Regression coverage: `npm run test:onboarding` (the gate across routes + states,
+the 18+ write-path floor incl. the update-user bypass + immutability + sign-up
+smuggle, the minor lockout, and the consent-modal SSR marker),
 `npm run test:route-guard` (every API auth-guarded), `npm run test:2fa` (the 2FA
 + admin gates), and `safe-redirect.test.ts` (open-redirect). Re-probe this matrix
 at runtime whenever a route group is added.

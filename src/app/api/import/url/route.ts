@@ -1,7 +1,8 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { importCardFromUrl } from "@/lib/characters/import";
-import { getSession, isActiveAdmin } from "@/lib/auth/current-user";
+import { ageRestrictedResponse, getSession, isActiveAdmin } from "@/lib/auth/current-user";
+import { isMinor } from "@/lib/auth/demographics";
 import { readJsonBody } from "@/lib/validation";
 
 export const runtime = "nodejs";
@@ -18,6 +19,9 @@ export async function POST(req: Request) {
   if (!session?.user) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
+  // Stored-minor lockout — getSession route, so the 18+ invariant is applied
+  // here explicitly (withUser does this for wrapped routes).
+  if (isMinor(session.user)) return ageRestrictedResponse();
   const userId = session.user.id;
   // Unsafe-format import is an admin elevation; gate it on 2FA-satisfied admin
   // (isActiveAdmin) so an un-enrolled admin doesn't keep the elevated path.

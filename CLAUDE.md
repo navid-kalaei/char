@@ -147,20 +147,26 @@ ignores these rules opens a hole**. Full detail + rationale:
 
 > ### ⚠️ The route-group gating trap (caused a real access-control bug)
 > **Gates are bound to LAYOUTS / route groups, not to "being authenticated" — a
-> page placed outside a gated group inherits NO gate.** The onboarding/age gate
-> had this hole in three routes at once (`/`, `/chat`, `/start`). There is no
-> single choke point; it is enforced in FOUR places: `(app)/layout.tsx`,
-> `(public)/layout.tsx`, `chat/layout.tsx`, and `start/[id]/page.tsx`. Therefore:
+> page placed outside a gated group inherits NO gate.** The onboarding gate had
+> this hole in three routes at once (`/`, `/chat`, `/start`). There is no single
+> choke point for pages; the 18+ lockout (`isMinor` → `/eighteen-plus`, checked
+> FIRST) and the onboarding gate (`needsOnboarding` → `/onboarding`) are enforced
+> in FOUR places: `(app)/layout.tsx`, `(public)/layout.tsx`, `chat/layout.tsx`,
+> and `start/[id]/page.tsx`. APIs enforce the 18+ lockout centrally
+> (`withUser`/`withAdmin` → 403 `age_restricted`). Therefore:
 > - **Adding a new route group or top-level route is the dangerous moment.**
->   Explicitly decide which gates apply (auth? onboarding/age? admin?) and wire them.
+>   Explicitly decide which gates apply (auth? 18+/onboarding? admin? consent-
+>   modal exemption?) and wire them.
 > - **Enforce gates in a LAYOUT, not a page** — `redirect()` from a layout is a
 >   clean 307; from a `force-dynamic` page it degrades to a 1-second `<meta refresh>`.
 > - **`proxy.ts` only checks session-cookie PRESENCE** (not validity, not
 >   onboarding), and `PUBLIC_PATHS` bypass it entirely — a proxy-public route must
 >   self-gate (see `/start`).
 > - **Verify with runtime probes across user states** (logged-out / authed-not-
->   onboarded / onboarded / admin / admin-without-2FA), never by reading code alone.
-> Full architecture + the gate matrix: `docs/architecture/auth.md` §13.
+>   onboarded / stored-minor / onboarded / admin / admin-without-2FA), never by
+>   reading code alone.
+> Full architecture + the gate matrix + the 18+ platform invariant (birthdate
+> write-path validators, immutability hook, consent modal): `docs/architecture/auth.md` §13.
 
 ---
 

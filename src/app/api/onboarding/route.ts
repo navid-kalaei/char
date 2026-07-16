@@ -17,8 +17,10 @@ export const dynamic = "force-dynamic";
  * can't write to anyone else's record (same invariant as the rest of the app).
  *
  * We validate server-side regardless of the browser: birthdate must be a real
- * past date with age in [MIN_AGE, MAX_AGE], gender must be one of the known
- * values. The 18+ floor is enforced here, not just hinted in the UI.
+ * past date with age in [18, MAX_AGE] (Char is an 18+-only platform), gender
+ * must be one of the known values. validateBirthdate enforces the 18+ floor
+ * here AND — via the field validator in auth.ts — on the generic Better Auth
+ * update-user endpoint, so there is no write path around it.
  */
 const BodySchema = z.object({ birthdate: z.unknown(), gender: z.unknown() });
 
