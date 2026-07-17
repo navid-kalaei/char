@@ -115,8 +115,12 @@ export async function register() {
     // opts out; prod can run `npm run billing:reconcile` from external cron instead).
     // Lives in a separate node-only module imported INLINE here so webpack prunes it
     // (and its pg/crypto deps) from the edge/client builds — see instrumentation-node.ts.
-    const { startReconcileLoop, startMemoryBackfillLoop, startBalanceIntegrityLoop } =
-      await import("./instrumentation-node");
+    const {
+      startReconcileLoop,
+      startMemoryBackfillLoop,
+      startBalanceIntegrityLoop,
+      startRetentionPruneLoop,
+    } = await import("./instrumentation-node");
     startReconcileLoop();
 
     // Drains chat_memory_job: embeds imported chat history (local/free) and runs an
@@ -130,6 +134,11 @@ export async function register() {
     // cadence. ON by default; CHAR_INTEGRITY_INTERVAL_MS=0 opts out (or run
     // `npm run billing:integrity` from external cron instead).
     startBalanceIntegrityLoop();
+
+    // Daily tiered-retention prune: scrubs raw llm_task_run bodies past the
+    // retention window (D10c) while keeping per-version aggregate stats forever.
+    // Fleet advisory-locked; ON by default, CHAR_RETENTION_INTERVAL_MS=0 opts out.
+    startRetentionPruneLoop();
   }
   if (process.env.NEXT_RUNTIME === "edge") {
     await import("../sentry.edge.config");

@@ -1,5 +1,7 @@
 import { z } from "zod";
 import { writeDoc } from "@/lib/db/doc-store";
+import { deleteUserTaskRuns } from "@/lib/prompts/run-lifecycle";
+import { reportError } from "@/lib/report-error";
 
 /**
  * What happens OUTSIDE the auth DB when a user deletes their account. Better
@@ -17,6 +19,12 @@ import { writeDoc } from "@/lib/db/doc-store";
  * reused, and nothing scans by old id — every lookup is by the verified
  * session's own id. Each step is best-effort: a failure is logged, never
  * surfaced as a half-deleted account the user can still log into.
+ *
+ * ONE exception to the retain-for-audit posture: `llm_task_run` rows CASCADE-
+ * DELETE with the account (R15b). Task run logs store raw user-authored content
+ * on an intimate-content platform and are a legal/ToS hard requirement to purge
+ * — Postgres is the authoritative delete; the platform trace is cleared best-
+ * effort inside deleteUserTaskRuns. This is deliberately NOT retained.
  */
 const AUDIT_TABLE = "deleted_account_audit";
 
@@ -48,5 +56,19 @@ export async function retireDeletedUser(user: {
     );
   } catch (err) {
     console.error("[account] failed to write deletion tombstone for", user.id, err);
+  }
+
+  // R15b cascade-delete: purge the user's LLM task run logs (raw intimate content).
+  // Best-effort like every other step — a failure is logged, never re-thrown into
+  // the delete flow (the auth rows are already gone).
+  try {
+    const n = await deleteUserTaskRuns(user.id);
+    if (n > 0) console.warn(`[account] purged ${n} llm_task_run row(s) for`, user.id);
+  } catch (err) {
+    // A failed purge = raw intimate content persists after the account is gone (a
+    // legal/ToS gap, R15b), so this must ALERT ops, not just log — the account is
+    // already deleted, so the user can't retry it themselves.
+    console.error("[account] failed to purge llm_task_run rows for", user.id, err);
+    reportError("account.purge-task-runs", err, { userId: user.id });
   }
 }

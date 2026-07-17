@@ -235,3 +235,73 @@ export function startMemoryBackfillLoop() {
   timer.unref?.();
   console.log(`[memory-jobs] worker enabled — every ${Math.round(intervalMs / 1000)}s`);
 }
+
+// Tiered-retention prune for llm_task_run raw bodies (D10c). Distinct advisory-lock
+// key from the reconcile/integrity sweeps so the fleet coordinates independently.
+export const RETENTION_LOCK_KEY = 4915_2029;
+const DEFAULT_RETENTION_INTERVAL_MS = 86_400_000; // 24h
+const RETENTION_WARMUP_MS = 120_000; // first prune ~2 min after boot
+
+/**
+ * One retention-prune sweep — the tick body, exported so a test can drive it
+ * directly against real Postgres. A fleet-wide try-advisory-lock makes exactly one
+ * instance prune each tick; another instance holding it returns `{ skipped: true }`.
+ * The prune itself is already batched (pruneRawTaskBodies), so this only adds the
+ * fleet lock + logging.
+ */
+export async function runRetentionPrune(): Promise<
+  { skipped: true } | { error: true } | { scrubbed: number }
+> {
+  const { pgPool } = await import("./lib/auth/db");
+  const client = await pgPool.connect();
+  try {
+    const { rows } = await client.query<{ got: boolean }>(
+      "SELECT pg_try_advisory_lock($1) AS got",
+      [RETENTION_LOCK_KEY]
+    );
+    if (!rows[0]?.got) return { skipped: true };
+    try {
+      const { pruneRawTaskBodies } = await import("./lib/prompts/run-lifecycle");
+      const { scrubbed } = await pruneRawTaskBodies();
+      if (scrubbed > 0) console.warn(`[retention] scrubbed raw bodies from ${scrubbed} llm_task_run row(s)`);
+      return { scrubbed };
+    } finally {
+      await client.query("SELECT pg_advisory_unlock($1)", [RETENTION_LOCK_KEY]).catch(() => {});
+    }
+  } catch (err) {
+    console.error("[retention] prune failed (will retry next tick):", err);
+    return { error: true };
+  } finally {
+    client.release();
+  }
+}
+
+/**
+ * In-process raw-body retention prune. ON by default; set CHAR_RETENTION_INTERVAL_MS=0
+ * to disable (e.g. to run the prune from external cron instead). Daily by default with
+ * a first sweep ~2 min after boot; the sweep's advisory lock makes exactly one instance
+ * in a fleet do the work each tick.
+ */
+export function startRetentionPruneLoop() {
+  const intervalMs = numEnv(process.env.CHAR_RETENTION_INTERVAL_MS, DEFAULT_RETENTION_INTERVAL_MS);
+  if (intervalMs <= 0) return; // explicit 0 = off
+  let running = false;
+
+  const tick = async () => {
+    if (running) return;
+    running = true;
+    try {
+      await runRetentionPrune();
+    } finally {
+      running = false;
+    }
+  };
+
+  const warmup = setTimeout(() => void tick(), RETENTION_WARMUP_MS);
+  warmup.unref?.();
+  const timer = setInterval(() => void tick(), intervalMs);
+  timer.unref?.();
+  console.log(
+    `[retention] prune loop enabled — every ${Math.round(intervalMs / 1000)}s (first sweep in ${RETENTION_WARMUP_MS / 1000}s)`
+  );
+}
