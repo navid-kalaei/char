@@ -1,0 +1,232 @@
+// Iteration-1 prompt-store foundation tests (docs/roadmap/engineering/prompt-store.md).
+// Covers: seed idempotency, the activation-uniqueness constraint (partial unique
+// index), task validation at all three boundaries (API / DB-readback / boot), and
+// the getActivePrompt resolver's cache / freshness / fail-loud behavior — plus the
+// FakePlatform writeTrace mirror. Runs entirely against the authoritative Postgres
+// store with ZERO external spend (FakePlatform).
+//
+//   Run: node --import ./scripts/ts-register.mjs scripts/prompt-store-tests.ts
+//   (needs DATABASE_URL / .env.local + a migrated DB with llm_prompt / llm_task_run)
+
+import { ensureDatabaseUrl } from "./test-support.ts";
+
+ensureDatabaseUrl();
+// TTL 0 → every resolve re-probes the DB token (deterministic freshness); the
+// token-match short-circuit still proves the cache (no redundant full fetch).
+process.env.CHAR_PROMPT_RELOAD_TTL_MS = "0";
+
+let pass = 0;
+let fail = 0;
+function check(name: string, cond: boolean, detail = ""): void {
+  if (cond) {
+    pass++;
+    console.log(`  \x1b[32m✓\x1b[0m ${name}`);
+  } else {
+    fail++;
+    console.log(`  \x1b[31m✗ ${name}\x1b[0m${detail ? ` — ${detail}` : ""}`);
+  }
+}
+
+const TASK = "enhance_description";
+const GHOST = "ghost_task_not_in_registry";
+
+async function main() {
+  if (!process.env.DATABASE_URL) {
+    console.log("  \x1b[33m⊘ SKIP\x1b[0m DATABASE_URL not set / .env.local not found");
+    return;
+  }
+
+  const store = await import("../src/lib/prompts/prompt-store.ts");
+  const tasks = await import("../src/lib/prompts/tasks.ts");
+  const platformMod = await import("../src/lib/prompts/platform.ts");
+  const { pgPool } = await import("../src/lib/auth/db.ts");
+
+  async function wipe(): Promise<void> {
+    await pgPool.query("DELETE FROM llm_task_run");
+    await pgPool.query(`DELETE FROM llm_prompt WHERE task IN ($1, $2)`, [TASK, GHOST]);
+    store.reloadPrompts();
+  }
+
+  await wipe();
+
+  // ── Seed idempotency ──────────────────────────────────────────────────────
+  console.log("\n  seed idempotency:");
+  const s1 = await store.seedPromptsIfAbsent();
+  check("first seed reports enhance_description seeded", s1.seeded.includes(TASK), JSON.stringify(s1));
+  const { rows: after1 } = await pgPool.query<{ n: string }>(
+    `SELECT count(*) n FROM llm_prompt WHERE task = $1`,
+    [TASK],
+  );
+  check("exactly one row after first seed", after1[0]?.n === "1", after1[0]?.n);
+  const s2 = await store.seedPromptsIfAbsent();
+  check("second seed is a no-op (nothing re-seeded)", s2.seeded.length === 0, JSON.stringify(s2));
+  const { rows: after2 } = await pgPool.query<{ n: string; active: boolean; version: number }>(
+    `SELECT count(*) n, bool_and(active) active, max(version) version FROM llm_prompt WHERE task = $1`,
+    [TASK],
+  );
+  check(
+    "still exactly one active version-1 row (idempotent)",
+    after2[0]?.n === "1" && after2[0]?.active === true && after2[0]?.version === 1,
+    JSON.stringify(after2[0]),
+  );
+
+  // ── Activation-uniqueness constraint (partial unique index) ───────────────
+  console.log("\n  activation-uniqueness constraint:");
+  const { rows: activeRow } = await pgPool.query<{ id: string }>(
+    `SELECT id FROM llm_prompt WHERE task = $1 AND active`,
+    [TASK],
+  );
+  const v1Id = activeRow[0]?.id;
+  check("v1 is active", !!v1Id);
+
+  let dupActiveRejected = false;
+  try {
+    await pgPool.query(
+      `INSERT INTO llm_prompt (task, variant, version, template, model, active)
+       VALUES ($1, 'default', 2, 'dup', 'char-prime', true)`,
+      [TASK],
+    );
+  } catch (err) {
+    dupActiveRejected = (err as { code?: string }).code === "23505";
+  }
+  check("a second ACTIVE row for (task, default) is rejected (23505)", dupActiveRejected);
+
+  // An inactive v2 is fine; flipping it active while v1 is active is rejected.
+  await pgPool.query(
+    `INSERT INTO llm_prompt (task, variant, version, template, model, active)
+     VALUES ($1, 'default', 2, 'v2-template', 'char-prime', false)`,
+    [TASK],
+  );
+  let flipRejected = false;
+  try {
+    await pgPool.query(`UPDATE llm_prompt SET active = true WHERE task = $1 AND version = 2`, [TASK]);
+  } catch (err) {
+    flipRejected = (err as { code?: string }).code === "23505";
+  }
+  check("activating v2 while v1 is active is rejected (23505)", flipRejected);
+
+  // A proper activation (deactivate v1, activate v2 atomically) succeeds.
+  await pgPool.query("BEGIN");
+  await pgPool.query(`UPDATE llm_prompt SET active = false WHERE task = $1 AND version = 1`, [TASK]);
+  await pgPool.query(`UPDATE llm_prompt SET active = true WHERE task = $1 AND version = 2`, [TASK]);
+  await pgPool.query("COMMIT");
+  const { rows: activeNow } = await pgPool.query<{ version: number }>(
+    `SELECT version FROM llm_prompt WHERE task = $1 AND active`,
+    [TASK],
+  );
+  check("atomic swap leaves exactly v2 active", activeNow.length === 1 && activeNow[0]?.version === 2);
+
+  // ── Task validation at all three boundaries ───────────────────────────────
+  console.log("\n  task validation boundaries:");
+  // API boundary (llmTaskSchema on request bodies).
+  check("API: known task parses", tasks.llmTaskSchema.safeParse(TASK).success === true);
+  check("API: unknown task rejected", tasks.llmTaskSchema.safeParse("bogus").success === false);
+  // DB-readback boundary (assertLlmTask + fallbackModelsSchema inside getActive).
+  let readbackThrew = false;
+  try {
+    tasks.assertLlmTask(GHOST, "db");
+  } catch {
+    readbackThrew = true;
+  }
+  check("DB-readback: assertLlmTask throws on an unknown task", readbackThrew);
+  check("DB-readback: assertLlmTask returns a known task", tasks.assertLlmTask(TASK, "db") === TASK);
+  check(
+    "DB-readback: fallbackModelsSchema rejects a non-string-array",
+    tasks.fallbackModelsSchema.safeParse(["ok", 5]).success === false,
+  );
+  // Boot boundary (seed reports drift): a stray unknown-task row is surfaced, and a
+  // known task keeps its active row.
+  await pgPool.query(
+    `INSERT INTO llm_prompt (task, variant, version, template, model, active)
+     VALUES ($1, 'default', 1, 'ghost', 'x', true)`,
+    [GHOST],
+  );
+  const drift = await store.seedPromptsIfAbsent();
+  check("boot: unknown-task row surfaced in unknownTasks", drift.unknownTasks.includes(GHOST), JSON.stringify(drift));
+  check("boot: no known task missing an active version", drift.missingActive.length === 0, JSON.stringify(drift));
+  await pgPool.query(`DELETE FROM llm_prompt WHERE task = $1`, [GHOST]);
+
+  // ── Resolver: cache / freshness / fail-loud ───────────────────────────────
+  console.log("\n  resolver cache / freshness / fail-loud:");
+  // Count getActive calls to prove the token short-circuit (cache) and the
+  // token-change refetch (freshness).
+  let getActiveCalls = 0;
+  const backing = new platformMod.FakePlatform();
+  platformMod.setPromptPlatform({
+    getActive: (t, v) => {
+      getActiveCalls++;
+      return backing.getActive(t, v);
+    },
+    writeTrace: (r) => backing.writeTrace(r),
+  });
+  store.reloadPrompts();
+
+  const r1 = await store.getActivePrompt(TASK);
+  check("resolver returns the active (v2) template", r1.version === 2 && r1.template === "v2-template", JSON.stringify(r1));
+  check("first resolve fetched the full row once", getActiveCalls === 1, String(getActiveCalls));
+
+  await store.getActivePrompt(TASK);
+  check("second resolve serves cache on an unchanged token (no refetch)", getActiveCalls === 1, String(getActiveCalls));
+
+  // Activate a fresh v3 — the active row id changes, so the token probe forces a refetch.
+  await pgPool.query("BEGIN");
+  await pgPool.query(`UPDATE llm_prompt SET active = false WHERE task = $1 AND version = 2`, [TASK]);
+  await pgPool.query(
+    `INSERT INTO llm_prompt (task, variant, version, template, model, active)
+     VALUES ($1, 'default', 3, 'v3-template', 'char-prime', true)`,
+    [TASK],
+  );
+  await pgPool.query("COMMIT");
+  const r3 = await store.getActivePrompt(TASK);
+  check("resolver picks up the newly-activated v3 (cross-replica freshness)", r3.version === 3 && r3.template === "v3-template", JSON.stringify(r3));
+  check("token change triggered a refetch", getActiveCalls === 2, String(getActiveCalls));
+
+  // Fail-loud: no active row → throw (never a silent stale/hardcoded prompt, C6).
+  await pgPool.query(`UPDATE llm_prompt SET active = false WHERE task = $1`, [TASK]);
+  store.reloadPrompts();
+  let failLoud = false;
+  try {
+    await store.getActivePrompt(TASK);
+  } catch (err) {
+    failLoud = /No active prompt/.test(String(err));
+  }
+  check("fail-loud: no active row → throws (no silent fallback)", failLoud);
+
+  // ── FakePlatform writeTrace mirror (zero spend) ───────────────────────────
+  console.log("\n  FakePlatform writeTrace:");
+  const fp = new platformMod.FakePlatform();
+  await fp.writeTrace({
+    id: "run-1",
+    userId: "u1",
+    task: TASK,
+    promptId: v1Id ?? "p",
+    model: "char-prime",
+    groupId: "g1",
+    attempt: 1,
+    input: "in",
+    output: "out",
+    costMicro: 1234,
+    durationMs: 42,
+    outcome: null,
+    finalText: null,
+    createdAt: new Date(0).toISOString(),
+  });
+  const recorded = fp.recordedTraces();
+  check("writeTrace records the trace in-process (derived mirror)", recorded.length === 1 && recorded[0]?.id === "run-1");
+  fp.reset();
+  check("reset clears recorded traces", fp.recordedTraces().length === 0);
+
+  // Restore the real platform for anything downstream, and clean up.
+  platformMod.setPromptPlatform(new platformMod.FakePlatform());
+  await wipe();
+  await pgPool.end();
+
+  const color = fail === 0 ? "\x1b[32m" : "\x1b[31m";
+  console.log(`\n${color}=== ${pass} passed, ${fail} failed ===\x1b[0m`);
+  process.exit(fail === 0 ? 0 : 1);
+}
+
+main().catch((e) => {
+  console.error("harness error:", e);
+  process.exit(2);
+});
