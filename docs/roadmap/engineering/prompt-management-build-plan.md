@@ -236,6 +236,23 @@ NOT in scope: A/B (E2), eval-CI (E1), semantic search (E5), streaming (E6), quot
 
 **Ships:** compliant v1 with version-comparison analytics.
 **Depends on:** Iterations 2–4.
+**Status: SHIPPED (2026-07-17).** No migration (iteration-1 indexes already anticipated
+this). Cascade-delete: `deleteUserTaskRuns` (authoritative PG `DELETE` + best-effort
+`PromptPlatform.deleteTraces`, added to the adapter) wired into the account-delete hook
+(`account-cleanup.ts`) — `llm_task_run` is the ONE exception to the retain-for-audit
+posture (R15b). Tiered retention (D10c): `src/lib/prompts/run-lifecycle.ts` —
+`RAW_BODY_RETENTION_DAYS = 30` (single-sourced, owner-set), `pruneRawTaskBodies` scrubs
+raw bodies (input/output/final_text) past the window in bounded batches (partition-
+friendly UPDATE, idempotent) while KEEPING aggregate columns forever; daily fleet-locked
+sweep `startRetentionPruneLoop` (`CHAR_RETENTION_INTERVAL_MS`, mirrors the integrity
+scan). Analytics: `src/lib/analytics/prompt-analytics.ts` (`promptVersionStats` — outcome
+distribution + acceptance + mean cost + latency mean/p95 split by model, GROUP BY
+prompt_id; `promptFunnel`) rendered on a new `/admin/analytics` **Prompts** tab (SVG/SQL
+pattern reused). R22 funnel: five events (`prompt_wand_*`/`prompt_generation_*`, names
+single-sourced in `prompt-funnel-events.ts`) allowlisted + fired from `generate-wand.tsx`
+(metadata only, never content). Tests: `npm run test:prompt-lifecycle` (40/40, in CI —
+cascade-delete reaches PG + platform, prune batching/idempotency/aggregate-survival,
+retention-days drift guard, per-version analytics incl. p95-by-model, funnel).
 
 ---
 
