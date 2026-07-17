@@ -1,0 +1,239 @@
+// Iteration-2 task-execution spine tests (docs/roadmap/engineering/prompt-store.md,
+// prompt-management-build-plan.md iteration 2). The R21 bar for the headless path:
+//   • cross-user isolation on llm_task_run
+//   • entitlement no-bypass (a BYOK user is rejected tier_restricted, zero calls)
+//   • metered debit actually happens (real wallet debit via the fake-inference seam)
+//   • insufficient balance blocks (both the entitlement floor and the reserve gate)
+//   • idempotency — a double-submit makes ZERO duplicate metered rows/debits
+//   • R18 input-budget clamp — an oversized variable is clamped, never dropped
+//   • R23 kill switch — off ⇒ feature_disabled with zero provider calls
+//
+// Everything runs against the AUTHORITATIVE Postgres store with ZERO external spend:
+// CHAR_FAKE_INFERENCE fakes only the provider HTTP response (known usage/cost) so the
+// REAL reserve/settle/debit math runs, and an injected model resolver keeps the
+// catalog out of it. FakePlatform mirrors the derived trace in-process.
+//
+//   Run: node --import ./scripts/ts-register.mjs scripts/task-exec-tests.ts
+
+import { ensureDatabaseUrl } from "./test-support.ts";
+
+ensureDatabaseUrl();
+// Fresh prompt reads every resolve (deterministic), high rate cap (the shared
+// limiter is tested by the chat suite; here it must not trip our multi-run tests),
+// and the fake-inference seam with known usage + a known reply.
+process.env.CHAR_PROMPT_RELOAD_TTL_MS = "0";
+process.env.CHAR_LLM_TASK_RATE_PER_MIN = "1000";
+process.env.CHAR_LLM_TASK_RATE_PER_DAY = "100000";
+process.env.CHAR_FAKE_INFERENCE = "prompt=1000;completion=300;cost=0.01;reply=Enhanced description.";
+
+let pass = 0;
+let fail = 0;
+function check(name: string, cond: boolean, detail = ""): void {
+  if (cond) {
+    pass++;
+    console.log(`  \x1b[32m✓\x1b[0m ${name}`);
+  } else {
+    fail++;
+    console.log(`  \x1b[31m✗ ${name}\x1b[0m${detail ? ` — ${detail}` : ""}`);
+  }
+}
+
+const TASK = "enhance_description";
+const UA = "task-exec-user-A";
+const UB = "task-exec-user-B";
+
+// A priced managed model (the injected resolver's product). 1 µUSD/token in+out.
+function fakeModel(id: string, contextWindow = 8192): any {
+  return {
+    id,
+    name: id,
+    description: "",
+    enabled: true,
+    showToUsers: true,
+    price: { inputPerMillion: 1, outputPerMillion: 1 },
+    contextWindow,
+    backends: [{ credential: "cred", model: `real-${id}`, priority: 1 }],
+  };
+}
+
+// Managed vs BYOK settings — only `connection.source` is read by entitlement, and
+// the fake-inference seam never touches the rest of the connection.
+const managedSettings: any = { connection: { source: "char", model: "char-prime", maxTokens: 512 } };
+const byokSettings: any = { connection: { source: "openai", model: "gpt-4o", maxTokens: 512 } };
+
+async function main() {
+  if (!process.env.DATABASE_URL) {
+    console.log("  \x1b[33m⊘ SKIP\x1b[0m DATABASE_URL not set / .env.local not found");
+    return;
+  }
+
+  const store = await import("../src/lib/prompts/prompt-store.ts");
+  const exec = await import("../src/lib/prompts/task-executor.ts");
+  const wallet = await import("../src/lib/billing/wallet.ts");
+  const platformMod = await import("../src/lib/prompts/platform.ts");
+  const { pgPool } = await import("../src/lib/auth/db.ts");
+
+  const resolveModel = async (id: string) =>
+    id === "char-prime" || id === "fallback-a" ? fakeModel(id) : null;
+
+  let creditSeq = 0;
+  async function giveBalance(userId: string, micro: number): Promise<void> {
+    await wallet.credit({ userId, amountMicro: micro, source: "admin", refId: `seed-${userId}-${creditSeq++}` });
+  }
+  async function available(userId: string): Promise<number> {
+    return (await wallet.getBalance(userId)).availableMicro;
+  }
+  async function runRows(userId: string): Promise<Array<{ id: string; output: string | null; cost_micro: string | null; input: string; model: string; group_id: string; attempt: number }>> {
+    const { rows } = await pgPool.query(
+      `SELECT id, output, cost_micro, input, model, group_id, attempt FROM llm_task_run WHERE user_id = $1 ORDER BY created_at`,
+      [userId],
+    );
+    return rows as any;
+  }
+  async function debitCount(userId: string): Promise<number> {
+    const { rows } = await pgPool.query<{ n: string }>(
+      `SELECT count(*) n FROM wallet_ledger WHERE user_id = $1 AND kind = 'debit'`,
+      [userId],
+    );
+    return Number(rows[0]?.n ?? 0);
+  }
+  async function wipe(): Promise<void> {
+    await pgPool.query(`DELETE FROM llm_task_run WHERE user_id = ANY($1)`, [[UA, UB]]);
+    await pgPool.query(`DELETE FROM wallet_ledger WHERE user_id = ANY($1)`, [[UA, UB]]);
+    await pgPool.query(`DELETE FROM wallet_reserve WHERE user_id = ANY($1)`, [[UA, UB]]);
+    await pgPool.query(`DELETE FROM wallet WHERE user_id = ANY($1)`, [[UA, UB]]);
+    await pgPool.query(`DELETE FROM chat_rate_hit WHERE user_id = ANY($1)`, [[UA, UB]]);
+  }
+
+  // Seed the active enhance_description prompt (version 1). Route reads via the
+  // FakePlatform → the authoritative Postgres row.
+  await pgPool.query(`DELETE FROM llm_prompt WHERE task = $1`, [TASK]);
+  store.reloadPrompts();
+  await store.seedPromptsIfAbsent();
+
+  // A trace-recording FakePlatform so we can assert the derived mirror is written.
+  const platform = new platformMod.FakePlatform();
+  platformMod.setPromptPlatform(platform);
+
+  const run = (userId: string, opts: Partial<any> = {}) =>
+    exec.runTask({
+      userId,
+      task: TASK,
+      variables: { name: "Nyx", description: "a wandering bard" },
+      groupId: (globalThis as any).crypto.randomUUID(),
+      attempt: 1,
+      resolveModel,
+      settings: managedSettings,
+      ...opts,
+    });
+
+  await wipe();
+
+  // ── Happy path + metered debit ────────────────────────────────────────────
+  console.log("\n  happy path + metered debit:");
+  await giveBalance(UA, 1_000_000); // $1
+  const before = await available(UA);
+  platform.reset();
+  const r1 = await run(UA);
+  check("managed+funded run succeeds", r1.ok === true, JSON.stringify(r1));
+  check("output is the (fake) generated text", r1.ok && r1.output === "Enhanced description.", r1.ok ? r1.output : "");
+  const rowsA = await runRows(UA);
+  check("exactly one llm_task_run row appended", rowsA.length === 1, String(rowsA.length));
+  check("row records model that actually answered + cost", rowsA[0]?.model === "char-prime" && Number(rowsA[0]?.cost_micro) > 0, JSON.stringify(rowsA[0]));
+  const afterMicro = await available(UA);
+  check("wallet was debited (balance dropped)", afterMicro < before, `${before} -> ${afterMicro}`);
+  check("exactly one debit ledger row", (await debitCount(UA)) === 1);
+  check("input is fenced (untrusted vars are DATA)", rowsA[0]?.input.includes("<var_description") === true, rowsA[0]?.input.slice(0, 80));
+  check("derived trace mirrored to the platform", platform.recordedTraces().length === 1 && platform.recordedTraces()[0]?.id === rowsA[0]?.id);
+
+  // ── Cross-user isolation ──────────────────────────────────────────────────
+  console.log("\n  cross-user isolation on llm_task_run:");
+  check("A's run row is scoped to A", (await runRows(UA)).length === 1);
+  check("B sees NONE of A's run rows", (await runRows(UB)).length === 0);
+
+  // ── Entitlement no-bypass (BYOK → 403 tier_restricted, zero calls) ─────────
+  console.log("\n  entitlement no-bypass (BYOK):");
+  await wipe();
+  await giveBalance(UB, 1_000_000); // funded, but BYOK — still not entitled
+  const rb = await run(UB, { settings: byokSettings });
+  check("BYOK user is rejected", rb.ok === false, JSON.stringify(rb));
+  check("...with code tier_restricted", rb.ok === false && rb.code === "tier_restricted", rb.ok ? "" : rb.code);
+  check("BYOK: no run row written (zero provider calls)", (await runRows(UB)).length === 0);
+  check("BYOK: no debit", (await debitCount(UB)) === 0);
+
+  // ── Insufficient balance blocks ───────────────────────────────────────────
+  console.log("\n  insufficient balance blocks:");
+  await wipe(); // UA now has a zero balance (no wallet row)
+  const zeroBal = await run(UA);
+  check("zero-balance managed user blocked", zeroBal.ok === false && zeroBal.code === "insufficient_balance", JSON.stringify(zeroBal));
+  check("zero-balance: no run row (blocked before claim)", (await runRows(UA)).length === 0);
+  check("zero-balance: no debit", (await debitCount(UA)) === 0);
+  // A positive but sub-reserve balance passes the entitlement floor yet fails the
+  // reserve gate — same distinct error, so the UI top-up path fires either way.
+  await giveBalance(UA, 10); // 10 µUSD, well under a ~1300 µUSD call
+  const tinyBal = await run(UA);
+  check("sub-reserve balance blocked at the reserve gate", tinyBal.ok === false && tinyBal.code === "insufficient_balance", JSON.stringify(tinyBal));
+  check("sub-reserve: still no run row", (await runRows(UA)).length === 0);
+
+  // ── Idempotency: double-submit ⇒ no duplicate metered row/debit ────────────
+  console.log("\n  idempotency (double-submit):");
+  await wipe();
+  await giveBalance(UA, 1_000_000);
+  const sharedGroup = (globalThis as any).crypto.randomUUID();
+  const [d1, d2] = await Promise.all([
+    run(UA, { groupId: sharedGroup, attempt: 1 }),
+    run(UA, { groupId: sharedGroup, attempt: 1 }),
+  ]);
+  const oks = [d1, d2].filter((r) => r.ok).length;
+  const dups = [d1, d2].filter((r) => !r.ok && (r as any).code === "duplicate").length;
+  check("exactly one submit succeeds, one is duplicate", oks === 1 && dups === 1, `ok=${oks} dup=${dups} :: ${JSON.stringify([d1, d2])}`);
+  check("exactly ONE run row for the (group, attempt)", (await runRows(UA)).length === 1);
+  check("exactly ONE metered debit (no double-charge)", (await debitCount(UA)) === 1);
+
+  // ── R18 input-budget clamp (clamp, never drop) ────────────────────────────
+  console.log("\n  input-budget clamp (R18):");
+  await wipe();
+  await giveBalance(UA, 1_000_000);
+  const bigDesc = "x".repeat(40_000); // passes the 50k-char cap, blows a small window
+  const clampResolve = async (id: string) => (id === "char-prime" ? fakeModel(id, 500) : null);
+  const rc = await exec.runTask({
+    userId: UA,
+    task: TASK,
+    variables: { name: "Nyx", description: bigDesc },
+    groupId: (globalThis as any).crypto.randomUUID(),
+    attempt: 1,
+    resolveModel: clampResolve,
+    settings: managedSettings,
+  });
+  check("clamped run still succeeds (never dropped)", rc.ok === true, JSON.stringify(rc));
+  const clampedRow = (await runRows(UA))[0];
+  check("stored input is far smaller than the raw variable (clamped)", (clampedRow?.input.length ?? 0) < 5_000, String(clampedRow?.input.length));
+  check("stored input carries the truncation marker", clampedRow?.input.includes("[…]") === true);
+
+  // ── R23 kill switch ───────────────────────────────────────────────────────
+  console.log("\n  kill switch (R23):");
+  await wipe();
+  await giveBalance(UA, 1_000_000);
+  process.env.CHAR_LLM_TASKS = "off";
+  const killed = await run(UA);
+  check("kill switch off ⇒ feature_disabled", killed.ok === false && killed.code === "feature_disabled", JSON.stringify(killed));
+  check("kill switch: no run row (zero provider calls)", (await runRows(UA)).length === 0);
+  check("kill switch: no debit", (await debitCount(UA)) === 0);
+  delete process.env.CHAR_LLM_TASKS;
+
+  // Cleanup.
+  platformMod.setPromptPlatform(new platformMod.FakePlatform());
+  await wipe();
+  await pgPool.query(`DELETE FROM llm_prompt WHERE task = $1`, [TASK]);
+  await store.seedPromptsIfAbsent(); // leave the seed in place for other suites
+  await pgPool.end();
+
+  const color = fail === 0 ? "\x1b[32m" : "\x1b[31m";
+  console.log(`\n${color}=== ${pass} passed, ${fail} failed ===\x1b[0m`);
+  process.exit(fail === 0 ? 0 : 1);
+}
+
+main().catch((e) => {
+  console.error("harness error:", e);
+  process.exit(2);
+});
