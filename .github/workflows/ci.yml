@@ -122,6 +122,7 @@ jobs:
           npm run test:analytics
           npm run test:prompt-store
           npm run test:task-exec
+          npm run test:task-outcome
       # Dynamic memory tier — the extraction eval harness (entity store, extraction
       # via the deterministic fake seam, injection, rollback, billing, co-gate +
       # combined pass). In-process + DB-backed, no server boot. Scenarios A–R.
