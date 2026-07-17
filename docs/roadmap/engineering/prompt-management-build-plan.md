@@ -186,6 +186,27 @@ A/B (E2), per-user prompts, expansions.
 
 **Ships:** live prompt editing + versioning + rollback for the owner.
 **Depends on:** Iterations 1–2 (schema + at least one task).
+**Status: SHIPPED (2026-07-17).** Migration 0018 adds the append-only
+`llm_prompt_audit` table (`action ∈ activate | rollback | view_runs`) serving BOTH
+R16 (activation/rollback: who + when) and R15 (logging admin reveals of raw run
+content); `PROMPT_AUDIT_ACTIONS` is the single-sourced closed set in `tasks.ts`.
+`src/lib/prompts/admin-prompts.ts` is the data + write layer (list/detail/runs
+views + `saveDraftVersion` append-only, `activateVersion` advisory-locked flag-flip
++ audit + `reloadPrompts`, `recordRunsAccess`); it validates template placeholders ⊆
+declared zod vars (R17, on save AND activate), model + fallback chain against the
+managed catalog, and caps the chain at `MAX_FALLBACK_CHAIN = 3`. Routes: `POST
+/api/admin/prompts/edit` (`saveVersion`/`activate`) and `POST /api/admin/prompts/runs`
+(the logged raw-content reveal), both `withAdmin`. UI: `/admin/prompts` (server list —
+task → active version + acceptance + last-edited) and `/admin/prompts/[task]` (server →
+`prompt-detail-view.tsx` client: active template → editor → version history + line diff
+(`line-diff.ts`, no dep) → per-version stats → recent runs LAST; rollback via
+`confirm-dialog.tsx`). AdminTabs gains a "Prompts" entry. Tests: `npm run
+test:prompt-admin` (25/25, in CI — append-only, save validation, activation
+uniqueness, activate/rollback audit, R17 activation-time compat, R15 access log,
+lineDiff) + `test:route-guard` (85, both routes guarded). Verified: unauthed
+`/admin/prompts` → 307 `/login?next=…` (route-group gate); both API routes → 401
+unauthenticated. NOT built: analytics charts (iter 5), R17 boot-time incompatible-
+active detection, playground (E3).
 
 ---
 
