@@ -15,8 +15,9 @@ export interface Range {
 }
 
 /** created_at range predicate as a bound SQL fragment (defaults to `true`).
- * `col` is a trusted column reference (never user input). */
-function rangeSql(r: Range, col: SQL = sql`created_at`): SQL {
+ * `col` is a trusted column reference (never user input). Exported so the prompt
+ * analytics module reuses it instead of re-implementing (fragility rule 3). */
+export function rangeSql(r: Range, col: SQL = sql`created_at`): SQL {
   const parts: SQL[] = [];
   if (r.from) parts.push(sql`${col} >= ${r.from}`);
   if (r.to) parts.push(sql`${col} < ${r.to}`);

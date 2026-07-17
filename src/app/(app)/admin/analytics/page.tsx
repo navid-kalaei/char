@@ -22,6 +22,11 @@ import {
   openStats,
   visitorsPerDay,
 } from "@/lib/analytics/analytics-events";
+import {
+  promptVersionStats,
+  promptFunnel,
+  type PromptVersionStats,
+} from "@/lib/analytics/prompt-analytics";
 import { Button } from "@/components/ui/button";
 import { AdminTabs } from "../admin-tabs";
 import { qs } from "./ui";
@@ -36,6 +41,10 @@ import {
   fmtUsd,
   fmtDuration,
 } from "./charts";
+
+/** µUSD → "$0.0012". Mean per-call cost is tiny, so show more precision than fmtUsd. */
+const fmtMicroUsd = (micro: number | null): string =>
+  micro == null ? "—" : `$${(micro / 1_000_000).toFixed(4)}`;
 
 /** 0..1 → "42%" (rounded). */
 const fmtPct = (n: number): string => `${Math.round(n * 100)}%`;
@@ -65,6 +74,7 @@ const TABS = [
   { key: "engagement", label: "Engagement" },
   { key: "characters", label: "Characters" },
   { key: "models", label: "Models" },
+  { key: "prompts", label: "Prompts" },
 ];
 
 const PALETTE = [
@@ -423,6 +433,130 @@ async function ModelsTab({ range, rangeKey }: { range: Range; rangeKey: string }
   );
 }
 
+// One prompt-version's run analytics: outcome distribution, acceptance, mean cost,
+// and latency (mean + p95) split by the model that actually answered (R6).
+function VersionCard({ v }: { v: PromptVersionStats }) {
+  const o = v.outcomes;
+  return (
+    <div className="rounded-lg border p-4">
+      <div className="mb-3 flex flex-wrap items-baseline justify-between gap-2">
+        <div className="flex items-baseline gap-2">
+          <span className="text-sm font-semibold">v{v.version}</span>
+          {v.active ? (
+            <span className="rounded-full bg-emerald-500/15 px-2 py-0.5 text-[11px] font-medium text-emerald-600 dark:text-emerald-400">
+              active
+            </span>
+          ) : null}
+          <span className="text-xs text-muted-foreground">{v.primaryModel}</span>
+        </div>
+        <div className="text-xs text-muted-foreground">
+          {fmtNum(v.runs)} run{v.runs === 1 ? "" : "s"} ·{" "}
+          {v.acceptanceRate == null ? "no outcomes" : `${fmtPct(v.acceptanceRate)} accepted`} ·{" "}
+          {fmtMicroUsd(v.meanCostMicro)}/call
+        </div>
+      </div>
+      <div className="grid gap-4 sm:grid-cols-2">
+        <div>
+          <div className="mb-2 text-xs font-medium text-muted-foreground">Outcome distribution</div>
+          <Breakdown
+            total={o.accepted + o.regenerated + o.edited + o.rejected + o.unresolved}
+            emptyLabel="No runs in range"
+            items={[
+              { label: "accepted", value: o.accepted },
+              { label: "edited", value: o.edited },
+              { label: "regenerated", value: o.regenerated },
+              { label: "rejected", value: o.rejected },
+              { label: "unresolved", value: o.unresolved },
+            ]}
+          />
+        </div>
+        <div>
+          <div className="mb-2 text-xs font-medium text-muted-foreground">Latency by model</div>
+          {v.latency.length === 0 ? (
+            <p className="text-sm text-muted-foreground">No timed runs in range</p>
+          ) : (
+            <table className="w-full text-sm">
+              <thead className="text-left text-[11px] uppercase tracking-wide text-muted-foreground">
+                <tr>
+                  <th className="py-1 font-medium">Model</th>
+                  <th className="py-1 text-right font-medium">n</th>
+                  <th className="py-1 text-right font-medium">mean</th>
+                  <th className="py-1 text-right font-medium">p95</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y">
+                {v.latency.map((l) => (
+                  <tr key={l.model}>
+                    <td className="py-1.5 pr-2 truncate">{l.model}</td>
+                    <td className="py-1.5 text-right tabular-nums text-muted-foreground">{l.runs}</td>
+                    <td className="py-1.5 text-right tabular-nums">{fmtDuration(l.meanMs)}</td>
+                    <td className="py-1.5 text-right tabular-nums">{fmtDuration(l.p95Ms)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+async function PromptsTab({ range }: { range: Range }) {
+  const [versions, funnel] = await Promise.all([promptVersionStats(range), promptFunnel(range)]);
+  // Group versions by task (already sorted task ASC, version DESC by the query).
+  const byTask = new Map<string, PromptVersionStats[]>();
+  for (const v of versions) {
+    const list = byTask.get(v.task) ?? [];
+    list.push(v);
+    byTask.set(v.task, list);
+  }
+  // Funnel conversion: clicked→accepted (of the users who engaged the wand).
+  const conversion = funnel.clicked > 0 ? funnel.accepted / funnel.clicked : null;
+  return (
+    <div className="space-y-4">
+      <Card
+        title="Adoption funnel"
+        subtitle="Wand shown → clicked → generation shown → accepted / abandoned (R22)"
+      >
+        <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
+          <StatCard label="Wand shown" value={fmtNum(funnel.shown)} />
+          <StatCard label="Clicked" value={fmtNum(funnel.clicked)} />
+          <StatCard label="Generation shown" value={fmtNum(funnel.generationShown)} />
+          {/* Adoption "accepted" = kept a generation, INCLUDING edited-then-kept —
+              distinct from a version's accepted-OUTCOME rate below (which excludes edited). */}
+          <StatCard label="Accepted" value={fmtNum(funnel.accepted)} sub="incl. edited" />
+          <StatCard label="Abandoned" value={fmtNum(funnel.abandoned)} />
+          <StatCard
+            label="Click → accept"
+            value={conversion == null ? "—" : fmtPct(conversion)}
+            sub="of clicks"
+          />
+        </div>
+      </Card>
+      {byTask.size === 0 ? (
+        <Card title="Per-version quality" subtitle="Outcome, cost, and latency by prompt version">
+          <p className="text-sm text-muted-foreground">No task runs in range</p>
+        </Card>
+      ) : (
+        [...byTask.entries()].map(([task, list]) => (
+          <Card
+            key={task}
+            title={task}
+            subtitle="Per prompt version — outcome distribution, mean cost, latency (mean + p95) by model"
+          >
+            <div className="space-y-3">
+              {list.map((v) => (
+                <VersionCard key={v.promptId} v={v} />
+              ))}
+            </div>
+          </Card>
+        ))
+      )}
+    </div>
+  );
+}
+
 // ── Page ──────────────────────────────────────────────────────────────────────
 
 export default async function AdminAnalyticsPage(
@@ -499,6 +633,7 @@ export default async function AdminAnalyticsPage(
       {tab === "engagement" && <EngagementTab range={range} />}
       {tab === "characters" && <CharactersTab range={range} rangeKey={rangeKey} />}
       {tab === "models" && <ModelsTab range={range} rangeKey={rangeKey} />}
+      {tab === "prompts" && <PromptsTab range={range} />}
     </main>
   );
 }
