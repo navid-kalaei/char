@@ -15,7 +15,7 @@ import { sql } from "drizzle-orm";
 // The closed outcome set is single-sourced in the task registry (fragility rule 5):
 // the TS union, the drizzle column `enum`, and the DB CHECK below all derive from
 // ONE list, so adding an outcome is a one-line change with no parallel edits to drift.
-import { TASK_OUTCOMES } from "@/lib/prompts/tasks";
+import { TASK_OUTCOMES, PROMPT_AUDIT_ACTIONS } from "@/lib/prompts/tasks";
 
 // Managed prompt store (docs/roadmap/engineering/prompt-store.md §1) — the app-side
 // spine for runtime-editable LLM "task" prompts. Postgres is the AUTHORITATIVE
@@ -112,6 +112,41 @@ export const llmTaskRun = pgTable(
     check(
       "llm_task_run_outcome_chk",
       sql.raw(`outcome IS NULL OR outcome IN (${TASK_OUTCOMES.map((o) => `'${o}'`).join(",")})`),
+    ),
+  ],
+);
+
+// Prompt-operation + raw-content-access audit trail (R16 + R15). Append-only, in
+// the immutable-history spirit of the whole feature: every activation and rollback
+// records WHO + WHEN (R16 — activations change production behaviour and must be
+// reconstructable after an incident), and every admin reveal of raw run input/output
+// records the access (R15 minimal-visibility). One small table serves both; the
+// authoritative `llm_prompt`/`llm_task_run` rows are never mutated to log an event.
+export const llmPromptAudit = pgTable(
+  "llm_prompt_audit",
+  {
+    id: uuid().primaryKey().defaultRandom().notNull(),
+    // The admin who performed the action — from the verified session only (never a
+    // request field). R16 "who".
+    actorUserId: text("actor_user_id").notNull(),
+    // Closed set (PROMPT_AUDIT_ACTIONS); `enum` is TS metadata, the CHECK below is
+    // the DB guard (both derived from ONE list, fragility rule 5).
+    action: text({ enum: PROMPT_AUDIT_ACTIONS }).notNull(),
+    task: text().notNull(),
+    // The version activated (activate/rollback); NULL for a view_runs access record.
+    promptId: uuid("prompt_id").references(() => llmPrompt.id),
+    // Context (e.g. {version, previousVersion} on activate, {runCount} on view_runs).
+    detail: jsonb().$type<Record<string, unknown>>(),
+    createdAt: timestamp("created_at", { withTimezone: true, mode: "string" })
+      .defaultNow()
+      .notNull(), // R16 "when"
+  },
+  (t) => [
+    // The audit trail is read per task, newest first.
+    index("llm_prompt_audit_task_idx").on(t.task, t.createdAt),
+    check(
+      "llm_prompt_audit_action_chk",
+      sql.raw(`action IN (${PROMPT_AUDIT_ACTIONS.map((a) => `'${a}'`).join(",")})`),
     ),
   ],
 );

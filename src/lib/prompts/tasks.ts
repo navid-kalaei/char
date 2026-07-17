@@ -53,6 +53,13 @@ export const TASK_OUTCOMES = ["accepted", "regenerated", "edited", "rejected"] a
 export type TaskOutcome = (typeof TASK_OUTCOMES)[number];
 export const taskOutcomeSchema = z.enum(TASK_OUTCOMES);
 
+/** The closed set of prompt-admin audit actions (R16 prompt-operation trail +
+ *  R15 raw-content access log) — mirrors `llm_prompt_audit.action` (one source,
+ *  fragility rule 5). `activate`/`rollback` change production behaviour; `view_runs`
+ *  records an admin revealing raw user input/output (R15 minimal-visibility). */
+export const PROMPT_AUDIT_ACTIONS = ["activate", "rollback", "view_runs"] as const;
+export type PromptAuditAction = (typeof PROMPT_AUDIT_ACTIONS)[number];
+
 /** A registered task: its code-shipped seed (version 1, active) PLUS the runtime
  *  contract the executor enforces. `variables` is validated before substitution;
  *  `untrusted` keys are fenced (R14) + input-clamped (R18); `output` validates the
