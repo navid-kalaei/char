@@ -21,6 +21,7 @@ import {
   fallbackModelsSchema,
   type LlmTask,
   type TaskOutcome,
+  type PromptAuditAction,
 } from "@/lib/prompts/tasks";
 import { reloadPrompts } from "@/lib/prompts/prompt-store";
 import { loadCharConfig } from "@/lib/billing/char-catalog";
@@ -169,7 +170,8 @@ export interface PromptVersion {
 }
 
 export interface AuditEntry {
-  action: "activate" | "rollback" | "view_runs";
+  // Derived from the one closed set (fragility rule 5) — never a parallel literal.
+  action: PromptAuditAction;
   actorUserId: string;
   createdAt: string;
   version: number | null;
@@ -276,13 +278,16 @@ export async function getPromptRuns(task: LlmTask, limit = 25): Promise<PromptRu
     .where(eq(llmTaskRun.task, task))
     .orderBy(desc(llmTaskRun.createdAt))
     .limit(Math.min(Math.max(1, limit), 100));
-  return rows.map((r) => ({ ...r, outcome: r.outcome as TaskOutcome | null }));
+  // `outcome` is a Drizzle `enum` column (DB CHECK-backed), so it already narrows to
+  // the TaskOutcome union — no cast/re-validation needed at this boundary.
+  return rows;
 }
 
 // ── mutations ────────────────────────────────────────────────────────────────
 
 // Serialize concurrent writes on one task (cross-process, releases at COMMIT) —
-// the same advisory-lock convention the boot seed uses (prompt-store.ts).
+// the SAME advisory-lock key the boot seed takes (prompt-store.ts), so a first-ever
+// seed and a concurrent draft-save serialize instead of racing on version numbers.
 function lockTask(tx: Parameters<Parameters<typeof db.transaction>[0]>[0], task: string): Promise<unknown> {
   return tx.execute(sql`SELECT pg_advisory_xact_lock(hashtextextended(${`llm_prompt:${task}`}, 0))`);
 }

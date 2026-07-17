@@ -116,9 +116,12 @@ export async function seedPromptsIfAbsent(): Promise<SeedResult> {
   for (const task of LLM_TASKS) {
     const seed = TASK_SEEDS[task];
     const didSeed = await db.transaction(async (tx) => {
-      // Serialize concurrent boots on this task (cross-process, releases at COMMIT).
+      // Serialize concurrent boots on this task — and, via the SAME key, against
+      // admin writes (admin-prompts.ts `lockTask`), so a first-ever seed and a
+      // concurrent draft-save can't both compute version 1 (cross-process, releases
+      // at COMMIT). The UNIQUE(task, version) index is the hard backstop regardless.
       await tx.execute(
-        sql`SELECT pg_advisory_xact_lock(hashtextextended(${`llm_prompt:seed:${task}`}, 0))`,
+        sql`SELECT pg_advisory_xact_lock(hashtextextended(${`llm_prompt:${task}`}, 0))`,
       );
       const existing = await tx
         .select({ id: llmPrompt.id })
