@@ -1,0 +1,111 @@
+import {
+  pgTable,
+  index,
+  uniqueIndex,
+  check,
+  uuid,
+  text,
+  integer,
+  boolean,
+  jsonb,
+  bigint,
+  timestamp,
+} from "drizzle-orm/pg-core";
+import { sql } from "drizzle-orm";
+
+// Managed prompt store (docs/roadmap/engineering/prompt-store.md §1) — the app-side
+// spine for runtime-editable LLM "task" prompts. Postgres is the AUTHORITATIVE
+// system of record (the adopted platform trace is a derived, rebuildable view).
+//
+// `llm_prompt`  — append-only prompt versions; exactly one active per (task, variant).
+// `llm_task_run`— per-execution trace + outcome (written by the executor, iteration 2).
+//
+// `variant` is schema-anticipation for E8 (multi-variant templates); only 'default'
+// exists in v1 (no variant UI). The partial unique index keys on (task, variant) so
+// the "one active version per task" invariant already tolerates future variants.
+
+export const llmPrompt = pgTable(
+  "llm_prompt",
+  {
+    id: uuid().primaryKey().defaultRandom().notNull(),
+    // Closed set mirroring the LlmTask union — validated in code at every boundary
+    // (API / DB-readback / boot); NOT enforced by a DB CHECK, since the app layer is
+    // the only writer and a DB-side list would mean a migration per new task.
+    task: text().notNull(),
+    variant: text().default("default").notNull(),
+    // Monotonic per (task) — UNIQUE(task, version). A new edit inserts a new row
+    // (never an UPDATE): the character-revisions immutable-snapshot pattern.
+    version: integer().notNull(),
+    template: text().notNull(),
+    // Managed catalog model id this version runs on (D5) + its ordered failover chain
+    // (R8, zero or more). Prompt+model activate and roll back together.
+    model: text().notNull(),
+    fallbackModels: jsonb("fallback_models").$type<string[]>().default([]).notNull(),
+    description: text().default("").notNull(),
+    notes: text(),
+    active: boolean().default(false).notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true, mode: "string" })
+      .defaultNow()
+      .notNull(),
+    // Admin user id who created this version; NULL for the code-shipped seed row.
+    createdBy: text("created_by"),
+  },
+  (t) => [
+    // Monotonic version per task.
+    uniqueIndex("llm_prompt_task_version_uq").on(t.task, t.version),
+    // The activation-uniqueness invariant: at most one active row per (task, variant),
+    // enforced as a partial unique index — "two active versions" is a constraint
+    // violation, not an app-code promise. E8 keys it on variant up front.
+    uniqueIndex("llm_prompt_active_uq")
+      .on(t.task, t.variant)
+      .where(sql`active`),
+  ],
+);
+
+export const llmTaskRun = pgTable(
+  "llm_task_run",
+  {
+    id: uuid().primaryKey().defaultRandom().notNull(),
+    // Isolation rule 6: every read/write scoped by user_id (a task always runs on the
+    // owner's own data, so the editor of a generated artifact is the row's user).
+    userId: text("user_id").notNull(),
+    task: text().notNull(),
+    // The exact prompt version used (hence the exact template + model pairing).
+    promptId: uuid("prompt_id")
+      .notNull()
+      .references(() => llmPrompt.id),
+    // The model that ACTUALLY answered — differs from the version's primary when a
+    // fallback served, so fallback usage needs no extra column (R8).
+    model: text().notNull(),
+    // One group per user request; attempts (original + regenerations) share it.
+    groupId: uuid("group_id").notNull(),
+    attempt: integer().notNull(),
+    input: text().notNull(),
+    // Written when known: output + cost + duration on a completed call; NULL on a hard
+    // failure that still logs the attempt. `enum` on outcome is TS-only metadata (the
+    // closed set is enforced by the named CHECK below).
+    output: text(),
+    costMicro: bigint("cost_micro", { mode: "number" }),
+    durationMs: integer("duration_ms"),
+    outcome: text({ enum: ["accepted", "regenerated", "edited", "rejected"] }),
+    // When outcome = 'edited': the text the user actually kept (diff vs output).
+    finalText: text("final_text"),
+    outcomeAt: timestamp("outcome_at", { withTimezone: true, mode: "string" }),
+    createdAt: timestamp("created_at", { withTimezone: true, mode: "string" })
+      .defaultNow()
+      .notNull(),
+  },
+  (t) => [
+    // One row per attempt in a request chain — a double-submit collides here (R20).
+    uniqueIndex("llm_task_run_group_attempt_uq").on(t.groupId, t.attempt),
+    index("llm_task_run_user_idx").on(t.userId),
+    // Per-version analytics (GROUP BY prompt_id per task) + cascade-delete scans.
+    index("llm_task_run_task_prompt_idx").on(t.task, t.promptId),
+    // Retention prune walks created_at (iteration 5).
+    index("llm_task_run_created_idx").on(t.createdAt),
+    check(
+      "llm_task_run_outcome_chk",
+      sql`outcome IS NULL OR outcome IN ('accepted','regenerated','edited','rejected')`,
+    ),
+  ],
+);
