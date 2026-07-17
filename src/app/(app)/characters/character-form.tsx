@@ -25,6 +25,7 @@ import {
   SamplingSection,
 } from "./character-form-sections";
 import { CharacterHistory } from "./character-history";
+import { GenerateWand } from "@/components/generate-wand";
 
 /**
  * The shared character form (every field, token counts, validation). Behaviour
@@ -70,6 +71,9 @@ function CharacterFormShell({
   // In-place success confirmation (edit variant). Cleared the moment the user
   // touches the form again, so it never lingers as a stale "saved" claim.
   const [success, setSuccess] = useState<string | null>(null);
+  // True while the description wand is generating: the field is held non-editable
+  // and its content preserved (U5 non-destructive) until Accept.
+  const [enhanceBusy, setEnhanceBusy] = useState(false);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   // Validate, build the payload, and run the variant's submit. Throws surface in
@@ -255,8 +259,19 @@ function CharacterFormShell({
             onChange={(e) => update("description", e.target.value)}
             placeholder="{{char}} is a centuries-old guardian of the Whispering Woods…"
             rows={8}
+            readOnly={enhanceBusy}
           />
         </Field>
+        <GenerateWand
+          task="enhance_description"
+          label="Enhance description"
+          variables={{ name: form.name, description: form.description }}
+          onAccept={(text) => update("description", text)}
+          onGeneratingChange={setEnhanceBusy}
+          disabledHint={
+            form.description.trim() ? undefined : "Write a draft description first, then enhance it."
+          }
+        />
 
         <Field
           label="Personality summary"

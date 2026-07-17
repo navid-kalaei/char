@@ -1,0 +1,348 @@
+"use client";
+
+// The magic-wand generation affordance (U1) + the Accept/Regenerate/Edit result
+// pattern (U2) that DOUBLES as the run-log outcome instrumentation (R5). One
+// component, reused by every task feature — a user who learns it once recognizes
+// it everywhere. Built from the existing icon-button + button primitives and the
+// coarse-pointer tooltip convention; no new primitives invented.
+//
+// Non-destructive (U5): a generated result lives in this component's state and a
+// preview panel — the field is NEVER written until the user Accepts. The three
+// controls map 1:1 onto the outcome enum:
+//   Accept          → PATCH outcome 'accepted' on the current attempt row
+//   Regenerate      → PATCH 'regenerated' on the current row, POST a new attempt
+//   Edit-then-accept→ PATCH 'edited' + final_text (the kept text)
+//   dismiss/abandon → PATCH 'rejected' (V1: an abandoned generation reads as reject)
+//
+// State gates (design-decisions matrix): BYOK ⇒ wand DISABLED + upgrade tooltip
+// (U3); $0 managed wallet ⇒ wand ENABLED, click surfaces the top-up state (U4,
+// distinct from BYOK); in-progress ⇒ spinner on the wand, field non-editable and
+// preserved, cancelable; error ⇒ sanitized message + retry (U4).
+
+import { useCallback, useEffect, useRef, useState } from "react";
+import Link from "next/link";
+import { Wand2, Loader2, X } from "lucide-react";
+import { IconButton } from "@/components/ui/icon-button";
+import { Button } from "@/components/ui/button";
+import { Textarea } from "@/components/ui/textarea";
+import { apiGet, apiSend, ApiError } from "@/lib/api-client";
+import type { LlmTask, TaskOutcome } from "@/lib/prompts/tasks";
+
+const UPGRADE_TOOLTIP = "Update your tier to use this feature.";
+
+type Phase = "idle" | "loading" | "result" | "error" | "topup";
+
+interface GenerateResult {
+  runId: string;
+  output: string;
+}
+
+export function GenerateWand({
+  task,
+  variables,
+  label,
+  onAccept,
+  onGeneratingChange,
+  disabledHint,
+}: {
+  task: LlmTask;
+  /** The render variables (validated server-side against the task schema). */
+  variables: Record<string, unknown>;
+  /** Accessible name + hover/focus tooltip (e.g. "Enhance description"). */
+  label: string;
+  /** Called with the kept text when the user Accepts (edited or as-is). */
+  onAccept: (text: string) => void;
+  /** Fired on loading start/stop so the parent can make the field non-editable (U5). */
+  onGeneratingChange?: (generating: boolean) => void;
+  /** When set, the wand is disabled with this tooltip (e.g. an empty draft). The
+   *  entitlement (BYOK) disable is computed internally and takes precedence. */
+  disabledHint?: string;
+}) {
+  // Entitlement (U3): null until probed. `false` ⇒ BYOK ⇒ disabled + upgrade tip.
+  const [managed, setManaged] = useState<boolean | null>(null);
+  const [phase, setPhase] = useState<Phase>("idle");
+  const [proposal, setProposal] = useState("");
+  const [editing, setEditing] = useState(false);
+  const [editedText, setEditedText] = useState("");
+  const [errorMsg, setErrorMsg] = useState("");
+  const [showTip, setShowTip] = useState(false);
+
+  // The generation chain: one group per request, attempts increment on Regenerate.
+  const groupRef = useRef<string>("");
+  const attemptRef = useRef(0);
+  const runIdRef = useRef<string>("");
+  const abortRef = useRef<AbortController | null>(null);
+  // Synchronous single-flight latch (R20): set at the top of generate BEFORE any
+  // await, so two clicks dispatched in the same frame (before React flushes the
+  // `phase` state the onClick guard reads) can't each mint a fresh group_id and
+  // bill twice. The unique (group_id, attempt) index can't catch that — the ids
+  // would differ — so the guard must live here, not only in the index.
+  const inFlightRef = useRef(false);
+
+  useEffect(() => {
+    let alive = true;
+    apiGet<{ managed: boolean }>("/api/tasks/generate")
+      .then((r) => alive && setManaged(r.managed))
+      .catch(() => alive && setManaged(true)); // fail open to enabled; the API still gates
+    return () => {
+      alive = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    onGeneratingChange?.(phase === "loading");
+  }, [phase, onGeneratingChange]);
+
+  // Abort any in-flight request on unmount (the server row, if written, keeps
+  // outcome null → treated as rejected in analytics; nothing is charged twice).
+  useEffect(() => () => abortRef.current?.abort(), []);
+
+  const byok = managed === false;
+  const disabled = byok || disabledHint != null;
+  const tip = byok ? UPGRADE_TOOLTIP : disabledHint ?? label;
+
+  // POST one attempt. `regenerate` reuses the group and bumps the attempt; a fresh
+  // call (initial / retry) starts a new group at attempt 1.
+  const generate = useCallback(
+    async (regenerate: boolean) => {
+      if (inFlightRef.current) return; // single-flight latch, before any await (R20)
+      inFlightRef.current = true;
+      if (regenerate) {
+        attemptRef.current += 1;
+      } else {
+        groupRef.current = crypto.randomUUID();
+        attemptRef.current = 1;
+      }
+      setEditing(false);
+      setPhase("loading");
+      setErrorMsg("");
+      const controller = new AbortController();
+      abortRef.current = controller;
+      try {
+        const r = await apiSend<GenerateResult>(
+          "POST",
+          "/api/tasks/generate",
+          { task, variables, groupId: groupRef.current, attempt: attemptRef.current },
+          undefined,
+          { signal: controller.signal },
+        );
+        runIdRef.current = r.runId;
+        setProposal(r.output);
+        setPhase("result");
+      } catch (err) {
+        if (controller.signal.aborted) return; // user canceled → stay idle
+        if (err instanceof ApiError && err.status === 402) {
+          setPhase("topup"); // $0 balance — recoverable, not an error (U4)
+          return;
+        }
+        setErrorMsg(err instanceof Error ? err.message : "Generation failed.");
+        setPhase("error");
+      } finally {
+        inFlightRef.current = false; // runs on success, error, AND the abort-return
+      }
+    },
+    [task, variables],
+  );
+
+  // Fire-and-forget outcome PATCH (R5). Never blocks the UI; the PG row is
+  // authoritative and a failed PATCH just leaves outcome null (reads as rejected).
+  const patchOutcome = useCallback((outcome: TaskOutcome, finalText?: string) => {
+    const runId = runIdRef.current;
+    if (!runId) return;
+    void apiSend("PATCH", "/api/tasks/generate", { runId, outcome, finalText }).catch(() => {});
+  }, []);
+
+  function reset() {
+    setPhase("idle");
+    setEditing(false);
+    setProposal("");
+    setEditedText("");
+    runIdRef.current = "";
+  }
+
+  function accept() {
+    patchOutcome("accepted");
+    onAccept(proposal);
+    reset();
+  }
+
+  function acceptEdited() {
+    patchOutcome("edited", editedText);
+    onAccept(editedText);
+    reset();
+  }
+
+  function regenerate() {
+    patchOutcome("regenerated");
+    void generate(true);
+  }
+
+  function dismiss() {
+    patchOutcome("rejected");
+    reset();
+  }
+
+  function cancelLoading() {
+    abortRef.current?.abort();
+    reset();
+  }
+
+  return (
+    <div className="mt-1.5 flex flex-col gap-2">
+      {/* Trigger row: the wand + its tooltip anchor. */}
+      <div className="flex items-center gap-2">
+        <div
+          className="relative inline-flex"
+          onMouseEnter={() => setShowTip(true)}
+          onMouseLeave={() => setShowTip(false)}
+        >
+          <IconButton
+            variant="muted"
+            // When disabled, fold the reason into the accessible name so assistive
+            // tech announces WHY (the visual tooltip alone isn't programmatically
+            // linked); enabled, it's just the action.
+            aria-label={disabled ? `${label}: ${tip}` : label}
+            aria-disabled={disabled || phase === "loading"}
+            title={tip}
+            onFocus={() => setShowTip(true)}
+            onBlur={() => setShowTip(false)}
+            onClick={() => {
+              // A disabled wand is still tappable (coarse-pointer a11y, U3): the tap
+              // surfaces the tooltip instead of generating.
+              if (disabled) {
+                setShowTip((v) => !v);
+                return;
+              }
+              if (phase === "loading") return;
+              void generate(false);
+            }}
+            className={disabled ? "opacity-40" : undefined}
+          >
+            {phase === "loading" ? (
+              <Loader2 className="h-4 w-4 animate-spin" />
+            ) : (
+              <Wand2 className="h-4 w-4" />
+            )}
+          </IconButton>
+          {showTip ? (
+            <div
+              role="tooltip"
+              className="absolute left-0 top-full z-10 mt-1 w-max max-w-[16rem] rounded-md border bg-popover px-2 py-1 text-xs text-popover-foreground shadow-md"
+            >
+              {tip}
+            </div>
+          ) : null}
+        </div>
+        {phase === "idle" && !disabled ? (
+          <span className="text-xs text-muted-foreground">{label}</span>
+        ) : null}
+        {phase === "loading" ? (
+          <>
+            <span className="text-xs text-muted-foreground">Generating…</span>
+            <Button type="button" variant="ghost" size="sm" onClick={cancelLoading}>
+              Cancel
+            </Button>
+          </>
+        ) : null}
+      </div>
+
+      {/* Error (U4): sanitized message + retry. */}
+      {phase === "error" ? (
+        <div
+          role="alert"
+          className="flex flex-wrap items-center gap-3 rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive"
+        >
+          <span className="flex-1">{errorMsg}</span>
+          <Button type="button" variant="outline" size="sm" onClick={() => void generate(false)}>
+            Retry
+          </Button>
+          <Button type="button" variant="ghost" size="sm" onClick={reset}>
+            Dismiss
+          </Button>
+        </div>
+      ) : null}
+
+      {/* Insufficient balance (U4): ENABLED-wand → top-up, NOT an error. */}
+      {phase === "topup" ? (
+        <div className="flex flex-wrap items-center gap-3 rounded-md border bg-muted/40 px-3 py-2 text-sm">
+          <span className="flex-1">
+            You&rsquo;re out of credit. Add funds to keep generating.
+          </span>
+          <Link href="/settings/billing">
+            <Button type="button" size="sm">
+              Top up
+            </Button>
+          </Link>
+          <Button type="button" variant="ghost" size="sm" onClick={reset}>
+            Dismiss
+          </Button>
+        </div>
+      ) : null}
+
+      {/* Result (U2/U5): the proposal is PREVIEWED here; the field is untouched
+          until Accept. */}
+      {phase === "result" ? (
+        <div
+          role="group"
+          aria-label="Generated suggestion"
+          className="rounded-md border bg-card p-3 text-sm"
+        >
+          <div className="mb-2 flex items-center justify-between gap-2">
+            <span className="text-xs font-medium text-muted-foreground">Suggested rewrite</span>
+            <IconButton variant="muted" aria-label="Discard suggestion" onClick={dismiss}>
+              <X className="h-4 w-4" />
+            </IconButton>
+          </div>
+          {editing ? (
+            <Textarea
+              value={editedText}
+              onChange={(e) => setEditedText(e.target.value)}
+              rows={8}
+              autoFocus
+              aria-label="Edit the suggestion before accepting"
+            />
+          ) : (
+            <p className="whitespace-pre-wrap text-foreground">{proposal}</p>
+          )}
+          <div className="mt-3 flex flex-wrap gap-2">
+            {editing ? (
+              <>
+                <Button type="button" size="sm" onClick={acceptEdited}>
+                  Use this
+                </Button>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => setEditing(false)}
+                >
+                  Cancel edit
+                </Button>
+              </>
+            ) : (
+              <>
+                <Button type="button" size="sm" onClick={accept}>
+                  Accept
+                </Button>
+                <Button type="button" variant="outline" size="sm" onClick={regenerate}>
+                  Regenerate
+                </Button>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => {
+                    setEditedText(proposal);
+                    setEditing(true);
+                  }}
+                >
+                  Edit
+                </Button>
+              </>
+            )}
+          </div>
+        </div>
+      ) : null}
+    </div>
+  );
+}
