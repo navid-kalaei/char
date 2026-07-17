@@ -11,6 +11,7 @@ const TABS = [
   { href: "/admin", label: "Users", group: "people" },
   { href: "/admin/analytics", label: "Analytics", group: "platform" },
   { href: "/admin/char-models", label: "Char models", group: "platform" },
+  { href: "/admin/prompts", label: "Prompts", group: "platform" },
   { href: "/admin/billing", label: "Billing", group: "platform" },
   { href: "/admin/usage", label: "Usage", group: "platform" },
 ];
