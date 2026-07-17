@@ -45,6 +45,14 @@ export type FailurePolicy = "fail_loud" | "deterministic_fallback";
  *  its run row (wired by the wand UI, iteration 3); a `silent` task never does. */
 export type OutcomeMode = "artifact" | "silent";
 
+/** The closed outcome set (D6/R5) — mirrors the `llm_task_run.outcome` enum + CHECK
+ *  in db/schema/prompts.ts. One source for the API + write boundaries; the wand's
+ *  three controls map onto it (Accept→accepted, Regenerate→regenerated on the prior
+ *  attempt, Edit-then-accept→edited, dismiss/abandon→rejected). */
+export const TASK_OUTCOMES = ["accepted", "regenerated", "edited", "rejected"] as const;
+export type TaskOutcome = (typeof TASK_OUTCOMES)[number];
+export const taskOutcomeSchema = z.enum(TASK_OUTCOMES);
+
 /** A registered task: its code-shipped seed (version 1, active) PLUS the runtime
  *  contract the executor enforces. `variables` is validated before substitution;
  *  `untrusted` keys are fenced (R14) + input-clamped (R18); `output` validates the

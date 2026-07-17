@@ -8,8 +8,11 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { withUser } from "@/lib/auth/current-user";
 import { readJsonBody } from "@/lib/validation";
-import { llmTaskSchema } from "@/lib/prompts/tasks";
-import { runTask, type TaskErrorCode } from "@/lib/prompts/task-executor";
+import { llmTaskSchema, taskOutcomeSchema } from "@/lib/prompts/tasks";
+import { runTask, recordTaskOutcome, type TaskErrorCode } from "@/lib/prompts/task-executor";
+import { isManagedSource } from "@/lib/connection/providers";
+import { readEffectiveSettings } from "@/lib/settings/settings";
+import { MAX_MESSAGE_CHARS } from "@/lib/text-limits";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -59,4 +62,34 @@ export const POST = withUser(async (req, _ctx, userId) => {
     },
     { status: STATUS[result.code], headers },
   );
+});
+
+// GET — the wand's entitlement probe (U3). Managed users get the ENABLED wand
+// (zero balance is discovered on click → the top-up state, not disabled here);
+// BYOK users get the DISABLED wand + upgrade tooltip. Only the managed-vs-BYOK
+// split is exposed — balance is intentionally NOT read here (a $0 managed user
+// keeps an enabled wand). This is UX only; the executor is the security gate.
+export const GET = withUser(async (_req, _ctx, userId) => {
+  const settings = await readEffectiveSettings(userId);
+  return NextResponse.json({ managed: isManagedSource(settings.connection.source) });
+});
+
+// PATCH — record the Accept/Regenerate/Edit/dismiss outcome on a run row (R5).
+// `runId` is scoped to the caller in recordTaskOutcome, so this can only ever
+// touch the user's own row; a foreign/unknown id is a 404 (never a cross-user write).
+const OutcomeSchema = z.object({
+  runId: z.string().uuid(),
+  outcome: taskOutcomeSchema,
+  // The kept text, only meaningful for `edited`; capped like any user-authored field.
+  finalText: z.string().max(MAX_MESSAGE_CHARS).optional(),
+});
+
+export const PATCH = withUser(async (req, _ctx, userId) => {
+  const parsed = await readJsonBody(req, OutcomeSchema);
+  if (!parsed.ok) return NextResponse.json({ error: parsed.error }, { status: parsed.status });
+  const { runId, outcome, finalText } = parsed.data;
+
+  const res = await recordTaskOutcome({ userId, runId, outcome, finalText });
+  if (!res.ok) return NextResponse.json({ error: "Run not found." }, { status: 404 });
+  return NextResponse.json({ ok: true });
 });

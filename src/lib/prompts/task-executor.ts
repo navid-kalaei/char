@@ -30,7 +30,8 @@ import { fenceUntrusted } from "@/lib/prompts/fence-untrusted";
 import { clampToTokens } from "@/lib/prompts/token-clamp";
 import { getActivePrompt } from "@/lib/prompts/prompt-store";
 import { getPromptPlatform } from "@/lib/prompts/platform";
-import { TASK_DEFS, type LlmTask, type TaskDef } from "@/lib/prompts/tasks";
+import { TASK_DEFS, type LlmTask, type TaskDef, type TaskOutcome } from "@/lib/prompts/tasks";
+import { nowMs } from "@/lib/now";
 import { canUseLlmTasks } from "@/lib/prompts/entitlement";
 import { checkTaskRateLimit } from "@/lib/prompts/task-rate-limit";
 import { readEffectiveSettings, type AppSettings } from "@/lib/settings/settings";
@@ -332,6 +333,33 @@ export async function runTask(args: RunTaskArgs): Promise<TaskRunResult> {
     .catch(() => {});
 
   return { ok: true, runId, groupId, attempt, model: served.modelId, output };
+}
+
+/**
+ * Record the user's outcome on an existing run row (R5 outcome instrumentation,
+ * written by the wand UI's Accept/Regenerate/Edit controls). Scoped by `userId`
+ * (isolation rule 6), so a caller can only ever touch their OWN run row — a
+ * `runId` belonging to another user matches nothing and returns `ok: false`.
+ * `finalText` (the kept text) is stored ONLY for `edited`; every other outcome
+ * clears it, so the edited-vs-original diff (R5) stays well-defined. Postgres is
+ * authoritative; this never throws for an unknown/foreign runId (that's a no-op).
+ */
+export async function recordTaskOutcome(args: {
+  userId: string;
+  runId: string;
+  outcome: TaskOutcome;
+  finalText?: string | null;
+}): Promise<{ ok: boolean }> {
+  const updated = await db
+    .update(llmTaskRun)
+    .set({
+      outcome: args.outcome,
+      finalText: args.outcome === "edited" ? args.finalText ?? null : null,
+      outcomeAt: new Date(nowMs()).toISOString(),
+    })
+    .where(and(eq(llmTaskRun.id, args.runId), eq(llmTaskRun.userId, args.userId)))
+    .returning({ id: llmTaskRun.id });
+  return { ok: updated.length > 0 };
 }
 
 /**

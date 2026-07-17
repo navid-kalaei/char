@@ -12,6 +12,10 @@ import {
   timestamp,
 } from "drizzle-orm/pg-core";
 import { sql } from "drizzle-orm";
+// The closed outcome set is single-sourced in the task registry (fragility rule 5):
+// the TS union, the drizzle column `enum`, and the DB CHECK below all derive from
+// ONE list, so adding an outcome is a one-line change with no parallel edits to drift.
+import { TASK_OUTCOMES } from "@/lib/prompts/tasks";
 
 // Managed prompt store (docs/roadmap/engineering/prompt-store.md §1) — the app-side
 // spine for runtime-editable LLM "task" prompts. Postgres is the AUTHORITATIVE
@@ -87,7 +91,7 @@ export const llmTaskRun = pgTable(
     output: text(),
     costMicro: bigint("cost_micro", { mode: "number" }),
     durationMs: integer("duration_ms"),
-    outcome: text({ enum: ["accepted", "regenerated", "edited", "rejected"] }),
+    outcome: text({ enum: TASK_OUTCOMES }),
     // When outcome = 'edited': the text the user actually kept (diff vs output).
     finalText: text("final_text"),
     outcomeAt: timestamp("outcome_at", { withTimezone: true, mode: "string" }),
@@ -103,9 +107,11 @@ export const llmTaskRun = pgTable(
     index("llm_task_run_task_prompt_idx").on(t.task, t.promptId),
     // Retention prune walks created_at (iteration 5).
     index("llm_task_run_created_idx").on(t.createdAt),
+    // Derived from TASK_OUTCOMES (trusted compile-time constants → sql.raw is safe);
+    // byte-identical to the seed migration, so this refactor emits no new migration.
     check(
       "llm_task_run_outcome_chk",
-      sql`outcome IS NULL OR outcome IN ('accepted','regenerated','edited','rejected')`,
+      sql.raw(`outcome IS NULL OR outcome IN (${TASK_OUTCOMES.map((o) => `'${o}'`).join(",")})`),
     ),
   ],
 );
