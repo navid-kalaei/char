@@ -97,6 +97,9 @@ Findings are as of their date — verify before acting on any single item.
 - [wallet-reconciliation-and-zod.md](roadmap/engineering/wallet-reconciliation-and-zod.md) — durable settle anchor (`reserve_id`) + zod on remaining mutating routes
 - [ssrf-request-filtering-agent-migration.md](roadmap/engineering/ssrf-request-filtering-agent-migration.md) — replace the custom import-URL SSRF guard with `request-filtering-agent` (closes the rebinding TOCTOU)
 - [dependency-upgrades-phase-2.md](roadmap/engineering/dependency-upgrades-phase-2.md) — the Phase 2 isolated leaf-major bumps (transformers, sharp, lucide, js-yaml, TS 6)
+- [prompt-observability.md](roadmap/engineering/prompt-observability.md) — decision: no Langfuse; per-task prompt versioning + quality tracking via an `llm_task_run` table on the existing metering/analytics seams (build with the first prompt-enhancement feature)
+- [prompt-management-requirements.md](roadmap/engineering/prompt-management-requirements.md) — **requirements + decision register (D1–D17)** for runtime-editable task prompts: what the system must do, each open architectural decision with options and a recommendation, awaiting owner confirmation
+- [prompt-store.md](roadmap/engineering/prompt-store.md) — draft design embodying the recommended decisions: `llm_prompt` versioned templates (+model/fallback per version), `llm_task_run` attempt-chain trace (outcome/cost/duration), seed-from-code, `/admin/prompts` editor, two-tier prompt boundary
 
 ### roadmap/sillytavern-parity/ — remaining behavioral gaps vs. SillyTavern
 *(ST is already removed; these are feature-gap wishlists, not a dependency.)*
