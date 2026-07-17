@@ -44,6 +44,22 @@ export async function register() {
     } catch (err) {
       console.warn("[instrumentation] catalog seed skipped (YAML fallback stays active):", err);
     }
+    // Managed prompt store — seed each registered task's code default as version 1,
+    // active, IF the task has no rows yet (docs/roadmap/engineering/prompt-store.md).
+    // Absent-only + advisory-locked → one replica seeds, admin edits survive. Also
+    // the boot validation boundary: logs registry drift (unknown-task rows / a known
+    // task with no active row). Best-effort — the resolver is the loud gate on use.
+    try {
+      const { seedPromptsIfAbsent } = await import("./lib/prompts/prompt-store");
+      const r = await seedPromptsIfAbsent();
+      if (r.seeded.length) console.log(`[instrumentation] prompt store seeded: ${r.seeded.join(", ")}.`);
+      if (r.unknownTasks.length)
+        console.warn(`[instrumentation] prompt store has rows for unknown tasks: ${r.unknownTasks.join(", ")}.`);
+      if (r.missingActive.length)
+        console.warn(`[instrumentation] prompt store tasks with NO active version: ${r.missingActive.join(", ")}.`);
+    } catch (err) {
+      console.warn("[instrumentation] prompt store seed skipped:", err);
+    }
     // Catalog reasoning-reserve gate (FAIL FAST). A managed catalog model flagged
     // `reasoning: true` but lacking `reasoningReserveMultiplier > 1` under-reserves
     // the pre-flight HOLD (reasoning tokens are billed as completion beyond
