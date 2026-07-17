@@ -26,6 +26,8 @@ import { IconButton } from "@/components/ui/icon-button";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { apiGet, apiSend, ApiError } from "@/lib/api-client";
+import { recordEvent } from "@/lib/analytics/analytics-events-client";
+import type { PromptFunnelEvent } from "@/lib/analytics/prompt-funnel-events";
 import type { LlmTask, TaskOutcome } from "@/lib/prompts/tasks";
 
 const UPGRADE_TOOLTIP = "Update your tier to use this feature.";
@@ -79,6 +81,20 @@ export function GenerateWand({
   // would differ — so the guard must live here, not only in the index.
   const inFlightRef = useRef(false);
 
+  // R22 feature-adoption funnel (separate from the run-log outcome). `openRef` is
+  // true while a generation is shown but not yet resolved (accepted/abandoned), so
+  // navigating away mid-preview counts as abandoned (V1). Metadata only — the event
+  // props carry the task name, never any generated text.
+  const openRef = useRef(false);
+  const funnel = useCallback(
+    (name: PromptFunnelEvent) => recordEvent(name, { task }),
+    [task],
+  );
+
+  useEffect(() => {
+    funnel("prompt_wand_shown");
+  }, [funnel]);
+
   useEffect(() => {
     let alive = true;
     apiGet<{ managed: boolean }>("/api/tasks/generate")
@@ -88,6 +104,14 @@ export function GenerateWand({
       alive = false;
     };
   }, []);
+
+  // Unmount while a preview is unresolved → abandoned (keepalive survives nav).
+  useEffect(
+    () => () => {
+      if (openRef.current) funnel("prompt_generation_abandoned");
+    },
+    [funnel],
+  );
 
   useEffect(() => {
     onGeneratingChange?.(phase === "loading");
@@ -112,6 +136,7 @@ export function GenerateWand({
       } else {
         groupRef.current = crypto.randomUUID();
         attemptRef.current = 1;
+        funnel("prompt_wand_clicked"); // funnel: the initial click, not a regenerate
       }
       setEditing(false);
       setPhase("loading");
@@ -129,6 +154,8 @@ export function GenerateWand({
         runIdRef.current = r.runId;
         setProposal(r.output);
         setPhase("result");
+        openRef.current = true; // a preview is now shown, awaiting accept/abandon
+        funnel("prompt_generation_shown");
       } catch (err) {
         if (controller.signal.aborted) return; // user canceled → stay idle
         if (err instanceof ApiError && err.status === 402) {
@@ -141,7 +168,7 @@ export function GenerateWand({
         inFlightRef.current = false; // runs on success, error, AND the abort-return
       }
     },
-    [task, variables],
+    [task, variables, funnel],
   );
 
   // Fire-and-forget outcome PATCH (R5). Never blocks the UI; the PG row is
@@ -158,27 +185,39 @@ export function GenerateWand({
     setProposal("");
     setEditedText("");
     runIdRef.current = "";
+    // Clear the funnel latch: dismissing an error/topup/preview (all route through
+    // reset) means no preview is live, so unmount must NOT fire a phantom
+    // 'abandoned'. Regenerate deliberately does NOT call reset, so it stays open.
+    openRef.current = false;
   }
 
   function accept() {
     patchOutcome("accepted");
+    openRef.current = false;
+    funnel("prompt_generation_accepted");
     onAccept(proposal);
     reset();
   }
 
   function acceptEdited() {
     patchOutcome("edited", editedText);
+    openRef.current = false;
+    funnel("prompt_generation_accepted"); // edited-then-kept is still an acceptance
     onAccept(editedText);
     reset();
   }
 
   function regenerate() {
+    // Still inside the funnel — the next generation_shown reopens it; don't count
+    // a regenerate as abandoned. openRef stays true through the reload.
     patchOutcome("regenerated");
     void generate(true);
   }
 
   function dismiss() {
     patchOutcome("rejected");
+    openRef.current = false;
+    funnel("prompt_generation_abandoned");
     reset();
   }
 

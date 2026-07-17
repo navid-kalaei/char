@@ -12,6 +12,7 @@ import { sql, type SQL } from "drizzle-orm";
 import { db } from "@/db/index";
 import { parseLenient } from "@/lib/validation";
 import type { Range } from "@/lib/analytics/admin-analytics";
+import { PROMPT_FUNNEL_EVENTS } from "@/lib/analytics/prompt-funnel-events";
 
 /** Allowlisted event names — the client POST endpoint rejects anything else. */
 export const CLIENT_EVENTS = new Set([
@@ -26,6 +27,10 @@ export const CLIENT_EVENTS = new Set([
   "message_sent",
   "message_send_failed",
   "composer_focused",
+  // Prompt-task feature-adoption funnel (R22), fired from generate-wand.tsx.
+  // Names derive from ONE source (prompt-analytics.ts) so the allowlist, the
+  // emitter, and the dashboard query can't drift apart (fragility rule 5).
+  ...PROMPT_FUNNEL_EVENTS,
 ]);
 
 // Per-event props schemas, dispatched by event name (a discriminated union over
@@ -70,6 +75,13 @@ const EVENT_PROPS: Record<string, z.ZodType> = {
     character_id: z.string().optional(),
     chat_id: z.string().optional(),
   }),
+  // Prompt-task funnel (R22). Props are metadata ONLY — the task name, never the
+  // generated text or any user content (that lives, access-logged, in the run log).
+  prompt_wand_shown: z.looseObject({ task: z.string().optional() }),
+  prompt_wand_clicked: z.looseObject({ task: z.string().optional() }),
+  prompt_generation_shown: z.looseObject({ task: z.string().optional() }),
+  prompt_generation_accepted: z.looseObject({ task: z.string().optional() }),
+  prompt_generation_abandoned: z.looseObject({ task: z.string().optional() }),
   // Concern 6 / gap-8 — one row per memory-extraction ATTEMPT, emitted server-side
   // from entity-extraction.ts (never client-facing, so NOT in CLIENT_EVENTS). This
   // is where structured-adoption % and content_filter rate live, because a detected
