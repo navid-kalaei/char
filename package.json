@@ -66,6 +66,7 @@
     "test:prompt-store": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import ./scripts/ts-register.mjs scripts/prompt-store-tests.ts",
     "test:task-exec": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import ./scripts/ts-register.mjs scripts/task-exec-tests.ts",
     "test:task-outcome": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import ./scripts/ts-register.mjs scripts/task-outcome-tests.ts",
+    "test:prompt-admin": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import ./scripts/ts-register.mjs scripts/prompt-admin-tests.ts",
     "test:2fa": "node scripts/two-factor-tests.mjs",
     "test:route-guard": "node scripts/route-guard-tests.mjs",
     "test:onboarding": "node scripts/onboarding-gate-tests.mjs",
