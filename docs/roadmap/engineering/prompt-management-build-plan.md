@@ -144,6 +144,16 @@ NOT in scope: other task features, the /admin page, streaming (E6), expansions.
 
 **Ships:** users can generate + accept/regenerate/edit a character description.
 **Depends on:** Iteration 2.
+**Status: SHIPPED (2026-07-17).** `src/components/generate-wand.tsx` (the reusable
+U1/U2 affordance — icon-button + coarse-pointer tooltip, Accept/Regenerate/Edit ⇒
+outcome enum) wired into the Description field of `character-form.tsx`. Outcome
+instrumentation: `recordTaskOutcome` (task-executor.ts, userId-scoped) + `PATCH
+/api/tasks/generate` (Accept→accepted, Regenerate→regenerated + new attempt,
+Edit→edited+final_text, dismiss→rejected); `GET /api/tasks/generate` is the
+managed-vs-BYOK entitlement probe (U3). States verified end-to-end via /browse:
+empty-draft disabled, $0→Top-up (enabled, not error), success (non-destructive —
+field preserved until Accept), rate-limit error+Retry, BYOK disabled+upgrade
+tooltip (tap-safe, zero calls). Tests: `npm run test:task-outcome` (15/15, in CI).
 
 ---
 
