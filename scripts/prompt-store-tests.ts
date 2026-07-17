@@ -69,6 +69,21 @@ async function main() {
     after2[0]?.n === "1" && after2[0]?.active === true && after2[0]?.version === 1,
     JSON.stringify(after2[0]),
   );
+  // Concurrent double-seed on a wiped task: the advisory lock must serialize the
+  // two transactions so exactly one inserts (the other sees the row + no-ops) —
+  // never two rows, never a crash. Same-process/same-pool, so it exercises the
+  // lock path (a true 2-replica race is left to the fork-based store suites).
+  await wipe();
+  const [cs1, cs2] = await Promise.all([store.seedPromptsIfAbsent(), store.seedPromptsIfAbsent()]);
+  const { rows: afterConc } = await pgPool.query<{ n: string }>(
+    `SELECT count(*) n FROM llm_prompt WHERE task = $1`,
+    [TASK],
+  );
+  check(
+    "concurrent double-seed inserts exactly one row (advisory lock serializes)",
+    afterConc[0]?.n === "1" && cs1.seeded.length + cs2.seeded.length === 1,
+    `${afterConc[0]?.n} rows; seeded ${cs1.seeded.length}+${cs2.seeded.length}`,
+  );
 
   // ── Activation-uniqueness constraint (partial unique index) ───────────────
   console.log("\n  activation-uniqueness constraint:");
@@ -134,6 +149,23 @@ async function main() {
     "DB-readback: fallbackModelsSchema rejects a non-string-array",
     tasks.fallbackModelsSchema.safeParse(["ok", 5]).success === false,
   );
+  // DB-readback (real getActive path): a stored row with malformed fallback_models
+  // must make getActive THROW at the boundary, not leak an unvalidated value.
+  await pgPool.query(
+    `UPDATE llm_prompt SET fallback_models = '["ok", 5]'::jsonb WHERE task = $1 AND active`,
+    [TASK],
+  );
+  let getActiveThrew = false;
+  try {
+    await new platformMod.FakePlatform().getActive(TASK);
+  } catch {
+    getActiveThrew = true;
+  }
+  check("DB-readback: getActive throws on a malformed fallback_models row", getActiveThrew);
+  await pgPool.query(
+    `UPDATE llm_prompt SET fallback_models = '[]'::jsonb WHERE task = $1 AND active`,
+    [TASK],
+  );
   // Boot boundary (seed reports drift): a stray unknown-task row is surfaced, and a
   // known task keeps its active row.
   await pgPool.query(
@@ -145,6 +177,18 @@ async function main() {
   check("boot: unknown-task row surfaced in unknownTasks", drift.unknownTasks.includes(GHOST), JSON.stringify(drift));
   check("boot: no known task missing an active version", drift.missingActive.length === 0, JSON.stringify(drift));
   await pgPool.query(`DELETE FROM llm_prompt WHERE task = $1`, [GHOST]);
+  // Boot boundary (positive missingActive path): a known task with rows but NONE
+  // active is a health problem — surfaced, not silently treated as healthy.
+  await pgPool.query(`UPDATE llm_prompt SET active = false WHERE task = $1`, [TASK]);
+  const noActive = await store.seedPromptsIfAbsent();
+  check(
+    "boot: known task with rows but no active version surfaced in missingActive",
+    noActive.missingActive.includes(TASK),
+    JSON.stringify(noActive),
+  );
+  check("boot: seed did not resurrect a version (rows already exist)", noActive.seeded.length === 0);
+  await pgPool.query(`UPDATE llm_prompt SET active = true WHERE task = $1 AND version = 2`, [TASK]);
+  store.reloadPrompts();
 
   // ── Resolver: cache / freshness / fail-loud ───────────────────────────────
   console.log("\n  resolver cache / freshness / fail-loud:");
