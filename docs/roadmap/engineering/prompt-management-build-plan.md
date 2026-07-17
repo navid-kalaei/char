@@ -104,6 +104,12 @@ expansions. Just the headless, tested execution path for one task.
 
 **Ships:** a fully-metered, tested task execution path (no user surface yet).
 **Depends on:** Iteration 1.
+**Status: SHIPPED (2026-07-17).** `src/lib/prompts/task-executor.ts` (`runTask` — the
+one enforcement seam), `entitlement.ts` (`canUseLlmTasks`), `task-rate-limit.ts` (new
+`llm_task` bucket), `POST /api/tasks/generate`. Registry entry for `enhance_description`
+is now a full `TaskDef` (zod variables, output contract, `fail_loud` policy, `artifact`
+outcome mode, output token cap). Kill switch `CHAR_LLM_TASKS`. Tests: `npm run
+test:task-exec` (28/28, in CI). Run rows carry `outcome=null` until the wand UI (iter 3).
 
 ---
 
