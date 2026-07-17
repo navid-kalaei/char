@@ -238,6 +238,17 @@ async function main() {
       diff[3]?.op === "equal",
     JSON.stringify(diff),
   );
+  // Pathological input (past MAX_DIFF_CELLS) → coarse whole-block replace, not OOM.
+  const big = Array.from({ length: 1500 }, (_, i) => `line ${i}`).join("\n");
+  const other = Array.from({ length: 1500 }, (_, i) => `LINE ${i}`).join("\n");
+  const coarse = lineDiff(big, other);
+  check(
+    "oversized diff falls back to whole-block replace (all del then all add)",
+    coarse.length === 3000 &&
+      coarse.slice(0, 1500).every((r) => r.op === "del") &&
+      coarse.slice(1500).every((r) => r.op === "add"),
+    `len=${coarse.length}`,
+  );
 
   await wipe();
   await pgPool.end();

@@ -18,6 +18,19 @@ export function lineDiff(a: string, b: string): DiffRow[] {
   const n = A.length;
   const m = B.length;
 
+  // The O(n·m) table is fine for real templates (tens of lines), but the only hard
+  // input bound is the 100k-CHAR template cap — a pathological all-newline pair
+  // would allocate a ~10^10-cell table and OOM the server. Past the cap, fall back
+  // to a coarse whole-block replace (all of A removed, all of B added).
+  // ponytail: coarse fallback above MAX_DIFF_CELLS; raise it if real templates grow.
+  const MAX_DIFF_CELLS = 2_000_000;
+  if (n * m > MAX_DIFF_CELLS) {
+    return [
+      ...A.map((text) => ({ op: "del" as const, text })),
+      ...B.map((text) => ({ op: "add" as const, text })),
+    ];
+  }
+
   // Flat (n+1)×(m+1) LCS table (avoids nested-array indexed-access churn); lcs at
   // (i,j) = length of the longest common subsequence of A[i..] and B[j..].
   const width = m + 1;
