@@ -63,6 +63,12 @@ export interface PromptPlatform {
    *  Postgres is the system of record, so a platform write failure must never fail
    *  the task. */
   writeTrace(run: TaskRunTrace): Promise<void>;
+  /** Best-effort per-user trace cascade-delete (R15b) — called when a user account
+   *  is deleted. Postgres `llm_task_run` is the AUTHORITATIVE delete (that is what
+   *  counts); this clears the derived platform copy. A failure here must never fail
+   *  the account deletion. Self-hostable + per-user cascade-delete is a HARD D1
+   *  platform-selection disqualifier, so every adapter must implement it. */
+  deleteTraces(userId: string): Promise<void>;
 }
 
 /**
@@ -111,6 +117,10 @@ export class FakePlatform implements PromptPlatform {
     if (this.traces.length > FakePlatform.MAX_TRACES) {
       this.traces.splice(0, this.traces.length - FakePlatform.MAX_TRACES);
     }
+  }
+
+  async deleteTraces(userId: string): Promise<void> {
+    this.traces = this.traces.filter((t) => t.userId !== userId);
   }
 
   // --- test helpers (no production caller) ---
