@@ -73,7 +73,7 @@ auto-triggered by the `/feature` Claude Code skill.
 ## features/ — how shipped product features work *(current truth)*
 - [character-editing.md](features/character-editing.md) — user-editable characters (v1 / Tier 1, shipped): per-user lineage identity, edit/revert/clone-to-edit, per-chat snapshot pinning
 - [analytics-dashboard.md](features/analytics-dashboard.md) — `/admin/analytics` dashboard (Phase 0 live; Phase 1 behavioral events pending)
-- [publish-to-discover.md](features/publish-to-discover.md) — admin publish/unpublish of characters to the public library (lineage + publish-map model)
+- [publish-to-discover.md](features/publish-to-discover.md) — admin publish/unpublish of characters to Discover (self-contained `published_character` catalog; no shared account)
 - [discord-growth.md](features/discord-growth.md) — the live Discord community funnel (navbar, modal, nudges, showcase)
 
 ## reviews/ — dated point-in-time snapshots *(not standing truth)*
