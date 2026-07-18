@@ -15,6 +15,7 @@
 // the whole spine runs against real data with no external dependency.
 
 import { and, desc, eq } from "drizzle-orm";
+import { z } from "zod";
 import { db } from "@/db/index";
 import { llmPrompt } from "@/db/schema";
 import {
@@ -22,6 +23,9 @@ import {
   fallbackModelsSchema,
   type LlmTask,
 } from "@/lib/prompts/tasks";
+import { assertNever } from "@/lib/utils";
+import { numEnv } from "@/lib/env-flags";
+import { reportError } from "@/lib/report-error";
 
 /** The active prompt for a task, as the app consumes it. */
 export interface ActivePrompt {
@@ -72,9 +76,47 @@ export interface PromptPlatform {
 }
 
 /**
+ * The one authoritative active-prompt read, shared by EVERY platform. Postgres is
+ * the system of record regardless of platform (§0), so `getActive` never forks:
+ * Fake and Langfuse both call this. Validates the closed-set `task` and the
+ * `fallback_models` jsonb at the DB-readback boundary (fragility rule 4).
+ */
+async function readActivePrompt(
+  task: LlmTask,
+  variant = "default",
+): Promise<ActivePrompt | null> {
+  const rows = await db
+    .select()
+    .from(llmPrompt)
+    .where(
+      and(
+        eq(llmPrompt.task, task),
+        eq(llmPrompt.variant, variant),
+        eq(llmPrompt.active, true),
+      ),
+    )
+    // The partial unique index guarantees ≤1 active row; desc(version) is belt +
+    // suspenders so a (constraint-impossible) tie still resolves deterministically.
+    .orderBy(desc(llmPrompt.version))
+    .limit(1);
+  const row = rows[0];
+  if (!row) return null;
+  return {
+    id: row.id,
+    // DB-readback boundary: re-validate the closed set — a stale row for a
+    // since-removed task fails loud instead of leaking through.
+    task: assertLlmTask(row.task, `llm_prompt.id=${row.id}`),
+    variant: row.variant,
+    version: row.version,
+    template: row.template,
+    model: row.model,
+    fallbackModels: fallbackModelsSchema.parse(row.fallbackModels),
+  };
+}
+
+/**
  * Deterministic, zero-spend test double for the external platform. `getActive`
- * reads the authoritative Postgres active row (validating the closed-set `task`
- * and the `fallback_models` jsonb at the DB-readback boundary, fragility rule 4);
+ * reads the authoritative Postgres active row (shared `readActivePrompt`);
  * `writeTrace` appends to a bounded in-process ring so tests can assert on the
  * derived view without any network I/O.
  */
@@ -83,33 +125,7 @@ export class FakePlatform implements PromptPlatform {
   private static readonly MAX_TRACES = 1000;
 
   async getActive(task: LlmTask, variant = "default"): Promise<ActivePrompt | null> {
-    const rows = await db
-      .select()
-      .from(llmPrompt)
-      .where(
-        and(
-          eq(llmPrompt.task, task),
-          eq(llmPrompt.variant, variant),
-          eq(llmPrompt.active, true),
-        ),
-      )
-      // The partial unique index guarantees ≤1 active row; desc(version) is belt +
-      // suspenders so a (constraint-impossible) tie still resolves deterministically.
-      .orderBy(desc(llmPrompt.version))
-      .limit(1);
-    const row = rows[0];
-    if (!row) return null;
-    return {
-      id: row.id,
-      // DB-readback boundary: re-validate the closed set — a stale row for a
-      // since-removed task fails loud instead of leaking through.
-      task: assertLlmTask(row.task, `llm_prompt.id=${row.id}`),
-      variant: row.variant,
-      version: row.version,
-      template: row.template,
-      model: row.model,
-      fallbackModels: fallbackModelsSchema.parse(row.fallbackModels),
-    };
+    return readActivePrompt(task, variant);
   }
 
   async writeTrace(run: TaskRunTrace): Promise<void> {
@@ -133,11 +149,250 @@ export class FakePlatform implements PromptPlatform {
   }
 }
 
-// The active platform. FakePlatform is the only implementation in v1; iteration 6
-// swaps in the real SDK-backed one here (env-selected) without touching callers.
-let platform: PromptPlatform = new FakePlatform();
+// ── Langfuse REST client (the ONE place a Langfuse client may live, golden rule) ──
+// We talk to Langfuse's public HTTP API directly with `fetch` rather than pulling
+// in the SDK: no new dependency, full control over the bounded timeout, and the
+// grep-guard test (scripts/langfuse-tests.ts) still enforces the isolation for the
+// day an SDK is added. Every call is best-effort — Postgres is authoritative, so a
+// Langfuse outage must never fail a task (writeTrace) or an account deletion
+// (deleteTraces). Nothing here throws into the caller.
+
+// Langfuse HTTP response shapes, validated at the boundary (fragility rule 4) —
+// never `as T` a body we didn't parse.
+const ingestionResponseSchema = z.object({
+  successes: z.array(z.object({ id: z.string(), status: z.number() })),
+  errors: z.array(z.object({ id: z.string(), status: z.number(), message: z.string().nullish() })),
+});
+const tracesListResponseSchema = z.object({
+  data: z.array(z.object({ id: z.string() })),
+  meta: z.object({ totalPages: z.number() }),
+});
+const deleteResponseSchema = z.object({ message: z.string() });
+
+const DELETE_PAGE_SIZE = 100;
+// Paranoia backstop against a bogus `totalPages` from Langfuse — the real bound on
+// how long account deletion may block is the wall-clock budget below, not this. If
+// we ever hit it we do NOT silently stop (that would leave intimate content in the
+// derived copy, an R15b breach); we reportError so the incompleteness is tracked.
+const MAX_DELETE_PAGES = 1000;
+
+/**
+ * Real derived-trace sink backed by a self-hosted Langfuse instance. `getActive`
+ * still reads Postgres (prompts are NOT in Langfuse, §0); only `writeTrace` and
+ * `deleteTraces` cross the network, both best-effort and timeout-bounded.
+ */
+export class LangfusePlatform implements PromptPlatform {
+  private readonly host: string;
+  private readonly authHeader: string;
+  private readonly configured: boolean;
+  private readonly timeoutMs: number;
+  private readonly deleteBudgetMs: number;
+
+  constructor() {
+    this.host = (process.env.LANGFUSE_HOST ?? "").trim().replace(/\/+$/, "");
+    const pk = (process.env.LANGFUSE_PUBLIC_KEY ?? "").trim();
+    const sk = (process.env.LANGFUSE_SECRET_KEY ?? "").trim();
+    this.configured = this.host !== "" && pk !== "" && sk !== "";
+    this.authHeader = `Basic ${Buffer.from(`${pk}:${sk}`).toString("base64")}`;
+    this.timeoutMs = numEnv(process.env.CHAR_LANGFUSE_TIMEOUT_MS, 5000);
+    // Overall wall-clock ceiling for a per-user delete sweep, so a slow-but-up
+    // Langfuse can't block an account deletion for minutes (per-call timeout only
+    // bounds one request). check:env (phase 2) enforces config in prod.
+    this.deleteBudgetMs = numEnv(process.env.CHAR_LANGFUSE_DELETE_BUDGET_MS, 30_000);
+    // We are only ever constructed when CHAR_PROMPT_PLATFORM=langfuse selected us
+    // (makePlatform), so a missing host/key here is a real misconfig — surface it
+    // once instead of silently no-op'ing every trace write and delete.
+    if (!this.configured) {
+      reportError(
+        "prompt.langfuse.unconfigured",
+        new Error("CHAR_PROMPT_PLATFORM=langfuse but LANGFUSE_HOST/PUBLIC_KEY/SECRET_KEY is missing — traces will not be written or deleted"),
+      );
+    }
+  }
+
+  async getActive(task: LlmTask, variant = "default"): Promise<ActivePrompt | null> {
+    return readActivePrompt(task, variant);
+  }
+
+  /** One bounded, aborted-on-timeout HTTP call. Throws on network/timeout/HTTP
+   *  error — every caller wraps it so nothing escapes into the task path. */
+  private async call(path: string, init: RequestInit): Promise<unknown> {
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), this.timeoutMs);
+    try {
+      const res = await fetch(`${this.host}${path}`, {
+        ...init,
+        signal: ctrl.signal,
+        headers: { Authorization: this.authHeader, "Content-Type": "application/json" },
+      });
+      if (!res.ok) throw new Error(`langfuse ${init.method ?? "GET"} ${path} → ${res.status}`);
+      return await res.json();
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  async writeTrace(run: TaskRunTrace): Promise<void> {
+    if (!this.configured) return; // check:env (phase 2) enforces config in prod.
+    try {
+      const metadata = {
+        promptId: run.promptId,
+        attempt: run.attempt,
+        groupId: run.groupId,
+        model: run.model,
+      };
+      // trace.id = run.id makes the mirror idempotent (Langfuse upserts by id) and
+      // gives deleteTraces a stable handle. Cost + duration ride a nested generation
+      // observation — the only place Langfuse's cost/latency dashboards read them.
+      const startMs = Date.parse(run.createdAt);
+      const endTime = Number.isFinite(startMs)
+        ? new Date(startMs + (run.durationMs ?? 0)).toISOString()
+        : run.createdAt;
+      const batch: unknown[] = [
+        {
+          id: `${run.id}-trace`,
+          type: "trace-create",
+          timestamp: run.createdAt,
+          body: {
+            id: run.id,
+            name: run.task,
+            userId: run.userId,
+            input: run.input,
+            output: run.output,
+            metadata,
+          },
+        },
+        {
+          id: `${run.id}-gen`,
+          type: "generation-create",
+          timestamp: run.createdAt,
+          body: {
+            id: `${run.id}-gen`,
+            traceId: run.id,
+            name: run.task,
+            model: run.model,
+            input: run.input,
+            output: run.output,
+            startTime: run.createdAt,
+            endTime,
+            ...(run.costMicro != null ? { costDetails: { total: run.costMicro / 1_000_000 } } : {}),
+            metadata,
+          },
+        },
+      ];
+      // Ingestion returns 207 with a per-item errors[] that `call()` treats as ok
+      // (2xx), so a shape drift here is our only signal that partial failures went
+      // unread — surface both the reported errors and an unparseable 2xx body.
+      const parsed = ingestionResponseSchema.safeParse(
+        await this.call("/api/public/ingestion", { method: "POST", body: JSON.stringify({ batch }) }),
+      );
+      if (!parsed.success) {
+        reportError("prompt.langfuse.writeTrace", new Error("langfuse ingestion response shape drifted"), {
+          runId: run.id,
+        });
+      } else if (parsed.data.errors.length > 0) {
+        reportError("prompt.langfuse.writeTrace", new Error("langfuse ingestion reported errors"), {
+          runId: run.id,
+          errors: parsed.data.errors.length,
+        });
+      }
+    } catch (err) {
+      reportError("prompt.langfuse.writeTrace", err, { runId: run.id, task: run.task });
+    }
+  }
+
+  async deleteTraces(userId: string): Promise<void> {
+    if (!this.configured) return;
+    // Langfuse's public delete is by trace-id, so page ALL of the user's traces,
+    // then queue their deletion. R15b requires a COMPLETE erase of this derived
+    // copy (it holds intimate content), so we never silently stop short: any
+    // incompleteness — the wall-clock budget, a malformed page, or the paranoia
+    // page cap — is reported so it becomes a tracked incident, not a silent leak.
+    // Postgres is already erased (the authoritative delete); this is best-effort on
+    // top, bounded so it can't block the account-delete request for long.
+    const q = encodeURIComponent(userId);
+    const deadline = Date.now() + this.deleteBudgetMs;
+    const ids: string[] = [];
+    let incomplete = false;
+    try {
+      let totalPages = 1;
+      for (let page = 1; page <= totalPages; page++) {
+        if (Date.now() > deadline) {
+          incomplete = true;
+          break;
+        }
+        const parsed = tracesListResponseSchema.safeParse(
+          await this.call(`/api/public/traces?userId=${q}&page=${page}&limit=${DELETE_PAGE_SIZE}`, {
+            method: "GET",
+          }),
+        );
+        if (!parsed.success) {
+          incomplete = true;
+          break;
+        }
+        for (const t of parsed.data.data) ids.push(t.id);
+        totalPages = parsed.data.meta.totalPages;
+        if (totalPages > MAX_DELETE_PAGES) {
+          totalPages = MAX_DELETE_PAGES;
+          incomplete = true;
+        }
+        if (parsed.data.data.length === 0) break;
+      }
+      for (let i = 0; i < ids.length; i += DELETE_PAGE_SIZE) {
+        if (Date.now() > deadline) {
+          incomplete = true;
+          break;
+        }
+        deleteResponseSchema.safeParse(
+          await this.call("/api/public/traces", {
+            method: "DELETE",
+            body: JSON.stringify({ traceIds: ids.slice(i, i + DELETE_PAGE_SIZE) }),
+          }),
+        );
+      }
+    } catch (err) {
+      reportError("prompt.langfuse.deleteTraces", err, { userId, collected: ids.length });
+      return;
+    }
+    if (incomplete) {
+      reportError(
+        "prompt.langfuse.deleteTraces.incomplete",
+        new Error("Langfuse trace deletion did not fully complete — the derived copy may still hold this user's traces (needs a retention sweep)"),
+        { userId, collected: ids.length },
+      );
+    }
+  }
+}
+
+// ── Selector ──────────────────────────────────────────────────────────────────
+// CHAR_PROMPT_PLATFORM is a closed union resolved ONCE. Unset/'fake' → FakePlatform
+// (production is unchanged until this is deliberately flipped); 'langfuse' → the
+// real sink. Garbage fails loud at first use rather than silently mis-selecting.
+type PlatformKind = "fake" | "langfuse";
+
+function resolvePlatformKind(): PlatformKind {
+  const raw = (process.env.CHAR_PROMPT_PLATFORM ?? "").trim().toLowerCase();
+  if (raw === "" || raw === "fake") return "fake";
+  if (raw === "langfuse") return "langfuse";
+  throw new Error(`Invalid CHAR_PROMPT_PLATFORM=${JSON.stringify(raw)} (expected 'fake' | 'langfuse')`);
+}
+
+function makePlatform(kind: PlatformKind): PromptPlatform {
+  switch (kind) {
+    case "fake":
+      return new FakePlatform();
+    case "langfuse":
+      return new LangfusePlatform();
+    default:
+      return assertNever(kind);
+  }
+}
+
+// Lazily selected on first use so the env flag is read at runtime (not import time).
+let platform: PromptPlatform | null = null;
 
 export function getPromptPlatform(): PromptPlatform {
+  if (!platform) platform = makePlatform(resolvePlatformKind());
   return platform;
 }
 

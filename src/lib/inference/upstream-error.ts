@@ -144,7 +144,12 @@ export function handleUpstreamError(
   return classifyUpstreamError(status, rawBody);
 }
 
-/** Mask anything that looks like a credential before text can reach a client. */
+/** Mask anything that looks like a credential before text can reach a client.
+ *  Defense-in-depth for Langfuse keys: the `sk-`/`pk-` rule matches `sk-lf-…` /
+ *  `pk-lf-…` and the 40+ char rule matches a base64 Basic auth header, so either
+ *  is scrubbed IF it ever lands in an event (asserted in scripts/langfuse-tests.ts).
+ *  The primary guarantee is upstream, though: the Langfuse adapter never passes a
+ *  key or auth header to reportError — only ids ({runId, task, userId}). */
 export function redactSecrets(text: string): string {
   return text
     .replace(/\b(?:sk|pk|rk|key)-[A-Za-z0-9_-]{10,}/gi, "[redacted]")
