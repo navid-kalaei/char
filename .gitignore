@@ -63,3 +63,4 @@ skills-lock.json
 /st/
 # Isolated build dir for the admin-UI verification server.
 .next-admin/
+/.next-wandqa/

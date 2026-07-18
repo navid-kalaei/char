@@ -1,6 +1,13 @@
 @import 'tailwindcss';
 @import 'tw-animate-css';
 
+/* Tailwind v4 auto-scans every non-gitignored file for class candidates — markdown
+   prose included. An archived incident note quoted corrupt `env(safe-area…)` mojibake
+   verbatim, which Tailwind turned into a broken CSS rule that 500'd every page. No
+   markdown anywhere is a class source (README, CLAUDE.md, docs/, …); excluding the
+   whole type stops any prose file from ever poisoning the build. */
+@source not "**/*.md";
+
 @custom-variant dark (&:is(.dark *));
 
 @utility container {
