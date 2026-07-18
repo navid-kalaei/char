@@ -65,6 +65,13 @@ curl -fsS http://127.0.0.1:3000/api/health && echo OK
 - **If error monitoring (§8) is enabled**, this stack runs two compose files —
   replace `./scripts/deploy.sh` with the two-`-f` `up` command in §9, and never
   run with a single `-f` while GlitchTip is up.
+- **If the Langfuse trace platform (§8) is enabled**, it is a SEPARATE compose
+  project (`-p char-langfuse`, its own overlay env file) — not part of the app
+  stack. Bring it up and let it self-migrate to healthy BEFORE you flip
+  `CHAR_PROMPT_PLATFORM=langfuse` and rebuild the app. `check:env` (run by
+  `deploy.sh`) **hard-fails** if the flag is on with a missing key or a
+  `*.langfuse.com` host. Leave the flag blank and this is a no-op — the app makes
+  zero Langfuse calls.
 - **Managed catalog (item #17):** the catalog's source of truth is now Postgres.
   Migration `0013` (applied in step 1) just adds the `char_catalog` table. The new
   app **auto-seeds** it from `data/char-models.yaml` on first boot (credentials
@@ -807,6 +814,123 @@ never has to set its vars.
    key, which routes through `logUpstreamError`) and confirm an issue appears in the
    GlitchTip project. `docker compose ... logs glitchtip-web` shows ingest activity.
 
+### Derived trace platform (self-hosted Langfuse)
+
+> **Agent: skip this entire section unless you were explicitly asked to enable the
+> trace platform.** Nothing here is required for a working deploy. With
+> `CHAR_PROMPT_PLATFORM` blank/`fake` (the default) the app makes **zero** Langfuse
+> calls — leave it off and skip this.
+
+Optional, **fully self-hosted**, and **off by default**. It mirrors prompt-management
+LLM task-run traces to a Langfuse dashboard for observability/eval. Postgres stays the
+**system of record**; Langfuse is a **derived, rebuildable** copy — if it's down the app
+is unaffected (`writeTrace`/`deleteTraces` are best-effort and never throw into a task or
+an account deletion). The one hard rule: **trace bodies are intimate 18+ content, so the
+whole stack MUST be yours — never `*.langfuse.com`.** `npm run check:env` hard-fails the
+deploy on a cloud host or an exposed `NEXT_PUBLIC_LANGFUSE_*` key.
+
+**The stack is six stateful services** (`docker-compose.langfuse.yml`, a SEPARATE
+compose project from the app):
+
+| Service | Role | Exposure |
+| --- | --- | --- |
+| `langfuse-web` | Console + ingest/query API the app talks to | `127.0.0.1:${LANGFUSE_WEB_PORT:-3100}` — host nginx / VPN fronts it |
+| `langfuse-worker` | Async ingestion + trace-deletion queue | internal only |
+| `postgres` | Langfuse control plane (own DB, own volume) | internal only |
+| `clickhouse` | Trace store (the bulk of the data) | loopback only |
+| `redis` | Cache + BullMQ queue (`maxmemory-policy=noeviction`) | loopback only |
+| `minio` | Raw event/media **blobs** (S3-compatible) | loopback only |
+
+All six images are **pinned to `tag@sha256:digest`** (validated against Langfuse
+**v3.221.1**); `renovate.json` bumps the pins via PR — never hand-drift them.
+
+**Resource sizing.** Realistic floor **8 GB RAM** to boot (Phase 0 confirmed a 6 GB box
+OOM-kills Langfuse's Postgres); **16 GB / 4 vCPU** for production comfort. ClickHouse
+alone wants **4–8 GB** and runs background merges; Redis is small (100–500 MB) but uses
+`noeviction`, so the queue **errors rather than evicts** — monitor its depth
+(`docker compose -p char-langfuse logs -f langfuse-worker`) and MinIO disk growth.
+
+1. **Write an overlay env file** — its OWN file, NOT `.env.production` (no var
+   collisions; the app never reads it). Every `${VAR:-default}` in the compose is a
+   **dev-only** fallback — write a complete `.env.langfuse.production` with real values
+   so no weak default (e.g. `miniosecret`) survives into prod:
+
+   ```bash
+   # .env.langfuse.production  (gitignored — .env*.local pattern won't catch this name;
+   #  keep it out of git yourself)
+   NEXTAUTH_URL=https://langfuse.char.chat    # MUST match the origin/port you serve
+   LANGFUSE_WEB_PORT=3100                      # host loopback port nginx proxies to
+   NEXTAUTH_SECRET=...                         # openssl rand -base64 32
+   SALT=...                                    # openssl rand -base64 32
+   ENCRYPTION_KEY=...                          # openssl rand -hex 32 (64 hex — LF's own secrets)
+   POSTGRES_PASSWORD=...                       # openssl rand -hex 24 — Langfuse's PG, not the app's
+   DATABASE_URL=postgresql://postgres:<that-password>@postgres:5432/postgres
+   CLICKHOUSE_PASSWORD=...                     # random
+   REDIS_AUTH=...                              # random
+   MINIO_ROOT_USER=...                         # random
+   MINIO_ROOT_PASSWORD=...                     # random
+   TELEMETRY_ENABLED=false
+   # First-boot bootstrap of the org/project/key pair (see .env.langfuse.local.example):
+   LANGFUSE_INIT_ORG_ID=char ; LANGFUSE_INIT_PROJECT_ID=char   # + INIT_* keys/user
+   ```
+
+   (`.env.langfuse.production` is gitignored explicitly — the repo's `.env*.local`
+   pattern would not have caught this name.)
+
+2. **Bring up the stack** — its own project (`-p char-langfuse`), TWO `-f` files (the base
+   compose + the prod overlay that lets the app reach it internally — see step 4). The app
+   stack (project `char`) must already be up, because the overlay joins its network. It
+   **self-migrates**: the web/worker containers run the Postgres + ClickHouse migrations on
+   boot, gated by the compose healthchecks (`depends_on: condition: service_healthy`), so
+   the data services are ready before migrations run — no manual migrate step:
+
+   ```bash
+   docker compose -p char-langfuse --env-file .env.langfuse.production \
+     -f docker-compose.langfuse.yml -f docker-compose.langfuse.prod.yml up -d
+   docker compose -p char-langfuse ps          # all six healthy before proceeding
+   ```
+
+   > Use **both** `-f` files on every `char-langfuse` command (up / `ps` / `logs` / down),
+   > exactly like the GlitchTip overlay — otherwise Compose treats the prod-overlay
+   > differences as drift. (This is a separate project from the app, so it does NOT change
+   > the app's own single-`-f` deploy commands.)
+
+3. **Put the console behind your perimeter** — it exposes raw trace bodies, so treat its
+   login as admin-equivalent. Proxy `langfuse.char.chat` → `127.0.0.1:${LANGFUSE_WEB_PORT}`
+   over TLS (same pattern as §5) and gate it (VPN / SSO / IP-allowlist), or don't expose
+   it publicly at all. Create an org → project → **Settings → API Keys** → a key pair.
+
+4. **Wire the app** in `.env.production` (server-only — no `NEXT_PUBLIC_`):
+
+   ```bash
+   LANGFUSE_HOST=http://langfuse-web:3000   # internal docker DNS — resolvable because the
+                                            # step-2 prod overlay joined langfuse-web to
+                                            # the app's char_internal network. No egress.
+   LANGFUSE_PUBLIC_KEY=pk-lf-...            # from the console, step 3
+   LANGFUSE_SECRET_KEY=sk-lf-...
+   CHAR_PROMPT_PLATFORM=langfuse            # THE SWITCH — leave blank/fake until here
+   ```
+
+   `http://langfuse-web:3000` works verbatim once the prod overlay is applied (step 2) —
+   no host origin, no public DNS. Then run `npm run check:env` (aborts the deploy on a
+   cloud host or a missing key), and rebuild the app so the flag takes effect:
+
+   ```bash
+   npm run check:env && ./scripts/deploy.sh
+   ```
+
+   Verify reachability before trusting it (from inside the app container):
+
+   ```bash
+   docker exec char-app wget -qO- http://langfuse-web:3000/api/public/health && echo REACHABLE
+   ```
+
+5. **Verify** — trigger an enhance-description task and confirm the trace appears in the
+   Langfuse project (filter by User). Adapter failures report to GlitchTip under
+   `prompt.langfuse.*` scopes; the keys are scrubbed (`sentry-scrub.ts`), never logged.
+
+**Backups are a THREE-store job** — see §10.
+
 ## 9. Updates
 
 ```bash
@@ -866,6 +990,33 @@ docker run --rm -v char_char-data:/data -v "$PWD":/out alpine \
 Run it from cron and ship the archives off-box. To restore: stop the stack,
 restore the volume with the inverse `tar xzf`, `pg_restore` the dump into a fresh
 DB (which brings the avatars back with it), then `up -d`.
+
+> **If the Langfuse trace platform (§8) is enabled, back up THREE more stores.** Its
+> trace bodies are a **second intimate-content corpus** (18+), so treat these exactly
+> like the main DB — **encrypt the archives at rest** and ship them off-box.
+>
+> Langfuse is a **derived** copy, so a **cold volume snapshot** is the simplest thing an
+> operator can run reliably (no ClickHouse backup-disk to configure, no per-store auth to
+> get right) and it's automatically consistent across all three stores. Briefly stop the
+> stack — **the app is unaffected** (trace writes are best-effort) — tar the three data
+> volumes, restart. The volume names are the verified `char-langfuse` project names:
+>
+> ```bash
+> docker compose -p char-langfuse -f docker-compose.langfuse.yml \
+>   -f docker-compose.langfuse.prod.yml stop
+> for v in postgres clickhouse minio; do
+>   docker run --rm -v char-langfuse_langfuse_${v}_data:/data -v "$PWD":/out alpine \
+>     tar czf /out/lf-${v}-$(date +%F).tar.gz -C /data .
+> done
+> docker compose -p char-langfuse --env-file .env.langfuse.production \
+>   -f docker-compose.langfuse.yml -f docker-compose.langfuse.prod.yml up -d
+> # Encrypt before shipping off-box (never leave these plaintext), e.g.:
+> #   for f in lf-*-$(date +%F).tar.gz; do age -r <recipient-key> "$f" > "$f.age" && rm "$f"; done
+> ```
+>
+> **Restore:** stop the stack, `tar xzf` each archive back into a fresh volume of the same
+> name, then `up -d`. Restore all three from the **same** snapshot for consistency; if the
+> set is ever lost, it's only the derived copy — the app rebuilds fine from its own DB.
 
 ## 11. Common operations
 

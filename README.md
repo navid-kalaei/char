@@ -43,6 +43,11 @@ or char's metered managed inference (prepaid wallet).
    `-f docker-compose.glitchtip.yml` to **every** `docker compose` command (deploy, updates,
    `ps`, `logs`). If monitoring wasn't requested, ignore that file completely — it is **not**
    part of a normal deploy and nothing breaks without it.
+8. **The Langfuse trace platform is a second opt-in, off by default.** A separate compose
+   project (`docker-compose.langfuse.yml`, `-p char-langfuse`) + the `CHAR_PROMPT_PLATFORM`
+   switch. With the switch blank/`fake` the app makes **zero** Langfuse calls — leave it
+   off unless explicitly asked to enable it, and never point it at `*.langfuse.com`
+   (`check:env` fails the deploy). Full runbook: `docs/operations/deployment.md` §8.
 
 ---
 
@@ -142,5 +147,6 @@ Full inline docs in the `.example` files. Required for any deploy: `POSTGRES_PAS
 | `CHAT_RATE_PER_MIN` / `CHAT_RATE_PER_DAY` | Per-user `/api/chat` rate limit (def 30 / 2000; admins exempt) |
 | `TURNSTILE_*`, `RESEND_API_KEY` / `EMAIL_FROM`, `DISCORD_*`, `NEXT_PUBLIC_POSTHOG_*` | Bot protection, email, Discord login/funnel, analytics |
 | `SENTRY_DSN` / `NEXT_PUBLIC_SENTRY_DSN`, `GLITCHTIP_*` | Optional self-hosted error monitoring (GlitchTip overlay). Blank = off. See `docs/operations/deployment.md` §8 |
+| `CHAR_PROMPT_PLATFORM`, `LANGFUSE_HOST` / `LANGFUSE_PUBLIC_KEY` / `LANGFUSE_SECRET_KEY` | Optional self-hosted Langfuse trace platform (server-only keys). Blank/`fake` = off. Host must be your own instance, never `*.langfuse.com`. See `docs/operations/deployment.md` §8 |
 
 See `docs/` for everything else.
