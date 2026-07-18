@@ -69,9 +69,9 @@ curl -fsS http://127.0.0.1:3000/api/health && echo OK
   project (`-p char-langfuse`, its own overlay env file) — not part of the app
   stack. Bring it up and let it self-migrate to healthy BEFORE you flip
   `CHAR_PROMPT_PLATFORM=langfuse` and rebuild the app. `check:env` (run by
-  `deploy.sh`) **hard-fails** if the flag is on with a missing key or a
-  `*.langfuse.com` host. Leave the flag blank and this is a no-op — the app makes
-  zero Langfuse calls.
+  `deploy.sh`) **hard-fails** if the flag is on with a missing key, a `*.langfuse.com`
+  host, or an `.env.langfuse.production` overlay still carrying a dev-default secret.
+  Leave the flag blank and this is a no-op — the app makes zero Langfuse calls.
 - **Managed catalog (item #17):** the catalog's source of truth is now Postgres.
   Migration `0013` (applied in step 1) just adds the `char_catalog` table. The new
   app **auto-seeds** it from `data/char-models.yaml` on first boot (credentials
@@ -875,7 +875,11 @@ alone wants **4–8 GB** and runs background merges; Redis is small (100–500 M
    ```
 
    (`.env.langfuse.production` is gitignored explicitly — the repo's `.env*.local`
-   pattern would not have caught this name.)
+   pattern would not have caught this name.) **`npm run check:env` validates this file**
+   when `CHAR_PROMPT_PLATFORM=langfuse`: it **hard-fails** the deploy if any secret above
+   is still its dev default (`miniosecret`, an all-zeros `ENCRYPTION_KEY`, …) or if
+   `DATABASE_URL` still carries `:postgres@` after you changed `POSTGRES_PASSWORD`. Keep
+   this file beside `.env.production` on the deploy host so the check can see it.
 
 2. **Bring up the stack** — its own project (`-p char-langfuse`), TWO `-f` files (the base
    compose + the prod overlay that lets the app reach it internally — see step 4). The app

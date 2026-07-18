@@ -167,7 +167,7 @@ async function main() {
   console.log("\n  check:env Langfuse guards:");
   {
     const { execFileSync } = await import("node:child_process");
-    const { mkdtempSync, writeFileSync } = await import("node:fs");
+    const { mkdtempSync, writeFileSync, unlinkSync } = await import("node:fs");
     const { tmpdir } = await import("node:os");
     const { join: pjoin } = await import("node:path");
     const dir = mkdtempSync(pjoin(tmpdir(), "char-envtest-"));
@@ -243,6 +243,61 @@ async function main() {
     // Sanity: platform off + no langfuse vars is a clean pass.
     const off = runCheckEnv(["CHAR_PROMPT_PLATFORM="]);
     check("platform off with no langfuse config passes (exit 0)", off.code === 0, off.out);
+
+    // ── Overlay-secret guard (the .env.langfuse.production sibling) ──────────
+    // With the flag on, a sibling overlay file carrying a dev-default secret must FAIL;
+    // real secrets pass; an ABSENT overlay warns (stack may run elsewhere) but doesn't fail.
+    const overlayFile = pjoin(dir, ".env.langfuse.production");
+    const APP_LF = [
+      "CHAR_PROMPT_PLATFORM=langfuse",
+      "LANGFUSE_HOST=https://langfuse.char.chat",
+      "LANGFUSE_PUBLIC_KEY=pk-lf-x",
+      "LANGFUSE_SECRET_KEY=sk-lf-x",
+    ];
+    const REAL_OVERLAY = [
+      "NEXTAUTH_SECRET=aVeryRealSecretValueHere",
+      "SALT=aVeryRealSaltValueHere",
+      `ENCRYPTION_KEY=${"a".repeat(64)}`,
+      "POSTGRES_PASSWORD=realpgpassword",
+      "DATABASE_URL=postgresql://postgres:realpgpassword@postgres:5432/postgres",
+      "CLICKHOUSE_PASSWORD=realchpassword",
+      "REDIS_AUTH=realredispassword",
+      "MINIO_ROOT_PASSWORD=realminiopassword",
+      "LANGFUSE_INIT_USER_PASSWORD=realinitpassword",
+    ];
+    function withOverlay(lines: string[]): { code: number; out: string } {
+      writeFileSync(overlayFile, `${lines.join("\n")}\n`);
+      try {
+        return runCheckEnv(APP_LF);
+      } finally {
+        unlinkSync(overlayFile);
+      }
+    }
+    const good = withOverlay(REAL_OVERLAY);
+    check("overlay with real secrets passes (exit 0)", good.code === 0, good.out);
+
+    const weak = withOverlay(
+      REAL_OVERLAY.map((l) => (l.startsWith("MINIO_ROOT_PASSWORD=") ? "MINIO_ROOT_PASSWORD=miniosecret" : l)),
+    );
+    check("overlay dev-default secret (miniosecret) FAILS (exit 1)",
+      weak.code === 1 && /DEV default/.test(weak.out), weak.out);
+
+    const zeros = withOverlay(
+      REAL_OVERLAY.map((l) => (l.startsWith("ENCRYPTION_KEY=") ? `ENCRYPTION_KEY=${"0".repeat(64)}` : l)),
+    );
+    check("overlay all-zeros ENCRYPTION_KEY FAILS", zeros.code === 1 && /ENCRYPTION_KEY/.test(zeros.out), zeros.out);
+
+    const badDb = withOverlay(
+      REAL_OVERLAY.map((l) =>
+        l.startsWith("DATABASE_URL=") ? "DATABASE_URL=postgresql://postgres:postgres@postgres:5432/postgres" : l,
+      ),
+    );
+    check("overlay DATABASE_URL still :postgres@ with a changed PG password FAILS",
+      badDb.code === 1 && /DATABASE_URL/.test(badDb.out), badDb.out);
+
+    // Absent overlay + flag on = WARN, not ERROR (the stack may be on another host).
+    const absent = runCheckEnv(APP_LF);
+    check("absent overlay warns but does not fail the deploy (exit 0)", absent.code === 0, absent.out);
   }
 
   // ── 6. Live writeTrace + deleteTraces (skips without a local Langfuse) ─────

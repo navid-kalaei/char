@@ -9,19 +9,25 @@ import { readFileSync } from "node:fs";
 import yaml from "js-yaml";
 
 const path = process.argv[2] ?? ".env.production";
-let raw;
+
+// Parse KEY=VALUE (ignore comments/blanks). Last write wins, like dotenv. Throws if the
+// file can't be read — callers decide whether that's fatal (the app env) or fine (an
+// optional sibling overlay that may live on another host).
+function parseEnvFile(p) {
+  const out = {};
+  for (const line of readFileSync(p, "utf8").split("\n")) {
+    const m = line.match(/^\s*([A-Z0-9_]+)\s*=\s*(.*)$/);
+    if (m) out[m[1]] = m[2].trim().replace(/^["']|["']$/g, "");
+  }
+  return out;
+}
+
+let env;
 try {
-  raw = readFileSync(path, "utf8");
+  env = parseEnvFile(path);
 } catch {
   console.error(`✗ cannot read ${path}`);
   process.exit(1);
-}
-
-// Parse KEY=VALUE (ignore comments/blanks). Last write wins, like dotenv.
-const env = {};
-for (const line of raw.split("\n")) {
-  const m = line.match(/^\s*([A-Z0-9_]+)\s*=\s*(.*)$/);
-  if (m) env[m[1]] = m[2].trim().replace(/^["']|["']$/g, "");
 }
 const set = (k) => env[k] != null && env[k] !== "";
 
@@ -192,6 +198,62 @@ if (gtVars.some(Boolean)) {
       W(`LANGFUSE_HOST=${env.LANGFUSE_HOST} has no http(s):// scheme — the adapter calls it verbatim, so a relative host will fail`);
     if (set("LANGFUSE_HOST") && set("LANGFUSE_PUBLIC_KEY") && set("LANGFUSE_SECRET_KEY") && !isCloudLangfuse(env.LANGFUSE_HOST))
       OK(`Langfuse trace platform configured (self-hosted)`);
+
+    // Overlay-secret guard: the self-hosted stack is a SEPARATE compose project whose
+    // secrets come from `.env.langfuse.production` (sibling of this file). Every
+    // `${VAR:-default}` in docker-compose.langfuse.yml is a DEV default — shipping the
+    // stack with any of them means a public, known secret (e.g. an all-zeros
+    // ENCRYPTION_KEY encrypting Langfuse's own API keys at rest). If the overlay file is
+    // here, hard-fail on a dev default; if it's absent, this host can't validate it
+    // (the stack may run elsewhere) → warn.
+    const overlayPath = `${path.includes("/") ? path.replace(/\/[^/]*$/, "/") : ""}.env.langfuse.production`;
+    let overlay = null;
+    try {
+      overlay = parseEnvFile(overlayPath);
+    } catch {
+      /* absent — handled below */
+    }
+    if (!overlay) {
+      W(`CHAR_PROMPT_PLATFORM=langfuse but ${overlayPath} is not here — the Langfuse stack's overlay secrets can't be validated on this host; ensure they're real wherever the stack runs (deployment.md §8)`);
+    } else {
+      // The exact dev fallbacks baked into docker-compose.langfuse.yml / its example.
+      const DEV_DEFAULTS = {
+        NEXTAUTH_SECRET: "mysecret",
+        SALT: "mysalt",
+        ENCRYPTION_KEY: "0000000000000000000000000000000000000000000000000000000000000000",
+        POSTGRES_PASSWORD: "postgres",
+        CLICKHOUSE_PASSWORD: "clickhouse",
+        REDIS_AUTH: "myredissecret",
+        MINIO_ROOT_PASSWORD: "miniosecret",
+        LANGFUSE_INIT_USER_PASSWORD: "change-me-locally",
+      };
+      let overlayBad = false;
+      for (const [k, dev] of Object.entries(DEV_DEFAULTS)) {
+        const v = (overlay[k] ?? "").trim();
+        if (!v) W(`${overlayPath}: ${k} unset — the compose falls back to its DEV default; set a real value for prod`);
+        else if (v === dev) {
+          E(`${overlayPath}: ${k} is still the DEV default ("${dev}") — a public, known secret; regenerate it for prod`);
+          overlayBad = true;
+        }
+      }
+      // ENCRYPTION_KEY must be 64 hex regardless of whether it equals the zeros default.
+      if (overlay.ENCRYPTION_KEY && !/^[0-9a-fA-F]{64}$/.test(overlay.ENCRYPTION_KEY.trim())) {
+        E(`${overlayPath}: ENCRYPTION_KEY must be 64 hex chars (openssl rand -hex 32)`);
+        overlayBad = true;
+      }
+      // The DATABASE_URL footgun: the compose default hardcodes postgres:postgres, so a
+      // changed POSTGRES_PASSWORD without a matching DATABASE_URL leaves langfuse-web
+      // unable to connect (silent boot failure).
+      const pgpw = (overlay.POSTGRES_PASSWORD ?? "").trim();
+      const dbUrl = (overlay.DATABASE_URL ?? "").trim();
+      if (!dbUrl)
+        W(`${overlayPath}: DATABASE_URL unset — the compose default connects as postgres:postgres, which WON'T match a changed POSTGRES_PASSWORD; set it explicitly`);
+      else if (pgpw && pgpw !== "postgres" && /:postgres@/.test(dbUrl)) {
+        E(`${overlayPath}: DATABASE_URL still uses the default ":postgres@" password but POSTGRES_PASSWORD was changed — langfuse-web can't connect. Splice the real password into DATABASE_URL.`);
+        overlayBad = true;
+      }
+      if (!overlayBad) OK(`Langfuse overlay secrets look real (${overlayPath})`);
+    }
   } else OK(`CHAR_PROMPT_PLATFORM off (blank/fake) — no external trace calls`);
 }
 
