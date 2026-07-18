@@ -54,6 +54,7 @@
     "langfuse:up": "docker compose -p char-langfuse --env-file .env.langfuse.local -f docker-compose.langfuse.yml up -d",
     "langfuse:down": "docker compose -p char-langfuse -f docker-compose.langfuse.yml down",
     "langfuse:logs": "docker compose -p char-langfuse -f docker-compose.langfuse.yml logs -f --tail=50",
+    "langfuse:demo": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import ./scripts/ts-register.mjs scripts/langfuse-demo.ts",
     "health:char": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import ./scripts/ts-register.mjs scripts/char-health.ts",
     "promptgen": "node scripts/promptgen.mjs",
     "novita:image": "node scripts/novita-image.mjs",

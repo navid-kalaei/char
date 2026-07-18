@@ -99,6 +99,24 @@ npm run test:langfuse    # runs writeTrace / deleteTraces against http://localho
 
 If the suite reports "skipped", the stack isn't up or `LANGFUSE_HOST` isn't in `.env.local`.
 
+## See a real trace in the console
+
+To eyeball a genuine task run in the Langfuse UI without clicking through the character
+editor:
+
+```
+npm run langfuse:up      # stack must be up
+npm run langfuse:demo    # runs a real enhance_description task → prints the trace URL
+```
+
+It drives a genuine run through the real executor into this local Langfuse with
+`CHAR_FAKE_INFERENCE` (zero real spend — only the provider HTTP response is faked; the
+metered reserve/settle/debit + `writeTrace` path runs for real), then prints a clickable
+`…/project/<id>/traces/<run-id>` link. Unlike `test:langfuse:e2e` it asserts nothing and
+**leaves the trace** (it cleans up only the throwaway Postgres rows). It sets
+`CHAR_PROMPT_PLATFORM=langfuse` for its own process only, so you don't touch `.env.local`
+or restart `next dev`.
+
 ---
 
 ## Troubleshooting
