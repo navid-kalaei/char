@@ -493,6 +493,32 @@ function recordToCharacter(
 }
 
 /**
+ * The public Character view of a Discover catalog entry. The catalog is
+ * account-independent (no owning user), so we reuse `recordToCharacter` with a
+ * SYNTHETIC lineage: identity = the catalog `publicId` (the clone / `/start/[id]`
+ * target), `source: "public"`, tags = the catalog's override, `date_added` = the
+ * publish time. Malformed stored card → null (filtered by the caller), same as
+ * `recordToCharacter`. Keeps the card→Character mapping single-sourced.
+ */
+export function publicCardToCharacter(
+  record: cstore.CardRecord,
+  entry: { publicId: string; tagsOverride: string[] | null; publishedAt: number },
+): Character | null {
+  return recordToCharacter(
+    record,
+    {
+      id: entry.publicId,
+      userId: "", // catalog rows have no owner — never used for per-user scoping here
+      currentCardId: record.cardId,
+      source: "public",
+      tagsOverride: entry.tagsOverride ?? undefined,
+      addedAt: entry.publishedAt,
+    },
+    false,
+  );
+}
+
+/**
  * Every character a user owns (one per lineage), each annotated with its
  * archived flag. Callers decide what to show: the library grid hides archived
  * ones, the archived view shows only those, the chats list keeps all so history

@@ -1,10 +1,10 @@
 import { NextResponse } from "next/server";
 import { fetchPublicAvatar } from "@/lib/characters/public-library";
 
-// Public character avatars: served from the shared public-library account, with
-// NO auth — logged-out visitors must see the public grid's portraits. The id is
-// validated and the source is the fixed PUBLIC_LIBRARY_USER_ID account (never
-// request-derived), so this can't be used to read another user's library.
+// Public character avatars: served for cards that are LIVE in the Discover catalog,
+// with NO auth — logged-out visitors must see the public grid's portraits. The id
+// is the content-addressed cardId; fetchPublicAvatar gates on the card being
+// published (catalog, not request-derived), so this can't read a private library.
 export async function GET(_req: Request, props: { params: Promise<{ id: string }> }) {
   const params = await props.params;
   const upstream = await fetchPublicAvatar(decodeURIComponent(params.id));
