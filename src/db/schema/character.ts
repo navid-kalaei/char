@@ -1,7 +1,7 @@
-import { pgTable, index, primaryKey, check, text, jsonb, bigint, integer } from "drizzle-orm/pg-core";
+import { pgTable, index, uniqueIndex, primaryKey, check, text, jsonb, bigint, integer } from "drizzle-orm/pg-core";
 import { sql } from "drizzle-orm";
 
-// character-store.ts / character-archive.ts / character-trust.ts / publish-map.ts
+// character-store.ts / character-archive.ts / character-trust.ts / published-catalog.ts
 
 export const characterCard = pgTable(
   "character_card",
@@ -157,21 +157,44 @@ export const characterImported = pgTable(
   ],
 );
 
-// Publish mapping. `source_character_id` now holds the source LINEAGE id (so
-// republishing an edited character updates the same mapping row). Column name
-// kept to avoid an interactive rename.
+// The Discover catalog — a self-contained table over content-addressed
+// `character_card` rows, NOT a shadow user account (the pre-decoupling model that
+// silently emptied Discover when its pinned `PUBLIC_LIBRARY_USER_ID` account was
+// deleted). One row per published character:
+//   • `public_id`  — stable Discover identity + clone target (the /start/[id] id).
+//   • `card_id`    — the current published snapshot (Discover joins character_card).
+//   • `source_*`   — the publishing admin (attribution + "Published ✓" badge). NO
+//                    FK, matching the other character_* tables — so a catalog entry
+//                    SURVIVES the admin's deletion (a user/account delete can never
+//                    empty Discover again). That resilience is the whole point.
+//   • `tags_override` — admin tag edits sync here so Discover reflects them without
+//                    forking the content-addressed card.
+//   • `archived_at` — unpublish sets it; Discover filters `archived_at IS NULL`. The
+//                    row is KEPT so a later republish reuses the same `public_id`.
 export const publishedCharacter = pgTable(
   "published_character",
   {
+    publicId: text("public_id").primaryKey().notNull(),
+    cardId: text("card_id").notNull(),
     sourceUserId: text("source_user_id").notNull(),
-    sourceCharacterId: text("source_character_id").notNull(),
-    publicId: text("public_id").notNull(),
+    sourceLineageId: text("source_lineage_id").notNull(),
+    tagsOverride: jsonb("tags_override").$type<string[]>(),
+    archivedAt: bigint("archived_at", { mode: "number" }),
     publishedAt: bigint("published_at", { mode: "number" }).notNull(),
   },
   (table) => [
-    primaryKey({
-      columns: [table.sourceCharacterId, table.sourceUserId],
-      name: "published_character_pkey",
-    }),
+    // One catalog entry per source lineage — republish UPDATES it, never duplicates.
+    uniqueIndex("published_character_source_idx").on(
+      table.sourceUserId,
+      table.sourceLineageId,
+    ),
+    // The Discover scan reads only live rows; keep that partial index cheap.
+    index("published_character_live_idx")
+      .on(table.archivedAt)
+      .where(sql`archived_at IS NULL`),
+    check(
+      "published_character_tags_arr",
+      sql`(tags_override IS NULL) OR (jsonb_typeof(tags_override) = 'array'::text)`,
+    ),
   ],
 );
