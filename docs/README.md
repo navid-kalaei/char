@@ -68,6 +68,7 @@ auto-triggered by the `/feature` Claude Code skill.
 - [db-migrations.md](operations/db-migrations.md) — how migrations are owned (Better Auth + Drizzle), bootstrapped, verified, rolled back
 - [memory-cost-and-combined-pass.md](operations/memory-cost-and-combined-pass.md) — owner's guide to memory-maintenance COGS: the `/admin/analytics` cost cards, the co-gated summariser+extractor, and the optional combined-pass (`memoryCombinedPass`, OFF) + its A/B test
 - [postgres-major-upgrade.md](operations/postgres-major-upgrade.md) — major-version Postgres upgrade procedure
+- [langfuse-local-dev.md](operations/langfuse-local-dev.md) — run the local self-hosted Langfuse stack for dev (`npm run langfuse:up`), env setup, ports, `test:langfuse`, troubleshooting (the derived-trace platform; prod is Phase 2)
 
 ## features/ — how shipped product features work *(current truth)*
 - [character-editing.md](features/character-editing.md) — user-editable characters (v1 / Tier 1, shipped): per-user lineage identity, edit/revert/clone-to-edit, per-chat snapshot pinning

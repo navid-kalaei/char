@@ -226,6 +226,14 @@ Leave a running `next dev` alone. For tests/verification that need a server, boo
 a separate one on another port with an isolated `NEXT_DIST_DIR` (the test scripts
 do this), and never run `next build` against the live `.next`.
 
+**Local Langfuse (derived trace platform, iteration 6).** The prompt-management trace
+sink runs as a local self-hosted Langfuse stack: `npm run langfuse:up` / `:down` /
+`:logs` (compose `docker-compose.langfuse.yml`, web on `http://localhost:3100`, secrets
+in gitignored `.env.langfuse.local`). It must be **up** or `test:langfuse` silently
+skips. Full runbook — env setup, ports, troubleshooting: **`docs/operations/langfuse-local-dev.md`**.
+Container runtime is **Colima** (`colima start`; 8 GB RAM floor). The unrelated
+`~/typescript/langfuse/` directory is a **different project** — never start/stop/touch it.
+
 ## Tests
 
 `npm test` (vitest) plus focused suites: `npm run test:2fa` (two-factor security),
