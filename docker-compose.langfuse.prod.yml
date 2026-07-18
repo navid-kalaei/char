@@ -1,0 +1,28 @@
+# PROD-ONLY overlay for docker-compose.langfuse.yml.
+#
+# Why it exists: the Langfuse stack is a SEPARATE compose project (`-p char-langfuse`)
+# from the app (`docker-compose.prod.yml`, project `char`, network `char_internal`).
+# Containers on different projects can't resolve each other by name, so the app couldn't
+# reach `http://langfuse-web:3000`. This attaches ONLY `langfuse-web` to the app's
+# network as well, so `char-app` can talk to it over the internal docker network — no
+# egress, and it survives container recreation (declarative, unlike `docker network
+# connect`). Then set `LANGFUSE_HOST=http://langfuse-web:3000` in `.env.production`.
+#
+# DEV does NOT use this file (`npm run langfuse:up` stays one `-f`): `char_internal`
+# doesn't exist in a dev checkout, and dev points the app at http://localhost:3100.
+#
+# Bring up (prod): docker compose -p char-langfuse --env-file .env.langfuse.production \
+#   -f docker-compose.langfuse.yml -f docker-compose.langfuse.prod.yml up -d
+# The app stack (project `char`) MUST be up first — its network is external here.
+services:
+  langfuse-web:
+    networks:
+      # `default` = the langfuse project's own net (reaches clickhouse/redis/minio/pg).
+      # `app_net` = the app's `char_internal`, joined so char-app resolves `langfuse-web`.
+      default: {}
+      app_net: {}
+
+networks:
+  app_net:
+    external: true
+    name: char_internal

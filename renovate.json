@@ -1,0 +1,8 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "extends": ["config:recommended"],
+  "description": "Scoped to docker-compose image digests only. The Langfuse stack (docker-compose.langfuse.yml) pins all six images to tag@sha256:digest so dev and prod can't drift; Renovate opens a PR to bump each pin deliberately instead of leaving security patches to rot. Enable the Renovate app on the repo for these PRs to appear. (Dependabot's docker ecosystem scans Dockerfiles, not compose files, which is why this is Renovate.)",
+  "enabledManagers": ["docker-compose"],
+  "labels": ["dependencies", "docker"],
+  "schedule": ["before 6am on monday"]
+}

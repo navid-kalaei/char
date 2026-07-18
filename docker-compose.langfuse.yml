@@ -10,7 +10,15 @@
 # Tear down:
 #   docker compose -p char-langfuse -f docker-compose.langfuse.yml down     (add -v to wipe data)
 # Console: http://localhost:3100 · app keys live in .env.local (LANGFUSE_HOST/PUBLIC/SECRET).
-# NOTE: Phase 2 hardens this for prod (real secrets, env-driven port, 3-store backup).
+#
+# PROD (Phase 2): SAME file + docker-compose.langfuse.prod.yml overlay (joins langfuse-web
+# to the app's char_internal net), a filled-in overlay env file (real NEXTAUTH_SECRET/SALT/
+# ENCRYPTION_KEY/*_PASSWORD/REDIS_AUTH, a consistent DATABASE_URL, LANGFUSE_WEB_PORT,
+# NEXTAUTH_URL) — the ${VAR:-dev-default} fallbacks below are DEV-ONLY and MUST be
+# overridden. Full runbook + 3-store backup: deployment.md §8/§10.
+#   docker compose -p char-langfuse --env-file .env.langfuse.production \
+#     -f docker-compose.langfuse.yml -f docker-compose.langfuse.prod.yml up -d
+# Renovate (renovate.json) bumps the six pinned digests via PR — never hand-drift them.
 services:
   langfuse-worker:
     image: docker.io/langfuse/langfuse-worker:3.221.1@sha256:dbdb379956060ea0dbe3cb30c139bed9dad99b2ec37e28b9018486d066251763
@@ -84,7 +92,10 @@ services:
     restart: always
     depends_on: *langfuse-depends-on
     ports:
-      - 127.0.0.1:3100:3000
+      # Off :3000 (next dev owns it). Dev default 3100; prod sets LANGFUSE_WEB_PORT +
+      # a matching NEXTAUTH_URL (see NEXTAUTH_URL default above) — both from env, or
+      # auth/console callbacks break. Always loopback-bound; host nginx fronts it.
+      - 127.0.0.1:${LANGFUSE_WEB_PORT:-3100}:3000
     environment:
       <<: *langfuse-worker-env
       NEXTAUTH_SECRET: ${NEXTAUTH_SECRET:-mysecret}

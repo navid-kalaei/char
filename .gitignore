@@ -2,6 +2,8 @@ node_modules
 .next
 .env*.local
 .env.production
+# Langfuse overlay prod secrets — .env*.local above doesn't catch this name (deployment.md §8)
+.env.langfuse.production
 # promptgen testing-tool secrets — see scripts/.env.example
 scripts/.env
 next-env.d.ts
