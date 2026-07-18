@@ -146,6 +146,55 @@ if (gtVars.some(Boolean)) {
   if (set("GLITCHTIP_POSTGRES_PASSWORD") && set("GLITCHTIP_SECRET_KEY")) OK(`GlitchTip overlay configured`);
 }
 
+// ── Derived trace platform (Langfuse, self-hosted; optional) ─────────────────
+// CHAR_PROMPT_PLATFORM selects the prompt-management trace sink: blank/'fake' = OFF
+// (the app makes ZERO Langfuse calls), 'langfuse' = mirror traces to a SELF-HOSTED
+// Langfuse. This is an 18+ platform and trace bodies are intimate user content, so the
+// one gate that matters most: the host must be OUR instance, NEVER Langfuse cloud.
+{
+  const platform = (env.CHAR_PROMPT_PLATFORM ?? "").trim().toLowerCase();
+  if (platform && platform !== "fake" && platform !== "langfuse")
+    E(`CHAR_PROMPT_PLATFORM=${env.CHAR_PROMPT_PLATFORM} is invalid — expected blank, 'fake', or 'langfuse' (the app throws on boot otherwise)`);
+  const langfuseOn = platform === "langfuse";
+
+  // Is this host a Langfuse CLOUD host (*.langfuse.com)? Parse the hostname so a
+  // path/port/scheme can't sneak one past a substring check; tolerate a scheme-less host.
+  const isCloudLangfuse = (host) => {
+    if (!host) return false;
+    const withScheme = /^[a-z][a-z0-9+.-]*:\/\//i.test(host) ? host : `http://${host}`;
+    let h;
+    try {
+      h = new URL(withScheme).hostname.toLowerCase();
+    } catch {
+      return false;
+    }
+    return h === "langfuse.com" || h.endsWith(".langfuse.com");
+  };
+
+  // THE NO-EGRESS HARD GUARD — the single most important line in the iteration. A
+  // *.langfuse.com host would exfiltrate intimate content to a third party. Fire
+  // whenever the host is cloud Langfuse, REGARDLESS of the flag, so a later
+  // fake→langfuse flip can never be the moment this first bites.
+  if (isCloudLangfuse(env.LANGFUSE_HOST))
+    E(`LANGFUSE_HOST=${env.LANGFUSE_HOST} points at Langfuse CLOUD (*.langfuse.com) — this is an 18+ platform; trace bodies are intimate content and must NEVER egress. Point it at your OWN self-hosted instance.`);
+
+  // Server-only keys — a NEXT_PUBLIC_ mirror would bake a write-scoped secret into the
+  // client bundle. There is no legitimate NEXT_PUBLIC_LANGFUSE_* var.
+  for (const k of Object.keys(env))
+    if (/^NEXT_PUBLIC_LANGFUSE/i.test(k))
+      E(`${k} is set — LANGFUSE_* keys are SERVER-ONLY; a NEXT_PUBLIC_ prefix bakes the secret into the browser bundle. Remove the prefix.`);
+
+  if (langfuseOn) {
+    for (const k of ["LANGFUSE_HOST", "LANGFUSE_PUBLIC_KEY", "LANGFUSE_SECRET_KEY"])
+      if (!set(k))
+        E(`CHAR_PROMPT_PLATFORM=langfuse but ${k} is blank — the adapter silently no-ops, so traces are never written AND per-user erasure of the derived copy can't run`);
+    if (set("LANGFUSE_HOST") && !isCloudLangfuse(env.LANGFUSE_HOST) && !/^https?:\/\//i.test(env.LANGFUSE_HOST))
+      W(`LANGFUSE_HOST=${env.LANGFUSE_HOST} has no http(s):// scheme — the adapter calls it verbatim, so a relative host will fail`);
+    if (set("LANGFUSE_HOST") && set("LANGFUSE_PUBLIC_KEY") && set("LANGFUSE_SECRET_KEY") && !isCloudLangfuse(env.LANGFUSE_HOST))
+      OK(`Langfuse trace platform configured (self-hosted)`);
+  } else OK(`CHAR_PROMPT_PLATFORM off (blank/fake) — no external trace calls`);
+}
+
 // ── Dev/test-only flags that must NEVER ship to production ────────────────────
 // Each weakens a safety property in prod, so fail the deploy outright (the
 // runtime also self-disables CHAR_FAKE_INFERENCE under NODE_ENV=production).

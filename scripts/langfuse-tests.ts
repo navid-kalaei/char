@@ -1,9 +1,12 @@
-// Iteration-6 Phase-1 LangfusePlatform tests (docs/roadmap/engineering/langfuse-integration-plan.md §0/§2/§3).
-// Three concerns:
+// Iteration-6 LangfusePlatform tests (docs/roadmap/engineering/langfuse-integration-plan.md §0/§2/§3).
+// Concerns (Phase 1 = 1–3; Phase 2 added the kill switch + check:env deploy gate):
 //   1. SDK-isolation grep guard — the Langfuse client may live in EXACTLY ONE module
 //      (src/lib/prompts/platform.ts). Fails the build if imported anywhere else.
 //   2. Secret redaction — LANGFUSE_SECRET_KEY can never leak into an error event.
-//   3. Live writeTrace + deleteTraces against a LOCAL Langfuse. SKIPS cleanly when
+//   3. Selector — CHAR_PROMPT_PLATFORM closed union resolves to the right platform.
+//   4. Kill switch — with the flag off, the app makes ZERO Langfuse network calls.
+//   5. check:env — the no-egress guard rejects a *.langfuse.com host + a missing key.
+//   6. Live writeTrace + deleteTraces against a LOCAL Langfuse. SKIPS cleanly when
 //      LANGFUSE_HOST is unset (mirrors how DB-backed suites skip without DATABASE_URL),
 //      so CI without a Langfuse still passes.
 //
@@ -127,7 +130,122 @@ async function main() {
   check("garbage flag fails loud (assertNever-guarded union)", badFlagThrew);
   platformMod.setPromptPlatform(new platformMod.FakePlatform());
 
-  // ── 4. Live writeTrace + deleteTraces (skips without a local Langfuse) ─────
+  // ── 4. Kill switch: platform=fake ⇒ ZERO Langfuse network calls ────────────
+  // The reversibility guarantee (§0): with the flag off the app behaves exactly as
+  // today. Wrap global fetch and prove the fake path never reaches out — a regression
+  // that instantiated a real client or issued a write would bump the counter.
+  console.log("\n  kill switch (platform=fake ⇒ zero Langfuse network calls):");
+  {
+    const origFetch = globalThis.fetch;
+    let calls = 0;
+    globalThis.fetch = ((...args: Parameters<typeof fetch>) => {
+      calls++;
+      return origFetch(...args);
+    }) as typeof fetch;
+    delete process.env.CHAR_PROMPT_PLATFORM;
+    platformMod.setPromptPlatform(null as never);
+    const p = platformMod.getPromptPlatform();
+    check(
+      "fake platform selected (not a LangfusePlatform)",
+      p instanceof platformMod.FakePlatform && !(p instanceof platformMod.LangfusePlatform),
+    );
+    await p.writeTrace({
+      id: "kill", userId: "kill", task: "enhance_description", promptId: "kill",
+      model: "kill", groupId: "kill", attempt: 1, input: "kill", output: "kill",
+      costMicro: null, durationMs: null, outcome: null, finalText: null,
+      createdAt: new Date().toISOString(),
+    });
+    await p.deleteTraces("kill");
+    globalThis.fetch = origFetch;
+    check("no fetch call made by the fake platform (kill switch holds)", calls === 0, `calls=${calls}`);
+    platformMod.setPromptPlatform(new platformMod.FakePlatform());
+  }
+
+  // ── 5. check:env deploy-gate guards (the no-egress line + required keys) ────
+  // Spawn scripts/check-env.mjs against synthetic env files and assert exit codes —
+  // this is the deploy gate that must reject a cloud host or a missing key.
+  console.log("\n  check:env Langfuse guards:");
+  {
+    const { execFileSync } = await import("node:child_process");
+    const { mkdtempSync, writeFileSync } = await import("node:fs");
+    const { tmpdir } = await import("node:os");
+    const { join: pjoin } = await import("node:path");
+    const dir = mkdtempSync(pjoin(tmpdir(), "char-envtest-"));
+    const file = pjoin(dir, "env");
+    // A minimal but VALID base (the four hard-required vars) so a passing Langfuse
+    // config yields exit 0; each case appends its own Langfuse lines.
+    const BASE = [
+      "POSTGRES_PASSWORD=abc123def456",
+      "BETTER_AUTH_SECRET=supersecretvalue",
+      "BETTER_AUTH_URL=https://char.chat",
+      "BETTER_AUTH_TRUSTED_ORIGINS=https://char.chat",
+    ].join("\n");
+    function runCheckEnv(extra: string[]): { code: number; out: string } {
+      writeFileSync(file, `${BASE}\n${extra.join("\n")}\n`);
+      try {
+        const out = execFileSync("node", ["scripts/check-env.mjs", file], { encoding: "utf8" });
+        return { code: 0, out };
+      } catch (e) {
+        const err = e as { status?: number; stdout?: string; stderr?: string };
+        return { code: err.status ?? 1, out: `${err.stdout ?? ""}${err.stderr ?? ""}` };
+      }
+    }
+    const valid = runCheckEnv([
+      "CHAR_PROMPT_PLATFORM=langfuse",
+      "LANGFUSE_HOST=https://langfuse.char.chat",
+      "LANGFUSE_PUBLIC_KEY=pk-lf-x",
+      "LANGFUSE_SECRET_KEY=sk-lf-x",
+    ]);
+    check("valid self-hosted langfuse config passes (exit 0)", valid.code === 0, valid.out);
+
+    const cloud = runCheckEnv([
+      "CHAR_PROMPT_PLATFORM=langfuse",
+      "LANGFUSE_HOST=https://cloud.langfuse.com",
+      "LANGFUSE_PUBLIC_KEY=pk-lf-x",
+      "LANGFUSE_SECRET_KEY=sk-lf-x",
+    ]);
+    check("*.langfuse.com host FAILS the deploy (exit 1 + egress error)",
+      cloud.code === 1 && /langfuse\.com/i.test(cloud.out) && /CLOUD|egress/i.test(cloud.out), cloud.out);
+
+    // A subdomain of langfuse cloud (regional host) must also fail — substring-proof.
+    const region = runCheckEnv([
+      "CHAR_PROMPT_PLATFORM=langfuse",
+      "LANGFUSE_HOST=https://us.cloud.langfuse.com",
+      "LANGFUSE_PUBLIC_KEY=pk-lf-x",
+      "LANGFUSE_SECRET_KEY=sk-lf-x",
+    ]);
+    check("regional cloud host (us.cloud.langfuse.com) FAILS too", region.code === 1, region.out);
+
+    const missing = runCheckEnv([
+      "CHAR_PROMPT_PLATFORM=langfuse",
+      "LANGFUSE_HOST=https://langfuse.char.chat",
+      "LANGFUSE_PUBLIC_KEY=pk-lf-x",
+    ]);
+    check("missing LANGFUSE_SECRET_KEY FAILS (exit 1)",
+      missing.code === 1 && /LANGFUSE_SECRET_KEY/.test(missing.out), missing.out);
+
+    const pub = runCheckEnv([
+      "CHAR_PROMPT_PLATFORM=langfuse",
+      "LANGFUSE_HOST=https://langfuse.char.chat",
+      "LANGFUSE_PUBLIC_KEY=pk-lf-x",
+      "LANGFUSE_SECRET_KEY=sk-lf-x",
+      "NEXT_PUBLIC_LANGFUSE_SECRET_KEY=sk-lf-x",
+    ]);
+    check("NEXT_PUBLIC_LANGFUSE_* FAILS (server-only keys)",
+      pub.code === 1 && /NEXT_PUBLIC_LANGFUSE/.test(pub.out), pub.out);
+
+    // The no-egress guard must NOT wait for the flag flip — a cloud host is rejected
+    // even while the platform is off, so it can't lurk until someone enables langfuse.
+    const cloudOff = runCheckEnv(["LANGFUSE_HOST=https://cloud.langfuse.com"]);
+    check("cloud host fails even with platform off (guard doesn't wait for the flip)",
+      cloudOff.code === 1 && /langfuse\.com/i.test(cloudOff.out), cloudOff.out);
+
+    // Sanity: platform off + no langfuse vars is a clean pass.
+    const off = runCheckEnv(["CHAR_PROMPT_PLATFORM="]);
+    check("platform off with no langfuse config passes (exit 0)", off.code === 0, off.out);
+  }
+
+  // ── 6. Live writeTrace + deleteTraces (skips without a local Langfuse) ─────
   console.log("\n  live Langfuse writeTrace + deleteTraces:");
   const host = (process.env.LANGFUSE_HOST ?? "").trim();
   const pubKey = (process.env.LANGFUSE_PUBLIC_KEY ?? "").trim();
