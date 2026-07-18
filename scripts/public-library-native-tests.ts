@@ -1,12 +1,13 @@
-// Integration tests for the native public library (clone/publish/unpublish as
-// POINTERS, not copies). The storage-win: N users on one public character = N
-// pointers + ONE shared record + ONE avatar blob. Postgres-backed; needs DATABASE_URL.
+// Integration tests for the Discover CATALOG (publish/clone/unpublish over the
+// self-contained `published_character` table — NO public-library pseudo-account).
+// The dedup win: N cloners of one public character = N pointers + ONE shared card.
+// The resilience win: a catalog entry survives the publisher's account deletion —
+// the whole reason this replaced the shared-account model. Needs DATABASE_URL.
 //
 //   npm run test:public-library-native
 
 import { ensureDatabaseUrl, wipeUsers } from "./test-support.ts";
 import { emptyCharacterCard } from "../src/lib/characters/character-card.ts";
-process.env.PUBLIC_LIBRARY_USER_ID = "publib-test-library";
 ensureDatabaseUrl();
 
 let pass = 0;
@@ -21,13 +22,12 @@ function check(name: string, cond: boolean, detail = "") {
   }
 }
 
-const LIB = "publib-test-library";
 const ADMIN = "publib-test-admin";
 const USER_A = "publib-test-user-a";
 const USER_B = "publib-test-user-b";
-const USERS = [LIB, ADMIN, USER_A, USER_B];
+const USERS = [ADMIN, USER_A, USER_B];
 
-// revalidateTag throws outside a Next request; the store writes happen before
+// revalidateTag throws outside a Next request; the catalog write happens before
 // it, so tolerate the throw and assert the resulting state.
 async function tolerant<T>(p: Promise<T>): Promise<T | null> {
   try {
@@ -43,16 +43,19 @@ async function main() {
     return;
   }
   const { createCharacterCard, getCharacter } = await import("../src/lib/characters/characters.ts");
-  const { clonePublicCharacter, publishCharacter, unpublishCharacter } = await import(
-    "../src/lib/characters/public-library.ts"
+  const { clonePublicCharacter, publishCharacter, unpublishCharacter, listPublishedSourceIds } =
+    await import("../src/lib/characters/public-library.ts");
+  const { getCatalogEntry, isCardPublished, listCatalog } = await import(
+    "../src/lib/characters/published-catalog.ts"
   );
-  const { getPublishedId } = await import("../src/lib/characters/publish-map.ts");
-  const { getCard, getOwned, listOwned, findLineagesByCurrentCard } = await import(
-    "../src/lib/characters/character-store.ts"
-  );
-  const { readArchivedIds } = await import("../src/lib/characters/character-archive.ts");
+  const { getCard, listOwned } = await import("../src/lib/characters/character-store.ts");
   const { pgPool } = await import("../src/lib/auth/db.ts");
+
+  async function clearCatalog(): Promise<void> {
+    await pgPool.query(`DELETE FROM published_character WHERE source_user_id = ANY($1)`, [USERS]);
+  }
   await wipeUsers(pgPool, USERS);
+  await clearCatalog();
 
   // Admin creates a card in their own library → an admin LINEAGE over one snapshot.
   const input = emptyCharacterCard();
@@ -62,45 +65,70 @@ async function main() {
   const { characterId: adminLineage, cardId } = await createCharacterCard(ADMIN, input, null);
   check("setup: admin created a lineage over a snapshot", typeof adminLineage === "string" && typeof cardId === "string");
 
-  // --- publish: library account gets its OWN lineage over the SAME snapshot ---
-  await tolerant(publishCharacter(ADMIN, adminLineage));
-  check("publish: library owns a pointer to the shared snapshot", (await getOwned(LIB, cardId)) !== null);
-  check("publish: map records the published snapshot cardId", (await getPublishedId(ADMIN, adminLineage)) === cardId);
-  const libLin = (await findLineagesByCurrentCard(LIB, cardId))[0];
-  check("publish: library lineage points at the snapshot", libLin?.currentCardId === cardId);
-
-  // --- clone: a NEW per-user lineage over the shared snapshot (no card copy) --
-  const clonedA = await clonePublicCharacter(USER_A, libLin!.id);
-  const clonedB = await clonePublicCharacter(USER_B, libLin!.id);
+  // --- publish: a CATALOG entry over the shared snapshot (no pseudo-account) ----
+  const pub = await tolerant(publishCharacter(ADMIN, adminLineage));
+  const publicId = pub && pub.ok ? pub.publicId : null;
+  check("publish: returns a public id", typeof publicId === "string", JSON.stringify(pub));
+  const entry = await getCatalogEntry(publicId!);
+  check("publish: catalog entry references the shared snapshot", entry?.cardId === cardId);
+  check("publish: card is live for the public-avatar gate", await isCardPublished(cardId));
   check(
-    "clone: a new, distinct lineage per cloner (≠ public lineage)",
-    !!clonedA && !!clonedB && clonedA !== clonedB && clonedA !== libLin!.id
+    "publish: source lineage is 'Published' for the admin badge",
+    (await listPublishedSourceIds(ADMIN)).has(adminLineage),
   );
+
+  // --- republish idempotency: same public_id, exactly one catalog row ----------
+  const pub2 = await tolerant(publishCharacter(ADMIN, adminLineage));
+  check("republish: reuses the same public id (one Discover entry)", pub2?.ok === true && pub2.publicId === publicId);
+  check(
+    "republish: still exactly one catalog row for this source",
+    (await listCatalog()).filter((e) => e.sourceUserId === ADMIN && e.sourceLineageId === adminLineage).length === 1,
+  );
+
+  // --- clone: a NEW per-user lineage over the shared snapshot (no card copy) ----
+  const clonedA = await clonePublicCharacter(USER_A, publicId!);
+  const clonedB = await clonePublicCharacter(USER_B, publicId!);
+  check("clone: a new, distinct lineage per cloner", !!clonedA && !!clonedB && clonedA !== clonedB);
   check("clone: resolves to the shared snapshot for the cloner", (await getCharacter(USER_A, clonedA!))?.cardId === cardId);
   check("clone: source recorded as public", (await getCharacter(USER_A, clonedA!))?.source === "public");
-  check("clone: idempotent — re-cloning reuses the user's lineage", (await clonePublicCharacter(USER_A, libLin!.id)) === clonedA);
+  check("clone: idempotent — re-cloning reuses the user's lineage", (await clonePublicCharacter(USER_A, publicId!)) === clonedA);
 
-  // --- THE WIN: one record + one blob, many pointers ------------------------
+  // --- THE DEDUP WIN: one record, pointers for admin + 2 cloners (no lib acct) --
   const rec = await getCard(cardId);
   check("dedup: exactly ONE shared card record", rec !== null);
-  const owners = [LIB, ADMIN, USER_A, USER_B];
-  const pointerCounts = await Promise.all(
-    owners.map(async (u) => (await listOwned(u)).filter((o) => o.cardId === cardId).length)
+  const counts = await Promise.all(
+    [ADMIN, USER_A, USER_B].map(async (u) => (await listOwned(u)).filter((o) => o.cardId === cardId).length),
   );
-  check(
-    "dedup: 4 pointers (admin+lib+2 users) → 1 record, 0 copies",
-    pointerCounts.every((n) => n === 1) && rec !== null
-  );
+  check("dedup: 3 pointers (admin + 2 users) → 1 record, 0 copies", counts.every((n) => n === 1) && rec !== null);
 
-  // --- unpublish hides it; deep-link clone is refused -----------------------
+  // --- unpublish: archived → gone from the catalog; deep-link clone refused -----
   await tolerant(unpublishCharacter(ADMIN, adminLineage));
-  check("unpublish: library lineage archived", (await readArchivedIds(LIB)).has(libLin!.id));
-  const clonedAfter = await clonePublicCharacter(USER_B, "no-such-lineage"); // unknown id
-  check("unpublish: unknown id can't be cloned", clonedAfter === null);
-  // A user who already cloned keeps their own lineage (by design).
+  check("unpublish: catalog entry no longer live", (await getCatalogEntry(publicId!)) === null);
+  check("unpublish: card no longer public (avatar gate closes)", (await isCardPublished(cardId)) === false);
+  check("unpublish: a fresh cloner is refused the unpublished id", (await clonePublicCharacter(USER_B, publicId!)) === null);
   check("unpublish: prior cloner keeps their character", (await getCharacter(USER_A, clonedA!)) !== null);
 
+  // --- republish after unpublish: reuses the SAME public id (id stability) ------
+  const pub3 = await tolerant(publishCharacter(ADMIN, adminLineage));
+  check("republish-after-unpublish: same public id restored", pub3?.ok === true && pub3.publicId === publicId);
+  check("republish-after-unpublish: live again", (await getCatalogEntry(publicId!))?.cardId === cardId);
+
+  // --- THE RESILIENCE WIN: catalog survives the publisher's account deletion ----
+  // Simulate deletion the way PRODUCTION does it: account-cleanup purges the user's
+  // task runs, and their character data is dropped — but NOTHING deletes the
+  // published_character catalog (no FK, not in the cleanup hook). That independence
+  // is the entire reason this replaced the shared-account model. (wipeUsers, a
+  // test-only sledgehammer, DOES nuke the catalog by source_user_id, so we delete
+  // the admin's owned character data directly instead — the real threat model.)
+  await pgPool.query(`DELETE FROM character_lineage WHERE user_id = $1`, [ADMIN]);
+  await pgPool.query(`DELETE FROM character_pointer WHERE user_id = $1`, [ADMIN]);
+  check("resilience: publisher's own library is gone", (await getCharacter(ADMIN, adminLineage)) === null);
+  check("resilience: Discover entry SURVIVES the publisher's deletion", (await getCatalogEntry(publicId!))?.cardId === cardId);
+  check("resilience: card still live on Discover after publisher gone", await isCardPublished(cardId));
+  check("resilience: a user can STILL clone it after the publisher is gone", typeof (await clonePublicCharacter(USER_B, publicId!)) === "string");
+
   await wipeUsers(pgPool, USERS);
+  await clearCatalog();
   await pgPool.end().catch(() => {});
   console.log(`\n=== ${pass} passed, ${fail} failed ===`);
   if (fail > 0) process.exit(1);

@@ -8,7 +8,6 @@
 
 import { ensureDatabaseUrl, wipeUsers } from "./test-support.ts";
 import { emptyCharacterCard } from "../src/lib/characters/character-card.ts";
-process.env.PUBLIC_LIBRARY_USER_ID = "charedit-library";
 ensureDatabaseUrl();
 
 let pass = 0;
@@ -23,10 +22,9 @@ function check(name: string, cond: boolean, detail = "") {
   }
 }
 
-const LIB = "charedit-library";
 const ADMIN = "charedit-admin";
 const USER = "charedit-user";
-const USERS = [LIB, ADMIN, USER];
+const USERS = [ADMIN, USER];
 
 async function tolerant<T>(p: Promise<T>): Promise<T | null> {
   try {
@@ -56,7 +54,7 @@ async function main() {
   const { buildUserChatExport } = await import("../src/lib/chat/chat-export.ts");
   const { isImported, markImported } = await import("../src/lib/characters/character-trust.ts");
   const { clonePublicCharacter, publishCharacter } = await import("../src/lib/characters/public-library.ts");
-  const { getCard, findLineagesByCurrentCard } = await import("../src/lib/characters/character-store.ts");
+  const { getCard } = await import("../src/lib/characters/character-store.ts");
   const { pgPool } = await import("../src/lib/auth/db.ts");
   await wipeUsers(pgPool, USERS);
 
@@ -231,10 +229,11 @@ async function main() {
 
   // --- clone-to-edit: public char forks to a private, independent lineage ----
   const pub = await createCharacterCard(ADMIN, { ...base, name: "Public Aria" }, null);
-  await tolerant(publishCharacter(ADMIN, pub.lineageId));
-  const libLin = (await findLineagesByCurrentCard(LIB, pub.cardId))[0];
-  const cloneId = await clonePublicCharacter(USER, libLin!.id);
-  check("clone-to-edit: a new lineage owned by the user", !!cloneId && cloneId !== libLin!.id && cloneId !== pub.lineageId);
+  const published = await tolerant(publishCharacter(ADMIN, pub.lineageId));
+  const publicId = published && published.ok ? published.publicId : null;
+  check("clone-to-edit: publish returns a catalog public id", typeof publicId === "string");
+  const cloneId = await clonePublicCharacter(USER, publicId!);
+  check("clone-to-edit: a new lineage owned by the user", !!cloneId && cloneId !== pub.lineageId);
   await updateCharacterCard(USER, cloneId!, { ...base, name: "My Aria", description: "mine now" }, null, pub.cardId);
   check("clone-to-edit: editing the copy moves only the copy", (await getCharacter(USER, cloneId!))?.name === "My Aria");
   check("clone-to-edit: the public original is untouched", (await getCharacter(ADMIN, pub.lineageId))?.cardId === pub.cardId);

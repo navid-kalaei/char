@@ -13,7 +13,6 @@
 
 import { ensureDatabaseUrl, wipeUsers } from "./test-support.ts";
 import { emptyCharacterCard } from "../src/lib/characters/character-card.ts";
-process.env.PUBLIC_LIBRARY_USER_ID = "charlore-library";
 ensureDatabaseUrl();
 
 let pass = 0;
