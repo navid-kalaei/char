@@ -25,6 +25,7 @@ import { Wand2, Loader2, X } from "lucide-react";
 import { IconButton } from "@/components/ui/icon-button";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
+import { cn } from "@/lib/utils";
 import { apiGet, apiSend, ApiError } from "@/lib/api-client";
 import { recordEvent } from "@/lib/analytics/analytics-events-client";
 import type { PromptFunnelEvent } from "@/lib/analytics/prompt-funnel-events";
@@ -227,63 +228,62 @@ export function GenerateWand({
   }
 
   return (
-    <div className="mt-1.5 flex flex-col gap-2">
-      {/* Trigger row: the wand + its tooltip anchor. */}
-      <div className="flex items-center gap-2">
-        <div
-          className="relative inline-flex"
-          onMouseEnter={() => setShowTip(true)}
-          onMouseLeave={() => setShowTip(false)}
-        >
-          <IconButton
-            variant="muted"
-            // When disabled, fold the reason into the accessible name so assistive
-            // tech announces WHY (the visual tooltip alone isn't programmatically
-            // linked); enabled, it's just the action.
-            aria-label={disabled ? `${label}: ${tip}` : label}
-            aria-disabled={disabled || phase === "loading"}
-            title={tip}
-            onFocus={() => setShowTip(true)}
-            onBlur={() => setShowTip(false)}
-            onClick={() => {
-              // A disabled wand is still tappable (coarse-pointer a11y, U3): the tap
-              // surfaces the tooltip instead of generating.
-              if (disabled) {
-                setShowTip((v) => !v);
-                return;
-              }
-              if (phase === "loading") return;
-              void generate(false);
-            }}
-            className={disabled ? "opacity-40" : undefined}
+    <div className="mt-2 flex flex-col gap-2">
+      {/* Trigger: one self-labeled button (wand + action). Shown only while idle or
+          loading — the result/error/topup panels below carry their own controls. */}
+      {phase === "idle" || phase === "loading" ? (
+        <div className="flex items-center gap-2">
+          <div
+            className="relative inline-flex"
+            onMouseEnter={() => setShowTip(true)}
+            onMouseLeave={() => setShowTip(false)}
           >
-            {phase === "loading" ? (
-              <Loader2 className="h-4 w-4 animate-spin" />
-            ) : (
-              <Wand2 className="h-4 w-4" />
-            )}
-          </IconButton>
-          {showTip ? (
-            <div
-              role="tooltip"
-              className="absolute left-0 top-full z-10 mt-1 w-max max-w-[16rem] rounded-md border bg-popover px-2 py-1 text-xs text-popover-foreground shadow-md"
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              // When disabled, fold the reason into the accessible name so assistive
+              // tech announces WHY (the visual tooltip isn't programmatically linked).
+              aria-label={disabled ? `${label}: ${tip}` : label}
+              aria-disabled={disabled || phase === "loading"}
+              onFocus={() => setShowTip(true)}
+              onBlur={() => setShowTip(false)}
+              onClick={() => {
+                // A disabled trigger stays tappable (coarse-pointer a11y, U3): the
+                // tap surfaces the tooltip instead of generating.
+                if (disabled) {
+                  setShowTip((v) => !v);
+                  return;
+                }
+                if (phase === "loading") return;
+                void generate(false);
+              }}
+              className={cn("gap-1.5", disabled && "opacity-40")}
             >
-              {tip}
-            </div>
-          ) : null}
-        </div>
-        {phase === "idle" && !disabled ? (
-          <span className="text-xs text-muted-foreground">{label}</span>
-        ) : null}
-        {phase === "loading" ? (
-          <>
-            <span className="text-xs text-muted-foreground">Generating…</span>
+              {phase === "loading" ? (
+                <Loader2 className="h-4 w-4 animate-spin" />
+              ) : (
+                <Wand2 className="h-4 w-4" />
+              )}
+              {phase === "loading" ? "Generating…" : label}
+            </Button>
+            {/* Tooltip only explains a DISABLED trigger; enabled, the label is visible. */}
+            {showTip && disabled ? (
+              <div
+                role="tooltip"
+                className="absolute left-0 top-full z-20 mt-1 w-max max-w-[16rem] rounded-md border bg-card px-2 py-1 text-xs text-card-foreground shadow-lg"
+              >
+                {tip}
+              </div>
+            ) : null}
+          </div>
+          {phase === "loading" ? (
             <Button type="button" variant="ghost" size="sm" onClick={cancelLoading}>
               Cancel
             </Button>
-          </>
-        ) : null}
-      </div>
+          ) : null}
+        </div>
+      ) : null}
 
       {/* Error (U4): sanitized message + retry. */}
       {phase === "error" ? (
