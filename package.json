@@ -71,6 +71,8 @@
     "test:task-outcome": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import ./scripts/ts-register.mjs scripts/task-outcome-tests.ts",
     "test:prompt-admin": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import ./scripts/ts-register.mjs scripts/prompt-admin-tests.ts",
     "test:prompt-lifecycle": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import ./scripts/ts-register.mjs scripts/prompt-lifecycle-tests.ts",
+    "test:langfuse": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import ./scripts/ts-register.mjs scripts/langfuse-tests.ts",
+    "test:langfuse:e2e": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import ./scripts/ts-register.mjs scripts/langfuse-e2e.ts",
     "test:2fa": "node scripts/two-factor-tests.mjs",
     "test:route-guard": "node scripts/route-guard-tests.mjs",
     "test:onboarding": "node scripts/onboarding-gate-tests.mjs",

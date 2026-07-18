@@ -125,6 +125,10 @@ jobs:
           npm run test:task-outcome
           npm run test:prompt-admin
           npm run test:prompt-lifecycle
+          # LangfusePlatform adapter: SDK-isolation grep guard + secret redaction +
+          # selector union. The live writeTrace/deleteTraces portion SKIPS cleanly
+          # when LANGFUSE_HOST is unset (CI has no Langfuse), like the DB-backed skips.
+          npm run test:langfuse
       # Dynamic memory tier — the extraction eval harness (entity store, extraction
       # via the deterministic fake seam, injection, rollback, billing, co-gate +
       # combined pass). In-process + DB-backed, no server boot. Scenarios A–R.
