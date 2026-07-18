@@ -156,6 +156,7 @@ async function main() {
       createdAt: new Date().toISOString(),
     });
     await p.deleteTraces("kill");
+    await p.pruneTracesOlderThan(new Date().toISOString());
     globalThis.fetch = origFetch;
     check("no fetch call made by the fake platform (kill switch holds)", calls === 0, `calls=${calls}`);
     platformMod.setPromptPlatform(new platformMod.FakePlatform());
