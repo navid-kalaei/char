@@ -8,6 +8,13 @@
 // before anything leaves the process.
 import * as Sentry from "@sentry/nextjs";
 
+// An error reporter is called from catch blocks and best-effort paths, so it must
+// itself NEVER throw — otherwise it converts a handled failure into an unhandled
+// one (and, e.g., breaks the Langfuse adapter's never-throw contract). The Sentry
+// SDK is a no-op export until Sentry.init runs (bare-node contexts, tests, a
+// pre-init window), where these calls are not functions. Guard like
+// alertPaymentAnomaly does.
+
 /** Report a handled upstream/integration failure (the kind we catch and turn
  * into a friendly message, so it never throws and is invisible to the
  * auto-instrumented error path). */
@@ -16,11 +23,15 @@ export function reportUpstream(
   status: number | string | null,
   body: unknown
 ): void {
-  Sentry.captureMessage(`upstream:${scope} status=${status ?? "n/a"}`, {
-    level: "error",
-    tags: { scope, kind: "upstream" },
-    extra: { status: String(status ?? "n/a"), body },
-  });
+  try {
+    Sentry.captureMessage(`upstream:${scope} status=${status ?? "n/a"}`, {
+      level: "error",
+      tags: { scope, kind: "upstream" },
+      extra: { status: String(status ?? "n/a"), body },
+    });
+  } catch {
+    /* never let error reporting throw into a catch block */
+  }
 }
 
 /** Report an arbitrary handled server error, tagged with a scope. */
@@ -29,7 +40,11 @@ export function reportError(
   err: unknown,
   extra?: Record<string, unknown>
 ): void {
-  Sentry.captureException(err, { tags: { scope }, extra });
+  try {
+    Sentry.captureException(err, { tags: { scope }, extra });
+  } catch {
+    /* never let error reporting throw into a catch block */
+  }
 }
 
 /** Alert on a MONEY anomaly that must never pass silently — a clawback that
