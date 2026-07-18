@@ -109,7 +109,9 @@ services:
       # Turnstile secret key — server-side only, verified at runtime by the
       # captcha plugin. Leave blank to disable captcha.
       TURNSTILE_SECRET_KEY: ${TURNSTILE_SECRET_KEY:-}
-      # Char user id whose library backs the public Discover page.
+      # DEPRECATED/transitional: Discover is a self-contained published_character
+      # catalog now. Set ONLY when upgrading from the old shared-account model (boot
+      # backfills the catalog once). New installs leave it unset.
       PUBLIC_LIBRARY_USER_ID: ${PUBLIC_LIBRARY_USER_ID:-}
       # Discord OAuth (server side of "Continue with Discord"). Set both to turn
       # the login provider on; pair with NEXT_PUBLIC_DISCORD_AUTH_ENABLED=1 build
