@@ -1,8 +1,11 @@
 # Iteration 6 — Adopt Langfuse (self-hosted) as the derived trace platform
 
-Status: **planned** (2026-07-17). Closes the prompt-management v1 build
-(`prompt-management-build-plan.md` iteration 6): swap `FakePlatform` for the real
-self-hosted platform. Decision of record: **D1 = ADOPT Langfuse, self-hosted.**
+Status: **SHIPPED (2026-07-18)** — all four phases done, verified end-to-end against a
+real local Langfuse (v3.221.1). Closes the prompt-management v1 build
+(`prompt-management-build-plan.md` iteration 6): `FakePlatform` swapped for the real
+self-hosted platform behind `CHAR_PROMPT_PLATFORM` (default `fake`). Decision of record:
+**D1 = ADOPT Langfuse, self-hosted.** See the "Definition of iteration closed" checklist
+(§7) for the per-item verification.
 
 > **Read first:** `prompt-management-requirements.md` §0 (residency + the two gates),
 > `prompt-store.md`, and `langfuse-integration-plan.md` (this doc). The platform-
@@ -510,18 +513,22 @@ Phases 1–3, so nothing changes in production until Phase 4 flips it deliberate
 
 ## 7. Definition of "iteration closed"
 
-- [ ] Phase 0 gate report: self-host ✓, per-user deletion removes ClickHouse **and**
-      MinIO (#8834) ✓ — on the exact version you deploy.
-- [ ] `LangfusePlatform` implemented in the ONE module; SDK-isolation grep test green.
-- [ ] `getActive` still reads Postgres; prompts never moved to Langfuse.
-- [ ] Every iter-1..5 suite passes against BOTH `fake` and `langfuse`.
-- [ ] `check:env` no-egress guard rejects a `*.langfuse.com` host.
-- [ ] Cascade-delete + retention reach Langfuse on the single-sourced window; failures
-      reported, never thrown.
-- [ ] Deploy pipeline: `.env.production.example` + `check:env` + Dockerfile/compose +
-      `deployment.md` §0/§8 (incl. 3-store encrypted backup/restore) updated.
-- [ ] E2E verified end to end; README + build plan + memory updated; iteration 6 marked
-      SHIPPED. **v1 build complete.**
+- [x] Phase 0 gate report: self-host ✓, per-user deletion removes ClickHouse **and**
+      MinIO (#8834) ✓ — on the exact version (v3.221.1) deployed. `test:langfuse:retention`
+      re-confirms the #8834 blob erasure on every run.
+- [x] `LangfusePlatform` implemented in the ONE module (`src/lib/prompts/platform.ts`);
+      SDK-isolation grep test green (`test:langfuse`, plus independent grep).
+- [x] `getActive` still reads Postgres; prompts never moved to Langfuse.
+- [x] Every iter-1..5 suite passes against BOTH `fake` and `langfuse` — identical
+      27/28/19/26/40.
+- [x] `check:env` no-egress guard rejects a `*.langfuse.com` host (incl. `us.cloud.…`).
+- [x] Cascade-delete + retention reach Langfuse on the single-sourced
+      `RAW_BODY_RETENTION_DAYS` window; failures reported, never thrown
+      (`test:langfuse:retention` 14/14).
+- [x] Deploy pipeline: `.env.production.example` + `check:env` + Dockerfile/compose +
+      `deployment.md` §0/§8/§10 (incl. 3-store encrypted backup/restore) updated.
+- [x] E2E verified end to end (`test:langfuse:e2e` 12/12 on a real run); README + build
+      plan + memory updated; iteration 6 marked **SHIPPED**. **v1 build complete.**
 
 ---
 

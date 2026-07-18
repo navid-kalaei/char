@@ -279,6 +279,26 @@ NOT in scope: the expansions — those come later, per their triggers.
 ```
 
 **Ships:** the real platform, live. **Depends on:** the parallel platform-selection track.
+**Status: SHIPPED (2026-07-18).** D1 = **Langfuse, self-hosted** (v3.221.1). The
+`LangfusePlatform` adapter (REST via `fetch`, no SDK) lives beside `FakePlatform` in the
+ONE module `src/lib/prompts/platform.ts`, selected by `CHAR_PROMPT_PLATFORM`
+(`fake` default | `langfuse`); `getActive` still reads Postgres (prompts never moved),
+only `writeTrace`/`deleteTraces`/`pruneTracesOlderThan` cross the network — all
+best-effort, timeout- + wall-clock-bounded, never throwing into a task or account delete.
+Postgres `llm_task_run` stays authoritative; Langfuse is the derived, rebuildable copy.
+Deploy pipeline wired: `.env.production.example`, `check:env` no-egress guard (rejects
+`*.langfuse.com` + missing/`NEXT_PUBLIC_` keys + weak overlay secrets), a SEPARATE
+`-p char-langfuse` compose project (six pinned services), 3-store encrypted backup,
+`deployment.md` §0/§8/§10. Verified end-to-end against a REAL local Langfuse
+(`CHAR_PROMPT_PLATFORM=langfuse` + `CHAR_FAKE_INFERENCE`, zero spend): `test:langfuse`
+(29/29 — SDK-isolation grep, secret redaction, selector, kill switch, `check:env`
+guards, live write+delete), `test:langfuse:e2e` (12/12 — a genuine executor run mirrors
+with real userId/prompt/cost/latency), `test:langfuse:retention` (14/14 — cascade-delete
+reaches PG **and** Langfuse, retention prunes on the single-sourced `RAW_BODY_RETENTION_DAYS`
+window, and the **#8834** gate confirms per-user delete erases the MinIO blob, not just the
+ClickHouse row). Every iteration-1..5 suite passes IDENTICALLY under both `fake` and
+`langfuse` (27/28/19/26/40). `test:route-guard` 85/0, `tsc`/`lint` clean. **v1 build
+complete.** Future expansions E1–E8 remain trigger-gated.
 
 ---
 
