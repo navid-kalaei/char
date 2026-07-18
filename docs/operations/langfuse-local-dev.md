@@ -99,6 +99,20 @@ npm run test:langfuse    # runs writeTrace / deleteTraces against http://localho
 
 If the suite reports "skipped", the stack isn't up or `LANGFUSE_HOST` isn't in `.env.local`.
 
+`test:langfuse:retention` (Phase 3) covers the erasure gates against this instance: the
+account-delete cascade reaching Langfuse (Postgres rows gone + trace gone), the retention
+prune on the single-sourced `RAW_BODY_RETENTION_DAYS` window, and the **#8834 blob-deletion
+gate** — it lists the MinIO bucket (S3 API on `127.0.0.1:31491`, creds from
+`.env.langfuse.local`'s `MINIO_ROOT_*`) and asserts a deleted user's blobs are gone while a
+second user's survive. It needs `DATABASE_URL` + `LANGFUSE_HOST` (skips cleanly without
+either); the blob assertion additionally skips if MinIO can't be introspected. A fake-path
+sub-test always runs.
+
+```
+npm run langfuse:up
+npm run test:langfuse:retention   # ~3–5 min — polls the async worker queue for erasure
+```
+
 ## See a real trace in the console
 
 To eyeball a genuine task run in the Langfuse UI without clicking through the character
