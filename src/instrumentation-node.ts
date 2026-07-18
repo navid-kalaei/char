@@ -261,9 +261,12 @@ export async function runRetentionPrune(): Promise<
     );
     if (!rows[0]?.got) return { skipped: true };
     try {
-      const { pruneRawTaskBodies } = await import("./lib/prompts/run-lifecycle");
+      const { pruneRawTaskBodies, prunePlatformTraces } = await import("./lib/prompts/run-lifecycle");
       const { scrubbed } = await pruneRawTaskBodies();
       if (scrubbed > 0) console.warn(`[retention] scrubbed raw bodies from ${scrubbed} llm_task_run row(s)`);
+      // Prune the DERIVED platform copy (R15c) on the SAME window. Best-effort by
+      // contract (no-op on the fake path); the outer try/catch below is the backstop.
+      await prunePlatformTraces();
       return { scrubbed };
     } finally {
       await client.query("SELECT pg_advisory_unlock($1)", [RETENTION_LOCK_KEY]).catch(() => {});

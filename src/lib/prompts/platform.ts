@@ -73,6 +73,12 @@ export interface PromptPlatform {
    *  the account deletion. Self-hostable + per-user cascade-delete is a HARD D1
    *  platform-selection disqualifier, so every adapter must implement it. */
   deleteTraces(userId: string): Promise<void>;
+  /** Best-effort retention prune (R15c) — erase derived traces OLDER than `cutoffIso`.
+   *  Same window as the Postgres raw-body scrub (RAW_BODY_RETENTION_DAYS), driven from
+   *  our loop because Langfuse OSS TTL is Enterprise-gated. Best-effort like
+   *  `deleteTraces`: Postgres already scrubbed the authoritative copy, so a failure here
+   *  is reported, never thrown into the retention sweep. */
+  pruneTracesOlderThan(cutoffIso: string): Promise<void>;
 }
 
 /**
@@ -137,6 +143,11 @@ export class FakePlatform implements PromptPlatform {
 
   async deleteTraces(userId: string): Promise<void> {
     this.traces = this.traces.filter((t) => t.userId !== userId);
+  }
+
+  async pruneTracesOlderThan(cutoffIso: string): Promise<void> {
+    // createdAt is an ISO-8601 string; lexical compare == chronological for that format.
+    this.traces = this.traces.filter((t) => t.createdAt >= cutoffIso);
   }
 
   // --- test helpers (no production caller) ---
@@ -257,6 +268,12 @@ export class LangfusePlatform implements PromptPlatform {
             id: run.id,
             name: run.task,
             userId: run.userId,
+            // The trace carries the AUTHORITATIVE run time, not ingestion time — so
+            // Langfuse dashboards show when the task actually ran, and retention-by-age
+            // (`pruneTracesOlderThan` → `toTimestamp`) prunes on real run age. Without
+            // this, Langfuse stamps every trace at ingestion, and the age window can't
+            // see a run's true timestamp.
+            timestamp: run.createdAt,
             input: run.input,
             output: run.output,
             metadata,
@@ -303,14 +320,39 @@ export class LangfusePlatform implements PromptPlatform {
 
   async deleteTraces(userId: string): Promise<void> {
     if (!this.configured) return;
-    // Langfuse's public delete is by trace-id, so page ALL of the user's traces,
-    // then queue their deletion. R15b requires a COMPLETE erase of this derived
-    // copy (it holds intimate content), so we never silently stop short: any
-    // incompleteness — the wall-clock budget, a malformed page, or the paranoia
-    // page cap — is reported so it becomes a tracked incident, not a silent leak.
-    // Postgres is already erased (the authoritative delete); this is best-effort on
-    // top, bounded so it can't block the account-delete request for long.
-    const q = encodeURIComponent(userId);
+    // R15b per-user erase: page every trace tagged with this userId, then queue delete.
+    await this.deleteByFilter(`userId=${encodeURIComponent(userId)}`, "prompt.langfuse.deleteTraces", {
+      userId,
+    });
+  }
+
+  async pruneTracesOlderThan(cutoffIso: string): Promise<void> {
+    if (!this.configured) return;
+    // R15c retention: same paging+delete engine, filtered by Langfuse's `toTimestamp`
+    // (traces before that instant) instead of userId. Same wall-clock budget — a large
+    // backlog that exceeds it is reported and chipped away on the next daily tick.
+    await this.deleteByFilter(
+      `toTimestamp=${encodeURIComponent(cutoffIso)}`,
+      "prompt.langfuse.pruneTraces",
+      { cutoff: cutoffIso },
+    );
+  }
+
+  /**
+   * Collect every trace matching `filter` (a ready-to-append query string), then queue
+   * their deletion. Langfuse's public delete is by trace-id, so we page the matching
+   * ids first and DELETE them in batches. Both erasure paths (per-user R15b, retention
+   * R15c) require a COMPLETE erase of this derived copy (it holds intimate content), so
+   * we never silently stop short: any incompleteness — the wall-clock budget, a
+   * malformed page, or the paranoia page cap — is reported so it becomes a tracked
+   * incident, not a silent leak. Bounded by `deleteBudgetMs` so it can't block the
+   * caller for long; the authoritative Postgres delete/scrub already happened.
+   */
+  private async deleteByFilter(
+    filter: string,
+    errKey: string,
+    ctx: Record<string, unknown>,
+  ): Promise<void> {
     const deadline = Date.now() + this.deleteBudgetMs;
     const ids: string[] = [];
     let incomplete = false;
@@ -322,7 +364,7 @@ export class LangfusePlatform implements PromptPlatform {
           break;
         }
         const parsed = tracesListResponseSchema.safeParse(
-          await this.call(`/api/public/traces?userId=${q}&page=${page}&limit=${DELETE_PAGE_SIZE}`, {
+          await this.call(`/api/public/traces?${filter}&page=${page}&limit=${DELETE_PAGE_SIZE}`, {
             method: "GET",
           }),
         );
@@ -351,14 +393,14 @@ export class LangfusePlatform implements PromptPlatform {
         );
       }
     } catch (err) {
-      reportError("prompt.langfuse.deleteTraces", err, { userId, collected: ids.length });
+      reportError(errKey, err, { ...ctx, collected: ids.length });
       return;
     }
     if (incomplete) {
       reportError(
-        "prompt.langfuse.deleteTraces.incomplete",
-        new Error("Langfuse trace deletion did not fully complete — the derived copy may still hold this user's traces (needs a retention sweep)"),
-        { userId, collected: ids.length },
+        `${errKey}.incomplete`,
+        new Error("Langfuse trace deletion did not fully complete — the derived copy may still hold matching traces (will be retried next retention tick)"),
+        { ...ctx, collected: ids.length },
       );
     }
   }

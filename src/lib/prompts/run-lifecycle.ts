@@ -25,6 +25,19 @@ export const RETENTION_BATCH_SIZE = 1000;
  *  one tick — the remainder is picked up next tick. */
 const MAX_BATCHES_PER_RUN = 10_000;
 
+const MS_PER_DAY = 86_400_000;
+
+/**
+ * The retention cutoff as an ISO timestamp: rows/traces OLDER than this are past the
+ * window. The ONE place the window math lives — both the Postgres raw-body scrub and
+ * the derived-copy (Langfuse) prune derive their cutoff here, so the two can never
+ * diverge onto different windows (single-source constant rule; the boundary drift-guard
+ * in prompt-lifecycle-tests.ts / langfuse-retention-tests.ts pins it to the constant).
+ */
+export function retentionCutoffIso(retentionDays = RAW_BODY_RETENTION_DAYS): string {
+  return new Date(Date.now() - Math.max(0, retentionDays) * MS_PER_DAY).toISOString();
+}
+
 export interface PruneResult {
   scrubbed: number;
   batches: boolean; // true if it ran more than one batch (partition-friendly proof)
@@ -46,7 +59,7 @@ export async function pruneRawTaskBodies(opts?: {
 }): Promise<PruneResult> {
   const batchSize = Math.max(1, opts?.batchSize ?? RETENTION_BATCH_SIZE);
   const retentionDays = Math.max(0, opts?.retentionDays ?? RAW_BODY_RETENTION_DAYS);
-  const cutoff = new Date(Date.now() - retentionDays * 86_400_000).toISOString();
+  const cutoff = retentionCutoffIso(retentionDays);
 
   let scrubbed = 0;
   let passes = 0;
@@ -89,4 +102,16 @@ export async function deleteUserTaskRuns(userId: string): Promise<number> {
     .deleteTraces(userId)
     .catch((err) => console.error("[prompt-lifecycle] platform trace delete failed for", userId, err));
   return rowCount ?? 0;
+}
+
+/**
+ * Retention-prune the DERIVED platform trace copy (R15c) on the SAME window as the
+ * Postgres raw-body scrub. Called from the daily retention sweep. Best-effort: Langfuse
+ * is a derived copy, so the platform reports its own failures and never throws here;
+ * FakePlatform just filters its in-process ring. Langfuse OSS has no TTL (Enterprise-
+ * gated), so WE drive retention from this loop via the delete API.
+ */
+export async function prunePlatformTraces(opts?: { retentionDays?: number }): Promise<void> {
+  const retentionDays = Math.max(0, opts?.retentionDays ?? RAW_BODY_RETENTION_DAYS);
+  await getPromptPlatform().pruneTracesOlderThan(retentionCutoffIso(retentionDays));
 }
