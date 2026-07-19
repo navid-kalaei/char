@@ -80,6 +80,47 @@ async function main() {
   const badUrl = await importCardFromUrl(USER, "http://127.0.0.1/evil.png");
   check("import-url: SSRF-blocked private URL", badUrl.ok === false && badUrl.status === 400);
 
+  // --- import-by-URL download cap (stubbed fetch; IP-literal host resolves
+  // --- via getaddrinfo, so no network) ---------------------------------------
+  const realFetch = globalThis.fetch;
+  const CARD_URL = "http://93.184.216.34/aria.json";
+  const MB = 1024 * 1024;
+  try {
+    // Declared oversize: rejected on content-length before buffering anything.
+    globalThis.fetch = (async () =>
+      new Response("x", {
+        status: 200,
+        headers: { "content-length": String(26 * MB), "content-type": "application/json" },
+      })) as typeof fetch;
+    const declared = await importCardFromUrl(USER, CARD_URL);
+    check("import-url: oversized content-length → 413", declared.ok === false && declared.status === 413);
+
+    // Actual oversize with NO content-length: the streamed cap must catch it.
+    globalThis.fetch = (async () => {
+      let sent = 0;
+      const body = new ReadableStream<Uint8Array>({
+        pull(controller) {
+          if (sent++ < 26) controller.enqueue(new Uint8Array(MB));
+          else controller.close();
+        },
+      });
+      return new Response(body, { status: 200, headers: { "content-type": "application/json" } });
+    }) as typeof fetch;
+    const streamed = await importCardFromUrl(USER, CARD_URL);
+    check("import-url: oversized body → 413 mid-stream", streamed.ok === false && streamed.status === 413);
+
+    // A normal-size card still imports end-to-end through the capped reader.
+    globalThis.fetch = (async () =>
+      new Response(JSON.stringify(card), {
+        status: 200,
+        headers: { "content-type": "application/json" },
+      })) as typeof fetch;
+    const viaUrl = await importCardFromUrl(USER, CARD_URL);
+    check("import-url: normal card imports through the cap", viaUrl.ok === true);
+  } finally {
+    globalThis.fetch = realFetch;
+  }
+
   await wipeUsers(pgPool, [USER]);
   await pgPool.end().catch(() => {});
   console.log(`\n=== ${pass} passed, ${fail} failed ===`);

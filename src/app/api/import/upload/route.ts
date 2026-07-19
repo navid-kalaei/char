@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { importCardFile } from "@/lib/characters/import";
+import { importCardFile, MAX_IMPORT_BYTES } from "@/lib/characters/import";
 import { ageRestrictedResponse, getSession, isActiveAdmin } from "@/lib/auth/current-user";
 import { isMinor } from "@/lib/auth/demographics";
 import { publicErrorMessage } from "@/lib/inference/upstream-error";
@@ -8,7 +8,6 @@ export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
 
-const MAX_BYTES = 25 * 1024 * 1024;
 
 export async function POST(req: Request) {
   // Open to every signed-in user: PNG/JSON cards are sanitized server-side
@@ -42,9 +41,9 @@ export async function POST(req: Request) {
   if (file.size === 0) {
     return NextResponse.json({ error: "File is empty" }, { status: 400 });
   }
-  if (file.size > MAX_BYTES) {
+  if (file.size > MAX_IMPORT_BYTES) {
     return NextResponse.json(
-      { error: `File exceeds ${Math.round(MAX_BYTES / 1024 / 1024)} MB limit` },
+      { error: `File exceeds ${Math.round(MAX_IMPORT_BYTES / 1024 / 1024)} MB limit` },
       { status: 413 }
     );
   }

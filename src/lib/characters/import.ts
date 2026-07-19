@@ -27,6 +27,14 @@ const SANITIZED_FILE_TYPES = new Set(["png", "json"]);
 const ADMIN_ONLY_FILE_TYPES = new Set(["yaml", "yml", "charx", "byaf"]);
 const ALLOWED_FILE_TYPES = new Set([...SANITIZED_FILE_TYPES, ...ADMIN_ONLY_FILE_TYPES]);
 
+/** Byte ceiling for a card import, shared by the upload route and the URL
+ *  download path so both entry points advertise and enforce the same limit. */
+export const MAX_IMPORT_BYTES = 25 * 1024 * 1024;
+
+const KIB = 1024;
+const importSizeError = (): string =>
+  `File exceeds ${Math.round(MAX_IMPORT_BYTES / KIB / KIB)} MB limit`;
+
 interface ImportResult {
   ok: true;
   fileName: string;
@@ -217,6 +225,33 @@ export async function importCardFile(
   return { ok: true, fileName: `${cardId}.png`, characterId: lineageId };
 }
 
+/** Buffer a response body, cancelling and returning null once it exceeds
+ *  maxBytes — never trusts content-length. */
+async function readBodyCapped(res: Response, maxBytes: number): Promise<Uint8Array | null> {
+  if (!res.body) return new Uint8Array(await res.arrayBuffer());
+  const reader = res.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    if (!value) continue;
+    total += value.byteLength;
+    if (total > maxBytes) {
+      await reader.cancel().catch(() => {});
+      return null;
+    }
+    chunks.push(value);
+  }
+  const out = new Uint8Array(total);
+  let offset = 0;
+  for (const chunk of chunks) {
+    out.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return out;
+}
+
 export async function importCardFromUrl(
   userId: string,
   url: string,
@@ -260,7 +295,19 @@ export async function importCardFromUrl(
     "imported-card.png";
   const fileType =
     extToFileType(downloadedName) ?? fileTypeFromContentType(contentType) ?? "png";
-  const buffer = new Uint8Array(await downloadRes.arrayBuffer());
+  // Cap the download BEFORE buffering — a user-supplied URL must not be able
+  // to pin an unbounded body in memory (the upload route enforces the same
+  // MAX_IMPORT_BYTES before its arrayBuffer()). Content-length is checked as a
+  // fast reject, but it can lie or be absent — the streamed cap is the guard.
+  const declaredBytes = Number(downloadRes.headers.get("content-length"));
+  if (Number.isFinite(declaredBytes) && declaredBytes > MAX_IMPORT_BYTES) {
+    await downloadRes.body?.cancel().catch(() => {});
+    return { ok: false, status: 413, error: importSizeError() };
+  }
+  const buffer = await readBodyCapped(downloadRes, MAX_IMPORT_BYTES);
+  if (buffer === null) {
+    return { ok: false, status: 413, error: importSizeError() };
+  }
   return importCardFile(userId, buffer, downloadedName, {
     fileType,
     allowUnsafeFormats: options.allowUnsafeFormats,
