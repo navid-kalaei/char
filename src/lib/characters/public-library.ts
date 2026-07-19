@@ -23,6 +23,7 @@ import {
   upsertPublished,
 } from "@/lib/characters/published-catalog";
 import { reportError } from "@/lib/report-error";
+import { DISCOVER_REVALIDATE_SEC } from "@/lib/discover/discover-constants";
 
 /** Cache tag for the public library; revalidate with revalidateTag(PUBLIC_LIBRARY_TAG). */
 const PUBLIC_LIBRARY_TAG = "public-library";
@@ -73,7 +74,7 @@ async function buildPublicCharacters(): Promise<Character[]> {
 export const listPublicCharacters = unstable_cache(
   buildPublicCharacters,
   ["public-characters"],
-  { revalidate: 300, tags: [PUBLIC_LIBRARY_TAG] },
+  { revalidate: DISCOVER_REVALIDATE_SEC, tags: [PUBLIC_LIBRARY_TAG] },
 );
 
 /**

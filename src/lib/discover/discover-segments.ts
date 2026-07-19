@@ -13,6 +13,11 @@
 import { unstable_cache } from "next/cache";
 import { sql } from "drizzle-orm";
 import { db } from "@/db/index";
+import {
+  DISCOVER_PRIVACY_MIN_USERS,
+  DISCOVER_REVALIDATE_SEC,
+  DISCOVER_SHELF_SIZE,
+} from "@/lib/discover/discover-constants";
 
 export interface DiscoverSegment {
   /** The user.gender value that both powers AND is shown this shelf. */
@@ -31,13 +36,6 @@ export const DISCOVER_SEGMENTS: DiscoverSegment[] = [
   { gender: "nonbinary", title: "Love Trans Baddies", icon: "❤️‍🔥" },
 ];
 
-// Minimum distinct same-gender users a character needs before it earns a spot
-// on that gender's shelf. Doubles as a quality floor (a shared pattern, not one
-// person's habit) and a privacy floor (no individual's behavior is exposed).
-const MIN_USERS = 3;
-// How many ranked ids to keep per segment — feeds both the capped row and the
-// (uncapped) synthetic filter membership.
-const SEGMENT_CAP = 40;
 
 /** Public character ids most chatted-with by users of `gender`, most-popular
  *  first. Ranked by distinct same-gender users (not message volume) so one
@@ -54,9 +52,9 @@ async function querySegment(gender: string): Promise<string[]> {
              AND ue.character_id IS NOT NULL
              AND ue.character_id <> ''
            GROUP BY ue.character_id
-          HAVING count(DISTINCT ue.user_id) >= ${MIN_USERS}
+          HAVING count(DISTINCT ue.user_id) >= ${DISCOVER_PRIVACY_MIN_USERS}
            ORDER BY users DESC, ue.character_id ASC
-           LIMIT ${SEGMENT_CAP}`
+           LIMIT ${DISCOVER_SHELF_SIZE}`
     );
     return rows.map((r) => String(r.character_id));
   } catch {
@@ -66,10 +64,10 @@ async function querySegment(gender: string): Promise<string[]> {
   }
 }
 
-/** Cached per-gender ranking (5-min revalidate, matching the public library). */
+/** Cached per-gender ranking. */
 function getSegmentRanking(gender: string): Promise<string[]> {
   return unstable_cache(() => querySegment(gender), ["discover-segment", gender], {
-    revalidate: 300,
+    revalidate: DISCOVER_REVALIDATE_SEC,
   })();
 }
 

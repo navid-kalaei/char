@@ -8,6 +8,7 @@
 import { and, asc, eq, isNotNull, sql, type SQL } from "drizzle-orm";
 import { db, usageEvent } from "@/db/index";
 import { asNumOr0 as num } from "@/db/coerce";
+import { USAGE_KIND_CHAT } from "@/lib/billing/usage-log";
 
 export interface Range {
   from: Date | null;
@@ -123,7 +124,7 @@ export async function memoryMaintenance(r: Range): Promise<MemoryMaintenance> {
     sum_calls: string;
     ext_calls: string;
   }>(
-    sql`SELECT count(*) FILTER (WHERE kind = 'chat') AS turns,
+    sql`SELECT count(*) FILTER (WHERE kind = ${USAGE_KIND_CHAT}) AS turns,
                coalesce(sum(cost_usd) FILTER (WHERE kind = 'summary'), 0) AS sum_cost,
                coalesce(sum(cost_usd) FILTER (WHERE kind = 'extraction'), 0) AS ext_cost,
                count(*) FILTER (WHERE kind = 'summary') AS sum_calls,

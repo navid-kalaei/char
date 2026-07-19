@@ -18,6 +18,12 @@ import { asStr, asStrOrNull, asNum, asNumOrNull, asBool, asIso } from "@/db/coer
 // typed handle here for the query builder.
 import { user } from "@/db/schema/auth";
 
+/** The `usage_event.kind` value for a live chat turn. The Discover rankings and
+ * the admin analytics interpolate this into their raw SQL (as a bound parameter)
+ * — single-sourced here, next to the union, so a rename of the union member
+ * can't silently empty those queries. */
+export const USAGE_KIND_CHAT = "chat" satisfies UsageEvent["kind"];
+
 export interface UsageEvent {
   userId: string;
   /** Which inference produced this row. */

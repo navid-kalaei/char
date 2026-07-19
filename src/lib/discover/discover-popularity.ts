@@ -13,6 +13,8 @@
 import { unstable_cache } from "next/cache";
 import { sql } from "drizzle-orm";
 import { db } from "@/db/index";
+import { USAGE_KIND_CHAT } from "@/lib/billing/usage-log";
+import { DISCOVER_REVALIDATE_SEC } from "@/lib/discover/discover-constants";
 
 interface PopularityRow {
   character_id: string;
@@ -29,7 +31,7 @@ async function queryPopularity(): Promise<Record<string, number>> {
       sql`SELECT ue.character_id AS character_id,
                  count(DISTINCT ue.user_id) AS users
             FROM usage_event ue
-           WHERE ue.kind = 'chat'
+           WHERE ue.kind = ${USAGE_KIND_CHAT}
              AND ue.character_id IS NOT NULL
              AND ue.character_id <> ''
            GROUP BY ue.character_id`
@@ -42,10 +44,9 @@ async function queryPopularity(): Promise<Record<string, number>> {
   }
 }
 
-/** Cached popularity map (5-min revalidate, matching the other discover
- *  rankings). */
+/** Cached popularity map. */
 export function getCharacterPopularityMap(): Promise<Record<string, number>> {
   return unstable_cache(queryPopularity, ["discover-popularity"], {
-    revalidate: 300,
+    revalidate: DISCOVER_REVALIDATE_SEC,
   })();
 }

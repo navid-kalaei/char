@@ -17,13 +17,12 @@
 import { unstable_cache } from "next/cache";
 import { sql } from "drizzle-orm";
 import { db } from "@/db/index";
-
-// Depth is only meaningful once a handful of distinct people have actually
-// chatted — this floor keeps a single heavy user from spiking a character onto
-// the shelf, and matches the privacy floor the gender segments use.
-const MIN_USERS = 3;
-// How many ranked ids to keep — feeds the capped row.
-const ENGAGING_CAP = 40;
+import { USAGE_KIND_CHAT } from "@/lib/billing/usage-log";
+import {
+  DISCOVER_PRIVACY_MIN_USERS,
+  DISCOVER_REVALIDATE_SEC,
+  DISCOVER_SHELF_SIZE,
+} from "@/lib/discover/discover-constants";
 
 interface EngagingRow {
   character_id: string;
@@ -42,11 +41,11 @@ async function queryEngaging(): Promise<string[]> {
                  count(*) AS messages,
                  count(DISTINCT ue.user_id) AS users
             FROM usage_event ue
-           WHERE ue.kind = 'chat'
+           WHERE ue.kind = ${USAGE_KIND_CHAT}
              AND ue.character_id IS NOT NULL
              AND ue.character_id <> ''
            GROUP BY ue.character_id
-          HAVING count(DISTINCT ue.user_id) >= ${MIN_USERS}`
+          HAVING count(DISTINCT ue.user_id) >= ${DISCOVER_PRIVACY_MIN_USERS}`
     );
 
     const scored = rows.map((r) => {
@@ -62,16 +61,15 @@ async function queryEngaging(): Promise<string[]> {
     scored.sort(
       (a, b) => b.score - a.score || b.users - a.users || a.id.localeCompare(b.id)
     );
-    return scored.slice(0, ENGAGING_CAP).map((s) => s.id);
+    return scored.slice(0, DISCOVER_SHELF_SIZE).map((s) => s.id);
   } catch {
     return [];
   }
 }
 
-/** Cached engaging ranking (5-min revalidate, matching the public library, the
- *  gender segments, and Trending). */
+/** Cached engaging ranking. */
 export function getEngagingRanking(): Promise<string[]> {
   return unstable_cache(queryEngaging, ["discover-engaging"], {
-    revalidate: 300,
+    revalidate: DISCOVER_REVALIDATE_SEC,
   })();
 }

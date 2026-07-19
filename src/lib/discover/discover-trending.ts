@@ -14,6 +14,8 @@
 import { unstable_cache } from "next/cache";
 import { sql } from "drizzle-orm";
 import { db } from "@/db/index";
+import { USAGE_KIND_CHAT } from "@/lib/billing/usage-log";
+import { DISCOVER_REVALIDATE_SEC, DISCOVER_SHELF_SIZE } from "@/lib/discover/discover-constants";
 
 // The "now" window vs the prior window it is measured against. A character is
 // trending when its recent per-day pace outruns its baseline per-day pace.
@@ -26,8 +28,6 @@ const MIN_RECENT_USERS = 2;
 // couple of users shouldn't score infinitely above a busy one). Tuned in
 // per-day-rate units, the same units recentRate/priorRate are expressed in.
 const SMOOTHING = 0.5;
-// How many ranked ids to keep — feeds the capped row.
-const TREND_CAP = 40;
 
 interface TrendRow {
   character_id: string;
@@ -51,7 +51,7 @@ async function queryTrending(): Promise<string[]> {
                      AND ue.created_at >= now() - make_interval(days => (${RECENT_DAYS} + ${BASELINE_DAYS})::int)
                  ) AS prior_users
             FROM usage_event ue
-           WHERE ue.kind = 'chat'
+           WHERE ue.kind = ${USAGE_KIND_CHAT}
              AND ue.character_id IS NOT NULL
              AND ue.character_id <> ''
              AND ue.created_at >= now() - make_interval(days => (${RECENT_DAYS} + ${BASELINE_DAYS})::int)
@@ -76,16 +76,15 @@ async function queryTrending(): Promise<string[]> {
     scored.sort(
       (a, b) => b.score - a.score || b.recent - a.recent || a.id.localeCompare(b.id)
     );
-    return scored.slice(0, TREND_CAP).map((s) => s.id);
+    return scored.slice(0, DISCOVER_SHELF_SIZE).map((s) => s.id);
   } catch {
     return [];
   }
 }
 
-/** Cached trending ranking (5-min revalidate, matching the public library and
- *  the gender segments). */
+/** Cached trending ranking. */
 export function getTrendingRanking(): Promise<string[]> {
   return unstable_cache(queryTrending, ["discover-trending"], {
-    revalidate: 300,
+    revalidate: DISCOVER_REVALIDATE_SEC,
   })();
 }
