@@ -89,8 +89,6 @@ const persona: Persona = {
   depth: 1,
   role: PERSONA_ROLE.SYSTEM,
   lorebook: "",
-  lockToCharacter: false,
-  lockToChat: false,
   avatarPath: null,
   createdAt: 0,
   updatedAt: 0,

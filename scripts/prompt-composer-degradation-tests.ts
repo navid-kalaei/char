@@ -102,7 +102,7 @@ function persona(over: Partial<Persona> = {}): Persona {
   return {
     id: "p1", name: "Alex", description: "A traveller.", title: "",
     position: PERSONA_POSITION.AT_DEPTH, depth: 1, role: PERSONA_ROLE.SYSTEM,
-    lorebook: "", lockToCharacter: false, lockToChat: false, avatarPath: null,
+    lorebook: "", avatarPath: null,
     createdAt: 0, updatedAt: 0,
     ...over,
   };

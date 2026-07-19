@@ -33,8 +33,6 @@ export interface Persona {
   depth: number;
   role: PersonaRole;
   lorebook: string;
-  lockToCharacter: boolean;
-  lockToChat: boolean;
   avatarPath: string | null;
   createdAt: number;
   updatedAt: number;
@@ -50,8 +48,6 @@ export type PersonaInput = Partial<
     | "depth"
     | "role"
     | "lorebook"
-    | "lockToCharacter"
-    | "lockToChat"
   >
 >;
 
@@ -72,6 +68,4 @@ export const PersonaInputSchema = z.object({
   depth: z.number().optional(),
   role: z.enum(PERSONA_ROLE).optional(),
   lorebook: z.string().optional(),
-  lockToCharacter: z.boolean().optional(),
-  lockToChat: z.boolean().optional(),
 });

@@ -178,7 +178,7 @@ async function runSmoke() {
   const created = await f("/api/personas", json({ name: "E2E Persona", description: "smoke" }));
   check("POST /api/personas → 201", created.status === 201, `status ${created.status}`);
   // Malformed body (name must be a string) → rejected at the edge by zod.
-  const bad = await f("/api/personas", json({ name: 123, lockToChat: "nope" }));
+  const bad = await f("/api/personas", json({ name: 123 }));
   check("POST /api/personas with bad types → 400 (route validation)", bad.status === 400, `status ${bad.status}`);
   p = await (await f("/api/personas")).json();
   check(

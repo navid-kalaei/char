@@ -32,8 +32,6 @@ interface FormState {
   depth: number;
   role: PersonaRole;
   lorebook: string;
-  lockToCharacter: boolean;
-  lockToChat: boolean;
 }
 
 function initialState(p?: Persona): FormState {
@@ -45,8 +43,6 @@ function initialState(p?: Persona): FormState {
     depth: p?.depth ?? 2,
     role: (p?.role ?? PERSONA_ROLE.SYSTEM) as PersonaRole,
     lorebook: p?.lorebook ?? "",
-    lockToCharacter: p?.lockToCharacter ?? false,
-    lockToChat: p?.lockToChat ?? false,
   };
 }
 
@@ -92,8 +88,6 @@ export function PersonaForm({ persona, isDefault }: PersonaFormProps) {
         depth: Math.max(0, Math.floor(Number(form.depth) || 0)),
         role: Number(form.role) as PersonaRole,
         lorebook: form.lorebook.trim(),
-        lockToCharacter: form.lockToCharacter,
-        lockToChat: form.lockToChat,
       };
       const url = persona ? `/api/personas/${persona.id}` : "/api/personas";
       const method = isEdit ? "PUT" : "POST";
@@ -256,20 +250,10 @@ export function PersonaForm({ persona, isDefault }: PersonaFormProps) {
       </section>
 
       <section className="space-y-3 rounded-xl border bg-card p-6">
-        <h2 className="text-lg font-semibold">Connections</h2>
+        <h2 className="text-lg font-semibold">Default persona</h2>
         <p className="text-sm text-muted-foreground">
-          Lock this persona to specific chats or characters when it's active.
+          The default persona is preselected in new chats.
         </p>
-        <Checkbox
-          label="Lock to current character"
-          checked={form.lockToCharacter}
-          onChange={(v) => update("lockToCharacter", v)}
-        />
-        <Checkbox
-          label="Lock to current chat"
-          checked={form.lockToChat}
-          onChange={(v) => update("lockToChat", v)}
-        />
         <Checkbox
           label="Use as default persona"
           checked={makeDefault}

@@ -4,7 +4,6 @@ import {
   foreignKey,
   text,
   integer,
-  boolean,
   bigint,
 } from "drizzle-orm/pg-core";
 import { bytea } from "./avatar";
@@ -23,8 +22,6 @@ export const persona = pgTable(
     depth: integer().default(2).notNull(),
     role: integer().default(0).notNull(),
     lorebook: text().default("").notNull(),
-    lockToCharacter: boolean("lock_to_character").default(false).notNull(),
-    lockToChat: boolean("lock_to_chat").default(false).notNull(),
     avatarPath: text("avatar_path"),
     // Persona avatar bytes (fragility audit #16 — moved off local disk). Per-user
     // by construction (lives on the user-scoped persona row); `avatar_path` is the

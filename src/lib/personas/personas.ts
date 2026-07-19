@@ -52,8 +52,6 @@ function rowToPersona(r: PersonaRow): Persona {
     depth: r.depth,
     role: r.role as PersonaRole,
     lorebook: r.lorebook,
-    lockToCharacter: r.lockToCharacter,
-    lockToChat: r.lockToChat,
     avatarPath: r.avatarPath,
     createdAt: r.createdAt,
     updatedAt: r.updatedAt,
@@ -71,8 +69,6 @@ function normaliseInput(input: PersonaInput): Required<PersonaInput> {
     depth: typeof input.depth === "number" && Number.isFinite(input.depth) ? Math.max(0, Math.floor(input.depth)) : 2,
     role: VALID_ROLES.has(role) ? (role as PersonaRole) : 0,
     lorebook: (input.lorebook ?? "").trim(),
-    lockToCharacter: Boolean(input.lockToCharacter),
-    lockToChat: Boolean(input.lockToChat),
   };
 }
 
@@ -93,8 +89,6 @@ async function insertPersona(userId: string, p: Persona): Promise<void> {
     depth: p.depth,
     role: p.role,
     lorebook: p.lorebook,
-    lockToCharacter: p.lockToCharacter,
-    lockToChat: p.lockToChat,
     avatarPath: p.avatarPath,
     createdAt: p.createdAt,
     updatedAt: p.updatedAt,
@@ -163,8 +157,6 @@ export async function updatePersona(
     depth: input.depth ?? existing.depth,
     role: input.role ?? existing.role,
     lorebook: input.lorebook ?? existing.lorebook,
-    lockToCharacter: input.lockToCharacter ?? existing.lockToCharacter,
-    lockToChat: input.lockToChat ?? existing.lockToChat,
   });
   if (!fields.name) throw new PersonaError(400, "Persona name is required");
   const updatedAt = Date.now();
@@ -178,8 +170,6 @@ export async function updatePersona(
       depth: fields.depth,
       role: fields.role,
       lorebook: fields.lorebook,
-      lockToCharacter: fields.lockToCharacter,
-      lockToChat: fields.lockToChat,
       updatedAt,
     })
     .where(and(eq(personaTable.id, id), eq(personaTable.userId, userId)));
