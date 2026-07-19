@@ -7,6 +7,7 @@
 // can't" is legitimate in-character text.
 
 import type { z } from "zod";
+import type { CompletionResponse } from "@/lib/inference/completion-response";
 import { normalizeFinishReason, type FinishReason } from "@/lib/inference/finish-reason";
 import type { EntityUpsert, SceneState } from "@/lib/memory/chat-memory-entities";
 import {
@@ -17,21 +18,9 @@ import {
 } from "@/lib/entity-extraction/schema";
 
 /** The OpenAI-shaped JSON body the free-text extraction path reads (also the shape
- *  the fake seam stands in for). Only the fields the extractor consumes. */
-export interface GenerateResponse {
-  choices?: Array<{
-    message?: { content?: string };
-    text?: string;
-    /** OpenAI/OpenRouter-normalized stop reason ("stop" | "length" | "content_filter" …). */
-    finish_reason?: string | null;
-    /** OpenRouter passes the provider's own reason through here when it differs. */
-    native_finish_reason?: string | null;
-  }>;
-  /** Anthropic-native top-level stop reason ("end_turn" | "max_tokens" | …). */
-  stop_reason?: string | null;
-  usage?: { prompt_tokens?: number; completion_tokens?: number; total_tokens?: number; cost?: number };
-  error?: { message?: string };
-}
+ *  the fake seam stands in for). Derived from the ONE shared completion schema
+ *  (fragility sweep #7) — this used to be a hand-kept parallel interface. */
+export type GenerateResponse = CompletionResponse;
 
 /**
  * Tri-state extraction outcome (Concern 1b) — replaces the old `refused` boolean,

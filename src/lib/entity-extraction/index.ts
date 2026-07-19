@@ -81,6 +81,7 @@ import {
   type GenerateResponse,
 } from "@/lib/entity-extraction/classification";
 import { fakeStructuredObject, parseCombined, parseUpserts, recoverPartialUpserts } from "@/lib/entity-extraction/parsing";
+import { completionText, readCompletionBody } from "@/lib/inference/completion-response";
 import {
   DEFAULT_EXTRACTION_OUTPUT_CAP,
   EXTRACTION_PROMPT_OVERHEAD_TOKENS,
@@ -363,9 +364,9 @@ export async function extractEntities(args: ExtractArgs): Promise<ExtractResult>
       const detail = await res.text().catch(() => "");
       throw new Error(`Extraction request failed (${res.status}): ${detail.slice(0, 200)}`);
     }
-    const json = (await res.json()) as GenerateResponse;
+    const json = await readCompletionBody(res, "memory/extraction");
     if (json.error) throw new Error(json.error.message ?? "Extraction error");
-    const text = (json.choices?.[0]?.message?.content ?? json.choices?.[0]?.text ?? "").trim();
+    const text = completionText(json);
     const finishReason = readFinishReason(json);
     // Concern 1b — classify STRUCTURALLY from the provider stop reason + the parse,
     // never by reading the prose (NSFW-safe): content_filter/length are definitive

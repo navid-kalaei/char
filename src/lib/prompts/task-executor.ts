@@ -64,6 +64,7 @@ import {
 import { preloadTokenizer } from "@/lib/prompts/tokenizer";
 import { estimateMessagesTokens, estimateTokens } from "@/lib/prompts/tokens";
 import { logUpstreamError } from "@/lib/inference/upstream-error";
+import { completionText, readCompletionBody } from "@/lib/inference/completion-response";
 
 // Kill switch (R23): the whole task family is ON by default and disabled only when
 // the flag is explicitly off (`=off`/`=false`/`=0`) — `disabledEnv`, so an unset
@@ -82,6 +83,15 @@ const RESERVE_PAD = 1.3;
 const DEFAULT_TASK_CONTEXT_TOKENS = 8192;
 const INPUT_SAFETY_MARGIN_TOKENS = 512;
 const MIN_VAR_TOKENS = 64;
+
+// #8: wall-clock budget for ONE provider attempt. This is an interactive wand
+// path whose largest output cap is 1024 tokens — a non-streaming answer that
+// takes a full minute is already a dead UX, so a hung upstream must abort and
+// let the fallback chain try the next model instead of pinning the request
+// while a wallet reserve is held. Even a whole chain of timed-out attempts
+// stays far inside RESERVE_TTL_MIN (10 min, billing/timing.ts), so the reserve
+// sweep never races an in-flight call.
+const TASK_PROVIDER_TIMEOUT_MS = 60_000;
 
 export type TaskErrorCode =
   | "feature_disabled"
@@ -118,6 +128,8 @@ export interface RunTaskArgs {
   resolveModel?: (id: string) => Promise<CharModel | null>;
   /** Test seam: pre-resolved settings (defaults to readEffectiveSettings). */
   settings?: AppSettings;
+  /** Test seam: per-attempt provider timeout (defaults to TASK_PROVIDER_TIMEOUT_MS). */
+  providerTimeoutMs?: number;
 }
 
 interface InferenceRaw {
@@ -126,12 +138,6 @@ interface InferenceRaw {
   completionTokens: number;
   /** Provider's own reported cost (COGS), if any — NOT what the user is charged. */
   costUsd: number | null;
-}
-
-interface GenerateResponse {
-  choices?: Array<{ message?: { content?: string }; text?: string }>;
-  usage?: { prompt_tokens?: number; completion_tokens?: number; cost?: number };
-  error?: { message?: string };
 }
 
 /**
@@ -277,7 +283,13 @@ export async function runTask(args: RunTaskArgs): Promise<TaskRunResult> {
   for (const modelId of chain) {
     const cm = modelId === active.model ? primaryModel : await resolveModel(modelId);
     if (!cm) continue; // a stale/removed fallback id — skip, don't spend the run on it
-    const r = await callModel(cm, promptMessages, settings.connection, def.outputTokenCap).catch(
+    const r = await callModel(
+      cm,
+      promptMessages,
+      settings.connection,
+      def.outputTokenCap,
+      args.providerTimeoutMs ?? TASK_PROVIDER_TIMEOUT_MS,
+    ).catch(
       (e) => {
         logUpstreamError("llm-task/generate", null, e);
         return null;
@@ -451,6 +463,7 @@ async function callModel(
   messages: StMessage[],
   connection: ConnectionSettings,
   cap: number,
+  timeoutMs: number,
 ): Promise<InferenceRaw> {
   let res: Response;
   if (isFakeInferenceEnabled()) {
@@ -469,15 +482,18 @@ async function callModel(
       maxTokens: cap,
       stream: false,
     });
-    res = await nonStreamNativeGenerate(conn, body, cred.apiKey);
+    // #8: abort a hung provider inside the wall-clock budget — the throw lands in
+    // the chain loop's catch, so the run fails over (or fails loud, releasing the
+    // reserve) instead of pinning the request on a dead socket.
+    res = await nonStreamNativeGenerate(conn, body, cred.apiKey, AbortSignal.timeout(timeoutMs));
   }
   if (!res.ok) {
     const detail = await res.text().catch(() => "");
     throw new Error(`Task request failed (${res.status}): ${detail.slice(0, 200)}`);
   }
-  const json = (await res.json()) as GenerateResponse;
+  const json = await readCompletionBody(res, "llm-task/generate");
   if (json.error) throw new Error(json.error.message ?? "Task generation error");
-  const text = (json.choices?.[0]?.message?.content ?? json.choices?.[0]?.text ?? "").trim();
+  const text = completionText(json);
 
   const u = json.usage;
   if (

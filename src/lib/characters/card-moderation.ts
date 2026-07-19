@@ -3,6 +3,7 @@ import { disabledEnv } from "@/lib/env-flags";
 import { fenceUntrusted } from "@/lib/prompts/fence-untrusted";
 import { moderationPolicyText } from "@/lib/prompts/moderation-policy";
 import { nonStreamNativeGenerate } from "@/lib/inference";
+import { completionText, readCompletionBody } from "@/lib/inference/completion-response";
 import { readSecretValue } from "@/lib/connection/secrets";
 import { getProvider } from "@/lib/connection/providers";
 import type { ConnectionSettings } from "@/lib/settings/settings";
@@ -71,11 +72,6 @@ export function buildModerationSystemPrompt(): string {
     'string[], "reason": string}. "allowed" is false if any prohibited category is ' +
     "present. Do not add prose outside the JSON."
   );
-}
-
-interface GenerateResponse {
-  choices?: Array<{ message?: { content?: string }; text?: string }>;
-  error?: { message?: string };
 }
 
 function parseVerdict(raw: string): ModerationVerdict | null {
@@ -154,12 +150,15 @@ export async function moderateCardText(args: ModerateArgs): Promise<ModerationVe
       logUpstreamError("import/moderation", res.status, await res.text().catch(() => ""));
       return ALLOW;
     }
-    const json = (await res.json()) as GenerateResponse;
+    // Envelope only — the verdict PARSER below stays deliberately hand-rolled
+    // (audit #5/#6 safety-path decision). A malformed body throws here, landing
+    // in this function's fail-open catch like any other classifier failure.
+    const json = await readCompletionBody(res, "import/moderation");
     if (json.error) {
       logUpstreamError("import/moderation", null, json.error.message ?? "classifier error");
       return ALLOW;
     }
-    const out = json.choices?.[0]?.message?.content ?? json.choices?.[0]?.text ?? "";
+    const out = completionText(json);
     const verdict = parseVerdict(out);
     if (!verdict) {
       logUpstreamError("import/moderation", null, `unparseable verdict: ${out.slice(0, 120)}`);

@@ -11,6 +11,7 @@ import { renderTranscript, previousSummaryBlock, TASK_HEADER } from "@/lib/memor
 import { SUMMARISER_PERSONA } from "@/lib/prompts/memory";
 import { buildGenerateBody, resolveBackendConnection, type StMessage } from "@/lib/connection/connection";
 import { nonStreamNativeGenerate } from "@/lib/inference";
+import { completionText, readCompletionBody } from "@/lib/inference/completion-response";
 import { readSecretValue } from "@/lib/connection/secrets";
 import { getProvider } from "@/lib/connection/providers";
 import type { ConnectionSettings } from "@/lib/settings/settings";
@@ -21,18 +22,6 @@ import { estimateMessagesTokens, estimateTokens } from "@/lib/prompts/tokens";
  *  the recap reads naturally, still low for faithfulness (audit #10, per-task temp).
  *  One const shared by the managed + BYOK branches (was duplicated). */
 const SUMMARY_TEMPERATURE = 0.3;
-
-interface GenerateResponse {
-  choices?: Array<{ message?: { content?: string }; text?: string }>;
-  usage?: {
-    prompt_tokens?: number;
-    completion_tokens?: number;
-    total_tokens?: number;
-    /** OpenRouter's own billed cost in USD (with usage:{include:true}). */
-    cost?: number;
-  };
-  error?: { message?: string };
-}
 
 interface SummariseArgs {
   /** Whose ST account performs the summarisation generation call. */
@@ -166,9 +155,9 @@ export async function summariseSlice(args: SummariseArgs): Promise<SummariseResu
     const detail = await res.text().catch(() => "");
     throw new Error(`Summariser request failed (${res.status}): ${detail.slice(0, 200)}`);
   }
-  const json = (await res.json()) as GenerateResponse;
+  const json = await readCompletionBody(res, "memory/summarise");
   if (json.error) throw new Error(json.error.message ?? "Summariser error");
-  const text = (json.choices?.[0]?.message?.content ?? json.choices?.[0]?.text ?? "").trim();
+  const text = completionText(json);
 
   // Prefer the provider's exact counts from the non-stream response. They're
   // already here at no extra cost and reflect what's billed (including any
