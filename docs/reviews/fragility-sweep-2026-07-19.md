@@ -420,7 +420,17 @@ Batch H in the fix-prompts doc closes them.
 
 ### 22. #8's hang class at the five remaining no-signal provider calls
 
-- [ ] Every other `nonStreamNativeGenerate` caller passes NO AbortSignal, and
+- [x] Fixed 2026-07-19: all nine remaining sites now pass
+  `AbortSignal.timeout(...)`, replicating #8's pattern with a module-local constant
+  whose comment justifies the number — summariser (60s, inside `RESERVE_TTL_MIN`),
+  entity extraction incl. both `structuredGenerate` calls (60s), health probe (15s —
+  it MEASURES latency, so a hang corrupted its own report), connection-test route
+  (15s), card moderation (30s). Also fixed the adjacent hole the item didn't name:
+  `nativeListModels` had no signal PARAMETER at all, so the connection-test route
+  stayed hangable — it now bakes in a 10s ceiling. Permanently guarded by
+  `npm run test:provider-signal` (static scan, 11 sites; negative-tested by
+  introducing a regression and confirming it fails).
+- Every other `nonStreamNativeGenerate` caller passes NO AbortSignal, and
   the structured-extraction path passes none through its `opts.signal`:
   - `src/lib/memory/summariser.ts:140,152` — **highest weight**: runs inside
     chat-turn processing while a wallet reserve is held; the exact failure

@@ -47,6 +47,12 @@ const ALLOW: ModerationVerdict = { allowed: true, categories: [], reason: "" };
  *  policy verdict (audit #10, per-task temp). */
 const MODERATION_TEMPERATURE = 0;
 
+/** Ceiling on the classifier call (#22). The import route's maxDuration=60 kills the
+ *  REQUEST but never releases this socket or returns the fail-open verdict, so the
+ *  import degrades instead of proceeding. 30s leaves room inside that ceiling for the
+ *  fail-open path to actually run. */
+const MODERATION_TIMEOUT_MS = 30_000;
+
 // The hard-block category list is now file-backed config (audit item #5): the
 // image-bundled config/moderation-policy.yaml by default (CHAR_MODERATION_POLICY
 // overrides it to a data-volume path for no-redeploy edits), via
@@ -145,7 +151,12 @@ export async function moderateCardText(args: ModerateArgs): Promise<ModerationVe
     // Native classifier path (same as the summariser); BYOK key read raw.
     const secretKey = getProvider(args.connection.source)?.secretKey ?? "";
     const apiKey = secretKey ? await readSecretValue(args.userId, secretKey) : null;
-    const res = await nonStreamNativeGenerate(args.connection, body, apiKey);
+    const res = await nonStreamNativeGenerate(
+      args.connection,
+      body,
+      apiKey,
+      AbortSignal.timeout(MODERATION_TIMEOUT_MS)
+    );
     if (!res.ok) {
       logUpstreamError("import/moderation", res.status, await res.text().catch(() => ""));
       return ALLOW;

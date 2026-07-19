@@ -28,6 +28,12 @@ import { classifyUpstreamError, logUpstreamError } from "@/lib/inference/upstrea
 const HEALTH_TABLE = "char_health";
 const HEALTH_KEY = "global";
 
+/** Ceiling on one backend's ping (#22). The probe MEASURES latency, so an unbounded
+ *  call corrupts the very report it feeds — and the sweep is sequential, so one dead
+ *  backend would stall the health of every other. A backend that can't answer a
+ *  1-token ping in 15s is unhealthy, which is exactly what the report should say. */
+const HEALTH_PROBE_TIMEOUT_MS = 15_000;
+
 // Schemas are the source of truth (types are z.infer); the char_health doc is
 // validated on read/write. It's a server-written regenerable cache, so the
 // schema is mainly a backstop + type derivation.
@@ -104,7 +110,12 @@ async function probeBackend(
     });
     // Probe the SAME path a real turn takes: a direct provider call with the
     // catalog credential's key.
-    const res = await nonStreamNativeGenerate(conn, probeBody, cred.apiKey);
+    const res = await nonStreamNativeGenerate(
+      conn,
+      probeBody,
+      cred.apiKey,
+      AbortSignal.timeout(HEALTH_PROBE_TIMEOUT_MS)
+    );
     result.latencyMs = Date.now() - started;
     result.status = res.status;
     if (!res.ok) {

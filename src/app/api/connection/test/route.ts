@@ -21,6 +21,11 @@ export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 // Partial connection (only the fields the client sends) + an optional key/label.
+/** Ceiling on the credential-probe generate (#22). A user is waiting on this button
+ *  and the route declares no maxDuration, so an unsignalled call hangs the request
+ *  indefinitely. 15s is generous for a 1-token probe. */
+const CONNECTION_PROBE_TIMEOUT_MS = 15_000;
+
 const TestBodySchema = ConnectionSchema.partial().extend({
   /** When present, the key is written before testing. */
   apiKey: z.string().optional(),
@@ -101,7 +106,12 @@ export const POST = withUser(async (req, _ctx, userId) => {
       maxTokens: 1,
       temperature: 0,
     });
-    const res = await nonStreamNativeGenerate(conn, probeBody, nativeKey);
+    const res = await nonStreamNativeGenerate(
+      conn,
+      probeBody,
+      nativeKey,
+      AbortSignal.timeout(CONNECTION_PROBE_TIMEOUT_MS)
+    );
     if (!res.ok) {
       const raw = await res.text().catch(() => "");
       // Classified summary up top; the provider's own (sanitized) message as

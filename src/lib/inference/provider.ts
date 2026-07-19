@@ -590,6 +590,11 @@ function modelsBaseUrl(connection: ConnectionSettings): string {
   return base.replace(/\/+$/, "");
 }
 
+/** Ceiling on the `/models` metadata read. A provider that can't list its models in
+ *  10s is unreachable for our purposes, and the caller (connection test / model
+ *  picker) has a user waiting on it. */
+const MODEL_LIST_TIMEOUT_MS = 10_000;
+
 /**
  * Native model listing — GET the provider's OpenAI-compatible `/models`. Replaces
  * the ST `/status` enumerate. Used by the model-list endpoint and the
@@ -606,6 +611,10 @@ export async function nativeListModels(
   try {
     const res = await fetch(`${base}/models`, {
       headers: apiKey ? { Authorization: `Bearer ${apiKey}` } : {},
+      // A model list is a fast metadata read; anything slower is a dead provider.
+      // Baked in rather than a parameter because NO caller has one to pass and a
+      // hang here blocks the connection-test route the user is waiting on (#22).
+      signal: AbortSignal.timeout(MODEL_LIST_TIMEOUT_MS),
     });
     if (!res.ok) {
       return { ok: false, status: res.status, models: [], detail: await res.text().catch(() => "") };

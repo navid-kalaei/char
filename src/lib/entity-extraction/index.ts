@@ -114,6 +114,13 @@ export {
 export { extractionOutputCap } from "@/lib/entity-extraction/budgeting";
 export { renderRoster, selectRoster } from "@/lib/entity-extraction/roster";
 
+/** Hard ceiling on every extraction provider call (#22) — structured and free-text,
+ *  primary and fallback. Same reasoning as the summariser's: this runs on the
+ *  memory-job worker, which has no deadline, so an unsignalled call pins a worker
+ *  forever and the job's retry backoff never fires. Matched to SUMMARISER_TIMEOUT_MS
+ *  since the two run on the same turn (and, in the combined pass, in one call). */
+const EXTRACTION_TIMEOUT_MS = 60_000;
+
 /** Deterministic test seam — independent of CHAR_FAKE_INFERENCE so a test can run
  *  a real (or faked) chat reply AND a faked extraction. The value is the raw model
  *  text (JSON) the extractor would have returned; everything downstream (parse →
@@ -550,6 +557,7 @@ export async function extractEntities(args: ExtractArgs): Promise<ExtractResult>
       const sg = await structuredGenerate(conn, body, apiKey, StructuredCombinedSchema, {
         schemaName: STRUCTURED_COMBINED_SCHEMA_NAME,
         schemaDescription: STRUCTURED_COMBINED_SCHEMA_DESCRIPTION,
+        signal: AbortSignal.timeout(EXTRACTION_TIMEOUT_MS),
       });
       const entityObj = sg.object
         ? { status: sg.object.status, entities: sg.object.entities, scene: sg.object.scene }
@@ -574,7 +582,7 @@ export async function extractEntities(args: ExtractArgs): Promise<ExtractResult>
     } catch (err) {
       // gap-3 — see the plain branch below. finishFromResponse is combined-aware.
       path = reportStructuredFallback(err, args, combined);
-      return finishFromResponse(await nonStreamNativeGenerate(conn, body, apiKey));
+      return finishFromResponse(await nonStreamNativeGenerate(conn, body, apiKey, AbortSignal.timeout(EXTRACTION_TIMEOUT_MS)));
     }
   }
 
@@ -593,6 +601,7 @@ export async function extractEntities(args: ExtractArgs): Promise<ExtractResult>
       const sg = await structuredGenerate(conn, body, apiKey, StructuredExtractionSchema, {
         schemaName: STRUCTURED_SCHEMA_NAME,
         schemaDescription: STRUCTURED_SCHEMA_DESCRIPTION,
+        signal: AbortSignal.timeout(EXTRACTION_TIMEOUT_MS),
       });
       // Concern 5 — a truncated structured generation surfaces as object=null +
       // finishReason "length"; the partial JSON is on sg.text (NoObjectGeneratedError
@@ -615,11 +624,11 @@ export async function extractEntities(args: ExtractArgs): Promise<ExtractResult>
       });
     } catch (err) {
       path = reportStructuredFallback(err, args, combined);
-      return finishFromResponse(await nonStreamNativeGenerate(conn, body, apiKey));
+      return finishFromResponse(await nonStreamNativeGenerate(conn, body, apiKey, AbortSignal.timeout(EXTRACTION_TIMEOUT_MS)));
     }
   }
 
-  return finishFromResponse(await nonStreamNativeGenerate(conn, body, apiKey));
+  return finishFromResponse(await nonStreamNativeGenerate(conn, body, apiKey, AbortSignal.timeout(EXTRACTION_TIMEOUT_MS)));
 }
 
 export interface MaybeExtractArgs {

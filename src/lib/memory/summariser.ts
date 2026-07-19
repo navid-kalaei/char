@@ -23,6 +23,14 @@ import { estimateMessagesTokens, estimateTokens } from "@/lib/prompts/tokens";
  *  One const shared by the managed + BYOK branches (was duplicated). */
 const SUMMARY_TEMPERATURE = 0.3;
 
+/** Hard ceiling on the summariser's provider call (#22). Without a signal the AI SDK
+ *  waits on the socket forever: this runs from the memory-job worker, which has no
+ *  deadline of its own, so one dead provider pins a worker permanently and its retry
+ *  backoff never fires (the call never returns). 60s matches the task executor's
+ *  budget and stays far inside RESERVE_TTL_MIN, so a timeout can't outlive the wallet
+ *  reserve the turn is holding. */
+const SUMMARISER_TIMEOUT_MS = 60_000;
+
 interface SummariseArgs {
   /** Whose ST account performs the summarisation generation call. */
   userId: string;
@@ -137,7 +145,7 @@ export async function summariseSlice(args: SummariseArgs): Promise<SummariseResu
       stream: false,
     });
     // Managed key from the catalog credential, called directly.
-    res = await nonStreamNativeGenerate(conn, body, cred.apiKey);
+    res = await nonStreamNativeGenerate(conn, body, cred.apiKey, AbortSignal.timeout(SUMMARISER_TIMEOUT_MS));
   } else {
     const body = buildGenerateBody(args.connection, {
       model: sumModel,
@@ -149,7 +157,12 @@ export async function summariseSlice(args: SummariseArgs): Promise<SummariseResu
     // BYOK key read raw from the char secret store.
     const secretKey = getProvider(args.connection.source)?.secretKey ?? "";
     const apiKey = secretKey ? await readSecretValue(args.userId, secretKey) : null;
-    res = await nonStreamNativeGenerate(args.connection, body, apiKey);
+    res = await nonStreamNativeGenerate(
+      args.connection,
+      body,
+      apiKey,
+      AbortSignal.timeout(SUMMARISER_TIMEOUT_MS)
+    );
   }
   if (!res.ok) {
     const detail = await res.text().catch(() => "");
