@@ -13,7 +13,7 @@
 // outlive a client disconnect); 200-but-unstreamable normalises to 502;
 // mid-stream failures are never failed over (the user has seen partial text).
 
-import { buildGenerateBody, resolveBackendConnection, type StMessage } from "@/lib/connection/connection";
+import { buildGenerateBody, resolveBackendConnection, type WireMessage } from "@/lib/connection/connection";
 import {
   getCredentialFrom,
   loadCharConfig,
@@ -72,7 +72,7 @@ export interface ResolveUpstreamArgs {
   /** The active connection settings (BYOK source/key/sampling). */
   connection: ConnectionSettings;
   /** The composed prompt messages. */
-  messages: StMessage[];
+  messages: WireMessage[];
   /** Built stop strings for this turn. */
   stop: string[];
   /** Completion cap (clamped to the context budget). */

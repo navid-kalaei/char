@@ -1,13 +1,21 @@
-// Translates Char's ConnectionSettings into SillyTavern request bodies for the
-// `/api/backends/chat-completions/{generate,status}` endpoints. Centralising
-// this keeps the chat route, summariser, and connection-test route in lockstep
-// with the SillyTavern contract (st/src/endpoints/backends/chat-completions.js).
+// Translates Char's ConnectionSettings into the OpenAI-compatible chat-completions
+// request body sent DIRECTLY to the provider (via the AI SDK — see
+// inference/provider.ts). Centralising it keeps the chat route, summariser,
+// extractor, task executor and connection-test route on one wire shape.
+//
+// HISTORICAL NOTE: this used to build request bodies for a SillyTavern server at
+// `/api/backends/chat-completions/{generate,status}`. That server is gone — there is
+// no ST runtime anywhere in src/ — and the endpoint path and its source file no
+// longer exist. Don't go looking for them, and don't validate this shape against
+// ST's contract; the provider's OpenAI-compatible API is the contract now.
+// (SillyTavern remains a genuine INTERCHANGE format elsewhere: chat-import/st-*,
+// character cards v2/v3, lorebook types.)
 
 import type { ConnectionSettings } from "@/lib/settings/settings";
 import { getProvider } from "@/lib/connection/providers";
 import type { WireRole } from "@/lib/inference/message-roles";
 
-export interface StMessage {
+export interface WireMessage {
   role: WireRole;
   content: string;
 }
@@ -18,8 +26,8 @@ export interface ModelInfo {
 }
 
 /**
- * Normalise the various shapes an OpenAI-compatible `/models` (or ST `/status`)
- * response can take into a sorted, de-duped `{id,name?}[]`. Most sources return
+ * Normalise the various shapes an OpenAI-compatible `/models` response can take
+ * into a sorted, de-duped `{id,name?}[]`. Most sources return
  * `{ data: [...] }`; some (pollinations) return a bare array; a few nest under
  * `data.data`. Shared by the connection-test route and the model-list endpoint.
  */
@@ -47,9 +55,9 @@ export function parseModels(data: unknown): ModelInfo[] {
 }
 
 /**
- * The fields ST keys off the connection source: reverse proxy, custom endpoint,
- * Azure deployment, Workers AI account. Shared by both generate and status so a
- * successful test guarantees the same routing the real chat will use.
+ * The fields ROUTING keys off the connection source: reverse proxy, custom
+ * endpoint, Azure deployment, Workers AI account. Shared by the generate and
+ * model-list paths so a successful test guarantees the routing the real chat uses.
  */
 function connectionFields(c: ConnectionSettings): Record<string, unknown> {
   const provider = getProvider(c.source);
@@ -80,16 +88,16 @@ function connectionFields(c: ConnectionSettings): Record<string, unknown> {
 }
 
 interface GenerateOverrides {
-  messages: StMessage[];
+  messages: WireMessage[];
   model?: string;
   stream?: boolean;
   temperature?: number;
   maxTokens?: number;
-  /** Stop strings; ST forwards these to every provider's `stop` param. */
+  /** Stop strings, forwarded to every provider's `stop` param. */
   stop?: string[];
 }
 
-/** Build the body for ST `/api/backends/chat-completions/generate`. */
+/** Build the OpenAI-compatible chat-completions request body. */
 export function buildGenerateBody(
   c: ConnectionSettings,
   o: GenerateOverrides
@@ -128,8 +136,8 @@ export function buildGenerateBody(
  * source to the credential's provider, the model to the backend's real id, and
  * the proxy fields to the credential's (cleared otherwise so a user's saved
  * proxy can't leak across). Sampling falls back to the catalog model's defaults
- * then the user's. The credential's API key is NOT here — it's resolved by ST
- * from the per-credential managed key in char-models.yaml.
+ * then the user's. The credential's API key is NOT here — the caller resolves it
+ * from the per-credential managed key in char-models.yaml and passes it separately.
  * `buildGenerateBody` is then reused unchanged for the attempt.
  */
 export function resolveBackendConnection(

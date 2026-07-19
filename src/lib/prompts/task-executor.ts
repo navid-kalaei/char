@@ -52,7 +52,7 @@ import { quoteFromTokensPriceMicro, quoteMaxFromPriceMicro } from "@/lib/billing
 import {
   buildGenerateBody,
   resolveBackendConnection,
-  type StMessage,
+  type WireMessage,
 } from "@/lib/connection/connection";
 import type { ConnectionSettings } from "@/lib/settings/settings";
 import { nonStreamNativeGenerate } from "@/lib/inference";
@@ -218,7 +218,7 @@ export async function runTask(args: RunTaskArgs): Promise<TaskRunResult> {
   // showed both a single user message AND data-inside-system let injected field
   // text win sometimes — the instructions/data role differential is what holds.
   const { system, user } = renderTemplate(active.template, vars, def, primaryModel);
-  const promptMessages: StMessage[] = [
+  const promptMessages: WireMessage[] = [
     { role: "system", content: system },
     { role: "user", content: user },
   ];
@@ -460,7 +460,7 @@ function renderTemplate(
  */
 async function callModel(
   model: CharModel,
-  messages: StMessage[],
+  messages: WireMessage[],
   connection: ConnectionSettings,
   cap: number,
   timeoutMs: number,

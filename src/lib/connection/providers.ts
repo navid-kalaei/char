@@ -1,10 +1,15 @@
-// Provider catalog mirroring SillyTavern's chat-completion sources.
+// The provider catalog: one entry per chat-completion source we can talk to.
 //
-// Each entry maps a provider to its ST `chat_completion_source` id and the ST
-// secret key its API key is stored under. `listsModels` records whether ST's
-// `/api/backends/chat-completions/status` returns a live model list for the
-// source (the switch in st/src/endpoints/backends/chat-completions.js). Sources
-// without live listing fall back to `suggestedModels` + free-text entry.
+// Each entry carries the source id used on the wire, the key its API credential is
+// stored under, and `listsModels` — whether the provider's `/models` endpoint
+// returns a live list (see nativeListModels). Sources without live listing fall
+// back to `suggestedModels` + free-text entry.
+//
+// HISTORICAL NOTE: the source ids and secret-key names originally mirrored
+// SillyTavern's `chat_completion_source` values, and `listsModels` mirrored a switch
+// in an ST source file. Both are now OUR contract — the ST server is gone and that
+// file does not exist in this repo. The names are kept only because they are
+// persisted in user settings and stored credentials, not because ST defines them.
 //
 // This module is shared by client and server — keep it dependency-free.
 
@@ -44,7 +49,7 @@ export interface ProviderField {
 type ProviderSdk = "anthropic" | "openrouter" | "openai-compat" | "azure";
 
 export interface ProviderDef {
-  /** ST `chat_completion_source` value. */
+  /** The `chat_completion_source` value sent on the wire (ST-derived name, ours now). */
   id: string;
   /** Inference client to build for this provider — see {@link ProviderSdk}. */
   sdk: ProviderSdk;
@@ -58,9 +63,9 @@ export interface ProviderDef {
    */
   baseUrl?: string;
   label: string;
-  /** ST secret key (SECRET_KEYS value); empty when the source needs no key. */
+  /** Key this source's credential is stored under; empty when it needs no key. */
   secretKey: string;
-  /** ST `/status` returns a live model list for this source. */
+  /** The provider's `/models` endpoint returns a live model list for this source. */
   listsModels: boolean;
   /** Whether the source supports an OpenAI-style reverse-proxy override. */
   proxyable?: boolean;
@@ -83,8 +88,8 @@ export interface ProviderDef {
   /**
    * Managed inference: this provider runs on char's OWN server-side credentials
    * and meters the user's prepaid wallet — the user brings no key. Models come
-   * from the admin-defined Char catalog (lib/billing/char-catalog), not ST
-   * `/status`, so `listsModels` is false and `secretKey` is empty.
+   * from the admin-defined Char catalog (lib/billing/char-catalog) rather than a
+   * provider listing, so `listsModels` is false and `secretKey` is empty.
    */
   managed?: boolean;
   /**

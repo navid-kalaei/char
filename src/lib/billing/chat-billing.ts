@@ -27,7 +27,7 @@ import {
   reserveForTurn,
   settleTurn,
 } from "@/lib/billing/wallet";
-import { type StMessage } from "@/lib/connection/connection";
+import { type WireMessage } from "@/lib/connection/connection";
 import { getProvider } from "@/lib/connection/providers";
 import { hasSecret } from "@/lib/connection/secrets";
 import { type AppSettings } from "@/lib/settings/settings";
@@ -60,7 +60,7 @@ export interface ReserveTurnArgs {
   /** Whether this turn is managed (charModel !== null). */
   isManaged: boolean;
   /** The composed prompt messages (for the prompt-token estimate). */
-  messages: StMessage[];
+  messages: WireMessage[];
   /** Active connection model id (for the token estimate + reserve metadata). */
   model: string;
   /** Completion cap (clamped to the context budget). */

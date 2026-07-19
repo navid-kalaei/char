@@ -36,7 +36,7 @@ import {
 import { fenceUntrusted } from "@/lib/prompts/fence-untrusted";
 import { renderTranscript, previousSummaryBlock, TASK_HEADER } from "@/lib/memory/memory-prompts";
 import { clampMessagesToBudget } from "@/lib/prompts/token-clamp";
-import { buildGenerateBody, resolveBackendConnection, type StMessage } from "@/lib/connection/connection";
+import { buildGenerateBody, resolveBackendConnection, type WireMessage } from "@/lib/connection/connection";
 import { nonStreamNativeGenerate, structuredGenerate } from "@/lib/inference";
 import { structuredExtractionCapability } from "@/lib/connection/model-capabilities";
 import {
@@ -274,7 +274,7 @@ export async function extractEntities(args: ExtractArgs): Promise<ExtractResult>
   // is OFF by default + experimental (pending the probe:combined-memory A/B),
   // threading a second persona into this single structured call is deferred to that
   // work — documented in docs/architecture/prompts.md, not a silent gap.
-  const promptMessages: StMessage[] = [
+  const promptMessages: WireMessage[] = [
     { role: "system", content: combined ? COMBINED_SYSTEM_PROMPT : SYSTEM_PROMPT },
     { role: "user", content: userContent },
   ];

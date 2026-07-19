@@ -381,7 +381,19 @@ are safety-relevant.
 
 ### 20. SillyTavern naming residue (runtime decoupling is DONE — this is comment/type debt)
 
-- [ ] `src/lib/connection/connection.ts:1-10,83,92` — module comment says it
+- [x] Fixed 2026-07-19: `StMessage` → `WireMessage` (6 files; the name now matches
+  the existing `WireRole`), and both module docblocks rewritten to describe the
+  OpenAI-compatible provider contract. Each keeps a short HISTORICAL NOTE saying the
+  ST server is gone and that the cited path does not exist — deleting the reference
+  outright would leave the next contributor to rediscover the dead end. Also swept
+  the in-file leftovers the item didn't list (`ST /status`, "ST forwards these",
+  "resolved by ST", three `ProviderDef` field comments). DELIBERATELY LEFT: the
+  genuine interchange layer (`chat-import/st-*` incl. `StMessageLine` /
+  `ParsedStMessage`, card v2/v3, lorebook types) and the accurate provenance notes
+  in `memory/embedder.ts` / `memory/vector-store.ts`, which say what those modules
+  replaced and cite a real archived doc — they don't send anyone hunting for a live
+  ST runtime, which is this item's actual failure mode.
+- `src/lib/connection/connection.ts:1-10,83,92` — module comment says it
   builds "SillyTavern request bodies for `/api/backends/chat-completions/
   {generate,status}`" and cites `st/src/endpoints/backends/chat-completions.js`
   — a path that **no longer exists in this repo**. The types are named

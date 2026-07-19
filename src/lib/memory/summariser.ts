@@ -9,7 +9,7 @@ import { applyTemplating } from "@/lib/prompts/templating";
 import { SUMMARY_MAX_TOKENS } from "@/lib/prompts/context-budget";
 import { renderTranscript, previousSummaryBlock, TASK_HEADER } from "@/lib/memory/memory-prompts";
 import { SUMMARISER_PERSONA } from "@/lib/prompts/memory";
-import { buildGenerateBody, resolveBackendConnection, type StMessage } from "@/lib/connection/connection";
+import { buildGenerateBody, resolveBackendConnection, type WireMessage } from "@/lib/connection/connection";
 import { nonStreamNativeGenerate } from "@/lib/inference";
 import { completionText, readCompletionBody } from "@/lib/inference/completion-response";
 import { readSecretValue } from "@/lib/connection/secrets";
@@ -109,7 +109,7 @@ export async function summariseSlice(args: SummariseArgs): Promise<SummariseResu
   const sumModel = args.charModel
     ? args.charModel.backends[0]?.model || args.connection.model
     : args.model || args.connection.model;
-  const promptMessages: StMessage[] = [
+  const promptMessages: WireMessage[] = [
     {
       role: "system",
       content: resolveSummaryPersona(args.persona),
