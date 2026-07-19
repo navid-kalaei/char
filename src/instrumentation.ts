@@ -134,6 +134,14 @@ export async function register() {
       startBalanceIntegrityLoop,
       startRetentionPruneLoop,
     } = await import("./instrumentation-node");
+
+    // Guard against `next dev` HMR re-invoking register(): module-level state
+    // in instrumentation-node resets on reload, so without this flag (which
+    // survives on globalThis) each reload would stack another set of intervals.
+    const g = globalThis as typeof globalThis & { __charLoopsStarted?: boolean };
+    if (g.__charLoopsStarted) return;
+    g.__charLoopsStarted = true;
+
     startReconcileLoop();
 
     // Drains chat_memory_job: embeds imported chat history (local/free) and runs an
