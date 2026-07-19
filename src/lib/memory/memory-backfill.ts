@@ -18,7 +18,7 @@ import { rollbackEntities } from "@/lib/memory/chat-memory-entities";
 import { enqueueMemoryJob, readJobsForChat } from "@/lib/memory/memory-jobs";
 import { resolveExtractionModel } from "@/lib/billing/char-catalog";
 import { estimateMessagesTokens } from "@/lib/prompts/tokens";
-import { quoteFromTokensPriceMicro } from "@/lib/billing/usage-pricing";
+import { MICRO_PER_USD, quoteFromTokensPriceMicro } from "@/lib/billing/usage-pricing";
 import { isManagedSource } from "@/lib/connection/providers";
 
 /**
@@ -111,7 +111,7 @@ export async function estimateBackfill(
   // matches and every managed quote silently degraded to "price unknown".
   const { costMicro } = quoteFromTokensPriceMicro(model.price, promptTokens, completionTokens);
 
-  return { ...base, estimatedCostUsd: costMicro / 1_000_000, priceKnown: true };
+  return { ...base, estimatedCostUsd: costMicro / MICRO_PER_USD, priceKnown: true };
 }
 
 export type StartBackfillOutcome =

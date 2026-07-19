@@ -26,6 +26,7 @@ import {
 import { assertNever } from "@/lib/utils";
 import { numEnv } from "@/lib/env-flags";
 import { reportError } from "@/lib/report-error";
+import { MICRO_PER_USD } from "@/lib/billing/usage-pricing";
 
 /** The active prompt for a task, as the app consumes it. */
 export interface ActivePrompt {
@@ -292,7 +293,7 @@ export class LangfusePlatform implements PromptPlatform {
             output: run.output,
             startTime: run.createdAt,
             endTime,
-            ...(run.costMicro != null ? { costDetails: { total: run.costMicro / 1_000_000 } } : {}),
+            ...(run.costMicro != null ? { costDetails: { total: run.costMicro / MICRO_PER_USD } } : {}),
             metadata,
           },
         },
