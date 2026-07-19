@@ -31,7 +31,7 @@ import {
 } from "../src/lib/prompts/composer.ts";
 import { DEFAULT_SYSTEM_PROMPT, DEFAULT_SUMMARY_PROMPT } from "../src/lib/prompts/defaults.ts";
 import { parseOpenRouterModels } from "../src/lib/connection/model-capabilities.ts";
-import { getModelContextLimit, getModelCapsSnapshot, preloadTokenizer, isExactTokenizer } from "../src/lib/prompts/tokenizer.ts";
+import { getModelContextLimit, getModelCapsSnapshot, parseModelWindowSnapshot, preloadTokenizer, isExactTokenizer } from "../src/lib/prompts/tokenizer.ts";
 import { resolveContextWindow } from "../src/lib/prompts/context-budget.ts";
 import { classifyUpstreamError, isConnectionFixable } from "../src/lib/inference/upstream-error.ts";
 import { DEFAULT_SETTINGS } from "../src/lib/settings/settings-schema.ts";
@@ -419,6 +419,51 @@ const tiny = computeContextBudget({ contextWindow: 8192, maxOutput: 8192, target
   check("qwen family resolves", (getModelContextLimit("qwen-max") ?? 0) >= 100000);
   check("llama family safe (≥8192, never overflow)", (getModelContextLimit("llama-3.3-70b") ?? 0) >= 8192);
   check("exact id still wins over alias", getModelContextLimit("openai/gpt-4") === 8191);
+}
+
+// --- #15: snapshot entry validation (malformed entries dropped LOUDLY) ------
+{
+  const reports: Array<{ message: string; ids: string[] }> = [];
+  const collect = (message: string, ids: string[]) => reports.push({ message, ids });
+  const parsed = parseModelWindowSnapshot(
+    {
+      models: {
+        good: { c: 128000, o: 16384 },
+        nullOutput: { c: 8192, o: null },
+        absentOutput: { c: 4096 }, // o degrades to null — unknown cap is safe
+        stringWindow: { c: "128k", o: 1 }, // the exact corruption class #15 names
+        missingWindow: { o: 100 },
+        negativeWindow: { c: -5, o: null },
+        junk: "not-an-object",
+      },
+    },
+    collect,
+  );
+  check("valid entries kept", parsed.good?.c === 128000 && parsed.nullOutput?.c === 8192);
+  check("absent o degrades to null, entry kept", parsed.absentOutput?.c === 4096 && parsed.absentOutput?.o === null);
+  check(
+    "malformed entries dropped (bad/missing/negative c, non-object)",
+    !("stringWindow" in parsed) && !("missingWindow" in parsed) && !("negativeWindow" in parsed) && !("junk" in parsed),
+  );
+  check(
+    "drops are REPORTED, not silent",
+    reports.length === 1 && (reports[0]?.ids.length ?? 0) === 4,
+    JSON.stringify(reports),
+  );
+  const empty = parseModelWindowSnapshot(null, collect);
+  check("non-object root → empty map + report", Object.keys(empty).length === 0 && reports.length === 2);
+  // The COMMITTED snapshot must be fully valid — a regeneration that introduces
+  // a malformed entry fails here instead of silently shrinking coverage.
+  const committedReports: string[] = [];
+  const committed = parseModelWindowSnapshot(
+    JSON.parse(readFileSync("data/model-context-windows.json", "utf8")),
+    (message) => committedReports.push(message),
+  );
+  check(
+    "committed snapshot has zero invalid entries",
+    committedReports.length === 0 && Object.keys(committed).length > 0,
+    committedReports.join("; "),
+  );
 }
 
 // --- manual context-window override (undetectable providers) ----------------

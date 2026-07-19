@@ -18,7 +18,9 @@
 
 import { readFileSync } from "node:fs";
 import path from "node:path";
+import { z } from "zod";
 import { assertNever } from "@/lib/utils";
+import { reportError } from "@/lib/report-error";
 
 /** Identifies which real tokenizer a model resolves to. */
 export type TokenizerId =
@@ -209,12 +211,53 @@ interface SnapModel {
   c: number;
   o: number | null;
 }
+
+// #15: the snapshot is an internal artifact, but a structurally-wrong entry
+// (string `c`, missing field) used to be `as`-cast straight into context-window
+// and cost math — silent corruption. Validate per entry: a bad entry is DROPPED
+// and reported, the rest still serve. `o` alone degrades to null (unknown
+// output cap is safe); a bad `c` kills the entry — a wrong window is the harm.
+const snapModelSchema = z.looseObject({
+  c: z.number().finite().positive(),
+  o: z.number().nullable().catch(null),
+});
+
+type SnapshotReporter = (message: string, ids: string[]) => void;
+const defaultSnapshotReport: SnapshotReporter = (message, ids) => {
+  console.error(`[tokenizer-snapshot] ${message}`, ids);
+  reportError("tokenizer-snapshot", new Error(message), { ids: ids.slice(0, 20) });
+};
+
+/** Validate a parsed model-context-windows.json payload into the snapshot map.
+ *  Exported for the context-budget suite; `report` is a test seam. */
+export function parseModelWindowSnapshot(
+  raw: unknown,
+  report: SnapshotReporter = defaultSnapshotReport,
+): Record<string, SnapModel> {
+  const root = z.looseObject({ models: z.record(z.string(), z.unknown()).catch({}) }).safeParse(raw);
+  if (!root.success) {
+    report("model-context-windows.json root is not an object", []);
+    return {};
+  }
+  const out: Record<string, SnapModel> = {};
+  const dropped: string[] = [];
+  for (const [id, v] of Object.entries(root.data.models)) {
+    const m = snapModelSchema.safeParse(v);
+    if (m.success) out[id] = { c: m.data.c, o: m.data.o };
+    else dropped.push(id);
+  }
+  if (dropped.length > 0) {
+    report(`dropped ${dropped.length} malformed model-window entries`, dropped);
+  }
+  return out;
+}
+
 let SNAP: Record<string, SnapModel> = {};
 try {
   const file = path.join(process.cwd(), "data", "model-context-windows.json");
-  SNAP = (JSON.parse(readFileSync(file, "utf8")).models ?? {}) as Record<string, SnapModel>;
+  SNAP = parseModelWindowSnapshot(JSON.parse(readFileSync(file, "utf8")));
 } catch {
-  SNAP = {};
+  SNAP = {}; // missing/unreadable snapshot file — the live fetch remains the primary source
 }
 // Index by base model name too, so a bare "claude-3.5-sonnet" matches the
 // catalog's "anthropic/claude-3.5-sonnet". Full-id collisions win.
