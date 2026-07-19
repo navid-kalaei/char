@@ -263,17 +263,21 @@ async function main() {
       );
     }
   };
+  // promptFunnel is global (admin analytics — no user filter), and a lived-in dev
+  // DB carries REAL wand events from app usage. Assert the DELTA our seeded rows
+  // add, not absolute totals, so the suite passes outside a scratch DB.
+  const base = await analytics.promptFunnel(ALL_RANGE);
   await ev("prompt_wand_shown", 10);
   await ev("prompt_wand_clicked", 6);
   await ev("prompt_generation_shown", 5);
   await ev("prompt_generation_accepted", 3);
   await ev("prompt_generation_abandoned", 2);
   const funnel = await analytics.promptFunnel(ALL_RANGE);
-  check("funnel.shown = 10", funnel.shown === 10, String(funnel.shown));
-  check("funnel.clicked = 6", funnel.clicked === 6, String(funnel.clicked));
-  check("funnel.generationShown = 5", funnel.generationShown === 5);
-  check("funnel.accepted = 3", funnel.accepted === 3);
-  check("funnel.abandoned = 2", funnel.abandoned === 2);
+  check("funnel.shown +10", funnel.shown - base.shown === 10, `${base.shown} -> ${funnel.shown}`);
+  check("funnel.clicked +6", funnel.clicked - base.clicked === 6, `${base.clicked} -> ${funnel.clicked}`);
+  check("funnel.generationShown +5", funnel.generationShown - base.generationShown === 5);
+  check("funnel.accepted +3", funnel.accepted - base.accepted === 3);
+  check("funnel.abandoned +2", funnel.abandoned - base.abandoned === 2);
 
   // cleanup
   await wipeRuns();
