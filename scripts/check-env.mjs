@@ -283,13 +283,39 @@ else OK(`CHAR_FAKE_EXTRACTION_FINISH not set (correct for prod)`);
 if (set("CHAR_FAKE_EXTRACTION_THROW"))
   E(`CHAR_FAKE_EXTRACTION_THROW is set — dev/test-only memory-extraction seam, must NEVER be set in production`);
 else OK(`CHAR_FAKE_EXTRACTION_THROW not set (correct for prod)`);
+// Newer siblings of CHAR_FAKE_EXTRACTION (escalation + structured-throw seams).
+// All are read ONLY inside its NODE_ENV!=production guard (entity-extraction/
+// index.ts isFakeExtractionEnabled), so they're inert without it — denied here
+// for the same consistency as _FINISH/_THROW above.
+for (const k of [
+  "CHAR_FAKE_EXTRACTION_ESCALATED",
+  "CHAR_FAKE_EXTRACTION_ESCALATED_FINISH",
+  "CHAR_FAKE_STRUCTURED_THROW",
+]) {
+  if (set(k)) E(`${k} is set — dev/test-only memory-extraction seam, must NEVER be set in production`);
+}
+// Emergency-only escape hatches — each disarms a safety gate, so a prod env file
+// must never carry one (a live incident sets it by hand, consciously, and removes it).
+if (set("AUTH_DISABLE_RATELIMIT"))
+  E(`AUTH_DISABLE_RATELIMIT is set — turns OFF auth rate limiting (the password-guessing/signup brake); local stress-testing only, must NEVER be set in production`);
+if (set("CHAR_MIGRATE_NONFATAL"))
+  E(`CHAR_MIGRATE_NONFATAL is set — makes boot MIGRATION FAILURES non-fatal (the app would serve traffic on a half-migrated schema); emergency-only, must not persist in production config`);
+if (set("CHAR_ALLOW_UNRESERVED_REASONING"))
+  E(`CHAR_ALLOW_UNRESERVED_REASONING is set — boots past the reasoning-cost billing-safety gate; emergency-only, must not persist in production config`);
 if (set("CHAR_PROMPT_INSPECTOR"))
   E(`CHAR_PROMPT_INSPECTOR is set — exposes composed prompts; dev-only, remove for production`);
 // Mirror disabledEnv()'s off-token set in src/lib/env-flags.ts — any of these
 // disables the safety classifier, so all must be flagged for production.
-const MODERATION_OFF_TOKENS = new Set(["off", "0", "false", "no"]);
-if (MODERATION_OFF_TOKENS.has((env.CHAR_IMPORT_MODERATION ?? "").trim().toLowerCase()))
+const OFF_TOKENS = new Set(["off", "0", "false", "no"]);
+if (OFF_TOKENS.has((env.CHAR_IMPORT_MODERATION ?? "").trim().toLowerCase()))
   E(`CHAR_IMPORT_MODERATION is disabled (off/0/false/no) — import content moderation must not be off in production`);
+// Legitimate prod kill switch (unlike the flags above) — but flag it so a
+// forgotten "off" doesn't silently keep the wand features dark forever.
+if (OFF_TOKENS.has((env.CHAR_LLM_TASKS ?? "").trim().toLowerCase()))
+  W(`CHAR_LLM_TASKS is disabled (off/0/false/no) — the whole LLM-tasks feature family (magic wands) is OFF`);
+// `file` skips the Postgres catalog, so admin "Char models" edits go invisible.
+if ((env.CHAR_CATALOG_SOURCE ?? "").trim() === "file")
+  W(`CHAR_CATALOG_SOURCE=file forces the YAML-only catalog (skips Postgres) — admin catalog edits won't apply; leave unset in prod`);
 
 // The card-import safety policy is file-backed config that FAILS CLOSED (blocks
 // imports) on a missing/malformed/empty file (src/lib/prompts/moderation-policy.ts).
