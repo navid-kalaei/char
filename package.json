@@ -47,6 +47,7 @@
     "stats:threads": "node scripts/thread-stats.mjs",
     "discord:activate": "node scripts/discord-activate.mjs",
     "check:env": "node scripts/check-env.mjs",
+    "test:env-contract": "vitest run src/lib/env-contract.test.ts",
     "check:catalog": "node scripts/check-catalog.mjs",
     "catalog:seed": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import ./scripts/ts-register.mjs scripts/catalog-seed.ts",
     "avatars:backfill": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import ./scripts/ts-register.mjs scripts/avatars-backfill.ts",
