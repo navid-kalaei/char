@@ -137,6 +137,22 @@ describe("safeFetch (redirect-safe)", () => {
     await expect(safeFetch("https://example.com/card.png")).rejects.toBeInstanceOf(SsrfError);
   });
 
+  it("drains the abandoned body of a redirect hop", async () => {
+    const cancel = vi.fn().mockResolvedValue(undefined);
+    const hop = redirect("https://cdn.example.com/real.png");
+    // `new Response(null).body` is null and read-only — install a stub body so
+    // the drain path is observable.
+    Object.defineProperty(hop, "body", { value: { cancel } });
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(hop)
+      .mockResolvedValueOnce(new Response("card-bytes", { status: 200 }));
+    vi.stubGlobal("fetch", fetchMock);
+
+    await safeFetch("https://example.com/card.png");
+    expect(cancel).toHaveBeenCalledTimes(1);
+  });
+
   it("enforces the redirect hop cap", async () => {
     // Always redirects to another (public) host → must give up, not loop forever.
     const fetchMock = vi.fn(async () => redirect("https://example.com/next"));

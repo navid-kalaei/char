@@ -145,6 +145,9 @@ export async function safeFetch(
     const res = await fetch(checked.url, { ...init, redirect: "manual" });
     const location = res.headers.get("location");
     if (res.status >= 300 && res.status < 400 && location) {
+      // Drain the abandoned hop's body so undici releases its socket now
+      // instead of holding it until GC.
+      await res.body?.cancel().catch(() => {});
       current = new URL(location, checked.url).toString();
       continue;
     }

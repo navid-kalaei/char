@@ -71,7 +71,11 @@ async function fetchModelMap(source: string): Promise<Record<string, ModelCapabi
   const timer = setTimeout(() => ctrl.abort(), 5000);
   try {
     const res = await fetch(url, { signal: ctrl.signal, headers: { Accept: "application/json" } });
-    if (!res.ok) return {};
+    if (!res.ok) {
+      // Drain the unread body so undici releases the socket now, not at GC.
+      void res.body?.cancel().catch(() => {});
+      return {};
+    }
     return Object.fromEntries(parseOpenRouterModels(await res.json()));
   } catch {
     return {};
