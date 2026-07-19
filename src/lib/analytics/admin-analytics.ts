@@ -7,7 +7,7 @@
 
 import { and, asc, eq, isNotNull, sql, type SQL } from "drizzle-orm";
 import { db, usageEvent } from "@/db/index";
-import { asNumOr0 as num } from "@/db/coerce";
+import { asNumOr0 as num, asStrArray } from "@/db/coerce";
 import { USAGE_KIND_CHAT } from "@/lib/billing/usage-log";
 
 export interface Range {
@@ -287,7 +287,7 @@ export async function midChatSwitches(r: Range, sampleLimit = 8): Promise<MidCha
     totalChats: rows.length,
     sample: withSwitch.slice(0, sampleLimit).map((x) => ({
       character: x.character ? String(x.character) : "—",
-      models: (x.model_list as string[]) ?? [],
+      models: asStrArray(x.model_list),
     })),
   };
 }
@@ -475,7 +475,7 @@ export async function userMidChatSwitches(
     totalChats: rows.length,
     sample: sw.slice(0, 8).map((x) => ({
       character: x.character ? String(x.character) : "—",
-      models: (x.model_list as string[]) ?? [],
+      models: asStrArray(x.model_list),
     })),
   };
 }

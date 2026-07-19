@@ -31,6 +31,12 @@ export const asNumOr0 = (v: unknown): number => Number(v ?? 0);
 /** Boolean column → boolean. */
 export const asBool = (v: unknown): boolean => Boolean(v);
 
+/** `array_agg` over a text column → string[]. The aggregate can surface null
+ * elements (and a non-array on a shape drift) — keep only real strings instead
+ * of `as string[]`-casting past the possibility. */
+export const asStrArray = (v: unknown): string[] =>
+  Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : [];
+
 /** Postgres timestamp → ISO string. Accepts a Date (node-postgres parses
  * timestamps to Date) or an already-stringified value. */
 export const asIso = (v: unknown): string =>
