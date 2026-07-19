@@ -61,6 +61,10 @@ services:
         NEXT_PUBLIC_POSTHOG_HOST: ${NEXT_PUBLIC_POSTHOG_HOST:-https://us.i.posthog.com}
         # Turnstile site key — public, baked into the client bundle at build time.
         NEXT_PUBLIC_TURNSTILE_SITE_KEY: ${NEXT_PUBLIC_TURNSTILE_SITE_KEY:-}
+        # Dev-only captcha forcing flag — prod enforces captcha regardless, but the
+        # var is read by the client bundle so it must be wired or it's silently
+        # empty. Leave unset.
+        NEXT_PUBLIC_FORCE_CAPTCHA: ${NEXT_PUBLIC_FORCE_CAPTCHA:-}
         # Discord community funnel + login button — build-time (inlined into the
         # client). The invite URL gates every Discord surface; AUTH_ENABLED=1
         # shows the "Continue with Discord" button (pair with the server-side
@@ -159,6 +163,49 @@ services:
       # Wallet ledger-integrity backstop. Blank = in-process DAILY scan ON (fleet
       # advisory-locked); =0 opts out (e.g. run `npm run billing:integrity` cron).
       CHAR_INTEGRITY_INTERVAL_MS: ${CHAR_INTEGRITY_INTERVAL_MS:-}
+      # Per-user chat rate limit (turns per window; 0 disables a window). The
+      # numeric vars below carry explicit defaults mirroring the code defaults:
+      # an empty-but-set var parses as 0 (= "disabled"), not "use the default".
+      CHAT_RATE_PER_MIN: ${CHAT_RATE_PER_MIN:-30}
+      CHAT_RATE_PER_DAY: ${CHAT_RATE_PER_DAY:-2000}
+      # Chat import/export + LLM-task rate limits — separate buckets from chat.
+      CHAR_IMPORT_RATE_PER_MIN: ${CHAR_IMPORT_RATE_PER_MIN:-6}
+      CHAR_IMPORT_RATE_PER_DAY: ${CHAR_IMPORT_RATE_PER_DAY:-100}
+      CHAR_EXPORT_RATE_PER_MIN: ${CHAR_EXPORT_RATE_PER_MIN:-20}
+      CHAR_EXPORT_RATE_PER_DAY: ${CHAR_EXPORT_RATE_PER_DAY:-300}
+      CHAR_LLM_TASK_RATE_PER_MIN: ${CHAR_LLM_TASK_RATE_PER_MIN:-10}
+      CHAR_LLM_TASK_RATE_PER_DAY: ${CHAR_LLM_TASK_RATE_PER_DAY:-200}
+      # LLM-tasks kill switch — ON unless explicitly off/0/false/no. Forwarded so
+      # the feature family can be turned off in prod WITHOUT a deploy.
+      CHAR_LLM_TASKS: ${CHAR_LLM_TASKS:-}
+      # Card-import moderation kill switch — ON unless explicitly off; check:env
+      # fails a prod env file that turns it off.
+      CHAR_IMPORT_MODERATION: ${CHAR_IMPORT_MODERATION:-}
+      # Reverse proxies appending to X-Forwarded-For before the app reads it (host
+      # nginx = 1; CDN in front of that = 2). Wrong value makes per-IP limiting
+      # spoofable (too high) or lumps everyone into one bucket (too low).
+      CHAR_TRUST_PROXY_HOPS: ${CHAR_TRUST_PROXY_HOPS:-1}
+      # Background loops: memory-backfill drain + raw-body retention prune. =0
+      # turns one OFF (e.g. run it from external cron instead).
+      CHAR_MEMORY_JOB_INTERVAL_MS: ${CHAR_MEMORY_JOB_INTERVAL_MS:-5000}
+      CHAR_RETENTION_INTERVAL_MS: ${CHAR_RETENTION_INTERVAL_MS:-86400000}
+      # Model context-window catalog re-fetch cadence (seconds, min 60 in code).
+      CHAR_MODEL_CAPS_TTL_SECONDS: ${CHAR_MODEL_CAPS_TTL_SECONDS:-900}
+      # Catalog source override — `file` forces YAML-only (ops escape hatch).
+      # Leave unset in prod (Postgres-then-YAML-fallback).
+      CHAR_CATALOG_SOURCE: ${CHAR_CATALOG_SOURCE:-}
+      # How often each replica re-checks Postgres for a newer active prompt (ms).
+      CHAR_PROMPT_RELOAD_TTL_MS: ${CHAR_PROMPT_RELOAD_TTL_MS:-5000}
+      # Derived trace platform (self-hosted Langfuse). Blank/'fake' = OFF (zero
+      # Langfuse calls). MUST be forwarded here or an operator who configures
+      # Langfuse per the docs silently gets FakePlatform — no traces, and the
+      # per-user trace erasure (R15b privacy obligation) never runs.
+      CHAR_PROMPT_PLATFORM: ${CHAR_PROMPT_PLATFORM:-}
+      LANGFUSE_HOST: ${LANGFUSE_HOST:-}
+      LANGFUSE_PUBLIC_KEY: ${LANGFUSE_PUBLIC_KEY:-}
+      LANGFUSE_SECRET_KEY: ${LANGFUSE_SECRET_KEY:-}
+      CHAR_LANGFUSE_TIMEOUT_MS: ${CHAR_LANGFUSE_TIMEOUT_MS:-5000}
+      CHAR_LANGFUSE_DELETE_BUDGET_MS: ${CHAR_LANGFUSE_DELETE_BUDGET_MS:-30000}
     volumes:
       # Mount the whole data dir, not just data/users: instance-wide admin
       # settings live at data/admin-settings.json and must survive rebuilds.
