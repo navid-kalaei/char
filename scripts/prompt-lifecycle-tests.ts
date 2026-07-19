@@ -210,8 +210,145 @@ async function main() {
   check("B's PG rows untouched (per-user isolation)", remainB.rows[0]?.n === 1);
   check("platform: A's traces cleared (best-effort)", fake.recordedTraces().every((t) => t.userId !== UA));
   check("platform: B's trace retained", fake.recordedTraces().some((t) => t.userId === UB));
+
+  // ── Erasure re-drive (sweep #11) ────────────────────────────────────────────
+  // The privacy control: the derived-copy erasure is an obligation that OUTLIVES
+  // the account, so it is recorded before the first attempt and cleared only when a
+  // pass proves the copy empty. Every failure path below must keep the row.
+  console.log("\n  erasure re-drive (R15b, #11):");
+
+  const pendingRow = async (u: string) =>
+    (
+      await pgPool.query<{ attempts: number }>(
+        `SELECT attempts FROM pending_trace_erasure WHERE user_id = $1`,
+        [u],
+      )
+    ).rows[0] ?? null;
+
+  // The pass above ENUMERATED two of A's traces (found=2), so completion is not yet
+  // proven — the obligation must still be on the books.
+  check("pending row written by the delete hook (before any attempt)", (await pendingRow(UA)) !== null);
+  check("no pending row for B (untouched account)", (await pendingRow(UB)) === null);
+
+  // A stub platform drives ANY user id in the queue, so it must not be let loose on
+  // a real outstanding erasure. Refuse to run the drive tests if one exists.
+  const foreign = await pgPool.query<{ n: number }>(
+    `SELECT count(*)::int AS n FROM pending_trace_erasure WHERE user_id <> ALL($1)`,
+    [[UA, UB]],
+  );
+  const queueIsOurs = foreign.rows[0]?.n === 0;
+  if (!queueIsOurs) {
+    console.log(
+      `  \x1b[33m⊘ SKIP\x1b[0m drive tests — ${foreign.rows[0]?.n} real pending erasure(s) in the queue (a stub platform must not touch them)`,
+    );
+  }
+
+  /** Platform double returning a scripted sequence of pass outcomes ("throw" = outage). */
+  type Outcome = { complete: boolean; found: number } | "throw";
+  function stubPlatform(script: Outcome[]) {
+    let i = 0;
+    const stub = {
+      calls: 0,
+      async getActive() {
+        return null;
+      },
+      async writeTrace() {},
+      async pruneTracesOlderThan() {},
+      async deleteTraces() {
+        stub.calls++;
+        // Last entry repeats — a permanently-broken platform.
+        const next = script[Math.min(i++, script.length - 1)] ?? { complete: true, found: 0 };
+        if (next === "throw") throw new Error("langfuse unreachable");
+        return next;
+      },
+    };
+    return stub;
+  }
+
+  if (queueIsOurs) {
+    // 1. Happy path — the next tick enumerates zero traces ⇒ verified ⇒ row cleared.
+    //    (`fake` already dropped A's traces above, so it reports found=0.)
+    const drive1 = await lifecycle.drivePendingErasures();
+    check("verified-complete pass clears the pending row", (await pendingRow(UA)) === null);
+    check("drive reports it cleared 1", drive1.cleared === 1, JSON.stringify(drive1));
+
+    // 2. Idempotency — re-driving an empty queue is a no-op, no re-delete loop.
+    const beforeCalls = fake.recordedTraces().length;
+    const drive2 = await lifecycle.drivePendingErasures();
+    check(
+      "empty queue → no-op (no re-delete loop)",
+      drive2.cleared === 0 && drive2.pending === 0 && drive2.stuck === 0,
+      JSON.stringify(drive2),
+    );
+    check("no traces disturbed by the no-op drive", fake.recordedTraces().length === beforeCalls);
+
+    // 3. BUDGET EXCEEDED — the #11 failure: pass stops short, so the row must survive
+    //    and a LATER tick must finish the job.
+    const budget = stubPlatform([{ complete: false, found: 5 }, { complete: true, found: 0 }]);
+    platformMod.setPromptPlatform(budget);
+    await lifecycle.markErasurePending(UA);
+    const overrun = await lifecycle.drivePendingErasures();
+    const afterOverrun = await pendingRow(UA);
+    check("budget-exceeded pass keeps the pending row", afterOverrun !== null);
+    check("…and counts the attempt", afterOverrun?.attempts === 1, JSON.stringify(afterOverrun));
+    check("…and reports it still pending", overrun.pending === 1 && overrun.cleared === 0, JSON.stringify(overrun));
+    const later = await lifecycle.drivePendingErasures();
+    check("a LATER tick completes the erasure", (await pendingRow(UA)) === null);
+    check("…and reports it cleared", later.cleared === 1, JSON.stringify(later));
+
+    // 4. PLATFORM UNREACHABLE — a throw must be retried, never dropped.
+    const outage = stubPlatform(["throw"]);
+    platformMod.setPromptPlatform(outage);
+    await lifecycle.markErasurePending(UA);
+    let driveThrew = false;
+    try {
+      await lifecycle.drivePendingErasures();
+    } catch {
+      driveThrew = true;
+    }
+    check("platform outage does not throw into the retention sweep", !driveThrew);
+    const afterOutage = await pendingRow(UA);
+    check("outage keeps the pending row (retried next tick)", afterOutage !== null);
+    check("…and counts the attempt", afterOutage?.attempts === 1, JSON.stringify(afterOutage));
+
+    // 5. NEVER COMPLETES — past the attempt cap it must get LOUD, and still retry.
+    //    (Report is asserted via the returned `stuck` count — no Sentry spy needed.)
+    platformMod.setPromptPlatform(stubPlatform([{ complete: false, found: 3 }]));
+    await pgPool.query(`UPDATE pending_trace_erasure SET attempts = $1 WHERE user_id = $2`, [
+      lifecycle.MAX_ERASURE_ATTEMPTS - 1,
+      UA,
+    ]);
+    const stuckDrive = await lifecycle.drivePendingErasures();
+    check("past MAX_ERASURE_ATTEMPTS → reported stuck", stuckDrive.stuck === 1, JSON.stringify(stuckDrive));
+    const afterStuck = await pendingRow(UA);
+    check("stuck erasure is NEVER dropped (row survives)", afterStuck !== null);
+    check(
+      "…and keeps retrying past the cap",
+      (afterStuck?.attempts ?? 0) === lifecycle.MAX_ERASURE_ATTEMPTS,
+      JSON.stringify(afterStuck),
+    );
+
+    // 6. Idempotent erasure of an already-clean user: found=0 ⇒ cleared, no loop.
+    platformMod.setPromptPlatform(stubPlatform([{ complete: true, found: 0 }]));
+    const cleanDrive = await lifecycle.drivePendingErasures();
+    check("already-clean user → erasure verified, row cleared", (await pendingRow(UA)) === null);
+    check("…reported as cleared, not stuck", cleanDrive.cleared === 1 && cleanDrive.stuck === 0);
+  }
+
+  await pgPool.query(`DELETE FROM pending_trace_erasure WHERE user_id = ANY($1)`, [[UA, UB]]);
   platformMod.setPromptPlatform(new platformMod.FakePlatform()); // restore a clean default
   await pgPool.query(`DELETE FROM llm_task_run WHERE id=$1`, [bRow]);
+
+  // ── Analytics sink failure reporting (sweep #14) ────────────────────────────
+  // Best-effort must not mean invisible: failures now reach report-error, throttled
+  // so a persistent DB fault can't flood the error backend.
+  console.log("\n  analytics sink-failure throttle (#14):");
+  const events = await import("../src/lib/analytics/analytics-events.ts");
+  const T0 = 1_000_000_000_000;
+  check("first failure reports", events.shouldReportSinkFailure(T0) === true);
+  check("immediate repeat is suppressed", events.shouldReportSinkFailure(T0 + 1) === false);
+  check("still suppressed just inside the window", events.shouldReportSinkFailure(T0 + 4 * 60_000) === false);
+  check("reports again after the window", events.shouldReportSinkFailure(T0 + 5 * 60_000) === true);
 
   // ── Analytics SQL: per-version outcome dist, mean cost, p95 by model ─────────
   console.log("\n  analytics — promptVersionStats:");

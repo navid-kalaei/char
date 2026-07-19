@@ -241,6 +241,30 @@ async function main() {
     const traceGone = await gonePoll(async () => (await traceIdsFor(cascadeUser)).length === 0);
     check("derived Langfuse trace erased by the cascade (best-effort reached it)", traceGone);
 
+    // ── 2b. Erasure obligation is durable and self-completing (sweep #11) ─────────
+    // Against the REAL sink, deletion is worker-queued (~40s+), so the delete pass
+    // enumerates traces it cannot yet prove gone. The obligation therefore persists
+    // in pending_trace_erasure and only a later drain — one that lists ZERO traces —
+    // clears it. This is the assertion that the re-drive works end-to-end on real
+    // asynchronous deletion, not just against a stub.
+    console.log("\n  erasure re-drive against the real sink (#11):");
+    const pendingFor = async (u: string): Promise<number | null> => {
+      const { rows } = await pgPool.query<{ attempts: number }>(
+        `SELECT attempts FROM pending_trace_erasure WHERE user_id = $1`,
+        [u],
+      );
+      return rows[0]?.attempts ?? null;
+    };
+    // The account-delete hook above recorded the obligation. It is either already
+    // verified (the pass happened to list zero) or still on the books — never lost.
+    const drained = await pollUntil(async () => {
+      if ((await pendingFor(cascadeUser)) === null) return true;
+      await lifecycle.drivePendingErasures();
+      return (await pendingFor(cascadeUser)) === null;
+    }, 20);
+    check("pending erasure drains to VERIFIED complete against real Langfuse", drained);
+    check("…and the traces really are gone", (await traceIdsFor(cascadeUser)).length === 0);
+
     // ── 3. Retention prune on the SINGLE-SOURCED window ──────────────────────────
     console.log("\n  retention prune (single-sourced RAW_BODY_RETENTION_DAYS window):");
     const insideRun = uuid(); // aged RD-1 → INSIDE window → must survive
@@ -304,6 +328,11 @@ async function main() {
     await wipe();
     for (const u of [cascadeUser, retUser, probeUser, keepUser]) await lf.deleteTraces(u);
     await pgPool.query(`DELETE FROM deleted_account_audit WHERE id = $1`, [cascadeUser]).catch(() => {});
+    await pgPool
+      .query(`DELETE FROM pending_trace_erasure WHERE user_id = ANY($1)`, [
+        [cascadeUser, retUser, probeUser, keepUser],
+      ])
+      .catch(() => {});
     // Restore the fake double for any downstream suite; drop the memoized langfuse instance.
     platformMod.setPromptPlatform(new platformMod.FakePlatform());
     await pgPool.end();
