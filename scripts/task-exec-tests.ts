@@ -15,6 +15,10 @@
 //
 //   Run: node --import ./scripts/ts-register.mjs scripts/task-exec-tests.ts
 
+import { createServer } from "node:http";
+import { mkdtempSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { ensureDatabaseUrl } from "./test-support.ts";
 
 ensureDatabaseUrl();
@@ -66,6 +70,39 @@ async function main() {
     console.log("  \x1b[33m⊘ SKIP\x1b[0m DATABASE_URL not set / .env.local not found");
     return;
   }
+
+  // #8 hang harness: a local upstream that ACCEPTS the connection and never
+  // responds, plus a file-only Char catalog whose credential reverse-proxies to
+  // it — so the REAL (non-fake) provider path runs against a hung socket with
+  // zero egress. Env must be set BEFORE the dynamic imports below: char-catalog
+  // reads CHAR_MODELS_CONFIG / CHAR_CATALOG_SOURCE at module load.
+  const hangServer = createServer(() => {
+    /* never respond — the abort budget is the only way out */
+  });
+  await new Promise<void>((resolve) => hangServer.listen(0, "127.0.0.1", resolve));
+  const hangAddr = hangServer.address();
+  const hangPort = typeof hangAddr === "object" && hangAddr ? hangAddr.port : 0;
+  const catalogPath = join(mkdtempSync(join(tmpdir(), "task-exec-hang-")), "char-models.yaml");
+  writeFileSync(
+    catalogPath,
+    [
+      "credentials:",
+      "  hang:",
+      "    provider: openai",
+      "    apiKey: test-key",
+      `    reverseProxy: http://127.0.0.1:${hangPort}/v1`,
+      "catalog:",
+      "  - id: hang-model",
+      "    name: Hang Model",
+      "    price: { inputPerMillion: 1, outputPerMillion: 1 }",
+      "    backends:",
+      "      - credential: hang",
+      "        model: hang-upstream",
+      "        priority: 1",
+    ].join("\n"),
+  );
+  process.env.CHAR_MODELS_CONFIG = catalogPath;
+  process.env.CHAR_CATALOG_SOURCE = "file";
 
   const store = await import("../src/lib/prompts/prompt-store.ts");
   const exec = await import("../src/lib/prompts/task-executor.ts");
@@ -285,6 +322,45 @@ async function main() {
     grRow?.input.slice(-200),
   );
   process.env.CHAR_FAKE_INFERENCE = prevFake;
+
+  // ── #8: hung provider aborts within budget; reserve released, claim failed ─
+  // The one path fake-inference can't exercise: the REAL provider branch of
+  // callModel against a socket that never answers. Proves the abort→settle
+  // ordering, not just the timeout: the aborted call must release the wallet
+  // hold and leave the claim row as a failed attempt (output NULL, no debit).
+  {
+    console.log("\n  hung provider abort (#8):");
+    const prevHangFake = process.env.CHAR_FAKE_INFERENCE;
+    delete process.env.CHAR_FAKE_INFERENCE;
+    await wipe();
+    await giveBalance(UA, 1_000_000);
+    const hangModel = fakeModel("hang-model");
+    hangModel.backends = [{ credential: "hang", model: "hang-upstream", priority: 1 }];
+    const t0 = Date.now();
+    const hung = await run(UA, {
+      resolveModel: async () => hangModel,
+      providerTimeoutMs: 300,
+    });
+    const hangMs = Date.now() - t0;
+    check(
+      "hung provider → generation_failed (no throw, no pin)",
+      hung.ok === false && hung.code === "generation_failed",
+      JSON.stringify(hung),
+    );
+    check("aborted within the wall-clock budget", hangMs < 5000, `${hangMs}ms`);
+    const hb = await wallet.getBalance(UA);
+    check("reserve RELEASED after abort (heldMicro 0)", hb.heldMicro === 0, JSON.stringify(hb));
+    check("no debit for the aborted call", (await debitCount(UA)) === 0);
+    const hangRows = await runRows(UA);
+    check(
+      "claim row kept as failed attempt (output NULL)",
+      hangRows.length === 1 && hangRows[0]?.output === null,
+      JSON.stringify(hangRows.map((r) => ({ id: r.id, output: r.output }))),
+    );
+    process.env.CHAR_FAKE_INFERENCE = prevHangFake;
+  }
+  hangServer.closeAllConnections();
+  await new Promise<void>((resolve) => hangServer.close(() => resolve()));
 
   // Cleanup. Prompt rows stay in place (seeded/active) for the app + other suites.
   platformMod.setPromptPlatform(new platformMod.FakePlatform());
