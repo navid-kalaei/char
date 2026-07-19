@@ -22,6 +22,10 @@ export default async function SettingsPage() {
   const [user, admin] = await Promise.all([readSettings(userId), readAdminSettings()]);
   const effective = redactSettingsForClient({ ...user, ...admin });
   const settings = isAdmin ? effective : redactAdminFieldsForUser(effective);
+  // The NSFW addendum is inert unless the operator authored the text. Pass a
+  // boolean (not the redacted-away text) so non-admins only see the toggle when
+  // enabling it would actually do something.
+  const nsfwConfigured = admin.nsfwPrompt.trim().length > 0;
 
   return (
     <>
@@ -29,7 +33,7 @@ export default async function SettingsPage() {
         These knobs shape every chat. Templates support <code>{"{{char}}"}</code> and{" "}
         <code>{"{{user}}"}</code>.
       </p>
-      <SettingsForm initial={settings} isAdmin={isAdmin} />
+      <SettingsForm initial={settings} isAdmin={isAdmin} nsfwConfigured={nsfwConfigured} />
     </>
   );
 }
