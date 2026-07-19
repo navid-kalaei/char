@@ -10,7 +10,15 @@ import { reportError } from "@/lib/report-error";
  * free to register again — a re-signup mints a NEW user id, which keys a new
  * (empty) data set, i.e. a genuinely fresh account.
  *
- * The old content is deliberately RETAINED for admin/audit purposes:
+ * Chat content is retained only for a BOUNDED window: `account-erasure.ts` erases
+ * chats (and their messages, swipes, memory entities, scene snapshots, embeddings
+ * and registries) once the tombstone is older than DELETED_ACCOUNT_RETENTION_DAYS,
+ * driven from the daily retention sweep. The window exists so an abuse report or
+ * chargeback that surfaces after deletion can still be investigated; it is NOT
+ * indefinite retention (sweep #3). Billing and analytics rows survive — financial
+ * records and content-free metadata respectively.
+ *
+ * What remains RETAINED for admin/audit purposes:
  *  - a deleted_account_audit tombstone (a Postgres doc keyed by the old user
  *    id) so an auditor can still map the opaque id to who owned it and when it
  *    was deleted (the auth rows that held that mapping are gone).
@@ -32,14 +40,22 @@ import { reportError } from "@/lib/report-error";
  * (sweep #11). So a crash here, a budget overrun, or a dead platform defers the
  * erasure — it never drops it.
  */
-const AUDIT_TABLE = "deleted_account_audit";
+export const AUDIT_TABLE = "deleted_account_audit";
 
-const DeletedAccountSchema = z.object({
+export const DeletedAccountSchema = z.object({
   userId: z.string(),
   email: z.string().nullable(),
   name: z.string().nullable(),
   deletedAt: z.string(),
+  /** Set by the deferred content erasure (account-erasure.ts) once this account's
+   *  chats are gone. Absent/null = content still within its retention window, or
+   *  erasure hasn't succeeded yet — the sweep's idempotency predicate keys on this,
+   *  so it must only ever be written AFTER a fully successful erase. Optional so
+   *  tombstones written before the sweep existed still validate on read. */
+  contentErasedAt: z.string().nullish(),
 });
+
+export type DeletedAccount = z.infer<typeof DeletedAccountSchema>;
 
 export async function retireDeletedUser(user: {
   id: string;

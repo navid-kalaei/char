@@ -272,6 +272,15 @@ export async function runRetentionPrune(): Promise<
       // Re-drive per-user erasures that didn't complete (R15b, sweep #11) — the only
       // thing that can, since the account row is already gone. Shares this sweep's
       // advisory lock, so exactly one instance drains the queue per tick.
+      // Deferred content erasure for accounts deleted past their retention window
+      // (sweep #3). Same lock, same tick; never throws.
+      const { eraseExpiredDeletedAccounts } = await import("./lib/auth/account-erasure");
+      const acct = await eraseExpiredDeletedAccounts();
+      if (acct.scanned > 0) {
+        console.warn(
+          `[retention] deleted-account content — erased ${acct.erased} of ${acct.scanned} due, ${acct.failed} failed`
+        );
+      }
       const { cleared, pending, stuck, orphaned } = await drivePendingErasures();
       if (cleared > 0 || pending > 0 || orphaned > 0) {
         console.warn(

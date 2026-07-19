@@ -80,6 +80,7 @@
     "test:langfuse:retention": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import ./scripts/ts-register.mjs scripts/langfuse-retention-tests.ts",
     "test:2fa": "node scripts/two-factor-tests.mjs",
     "test:route-guard": "node scripts/route-guard-tests.mjs",
+    "test:account-erasure": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import ./scripts/ts-register.mjs scripts/account-erasure-tests.ts",
     "test:onboarding": "node scripts/onboarding-gate-tests.mjs",
     "test:e2e:smoke": "node scripts/e2e-smoke.mjs",
     "test:e2e:full": "node scripts/e2e-full.mjs",

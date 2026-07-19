@@ -70,7 +70,24 @@ Legend: `[ ]` open · `[x]` fixed · `[-]` won't fix (add one line why).
 
 ### 3. Account-deletion erasure is internally inconsistent (product/legal decision)
 
-- [ ] `retireDeletedUser` (`src/lib/auth/account-cleanup.ts:61-73`) purges
+- [x] Fixed 2026-07-19: resolved as **bounded retention, then erasure** (owner
+  decision). `src/lib/auth/account-erasure.ts` — `DELETED_ACCOUNT_RETENTION_DAYS = 30`
+  (deliberately its OWN constant, not `RAW_BODY_RETENTION_DAYS`: different policies
+  about different data, and one shared constant would silently move both).
+  `eraseExpiredDeletedAccounts()` runs on the existing daily retention sweep and
+  hard-deletes chats past the window — messages/swipes/entities/scene snapshots come
+  free via the chat FK cascade, but `vector_memory` (raw message text, NO FK) and the
+  `chat_active`/`chat_archive`/`chat_deleted` registries are deleted explicitly, since
+  a cascade-only erasure would leave the conversation readable in the embedding store.
+  Billing and `analytics_event` rows survive; so does the tombstone, which is both the
+  audit record and the queue (`contentErasedAt` stamped only after a fully successful
+  erase = the idempotency predicate + the retry contract). Tests:
+  `npm run test:account-erasure` (35) — boundary drift guard, completeness incl. the
+  no-FK vector rows, survival, cross-user isolation, idempotency, and an INJECTED
+  mid-erase failure proving the tombstone stays unstamped and the next tick retries.
+  **Still open:** whether user-authored characters/personas/lorebooks should also
+  expire — tracked in `open-gaps-2026-07-19.md`.
+- `retireDeletedUser` (`src/lib/auth/account-cleanup.ts:61-73`) purges
   `llm_task_run` citing a "legal/ToS hard requirement" to erase raw
   user-authored content — but leaves the **same raw intimate content** in
   `chat`, `chat_message`, `message_swipe`, `chat_memory_entity`,
