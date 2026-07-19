@@ -78,6 +78,8 @@ auto-triggered by the `/feature` Claude Code skill.
 
 ## reviews/ — dated point-in-time snapshots *(not standing truth)*
 Findings are as of their date — verify before acting on any single item.
+- [fragility-sweep-2026-07-19.md](reviews/fragility-sweep-2026-07-19.md) — **2026-07-19** fragility sweep of the post-audit code (prompt stack, Langfuse, discover, analytics): 20 findings incl. the unforwarded compose env vars, mystery flags, and ST naming residue; checkbox tracker
+- [fragility-fix-prompts-2026-07-19.md](reviews/fragility-fix-prompts-2026-07-19.md) — **2026-07-19** ready-to-paste agent prompt per fix batch (A–G) for the sweep above, with model routing (Sonnet/Opus/Fable) and plan-mode guidance
 - [project-state-2026-07-18.md](reviews/project-state-2026-07-18.md) — **2026-07-18** state-of-the-project: all long-running programs closed, the uncommitted leak-hardening pass, the GEN-2-vs-P6 fork, and the full recommended sequence with the manager decisions that gate it
 - [project-state-2026-07-15.md](reviews/project-state-2026-07-15.md) — **2026-07-15** state-of-the-project: what's verified shipped vs. open (against source), quality-remediation status, and the recommended next sequence
 - [quality-assessment-2026-07-13.md](reviews/quality-assessment-2026-07-13.md) — **2026-07-13** code-quality audit: measured size/churn/growth, the god-component claims that did and did not hold up, a prioritized remediation list, and **§11: a ready-to-paste agent prompt per issue**
