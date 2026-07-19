@@ -105,11 +105,22 @@ async function main() {
     await pgPool.query(`DELETE FROM chat_rate_hit WHERE user_id = ANY($1)`, [[UA, UB]]);
   }
 
-  // Seed the active enhance_description prompt (version 1). Route reads via the
-  // FakePlatform → the authoritative Postgres row.
-  await pgPool.query(`DELETE FROM llm_prompt WHERE task = $1`, [TASK]);
-  store.reloadPrompts();
+  // Deterministic prompt state WITHOUT deleting rows: on a lived-in dev DB, real
+  // llm_task_run rows reference llm_prompt (prompt_id FK), so the old
+  // DELETE-then-reseed setup broke with an FK violation. Seed absent tasks, then
+  // force every active row back to the current code seed — same determinism
+  // (template/model the assertions rely on), zero destroyed history.
+  const tasksMod = await import("../src/lib/prompts/tasks.ts");
   await store.seedPromptsIfAbsent();
+  for (const t of tasksMod.LLM_TASKS) {
+    const seed = tasksMod.TASK_SEEDS[t];
+    await pgPool.query(
+      `UPDATE llm_prompt SET template = $2, model = $3, fallback_models = $4::jsonb
+       WHERE task = $1 AND active`,
+      [t, seed.template, seed.model, JSON.stringify(seed.fallbackModels)],
+    );
+  }
+  store.reloadPrompts();
 
   // A trace-recording FakePlatform so we can assert the derived mirror is written.
   const platform = new platformMod.FakePlatform();
@@ -221,11 +232,63 @@ async function main() {
   check("kill switch: no debit", (await debitCount(UA)) === 0);
   delete process.env.CHAR_LLM_TASKS;
 
-  // Cleanup.
+  // ── Character-field task family (interdependent-field wands) ──────────────
+  // Each family task must render + execute + bill through the shared spine, and
+  // every one REQUIRES a description (the dependency root) — an empty description
+  // is invalid_variables, never a provider call. Context vars default to "".
+  console.log("\n  character-field task family:");
+  await wipe();
+  await giveBalance(UA, 5_000_000);
+  // Family tasks have small output caps (256–512); the default fake usage
+  // (1000+300) would exceed their reserves and spam settle-exceeds-reserve
+  // anomaly logs. Real calls can't do that (maxTokens = the cap) — keep the
+  // synthetic usage inside the smallest cap so anomaly logs stay meaningful.
+  const prevFake = process.env.CHAR_FAKE_INFERENCE;
+  process.env.CHAR_FAKE_INFERENCE = "prompt=100;completion=50;cost=0.001;reply=Generated text.";
+  const FAMILY = [
+    "generate_personality",
+    "generate_scenario",
+    "generate_dialogue_examples",
+    "generate_first_message",
+    "generate_alternate_greeting",
+  ] as const;
+  for (const t of FAMILY) {
+    const okRun = await run(UA, { task: t, variables: { name: "Nyx", description: "a wandering bard" } });
+    check(`${t}: managed+funded run succeeds`, okRun.ok === true, JSON.stringify(okRun));
+    const bad = await run(UA, { task: t, variables: { name: "Nyx", description: "" } });
+    check(
+      `${t}: empty description rejected (dependency gate)`,
+      bad.ok === false && bad.code === "invalid_variables",
+      JSON.stringify(bad),
+    );
+  }
+  check(
+    "one run row + one metered debit per family task",
+    (await runRows(UA)).length === FAMILY.length && (await debitCount(UA)) === FAMILY.length,
+    `rows=${(await runRows(UA)).length} debits=${await debitCount(UA)}`,
+  );
+  // The greeting task must carry the existing greetings into the prompt, fenced,
+  // so the model can produce a DISTINCT variant.
+  const gr = await run(UA, {
+    task: "generate_alternate_greeting",
+    variables: {
+      name: "Nyx",
+      description: "a wandering bard",
+      existingGreetings: "GREET-ONE\n---\nGREET-TWO",
+    },
+  });
+  check("alternate-greeting succeeds with existing greetings", gr.ok === true, JSON.stringify(gr));
+  const grRow = (await runRows(UA)).at(-1);
+  check(
+    "existing greetings rendered (fenced) into the input",
+    grRow?.input.includes("GREET-ONE") === true && grRow?.input.includes("<var_existingGreetings") === true,
+    grRow?.input.slice(-200),
+  );
+  process.env.CHAR_FAKE_INFERENCE = prevFake;
+
+  // Cleanup. Prompt rows stay in place (seeded/active) for the app + other suites.
   platformMod.setPromptPlatform(new platformMod.FakePlatform());
   await wipe();
-  await pgPool.query(`DELETE FROM llm_prompt WHERE task = $1`, [TASK]);
-  await store.seedPromptsIfAbsent(); // leave the seed in place for other suites
   await pgPool.end();
 
   const color = fail === 0 ? "\x1b[32m" : "\x1b[31m";

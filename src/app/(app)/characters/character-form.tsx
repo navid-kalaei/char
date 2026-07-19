@@ -1,7 +1,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { apiSend } from "@/lib/api-client";
 import { useAsyncAction } from "@/lib/hooks/use-async-action";
@@ -70,9 +70,14 @@ function CharacterFormShell({
   // In-place success confirmation (edit variant). Cleared the moment the user
   // touches the form again, so it never lingers as a stale "saved" claim.
   const [success, setSuccess] = useState<string | null>(null);
-  // True while the description wand is generating: the field is held non-editable
-  // and its content preserved (U5 non-destructive) until Accept.
-  const [enhanceBusy, setEnhanceBusy] = useState(false);
+  // Per-field wand busy map: while a field's wand is generating, THAT textarea is
+  // held non-editable and its content preserved (U5 non-destructive) until Accept.
+  // Keyed by field so concurrent wands never clobber each other's lock. The updater
+  // bails out on a no-op write, so unstable onGeneratingChange callbacks can't loop.
+  const [wandBusy, setWandBusy] = useState<Record<string, boolean>>({});
+  const setFieldBusy = useCallback((key: string, v: boolean) => {
+    setWandBusy((prev) => ((prev[key] ?? false) === v ? prev : { ...prev, [key]: v }));
+  }, []);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   // Validate, build the payload, and run the variant's submit. Throws surface in
@@ -135,6 +140,13 @@ function CharacterFormShell({
     reader.onload = () => setAvatarPreview(reader.result as string);
     reader.readAsDataURL(file);
   }
+
+  // Every non-description wand generates FROM the description (the character
+  // fields are interdependent; description is the root context) — disabled with
+  // this hint until a description exists.
+  const needsDescription = form.description.trim()
+    ? undefined
+    : "Write a description first — it's the context generation builds on.";
 
   const initials = useMemo(
     () => form.name.trim().slice(0, 2).toUpperCase() || "?",
@@ -258,7 +270,7 @@ function CharacterFormShell({
             onChange={(e) => update("description", e.target.value)}
             placeholder="{{char}} is a centuries-old guardian of the Whispering Woods…"
             rows={8}
-            readOnly={enhanceBusy}
+            readOnly={!!wandBusy.description}
           />
         </Field>
         <GenerateWand
@@ -266,7 +278,7 @@ function CharacterFormShell({
           label="Enhance description"
           variables={{ name: form.name, description: form.description }}
           onAccept={(text) => update("description", text)}
-          onGeneratingChange={setEnhanceBusy}
+          onGeneratingChange={(v) => setFieldBusy("description", v)}
           disabledHint={
             form.description.trim() ? undefined : "Write a draft description first, then enhance it."
           }
@@ -283,8 +295,21 @@ function CharacterFormShell({
             onChange={(e) => update("personality", e.target.value)}
             placeholder="warm, protective, quietly playful, fiercely loyal"
             rows={3}
+            readOnly={!!wandBusy.personality}
           />
         </Field>
+        <GenerateWand
+          task="generate_personality"
+          label={form.personality.trim() ? "Improve personality" : "Generate personality"}
+          variables={{
+            name: form.name,
+            description: form.description,
+            personality: form.personality,
+          }}
+          onAccept={(text) => update("personality", text)}
+          onGeneratingChange={(v) => setFieldBusy("personality", v)}
+          disabledHint={needsDescription}
+        />
 
         <Field
           label="Scenario"
@@ -297,8 +322,22 @@ function CharacterFormShell({
             onChange={(e) => update("scenario", e.target.value)}
             placeholder="{{user}} has stumbled into the woods at dusk, lost and cold…"
             rows={3}
+            readOnly={!!wandBusy.scenario}
           />
         </Field>
+        <GenerateWand
+          task="generate_scenario"
+          label={form.scenario.trim() ? "Improve scenario" : "Generate scenario"}
+          variables={{
+            name: form.name,
+            description: form.description,
+            personality: form.personality,
+            scenario: form.scenario,
+          }}
+          onAccept={(text) => update("scenario", text)}
+          onGeneratingChange={(v) => setFieldBusy("scenario", v)}
+          disabledHint={needsDescription}
+        />
 
         <Field
           label="Examples of dialogue"
@@ -312,8 +351,23 @@ function CharacterFormShell({
             placeholder={"<START>\n{{user}}: Who are you?\n{{char}}: *She tilts her head, eyes glinting.* \"A friend, if you'll have one.\""}
             rows={6}
             className="font-mono text-xs"
+            readOnly={!!wandBusy.messageExample}
           />
         </Field>
+        <GenerateWand
+          task="generate_dialogue_examples"
+          label={form.messageExample.trim() ? "Improve example dialogue" : "Generate example dialogue"}
+          variables={{
+            name: form.name,
+            description: form.description,
+            personality: form.personality,
+            scenario: form.scenario,
+            messageExample: form.messageExample,
+          }}
+          onAccept={(text) => update("messageExample", text)}
+          onGeneratingChange={(v) => setFieldBusy("messageExample", v)}
+          disabledHint={needsDescription}
+        />
       </section>
 
       {/* Greetings */}
@@ -331,12 +385,46 @@ function CharacterFormShell({
             onChange={(e) => update("firstMessage", e.target.value)}
             placeholder={`*A figure steps from between the trees, lantern in hand.* "You're a long way from the path, traveler."`}
             rows={5}
+            readOnly={!!wandBusy.firstMessage}
           />
         </Field>
+        <GenerateWand
+          task="generate_first_message"
+          label={form.firstMessage.trim() ? "Improve first message" : "Generate first message"}
+          variables={{
+            name: form.name,
+            description: form.description,
+            personality: form.personality,
+            scenario: form.scenario,
+            messageExample: form.messageExample,
+            firstMessage: form.firstMessage,
+          }}
+          onAccept={(text) => update("firstMessage", text)}
+          onGeneratingChange={(v) => setFieldBusy("firstMessage", v)}
+          disabledHint={needsDescription}
+        />
 
         <GreetingsSection
           greetings={form.alternateGreetings}
           onChange={(g) => update("alternateGreetings", g)}
+        />
+        {/* Accept APPENDS one new greeting (never rewrites existing entries, so no
+            readOnly lock). The existing greetings ride along as context so the
+            model produces a DISTINCT variant. */}
+        <GenerateWand
+          task="generate_alternate_greeting"
+          label="Generate alternate greeting"
+          variables={{
+            name: form.name,
+            description: form.description,
+            personality: form.personality,
+            scenario: form.scenario,
+            messageExample: form.messageExample,
+            firstMessage: form.firstMessage,
+            existingGreetings: form.alternateGreetings.filter((g) => g.trim()).join("\n---\n"),
+          }}
+          onAccept={(text) => update("alternateGreetings", [...form.alternateGreetings, text])}
+          disabledHint={needsDescription}
         />
       </section>
 
