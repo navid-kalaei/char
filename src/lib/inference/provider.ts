@@ -178,6 +178,12 @@ async function* generateParts(
 
   const result = streamText({
     model,
+    // System messages ride INSIDE `messages` deliberately: roles are assigned
+    // server-side only (clients send text, never roles), and the composer places
+    // system messages mid-history (depth prompts, ST parity) — which the leading
+    // `system` option cannot express. This acknowledges that and silences the
+    // SDK's injection warning, which targets client-built message arrays.
+    allowSystemInMessages: true,
     messages: payload.messages as ModelMessage[],
     temperature: payload.temperature,
     maxOutputTokens: payload.max_tokens,
@@ -524,6 +530,8 @@ export async function structuredGenerateWithModel<T>(
       schema: opts.schema,
       schemaName: opts.schemaName,
       schemaDescription: opts.schemaDescription,
+      // Server-assigned roles; see the streamText call in generateParts.
+      allowSystemInMessages: true,
       messages: opts.messages,
       temperature: opts.temperature,
       maxOutputTokens: opts.maxOutputTokens,

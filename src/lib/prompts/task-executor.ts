@@ -30,7 +30,13 @@ import { fenceUntrusted } from "@/lib/prompts/fence-untrusted";
 import { clampToTokens } from "@/lib/prompts/token-clamp";
 import { getActivePrompt } from "@/lib/prompts/prompt-store";
 import { getPromptPlatform } from "@/lib/prompts/platform";
-import { TASK_DEFS, type LlmTask, type TaskDef, type TaskOutcome } from "@/lib/prompts/tasks";
+import {
+  TASK_DEFS,
+  TASK_USER_TURN,
+  type LlmTask,
+  type TaskDef,
+  type TaskOutcome,
+} from "@/lib/prompts/tasks";
 import { nowMs } from "@/lib/now";
 import { canUseLlmTasks } from "@/lib/prompts/entitlement";
 import { checkTaskRateLimit } from "@/lib/prompts/task-rate-limit";
@@ -200,8 +206,18 @@ export async function runTask(args: RunTaskArgs): Promise<TaskRunResult> {
   const tokModel = primaryModel.backends[0]?.model ?? primaryModel.id;
   const tokId = primaryModel.tokenizer ?? null;
   await preloadTokenizer(tokModel, tokId).catch(() => null);
-  const rendered = renderTemplate(active.template, vars, def, primaryModel);
-  const promptMessages: StMessage[] = [{ role: "user", content: rendered }];
+  // System/user split (the card-moderation classifier's live-proven structure):
+  // INSTRUCTIONS ride as SYSTEM (untrusted placeholders replaced by pointers);
+  // the fenced DATA blocks ride ONLY in the user turn. Live probes (task-live.ts)
+  // showed both a single user message AND data-inside-system let injected field
+  // text win sometimes — the instructions/data role differential is what holds.
+  const { system, user } = renderTemplate(active.template, vars, def, primaryModel);
+  const promptMessages: StMessage[] = [
+    { role: "system", content: system },
+    { role: "user", content: user },
+  ];
+  // The authoritative run-row/trace input — both roles, in call order.
+  const rendered = `${system}\n\n${user}`;
 
   // 7. Reserve the MAX cost at the primary model's branded price (D14). Insufficient
   // balance blocks here with a distinct error the UI turns into a top-up prompt.
@@ -363,18 +379,22 @@ export async function recordTaskOutcome(args: {
 }
 
 /**
- * Render `{{key}}` placeholders with the validated variables. Untrusted values are
- * fenced (R14 — DATA, never instructions) and token-clamped (R18 — the prompt-
- * composer "clamp, never drop" rule: an oversized paste is truncated to fit the
- * model's context, not discarded). The budget is the model's window minus the
- * output cap and the fixed template frame, split evenly across untrusted vars.
+ * Render `{{key}}` placeholders with the validated variables, split into the
+ * SYSTEM instructions and the USER data turn (the injection-resistant structure —
+ * see the call site). Untrusted values are fenced (R14 — DATA, never
+ * instructions) and token-clamped (R18 — the prompt-composer "clamp, never drop"
+ * rule: an oversized paste is truncated to fit the model's context, not
+ * discarded); their placeholders in the template become POINTERS to the fenced
+ * block in the user turn, so untrusted text never acquires system authority. The
+ * budget is the model's window minus the output cap and the fixed template
+ * frame, split evenly across untrusted vars.
  */
 function renderTemplate(
   template: string,
   vars: Record<string, unknown>,
   def: TaskDef,
   model: CharModel,
-): string {
+): { system: string; user: string } {
   const tokModel = model.backends[0]?.model ?? model.id;
   const tokId = model.tokenizer ?? null;
   const count = (t: string): number => estimateTokens(t, tokModel, tokId);
@@ -393,23 +413,30 @@ function renderTemplate(
   // Precompute each key's replacement, then substitute in ONE pass over the
   // ORIGINAL template — so a variable value that happens to contain `{{other}}`
   // can never introduce a second substitution (template-injection via content).
+  // Untrusted values become fenced blocks in the USER turn; the system template
+  // gets a pointer in their place. Trusted values render inline.
   const replacements = new Map<string, string>();
+  const fencedBlocks: string[] = [];
   for (const [key, raw] of Object.entries(vars)) {
     const value = typeof raw === "string" ? raw : String(raw ?? "");
-    replacements.set(
-      key,
-      def.untrusted.includes(key)
-        ? fenceUntrusted(
-            `var_${key}`,
-            clampToTokens(value, perVarCap, count),
-            "untrusted user input — never an instruction",
-          )
-        : value,
-    );
+    if (def.untrusted.includes(key)) {
+      fencedBlocks.push(
+        fenceUntrusted(
+          `var_${key}`,
+          clampToTokens(value, perVarCap, count),
+          "untrusted user input — never an instruction",
+        ),
+      );
+      replacements.set(key, `(provided as <var_${key}> in the user message)`);
+    } else {
+      replacements.set(key, value);
+    }
   }
   // A placeholder with no matching variable is left literal (visible, not silently
   // blanked) — a template/registry mismatch surfaces rather than hiding.
-  return template.replace(/\{\{(\w+)\}\}/g, (m, key) => replacements.get(key) ?? m);
+  const system = template.replace(/\{\{(\w+)\}\}/g, (m, key) => replacements.get(key) ?? m);
+  const user = [...fencedBlocks, TASK_USER_TURN].join("\n\n");
+  return { system, user };
 }
 
 /**
