@@ -86,6 +86,14 @@ export function retryAfterSecFor(windowSec: number): number {
   return Math.min(windowSec, RETRY_AFTER_CAP_SEC);
 }
 
+// ── Risk-dashboard lookback window ──────────────────────────────────────────
+//
+// How many days of chargebacks/refunds the admin risk dashboard aggregates.
+// Lives here (pure module, no db import) so the SQL window (wallet-analytics)
+// and the "Chargebacks (30d)" card label (risk-review.tsx, a client component)
+// derive from the same value and can never disagree.
+export const CHARGEBACK_WINDOW_DAYS = 30;
+
 // ── Compile-time ordering guard ─────────────────────────────────────────────
 //
 // These type aliases fail `tsc` if anyone edits the constants so the money

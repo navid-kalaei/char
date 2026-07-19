@@ -15,6 +15,7 @@ import { reqNum } from "@/db/coerce";
 // (`kind='debit' AND meta ? 'baseCostMicro'`) or margin subtracts across mismatched
 // row sets. The fragments are internal literal text; every value stays a bound param.
 import { costMicroSql, marginMicroSql, revenueMicroSql } from "@/lib/billing/margin-sql";
+import { CHARGEBACK_WINDOW_DAYS } from "@/lib/billing/timing";
 
 // ── Risk / chargeback review ────────────────────────────────────────────────
 
@@ -131,6 +132,9 @@ export interface RiskCounts {
   negativeWalletCount: number;
   /** Σ of negative balances as a POSITIVE number (total outstanding debt), µUSD. */
   outstandingDebtMicro: number;
+  // The "30d" in these names is historical wire naming — the actual window is
+  // CHARGEBACK_WINDOW_DAYS (billing/timing.ts), which also drives the SQL below
+  // and the dashboard card labels. Rename all consumers if the window changes.
   chargebacks30dMicro: number;
   refunds30dMicro: number;
   chargebacks30dCount: number;
@@ -147,10 +151,10 @@ export async function getRiskCounts(): Promise<RiskCounts> {
     ),
     db.execute<{ cb_amt: string; rf_amt: string; cb_n: string; rf_n: string; unreviewed: string }>(
       sql`SELECT
-            COALESCE(-SUM(l.amount_micro) FILTER (WHERE l.kind='chargeback' AND l.created_at > now() - interval '30 days'), 0) AS cb_amt,
-            COALESCE(-SUM(l.amount_micro) FILTER (WHERE l.kind='refund' AND l.created_at > now() - interval '30 days'), 0) AS rf_amt,
-            COUNT(*) FILTER (WHERE l.kind='chargeback' AND l.created_at > now() - interval '30 days') AS cb_n,
-            COUNT(*) FILTER (WHERE l.kind='refund' AND l.created_at > now() - interval '30 days') AS rf_n,
+            COALESCE(-SUM(l.amount_micro) FILTER (WHERE l.kind='chargeback' AND l.created_at > now() - make_interval(days => ${CHARGEBACK_WINDOW_DAYS}::int)), 0) AS cb_amt,
+            COALESCE(-SUM(l.amount_micro) FILTER (WHERE l.kind='refund' AND l.created_at > now() - make_interval(days => ${CHARGEBACK_WINDOW_DAYS}::int)), 0) AS rf_amt,
+            COUNT(*) FILTER (WHERE l.kind='chargeback' AND l.created_at > now() - make_interval(days => ${CHARGEBACK_WINDOW_DAYS}::int)) AS cb_n,
+            COUNT(*) FILTER (WHERE l.kind='refund' AND l.created_at > now() - make_interval(days => ${CHARGEBACK_WINDOW_DAYS}::int)) AS rf_n,
             COUNT(*) FILTER (WHERE l.kind IN ('refund','chargeback') AND r.ref_id IS NULL) AS unreviewed
           FROM wallet_ledger l
           LEFT JOIN clawback_review r ON r.source = l.source AND r.ref_id = l.ref_id`

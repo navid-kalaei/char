@@ -5,6 +5,7 @@ import { ApiError, apiSend } from "@/lib/api-client";
 import { Button } from "@/components/ui/button";
 import { StatusBadge } from "@/components/ui/status-badge";
 import { useApiQuery } from "@/lib/hooks/use-api-query";
+import { CHARGEBACK_WINDOW_DAYS } from "@/lib/billing/timing";
 
 interface UserOption {
   id: string;
@@ -152,13 +153,13 @@ export function RiskReview({ users, currentAdminId }: { users: UserOption[]; cur
             />
             <Stat label="Negative wallets" value={String(data.counts.negativeWalletCount)} />
             <Stat
-              label="Chargebacks (30d)"
+              label={`Chargebacks (${CHARGEBACK_WINDOW_DAYS}d)`}
               value={usd(data.counts.chargebacks30dUsd)}
               hint={`${data.counts.chargebacks30dCount} event${data.counts.chargebacks30dCount === 1 ? "" : "s"}`}
               tone={data.counts.chargebacks30dCount > 0 ? "bad" : undefined}
             />
             <Stat
-              label="Refunds (30d)"
+              label={`Refunds (${CHARGEBACK_WINDOW_DAYS}d)`}
               value={usd(data.counts.refunds30dUsd)}
               hint={`${data.counts.refunds30dCount} event${data.counts.refunds30dCount === 1 ? "" : "s"}`}
             />
