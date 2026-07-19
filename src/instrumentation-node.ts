@@ -272,9 +272,11 @@ export async function runRetentionPrune(): Promise<
       // Re-drive per-user erasures that didn't complete (R15b, sweep #11) — the only
       // thing that can, since the account row is already gone. Shares this sweep's
       // advisory lock, so exactly one instance drains the queue per tick.
-      const { cleared, pending, stuck } = await drivePendingErasures();
-      if (cleared > 0 || pending > 0) {
-        console.warn(`[retention] trace erasures — cleared ${cleared}, still pending ${pending}, stuck ${stuck}`);
+      const { cleared, pending, stuck, orphaned } = await drivePendingErasures();
+      if (cleared > 0 || pending > 0 || orphaned > 0) {
+        console.warn(
+          `[retention] trace erasures — cleared ${cleared}, still pending ${pending}, stuck ${stuck}, orphaned ${orphaned}`
+        );
       }
       return { scrubbed };
     } finally {

@@ -132,6 +132,13 @@ export const pendingTraceErasure = pgTable(
   "pending_trace_erasure",
   {
     userId: text("user_id").primaryKey().notNull(),
+    // WHICH sink holds the copy this obligation is about (`PlatformKind`). Only a
+    // drain running on the same sink may discharge the row: FakePlatform has no
+    // durable copy and reports "nothing found" for everyone, so without this stamp a
+    // langfuse→fake flip would silently certify erasures that never happened.
+    // Defaults to 'fake' — matching the CHAR_PROMPT_PLATFORM default, so rows written
+    // before this column existed are attributed to the sink that was actually live.
+    platform: text().default("fake").notNull(),
     // Incremented BEFORE each attempt, so a crash mid-attempt still counts it.
     attempts: integer().default(0).notNull(),
     createdAt: timestamp("created_at", { withTimezone: true, mode: "string" })

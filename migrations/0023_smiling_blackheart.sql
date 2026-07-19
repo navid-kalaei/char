@@ -1,0 +1,1 @@
+ALTER TABLE "pending_trace_erasure" ADD COLUMN "platform" text DEFAULT 'fake' NOT NULL;

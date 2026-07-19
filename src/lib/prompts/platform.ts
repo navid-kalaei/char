@@ -444,7 +444,7 @@ export class LangfusePlatform implements PromptPlatform {
 // CHAR_PROMPT_PLATFORM is a closed union resolved ONCE. Unset/'fake' → FakePlatform
 // (production is unchanged until this is deliberately flipped); 'langfuse' → the
 // real sink. Garbage fails loud at first use rather than silently mis-selecting.
-type PlatformKind = "fake" | "langfuse";
+export type PlatformKind = "fake" | "langfuse";
 
 function resolvePlatformKind(): PlatformKind {
   const raw = (process.env.CHAR_PROMPT_PLATFORM ?? "").trim().toLowerCase();
@@ -475,4 +475,22 @@ export function getPromptPlatform(): PromptPlatform {
 /** Override the platform (tests only — e.g. to assert `writeTrace` wiring). */
 export function setPromptPlatform(p: PromptPlatform): void {
   platform = p;
+}
+
+/**
+ * Which sink the app is currently pointed at.
+ *
+ * Load-bearing for erasure (R15b): an erasure obligation belongs to the sink that
+ * holds the copy, and only that sink can certify it discharged. Without this, a
+ * `langfuse → fake` flip would let FakePlatform — which has no durable copy and
+ * trivially reports "nothing found" — silently clear obligations against a Langfuse
+ * instance that still holds the traces. `pending_trace_erasure.platform` stamps this
+ * value at mark time so the drain can only discharge its own rows.
+ *
+ * Reads the env each call (cheap, and the selector is the single source of truth);
+ * `setPromptPlatform` does NOT change it, since a test double stands in for whichever
+ * sink the env names.
+ */
+export function promptPlatformKind(): PlatformKind {
+  return resolvePlatformKind();
 }

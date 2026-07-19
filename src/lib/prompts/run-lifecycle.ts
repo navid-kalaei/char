@@ -4,7 +4,7 @@
 
 import { sql } from "drizzle-orm";
 import { db } from "@/db/index";
-import { getPromptPlatform } from "@/lib/prompts/platform";
+import { getPromptPlatform, promptPlatformKind } from "@/lib/prompts/platform";
 import { MS_PER_DAY } from "@/lib/now";
 import { reportError } from "@/lib/report-error";
 
@@ -108,8 +108,10 @@ const ERASURE_DRAIN_LIMIT = 50;
  * attempt count).
  */
 export async function markErasurePending(userId: string): Promise<void> {
+  // Stamp the sink that holds the copy — only a drain on that same sink may later
+  // certify the erasure (see promptPlatformKind).
   await db.execute(sql`
-    INSERT INTO pending_trace_erasure (user_id) VALUES (${userId})
+    INSERT INTO pending_trace_erasure (user_id, platform) VALUES (${userId}, ${promptPlatformKind()})
     ON CONFLICT (user_id) DO NOTHING
   `);
 }
@@ -126,6 +128,9 @@ export interface ErasureDrainResult {
   pending: number;
   /** Outstanding erasures past MAX_ERASURE_ATTEMPTS — reported, still retrying. */
   stuck: number;
+  /** Obligations against a DIFFERENT sink than the one now configured — untouchable
+   *  from here, so never attempted and never certified; reported instead. */
+  orphaned: number;
 }
 
 /**
@@ -141,20 +146,43 @@ export interface ErasureDrainResult {
  *  - a throw or an incomplete pass keeps the row — retried next tick;
  *  - only `complete && found === 0` (enumeration proved the copy empty, tolerating
  *    the platform's ~40s+ asynchronous deletion) clears it;
- *  - past MAX_ERASURE_ATTEMPTS it is REPORTED every tick and still retried.
+ *  - past MAX_ERASURE_ATTEMPTS it is REPORTED every tick and still retried;
+ *  - an obligation against a DIFFERENT sink than the one now configured is never
+ *    attempted and never certified (only the sink holding the copy can prove it
+ *    gone) — it is reported as orphaned instead.
  *
  * Runs inside the retention sweep's advisory lock (instrumentation-node.ts), so a
  * fleet drains it once per tick. Never throws — the sweep's other work must survive
  * a platform outage.
  */
 export async function drivePendingErasures(): Promise<ErasureDrainResult> {
+  const kind = promptPlatformKind();
   const { rows } = await db.execute<{ user_id: string; attempts: number }>(sql`
     SELECT user_id, attempts FROM pending_trace_erasure
+     WHERE platform = ${kind}
      ORDER BY last_attempt_at ASC NULLS FIRST
      LIMIT ${ERASURE_DRAIN_LIMIT}
   `);
   const platform = getPromptPlatform();
-  const result: ErasureDrainResult = { cleared: 0, pending: 0, stuck: 0 };
+  const result: ErasureDrainResult = { cleared: 0, pending: 0, stuck: 0, orphaned: 0 };
+
+  // Obligations recorded against a sink we are no longer pointed at. The configured
+  // platform cannot see that copy — and FakePlatform would cheerfully report it empty
+  // — so these are left strictly alone and surfaced instead. Reaching here means
+  // CHAR_PROMPT_PLATFORM was changed with erasures still outstanding.
+  const { rows: orphans } = await db.execute<{ n: number }>(sql`
+    SELECT count(*)::int AS n FROM pending_trace_erasure WHERE platform <> ${kind}
+  `);
+  result.orphaned = Number(orphans[0]?.n ?? 0);
+  if (result.orphaned > 0) {
+    reportError(
+      "prompt.erasure.orphaned",
+      new Error(
+        `${result.orphaned} pending trace erasure(s) belong to a different platform than the configured '${kind}' — they CANNOT be discharged from here and the derived copy may still hold deleted users' content (R15b)`,
+      ),
+      { configuredPlatform: kind, orphaned: result.orphaned },
+    );
+  }
 
   for (const row of rows) {
     const userId = row.user_id;
