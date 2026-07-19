@@ -153,7 +153,9 @@ export const auth = betterAuth({
   // restarts. Blunts password-guessing / signup abuse.
   rateLimit: {
     // Disable only for local isolation stress-testing (AUTH_DISABLE_RATELIMIT=1).
-    enabled: !process.env.AUTH_DISABLE_RATELIMIT,
+    // truthyEnv so =0/=false/=off can never read as "disable" — a raw truthiness
+    // check turned rate limiting OFF for any non-empty value, including "0".
+    enabled: !truthyEnv(process.env.AUTH_DISABLE_RATELIMIT),
     storage: "database",
     window: 60,
     max: 20,

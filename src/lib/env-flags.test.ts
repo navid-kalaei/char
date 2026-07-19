@@ -70,6 +70,7 @@ describe("disabledEnv", () => {
 describe("env-flag conventions stay centralized (item #12 drift guard)", () => {
   const read = (rel: string) => readFileSync(new URL(rel, import.meta.url), "utf8");
   const SITES = [
+    { flag: "AUTH_DISABLE_RATELIMIT", file: "./auth/auth.ts", helper: "truthyEnv" },
     { flag: "CHAR_MIGRATE_NONFATAL", file: "../instrumentation.ts", helper: "truthyEnv" },
     { flag: "CHAR_ALLOW_UNRESERVED_REASONING", file: "../instrumentation.ts", helper: "truthyEnv" },
     { flag: "CHAR_PROMPT_INSPECTOR", file: "./chat/prepare-chat-turn.ts", helper: "truthyEnv" },
