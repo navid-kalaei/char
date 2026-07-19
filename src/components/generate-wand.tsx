@@ -228,11 +228,27 @@ export function GenerateWand({
   }
 
   return (
-    <div className="mt-2 flex flex-col gap-2">
+    // Pulled up (-mt) against the section's space-y so the trigger visually
+    // belongs to ITS field, not floats equidistant between two fields — and
+    // right-aligned like the CharCount/TokenBadge field utilities. The wand is a
+    // field-level assist, not a page-level command: quiet ghost trigger, accent
+    // color as its AI identity, no border competing with real form actions.
+    <div className="-mt-2 flex flex-col gap-2" aria-live="polite">
       {/* Trigger: one self-labeled button (wand + action). Shown only while idle or
           loading — the result/error/topup panels below carry their own controls. */}
       {phase === "idle" || phase === "loading" ? (
-        <div className="flex items-center gap-2">
+        <div className="flex items-center justify-end gap-1">
+          {phase === "loading" ? (
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              className="h-7 px-2 text-xs text-muted-foreground"
+              onClick={cancelLoading}
+            >
+              Cancel
+            </Button>
+          ) : null}
           <div
             className="relative inline-flex"
             onMouseEnter={() => setShowTip(true)}
@@ -240,7 +256,7 @@ export function GenerateWand({
           >
             <Button
               type="button"
-              variant="outline"
+              variant="ghost"
               size="sm"
               // When disabled, fold the reason into the accessible name so assistive
               // tech announces WHY (the visual tooltip isn't programmatically linked).
@@ -258,12 +274,17 @@ export function GenerateWand({
                 if (phase === "loading") return;
                 void generate(false);
               }}
-              className={cn("gap-1.5", disabled && "opacity-40")}
+              className={cn(
+                "h-7 gap-1.5 px-2 text-xs font-medium",
+                disabled
+                  ? "text-muted-foreground/70"
+                  : "text-primary hover:bg-primary/10 hover:text-primary",
+              )}
             >
               {phase === "loading" ? (
-                <Loader2 className="h-4 w-4 animate-spin" />
+                <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
               ) : (
-                <Wand2 className="h-4 w-4" />
+                <Wand2 className="h-3.5 w-3.5" aria-hidden="true" />
               )}
               {phase === "loading" ? "Generating…" : label}
             </Button>
@@ -271,17 +292,12 @@ export function GenerateWand({
             {showTip && disabled ? (
               <div
                 role="tooltip"
-                className="absolute left-0 top-full z-20 mt-1 w-max max-w-[16rem] rounded-md border bg-card px-2 py-1 text-xs text-card-foreground shadow-lg"
+                className="absolute right-0 top-full z-20 mt-1 w-max max-w-[16rem] rounded-md border bg-card px-2 py-1 text-xs text-card-foreground shadow-lg"
               >
                 {tip}
               </div>
             ) : null}
           </div>
-          {phase === "loading" ? (
-            <Button type="button" variant="ghost" size="sm" onClick={cancelLoading}>
-              Cancel
-            </Button>
-          ) : null}
         </div>
       ) : null}
 
@@ -324,10 +340,13 @@ export function GenerateWand({
         <div
           role="group"
           aria-label="Generated suggestion"
-          className="rounded-md border bg-card p-3 text-sm"
+          className="rounded-md border border-primary/25 bg-primary/[0.04] p-3 text-sm"
         >
           <div className="mb-2 flex items-center justify-between gap-2">
-            <span className="text-xs font-medium text-muted-foreground">Suggested rewrite</span>
+            <span className="flex items-center gap-1.5 text-xs font-medium text-primary">
+              <Wand2 className="h-3.5 w-3.5" aria-hidden="true" />
+              Suggestion
+            </span>
             <IconButton variant="muted" aria-label="Discard suggestion" onClick={dismiss}>
               <X className="h-4 w-4" />
             </IconButton>
