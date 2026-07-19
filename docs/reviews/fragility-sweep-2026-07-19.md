@@ -126,7 +126,12 @@ Legend: `[ ]` open · `[x]` fixed · `[-]` won't fix (add one line why).
 
 ### 7. Provider inference response cast `as GenerateResponse`, no zod
 
-- [ ] `src/lib/prompts/task-executor.ts:478`,
+- [x] Fixed 2026-07-19: one tolerant schema in
+  `src/lib/inference/completion-response.ts` (`readCompletionBody` +
+  `completionText`), used at all four sites; `classification.ts`'s
+  `GenerateResponse` now derives from it; hostile-body vitest suite added
+  (JSON null/array/HTML 200 → classified error, no TypeError, no body leak).
+  `src/lib/prompts/task-executor.ts:478`,
   `src/lib/memory/summariser.ts:169` (same shape:
   `src/lib/entity-extraction/index.ts:366`, `card-moderation.ts`) —
   `(await res.json()) as GenerateResponse` on the OpenAI-compatible provider
@@ -138,9 +143,13 @@ Legend: `[ ]` open · `[x]` fixed · `[-]` won't fix (add one line why).
 
 ### 8. No timeout/AbortSignal on the task-generation provider call
 
-- [ ] `src/lib/prompts/task-executor.ts:472` (and the fallback loop at `:280`)
-  calls `nonStreamNativeGenerate` with no `signal` — the param exists and is
-  used elsewhere (`provider.ts:415`).
+- [x] Fixed 2026-07-19: `AbortSignal.timeout(TASK_PROVIDER_TIMEOUT_MS)` (60 s,
+  per attempt — covers the fallback loop too since both route through
+  `callModel`); abort→release PROVEN by test (hang server + file catalog in
+  `test:task-exec`: generation_failed, heldMicro 0, no debit, claim row kept
+  as failed attempt). `src/lib/prompts/task-executor.ts:472` (and the fallback
+  loop at `:280`) calls `nonStreamNativeGenerate` with no `signal` — the param
+  exists and is used elsewhere (`provider.ts:415`).
 - **Failure:** a hung provider pins `POST /api/tasks/generate` indefinitely
   with a held wallet reserve + open claim row; the reserve is eventually swept
   but the socket/request isn't. The streaming chat path's no-signal drain is a
@@ -227,7 +236,11 @@ Legend: `[ ]` open · `[x]` fixed · `[-]` won't fix (add one line why).
 
 ### 15. Tokenizer snapshot cast unvalidated
 
-- [ ] `src/lib/prompts/tokenizer.ts:215` —
+- [x] Fixed 2026-07-19: per-entry zod validation in
+  `parseModelWindowSnapshot` — a malformed entry is dropped + reported
+  (console + report-error), the rest still serve; `test:context-budget` pins
+  the drop/report behavior AND that the committed snapshot is fully valid.
+  `src/lib/prompts/tokenizer.ts:215` —
   `(JSON.parse(...).models ?? {}) as Record<string, SnapModel>` on
   `data/model-context-windows.json`. Parse failure is caught, but a
   structurally-wrong entry (string `c`, missing `o`) silently corrupts

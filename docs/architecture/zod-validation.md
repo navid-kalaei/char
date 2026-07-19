@@ -152,3 +152,23 @@ schemas everywhere (locked decision) with zero codebase fallout.
 - **DB-level enforcement (Z5):** **add now** — coarse `CHECK` constraints by
   default (portable); use `pg_jsonschema` only if the extension is available in the
   DB image.
+
+## Provider completion boundary (2026-07-19, fragility sweep #7)
+
+The non-streaming, OpenAI-compatible completion body has ONE shared schema:
+**`src/lib/inference/completion-response.ts`** (`completionResponseSchema` +
+`readCompletionBody(res, scope)` + `completionText(json)`). Every non-streaming
+provider read — the task executor, the summariser, free-text entity extraction,
+and the card-moderation classifier envelope — goes through `readCompletionBody`;
+**never `(await res.json()) as GenerateResponse`** (that cast let a non-object
+200 body throw a raw TypeError). Rules:
+
+- The schema is **tolerant by design**: unknown keys pass through, and a
+  malformed LEAF degrades to absent (`.catch`) so a working provider keeps
+  working — only a body that isn't a JSON object at all is rejected.
+- On rejection the raw body is logged/reported server-side only
+  (`logUpstreamError`) and the throw carries the **classified** friendly
+  message (`classifyUpstreamError`) — no raw provider body reaches a client.
+- `entity-extraction/classification.ts` re-exports the schema's inferred type
+  as `GenerateResponse`; do not re-declare a parallel interface.
+- Hostile-body contract is pinned by `completion-response.test.ts` (vitest).
