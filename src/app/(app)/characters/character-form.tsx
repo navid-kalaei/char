@@ -19,7 +19,6 @@ import {
   type CharacterCardInput,
 } from "@/lib/characters/character-card";
 import {
-  Checkbox,
   Field,
   GreetingsSection,
   SamplingSection,
@@ -466,20 +465,6 @@ function CharacterFormShell({
               placeholder="Optional world info name"
             />
           </Field>
-          <Field
-            label={`Talkativeness — ${form.talkativeness.toFixed(2)}`}
-            hint="In group chats, how eagerly the character jumps in (0–1)."
-          >
-            <input
-              type="range"
-              min={0}
-              max={1}
-              step={0.05}
-              value={form.talkativeness}
-              onChange={(e) => update("talkativeness", Number(e.target.value))}
-              className="h-2 w-full cursor-pointer appearance-none rounded-full bg-input accent-primary"
-            />
-          </Field>
         </div>
 
         <Field label="Creator's notes" hint="Notes shown to anyone who imports the card. Not sent to the model.">
@@ -491,11 +476,6 @@ function CharacterFormShell({
           />
         </Field>
 
-        <Checkbox
-          label="Mark as favorite"
-          checked={form.fav}
-          onChange={(v) => update("fav", v)}
-        />
       </section>
 
       {belowForm}
