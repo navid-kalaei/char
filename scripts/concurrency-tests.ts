@@ -215,6 +215,52 @@ async function main() {
     );
   }
 
+  // ── Test 7: truncation recovery racing the locked commit path (fragility
+  // sweep 2026-07-19 #9) → exactly ONE entity row. Pre-fix, the recovery
+  // applyExtraction held no lock, so the two writers' SELECT→match→INSERT
+  // interleaved and inserted duplicate entities (drawer dupes, double-counted
+  // salience). Post-fix both writers hold the per-chat advisory lock (with the
+  // (chat_id, name) unique index as backstop), so the loser MERGES.
+  console.log("\nConcurrent entity applyExtraction across two processes (duplicate entity)");
+  {
+    const chat = await chats.getOrCreateActiveChat(userId, "conc-lin-7", "conc-card-7");
+    const chatId = chat.id;
+    const mem = await import("../src/lib/memory/chat-memory-entities.ts");
+    const replica = spawnReplica({ mode: "applyExtraction", userId, chatId, name: "Racer" });
+    await replica.ready;
+    const startAt = Date.now() + 150;
+    replica.go(startAt);
+    spinUntil(startAt);
+    // The commit path: entity write inside commitExtraction's advisory-locked tx.
+    try {
+      await chats.commitExtraction(userId, chatId, 0, 2, async () => {
+        await mem.applyExtraction(
+          userId,
+          chatId,
+          [{ type: "character", name: "Racer", description: "from-parent" }],
+          1
+        );
+      });
+    } catch {
+      /* a thrown commit still must not leave a duplicate — asserted below */
+    }
+    const r = await replica.done;
+    const { rows } = await pgPool.query<{ salience: number }>(
+      "SELECT salience FROM chat_memory_entity WHERE chat_id = $1 AND name = 'Racer'",
+      [chatId]
+    );
+    check(
+      "exactly ONE entity row survives the race (no duplicate)",
+      rows.length === 1,
+      `got ${rows.length}; replica=${JSON.stringify(r)}`
+    );
+    check(
+      "the loser MERGED into the winner (salience seed 100 + one re-mention +5)",
+      rows[0]?.salience === 105,
+      `salience=${rows[0]?.salience}`
+    );
+  }
+
   await wipeUsers(pgPool, [userId]);
   await pgPool.end().catch(() => {});
 

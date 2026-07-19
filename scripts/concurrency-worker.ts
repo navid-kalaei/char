@@ -13,7 +13,7 @@ import { ensureDatabaseUrl } from "./test-support.ts";
 ensureDatabaseUrl();
 
 interface WorkerCfg {
-  mode: "append" | "commitExtraction" | "setAuthorsNote";
+  mode: "append" | "commitExtraction" | "setAuthorsNote" | "applyExtraction";
   userId: string;
   chatId: string;
   // append
@@ -24,12 +24,16 @@ interface WorkerCfg {
   total?: number;
   // setAuthorsNote
   note?: string;
+  // applyExtraction
+  name?: string;
 }
 
 async function main() {
   const cfg: WorkerCfg = JSON.parse(process.argv[2]);
   const { pgPool } = await import("../src/lib/auth/db.ts");
   const chats = await import("../src/lib/chat/chats.ts");
+  const mem = await import("../src/lib/memory/chat-memory-entities.ts");
+  const { withChatTx, lockKey } = await import("../src/lib/chat/chat-locks.ts");
 
   // Warm the pool connection BEFORE the handshake so this "replica" isn't paying
   // TCP/connection setup on its first real query — otherwise a single fast op
@@ -87,6 +91,23 @@ async function main() {
     } else if (cfg.mode === "setAuthorsNote") {
       try {
         await chats.setAuthorsNote(cfg.userId, cfg.chatId, cfg.note ?? "");
+        result = { done: true };
+      } catch (e) {
+        result = { done: false, error: String(e) };
+      }
+    } else if (cfg.mode === "applyExtraction") {
+      // The truncation-recovery write path post-fix (fragility sweep #9): the
+      // entity upsert runs under the per-chat advisory lock, racing the parent's
+      // commitExtraction (whose commit callback also writes entities under it).
+      try {
+        await withChatTx(lockKey(cfg.userId, cfg.chatId), () =>
+          mem.applyExtraction(
+            cfg.userId,
+            cfg.chatId,
+            [{ type: "character", name: cfg.name ?? "Racer", description: "from-replica" }],
+            1
+          )
+        );
         result = { done: true };
       } catch (e) {
         result = { done: false, error: String(e) };
