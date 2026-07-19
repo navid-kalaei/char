@@ -103,7 +103,8 @@ Legend: `[ ]` open · `[x]` fixed · `[-]` won't fix (add one line why).
 
 ### 5. `1_000_000` micro→USD re-hardcoded on two money paths
 
-- [ ] `src/lib/prompts/platform.ts:295` and
+- [x] Fixed 2026-07-19: both sites now import `MICRO_PER_USD`.
+  `src/lib/prompts/platform.ts:295` and
   `src/lib/memory/memory-backfill.ts:114` divide by the bare literal while
   `MICRO_PER_USD` (`src/lib/billing/usage-pricing.ts:155`) is imported by ~15
   other files. The exact "constant exists, literal used anyway" anti-pattern.
@@ -111,7 +112,10 @@ Legend: `[ ]` open · `[x]` fixed · `[-]` won't fix (add one line why).
 
 ### 6. `kind = 'chat'` wire string re-typed in raw SQL (4 sites)
 
-- [ ] `src/lib/discover/discover-trending.ts:54`,
+- [x] Fixed 2026-07-19: `USAGE_KIND_CHAT` exported from `usage-log.ts`
+  (`satisfies UsageEvent["kind"]`) and bound as a SQL parameter at all four
+  sites; drift-guard in `discover-constants.test.ts` fails if a bare literal
+  returns. `src/lib/discover/discover-trending.ts:54`,
   `discover-popularity.ts:32`, `discover-engaging.ts:45`,
   `src/lib/analytics/admin-analytics.ts:126` — literal `ue.kind = 'chat'` vs.
   the typed union in `src/lib/billing/usage-log.ts:24`.
@@ -161,7 +165,10 @@ Legend: `[ ]` open · `[x]` fixed · `[-]` won't fix (add one line why).
 
 ### 10. Privacy floor `MIN_USERS = 3` duplicated
 
-- [ ] `src/lib/discover/discover-segments.ts:37` and
+- [x] Fixed 2026-07-19: one `DISCOVER_PRIVACY_MIN_USERS` in
+  `discover/discover-constants.ts`, imported by both; trending's
+  `MIN_RECENT_USERS = 2` left alone (deliberately different) and pinned so by
+  the drift-guard test. `src/lib/discover/discover-segments.ts:37` and
   `discover-engaging.ts:26` each declare it; both comments *claim* they match.
   It's a k-anonymity threshold — lower one and forget the other and one shelf
   exposes single-user behavior while the comment still says they agree.
@@ -186,7 +193,10 @@ Legend: `[ ]` open · `[x]` fixed · `[-]` won't fix (add one line why).
 
 ### 12. "30 days" chargeback window hardcoded 4× + baked into names + UI label
 
-- [ ] `src/lib/billing/wallet-analytics.ts:150-153` repeats
+- [x] Fixed 2026-07-19: `CHARGEBACK_WINDOW_DAYS` in `billing/timing.ts` (pure,
+  client-importable) drives the four SQL windows (`make_interval`) and the
+  dashboard card labels; wire field names kept (historical — commented on
+  `RiskCounts`). `src/lib/billing/wallet-analytics.ts:150-153` repeats
   `interval '30 days'` four times; field names `chargebacks30dMicro` etc.
   (lines 134-137) flow through `src/app/api/admin/billing/risk/route.ts:40-43`
   to the `"Chargebacks (30d)"` label in
@@ -197,7 +207,10 @@ Legend: `[ ]` open · `[x]` fixed · `[-]` won't fix (add one line why).
 
 ### 13. `revalidate: 300` copied across 5 ranking modules
 
-- [ ] `discover-trending.ts:89`, `discover-popularity.ts:49`,
+- [x] Fixed 2026-07-19: one `DISCOVER_REVALIDATE_SEC` in
+  `discover/discover-constants.ts`, imported at all five sites; "matches the
+  others" comments deleted; drift-guarded.
+  `discover-trending.ts:89`, `discover-popularity.ts:49`,
   `discover-segments.ts:72`, `discover-engaging.ts:75`,
   `src/lib/characters/public-library.ts:76` — each comment asserts it matches
   the others; no shared constant.
@@ -223,7 +236,11 @@ Legend: `[ ]` open · `[x]` fixed · `[-]` won't fix (add one line why).
 
 ### 16. `86_400_000` inline ~10× under 5 ad-hoc names
 
-- [ ] Fully bare: `src/app/(app)/admin/analytics/ui.tsx:17`,
+- [x] Fixed 2026-07-19: one `MS_PER_DAY` exported from `src/lib/now.ts`;
+  the three bare literals and the local `MS_PER_DAY`/`DAY_MS` aliases now
+  import it. `DEBOUNCE_MS` (billing/notify) and the
+  `DEFAULT_*_INTERVAL_MS` (instrumentation-node) left as-is — same value,
+  different meaning. Fully bare: `src/app/(app)/admin/analytics/ui.tsx:17`,
   `admin/analytics/page.tsx:578`, `admin/users/[userId]/user-activity.tsx:62`.
   Local aliases elsewhere: `MS_PER_DAY` (`run-lifecycle.ts:28`), `DAY_MS`
   (`(public)/page.tsx:45`, `discord/discord-funnel.ts:32`), etc.
@@ -243,16 +260,20 @@ Legend: `[ ]` open · `[x]` fixed · `[-]` won't fix (add one line why).
 
 ### 18. Minor consistency items
 
-- [ ] Discover shelf cap `40` triplicated (`TREND_CAP`/`SEGMENT_CAP`/
-  `ENGAGING_CAP`) — one `DISCOVER_SHELF_SIZE` if they're conceptually one
-  value; otherwise leave.
-- [ ] `APP_URL || BETTER_AUTH_URL || "http://localhost:3000"` fallback chain
-  duplicated in `billing/stripe.ts:65` and `billing/notify.ts:21` — extract
-  one `resolveAppUrl()`; the localhost tail can land in a Stripe return link
-  if both vars are unset (low risk — `BETTER_AUTH_URL` is check:env-required).
-- [ ] `src/lib/analytics/admin-analytics.ts:289,477` — raw-SQL `array_agg`
-  cast `as string[]` (possible `null` elements). Admin display only; coerce or
-  filter.
+- [x] Fixed 2026-07-19: unified into `DISCOVER_SHELF_SIZE` — all three carried
+  the identical "ranked ids to keep — feeds the capped row" comment, so they
+  are conceptually one value. Discover shelf cap `40` triplicated
+  (`TREND_CAP`/`SEGMENT_CAP`/`ENGAGING_CAP`).
+- [x] Fixed 2026-07-19: extracted `resolveAppUrl()` in `billing/app-url.ts`;
+  both sites use it (stripe keeps its `origin` override on top).
+  `APP_URL || BETTER_AUTH_URL || "http://localhost:3000"` fallback chain
+  duplicated in `billing/stripe.ts:65` and `billing/notify.ts:21`; the
+  localhost tail can land in a Stripe return link if both vars are unset
+  (low risk — `BETTER_AUTH_URL` is check:env-required).
+- [x] Fixed 2026-07-19: replaced with `asStrArray` in `db/coerce.ts`
+  (filters non-strings/nulls, `[]` on non-array).
+  `src/lib/analytics/admin-analytics.ts:289,477` — raw-SQL `array_agg`
+  cast `as string[]` (possible `null` elements).
 
 ### 19. Mystery configuration — env flags read by the app but documented nowhere
 
