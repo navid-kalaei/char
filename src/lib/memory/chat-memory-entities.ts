@@ -298,6 +298,16 @@ async function getOwnedEntity(userId: string, chatId: string, id: string): Promi
 
 // ── Writes ─────────────────────────────────────────────────────────────────--
 
+/** True when `err` is (or wraps) a Postgres unique violation — the
+ *  chat_memory_entity_chat_name_key backstop (fragility sweep 2026-07-19 #9).
+ *  Walks the cause chain because drizzle may wrap the pg DatabaseError. */
+function isUniqueViolation(err: unknown): boolean {
+  for (let e = err, depth = 0; e && depth < 5; e = (e as { cause?: unknown }).cause, depth++) {
+    if ((e as { code?: unknown }).code === "23505") return true;
+  }
+  return false;
+}
+
 /** Create a user-captured entity ("Remember this" / "(remember: …)"). */
 export async function createEntity(
   userId: string,
@@ -326,7 +336,13 @@ export async function createEntity(
     createdAt: now,
     updatedAt: now,
   };
-  await db.insert(entityTable).values(row);
+  try {
+    await db.insert(entityTable).values(row);
+  } catch (err) {
+    if (isUniqueViolation(err))
+      throw new MemoryError(409, `An entity named "${name}" already exists in this chat`);
+    throw err;
+  }
   return rowToEntity(row as EntityRow);
 }
 
@@ -348,7 +364,13 @@ export async function editEntity(
     origin: "user" as const,
     updatedAt: Date.now(),
   };
-  await db.update(entityTable).set(set).where(eq(entityTable.id, id));
+  try {
+    await db.update(entityTable).set(set).where(eq(entityTable.id, id));
+  } catch (err) {
+    if (isUniqueViolation(err))
+      throw new MemoryError(409, `An entity named "${name}" already exists in this chat`);
+    throw err;
+  }
   return { ...cur, ...set };
 }
 
@@ -436,6 +458,23 @@ export async function applyExtraction(
   };
 
   const now = Date.now();
+  // Match-branch merge, shared by the normal path and the on-conflict fallback
+  // below. User-owned canon: only ever advance lastSeen + union aliases, never
+  // overwrite the user's description/state. Record the upsert's OWN name as an
+  // alias too (Concern 4b): a variant name ("Annie" merging onto "Anna") must be
+  // remembered, or a later bare "Annie" mention wouldn't match and would
+  // duplicate — reconciliation has to be durable, not per-turn. cleanAliases
+  // dedups against the canonical name, so an identical name is a no-op.
+  const extend = async (match: MemoryEntity, u: EntityUpsert): Promise<void> => {
+    const aliases = cleanAliases(match.name, [...match.aliases, ...(u.aliases ?? []), u.name]);
+    const set: Record<string, unknown> = { aliases, lastSeenSeq: sourceSeq, updatedAt: now };
+    if (match.origin === "extracted") {
+      if (u.description?.trim()) set.description = u.description.trim();
+      if (u.state?.trim()) set.state = u.state.trim();
+      set.salience = Math.min(SALIENCE_CAP, match.salience + SALIENCE_INCREMENT); // re-mention raises salience
+    }
+    await db.update(entityTable).set(set).where(eq(entityTable.id, match.id));
+  };
   for (const u of upserts) {
     if (!u || !isEntityType(u.type) || !u.name?.trim()) continue;
     const match = matchExisting(u);
@@ -450,40 +489,44 @@ export async function applyExtraction(
       continue;
     }
     if (match) {
-      // User-owned canon: only ever advance lastSeen + union aliases, never
-      // overwrite the user's description/state. Record the upsert's OWN name as an
-      // alias too (Concern 4b): a variant name ("Annie" merging onto "Anna") must be
-      // remembered, or a later bare "Annie" mention wouldn't match and would
-      // duplicate — reconciliation has to be durable, not per-turn. cleanAliases
-      // dedups against the canonical name, so an identical name is a no-op.
-      const aliases = cleanAliases(match.name, [...match.aliases, ...(u.aliases ?? []), u.name]);
-      const set: Record<string, unknown> = { aliases, lastSeenSeq: sourceSeq, updatedAt: now };
-      if (match.origin === "extracted") {
-        if (u.description?.trim()) set.description = u.description.trim();
-        if (u.state?.trim()) set.state = u.state.trim();
-        set.salience = Math.min(SALIENCE_CAP, match.salience + SALIENCE_INCREMENT); // re-mention raises salience
-      }
-      await db.update(entityTable).set(set).where(eq(entityTable.id, match.id));
+      await extend(match, u);
     } else {
       const name = u.name.trim();
-      await db.insert(entityTable).values({
-        id: randomUUID(),
-        chatId,
-        type: u.type,
-        name,
-        aliases: cleanAliases(name, u.aliases),
-        description: (u.description ?? "").trim(),
-        state: (u.state ?? "").trim(),
-        pinned: false,
-        salience: SALIENCE_SEED,
-        origin: "extracted",
-        sourceSeq,
-        firstSeenSeq: sourceSeq,
-        lastSeenSeq: sourceSeq,
-        promotedTo: null,
-        createdAt: now,
-        updatedAt: now,
-      });
+      const inserted = await db
+        .insert(entityTable)
+        .values({
+          id: randomUUID(),
+          chatId,
+          type: u.type,
+          name,
+          aliases: cleanAliases(name, u.aliases),
+          description: (u.description ?? "").trim(),
+          state: (u.state ?? "").trim(),
+          pinned: false,
+          salience: SALIENCE_SEED,
+          origin: "extracted",
+          sourceSeq,
+          firstSeenSeq: sourceSeq,
+          lastSeenSeq: sourceSeq,
+          promotedTo: null,
+          createdAt: now,
+          updatedAt: now,
+        })
+        .onConflictDoNothing({ target: [entityTable.chatId, entityTable.name] })
+        .returning({ id: entityTable.id });
+      if (inserted.length === 0) {
+        // Unique-index backstop (fragility sweep 2026-07-19 #9): a concurrent
+        // writer inserted this exact name between our roster read and this
+        // insert (or the same batch carried the name twice). Merge into that
+        // row instead of dying on the violation.
+        const rows = await db
+          .select()
+          .from(entityTable)
+          .where(and(eq(entityTable.chatId, chatId), eq(entityTable.name, name)))
+          .limit(1);
+        const winner = rows[0];
+        if (winner) await extend(rowToEntity(winner), u);
+      }
     }
   }
 }
@@ -569,7 +612,12 @@ export async function seedCanonEntities(
       createdAt: now,
       updatedAt: now,
     };
-    await db.insert(entityTable).values(row);
+    // Seed races (two creates of the same chat) are idempotent skips — the
+    // unique index refuses the twin and DO NOTHING keeps the seed best-effort.
+    await db
+      .insert(entityTable)
+      .values(row)
+      .onConflictDoNothing({ target: [entityTable.chatId, entityTable.name] });
     return rowToEntity(row as EntityRow);
   } catch (err) {
     console.warn("[memory] canon seed failed; chat proceeds without it", err);

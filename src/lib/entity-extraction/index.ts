@@ -22,6 +22,7 @@ import {
 } from "@/lib/billing/char-catalog";
 import { isFakeInferenceEnabled, resolveFakeConfig, fakeSummaryResponse } from "@/lib/billing/fake-inference";
 import { setExtracted, commitExtraction, recordExtractionFailure, setSummary, type ChatMessage, type ChatSession } from "@/lib/chat/chats";
+import { lockKey, withChatTx } from "@/lib/chat/chat-locks";
 import { budgetKeepFrom, maybeSummarise } from "@/lib/memory/chat-summarisation";
 import {
   applyExtraction,
@@ -1072,13 +1073,21 @@ export async function maybeExtractEntities(args: MaybeExtractArgs): Promise<void
         // all-or-nothing loss, then HOLD the pointer + DON'T bill — the window is
         // retried next turn, and with these rows now in the roster the retry emits a
         // smaller delta that fits (self-healing). The pointer holds (return false),
-        // so this write is outside the CAS commit; applyExtraction dedups by name, so
-        // a racer or the retry can't duplicate it. A truncation with nothing
-        // recoverable falls through to a plain held failure.
+        // so this write skips the CAS commit — but it still takes the per-chat
+        // advisory lock (fragility sweep #9): applyExtraction's SELECT→match→INSERT
+        // is only dedup-safe serialized against the locked commit path (which also
+        // writes entities while holding this lock), with the (chat_id, name) unique
+        // index as the cross-writer backstop. The lock is pure serialization — no
+        // pointer CAS, no billing (the write stays unbilled COGS). It must live HERE,
+        // not inside applyExtraction: the commit-path caller already runs inside
+        // withChatTx, and re-acquiring the same advisory key from a second
+        // connection would self-deadlock. A truncation with nothing recoverable
+        // falls through to a plain held failure.
         if (result.reason === "truncation" && result.upserts.length > 0) {
-          await applyExtraction(userId, chat.id, result.upserts, to - 1).catch((e) =>
-            logUpstreamError("memory/partial-recovery", null, e)
-          );
+          const recovered = result.upserts;
+          await withChatTx(lockKey(userId, chat.id), () =>
+            applyExtraction(userId, chat.id, recovered, to - 1)
+          ).catch((e) => logUpstreamError("memory/partial-recovery", null, e));
           console.warn(
             `[memory] extraction truncated — recovered ${result.upserts.length} complete object(s), holding pointer chat=${chat.id}`
           );

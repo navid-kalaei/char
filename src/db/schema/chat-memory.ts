@@ -1,6 +1,7 @@
 import {
   pgTable,
   index,
+  uniqueIndex,
   foreignKey,
   text,
   integer,
@@ -53,6 +54,16 @@ export const chatMemoryEntity = pgTable(
     updatedAt: bigint("updated_at", { mode: "number" }).notNull(),
   },
   (table) => [
+    // Backstop for the extraction-write race (fragility sweep 2026-07-19 #9):
+    // app-level dedup (normName + aliases in applyExtraction) is richer than any
+    // index can express, but two rows with the IDENTICAL raw name are always the
+    // same entity to the app, so the DB refuses them. Writers handle the
+    // conflict (on-conflict / 23505→409), never crash on it.
+    uniqueIndex("chat_memory_entity_chat_name_key").using(
+      "btree",
+      table.chatId.asc().nullsLast(),
+      table.name.asc().nullsLast(),
+    ),
     index("chat_memory_entity_chat_idx").using(
       "btree",
       table.chatId.asc().nullsLast(),

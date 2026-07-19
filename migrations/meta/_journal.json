@@ -148,6 +148,13 @@
       "when": 1784414237424,
       "tag": "0020_zippy_captain_universe",
       "breakpoints": true
+    },
+    {
+      "idx": 21,
+      "version": "7",
+      "when": 1784494099452,
+      "tag": "0021_marvelous_madelyne_pryor",
+      "breakpoints": true
     }
   ]
 }
