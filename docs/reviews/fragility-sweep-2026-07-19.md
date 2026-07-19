@@ -408,7 +408,17 @@ Batch H in the fix-prompts doc closes them.
 
 ### 21. Same-class leftovers from #5/#6
 
-- [ ] µUSD→USD conversion with a bare `1_000_000` in two DISPLAY paths:
+- [x] Fixed 2026-07-19: both display paths now divide by `MICRO_PER_USD`, and
+  `usage-log.ts:256` uses `USAGE_KIND_CHAT` in the query-builder form. The guards
+  matter more than the three edits — both gaps existed because the #6 guard was a
+  FILE LIST checking only the raw-SQL spelling, so it couldn't see the
+  query-builder form or a new file. Now in `discover-constants.test.ts`: an explicit
+  `eq(usageEvent.kind, "chat")` check, and a scan of EVERY file under `src/` for
+  division by the bare literal, where each hit must be allowlisted with a reason.
+  The allowlist is what keeps the three meanings apart (µUSD, per-million-TOKEN
+  pricing, "1.2M" count formatting) — a blanket replace would have been a worse bug
+  than the drift. Both guards negative-tested by reintroducing the exact regressions.
+- µUSD→USD conversion with a bare `1_000_000` in two DISPLAY paths:
   `src/app/(app)/settings/billing/billing-form.tsx:153` (`heldMicro / 1_000_000`)
   and `src/app/(app)/admin/analytics/page.tsx:47` (`micro / 1_000_000`) —
   import `MICRO_PER_USD`. (NOT the count-formatting "1.2M" in `charts.tsx` /

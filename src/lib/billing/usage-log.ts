@@ -253,7 +253,7 @@ export async function chatUsageRowsForUser(userId: string): Promise<ChatUsageRow
     .where(
       and(
         eq(usageEvent.userId, userId),
-        eq(usageEvent.kind, "chat"),
+        eq(usageEvent.kind, USAGE_KIND_CHAT),
         isNotNull(usageEvent.chatId),
         isNotNull(usageEvent.model)
       )

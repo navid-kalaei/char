@@ -29,6 +29,7 @@ import {
 } from "@/lib/analytics/prompt-analytics";
 import { Button } from "@/components/ui/button";
 import { AdminTabs } from "../admin-tabs";
+import { MICRO_PER_USD } from "@/lib/billing/usage-pricing";
 import { qs } from "./ui";
 import {
   Card,
@@ -44,7 +45,7 @@ import {
 
 /** µUSD → "$0.0012". Mean per-call cost is tiny, so show more precision than fmtUsd. */
 const fmtMicroUsd = (micro: number | null): string =>
-  micro == null ? "—" : `$${(micro / 1_000_000).toFixed(4)}`;
+  micro == null ? "—" : `$${(micro / MICRO_PER_USD).toFixed(4)}`;
 
 /** 0..1 → "42%" (rounded). */
 const fmtPct = (n: number): string => `${Math.round(n * 100)}%`;

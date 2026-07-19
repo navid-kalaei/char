@@ -8,6 +8,7 @@ import { Label } from "@/components/ui/label";
 import { ApiError, apiSend } from "@/lib/api-client";
 import { track } from "@/lib/analytics/analytics-client";
 import { useApiQuery } from "@/lib/hooks/use-api-query";
+import { MICRO_PER_USD } from "@/lib/billing/usage-pricing";
 
 /**
  * Funding surface. Balance + ledger are read from /api/billing/*; top-ups go
@@ -150,7 +151,7 @@ export function BillingForm() {
     }
   }
 
-  const held = balance ? balance.heldMicro / 1_000_000 : 0;
+  const held = balance ? balance.heldMicro / MICRO_PER_USD : 0;
 
   return (
     <div className="space-y-6">

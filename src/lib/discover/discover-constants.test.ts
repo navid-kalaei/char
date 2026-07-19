@@ -1,5 +1,5 @@
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
+import { readFileSync, readdirSync } from "node:fs";
+import { join, relative } from "node:path";
 import { describe, expect, it } from "vitest";
 import {
   DISCOVER_PRIVACY_MIN_USERS,
@@ -22,6 +22,17 @@ const codeOnly = (source: string): string =>
     .split("\n")
     .filter((line) => !/^\s*(\/\/|\*|\/\*)/.test(line.trim()))
     .join("\n");
+
+/** Every .ts/.tsx under src/, as paths relative to SRC (the form `read` takes). */
+function walkSrc(dir = SRC): string[] {
+  const out: string[] = [];
+  for (const entry of readdirSync(dir, { withFileTypes: true })) {
+    const full = join(dir, entry.name);
+    if (entry.isDirectory()) out.push(...walkSrc(full));
+    else if (/\.tsx?$/.test(entry.name)) out.push(relative(SRC, full));
+  }
+  return out;
+}
 
 // Every module that filters usage_event by kind in raw SQL.
 const KIND_SQL_FILES = [
@@ -47,6 +58,50 @@ describe("usage_event kind = 'chat' single-sourcing (#6)", () => {
       expect(code).toContain("${USAGE_KIND_CHAT}");
     });
   }
+
+  // #21: the guard above only ever looked at the RAW-SQL form, so the
+  // query-builder form in usage-log.ts itself — the very file that exports the
+  // constant — kept a bare "chat" literal and survived the sweep that was meant
+  // to catch it. Cover both spellings.
+  it("usage-log.ts uses the constant in the query-builder form too (#21)", () => {
+    const code = codeOnly(read("lib/billing/usage-log.ts"));
+    expect(code).not.toMatch(/eq\(\s*usageEvent\.kind\s*,\s*["']chat["']\s*\)/);
+    expect(code).toContain("eq(usageEvent.kind, USAGE_KIND_CHAT)");
+  });
+});
+
+// ── µUSD → USD single-sourcing (#21) ─────────────────────────────────────────
+// `1_000_000` means THREE unrelated things in this codebase and only one of them
+// is MICRO_PER_USD:
+//   1. micro-dollars per dollar      → must import MICRO_PER_USD
+//   2. per-MILLION-TOKEN price math  → usage-pricing.ts, unrelated to currency
+//   3. count formatting ("1.2M")     → display sugar, unrelated to money
+// A blanket replace would be a worse bug than the drift, so this scans every
+// division by the literal and requires each one to be a KNOWN non-currency use.
+// Anything new fails until it either imports the constant or is added here with
+// a reason — which is the part the file-list-based #6 guard was missing, and why
+// two display paths drifted unnoticed.
+const MICRO_DIVISION_ALLOWLIST: Record<string, string> = {
+  "lib/billing/usage-pricing.ts": "per-MILLION-TOKEN pricing math, not a currency conversion",
+  "app/(app)/admin/analytics/charts.tsx": "count formatting — renders 1_200_000 as '1.2M'",
+  "app/(app)/admin/admin-user-cells.tsx": "count formatting — renders 1_200_000 as '1.2M'",
+};
+
+describe("µUSD→USD conversions single-source MICRO_PER_USD (#21)", () => {
+  it("MICRO_PER_USD is the one definition", () => {
+    expect(read("lib/billing/usage-pricing.ts")).toContain("export const MICRO_PER_USD = 1_000_000");
+  });
+
+  it("no unaccounted division by the bare literal anywhere in src", () => {
+    const offenders: string[] = [];
+    for (const file of walkSrc()) {
+      if (file.endsWith(".test.ts") || file.endsWith(".test.tsx")) continue;
+      const code = codeOnly(read(file));
+      if (!/\/\s*1_?000_?000/.test(code)) continue;
+      if (!(file in MICRO_DIVISION_ALLOWLIST)) offenders.push(file);
+    }
+    expect(offenders, `divide by MICRO_PER_USD, or allowlist with a reason: ${offenders.join(", ")}`).toEqual([]);
+  });
 });
 
 describe("k-anonymity privacy floor (#10)", () => {
