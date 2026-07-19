@@ -85,6 +85,11 @@ export function BillingForm() {
   // balance a few times before settling on what it shows.
   // The post-checkout banner + balance/ledger refetch. Reads the latest
   // track/setBanner/mutate* (effect event) so it triggers only on the URL params.
+  // The poll's timer + cancel flag live in a ref so the effect cleanup can stop
+  // a pending chain on unmount instead of mutating unmounted SWR state.
+  const pollRef = React.useRef<{ timer: ReturnType<typeof setTimeout> | null; cancelled: boolean }>(
+    { timer: null, cancelled: false },
+  );
   const onTopupReturn = React.useEffectEvent((status: "success" | "cancelled") => {
     // Inside an async boundary so the banner setState lands after the effect
     // commits (avoids a synchronous setState in the effect path).
@@ -93,9 +98,11 @@ export function BillingForm() {
         track("topup_succeeded");
         setBanner("Payment received — your balance will update momentarily.");
         let tries = 0;
+        const poll = pollRef.current;
         const tick = async () => {
+          if (poll.cancelled) return;
           await Promise.all([mutateBalance(), mutateLedger()]);
-          if (++tries < 5) setTimeout(tick, 1500);
+          if (!poll.cancelled && ++tries < 5) poll.timer = setTimeout(tick, 1500);
         };
         await tick();
       } else {
@@ -105,7 +112,15 @@ export function BillingForm() {
   });
   React.useEffect(() => {
     const status = params.get("topup");
-    if (status === "success" || status === "cancelled") onTopupReturn(status);
+    if (status !== "success" && status !== "cancelled") return;
+    const poll = pollRef.current;
+    poll.cancelled = false;
+    onTopupReturn(status);
+    return () => {
+      poll.cancelled = true;
+      if (poll.timer) clearTimeout(poll.timer);
+      poll.timer = null;
+    };
   }, [params]);
 
   async function startTopup() {
