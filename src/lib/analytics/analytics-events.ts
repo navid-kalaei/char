@@ -11,6 +11,7 @@ import { z } from "zod";
 import { sql, type SQL } from "drizzle-orm";
 import { db } from "@/db/index";
 import { parseLenient } from "@/lib/validation";
+import { reportError } from "@/lib/report-error";
 import type { Range } from "@/lib/analytics/admin-analytics";
 import { PROMPT_FUNNEL_EVENTS } from "@/lib/analytics/prompt-funnel-events";
 
@@ -105,7 +106,26 @@ export interface EventInput {
   props?: Record<string, unknown> | null;
 }
 
-/** Record one behavioral event. Best-effort, swallows every error. */
+// Sink-failure reporting (sweep #14). recordEvent is best-effort and must never
+// throw, but "best-effort" was swallowing every failure into console.warn: a
+// persistent analytics_event write problem (bad JSONB, pool exhaustion) was
+// invisible to the error backend while the R22 funnel quietly under-reported.
+// It is also the highest-frequency call in the app, so it cannot report every
+// failure — a broken sink would flood Sentry with one event per request.
+// report-error has no dedup of its own, so throttle here: at most one report per
+// window, carrying the count it suppressed.
+const SINK_REPORT_INTERVAL_MS = 5 * 60_000;
+let lastSinkReport = 0;
+let suppressedSinkFailures = 0;
+
+/** Throttle decision, exported pure so the window is testable without a Sentry spy. */
+export function shouldReportSinkFailure(now: number): boolean {
+  if (now - lastSinkReport < SINK_REPORT_INTERVAL_MS) return false;
+  lastSinkReport = now;
+  return true;
+}
+
+/** Record one behavioral event. Best-effort, never throws. */
 export async function recordEvent(e: EventInput): Promise<void> {
   try {
     // Validate props against the event's schema (lenient — log + store on miss).
@@ -122,6 +142,14 @@ export async function recordEvent(e: EventInput): Promise<void> {
     );
   } catch (err) {
     console.warn("[analytics-event] recordEvent failed (swallowed):", err);
+    // Best-effort semantics preserved: reportError itself never throws.
+    if (shouldReportSinkFailure(Date.now())) {
+      const suppressed = suppressedSinkFailures;
+      suppressedSinkFailures = 0;
+      reportError("analytics.recordEvent", err, { event: e.name, suppressedSinceLastReport: suppressed });
+    } else {
+      suppressedSinkFailures++;
+    }
   }
 }
 
