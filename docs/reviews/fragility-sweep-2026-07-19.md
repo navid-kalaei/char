@@ -27,7 +27,10 @@ Legend: `[ ]` open · `[x]` fixed · `[-]` won't fix (add one line why).
 
 ### 1. Langfuse platform silently dead in prod — env never forwarded
 
-- [ ] `docker-compose.prod.yml` passes env via an explicit `environment:` map
+- [x] Fixed 2026-07-19: all four vars (+ `CHAR_LANGFUSE_TIMEOUT_MS`/`_DELETE_BUDGET_MS`)
+  forwarded in the compose `environment:` block; drift guard added
+  (`src/lib/env-contract.test.ts`, `npm run test:env-contract`, runs in `npm test`).
+  `docker-compose.prod.yml` passes env via an explicit `environment:` map
   (ends at `CHAR_INTEGRITY_INTERVAL_MS`). `CHAR_PROMPT_PLATFORM` and
   `LANGFUSE_HOST/PUBLIC_KEY/SECRET_KEY` are **not in it**, and the app service
   has no `env_file:`. The Langfuse prod overlay
@@ -45,7 +48,10 @@ Legend: `[ ]` open · `[x]` fixed · `[-]` won't fix (add one line why).
 
 ### 2. Same root cause — documented knobs not forwarded to the container
 
-- [ ] Missing from the `environment:` block while documented in
+- [x] Fixed 2026-07-19: every var below forwarded (numerics with explicit defaults
+  mirroring code defaults — an empty-but-set var parses as 0, not "default");
+  `CHAR_LLM_TASKS` forwarded too (a kill switch must work without a deploy). Same
+  drift guard as #1 prevents recurrence. Missing from the `environment:` block while documented in
   `.env.production.example` / validated by `check:env`:
   - `CHAT_RATE_PER_MIN` / `CHAT_RATE_PER_DAY`
   - `CHAR_IMPORT_RATE_*`, `CHAR_EXPORT_RATE_*`, `CHAR_LLM_TASK_RATE_*`
@@ -79,7 +85,10 @@ Legend: `[ ]` open · `[x]` fixed · `[-]` won't fix (add one line why).
 
 ### 4. `AUTH_DISABLE_RATELIMIT` raw truthiness read
 
-- [ ] `src/lib/auth/auth.ts:156` — `enabled: !process.env.AUTH_DISABLE_RATELIMIT`.
+- [x] Fixed 2026-07-19: routed through `truthyEnv` (=0/=false/=off can no longer
+  disable), added to the env-flags conformance-test SITES table, and `check:env`
+  now hard-fails a prod env file that sets it.
+  `src/lib/auth/auth.ts:156` — `enabled: !process.env.AUTH_DISABLE_RATELIMIT`.
   Dodges `disabledEnv`/`truthyEnv` AND the lint rule (which only bans
   `=== "1"` / `Number()`). Setting `=0` or `=false` (operator meaning "do NOT
   disable") is a truthy string → auth rate limiting silently **off**.
@@ -223,7 +232,10 @@ Legend: `[ ]` open · `[x]` fixed · `[-]` won't fix (add one line why).
 
 ### 17. `NEXT_PUBLIC_FORCE_CAPTCHA` missing Dockerfile ARG / compose build arg
 
-- [ ] Referenced at `src/components/auth/turnstile.tsx:29`,
+- [x] Fixed 2026-07-19: wired as Dockerfile ARG+ENV + compose build arg +
+  documented in `.env.production.example`; the env-contract guard now enforces
+  this wiring for every documented `NEXT_PUBLIC_*` var read in src/.
+  Referenced at `src/components/auth/turnstile.tsx:29`,
   `src/lib/auth/auth.ts:53`; not wired as a build arg → always empty in the
   prod client bundle. Currently harmless (both sites OR with
   `NODE_ENV === "production"`), but violates the deploy-env convention and
@@ -248,7 +260,10 @@ Diff of `process.env.*` reads in `src/` vs `.env.production.example` and
 `scripts/check-env.mjs` (2026-07-19). An operator cannot discover these; several
 are safety-relevant.
 
-- [ ] **Dangerous-if-misused, fully undocumented** (not in example, not in
+- [x] Fixed 2026-07-19: all documented in `.env.production.example` (the three
+  dangerous ones in a new ⚠ EMERGENCY-ONLY block, deliberately NOT compose-
+  forwarded) and hard-failed by `check:env` when set.
+  **Dangerous-if-misused, fully undocumented** (not in example, not in
   check-env):
   - `CHAR_MIGRATE_NONFATAL` (`src/instrumentation.ts:29`) — makes boot
     **migration failures non-fatal**. Set-and-forgotten in prod = app serving
@@ -260,13 +275,22 @@ are safety-relevant.
     kill-switch for the whole LLM-tasks feature; invisible to operators.
   - `CHAR_CATALOG_SOURCE` (`billing/char-catalog.ts:335`) — file/db catalog
     mode selector, raw string compare, undocumented.
-- [ ] **Tuning knobs, undocumented:** `CHAR_LANGFUSE_TIMEOUT_MS`,
+- [x] Fixed 2026-07-19: all documented in the example (`DRIZZLE_MIGRATIONS_DIR`
+  allowlisted in the guard instead — migrator-image knob, never an app-container
+  var); `CHAR_PROMPT_INSPECTOR` line gained an `=1` form so the guard's parser
+  sees it. **Tuning knobs, undocumented:** `CHAR_LANGFUSE_TIMEOUT_MS`,
   `CHAR_LANGFUSE_DELETE_BUDGET_MS`, `CHAR_PROMPT_RELOAD_TTL_MS`,
   `DRIZZLE_MIGRATIONS_DIR`, `CHAR_PROMPT_INSPECTOR` (gates the dryRun prompt
   inspector — security-adjacent, should be documented as such),
   `CHAR_IMPORT_MODERATION` (in check-env but missing from
   `.env.production.example`).
-- [ ] **Test seams (`CHAR_FAKE_*`):** `CHAR_FAKE_INFERENCE` is documented as
+- [x] Verified 2026-07-19: all three newer seams are read ONLY inside the
+  `isFakeExtractionEnabled()` block (`entity-extraction/index.ts:422`), which is
+  `NODE_ENV !== "production" && CHAR_FAKE_EXTRACTION` — NODE_ENV containment is
+  inherited. They were missing from check:env's denial list → added (same E as
+  `_FINISH`/`_THROW`), and listed in the example's dev-only block. The
+  no-mystery-vars guard (`env-contract.test.ts`) now closes the class.
+  **Test seams (`CHAR_FAKE_*`):** `CHAR_FAKE_INFERENCE` is documented as
   triple-contained (NODE_ENV + flag + check:env), but the newer siblings
   `CHAR_FAKE_EXTRACTION_ESCALATED*`, `CHAR_FAKE_STRUCTURED_THROW` are absent
   from check-env — **verify** they sit behind the same NODE_ENV containment as

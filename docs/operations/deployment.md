@@ -61,7 +61,13 @@ curl -fsS http://127.0.0.1:3000/api/health && echo OK
 - A release note mentioning an **auth**-schema change → also run the Better Auth
   migrate one-off (§4). A `NEXT_PUBLIC_*` change only takes effect on this rebuild
   (baked at build time) and must be wired as a Dockerfile ARG + compose build arg
-  (§2) or it's silently empty in prod.
+  (§2) or it's silently empty in prod. Likewise every **runtime** var must be
+  forwarded in the compose app service's explicit `environment:` map (there is no
+  `env_file:` — an unlisted var is **silently dropped** and the container runs on
+  code defaults while `check:env` reports green). Both contracts are enforced by
+  `npm run test:env-contract` (also part of `npm test`): it fails if a documented
+  var the app reads is missing from the compose wiring, or if src/ reads an env
+  var documented nowhere.
 - **If error monitoring (§8) is enabled**, this stack runs two compose files —
   replace `./scripts/deploy.sh` with the two-`-f` `up` command in §9, and never
   run with a single `-f` while GlitchTip is up.
@@ -188,6 +194,16 @@ Strongly recommended for a public instance: Turnstile keys (bot protection),
 > `.env.production`; just remember the rebuild. Setting a `NEXT_PUBLIC_*` value in
 > `.env.production` and running a plain `up -d` (no `--build`) is the #1 reason a
 > feature "doesn't show up."
+>
+> **The compose `environment:` map is the runtime allowlist.** The app service
+> passes env explicitly (no `env_file:`), so a runtime var that isn't listed in
+> `docker-compose.prod.yml` never reaches the container — the documented override
+> is silently ignored. When adding an env var: document it in
+> `.env.production.example`, forward it in the compose `environment:` block (or
+> Dockerfile ARG + build arg for `NEXT_PUBLIC_*`), and add it to
+> `scripts/check-env.mjs` if it's safety-relevant. `npm run test:env-contract`
+> (part of `npm test`) fails on a documented-but-unforwarded var AND on an
+> undocumented `process.env` read, so drift in either direction can't ship.
 
 ### Optional features
 
@@ -274,8 +290,12 @@ webhook URLs use your real domain in place of `char.chat`.
 ### Validate `.env.production` before building
 
 Run the env validator — it checks required vars, build-vs-runtime mirrors, live-vs-test
-key mistakes, and **fails if any dev/test-only flag leaked in** (`CHAR_FAKE_INFERENCE`,
-`CHAR_FAKE_EXTRACTION`, `CHAR_PROMPT_INSPECTOR`, `CHAR_IMPORT_MODERATION=off`). Exit code is non-zero on any error:
+key mistakes, and **fails if any dev/test-only or emergency flag leaked in** (the
+`CHAR_FAKE_*` seams, `CHAR_PROMPT_INSPECTOR`, `CHAR_IMPORT_MODERATION=off`,
+`AUTH_DISABLE_RATELIMIT`, `CHAR_MIGRATE_NONFATAL`, `CHAR_ALLOW_UNRESERVED_REASONING`).
+Exit code is non-zero on any error. It validates the *file*; the companion
+`npm run test:env-contract` validates the *wiring* (that the compose file actually
+forwards what the file documents):
 
 ```bash
 npm run check:env            # validates .env.production (or: node scripts/check-env.mjs <path>)
