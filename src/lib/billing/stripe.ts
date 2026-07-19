@@ -18,6 +18,7 @@ import { db, paymentCustomer, paymentTopup, webhookEvent } from "@/db/index";
 import { user } from "@/db/schema/auth";
 import { credit, clawbackForCharge } from "@/lib/billing/wallet";
 import { MICRO_PER_USD } from "@/lib/billing/usage-pricing";
+import { resolveAppUrl } from "@/lib/billing/app-url";
 import { sendEmail } from "@/lib/email/send";
 import { topupReceiptEmail } from "@/lib/email/templates";
 import { alertPaymentAnomaly } from "@/lib/report-error";
@@ -60,12 +61,7 @@ function getStripe(): Stripe {
 }
 
 function appBaseUrl(origin?: string): string {
-  return (
-    origin ||
-    process.env.APP_URL ||
-    process.env.BETTER_AUTH_URL ||
-    "http://localhost:3000"
-  ).replace(/\/$/, "");
+  return origin ? origin.replace(/\/$/, "") : resolveAppUrl();
 }
 
 /** The verified user's email, for receipts. Read from the Better Auth user table

@@ -5,6 +5,7 @@
 import { getBalance } from "@/lib/billing/wallet";
 import { emailForUser } from "@/lib/billing/stripe";
 import { MICRO_PER_USD } from "@/lib/billing/usage-pricing";
+import { resolveAppUrl } from "@/lib/billing/app-url";
 import { sendEmail } from "@/lib/email/send";
 import { lowBalanceNoticeEmail } from "@/lib/email/templates";
 import { sweepMap } from "@/lib/utils";
@@ -17,12 +18,7 @@ const DEBOUNCE_MS = 24 * 60 * 60 * 1000;
 const lastNotified = new Map<string, number>();
 
 function topupUrl(): string {
-  const base = (
-    process.env.APP_URL ||
-    process.env.BETTER_AUTH_URL ||
-    "http://localhost:3000"
-  ).replace(/\/$/, "");
-  return `${base}/settings/billing`;
+  return `${resolveAppUrl()}/settings/billing`;
 }
 
 export async function maybeNotifyLowBalance(userId: string, now = Date.now()): Promise<void> {
