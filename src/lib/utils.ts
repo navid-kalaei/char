@@ -17,3 +17,16 @@ export function cn(...inputs: ClassValue[]) {
 export function assertNever(x: never): never {
   throw new Error(`unreachable: ${JSON.stringify(x)}`);
 }
+
+/**
+ * Evict stale entries once a module-level throttle/debounce map outgrows
+ * maxSize. Per-user maps on a long-lived process grow with every distinct user
+ * ever seen unless swept — call this after each `.set()`. Entries the predicate
+ * keeps (still inside their window, or holding a pending timer) survive.
+ */
+export function sweepMap<K, V>(map: Map<K, V>, maxSize: number, isStale: (v: V) => boolean): void {
+  if (map.size <= maxSize) return;
+  for (const [k, v] of map) {
+    if (isStale(v)) map.delete(k);
+  }
+}

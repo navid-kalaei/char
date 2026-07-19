@@ -7,6 +7,7 @@ import { emailForUser } from "@/lib/billing/stripe";
 import { MICRO_PER_USD } from "@/lib/billing/usage-pricing";
 import { sendEmail } from "@/lib/email/send";
 import { lowBalanceNoticeEmail } from "@/lib/email/templates";
+import { sweepMap } from "@/lib/utils";
 
 /** Notify when available balance drops below this (µUSD). $1.00. */
 const LOW_BALANCE_MICRO = 1 * MICRO_PER_USD;
@@ -31,6 +32,9 @@ export async function maybeNotifyLowBalance(userId: string, now = Date.now()): P
     const prev = lastNotified.get(userId) ?? 0;
     if (now - prev < DEBOUNCE_MS) return;
     lastNotified.set(userId, now);
+    // Bound the debounce map on a long-lived process; entries still inside the
+    // window keep gating re-sends.
+    sweepMap(lastNotified, 5000, (ts) => now - ts >= DEBOUNCE_MS);
     const email = await emailForUser(userId);
     if (!email) return;
     await sendEmail(lowBalanceNoticeEmail(email, availableMicro / MICRO_PER_USD, topupUrl()));

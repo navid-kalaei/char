@@ -11,6 +11,7 @@ import {
 } from "@/lib/billing/stripe";
 import { MICRO_PER_USD } from "@/lib/billing/usage-pricing";
 import { logPaymentError, publicPaymentMessage } from "@/lib/billing/payment-error";
+import { sweepMap } from "@/lib/utils";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -56,6 +57,8 @@ export async function POST(req: Request) {
     );
   }
   lastCreate.set(userId, now);
+  // Bound the throttle map on a long-lived process.
+  sweepMap(lastCreate, 1000, (ts) => now - ts >= COOLDOWN_MS);
 
   const parsed = await readJsonBody(req, BodySchema);
   if (!parsed.ok) {

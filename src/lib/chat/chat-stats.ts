@@ -17,6 +17,7 @@ import { db } from "@/db/index";
 // typed handle for the query builder.
 import { user } from "@/db/schema/auth";
 import { listAllChatsForExport } from "@/lib/chat/chats";
+import { sweepMap } from "@/lib/utils";
 
 /** Compute a user's visible chat + message totals straight from the chat tree. */
 async function computeUserChatStats(
@@ -55,6 +56,10 @@ function runStatsRefresh(userId: string): void {
 
 export function scheduleStatsRefresh(userId: string): void {
   const now = Date.now();
+  // Keep the throttle map from growing without bound on a long-lived process.
+  // Entries with a pending trailing timer must survive — its callback re-reads
+  // the map by key.
+  sweepMap(statsState, 5000, (s) => !s.timer && now - s.last > STATS_THROTTLE_MS);
   const st = statsState.get(userId) ?? { last: 0, timer: null };
   if (now - st.last >= STATS_THROTTLE_MS) {
     st.last = now;

@@ -3,6 +3,7 @@ import { db } from "@/db/index";
 // `user` is Better-Auth-owned (excluded from the schema barrel + drizzle-kit's
 // diff) but still has a typed handle here for the query builder.
 import { user } from "@/db/schema/auth";
+import { sweepMap } from "@/lib/utils";
 
 /**
  * Lightweight user presence ("online now"). `touchUser` is called from the
@@ -29,11 +30,7 @@ export function touchUser(userId: string): void {
   lastWrite.set(userId, now);
 
   // Keep the throttle map from growing without bound on a long-lived process.
-  if (lastWrite.size > 5000) {
-    for (const [id, ts] of lastWrite) {
-      if (now - ts > THROTTLE_MS) lastWrite.delete(id);
-    }
-  }
+  sweepMap(lastWrite, 5000, (ts) => now - ts > THROTTLE_MS);
 
   void db
     .update(user)
