@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { cookies } from "next/headers";
-import { nowMs } from "@/lib/now";
+import { MS_PER_DAY, nowMs } from "@/lib/now";
 import { MessagesSquare } from "lucide-react";
 import { getSession } from "@/lib/auth/current-user";
 import { CONSENT_COOKIE } from "@/lib/auth/consent";
@@ -42,7 +42,6 @@ interface DiscoverItem {
   card: DiscoverCardData;
 }
 
-const DAY_MS = 24 * 60 * 60 * 1000;
 const ROW_CAP = 16;
 const MAX_TAG_ROWS = 8;
 
@@ -296,7 +295,7 @@ export default async function Home(
     .slice()
     .sort((a, b) => a.character.id.localeCompare(b.character.id));
   const heroItem = heroPool.length
-    ? heroPool[Math.floor(nowMs() / DAY_MS) % heroPool.length]
+    ? heroPool[Math.floor(nowMs() / MS_PER_DAY) % heroPool.length]
     : null;
   const hero: DiscoverHeroData | null = heroItem
     ? {
@@ -410,7 +409,7 @@ export default async function Home(
       .slice()
       .sort((a, b) => a.character.id.localeCompare(b.character.id));
     const offset = ordered.length
-      ? Math.floor(nowMs() / DAY_MS) % ordered.length
+      ? Math.floor(nowMs() / MS_PER_DAY) % ordered.length
       : 0;
     matchedSegmentCards = [...ordered.slice(offset), ...ordered.slice(0, offset)]
       .slice(0, FALLBACK_TARGET)

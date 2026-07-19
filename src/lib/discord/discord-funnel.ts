@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { MS_PER_DAY } from "@/lib/now";
 
 // Client-side state + gating for the Discord invite modal funnel
 // (docs/features/discord-growth.md). Single source of truth shared by the modal
@@ -29,7 +30,6 @@ const CLICK_COOLDOWN_DAYS = parsePositiveNumber(
 const RE_ASK_MESSAGE_THRESHOLD = 8;
 const SHOW_COOLDOWN_DAYS = 14;
 
-const DAY_MS = 24 * 60 * 60 * 1000;
 
 export type ModalTrigger = "first_visit" | "re_ask";
 
@@ -157,7 +157,7 @@ export function evaluateModal(): { show: boolean; trigger: ModalTrigger } {
   // A recent click pauses every modal ask.
   if (state.lastClickedAt) {
     const since = now - new Date(state.lastClickedAt).getTime();
-    if (since < CLICK_COOLDOWN_DAYS * DAY_MS) {
+    if (since < CLICK_COOLDOWN_DAYS * MS_PER_DAY) {
       return { show: false, trigger: "re_ask" };
     }
   }
@@ -166,7 +166,7 @@ export function evaluateModal(): { show: boolean; trigger: ModalTrigger } {
 
   const cooledDown =
     !state.lastShownAt ||
-    now - new Date(state.lastShownAt).getTime() >= SHOW_COOLDOWN_DAYS * DAY_MS;
+    now - new Date(state.lastShownAt).getTime() >= SHOW_COOLDOWN_DAYS * MS_PER_DAY;
   const engaged = state.msgsSinceLastShown >= RE_ASK_MESSAGE_THRESHOLD;
 
   return { show: cooledDown && engaged, trigger: "re_ask" };

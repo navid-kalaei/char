@@ -5,6 +5,7 @@
 import { sql } from "drizzle-orm";
 import { db } from "@/db/index";
 import { getPromptPlatform } from "@/lib/prompts/platform";
+import { MS_PER_DAY } from "@/lib/now";
 
 /**
  * Raw-body retention window, in days (D10c). Aggregate per-version stats
@@ -24,8 +25,6 @@ export const RETENTION_BATCH_SIZE = 1000;
 /** Safety cap on batches per run so a pathological backlog can't spin forever in
  *  one tick — the remainder is picked up next tick. */
 const MAX_BATCHES_PER_RUN = 10_000;
-
-const MS_PER_DAY = 86_400_000;
 
 /**
  * The retention cutoff as an ISO timestamp: rows/traces OLDER than this are past the

@@ -9,3 +9,8 @@
 export function nowMs(): number {
   return Date.now();
 }
+
+/** One day in milliseconds — for calendar/window math against `nowMs()`.
+ * Interval constants that merely happen to be a day long (debounces, cron
+ * intervals) keep their own named values; this is only for day arithmetic. */
+export const MS_PER_DAY = 86_400_000;

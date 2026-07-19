@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import Link from "next/link";
 import type { Range } from "@/lib/analytics/admin-analytics";
+import { MS_PER_DAY } from "@/lib/now";
 
 export const RANGES = [
   { key: "7d", label: "7 days", days: 7 },
@@ -14,7 +15,7 @@ export function rangeFromKey(key: string): { key: string; range: Range } {
   // undefined; the guard just satisfies noUncheckedIndexedAccess.
   const r = RANGES.find((x) => x.key === key) ?? RANGES[1];
   if (!r) return { key: "30d", range: { from: null, to: null } };
-  return { key: r.key, range: { from: r.days ? new Date(Date.now() - r.days * 86_400_000) : null, to: null } };
+  return { key: r.key, range: { from: r.days ? new Date(Date.now() - r.days * MS_PER_DAY) : null, to: null } };
 }
 
 export function firstParam(v: string | string[] | undefined): string {

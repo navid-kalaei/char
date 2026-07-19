@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { requireAdmin } from "@/lib/auth/current-user";
-import { nowMs } from "@/lib/now";
+import { MS_PER_DAY, nowMs } from "@/lib/now";
 import {
   getOverview,
   memoryMaintenance,
@@ -575,7 +575,7 @@ export default async function AdminAnalyticsPage(
   // 21) so a future edit to that guard degrades to the 30d default instead of a
   // null-deref crash. Mirrors ui.tsx's `?? RANGES[1]`.
   const days = (RANGES.find((r) => r.key === rangeKey) ?? RANGES[1])?.days ?? null;
-  const range: Range = { from: days ? new Date(nowMs() - days * 86_400_000) : null, to: null };
+  const range: Range = { from: days ? new Date(nowMs() - days * MS_PER_DAY) : null, to: null };
 
   const tab = TABS.some((t) => t.key === firstParam(searchParams.tab))
     ? firstParam(searchParams.tab)
