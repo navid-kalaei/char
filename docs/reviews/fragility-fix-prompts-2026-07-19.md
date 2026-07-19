@@ -17,6 +17,7 @@ product/legal decision first; a contingent prompt is at the bottom.
 | E | Erasure re-drive + error reporting (#11 #14) | **Opus** | **Plan mode first** | Med — privacy-obligation design |
 | F | SillyTavern naming residue (#20) | **Sonnet** | Direct prompt | Low — rename only, zero behavior |
 | G | Account-deletion erasure (#3) | **Fable** | Plan mode, after YOUR decision | High — irreversible deletes |
+| H | Verification-pass leftovers: stray µUSD literals, remaining provider timeouts, segments kind filter (#21 #22 #23) | **Opus** | Direct prompt | Med — one billing-path timeout |
 
 Why these modes: `/feature` is tuned for user-facing product features; these are
 hardening batches whose definition-of-done is spelled out inside each prompt, so
@@ -558,11 +559,84 @@ lint + npm test. Commit on fix/account-erasure via the git-committer agent.
 
 ---
 
+## Batch H — verification-pass leftovers (#21 #22 #23)
+
+**Model: Opus · Direct prompt · Branch: `fix/verification-leftovers`**
+
+```text
+Read docs/reviews/fragility-sweep-2026-07-19.md findings #21, #22, #23 (the
+"Post-sweep additions" section) in full. These are same-class instances the
+original sweep never enumerated, found by a code-level audit after batches A–C
+landed. Respect the "Verified-dropped" list in that section — do not touch
+those sites.
+
+Work items:
+
+1. (#21) Import MICRO_PER_USD (src/lib/billing/usage-pricing.ts) at the two
+   display-path µUSD→USD conversions:
+   src/app/(app)/settings/billing/billing-form.tsx:153 and
+   src/app/(app)/admin/analytics/page.tsx:47. Do NOT touch the "1.2M"
+   count-formatting in charts.tsx / admin-user-cells.tsx or usage-pricing.ts's
+   per-million-token math — same number, different meanings. Also replace the
+   bare literal in eq(usageEvent.kind, "chat") at src/lib/billing/usage-log.ts
+   (~:250) with USAGE_KIND_CHAT, exported in the same file. Byte-identical
+   runtime behavior for all of #21.
+
+2. (#22) Give the five remaining no-signal provider calls an
+   AbortSignal.timeout with a NAMED per-path budget constant, mirroring
+   TASK_PROVIDER_TIMEOUT_MS in src/lib/prompts/task-executor.ts (which also
+   documents the reasoning pattern to follow):
+   - src/lib/memory/summariser.ts:140,152 — do this one FIRST and prove it:
+     it runs inside chat-turn processing while a wallet reserve is held. Trace
+     what catches the throw (the chat route's summariser call site) and assert
+     the turn degrades the way an ordinary summariser error already does —
+     extend the memory test scripts with a hang test modeled on the #8 harness
+     in scripts/task-exec-tests.ts (local never-responding HTTP server +
+     file-only char catalog via CHAR_MODELS_CONFIG/CHAR_CATALOG_SOURCE).
+   - src/lib/entity-extraction/index.ts — thread a signal through BOTH the
+     free-text call and the structured path's opts.signal
+     (src/lib/inference/provider.ts structuredNativeGenerate already accepts
+     it). Same budget family as the summariser.
+   - src/lib/characters/card-moderation.ts:148 — timeout lands in the existing
+     fail-open catch (verdict ALLOW); small budget, it generates ~200 tokens.
+   - src/app/api/connection/test/route.ts:104 and
+     src/lib/billing/char-health.ts:107 — short probe budgets; a hang must not
+     pin the request/health loop.
+   Use test seams (an injectable timeout like RunTaskArgs.providerTimeoutMs),
+   NOT env vars — batch A's no-mystery-vars guard fails on undocumented env
+   reads. Do not disturb the reserve/settle ordering invariants
+   (src/lib/billing/timing.ts).
+
+3. (#23) Add `kind = ${USAGE_KIND_CHAT}` to the discover-segments query
+   (src/lib/discover/discover-segments.ts), aligning it with the other three
+   shelves and its own "chatted with" comment. This may shift the ranking
+   marginally — say so in the commit body. If you find evidence the omission
+   was deliberate (a comment, a test asserting otherwise), STOP and report
+   instead of changing it.
+
+Verification (all must pass): npx tsc --noEmit, npm run lint, npm test,
+npm run test:task-exec, npm run test:billing, npm run test:memory,
+npm run test:inference, plus the discover/analytics suites
+(test:analytics, test:analytics-chatrun, test:analytics-demographics).
+
+Docs: tick #21, #22, #23 in docs/reviews/fragility-sweep-2026-07-19.md with a
+one-line note each. No architecture docs change unless you add a new shared
+constant module (you should not need one).
+
+When everything passes, commit on a new branch fix/verification-leftovers
+using the git-committer agent. Report honestly — especially whether the
+summariser abort→degrade path is PROVEN by a test or only traced.
+```
+
+---
+
 ## Operating notes
 
 - **Order:** A → B → C → D → E → F, G last (it depends on E's re-drive pattern
   if you choose erase). Land each branch before starting the next — A's guards
-  and B's constants are imported by later batches.
+  and B's constants are imported by later batches. **H** (verification-pass
+  leftovers, added 2026-07-19 after A–C landed) is independent of D–G — run it
+  any time after C is merged; it builds on C's timeout pattern and hang harness.
 - **Model rationale:** Sonnet for mechanical byte-identical edits (B, F);
   Opus where a schema/timeout/reporting design must fit existing billing and
   error-handling seams (A, C, E); Fable where a mistake destroys data —

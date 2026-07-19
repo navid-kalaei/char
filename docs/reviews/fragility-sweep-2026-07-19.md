@@ -358,6 +358,63 @@ are safety-relevant.
 
 ---
 
+## Post-sweep additions — verification pass (2026-07-19, after batches A–C)
+
+A code-level audit of the landed batches found these **same-class instances the
+original findings never enumerated** — no earlier or later batch covers them.
+Batch H in the fix-prompts doc closes them.
+
+### 21. Same-class leftovers from #5/#6
+
+- [ ] µUSD→USD conversion with a bare `1_000_000` in two DISPLAY paths:
+  `src/app/(app)/settings/billing/billing-form.tsx:153` (`heldMicro / 1_000_000`)
+  and `src/app/(app)/admin/analytics/page.tsx:47` (`micro / 1_000_000`) —
+  import `MICRO_PER_USD`. (NOT the count-formatting "1.2M" in `charts.tsx` /
+  `admin-user-cells.tsx`, and NOT `usage-pricing.ts`'s per-million-TOKEN math —
+  same number, different meanings, leave those.)
+- [ ] `src/lib/billing/usage-log.ts:250` — `eq(usageEvent.kind, "chat")` still a
+  bare literal in the very file that exports `USAGE_KIND_CHAT`; the #6
+  drift-guard only covers the raw-SQL form, not the query-builder form.
+
+### 22. #8's hang class at the five remaining no-signal provider calls
+
+- [ ] Every other `nonStreamNativeGenerate` caller passes NO AbortSignal, and
+  the structured-extraction path passes none through its `opts.signal`:
+  - `src/lib/memory/summariser.ts:140,152` — **highest weight**: runs inside
+    chat-turn processing while a wallet reserve is held; the exact failure
+    shape #8 fixed for tasks.
+  - `src/lib/entity-extraction/index.ts` structured + free-text calls — same
+    maintenance path.
+  - `src/lib/characters/card-moderation.ts:148` — fail-open, low stakes, but a
+    hang pins the import request.
+  - `src/app/api/connection/test/route.ts:104` and
+    `src/lib/billing/char-health.ts:107` — interactive/health probes; a hang
+    pins a request or the health loop.
+- **Fix:** named per-path budget constants (mirror `TASK_PROVIDER_TIMEOUT_MS`),
+  summariser/extraction first; prove the summariser abort path releases its
+  turn like the #8 test does.
+
+### 23. `discover-segments` has no `kind` filter (product decision)
+
+- [ ] `src/lib/discover/discover-segments.ts` counts ALL `usage_event` kinds
+  (chat + summary + extraction), unlike the other three shelves which filter
+  `kind = ${USAGE_KIND_CHAT}`. Distinct-user counting mostly neutralizes the
+  skew (maintenance rows belong to the same user), but the shelf's own comment
+  says "chatted with". Default: add the filter for consistency; the ranking may
+  shift marginally.
+
+### Verified-dropped (do NOT re-fix)
+
+- `src/lib/discord/discord-widget.ts:27` `revalidate: 300` — Discord fetch
+  cache, a different concern that merely shares the number with
+  `DISCOVER_REVALIDATE_SEC`. Correct as-is.
+- Batch C test residuals: the malformed-200 contract is proven at unit level
+  (`completion-response.test.ts`), not through a full `runTask`; moderation
+  fail-open on a malformed envelope is structurally guaranteed by its
+  try/catch. Accepted — full-flow duplicates would re-test the same seam.
+
+---
+
 ## Known-deferred — do NOT re-fix (audit residuals, deliberate)
 
 - `card-moderation.ts` hand-rolled `parseVerdict` + co-located prose POLICY
