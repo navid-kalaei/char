@@ -214,6 +214,15 @@ now:
 - **Idempotent** — driving an already-clean user id enumerates zero traces and simply
   clears the row; an unconfigured platform reports `{complete: true, found: 0}` (there
   is no derived copy to erase), so the queue never accumulates on the fake path.
+- **Attributed to a sink.** `pending_trace_erasure.platform` (migration 0023) stamps
+  `promptPlatformKind()` at mark time, and the drain only touches rows matching the
+  currently-configured sink. This closes the flip hazard: FakePlatform has no durable
+  copy and reports "nothing found" for every user, so a `langfuse → fake` change would
+  otherwise have let it silently certify erasures against a Langfuse instance that
+  still held the traces. Rows belonging to another sink are never attempted and never
+  cleared — they are reported as `prompt.erasure.orphaned` each tick, since changing
+  `CHAR_PROMPT_PLATFORM` with erasures outstanding means those obligations can no
+  longer be discharged from this deployment.
 
 Covered by `npm run test:prompt-lifecycle` (budget-overrun → later tick completes;
 platform outage → retried not dropped; past the cap → reported, row survives;
