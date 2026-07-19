@@ -59,6 +59,25 @@ export interface TaskRunTrace {
   createdAt: string;
 }
 
+/**
+ * Outcome of ONE per-user erasure pass. Deletion on a real platform is queued and
+ * asynchronous (Langfuse takes ~40s+ to actually drop a trace), so a 2xx on the
+ * DELETE proves nothing. The only sound proof of erasure is ENUMERATION:
+ *
+ *   verified  ⇔  complete && found === 0
+ *
+ * i.e. a pass that ran to completion (not cut short by the wall-clock budget, the
+ * page cap, a malformed page, or a throw) and listed zero matching traces. Anything
+ * else means "try again later" — which is what `pending_trace_erasure` + the daily
+ * retention drain exist to do (sweep #11).
+ */
+export interface TraceDeleteResult {
+  /** false when the pass stopped short — the derived copy may still hold traces. */
+  complete: boolean;
+  /** Matching traces this pass enumerated. 0 = nothing left to erase. */
+  found: number;
+}
+
 export interface PromptPlatform {
   /** The active prompt for (task, variant), or null when none is active. The
    *  resolver (`getActivePrompt`) is fail-loud on null; this method itself does not
@@ -72,8 +91,11 @@ export interface PromptPlatform {
    *  is deleted. Postgres `llm_task_run` is the AUTHORITATIVE delete (that is what
    *  counts); this clears the derived platform copy. A failure here must never fail
    *  the account deletion. Self-hostable + per-user cascade-delete is a HARD D1
-   *  platform-selection disqualifier, so every adapter must implement it. */
-  deleteTraces(userId: string): Promise<void>;
+   *  platform-selection disqualifier, so every adapter must implement it.
+   *
+   *  Returns whether the pass ERASED EVERYTHING (see `TraceDeleteResult`) so the
+   *  caller can keep re-driving until it did; never throws. */
+  deleteTraces(userId: string): Promise<TraceDeleteResult>;
   /** Best-effort retention prune (R15c) — erase derived traces OLDER than `cutoffIso`.
    *  Same window as the Postgres raw-body scrub (RAW_BODY_RETENTION_DAYS), driven from
    *  our loop because Langfuse OSS TTL is Enterprise-gated. Best-effort like
@@ -142,8 +164,12 @@ export class FakePlatform implements PromptPlatform {
     }
   }
 
-  async deleteTraces(userId: string): Promise<void> {
+  async deleteTraces(userId: string): Promise<TraceDeleteResult> {
+    // In-process and synchronous, so the pass is always complete; `found` counts what
+    // this pass had to remove (0 on an already-clean user → verified erasure).
+    const found = this.traces.filter((t) => t.userId === userId).length;
     this.traces = this.traces.filter((t) => t.userId !== userId);
+    return { complete: true, found };
   }
 
   async pruneTracesOlderThan(cutoffIso: string): Promise<void> {
@@ -319,10 +345,11 @@ export class LangfusePlatform implements PromptPlatform {
     }
   }
 
-  async deleteTraces(userId: string): Promise<void> {
-    if (!this.configured) return;
+  async deleteTraces(userId: string): Promise<TraceDeleteResult> {
+    // Unconfigured = there is no derived copy to erase, so the obligation is met.
+    if (!this.configured) return { complete: true, found: 0 };
     // R15b per-user erase: page every trace tagged with this userId, then queue delete.
-    await this.deleteByFilter(`userId=${encodeURIComponent(userId)}`, "prompt.langfuse.deleteTraces", {
+    return this.deleteByFilter(`userId=${encodeURIComponent(userId)}`, "prompt.langfuse.deleteTraces", {
       userId,
     });
   }
@@ -348,12 +375,17 @@ export class LangfusePlatform implements PromptPlatform {
    * malformed page, or the paranoia page cap — is reported so it becomes a tracked
    * incident, not a silent leak. Bounded by `deleteBudgetMs` so it can't block the
    * caller for long; the authoritative Postgres delete/scrub already happened.
+   *
+   * Returns the pass outcome (`TraceDeleteResult`). For the per-user path that return
+   * value is load-bearing: `pending_trace_erasure` keeps the obligation alive until a
+   * pass reports complete-and-empty (sweep #11). The age-based retention path ignores
+   * it — it re-runs on its own schedule anyway.
    */
   private async deleteByFilter(
     filter: string,
     errKey: string,
     ctx: Record<string, unknown>,
-  ): Promise<void> {
+  ): Promise<TraceDeleteResult> {
     const deadline = Date.now() + this.deleteBudgetMs;
     const ids: string[] = [];
     let incomplete = false;
@@ -395,15 +427,16 @@ export class LangfusePlatform implements PromptPlatform {
       }
     } catch (err) {
       reportError(errKey, err, { ...ctx, collected: ids.length });
-      return;
+      return { complete: false, found: ids.length };
     }
     if (incomplete) {
       reportError(
         `${errKey}.incomplete`,
-        new Error("Langfuse trace deletion did not fully complete — the derived copy may still hold matching traces (will be retried next retention tick)"),
+        new Error("Langfuse trace deletion did not fully complete — the derived copy may still hold matching traces (the per-user path is re-driven from pending_trace_erasure on the next retention tick)"),
         { ...ctx, collected: ids.length },
       );
     }
+    return { complete: !incomplete, found: ids.length };
   }
 }
 

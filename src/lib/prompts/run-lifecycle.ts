@@ -6,6 +6,7 @@ import { sql } from "drizzle-orm";
 import { db } from "@/db/index";
 import { getPromptPlatform } from "@/lib/prompts/platform";
 import { MS_PER_DAY } from "@/lib/now";
+import { reportError } from "@/lib/report-error";
 
 /**
  * Raw-body retention window, in days (D10c). Aggregate per-version stats
@@ -87,19 +88,148 @@ export async function pruneRawTaskBodies(opts?: {
 }
 
 /**
+ * How many drain ticks an erasure may fail before it stops being "retrying" and
+ * becomes a reported incident. The retention loop is daily, so this is ~a month —
+ * the point at which the age-based prune would have caught the traces anyway, i.e.
+ * the moment silence would become indistinguishable from success.
+ *
+ * Crossing it does NOT stop the retries (an erasure obligation is never abandoned);
+ * it starts reporting, once per tick.
+ */
+export const MAX_ERASURE_ATTEMPTS = 30;
+
+/** Erasures attempted per drain tick — bounded work per sweep, like MAX_BATCHES_PER_RUN. */
+const ERASURE_DRAIN_LIMIT = 50;
+
+/**
+ * Record an outstanding per-user trace-erasure obligation (sweep #11). Called BEFORE
+ * the first delete attempt so a crash mid-erase still leaves the obligation recorded.
+ * Idempotent — a second call for the same user keeps the original row (and its
+ * attempt count).
+ */
+export async function markErasurePending(userId: string): Promise<void> {
+  await db.execute(sql`
+    INSERT INTO pending_trace_erasure (user_id) VALUES (${userId})
+    ON CONFLICT (user_id) DO NOTHING
+  `);
+}
+
+/** Clear a VERIFIED-complete erasure (see TraceDeleteResult). No-op if absent. */
+export async function clearErasurePending(userId: string): Promise<void> {
+  await db.execute(sql`DELETE FROM pending_trace_erasure WHERE user_id = ${userId}`);
+}
+
+export interface ErasureDrainResult {
+  /** Erasures verified complete this tick (row removed). */
+  cleared: number;
+  /** Erasures still outstanding after this tick (row kept, will retry). */
+  pending: number;
+  /** Outstanding erasures past MAX_ERASURE_ATTEMPTS — reported, still retrying. */
+  stuck: number;
+}
+
+/**
+ * Re-drive outstanding trace erasures (sweep #11) — the missing retry for R15b.
+ *
+ * The account row is gone by the time an erasure fails, so nothing else can ever
+ * re-drive it: without this, a delete that overran its wall-clock budget (or hit a
+ * Langfuse outage) left the user's intimate traces queryable until the age-based
+ * prune, up to RAW_BODY_RETENTION_DAYS later. That is a privacy obligation deferred
+ * silently, so the design has no give-up branch:
+ *
+ *  - the attempt is counted BEFORE it runs (a crash can't spin at attempt 0);
+ *  - a throw or an incomplete pass keeps the row — retried next tick;
+ *  - only `complete && found === 0` (enumeration proved the copy empty, tolerating
+ *    the platform's ~40s+ asynchronous deletion) clears it;
+ *  - past MAX_ERASURE_ATTEMPTS it is REPORTED every tick and still retried.
+ *
+ * Runs inside the retention sweep's advisory lock (instrumentation-node.ts), so a
+ * fleet drains it once per tick. Never throws — the sweep's other work must survive
+ * a platform outage.
+ */
+export async function drivePendingErasures(): Promise<ErasureDrainResult> {
+  const { rows } = await db.execute<{ user_id: string; attempts: number }>(sql`
+    SELECT user_id, attempts FROM pending_trace_erasure
+     ORDER BY last_attempt_at ASC NULLS FIRST
+     LIMIT ${ERASURE_DRAIN_LIMIT}
+  `);
+  const platform = getPromptPlatform();
+  const result: ErasureDrainResult = { cleared: 0, pending: 0, stuck: 0 };
+
+  for (const row of rows) {
+    const userId = row.user_id;
+    // Count the attempt FIRST: if the process dies mid-delete the attempt is still
+    // on record, so a crash-looping erasure escalates instead of retrying forever
+    // at attempt 0.
+    const attempts = Number(row.attempts) + 1;
+    await db.execute(sql`
+      UPDATE pending_trace_erasure
+         SET attempts = ${attempts}, last_attempt_at = now()
+       WHERE user_id = ${userId}
+    `);
+
+    // A platform outage must not throw into the retention sweep — an un-erased row
+    // is exactly what the next tick is for.
+    const outcome = await platform.deleteTraces(userId).catch((err) => {
+      console.error("[prompt-lifecycle] erasure re-drive failed for", userId, err);
+      return { complete: false, found: -1 };
+    });
+
+    if (outcome.complete && outcome.found === 0) {
+      await clearErasurePending(userId);
+      result.cleared++;
+      continue;
+    }
+    result.pending++;
+    if (attempts >= MAX_ERASURE_ATTEMPTS) {
+      result.stuck++;
+      // Loud, once per tick (daily) — never a silent give-up. The row STAYS.
+      reportError(
+        "prompt.erasure.stuck",
+        new Error(
+          `per-user trace erasure has not completed after ${attempts} attempts — the derived copy may still hold this deleted user's content (R15b)`,
+        ),
+        { userId, attempts, found: outcome.found },
+      );
+    }
+  }
+  return result;
+}
+
+/**
  * Per-user cascade-delete (R15b) — remove ALL of a user's `llm_task_run` rows.
  * Postgres is authoritative: this DELETE is what counts and is awaited. The
  * platform trace copy is cleared best-effort (a failure there is logged, never
  * surfaced — the account is already gone). Called from the account-delete hook.
+ *
+ * The obligation to erase the derived copy is PERSISTED FIRST (sweep #11): the
+ * pending row is written before anything is attempted, and removed only once a pass
+ * verifies the copy is empty. Everything in between — a crash, an overrun budget, a
+ * dead Langfuse — leaves the row for `drivePendingErasures` to finish.
  */
 export async function deleteUserTaskRuns(userId: string): Promise<number> {
+  // BEFORE the first attempt, so no crash window can lose the obligation. Its own
+  // failure is reported, not thrown — the authoritative delete below must still run.
+  await markErasurePending(userId).catch((err) => {
+    reportError("prompt.erasure.mark-failed", err, { userId });
+    console.error("[prompt-lifecycle] failed to record pending erasure for", userId, err);
+  });
+
   const { rowCount } = await db.execute(sql`
     DELETE FROM llm_task_run WHERE user_id = ${userId}
   `);
+
   // Best-effort: clear the derived platform copy. Postgres delete already happened.
-  await getPromptPlatform()
+  // Typically this pass ENUMERATES the traces it deletes (found > 0), so the pending
+  // row survives to the next tick, which verifies the copy is actually empty.
+  const outcome = await getPromptPlatform()
     .deleteTraces(userId)
-    .catch((err) => console.error("[prompt-lifecycle] platform trace delete failed for", userId, err));
+    .catch((err) => {
+      console.error("[prompt-lifecycle] platform trace delete failed for", userId, err);
+      return { complete: false, found: -1 };
+    });
+  if (outcome.complete && outcome.found === 0) await clearErasurePending(userId).catch(() => {});
+
   return rowCount ?? 0;
 }
 

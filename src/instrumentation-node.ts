@@ -261,12 +261,21 @@ export async function runRetentionPrune(): Promise<
     );
     if (!rows[0]?.got) return { skipped: true };
     try {
-      const { pruneRawTaskBodies, prunePlatformTraces } = await import("./lib/prompts/run-lifecycle");
+      const { pruneRawTaskBodies, prunePlatformTraces, drivePendingErasures } = await import(
+        "./lib/prompts/run-lifecycle"
+      );
       const { scrubbed } = await pruneRawTaskBodies();
       if (scrubbed > 0) console.warn(`[retention] scrubbed raw bodies from ${scrubbed} llm_task_run row(s)`);
       // Prune the DERIVED platform copy (R15c) on the SAME window. Best-effort by
       // contract (no-op on the fake path); the outer try/catch below is the backstop.
       await prunePlatformTraces();
+      // Re-drive per-user erasures that didn't complete (R15b, sweep #11) — the only
+      // thing that can, since the account row is already gone. Shares this sweep's
+      // advisory lock, so exactly one instance drains the queue per tick.
+      const { cleared, pending, stuck } = await drivePendingErasures();
+      if (cleared > 0 || pending > 0) {
+        console.warn(`[retention] trace erasures — cleared ${cleared}, still pending ${pending}, stuck ${stuck}`);
+      }
       return { scrubbed };
     } finally {
       await client.query("SELECT pg_advisory_unlock($1)", [RETENTION_LOCK_KEY]).catch(() => {});

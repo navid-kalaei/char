@@ -116,6 +116,35 @@ export const llmTaskRun = pgTable(
   ],
 );
 
+// Outstanding per-user trace-erasure obligations (R15b re-drive, sweep #11).
+//
+// The Postgres `llm_task_run` delete is authoritative and synchronous, but clearing
+// the DERIVED platform copy (Langfuse) is network work under a wall-clock budget: it
+// can stop short, or the platform can be down. The account row is already gone by
+// then, so without this table NOTHING re-drives the erasure — the traces would linger
+// until the age-based prune (RAW_BODY_RETENTION_DAYS). A row is written BEFORE the
+// first attempt and deleted only on VERIFIED completion (an enumeration pass that ran
+// to completion and found zero matching traces); the daily retention sweep drains it.
+//
+// Holds an opaque user id only — no content, no email (that lives in the
+// deleted_account_audit tombstone).
+export const pendingTraceErasure = pgTable(
+  "pending_trace_erasure",
+  {
+    userId: text("user_id").primaryKey().notNull(),
+    // Incremented BEFORE each attempt, so a crash mid-attempt still counts it.
+    attempts: integer().default(0).notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true, mode: "string" })
+      .defaultNow()
+      .notNull(),
+    lastAttemptAt: timestamp("last_attempt_at", { withTimezone: true, mode: "string" }),
+  },
+  (t) => [
+    // The drain orders by least-recently-attempted (NULLS FIRST = never attempted).
+    index("pending_trace_erasure_attempt_idx").on(t.lastAttemptAt),
+  ],
+);
+
 // Prompt-operation + raw-content-access audit trail (R16 + R15). Append-only, in
 // the immutable-history spirit of the whole feature: every activation and rollback
 // records WHO + WHEN (R16 — activations change production behaviour and must be

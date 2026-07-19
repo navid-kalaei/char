@@ -25,6 +25,12 @@ import { reportError } from "@/lib/report-error";
  * on an intimate-content platform and are a legal/ToS hard requirement to purge
  * — Postgres is the authoritative delete; the platform trace is cleared best-
  * effort inside deleteUserTaskRuns. This is deliberately NOT retained.
+ *
+ * "Best-effort" for the DERIVED copy does not mean "at most once": deleteUserTaskRuns
+ * records the erasure obligation in `pending_trace_erasure` BEFORE attempting it, and
+ * the daily retention sweep re-drives it until a pass verifies the copy is empty
+ * (sweep #11). So a crash here, a budget overrun, or a dead platform defers the
+ * erasure — it never drops it.
  */
 const AUDIT_TABLE = "deleted_account_audit";
 
