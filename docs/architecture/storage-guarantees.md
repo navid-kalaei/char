@@ -304,3 +304,33 @@ cycle (distinct tables/keys); only a pool-starvation risk if concurrent extracti
 approach the pool size. Extraction is off-critical-path and cadence-gated, so this is
 negligible at current scale; folding entity writes into the locked tx (threading `tx`
 through `applyExtraction`) is the future hardening.
+
+### `chat_memory_entity` uniqueness (fragility sweep 2026-07-19 #9)
+
+Two guarantees close the entity-duplication race:
+
+- **Every extraction write path holds the per-chat advisory lock.** The commit
+  path always did (`commitExtraction`'s `commit()` callback runs `applyExtraction`
+  while `withChatTx` holds the lock, per the residual above). The
+  truncation-recovery path (`entity-extraction/index.ts`, Concern 5 partial
+  recovery) now wraps its `applyExtraction` in `withChatTx` too — pure
+  serialization, no pointer CAS, no billing (the recovered write stays unbilled
+  COGS and the pointer stays held). The lock lives at the *call site*, never
+  inside `applyExtraction`: the commit-path caller already runs inside
+  `withChatTx`, and re-acquiring the same advisory key from a second connection
+  would self-deadlock.
+- **`UNIQUE (chat_id, name)`** (`chat_memory_entity_chat_name_key`, migration
+  0021) is the durable cross-writer backstop — DB constraint over app code. It is
+  deliberately on the **raw** name, strictly weaker than the app's
+  `normName`+alias matching, so it can never fire where the app intended two
+  distinct entities; near-duplicate variants ("Anna"/"Annie") remain app-level
+  merge territory. Writers handle the conflict, never crash on it:
+  `applyExtraction` inserts with `ON CONFLICT DO NOTHING` and merges into the
+  winning row; `createEntity`/`editEntity` map 23505 to a 409; the canon seed
+  treats it as an idempotent skip. Migration 0021 also merged any pre-existing
+  duplicates deterministically (keeper: user-origin, then pinned, then oldest;
+  salience folded as MAX) before creating the index — grouping is per `chat_id`,
+  so the merge structurally cannot cross tenants. Proof:
+  `test:concurrency` Test 7 (two-process race → one row) and
+  `test:entity-merge-migration` (seeded dupes → deterministic merge, cross-user
+  rows untouched).

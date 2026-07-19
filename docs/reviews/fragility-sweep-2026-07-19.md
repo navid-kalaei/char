@@ -159,7 +159,14 @@ Legend: `[ ]` open · `[x]` fixed · `[-]` won't fix (add one line why).
 
 ### 9. `chat_memory_entity` check-then-insert race, no unique index
 
-- [ ] Truncation-recovery `applyExtraction`
+- [x] **FIXED** (fix/memory-entity-unique): the recovery `applyExtraction` now
+  runs under `withChatTx` (serialization only — pointer still held, still
+  unbilled), and migration 0021 adds `UNIQUE (chat_id, name)` after a
+  deterministic per-chat merge of existing dupes (keeper: user > pinned >
+  oldest; salience folded MAX). Writers handle the conflict (on-conflict merge
+  / 23505→409). Proof: `test:concurrency` Test 7, `test:entity-merge-migration`.
+  Details: `docs/architecture/storage-guarantees.md` §"chat_memory_entity uniqueness".
+- Original finding: truncation-recovery `applyExtraction`
   (`src/lib/entity-extraction/index.ts:1078`, writes via
   `src/lib/memory/chat-memory-entities.ts:383-489`) runs **outside**
   `commitExtraction`'s `withChatTx` lock and dedups via lock-free
