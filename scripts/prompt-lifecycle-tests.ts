@@ -333,6 +333,26 @@ async function main() {
     const cleanDrive = await lifecycle.drivePendingErasures();
     check("already-clean user → erasure verified, row cleared", (await pendingRow(UA)) === null);
     check("…reported as cleared, not stuck", cleanDrive.cleared === 1 && cleanDrive.stuck === 0);
+
+    // 7. SINK ATTRIBUTION — an obligation belongs to the sink that holds the copy.
+    //    A drain on a DIFFERENT sink must never discharge it: FakePlatform reports
+    //    "nothing found" for everyone, so certifying here would silently declare a
+    //    Langfuse copy erased that still exists (the langfuse→fake flip hazard).
+    await lifecycle.markErasurePending(UA);
+    const stamped = await pgPool.query<{ platform: string }>(
+      `SELECT platform FROM pending_trace_erasure WHERE user_id = $1`,
+      [UA],
+    );
+    check("mark stamps the current platform ('fake' here)", stamped.rows[0]?.platform === "fake", JSON.stringify(stamped.rows[0]));
+    // Re-attribute the row to the OTHER sink, then drive: it must be untouched.
+    await pgPool.query(`UPDATE pending_trace_erasure SET platform = 'langfuse', attempts = 0 WHERE user_id = $1`, [UA]);
+    const foreignStub = stubPlatform([{ complete: true, found: 0 }]);
+    platformMod.setPromptPlatform(foreignStub);
+    const orphanDrive = await lifecycle.drivePendingErasures();
+    check("obligation for another sink is NOT certified", (await pendingRow(UA)) !== null);
+    check("…not even attempted (attempts stays 0)", (await pendingRow(UA))?.attempts === 0);
+    check("…platform never asked to delete", foreignStub.calls === 0, `calls=${foreignStub.calls}`);
+    check("…and it is reported as orphaned", orphanDrive.orphaned === 1, JSON.stringify(orphanDrive));
   }
 
   await pgPool.query(`DELETE FROM pending_trace_erasure WHERE user_id = ANY($1)`, [[UA, UB]]);
