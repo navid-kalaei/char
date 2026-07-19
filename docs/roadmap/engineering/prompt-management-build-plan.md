@@ -240,7 +240,11 @@ NOT in scope: A/B (E2), eval-CI (E1), semantic search (E5), streaming (E6), quot
 this). Cascade-delete: `deleteUserTaskRuns` (authoritative PG `DELETE` + best-effort
 `PromptPlatform.deleteTraces`, added to the adapter) wired into the account-delete hook
 (`account-cleanup.ts`) — `llm_task_run` is the ONE exception to the retain-for-audit
-posture (R15b). Tiered retention (D10c): `src/lib/prompts/run-lifecycle.ts` —
+posture (R15b). **Amended 2026-07-19 (sweep #11):** the derived-copy erasure is no
+longer one best-effort call — it is queued in `pending_trace_erasure` (migration 0022)
+before the first attempt and re-driven by the retention sweep (`drivePendingErasures`)
+until an enumeration pass verifies the copy is empty; see the Phase 3 section of
+`langfuse-integration-plan.md`. Tiered retention (D10c): `src/lib/prompts/run-lifecycle.ts` —
 `RAW_BODY_RETENTION_DAYS = 30` (single-sourced, owner-set), `pruneRawTaskBodies` scrubs
 raw bodies (input/output/final_text) past the window in bounded batches (partition-
 friendly UPDATE, idempotent) while KEEPING aggregate columns forever; daily fleet-locked

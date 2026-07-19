@@ -182,6 +182,44 @@ the SAME `RAW_BODY_RETENTION_DAYS` window (Langfuse OSS TTL is Enterprise-gated,
 drive it from our loop via the delete API). R15c: retention applies to raw bodies
 wherever they live.
 
+#### Erasure is a durable obligation, not a single best-effort call (sweep #11)
+
+Clearing the derived copy is network work under a wall-clock budget
+(`CHAR_LANGFUSE_DELETE_BUDGET_MS`, 30s) and a page cap, against a platform that may be
+down — and by the time it runs the account row is already gone, so **nothing else can
+ever re-drive it**. Originally an overrun just `reportError`d and returned, leaving a
+deleted user's intimate traces queryable until the age-based prune caught them up to
+`RAW_BODY_RETENTION_DAYS` later: a privacy obligation deferred silently. The design
+now:
+
+- **`pending_trace_erasure`** (migration 0022; `user_id` PK, `attempts`, `created_at`,
+  `last_attempt_at`) records the obligation. `deleteUserTaskRuns` writes the row
+  **before** the first attempt, so a crash anywhere after account deletion still
+  leaves the erasure on the books. It holds an opaque user id only.
+- **Completion is VERIFIED by enumeration, not by a 2xx.** Platform deletion is
+  worker-queued (Langfuse takes ~40s+ to actually drop a trace), so `deleteTraces`
+  returns `TraceDeleteResult { complete, found }` and erasure counts as done only when
+  `complete && found === 0` — a pass that ran to completion and listed nothing. The
+  typical account-delete pass enumerates the traces it deletes (`found > 0`), so the
+  row normally clears on the next drain; the ~40s latency is absorbed by the gap
+  between ticks.
+- **`drivePendingErasures()` drains the queue from the EXISTING daily retention sweep**
+  (`runRetentionPrune`, `instrumentation-node.ts`) — inside its advisory lock and
+  re-entrancy guard, so one instance per fleet per tick. No new loop, no new schedule.
+- **No give-up branch.** The attempt is counted *before* it runs (a crash-loop
+  escalates instead of spinning at attempt 0); a throw or an incomplete pass keeps the
+  row; past `MAX_ERASURE_ATTEMPTS` (30 ≈ a month of daily ticks) it is reported as
+  `prompt.erasure.stuck` **every tick and still retried**. The row is never dropped
+  unverified.
+- **Idempotent** — driving an already-clean user id enumerates zero traces and simply
+  clears the row; an unconfigured platform reports `{complete: true, found: 0}` (there
+  is no derived copy to erase), so the queue never accumulates on the fake path.
+
+Covered by `npm run test:prompt-lifecycle` (budget-overrun → later tick completes;
+platform outage → retried not dropped; past the cap → reported, row survives;
+idempotent no-op) and by `npm run test:langfuse:retention` against the **real** stack
+(the obligation drains to verified-complete through genuine asynchronous deletion).
+
 ### Phase 4 — End-to-end verification + close the iteration
 
 Full E2E against a real Langfuse: generate a task → trace appears → record outcome →

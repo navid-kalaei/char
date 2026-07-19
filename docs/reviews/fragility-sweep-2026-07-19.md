@@ -193,7 +193,19 @@ Legend: `[ ]` open · `[x]` fixed · `[-]` won't fix (add one line why).
 
 ### 11. Langfuse per-user trace delete: no re-drive on incompleteness
 
-- [ ] `src/lib/prompts/platform.ts:321-406` +
+- [x] Fixed 2026-07-19: erasure is now a durable obligation. `pending_trace_erasure`
+  (migration 0022) is written by `deleteUserTaskRuns` **before** the first attempt and
+  cleared only on VERIFIED completion — `deleteTraces` returns
+  `TraceDeleteResult {complete, found}` and done means `complete && found === 0` (an
+  enumeration pass, which tolerates Langfuse's ~40s+ asynchronous deletion; a 2xx on
+  the DELETE proves nothing). `drivePendingErasures()` drains it from the EXISTING
+  daily retention sweep (inside its advisory lock — no new loop). No give-up branch:
+  the attempt is counted before it runs, a throw/overrun keeps the row, and past
+  `MAX_ERASURE_ATTEMPTS` (30) it reports `prompt.erasure.stuck` every tick and still
+  retries. Tests: `test:prompt-lifecycle` (overrun → later tick completes; outage →
+  retried; past cap → reported + row survives; idempotent) and `test:langfuse:retention`
+  against the real stack. Design: `langfuse-integration-plan.md` Phase 3.
+- `src/lib/prompts/platform.ts:321-406` +
   `src/lib/prompts/run-lifecycle.ts:96-105` — `deleteTraces(userId)` is
   budget-bounded (30s, `MAX_DELETE_PAGES`); on overrun it `reportError`s and
   returns. The account is already gone, so nothing retries — leftover traces
@@ -234,7 +246,13 @@ Legend: `[ ]` open · `[x]` fixed · `[-]` won't fix (add one line why).
 
 ### 14. Analytics sink swallows errors outside `report-error`
 
-- [ ] `src/lib/analytics/analytics-events.ts:109-125` — catches every failure,
+- [x] Fixed 2026-07-19: the catch still `console.warn`s and never throws, but now also
+  calls `reportError("analytics.recordEvent", …)` through a module-local throttle
+  (`shouldReportSinkFailure`, 5-min window) carrying `suppressedSinceLastReport` —
+  report-error has no dedup of its own, and this is the app's highest-frequency call,
+  so an unthrottled report would flood the backend one event per request. Window
+  pinned in `test:prompt-lifecycle`.
+- `src/lib/analytics/analytics-events.ts:109-125` — catches every failure,
   `console.warn` only. A persistent `analytics_event` write problem (bad JSONB,
   pool exhaustion) is invisible to Sentry; the R22 prompt-adoption funnel
   under-reports with no alert.
