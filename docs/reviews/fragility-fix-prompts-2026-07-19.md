@@ -8,16 +8,45 @@ batch). One batch = one branch = one PR.
 Finding #3 (account-deletion erasure) is **not** here — it needs your
 product/legal decision first; a contingent prompt is at the bottom.
 
-| Batch | Scope | Model | How to run | Risk |
-|-------|-------|-------|-----------|------|
-| A | Env wiring + mystery flags + 2 drift guards (#1 #2 #4 #17 #19) | **Opus** | Direct prompt (no plan mode, no `/feature`) | Med — security-relevant config |
-| B | Constant extraction, byte-identical (#5 #6 #10 #12 #13 #16 #18) | **Sonnet** | Direct prompt | Low — mechanical |
-| C | Task-executor hardening: zod + timeout (#7 #8 #15) | **Opus** | Direct prompt | Med — boundary + billing path |
-| D | `chat_memory_entity` unique index + race (#9) | **Fable** | **Plan mode first**, approve, then implement | High — migration + concurrency + existing-data merge |
-| E | Erasure re-drive + error reporting (#11 #14) | **Opus** | **Plan mode first** | Med — privacy-obligation design |
-| F | SillyTavern naming residue (#20) | **Sonnet** | Direct prompt | Low — rename only, zero behavior |
-| G | Account-deletion erasure (#3) | **Fable** | Plan mode, after YOUR decision | High — irreversible deletes |
-| H | Verification-pass leftovers: stray µUSD literals, remaining provider timeouts, segments kind filter (#21 #22 #23) | **Opus** | Direct prompt | Med — one billing-path timeout |
+> ## ✅ ALL BATCHES COMPLETE — do not re-run
+>
+> **Audited 2026-07-19 against the CODE, not the checkboxes** (three parallel
+> read-only audits of A–D, plus direct verification of E–H). Every batch is
+> implemented. The prompts below are kept as a record of what was asked and as
+> reusable templates — but running one now would be a no-op at best.
+>
+> The audit was not a formality: it found that **B was silently incomplete** —
+> `admin-analytics.ts:785` still held a bare `eq(usageEvent.kind, "chat")`, a
+> third site that both the #6 and #21 fixes missed *because both of their drift
+> guards were scoped to a file list*. Fixed in `097df83d1`, and the guard now
+> walks all of `src/`. Lesson worth keeping: **a file-list guard only catches
+> what someone remembered to list.** Prefer an all-source scan with an explicit
+> allowlist.
+>
+> **Residuals — NOT batches, tracked in `open-gaps-2026-07-19.md`:**
+> 1. **#23** (`discover-segments` kind filter) — the one work item never done;
+>    parked pending a product decision, not blocked on engineering.
+> 2. **Summariser hang test** — Batch H item 2 asked for a *proven* abort→degrade
+>    test using the never-responding-server harness; a static signal guard
+>    (`npm run test:provider-signal`) shipped instead. The path is traced and
+>    statically guarded, **not proven**. Harness to copy: `scripts/task-exec-tests.ts:79`.
+> 3. **Batch G doc updates** — `docs/architecture/auth.md` (account lifecycle) and
+>    `storage-guarantees.md` were named by the prompt and skipped. The latter still
+>    describes account deletion as leaving partial state.
+> 4. **`TASK_PROVIDER_TIMEOUT_MS` is per-ATTEMPT, not per-run** (surfaced by the
+>    audit, in no batch): a 3-model fallback chain of hung providers can burn
+>    3 × 60s while holding a wallet reserve.
+
+| Batch | Scope | Model | How to run | Risk | Status |
+|-------|-------|-------|-----------|------|--------|
+| A | Env wiring + mystery flags + 2 drift guards (#1 #2 #4 #17 #19) | **Opus** | Direct prompt (no plan mode, no `/feature`) | Med — security-relevant config | ✅ done — code-verified; both guards live in `env-contract.test.ts`, run in `npm test` |
+| B | Constant extraction, byte-identical (#5 #6 #10 #12 #13 #16 #18) | **Sonnet** | Direct prompt | Low — mechanical | ✅ done — **was PARTIAL**; third `kind` site fixed + guard widened (`097df83d1`) |
+| C | Task-executor hardening: zod + timeout (#7 #8 #15) | **Opus** | Direct prompt | Med — boundary + billing path | ✅ done — zero `as GenerateResponse` left; abort→settle **proven** by a real hang harness |
+| D | `chat_memory_entity` unique index + race (#9) | **Fable** | **Plan mode first**, approve, then implement | High — migration + concurrency + existing-data merge | ✅ done — migration 0021 merges duplicates field-aware before the index; 2-process race test |
+| E | Erasure re-drive + error reporting (#11 #14) | **Opus** | **Plan mode first** | Med — privacy-obligation design | ✅ done — merged to main; sink attribution added after (migration 0023) |
+| F | SillyTavern naming residue (#20) | **Sonnet** | Direct prompt | Low — rename only, zero behavior | ✅ done — `StMessage` → `WireMessage`; genuine `chat-import/st-*` interchange left intact |
+| G | Account-deletion erasure (#3) | **Fable** | Plan mode, after YOUR decision | High — irreversible deletes | ✅ done — **decision was neither (a) nor (b)**: bounded 30-day retention *then* erasure. 2 doc updates outstanding |
+| H | Verification-pass leftovers: stray µUSD literals, remaining provider timeouts, segments kind filter (#21 #22 #23) | **Opus** | Direct prompt | Med — one billing-path timeout | ⚠️ **partial** — #21 ✅, #22 ✅ (but hang test not proven), **#23 open** |
 
 Why these modes: `/feature` is tuned for user-facing product features; these are
 hardening batches whose definition-of-done is spelled out inside each prompt, so
@@ -29,7 +58,7 @@ files to update, and the instruction to tick the checkboxes in the sweep doc.
 
 ---
 
-## Batch A — env contract: wiring, mystery flags, drift guards
+## Batch A — env contract: wiring, mystery flags, drift guards ✅ DONE
 
 **Model: Opus · Direct prompt · Branch: `fix/env-contract`**
 
@@ -123,7 +152,7 @@ documented, the seam-containment verdict, and anything you could NOT verify.
 
 ---
 
-## Batch B — constant extraction (byte-identical behavior)
+## Batch B — constant extraction (byte-identical behavior) ✅ DONE
 
 **Model: Sonnet · Direct prompt · Branch: `fix/shared-constants`**
 
@@ -215,7 +244,7 @@ unchanged and why.
 
 ---
 
-## Batch C — task-executor hardening: zod boundary + timeout
+## Batch C — task-executor hardening: zod boundary + timeout ✅ DONE
 
 **Model: Opus · Direct prompt · Branch: `fix/task-executor-hardening`**
 
@@ -292,7 +321,7 @@ abort→settle path is PROVEN by a test or only traced by reading.
 
 ---
 
-## Batch D — `chat_memory_entity` uniqueness + race (#9)
+## Batch D — `chat_memory_entity` uniqueness + race (#9) ✅ DONE
 
 **Model: Fable · PLAN MODE FIRST — approve the plan before any code · Branch: `fix/memory-entity-unique`**
 
@@ -363,7 +392,7 @@ pre-existing duplicate data.
 
 ---
 
-## Batch E — erasure re-drive + error-report routing (#11, #14)
+## Batch E — erasure re-drive + error-report routing (#11, #14) ✅ DONE
 
 **Model: Opus · PLAN MODE FIRST · Branch: `fix/erasure-redrive`**
 
@@ -427,7 +456,7 @@ test coverage split.
 
 ---
 
-## Batch F — SillyTavern naming residue (#20)
+## Batch F — SillyTavern naming residue (#20) ✅ DONE
 
 **Model: Sonnet · Direct prompt · Branch: `fix/st-naming-residue`**
 
@@ -482,9 +511,21 @@ git-committer agent. Report any comment you intentionally left and why.
 
 ---
 
-## Batch G — account-deletion erasure (#3) — BLOCKED on your decision
+## Batch G — account-deletion erasure (#3) ✅ DONE (decision made: bounded retention, then erase)
 
 **Model: Fable · Plan mode · Branch: `fix/account-erasure` · Run LAST**
+
+> **RESOLVED 2026-07-19 — neither (a) nor (b) as written.** The owner chose a
+> third option: **bounded retention, then erasure.** Chat content survives
+> `DELETED_ACCOUNT_RETENTION_DAYS = 30` after account deletion (so a late abuse
+> report or chargeback can still be investigated), then is hard-deleted by the
+> daily retention sweep — see `src/lib/auth/account-erasure.ts` and finding #3 in
+> the sweep doc. Implemented without a new table: the `deleted_account_audit`
+> tombstone is the queue. Tests: `npm run test:account-erasure` (35).
+> **Outstanding from this prompt:** the `docs/architecture/auth.md` and
+> `storage-guarantees.md` updates it asked for were not done.
+>
+> The (a)/(b) text below is kept as the record of the question that was asked.
 
 Decide first: when a user deletes their account, should their raw content
 (`chat`, `chat_message`, `message_swipe`, `chat_memory_entity`,
@@ -559,7 +600,7 @@ lint + npm test. Commit on fix/account-erasure via the git-committer agent.
 
 ---
 
-## Batch H — verification-pass leftovers (#21 #22 #23)
+## Batch H — verification-pass leftovers (#21 #22 #23) ⚠️ PARTIAL — #23 still open
 
 **Model: Opus · Direct prompt · Branch: `fix/verification-leftovers`**
 
@@ -632,11 +673,19 @@ summariser abort→degrade path is PROVEN by a test or only traced.
 
 ## Operating notes
 
-- **Order:** A → B → C → D → E → F, G last (it depends on E's re-drive pattern
-  if you choose erase). Land each branch before starting the next — A's guards
-  and B's constants are imported by later batches. **H** (verification-pass
-  leftovers, added 2026-07-19 after A–C landed) is independent of D–G — run it
-  any time after C is merged; it builds on C's timeout pattern and hang harness.
+- **Order (historical — all batches are now complete):** A → B → C → D → E → F,
+  G last (it depends on E's re-drive pattern if you choose erase). Land each
+  branch before starting the next — A's guards and B's constants are imported by
+  later batches. **H** (verification-pass leftovers, added 2026-07-19 after A–C
+  landed) is independent of D–G — run it any time after C is merged; it builds on
+  C's timeout pattern and hang harness.
+- **What the 2026-07-19 code audit taught us,** worth applying to the next sweep:
+  the checkbox trackers were *wrong* — batch B read as complete while a third
+  `kind = 'chat'` site survived, because the guards written to prevent exactly
+  that drift were scoped to a hand-maintained file list. **Audit against the code,
+  and prefer all-source scans with an explicit allowlist over file lists.** Also:
+  a guard you have never watched FAIL is not yet a guard — negative-test each one
+  by reintroducing the regression it exists to catch.
 - **Model rationale:** Sonnet for mechanical byte-identical edits (B, F);
   Opus where a schema/timeout/reporting design must fit existing billing and
   error-handling seams (A, C, E); Fable where a mistake destroys data —
