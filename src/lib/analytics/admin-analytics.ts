@@ -782,7 +782,7 @@ export async function chatModelTimelines(userId: string): Promise<ModelTimeline>
         eq(usageEvent.userId, userId),
         isNotNull(usageEvent.chatId),
         isNotNull(usageEvent.model),
-        eq(usageEvent.kind, "chat")
+        eq(usageEvent.kind, USAGE_KIND_CHAT)
       )
     )
     .orderBy(asc(usageEvent.chatId), asc(usageEvent.createdAt));

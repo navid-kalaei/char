@@ -60,13 +60,24 @@ describe("usage_event kind = 'chat' single-sourcing (#6)", () => {
   }
 
   // #21: the guard above only ever looked at the RAW-SQL form, so the
-  // query-builder form in usage-log.ts itself — the very file that exports the
-  // constant — kept a bare "chat" literal and survived the sweep that was meant
-  // to catch it. Cover both spellings.
-  it("usage-log.ts uses the constant in the query-builder form too (#21)", () => {
-    const code = codeOnly(read("lib/billing/usage-log.ts"));
-    expect(code).not.toMatch(/eq\(\s*usageEvent\.kind\s*,\s*["']chat["']\s*\)/);
-    expect(code).toContain("eq(usageEvent.kind, USAGE_KIND_CHAT)");
+  // query-builder spelling survived the sweep meant to catch it. The FIRST fix
+  // for that was itself scoped to one file (usage-log.ts) — and promptly missed a
+  // third site in admin-analytics.ts. Third time: scan ALL of src, like the µUSD
+  // guard below. A file list can only catch what someone remembered to list.
+  it("no bare query-builder kind literal anywhere in src (#21)", () => {
+    const offenders = walkSrc().filter(
+      (f) => !f.endsWith(".test.ts") && /eq\(\s*usageEvent\.kind\s*,\s*["']chat["']\s*\)/.test(codeOnly(read(f)))
+    );
+    expect(offenders, `use USAGE_KIND_CHAT in: ${offenders.join(", ")}`).toEqual([]);
+  });
+
+  it("the query-builder sites that exist use the constant", () => {
+    // Non-vacuity: if a refactor removes every `eq(usageEvent.kind, …)` call the
+    // scan above passes trivially, so assert the real call sites are still there.
+    const users = walkSrc().filter(
+      (f) => !f.endsWith(".test.ts") && /eq\(usageEvent\.kind, USAGE_KIND_CHAT\)/.test(codeOnly(read(f)))
+    );
+    expect(users.length).toBeGreaterThanOrEqual(2);
   });
 });
 

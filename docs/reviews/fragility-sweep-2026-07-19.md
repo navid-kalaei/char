@@ -399,7 +399,7 @@ are safety-relevant.
   — a path that **no longer exists in this repo**. The types are named
   `StMessage`, "Build the body for ST generate". In reality this is the
   OpenAI-compatible wire shape sent directly to providers.
-- [ ] `src/lib/connection/providers.ts:5-6` — same stale contract citation.
+- `src/lib/connection/providers.ts:5-6` — same stale contract citation. (Fixed with the above.)
 - **Failure mode:** a future contributor goes hunting for a SillyTavern server
   that doesn't exist, or "fixes" the shape against the wrong (external ST)
   contract. Pure mystery-configuration fuel.
@@ -436,7 +436,7 @@ Batch H in the fix-prompts doc closes them.
   import `MICRO_PER_USD`. (NOT the count-formatting "1.2M" in `charts.tsx` /
   `admin-user-cells.tsx`, and NOT `usage-pricing.ts`'s per-million-TOKEN math —
   same number, different meanings, leave those.)
-- [ ] `src/lib/billing/usage-log.ts:250` — `eq(usageEvent.kind, "chat")` still a
+- `src/lib/billing/usage-log.ts:250` — `eq(usageEvent.kind, "chat")` was still a
   bare literal in the very file that exports `USAGE_KIND_CHAT`; the #6
   drift-guard only covers the raw-SQL form, not the query-builder form.
 
