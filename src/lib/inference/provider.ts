@@ -284,6 +284,16 @@ export async function* fullStreamToParts<T extends ToolSet>(
         };
       } else if (part.type === "error") {
         yield { type: "error", status: errorStatus(part.error), message: errorMessage(part.error) };
+      } else if (part.type === "abort") {
+        // An aborted generation (our AbortSignal.timeout budget, #22) ends the
+        // stream WITHOUT an error part. Ignoring it made an abort indistinguishable
+        // from a successful EMPTY completion — partsToJsonResponse would return
+        // 200 with content "", and callers would treat that as a real answer. That
+        // is how a hung summariser silently advanced summarisedThrough over an
+        // empty summary and billed the user for it (caught by
+        // test:summariser-hang). Surface it as the failure it is; 504 because the
+        // upstream ran out of time.
+        yield { type: "error", status: 504, message: "Upstream generation timed out" };
       }
     }
   } catch (err) {

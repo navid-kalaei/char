@@ -56,6 +56,10 @@ export interface SummariseArgs {
   model?: string;
   /** Dry-run previews never summarise (no mutation, no billing). */
   dryRun: boolean;
+  /** Test seam: forwarded to summariseSlice as its provider timeout. Lets a test
+   *  drive the hung-provider degrade path in seconds instead of 60s. No
+   *  production caller passes it. */
+  providerTimeoutMs?: number;
 }
 
 /** How many newest turns stay verbatim under the budget: keep turns from the end
@@ -192,6 +196,7 @@ export async function maybeSummarise(args: SummariseArgs): Promise<void> {
       model: settings.summaryModel || undefined,
       charModel: charModel ?? undefined,
       summaryBudgetTokens: budget ? splitElastic(budget, 0).summary : undefined,
+      providerTimeoutMs: args.providerTimeoutMs,
     });
     await setSummary(userId, chat.id, summary.text, foldTo);
     chat.summary = summary.text;

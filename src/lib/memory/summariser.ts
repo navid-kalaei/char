@@ -55,6 +55,10 @@ interface SummariseArgs {
    * both the prompt instruction and the completion cap so a small model gets a
    * terser summary; omit for the legacy fixed length. */
   summaryBudgetTokens?: number;
+  /** Test seam: per-call provider timeout (defaults to SUMMARISER_TIMEOUT_MS).
+   *  Mirrors `TaskArgs.providerTimeoutMs` — a seam, not an env var, so the
+   *  no-mystery-vars guard stays satisfied. No production caller passes it. */
+  providerTimeoutMs?: number;
 }
 
 /**
@@ -89,6 +93,7 @@ export interface SummariseResult {
  */
 export async function summariseSlice(args: SummariseArgs): Promise<SummariseResult> {
   const { characterName, userName, promptTemplate, previousSummary, messages } = args;
+  const timeoutMs = args.providerTimeoutMs ?? SUMMARISER_TIMEOUT_MS;
   const instructions = applyTemplating(promptTemplate, characterName, userName);
 
   const transcript = renderTranscript(messages, characterName, userName);
@@ -145,7 +150,7 @@ export async function summariseSlice(args: SummariseArgs): Promise<SummariseResu
       stream: false,
     });
     // Managed key from the catalog credential, called directly.
-    res = await nonStreamNativeGenerate(conn, body, cred.apiKey, AbortSignal.timeout(SUMMARISER_TIMEOUT_MS));
+    res = await nonStreamNativeGenerate(conn, body, cred.apiKey, AbortSignal.timeout(timeoutMs));
   } else {
     const body = buildGenerateBody(args.connection, {
       model: sumModel,
@@ -161,7 +166,7 @@ export async function summariseSlice(args: SummariseArgs): Promise<SummariseResu
       args.connection,
       body,
       apiKey,
-      AbortSignal.timeout(SUMMARISER_TIMEOUT_MS)
+      AbortSignal.timeout(timeoutMs)
     );
   }
   if (!res.ok) {
