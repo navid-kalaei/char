@@ -131,6 +131,44 @@ scoped by the server-derived `userId`:
 See `docs/architecture/storage-guarantees.md` for the locking and read-modify-write
 rules that keep those writes correct across replicas.
 
+### 4.4b Account lifecycle — what deletion actually erases
+
+Deleting an account is **not** a single synchronous purge. Better Auth removes the
+identity rows (`user`, `session`, `account`), then the `deleteUser.afterDelete` hook
+`retireDeletedUser` (`src/lib/auth/account-cleanup.ts`) runs. Three tiers:
+
+| Tier | Data | When it goes |
+|---|---|---|
+| **Immediate** | `llm_task_run` rows (raw prompt/response bodies) | synchronously in the hook — legal/ToS purge (R15b). Also queues erasure of the derived Langfuse trace copy. |
+| **Deferred** | `chat`, `chat_message`, `message_swipe`, `chat_memory_entity`, `chat_scene_state`, `vector_memory`, and the chat registries | after `DELETED_ACCOUNT_RETENTION_DAYS` (30), by the daily retention sweep — `src/lib/auth/account-erasure.ts` |
+| **Retained** | `deleted_account_audit` tombstone, billing rows (`wallet*`, `payment_*`, `usage_event`), `analytics_event` | indefinitely — audit record, financial records, content-free metadata |
+
+**Why a window rather than an immediate wipe:** an abuse report or a chargeback can
+surface after the account is gone, and both need the conversation to investigate.
+The window bounds that: it is a delay, not indefinite retention (fragility sweep #3).
+
+**The tombstone is the queue.** No separate table: the sweep selects
+`deleted_account_audit` docs whose `deletedAt` is past the cutoff and whose
+`contentErasedAt` is null, erases, then stamps `contentErasedAt`. That stamp is both
+the idempotency predicate and the retry contract — it is written **only** after every
+delete for that account succeeded, so a crash mid-erase leaves the row unstamped and
+the next tick retries it. Proven by an injected mid-erase failure in
+`npm run test:account-erasure`.
+
+**Two traps for anyone extending this:**
+- **`vector_memory` has no FK to `chat`.** Its `collection_id` is a chatId by
+  convention only, so the chat cascade does not reach it, and it holds raw message
+  text. A cascade-only erasure leaves the conversation readable in the embedding store.
+- **`character_card` and `character_avatar` are content-addressed and SHARED** across
+  users. Deleting them on account deletion corrupts other users' libraries and
+  Discover. Delete the per-user *pointers*, never the cards. Likewise
+  `published_character` is deliberately FK-free so the catalog survives a publisher's
+  deletion.
+
+Characters, personas and lorebooks are **not** currently erased — whether those
+user-authored library assets should also expire is an open product question tracked in
+`docs/reviews/open-gaps-2026-07-19.md`.
+
 ### 4.5 SillyTavern — removed
 
 char originally ran a **SillyTavern instance per user** as its inference and

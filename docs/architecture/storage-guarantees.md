@@ -13,7 +13,7 @@
 | # | Gap | Severity | Why it matters |
 |---|---|---|---|
 | 1 | Doc-store stores do whole-doc read-modify-write guarded by an **in-process mutex** (`personas.ts withStoreLock`) | **High (latent)** | The mutex doesn't serialize across instances. Harmless on one Next process; silent lost-updates the day you scale horizontally (the hosted/multi-user pivot). |
-| 2 | Multi-table mutations aren't transactional; no FKs / cascade | Medium | `deleteCharacterCard` (pointer + chats) and account deletion are sequential awaits — a mid-sequence failure leaves partial state. |
+| 2 | Multi-table mutations aren't transactional; no FKs / cascade | Medium | `deleteCharacterCard` (pointer + chats) is still sequential awaits — a mid-sequence failure leaves partial state. **Account deletion no longer belongs here** (2026-07-19): the chat cluster now cascades off `chat.id`, and the deferred content erasure is idempotent + re-driven rather than transactional — see below. |
 | 3 | `readDoc` blind-casts JSONB (`data as T`); no validation despite the doc promising zod | Medium | A malformed/legacy row crashes a page deep in render instead of failing safe at the boundary. |
 | 4 | Schema is lazy `CREATE TABLE IF NOT EXISTS` scattered across ~12 files; no versioning | Medium | No controlled path to add a column/index/constraint later; no single schema source of truth. |
 | 5 | No live end-to-end verification — only tsc + unit suite | Medium | The `chats.ts` keystone has never been proven to round-trip in the running app. |
@@ -334,3 +334,33 @@ Two guarantees close the entity-duplication race:
   `test:concurrency` Test 7 (two-process race → one row) and
   `test:entity-merge-migration` (seeded dupes → deterministic merge, cross-user
   rows untouched).
+
+---
+
+## Addendum — deferred account-content erasure is idempotent, not transactional (sweep #3, 2026-07-19)
+
+Deleting an account erases the user's chat content after a bounded window
+(`DELETED_ACCOUNT_RETENTION_DAYS = 30`) rather than in the delete hook — see
+`docs/architecture/auth.md` §4.4b for the policy and the tier table. The storage
+guarantee it makes is deliberately **not** "one big transaction":
+
+- **Idempotent, not atomic.** `eraseAccountContent` is a sequence of `DELETE`s keyed
+  on `user_id`, with the chat batch bounded (`LIMIT`, looped) so one prolific account
+  can't hold a huge transaction open. Every statement is safe to re-run, so a crash
+  mid-sequence is recoverable by *repeating* it rather than by rolling back.
+- **The tombstone is the commit point.** `deleted_account_audit.contentErasedAt` is
+  stamped only after the whole sequence succeeded. Unstamped ⇒ still queued ⇒ the
+  next daily sweep retries. That inverts the usual failure mode: a partial erase
+  leaves *more* data than intended, never less, and always converges.
+- **The cascade does most of the work but not all.** `chat_message`,
+  `message_swipe`, `chat_memory_entity`, `chat_scene_state` and `chat_memory_job`
+  all `ON DELETE CASCADE` off `chat.id`. `vector_memory` does **not** — its
+  `collection_id` is a chatId by convention with no FK — and the
+  `chat_active`/`chat_archive`/`chat_deleted` registries are FK-free id-sets. All
+  four are deleted explicitly. Anyone adding a table that stores chat-derived
+  content must decide which of these two categories it is in.
+
+Proof: `npm run test:account-erasure` — boundary drift guard, completeness including
+the no-FK `vector_memory` rows, billing/analytics survival, cross-user isolation,
+idempotent re-run, and an **injected mid-erase failure** asserting the tombstone stays
+unstamped and the next tick completes it.
