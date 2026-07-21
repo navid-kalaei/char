@@ -24,11 +24,14 @@ import {
   DISCOVER_SHELF_SIZE,
 } from "@/lib/discover/discover-constants";
 
-interface EngagingRow {
+// Raw-SQL row shape. Both aggregates are Postgres counts (bigint) —
+// node-postgres hands those back as STRINGS, so they are typed as such and
+// coerced at the boundary below.
+type EngagingRow = {
   character_id: string;
-  messages: number;
-  users: number;
-}
+  messages: string;
+  users: string;
+};
 
 /** Public character ids ranked by engagement depth (messages per distinct
  *  user), deepest first. Returns [] when there's nothing to rank, and swallows
@@ -36,7 +39,7 @@ interface EngagingRow {
  *  nice-to-have, never a reason to 500 the home page. */
 async function queryEngaging(): Promise<string[]> {
   try {
-    const { rows } = await db.execute(
+    const { rows } = await db.execute<EngagingRow>(
       sql`SELECT ue.character_id AS character_id,
                  count(*) AS messages,
                  count(DISTINCT ue.user_id) AS users

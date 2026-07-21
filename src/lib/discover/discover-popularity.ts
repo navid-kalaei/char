@@ -16,10 +16,12 @@ import { db } from "@/db/index";
 import { USAGE_KIND_CHAT } from "@/lib/billing/usage-log";
 import { DISCOVER_REVALIDATE_SEC } from "@/lib/discover/discover-constants";
 
-interface PopularityRow {
+// Raw-SQL row shape. `users` is a Postgres count (bigint) — node-postgres hands
+// those back as STRINGS, so it is typed as such and coerced at the boundary below.
+type PopularityRow = {
   character_id: string;
-  users: number;
-}
+  users: string;
+};
 
 /** Map of public character id -> distinct lifetime chatters. Returns {} when
  *  there's nothing to count, and swallows a missing usage_event table (fresh
@@ -27,7 +29,7 @@ interface PopularityRow {
  *  tie-break, never a 500. */
 async function queryPopularity(): Promise<Record<string, number>> {
   try {
-    const { rows } = await db.execute(
+    const { rows } = await db.execute<PopularityRow>(
       sql`SELECT ue.character_id AS character_id,
                  count(DISTINCT ue.user_id) AS users
             FROM usage_event ue

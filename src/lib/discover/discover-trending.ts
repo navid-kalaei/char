@@ -29,11 +29,14 @@ const MIN_RECENT_USERS = 2;
 // per-day-rate units, the same units recentRate/priorRate are expressed in.
 const SMOOTHING = 0.5;
 
-interface TrendRow {
+// Raw-SQL row shape. The two user counts are Postgres counts (bigint) —
+// node-postgres hands those back as STRINGS, so they are typed as such and
+// coerced at the boundary below.
+type TrendRow = {
   character_id: string;
-  recent_users: number;
-  prior_users: number;
-}
+  recent_users: string;
+  prior_users: string;
+};
 
 /** Public character ids ranked by recent engagement acceleration, hottest
  *  first. Returns [] for an empty window, and swallows a missing usage_event
@@ -41,7 +44,7 @@ interface TrendRow {
  *  reason to 500 the home page. */
 async function queryTrending(): Promise<string[]> {
   try {
-    const { rows } = await db.execute(
+    const { rows } = await db.execute<TrendRow>(
       sql`SELECT ue.character_id AS character_id,
                  count(DISTINCT ue.user_id) FILTER (
                    WHERE ue.created_at >= now() - make_interval(days => ${RECENT_DAYS}::int)
