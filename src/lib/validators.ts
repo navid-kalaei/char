@@ -11,15 +11,41 @@
 // self-contained (no server-only imports) so they're safe in the client bundle.
 
 import { z } from "zod";
+// A pure leaf (imports nothing) — safe in the client bundle, and the shared
+// source for the entity vocabulary the memory store validates server-side.
+import { ENTITY_TYPES } from "@/lib/memory/entity-types";
 
 // ── connection / model picker ───────────────────────────────────────────────
 
-/** GET /api/connection/key — provider → list of stored key handles (or null). */
+/** A stored API-key handle as projected to the client (`value` is masked). */
+export const SecretStateSchema = z.object({
+  id: z.string(),
+  value: z.string(), // masked — never the raw key
+  label: z.string(),
+  active: z.boolean(),
+});
+export type SecretState = z.infer<typeof SecretStateSchema>;
+
+/**
+ * GET /api/connection/key — provider → list of stored key handles (or null).
+ *
+ * Deliberately EXACT rather than tolerant (the one exception to the note above):
+ * the handles were `z.array(z.unknown())` and every caller cast the result back
+ * with `as KeyState`, so nothing checked the claim. The connection form selects
+ * the live key with `arr.find((s) => s.active)` — a handle missing `active`
+ * doesn't degrade, it silently reads as "no key saved". Validating the real
+ * shape turns that into a visible failure, and deletes the cast.
+ */
 export const ConnectionKeysSchema = z.object({
-  keys: z.record(z.string(), z.array(z.unknown()).nullable()).optional(),
+  keys: z.record(z.string(), z.array(SecretStateSchema).nullable()).optional(),
 });
 
-const ModelInfoSchema = z.object({ id: z.string(), name: z.string().optional() });
+/** The keyState map: provider secretKey → its stored handles (or null = none). */
+export type KeyState = Record<string, SecretState[] | null>;
+
+/** A model id (+ optional display name) offered in the BYOK model picker. */
+export const ModelInfoSchema = z.object({ id: z.string(), name: z.string().optional() });
+export type ModelInfo = z.infer<typeof ModelInfoSchema>;
 
 /** GET /api/connection/models?source=… — the listable models for one source. */
 export const ModelsResponseSchema = z.object({
@@ -49,7 +75,8 @@ export const OAuthExchangeSchema = z.object({
   error: z.string().optional(),
 });
 
-const PublicCharModelSchema = z.object({
+/** A branded Char catalog model as served by GET /api/char-models (no backends/keys). */
+export const PublicCharModelSchema = z.object({
   id: z.string(),
   name: z.string(),
   description: z.string(),
@@ -57,6 +84,7 @@ const PublicCharModelSchema = z.object({
   outputPerMillion: z.number(),
   contextWindow: z.number().optional(),
 });
+export type PublicCharModel = z.infer<typeof PublicCharModelSchema>;
 
 /** GET /api/char-models — the keys-stripped branded catalog projection. */
 export const CharModelsResponseSchema = z.object({
@@ -75,7 +103,9 @@ export const BalanceResponseSchema = z.object({
 
 // ── usage log ────────────────────────────────────────────────────────────────
 
-const UsageRowSchema = z.object({
+/** One recorded inference, as GET /api/usage serves it. `usage-log.ts` derives
+ *  its `UsageRow` from this, so the wire shape has exactly one definition. */
+export const UsageRowSchema = z.object({
   id: z.string(),
   userId: z.string(),
   createdAt: z.string(),
@@ -83,14 +113,20 @@ const UsageRowSchema = z.object({
   provider: z.string(),
   model: z.string(),
   chatId: z.string().nullable(),
+  messageId: z.string().nullable(),
+  swipeId: z.number().nullable(),
   characterId: z.string().nullable(),
+  characterName: z.string().nullable(),
   promptTokens: z.number(),
   completionTokens: z.number(),
   totalTokens: z.number(),
   tokenSource: z.string(),
+  ttftMs: z.number().nullable(),
+  generationDurationMs: z.number().nullable(),
   costUsd: z.number(),
   priceKnown: z.boolean(),
 });
+export type UsageRow = z.infer<typeof UsageRowSchema>;
 
 /** GET /api/usage (+ admin variant) — paginated usage rows + totals. */
 export const UsageResultSchema = z.object({
@@ -100,24 +136,33 @@ export const UsageResultSchema = z.object({
   pageSize: z.number(),
   total: z.number(),
 });
+export type UsageResult = z.infer<typeof UsageResultSchema>;
 
 // ── managed-catalog health ─────────────────────────────────────────────────
-// Mirrors the (server-only) HealthReport from char-health.ts. Re-declared here
-// because that module imports server-side inference code; the shape is small and
-// the server already validates it on write, so this is an envelope backstop.
+// These live HERE rather than in char-health.ts because that module imports
+// server-only inference code and so can't be pulled into the client bundle —
+// but a zod schema is pure and portable, so the schema is the shared half.
+// char-health.ts imports these and derives its types; the char_health doc is
+// validated on read/write against the same objects the client parses with.
 
-const BackendHealthSchema = z.object({
+/** Health of one backend (a credential + real upstream model id). */
+export const BackendHealthSchema = z.object({
   credential: z.string(),
   model: z.string(),
   priority: z.number(),
+  /** The probe got a usable, non-error response. */
   ok: z.boolean(),
+  /** HTTP status from the provider, or null on a transport failure. */
   status: z.number().nullable(),
   latencyMs: z.number(),
+  /** Classified error code when not ok (e.g. auth, rate_limit, backend_unreachable). */
   code: z.string().optional(),
+  /** Friendly, sanitized error message when not ok. */
   error: z.string().optional(),
 });
 
-const ModelHealthSchema = z.object({
+/** Health of one branded model — available iff any backend answered. */
+export const ModelHealthSchema = z.object({
   id: z.string(),
   name: z.string(),
   enabled: z.boolean(),
@@ -126,14 +171,24 @@ const ModelHealthSchema = z.object({
   backends: z.array(BackendHealthSchema),
 });
 
-const HealthReportSchema = z.object({
+/** A full catalog health snapshot, persisted to the char_health doc. */
+export const HealthReportSchema = z.object({
+  /** ISO timestamp of when this check ran. */
   checkedAt: z.string(),
+  /** Config loaded + validated. */
   ok: z.boolean(),
+  /** A config file exists at all (false = managed inference simply off). */
   present: z.boolean(),
+  /** Config load/validation error, when ok is false. */
   error: z.string().optional(),
+  /** Wall-clock of the whole check. */
   durationMs: z.number(),
   models: z.array(ModelHealthSchema),
 });
+
+export type BackendHealth = z.infer<typeof BackendHealthSchema>;
+export type ModelHealth = z.infer<typeof ModelHealthSchema>;
+export type HealthReport = z.infer<typeof HealthReportSchema>;
 
 /** GET /api/admin/char-models/health — the last persisted health snapshot. */
 export const CharHealthResponseSchema = z.object({ report: HealthReportSchema.optional() });
@@ -148,7 +203,7 @@ export const CharHealthResponseSchema = z.object({ report: HealthReportSchema.op
 /** One remembered entity, as the Memory drawer renders it. */
 export const MemoryEntitySchema = z.object({
   id: z.string(),
-  type: z.enum(["character", "location", "fact"]),
+  type: z.enum(ENTITY_TYPES),
   name: z.string(),
   aliases: z.array(z.string()),
   description: z.string(),
