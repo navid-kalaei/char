@@ -1,4 +1,5 @@
 import { redirect } from "next/navigation";
+import { AGE_RESTRICTED_PATH } from "@/lib/auth/auth-paths";
 import { getSession } from "@/lib/auth/current-user";
 import { isMinor, needsOnboarding } from "@/lib/auth/demographics";
 
@@ -19,7 +20,7 @@ export default async function PublicLayout({
   const session = await getSession();
   // 18+ lockout first (stored minor account), then the demographics gate.
   // Logged-out visitors (no session) fall through to the public page.
-  if (isMinor(session?.user)) redirect("/eighteen-plus");
+  if (isMinor(session?.user)) redirect(AGE_RESTRICTED_PATH);
   if (needsOnboarding(session?.user)) redirect("/onboarding");
   return <>{children}</>;
 }

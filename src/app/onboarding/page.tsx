@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
+import { AGE_RESTRICTED_PATH, ENROLL_2FA_PATH } from "@/lib/auth/auth-paths";
 import { getSession, needsTwoFactorEnrollment } from "@/lib/auth/current-user";
 import { isMinor } from "@/lib/auth/demographics";
 import { safeNextPath } from "@/lib/auth/safe-redirect";
@@ -35,7 +36,7 @@ export default async function OnboardingPage(
   const user = session.user;
   // A stored-minor account is locked out platform-wide — including this form
   // (its API would reject any change; the birthdate is immutable anyway).
-  if (isMinor(user)) redirect("/eighteen-plus");
+  if (isMinor(user)) redirect(AGE_RESTRICTED_PATH);
   // Already collected → nothing to do here.
   if (user.birthdate && user.gender) redirect(next);
 
@@ -43,7 +44,7 @@ export default async function OnboardingPage(
   // onboarding rather than dropping them into the app where admin actions would
   // dead-end (the action would 403 and bounce them here anyway).
   const adminNeedsEnroll = needsTwoFactorEnrollment(user);
-  const target = adminNeedsEnroll ? "/settings/account?enroll=2fa" : next;
+  const target = adminNeedsEnroll ? ENROLL_2FA_PATH : next;
 
   return (
     <AuthShell>

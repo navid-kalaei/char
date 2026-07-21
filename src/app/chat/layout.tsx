@@ -1,4 +1,5 @@
 import { redirect } from "next/navigation";
+import { AGE_RESTRICTED_PATH } from "@/lib/auth/auth-paths";
 import { getSession } from "@/lib/auth/current-user";
 import { genderThemeClass, isMinor, needsOnboarding } from "@/lib/auth/demographics";
 import { AppThemeShell } from "@/components/app-theme-shell";
@@ -21,7 +22,7 @@ export default async function ChatLayout({
 }) {
   const session = await getSession();
   // 18+ lockout first (stored minor account), then the demographics gate.
-  if (isMinor(session?.user)) redirect("/eighteen-plus");
+  if (isMinor(session?.user)) redirect(AGE_RESTRICTED_PATH);
   if (needsOnboarding(session?.user)) redirect("/onboarding");
   const themeClass = genderThemeClass(session?.user?.gender);
   const isAdmin = session?.user?.role === "admin";

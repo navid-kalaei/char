@@ -1,5 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getSessionCookie } from "better-auth/cookies";
+// Pure leaf (no server-only/DB deps) — safe to pull into the proxy bundle,
+// unlike current-user.ts which owns the constant's other call sites.
+import { AGE_RESTRICTED_PATH } from "@/lib/auth/auth-paths";
 
 /**
  * The first wall (defense in depth — every route handler/page ALSO validates
@@ -33,8 +36,8 @@ const PUBLIC_PATHS = [
   "/",
   // The 18+-only exit page for accounts with a stored under-18 birthdate. Must
   // be reachable without the layout gates (it's where they redirect TO) and
-  // renders no user data. See current-user.ts AGE_RESTRICTED_PATH.
-  "/eighteen-plus",
+  // renders no user data.
+  AGE_RESTRICTED_PATH,
   // Terms/legal. Deliberately public and exempt from the consent modal — a
   // visitor must be able to read what they're consenting to before accepting.
   "/terms",

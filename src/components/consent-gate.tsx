@@ -4,11 +4,12 @@ import * as React from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
+import { AGE_RESTRICTED_PATH } from "@/lib/auth/auth-paths";
 import { CONSENT_COOKIE } from "@/lib/auth/consent";
 
 // Pages a visitor must be able to read BEFORE consenting: the terms they're
 // agreeing to, and the 18+ exit page (which is itself a "you can't be here").
-const EXEMPT_PATHS = ["/terms", "/eighteen-plus"];
+const EXEMPT_PATHS = ["/terms", AGE_RESTRICTED_PATH];
 
 interface ConsentGateProps {
   /** Server-derived: the consent cookie was absent on this request. */

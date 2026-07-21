@@ -1,4 +1,5 @@
 import { redirect } from "next/navigation";
+import { AGE_RESTRICTED_PATH } from "@/lib/auth/auth-paths";
 import { getSession } from "@/lib/auth/current-user";
 import { genderThemeClass, isMinor, needsOnboarding } from "@/lib/auth/demographics";
 import { readArchivedIds } from "@/lib/characters/character-archive";
@@ -23,7 +24,7 @@ export default async function AppLayout({
   // of the whole platform (Char is adults-only). Checked before onboarding so a
   // minor missing gender hits the exit page, not a form whose API rejects them.
   // /eighteen-plus sits outside this route group, so the redirect can't loop.
-  if (isMinor(session.user)) redirect("/eighteen-plus");
+  if (isMinor(session.user)) redirect(AGE_RESTRICTED_PATH);
 
   // Demographics gate: every authenticated user fills age + gender once before
   // reaching the app. This is the only place Discord users can be asked (they

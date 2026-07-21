@@ -2,7 +2,8 @@ import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { NextResponse } from "next/server";
 import { auth } from "@/lib/auth/auth";
-import { isMinor } from "@/lib/auth/demographics";
+import { AGE_RESTRICTED_PATH, ENROLL_2FA_PATH, TWO_FACTOR_REQUIRED_CODE } from "@/lib/auth/auth-paths";
+import { isMinor, UNDERAGE_ERROR } from "@/lib/auth/demographics";
 import { touchUser } from "@/lib/auth/presence";
 
 /**
@@ -38,13 +39,6 @@ export async function getSession() {
 export async function getUserId(): Promise<string | null> {
   return (await getSession())?.user?.id ?? null;
 }
-
-// Where accounts with a stored under-18 birthdate are sent. Char is an
-// 18+-only platform: new minors can't register (validateBirthdate), and
-// pre-existing minor accounts are locked out everywhere — pages redirect here,
-// API routes 403 (see AgeRestricted below). The page itself is proxy-public
-// and shows no user data.
-const AGE_RESTRICTED_PATH = "/eighteen-plus";
 
 /** Server components/pages: returns the user id or redirects to /login. */
 export async function requireUserId(): Promise<string> {
@@ -94,10 +88,6 @@ export function isActiveAdmin(user: AuthzUser | null | undefined): boolean {
   return !!user && user.role === "admin" && !needsTwoFactorEnrollment(user);
 }
 
-// Where un-enrolled admins are sent to set up 2FA. settings/account is gated by
-// requireUserId (not requireAdmin), so this can't loop back on itself.
-const ENROLL_2FA_PATH = "/settings/account?enroll=2fa";
-
 /** Server components/pages: admin only, else redirect. */
 export async function requireAdmin(): Promise<string> {
   const session = await getSession();
@@ -139,7 +129,7 @@ class AgeRestricted extends Error {
  */
 export function ageRestrictedResponse(): Response {
   return NextResponse.json(
-    { error: "Char is only available to users 18 and older.", code: "age_restricted" },
+    { error: UNDERAGE_ERROR, code: "age_restricted" },
     { status: 403 }
   );
 }
@@ -212,7 +202,10 @@ export function withAdmin<C extends RouteCtx = RouteCtx>(handler: Handler<C>) {
     // /api/auth/two-factor/* (not this guard), so this can't block setup.
     if (needsTwoFactorEnrollment(user)) {
       return NextResponse.json(
-        { error: "TwoFactorRequired", detail: "Enroll in two-factor authentication to continue." },
+        {
+          error: TWO_FACTOR_REQUIRED_CODE,
+          detail: "Enroll in two-factor authentication to continue.",
+        },
         { status: 403 }
       );
     }

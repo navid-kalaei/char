@@ -1,4 +1,5 @@
 import { notFound, redirect } from "next/navigation";
+import { AGE_RESTRICTED_PATH } from "@/lib/auth/auth-paths";
 import { getSession } from "@/lib/auth/current-user";
 import { isMinor, needsOnboarding } from "@/lib/auth/demographics";
 import { getCharacter } from "@/lib/characters/characters";
@@ -28,7 +29,7 @@ export default async function StartPage(props: { params: Promise<{ id: string }>
   }
   // 18+ lockout: a stored-minor account can't clone or chat — this proxy-public
   // route inherits no layout gate, so it must self-gate (route-group trap).
-  if (isMinor(user)) redirect("/eighteen-plus");
+  if (isMinor(user)) redirect(AGE_RESTRICTED_PATH);
   // Onboarding gate: an authenticated-but-un-onboarded user must complete
   // /onboarding before cloning a card or entering chat (the gate isn't applied to
   // this proxy-public route otherwise). Preserve where they were headed.
