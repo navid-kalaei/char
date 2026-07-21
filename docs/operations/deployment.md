@@ -515,11 +515,10 @@ character, send a chat message (requires connecting a provider key in settings).
 - **Admin settings** — `/admin` exposes instance-wide settings (policy prompts,
   model/embedding overrides, context budget). They persist in
   `data/admin-settings.json` inside the `char-data` volume.
-- **Public character library** — the logged-out home page can show a curated
-  character grid: sign up a dedicated account for it, find its user id at
-  `/admin`, set `PUBLIC_LIBRARY_USER_ID` in `.env.production`, and
-  `up -d` (runtime env — no rebuild needed). Then sign in as that account and
-  create/import the public characters.
+- **Public character library** — the logged-out home page shows the
+  `published_character` catalog: an admin publishes any of their own characters
+  via the library card ⋯ menu → "Publish to Discover". Nothing to configure;
+  an empty catalog just means an empty Discover.
 - **LLM provider** — each user connects their own provider/API key in the app's
   connection settings (BYOK); nothing to configure server-side.
 - **Payments hardening** (do before taking real money, if metered billing is on):

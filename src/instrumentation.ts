@@ -60,19 +60,6 @@ export async function register() {
     } catch (err) {
       console.warn("[instrumentation] prompt store seed skipped:", err);
     }
-    // Discover catalog backfill — one-time bridge from the OLD public-library
-    // account (transitional PUBLIC_LIBRARY_USER_ID) into the self-contained
-    // published_character catalog. Idempotent (skips once populated / when unset).
-    // Best-effort: an empty catalog is a legitimate state (empty Discover), so a
-    // hiccup here must never crash boot.
-    try {
-      const { backfillPublishedCatalogIfNeeded } = await import("./lib/characters/backfill-catalog");
-      const r = await backfillPublishedCatalogIfNeeded();
-      if (r.backfilled > 0)
-        console.log(`[instrumentation] Discover catalog backfilled ${r.backfilled} entr(ies) ${r.reason}.`);
-    } catch (err) {
-      console.warn("[instrumentation] Discover catalog backfill skipped:", err);
-    }
     // Catalog reasoning-reserve gate (FAIL FAST). A managed catalog model flagged
     // `reasoning: true` but lacking `reasoningReserveMultiplier > 1` under-reserves
     // the pre-flight HOLD (reasoning tokens are billed as completion beyond

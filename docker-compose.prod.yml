@@ -116,7 +116,6 @@ services:
       # DEPRECATED/transitional: Discover is a self-contained published_character
       # catalog now. Set ONLY when upgrading from the old shared-account model (boot
       # backfills the catalog once). New installs leave it unset.
-      PUBLIC_LIBRARY_USER_ID: ${PUBLIC_LIBRARY_USER_ID:-}
       # Discord OAuth (server side of "Continue with Discord"). Set both to turn
       # the login provider on; pair with NEXT_PUBLIC_DISCORD_AUTH_ENABLED=1 build
       # arg above. Blank = email/password only.

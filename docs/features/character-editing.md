@@ -93,8 +93,10 @@ rename, to avoid drizzle-kit's interactive rename prompt; comments document the 
 > would un-archive, and imported characters would silently **launder** (a security
 > regression) the moment the migration ran.
 
-`published_character.public_id` deliberately **stays a cardId**, resolved to the library
-account's lineage at runtime via the env-pinned `PUBLIC_LIBRARY_USER_ID`.
+`published_character.public_id` deliberately **stayed a cardId** at this point, resolved to
+the library account's lineage at runtime via the (since-removed) env-pinned
+`PUBLIC_LIBRARY_USER_ID` — superseded by the self-contained catalog of migration `0019`
+(see `publish-to-discover.md`).
 
 The deterministic id makes the whole backfill self-consistent and idempotent (re-keys only
 match rows still holding a cardId; inserts use `ON CONFLICT DO NOTHING`). Verified forward and

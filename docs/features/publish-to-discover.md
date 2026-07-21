@@ -111,13 +111,12 @@ Server-gated by `withAdmin`, not just visual.
 ### Migration / backfill
 
 `0019` restructures `published_character` (clean DROP+CREATE; the old mapping rows
-were not the Discover source). `backfillPublishedCatalogIfNeeded()`
-(`src/lib/characters/backfill-catalog.ts`, wired into `src/instrumentation.ts`) is a
-one-time boot bridge: if the transitional `PUBLIC_LIBRARY_USER_ID` is set and the
-catalog is empty, it seeds one catalog row per non-archived lineage that account
-owns — `public_id` = the old library lineage id, so existing `/start/<id>` links and
-clones keep resolving. Idempotent (skips once populated). After cutover, the env var
-+ bridge are removed (follow-up).
+were not the Discover source). A one-time boot bridge
+(`backfillPublishedCatalogIfNeeded()`, gated on the transitional
+`PUBLIC_LIBRARY_USER_ID` env) seeded the catalog from the old shared library
+account — `public_id` = the old library lineage id, so existing `/start/<id>` links
+and clones kept resolving. Cutover confirmed; the env var and bridge were removed
+on 2026-07-21.
 
 ## Explicit non-goals / guardrails
 
