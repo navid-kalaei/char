@@ -76,6 +76,40 @@ export default defineConfig([
       // guarded/defaulted, not asserted away. A genuinely-proven-safe assertion
       // uses a scoped eslint-disable + one-line rationale.
       "@typescript-eslint/no-non-null-assertion": "error",
+
+      // `strict` only bans an `any` you WRITE. It says nothing about an `any`
+      // that leaks IN from an untyped boundary — JSON.parse, a `.catch(err =>
+      // …)` param, a lib whose generic defaults to `any` (SWR's Error param did
+      // exactly this, silently untyping `error` at 7 call sites). Once one
+      // lands, every value derived from it is unchecked and tsc stays green, so
+      // these rules are the only thing that surfaces it. `unknown` + a zod
+      // safeParse is the fix (CLAUDE.md rule 4), never a cast.
+      "@typescript-eslint/no-explicit-any": "error",
+      "@typescript-eslint/no-unsafe-assignment": "error",
+      "@typescript-eslint/no-unsafe-member-access": "error",
+      "@typescript-eslint/no-unsafe-call": "error",
+      "@typescript-eslint/no-unsafe-return": "error",
+      "@typescript-eslint/no-unsafe-argument": "error",
+
+      // A cast that the types already prove is dead weight — and it hides the
+      // moment the underlying type changes and the cast starts LYING.
+      "@typescript-eslint/no-unnecessary-type-assertion": "error",
+    },
+  },
+
+  // Test doubles are `any` at the source: vi.spyOn/vi.fn generics default to it
+  // and `expect.any()` is `any` by definition. Enforcing the unsafe-* family here
+  // buys no runtime safety and just litters specs with casts, so the boundary
+  // rules stop at the test files. Everything else (incl. no-explicit-any) still
+  // applies — this is a carve-out for inferred mock types, not for sloppy tests.
+  {
+    files: ["src/**/*.test.ts", "src/**/*.test.tsx"],
+    rules: {
+      "@typescript-eslint/no-unsafe-assignment": "off",
+      "@typescript-eslint/no-unsafe-member-access": "off",
+      "@typescript-eslint/no-unsafe-call": "off",
+      "@typescript-eslint/no-unsafe-return": "off",
+      "@typescript-eslint/no-unsafe-argument": "off",
     },
   },
 
