@@ -40,15 +40,7 @@ export interface FakeInferenceConfig {
 }
 
 /** Per-request override (from the gated chat request body) — all fields optional. */
-export interface FakeInferenceOverride {
-  promptTokens?: number;
-  completionTokens?: number;
-  costUsd?: number | null;
-  noUsage?: boolean;
-  reply?: string;
-  failFirst?: number;
-  failStatus?: number;
-}
+export type FakeInferenceOverride = Partial<FakeInferenceConfig>;
 
 const DEFAULTS: FakeInferenceConfig = {
   promptTokens: 1000,

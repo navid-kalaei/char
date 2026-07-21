@@ -14,6 +14,7 @@ import { randomUUID } from "crypto";
 import { and, asc, eq, isNotNull, sql, type SQL } from "drizzle-orm";
 import { db, usageEvent } from "@/db/index";
 import { asStr, asStrOrNull, asNum, asNumOrNull, asBool, asIso } from "@/db/coerce";
+import type { UsageRow as UsageRowDTO, UsageResult as UsageResultDTO } from "@/lib/validators";
 // `user` is Better-Auth-owned (excluded from the schema barrel) but still has a
 // typed handle here for the query builder.
 import { user } from "@/db/schema/auth";
@@ -70,27 +71,11 @@ export interface UsageEvent {
   dedupKey?: string | null;
 }
 
-interface UsageRow {
-  id: string;
-  userId: string;
-  createdAt: string;
-  kind: string;
-  provider: string;
-  model: string;
-  chatId: string | null;
-  messageId: string | null;
-  swipeId: number | null;
-  characterId: string | null;
-  characterName: string | null;
-  promptTokens: number;
-  completionTokens: number;
-  totalTokens: number;
-  tokenSource: string;
-  ttftMs: number | null;
-  generationDurationMs: number | null;
-  costUsd: number;
-  priceKnown: boolean;
-}
+// Shape lives with the schema the client parses this same payload with
+// (lib/validators.ts) — the two used to be maintained separately and had already
+// drifted: the schema was missing messageId/swipeId/characterName/ttftMs/
+// generationDurationMs, so zod silently stripped five fields the server sends.
+type UsageRow = UsageRowDTO;
 
 /**
  * Record one inference. Fire-and-forget: best-effort, swallows every error.
@@ -172,13 +157,7 @@ export interface UsageQuery {
   pageSize?: number;
 }
 
-export interface UsageResult {
-  totals: { requests: number; tokens: number; costUsd: number };
-  rows: UsageRow[];
-  page: number;
-  pageSize: number;
-  total: number;
-}
+export type UsageResult = UsageResultDTO;
 
 const MAX_PAGE_SIZE = 200;
 

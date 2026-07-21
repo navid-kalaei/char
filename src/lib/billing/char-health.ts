@@ -17,7 +17,12 @@ import {
   type CharModel,
   type CharBackend,
 } from "@/lib/billing/char-catalog";
-import { z } from "zod";
+import {
+  HealthReportSchema,
+  type BackendHealth,
+  type ModelHealth,
+  type HealthReport,
+} from "@/lib/validators";
 import { buildGenerateBody, resolveBackendConnection } from "@/lib/connection/connection";
 import { nonStreamNativeGenerate } from "@/lib/inference";
 import { DEFAULT_CONNECTION } from "@/lib/settings/settings";
@@ -34,54 +39,11 @@ const HEALTH_KEY = "global";
  *  1-token ping in 15s is unhealthy, which is exactly what the report should say. */
 const HEALTH_PROBE_TIMEOUT_MS = 15_000;
 
-// Schemas are the source of truth (types are z.infer); the char_health doc is
-// validated on read/write. It's a server-written regenerable cache, so the
-// schema is mainly a backstop + type derivation.
-
-/** Health of one backend (a credential + real upstream model id). */
-const BackendHealthSchema = z.object({
-  credential: z.string(),
-  model: z.string(),
-  priority: z.number(),
-  /** The probe got a usable, non-error response. */
-  ok: z.boolean(),
-  /** HTTP status from the provider, or null on a transport failure. */
-  status: z.number().nullable(),
-  latencyMs: z.number(),
-  /** Classified error code when not ok (e.g. auth, rate_limit, backend_unreachable). */
-  code: z.string().optional(),
-  /** Friendly, sanitized error message when not ok. */
-  error: z.string().optional(),
-});
-
-/** Health of one branded model — available iff any backend answered. */
-const ModelHealthSchema = z.object({
-  id: z.string(),
-  name: z.string(),
-  enabled: z.boolean(),
-  showToUsers: z.boolean(),
-  available: z.boolean(),
-  backends: z.array(BackendHealthSchema),
-});
-
-/** A full catalog health snapshot, persisted to the char_health doc. */
-const HealthReportSchema = z.object({
-  /** ISO timestamp of when this check ran. */
-  checkedAt: z.string(),
-  /** Config loaded + validated. */
-  ok: z.boolean(),
-  /** A config file exists at all (false = managed inference simply off). */
-  present: z.boolean(),
-  /** Config load/validation error, when ok is false. */
-  error: z.string().optional(),
-  /** Wall-clock of the whole check. */
-  durationMs: z.number(),
-  models: z.array(ModelHealthSchema),
-});
-
-type BackendHealth = z.infer<typeof BackendHealthSchema>;
-export type ModelHealth = z.infer<typeof ModelHealthSchema>;
-export type HealthReport = z.infer<typeof HealthReportSchema>;
+// The schemas are the source of truth (types are z.infer) and live in
+// lib/validators.ts, because the client parses the same shape off
+// GET /api/admin/char-models/health and this module can't be bundled there.
+// Re-exported so server callers keep importing the health types from here.
+export type { BackendHealth, ModelHealth, HealthReport };
 
 /** Probe ONE backend with a 1-token generate down the real managed path. */
 async function probeBackend(

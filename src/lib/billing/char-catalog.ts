@@ -18,7 +18,8 @@ import yaml from "js-yaml";
 import { getProvider } from "@/lib/connection/providers";
 import { numEnv } from "@/lib/env-flags";
 import type { CatalogPrice } from "@/lib/billing/usage-pricing";
-import { resolveTokenizerId, type TokenizerId } from "@/lib/prompts/tokenizer";
+import { resolveTokenizerId, TOKENIZER_IDS, type TokenizerId } from "@/lib/prompts/tokenizer";
+import type { PublicCharModel } from "@/lib/validators";
 // Cap shared with the budget-side clamp (context-budget.ts) — the two must agree,
 // so the reasoning-multiplier ceiling lives in ONE place (audit #8).
 import { MAX_REASONING_MULTIPLIER } from "@/lib/prompts/context-budget";
@@ -27,14 +28,9 @@ import { MAX_REASONING_MULTIPLIER } from "@/lib/prompts/context-budget";
 import { encryptString, decryptString } from "@/lib/crypto/secret-box";
 
 /** The tokenizer ids a catalog `tokenizer` field may name (Item 13, SITE B).
- *  Exported so the admin edit route can validate the field against the same list. */
-export const TOKENIZER_IDS: readonly TokenizerId[] = [
-  "o200k_base",
-  "cl100k_base",
-  "llama3",
-  "llama",
-  "mistral",
-];
+ *  Re-exported (the list itself lives with the `TokenizerId` union it derives)
+ *  so the admin edit route can validate the field against the same list. */
+export { TOKENIZER_IDS };
 
 const CONFIG_PATH =
   process.env.CHAR_MODELS_CONFIG ?? path.join(process.cwd(), "data", "char-models.yaml");
@@ -156,15 +152,9 @@ export interface CharConfig {
   catalog: CharModel[];
 }
 
-/** The ONLY catalog shape that may reach the browser — no backends, no keys. */
-export interface PublicModel {
-  id: string;
-  name: string;
-  description: string;
-  inputPerMillion: number;
-  outputPerMillion: number;
-  contextWindow?: number;
-}
+// The ONLY catalog shape that may reach the browser — no backends, no keys — is
+// `PublicCharModel`, the zod-derived type the client validates the response with
+// (imported above; getPublicCatalog is the projection that produces it).
 
 // --- validation -------------------------------------------------------------
 
@@ -701,7 +691,7 @@ export async function getAdminCatalogView(): Promise<AdminCatalogView> {
 }
 
 /** Browser-safe projection: enabled + shown models, prices, no backends/keys. */
-export async function getPublicCatalog(): Promise<PublicModel[]> {
+export async function getPublicCatalog(): Promise<PublicCharModel[]> {
   const cfg = await loadCharConfig();
   if (!cfg) return [];
   return cfg.catalog

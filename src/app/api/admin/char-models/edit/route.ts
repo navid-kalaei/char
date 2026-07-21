@@ -18,19 +18,21 @@ import {
   adminUpsertCredential,
   adminDeleteCredential,
   TOKENIZER_IDS,
-  type ModelFieldsPatch,
 } from "@/lib/billing/char-catalog";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-// z.enum needs a non-empty string tuple; the catalog exports the same list the
-// loader validates against, so the UI can't send a tokenizer the loader rejects.
-const TokenizerEnum = z.enum(TOKENIZER_IDS as unknown as [string, ...string[]]);
+// The catalog exports the same const tuple the loader validates against (and the
+// `TokenizerId` union derives from), so the UI can't send a tokenizer the loader
+// rejects — and a dropped id is a compile error here, not a silent omission.
+const TokenizerEnum = z.enum(TOKENIZER_IDS);
 
 // Per-model editable fields. `.optional()` = leave as-is; `.nullable()` (where
 // present) = clear the field. Bounds mirror validateConfig (price ≥ 0, multiplier
 // 1–10) so a bad value 400s at the edge before it ever reaches the write path.
+// The inferred type is passed to adminSetModelFields UNCAST, so a drift from
+// `ModelFieldsPatch` fails to compile instead of being papered over.
 const ModelFieldsSchema = z.object({
   name: z.string().min(1).optional(),
   description: z.string().optional(),
@@ -130,7 +132,7 @@ export const POST = withAdmin(async (req, _ctx, _userId) => {
       case "moveBackend":
         return NextResponse.json({ view: await adminMoveBackend(body.modelId, body.index, body.dir) });
       case "setFields":
-        return NextResponse.json({ view: await adminSetModelFields(body.modelId, body.fields as ModelFieldsPatch) });
+        return NextResponse.json({ view: await adminSetModelFields(body.modelId, body.fields) });
       case "addModel":
         return NextResponse.json({
           view: await adminAddModel({

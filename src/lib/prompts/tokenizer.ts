@@ -22,13 +22,19 @@ import { z } from "zod";
 import { assertNever } from "@/lib/utils";
 import { reportError } from "@/lib/report-error";
 
+/** The real tokenizers a model can resolve to. The ONE list — the `TokenizerId`
+ *  union is derived from it, so the admin dropdown and the edit route's request
+ *  enum can never drift from (or silently drop) a member. */
+export const TOKENIZER_IDS = [
+  "o200k_base",
+  "cl100k_base",
+  "llama3",
+  "llama",
+  "mistral",
+] as const;
+
 /** Identifies which real tokenizer a model resolves to. */
-export type TokenizerId =
-  | "o200k_base"
-  | "cl100k_base"
-  | "llama3"
-  | "llama"
-  | "mistral";
+export type TokenizerId = (typeof TOKENIZER_IDS)[number];
 
 /** What `countTokens` falls back to when no real tokenizer is loaded. */
 export const HEURISTIC: "heuristic" = "heuristic";
