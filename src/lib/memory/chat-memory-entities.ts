@@ -32,6 +32,7 @@ import {
 } from "@/lib/lorebooks/lorebook-types";
 import { createCharacterCard } from "@/lib/characters/characters";
 import { normalizeCharacterCard } from "@/lib/characters/character-card";
+import { ENTITY_TYPES, type EntityType } from "@/lib/memory/entity-types";
 
 // Circuit-breaker threshold (Concern 7) — single-sourced in the pure
 // memory-maintenance module, which also owns the `extractionPaused` predicate the
@@ -68,12 +69,14 @@ const MEMORY_BOOK_DEPTH = 4;
  *  recent mention still triggers the entry. */
 const MEMORY_BOOK_SCAN_DEPTH = 6;
 
-export type EntityType = "character" | "location" | "fact";
-// The closed entity-type vocabulary. Exported as the SINGLE source for both
-// `isEntityType` (runtime guard) and the DERIVED prose shape hint in
-// entity-extraction.ts (EXTRACTION_SHAPE_HINT) — so the prompt's `type` enum can
-// never drift from what the store accepts.
-export const ENTITY_TYPES: readonly EntityType[] = ["character", "location", "fact"];
+// The closed entity-type vocabulary. The SINGLE source for `isEntityType` (runtime
+// guard), the `EntityType` union derived from it, the route `z.enum`s, the DERIVED
+// prose shape hint in entity-extraction.ts (EXTRACTION_SHAPE_HINT), and the
+// client-side MemoryEntitySchema in lib/validators.ts — so the prompt's `type`
+// enum, the store, and the browser can never drift apart. It lives in a pure leaf
+// module because this one imports the db and validators.ts is client-bundled;
+// re-exported here so existing server-side import paths are unchanged.
+export { ENTITY_TYPES, type EntityType } from "@/lib/memory/entity-types";
 export function isEntityType(v: unknown): v is EntityType {
   return typeof v === "string" && (ENTITY_TYPES as readonly string[]).includes(v);
 }
@@ -312,7 +315,7 @@ function isUniqueViolation(err: unknown): boolean {
 export async function createEntity(
   userId: string,
   chatId: string,
-  input: { type: EntityType; name: string; description?: string; state?: string; aliases?: string[] }
+  input: Omit<EntityUpsert, "op">
 ): Promise<MemoryEntity> {
   await assertChatOwned(userId, chatId);
   const name = input.name.trim();
@@ -343,14 +346,14 @@ export async function createEntity(
       throw new MemoryError(409, `An entity named "${name}" already exists in this chat`);
     throw err;
   }
-  return rowToEntity(row as EntityRow);
+  return rowToEntity(row);
 }
 
 export async function editEntity(
   userId: string,
   chatId: string,
   id: string,
-  patch: { name?: string; type?: EntityType; description?: string; state?: string; aliases?: string[] }
+  patch: Partial<Omit<EntityUpsert, "op">>
 ): Promise<MemoryEntity> {
   const cur = await getOwnedEntity(userId, chatId, id);
   const name = patch.name?.trim() || cur.name;
@@ -618,7 +621,7 @@ export async function seedCanonEntities(
       .insert(entityTable)
       .values(row)
       .onConflictDoNothing({ target: [entityTable.chatId, entityTable.name] });
-    return rowToEntity(row as EntityRow);
+    return rowToEntity(row);
   } catch (err) {
     console.warn("[memory] canon seed failed; chat proceeds without it", err);
     return null;
