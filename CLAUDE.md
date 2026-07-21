@@ -87,6 +87,23 @@ noise; fix the code, don't disable the rule (a genuine exception uses a scoped
    (`?? x`), or use `.at()`. **Never `!` past it** — a non-null assertion silently
    defeats the flag *(lint: `no-non-null-assertion`)*; a genuinely-proven-safe
    assertion uses a scoped `eslint-disable` + one-line rationale.
+10. **No `any` — including one you didn't write.** `strict` only bans an `any` you
+    *type out*; it says nothing about one that leaks IN from an untyped boundary
+    (`JSON.parse`, a `.catch(err => …)` param, a lib generic that defaults to `any`).
+    Once one lands, everything derived from it is unchecked and `tsc` stays green.
+    *(lint: `no-explicit-any` + the `no-unsafe-*` family — argument/assignment/call/
+    member-access/return.)* The fix is `unknown` + a zod `safeParse` (rule 4), never
+    a cast. Test files are exempt from `no-unsafe-*` only (mock generics are `any`
+    at the source). Companion: `no-unnecessary-type-assertion` — a cast the types
+    already prove is dead weight, and it hides the day the cast starts *lying*.
+11. **A shape that crosses the wire has ONE declaration.** A client component must
+    never hand-retype a server type; derive it (`z.infer`, `Pick`, `Omit`) or import
+    it — `import type` is fully erased, so importing a server module's *type* into a
+    client file is always safe. Zod schemas are pure and client-safe, so the schema
+    is the natural shared half when the server module itself can't be bundled
+    (`lib/validators.ts` is that seam). Two hand-maintained copies of one payload
+    always drift: the usage-log row and its schema had silently diverged by five
+    fields, so zod was stripping data the server really sent.
 
 Full rationale + the enforcement/prevention analysis: `docs/CODE-FRAGILITY-AUDIT.md`.
 
