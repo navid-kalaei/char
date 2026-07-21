@@ -214,7 +214,7 @@ async function dispatchStripeEvent(
 ): Promise<{ handled: boolean; applied: boolean }> {
   switch (event.type) {
     case "checkout.session.completed": {
-      const session = event.data.object as Stripe.Checkout.Session;
+      const session = event.data.object;
       // Credit ONLY settled funds.
       if (session.payment_status !== "paid") return { handled: true, applied: false };
       // Wallet is µUSD-as-USD: a non-USD amount would be mis-credited (e.g. ¥1000
@@ -254,7 +254,7 @@ async function dispatchStripeEvent(
     }
 
     case "charge.refunded": {
-      const charge = event.data.object as Stripe.Charge;
+      const charge = event.data.object;
       if (charge.currency && charge.currency !== "usd") {
         alertPaymentAnomaly("stripe-refund-currency", { eventId: event.id, currency: charge.currency, chargeId: charge.id });
         return { handled: true, applied: false };
@@ -287,7 +287,7 @@ async function dispatchStripeEvent(
     }
 
     case "charge.dispute.created": {
-      const dispute = event.data.object as Stripe.Dispute;
+      const dispute = event.data.object;
       if (dispute.currency && dispute.currency !== "usd") {
         alertPaymentAnomaly("stripe-dispute-currency", { eventId: event.id, currency: dispute.currency, disputeId: dispute.id });
         return { handled: true, applied: false };
@@ -301,7 +301,7 @@ async function dispatchStripeEvent(
           const ch = await getStripe().charges.retrieve(chargeId);
           const customerRef = typeof ch.customer === "string" ? ch.customer : ch.customer?.id;
           userId =
-            (ch.metadata?.userId as string | undefined) ??
+            (ch.metadata?.userId) ??
             (customerRef ? await userIdForCustomer(customerRef) : null);
         } catch (err) {
           // A chargeback is money already gone from our Stripe balance — we MUST

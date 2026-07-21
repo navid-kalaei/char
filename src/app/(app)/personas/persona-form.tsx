@@ -39,9 +39,9 @@ function initialState(p?: Persona): FormState {
     name: p?.name ?? "",
     title: p?.title ?? "",
     description: p?.description ?? "",
-    position: (p?.position ?? PERSONA_POSITION.IN_PROMPT) as PersonaPosition,
+    position: (p?.position ?? PERSONA_POSITION.IN_PROMPT),
     depth: p?.depth ?? 2,
-    role: (p?.role ?? PERSONA_ROLE.SYSTEM) as PersonaRole,
+    role: (p?.role ?? PERSONA_ROLE.SYSTEM),
     lorebook: p?.lorebook ?? "",
   };
 }

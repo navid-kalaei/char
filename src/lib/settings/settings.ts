@@ -98,22 +98,11 @@ export type AdminSettings = Pick<AppSettings, AdminSettingKey>;
 
 // The app_settings doc holds ONLY the admin keys — validate it with a picked
 // subset of the full schema (zod strips any stray non-admin keys, fills defaults).
-const AdminSettingsSchema = AppSettingsSchema.pick({
-  systemPrompt: true,
-  nsfwPrompt: true,
-  jailbreakPrompt: true,
-  jailbreakEnabled: true,
-  preferCardPrompts: true,
-  summaryModel: true,
-  maxContextTokens: true,
-  commissionPercent: true,
-  managedInferenceEnabled: true,
-  memoryCombinedPass: true,
-  extractionFailureBreaker: true,
-  helplineText: true,
-  helplineUrl: true,
-  safeExitUrl: true,
-});
+// Derived from ADMIN_SETTING_KEYS so a new admin knob can't be added to the list
+// but silently dropped by the schema (it would stop persisting).
+const AdminSettingsSchema = AppSettingsSchema.pick(
+  Object.fromEntries(ADMIN_SETTING_KEYS.map((k) => [k, true])) as { [K in AdminSettingKey]: true }
+);
 
 function pickAdminKeys(source: Partial<AppSettings>): Partial<AdminSettings> {
   const out: Partial<AdminSettings> = {};

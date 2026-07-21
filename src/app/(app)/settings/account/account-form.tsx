@@ -132,7 +132,7 @@ export function AccountForm({
       return;
     }
     setSessionsError(null);
-    setSessions(res.data as SessionEntry[]);
+    setSessions(res.data);
   }, []);
 
   React.useEffect(() => {
