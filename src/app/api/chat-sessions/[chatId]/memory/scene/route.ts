@@ -1,4 +1,3 @@
-import { z } from "zod";
 import { NextResponse } from "next/server";
 import { withUser } from "@/lib/auth/current-user";
 import { readJsonBody } from "@/lib/validation";
@@ -6,7 +5,7 @@ import {
   appendSceneSnapshot,
   readCurrentScene,
   MemoryError,
-  SCENE_CAPS,
+  SceneStateSchema,
   type SceneState,
 } from "@/lib/memory/chat-memory-entities";
 import { readChatById } from "@/lib/chat/chats";
@@ -29,12 +28,15 @@ interface Ctx {
 // appended as a NEW user-origin snapshot at the current message count, so the
 // override participates in the ordinary seq-keyed rollback like any snapshot.
 
-const ScenePatchSchema = z.object({
-  location: z.string().max(SCENE_CAPS.location).optional(),
-  time: z.string().max(SCENE_CAPS.time).optional(),
-  inProgress: z.string().max(SCENE_CAPS.inProgress).optional(),
-  present: z.array(z.string().max(SCENE_CAPS.presentName)).max(SCENE_CAPS.presentCount).optional(),
-  note: z.string().max(SCENE_CAPS.note).optional(),
+// The stored scene contract with every field optional — a PATCH is a field-wise
+// merge, so an omitted field means "keep prior". Derived from SceneStateSchema (one
+// source for the field list AND the SCENE_CAPS-derived limits), never re-typed.
+const ScenePatchSchema = SceneStateSchema.partial().extend({
+  // `present` carries a `.default([])` in the stored contract, and `.partial()`
+  // KEEPS that default — an omitted key would parse as `[]` and clear the prior
+  // cast list instead of preserving it. Strip the default (the same capped array
+  // schema, unwrapped) so omitted really means "keep prior".
+  present: SceneStateSchema.shape.present.unwrap().optional(),
 });
 
 export const PATCH = withUser(async (req, { params }: Ctx, userId) => {

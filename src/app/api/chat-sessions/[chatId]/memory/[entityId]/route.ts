@@ -9,6 +9,7 @@ import {
   MemoryError,
   type MemoryEntity,
 } from "@/lib/memory/chat-memory-entities";
+import { CreateSchema } from "../route";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -20,14 +21,9 @@ interface Ctx {
 // Per-entity edit / pin / forget. Ownership is enforced inside the lib (the
 // entity must belong to a chat the caller owns); a foreign id 404s.
 
-const PatchSchema = z.object({
-  pinned: z.boolean().optional(),
-  name: z.string().trim().min(1).max(200).optional(),
-  type: z.enum(["character", "location", "fact"]).optional(),
-  description: z.string().max(4000).optional(),
-  state: z.string().max(2000).optional(),
-  aliases: z.array(z.string().max(200)).max(20).optional(),
-});
+// The create shape, every field optional (a PATCH edits a subset), plus `pinned` —
+// pin/unpin is PATCH-only, so it isn't part of CreateSchema.
+const PatchSchema = CreateSchema.partial().extend({ pinned: z.boolean().optional() });
 
 export const PATCH = withUser(async (req, { params }: Ctx, userId) => {
   const { chatId: rawChat, entityId: rawId } = await params;

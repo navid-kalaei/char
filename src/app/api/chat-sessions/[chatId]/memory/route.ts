@@ -6,6 +6,7 @@ import {
   createEntity,
   memoryView,
   MemoryError,
+  ENTITY_TYPES,
 } from "@/lib/memory/chat-memory-entities";
 
 export const runtime = "nodejs";
@@ -20,8 +21,10 @@ interface Ctx {
 // (`withUser`); every lib call resolves the chat under the caller's userId before
 // any read/write, so one user can never reach another's memory (returns 404).
 
-const CreateSchema = z.object({
-  type: z.enum(["character", "location", "fact"]),
+// Exported so the per-entity PATCH route derives its patch schema from it
+// (`.partial()`) instead of re-typing the same field list.
+export const CreateSchema = z.object({
+  type: z.enum(ENTITY_TYPES),
   name: z.string().trim().min(1).max(200),
   description: z.string().max(4000).optional(),
   state: z.string().max(2000).optional(),

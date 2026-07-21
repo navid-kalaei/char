@@ -12,8 +12,6 @@ import {
   UpsertSchema,
   toScene,
   toUpserts,
-  type StructuredEntitySchema,
-  type StructuredSceneSchema,
 } from "@/lib/entity-extraction/schema";
 
 /** Parse the model's text into validated upserts + the explicit `status`. Tolerant
@@ -133,11 +131,9 @@ export function recoverPartialUpserts(text: string): EntityUpsert[] {
  *  ExtractionSchema so tests can write the compact `{"entities":[…]}` shape. Null
  *  = no usable JSON (prose), mirroring a filtered/failed generation where the stop
  *  reason is the signal. Only used under CHAR_FAKE_EXTRACTION. */
-export function fakeStructuredObject(text: string): {
-  status: "ok" | "nothing_new";
-  entities: z.infer<typeof StructuredEntitySchema>[];
-  scene: z.infer<typeof StructuredSceneSchema> | null;
-} | null {
+export function fakeStructuredObject(text: string): z.infer<
+  typeof StructuredExtractionSchema
+> | null {
   const t = text.trim();
   const start = t.indexOf("{");
   const end = t.lastIndexOf("}");

@@ -4,6 +4,8 @@ import { useCallback, useEffect, useState } from "react";
 import { History, Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
+import type { BackfillEstimate } from "@/lib/memory/memory-backfill";
+import type { MemoryJobView } from "@/lib/memory/memory-jobs";
 
 // "Build memory from this history" — shown only on a chat that HAS unprocessed
 // history (i.e. an imported one). An imported chat deliberately lands with its metered
@@ -11,22 +13,9 @@ import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 // run a thousand messages through the summariser and extractor and bill for it. This
 // is where the user says "actually, do that" — with the number in front of them first.
 
-interface BackfillEstimate {
-  messageCount: number;
-  extractedThrough: number;
-  unprocessed: number;
-  /** "Imported, and its memory has never been built." NOT `extractedThrough < count`
-   *  — an imported chat's pointer sits at the end on purpose. See memory-backfill.ts. */
-  needsBuild: boolean;
-  estimatedCostUsd: number | null;
-  priceKnown: boolean;
-}
-
-interface JobView {
-  kind: "vector_backfill" | "memory_backfill";
-  status: "queued" | "running" | "done" | "failed";
-  lastError: string | null;
-}
+// The route returns the server types verbatim — alias rather than re-type, so the
+// `kind`/`status` unions can't drift from MemoryJobKind/MemoryJobStatus.
+type JobView = MemoryJobView;
 
 interface Payload {
   estimate: BackfillEstimate;
