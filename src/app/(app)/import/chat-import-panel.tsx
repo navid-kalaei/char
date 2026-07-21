@@ -11,42 +11,18 @@ import {
   MAX_FILE_BYTES,
   LIMIT_LABELS,
 } from "@/lib/chat-import/limits";
+// The review/commit models are the SERVER's types verbatim — /api/chats/import/analyze
+// returns analyzeFiles()'s value as-is, so re-typing them here is how the client and
+// server silently drift (it already had, widening `reason` back to string).
+import type {
+  AnalyzedFile,
+  AnalysisResult,
+  CommitOutcome,
+} from "@/lib/chat-import/commit";
 
 // The caps shown here are IMPORTED from the same module the server enforces them
 // with — never re-typed. A client-side check is a courtesy (fail fast, don't make the
 // user upload 40 MB to be told no); the server re-checks every one of them.
-
-interface AnalyzedFile {
-  sha256: string;
-  filename: string;
-  status: "ready" | "unresolved" | "skipped";
-  title?: string;
-  messageCount?: number;
-  userMessageCount?: number;
-  hiddenCount?: number;
-  firstAt?: number;
-  lastAt?: number;
-  skippedLines?: number;
-  droppedExtras?: boolean;
-  characterName?: string | null;
-  matchedLineageId?: string | null;
-  reason?: string;
-  detail?: string;
-}
-
-interface CharacterOption {
-  lineageId: string;
-  name: string;
-}
-
-interface AnalysisResult {
-  files: AnalyzedFile[];
-  characters: CharacterOption[];
-}
-
-type CommitOutcome =
-  | { filename: string; ok: true; chatId: string; lineageId: string; messageCount: number }
-  | { filename: string; ok: false; error: string };
 
 /**
  * Every state this screen can be in — as one union, so an impossible combination

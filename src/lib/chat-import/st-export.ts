@@ -30,7 +30,9 @@
 // token counts, and the acting admin's identity. None of that belongs in a file a
 // user downloads about themselves — different audience, different document.
 
+import type { z } from "zod";
 import type { ChatMessage } from "@/lib/chat/chats";
+import type { StHeaderSchema, StMessageSchema } from "@/lib/chat-import/st-jsonl";
 
 export interface StExportOptions {
   /** Display name for the character's messages (ST's per-message `name`). */
@@ -43,7 +45,12 @@ export interface StExportOptions {
   createdAt: number;
 }
 
-/** ST's message line. Field order matches what ST itself writes, for a clean diff. */
+/** ST's message line. Field order matches what ST itself writes, for a clean diff.
+ *
+ *  This is NOT the same type as st-jsonl.ts's `StMessageSchema` and can't be: the
+ *  READER is deliberately loose (`unknown` flags, everything optional) so one odd
+ *  field can't cost a stranger's message, while the WRITER must emit ST's exact
+ *  canonical shape. What they must share is assignability — see StMessageOut. */
 interface StMessageLine {
   name: string;
   is_user: boolean;
@@ -62,6 +69,14 @@ interface StHeaderLine {
   chat_metadata: { note_prompt?: string };
 }
 
+// The drift guard for the round-trip this file's header promises. Every line we WRITE
+// is additionally constrained to be a line OUR OWN READER accepts — change a field's
+// type on either side and construction below stops compiling, instead of the export
+// quietly ceasing to re-import. (`create_date` is writer-only on purpose: the reader
+// derives a chat's title from the filename, not the header.)
+type StMessageOut = StMessageLine & z.input<typeof StMessageSchema>;
+type StHeaderOut = StHeaderLine & z.input<typeof StHeaderSchema>;
+
 /**
  * Serialize one chat to SillyTavern-compatible JSONL.
  *
@@ -69,7 +84,7 @@ interface StHeaderLine {
  * already proven the chat belongs to the session user.
  */
 export function toStJsonl(messages: ChatMessage[], opts: StExportOptions): string {
-  const header: StHeaderLine = {
+  const header: StHeaderOut = {
     user_name: opts.userName,
     character_name: opts.characterName,
     // ST writes ISO-8601 here today; our own reader parses it (and epoch ms, and the
@@ -81,7 +96,7 @@ export function toStJsonl(messages: ChatMessage[], opts: StExportOptions): strin
   const lines: string[] = [JSON.stringify(header)];
   for (const m of messages) {
     const isUser = m.role === "user";
-    const line: StMessageLine = {
+    const line: StMessageOut = {
       name: isUser ? opts.userName : opts.characterName,
       is_user: isUser,
       // Char's `hidden` means "kept out of the prompt" — precisely ST's is_system.

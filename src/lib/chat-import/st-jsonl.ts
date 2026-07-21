@@ -30,6 +30,7 @@
 //     is the real one. (promptgen already had to special-case "unused".)
 
 import { z } from "zod";
+import type { ChatMessage } from "@/lib/chat/chats";
 import type { StoredRole } from "@/lib/inference/message-roles";
 import {
   MAX_AUTHORS_NOTE_CHARS,
@@ -42,15 +43,15 @@ import {
   LIMIT_LABELS,
 } from "@/lib/chat-import/limits";
 
-export interface ParsedStMessage {
-  role: StoredRole;
-  content: string;
-  at: number;
-  hidden: boolean;
-  /** Present only when the message has real alternates (≥2). */
-  swipes?: string[];
-  swipe_id?: number;
-}
+/**
+ * A message read out of an ST file: Char's own `ChatMessage` before it has an id
+ * (ids are assigned on write), with `hidden` always decided here rather than left
+ * absent. Deliberately derived — createImportedChat already takes exactly
+ * `Omit<ChatMessage, "id">`, so this must not drift from it.
+ *
+ * `swipes` is present only when the message has real alternates (≥2).
+ */
+export type ParsedStMessage = Omit<ChatMessage, "id"> & { hidden: boolean };
 
 export interface ParsedStChat {
   /** Derived from the (hard-sanitized) source filename. */
@@ -83,7 +84,10 @@ export type StParseResult =
 // else is deliberately loose (`unknown` for the flags, `unknown[]` for swipes) so
 // ONE odd field can't cost the user a whole message — we coerce below instead of
 // rejecting. That's the same tolerance promptgen's `Boolean(obj.is_system)` has.
-const StMessageSchema = z.object({
+//
+// EXPORTED because st-export.ts (the inverse of this file) constrains every line it
+// WRITES to be a line this schema can read — that's what keeps the round-trip honest.
+export const StMessageSchema = z.object({
   name: z.string().optional(),
   is_user: z.unknown().optional(),
   is_system: z.unknown().optional(),
@@ -94,7 +98,7 @@ const StMessageSchema = z.object({
   extra: z.unknown().optional(),
 });
 
-const StHeaderSchema = z.object({
+export const StHeaderSchema = z.object({
   user_name: z.string().optional(),
   character_name: z.string().optional(),
   is_group: z.unknown().optional(),
@@ -114,7 +118,9 @@ const POISON_KEYS = new Set(["__proto__", "constructor", "prototype"]);
 
 function safeJsonParse(line: string): unknown {
   try {
-    return JSON.parse(line, (key, value) => (POISON_KEYS.has(key) ? undefined : value));
+    return JSON.parse(line, (key: string, value: unknown) =>
+      POISON_KEYS.has(key) ? undefined : value,
+    ) as unknown;
   } catch {
     return undefined;
   }
