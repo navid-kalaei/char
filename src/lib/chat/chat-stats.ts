@@ -17,7 +17,7 @@ import { db } from "@/db/index";
 // typed handle for the query builder.
 import { user } from "@/db/schema/auth";
 import { listAllChatsForExport } from "@/lib/chat/chats";
-import { sweepMap } from "@/lib/utils";
+import { errMessage, sweepMap } from "@/lib/utils";
 
 /** Compute a user's visible chat + message totals straight from the chat tree. */
 async function computeUserChatStats(
@@ -50,7 +50,7 @@ const statsState = new Map<string, { last: number; timer: NodeJS.Timeout | null 
 
 function runStatsRefresh(userId: string): void {
   void refreshUserChatStats(userId).catch((err) =>
-    console.warn("[chat-stats] refresh failed", userId, err?.message ?? err)
+    console.warn("[chat-stats] refresh failed", userId, errMessage(err))
   );
 }
 

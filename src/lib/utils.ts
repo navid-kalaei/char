@@ -19,6 +19,16 @@ export function assertNever(x: never): never {
 }
 
 /**
+ * Narrow a caught `unknown` (or a `.catch(err => …)` param, which TS types as
+ * `any`) to a message string. Without it, `err?.message` compiles but yields
+ * `undefined` for a non-Error throw and leaks an untyped value into the caller.
+ * Omit `fallback` to stringify the thrown value (logs); pass one for UI copy.
+ */
+export function errMessage(err: unknown, fallback?: string): string {
+  return err instanceof Error ? err.message : (fallback ?? String(err));
+}
+
+/**
  * Evict stale entries once a module-level throttle/debounce map outgrows
  * maxSize. Per-user maps on a long-lived process grow with every distinct user
  * ever seen unless swept — call this after each `.set()`. Entries the predicate

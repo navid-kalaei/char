@@ -3,7 +3,7 @@ import { db } from "@/db/index";
 // `user` is Better-Auth-owned (excluded from the schema barrel + drizzle-kit's
 // diff) but still has a typed handle here for the query builder.
 import { user } from "@/db/schema/auth";
-import { sweepMap } from "@/lib/utils";
+import { errMessage, sweepMap } from "@/lib/utils";
 
 /**
  * Lightweight user presence ("online now"). `touchUser` is called from the
@@ -39,6 +39,6 @@ export function touchUser(userId: string): void {
     .catch((err) => {
       // Roll back the throttle stamp so the next request retries the write.
       lastWrite.delete(userId);
-      console.warn("[presence] lastActiveAt update failed", err?.message ?? err);
+      console.warn("[presence] lastActiveAt update failed", errMessage(err));
     });
 }
