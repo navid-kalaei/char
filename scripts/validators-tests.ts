@@ -53,10 +53,20 @@ function rejects(name: string, schema: { parse: (v: unknown) => unknown }, value
 }
 
 console.log("\nValidators — connection / model picker");
+// The handles are validated as full SecretStates (not `unknown`) because the
+// connection form picks the live key with `arr.find((s) => s.active)` — a handle
+// missing `active` would silently render as "no key saved" rather than failing.
+// readMaskedSecrets always sends all four fields, so this matches the wire.
 accepts("ConnectionKeys: populated", ConnectionKeysSchema, {
-  keys: { openai: [{ id: "k1" }], anthropic: null },
+  keys: {
+    openai: [{ id: "k1", value: "sk-…abcd", label: "OpenAI", active: true }],
+    anthropic: null,
+  },
 });
 accepts("ConnectionKeys: empty body tolerated", ConnectionKeysSchema, {});
+rejects("ConnectionKeys: handle missing `active` rejected", ConnectionKeysSchema, {
+  keys: { openai: [{ id: "k1", value: "sk-…abcd", label: "OpenAI" }] },
+});
 accepts("ModelsResponse: list", ModelsResponseSchema, {
   models: [{ id: "gpt-4o", name: "GPT-4o" }, { id: "bare-id" }],
 });
@@ -87,11 +97,16 @@ accepts("UsageResult: with rows", UsageResultSchema, {
       provider: "openai",
       model: "gpt-4o",
       chatId: "c1",
+      messageId: "m1",
+      swipeId: 0,
       characterId: null,
+      characterName: null,
       promptTokens: 40,
       completionTokens: 60,
       totalTokens: 100,
       tokenSource: "provider",
+      ttftMs: 120,
+      generationDurationMs: 1800,
       costUsd: 0.01,
       priceKnown: true,
     },
@@ -184,6 +199,9 @@ const memoryView = {
   facts: [],
   autoExtractionPaused: false,
   memoryEnabled: true,
+  // Required, and null when no scene is tracked yet — the route always sends the
+  // key. (This fixture omitted it and had been failing before this sweep.)
+  scene: null,
 };
 accepts("MemoryView: real route payload", MemoryViewSchema, memoryView);
 const parsedView = MemoryViewSchema.parse(memoryView);
@@ -194,6 +212,7 @@ accepts("MemoryView: all groups empty", MemoryViewSchema, {
   facts: [],
   autoExtractionPaused: true,
   memoryEnabled: false,
+  scene: null,
 });
 rejects("MemoryView: unknown entity type rejected", MemoryViewSchema, {
   ...memoryView,
