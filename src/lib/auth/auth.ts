@@ -4,7 +4,7 @@ import { admin, captcha, twoFactor } from "better-auth/plugins";
 import { nextCookies } from "better-auth/next-js";
 import { count } from "drizzle-orm";
 import { z } from "zod";
-import { isValidGender, validateBirthdate } from "@/lib/auth/demographics";
+import { isValidGender, UNDERAGE_ERROR, validateBirthdate } from "@/lib/auth/demographics";
 import { pgPool } from "@/lib/auth/db";
 import { db } from "@/db/index";
 // `user` is Better-Auth-owned (excluded from the schema barrel) but still has a
@@ -114,10 +114,11 @@ export const auth = betterAuth({
     ? {
         socialProviders: {
           discord: {
-            // eslint-disable-next-line @typescript-eslint/no-non-null-assertion -- discordAuthEnabled is `!!(discordClientId && discordClientSecret)`; this block is only spread when both are truthy
-            clientId: discordClientId!,
-            // eslint-disable-next-line @typescript-eslint/no-non-null-assertion -- see above: discordAuthEnabled guarantees discordClientSecret is set here
-            clientSecret: discordClientSecret!,
+            // Both are non-empty whenever this block is spread (discordAuthEnabled
+            // is `!!(discordClientId && discordClientSecret)`) — the config accepts
+            // the undefined-able type directly, so no assertion is needed to say so.
+            clientId: discordClientId,
+            clientSecret: discordClientSecret,
           },
         },
         // Discord verifies emails, so it's safe to auto-link: a user who first
@@ -196,7 +197,7 @@ export const auth = betterAuth({
         input: true,
         validator: {
           input: z.custom<string>((v) => validateBirthdate(v).ok, {
-            message: "Enter a valid date of birth. Char is only available to users 18 and older.",
+            message: `Enter a valid date of birth. ${UNDERAGE_ERROR}`,
           }),
         },
       },
@@ -276,7 +277,7 @@ export const auth = betterAuth({
         before: async (data, ctx) => {
           const next = data.birthdate;
           if (next === undefined || ctx?.path !== "/update-user") return;
-          const current = ctx.context.session?.user?.birthdate;
+          const current: unknown = ctx.context.session?.user?.birthdate;
           if (typeof current === "string" && current !== "" && current !== next) {
             throw new APIError("BAD_REQUEST", {
               message: "Date of birth can't be changed. Contact support if it was entered incorrectly.",

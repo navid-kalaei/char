@@ -446,7 +446,7 @@ function renderTemplate(
   }
   // A placeholder with no matching variable is left literal (visible, not silently
   // blanked) — a template/registry mismatch surfaces rather than hiding.
-  const system = template.replace(/\{\{(\w+)\}\}/g, (m, key) => replacements.get(key) ?? m);
+  const system = template.replace(/\{\{(\w+)\}\}/g, (m: string, key: string) => replacements.get(key) ?? m);
   const user = [...fencedBlocks, TASK_USER_TURN].join("\n\n");
   return { system, user };
 }

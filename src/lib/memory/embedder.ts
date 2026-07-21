@@ -27,6 +27,7 @@ async function getPipeline(): Promise<FeatureExtractor> {
       // Dynamic import keeps the heavy native dep out of any module that merely
       // imports types from here, and out of the edge/runtime graph until needed.
       const { pipeline } = await import("@huggingface/transformers");
+      // eslint-disable-next-line @typescript-eslint/no-unnecessary-type-assertion -- the assertion looks redundant to the rule but is load-bearing: without it tsc gives up on transformers' pipeline() overload union with TS2590 ("union type too complex to represent").
       return (await pipeline("feature-extraction", EMBED_MODEL)) as unknown as FeatureExtractor;
     })();
   }
