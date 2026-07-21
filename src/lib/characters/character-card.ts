@@ -30,7 +30,14 @@ import type { SamplingOverride } from "@/lib/inference/sampling";
 import { MAX_DEPTH_SOURCE_CHARS, depthSourceTooLong } from "@/lib/text-limits";
 
 export const DEPTH_PROMPT_ROLES = ["system", "user", "assistant"] as const;
-type DepthPromptRole = (typeof DEPTH_PROMPT_ROLES)[number];
+export type DepthPromptRole = (typeof DEPTH_PROMPT_ROLES)[number];
+
+/** Coerce an untrusted role (card JSONB, form body, imported card) to a valid
+ *  depth role, falling back to `system`. ONE coercion for every boundary that
+ *  reads a depth-prompt role — no parallel role lists, no casts. */
+export function toDepthPromptRole(value: unknown): DepthPromptRole {
+  return DEPTH_PROMPT_ROLES.find((role) => role === value) ?? "system";
+}
 
 /**
  * Per-character creative "sampling" — the chaos dial. Optional: absent means the
@@ -39,7 +46,12 @@ type DepthPromptRole = (typeof DEPTH_PROMPT_ROLES)[number];
  */
 export type CharacterSampling = SamplingOverride;
 
-interface DepthPrompt {
+/**
+ * The at-depth "Character's Note" (`data.extensions.depth_prompt`). ONE
+ * declaration for the form input, the resolved `Character`, and the import
+ * sanitizer's output — they are the same three fields.
+ */
+export interface DepthPrompt {
   /** Text injected at a fixed depth in the chat (a.k.a. "Character's Note"). */
   prompt: string;
   /** How many messages from the end to inject at. ST default is 4. */
@@ -83,6 +95,20 @@ const cappedText = (label: string) =>
   z.string().max(MAX_DEPTH_SOURCE_CHARS, depthSourceTooLong(label));
 
 /**
+ * The per-character sampling override, as it arrives at ANY boundary (form
+ * payload, stored card JSONB). One schema, mirroring {@link SamplingValues} in
+ * `@/lib/inference/sampling` — the `satisfies` below is the compile-time pin
+ * that fails if a knob is added there and not here. Ranges are clamped in
+ * `clampCharacterSampling`, not declared here.
+ */
+export const SamplingOverrideSchema = z.object({
+  temperature: z.number().optional(),
+  topP: z.number().optional(),
+  frequencyPenalty: z.number().optional(),
+  presencePenalty: z.number().optional(),
+}) satisfies z.ZodType<CharacterSampling>;
+
+/**
  * Request-body schema for the native character create/edit routes (the `payload`
  * form field). Those routes previously `JSON.parse`d the payload and cast it
  * straight to `Partial<CharacterCardInput>` — a CLAUDE.md rule-6 boundary with
@@ -116,14 +142,7 @@ export const CharacterCardInputSchema = z.object({
       role: z.string().optional(),
     })
     .optional(),
-  sampling: z
-    .object({
-      temperature: z.number().optional(),
-      topP: z.number().optional(),
-      frequencyPenalty: z.number().optional(),
-      presencePenalty: z.number().optional(),
-    })
-    .optional(),
+  sampling: SamplingOverrideSchema.optional(),
 });
 
 /** The validated, still-un-normalised card body (schema output). Every field
@@ -220,9 +239,7 @@ export function normalizeCharacterCard(
     depthPrompt: {
       prompt: depthRaw.prompt ?? "",
       depth: Number.isFinite(depthN) ? Math.max(0, Math.floor(depthN)) : DEPTH_PROMPT_DEPTH_DEFAULT,
-      role: DEPTH_PROMPT_ROLES.includes(depthRaw.role as DepthPromptRole)
-        ? (depthRaw.role as DepthPromptRole)
-        : "system",
+      role: toDepthPromptRole(depthRaw.role),
     },
     sampling: clampCharacterSampling(raw.sampling),
   };

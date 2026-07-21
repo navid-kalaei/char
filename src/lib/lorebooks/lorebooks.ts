@@ -11,6 +11,7 @@ import {
 // The pure matching engine lives in ./lorebook-matching; the store keeps only the
 // CRUD path. `clampProbability` is shared with it so there's one clamp.
 import { clampProbability } from "@/lib/lorebooks/lorebook-matching";
+import type { AuthoredLoreBookDTO, AuthoredLoreViewDTO } from "@/lib/validators";
 import { and, asc, eq, getTableColumns, inArray, or, sql } from "drizzle-orm";
 // Relative + explicit /index (not "@/db"): this module is also loaded by the
 // strip-only script loader (scripts/ts-register.mjs), which honours neither the
@@ -49,13 +50,13 @@ function defaultEntry(input: LorebookEntryInput): LorebookEntry {
     title: input.title?.trim() ?? "",
     keys: (input.keys ?? []).map((k) => k.trim()).filter(Boolean),
     secondaryKeys: (input.secondaryKeys ?? []).map((k) => k.trim()).filter(Boolean),
-    selectiveLogic: (input.selectiveLogic ?? SELECTIVE_LOGIC.AND_ANY) as LorebookEntry["selectiveLogic"],
+    selectiveLogic: (input.selectiveLogic ?? SELECTIVE_LOGIC.AND_ANY),
     useProbability: input.useProbability ?? false,
     probability: clampProbability(input.probability),
     content: input.content ?? "",
     constant: Boolean(input.constant),
     priority: typeof input.priority === "number" && Number.isFinite(input.priority) ? Math.floor(input.priority) : 100,
-    position: (input.position ?? ENTRY_POSITION.BEFORE_CHAR) as LorebookEntry["position"],
+    position: (input.position ?? ENTRY_POSITION.BEFORE_CHAR),
     depth: Math.max(0, Math.floor(input.depth ?? 4)),
     scanDepth: Math.max(1, Math.floor(input.scanDepth ?? 4)),
     enabled: input.enabled ?? true,
@@ -462,30 +463,12 @@ export async function characterLoreView(
   return view;
 }
 
-interface AuthoredLoreEntry {
-  id: string;
-  title: string;
-  keys: string[];
-  content: string;
-  /** Always-injected (no keyword needed). */
-  constant: boolean;
-  /** Authored but currently switched off — never injects. */
-  enabled: boolean;
-}
-
-interface AuthoredLoreBook {
-  id: string;
-  name: string;
-  /** Injects into every chat regardless of the character it's viewed under. */
-  globallyEnabled: boolean;
-  entries: AuthoredLoreEntry[];
-}
-
-export interface AuthoredLoreView {
-  books: AuthoredLoreBook[];
-  /** Total enabled entries across all books — the "Lore (N)" count. */
-  entryCount: number;
-}
+// The authored-lore view is a WIRE shape (GET …/lore → the Memory drawer), so its
+// contract lives in `@/lib/validators` as the zod schema the client parses with.
+// These are aliases of that one declaration — the producer below can't drift from
+// what the consumer validates.
+type AuthoredLoreBook = AuthoredLoreBookDTO;
+export type AuthoredLoreView = AuthoredLoreViewDTO;
 
 /**
  * Read-only view of the AUTHORED lore that injects for a character — the books
@@ -604,7 +587,7 @@ export async function importCharacterBook(
         ext.selectiveLogic,
         SELECTIVE_LOGIC.AND_ANY
       ) as (typeof SELECTIVE_LOGIC)[keyof typeof SELECTIVE_LOGIC],
-      position: position as (typeof ENTRY_POSITION)[keyof typeof ENTRY_POSITION],
+      position: position,
       depth: numberOr(ext.depth, 4),
       scanDepth: bookScanDepth,
     });

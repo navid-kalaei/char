@@ -8,12 +8,11 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
 import { LorebookBindingPaths } from "@/components/lorebook-binding-paths";
+import type { CharacterLoreView } from "@/lib/lorebooks/lorebooks";
 
-interface LoreView {
-  attached: { id: string; name: string; entryCount: number }[];
-  available: { id: string; name: string }[];
-  globalCount: number;
-}
+// `/api/characters/[id]/lorebooks` returns the server type verbatim — alias it so
+// the wire shape can't drift from the producer (type-only: erased at build).
+type LoreView = CharacterLoreView;
 
 /**
  * Bind lore to a character FROM the character — the relationship the user

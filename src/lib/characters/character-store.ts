@@ -99,8 +99,10 @@ export async function getAvatar(hash: string): Promise<Buffer | null> {
 
 export interface CardRecord {
   cardId: string;
-  /** The full V2/V3 card object (the embedded-JSON shape). */
-  card: Record<string, unknown>;
+  /** The full V2/V3 card object (the embedded-JSON shape). `name` is called out
+   *  because every card carries one and callers read it directly; the rest stays
+   *  open (validate it with `parseStoredCard` before trusting more than that). */
+  card: { name?: string } & Record<string, unknown>;
   avatarHash: string | null;
   createdAt: number;
 }
@@ -139,7 +141,7 @@ export async function getCard(cardId: string): Promise<CardRecord | null> {
   return r
     ? {
         cardId: r.cardId,
-        card: r.card as Record<string, unknown>,
+        card: r.card as CardRecord["card"],
         avatarHash: r.avatarHash,
         createdAt: r.createdAt,
       }

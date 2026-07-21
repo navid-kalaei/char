@@ -1,6 +1,12 @@
 import { z } from "zod";
-import type { CharacterCardInput, CharacterSampling } from "@/lib/characters/character-card";
-import { clampCharacterSampling, normalizeCharacterCard } from "@/lib/characters/character-card";
+import type { CharacterCardInput, CharacterSampling, DepthPrompt } from "@/lib/characters/character-card";
+import {
+  SamplingOverrideSchema,
+  clampCharacterSampling,
+  normalizeCharacterCard,
+  toDepthPromptRole,
+} from "@/lib/characters/character-card";
+import type { CatalogEntry } from "@/lib/characters/published-catalog";
 import { readArchivedIds, removeFromArchive } from "@/lib/characters/character-archive";
 import { removeFromImported } from "@/lib/characters/character-trust";
 import { deleteChatsForCharacter } from "@/lib/chat/chats";
@@ -21,12 +27,10 @@ interface CardSummary {
   traits: string[];
 }
 
-/** Card "Character's Note" (`data.extensions.depth_prompt`) — injected at depth. */
-interface CharacterNote {
-  prompt: string;
-  depth: number;
-  role: string;
-}
+/** Card "Character's Note" (`data.extensions.depth_prompt`) — injected at depth.
+ *  Structurally the form's {@link DepthPrompt}; one declaration, so the role
+ *  stays the narrow union instead of a bare `string` needing a cast back. */
+type CharacterNote = DepthPrompt;
 
 export interface Character {
   /** Identity = lineageId. Stable across edits; what routes/library/chat use. */
@@ -77,49 +81,6 @@ export interface Character {
   source: cstore.OwnedSource;
 }
 
-interface StCharacterEntry {
-  name: string;
-  avatar: string;
-  description?: string;
-  personality?: string;
-  first_mes?: string;
-  scenario?: string;
-  mes_example?: string;
-  // ST augments every /api/characters/all entry with these at read time
-  // (see st/src/endpoints/characters.js toShallow/processCharacter).
-  fav?: boolean;
-  date_added?: number;
-  tags?: string[];
-  // Legacy top-level creator notes field kept by ST for old cards.
-  creatorcomment?: string;
-  data?: {
-    description?: string;
-    personality?: string;
-    first_mes?: string;
-    scenario?: string;
-    mes_example?: string;
-    alternate_greetings?: string[];
-    tags?: string[];
-    creator_notes?: string;
-    creator?: string;
-    character_version?: string;
-    system_prompt?: string;
-    post_history_instructions?: string;
-    extensions?: {
-      fav?: boolean;
-      world?: string;
-      talkativeness?: number;
-      depth_prompt?: { prompt?: string; depth?: number; role?: string };
-      sampling?: {
-        temperature?: number;
-        topP?: number;
-        frequencyPenalty?: number;
-        presencePenalty?: number;
-      };
-    };
-  };
-}
-
 /**
  * Runtime schema for the stored card JSONB (`CardRecord.card`) — the boundary
  * validation for {@link StCharacterEntry}. Only `name` is required: it is the one
@@ -140,9 +101,12 @@ const StCharacterEntrySchema = z
     first_mes: z.string().optional(),
     scenario: z.string().optional(),
     mes_example: z.string().optional(),
+    // ST augments every /api/characters/all entry with these at read time
+    // (see st/src/endpoints/characters.js toShallow/processCharacter).
     fav: z.boolean().optional(),
     date_added: z.number().optional(),
     tags: z.array(z.string()).optional(),
+    // Legacy top-level creator notes field kept by ST for old cards.
     creatorcomment: z.string().optional(),
     data: z
       .object({
@@ -171,15 +135,7 @@ const StCharacterEntrySchema = z
               })
               .loose()
               .optional(),
-            sampling: z
-              .object({
-                temperature: z.number().optional(),
-                topP: z.number().optional(),
-                frequencyPenalty: z.number().optional(),
-                presencePenalty: z.number().optional(),
-              })
-              .loose()
-              .optional(),
+            sampling: SamplingOverrideSchema.loose().optional(),
           })
           .loose()
           .optional(),
@@ -199,6 +155,11 @@ export function parseStoredCard(card: unknown): z.infer<typeof StCharacterEntryS
   const parsed = StCharacterEntrySchema.safeParse(card);
   return parsed.success ? parsed.data : null;
 }
+
+/** A stored card as `toCharacter` consumes it: the schema's inferred shape with
+ *  `avatar` REQUIRED — `recordToCharacter` synthesizes it from the cardId (the
+ *  stored card never carries one) and `toCharacter` reads it unguarded. */
+type StCharacterEntry = z.infer<typeof StCharacterEntrySchema> & { avatar: string };
 
 /** First non-empty string array among the candidates, trimmed of blanks. */
 function pickTags(...candidates: unknown[]): string[] {
@@ -361,7 +322,7 @@ function toCharacter(entry: StCharacterEntry, archived = false): Character {
       ? {
           prompt: d.extensions.depth_prompt.prompt,
           depth: d.extensions.depth_prompt.depth ?? 4,
-          role: d.extensions.depth_prompt.role ?? "system",
+          role: toDepthPromptRole(d.extensions.depth_prompt.role),
         }
       : undefined,
     sampling: clampCharacterSampling(d.extensions?.sampling),
@@ -380,7 +341,7 @@ function toCharacter(entry: StCharacterEntry, archived = false): Character {
 /** Build a V2 card object (the embedded-JSON shape `toCharacter` reads) from the
  *  create/edit form input. Canonical fields live under `data`; a couple of
  *  top-level mirrors match what `toCharacter` falls back to. */
-function buildCardJson(input: CharacterCardInput): Record<string, unknown> {
+function buildCardJson(input: CharacterCardInput): cstore.CardRecord["card"] {
   // Omit sampling entirely when the character inherits — a clean card with no
   // creativity override, so export/import round-trips identically.
   const sampling = clampCharacterSampling(input.sampling);
@@ -443,7 +404,7 @@ export function characterToCardInput(c: Character): CharacterCardInput {
     fav: c.favorite,
     world: c.world ?? "",
     depthPrompt: c.characterNote
-      ? { prompt: c.characterNote.prompt, depth: c.characterNote.depth, role: c.characterNote.role as CharacterCardInput["depthPrompt"]["role"] }
+      ? { prompt: c.characterNote.prompt, depth: c.characterNote.depth, role: c.characterNote.role }
       : undefined,
     sampling: c.sampling,
   });
@@ -502,7 +463,7 @@ function recordToCharacter(
  */
 export function publicCardToCharacter(
   record: cstore.CardRecord,
-  entry: { publicId: string; tagsOverride: string[] | null; publishedAt: number },
+  entry: Pick<CatalogEntry, "publicId" | "tagsOverride" | "publishedAt">,
 ): Character | null {
   return recordToCharacter(
     record,
@@ -861,7 +822,7 @@ export async function listCharacterHistory(
   const versions = await Promise.all(
     [...firstByCard.entries()].map(async ([cardId, first], i) => {
       const rec = await cstore.getCard(cardId);
-      const name = (rec?.card?.name as string | undefined) ?? "";
+      const name = rec?.card?.name ?? "";
       return {
         cardId,
         version: i + 1,

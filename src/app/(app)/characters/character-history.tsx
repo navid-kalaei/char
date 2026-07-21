@@ -7,16 +7,11 @@ import { apiGet, apiSend } from "@/lib/api-client";
 import { useAsyncAction } from "@/lib/hooks/use-async-action";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import type { CharacterHistoryEntry } from "@/lib/characters/characters";
 
-interface HistoryEntry {
-  cardId: string;
-  version: number;
-  seq: number;
-  at: number;
-  name: string;
-  label: string | null;
-  isCurrent: boolean;
-}
+// `/api/characters/[id]/history` returns the server type verbatim — alias it so
+// the wire shape can't drift from the producer (type-only: erased at build).
+type HistoryEntry = CharacterHistoryEntry;
 
 /**
  * History & versions: a low-prominence, collapsed-by-default list of this

@@ -1,4 +1,6 @@
 import sharp from "sharp";
+import type { CharacterSampling, DepthPrompt } from "@/lib/characters/character-card";
+import { toDepthPromptRole } from "@/lib/characters/character-card";
 import { MAX_MESSAGE_CHARS } from "@/lib/text-limits";
 
 /**
@@ -170,18 +172,11 @@ type SanitizedCharacterBook = {
   entries: SanitizedBookEntry[];
 };
 
-type SanitizedDepthPrompt = {
-  prompt: string;
-  depth: number;
-  role: DepthRole;
-};
+/** Same three fields the form and the resolved character use — one declaration. */
+type SanitizedDepthPrompt = DepthPrompt;
 
-type SanitizedSampling = {
-  temperature?: number;
-  topP?: number;
-  frequencyPenalty?: number;
-  presencePenalty?: number;
-};
+/** Same four knobs as every other sampling boundary — one declaration. */
+type SanitizedSampling = CharacterSampling;
 
 type SanitizedCardExtensions = {
   talkativeness: number;
@@ -304,14 +299,6 @@ function sanitizeCharacterBook(raw: unknown): SanitizedCharacterBook | undefined
   };
 }
 
-type DepthRole = "system" | "user" | "assistant";
-const DEPTH_ROLES: readonly DepthRole[] = ["system", "user", "assistant"];
-
-/** The card's depth-prompt role, or `system` for anything unrecognized. */
-function cleanDepthRole(value: unknown): DepthRole {
-  return DEPTH_ROLES.find((role) => role === value) ?? "system";
-}
-
 function sanitizeCardExtensions(raw: unknown): SanitizedCardExtensions {
   const src = asRecord(raw);
   const out: SanitizedCardExtensions = {
@@ -326,7 +313,7 @@ function sanitizeCardExtensions(raw: unknown): SanitizedCardExtensions {
     out.depth_prompt = {
       prompt: dpPrompt,
       depth: cleanNumber(dp.depth, { min: 0, max: 999, integer: true, fallback: 4 }),
-      role: cleanDepthRole(dp.role),
+      role: toDepthPromptRole(dp.role),
     };
   }
   // Per-character creativity override. Only carry fields the card actually sets,
