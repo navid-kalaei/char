@@ -585,7 +585,7 @@ export const POST = withUser(async (req, _ctx, userId) => {
           : appendMessage(userId, chatIdForPersist, {
               role: "character",
               content: cleaned,
-            } as Omit<ChatMessage, "at">);
+            });
       const persisted = await persist.catch((err) => {
         console.warn("Failed to persist assistant turn:", err);
         return null;

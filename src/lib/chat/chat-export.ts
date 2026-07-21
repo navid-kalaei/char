@@ -1,7 +1,6 @@
 import { getCharacter, getCharacterSnapshot } from "@/lib/characters/characters";
-import { listAllChatsForExport, type ChatSessionForExport } from "@/lib/chat/chats";
+import { listAllChatsForExport, type ChatMessage, type ChatSessionForExport } from "@/lib/chat/chats";
 import { chatUsageRowsForUser, type ChatUsageRow } from "@/lib/billing/usage-log";
-import type { StoredRole } from "@/lib/inference/message-roles";
 
 /**
  * Admin-side export of one user's entire chat history. This is the only path
@@ -35,16 +34,9 @@ export interface ExportedMessageGeneration {
   generationDurationMs: number | null;
 }
 
-interface ExportedChatMessage {
-  /** Stable message id; absent on messages created before message-ids shipped. */
-  id?: string;
-  role: StoredRole;
-  content: string;
-  at: number;
-  hidden?: boolean;
-  /** Present only when the message has alternates (swipes). */
-  swipes?: string[];
-  swipe_id?: number;
+/** A stored `ChatMessage`, plus the per-message generation metrics only the admin
+ *  export carries. Extends rather than restates it — the two must not drift. */
+interface ExportedChatMessage extends ChatMessage {
   /** The model generation(s) behind this message — present on character
    * messages generated after per-message metrics shipped. Usually length 1;
    * length > 1 when the reply was regenerated/swiped. */

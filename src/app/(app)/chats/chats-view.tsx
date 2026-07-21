@@ -10,7 +10,11 @@ import { Input } from "@/components/ui/input";
 import { ChatActions } from "@/components/chat-actions";
 import { cn } from "@/lib/utils";
 
-interface ChatRow {
+/**
+ * One row of the chats list. Owned here (the renderer) and imported by
+ * chats/page.tsx, which builds the array — one declaration for the pair.
+ */
+export interface ChatRow {
   chatId: string;
   characterId: string;
   characterName: string;
@@ -19,8 +23,14 @@ interface ChatRow {
   preview: string;
   messageCount: number;
   updatedAt: number;
+  /** Real activity time — last message timestamp, falls back to updatedAt. */
   activityAt: number;
-  /** Relative-time label preformatted on the server (see chats/page.tsx). */
+  /**
+   * Relative-time label ("5m ago") preformatted on the server. The list lives in
+   * a client component, so computing this in render there would call Date.now()
+   * during hydration and drift from the SSR'd HTML — a hydration mismatch. Freeze
+   * it server-side instead; it's a timestamp, staleness until refresh is fine.
+   */
   activityLabel: string;
   isActive: boolean;
   isEmpty: boolean;

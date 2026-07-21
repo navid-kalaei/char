@@ -7,34 +7,11 @@ import { formatRelativeTime } from "@/lib/relative-time";
 import { listPersonas } from "@/lib/personas/personas";
 import { Button } from "@/components/ui/button";
 import { DiscordNudge } from "@/components/discord-nudge";
-import { ChatsView } from "./chats-view";
+import { ChatsView, type ChatRow } from "./chats-view";
 
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
 export const fetchCache = "force-no-store";
-
-interface ChatRow {
-  chatId: string;
-  characterId: string;
-  characterName: string;
-  characterAvatar: string;
-  title: string;
-  preview: string;
-  messageCount: number;
-  updatedAt: number;
-  /** Real activity time — last message timestamp, falls back to updatedAt. */
-  activityAt: number;
-  /**
-   * Relative-time label ("5m ago") preformatted on the server. The list lives in
-   * a client component, so computing this in render there would call Date.now()
-   * during hydration and drift from the SSR'd HTML — a hydration mismatch. Freeze
-   * it server-side instead; it's a timestamp, staleness until refresh is fine.
-   */
-  activityLabel: string;
-  isActive: boolean;
-  isEmpty: boolean;
-  archived: boolean;
-}
 
 export default async function ChatsPage() {
   const userId = await requireUserId();
