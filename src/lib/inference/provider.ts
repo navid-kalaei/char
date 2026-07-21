@@ -14,10 +14,16 @@ import { createAnthropic } from "@ai-sdk/anthropic";
 import { createOpenRouter } from "@openrouter/ai-sdk-provider";
 import { z } from "zod";
 import type { ConnectionSettings } from "@/lib/settings/settings";
-import { parseModels, type ModelInfo } from "@/lib/connection/connection";
+import {
+  parseModels,
+  type GeneratePayload,
+  type ModelInfo,
+  type WireMessage,
+} from "@/lib/connection/connection";
 import { getProvider } from "@/lib/connection/providers";
 import { assertNever } from "@/lib/utils";
 import { normalizeFinishReason, type FinishReason } from "@/lib/inference/finish-reason";
+import type { ProviderUsage } from "@/lib/inference/sse";
 
 /**
  * Inference seam — direct-to-provider chat completions via the Vercel AI SDK.
@@ -63,27 +69,13 @@ export function resolveBaseUrl(
 /** A normalized streaming part — the only shape the SSE writer consumes. */
 export type GenPart =
   | { type: "text"; text: string }
-  | { type: "usage"; promptTokens: number; completionTokens: number; reasoningTokens: number; costUsd: number | null }
+  | ({ type: "usage" } & ProviderUsage)
   | { type: "error"; status: number; message: string };
 
-interface GeneratePayload {
-  chat_completion_source?: string;
-  model?: string;
-  messages: { role: "system" | "user" | "assistant"; content: string }[];
-  temperature?: number;
-  max_tokens?: number;
-  top_p?: number;
-  frequency_penalty?: number;
-  presence_penalty?: number;
-  stop?: string[];
-  reverse_proxy?: string;
-  proxy_password?: string;
-  custom_url?: string;
-  workers_ai_account_id?: string;
-  azure_base_url?: string;
-  azure_deployment_name?: string;
-  azure_api_version?: string;
-}
+// GeneratePayload is declared in connection.ts — the module that BUILDS the body
+// — so `buildGenerateBody` returns it directly instead of widening to
+// `Record<string, unknown>` and having every entry point here cast it back.
+export type { GeneratePayload };
 
 /**
  * Build the AI SDK language model for one source + key + routing. Switches on the
@@ -160,11 +152,10 @@ function errorMessage(err: unknown): string {
  */
 async function* generateParts(
   connection: ConnectionSettings,
-  rawPayload: Record<string, unknown>,
+  payload: GeneratePayload,
   apiKey: string | null,
   signal?: AbortSignal
 ): AsyncGenerator<GenPart> {
-  const payload = rawPayload as unknown as GeneratePayload;
   const source = payload.chat_completion_source ?? connection.source;
   const modelId = payload.model ?? connection.model;
   const isAnthropic = source === "claude";
@@ -184,7 +175,7 @@ async function* generateParts(
     // `system` option cannot express. This acknowledges that and silences the
     // SDK's injection warning, which targets client-built message arrays.
     allowSystemInMessages: true,
-    messages: payload.messages as ModelMessage[],
+    messages: payload.messages,
     temperature: payload.temperature,
     maxOutputTokens: payload.max_tokens,
     topP: payload.top_p,
@@ -371,7 +362,7 @@ export async function partsToSseResponse(parts: AsyncGenerator<GenPart>): Promis
  */
 export async function streamNativeGenerate(
   connection: ConnectionSettings,
-  payload: Record<string, unknown>,
+  payload: GeneratePayload,
   apiKey: string | null,
   signal?: AbortSignal
 ): Promise<Response> {
@@ -385,7 +376,7 @@ export async function streamNativeGenerate(
  */
 export async function partsToJsonResponse(parts: AsyncGenerator<GenPart>): Promise<Response> {
   let text = "";
-  let usage: { promptTokens: number; completionTokens: number; reasoningTokens: number; costUsd: number | null } | null = null;
+  let usage: ProviderUsage | null = null;
   let firstError: { status: number; message: string } | null = null;
   for await (const part of parts) {
     if (part.type === "text") text += part.text;
@@ -420,7 +411,7 @@ export async function partsToJsonResponse(parts: AsyncGenerator<GenPart>): Promi
 
 export async function nonStreamNativeGenerate(
   connection: ConnectionSettings,
-  payload: Record<string, unknown>,
+  payload: GeneratePayload,
   apiKey: string | null,
   signal?: AbortSignal
 ): Promise<Response> {
@@ -490,12 +481,11 @@ export function __setTestStructuredModel(model: LanguageModel | null): void {
  */
 export async function structuredGenerate<T>(
   connection: ConnectionSettings,
-  payload: Record<string, unknown>,
+  p: GeneratePayload,
   apiKey: string | null,
   schema: z.ZodType<T>,
   opts?: { schemaName?: string; schemaDescription?: string; signal?: AbortSignal }
 ): Promise<StructuredGenerateResult<T>> {
-  const p = payload as unknown as GeneratePayload;
   const source = p.chat_completion_source ?? connection.source;
   const modelId = p.model ?? connection.model;
   // Test-only seam (dev/test): when a mock model is injected, use it instead of
@@ -506,7 +496,7 @@ export async function structuredGenerate<T>(
   // is a no-op in production, so this is null there.
   const model = __testStructuredModel ?? buildModel(source, modelId, apiKey, p);
   return structuredGenerateWithModel(model, {
-    messages: p.messages as ModelMessage[],
+    messages: p.messages,
     temperature: p.temperature,
     maxOutputTokens: p.max_tokens,
     schema,

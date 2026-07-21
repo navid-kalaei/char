@@ -28,6 +28,7 @@ import {
   settleTurn,
 } from "@/lib/billing/wallet";
 import { type WireMessage } from "@/lib/connection/connection";
+import { type ServedBackend } from "@/lib/inference/chat-inference";
 import { getProvider } from "@/lib/connection/providers";
 import { hasSecret } from "@/lib/connection/secrets";
 import { type AppSettings } from "@/lib/settings/settings";
@@ -132,7 +133,7 @@ export interface SettleMeteredTurnArgs {
   /** Provider's own billed cost in USD, if reported; null → estimate from tokens. */
   providerCostUsd: number | null;
   /** Which catalog backend served (after failover) — for COGS attribution. */
-  servedBackend: { model: string; credential: string } | null;
+  servedBackend: ServedBackend | null;
   chatId: string;
   characterId: string;
 }

@@ -11,18 +11,7 @@
 // inline — see docs/archive/code-quality/priority-3-stream-pump-extraction.md.
 
 import { FINAL_MARKER, encodeError } from "@/lib/inference/protocol";
-import { parseSseStream } from "@/lib/inference/sse";
-
-/** Provider-reported token counts (+ billed cost on OpenRouter), if the source
- * appended a usage chunk; null otherwise → caller estimates. */
-interface ProviderUsage {
-  promptTokens: number;
-  completionTokens: number;
-  /** Reasoning/thinking tokens (subset of completionTokens) for thinking models;
-   * 0 when the provider doesn't report them. */
-  reasoningTokens: number;
-  costUsd: number | null;
-}
+import { parseSseStream, type ProviderUsage } from "@/lib/inference/sse";
 
 /** What a finished turn produced — handed to `meterTurn` for usage + settle. */
 export interface PumpResult {
@@ -33,6 +22,8 @@ export interface PumpResult {
   cleaned: string;
   /** What was persisted + shown: `cleaned`, or the joined whole in continue mode. */
   finalText: string;
+  /** Provider-reported counts if the source appended a usage chunk; null
+   * otherwise → caller estimates. */
   providerUsage: ProviderUsage | null;
   /** The persisted message + swipe slot this generation filled (null if persist
    * failed or there was no output). */
@@ -152,12 +143,8 @@ export function pumpTurn(
             emit(ev.text);
           } else if (ev.type === "usage") {
             // Latest usage chunk wins (arrives last, empty choices — no collision).
-            providerUsage = {
-              promptTokens: ev.promptTokens,
-              completionTokens: ev.completionTokens,
-              reasoningTokens: ev.reasoningTokens,
-              costUsd: ev.costUsd,
-            };
+            // The event IS a ProviderUsage (plus its discriminant) — no re-spelling.
+            providerUsage = ev;
           } else if (ev.type === "error") {
             // Mid-stream provider error → classified message on the error channel.
             // parseSseStream returns after this, ending the loop.

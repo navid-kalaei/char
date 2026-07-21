@@ -35,6 +35,7 @@ import {
   handleUpstreamError,
   logUpstreamError,
   messageForCode,
+  type UpstreamError,
 } from "@/lib/inference/upstream-error";
 
 /**
@@ -52,16 +53,20 @@ export function isFailoverWorthy(status: number): boolean {
 
 /** Which catalog backend actually served (after failover) — for the ledger's
  * COGS attribution. Null for BYOK. */
-interface ServedBackend {
+export interface ServedBackend {
   model: string;
   credential: string;
 }
+
+/** A classified upstream failure plus the HTTP status to return it with — the
+ * user-safe {@link UpstreamError} the client sees, never a raw provider body. */
+export type TerminalError = UpstreamError & { status: number };
 
 export interface UpstreamResolution {
   /** A streamable 200, or null if every attempt failed. */
   upstream: Response | null;
   /** Set iff `upstream` is null — the user-safe error to return. */
-  terminalError: { message: string; code: string; status: number } | null;
+  terminalError: TerminalError | null;
   servedBackend: ServedBackend | null;
 }
 
@@ -90,7 +95,7 @@ export async function resolveUpstream(args: ResolveUpstreamArgs): Promise<Upstre
   const { userId, charModel, connection, messages, stop, effMaxTokens } = args;
 
   let upstreamResp: Response | null = null;
-  let terminalError: { message: string; code: string; status: number } | null = null;
+  let terminalError: TerminalError | null = null;
   let servedBackend: ServedBackend | null = null;
 
   if (charModel) {

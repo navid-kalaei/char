@@ -33,13 +33,24 @@ export interface SseDelta {
 }
 
 /**
- * Provider-reported usage, when the source appended a usage chunk. `costUsd` is
- * present only when the provider reported its own billed cost (OpenRouter) — the
- * caller records that verbatim instead of estimating from the price table.
+ * Provider-reported token counts (+ billed cost on OpenRouter), when the source
+ * appended a usage chunk. The ONE shape for provider usage across the inference
+ * seam — the SSE `usage` event, the provider-side `GenPart`, and the pump's
+ * result all carry exactly this.
  */
-export function extractUsage(
-  payload: SseDelta
-): { promptTokens: number; completionTokens: number; reasoningTokens: number; costUsd: number | null } | null {
+export interface ProviderUsage {
+  promptTokens: number;
+  completionTokens: number;
+  /** Reasoning/thinking tokens (subset of completionTokens) for thinking models;
+   * 0 when the provider doesn't report them. */
+  reasoningTokens: number;
+  /** Present only when the provider reported its own billed cost (OpenRouter) —
+   * the caller records that verbatim instead of estimating from the price table. */
+  costUsd: number | null;
+}
+
+/** Read the provider's usage chunk, or null if this payload isn't one. */
+export function extractUsage(payload: SseDelta): ProviderUsage | null {
   const u = payload.usage;
   if (!u) return null;
   const p = u.prompt_tokens;
@@ -64,7 +75,7 @@ function extractDeltaText(payload: SseDelta): string {
  * passed through RAW (`rawMessage`) — the caller classifies + redacts it. */
 export type StreamEvent =
   | { type: "text"; text: string }
-  | { type: "usage"; promptTokens: number; completionTokens: number; reasoningTokens: number; costUsd: number | null }
+  | ({ type: "usage" } & ProviderUsage)
   | { type: "error"; rawMessage: string }
   | { type: "done" };
 
