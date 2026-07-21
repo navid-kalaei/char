@@ -29,9 +29,10 @@ const SORT_SQL: Record<AdminSortKey, SQL> = {
 const DEFAULT_SORT: AdminSortKey = "joined";
 const isSortKey = (s: string): s is AdminSortKey => s in SORT_SQL;
 
-// `type` (not `interface`) so it satisfies db.execute's Record<string, unknown>
-// row-type constraint via the implicit index signature.
-type UserRow = {
+// The full `"user"` row this subtree reads. `type` (not `interface`) so it
+// satisfies db.execute's Record<string, unknown> row-type constraint via the
+// implicit index signature. Exported: the user-detail page Picks from it.
+export type UserRow = {
   id: string;
   name: string | null;
   email: string;

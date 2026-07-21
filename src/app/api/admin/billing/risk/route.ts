@@ -7,11 +7,37 @@ import {
   getNegativeWallets,
   getClawbackEvents,
   getRiskCounts,
+  type ClawbackEvent,
 } from "@/lib/billing/wallet-analytics";
 import { MICRO_PER_USD } from "@/lib/billing/usage-pricing";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
+
+/**
+ * The GET response — the µUSD→USD projection of the analytics types, named so the
+ * admin panel imports it (`import type`) instead of hand-mirroring the shape.
+ * The client copy had already drifted (it omitted `reviewedBy`).
+ */
+export interface RiskResponse {
+  counts: {
+    negativeWalletCount: number;
+    outstandingDebtUsd: number;
+    chargebacks30dUsd: number;
+    refunds30dUsd: number;
+    chargebacks30dCount: number;
+    refunds30dCount: number;
+    unreviewedClawbacks: number;
+  };
+  negativeWallets: {
+    userId: string;
+    balanceUsd: number;
+    chargebackCount: number;
+    refundCount: number;
+    lastClawbackAt: string | null;
+  }[];
+  clawbacks: (Omit<ClawbackEvent, "amountMicro"> & { amountUsd: number })[];
+}
 
 const PostSchema = z.object({
   source: z.string().optional(),
@@ -33,7 +59,7 @@ export const GET = withAdmin(async (_req, _ctx, _userId) => {
     getClawbackEvents({ limit: 200 }),
   ]);
 
-  return NextResponse.json({
+  const payload: RiskResponse = {
     counts: {
       negativeWalletCount: counts.negativeWalletCount,
       outstandingDebtUsd: counts.outstandingDebtMicro / MICRO_PER_USD,
@@ -64,7 +90,8 @@ export const GET = withAdmin(async (_req, _ctx, _userId) => {
       reviewedAt: c.reviewedAt,
       reviewNote: c.reviewNote,
     })),
-  });
+  };
+  return NextResponse.json(payload);
 });
 
 // POST { source, refId, note? } — mark a clawback reviewed (reviewer = admin session).

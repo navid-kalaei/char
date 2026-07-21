@@ -8,6 +8,43 @@ export const dynamic = "force-dynamic";
 
 const ALLOWED_DAYS = new Set([7, 30, 90, 0]);
 
+/** One (model|character) revenue/cost group, in USD. */
+export interface StatsBreakdownRow {
+  key: string;
+  revenueUsd: number;
+  costUsd: number;
+  marginUsd: number;
+  turns: number;
+}
+
+/**
+ * The GET response — the µUSD→USD projection of the analytics types, named so
+ * PlatformOverview imports it (`import type`) instead of hand-mirroring it.
+ */
+export interface StatsResponse {
+  sinceDays: number;
+  topupsUsd: number;
+  compedUsd: number;
+  spentUsd: number;
+  providerCostUsd: number;
+  marginUsd: number;
+  refundedUsd: number;
+  liabilityUsd: number;
+  fundedWallets: number;
+  daily: { day: string; addedUsd: number; spentUsd: number; marginUsd: number }[];
+  topModels: StatsBreakdownRow[];
+  topCharacters: StatsBreakdownRow[];
+  users: {
+    userId: string;
+    topupsUsd: number;
+    compedUsd: number;
+    spentUsd: number;
+    marginUsd: number;
+    turns: number;
+    balanceUsd: number;
+  }[];
+}
+
 /** Platform-wide billing observability for admins: money in, spend, COGS,
  * margin, outstanding liability, a daily series, and top models/characters by
  * revenue. `?days=7|30|90|0` windows the flow stats (0 = all time). Admin-gated. */
@@ -17,7 +54,7 @@ export const GET = withAdmin(async (req, _ctx, _userId) => {
 
   const [s, userRows] = await Promise.all([getPlatformStats(days), getUserBreakdown(days)]);
   const usd = (m: number) => m / MICRO_PER_USD;
-  const mapBreakdown = (b: Breakdown[]) =>
+  const mapBreakdown = (b: Breakdown[]): StatsBreakdownRow[] =>
     b.map((x) => ({
       key: x.key,
       revenueUsd: usd(x.revenueMicro),
@@ -26,7 +63,7 @@ export const GET = withAdmin(async (req, _ctx, _userId) => {
       turns: x.turns,
     }));
 
-  return NextResponse.json({
+  const payload: StatsResponse = {
     sinceDays: s.sinceDays,
     topupsUsd: usd(s.topupsMicro),
     compedUsd: usd(s.compedMicro),
@@ -53,5 +90,6 @@ export const GET = withAdmin(async (req, _ctx, _userId) => {
       turns: u.turns,
       balanceUsd: usd(u.balanceMicro),
     })),
-  });
+  };
+  return NextResponse.json(payload);
 });

@@ -16,27 +16,29 @@ import { AdminUserActions } from "./admin-user-actions";
 import { AdminUserDetail, type DetailTab } from "./admin-user-detail";
 import { AdminChatViewer } from "./chats/admin-chat-viewer";
 import { UserActivitySection } from "./user-activity";
+import type { UserRow as AdminUserRow } from "../../page";
 
 export const dynamic = "force-dynamic";
 
-// `type` (not `interface`) so it satisfies db.execute's Record<string, unknown>
-// row-type constraint via the implicit index signature.
-type UserRow = {
-  id: string;
-  name: string | null;
-  email: string;
-  emailVerified: boolean | null;
-  role: string | null;
-  banned: boolean | null;
-  banReason: string | null;
-  banExpires: Date | null;
-  birthdate: string | null;
-  gender: string | null;
-  createdAt: Date;
-  lastActiveAt: Date | null;
-  tokensSent: string;
-  tokensReceived: string;
-}
+// A strict subset of the admin list's row — one declaration of the `"user"`
+// columns, so a column rename can't drift between the two pages.
+type UserRow = Pick<
+  AdminUserRow,
+  | "id"
+  | "name"
+  | "email"
+  | "emailVerified"
+  | "role"
+  | "banned"
+  | "banReason"
+  | "banExpires"
+  | "birthdate"
+  | "gender"
+  | "createdAt"
+  | "lastActiveAt"
+  | "tokensSent"
+  | "tokensReceived"
+>;
 
 interface SessionRow {
   lastSeenAt: Date | null;

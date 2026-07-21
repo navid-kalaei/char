@@ -6,47 +6,13 @@ import { Button } from "@/components/ui/button";
 import { StatusBadge } from "@/components/ui/status-badge";
 import { useApiQuery } from "@/lib/hooks/use-api-query";
 import { CHARGEBACK_WINDOW_DAYS } from "@/lib/billing/timing";
+import type { RiskResponse } from "@/app/api/admin/billing/risk/route";
+import type { AdminUserOption } from "./page";
 
-interface UserOption {
-  id: string;
-  email: string;
-  name: string | null;
-  banned?: boolean;
-}
-interface Counts {
-  negativeWalletCount: number;
-  outstandingDebtUsd: number;
-  chargebacks30dUsd: number;
-  refunds30dUsd: number;
-  chargebacks30dCount: number;
-  refunds30dCount: number;
-  unreviewedClawbacks: number;
-}
-interface NegWallet {
-  userId: string;
-  balanceUsd: number;
-  chargebackCount: number;
-  refundCount: number;
-  lastClawbackAt: string | null;
-}
-interface Clawback {
-  id: string;
-  userId: string;
-  kind: "refund" | "chargeback";
-  amountUsd: number;
-  source: string | null;
-  refId: string | null;
-  meta: Record<string, unknown> | null;
-  createdAt: string;
-  reviewed: boolean;
-  reviewedAt: string | null;
-  reviewNote: string | null;
-}
-interface RiskData {
-  counts: Counts;
-  negativeWallets: NegWallet[];
-  clawbacks: Clawback[];
-}
+// The route's own response type — imported, not re-typed (the local copy had
+// already dropped `reviewedBy`). `import type` is erased, so no server code ships.
+type RiskData = RiskResponse;
+type Clawback = RiskResponse["clawbacks"][number];
 
 function usd(n: number): string {
   const sign = n < 0 ? "−" : "";
@@ -73,7 +39,7 @@ function Stat({ label, value, hint, tone }: { label: string; value: string; hint
   );
 }
 
-export function RiskReview({ users, currentAdminId }: { users: UserOption[]; currentAdminId: string }) {
+export function RiskReview({ users, currentAdminId }: { users: AdminUserOption[]; currentAdminId: string }) {
   const emailFor = React.useMemo(() => new Map(users.map((u) => [u.id, u.email])), [users]);
   // SWR owns the read; `mutate()` backs the manual Refresh. Mutation errors keep
   // their own local string, surfaced together with any load error.

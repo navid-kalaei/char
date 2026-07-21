@@ -5,14 +5,13 @@ import { useRouter } from "next/navigation";
 import { ApiError, apiSend, apiBlob } from "@/lib/api-client";
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
+import type { AdminUser } from "../../admin-users-table";
 
-export interface ActionUser {
-  id: string;
-  email: string;
-  name: string | null;
-  banned: boolean;
-  activeSessions: number;
-}
+/** Exactly the fields these actions need, projected off the one admin user shape. */
+export type ActionUser = Pick<
+  AdminUser,
+  "id" | "email" | "name" | "banned" | "activeSessions"
+>;
 
 /**
  * All account actions for one user, lifted out of the users table into the

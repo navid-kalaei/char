@@ -10,6 +10,7 @@ import { getProvider } from "@/lib/connection/providers";
 import { useApiQuery } from "@/lib/hooks/use-api-query";
 import { buildSearchParams, useDebouncedValue } from "@/lib/hooks/use-url-search-state";
 import { UsageResultSchema } from "@/lib/validators";
+import type { AdminUserOption } from "@/app/(app)/admin/billing/page";
 
 export interface UsageTableProps {
   /** "admin" adds the User column + user filter; "user" shows character/chat labels. */
@@ -24,8 +25,8 @@ export interface UsageTableProps {
   characterNames?: Record<string, string>;
   /** chatId → title (user mode). */
   chatTitles?: Record<string, string>;
-  /** userId → email (admin mode: row label + user filter). */
-  users?: { id: string; email: string }[];
+  /** The admin user picker's options (admin mode: row label + user filter). */
+  users?: AdminUserOption[];
 }
 
 function fmtDateTime(iso: string): string {

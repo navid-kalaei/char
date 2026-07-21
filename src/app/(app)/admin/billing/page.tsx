@@ -10,6 +10,18 @@ import { RiskReview } from "./risk-review";
 
 export const dynamic = "force-dynamic";
 
+/**
+ * The user-picker option every admin panel takes. Built here once and fanned out
+ * to PlatformOverview / RiskReview / AdminBilling / UsageTable — one declaration,
+ * so a panel can't silently narrow it and drop a field it should be showing.
+ */
+export interface AdminUserOption {
+  id: string;
+  email: string;
+  name: string | null;
+  banned: boolean;
+}
+
 // Admin billing: look up any user's wallet balance + ledger and comp/correct
 // credit. The /admin subtree is guarded by requireAdmin in admin/layout.tsx;
 // re-checked here for defence in depth.
@@ -19,7 +31,7 @@ export default async function AdminBillingPage() {
     query: { limit: 500, sortBy: "createdAt", sortDirection: "desc" },
     headers: await headers(),
   });
-  const users = result.users.map((u) => ({
+  const users: AdminUserOption[] = result.users.map((u) => ({
     id: u.id,
     email: u.email ?? u.id,
     name: u.name ?? null,

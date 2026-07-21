@@ -3,49 +3,15 @@
 import * as React from "react";
 import { Button } from "@/components/ui/button";
 import { useApiQuery } from "@/lib/hooks/use-api-query";
+import type { AdminUserOption } from "./page";
+import type { StatsBreakdownRow, StatsResponse } from "@/app/api/admin/billing/stats/route";
 
-interface DailyPoint {
-  day: string;
-  addedUsd: number;
-  spentUsd: number;
-  marginUsd: number;
-}
-interface BreakdownRow {
-  key: string;
-  revenueUsd: number;
-  costUsd: number;
-  marginUsd: number;
-  turns: number;
-}
-interface UserRow {
-  userId: string;
-  topupsUsd: number;
-  compedUsd: number;
-  spentUsd: number;
-  marginUsd: number;
-  turns: number;
-  balanceUsd: number;
-}
-interface Stats {
-  sinceDays: number;
-  topupsUsd: number;
-  compedUsd: number;
-  spentUsd: number;
-  providerCostUsd: number;
-  marginUsd: number;
-  refundedUsd: number;
-  liabilityUsd: number;
-  fundedWallets: number;
-  daily: DailyPoint[];
-  topModels: BreakdownRow[];
-  topCharacters: BreakdownRow[];
-  users: UserRow[];
-}
-
-interface UserOption {
-  id: string;
-  email: string;
-}
+// The route's own response type — imported, not re-typed (`import type` is
+// erased, so no server code ships to the client).
+type Stats = StatsResponse;
+type DailyPoint = StatsResponse["daily"][number];
+type BreakdownRow = StatsBreakdownRow;
+type UserRow = StatsResponse["users"][number];
 
 const RANGES: Array<{ label: string; days: number }> = [
   { label: "7d", days: 7 },
@@ -199,7 +165,7 @@ function UsersTable({
   const sorted = React.useMemo(() => {
     const copy = [...rows];
     copy.sort((a, b) => {
-      const d = (a[sort] as number) - (b[sort] as number);
+      const d = (a[sort]) - (b[sort]);
       return dir === "desc" ? -d : d;
     });
     return copy;
@@ -272,7 +238,7 @@ function UsersTable({
   );
 }
 
-export function PlatformOverview({ users }: { users: UserOption[] }) {
+export function PlatformOverview({ users }: { users: AdminUserOption[] }) {
   const emailFor = React.useMemo(() => {
     const map = new Map(users.map((u) => [u.id, u.email]));
     return (id: string) => map.get(id) ?? id;

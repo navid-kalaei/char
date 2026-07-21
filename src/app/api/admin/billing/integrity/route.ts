@@ -11,6 +11,22 @@ export const dynamic = "force-dynamic";
 // integrity loop — startBalanceIntegrityLoop — alerts on every one of them).
 const MAX_DRIFT_ROWS = 50;
 
+/** One drifted wallet, in USD. */
+export interface DriftRow {
+  userId: string;
+  cachedUsd: number;
+  summedUsd: number;
+  /** Positive = the cache over-states the ledger; negative = it under-states it. */
+  deltaUsd: number;
+}
+
+/** The GET response — named so the admin panel imports it instead of re-typing it. */
+export interface IntegrityResponse {
+  checked: number;
+  driftedCount: number;
+  drifted: DriftRow[];
+}
+
 /**
  * Admin ledger-integrity check: does every wallet's cached balance still equal
  * SUM(its ledger)? Read-only, admin-gated (withAdmin — never a hand-rolled role
@@ -23,7 +39,7 @@ const MAX_DRIFT_ROWS = 50;
  */
 export const GET = withAdmin(async (_req, _ctx, _userId) => {
   const { checked, drifted } = await verifyAllBalanceInvariants();
-  return NextResponse.json({
+  const payload: IntegrityResponse = {
     checked,
     driftedCount: drifted.length,
     drifted: drifted.slice(0, MAX_DRIFT_ROWS).map((d) => ({
@@ -34,5 +50,6 @@ export const GET = withAdmin(async (_req, _ctx, _userId) => {
       // no ledger row backs); negative = it under-states it.
       deltaUsd: (d.cached - d.summed) / MICRO_PER_USD,
     })),
-  });
+  };
+  return NextResponse.json(payload);
 });

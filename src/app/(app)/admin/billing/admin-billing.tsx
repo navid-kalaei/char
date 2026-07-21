@@ -6,12 +6,9 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { useApiQuery } from "@/lib/hooks/use-api-query";
+import type { AdminUserOption } from "./page";
+import type { DriftRow, IntegrityResponse } from "@/app/api/admin/billing/integrity/route";
 
-interface UserOption {
-  id: string;
-  email: string;
-  name: string | null;
-}
 interface Entry {
   id: string;
   kind: string;
@@ -81,7 +78,7 @@ function UserCombobox({
   value,
   onChange,
 }: {
-  users: UserOption[];
+  users: AdminUserOption[];
   value: string;
   onChange: (id: string) => void;
 }) {
@@ -111,7 +108,7 @@ function UserCombobox({
       : users
   ).slice(0, 50);
 
-  function choose(u: UserOption) {
+  function choose(u: AdminUserOption) {
     onChange(u.id);
     setQuery("");
     setOpen(false);
@@ -229,17 +226,10 @@ function Section({
   );
 }
 
-interface Drift {
-  userId: string;
-  cachedUsd: number;
-  summedUsd: number;
-  deltaUsd: number;
-}
-interface Integrity {
-  checked: number;
-  driftedCount: number;
-  drifted: Drift[];
-}
+// The route's own response type — imported, not re-typed (`import type` is
+// erased, so no server code ships to the client).
+type Drift = DriftRow;
+type Integrity = IntegrityResponse;
 
 /**
  * The wallet's core correctness property, surfaced: cached balance ==
@@ -251,7 +241,7 @@ interface Integrity {
  * and is refreshed explicitly. The daily `billing:integrity` cron is the real
  * backstop; this panel is the human read of it.
  */
-function LedgerIntegrity({ users }: { users: UserOption[] }) {
+function LedgerIntegrity({ users }: { users: AdminUserOption[] }) {
   const emailFor = React.useMemo(() => new Map(users.map((u) => [u.id, u.email])), [users]);
   const { data, error: loadError, isLoading, isValidating, mutate } = useApiQuery<Integrity>(
     "/api/admin/billing/integrity",
@@ -338,7 +328,7 @@ function LedgerIntegrity({ users }: { users: UserOption[] }) {
   );
 }
 
-export function AdminBilling({ users }: { users: UserOption[] }) {
+export function AdminBilling({ users }: { users: AdminUserOption[] }) {
   const [userId, setUserId] = React.useState<string>(users[0]?.id ?? "");
   const [amount, setAmount] = React.useState<string>("");
   const [note, setNote] = React.useState<string>("");

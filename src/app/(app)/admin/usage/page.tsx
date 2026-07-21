@@ -6,6 +6,7 @@ import { usageFacets } from "@/lib/billing/usage-log";
 import { Button } from "@/components/ui/button";
 import { UsageTable } from "@/components/usage/usage-table";
 import { AdminTabs } from "../admin-tabs";
+import type { AdminUserOption } from "../billing/page";
 
 export const dynamic = "force-dynamic";
 
@@ -21,7 +22,12 @@ export default async function AdminUsagePage() {
     }),
     usageFacets(),
   ]);
-  const users = result.users.map((u) => ({ id: u.id, email: u.email }));
+  const users: AdminUserOption[] = result.users.map((u) => ({
+    id: u.id,
+    email: u.email,
+    name: u.name ?? null,
+    banned: Boolean((u as { banned?: boolean | null }).banned),
+  }));
 
   return (
     <main className="container mx-auto max-w-6xl py-10">
