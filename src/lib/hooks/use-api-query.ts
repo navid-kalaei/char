@@ -15,10 +15,14 @@ import useSWR, { type SWRConfiguration, type SWRResponse } from "swr";
 import type { ZodType } from "zod";
 import { apiGet } from "@/lib/api-client";
 
+// SWR defaults its Error type parameter to `any`, so every `const { error } = …`
+// destructure below leaked an untyped value into a component. Pin it to `Error`:
+// apiGet throws ApiError (narrow with `instanceof ApiError` for `.status`), and a
+// network failure rejects with a TypeError — both are Errors.
 export function useApiQuery<T>(
   key: string | null,
   schema?: ZodType<T>,
-  config?: SWRConfiguration<T>,
-): SWRResponse<T> {
-  return useSWR<T>(key, (url: string) => apiGet<T>(url, schema), config);
+  config?: SWRConfiguration<T, Error>,
+): SWRResponse<T, Error> {
+  return useSWR<T, Error>(key, (url: string) => apiGet<T>(url, schema), config);
 }
