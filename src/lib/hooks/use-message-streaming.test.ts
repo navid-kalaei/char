@@ -18,7 +18,7 @@ afterEach(() => {
 function setup(initial: Message[]) {
   const box = { messages: initial };
   const setMessages = vi.fn((u: React.SetStateAction<Message[]>) => {
-    box.messages = typeof u === "function" ? (u as (m: Message[]) => Message[])(box.messages) : u;
+    box.messages = typeof u === "function" ? (u)(box.messages) : u;
   });
   const refresh = vi.fn();
   const router = { refresh } as unknown as ReturnType<typeof useRouter>;

@@ -3,6 +3,7 @@
 import type { useRouter } from "next/navigation";
 import { apiSend } from "@/lib/api-client";
 import { type ChatError, type Message, greetingFallback } from "@/lib/chat/chat-message";
+import type { StreamReply } from "@/lib/hooks/use-message-streaming";
 
 /** PATCH /api/chat-sessions/{chatId} with a JSON body (the chat mutation API). */
 function patchSession(chatId: string, body: unknown): Promise<unknown> {
@@ -31,7 +32,7 @@ export function useChatMessages({
   setMessages: React.Dispatch<React.SetStateAction<Message[]>>;
   setError: React.Dispatch<React.SetStateAction<ChatError | null>>;
   pending: boolean;
-  streamReply: (message?: string, opts?: { swipe?: boolean; continueBase?: string }) => Promise<boolean>;
+  streamReply: StreamReply;
   router: ReturnType<typeof useRouter>;
   allGreetings: string[];
 }) {

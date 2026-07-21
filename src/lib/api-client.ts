@@ -7,7 +7,25 @@
 // request automatically, so there is no Authorization header to set. If we ever
 // move off cookie auth, the header injection point is `request()` below.
 
-import type { ZodType } from "zod";
+import { z, type ZodType } from "zod";
+import { ENROLL_2FA_PATH, TWO_FACTOR_REQUIRED_CODE } from "@/lib/auth/auth-paths";
+
+/**
+ * The error body every API route returns on a non-2xx (`{ error, code }` — see
+ * report-error/upstream-error). Exported because the streaming chat pump reads
+ * the same shape off a raw fetch: one schema, so the wire contract can't drift
+ * between the two readers.
+ */
+export const ApiErrorBodySchema = z.object({
+  error: z.string().optional(),
+  code: z.string().optional(),
+});
+export type ApiErrorBody = z.infer<typeof ApiErrorBodySchema>;
+
+/** Parse an error body tolerantly — a non-conforming body yields `{}`, never throws. */
+export function parseApiErrorBody(body: unknown): ApiErrorBody {
+  return ApiErrorBodySchema.safeParse(body).data ?? {};
+}
 
 /**
  * A failed HTTP response, normalized to a status + a human-usable message.
@@ -30,11 +48,7 @@ async function parseJson(res: Response): Promise<unknown> {
 
 /** Pull a server-provided `{ error }` message off a body, else fall back. */
 function messageFromBody(body: unknown, fallback: string): string {
-  if (body && typeof body === "object" && "error" in body) {
-    const err = (body as { error?: unknown }).error;
-    if (typeof err === "string" && err) return err;
-  }
-  return fallback;
+  return parseApiErrorBody(body).error || fallback;
 }
 
 export interface ApiOptions {
@@ -73,11 +87,11 @@ async function request<T>(
     // busy/loading state clears even as the navigation begins.
     if (
       res.status === 403 &&
-      message === "TwoFactorRequired" &&
+      message === TWO_FACTOR_REQUIRED_CODE &&
       typeof window !== "undefined" &&
       !window.location.pathname.startsWith("/settings/account")
     ) {
-      window.location.assign("/settings/account?enroll=2fa");
+      window.location.assign(ENROLL_2FA_PATH);
     }
     throw new ApiError(res.status, message);
   }

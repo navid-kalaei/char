@@ -3,6 +3,7 @@
 import { useState } from "react";
 import type { useRouter } from "next/navigation";
 import { track } from "@/lib/analytics/analytics-client";
+import { parseApiErrorBody } from "@/lib/api-client";
 import { recordEvent } from "@/lib/analytics/analytics-events-client";
 import { decodeLiveText, decodeError, decodeNotice, type TruncationNotice } from "@/lib/inference/protocol";
 import {
@@ -13,6 +14,20 @@ import {
   settleSwipe,
   withLastContent,
 } from "@/lib/chat/chat-message";
+
+/**
+ * The reply pump's call signature. One declaration for the three sites that must
+ * agree: the impl, the hook's return type, and the prop use-chat-messages takes.
+ *
+ * `message` is a new user turn, or omitted to regenerate from history.
+ * `opts.swipe` regenerates the last reply as a new alternative (ST swipe).
+ * `opts.continueBase` extends the existing last reply in place (ST continue).
+ * Resolves false when the optimistic placeholder was fully rolled back.
+ */
+export type StreamReply = (
+  message?: string,
+  opts?: { swipe?: boolean; continueBase?: string },
+) => Promise<boolean>;
 
 /**
  * The streaming reply pump. Owns `pending`/`error`; streams a reply into the
@@ -48,7 +63,7 @@ export function useMessageStreaming({
   reset: () => void;
   /** Resolves false when the optimistic placeholder was fully rolled back
    *  (nothing persisted) — the caller should restore the draft it sent. */
-  streamReply: (message?: string, opts?: { swipe?: boolean; continueBase?: string }) => Promise<boolean>;
+  streamReply: StreamReply;
 } {
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<ChatError | null>(null);
@@ -60,10 +75,7 @@ export function useMessageStreaming({
     setNotice(null);
   }
 
-  async function streamReply(
-    message?: string,
-    opts: { swipe?: boolean; continueBase?: string } = {},
-  ): Promise<boolean> {
+  const streamReply: StreamReply = async function streamReply(message, opts = {}) {
     const isSwipe = opts.swipe === true;
     const isContinue = opts.continueBase !== undefined;
     const base = opts.continueBase ?? "";
@@ -110,9 +122,7 @@ export function useMessageStreaming({
         }),
       });
       if (!res.ok) {
-        const errBody = await res
-          .json()
-          .catch(() => ({}) as { error?: string; code?: string });
+        const errBody = parseApiErrorBody(await res.json().catch(() => ({})));
         if (errBody.code === "insufficient_credit") {
           track("balance_exhausted");
         }
@@ -211,7 +221,7 @@ export function useMessageStreaming({
       // chatId, which hasn't changed), so this doesn't disturb the thread.
       router.refresh();
     }
-  }
+  };
 
   return { pending, error, setError, notice, reset, streamReply };
 }

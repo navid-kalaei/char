@@ -23,7 +23,7 @@ function setup(
 ) {
   const box = { messages };
   const setMessages = vi.fn((u: React.SetStateAction<Message[]>) => {
-    box.messages = typeof u === "function" ? (u as (m: Message[]) => Message[])(box.messages) : u;
+    box.messages = typeof u === "function" ? (u)(box.messages) : u;
   });
   const setError = vi.fn();
   const streamReply = vi.fn().mockResolvedValue(undefined);
