@@ -8,11 +8,13 @@
 
 import { randomUUID } from "crypto";
 import { z } from "zod";
-import { sql, type SQL } from "drizzle-orm";
+import { sql } from "drizzle-orm";
 import { db } from "@/db/index";
 import { parseLenient } from "@/lib/validation";
 import { reportError } from "@/lib/report-error";
-import type { Range } from "@/lib/analytics/admin-analytics";
+// rangeSql is shared, not re-implemented (fragility rule 3). analytics_event's
+// timestamp column is `ts`, so every call passes it explicitly.
+import { rangeSql, type Range } from "@/lib/analytics/admin-analytics";
 import { PROMPT_FUNNEL_EVENTS } from "@/lib/analytics/prompt-funnel-events";
 
 /** Allowlisted event names — the client POST endpoint rejects anything else. */
@@ -29,7 +31,7 @@ export const CLIENT_EVENTS = new Set([
   "message_send_failed",
   "composer_focused",
   // Prompt-task feature-adoption funnel (R22), fired from generate-wand.tsx.
-  // Names derive from ONE source (prompt-analytics.ts) so the allowlist, the
+  // Names derive from ONE source (prompt-funnel-events.ts) so the allowlist, the
   // emitter, and the dashboard query can't drift apart (fragility rule 5).
   ...PROMPT_FUNNEL_EVENTS,
 ]);
@@ -78,11 +80,11 @@ const EVENT_PROPS: Record<string, z.ZodType> = {
   }),
   // Prompt-task funnel (R22). Props are metadata ONLY — the task name, never the
   // generated text or any user content (that lives, access-logged, in the run log).
-  prompt_wand_shown: z.looseObject({ task: z.string().optional() }),
-  prompt_wand_clicked: z.looseObject({ task: z.string().optional() }),
-  prompt_generation_shown: z.looseObject({ task: z.string().optional() }),
-  prompt_generation_accepted: z.looseObject({ task: z.string().optional() }),
-  prompt_generation_abandoned: z.looseObject({ task: z.string().optional() }),
+  // Every stage shares one props shape, keyed off the SAME PROMPT_FUNNEL_EVENTS list
+  // the allowlist above and the dashboard query use — so a new stage is one edit.
+  ...Object.fromEntries(
+    PROMPT_FUNNEL_EVENTS.map((n) => [n, z.looseObject({ task: z.string().optional() })])
+  ),
   // Concern 6 / gap-8 — one row per memory-extraction ATTEMPT, emitted server-side
   // from entity-extraction.ts (never client-facing, so NOT in CLIENT_EVENTS). This
   // is where structured-adoption % and content_filter rate live, because a detected
@@ -155,13 +157,6 @@ export async function recordEvent(e: EventInput): Promise<void> {
 
 const num = (v: unknown): number => Number(v ?? 0);
 
-function rangeSql(r: Range, col: SQL = sql`ts`): SQL {
-  const parts: SQL[] = [];
-  if (r.from) parts.push(sql`${col} >= ${r.from}`);
-  if (r.to) parts.push(sql`${col} < ${r.to}`);
-  return parts.length ? sql.join(parts, sql` AND `) : sql`true`;
-}
-
 // ── Queries for the dashboard ────────────────────────────────────────────────
 
 export interface BehavioralOverview {
@@ -172,7 +167,7 @@ export interface BehavioralOverview {
 }
 
 export async function behavioralOverview(r: Range): Promise<BehavioralOverview> {
-  const where = rangeSql(r);
+  const where = rangeSql(r, sql`ts`);
   const { rows } = await db.execute<{
     visitors: string;
     pageviews: string;
@@ -193,7 +188,7 @@ export async function behavioralOverview(r: Range): Promise<BehavioralOverview> 
 }
 
 export async function topPages(r: Range, limit = 12): Promise<{ path: string; views: number; visitors: number }[]> {
-  const where = rangeSql(r);
+  const where = rangeSql(r, sql`ts`);
   const { rows } = await db.execute(
     sql`SELECT coalesce(path, '(unknown)') AS path,
                count(*) AS views,
@@ -206,7 +201,7 @@ export async function topPages(r: Range, limit = 12): Promise<{ path: string; vi
 }
 
 export async function resumeVsNew(r: Range): Promise<{ mode: string; count: number }[]> {
-  const where = rangeSql(r);
+  const where = rangeSql(r, sql`ts`);
   const { rows } = await db.execute(
     sql`SELECT coalesce(props->>'mode', 'unknown') AS mode, count(*) AS count
           FROM analytics_event
@@ -223,7 +218,7 @@ export interface OpenStats {
 }
 
 export async function openStats(r: Range): Promise<OpenStats> {
-  const where = rangeSql(r);
+  const where = rangeSql(r, sql`ts`);
   const { rows } = await db.execute<{
     opens: string;
     chars: string;
@@ -259,7 +254,7 @@ export interface MemoryExtractionStats {
 }
 
 export async function memoryExtractionStats(r: Range): Promise<MemoryExtractionStats> {
-  const where = rangeSql(r);
+  const where = rangeSql(r, sql`ts`);
   const { rows } = await db.execute<{
     attempts: string;
     structured: string;
@@ -312,8 +307,8 @@ export interface UserBehavior {
 }
 
 export async function userBehavior(userId: string, r: Range): Promise<UserBehavior> {
-  const cw = sql`user_id = ${userId} AND ${rangeSql(r)}`;
-  const pvWhere = sql`user_id = ${userId} AND name='page_view' AND ${rangeSql(r)}`;
+  const cw = sql`user_id = ${userId} AND ${rangeSql(r, sql`ts`)}`;
+  const pvWhere = sql`user_id = ${userId} AND name='page_view' AND ${rangeSql(r, sql`ts`)}`;
   const [counts, pages, byDay] = await Promise.all([
     db.execute<{
       pv: string;
@@ -373,7 +368,7 @@ export async function sessionize(
   r: Range,
   gapMs = 30 * 60_000
 ): Promise<SessionStats> {
-  const where = sql`user_id = ${userId} AND name IN ('page_view','app_heartbeat') AND ${rangeSql(r)}`;
+  const where = sql`user_id = ${userId} AND name IN ('page_view','app_heartbeat') AND ${rangeSql(r, sql`ts`)}`;
   const { rows } = await db.execute<{ ts: Date }>(
     sql`SELECT ts FROM analytics_event WHERE ${where} ORDER BY ts ASC`
   );
@@ -407,7 +402,7 @@ export async function sessionize(
 }
 
 export async function visitorsPerDay(r: Range): Promise<{ day: string; visitors: number }[]> {
-  const where = rangeSql(r);
+  const where = rangeSql(r, sql`ts`);
   const { rows } = await db.execute(
     sql`SELECT to_char(date_trunc('day', ts), 'YYYY-MM-DD') AS day,
                count(DISTINCT user_id) AS visitors

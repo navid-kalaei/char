@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import Link from "next/link";
+import type { UserSlice } from "@/lib/analytics/admin-analytics";
 
 // Dependency-free, server-rendered charts for the admin analytics dashboard.
 // No chart library — just CSS bars and inline SVG. Themed via Tailwind tokens.
@@ -85,14 +86,8 @@ export function Breakdown({
   );
 }
 
-interface TopUser {
-  userId: string;
-  email: string | null;
-  requests: number;
-  sessions: number;
-  tokens: number;
-  lastAtMs: number;
-}
+// The rows this table renders are exactly the analytics query's slices.
+type TopUser = UserSlice;
 
 /** Top-users table: who, how many sessions, share of inferences, tokens, recency. */
 export function TopUsersTable({

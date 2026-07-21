@@ -623,7 +623,7 @@ export async function modelList(
   };
 }
 
-interface UserSlice {
+export interface UserSlice {
   userId: string;
   email: string | null;
   requests: number;

@@ -15,7 +15,7 @@ import { db } from "@/db/index";
 import { asNumOr0 as num } from "@/db/coerce";
 import { rangeSql, type Range } from "@/lib/analytics/admin-analytics";
 import { PROMPT_FUNNEL_EVENTS } from "@/lib/analytics/prompt-funnel-events";
-import { TASK_OUTCOMES, type TaskOutcome } from "@/lib/prompts/tasks";
+import { TASK_OUTCOMES, type LlmTask, type TaskOutcome } from "@/lib/prompts/tasks";
 
 export { PROMPT_FUNNEL_EVENTS };
 
@@ -27,7 +27,7 @@ export interface LatencyByModel {
 }
 
 export interface PromptVersionStats {
-  task: string;
+  task: LlmTask;
   promptId: string;
   version: number;
   /** The version's designated primary model (from llm_prompt). */
@@ -53,7 +53,7 @@ export async function promptVersionStats(r: Range): Promise<PromptVersionStats[]
   // Per-version outcome distribution + mean cost.
   const versionRows = await db.execute<{
     prompt_id: string;
-    task: string;
+    task: LlmTask;
     version: number;
     primary_model: string;
     active: boolean;
@@ -142,16 +142,13 @@ export interface PromptFunnel {
 /** Feature-adoption funnel over the shared analytics_event sink (R22). */
 export async function promptFunnel(r: Range): Promise<PromptFunnel> {
   const where = rangeSql(r, sql`ts`);
-  // The funnel is a fixed 5-stage shape; each name maps to a distinct output field
-  // below, so the query lists them inline. PROMPT_FUNNEL_EVENTS stays the source for
-  // the client emitter + allowlist; a 6th stage is a deliberate multi-site edit here.
+  // Names come from PROMPT_FUNNEL_EVENTS — the same source the client emitter and the
+  // server allowlist use — so the filter can't drift from what is actually emitted.
+  // (Each name still maps to a named output field below; a 6th stage adds one there.)
   const { rows } = await db.execute<{ name: string; n: number }>(sql`
     SELECT name, count(*)::int AS n
       FROM analytics_event
-     WHERE ${where} AND name IN (
-       'prompt_wand_shown','prompt_wand_clicked','prompt_generation_shown',
-       'prompt_generation_accepted','prompt_generation_abandoned'
-     )
+     WHERE ${where} AND name IN ${[...PROMPT_FUNNEL_EVENTS]}
      GROUP BY name
   `);
   const by = new Map(rows.map((x) => [x.name, num(x.n)]));
