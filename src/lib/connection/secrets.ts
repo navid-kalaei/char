@@ -18,12 +18,11 @@ import { encryptString, decryptString } from "@/lib/crypto/secret-box";
  * for direct-to-provider inference.
  */
 
-export interface SecretState {
-  id: string;
-  value: string; // masked — never the raw key
-  label: string;
-  active: boolean;
-}
+// Declared with the zod schema the client parses this projection with, so the
+// masked-handle shape has exactly one definition (lib/validators.ts is a pure
+// leaf — safe to import from this server-only module).
+import type { SecretState } from "@/lib/validators";
+export type { SecretState };
 
 // ── At-rest encryption (AES-256-GCM) ─────────────────────────────────────────
 // The encrypt/decrypt primitives moved to lib/crypto/secret-box.ts (shared with

@@ -97,7 +97,7 @@ export function useOpenRouterOAuth({
         let keys: KeyState | undefined;
         try {
           const ks = await apiGet("/api/connection/key", ConnectionKeysSchema);
-          keys = ks.keys as KeyState | undefined;
+          keys = ks.keys;
         } catch {
           /* non-fatal: the badge just won't refresh until reload */
         }

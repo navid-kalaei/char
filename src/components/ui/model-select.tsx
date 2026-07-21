@@ -3,11 +3,10 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Check, ChevronDown, Search } from "lucide-react";
 import { cn } from "@/lib/utils";
+import type { ModelInfo } from "@/lib/validators";
 
-export interface ModelOption {
-  id: string;
-  name?: string;
-}
+/** The `{ id, name? }` a provider's model list yields — one shape, validated by ModelInfoSchema. */
+export type ModelOption = ModelInfo;
 
 /**
  * Searchable model dropdown. Selection is constrained to the supplied options —

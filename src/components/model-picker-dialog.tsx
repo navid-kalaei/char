@@ -9,6 +9,8 @@ import { cn } from "@/lib/utils";
 import { apiSend } from "@/lib/api-client";
 import { useModelSources } from "@/lib/hooks/use-model-sources";
 import { useIsClient } from "usehooks-ts";
+import type { z } from "zod";
+import { sameModelRef } from "@/lib/settings/settings-schema";
 import { AppliedConnectionSchema } from "@/lib/validators";
 import {
   buildSections,
@@ -21,12 +23,8 @@ import {
 // Re-exported: the chat panel and connection switcher still import these here.
 export type { ModelRef, PickerProfile };
 
-export interface AppliedConnection {
-  source: string;
-  sourceLabel: string;
-  model: string;
-  activeProfileId: string;
-}
+/** The `/api/connection/active` response — inferred from the schema it's parsed with. */
+export type AppliedConnection = z.infer<typeof AppliedConnectionSchema>;
 
 /**
  * The in-chat model picker — a command-palette modal that spans EVERY configured
@@ -77,9 +75,8 @@ export function ModelPickerDialog({
     setFavorites(initialFavorites);
   }
 
-  const sameRef = (a: ModelRef, b: ModelRef) => a.source === b.source && a.model === b.model;
   const isFavorite = useCallback(
-    (ref: ModelRef) => favorites.some((f) => sameRef(f, ref)),
+    (ref: ModelRef) => favorites.some((f) => sameModelRef(f, ref)),
     [favorites]
   );
 
@@ -159,14 +156,14 @@ export function ModelPickerDialog({
     async (ref: ModelRef) => {
       const pinned = !isFavorite(ref);
       setFavorites((prev) =>
-        pinned ? [ref, ...prev.filter((f) => !sameRef(f, ref))] : prev.filter((f) => !sameRef(f, ref))
+        pinned ? [ref, ...prev.filter((f) => !sameModelRef(f, ref))] : prev.filter((f) => !sameModelRef(f, ref))
       );
       try {
         await apiSend("POST", "/api/connection/favorites", { ...ref, pinned });
       } catch {
         // Revert on failure.
         setFavorites((prev) =>
-          pinned ? prev.filter((f) => !sameRef(f, ref)) : [ref, ...prev]
+          pinned ? prev.filter((f) => !sameModelRef(f, ref)) : [ref, ...prev]
         );
       }
     },

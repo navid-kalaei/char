@@ -4,22 +4,18 @@
 // dialog renders. No React, no I/O.
 
 import { PROVIDERS, getProvider, isManagedSource, MANAGED_SOURCE } from "@/lib/connection/providers";
+import { sameModelRef, type ModelRef } from "@/lib/settings/settings-schema";
+import type { ModelInfo } from "@/lib/validators";
+
+// `ModelRef` is the stored favorites/recents shape — owned by the settings zod
+// schema, re-exported here so the picker's consumers keep one import path.
+export type { ModelRef };
 
 export interface PickerProfile {
   id: string;
   name: string;
   source: string;
   model: string;
-}
-
-export interface ModelRef {
-  source: string;
-  model: string;
-}
-
-interface ModelInfo {
-  id: string;
-  name?: string;
 }
 
 export interface SourceState {
@@ -41,8 +37,6 @@ export interface Section {
   rows: Row[];
 }
 
-const sameRef = (a: ModelRef, b: ModelRef) => a.source === b.source && a.model === b.model;
-
 /**
  * Build the section list (curated first, then one group per provider). When a
  * query is present, everything collapses into a single ranked "Results" group.
@@ -62,7 +56,7 @@ export function buildSections({
 }): Section[] {
   const q = query.trim().toLowerCase();
 
-  const isFavorite = (ref: ModelRef) => favorites.some((f) => sameRef(f, ref));
+  const isFavorite = (ref: ModelRef) => favorites.some((f) => sameModelRef(f, ref));
   const nameFor = (source: string, model: string) =>
     bySource[source]?.models.find((m) => m.id === model)?.name || model;
 

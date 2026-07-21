@@ -14,16 +14,16 @@
 import type { ConnectionSettings } from "@/lib/settings/settings";
 import { getProvider } from "@/lib/connection/providers";
 import type { WireRole } from "@/lib/inference/message-roles";
+import type { ModelInfo } from "@/lib/validators";
 
 export interface WireMessage {
   role: WireRole;
   content: string;
 }
 
-export interface ModelInfo {
-  id: string;
-  name?: string;
-}
+// One definition, in the zod module the client validates `/models` responses
+// with — re-exported so this module stays the server-side import site.
+export type { ModelInfo };
 
 /**
  * Normalise the various shapes an OpenAI-compatible `/models` response can take
@@ -97,11 +97,45 @@ interface GenerateOverrides {
   stop?: string[];
 }
 
+/**
+ * The OpenAI-compatible chat-completions body this module builds — and the exact
+ * shape every generate entry point in lib/inference receives. Declared here (not
+ * beside the consumer) so `buildGenerateBody` can return it directly; it used to
+ * widen to `Record<string, unknown>`, which forced the reader to cast it back
+ * with `as unknown as` and meant nothing checked the two ends agreed.
+ */
+export interface GeneratePayload {
+  chat_completion_source?: string;
+  model?: string;
+  messages: WireMessage[];
+  temperature?: number;
+  max_tokens?: number;
+  top_p?: number;
+  frequency_penalty?: number;
+  presence_penalty?: number;
+  stop?: string[];
+  // Streaming/accounting params. These are sent to the upstream but not read
+  // back by lib/inference (the AI SDK owns streaming) — they were missing from
+  // this type entirely while the body was a `Record<string, unknown>`, which is
+  // exactly the drift the widened return type was hiding.
+  stream?: boolean;
+  stream_options?: { include_usage: boolean };
+  /** OpenRouter-only: opts into its own billed-cost accounting on the response. */
+  usage?: { include: boolean };
+  reverse_proxy?: string;
+  proxy_password?: string;
+  custom_url?: string;
+  workers_ai_account_id?: string;
+  azure_base_url?: string;
+  azure_deployment_name?: string;
+  azure_api_version?: string;
+}
+
 /** Build the OpenAI-compatible chat-completions request body. */
 export function buildGenerateBody(
   c: ConnectionSettings,
   o: GenerateOverrides
-): Record<string, unknown> {
+): GeneratePayload {
   return {
     chat_completion_source: c.source,
     model: o.model ?? c.model,

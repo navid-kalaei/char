@@ -2,29 +2,12 @@
 // managed-catalog loading). Kept in one place so the form and the extracted
 // hooks in src/lib/hooks/ agree on shapes without a circular import.
 
-/** A stored API-key handle as projected to the client (value is masked). */
-export interface SecretState {
-  id: string;
-  value: string;
-  label: string;
-  active: boolean;
-}
-
-/** A model id (+ optional display name) offered in the BYOK model picker. */
-export interface ModelInfo {
-  id: string;
-  name?: string;
-}
-
-/** A branded Char catalog model as served by GET /api/char-models (no backends/keys). */
-export interface PublicCharModel {
-  id: string;
-  name: string;
-  description: string;
-  inputPerMillion: number;
-  outputPerMillion: number;
-  contextWindow?: number;
-}
+// SecretState / ModelInfo / PublicCharModel are all wire shapes the client
+// already validates with a zod schema, so they're derived from those schemas in
+// lib/validators.ts rather than hand-mirrored here. Re-exported so the form and
+// its hooks keep importing UI types from this one module.
+import type { SecretState, ModelInfo, PublicCharModel, KeyState } from "@/lib/validators";
+export type { SecretState, ModelInfo, PublicCharModel, KeyState };
 
 /** Connection-test / probe lifecycle. */
 export type TestState =
@@ -40,9 +23,6 @@ export type OAuthState =
   | { kind: "exchanging" }
   | { kind: "ok" }
   | { kind: "error"; message: string };
-
-/** The keyState map: provider secretKey → its stored handles (or null = none). */
-export type KeyState = Record<string, SecretState[] | null>;
 
 /**
  * A page-load result that keeps "loaded (maybe empty)" distinct from "failed to

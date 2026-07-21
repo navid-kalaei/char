@@ -4,7 +4,7 @@ import { useState } from "react";
 import dynamic from "next/dynamic";
 import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
-import type { AppliedConnection, ModelRef } from "@/components/model-picker-dialog";
+import type { AppliedConnection, ModelRef, PickerProfile } from "@/components/model-picker-dialog";
 
 // The command-palette model picker is ~536 LOC and only opens on a header tap —
 // lazy-load it so it isn't in the chat route's initial JS (FE-9).
@@ -13,19 +13,12 @@ const ModelPickerDialog = dynamic(
   { ssr: false },
 );
 
-export interface SwitcherProfile {
-  id: string;
-  name: string;
-  source: string;
-  model: string;
-}
-
 /** The live connection as the header needs it. Named (and exported) so callers —
  *  chat-panel, and the server component feeding it — can pass it as ONE plain,
  *  RSC-serializable object instead of seven parallel props that only ever travel
  *  together. */
 export interface ConnectionSwitcherProps {
-  profiles: SwitcherProfile[];
+  profiles: PickerProfile[];
   activeProfileId: string;
   activeSource: string;
   activeSourceLabel: string;
