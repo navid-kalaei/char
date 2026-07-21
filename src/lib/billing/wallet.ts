@@ -43,20 +43,23 @@ const LedgerMetaSchema = z.record(z.string(), z.unknown());
 // it) is derived in ./timing as RESERVE_TTL_INTERVAL — see the ordering invariant
 // there. Consumed below as `${RESERVE_TTL_INTERVAL}::interval`.
 
-/** The kinds a `wallet_ledger` row can take. Single source of truth — the
- * `LedgerKind` union is derived from these values. Use these at JS expression
- * sites (e.g. `applyLedger(..., LEDGER_KIND.DEBIT, ...)`). Note: raw-SQL
- * `FILTER (WHERE kind = 'debit')` predicates keep the literal in the SQL text —
- * a const can't substitute into a query string, and the column is already
- * type-checked at every write through this union. */
+/** The kinds a `wallet_ledger` row can take — derived from the column itself
+ * (db/schema/billing.ts owns the ONE list, which also feeds the DB CHECK). */
+export type LedgerKind = (typeof walletLedger.$inferSelect)["kind"];
+
+/** Named handles for the same values, for JS expression sites (e.g.
+ * `applyLedger(..., LEDGER_KIND.DEBIT, ...)`). `satisfies` pins every value to
+ * the derived union, so dropping a kind from the schema breaks this at compile
+ * time. Note: raw-SQL `FILTER (WHERE kind = 'debit')` predicates keep the
+ * literal in the SQL text — a const can't substitute into a query string, and
+ * the column is already type-checked at every write through this union. */
 const LEDGER_KIND = {
   CREDIT: "credit",
   DEBIT: "debit",
   REFUND: "refund",
   CHARGEBACK: "chargeback",
   ADJUSTMENT: "adjustment",
-} as const;
-export type LedgerKind = (typeof LEDGER_KIND)[keyof typeof LEDGER_KIND];
+} as const satisfies Record<string, LedgerKind>;
 
 export interface LedgerEntry {
   id: string;

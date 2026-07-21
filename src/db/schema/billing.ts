@@ -34,6 +34,18 @@ export const wallet = pgTable(
   ],
 );
 
+// The closed sets for the two enum-ish billing columns. ONE list each, feeding
+// BOTH the drizzle `enum` (TS-only metadata) and the DB CHECK below, so they
+// cannot drift; `LedgerKind` in lib/billing/wallet.ts derives from the column.
+// `sql.raw` (not `${}`) is deliberate: an interpolated param would serialize as
+// a placeholder and change the constraint's stored SQL text — this renders the
+// exact same literal list the migration created.
+const LEDGER_KINDS = ["credit", "debit", "refund", "chargeback", "adjustment"] as const;
+const RESERVE_STATUSES = ["held", "expired", "settled", "released"] as const;
+
+const inList = (column: string, values: readonly string[]) =>
+  sql.raw(`${column} IN (${values.map((v) => `'${v}'`).join(",")})`);
+
 export const walletLedger = pgTable(
   "wallet_ledger",
   {
@@ -41,7 +53,7 @@ export const walletLedger = pgTable(
     userId: text("user_id").notNull(),
     // Closed set — `enum` is TS-only metadata (the column stays plain `text`, so
     // drizzle-kit emits no migration); gives the query builder the union type.
-    kind: text({ enum: ["credit", "debit", "refund", "chargeback", "adjustment"] }).notNull(),
+    kind: text({ enum: LEDGER_KINDS }).notNull(),
     amountMicro: bigint("amount_micro", { mode: "number" }).notNull(),
     balanceAfterMicro: bigint("balance_after_micro", { mode: "number" }).notNull(),
     source: text(),
@@ -65,9 +77,9 @@ export const walletLedger = pgTable(
     ),
     // Unqualified column names — matches the DB-stored expression byte-for-byte.
     check("wallet_ledger_meta_obj", sql`(meta IS NULL) OR (jsonb_typeof(meta) = 'object'::text)`),
-    // DB-level enforcement of the closed set (the column's `enum` is TS-only).
-    // Keep in sync with LedgerKind in lib/billing/wallet.ts.
-    check("wallet_ledger_kind_chk", sql`kind IN ('credit','debit','refund','chargeback','adjustment')`),
+    // DB-level enforcement of the closed set (the column's `enum` is TS-only) —
+    // same LEDGER_KINDS list the column uses.
+    check("wallet_ledger_kind_chk", inList("kind", LEDGER_KINDS)),
   ],
 );
 
@@ -79,7 +91,7 @@ export const walletReserve = pgTable(
     amountMicro: bigint("amount_micro", { mode: "number" }).notNull(),
     model: text(),
     chatId: text("chat_id"),
-    status: text({ enum: ["held", "expired", "settled", "released"] }).default("held").notNull(),
+    status: text({ enum: RESERVE_STATUSES }).default("held").notNull(),
     createdAt: timestamp("created_at", { withTimezone: true, mode: "string" }).defaultNow().notNull(),
     settledAt: timestamp("settled_at", { withTimezone: true, mode: "string" }),
     // The durable settle anchor (Priority 4 reconciliation). The metered actual
@@ -102,7 +114,7 @@ export const walletReserve = pgTable(
       .using("btree", table.status.asc().nullsLast(), table.createdAt.asc().nullsLast())
       .where(sql`(settled_at IS NULL)`),
     // DB-level enforcement of the closed set (the column's `enum` is TS-only).
-    check("wallet_reserve_status_chk", sql`status IN ('held','expired','settled','released')`),
+    check("wallet_reserve_status_chk", inList("status", RESERVE_STATUSES)),
   ],
 );
 

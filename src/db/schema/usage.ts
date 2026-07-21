@@ -4,6 +4,18 @@ import { sql } from "drizzle-orm";
 // usage-log.ts — per-inference usage/cost ledger. The post-hoc ADD COLUMN
 // retrofits in the lib are folded into this single definition.
 
+// ONE list per enum-ish column, feeding BOTH the drizzle `enum` (TS-only
+// metadata) and the DB CHECK below so they cannot drift. `sql.raw` (not `${}`)
+// is deliberate: an interpolated param would serialize as a placeholder and
+// change the constraint's stored SQL text — this renders the identical literal
+// list the migration created. (lib/billing/usage-log.ts's UsageEvent union
+// still spells its own copy; it is a hand-written DTO, not the row type.)
+const USAGE_KINDS = ["chat", "summary", "extraction"] as const;
+const TOKEN_SOURCES = ["provider", "estimated"] as const;
+
+const inList = (column: string, values: readonly string[]) =>
+  sql.raw(`${column} IN (${values.map((v) => `'${v}'`).join(",")})`);
+
 export const usageEvent = pgTable(
   "usage_event",
   {
@@ -11,7 +23,7 @@ export const usageEvent = pgTable(
     userId: text("user_id").notNull(),
     createdAt: timestamp("created_at", { withTimezone: true, mode: "string" }).defaultNow().notNull(),
     // `enum` is TS-only metadata (column stays plain `text`, no migration diff).
-    kind: text({ enum: ["chat", "summary", "extraction"] }).notNull(),
+    kind: text({ enum: USAGE_KINDS }).notNull(),
     provider: text().notNull(),
     model: text().notNull(),
     chatId: text("chat_id"),
@@ -25,7 +37,7 @@ export const usageEvent = pgTable(
     // Reasoning/thinking tokens (subset of completion_tokens) for thinking models,
     // when the provider reports them. Nullable: older rows + the estimate path.
     reasoningTokens: integer("reasoning_tokens"),
-    tokenSource: text("token_source", { enum: ["provider", "estimated"] }).notNull(),
+    tokenSource: text("token_source", { enum: TOKEN_SOURCES }).notNull(),
     ttftMs: integer("ttft_ms"),
     generationDurationMs: integer("generation_duration_ms"),
     costUsd: numeric("cost_usd", { precision: 12, scale: 6 }).notNull(),
@@ -51,7 +63,7 @@ export const usageEvent = pgTable(
     // Dedup non-NULL keys only (NULLs stay distinct → chat rows never conflict).
     uniqueIndex("usage_event_dedup_key_uq").on(table.dedupKey),
     // DB-level enforcement of the closed sets (the columns' `enum` is TS-only).
-    check("usage_event_kind_chk", sql`kind IN ('chat','summary','extraction')`),
-    check("usage_event_token_source_chk", sql`token_source IN ('provider','estimated')`),
+    check("usage_event_kind_chk", inList("kind", USAGE_KINDS)),
+    check("usage_event_token_source_chk", inList("token_source", TOKEN_SOURCES)),
   ],
 );
