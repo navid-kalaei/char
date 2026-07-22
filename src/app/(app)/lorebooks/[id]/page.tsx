@@ -16,7 +16,7 @@ export default async function LorebookDetail(props: { params: Promise<{ id: stri
   const characters = await listCharacters(userId);
 
   return (
-    <main className="container mx-auto max-w-4xl py-10">
+    <main className="container mx-auto max-w-form py-10">
       <div className="mb-6">
         <Link href="/lorebooks">
           <Button variant="ghost" size="sm">

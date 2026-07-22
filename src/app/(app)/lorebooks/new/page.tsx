@@ -4,7 +4,7 @@ import { NewLorebookForm } from "./form";
 
 export default function NewLorebookPage() {
   return (
-    <main className="container mx-auto max-w-2xl py-10">
+    <main className="container mx-auto max-w-form py-10">
       <div className="mb-6">
         <Link href="/lorebooks">
           <Button variant="ghost" size="sm">

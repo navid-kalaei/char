@@ -9,7 +9,7 @@ export const dynamic = "force-dynamic";
 // gating decision. See docs/architecture/auth.md §13.
 export default function NewCharacterPage() {
   return (
-    <main className="container mx-auto max-w-3xl py-6 sm:py-10">
+    <main className="container mx-auto max-w-form py-6 sm:py-10">
       <div className="mb-3 flex items-center gap-3 px-1">
         <Link
           href="/library"

@@ -60,7 +60,7 @@ export default async function ChatsPage() {
   const draftCount = rows.filter((r) => r.isEmpty && !r.archived).length;
 
   return (
-    <main className="container mx-auto max-w-3xl py-10">
+    <main className="container mx-auto max-w-list py-10">
       <header className="mb-6 space-y-1 border-b pb-6">
         <h1 className="text-3xl font-semibold tracking-tight">Chat history</h1>
         <p className="text-sm text-muted-foreground">

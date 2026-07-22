@@ -40,7 +40,7 @@ export default async function LorebooksPage() {
   }
 
   return (
-    <main className="container mx-auto max-w-4xl py-10">
+    <main className="container mx-auto max-w-list py-10">
       <header className="mb-6 flex flex-wrap items-end justify-between gap-4 border-b pb-6">
         <div className="space-y-1">
           <h1 className="text-3xl font-semibold tracking-tight">Lore books</h1>

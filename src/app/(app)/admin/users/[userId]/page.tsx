@@ -254,7 +254,7 @@ export default async function AdminUserPage(props: { params: Promise<{ userId: s
   ];
 
   return (
-    <main className="container mx-auto max-w-6xl py-10">
+    <main className="container mx-auto max-w-list py-10">
       <div className="mb-6">
         <Link href="/admin">
           <Button variant="ghost" size="sm">← Users</Button>

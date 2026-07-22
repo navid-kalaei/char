@@ -585,7 +585,7 @@ export default async function AdminAnalyticsPage(
   const href = (t: string, r: string) => `/admin/analytics?tab=${t}&range=${r}`;
 
   return (
-    <main className="container mx-auto max-w-5xl py-10">
+    <main className="container mx-auto max-w-list py-10">
       <div className="mb-6">
         <Link href="/">
           <Button variant="ghost" size="sm">← Discover</Button>

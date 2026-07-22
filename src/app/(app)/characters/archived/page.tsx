@@ -22,7 +22,7 @@ export default async function ArchivedCharactersPage() {
   const archived = characters.filter((c) => c.archived);
 
   return (
-    <main className="container mx-auto py-8">
+    <main className="container mx-auto max-w-list py-8">
       <div className="mb-6">
         <Link href="/library">
           <Button variant="ghost" size="sm">

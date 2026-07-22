@@ -38,7 +38,7 @@ export default async function AdminBillingPage() {
     banned: Boolean((u as { banned?: boolean | null }).banned),
   }));
   return (
-    <main className="container mx-auto max-w-5xl py-10">
+    <main className="container mx-auto max-w-list py-10">
       <div className="mb-6">
         <Link href="/">
           <Button variant="ghost" size="sm">
