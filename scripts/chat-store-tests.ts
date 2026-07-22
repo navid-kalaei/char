@@ -111,6 +111,46 @@ async function main() {
   const list = await c.listChatsForCharacter(userA, lineageId);
   check("listChatsForCharacter assembles messages", list.length === 1 && list[0].messages.length === 2);
 
+  // ── getResumeInfoMap: what Discover's "Jump back in" row + "Recently used"
+  // sort read. One pass must answer three questions at once — which chat to
+  // resume, what it last said, and when the CHARACTER was last touched — so the
+  // interesting cases are the disagreements between them.
+  console.log("\nResume info (Discover)");
+  const lineB = "lin-resume";
+  // Oldest chat, but the only real conversation (it has a user turn).
+  const real = await c.getOrCreateActiveChat(userA, lineB, cardId, { seedFirstMessage: "Hi" });
+  await c.appendMessage(userA, real.id, { role: "user", content: "hello" });
+  await c.appendMessage(userA, real.id, {
+    role: "character",
+    content: "*she turns* So… **you came back** after all—",
+  });
+  // Newer chat with no user turn: a greeting the viewer opened and abandoned.
+  const draft = await c.startNewChat(userA, lineB, cardId, { seedFirstMessage: "Hi again" });
+
+  let resume = await c.getResumeInfoMap(userA);
+  const info = resume[lineB];
+  check("resume picks the real conversation over a newer empty draft", info?.chatId === real.id);
+  check("resume reports the conversation as started", info?.started === true);
+  check(
+    "snippet is the last message, markdown stripped",
+    info?.snippet === "she turns So… you came back after all—",
+    info?.snippet
+  );
+  check(
+    "last-activity is the character's MAX across chats, not the resume chat's",
+    (info?.at ?? 0) >= c.lastActivityAt(draft),
+    `${info?.at} vs ${c.lastActivityAt(draft)}`
+  );
+
+  // Archiving the real conversation hands the slot to the remaining draft.
+  const { archiveChat } = await import("../src/lib/chat/chat-archive.ts");
+  await archiveChat(userA, real.id);
+  resume = await c.getResumeInfoMap(userA);
+  check("archived chats drop out of the resume map", resume[lineB]?.chatId === draft.id);
+  check("a greeting-only chat is not `started`", resume[lineB]?.started === false);
+  check("resume map is user-scoped (B sees nothing of A's)", Object.keys(await c.getResumeInfoMap(userB)).length === 0);
+  await c.deleteChatsForCharacter(userA, lineB);
+
   // Delete the character's chats → chat_message cascades.
   await c.deleteChatsForCharacter(userA, lineageId);
   check("deleteChatsForCharacter removes the chat", (await c.readChatById(userA, chat.id)) === null);

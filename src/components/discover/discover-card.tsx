@@ -2,7 +2,7 @@
 
 import * as React from "react";
 import Link from "next/link";
-import { ArrowRight, Check, Moon } from "lucide-react";
+import { ArrowRight, Check, Moon, Star } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useDiscoverFilter } from "./discover-filter-context";
 import {
@@ -56,14 +56,24 @@ export function DiscoverCard({
   href,
   peek,
   nsfw = false,
-}: DiscoverCardData) {
+  spotlight = false,
+}: DiscoverCardData & {
+  /** Today's spotlight — the 2×2 lead cell of the grid. Fills its cell (the
+   *  span sets the shape) and scales the copy up to match the extra canvas. */
+  spotlight?: boolean;
+}) {
   const [errored, setErrored] = React.useState(false);
   // Two chips max so the art keeps the stage: tags lead (category doorways
   // that match whole rows), traits fill any remaining slot.
   const chips = [...new Set([...tags, ...traits])].slice(0, 2);
 
   return (
-    <div className="group relative aspect-3/4 overflow-hidden rounded-xl bg-muted shadow-md ring-1 ring-white/10 transition-all duration-300 ease-out hover:-translate-y-1.5 hover:shadow-2xl hover:shadow-primary/30 hover:ring-2 hover:ring-primary/60 focus-within:-translate-y-1.5 focus-within:ring-2 focus-within:ring-primary/60">
+    <div
+      className={cn(
+        "group relative overflow-hidden rounded-xl bg-muted shadow-md ring-1 ring-white/10 transition-all duration-300 ease-out hover:-translate-y-1.5 hover:shadow-2xl hover:shadow-primary/30 hover:ring-2 hover:ring-primary/60 focus-within:-translate-y-1.5 focus-within:ring-2 focus-within:ring-primary/60",
+        spotlight ? "h-full" : "aspect-3/4"
+      )}
+    >
       {/* Artwork — zooms and warms on hover so the card reads as "live". */}
       {errored ? (
         <div className="flex h-full w-full items-center justify-center bg-linear-to-br from-muted to-accent text-3xl font-semibold text-muted-foreground">
@@ -90,9 +100,18 @@ export function DiscoverCard({
         className="pointer-events-none absolute inset-0 z-1 -translate-x-full -skew-x-12 bg-linear-to-r from-transparent via-white/20 to-transparent transition-transform duration-700 ease-out group-hover:translate-x-full motion-reduce:hidden"
       />
 
+      {/* The daily editorial moment, top-left — the spotlight is a grid cell,
+          not a banner, so this badge is what says "we picked this one today". */}
+      {spotlight ? (
+        <span className="absolute left-2 top-2 z-20 inline-flex items-center gap-1 rounded-full bg-primary px-2.5 py-1 text-[11px] font-semibold text-primary-foreground shadow-lg shadow-primary/40">
+          <Star className="h-3 w-3 fill-current" />
+          Today’s spotlight
+        </span>
+      ) : null}
+
       {/* "After Dark" marker, top-left — a warm gradient pill, not a warning.
           Only present on cards revealed by the After Dark toggle. */}
-      {nsfw ? (
+      {nsfw && !spotlight ? (
         <span className="absolute left-2 top-2 z-20 inline-flex items-center gap-1 rounded-full bg-after-dark px-2 py-0.5 text-[11px] font-semibold text-white shadow-[0_4px_14px_-4px_hsl(var(--ad-to)/0.5)] backdrop-blur-sm">
           <Moon className="h-2.5 w-2.5 fill-current" />
           18+
@@ -128,13 +147,29 @@ export function DiscoverCard({
           fall through to the link below; only the chip row re-enables its own
           pointer events. */}
       <div className="pointer-events-none absolute inset-0 z-10 flex flex-col justify-end gap-0.5 p-3">
-        <h3 className="line-clamp-2 text-[15px] font-bold leading-tight text-white drop-shadow-md">
+        <h3
+          className={cn(
+            "line-clamp-2 font-bold leading-tight text-white drop-shadow-md",
+            spotlight ? "text-2xl md:text-3xl" : "text-[15px]"
+          )}
+        >
           {name}
         </h3>
         {blurb ? (
           // pr clears the ⓘ circle in the corner so the clamp ellipsis never
-          // hides under it.
-          <p className={cn("line-clamp-1 text-xs leading-snug text-white/75 drop-shadow-sm", peek && "pr-9")}>
+          // hides under it. At 3-up mobile a grid tile is ~110px wide — the
+          // blurb is unreadable there, so it only joins from sm up (the
+          // spotlight spans 2×2 and always has the room).
+          <p
+            className={cn(
+              "leading-snug text-white/75 drop-shadow-sm",
+              // max-sm:hidden, NOT `hidden sm:block` — line-clamp-* works by
+              // setting `display:-webkit-box`, so any `display` utility that
+              // wins the cascade silently un-clamps the text.
+              spotlight ? "line-clamp-2 text-sm" : "line-clamp-1 text-xs max-sm:hidden",
+              peek && "pr-9"
+            )}
+          >
             {blurb}
           </p>
         ) : null}

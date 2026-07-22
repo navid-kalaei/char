@@ -1,11 +1,10 @@
 "use client";
 
 import * as React from "react";
-import { Moon } from "lucide-react";
+import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { useSessionStorage } from "usehooks-ts";
-import { DiscoverCard, type DiscoverCardData } from "./discover-card";
-import { DiscoverRow } from "./discover-row";
+import { DiscoverCard } from "./discover-card";
 import type { DiscoverBrowserItem } from "./discover-browser";
 
 // The full catalog ("All characters") is the Discover feed, so it gets the
@@ -25,9 +24,11 @@ const FEED_AUTO_STEPS = 2;
 const FEED_COUNT_KEY = "char:discover-feed-count";
 
 /**
- * Discover's two render modes: a focused result grid when a filter is active,
- * else the server-rendered hero/rows plus the sortable full-catalog feed. Pure
- * presentation — all filter/gate state is owned by the parent orchestrator.
+ * Discover's two render modes over ONE ranked grid: a focused result set when a
+ * filter is active, else the full catalog led by today's spotlight tile. There
+ * are no themed shelves — every section that used to sit here is a chip in the
+ * toolbar above, filtering this same grid in place. Pure presentation; all
+ * filter/gate state is owned by the parent orchestrator.
  */
 export function DiscoverFeed({
   filtering,
@@ -38,11 +39,7 @@ export function DiscoverFeed({
   suggestions,
   onPick,
   onClear,
-  personalSections,
-  children,
-  nsfwUnlocked,
-  nsfwShelf,
-  nsfwExploreTag,
+  spotlightId,
 }: {
   filtering: boolean;
   results: DiscoverBrowserItem[];
@@ -52,11 +49,9 @@ export function DiscoverFeed({
   suggestions: string[];
   onPick: (tag: string) => void;
   onClear: () => void;
-  personalSections: React.ReactNode;
-  children: React.ReactNode;
-  nsfwUnlocked: boolean;
-  nsfwShelf: DiscoverCardData[];
-  nsfwExploreTag: string;
+  /** Today's spotlight card — rendered as the 2×2 lead cell of the browse grid.
+   *  Filtered results get no spotlight (the grid is answering a question). */
+  spotlightId: string | null;
 }) {
   if (filtering) {
     return (
@@ -71,41 +66,20 @@ export function DiscoverFeed({
     );
   }
 
-  return (
-    <>
-      {personalSections}
-      <section className="space-y-6">
-        {/* Only a separator when the viewer has their own shelves above —
-            it marks the hand-off to the public feed. Logged out there's
-            nothing to separate from, so the hero just leads. */}
-        {personalSections ? (
-          <h2 className="text-lg font-semibold tracking-tight">Discover</h2>
-        ) : null}
-        {/* Gate open → lead with the explicit NSFW shelf so the unlock is
-            unmistakable and one tap from the full rabbit hole. */}
-        {nsfwUnlocked && nsfwShelf.length ? (
-          <DiscoverRow
-            icon={<Moon className="h-4 w-4 fill-current text-[hsl(var(--ad-to))]" />}
-            title="After Dark"
-            items={nsfwShelf}
-            exploreTag={nsfwExploreTag}
-          />
-        ) : null}
-        {children}
-        <div className="space-y-4">
-          <h3 className="text-sm font-medium text-muted-foreground">All characters</h3>
-          <Feed items={visible} />
-        </div>
-      </section>
-    </>
-  );
+  return <Feed items={visible} spotlightId={spotlightId} />;
 }
 
 /** The Discover feed: the full catalog grid with a §8 show-more soft cap.
  *  Renders FEED_INITIAL cards, auto-reveals FEED_STEP more per scroll for the
  *  first FEED_AUTO_STEPS sweeps, then falls back to an explicit show-more
  *  button — frictionless grazing up top, a reachable end of page below. */
-function Feed({ items }: { items: DiscoverBrowserItem[] }) {
+function Feed({
+  items,
+  spotlightId,
+}: {
+  items: DiscoverBrowserItem[];
+  spotlightId: string | null;
+}) {
   const sentinelRef = React.useRef<HTMLDivElement | null>(null);
 
   // The revealed count lives in sessionStorage so back-navigation rebuilds the
@@ -164,7 +138,7 @@ function Feed({ items }: { items: DiscoverBrowserItem[] }) {
 
   return (
     <div className="space-y-6">
-      <CardGrid items={shown} />
+      <CardGrid items={shown} spotlightId={spotlightId} />
       {autoMode ? (
         <div ref={sentinelRef} aria-hidden className="h-px" />
       ) : remaining > 0 ? (
@@ -179,19 +153,34 @@ function Feed({ items }: { items: DiscoverBrowserItem[] }) {
   );
 }
 
-function CardGrid({ items }: { items: DiscoverBrowserItem[] }) {
+/** The grid: 3-up on phones, up to 6-up on a wide desktop, with the spotlight
+ *  (when present) taking a 2×2 block of it. Every auto row is one card tall, so
+ *  the spanned cell lines up with two rows of ordinary tiles exactly. */
+function CardGrid({
+  items,
+  spotlightId = null,
+}: {
+  items: DiscoverBrowserItem[];
+  spotlightId?: string | null;
+}) {
   return (
-    <ul className="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5">
-      {items.map((it, i) => (
-        <li
-          key={it.card.id}
-          // Stagger within a sweep, capped so deep cards don't lag the page.
-          style={{ animationDelay: `${Math.min(i * 35, 350)}ms` }}
-          className="animate-in fade-in slide-in-from-bottom-2 fill-mode-both duration-500 motion-reduce:animate-none"
-        >
-          <DiscoverCard {...it.card} />
-        </li>
-      ))}
+    <ul className="grid grid-cols-3 gap-3 sm:grid-cols-4 sm:gap-4 md:grid-cols-5 xl:grid-cols-6">
+      {items.map((it, i) => {
+        const spotlight = it.card.id === spotlightId;
+        return (
+          <li
+            key={it.card.id}
+            // Stagger within a sweep, capped so deep cards don't lag the page.
+            style={{ animationDelay: `${Math.min(i * 35, 350)}ms` }}
+            className={cn(
+              "animate-in fade-in slide-in-from-bottom-2 fill-mode-both duration-500 motion-reduce:animate-none",
+              spotlight && "col-span-2 row-span-2"
+            )}
+          >
+            <DiscoverCard {...it.card} spotlight={spotlight} />
+          </li>
+        );
+      })}
     </ul>
   );
 }
