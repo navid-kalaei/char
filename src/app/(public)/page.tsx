@@ -1,10 +1,10 @@
 import Link from "next/link";
 import { cookies } from "next/headers";
 import { MS_PER_DAY, nowMs } from "@/lib/now";
-import { MessagesSquare } from "lucide-react";
+import { MessagesSquare, Plus } from "lucide-react";
 import { getSession } from "@/lib/auth/current-user";
+import { genderThemeClass } from "@/lib/auth/demographics";
 import { CONSENT_COOKIE } from "@/lib/auth/consent";
-import { readArchivedIds } from "@/lib/characters/character-archive";
 import { listCharacters, NO_DESCRIPTION, type Character } from "@/lib/characters/characters";
 import { listPublicCharacters } from "@/lib/characters/public-library";
 import {
@@ -28,6 +28,7 @@ import { applyTemplating } from "@/lib/prompts/templating";
 import { getDiscordOnlineCount } from "@/lib/discord/discord-widget";
 import { Button } from "@/components/ui/button";
 import { AppNav } from "@/components/app-nav";
+import { AppThemeShell } from "@/components/app-theme-shell";
 import { DiscordIcon } from "@/components/brand-icons";
 import { DiscordShowcase } from "@/components/discord-showcase";
 import { SocialIconLink } from "@/components/social-links";
@@ -89,9 +90,11 @@ const isNsfw = (c: Character) => c.tags.some((t) => normTag(t) === "nsfw");
 
 // Minimal chrome for logged-out visitors — the full AppNav is authenticated
 // (sign-out, per-user sections), so the public landing gets its own light bar.
+// NOT sticky: the Discover toolbar below sticks at top-0 now that the signed-in
+// shell has no top bar, so a sticky header here would sit under it and collide.
 function PublicHeader({ discordOnline }: { discordOnline: number | null }) {
   return (
-    <header className="sticky top-0 z-40 border-b border-border/60 bg-background/80 backdrop-blur-sm supports-backdrop-filter:bg-background/60">
+    <header className="border-b border-border/60 bg-background">
       <div className="container mx-auto flex h-14 items-center gap-3">
         <Link
           href="/"
@@ -197,7 +200,6 @@ export default async function Home(
     own,
     personaStore,
     resumeInfo,
-    archivedIds,
     discordOnline,
     segmentRankings,
     trendingRanking,
@@ -210,7 +212,6 @@ export default async function Home(
     userId
       ? getResumeInfoMap(userId)
       : Promise.resolve<Awaited<ReturnType<typeof getResumeInfoMap>>>({}),
-    userId ? readArchivedIds(userId) : Promise.resolve(new Set<string>()),
     getDiscordOnlineCount(),
     getAllSegmentRankings(),
     getTrendingRanking(),
@@ -256,7 +257,6 @@ export default async function Home(
         saved,
         href,
         peek: buildCharacterPeek(c, userName, { saved, href }),
-        nsfw: isNsfw(c),
       },
     };
   });
@@ -420,28 +420,26 @@ export default async function Home(
       };
     });
 
-  return (
-    <>
-      {userId ? (
-        <AppNav
-          isAdmin={user?.role === "admin"}
-          archivedCount={archivedIds.size}
-          userName={user?.name ?? ""}
-          userEmail={user?.email ?? ""}
-          discordOnline={discordOnline}
-        />
-      ) : (
-        <PublicHeader discordOnline={discordOnline} />
-      )}
+  const body = (
+    <main className="container mx-auto space-y-6 py-6">
+      {/* Page header. The top nav bar is gone, so the page owns its own title —
+          and "Create character" is a page action now, not a nav item. */}
+      <div className="flex items-start justify-between gap-4">
+        <div>
+          <h1 className="text-2xl font-semibold -tracking-[0.02em]">Discover</h1>
+          <p className="mt-0.5 text-[13.5px] text-muted-foreground">
+            Pick a character to start chatting.
+          </p>
+        </div>
+        <Link href="/characters/new" className="shrink-0">
+          <Button>
+            <Plus className="mr-1.5 h-3.5 w-3.5" strokeWidth={2.4} />
+            Create character
+          </Button>
+        </Link>
+      </div>
 
-      <main className="container mx-auto space-y-8 py-6">
-        {/* The design has no page title — the grid IS the page. The heading
-            stays for assistive tech and search engines. */}
-        <h1 className="sr-only">
-          {userId ? `Welcome back, ${userName}` : "Find your character"}
-        </h1>
-
-        {items.length === 0 ? (
+      {items.length === 0 ? (
           <div className="rounded-xl border border-dashed bg-card/40 p-10 text-center">
             <p className="mb-4 text-muted-foreground">
               No public characters are available yet. Check back soon.
@@ -477,10 +475,38 @@ export default async function Home(
           />
         )}
 
-        {/* Community proof lands BELOW the grid — it's a footer note, never the
-            thing standing between a visitor and the characters. */}
-        <DiscordShowcase onlineCount={discordOnline} />
-      </main>
+      {/* Community proof lands BELOW the grid — it's a footer note, never the
+          thing standing between a visitor and the characters. */}
+      <DiscordShowcase onlineCount={discordOnline} />
+    </main>
+  );
+
+  // Discover is the one page that serves both states. Signed in, it renders the
+  // same shell every (app) page gets; logged out, the lightweight public bar.
+  //
+  // AppThemeShell is repeated here (it normally lives in (app)/layout.tsx, which
+  // does NOT cover this route group) because the sidebar is now persistent across
+  // `/` and the rest of the app — without it the chrome would visibly change
+  // accent as you moved between Discover and Chats. Logged-out visitors get no
+  // theme and keep the house blue.
+  return userId ? (
+    <AppThemeShell
+      initialThemeClass={genderThemeClass(user?.gender)}
+      isAdmin={user?.role === "admin"}
+    >
+      <AppNav
+        isAdmin={user?.role === "admin"}
+        userName={user?.name ?? ""}
+        userEmail={user?.email ?? ""}
+        discordOnline={discordOnline}
+      >
+        {body}
+      </AppNav>
+    </AppThemeShell>
+  ) : (
+    <>
+      <PublicHeader discordOnline={discordOnline} />
+      {body}
     </>
   );
 }

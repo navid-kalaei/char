@@ -103,7 +103,12 @@ export function AppFooter({
   if (pathname?.startsWith("/chat")) return null;
 
   return (
-    <footer className="border-t border-border/60 bg-card/30">
+    // The mobile tab bar is `fixed` and this footer is the last thing in the
+    // document, so the clearance for it belongs HERE, not inside the app shell:
+    // AppFooter renders in the ROOT layout, a sibling of (and outside) AppNav,
+    // so padding applied within the shell can never reach it. Signed-out pages
+    // have no tab bar and just get a little extra space under the footer.
+    <footer className="border-t border-border/60 bg-card/30 max-lg:pb-[calc(64px+env(safe-area-inset-bottom))]">
       <div className="container mx-auto py-10">
         <div className="grid gap-10 md:grid-cols-[minmax(0,1fr)_auto] md:gap-16">
           {/* Brand block: who we are, plus the social row at a size you can

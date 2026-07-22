@@ -72,6 +72,14 @@ export function AppThemeShell({
     const root = document.documentElement;
     root.classList.remove(...ALL_THEME_CLASSES);
     if (themeClass) root.classList.add(themeClass);
+    // Unmounting means we've left the themed subtree — e.g. soft-navigating from
+    // an (app) page to Discover, which lives in (public) and renders no shell.
+    // Without this the class outlives the component, so the destination renders
+    // themed while a hard load of the SAME url renders default: one page, two
+    // appearances depending on how you got there.
+    return () => {
+      root.classList.remove(...ALL_THEME_CLASSES);
+    };
   }, [themeClass]);
 
   function choose(key: string) {

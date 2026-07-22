@@ -48,6 +48,17 @@
   --color-card: hsl(var(--card));
   --color-card-foreground: hsl(var(--card-foreground));
 
+  /* App chrome (sidebar + mobile tab bar): a surface set just off --background
+     so the nav reads as a distinct plane without a heavy border. */
+  --color-sidebar: hsl(var(--sidebar));
+  --color-sidebar-border: hsl(var(--sidebar-border));
+
+  /* Brand/status colours the nav needs by name — Discord blurple and the
+     "members online" dot. Tokens (not literals) so the gender themes and any
+     future light mode can restate them in one place. */
+  --color-discord: hsl(var(--discord));
+  --color-online: hsl(var(--online));
+
   --color-destructive: hsl(var(--destructive));
   --color-destructive-foreground: hsl(var(--destructive-foreground));
 
@@ -207,6 +218,13 @@
     --ring: 217 91% 55%;
     --radius: 0.75rem;
 
+    /* App chrome. Light mode is unreachable today (the <html> is pinned to
+       .dark) but the pair is defined so the tokens are never undefined. */
+    --sidebar: 220 14% 93%;
+    --sidebar-border: 220 13% 88%;
+    --discord: 227 58% 55%;
+    --online: 142 60% 38%;
+
     /* Chat surface colours (match ST's mes_text convention). */
     --chat-user-bg: 220 14% 96%;
     --chat-user-fg: 222 47% 11%;
@@ -246,6 +264,14 @@
     --border: 222 18% 18%;
     --input: 222 18% 18%;
     --ring: 217 91% 60%;
+
+    /* App chrome: one step darker than --background (7%) so the sidebar and the
+       mobile tab bar sit *behind* the page, with a border lighter than --border
+       so the seam stays quiet. */
+    --sidebar: 222 24% 6%;
+    --sidebar-border: 222 18% 14%;
+    --discord: 227 58% 65%;
+    --online: 142 60% 50%;
 
     /* Chat surface colours, dark variant — same intent as light. */
     --chat-user-bg: 222 18% 16%;        /* lifted neutral, no hue cast */

@@ -88,8 +88,9 @@ export function DiscoverToolbar({
 }) {
   return (
     // Sticky search + sort bar. Bleeds to the container edges (1rem gutters
-    // below lg, 2rem at lg) and sits just under the h-14 nav.
-    <div className="sticky top-14 z-30 -mx-4 border-b border-border/60 bg-background/85 px-4 py-3 backdrop-blur-sm supports-backdrop-filter:bg-background/65 lg:-mx-8 lg:px-8">
+    // below lg, 2rem at lg). Sticks at top-0: the nav is a sidebar now, so
+    // nothing sits above it in the scroll flow.
+    <div className="sticky top-0 z-30 -mx-4 border-b border-border/60 bg-background/85 px-4 py-3 backdrop-blur-sm supports-backdrop-filter:bg-background/65 lg:-mx-8 lg:px-8">
       {/* Mobile: search gets its own full-width row, controls below — so the
           input isn't crushed to "Sear" next to the sort + buttons. sm+:
           everything back on one wrapping row (desktop unchanged). */}
