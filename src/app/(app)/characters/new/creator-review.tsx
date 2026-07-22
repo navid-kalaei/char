@@ -107,7 +107,11 @@ export function CreatorReview({
     <div className="space-y-5">
       {banner}
 
-      <div className="grid grid-cols-1 gap-6 sm:grid-cols-[1fr_200px] sm:items-start">
+      {/* The rail widens with the page so the extra width isn't all dumped into the
+          text column — a 1300px-wide description textarea is a worse line length
+          than a 900px one. (Underscore syntax, never a comma: a comma-bearing
+          arbitrary value is what corrupted the stylesheet once already.) */}
+      <div className="grid grid-cols-1 gap-6 sm:grid-cols-[1fr_200px] sm:items-start xl:grid-cols-[1fr_260px] 2xl:gap-8 2xl:grid-cols-[1fr_320px]">
         {/* On mobile the rail comes FIRST (order-first) so the avatar isn't stranded
             below a very long field stack; at sm it returns to the right column. */}
         <div className="sm:order-last">
