@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
+import { Archive } from "lucide-react";
 import { getSession } from "@/lib/auth/current-user";
 import { listCharacters, type Character } from "@/lib/characters/characters";
 import { listPublishedSourceIds } from "@/lib/characters/public-library";
@@ -52,6 +53,9 @@ export default async function LibraryPage() {
   }
 
   const owned: Character[] = characters.filter((c) => !c.archived);
+  // The nav used to carry this count; /characters/archived already treats
+  // /library as its parent, so the entry point belongs in this header.
+  const archivedCount = characters.length - owned.length;
 
   // "Continue your story": the freshest real conversations (a user turn
   // exists) for characters still in the roster. listChats is already sorted
@@ -76,12 +80,22 @@ export default async function LibraryPage() {
 
   return (
     <main className="container mx-auto max-w-list py-8">
-      <header className="mb-8">
-        <h1 className="text-3xl font-semibold tracking-tight">My characters</h1>
-        <p className="mt-1.5 text-sm text-muted-foreground">
-          Your own characters — created, imported, and saved from the library.
-          Pick one to start or continue chatting.
-        </p>
+      <header className="mb-8 flex items-start justify-between gap-4">
+        <div>
+          <h1 className="text-3xl font-semibold tracking-tight">My characters</h1>
+          <p className="mt-1.5 text-sm text-muted-foreground">
+            Your own characters — created, imported, and saved from the library.
+            Pick one to start or continue chatting.
+          </p>
+        </div>
+        {archivedCount > 0 ? (
+          <Link href="/characters/archived" className="shrink-0">
+            <Button variant="outline" size="sm">
+              <Archive className="mr-1.5 h-4 w-4" />
+              Archived ({archivedCount})
+            </Button>
+          </Link>
+        ) : null}
       </header>
 
       {owned.length === 0 ? (
