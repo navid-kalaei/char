@@ -2,7 +2,7 @@
 
 import * as React from "react";
 import Link from "next/link";
-import { ArrowRight, Check, Moon, Star } from "lucide-react";
+import { ArrowRight, Check, Star } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useDiscoverFilter } from "./discover-filter-context";
 import {
@@ -30,8 +30,6 @@ export interface DiscoverCardData {
   href: string;
   /** Full-profile payload for the ⓘ peek dialog (full description etc.). */
   peek?: CharacterPeekData;
-  /** Marked NSFW (reserved `nsfw` tag) — shows an 18+ badge once revealed. */
-  nsfw?: boolean;
 }
 
 /**
@@ -55,7 +53,6 @@ export function DiscoverCard({
   saved,
   href,
   peek,
-  nsfw = false,
   spotlight = false,
 }: DiscoverCardData & {
   /** Today's spotlight — the 2×2 lead cell of the grid. Fills its cell (the
@@ -106,15 +103,6 @@ export function DiscoverCard({
         <span className="absolute left-2 top-2 z-20 inline-flex items-center gap-1 rounded-full bg-primary px-2.5 py-1 text-[11px] font-semibold text-primary-foreground shadow-lg shadow-primary/40">
           <Star className="h-3 w-3 fill-current" />
           Today’s spotlight
-        </span>
-      ) : null}
-
-      {/* "After Dark" marker, top-left — a warm gradient pill, not a warning.
-          Only present on cards revealed by the After Dark toggle. */}
-      {nsfw && !spotlight ? (
-        <span className="absolute left-2 top-2 z-20 inline-flex items-center gap-1 rounded-full bg-after-dark px-2 py-0.5 text-[11px] font-semibold text-white shadow-[0_4px_14px_-4px_hsl(var(--ad-to)/0.5)] backdrop-blur-sm">
-          <Moon className="h-2.5 w-2.5 fill-current" />
-          18+
         </span>
       ) : null}
 
