@@ -1,0 +1,88 @@
+# The Discover page (`/`)
+
+Discover is **one ranked grid**, not a page of shelves. The layout is the "3a"
+build from the Discover wireframes: re-engagement leads, the toolbar carries
+every browse affordance, and everything below it is a single grid.
+
+```
+nav
+Jump back in                          See all →     ← signed-in + has chats only
+[resume card] [resume card] [resume card] [·]
+────────────────────────────────────────────────
+🔍 Search N characters…  Recommended ▾  🎲  🌙     ← STICKY under the nav
+🔥 Trending  ✨ New  ⭐ Staff picks  romance  …
+────────────────────────────────────────────────
+┌──────────┐ ▢ ▢ ▢ ▢
+│ ★ Today's│ ▢ ▢ ▢ ▢       one grid, 3-up phone → 6-up desktop
+│ spotlight│ ▢ ▢ ▢ ▢
+└──────────┘ ▢ ▢ ▢ ▢
+        [Show 24 more (22 left)]
+ⓓ Discord strip
+```
+
+## The rules that make it work
+
+1. **No banner hero.** The daily spotlight is the top-left `col-span-2
+   row-span-2` cell of the grid — it reads as content, not as an ad, and costs
+   zero vertical space. Same daily rotation as the old hero (favorites first,
+   deterministic within a UTC day), picked from the SFW set only because it is
+   server-rendered and can't react to the client After Dark toggle.
+2. **Sections are chips, not shelves.** Trending / New / Staff picks / Where the
+   hours go are filter chips over the same grid. Membership ships as a
+   **synthetic keyword** on the card (`viewTokensById` in `page.tsx`), exactly
+   the mechanism the gender segments already used — so chip filtering needs no
+   machinery beyond the existing `keywords.includes(tag)`. The labels are
+   single-sourced in `src/lib/discover/discover-rank.ts`; the toolbar maps the
+   same lowercased label to an icon.
+3. **A chip that would match nothing is never rendered.** Every candidate is
+   checked against the keywords that actually shipped (`shippedKeywords` in
+   `page.tsx`) — the "no empty sections" guarantee, kept in the new costume.
+4. **Filtering happens in place.** A chip or a query collapses the resume row
+   AND the spotlight, swaps in a `N results for …` header with "Back to
+   browse", and narrows the same grid. Nothing navigates; the filter lives in
+   `window.history` (`use-discover-filters.ts`).
+5. **"Recommended" is the default sort** (`compareRecommended`): the trending
+   ranking leads in its own order, then lifetime popularity, then name. It is
+   deliberately **not** personalised — the viewer's in-progress chats already
+   own "Jump back in", so floating them into the grid would spend the best real
+   estate on characters they've already found.
+6. **"Jump back in" shows only started conversations** (a chat with a user
+   turn), newest first, capped at 4. A greeting the viewer opened and abandoned
+   isn't something to resume. `getResumeInfoMap` answers the resume target, its
+   last-message snippet, and the character's last-activity time in one pass over
+   the chat list.
+7. **Community proof sits below the grid.** The Discord strip is a footer note,
+   never a thing between a visitor and the characters.
+
+## Where the pieces live
+
+| Concern | File |
+| --- | --- |
+| Data assembly, view keywords, spotlight pick | `src/app/(public)/page.tsx` |
+| Chip labels + `compareRecommended` | `src/lib/discover/discover-rank.ts` |
+| Resume target / snippet / last-activity | `getResumeInfoMap` in `src/lib/chat/chats.ts` |
+| One-line message preview (pure) | `src/lib/chat/chat-snippet.ts` |
+| Filter/sort/gate orchestration | `src/components/discover/discover-browser.tsx` |
+| Sticky toolbar + chips | `src/components/discover/discover-toolbar.tsx` |
+| Grid, spotlight span, show-more, zero state | `src/components/discover/discover-feed.tsx` |
+| Poster card (incl. `spotlight` variant) | `src/components/discover/discover-card.tsx` |
+| "Jump back in" row | `src/components/discover/discover-resume-row.tsx` |
+
+## Gotchas
+
+- **`line-clamp-*` sets `display:-webkit-box`.** Any responsive `display`
+  utility that wins the cascade (`hidden … sm:block`) silently un-clamps the
+  text. Use `max-sm:hidden` instead — this shipped as a real bug once.
+- **The After Dark gate is a payload gate, not a CSS one.** Until the per-visit
+  consent cookie is set, NSFW cards are dropped from the browser payload
+  entirely (`hideNsfw` in `page.tsx`), so no After Dark affordance can render.
+- Rankings (trending / engaging / segments) are keyed by the snapshot
+  **`cardId`**; the viewer's own lineage id keys ownership and recent use. Mixing
+  them up produces silently empty views.
+
+## Tests
+
+- `npx vitest run src/lib/discover/discover-rank.test.ts` — ranking order,
+  snippet truncation/stripping.
+- `npm run test:chat-store` — the `Resume info (Discover)` block: resume pick,
+  `started`, snippet, max-activity, archive fallout, cross-user isolation.
