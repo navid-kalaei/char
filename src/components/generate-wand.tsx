@@ -40,14 +40,7 @@ interface GenerateResult {
   output: string;
 }
 
-export function GenerateWand({
-  task,
-  variables,
-  label,
-  onAccept,
-  onGeneratingChange,
-  disabledHint,
-}: {
+export interface GenerateWandProps {
   task: LlmTask;
   /** The render variables (validated server-side against the task schema). */
   variables: Record<string, unknown>;
@@ -60,7 +53,36 @@ export function GenerateWand({
   /** When set, the wand is disabled with this tooltip (e.g. an empty draft). The
    *  entitlement (BYOK) disable is computed internally and takes precedence. */
   disabledHint?: string;
-}) {
+  /**
+   * Presentation only — the behaviour, instrumentation and non-destructive
+   * preview are identical in both.
+   *   "button" (default) — the ghost wand button under its field. Every
+   *                        pre-existing caller gets exactly this, unchanged.
+   *   "inline"           — the compact accent pill that sits on the field's
+   *                        LABEL row, with a tighter result panel.
+   */
+  variant?: "button" | "inline";
+}
+
+/**
+ * The wand's whole behaviour, exposed as `{ trigger, panel }` so a caller can place
+ * the two in DIFFERENT positions — the redesigned creator puts the trigger on the
+ * field's label row and the panel directly above the textarea, which one contiguous
+ * component can't express. {@link GenerateWand} is the thin wrapper that stacks them
+ * for everyone else.
+ *
+ * Call it once per field from a per-field component — never in a `.map()`, which
+ * would be a conditional-hook hazard.
+ */
+export function useGenerateWand({
+  task,
+  variables,
+  label,
+  onAccept,
+  onGeneratingChange,
+  disabledHint,
+  variant = "button",
+}: GenerateWandProps): { trigger: React.ReactNode; panel: React.ReactNode } {
   // Entitlement (U3): null until probed. `false` ⇒ BYOK ⇒ disabled + upgrade tip.
   const [managed, setManaged] = useState<boolean | null>(null);
   const [phase, setPhase] = useState<Phase>("idle");
@@ -227,17 +249,18 @@ export function GenerateWand({
     reset();
   }
 
-  return (
-    // Pulled up (-mt) against the section's space-y so the trigger visually
-    // belongs to ITS field, not floats equidistant between two fields — and
-    // right-aligned like the CharCount/TokenBadge field utilities. The wand is a
-    // field-level assist, not a page-level command: quiet ghost trigger, accent
-    // color as its AI identity, no border competing with real form actions.
-    <div className="-mt-2 flex flex-col gap-2" aria-live="polite">
-      {/* Trigger: one self-labeled button (wand + action). Shown only while idle or
-          loading — the result/error/topup panels below carry their own controls. */}
-      {phase === "idle" || phase === "loading" ? (
-        <div className="flex items-center justify-end gap-1">
+  const inline = variant === "inline";
+
+  const trigger =
+    // Trigger: one self-labeled button (wand + action). Shown only while idle or
+    // loading — the result/error/topup panels carry their own controls.
+    phase === "idle" || phase === "loading" ? (
+      <div
+        className={cn(
+          "flex items-center gap-1",
+          inline ? "min-w-0 flex-wrap" : "justify-end",
+        )}
+      >
           {phase === "loading" ? (
             <Button
               type="button"
@@ -275,10 +298,18 @@ export function GenerateWand({
                 void generate(false);
               }}
               className={cn(
-                "h-7 gap-1.5 px-2 text-xs font-medium",
+                inline
+                  ? // The design's label-row pill: rounded-full, accent-tinted, and
+                    // dimmed rather than hidden when it can't act yet.
+                    "h-6 gap-1 rounded-full border px-2.5 text-[11px] font-semibold pointer-coarse:h-8"
+                  : "h-7 gap-1.5 px-2 text-xs font-medium",
                 disabled
-                  ? "text-muted-foreground/70"
-                  : "text-primary hover:bg-primary/10 hover:text-primary",
+                  ? inline
+                    ? "border-primary/20 bg-primary/5 text-primary/60"
+                    : "text-muted-foreground/70"
+                  : inline
+                    ? "border-primary/40 bg-primary/10 text-primary hover:bg-primary/20 hover:text-primary"
+                    : "text-primary hover:bg-primary/10 hover:text-primary",
               )}
             >
               {phase === "loading" ? (
@@ -292,15 +323,20 @@ export function GenerateWand({
             {showTip && disabled ? (
               <div
                 role="tooltip"
-                className="absolute right-0 top-full z-20 mt-1 w-max max-w-[16rem] rounded-md border bg-card px-2 py-1 text-xs text-card-foreground shadow-lg"
+                className={cn(
+                  "absolute top-full z-20 mt-1 w-max max-w-[16rem] rounded-md border bg-card px-2 py-1 text-xs text-card-foreground shadow-lg",
+                  inline ? "left-0" : "right-0",
+                )}
               >
                 {tip}
               </div>
             ) : null}
           </div>
-        </div>
-      ) : null}
+      </div>
+    ) : null;
 
+  const panel = (
+    <>
       {/* Error (U4): sanitized message + retry. */}
       {phase === "error" ? (
         <div
@@ -378,12 +414,14 @@ export function GenerateWand({
                 </Button>
               </>
             ) : (
+              // The design labels these ✓ Accept / ↻ Regenerate / ✎ Edit. Same three
+              // controls, same outcome enum — only the glyphs and density are new.
               <>
                 <Button type="button" size="sm" onClick={accept}>
-                  Accept
+                  {inline ? "✓ Accept" : "Accept"}
                 </Button>
                 <Button type="button" variant="outline" size="sm" onClick={regenerate}>
-                  Regenerate
+                  {inline ? "↻ Regenerate" : "Regenerate"}
                 </Button>
                 <Button
                   type="button"
@@ -394,13 +432,35 @@ export function GenerateWand({
                     setEditing(true);
                   }}
                 >
-                  Edit
+                  {inline ? "✎ Edit" : "Edit"}
                 </Button>
               </>
             )}
           </div>
         </div>
       ) : null}
+    </>
+  );
+
+  return { trigger, panel };
+}
+
+/**
+ * The stacked wand: trigger above, result panel below. This is the pre-existing
+ * component and its markup is unchanged — every caller that isn't the redesigned
+ * creator renders exactly what it always did.
+ */
+export function GenerateWand(props: GenerateWandProps) {
+  const { trigger, panel } = useGenerateWand(props);
+  return (
+    // Pulled up (-mt) against the section's space-y so the trigger visually
+    // belongs to ITS field, not floats equidistant between two fields — and
+    // right-aligned like the CharCount/TokenBadge field utilities. The wand is a
+    // field-level assist, not a page-level command: quiet ghost trigger, accent
+    // color as its AI identity, no border competing with real form actions.
+    <div className="-mt-2 flex flex-col gap-2" aria-live="polite">
+      {trigger}
+      {panel}
     </div>
   );
 }
