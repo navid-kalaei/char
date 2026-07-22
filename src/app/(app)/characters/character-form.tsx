@@ -15,9 +15,17 @@ import { TokenBadge, useTokenCounts } from "@/components/token-count";
 import { CharCount } from "@/components/char-count";
 import {
   DEPTH_PROMPT_ROLES,
-  emptyCharacterCard,
   type CharacterCardInput,
 } from "@/lib/characters/character-card";
+import {
+  ALTERNATE_GREETING_TASK,
+  alternateGreetingVariables,
+  CHARACTER_FIELDS,
+  fieldWandHint,
+  fieldsIn,
+  needsDescriptionHint,
+  type CharacterFieldDef,
+} from "@/lib/characters/character-fields";
 import {
   Field,
   GreetingsSection,
@@ -141,35 +149,29 @@ function CharacterFormShell({
     reader.readAsDataURL(file);
   }
 
-  // Every non-description wand generates FROM the description (the character
-  // fields are interdependent; description is the root context) — disabled with
-  // this hint until a description exists.
-  const needsDescription = form.description.trim()
-    ? undefined
-    : "Write a description first — it's the context generation builds on.";
-
   const initials = useMemo(
     () => form.name.trim().slice(0, 2).toUpperCase() || "?",
     [form.name]
   );
 
   // Per-field token counts — one batched, debounced request for the whole
-  // form, counted server-side under the active connection's model.
-  const tokenTexts = [
-    form.description, // 0
-    form.personality, // 1
-    form.scenario, // 2
-    form.messageExample, // 3
-    form.firstMessage, // 4
-    form.systemPrompt, // 5
-    form.postHistoryInstructions, // 6
-    form.depthPrompt.prompt, // 7
-  ];
+  // form, counted server-side under the active connection's model. The order is
+  // DERIVED from CHARACTER_FIELDS (then the three advanced prompts), so a field
+  // added or reordered there can't silently mis-address someone else's count.
+  const advancedTexts = [form.systemPrompt, form.postHistoryInstructions, form.depthPrompt.prompt];
+  const tokenTexts = [...CHARACTER_FIELDS.map((f) => form[f.key]), ...advancedTexts];
+  const advancedAt = CHARACTER_FIELDS.length;
   const { counts, exact } = useTokenCounts(tokenTexts);
   const tok = (i: number) => (tokenTexts[i]?.trim() ? counts?.[i] ?? null : null);
+  const fieldIndex = (field: CharacterFieldDef) => CHARACTER_FIELDS.indexOf(field);
+  // "Permanent" = everything sent on EVERY turn — i.e. all of the above except the
+  // first message, which is a chat message rather than part of the standing prompt.
+  const permanentIdx = tokenTexts
+    .map((_, i) => i)
+    .filter((i) => i !== CHARACTER_FIELDS.findIndex((f) => f.key === "firstMessage"));
   const permanentTokens =
-    counts && [0, 1, 2, 3, 5, 6, 7].some((i) => tokenTexts[i]?.trim())
-      ? [0, 1, 2, 3, 5, 6, 7].reduce((sum, i) => sum + (counts[i] ?? 0), 0)
+    counts && permanentIdx.some((i) => tokenTexts[i]?.trim())
+      ? permanentIdx.reduce((sum, i) => sum + (counts[i] ?? 0), 0)
       : null;
 
   function submit(e: React.FormEvent) {
@@ -259,150 +261,36 @@ function CharacterFormShell({
           <code>{"{{user}}"}</code> for the player anywhere below.
         </p>
 
-        <Field
-          label="Description"
-          hint="Who the character is — appearance, background, the core context sent to the model."
-          tokens={tok(0)}
-          exact={exact}
-        >
-          <Textarea
-            value={form.description}
-            onChange={(e) => update("description", e.target.value)}
-            placeholder="{{char}} is a centuries-old guardian of the Whispering Woods…"
-            rows={8}
-            readOnly={!!wandBusy.description}
+        {fieldsIn("definition").map((field) => (
+          <DescriptorField
+            key={field.key}
+            field={field}
+            form={form}
+            tokens={tok(fieldIndex(field))}
+            exact={exact}
+            busy={!!wandBusy[field.key]}
+            onChange={(v) => update(field.key, v)}
+            onGeneratingChange={(v) => setFieldBusy(field.key, v)}
           />
-        </Field>
-        <GenerateWand
-          task="enhance_description"
-          label="Enhance description"
-          variables={{ name: form.name, description: form.description }}
-          onAccept={(text) => update("description", text)}
-          onGeneratingChange={(v) => setFieldBusy("description", v)}
-          disabledHint={
-            form.description.trim() ? undefined : "Write a draft description first, then enhance it."
-          }
-        />
-
-        <Field
-          label="Personality summary"
-          hint="A short list or sentence of defining traits."
-          tokens={tok(1)}
-          exact={exact}
-        >
-          <Textarea
-            value={form.personality}
-            onChange={(e) => update("personality", e.target.value)}
-            placeholder="warm, protective, quietly playful, fiercely loyal"
-            rows={3}
-            readOnly={!!wandBusy.personality}
-          />
-        </Field>
-        <GenerateWand
-          task="generate_personality"
-          label={form.personality.trim() ? "Improve personality" : "Generate personality"}
-          variables={{
-            name: form.name,
-            description: form.description,
-            personality: form.personality,
-          }}
-          onAccept={(text) => update("personality", text)}
-          onGeneratingChange={(v) => setFieldBusy("personality", v)}
-          disabledHint={needsDescription}
-        />
-
-        <Field
-          label="Scenario"
-          hint="The situation or setting the conversation opens in."
-          tokens={tok(2)}
-          exact={exact}
-        >
-          <Textarea
-            value={form.scenario}
-            onChange={(e) => update("scenario", e.target.value)}
-            placeholder="{{user}} has stumbled into the woods at dusk, lost and cold…"
-            rows={3}
-            readOnly={!!wandBusy.scenario}
-          />
-        </Field>
-        <GenerateWand
-          task="generate_scenario"
-          label={form.scenario.trim() ? "Improve scenario" : "Generate scenario"}
-          variables={{
-            name: form.name,
-            description: form.description,
-            personality: form.personality,
-            scenario: form.scenario,
-          }}
-          onAccept={(text) => update("scenario", text)}
-          onGeneratingChange={(v) => setFieldBusy("scenario", v)}
-          disabledHint={needsDescription}
-        />
-
-        <Field
-          label="Examples of dialogue"
-          hint="Sample exchanges that teach the model the character's voice. Use <START> to separate examples."
-          tokens={tok(3)}
-          exact={exact}
-        >
-          <Textarea
-            value={form.messageExample}
-            onChange={(e) => update("messageExample", e.target.value)}
-            placeholder={"<START>\n{{user}}: Who are you?\n{{char}}: *She tilts her head, eyes glinting.* \"A friend, if you'll have one.\""}
-            rows={6}
-            className="font-mono text-xs"
-            readOnly={!!wandBusy.messageExample}
-          />
-        </Field>
-        <GenerateWand
-          task="generate_dialogue_examples"
-          label={form.messageExample.trim() ? "Improve example dialogue" : "Generate example dialogue"}
-          variables={{
-            name: form.name,
-            description: form.description,
-            personality: form.personality,
-            scenario: form.scenario,
-            messageExample: form.messageExample,
-          }}
-          onAccept={(text) => update("messageExample", text)}
-          onGeneratingChange={(v) => setFieldBusy("messageExample", v)}
-          disabledHint={needsDescription}
-        />
+        ))}
       </section>
 
       {/* Greetings */}
       <section className="space-y-4 rounded-xl border bg-card p-6">
         <h2 className="text-lg font-semibold">Greetings</h2>
 
-        <Field
-          label="First message"
-          hint="The character's opening message that starts every new chat."
-          tokens={tok(4)}
-          exact={exact}
-        >
-          <Textarea
-            value={form.firstMessage}
-            onChange={(e) => update("firstMessage", e.target.value)}
-            placeholder={`*A figure steps from between the trees, lantern in hand.* "You're a long way from the path, traveler."`}
-            rows={5}
-            readOnly={!!wandBusy.firstMessage}
+        {fieldsIn("greeting").map((field) => (
+          <DescriptorField
+            key={field.key}
+            field={field}
+            form={form}
+            tokens={tok(fieldIndex(field))}
+            exact={exact}
+            busy={!!wandBusy[field.key]}
+            onChange={(v) => update(field.key, v)}
+            onGeneratingChange={(v) => setFieldBusy(field.key, v)}
           />
-        </Field>
-        <GenerateWand
-          task="generate_first_message"
-          label={form.firstMessage.trim() ? "Improve first message" : "Generate first message"}
-          variables={{
-            name: form.name,
-            description: form.description,
-            personality: form.personality,
-            scenario: form.scenario,
-            messageExample: form.messageExample,
-            firstMessage: form.firstMessage,
-          }}
-          onAccept={(text) => update("firstMessage", text)}
-          onGeneratingChange={(v) => setFieldBusy("firstMessage", v)}
-          disabledHint={needsDescription}
-        />
+        ))}
 
         <GreetingsSection
           greetings={form.alternateGreetings}
@@ -412,19 +300,11 @@ function CharacterFormShell({
             readOnly lock). The existing greetings ride along as context so the
             model produces a DISTINCT variant. */}
         <GenerateWand
-          task="generate_alternate_greeting"
+          task={ALTERNATE_GREETING_TASK}
           label="Generate alternate greeting"
-          variables={{
-            name: form.name,
-            description: form.description,
-            personality: form.personality,
-            scenario: form.scenario,
-            messageExample: form.messageExample,
-            firstMessage: form.firstMessage,
-            existingGreetings: form.alternateGreetings.filter((g) => g.trim()).join("\n---\n"),
-          }}
+          variables={alternateGreetingVariables(form)}
           onAccept={(text) => update("alternateGreetings", [...form.alternateGreetings, text])}
-          disabledHint={needsDescription}
+          disabledHint={needsDescriptionHint(form)}
         />
       </section>
 
@@ -438,7 +318,7 @@ function CharacterFormShell({
         <Field
           label="Main prompt override (system prompt)"
           hint="Replaces the system prompt for this character when set."
-          tokens={tok(5)}
+          tokens={tok(advancedAt)}
           exact={exact}
         >
           <Textarea
@@ -452,7 +332,7 @@ function CharacterFormShell({
         <Field
           label="Post-history instructions"
           hint="Injected after the chat history — strong, last-word guidance for the model."
-          tokens={tok(6)}
+          tokens={tok(advancedAt + 1)}
           exact={exact}
         >
           <Textarea
@@ -467,7 +347,7 @@ function CharacterFormShell({
           <div>
             <span className="flex items-baseline justify-between gap-2">
               <Label>Character&apos;s Note (depth prompt)</Label>
-              <TokenBadge tokens={tok(7)} exact={exact} />
+              <TokenBadge tokens={tok(advancedAt + 2)} exact={exact} />
             </span>
             <p className="mt-0.5 text-xs text-muted-foreground">
               A note injected at a fixed depth in the chat to keep key facts fresh.
@@ -607,31 +487,50 @@ function CharacterFormShell({
   );
 }
 
-/** Create variant: a blank form that POSTs a new character and opens its chat. */
-export function CharacterForm() {
-  const router = useRouter();
+/**
+ * One generated field, rendered from its shared descriptor
+ * (`@/lib/characters/character-fields`). The redesigned creator renders the SAME
+ * descriptors with the inline-pill layout — only presentation differs, so a task's
+ * variables can never drift between the two surfaces.
+ */
+function DescriptorField({
+  field,
+  form,
+  tokens,
+  exact,
+  busy,
+  onChange,
+  onGeneratingChange,
+}: {
+  field: CharacterFieldDef;
+  form: CharacterCardInput;
+  tokens: number | null;
+  exact: boolean;
+  busy: boolean;
+  onChange: (value: string) => void;
+  onGeneratingChange: (generating: boolean) => void;
+}) {
   return (
-    <CharacterFormShell
-      initial={emptyCharacterCard()}
-      initialTagsText=""
-      initialAvatarUrl={null}
-      submitLabel="Create character"
-      submittingLabel="Creating…"
-      cancelHref="/library"
-      onSubmit={async (payload, avatarFile) => {
-        const fd = new FormData();
-        fd.append("payload", JSON.stringify(payload));
-        if (avatarFile) fd.append("avatar", avatarFile);
-        const data = await apiSend<{ characterId?: string; error?: string }>(
-          "POST",
-          "/api/characters/create",
-          fd
-        );
-        if (!data.characterId) throw new Error(data.error ?? "Request failed");
-        router.push(`/chat/${encodeURIComponent(data.characterId)}`);
-        router.refresh();
-      }}
-    />
+    <>
+      <Field label={field.label} hint={field.hint} tokens={tokens} exact={exact}>
+        <Textarea
+          value={form[field.key]}
+          onChange={(e) => onChange(e.target.value)}
+          placeholder={field.placeholder}
+          rows={field.rows}
+          className={field.mono ? "font-mono text-xs" : undefined}
+          readOnly={busy}
+        />
+      </Field>
+      <GenerateWand
+        task={field.task}
+        label={field.wandLabel(form)}
+        variables={field.variables(form)}
+        onAccept={onChange}
+        onGeneratingChange={onGeneratingChange}
+        disabledHint={fieldWandHint(field, form)}
+      />
+    </>
   );
 }
 
