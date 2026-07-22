@@ -1,0 +1,205 @@
+# App shell & navigation
+
+Status: **current truth** (shipped 2026-07-22).
+
+How the authenticated app is framed: a fixed sidebar on desktop, a bottom tab
+bar on mobile, and the one component that owns both. Replaced the previous
+sticky top bar (7 flat links + Discord pill + Import/Create buttons).
+
+```
+desktop (≥ lg)                          mobile (< lg)
+┌────────┬──────────────────────┐       ┌──────────────────────┐
+│ C Char │                      │       │ C Char           (NT)│ ← minimal header
+│        │                      │       ├──────────────────────┤
+│ Discov.│                      │       │                      │
+│ Chats  │   page content       │       │   page content       │
+│ My ch. │   (scrollable)       │       │                      │
+│        │                      │       │                      │
+│WORKSHOP│                      │       │                      │
+│ Person.│                      │       ├──────────────────────┤
+│ Lorebk.│                      │       │ ◎    ▭    ○    ⋯    │ ← fixed tab bar
+│ Import │                      │       │ Disc Chat Char More  │
+│        │                      │       └──────────────────────┘
+│ Discord│                      │        "More" opens a bottom sheet:
+│ Admin  │                      │        WORKSHOP rows, Discord,
+│ Settngs│                      │        Settings, Admin, Sign out
+│[account│                      │
+└────────┴──────────────────────┘
+ 224px ↔ 64px collapsible
+```
+
+---
+
+## The one thing to know first
+
+> **`AppNav` is the shell, not a bar — and it is rendered in TWO places.**
+
+`src/components/app-nav.tsx` takes `children` and renders a flex row: the
+sidebar, then the content column. It is mounted by:
+
+| File | Covers |
+| --- | --- |
+| `src/app/(app)/layout.tsx` | every authenticated page except `/` |
+| `src/app/(public)/page.tsx` | `/` (Discover), signed-in branch only |
+
+**Discover lives in the `(public)` route group, not `(app)`** — it is reachable
+logged-out and is also the default post-auth landing. So the `(app)` layout does
+*not* cover it, and any change to the shell's props or wrapping has to land in
+both call sites or `/` silently diverges from the rest of the app. This is the
+same route-group hazard documented in
+[`auth.md` §13](auth.md#13-the-route-group-gating-trap) — there is no single
+choke point for pages.
+
+`/chat/[id]` sits outside both groups and deliberately has **no** app nav; it
+owns a full-bleed shell (character panel + thread).
+
+### Why a `children` shell instead of a fixed bar plus padding
+
+A `position: fixed` sidebar would need the content to carry a matching left
+padding that tracks the 224px ↔ 64px collapse — client state that a server
+layout can't read. Making `AppNav` the flex row means the sidebar is a flex item
+whose width animates and the content column just flexes; no width is duplicated
+anywhere. The sidebar itself is `sticky top-0 h-screen self-start`, so it stays
+put during normal page scroll without the content becoming its own scroll
+container.
+
+---
+
+## Desktop sidebar
+
+224px, `bg-sidebar` with a `border-sidebar-border` right edge. Order is by daily
+use: **Discover / Chats / My characters**, then a `WORKSHOP` header over
+**Personas / Lorebooks / Import**, then a `flex-1` spacer that pins the bottom
+cluster: **Discord**, **Admin** (only when `isAdmin`), **Settings**, and the
+account card.
+
+- **Active state** is a pathname prefix match (`isActive`), exact for `/`.
+  Active = `bg-accent text-foreground`; idle = `text-muted-foreground` with
+  `hover:bg-secondary`.
+- **No badges on Chats.** Characters only reply in-session, so nothing is ever
+  "unread". Revisit only if proactive messages ship.
+- **No Create item.** "Create character" is a page action in the Discover
+  header, not navigation.
+- **Connection is not in the nav.** It is reached from Settings, which already
+  carries a "Connection & model →" button; `/connection` still exists.
+- **Archived characters** are reached from the `/library` header
+  (`Archived (N)`), not the nav — `/characters/archived` already treats
+  `/library` as its parent.
+
+### Collapse
+
+The panel-left toggle collapses the sidebar to a 64px icon rail: centered 17px
+icons, a thin divider in place of the `WORKSHOP` label, `title` tooltips, a
+corner dot on Discord instead of the online count, and an avatar-only account
+button. Collapsed, hovering the logo swaps it to the expand icon. Both brand
+rows are the same height so the toggle never moves between states.
+
+The preference is stored in `localStorage` under `char:sidebar-collapsed` and
+read through **`useSyncExternalStore`**, not an effect. SSR and hydration use the
+expanded default (`readCollapsedOnServer`), then the stored value applies on the
+first client render. Reading `localStorage` during render would desync the
+server HTML; `setState` in an effect trips the React Compiler lint.
+
+> Consequence: a collapse-preferring user sees one 200ms shut animation per
+> **hard** page load. The shell survives soft navigation, so it is once per
+> session. An inline pre-paint script (like the theme ones) is the fix if that
+> ever grates — marked with a `ponytail:` comment in the source.
+
+---
+
+## Mobile (< lg)
+
+No hamburger. A minimal top header (brand left, avatar right — the avatar opens
+the same account menu) plus a **fixed bottom tab bar**: Discover, Chats,
+Characters, More. 20px icons over 10.5px labels, `min-h-11` (44px) touch
+targets, `pb-[env(safe-area-inset-bottom)]`.
+
+**"More"** opens a bottom sheet with the WORKSHOP rows, a divider, then Discord,
+Settings, Admin (conditional), and Sign out. It closes on navigation (the
+`prevPath` render-time adjustment), on Escape, and on overlay tap.
+
+The More tab reads active whenever the current route is one of the sheet's
+destinations, derived from `WORKSHOP` + the tail items rather than a second
+hand-written list — so the bar never shows a state where no tab is current, and
+adding a row to the sheet cannot desync the highlight.
+
+### Tab-bar clearance lives in the footer, not the shell
+
+`AppFooter` renders in the **root layout** (`src/app/layout.tsx`), a sibling of
+and outside `AppNav`. It is the last thing in the document on every page, so the
+clearance for the fixed tab bar belongs on the footer
+(`max-lg:pb-[calc(64px+env(safe-area-inset-bottom))]`), not on the shell's
+content div — padding inside the shell can never reach it, and only opens a dead
+gap between the content and the footer. This shipped as a real bug once.
+
+Consequence: the footer spans the full window width beneath the sidebar rather
+than starting at the content column. Reviewed and accepted — it reads as a
+global site band below the app shell.
+
+---
+
+## Theme tokens
+
+The nav introduced four tokens in `globals.css` (defined for both `:root` and
+`.dark`, registered in `@theme inline`). Never hard-code these colours:
+
+| Token | Utility | Value (dark) | Use |
+| --- | --- | --- | --- |
+| `--sidebar` | `bg-sidebar` | `222 24% 6%` | sidebar + tab-bar surface, one step darker than `--background` (7%) |
+| `--sidebar-border` | `border-sidebar-border` | `222 18% 14%` | the quiet seam, lighter than `--border` |
+| `--discord` | `text-discord` | `227 58% 65%` | Discord blurple |
+| `--online` | `bg-online` | `142 60% 50%` | members-online dot |
+
+> **Gotcha:** a new custom property added to `globals.css` can be served **stale**
+> by Turbopack dev — the utility then resolves to *transparent* and fails
+> silently (tsc and lint stay clean, the class is in the DOM, it just does
+> nothing). Verify against the served chunk, not a screenshot:
+> ```
+> CSS=$(curl -s localhost:3000/ | grep -oE '/_next/static/[^"]*globals[^"]*\.css' | head -1)
+> curl -s "localhost:3000$CSS" | grep -c '<your-token>'
+> ```
+> `rm -rf .next` and restart; a `touch` is not enough. (See also: never run
+> `next build` against a live dev server's `.next`.)
+
+---
+
+## Accent theming across the group boundary
+
+`AppThemeShell` mirrors the gender accent class onto `<html>` so portaled UI
+(dialogs, the peek popup, the lightbox — all `createPortal`'d to `<body>`)
+inherits the same vars. Two rules keep that honest:
+
+1. **The effect has a cleanup.** Without it the class outlives the component, so
+   soft-navigating out of `(app)` left the destination themed while a hard load
+   of the same URL was not — one page, two appearances depending on how you got
+   there.
+2. **Discover renders `AppThemeShell` too** (signed-in branch of
+   `(public)/page.tsx`), because `(app)/layout.tsx` does not cover that route
+   group. Without it the now-persistent sidebar would visibly change accent as
+   you moved between `/` and `/chats`. Logged-out visitors get no theme and keep
+   the house blue.
+
+---
+
+## Where the pieces live
+
+| Concern | File |
+| --- | --- |
+| The shell: sidebar, mobile header, tab bar, More sheet, account menu | `src/components/app-nav.tsx` |
+| Mount for every authenticated page except `/` | `src/app/(app)/layout.tsx` |
+| Mount for `/` (signed-in branch) + the public header | `src/app/(public)/page.tsx` |
+| Tab-bar clearance + global footer | `src/components/app-footer.tsx` |
+| Accent class + `<html>` mirror | `src/components/app-theme-shell.tsx` |
+| Surface/brand tokens | `src/app/globals.css` |
+
+## Adding a nav destination
+
+1. Add a `NavItem` to `PRIMARY`, `WORKSHOP`, or the tail in `app-nav.tsx` — the
+   sidebar, the rail, and (for `WORKSHOP`/tail) the More sheet all render from
+   those arrays, and `moreActive` derives from them, so one edit covers every
+   surface.
+2. If the route is a new top-level route or route group, decide its gates
+   explicitly — see [`auth.md` §13](auth.md#13-the-route-group-gating-trap).
+   Being in the nav grants nothing.
+3. Verify at both breakpoints across user states; the active state is a prefix
+   match, so a nested route highlights its parent.

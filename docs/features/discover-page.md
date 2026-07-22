@@ -5,11 +5,13 @@ build from the Discover wireframes: re-engagement leads, the toolbar carries
 every browse affordance, and everything below it is a single grid.
 
 ```
-nav
+Discover                          [+ Create character]  ← page header
+Pick a character to start chatting.
+────────────────────────────────────────────────
 Jump back in                          See all →     ← signed-in + has chats only
 [resume card] [resume card] [resume card] [·]
 ────────────────────────────────────────────────
-🔍 Search N characters…  Recommended ▾  🎲  🌙     ← STICKY under the nav
+🔍 Search N characters…  Recommended ▾  🎲  🌙     ← STICKY at top-0
 🔥 Trending  ✨ New  ⭐ Staff picks  romance  …
 ────────────────────────────────────────────────
 ┌──────────┐ ▢ ▢ ▢ ▢
@@ -53,12 +55,20 @@ Jump back in                          See all →     ← signed-in + has chats 
    the chat list.
 7. **Community proof sits below the grid.** The Discord strip is a footer note,
    never a thing between a visitor and the characters.
+8. **The page owns its title and its primary action.** The nav is a sidebar now
+   (`architecture/app-shell-and-navigation.md`), so there is no top bar to hang
+   a Create button on: the page header carries the `Discover` title, the
+   subtitle, and **Create character** — which is deliberately *not* a nav item.
+   The toolbar therefore sticks at `top-0`, not `top-14`.
+9. **Grid cards carry no 18+ badge.** The After Dark toggle and its chip are the
+   affordance; a per-card badge on an adults-only platform was noise. The
+   spotlight badge and the `Saved ✓` marker stay.
 
 ## Where the pieces live
 
 | Concern | File |
 | --- | --- |
-| Data assembly, view keywords, spotlight pick | `src/app/(public)/page.tsx` |
+| Data assembly, view keywords, spotlight pick, page header, shell mount | `src/app/(public)/page.tsx` |
 | Chip labels + `compareRecommended` | `src/lib/discover/discover-rank.ts` |
 | Resume target / snippet / last-activity | `getResumeInfoMap` in `src/lib/chat/chats.ts` |
 | One-line message preview (pure) | `src/lib/chat/chat-snippet.ts` |
@@ -79,6 +89,14 @@ Jump back in                          See all →     ← signed-in + has chats 
 - Rankings (trending / engaging / segments) are keyed by the snapshot
   **`cardId`**; the viewer's own lineage id keys ownership and recent use. Mixing
   them up produces silently empty views.
+- **`/` is in the `(public)` route group, not `(app)`.** It serves logged-out
+  visitors *and* is the default post-auth landing, so it mounts the app shell
+  (`AppNav`) and the accent theme (`AppThemeShell`) **itself** — the `(app)`
+  layout does not cover it. A shell or gate change made only in
+  `(app)/layout.tsx` will silently skip Discover. See
+  `architecture/app-shell-and-navigation.md`.
+- **`PublicHeader` is deliberately not sticky.** The toolbar sticks at `top-0`
+  now, so a sticky public header would sit under it and collide.
 
 ## Tests
 

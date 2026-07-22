@@ -54,6 +54,7 @@ auto-triggered by the `/feature` Claude Code skill.
 - [storage-guarantees.md](architecture/storage-guarantees.md) — durability/consistency guarantees the storage layer actually makes (advisory locks, `withChatTx`, CAS)
 - [zod-validation.md](architecture/zod-validation.md) — the zod validation layer at the JSONB boundary (write/read policy)
 - [auth.md](architecture/auth.md) — multi-user auth (Better Auth, per-user isolation); §11 two-factor auth, **§12 security invariants every new route/page must follow**, §13 gate architecture + verified gate matrix, §14 patch posture & CVEs
+- [app-shell-and-navigation.md](architecture/app-shell-and-navigation.md) — how every authenticated page is framed: `AppNav` **is** the shell (desktop sidebar + collapse, mobile tab bar + More sheet) and is mounted in **two** places because Discover lives in `(public)`; the nav theme tokens and the accent-across-groups rule
 - [payments-billing.md](architecture/payments-billing.md) — prepaid wallet, metering, Stripe top-ups (decisions + cost model)
 - [billing-reserve-and-reasoning.md](architecture/billing-reserve-and-reasoning.md) — the implemented money path: how a turn is reserved (pre-authorized) and settled (charged), the per-model reasoning-reserve multiplier, and the webhook/alerting safeguards
 - [lorebooks.md](architecture/lorebooks.md) — how lore reaches a chat (global / character / persona binding), the data model, binding from the character, the entry editor, and import→lorebook ingestion
