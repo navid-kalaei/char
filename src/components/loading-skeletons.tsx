@@ -28,42 +28,41 @@ export function GridSkeleton() {
   );
 }
 
-/** One horizontal shelf of poster placeholders — matches a DiscoverRow. */
-function RowSkeleton() {
-  return (
-    <div className="space-y-3">
-      <div className="h-5 w-40 animate-pulse rounded bg-muted" />
-      <div className="flex gap-4 overflow-hidden">
-        {Array.from({ length: 6 }).map((_, i) => (
-          <div key={i} className="w-40 shrink-0 sm:w-44">
-            <div className="overflow-hidden rounded-xl border bg-card/40">
-              <div className="aspect-3/4 w-full animate-pulse bg-muted" />
-              <div className="space-y-2 p-3">
-                <div className="h-4 w-3/4 animate-pulse rounded bg-muted" />
-                <div className="h-3 w-1/2 animate-pulse rounded bg-muted/70" />
-              </div>
-            </div>
-          </div>
-        ))}
-      </div>
-    </div>
-  );
-}
-
 /**
- * Discover landing — a hero spotlight over themed rows. Mirrors the real
- * `/` layout so the skeleton reflows into the page instead of jumping.
+ * Discover landing — resume row, sticky toolbar, then one grid led by the 2×2
+ * spotlight. Mirrors the real `/` layout so the skeleton reflows into the page
+ * instead of jumping.
  */
 export function DiscoverSkeleton() {
   return (
-    <main className="container mx-auto space-y-10 py-8" aria-busy="true" aria-label="Loading">
+    <main className="container mx-auto space-y-8 py-6" aria-busy="true" aria-label="Loading">
       <div className="space-y-2">
-        <div className="h-8 w-48 animate-pulse rounded-md bg-muted" />
-        <div className="h-4 w-72 animate-pulse rounded bg-muted/70" />
+        <div className="h-4 w-28 animate-pulse rounded bg-muted/70" />
+        <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+          {Array.from({ length: 4 }).map((_, i) => (
+            <div key={i} className="h-[72px] animate-pulse rounded-xl border bg-muted/50" />
+          ))}
+        </div>
       </div>
-      <div className="aspect-16/10 w-full animate-pulse rounded-2xl border bg-muted md:aspect-5/2" />
-      <RowSkeleton />
-      <RowSkeleton />
+      <div className="space-y-3 border-y py-3">
+        <div className="h-10 w-full animate-pulse rounded-md bg-muted" />
+        <div className="flex gap-2">
+          {Array.from({ length: 6 }).map((_, i) => (
+            <div key={i} className="h-6 w-20 animate-pulse rounded-full bg-muted/70" />
+          ))}
+        </div>
+      </div>
+      <ul className="grid grid-cols-3 gap-3 sm:grid-cols-4 sm:gap-4 md:grid-cols-5 xl:grid-cols-6">
+        {Array.from({ length: 17 }).map((_, i) => (
+          <li
+            key={i}
+            className={cn(
+              "animate-pulse rounded-xl bg-muted",
+              i === 0 ? "col-span-2 row-span-2" : "aspect-3/4"
+            )}
+          />
+        ))}
+      </ul>
     </main>
   );
 }

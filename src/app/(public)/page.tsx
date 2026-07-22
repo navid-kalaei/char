@@ -14,8 +14,16 @@ import {
 import { getTrendingRanking } from "@/lib/discover/discover-trending";
 import { getEngagingRanking } from "@/lib/discover/discover-engaging";
 import { getCharacterPopularityMap } from "@/lib/discover/discover-popularity";
+import {
+  DISCOVER_VIEWS,
+  NEW_VIEW_SIZE,
+  VIEW_ENGAGING,
+  VIEW_NEW,
+  VIEW_STAFF_PICKS,
+  VIEW_TRENDING,
+} from "@/lib/discover/discover-rank";
 import { listPersonas } from "@/lib/personas/personas";
-import { getResumeChatMap, getCharacterActivityMap } from "@/lib/chat/chats";
+import { getResumeInfoMap } from "@/lib/chat/chats";
 import { applyTemplating } from "@/lib/prompts/templating";
 import { getDiscordOnlineCount } from "@/lib/discord/discord-widget";
 import { Button } from "@/components/ui/button";
@@ -23,9 +31,11 @@ import { AppNav } from "@/components/app-nav";
 import { DiscordIcon } from "@/components/brand-icons";
 import { DiscordShowcase } from "@/components/discord-showcase";
 import { SocialIconLink } from "@/components/social-links";
-import { DiscoverHero, type DiscoverHeroData } from "@/components/discover/discover-hero";
-import { DiscoverRow } from "@/components/discover/discover-row";
 import { type DiscoverCardData } from "@/components/discover/discover-card";
+import {
+  DiscoverResumeRow,
+  type ResumeCardData,
+} from "@/components/discover/discover-resume-row";
 import { buildCharacterPeek } from "@/components/discover/peek-data";
 import {
   DiscoverBrowser,
@@ -35,18 +45,19 @@ import {
 export const dynamic = "force-dynamic";
 
 // A public character paired with its display card. We keep the full Character
-// (tags / favorite / createdAt) for bucketing into rows, and the pre-resolved
-// card data for rendering — built once, reused across hero, rows, and grid.
+// (tags / favorite / createdAt) for view membership, and the pre-resolved card
+// data for rendering — built once, reused across the spotlight and the grid.
 interface DiscoverItem {
   character: Character;
   card: DiscoverCardData;
 }
 
-const ROW_CAP = 16;
-const MAX_TAG_ROWS = 8;
+/** How many "Jump back in" cards lead the page (4 across on desktop, the rest
+ *  a swipe away on mobile). The full list lives on /chats. */
+const RESUME_CAP = 4;
 
 // Platform / format / model tags that ride along on imported cards but make
-// poor discovery doorways (a "ROOT" or "GPT4" row tells a browser nothing).
+// poor discovery doorways (a "ROOT" or "GPT4" chip tells a browser nothing).
 // Normalized (lowercased, alphanumerics only) for matching.
 const TAG_STOPLIST = new Set([
   "tavern",
@@ -128,38 +139,9 @@ function PublicHeader({ discordOnline }: { discordOnline: number | null }) {
   );
 }
 
-/** Build the ranked, capped list of tag rows from the catalog. A tag earns a
- *  row only when at least two characters share it (a one-card "row" is noise);
- *  the most-used tags come first. */
-function buildTagRows(items: DiscoverItem[]): { tag: string; cards: DiscoverCardData[] }[] {
-  // Group case-insensitively but keep the first-seen display casing. Imported
-  // cards often carry the same tag in several spellings ("anypov" + "Any POV");
-  // dedupe per card so one character can't land in the same row twice — the
-  // row keys <li>s by character id, so a repeat is a duplicate React key.
-  const byTag = new Map<string, { label: string; items: DiscoverItem[] }>();
-  for (const item of items) {
-    const seen = new Set<string>();
-    for (const tag of item.character.tags) {
-      const key = normTag(tag);
-      if (!key || TAG_STOPLIST.has(key) || seen.has(key)) continue;
-      seen.add(key);
-      const bucket = byTag.get(key);
-      if (bucket) bucket.items.push(item);
-      else byTag.set(key, { label: tag, items: [item] });
-    }
-  }
-  return [...byTag.values()]
-    .filter((b) => b.items.length >= 2)
-    .sort((a, b) => b.items.length - a.items.length || a.label.localeCompare(b.label))
-    .slice(0, MAX_TAG_ROWS)
-    .map((b) => ({ tag: b.label, cards: b.items.slice(0, ROW_CAP).map((i) => i.card) }));
-}
-
 const MAX_SUGGESTIONS = 8;
 
-/** The most-used (non-stoplisted) tags, as one-tap search suggestion chips.
- *  Same ranking as the themed rows, but a tag needn't reach the 2-card row
- *  threshold to make a useful search doorway. */
+/** The most-used (non-stoplisted) tags, as one-tap filter chips. */
 function buildPopularTags(items: DiscoverItem[]): string[] {
   const byTag = new Map<string, { label: string; count: number }>();
   for (const item of items) {
@@ -179,11 +161,14 @@ function buildPopularTags(items: DiscoverItem[]): string[] {
     .map((b) => b.label);
 }
 
-// `/` is Discover: the shared public library, presented as a destination rather
-// than a database dump — a rotating hero spotlight, themed horizontal rows, and
-// a full catalog grid below. For signed-in viewers, cards they already own are
-// marked "Saved ✓" and link to their existing chat; everything else opens via
-// /start (clone-then-chat). The user's own characters live on /library.
+// `/` is Discover: the shared public library as ONE ranked grid. The page is
+// inverted relative to a shelf-per-theme layout — "Jump back in" leads for a
+// returning viewer, a sticky toolbar carries search + sort + the curated views
+// as chips, and everything below is a single grid led by today's spotlight
+// tile. Filtering happens in place; nothing navigates. For signed-in viewers,
+// cards they already own are marked "Saved ✓" and link to their existing chat;
+// everything else opens via /start (clone-then-chat). Their own characters live
+// on /library.
 export default async function Home(
   props: {
     searchParams: Promise<{ tag?: string | string[]; q?: string | string[] }>;
@@ -211,8 +196,7 @@ export default async function Home(
     publicCharacters,
     own,
     personaStore,
-    resumeChatMap,
-    activityMap,
+    resumeInfo,
     archivedIds,
     discordOnline,
     segmentRankings,
@@ -223,8 +207,9 @@ export default async function Home(
     listPublicCharacters(),
     userId ? listCharacters(userId) : Promise.resolve<Character[]>([]),
     userId ? listPersonas(userId) : Promise.resolve(null),
-    userId ? getResumeChatMap(userId) : Promise.resolve<Record<string, string>>({}),
-    userId ? getCharacterActivityMap(userId) : Promise.resolve<Record<string, number>>({}),
+    userId
+      ? getResumeInfoMap(userId)
+      : Promise.resolve<Awaited<ReturnType<typeof getResumeInfoMap>>>({}),
     userId ? readArchivedIds(userId) : Promise.resolve(new Set<string>()),
     getDiscordOnlineCount(),
     getAllSegmentRankings(),
@@ -250,7 +235,7 @@ export default async function Home(
     const saved = ownedClone != null;
     let href: string;
     if (ownedClone) {
-      const resumeChatId = resumeChatMap[ownedClone.id] ?? null;
+      const resumeChatId = resumeInfo[ownedClone.id]?.chatId ?? null;
       href = resumeChatId
         ? `/chat/${encodeURIComponent(ownedClone.id)}/${encodeURIComponent(resumeChatId)}`
         : `/chat/${encodeURIComponent(ownedClone.id)}`;
@@ -276,59 +261,41 @@ export default async function Home(
     };
   });
 
-  // Alphabetical is the stable baseline order for the full catalog grid.
+  // Alphabetical is the stable baseline order for the catalog; the client
+  // browser re-sorts it (Recommended by default).
   const byName = [...items].sort((a, b) =>
     a.character.name.localeCompare(b.character.name)
   );
 
-  // SSR/promotional surfaces (hero, themed rows, staff picks, suggestions) can't
-  // react to the client-side age toggle, so NSFW is never surfaced there — it's
-  // only revealed in the catalog grid + search once the gate is passed.
+  // The spotlight is server-rendered into the SSR payload and can't react to
+  // the client-side age toggle, so it's picked from the SFW set only.
   const sfwItems = items.filter((i) => !isNsfw(i.character));
   const sfwByName = byName.filter((i) => !isNsfw(i.character));
 
-  // Hero: rotate daily so the top feels alive without flickering within a day.
-  // Prefer staff favorites (the curated best); fall back to the whole catalog.
-  // Sort the pool by id so the daily index is deterministic.
+  // Today's spotlight: rotate daily so the top feels alive without flickering
+  // within a day. Prefer staff favorites (the curated best); fall back to the
+  // whole catalog. Sort the pool by id so the daily index is deterministic.
   const favorites = sfwItems.filter((i) => i.character.favorite);
-  const heroPool = (favorites.length ? favorites : sfwItems)
+  const spotlightPool = (favorites.length ? favorites : sfwItems)
     .slice()
     .sort((a, b) => a.character.id.localeCompare(b.character.id));
-  const heroItem = heroPool.length
-    ? heroPool[Math.floor(nowMs() / MS_PER_DAY) % heroPool.length]
+  const spotlightItem = spotlightPool.length
+    ? spotlightPool[Math.floor(nowMs() / MS_PER_DAY) % spotlightPool.length]
     : null;
-  const hero: DiscoverHeroData | null = heroItem
-    ? {
-        id: heroItem.character.id,
-        name: heroItem.character.name,
-        // The hero is cinematic — a "No description provided." placeholder reads
-        // as broken, so suppress it (the name + traits carry the spotlight).
-        hook:
-          heroItem.card.blurb ||
-          (heroItem.character.shortDescription === NO_DESCRIPTION
-            ? ""
-            : applyTemplating(heroItem.character.shortDescription, heroItem.character.name, userName)),
-        traits: heroItem.character.summary.traits,
-        avatarPath: heroItem.character.avatarPath,
-        saved: heroItem.card.saved,
-        href: heroItem.card.href,
-        cta: heroItem.card.saved ? "Continue chatting" : "Start chatting",
-        peek: heroItem.card.peek,
-      }
-    : null;
-
-  // Themed rows. Each renders only when it has cards, so a sparse library
-  // gracefully collapses to just the hero + the full catalog grid below.
-  // Newest characters first, by creation time. Cards with no known createdAt
-  // are dropped rather than sorted to the bottom as "old".
-  const newCharacters = sfwItems
-    .filter((i) => i.character.createdAt > 0)
-    .sort((a, b) => b.character.createdAt - a.character.createdAt)
-    .slice(0, ROW_CAP)
-    .map((i) => i.card);
-  const staffPicks = favorites.slice(0, ROW_CAP).map((i) => i.card);
-  const tagRows = buildTagRows(sfwByName);
-  const popularTags = buildPopularTags(sfwByName);
+  if (spotlightItem && !spotlightItem.card.blurb) {
+    // The spotlight tile is the page's editorial moment — a bare name on a big
+    // cell reads as broken, so fall back to the short description (but never to
+    // the "No description provided." placeholder).
+    spotlightItem.card.blurb =
+      spotlightItem.character.shortDescription === NO_DESCRIPTION
+        ? ""
+        : applyTemplating(
+            spotlightItem.character.shortDescription,
+            spotlightItem.character.name,
+            userName
+          );
+  }
+  const spotlightId = spotlightItem?.card.id ?? null;
 
   // NSFW payload gate for Discover. Char is an 18+-only platform (accounts are
   // adult by invariant), so the only condition is the per-visit consent cookie
@@ -343,8 +310,6 @@ export default async function Home(
   // Gender-segment membership → synthetic search keywords. A character ranked
   // into a segment gets that segment's title (lowercased) as an extra keyword,
   // so the catalog filter chip "Loved by the girls" narrows to exactly that set.
-  // This is the discoverability path: a viewer who isn't shown a segment's ROW
-  // (wrong gender) can still browse it by tapping the chip.
   const segmentTokensById = new Map<string, string[]>();
   for (const seg of DISCOVER_SEGMENTS) {
     const token = seg.title.toLowerCase();
@@ -355,133 +320,105 @@ export default async function Home(
     }
   }
 
-  // The full catalog handed to the client browser for live search / filter /
-  // sort. keywords (traits + tags + segment tokens) power both chip filtering
-  // and free-text match; lastUsedAt drives the "Recently used" sort. Built off
-  // byName so the pre-sort baseline is alphabetical.
-  const browserItems: DiscoverBrowserItem[] = browserSource.map((item) => ({
-    card: item.card,
-    keywords: [
-      ...new Set(
-        [
-          ...item.character.summary.traits,
-          ...item.character.tags,
-          // Segment rankings come from usage_event → keyed by cardId (snapshot).
-          ...(segmentTokensById.get(item.character.cardId) ?? []),
-        ].map((t) => t.toLowerCase())
-      ),
-    ],
-    createdAt: item.character.createdAt,
-    // The viewer's recent-use is keyed by their OWN lineage (the clone); usage
-    // popularity is global and keyed by the shared snapshot cardId.
-    lastUsedAt: activityMap[ownByCard.get(item.character.cardId)?.id ?? ""] ?? 0,
-    popularity: popularityMap[item.character.cardId] ?? 0,
-    nsfw: isNsfw(item.character),
-  }));
-
-  // The viewer's own gender shelf, shown only to a matching viewer and placed
-  // near the top of the feed. Built from SFW items (like every SSR shelf — they
-  // can't react to the client age toggle), ordered by the segment ranking.
-  const viewerGender = user?.gender ?? null;
-  const matchedSegment =
-    DISCOVER_SEGMENTS.find((s) => s.gender === viewerGender) ?? null;
-  // Trending / engaging / segment rankings are usage-derived → keyed by the
-  // snapshot cardId, so index public cards by cardId (not the lineage id).
-  const sfwCardById = new Map(sfwItems.map((i) => [i.character.cardId, i.card]));
-  const matchedRealCards = matchedSegment
-    ? (segmentRankings[matchedSegment.gender] ?? [])
-        .map((id) => sfwCardById.get(id))
-        .filter((c): c is DiscoverCardData => Boolean(c))
-        .slice(0, ROW_CAP)
-    : [];
-
-  // Cold start: never show a matching viewer an empty shelf. When their segment
-  // has no ranked characters yet, fill it with a daily-rotating slice of the
-  // catalog (deterministic within a day, like the hero, so it doesn't reshuffle
-  // on every refresh) so the row still feels alive until real data accrues.
-  const FALLBACK_TARGET = 12;
-  const segmentRowFallback = Boolean(
-    matchedSegment && matchedRealCards.length === 0 && sfwItems.length
-  );
-  let matchedSegmentCards = matchedRealCards;
-  if (segmentRowFallback) {
-    const ordered = sfwItems
-      .slice()
-      .sort((a, b) => a.character.id.localeCompare(b.character.id));
-    const offset = ordered.length
-      ? Math.floor(nowMs() / MS_PER_DAY) % ordered.length
-      : 0;
-    matchedSegmentCards = [...ordered.slice(offset), ...ordered.slice(0, offset)]
-      .slice(0, FALLBACK_TARGET)
-      .map((i) => i.card);
-  }
-
-  // Segment filter chips — surfaced to everyone (matching viewer or not) so any
-  // user can browse a segment's set. Only segments with members get a chip.
-  const segmentSuggestions = DISCOVER_SEGMENTS.filter(
-    (s) => (segmentRankings[s.gender] ?? []).length > 0
-  ).map((s) => s.title);
-
-  // "Trending now": globally ranked by engagement velocity (see
-  // discover-trending.ts), shown to everyone. SFW-only like every SSR shelf;
-  // maps the ranked ids onto cards, dropping any not in the public catalog.
-  const trendingCards = trendingRanking
-    .map((id) => sfwCardById.get(id))
-    .filter((c): c is DiscoverCardData => Boolean(c))
-    .slice(0, ROW_CAP);
-
-  // "Where the hours go": the depth shelf — characters people sink the longest
-  // conversations into (see discover-engaging.ts). SFW-only like every SSR
-  // shelf; maps ranked ids onto cards, dropping any not in the public catalog.
-  const engagingCards = engagingRanking
-    .map((id) => sfwCardById.get(id))
-    .filter((c): c is DiscoverCardData => Boolean(c))
-    .slice(0, ROW_CAP);
-
-  // §3 personal sections: the viewer's own roster, surfaced above Discover as
-  // two tidy shelves. "Continue" = characters they already have a chat with
-  // (fastest re-entry, most-recent first); "Your characters" = the rest of what
-  // they own. The full, searchable roster lives on /library — here we show a
-  // capped slice, so each shelf stays finite while Discover below is the feed.
-  const ownActive = own.filter((c) => !c.archived);
-  const ownCard = (c: Character): DiscoverCardData => {
-    const resumeChatId = resumeChatMap[c.id] ?? null;
-    const href = resumeChatId
-      ? `/chat/${encodeURIComponent(c.id)}/${encodeURIComponent(resumeChatId)}`
-      : `/chat/${encodeURIComponent(c.id)}`;
-    return {
-      id: c.id,
-      name: c.name,
-      avatarPath: c.avatarPath,
-      blurb: applyTemplating(c.summary.blurb, c.name, userName),
-      traits: c.summary.traits,
-      tags: displayTags(c),
-      saved: true,
-      href,
-      peek: buildCharacterPeek(c, userName, { saved: true, href }),
-    };
+  // The curated views (Trending / New / Staff picks / Where the hours go) are
+  // chips over the one grid, not shelves above it — so membership ships the
+  // same way segment membership does: as a synthetic keyword on the card. Same
+  // ranked sets as before, keyed by the snapshot cardId (usage-derived
+  // rankings) or resolved from the card itself.
+  const viewTokensById = new Map<string, string[]>();
+  const addView = (cardIds: Iterable<string>, label: string) => {
+    const token = label.toLowerCase();
+    for (const id of cardIds) {
+      const arr = viewTokensById.get(id) ?? [];
+      arr.push(token);
+      viewTokensById.set(id, arr);
+    }
   };
-  const continueCards = ownActive
-    .filter((c) => resumeChatMap[c.id])
-    .sort((a, b) => (activityMap[b.id] ?? 0) - (activityMap[a.id] ?? 0))
-    .slice(0, ROW_CAP)
-    .map(ownCard);
-  const yoursCards = ownActive
-    .filter((c) => !resumeChatMap[c.id])
-    .sort((a, b) => a.name.localeCompare(b.name))
-    .slice(0, ROW_CAP)
-    .map(ownCard);
-  const personalSections =
-    continueCards.length || yoursCards.length ? (
-      <>
-        {continueCards.length ? (
-          <DiscoverRow icon="▸" title="Continue" items={continueCards} />
-        ) : null}
-        {yoursCards.length ? (
-          <DiscoverRow title="Your characters" items={yoursCards} />
-        ) : null}
-      </>
-    ) : null;
+  addView(trendingRanking, VIEW_TRENDING);
+  addView(engagingRanking, VIEW_ENGAGING);
+  addView(favorites.map((i) => i.character.cardId), VIEW_STAFF_PICKS);
+  addView(
+    // Newest first, by creation time. Cards with no known createdAt are dropped
+    // rather than sorted to the bottom as "old".
+    items
+      .filter((i) => i.character.createdAt > 0)
+      .sort((a, b) => b.character.createdAt - a.character.createdAt)
+      .slice(0, NEW_VIEW_SIZE)
+      .map((i) => i.character.cardId),
+    VIEW_NEW
+  );
+
+  // Trending order doubles as the lead signal of the "Recommended" sort.
+  const trendingRankById = new Map(trendingRanking.map((id, i) => [id, i]));
+
+  // The full catalog handed to the client browser for live search / filter /
+  // sort. keywords (traits + tags + segment + view tokens) power both chip
+  // filtering and free-text match. Built off byName so the pre-sort baseline is
+  // alphabetical.
+  const browserItems: DiscoverBrowserItem[] = browserSource.map((item) => {
+    const cardId = item.character.cardId;
+    const trendingRank = trendingRankById.get(cardId);
+    return {
+      card: item.card,
+      keywords: [
+        ...new Set(
+          [
+            ...item.character.summary.traits,
+            ...item.character.tags,
+            // Rankings come from usage_event → keyed by cardId (snapshot).
+            ...(segmentTokensById.get(cardId) ?? []),
+            ...(viewTokensById.get(cardId) ?? []),
+          ].map((t) => t.toLowerCase())
+        ),
+      ],
+      createdAt: item.character.createdAt,
+      // The viewer's recent-use is keyed by their OWN lineage (the clone); usage
+      // popularity is global and keyed by the shared snapshot cardId.
+      lastUsedAt: resumeInfo[ownByCard.get(cardId)?.id ?? ""]?.at ?? 0,
+      popularity: popularityMap[cardId] ?? 0,
+      ...(trendingRank === undefined ? {} : { trendingRank }),
+      nsfw: isNsfw(item.character),
+    };
+  });
+
+  // Chips are only rendered when they'd actually match something — a chip that
+  // yields an empty grid is the "empty section" problem in a new costume. So
+  // every candidate is checked against the keywords that really shipped.
+  const shippedKeywords = new Set(browserItems.flatMap((i) => i.keywords));
+  const present = (label: string) => shippedKeywords.has(label.toLowerCase());
+
+  // Segment chips are offered to everyone (a viewer who isn't in a segment can
+  // still browse it), with the viewer's own segment leading.
+  const viewerGender = user?.gender ?? null;
+  const segmentSuggestions = DISCOVER_SEGMENTS.filter((s) => present(s.title))
+    .sort((a, b) => Number(b.gender === viewerGender) - Number(a.gender === viewerGender))
+    .map((s) => s.title);
+
+  const suggestions = [
+    ...DISCOVER_VIEWS.filter(present),
+    ...segmentSuggestions,
+    // Popular tags stay SFW-only: the After Dark chip is the one doorway to the
+    // explicit set, so the default chip row never advertises it by tag.
+    ...buildPopularTags(sfwByName),
+  ];
+
+  // "Jump back in": the viewer's live conversations, newest first — the row that
+  // leads the page for a returning user. Only real conversations (a user turn)
+  // qualify; a character they merely opened isn't something to resume.
+  const resumeCards: ResumeCardData[] = own
+    .filter((c) => !c.archived && resumeInfo[c.id]?.started)
+    .sort((a, b) => (resumeInfo[b.id]?.at ?? 0) - (resumeInfo[a.id]?.at ?? 0))
+    .slice(0, RESUME_CAP)
+    .map((c) => {
+      const info = resumeInfo[c.id];
+      return {
+        id: c.id,
+        name: c.name,
+        avatarPath: c.avatarPath,
+        href: `/chat/${encodeURIComponent(c.id)}/${encodeURIComponent(info?.chatId ?? "")}`,
+        snippet: applyTemplating(info?.snippet ?? "", c.name, userName),
+      };
+    });
 
   return (
     <>
@@ -497,19 +434,12 @@ export default async function Home(
         <PublicHeader discordOnline={discordOnline} />
       )}
 
-      <main className="container mx-auto space-y-10 py-8">
-        <header>
-          <h1 className="text-3xl font-semibold tracking-tight">
-            {userId ? `Welcome back, ${userName}` : "Find your character"}
-          </h1>
-          <p className="mt-1.5 text-sm text-muted-foreground">
-            {userId
-              ? "Pick up where you left off, revisit your characters, or discover someone new."
-              : "Browse the shared library — sign in to start chatting."}
-          </p>
-        </header>
-
-        <DiscordShowcase onlineCount={discordOnline} />
+      <main className="container mx-auto space-y-8 py-6">
+        {/* The design has no page title — the grid IS the page. The heading
+            stays for assistive tech and search engines. */}
+        <h1 className="sr-only">
+          {userId ? `Welcome back, ${userName}` : "Find your character"}
+        </h1>
 
         {items.length === 0 ? (
           <div className="rounded-xl border border-dashed bg-card/40 p-10 text-center">
@@ -539,40 +469,17 @@ export default async function Home(
         ) : (
           <DiscoverBrowser
             items={browserItems}
-            suggestions={[...segmentSuggestions, ...popularTags]}
+            suggestions={suggestions}
             initialTag={initialTag}
             initialQuery={initialQuery}
-            personalSections={personalSections}
-            defaultSort={userId ? "recent" : "popular"}
-          >
-            {hero ? <DiscoverHero {...hero} /> : null}
-
-            {trendingCards.length ? (
-              <DiscoverRow icon="🔥" title="Trending now" items={trendingCards} />
-            ) : null}
-            {matchedSegment && matchedSegmentCards.length ? (
-              <DiscoverRow
-                icon={matchedSegment.icon}
-                title={matchedSegment.title}
-                items={matchedSegmentCards}
-                exploreTag={segmentRowFallback ? undefined : matchedSegment.title}
-              />
-            ) : null}
-            {engagingCards.length ? (
-              <DiscoverRow icon="🕰️" title="Where the hours go" items={engagingCards} />
-            ) : null}
-            <DiscoverRow icon="✨" title="New characters" items={newCharacters} />
-            <DiscoverRow icon="🌙" title="Staff picks" items={staffPicks} />
-            {tagRows.map((row) => (
-              <DiscoverRow
-                key={row.tag}
-                title={row.tag}
-                items={row.cards}
-                exploreTag={row.tag}
-              />
-            ))}
-          </DiscoverBrowser>
+            spotlightId={spotlightId}
+            resumeRow={<DiscoverResumeRow items={resumeCards} />}
+          />
         )}
+
+        {/* Community proof lands BELOW the grid — it's a footer note, never the
+            thing standing between a visitor and the characters. */}
+        <DiscordShowcase onlineCount={discordOnline} />
       </main>
     </>
   );

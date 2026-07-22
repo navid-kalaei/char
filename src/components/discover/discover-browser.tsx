@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { useCoarsePointer } from "@/lib/hooks/use-coarse-pointer";
 import { useNsfwGate } from "@/lib/hooks/use-nsfw-gate";
 import { useDiscoverFilters } from "@/lib/hooks/use-discover-filters";
+import { compareRecommended } from "@/lib/discover/discover-rank";
 import { type DiscoverCardData } from "./discover-card";
 import { DiscoverFilterContext } from "./discover-filter-context";
 import { DiscoverFeed } from "./discover-feed";
@@ -22,6 +23,9 @@ export interface DiscoverBrowserItem {
   lastUsedAt: number;
   /** Distinct lifetime chatters — the "Most popular" sort key; 0 if never used. */
   popularity: number;
+  /** Position in the global trending ranking; absent when not trending. Leads
+   *  the "Recommended" sort. */
+  trendingRank?: number;
   /** Marked NSFW — shown in the feed/search only with the After Dark toggle on. */
   nsfw: boolean;
 }
@@ -34,44 +38,38 @@ interface Props {
   initialTag?: string | null;
   /** Initial search from the URL (?q=). */
   initialQuery?: string;
-  /** The viewer's own roster (Continue / Your characters strips), shown above
-   *  Discover in the unfiltered browse view only. Null/absent when logged out. */
-  personalSections?: React.ReactNode;
-  /** Initial catalog sort. Logged-out visitors have no chat history (so
-   *  "Recently used" collapses to alphabetical) — they default to "popular"
-   *  for a proven first impression; signed-in viewers default to "recent". */
-  defaultSort?: SortKey;
-  /** Hero + themed rows, rendered only in the unfiltered browse view. */
-  children: React.ReactNode;
+  /** "Jump back in" — the viewer's resumable chats, shown above the toolbar in
+   *  the unfiltered browse view only. Null/absent when logged out or brand new. */
+  resumeRow?: React.ReactNode;
+  /** Today's spotlight card id — the 2×2 lead cell of the browse grid. */
+  spotlightId?: string | null;
 }
 
 // The reserved NSFW tag (mirrors NSFW_TAG in characters.ts). When the gate is
-// open, this becomes the lead search doorway + the "After dark" shelf.
+// open, this becomes the lead chip — the doorway to the After Dark set.
 const NSFW_TAG = "nsfw";
-const NSFW_SHELF_CAP = 16;
 
 /**
- * The interactive shell around Discover: a sticky search + sort bar with
- * suggestion chips (§7) and a trait-chip filter (§4). With no active query or
- * tag it shows the server-rendered hero/rows plus a sortable full catalog;
- * the moment you search or click a chip it collapses to a focused result grid
- * with a helpful zero state. Search/filter/sort all run client-side over the
- * catalog passed in, so the rabbit hole stays instant.
+ * The interactive shell around Discover: "Jump back in", then a sticky search +
+ * sort bar with the curated-view and tag chips, then one ranked grid. Filtering
+ * happens IN PLACE — a chip or a query collapses the resume row and narrows the
+ * same grid (with a helpful zero state), it never navigates. Search/filter/sort
+ * all run client-side over the catalog passed in, so the rabbit hole stays
+ * instant.
  */
 export function DiscoverBrowser({
   items,
   suggestions,
   initialTag = null,
   initialQuery = "",
-  personalSections = null,
-  defaultSort = "recent",
-  children,
+  resumeRow = null,
+  spotlightId = null,
 }: Props) {
   const router = useRouter();
   const coarse = useCoarsePointer();
   const { query, activeTag, filtering, commit, toggleTag, pickTag, clearText, clear } =
     useDiscoverFilters({ initialTag, initialQuery });
-  const [sort, setSort] = React.useState<SortKey>(defaultSort);
+  const [sort, setSort] = React.useState<SortKey>("recommended");
 
   // After Dark preference. `hasNsfw` is the server's permission signal: the
   // page strips every NSFW card from the payload until the per-visit consent
@@ -107,9 +105,14 @@ export function DiscoverBrowser({
         return b.popularity - a.popularity || a.card.name.localeCompare(b.card.name);
       if (sort === "newest")
         return b.createdAt - a.createdAt || a.card.name.localeCompare(b.card.name);
-      // recent: characters you've used float up (most-recent first); the rest
-      // fall back to alphabetical so the long tail stays stable.
-      return b.lastUsedAt - a.lastUsedAt || a.card.name.localeCompare(b.card.name);
+      if (sort === "recent")
+        // characters you've used float up (most-recent first); the rest fall
+        // back to alphabetical so the long tail stays stable.
+        return b.lastUsedAt - a.lastUsedAt || a.card.name.localeCompare(b.card.name);
+      return compareRecommended(
+        { name: a.card.name, trendingRank: a.trendingRank, popularity: a.popularity },
+        { name: b.card.name, trendingRank: b.trendingRank, popularity: b.popularity }
+      );
     });
     return arr;
   }, [items, sort]);
@@ -121,13 +124,15 @@ export function DiscoverBrowser({
     [sorted, nsfwUnlocked]
   );
 
-  // The "After dark" shelf — the explicit NSFW section that appears the moment
-  // the gate opens, so the unlock is unmistakable and one tap from the rabbit
-  // hole (its "See all" filters the catalog to nsfw via exploreTag below).
-  const nsfwShelf = React.useMemo(
-    () => sorted.filter((it) => it.nsfw).slice(0, NSFW_SHELF_CAP).map((it) => it.card),
-    [sorted]
-  );
+  // The browse grid leads with today's spotlight wherever the sort would
+  // otherwise have put it — it's the daily editorial moment, so it owns the
+  // top-left 2×2 cell. Filtered results are left alone (see DiscoverFeed).
+  const browse = React.useMemo(() => {
+    const i = spotlightId ? visible.findIndex((it) => it.card.id === spotlightId) : -1;
+    if (i <= 0) return visible; // absent, or already first
+    const pinned = visible[i];
+    return pinned ? [pinned, ...visible.slice(0, i), ...visible.slice(i + 1)] : visible;
+  }, [visible, spotlightId]);
 
   // With the gate open, surface `nsfw` as the FIRST suggestion chip — the lead
   // search doorway — ahead of the server's SFW popular tags.
@@ -167,7 +172,11 @@ export function DiscoverBrowser({
 
   return (
     <DiscoverFilterContext.Provider value={filterApi}>
-      <div className="space-y-8">
+      <div className="space-y-6">
+        {/* Re-engagement leads the page — but only while browsing: once a chip
+            or a query is active the grid is answering a question, so the row
+            collapses out of the way (same rule the spotlight follows). */}
+        {!filtering ? resumeRow : null}
         <DiscoverToolbar
           query={query}
           onSearchChange={(v) => commit(activeTag, v)}
@@ -191,19 +200,14 @@ export function DiscoverBrowser({
         <DiscoverFeed
           filtering={filtering}
           results={results}
-          visible={visible}
+          visible={browse}
           query={query}
           activeTag={activeTag}
           suggestions={suggestions}
           onPick={pickTag}
           onClear={clear}
-          personalSections={personalSections}
-          nsfwUnlocked={nsfwUnlocked}
-          nsfwShelf={nsfwShelf}
-          nsfwExploreTag={NSFW_TAG}
-        >
-          {children}
-        </DiscoverFeed>
+          spotlightId={spotlightId}
+        />
       </div>
     </DiscoverFilterContext.Provider>
   );

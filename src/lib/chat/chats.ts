@@ -12,6 +12,7 @@ import {
   chatActive as chatActiveTable,
 } from "@/db/index";
 import { readArchivedChatIds, removeFromArchive } from "@/lib/chat/chat-archive";
+import { messageSnippet } from "@/lib/chat/chat-snippet";
 import { markChatDeleted, readDeletedChatIds, removeFromTrash } from "@/lib/chat/chat-trash";
 // Cross-process per-key serialization for every read-modify-write below: each
 // mutator opens ONE db.transaction, takes the per-key advisory lock at the top,
@@ -946,22 +947,53 @@ export async function getResumeChatMap(userId: string): Promise<Record<string, s
   return { ...anyPick, ...realPick }; // real conversations take precedence
 }
 
+/** Everything Discover needs about a character's resumable chat. */
+export interface ResumeInfo {
+  /** The chat to resume into (same pick rule as getResumeChatMap). */
+  chatId: string;
+  /** Most-recent activity across ALL of the character's chats (ms epoch). */
+  at: number;
+  /** One-line preview of the resume chat's last message; "" when it has none. */
+  snippet: string;
+  /** The resume chat has at least one user turn — a real conversation, not a
+   *  freshly-opened greeting. Discover's "Jump back in" row shows only these. */
+  started: boolean;
+}
+
 /**
- * Per-character last-activity timestamp (keyed by lineageId), for "recently
- * used" ordering on list views (the Discover sort). Mirrors getResumeChatMap —
- * non-archived chats, same null-lineage skip (legacy backfill artifact only) —
- * but exposes the most-recent activity time instead of a chat id. Characters
- * with no chats simply don't appear (treat as 0).
+ * Per-character resume state (keyed by lineageId) for Discover: the chat to
+ * resume, its last-message snippet, and the character's last-activity time.
+ * Mirrors getResumeChatMap — non-archived chats, same resume pick (real
+ * conversations beat empty drafts), same null-lineage skip (legacy backfill
+ * artifact only) — and folds in what the "Jump back in" cards and the "Recently
+ * used" sort each need, so the page reads the chat list once instead of twice.
+ * Characters with no chats simply don't appear.
  */
-export async function getCharacterActivityMap(
+export async function getResumeInfoMap(
   userId: string
-): Promise<Record<string, number>> {
-  const chats = (await listChats(userId)).filter((c) => !c.archived);
-  const out: Record<string, number> = {};
+): Promise<Record<string, ResumeInfo>> {
+  const chats = (await listChats(userId)).filter((c) => !c.archived); // recent activity first
+  const out: Record<string, ResumeInfo> = {};
   for (const c of chats) {
     if (!c.lineageId) continue;
     const at = lastActivityAt(c);
-    if (at > (out[c.lineageId] ?? 0)) out[c.lineageId] = at;
+    const prev = out[c.lineageId];
+    // `at` is the character's max across every chat, independent of which chat
+    // won the resume pick — a real-but-older conversation still resumes, but
+    // "recently used" must reflect the newest touch.
+    const maxAt = Math.max(at, prev?.at ?? 0);
+    // listChats is recency-ordered, so the first chat seen is the newest; a
+    // later one only takes over the resume slot by being a real conversation
+    // where the incumbent isn't.
+    const takeover = !prev || (hasUserTurn(c) && !prev.started);
+    out[c.lineageId] = takeover
+      ? {
+          chatId: c.id,
+          at: maxAt,
+          snippet: messageSnippet(c.messages[c.messages.length - 1]?.content),
+          started: hasUserTurn(c),
+        }
+      : { ...prev, at: maxAt };
   }
   return out;
 }

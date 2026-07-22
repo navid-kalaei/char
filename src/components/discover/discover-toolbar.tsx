@@ -1,19 +1,37 @@
 "use client";
 
-import { Moon, Search, Shuffle, X } from "lucide-react";
+import * as React from "react";
+import { Clock, Flame, Moon, Search, Shuffle, Sparkles, Star, X } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
+import {
+  VIEW_ENGAGING,
+  VIEW_NEW,
+  VIEW_STAFF_PICKS,
+  VIEW_TRENDING,
+} from "@/lib/discover/discover-rank";
 
-export type SortKey = "recent" | "popular" | "newest" | "az";
+export type SortKey = "recommended" | "recent" | "popular" | "newest" | "az";
 
 const SORTS: { key: SortKey; label: string }[] = [
+  { key: "recommended", label: "Recommended" },
   { key: "recent", label: "Recently used" },
   { key: "popular", label: "Most popular" },
   { key: "newest", label: "Newest" },
   { key: "az", label: "A–Z" },
 ];
+
+// The curated views get an icon so they read as sections-turned-chips rather
+// than as more tags. Keyed by the same lowercased label the filter matches on,
+// single-sourced from discover-rank — an unknown chip simply renders bare.
+const VIEW_ICONS: Record<string, React.ComponentType<{ className?: string }>> = {
+  [VIEW_TRENDING.toLowerCase()]: Flame,
+  [VIEW_NEW.toLowerCase()]: Sparkles,
+  [VIEW_STAFF_PICKS.toLowerCase()]: Star,
+  [VIEW_ENGAGING.toLowerCase()]: Clock,
+};
 
 // The After Dark gradient fill — shared by the toggle button and the nsfw chip
 // so the (fragile) CSS-var color stops live in exactly one place. Defined as the
@@ -152,11 +170,14 @@ export function DiscoverToolbar({
       </div>
 
       {suggestions.length ? (
-        <div className="mt-3 flex flex-wrap items-center gap-2">
-          <span className="text-xs text-muted-foreground">Popular:</span>
+        // One-tap rabbit holes: the curated views first, then segments + popular
+        // tags. Below sm the row scrolls sideways (the clipped edge signals
+        // more) instead of wrapping the toolbar to three lines tall.
+        <div className="-mx-4 mt-3 flex items-center gap-2 overflow-x-auto px-4 pb-0.5 sm:mx-0 sm:flex-wrap sm:overflow-visible sm:px-0 sm:pb-0">
           {suggestions.map((s) => {
             const on = tag === s.toLowerCase();
             const isNsfwChip = s.toLowerCase() === nsfwTag;
+            const ViewIcon = VIEW_ICONS[s.toLowerCase()];
             return (
               <button
                 key={s}
@@ -164,7 +185,7 @@ export function DiscoverToolbar({
                 aria-pressed={on}
                 onClick={() => onToggleTag(s)}
                 className={cn(
-                  "rounded-full border px-3 py-1 text-xs font-medium transition-colors",
+                  "shrink-0 rounded-full border px-3 py-1 text-xs font-medium transition-colors",
                   isNsfwChip
                     ? on
                       ? `border-transparent ${AD_GRADIENT} text-white shadow-[0_2px_10px_-2px_hsl(var(--ad-to)/0.5)]`
@@ -179,6 +200,11 @@ export function DiscoverToolbar({
                     <Moon className="h-3 w-3 fill-current" />
                     After Dark
                   </span>
+                ) : ViewIcon ? (
+                  <span className="inline-flex items-center gap-1">
+                    <ViewIcon className="h-3 w-3" />
+                    {s}
+                  </span>
                 ) : (
                   s
                 )}
@@ -189,7 +215,7 @@ export function DiscoverToolbar({
             <button
               type="button"
               onClick={onClear}
-              className="ml-1 inline-flex items-center gap-1 rounded-full px-2 py-1 text-xs text-muted-foreground transition-colors hover:text-foreground"
+              className="ml-1 inline-flex shrink-0 items-center gap-1 rounded-full px-2 py-1 text-xs text-muted-foreground transition-colors hover:text-foreground"
             >
               <X className="h-3 w-3" />
               Clear
