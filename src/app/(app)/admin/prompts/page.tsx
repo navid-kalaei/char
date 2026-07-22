@@ -18,7 +18,7 @@ export default async function AdminPromptsPage() {
   const rows = await getPromptsListView();
 
   return (
-    <main className="container mx-auto max-w-5xl py-10">
+    <main className="container mx-auto max-w-list py-10">
       <div className="mb-6">
         <Link href="/">
           <Button variant="ghost" size="sm">

@@ -26,7 +26,7 @@ export default async function ConnectionPage() {
   const initialChar = await loadInitialChar(userId, safeConnection.source);
 
   return (
-    <main className="container mx-auto max-w-3xl py-10">
+    <main className="container mx-auto max-w-form py-10">
       <header className="mb-8 space-y-1 border-b pb-6">
         <h1 className="text-3xl font-semibold tracking-tight">Connection</h1>
         <p className="text-sm text-muted-foreground">

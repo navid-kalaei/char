@@ -75,7 +75,7 @@ export default async function LibraryPage() {
   }
 
   return (
-    <main className="container mx-auto py-8">
+    <main className="container mx-auto max-w-list py-8">
       <header className="mb-8">
         <h1 className="text-3xl font-semibold tracking-tight">My characters</h1>
         <p className="mt-1.5 text-sm text-muted-foreground">

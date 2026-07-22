@@ -27,7 +27,7 @@ export default async function AdminPromptDetailPage({
   const [view, models] = await Promise.all([getPromptDetailView(task), catalogModelChoices()]);
 
   return (
-    <main className="container mx-auto max-w-5xl py-10">
+    <main className="container mx-auto max-w-list py-10">
       <div className="mb-6">
         <Link href="/admin/prompts">
           <Button variant="ghost" size="sm">

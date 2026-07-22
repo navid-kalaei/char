@@ -64,6 +64,24 @@
   --color-chat-code-bg: hsl(var(--chat-code-bg));
   --color-chat-code-fg: hsl(var(--chat-code-fg));
 
+  /* Page-width tiers, added to Tailwind's own `--container-*` scale (the one that
+     backs `max-w-5xl` etc.) so they're ordinary utilities: `max-w-form`,
+     `max-w-list`, `max-w-page-narrow`.
+
+     They are FLUID where Tailwind's built-in steps are fixed — `max-w-5xl` stops
+     growing at 64rem and leaves half a large monitor empty, which reads as a
+     fixed-width page. `min()` keeps them tracking the viewport, with a ceiling
+     only so a single-column textarea on an ultrawide doesn't become an unreadable
+     line.
+
+     Defined here rather than as a Tailwind arbitrary value (`max-w-[min(...)]`)
+     because a comma-bearing function inside an arbitrary value has already once
+     made Tailwind emit a corrupted rule that broke the whole stylesheet. As a
+     theme token the class name stays plain, so the scanner never sees the comma. */
+  --container-form: min(94vw, 100rem);
+  --container-list: min(96vw, 110rem);
+  --container-page-narrow: min(92vw, 42rem);
+
   --radius-lg: var(--radius);
   --radius-md: calc(var(--radius) - 2px);
   --radius-sm: calc(var(--radius) - 4px);

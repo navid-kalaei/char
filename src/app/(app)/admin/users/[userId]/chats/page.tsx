@@ -47,7 +47,7 @@ export default async function AdminUserChatsPage(
   const label = target.name || target.email || target.id;
 
   return (
-    <main className="container mx-auto max-w-6xl py-10">
+    <main className="container mx-auto max-w-list py-10">
       <div className="mb-6 flex items-center justify-between gap-3">
         <Link href="/admin">
           <Button variant="ghost" size="sm">← Users</Button>

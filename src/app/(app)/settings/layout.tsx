@@ -20,7 +20,7 @@ const SOCIAL_LINK_CLASS =
 // page (Prompt at /settings, Account at /settings/account) rendered below.
 export default function SettingsLayout({ children }: { children: React.ReactNode }) {
   return (
-    <main className="container mx-auto max-w-3xl py-10">
+    <main className="container mx-auto max-w-form py-10">
       <div className="mb-6 flex items-center justify-end">
         <Link href="/connection">
           <Button variant="outline" size="sm">

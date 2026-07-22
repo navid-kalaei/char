@@ -31,7 +31,7 @@ export default async function EditCharacterPage(props: {
   const cardInput = characterToCardInput(character);
 
   return (
-    <main className="container mx-auto max-w-3xl py-10">
+    <main className="container mx-auto max-w-form py-10">
       <div className="mb-6">
         <Link href="/library">
           <Button variant="ghost" size="sm">

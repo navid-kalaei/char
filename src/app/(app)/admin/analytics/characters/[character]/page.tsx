@@ -37,7 +37,7 @@ export default async function CharacterDetailPage(
   const knownGender = [...gender.entries()].filter(([k]) => k !== "unknown").reduce((s, [, v]) => s + v, 0);
 
   return (
-    <main className="container mx-auto max-w-5xl py-10">
+    <main className="container mx-auto max-w-list py-10">
       <div className="mb-6">
         <Link href={qs("/admin/analytics/characters", { range: rangeKey })}>
           <Button variant="ghost" size="sm">← All characters</Button>

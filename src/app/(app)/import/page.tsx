@@ -13,7 +13,7 @@ export default async function ImportPage() {
   if (!session?.user) redirect("/login");
   const isAdmin = session.user.role === "admin";
   return (
-    <main className="container mx-auto max-w-3xl py-10">
+    <main className="container mx-auto max-w-form py-10">
       <div className="mb-6">
         <Link href="/library">
           <Button variant="ghost" size="sm">

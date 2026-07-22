@@ -38,7 +38,7 @@ export default async function ModelsListPage(
   ];
 
   return (
-    <main className="container mx-auto max-w-4xl py-10">
+    <main className="container mx-auto max-w-list py-10">
       <div className="mb-6">
         <Link href={qs("/admin/analytics", { tab: "models", range: rangeKey })}>
           <Button variant="ghost" size="sm">← Analytics</Button>
