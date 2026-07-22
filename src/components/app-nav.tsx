@@ -1,41 +1,91 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState, useSyncExternalStore } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import {
-  Archive,
-  Import as ImportIcon,
+  BookOpen,
+  ChevronsUpDown,
+  Compass,
+  Download,
   LogOut,
-  Menu,
   MessagesSquare,
-  Plus,
+  MoreHorizontal,
+  PanelLeftClose,
+  PanelLeftOpen,
+  Settings,
   Shield,
-  X,
+  User,
+  UserCog,
+  type LucideIcon,
 } from "lucide-react";
 import { signOut } from "@/lib/auth/client";
-import { Button } from "@/components/ui/button";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { DiscordIcon } from "@/components/brand-icons";
 import { SocialIconLink } from "@/components/social-links";
 import { cn } from "@/lib/utils";
 
-type NavItem = { href: string; label: string };
+type NavItem = { href: string; label: string; icon: LucideIcon };
 
-// Build-time inlined (static property access only) — gates the divider that
-// separates the community zone from the library actions, so an unconfigured
-// invite URL doesn't leave a stray rule at the cluster's edge.
-const HAS_DISCORD = Boolean(process.env.NEXT_PUBLIC_DISCORD_INVITE_URL);
-
+/** Daily-use destinations — the top of the sidebar, no section header. */
 const PRIMARY: NavItem[] = [
-  { href: "/", label: "Discover" },
-  { href: "/library", label: "My characters" },
-  { href: "/chats", label: "Chats" },
-  { href: "/personas", label: "Personas" },
-  { href: "/lorebooks", label: "Lorebooks" },
-  { href: "/connection", label: "Connection" },
-  { href: "/settings", label: "Settings" },
+  { href: "/", label: "Discover", icon: Compass },
+  { href: "/chats", label: "Chats", icon: MessagesSquare },
+  { href: "/library", label: "My characters", icon: User },
 ];
+
+/** Authoring tools, grouped under the WORKSHOP header. */
+const WORKSHOP: NavItem[] = [
+  { href: "/personas", label: "Personas", icon: UserCog },
+  { href: "/lorebooks", label: "Lorebooks", icon: BookOpen },
+  { href: "/import", label: "Import", icon: Download },
+];
+
+/** The three destination tabs of the mobile bar; "More" is a sheet, not a route. */
+const TABS: NavItem[] = [
+  { href: "/", label: "Discover", icon: Compass },
+  { href: "/chats", label: "Chats", icon: MessagesSquare },
+  { href: "/library", label: "Characters", icon: User },
+];
+
+const SETTINGS_ITEM: NavItem = { href: "/settings", label: "Settings", icon: Settings };
+const ADMIN_ITEM: NavItem = { href: "/admin", label: "Admin", icon: Shield };
+
+const COLLAPSE_KEY = "char:sidebar-collapsed";
+
+// Sidebar collapse is a browser preference, so it's read through
+// useSyncExternalStore rather than an effect: SSR renders the expanded default,
+// the stored value is applied on the first client render after hydration, and
+// other tabs stay in sync for free. Reading localStorage during render (or
+// setState-ing it in from an effect) would desync the server HTML instead.
+const collapseListeners = new Set<() => void>();
+
+function subscribeCollapsed(onChange: () => void) {
+  collapseListeners.add(onChange);
+  window.addEventListener("storage", onChange);
+  return () => {
+    collapseListeners.delete(onChange);
+    window.removeEventListener("storage", onChange);
+  };
+}
+
+const readCollapsed = () => window.localStorage.getItem(COLLAPSE_KEY) === "1";
+/** SSR has no preference — the sidebar renders expanded. */
+const readCollapsedOnServer = () => false;
+
+function writeCollapsed(next: boolean) {
+  window.localStorage.setItem(COLLAPSE_KEY, next ? "1" : "0");
+  for (const notify of collapseListeners) notify();
+}
+
+// `rounded-sm` is 8px on this --radius scale (globals.css) — the design's item
+// radius. Spelled as the token so a scale change carries instead of drifting.
+const ROW =
+  "flex items-center gap-2.5 rounded-sm px-3 py-2 text-[13.5px] font-medium transition-colors";
+/** Collapsed-rail row: square, content-width, icon centered. */
+const RAIL_ROW = "flex items-center justify-center rounded-sm p-2 transition-colors";
+const ROW_IDLE = "text-muted-foreground hover:bg-secondary hover:text-foreground";
+const ROW_ACTIVE = "bg-accent text-foreground";
 
 function initialsFrom(nameOrEmail: string) {
   // split() always yields at least one element, so [0] is never truly undefined.
@@ -45,107 +95,146 @@ function initialsFrom(nameOrEmail: string) {
   return (letters || base.slice(0, 2)).toUpperCase();
 }
 
-/** Row in the mobile hamburger panel: full-width, finger-sized. */
-function MobileNavLink({
-  href,
-  label,
+function SidebarLink({
+  item,
   active,
-  icon,
-}: NavItem & { active: boolean; icon?: React.ReactNode }) {
+  collapsed,
+}: {
+  item: NavItem;
+  active: boolean;
+  collapsed: boolean;
+}) {
+  const Icon = item.icon;
   return (
     <Link
-      href={href}
+      href={item.href}
       aria-current={active ? "page" : undefined}
-      className={cn(
-        "flex items-center gap-2 rounded-md px-3 py-2.5 text-sm font-medium transition-colors",
-        active
-          ? "bg-accent text-foreground"
-          : "text-muted-foreground hover:bg-accent/60 hover:text-foreground"
-      )}
+      title={collapsed ? item.label : undefined}
+      className={cn(collapsed ? RAIL_ROW : ROW, active ? ROW_ACTIVE : ROW_IDLE)}
     >
-      {icon}
-      {label}
+      <Icon className={collapsed ? "h-[17px] w-[17px]" : "h-4 w-4"} strokeWidth={2} />
+      {collapsed ? null : <span className="truncate">{item.label}</span>}
     </Link>
   );
 }
 
-function NavLink({ href, label, active }: NavItem & { active: boolean }) {
+/** The blue "C" tile — the brand mark in the sidebar, mobile header, and rail. */
+function BrandMark({ className }: { className?: string }) {
   return (
-    <Link
-      href={href}
-      aria-current={active ? "page" : undefined}
+    <span
+      aria-hidden
       className={cn(
-        // py-2 keeps the tap target finger-sized on phones; shrink-0 +
-        // nowrap stop labels from wrapping mid-word when the nav row is
-        // tight — the row scrolls sideways instead.
-        "shrink-0 whitespace-nowrap rounded-md px-3 py-2 text-sm font-medium transition-colors",
-        active
-          ? "bg-accent text-foreground"
-          : "text-muted-foreground hover:bg-accent/60 hover:text-foreground"
+        "grid shrink-0 place-items-center rounded-sm bg-primary font-bold text-primary-foreground",
+        className
       )}
     >
-      {label}
-    </Link>
+      C
+    </span>
   );
 }
 
+/** The account dropdown body — identical on desktop and mobile, only anchored
+ *  differently, so Sign out has exactly one implementation. */
+function AccountMenu({
+  userName,
+  userEmail,
+  signingOut,
+  onSignOut,
+  className,
+}: {
+  userName: string;
+  userEmail: string;
+  signingOut: boolean;
+  onSignOut: () => void;
+  className?: string;
+}) {
+  return (
+    <div
+      role="menu"
+      className={cn(
+        "absolute z-50 overflow-hidden rounded-xl border bg-card text-card-foreground shadow-lg shadow-black/20",
+        className
+      )}
+    >
+      <div className="flex items-center gap-3 border-b px-3 py-3">
+        <Avatar className="h-9 w-9 border border-border">
+          <AvatarFallback className="bg-primary/15 text-xs font-semibold text-primary">
+            {initialsFrom(userName || userEmail)}
+          </AvatarFallback>
+        </Avatar>
+        <div className="min-w-0">
+          <p className="truncate text-sm font-medium">{userName || "Account"}</p>
+          <p className="truncate text-xs text-muted-foreground">{userEmail}</p>
+        </div>
+      </div>
+      <div className="p-1">
+        <button
+          type="button"
+          role="menuitem"
+          onClick={onSignOut}
+          disabled={signingOut}
+          className="flex w-full items-center gap-2 rounded-md px-2.5 py-2 text-sm text-foreground transition-colors hover:bg-accent disabled:opacity-60"
+        >
+          <LogOut className="h-4 w-4" />
+          {signingOut ? "Signing out…" : "Sign out"}
+        </button>
+      </div>
+    </div>
+  );
+}
+
+/**
+ * The authenticated app shell: a fixed 224px sidebar on desktop (collapsible to
+ * a 64px icon rail), and on mobile a minimal top header plus a bottom tab bar
+ * with a "More" sheet. It takes `children` because the sidebar and the content
+ * are one flex row — rendering it in the layout keeps the chrome mounted across
+ * navigations, so only the body below swaps.
+ */
 export function AppNav({
   isAdmin,
-  archivedCount,
   userName,
   userEmail,
   discordOnline = null,
+  children,
 }: {
   isAdmin: boolean;
-  archivedCount: number;
   userName: string;
   userEmail: string;
   /** Live member count from getDiscordOnlineCount — null hides the count. */
   discordOnline?: number | null;
+  children: React.ReactNode;
 }) {
   const pathname = usePathname();
   const router = useRouter();
   const [menuOpen, setMenuOpen] = useState(false);
-  const [navOpen, setNavOpen] = useState(false);
+  const [moreOpen, setMoreOpen] = useState(false);
   const [signingOut, setSigningOut] = useState(false);
-  const menuRef = useRef<HTMLDivElement>(null);
-  const navRef = useRef<HTMLDivElement>(null);
+  const collapsed = useSyncExternalStore(
+    subscribeCollapsed,
+    readCollapsed,
+    readCollapsedOnServer
+  );
+  const toggleCollapsed = () => writeCollapsed(!collapsed);
 
-  // Navigating anywhere closes the mobile nav panel. Adjusted during render (the
-  // alternative to a sync effect) so it never sets state synchronously in one.
+  // Navigating anywhere closes the transient surfaces. Adjusted during render
+  // (the alternative to a sync effect) so it never sets state inside one.
   const [prevPath, setPrevPath] = useState(pathname);
   if (prevPath !== pathname) {
     setPrevPath(pathname);
-    setNavOpen(false);
+    setMoreOpen(false);
+    setMenuOpen(false);
   }
 
-  // Close the mobile nav on outside click or Escape (same contract as the
-  // account menu below).
-  useEffect(() => {
-    if (!navOpen) return;
-    function onClick(e: MouseEvent) {
-      if (navRef.current && !navRef.current.contains(e.target as Node)) {
-        setNavOpen(false);
-      }
-    }
-    function onKey(e: KeyboardEvent) {
-      if (e.key === "Escape") setNavOpen(false);
-    }
-    document.addEventListener("pointerdown", onClick);
-    document.addEventListener("keydown", onKey);
-    return () => {
-      document.removeEventListener("pointerdown", onClick);
-      document.removeEventListener("keydown", onKey);
-    };
-  }, [navOpen]);
-
-  // Close the account menu on outside click or Escape.
+  // Close the account menu on outside click or Escape. Matched by attribute
+  // rather than a ref because the menu has two anchors (sidebar card, mobile
+  // avatar) and both are in the DOM at once — a single ref would only ever
+  // point at whichever mounted last.
   useEffect(() => {
     if (!menuOpen) return;
     function onClick(e: MouseEvent) {
-      if (menuRef.current && !menuRef.current.contains(e.target as Node)) {
-        setMenuOpen(false);
-      }
+      const target = e.target;
+      if (target instanceof Element && target.closest("[data-account-menu]")) return;
+      setMenuOpen(false);
     }
     function onKey(e: KeyboardEvent) {
       if (e.key === "Escape") setMenuOpen(false);
@@ -157,6 +246,15 @@ export function AppNav({
       document.removeEventListener("keydown", onKey);
     };
   }, [menuOpen]);
+
+  useEffect(() => {
+    if (!moreOpen) return;
+    function onKey(e: KeyboardEvent) {
+      if (e.key === "Escape") setMoreOpen(false);
+    }
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [moreOpen]);
 
   async function handleSignOut() {
     if (signingOut) return;
@@ -173,221 +271,370 @@ export function AppNav({
   const isActive = (href: string) =>
     href === "/" ? pathname === "/" : pathname.startsWith(href);
 
-  // Import / Create build the character library, so they only belong where
-  // you're working with characters — Discover, your roster, character pages,
-  // and chats. On Settings, Connection, Personas, Lorebooks, or Admin they're
-  // out-of-context noise, so the header there is just nav + your account.
-  const showLibraryActions =
-    pathname === "/" ||
-    pathname.startsWith("/library") ||
-    pathname.startsWith("/characters") ||
-    pathname.startsWith("/chats");
+  const initials = initialsFrom(userName || userEmail);
+  const discordTitle =
+    discordOnline == null
+      ? "Join the Char Discord"
+      : `Join the Char Discord — ${discordOnline.toLocaleString()} online`;
+
+  const tailItems = isAdmin ? [ADMIN_ITEM, SETTINGS_ITEM] : [SETTINGS_ITEM];
+
+  // Everything reachable only through the "More" sheet. The tab reads active
+  // while you're on one of those routes, so the bar never shows a state where
+  // no tab is current (which reads as "you are nowhere").
+  const moreActive =
+    moreOpen || [...WORKSHOP, ...tailItems].some((item) => isActive(item.href));
 
   return (
-    <header className="sticky top-0 z-40 border-b border-border/60 bg-background/80 backdrop-blur-sm supports-backdrop-filter:bg-background/60">
-      <div className="container relative mx-auto flex h-14 items-center gap-3">
-        {/* Phones/tablets: the full nav lives behind a hamburger — a
-            sideways-scrolling link row read as clipped/broken. */}
-        <div ref={navRef} className="lg:hidden">
-          <button
-            type="button"
-            onClick={() => setNavOpen((o) => !o)}
-            aria-expanded={navOpen}
-            aria-label={navOpen ? "Close navigation" : "Open navigation"}
-            className="flex h-9 w-9 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-accent/60 hover:text-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
-          >
-            {navOpen ? <X className="h-5 w-5" /> : <Menu className="h-5 w-5" />}
-          </button>
-
-          {navOpen && (
-            <nav
-              aria-label="Primary"
-              className="absolute inset-x-0 top-full z-40 border-b border-border/60 bg-background shadow-lg"
+    <div className="flex min-h-screen">
+      {/* ── Desktop sidebar ─────────────────────────────────────────────── */}
+      <aside
+        className={cn(
+          "sticky top-0 hidden h-screen shrink-0 flex-col self-start border-r border-sidebar-border bg-sidebar pb-3 pt-3.5 transition-[width] duration-200 ease-out lg:flex",
+          // ponytail: a collapse-preferring user sees one 200ms shut animation
+          // per hard page load (SSR renders expanded). The shell survives soft
+          // navigations, so it's once per session — an inline pre-paint script
+          // like the theme ones is the fix if that ever grates.
+          collapsed ? "w-16 items-center px-0" : "w-56 px-2.5"
+        )}
+      >
+        {/* Brand row. Both states are the same height with the toggle on the
+            same baseline, so switching never makes the control jump. */}
+        {collapsed ? (
+          <div className="mb-4 flex h-10 items-center justify-center">
+            <button
+              type="button"
+              onClick={toggleCollapsed}
+              title="Expand sidebar"
+              aria-label="Expand sidebar"
+              aria-expanded={false}
+              className="group relative grid h-8 w-8 place-items-center"
             >
-              <div className="container mx-auto flex flex-col gap-0.5 py-2">
-                {PRIMARY.map((item) => (
-                  <MobileNavLink
-                    key={item.href}
-                    {...item}
-                    active={isActive(item.href)}
-                  />
-                ))}
-                {archivedCount > 0 && (
-                  <MobileNavLink
-                    href="/characters/archived"
-                    label={`Archived (${archivedCount})`}
-                    active={isActive("/characters/archived")}
-                  />
-                )}
-                {isAdmin && (
-                  <MobileNavLink
-                    href="/admin"
-                    label="Admin"
-                    active={isActive("/admin")}
-                    icon={<Shield className="h-4 w-4" />}
-                  />
-                )}
-                {/* External link, so it can't be a MobileNavLink (Next Link +
-                    active state) — same row styling, opens Discord. */}
-                <SocialIconLink
-                  platform="discord"
-                  location="nav"
-                  label="Join the Char Discord"
-                  className="flex items-center gap-2 rounded-md px-3 py-2.5 text-sm font-medium text-muted-foreground transition-colors hover:bg-accent/60 hover:text-foreground"
-                >
-                  <DiscordIcon className="h-4 w-4 text-[#7984f5]" />
-                  Community
-                  {discordOnline != null && (
-                    <span className="text-xs text-muted-foreground">
-                      {discordOnline.toLocaleString()} online
-                    </span>
-                  )}
-                </SocialIconLink>
-              </div>
-            </nav>
-          )}
-        </div>
-
-        <Link
-          href="/"
-          className="flex shrink-0 items-center gap-2 text-foreground transition-opacity hover:opacity-80"
-        >
-          <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-linear-to-br from-primary to-primary/70 text-primary-foreground shadow-xs shadow-primary/25">
-            <MessagesSquare className="h-4 w-4" />
-          </span>
-          <span className="text-lg font-semibold tracking-tight">Char</span>
-        </Link>
+              <BrandMark className="h-[26px] w-[26px] text-[14px] transition-opacity group-hover:opacity-0" />
+              <span className="absolute inset-0 grid place-items-center rounded-sm bg-secondary text-foreground opacity-0 transition-opacity group-hover:opacity-100">
+                <PanelLeftOpen className="h-4 w-4" />
+              </span>
+            </button>
+          </div>
+        ) : (
+          <div className="mb-4 flex h-10 items-center gap-2.5 pl-3 pr-1">
+            <Link
+              href="/"
+              className="flex min-w-0 items-center gap-2.5 text-foreground transition-opacity hover:opacity-80"
+            >
+              <BrandMark className="h-[26px] w-[26px] text-[14px]" />
+              <span className="text-[15.5px] font-semibold -tracking-[0.01em]">Char</span>
+            </Link>
+            <button
+              type="button"
+              onClick={toggleCollapsed}
+              title="Collapse sidebar"
+              aria-label="Collapse sidebar"
+              aria-expanded
+              className="ml-auto rounded-sm p-1.5 text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground"
+            >
+              <PanelLeftClose className="h-[15px] w-[15px]" />
+            </button>
+          </div>
+        )}
 
         <nav
           aria-label="Primary"
-          className="hidden min-w-0 flex-1 items-center gap-1 overflow-x-auto px-1 scrollbar-none lg:flex [&::-webkit-scrollbar]:hidden"
+          className={cn("flex min-h-0 flex-1 flex-col", collapsed ? "items-center" : "w-full")}
         >
           {PRIMARY.map((item) => (
-            <NavLink key={item.href} {...item} active={isActive(item.href)} />
-          ))}
-          {archivedCount > 0 && (
-            <NavLink
-              href="/characters/archived"
-              label={`Archived (${archivedCount})`}
-              active={isActive("/characters/archived")}
+            <SidebarLink
+              key={item.href}
+              item={item}
+              active={isActive(item.href)}
+              collapsed={collapsed}
             />
-          )}
-          {isAdmin && (
-            <Link
-              href="/admin"
-              aria-current={isActive("/admin") ? "page" : undefined}
-              className={cn(
-                "flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md px-3 py-2 text-sm font-medium transition-colors",
-                isActive("/admin")
-                  ? "bg-accent text-foreground"
-                  : "text-muted-foreground hover:bg-accent/60 hover:text-foreground"
-              )}
-            >
-              <Shield className="h-3.5 w-3.5" />
-              Admin
-            </Link>
-          )}
-        </nav>
+          ))}
 
-        {/* Mobile: the hamburger replaces the link row, so push the actions
-            to the right edge. */}
-        <div className="min-w-0 flex-1 lg:hidden" />
+          {collapsed ? (
+            <div className="my-2 h-px w-7 bg-secondary" aria-hidden />
+          ) : (
+            <p className="px-3 pb-[5px] pt-3.5 text-[10.5px] font-semibold tracking-[0.09em] text-muted-foreground/70">
+              WORKSHOP
+            </p>
+          )}
 
-        <div className="flex shrink-0 items-center gap-2">
-          {/* Community zone opens the cluster, set apart from the library
-              actions by the divider: a lone blurple element with whitespace
-              around it is more findable than one crammed mid-cluster, and
-              Create stays anchored next to the avatar. Permanent on every
-              page (unlike Import/Create). Icon-only below lg; the smallest
-              screens keep the drawer's Community row instead of crowding
-              the bar. */}
+          {WORKSHOP.map((item) => (
+            <SidebarLink
+              key={item.href}
+              item={item}
+              active={isActive(item.href)}
+              collapsed={collapsed}
+            />
+          ))}
+
+          {/* Pins the community + account cluster to the bottom. */}
+          <div className="flex-1" />
+
           <SocialIconLink
             platform="discord"
             location="nav"
-            label="Join the Char Discord"
-            className="hidden h-9 shrink-0 items-center justify-center gap-1.5 rounded-md border border-[#5865F2]/50 bg-[#5865F2]/15 px-2.5 text-sm font-medium text-[#a5aef9] transition-colors hover:bg-[#5865F2]/30 hover:text-white focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring sm:flex"
+            label={discordTitle}
+            className={cn(
+              collapsed ? `${RAIL_ROW} relative` : ROW,
+              "text-discord hover:bg-secondary hover:text-discord"
+            )}
           >
-            <DiscordIcon className="h-4 w-4 text-[#7984f5]" />
-            <span className="hidden lg:inline">
-              Discord
-              {discordOnline != null && (
-                <span className="text-[#a5aef9]/70">
-                  {" "}
-                  · {discordOnline.toLocaleString()} online
-                </span>
-              )}
+            <span title={collapsed ? discordTitle : undefined} className="flex items-center">
+              <DiscordIcon className={collapsed ? "h-[17px] w-[17px]" : "h-4 w-4"} />
             </span>
+            {collapsed ? (
+              discordOnline == null ? null : (
+                // Corner badge — the rail has no room for the count, but the dot
+                // still says "people are in there right now".
+                <span
+                  aria-hidden
+                  className="absolute right-1 top-1 h-1.5 w-1.5 rounded-full bg-online ring-[1.5px] ring-sidebar"
+                />
+              )
+            ) : (
+              <>
+                Discord
+                {discordOnline == null ? null : (
+                  <span className="ml-auto flex items-center gap-1.5 text-[11px] text-muted-foreground">
+                    <span aria-hidden className="h-1.5 w-1.5 rounded-full bg-online" />
+                    {discordOnline.toLocaleString()}
+                  </span>
+                )}
+              </>
+            )}
           </SocialIconLink>
 
-          {showLibraryActions && (
-            <>
-              {HAS_DISCORD && (
-                <div className="mx-1 hidden h-6 w-px bg-border sm:block" aria-hidden />
-              )}
-              <Link href="/import">
-                <Button variant="outline" size="sm">
-                  <ImportIcon className="h-4 w-4 sm:mr-1.5" />
-                  <span className="hidden sm:inline">Import</span>
-                </Button>
-              </Link>
-              <Link href="/characters/new">
-                <Button size="sm">
-                  <Plus className="h-4 w-4 sm:mr-1" />
-                  <span className="hidden sm:inline">Create</span>
-                </Button>
-              </Link>
-            </>
-          )}
+          {tailItems.map((item) => (
+            <SidebarLink
+              key={item.href}
+              item={item}
+              active={isActive(item.href)}
+              collapsed={collapsed}
+            />
+          ))}
+        </nav>
 
-          <div className="relative" ref={menuRef}>
+        {/* Account card — the only place Sign out lives on desktop. */}
+        <div
+          data-account-menu
+          className={cn("relative mt-2", collapsed ? "" : "w-full")}
+        >
+          {menuOpen ? (
+            <AccountMenu
+              userName={userName}
+              userEmail={userEmail}
+              signingOut={signingOut}
+              onSignOut={handleSignOut}
+              className={collapsed ? "bottom-full left-0 mb-2 w-56" : "inset-x-0 bottom-full mb-2"}
+            />
+          ) : null}
+          <button
+            type="button"
+            onClick={() => setMenuOpen((o) => !o)}
+            aria-haspopup="menu"
+            aria-expanded={menuOpen}
+            aria-label="Account menu"
+            title={collapsed ? userName || userEmail : undefined}
+            className={cn(
+              "flex items-center transition-colors",
+              collapsed
+                ? "rounded-full"
+                : "w-full gap-2.5 rounded-[9px] border border-sidebar-border bg-card px-2.5 py-[9px] text-left hover:bg-secondary"
+            )}
+          >
+            <Avatar className="h-[26px] w-[26px]">
+              <AvatarFallback className="bg-primary/25 text-[10.5px] font-semibold text-primary">
+                {initials}
+              </AvatarFallback>
+            </Avatar>
+            {collapsed ? null : (
+              <>
+                <span className="min-w-0 flex-1">
+                  <span className="block truncate text-[12.5px] font-medium leading-tight">
+                    {userName || "Account"}
+                  </span>
+                  <span className="block truncate text-[10.5px] text-muted-foreground">
+                    {userEmail}
+                  </span>
+                </span>
+                <ChevronsUpDown className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
+              </>
+            )}
+          </button>
+        </div>
+      </aside>
+
+      {/* ── Content column ──────────────────────────────────────────────── */}
+      <div className="flex min-w-0 flex-1 flex-col">
+        {/* Mobile header: brand + account only. Navigation is the bottom bar. */}
+        <header className="flex h-14 shrink-0 items-center justify-between px-4 lg:hidden">
+          <Link
+            href="/"
+            className="flex items-center gap-2 text-foreground transition-opacity hover:opacity-80"
+          >
+            <BrandMark className="h-6 w-6 text-[12.5px]" />
+            <span className="text-[15px] font-semibold tracking-tight">Char</span>
+          </Link>
+          <div data-account-menu className="relative">
             <button
               type="button"
               onClick={() => setMenuOpen((o) => !o)}
               aria-haspopup="menu"
               aria-expanded={menuOpen}
               aria-label="Account menu"
-              className="flex items-center rounded-full ring-offset-background transition-opacity hover:opacity-90 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+              className="flex items-center rounded-full transition-opacity hover:opacity-90 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
             >
-              <Avatar className="h-8 w-8 border border-border">
-                <AvatarFallback className="bg-primary/15 text-xs font-semibold text-primary">
-                  {initialsFrom(userName || userEmail)}
+              <Avatar className="h-7 w-7">
+                <AvatarFallback className="bg-primary/25 text-[10.5px] font-semibold text-primary">
+                  {initials}
                 </AvatarFallback>
               </Avatar>
             </button>
+            {menuOpen ? (
+              <AccountMenu
+                userName={userName}
+                userEmail={userEmail}
+                signingOut={signingOut}
+                onSignOut={handleSignOut}
+                className="right-0 top-full mt-2 w-60 max-w-[calc(100vw-1rem)]"
+              />
+            ) : null}
+          </div>
+        </header>
 
-            {menuOpen && (
-              <div
-                role="menu"
-                className="absolute right-0 top-full z-50 mt-2 w-60 max-w-[calc(100vw-1rem)] overflow-hidden rounded-xl border bg-card text-card-foreground shadow-lg shadow-black/20"
-              >
-                <div className="flex items-center gap-3 border-b px-3 py-3">
-                  <Avatar className="h-9 w-9 border border-border">
-                    <AvatarFallback className="bg-primary/15 text-xs font-semibold text-primary">
-                      {initialsFrom(userName || userEmail)}
-                    </AvatarFallback>
-                  </Avatar>
-                  <div className="min-w-0">
-                    <p className="truncate text-sm font-medium">{userName || "Account"}</p>
-                    <p className="truncate text-xs text-muted-foreground">{userEmail}</p>
-                  </div>
-                </div>
-                <div className="p-1">
-                  <button
-                    type="button"
-                    role="menuitem"
-                    onClick={handleSignOut}
-                    disabled={signingOut}
-                    className="flex w-full items-center gap-2 rounded-md px-2.5 py-2 text-sm text-foreground transition-colors hover:bg-accent disabled:opacity-60"
-                  >
-                    <LogOut className="h-4 w-4" />
-                    {signingOut ? "Signing out…" : "Sign out"}
-                  </button>
-                </div>
-              </div>
-            )}
+        {/* No bottom padding here: AppFooter always follows the page body and
+            owns the mobile tab-bar clearance (it lives in the root layout,
+            outside this shell). Padding here would only open a dead gap
+            between the content and the footer. */}
+        <div className="flex-1">{children}</div>
+      </div>
+
+      {/* ── Mobile bottom tab bar ───────────────────────────────────────── */}
+      <nav
+        aria-label="Primary"
+        className="fixed inset-x-0 bottom-0 z-40 flex border-t border-sidebar-border bg-sidebar px-1.5 pb-[env(safe-area-inset-bottom)] lg:hidden"
+      >
+        {TABS.map((item) => {
+          const Icon = item.icon;
+          const active = isActive(item.href);
+          return (
+            <Link
+              key={item.href}
+              href={item.href}
+              aria-current={active ? "page" : undefined}
+              className={cn(
+                "flex min-h-11 flex-1 flex-col items-center justify-center gap-[3px] pb-1 pt-2 text-[10.5px] font-medium transition-colors",
+                active ? "text-primary" : "text-muted-foreground"
+              )}
+            >
+              <Icon className="h-5 w-5" strokeWidth={2} />
+              {item.label}
+            </Link>
+          );
+        })}
+        <button
+          type="button"
+          onClick={() => setMoreOpen(true)}
+          aria-haspopup="dialog"
+          aria-expanded={moreOpen}
+          className={cn(
+            "flex min-h-11 flex-1 flex-col items-center justify-center gap-[3px] pb-1 pt-2 text-[10.5px] font-medium transition-colors",
+            moreActive ? "text-primary" : "text-muted-foreground"
+          )}
+        >
+          <MoreHorizontal className="h-5 w-5" strokeWidth={2} />
+          More
+        </button>
+      </nav>
+
+      {/* ── "More" bottom sheet ─────────────────────────────────────────── */}
+      {moreOpen ? (
+        <div className="fixed inset-0 z-50 lg:hidden" role="dialog" aria-modal="true" aria-label="More">
+          <button
+            type="button"
+            aria-label="Close menu"
+            onClick={() => setMoreOpen(false)}
+            className="absolute inset-0 h-full w-full cursor-default bg-black/50"
+          />
+          <div className="absolute inset-x-0 bottom-0 rounded-t-2xl border border-b-0 border-sidebar-border bg-card px-3.5 pb-[calc(26px+env(safe-area-inset-bottom))] pt-2.5">
+            <div className="mx-auto mb-3.5 h-1 w-9 rounded-full bg-accent" aria-hidden />
+            <p className="px-2.5 pb-2 text-[11px] font-semibold tracking-[0.08em] text-muted-foreground/80">
+              WORKSHOP
+            </p>
+            {WORKSHOP.map((item) => {
+              const Icon = item.icon;
+              const active = isActive(item.href);
+              return (
+                <Link
+                  key={item.href}
+                  href={item.href}
+                  onClick={() => setMoreOpen(false)}
+                  aria-current={active ? "page" : undefined}
+                  className={cn(
+                    "flex items-center gap-2.5 rounded-sm px-2.5 py-[11px] text-sm font-medium transition-colors",
+                    active ? ROW_ACTIVE : ROW_IDLE
+                  )}
+                >
+                  <Icon className="h-4 w-4" strokeWidth={2} />
+                  {item.label}
+                </Link>
+              );
+            })}
+
+            <div className="mx-2.5 my-2 h-px bg-sidebar-border" aria-hidden />
+
+            <SocialIconLink
+              platform="discord"
+              location="nav"
+              label={discordTitle}
+              className="flex items-center gap-2.5 rounded-sm px-2.5 py-[11px] text-sm font-medium text-discord transition-colors hover:bg-secondary"
+            >
+              <DiscordIcon className="h-4 w-4" />
+              Discord
+              {discordOnline == null ? null : (
+                <span className="ml-auto flex items-center gap-1.5 text-[11px] text-muted-foreground">
+                  <span aria-hidden className="h-1.5 w-1.5 rounded-full bg-online" />
+                  {discordOnline.toLocaleString()} online
+                </span>
+              )}
+            </SocialIconLink>
+
+            {tailItems.map((item) => {
+              const Icon = item.icon;
+              const active = isActive(item.href);
+              return (
+                <Link
+                  key={item.href}
+                  href={item.href}
+                  onClick={() => setMoreOpen(false)}
+                  aria-current={active ? "page" : undefined}
+                  className={cn(
+                    "flex items-center gap-2.5 rounded-sm px-2.5 py-[11px] text-sm font-medium transition-colors",
+                    active ? ROW_ACTIVE : ROW_IDLE
+                  )}
+                >
+                  <Icon className="h-4 w-4" strokeWidth={2} />
+                  {item.label}
+                </Link>
+              );
+            })}
+
+            <button
+              type="button"
+              onClick={handleSignOut}
+              disabled={signingOut}
+              className={cn(
+                "flex w-full items-center gap-2.5 rounded-sm px-2.5 py-[11px] text-sm font-medium disabled:opacity-60",
+                ROW_IDLE
+              )}
+            >
+              <LogOut className="h-4 w-4" strokeWidth={2} />
+              {signingOut ? "Signing out…" : "Sign out"}
+            </button>
           </div>
         </div>
-      </div>
-    </header>
+      ) : null}
+    </div>
   );
 }
