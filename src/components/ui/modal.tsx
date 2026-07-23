@@ -4,10 +4,10 @@
 //
 // This exact recipe — `useIsClient` mount gate, `createPortal` to body, a
 // click-to-close backdrop, an Escape handler, and body scroll lock — is currently
-// copy-pasted in six components (`confirm-dialog`, `image-lightbox`,
+// copy-pasted in five components (`confirm-dialog`, `image-lightbox`,
 // `model-picker-dialog`, `discord-invite-modal`, `discover/character-peek`,
-// `chat/character-details`). Three of them say so in a comment. None of them
-// restores focus to the trigger on close.
+// plus the drawer-shaped `chat/[id]/character-sheet`). None of them restores
+// focus to the trigger on close.
 //
 // New overlays build on this instead of making a seventh copy. Migrating the
 // existing six is deliberately out of scope, but this is the one place a focus

@@ -5,40 +5,45 @@ import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { apiBlob, apiSend, ApiError } from "@/lib/api-client";
-
-export interface SiblingChatRef {
-  id: string;
-  title: string;
-  messageCount: number;
-  updatedAt: number;
-  isActive: boolean;
-}
+import { useEscapeToClose } from "@/lib/hooks/use-escape-to-close";
 
 /** PATCH/DELETE /api/chat-sessions/{chatId} — the chat session mutation API. */
 function patchSession(chatId: string, body: unknown): Promise<unknown> {
   return apiSend("PATCH", `/api/chat-sessions/${encodeURIComponent(chatId)}`, body);
 }
 
-/** The chat ⋯ menu: rename, clear messages, or delete the whole session. */
+/** The chat ⋯ menu — exactly: Connection & model…, Edit character, Rename chat,
+ * Download chat, Delete chat. */
 export function ChatMenu({
   characterId,
   chatId,
-  siblings,
+  currentTitle,
+  currentModel,
+  onOpenConnection,
   onChanged,
+  scrim = false,
 }: {
   characterId: string;
   chatId: string;
-  siblings: SiblingChatRef[];
+  currentTitle: string;
+  /** The live model, shown as the right-hint on "Connection & model…". */
+  currentModel: string;
+  /** Opens the existing connection/model switcher dialog. */
+  onOpenConnection: () => void;
   onChanged: () => void;
+  /** Restyle the trigger for the mobile art-header scrim. */
+  scrim?: boolean;
 }) {
   const router = useRouter();
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [renaming, setRenaming] = useState(false);
-  const currentTitle = siblings.find((s) => s.id === chatId)?.title ?? "";
   const [titleDraft, setTitleDraft] = useState(currentTitle);
   const renameInputRef = useRef<HTMLInputElement | null>(null);
+  // Escape closes the menu — disabled while renaming so Escape there only
+  // exits rename mode (the input's own handler), not the whole menu.
+  useEscapeToClose(open && !renaming, () => setOpen(false));
 
   function startRename() {
     setTitleDraft(currentTitle);
@@ -68,18 +73,6 @@ export function ChatMenu({
   function closeMenu() {
     setOpen(false);
     setRenaming(false);
-  }
-
-  async function clearCurrent() {
-    if (!confirm("Clear messages in this chat? The chat session itself stays.")) return;
-    setBusy(true);
-    try {
-      await patchSession(chatId, { clear: true });
-      setOpen(false);
-      onChanged();
-    } finally {
-      setBusy(false);
-    }
   }
 
   async function deleteCurrent() {
@@ -122,24 +115,32 @@ export function ChatMenu({
     }
   }
 
+  const item = "block w-full px-3 py-2 text-left text-sm hover:bg-accent";
+
   return (
     <div className="relative">
-      <Button
-        variant="ghost"
-        size="sm"
+      <button
+        type="button"
         onClick={() => (open ? closeMenu() : setOpen(true))}
         disabled={busy}
+        aria-label="Chat menu"
+        aria-expanded={open}
+        className={
+          scrim
+            ? "flex h-9 w-9 items-center justify-center rounded-full text-foreground"
+            : "flex h-9 w-9 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+        }
       >
         ⋯
-      </Button>
+      </button>
       {open ? (
         <>
           <div
-            className="fixed inset-0 z-10"
+            className="fixed inset-0 z-40"
             onClick={closeMenu}
             aria-hidden
           />
-          <div className="absolute right-0 z-20 mt-1 w-64 max-w-[calc(100vw-1rem)] overflow-hidden rounded-md border bg-card text-card-foreground shadow-lg">
+          <div className="absolute right-0 z-50 mt-1 w-64 max-w-[calc(100vw-1rem)] overflow-hidden rounded-xl border bg-card text-card-foreground shadow-lg">
             {renaming ? (
               <form
                 className="flex flex-col gap-2 p-3"
@@ -187,32 +188,30 @@ export function ChatMenu({
             ) : (
               <>
                 <button
-                  className="block w-full px-3 py-2 text-left text-sm hover:bg-accent"
+                  className={`${item} flex items-center gap-3`}
+                  onClick={() => {
+                    setOpen(false);
+                    onOpenConnection();
+                  }}
+                  disabled={busy}
+                >
+                  <span className="min-w-0 flex-1">Connection &amp; model…</span>
+                  <span className="max-w-[45%] truncate text-xs text-muted-foreground">
+                    {currentModel}
+                  </span>
+                </button>
+                <div className="border-t" />
+                <button
+                  className={item}
                   onClick={() => router.push(`/characters/${encodeURIComponent(characterId)}/edit`)}
                   disabled={busy}
                 >
                   Edit character
                 </button>
-                <div className="border-t" />
-                <button
-                  className="block w-full px-3 py-2 text-left text-sm hover:bg-accent"
-                  onClick={startRename}
-                  disabled={busy}
-                >
-                  Rename
+                <button className={item} onClick={startRename} disabled={busy}>
+                  Rename chat
                 </button>
-                <button
-                  className="block w-full px-3 py-2 text-left text-sm hover:bg-accent"
-                  onClick={clearCurrent}
-                  disabled={busy}
-                >
-                  Clear messages
-                </button>
-                <button
-                  className="block w-full px-3 py-2 text-left text-sm hover:bg-accent"
-                  onClick={downloadChat}
-                  disabled={busy}
-                >
+                <button className={item} onClick={downloadChat} disabled={busy}>
                   Download chat
                   <span className="block text-xs text-muted-foreground">
                     SillyTavern-compatible .jsonl
