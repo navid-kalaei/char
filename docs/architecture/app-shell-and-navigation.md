@@ -32,15 +32,16 @@ desktop (≥ lg)                          mobile (< lg)
 
 ## The one thing to know first
 
-> **`AppNav` is the shell, not a bar — and it is rendered in TWO places.**
+> **`AppNav` is the shell, not a bar — and it is rendered in THREE places.**
 
 `src/components/app-nav.tsx` takes `children` and renders a flex row: the
 sidebar, then the content column. It is mounted by:
 
-| File | Covers |
-| --- | --- |
-| `src/app/(app)/layout.tsx` | every authenticated page except `/` |
-| `src/app/(public)/page.tsx` | `/` (Discover), signed-in branch only |
+| File | Covers | Variant |
+| --- | --- | --- |
+| `src/app/(app)/layout.tsx` | every authenticated page except `/` and `/chat/*` | `full` |
+| `src/app/(public)/page.tsx` | `/` (Discover), signed-in branch only | `full` |
+| `src/app/chat/layout.tsx` | `/chat/[id]` (+ `/[chatId]`) | `rail` (forced) |
 
 **Discover lives in the `(public)` route group, not `(app)`** — it is reachable
 logged-out and is also the default post-auth landing. So the `(app)` layout does
@@ -50,8 +51,15 @@ same route-group hazard documented in
 [`auth.md` §13](auth.md#13-the-route-group-gating-trap) — there is no single
 choke point for pages.
 
-`/chat/[id]` sits outside both groups and deliberately has **no** app nav; it
-owns a full-bleed shell (character panel + thread).
+`/chat/[id]` sits outside both groups and mounts the shell itself with
+**`variant="rail"`** — a forced 64px icon rail on desktop (the collapse
+preference is not consulted, there is no expand toggle, and the brand mark is a
+plain link home) and **no mobile chrome at all** (no top header, no tab bar, no
+More sheet — the chat page's own art header owns the mobile viewport). The rail
+variant's root is `h-dvh` rather than `min-h-screen`: chat owns the viewport,
+and `min-h-screen` would exceed `100dvh` under a mobile dynamic URL bar and hand
+mobile chat a body scrollbar. A shell change now has to be checked against all
+**three** mounts.
 
 ### Why a `children` shell instead of a fixed bar plus padding
 
@@ -185,9 +193,10 @@ inherits the same vars. Two rules keep that honest:
 
 | Concern | File |
 | --- | --- |
-| The shell: sidebar, mobile header, tab bar, More sheet, account menu | `src/components/app-nav.tsx` |
-| Mount for every authenticated page except `/` | `src/app/(app)/layout.tsx` |
+| The shell: sidebar, mobile header, tab bar, More sheet, account menu, rail variant | `src/components/app-nav.tsx` |
+| Mount for every authenticated page except `/` and `/chat/*` | `src/app/(app)/layout.tsx` |
 | Mount for `/` (signed-in branch) + the public header | `src/app/(public)/page.tsx` |
+| Mount for `/chat/*` (forced `variant="rail"`, no mobile chrome) | `src/app/chat/layout.tsx` |
 | Tab-bar clearance + global footer | `src/components/app-footer.tsx` |
 | Accent class + `<html>` mirror | `src/components/app-theme-shell.tsx` |
 | Surface/brand tokens | `src/app/globals.css` |

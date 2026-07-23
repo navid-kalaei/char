@@ -373,11 +373,12 @@ empty-state nudges, and shared-link attribution on the start page.
 
 ### 14. Mobile experience
 
-Not just responsive CSS — a distinct mobile shell. A drawer-based chat navigation
-(`chat-mobile-shell.tsx`), a mobile history rail, coarse-pointer detection that swaps
-hover affordances for touch equivalents (e.g. select-text-to-remember becomes a touch
-action), and `dvh`-based viewport sizing so the on-screen keyboard doesn't break the
-chat layout.
+Not just responsive CSS — a distinct mobile shell. An art-led chat header
+(`chat/[id]/chat-header.tsx`) with the chat history in a bottom-sheet dropdown,
+long-press bottom sheets and swipe gestures for message actions, coarse-pointer
+detection that swaps hover affordances for touch equivalents (e.g.
+select-text-to-remember becomes a long-press action), and `dvh`-based viewport
+sizing so the on-screen keyboard doesn't break the chat layout.
 
 ---
 

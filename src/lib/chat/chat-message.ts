@@ -15,6 +15,9 @@ export interface Message {
   /** Hidden from the prompt (ST's "exclude message from prompt"): still shown
    * in the chat, greyed out, but invisible to the model. */
   hidden?: boolean;
+  /** Stored send time (ms). Absent on messages created client-side this
+   * session — the row simply shows no timestamp until reload. */
+  at?: number;
 }
 
 export interface ChatError {

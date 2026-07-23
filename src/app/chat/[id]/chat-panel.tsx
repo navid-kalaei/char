@@ -1,14 +1,17 @@
 "use client";
 
 import { useCallback, useEffect, useEffectEvent, useRef, useState } from "react";
-import { ArrowUp, Brain, ChevronDown, Loader2, Sparkles } from "lucide-react";
+import { ArrowUp, ChevronDown, Loader2, Sparkles } from "lucide-react";
 import { useRouter } from "next/navigation";
 import dynamic from "next/dynamic";
-import { ZoomableAvatar } from "@/components/ui/zoomable-avatar";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { ContextInfoButton } from "@/components/token-count";
-import { ConnectionSwitcher, type ConnectionSwitcherProps } from "@/components/connection-switcher";
+import type {
+  AppliedConnection,
+  ModelRef,
+  PickerProfile,
+} from "@/components/model-picker-dialog";
 import { apiGet, apiSend } from "@/lib/api-client";
 import { MemoryViewSchema, AuthoredLoreViewSchema } from "@/lib/validators";
 import { useApiQuery } from "@/lib/hooks/use-api-query";
@@ -22,12 +25,21 @@ import { useChatMessages } from "@/lib/hooks/use-chat-messages";
 import { useInlineEdit } from "@/lib/hooks/use-inline-edit";
 import { useChatScroll } from "@/lib/hooks/use-chat-scroll";
 import { useCoarsePointer } from "@/lib/hooks/use-coarse-pointer";
-import { ChatMenu, type SiblingChatRef } from "./chat-menu";
+import { ChatMenu } from "./chat-menu";
 import { MessageRow } from "./message-row";
-// The Memory panel is opened on demand — load it only when first needed.
+import { HistoryDropdown, type SiblingChatRef } from "./history-dropdown";
+import { PersonaPicker, type PersonaRef } from "./persona-picker";
+import { CharacterSheet, type CharacterSheetData } from "./character-sheet";
+import { PortraitPanel, MobileArtHeader, MemoryButton } from "./chat-header";
+// The Memory panel and the model picker are opened on demand — load them only
+// when first needed.
 const MemoryDrawer = dynamic(() => import("@/components/memory-drawer").then((m) => m.MemoryDrawer));
 const MemorySelectionToolbar = dynamic(() =>
   import("./memory-selection-toolbar").then((m) => m.MemorySelectionToolbar)
+);
+const ModelPickerDialog = dynamic(
+  () => import("@/components/model-picker-dialog").then((m) => m.ModelPickerDialog),
+  { ssr: false }
 );
 import { ChatErrorBanner } from "./chat-error-banner";
 import { ChatCreditNotice } from "./chat-credit-notice";
@@ -35,16 +47,35 @@ import { ChatTruncationNotice } from "./chat-truncation-notice";
 import type { TruncationNotice } from "@/lib/inference/protocol";
 import { TypingIndicator } from "./typing-indicator";
 
-/** "v3" or "v3 · Spicier rewrite" for a version chip / banner. */
+/** "v3" or "v3 · Spicier rewrite" for the update banner. */
 function versionText(version: number, label: string | null): string {
   return label ? `v${version} · ${label}` : `v${version}`;
 }
 
-/** A character version as the header names it — the shape `getVersionInfo()`
+/** A character version as the banner names it — the shape `getVersionInfo()`
  *  already returns, so the server component passes it straight through. */
 interface VersionRef {
   version: number;
   label: string | null;
+}
+
+/** The live connection as the chat needs it: saved profiles for the picker plus
+ *  the active source/model. One plain, RSC-serializable object. */
+export interface ConnectionInfo {
+  profiles: PickerProfile[];
+  activeProfileId: string;
+  activeSource: string;
+  activeSourceLabel: string;
+  activeModel: string;
+  favorites: ModelRef[];
+  recents: ModelRef[];
+}
+
+/** A persona switch made this session — renders the "now speaking as …"
+ * divider after the message that closed the previous speaker's run. */
+interface PersonaSwitchMark {
+  afterIndex: number;
+  name: string;
 }
 
 interface ChatPanelProps {
@@ -53,25 +84,29 @@ interface ChatPanelProps {
   /** The pinned snapshot cardId, used only for snapshot-grained analytics. */
   cardId: string;
   /** True when the character was edited after this chat started — surfaces the
-   *  passive "use latest" chip. State-derived, not an event. */
+   *  passive "use latest" banner. State-derived, not an event. */
   newerSnapshotAvailable: boolean;
-  /** The version this chat is pinned to, or null for a legacy chat whose snapshot
-   *  isn't in the lineage's history. */
   pinnedVersion: VersionRef | null;
   /** The lineage's current version (only set when newer than the pinned one). */
   currentVersion: VersionRef | null;
   chatId: string;
   characterName: string;
   avatarPath: string;
+  /** One-line trait/scenario summary for the portrait scrim. */
+  shortDescription: string;
+  tags: string[];
+  /** The curated character sheet (whitelisted fields only). */
+  sheet: CharacterSheetData;
   firstMessage: string | null;
   alternateGreetings: string[];
+  personas: PersonaRef[];
+  activePersonaId: string | null;
   personaName: string | null;
-  personaAvatarPath: string | null;
   initialMessages: Message[];
   summary: string;
   siblingChats: SiblingChatRef[];
-  /** The live connection, passed through verbatim to the header switcher. */
-  connection: ConnectionSwitcherProps;
+  /** The live connection, passed through verbatim to the switcher dialog. */
+  connection: ConnectionInfo;
   /** Server-resolved: managed connection, no usable BYOK, insufficient credit
    *  for even a minimal turn. Only meaningful before the first user message. */
   insufficientCreditNoByok: boolean;
@@ -86,10 +121,14 @@ export function ChatPanel({
   chatId,
   characterName,
   avatarPath,
+  shortDescription,
+  tags,
+  sheet,
   firstMessage,
   alternateGreetings,
+  personas,
+  activePersonaId,
   personaName,
-  personaAvatarPath,
   initialMessages,
   summary,
   siblingChats,
@@ -105,7 +144,7 @@ export function ChatPanel({
         : []
   );
   const [draft, setDraft] = useState("");
-  // Passive "use latest" chip — dismissable; re-pins the chat to the current
+  // Passive "use latest" banner — dismissable; re-pins the chat to the current
   // snapshot. After success router.refresh() clears newerSnapshotAvailable.
   const [updateDismissed, setUpdateDismissed] = useState(false);
   const [updating, setUpdating] = useState(false);
@@ -138,6 +177,32 @@ export function ChatPanel({
   // the reactive ChatErrorBanner.
   const showCreditNotice =
     insufficientCreditNoByok && !error && !messages.some((m) => m.role === "user");
+
+  // Overlays: the character sheet (portrait / art-header tap) and the
+  // connection & model switcher (⋯ menu, truncation notice).
+  const [sheetOpen, setSheetOpen] = useState(false);
+  const [connOpen, setConnOpen] = useState(false);
+  // Local mirror of the live connection so the ⋯ menu hint updates the instant
+  // a switch lands, without waiting on the server-component refresh.
+  const [conn, setConn] = useState({
+    profileId: connection.activeProfileId,
+    source: connection.activeSource,
+    model: connection.activeModel,
+  });
+  function onConnectionApplied(data: AppliedConnection) {
+    setConn({ profileId: data.activeProfileId, source: data.source, model: data.model });
+    // Refresh server components so anything reading the connection (e.g. an
+    // error banner's settings hint, the recents list) reconciles with the switch.
+    router.refresh();
+  }
+
+  // Mid-chat persona switches this session — each inserts a "now speaking as …"
+  // divider into the transcript. Ephemeral by design (not persisted).
+  const [personaSwitches, setPersonaSwitches] = useState<PersonaSwitchMark[]>([]);
+  function onPersonaSwitched(name: string) {
+    if (messages.length === 0) return;
+    setPersonaSwitches((prev) => [...prev, { afterIndex: messages.length - 1, name }]);
+  }
 
   // Per-message operations (regenerate/swipe/continue/hide/delete/edit-persist).
   const { retryReply, swipeNew, swipeTo, continueReply, toggleHidden, deleteFrom, saveMessageEdit } =
@@ -266,6 +331,7 @@ export function ChatPanel({
           : []
     );
     setDraft("");
+    setPersonaSwitches([]);
     resetStreaming();
   }
   // Focus the composer on chat switch (the scroll latch reset lives in
@@ -366,321 +432,329 @@ export function ChatPanel({
     }
   }
 
+  const currentTitle = siblingChats.find((s) => s.isActive)?.title ?? "";
+  // The last user turn failing to draw a reply is the "Try again" case — the
+  // banner and the in-thread recovery pill both route through retryReply.
+  const canRetry = !pending && messages[messages.length - 1]?.role === "user";
+
+  const menu = (scrim: boolean) => (
+    <ChatMenu
+      characterId={characterId}
+      chatId={chatId}
+      currentTitle={currentTitle}
+      currentModel={conn.model}
+      onOpenConnection={() => setConnOpen(true)}
+      onChanged={() => router.refresh()}
+      scrim={scrim}
+    />
+  );
+
   return (
-    // Mobile: min-h-0 + flex-1 bounds the panel to the shell's viewport
-    // column so the message list is the only scroll container. Desktop
-    // keeps the original grow-with-content minimum.
-    <section className="flex min-h-0 flex-1 flex-col rounded-xl border bg-card lg:min-h-[60vh]">
-      <header className="flex items-center gap-3 border-b px-4 py-3">
-        <ZoomableAvatar
-          src={avatarPath}
+    <div className="flex h-full min-h-0 w-full">
+      {/* Desktop portrait panel — one button, opens the character sheet. */}
+      <PortraitPanel
+        name={characterName}
+        avatarPath={avatarPath}
+        summary={shortDescription}
+        tags={tags}
+        onOpenSheet={() => setSheetOpen(true)}
+      />
+
+      <section className="flex h-full min-w-0 flex-1 flex-col bg-background">
+        {/* Mobile art header: back + persona/memory/menu on the top scrim; the
+            name (→ sheet) and chat title (→ history) on the bottom scrim. */}
+        <MobileArtHeader
           name={characterName}
-          fallback={characterName.slice(0, 2).toUpperCase()}
-          className="h-9 w-9"
+          avatarPath={avatarPath}
+          onOpenSheet={() => setSheetOpen(true)}
+          controls={
+            <div className="flex items-center gap-1.5">
+              <PersonaPicker
+                personas={personas}
+                activeId={activePersonaId}
+                onSwitched={onPersonaSwitched}
+                scrim
+              />
+              <MemoryButton
+                loreError={loreError}
+                loreCount={loreCount}
+                open={memoryOpen}
+                onClick={() => setMemoryOpen((v) => !v)}
+                className="text-foreground hover:bg-background/40"
+              />
+              {menu(true)}
+            </div>
+          }
+          titleSlot={
+            <HistoryDropdown characterId={characterId} chats={siblingChats} variant="scrim" />
+          }
         />
-        <div className="flex min-w-0 flex-col">
-          <span className="flex items-center gap-1.5 text-sm font-semibold leading-none">
-            <span className="truncate">{characterName}</span>
-            {/* Pinned-version chip — only when versions actually matter (named,
-                a later version, or a newer one is available); silent for the
-                common single-version case. */}
-            {pinnedVersion != null &&
-            (pinnedVersion.version > 1 || pinnedVersion.label != null || newerSnapshotAvailable) ? (
-              <span
-                className="shrink-0 rounded-full bg-muted px-1.5 py-0.5 text-[10px] font-normal text-muted-foreground"
-                title={pinnedVersion.label ?? undefined}
-              >
-                {versionText(pinnedVersion.version, pinnedVersion.label)}
-              </span>
-            ) : null}
-          </span>
-          <span className="text-xs text-muted-foreground">
-            chat auto-saves · {messages.length} message{messages.length === 1 ? "" : "s"}
-          </span>
-        </div>
-        <div className="ml-auto flex items-center gap-1">
-          <ConnectionSwitcher {...connection} />
-          <ContextInfoButton
-            characterId={characterId}
-            chatId={chatId}
-            draft={draft}
-            messageCount={messages.length}
-            paused={pending}
+
+        {/* Desktop header: title chip (history), persona chip, memory, ⋯. */}
+        <header className="hidden items-center gap-2.5 border-b border-sidebar-border px-4 py-2.5 lg:flex">
+          <HistoryDropdown characterId={characterId} chats={siblingChats} variant="chip" />
+          <div className="flex-1" />
+          <PersonaPicker
+            personas={personas}
+            activeId={activePersonaId}
+            onSwitched={onPersonaSwitched}
           />
-          <Button
-            variant="ghost"
-            size="icon"
-            className="relative h-8 w-8"
-            aria-label={
-              loreError
-                ? "Memory — couldn’t load lore"
-                : loreCount > 0
-                  ? `Memory — ${loreCount} authored lore entries`
-                  : "Memory"
-            }
-            title={
-              loreError
-                ? "Memory — couldn’t load lore"
-                : loreCount > 0
-                  ? "What this chat remembers · authored lore"
-                  : "What this chat remembers"
-            }
-            aria-expanded={memoryOpen}
+          <MemoryButton
+            loreError={loreError}
+            loreCount={loreCount}
+            open={memoryOpen}
             onClick={() => setMemoryOpen((v) => !v)}
-          >
-            <Brain className="h-4 w-4" />
-            {/* Three states, not two. An amber dot (the same amber the drawer uses
-                for a degraded-memory notice) means the lore FAILED to load — open
-                the drawer to retry. A muted dot means "this character has authored
-                lore", without a loud notification badge. No dot means genuinely
-                empty. The exact count lives in the drawer; screen readers get the
-                state via aria-label. */}
-            {loreError ? (
-              <span
-                className="absolute right-1 top-1 h-1.5 w-1.5 rounded-full bg-amber-500"
-                aria-hidden
-              />
-            ) : loreCount > 0 ? (
-              <span
-                className="absolute right-1 top-1 h-1.5 w-1.5 rounded-full bg-muted-foreground"
-                aria-hidden
-              />
-            ) : null}
-          </Button>
-          <ChatMenu
-            characterId={characterId}
-            chatId={chatId}
-            siblings={siblingChats}
-            onChanged={() => router.refresh()}
           />
-        </div>
-      </header>
-      {newerSnapshotAvailable && !updateDismissed ? (
-        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 border-b bg-primary/5 px-4 py-2 text-xs">
-          <Sparkles className="h-3.5 w-3.5 text-primary" />
-          <span className="text-muted-foreground">
-            {pinnedVersion != null ? (
-              <>
-                You&rsquo;re on{" "}
-                <span className="font-medium text-foreground">
-                  {versionText(pinnedVersion.version, pinnedVersion.label)}
-                </span>
-                {currentVersion != null ? (
-                  <>
-                    {" "}
-                    —{" "}
-                    <span className="font-medium text-foreground">
-                      {versionText(currentVersion.version, currentVersion.label)}
-                    </span>{" "}
-                    is available.
-                  </>
-                ) : (
-                  " — a newer version is available."
-                )}
-              </>
-            ) : (
-              <>A newer version of {characterName} is available.</>
-            )}{" "}
-            Your messages so far stay the same — this only changes new replies.
-          </span>
-          <div className="ml-auto flex items-center gap-1">
-            <Button type="button" variant="outline" size="sm" disabled={updating} onClick={useLatestSnapshot}>
-              {updating ? "Updating…" : "Use latest"}
-            </Button>
-            <Button
-              type="button"
-              variant="ghost"
-              size="sm"
-              onClick={() => setUpdateDismissed(true)}
-              aria-label="Dismiss"
-            >
-              Dismiss
-            </Button>
-          </div>
-        </div>
-      ) : null}
-      {summary ? (
-        <details className="border-b bg-muted/40 px-4 py-2 text-xs text-muted-foreground">
-          <summary className="cursor-pointer font-medium">
-            Story so far (auto-summary)
-          </summary>
-          <p className="mt-2 whitespace-pre-wrap leading-relaxed">{summary}</p>
-        </details>
-      ) : null}
+          {menu(false)}
+        </header>
 
-      <div className="relative flex min-h-0 flex-1 flex-col">
-      <div
-        ref={scrollRef}
-        onScroll={onScroll}
-        // Cap line length on large phones / tablets (768–1024px) for
-        // readability. No-op on phones (column < 48rem) and on desktop
-        // (lg:max-w-none keeps the original full-width column).
-        className="mx-auto w-full max-w-3xl flex-1 space-y-4 overflow-y-auto px-4 py-6 lg:max-w-none"
-      >
-        {messages.length === 0 ? (
-          <p className="text-sm text-muted-foreground">
-            Say hi to {characterName} to start the conversation.
-          </p>
-        ) : (
-          messages.map((m, i) => {
-            const isStreamingPlaceholder =
-              pending && i === messages.length - 1 && m.role === "character" && m.content === "";
-            if (isStreamingPlaceholder) {
-              return <TypingIndicator key={i} avatarPath={avatarPath} name={characterName} />;
-            }
-            const isLast = i === messages.length - 1;
-            // Swipe controls live on the last character reply: arrows cycle
-            // alternatives (greeting set included via the fallback), and
-            // swiping right past the newest one generates a fresh reply.
-            const swipeCtl = (() => {
-              if (!isLast || m.role !== "character") return undefined;
-              const mm = greetingFallback(m, i, messages.length, allGreetings);
-              const swipes = mm.swipes ?? [mm.content];
-              const rawId = mm.swipeId ?? 0;
-              const generating = rawId >= swipes.length;
-              const count = generating ? swipes.length + 1 : swipes.length;
-              const idx = generating ? count - 1 : rawId;
-              return {
-                idx,
-                count,
-                onPrev: () => swipeTo(idx - 1),
-                onNext: () => swipeTo(idx + 1),
-              };
-            })();
-            return (
-              <MessageRow
-                key={i}
-                message={{
-                  ...m,
-                  content: applyTemplating(
-                    m.content,
-                    characterName,
-                    personaName ?? "You"
-                  ),
-                }}
-                avatarPath={avatarPath}
-                characterName={characterName}
-                personaName={personaName}
-                personaAvatarPath={personaAvatarPath}
-                editing={edit.editingIndex === i}
-                editDraft={edit.editDraft}
-                onEditDraftChange={edit.setEditDraft}
-                onBeginEdit={() => edit.beginEdit(i, m.content)}
-                onSaveEdit={edit.save}
-                onCancelEdit={edit.cancel}
-                onDeleteFrom={() => deleteFrom(i)}
-                onRegenerate={
-                  isLast && m.role === "character" ? swipeNew : undefined
-                }
-                onContinue={
-                  isLast && m.role === "character" && !m.hidden && m.content
-                    ? continueReply
-                    : undefined
-                }
-                onToggleHidden={() => toggleHidden(i)}
-                onRemember={() => rememberText(m.content)}
-                swipe={swipeCtl}
-                disabled={pending}
-              />
-            );
-          })
-        )}
-        {/* Recovery path: the thread ends on a user turn (last generation
-            failed), so no character reply carries the regenerate/swipe
-            controls. Offer to generate the reply in place. */}
-        {!pending &&
-        messages.length > 0 &&
-        messages[messages.length - 1]?.role === "user" ? (
-          <div className="pl-11">
-            <button
-              onClick={retryReply}
-              data-testid="retry-reply"
-              className="rounded-full border border-border/60 bg-card px-3 py-1 text-xs text-muted-foreground transition-colors hover:text-foreground"
-            >
-              ↻ Generate reply
-            </button>
-          </div>
-        ) : null}
-      </div>
-        {/* Jump to latest: appears only when scrolled up, so a streaming reply
-            no longer yanks a reader back down. */}
-        {!atBottom ? (
-          <button
-            onClick={jumpToLatest}
-            aria-label="Jump to latest"
-            title="Jump to latest"
-            className="absolute bottom-3 right-3 z-10 flex h-9 w-9 items-center justify-center rounded-full border bg-card text-muted-foreground shadow-md transition-colors hover:text-foreground"
-          >
-            <ChevronDown className="h-5 w-5" />
-          </button>
-        ) : null}
-      </div>
-
-      {error ? (
-        <ChatErrorBanner error={error} />
-      ) : showCreditNotice ? (
-        <ChatCreditNotice characterName={characterName} />
-      ) : null}
-
-      {/* Per-turn truncation advisory (§11.19) — independent of the error/credit
-          strip above (an error and a trim can co-occur). Hidden once dismissed
-          for THIS turn's notice; a new turn's notice is a new object, so it
-          re-appears if still oversized and vanishes on a larger-window model. */}
-      {notice && notice !== dismissedNotice ? (
-        <ChatTruncationNotice notice={notice} onDismiss={() => setDismissedNotice(notice)} />
-      ) : null}
-
-      {/* pb clears the home indicator on notched phones; env() is 0 on desktop
-          so this stays exactly p-3 (0.75rem) there. */}
-      <div className="border-t p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
-        <div className="flex items-end gap-2">
-          <Textarea
-            ref={inputRef}
-            value={draft}
-            onChange={(e) => setDraft(e.target.value)}
-            onKeyDown={onKeyDown}
-            onFocus={onComposerFocus}
-            placeholder={`Message ${characterName}…`}
-            rows={1}
-            // Auto-grow handles height (see effect above); start at one row,
-            // cap at ~6 then scroll. min-h matches the send button height.
-            className="max-h-[160px] min-h-[44px] resize-none overflow-y-auto"
-            autoFocus={!coarse}
-          />
-          {/* Mobile: compact round icon button (Enter inserts a newline on
-              touch, so this is the primary send action and shouldn't eat width).
-              Desktop (sm+): the original "Send" text pill, where Enter sends. */}
-          <Button
-            onClick={send}
-            disabled={!draft.trim() || pending}
-            aria-label="Send message"
-            title="Send"
-            className="h-10 w-10 shrink-0 rounded-full p-0 sm:w-auto sm:rounded-md sm:px-4"
-          >
-            <span className="sm:hidden" aria-hidden>
-              {pending ? (
-                <Loader2 className="h-5 w-5 animate-spin" />
+        {newerSnapshotAvailable && !updateDismissed ? (
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 border-b bg-primary/5 px-4 py-2 text-xs">
+            <Sparkles className="h-3.5 w-3.5 text-primary" />
+            <span className="text-muted-foreground">
+              {pinnedVersion != null ? (
+                <>
+                  You&rsquo;re on{" "}
+                  <span className="font-medium text-foreground">
+                    {versionText(pinnedVersion.version, pinnedVersion.label)}
+                  </span>
+                  {currentVersion != null ? (
+                    <>
+                      {" "}
+                      —{" "}
+                      <span className="font-medium text-foreground">
+                        {versionText(currentVersion.version, currentVersion.label)}
+                      </span>{" "}
+                      is available.
+                    </>
+                  ) : (
+                    " — a newer version is available."
+                  )}
+                </>
               ) : (
-                <ArrowUp className="h-5 w-5" />
-              )}
+                <>A newer version of {characterName} is available.</>
+              )}{" "}
+              Your messages so far stay the same — this only changes new replies.
             </span>
-            <span className="hidden sm:inline">{pending ? "…" : "Send"}</span>
-          </Button>
-        </div>
-        <p className="mt-2 flex flex-wrap items-center gap-x-2 text-xs text-muted-foreground">
-          <span>
-            {coarse ? "Tap Send to send." : "Enter to send, Shift+Enter for newline."}
-            {personaName ? (
-              <>
-                {" · "}Speaking as <span className="font-medium">{personaName}</span>
-              </>
+            <div className="ml-auto flex items-center gap-1">
+              <Button type="button" variant="outline" size="sm" disabled={updating} onClick={useLatestSnapshot}>
+                {updating ? "Updating…" : "Use latest"}
+              </Button>
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                onClick={() => setUpdateDismissed(true)}
+                aria-label="Dismiss"
+              >
+                Dismiss
+              </Button>
+            </div>
+          </div>
+        ) : null}
+        {summary ? (
+          <details className="border-b bg-muted/40 px-4 py-2 text-xs text-muted-foreground">
+            <summary className="cursor-pointer font-medium">
+              Story so far (auto-summary)
+            </summary>
+            <p className="mt-2 whitespace-pre-wrap leading-relaxed">{summary}</p>
+          </details>
+        ) : null}
+
+        <div className="relative flex min-h-0 flex-1 flex-col">
+          <div
+            ref={scrollRef}
+            onScroll={onScroll}
+            className="mx-auto w-full max-w-3xl flex-1 space-y-4 overflow-y-auto px-4 py-5 lg:max-w-none lg:px-6"
+          >
+            {messages.length === 0 ? (
+              <p className="text-sm text-muted-foreground">
+                Say hi to {characterName} to start the conversation.
+              </p>
+            ) : (
+              messages.flatMap((m, i) => {
+                const isStreamingPlaceholder =
+                  pending && i === messages.length - 1 && m.role === "character" && m.content === "";
+                const isLast = i === messages.length - 1;
+                // Swipe controls live on the last character reply: arrows cycle
+                // alternatives (greeting set included via the fallback), and
+                // swiping right past the newest one generates a fresh reply.
+                const swipeCtl = (() => {
+                  if (!isLast || m.role !== "character") return undefined;
+                  const mm = greetingFallback(m, i, messages.length, allGreetings);
+                  const swipes = mm.swipes ?? [mm.content];
+                  const rawId = mm.swipeId ?? 0;
+                  const generating = rawId >= swipes.length;
+                  const count = generating ? swipes.length + 1 : swipes.length;
+                  const idx = generating ? count - 1 : rawId;
+                  return {
+                    idx,
+                    count,
+                    onPrev: () => swipeTo(idx - 1),
+                    onNext: () => swipeTo(idx + 1),
+                  };
+                })();
+                const row = isStreamingPlaceholder ? (
+                  <TypingIndicator key={i} name={characterName} />
+                ) : (
+                  <MessageRow
+                    key={i}
+                    message={{
+                      ...m,
+                      content: applyTemplating(
+                        m.content,
+                        characterName,
+                        personaName ?? "You"
+                      ),
+                    }}
+                    avatarPath={avatarPath}
+                    characterName={characterName}
+                    editing={edit.editingIndex === i}
+                    editDraft={edit.editDraft}
+                    onEditDraftChange={edit.setEditDraft}
+                    onBeginEdit={() => edit.beginEdit(i, m.content)}
+                    onSaveEdit={edit.save}
+                    onCancelEdit={edit.cancel}
+                    onDeleteFrom={() => deleteFrom(i)}
+                    onRegenerate={
+                      isLast && m.role === "character" ? swipeNew : undefined
+                    }
+                    onContinue={
+                      isLast && m.role === "character" && !m.hidden && m.content
+                        ? continueReply
+                        : undefined
+                    }
+                    onToggleHidden={() => toggleHidden(i)}
+                    onRemember={() => rememberText(m.content)}
+                    swipe={swipeCtl}
+                    disabled={pending}
+                  />
+                );
+                // "now speaking as …" dividers recorded after this row.
+                const dividers = personaSwitches
+                  .filter((s) => s.afterIndex === i)
+                  .map((s, j) => (
+                    <div
+                      key={`switch-${i}-${j}`}
+                      className="flex items-center gap-2.5 text-[11.5px] text-muted-foreground"
+                    >
+                      <span className="flex-1 border-t border-dashed" aria-hidden />
+                      now speaking as {s.name}
+                      <span className="flex-1 border-t border-dashed" aria-hidden />
+                    </div>
+                  ));
+                return [row, ...dividers];
+              })
+            )}
+            {/* Recovery path: the thread ends on a user turn (last generation
+                failed), so no character reply carries the regenerate/swipe
+                controls. Offer to generate the reply in place. */}
+            {canRetry ? (
+              <div>
+                <button
+                  onClick={retryReply}
+                  data-testid="retry-reply"
+                  className="rounded-full border border-border/60 bg-card px-3 py-1 text-xs text-muted-foreground transition-colors hover:text-foreground"
+                >
+                  ↻ Generate reply
+                </button>
+              </div>
             ) : null}
-          </span>
-        </p>
-      </div>
+          </div>
+          {/* Jump to latest: appears only when scrolled up, so a streaming reply
+              no longer yanks a reader back down. */}
+          {!atBottom ? (
+            <button
+              onClick={jumpToLatest}
+              aria-label="Jump to latest"
+              title="Jump to latest"
+              className="absolute bottom-3 right-3 z-10 flex h-9 w-9 items-center justify-center rounded-full border bg-card text-muted-foreground shadow-md transition-colors hover:text-foreground"
+            >
+              <ChevronDown className="h-5 w-5" />
+            </button>
+          ) : null}
+        </div>
+
+        {error ? (
+          <ChatErrorBanner error={error} onRetry={canRetry ? retryReply : undefined} />
+        ) : showCreditNotice ? (
+          <ChatCreditNotice characterName={characterName} />
+        ) : null}
+
+        {/* Per-turn truncation advisory (§11.19) — independent of the error/credit
+            strip above (an error and a trim can co-occur). Hidden once dismissed
+            for THIS turn's notice; a new turn's notice is a new object, so it
+            re-appears if still oversized and vanishes on a larger-window model. */}
+        {notice && notice !== dismissedNotice ? (
+          <ChatTruncationNotice
+            notice={notice}
+            onDismiss={() => setDismissedNotice(notice)}
+            onUseLargerModel={() => setConnOpen(true)}
+          />
+        ) : null}
+
+        {/* pb clears the home indicator on notched phones; env() is 0 on desktop
+            so this stays exactly p-3 (0.75rem) there. */}
+        <div className="border-t border-sidebar-border p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
+          <div className="flex items-end gap-2">
+            <Textarea
+              ref={inputRef}
+              value={draft}
+              onChange={(e) => setDraft(e.target.value)}
+              onKeyDown={onKeyDown}
+              onFocus={onComposerFocus}
+              placeholder={`Message ${characterName}…`}
+              rows={1}
+              // Auto-grow handles height (see effect above); start at one row,
+              // cap at ~6 then scroll. min-h matches the send button height.
+              // Mobile: pill-shaped per the art-led layout.
+              className="max-h-[160px] min-h-[44px] resize-none overflow-y-auto max-lg:rounded-[22px] max-lg:px-4"
+              autoFocus={!coarse}
+            />
+            {/* Mobile: 44px circular primary send (Enter inserts a newline on
+                touch, so this is the primary send action and shouldn't eat
+                width). Desktop (sm+): the original "Send" text pill. */}
+            <Button
+              onClick={send}
+              disabled={!draft.trim() || pending}
+              aria-label="Send message"
+              title="Send"
+              className="h-11 w-11 shrink-0 rounded-full p-0 sm:h-10 sm:w-auto sm:rounded-md sm:px-4"
+            >
+              <span className="sm:hidden" aria-hidden>
+                {pending ? (
+                  <Loader2 className="h-5 w-5 animate-spin" />
+                ) : (
+                  <ArrowUp className="h-5 w-5" />
+                )}
+              </span>
+              <span className="hidden sm:inline">{pending ? "…" : "Send"}</span>
+            </Button>
+          </div>
+          <div className="mt-2 hidden flex-wrap items-center gap-x-2 text-xs text-muted-foreground sm:flex">
+            <span>
+              {coarse ? "Tap Send to send." : "Enter to send, Shift+Enter for newline."}
+              {personaName ? (
+                <>
+                  {" · "}Speaking as <span className="font-medium">{personaName}</span>
+                </>
+              ) : null}
+            </span>
+            <span className="ml-auto">
+              <ContextInfoButton
+                characterId={characterId}
+                chatId={chatId}
+                draft={draft}
+                messageCount={messages.length}
+                paused={pending}
+              />
+            </span>
+          </div>
+        </div>
+      </section>
 
       {/* Desktop-only: select text in a reply → a floating "Remember this".
-          Touch uses the per-message "Remember" action instead. */}
+          Touch uses the long-press "Remember this" action instead. */}
       {!coarse ? (
         <MemorySelectionToolbar scrollRef={scrollRef} onRemember={rememberText} />
       ) : null}
@@ -694,6 +768,18 @@ export function ChatPanel({
         loreError={loreError}
         onRetryLore={retryLore}
       />
-    </section>
+      <CharacterSheet data={sheet} open={sheetOpen} onClose={() => setSheetOpen(false)} />
+      <ModelPickerDialog
+        open={connOpen}
+        onClose={() => setConnOpen(false)}
+        profiles={connection.profiles}
+        activeProfileId={conn.profileId}
+        activeSource={conn.source}
+        activeModel={conn.model}
+        initialFavorites={connection.favorites}
+        initialRecents={connection.recents}
+        onApplied={onConnectionApplied}
+      />
+    </div>
   );
 }

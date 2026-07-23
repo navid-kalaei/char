@@ -218,7 +218,7 @@ Critical interaction-heavy flows to cover:
 - **Character lifecycle** — create from scratch → avatar upload → edit → revision/clone → archive (the active `feat/character-editing` work).
 - **Auth/onboarding** — signup → email-verify branch → onboarding age/gender gate → first-run connection seeding.
 - **Billing** — top-up via Stripe test mode + Stripe CLI replaying the signed webhook → balance reflects credit → insufficient-balance reserve block.
-- **Mobile** — `ChatMobileShell` drawer, coarse-pointer affordances, at a mobile viewport.
+- **Mobile** — the art-led chat header, history bottom sheet, long-press action sheet, and coarse-pointer affordances, at a mobile viewport.
 
 **Why Playwright over alternatives:** best-in-class streaming/SSE handling, native file-upload and mobile emulation, trace viewer (doubles as flow documentation, §4.6), and it can also drive API-request E2E (so it can subsume `e2e-full.mjs` over time). Cypress is the main alternative but is weaker on multi-tab/streaming and slower in CI.
 

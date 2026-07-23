@@ -21,12 +21,7 @@ import { readEffectiveSettings } from "@/lib/settings/settings";
 import { getProvider } from "@/lib/connection/providers";
 import { resolveChatCreditGate } from "@/lib/billing/chat-billing";
 import { applyTemplating } from "@/lib/prompts/templating";
-import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
-import { ChatBackButton } from "./chat-back-button";
 import { ChatPanel } from "../chat/[id]/chat-panel";
-import { PersonaPicker } from "../chat/[id]/persona-picker";
-import { ChatHistoryRail } from "./chat-history-rail";
-import { ChatMobileShell } from "./chat-mobile-shell";
 import { TrackCharacterOpen } from "@/components/track-character-open";
 
 interface ChatRoomProps {
@@ -88,14 +83,14 @@ export async function ChatRoom({ characterId, requestedChatId }: ChatRoomProps) 
   }
 
   // The chat composes/displays against its PINNED snapshot, not the current one,
-  // so an edit never changes a running chat. The passive "use latest" chip shows
+  // so an edit never changes a running chat. The passive "use latest" banner shows
   // when the lineage's current snapshot has moved past what this chat is pinned to.
   const character =
     (await getCharacterSnapshot(userId, lineageId, chat.characterId)) ?? current;
   const newerSnapshotAvailable = chat.characterId !== current.cardId;
 
   // Which version this chat is pinned to (and, when stale, what's now current) —
-  // so the header can name it rather than show an opaque "newer version" chip.
+  // so the banner can name it rather than show an opaque "newer version" chip.
   const [pinnedVersion, currentVersion] = await Promise.all([
     getVersionInfo(userId, lineageId, chat.characterId),
     newerSnapshotAvailable ? getVersionInfo(userId, lineageId, current.cardId) : Promise.resolve(null),
@@ -108,8 +103,8 @@ export async function ChatRoom({ characterId, requestedChatId }: ChatRoomProps) 
       lorebooksForCharacter(userId, lineageId),
       readEffectiveSettings(userId),
     ]);
-  // Archived chats are hidden from the rail and the in-chat switcher; they're
-  // managed (restored/deleted) from the chat history page.
+  // Archived chats are hidden from the history dropdown; they're managed
+  // (restored/deleted) from the chat history page.
   const siblingChats = allSiblingChats.filter((c) => !c.archived);
 
   // Proactive credit notice only makes sense before the first turn — an
@@ -124,12 +119,11 @@ export async function ChatRoom({ characterId, requestedChatId }: ChatRoomProps) 
 
   // The active persona may bind a lorebook by name/id (ST's persona→world
   // link). The inference path (api/chat) merges that book into the scan set,
-  // so the "World / lorebooks" panel must show it too — otherwise a
-  // persona-only book silently shapes the chat while the UI reports none.
-  // Same helper as api/chat so the two never drift apart again.
+  // so the sheet's "World" section must show it too — otherwise a persona-only
+  // book silently shapes the chat while the UI reports none. Same helper as
+  // api/chat so the two never drift apart again.
   const personaBook = await lorebookByRef(userId, activePersona?.lorebook);
-  const { lorebooks: effectiveLorebooks, personaOnlyId: personaOnlyBookId } =
-    mergePersonaLorebook(lorebooks, personaBook);
+  const { lorebooks: effectiveLorebooks } = mergePersonaLorebook(lorebooks, personaBook);
   const tmpl = (s: string | null | undefined) =>
     applyTemplating(s, character.name, userName);
 
@@ -142,144 +136,91 @@ export async function ChatRoom({ characterId, requestedChatId }: ChatRoomProps) 
     swipeId: m.swipe_id,
     // Hidden-from-prompt flag (greyed in the UI, excluded from composition).
     hidden: m.hidden,
+    at: m.at,
   }));
 
   const firstMessageRendered = tmpl(character.firstMessage);
-  const renderedShortDescription = tmpl(character.shortDescription);
 
-  // Everything the "View full profile" dialog shows, templated for display.
-  // Only summaries of lorebooks cross to the client — not the entry bodies.
-  const characterDetails = {
+  // The curated character sheet — a WHITELIST by design. Prompt-side fields
+  // (first message, greetings, example dialogs, system prompt, post-history
+  // instructions, notes) never cross to the chat client; they live in the editor.
+  const sheet = {
     name: character.name,
+    avatarPath: character.avatarPath,
+    tags: character.tags,
     description: tmpl(character.description),
     personality: tmpl(character.personality),
     scenario: tmpl(character.scenario),
-    firstMessage: firstMessageRendered,
-    alternateGreetings: (character.alternateGreetings ?? [])
-      .map((g) => tmpl(g))
-      .filter((g) => g.trim().length > 0),
-    messageExample: tmpl(character.messageExample),
-    creatorNotes: tmpl(character.creatorNotes),
-    creator: character.creator ?? "",
-    characterVersion: character.characterVersion ?? "",
-    tags: character.tags,
-    world: character.world ?? "",
-    systemPrompt: tmpl(character.systemPrompt),
-    postHistoryInstructions: tmpl(character.postHistoryInstructions),
-    characterNote: character.characterNote
-      ? { ...character.characterNote, prompt: tmpl(character.characterNote.prompt) }
-      : null,
     lorebooks: effectiveLorebooks.map((b) => ({
       id: b.id,
       name: b.name,
-      description: b.description,
-      globallyEnabled: b.globallyEnabled,
-      entryCount: b.entries.length,
       enabledEntryCount: b.entries.filter((e) => e.enabled).length,
-      viaPersona: b.id === personaOnlyBookId,
     })),
-    authorsNote: tmpl(settings.authorsNote),
-    chatId: chat.id,
-    // Raw (untemplated) so editing round-trips {{char}}/{{user}} intact.
-    chatAuthorsNote: chat.authorsNote,
+    editHref: `/characters/${encodeURIComponent(lineageId)}/edit`,
   };
 
   return (
-    // Mobile: h-dvh bounds the page so the chat panel (not the page) scrolls
-    // and the composer stays pinned. Desktop keeps the original grow-with-
-    // content behavior via lg: overrides.
-    <main className="container mx-auto flex h-dvh flex-col py-3 max-lg:pt-[max(0.75rem,env(safe-area-inset-top))] lg:h-auto lg:min-h-dvh lg:py-6">
+    <main className="h-dvh min-h-0">
       <TrackCharacterOpen
         characterId={character.cardId}
         characterName={character.name}
         chatId={chat.id}
       />
-      <ChatMobileShell
-        topRow={
-          <>
-            <ChatBackButton />
-            <PersonaPicker personas={personas} activeId={activeId} />
-          </>
-        }
-        rail={
-          <ChatHistoryRail
-            characterId={character.id}
-            characterName={character.name}
-            characterAvatar={character.avatarPath}
-            chats={siblingChats.map((c) => {
-              return {
-                id: c.id,
-                // Raw title — the rail's own fallback distinguishes empty
-                // drafts ("Draft") from untitled real chats ("New chat").
-                title: c.title,
-                updatedAt: lastActivityAt(c),
-                messageCount: c.messages.length,
-                lastPreview: previewOf(c, tmpl),
-                isEmpty: !c.messages.some((m) => m.role === "user"),
-              };
-            })}
-            activeChatId={chat.id}
-            shortDescription={renderedShortDescription}
-            details={characterDetails}
-          />
-        }
-        panel={
-          <ChatPanel
-            characterId={character.id}
-            cardId={character.cardId}
-            newerSnapshotAvailable={newerSnapshotAvailable}
-            pinnedVersion={pinnedVersion}
-            currentVersion={currentVersion}
-            chatId={chat.id}
-            characterName={character.name}
-            avatarPath={character.avatarPath}
-            firstMessage={firstMessageRendered || null}
-            alternateGreetings={characterDetails.alternateGreetings}
-            personaName={activePersona?.name ?? null}
-            personaAvatarPath={activePersona?.avatarPath ?? null}
-            initialMessages={initialMessages}
-            summary={chat.summary}
-            siblingChats={siblingChats.map((c) => ({
-              id: c.id,
-              // Raw title: the rename dialog prefers an empty input with its
-              // placeholder over a pre-filled "New chat" to overwrite.
-              title: c.title,
-              messageCount: c.messages.length,
-              updatedAt: c.updatedAt,
-              isActive: c.id === chat.id,
-            }))}
-            // Everything the chat-header switcher needs, as one plain object. No
-            // secrets cross to the client — saved connections are a slim view
-            // (id/name/source/model) and the quick-access lists are bare refs.
-            connection={{
-              profiles: settings.connectionProfiles.map((p) => ({
-                id: p.id,
-                name: p.name,
-                source: p.connection.source,
-                model: p.connection.model,
-              })),
-              activeProfileId: settings.activeProfileId,
-              activeSource: settings.connection.source,
-              activeSourceLabel:
-                getProvider(settings.connection.source)?.label ?? settings.connection.source,
-              activeModel: settings.connection.model,
-              favorites: settings.favoriteModels,
-              recents: settings.recentModels.map((r) => ({ source: r.source, model: r.model })),
-            }}
-            insufficientCreditNoByok={creditGate.blocked}
-          />
-        }
+      <ChatPanel
+        characterId={character.id}
+        cardId={character.cardId}
+        newerSnapshotAvailable={newerSnapshotAvailable}
+        pinnedVersion={pinnedVersion}
+        currentVersion={currentVersion}
+        chatId={chat.id}
+        characterName={character.name}
+        avatarPath={character.avatarPath}
+        shortDescription={tmpl(character.shortDescription)}
+        tags={character.tags}
+        sheet={sheet}
+        firstMessage={firstMessageRendered || null}
+        alternateGreetings={(character.alternateGreetings ?? [])
+          .map((g) => tmpl(g))
+          .filter((g) => g.trim().length > 0)}
+        personas={personas.map((p) => ({
+          id: p.id,
+          name: p.name,
+          title: p.title,
+          avatarPath: p.avatarPath,
+        }))}
+        activePersonaId={activeId}
+        personaName={activePersona?.name ?? null}
+        initialMessages={initialMessages}
+        summary={chat.summary}
+        siblingChats={siblingChats.map((c) => ({
+          id: c.id,
+          // Raw title: the rename dialog prefers an empty input with its
+          // placeholder over a pre-filled "New chat" to overwrite.
+          title: c.title,
+          updatedAt: lastActivityAt(c),
+          isActive: c.id === chat.id,
+          isEmpty: !c.messages.some((m) => m.role === "user"),
+        }))}
+        // Everything the switcher dialog needs, as one plain object. No secrets
+        // cross to the client — saved connections are a slim view
+        // (id/name/source/model) and the quick-access lists are bare refs.
+        connection={{
+          profiles: settings.connectionProfiles.map((p) => ({
+            id: p.id,
+            name: p.name,
+            source: p.connection.source,
+            model: p.connection.model,
+          })),
+          activeProfileId: settings.activeProfileId,
+          activeSource: settings.connection.source,
+          activeSourceLabel:
+            getProvider(settings.connection.source)?.label ?? settings.connection.source,
+          activeModel: settings.connection.model,
+          favorites: settings.favoriteModels,
+          recents: settings.recentModels.map((r) => ({ source: r.source, model: r.model })),
+        }}
+        insufficientCreditNoByok={creditGate.blocked}
       />
     </main>
   );
-}
-
-function previewOf(
-  chat: ChatSession,
-  tmpl: (s: string | null | undefined) => string
-): string {
-  const last = chat.messages[chat.messages.length - 1];
-  if (!last) return "";
-  const prefix = last.role === "user" ? "You: " : "";
-  return `${prefix}${tmpl(last.content)}`;
 }
