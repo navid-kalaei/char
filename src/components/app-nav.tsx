@@ -195,6 +195,7 @@ export function AppNav({
   userName,
   userEmail,
   discordOnline = null,
+  variant = "full",
   children,
 }: {
   isAdmin: boolean;
@@ -202,6 +203,9 @@ export function AppNav({
   userEmail: string;
   /** Live member count from getDiscordOnlineCount — null hides the count. */
   discordOnline?: number | null;
+  /** "rail" = forced icon rail for chat routes: no mobile chrome, no expand
+   *  toggle, the stored collapse preference is not consulted. Default "full". */
+  variant?: "full" | "rail";
   children: React.ReactNode;
 }) {
   const pathname = usePathname();
@@ -209,11 +213,14 @@ export function AppNav({
   const [menuOpen, setMenuOpen] = useState(false);
   const [moreOpen, setMoreOpen] = useState(false);
   const [signingOut, setSigningOut] = useState(false);
-  const collapsed = useSyncExternalStore(
+  const storedCollapsed = useSyncExternalStore(
     subscribeCollapsed,
     readCollapsed,
     readCollapsedOnServer
   );
+  // Rail mode is a server-known constant, so SSR and hydration agree on the
+  // collapsed rendering — no expanded flash, no width animation on load.
+  const collapsed = variant === "rail" || storedCollapsed;
   const toggleCollapsed = () => writeCollapsed(!collapsed);
 
   // Navigating anywhere closes the transient surfaces. Adjusted during render
@@ -286,21 +293,36 @@ export function AppNav({
     moreOpen || [...WORKSHOP, ...tailItems].some((item) => isActive(item.href));
 
   return (
-    <div className="flex min-h-screen">
+    // Rail mode is h-dvh, not min-h-screen: chat owns the viewport, and
+    // min-h-screen (100vh) exceeds 100dvh under a mobile dynamic URL bar,
+    // which would hand mobile chat a body scrollbar it doesn't have today.
+    <div className={variant === "rail" ? "flex h-dvh" : "flex min-h-screen"}>
       {/* ── Desktop sidebar ─────────────────────────────────────────────── */}
       <aside
         className={cn(
-          "sticky top-0 hidden h-screen shrink-0 flex-col self-start border-r border-sidebar-border bg-sidebar pb-3 pt-3.5 transition-[width] duration-200 ease-out lg:flex",
+          "sticky top-0 hidden h-screen shrink-0 flex-col self-start border-r border-sidebar-border bg-sidebar pb-3 pt-3.5 lg:flex",
           // ponytail: a collapse-preferring user sees one 200ms shut animation
           // per hard page load (SSR renders expanded). The shell survives soft
           // navigations, so it's once per session — an inline pre-paint script
           // like the theme ones is the fix if that ever grates.
+          variant === "full" && "transition-[width] duration-200 ease-out",
           collapsed ? "w-16 items-center px-0" : "w-56 px-2.5"
         )}
       >
         {/* Brand row. Both states are the same height with the toggle on the
-            same baseline, so switching never makes the control jump. */}
-        {collapsed ? (
+            same baseline, so switching never makes the control jump. Rail mode
+            has no toggle at all — the mark is a plain link home. */}
+        {variant === "rail" ? (
+          <div className="mb-4 flex h-10 items-center justify-center">
+            <Link
+              href="/"
+              aria-label="Char — home"
+              className="grid h-8 w-8 place-items-center transition-opacity hover:opacity-80"
+            >
+              <BrandMark className="h-[26px] w-[26px] text-[14px]" />
+            </Link>
+          </div>
+        ) : collapsed ? (
           <div className="mb-4 flex h-10 items-center justify-center">
             <button
               type="button"
@@ -467,7 +489,10 @@ export function AppNav({
 
       {/* ── Content column ──────────────────────────────────────────────── */}
       <div className="flex min-w-0 flex-1 flex-col">
-        {/* Mobile header: brand + account only. Navigation is the bottom bar. */}
+        {/* Mobile header: brand + account only. Navigation is the bottom bar.
+            Rail mode renders no mobile chrome at all — the chat page owns the
+            mobile viewport (its own art header carries back + controls). */}
+        {variant === "full" ? (
         <header className="flex h-14 shrink-0 items-center justify-between px-4 lg:hidden">
           <Link
             href="/"
@@ -502,6 +527,7 @@ export function AppNav({
             ) : null}
           </div>
         </header>
+        ) : null}
 
         {/* No bottom padding here: AppFooter always follows the page body and
             owns the mobile tab-bar clearance (it lives in the root layout,
@@ -511,6 +537,7 @@ export function AppNav({
       </div>
 
       {/* ── Mobile bottom tab bar ───────────────────────────────────────── */}
+      {variant === "full" ? (
       <nav
         aria-label="Primary"
         className="fixed inset-x-0 bottom-0 z-40 flex border-t border-sidebar-border bg-sidebar px-1.5 pb-[env(safe-area-inset-bottom)] lg:hidden"
@@ -547,9 +574,10 @@ export function AppNav({
           More
         </button>
       </nav>
+      ) : null}
 
       {/* ── "More" bottom sheet ─────────────────────────────────────────── */}
-      {moreOpen ? (
+      {variant === "full" && moreOpen ? (
         <div className="fixed inset-0 z-50 lg:hidden" role="dialog" aria-modal="true" aria-label="More">
           <button
             type="button"
