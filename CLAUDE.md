@@ -174,13 +174,14 @@ ignores these rules opens a hole**. Full detail + rationale:
 > - **Adding a new route group or top-level route is the dangerous moment.**
 >   Explicitly decide which gates apply (auth? 18+/onboarding? admin? consent-
 >   modal exemption?) and wire them.
-> - **The app SHELL has the same two-places problem as the gates.** `AppNav` is
+> - **The app SHELL has the same multi-places problem as the gates.** `AppNav` is
 >   the shell (sidebar + mobile chrome wrapped around the page body) and is
->   mounted in **both** `(app)/layout.tsx` and `(public)/page.tsx`, because
+>   mounted in **THREE** places: `(app)/layout.tsx`, `(public)/page.tsx` (because
 >   Discover (`/`) lives in `(public)` — logged-out-reachable *and* the default
->   post-auth landing. Same for `AppThemeShell`. A shell change made in only one
->   place makes `/` silently diverge from the rest of the app. See
->   `docs/architecture/app-shell-and-navigation.md`.
+>   post-auth landing), and `chat/layout.tsx` (forced `variant="rail"`: 64px icon
+>   rail, no mobile chrome — chat's art header owns the mobile viewport). Same for
+>   `AppThemeShell`. A shell change made in only one place makes the others
+>   silently diverge. See `docs/architecture/app-shell-and-navigation.md`.
 > - **Enforce gates in a LAYOUT, not a page** — `redirect()` from a layout is a
 >   clean 307; from a `force-dynamic` page it degrades to a 1-second `<meta refresh>`.
 > - **`proxy.ts` only checks session-cookie PRESENCE** (not validity, not
