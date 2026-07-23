@@ -1,4 +1,3 @@
-import Link from "next/link";
 import { X } from "lucide-react";
 import type { TrimSource, TruncationNotice } from "@/lib/inference/protocol";
 
@@ -40,9 +39,12 @@ function joinAnd(parts: string[]): string {
 export function ChatTruncationNotice({
   notice,
   onDismiss,
+  onUseLargerModel,
 }: {
   notice: TruncationNotice;
   onDismiss: () => void;
+  /** Opens the in-chat connection/model switcher dialog. */
+  onUseLargerModel: () => void;
 }) {
   const list = joinAnd(notice.trimmed.map((s) => SOURCE_LABEL[s]));
   const sentence = list.charAt(0).toUpperCase() + list.slice(1);
@@ -57,19 +59,20 @@ export function ChatTruncationNotice({
   return (
     <div
       role="status"
-      className="flex flex-wrap items-center gap-x-3 gap-y-1 border-t border-amber-500/30 bg-amber-500/10 px-4 py-2 text-xs text-amber-200"
+      className="mx-4 mb-2 flex flex-wrap items-center gap-x-3 gap-y-1 rounded-xl border border-dashed border-amber-500/30 bg-amber-500/5 px-3.5 py-2.5 text-xs text-amber-200"
     >
       <span>
         {sentence} {verb} shortened to fit{" "}
         <span className="font-medium">{notice.model}</span>&rsquo;s context window.
         {messageTrimmed ? " Your full message is saved in the chat." : ""}
       </span>
-      <Link
-        href="/connection"
+      <button
+        type="button"
+        onClick={onUseLargerModel}
         className="font-medium underline underline-offset-2 hover:opacity-80"
       >
         Use a larger model →
-      </Link>
+      </button>
       <button
         type="button"
         onClick={onDismiss}
