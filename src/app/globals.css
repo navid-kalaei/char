@@ -116,6 +116,16 @@
   }
 }
 
+@utility grid-cols-cards {
+  /* Browse poster grids (Discover feed): near-constant ~190-240px cards with
+     the column count derived from available width, so laptops and ultrawides
+     get the same card size instead of stepped breakpoints inverting density.
+     Defined as a utility, NOT a `grid-cols-[repeat(...)]` arbitrary value — a
+     comma-bearing function inside an arbitrary class has already corrupted the
+     stylesheet once (see the --container-* comment above). */
+  grid-template-columns: repeat(auto-fill, minmax(190px, 1fr));
+}
+
 @utility animate-aura {
   /* Slow breathing glow for the Discover hero's ambient aura. Kept gentle so
      it reads as "alive" rather than distracting. */
