@@ -565,8 +565,12 @@ export function ChatPanel({
           <div
             ref={scrollRef}
             onScroll={onScroll}
-            className="mx-auto w-full max-w-3xl flex-1 space-y-4 overflow-y-auto px-4 py-5 lg:max-w-none lg:px-6"
+            className="flex-1 overflow-y-auto px-4 py-5 lg:px-6"
           >
+            {/* Line-length cap: full-width text on a wide monitor is unreadable.
+                Invisible at the mock's width (the column is narrower than the
+                cap there); centers the thread on big screens. */}
+            <div className="mx-auto w-full max-w-3xl space-y-4 lg:max-w-4xl">
             {messages.length === 0 ? (
               <p className="text-sm text-muted-foreground">
                 Say hi to {characterName} to start the conversation.
@@ -660,6 +664,7 @@ export function ChatPanel({
                 </button>
               </div>
             ) : null}
+            </div>
           </div>
           {/* Jump to latest: appears only when scrolled up, so a streaming reply
               no longer yanks a reader back down. */}
@@ -675,27 +680,33 @@ export function ChatPanel({
           ) : null}
         </div>
 
-        {error ? (
-          <ChatErrorBanner error={error} onRetry={canRetry ? retryReply : undefined} />
-        ) : showCreditNotice ? (
-          <ChatCreditNotice characterName={characterName} />
-        ) : null}
+        {/* Same width cap as the thread so the notices align with it. */}
+        <div className="mx-auto w-full lg:max-w-4xl">
+          {error ? (
+            <ChatErrorBanner error={error} onRetry={canRetry ? retryReply : undefined} />
+          ) : showCreditNotice ? (
+            <ChatCreditNotice characterName={characterName} />
+          ) : null}
 
-        {/* Per-turn truncation advisory (§11.19) — independent of the error/credit
-            strip above (an error and a trim can co-occur). Hidden once dismissed
-            for THIS turn's notice; a new turn's notice is a new object, so it
-            re-appears if still oversized and vanishes on a larger-window model. */}
-        {notice && notice !== dismissedNotice ? (
-          <ChatTruncationNotice
-            notice={notice}
-            onDismiss={() => setDismissedNotice(notice)}
-            onUseLargerModel={() => setConnOpen(true)}
-          />
-        ) : null}
+          {/* Per-turn truncation advisory (§11.19) — independent of the error/credit
+              strip above (an error and a trim can co-occur). Hidden once dismissed
+              for THIS turn's notice; a new turn's notice is a new object, so it
+              re-appears if still oversized and vanishes on a larger-window model. */}
+          {notice && notice !== dismissedNotice ? (
+            <ChatTruncationNotice
+              notice={notice}
+              onDismiss={() => setDismissedNotice(notice)}
+              onUseLargerModel={() => setConnOpen(true)}
+            />
+          ) : null}
+        </div>
 
         {/* pb clears the home indicator on notched phones; env() is 0 on desktop
             so this stays exactly p-3 (0.75rem) there. */}
         <div className="border-t border-sidebar-border p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
+          {/* The border-t strip spans the column; the input itself stays at a
+              comfortable width, aligned with the thread, on big screens. */}
+          <div className="mx-auto w-full lg:max-w-4xl">
           <div className="flex items-end gap-2">
             <Textarea
               ref={inputRef}
@@ -749,6 +760,7 @@ export function ChatPanel({
                 paused={pending}
               />
             </span>
+          </div>
           </div>
         </div>
       </section>
