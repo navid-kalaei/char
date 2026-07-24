@@ -164,7 +164,9 @@ function CardGrid({
   spotlightId?: string | null;
 }) {
   return (
-    <ul className="grid grid-cols-3 gap-3 sm:grid-cols-4 sm:gap-4 md:grid-cols-5 xl:grid-cols-6">
+    // ≤md keeps fixed dense steps (small screens, small cards by design);
+    // lg+ switches to auto-fill so card size stays ~200px at every width.
+    <ul className="grid grid-cols-3 gap-3 sm:grid-cols-4 sm:gap-4 md:grid-cols-5 lg:grid-cols-cards">
       {items.map((it, i) => {
         const spotlight = it.card.id === spotlightId;
         return (

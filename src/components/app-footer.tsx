@@ -85,10 +85,14 @@ function FooterColumn({
  * column and contact strip are Discord-backed, so they vanish as a block.
  */
 export function AppFooter({
+  signedIn = false,
   discordOnline = null,
   helplineText,
   helplineUrl,
 }: {
+  /** Signed-in viewers get the one-line micro-footer; the full sitemap is
+      logged-out only (the sidebar + Discord card cover it in-app). */
+  signedIn?: boolean;
   /** Live member count from getDiscordOnlineCount — null hides the count. */
   discordOnline?: number | null;
   /** Configurable helpline copy (instance settings — jurisdiction-dependent). */
@@ -101,6 +105,33 @@ export function AppFooter({
   // not scroll (the composer stays pinned while the message panel scrolls), so
   // a footer there would be unreachable or force page scroll behind the chat.
   if (pathname?.startsWith("/chat")) return null;
+
+  // Signed-in: a single legal micro-row. The mobile tab-bar clearance stays on
+  // this footer element (root-layout sibling of the shell — see full variant).
+  if (signedIn) {
+    return (
+      <footer className="max-lg:pb-[calc(64px+env(safe-area-inset-bottom))]">
+        <div className="container mx-auto flex flex-wrap items-center justify-center gap-x-3 gap-y-1 py-6 text-center text-xs text-muted-foreground">
+          <span className="whitespace-nowrap">
+            <span className="font-semibold text-foreground/80">18+</span> ·
+            AI-generated fiction
+          </span>
+          <Link href="/terms" className="transition-colors hover:text-foreground">
+            Terms
+          </Link>
+          <a
+            href={helplineUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="transition-colors hover:text-foreground"
+          >
+            {helplineText}
+          </a>
+          <span className="whitespace-nowrap">© 2026 Char</span>
+        </div>
+      </footer>
+    );
+  }
 
   return (
     // The mobile tab bar is `fixed` and this footer is the last thing in the

@@ -4,6 +4,7 @@ import * as React from "react";
 import Link from "next/link";
 import { ArrowRight, Check, Star } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { FadeInImage } from "@/components/fade-in-image";
 import { useDiscoverFilter } from "./discover-filter-context";
 import {
   CharacterPeekButton,
@@ -77,8 +78,7 @@ export function DiscoverCard({
           {name.slice(0, 2).toUpperCase()}
         </div>
       ) : (
-        // eslint-disable-next-line @next/next/no-img-element
-        <img
+        <FadeInImage
           src={avatarPath}
           alt={name}
           loading="lazy"

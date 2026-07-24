@@ -8,6 +8,7 @@ import Link from "next/link";
 import { ArrowRight, Check, Info, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { IconButton } from "@/components/ui/icon-button";
+import { FadeInImage } from "@/components/fade-in-image";
 import { apiSend } from "@/lib/api-client";
 import { cn } from "@/lib/utils";
 
@@ -121,12 +122,13 @@ export function CharacterPeekButton({ peek, label, className }: Props) {
                 className="flex max-h-[85vh] w-full max-w-lg flex-col overflow-hidden rounded-xl border bg-card shadow-2xl animate-in zoom-in-95 duration-150"
               >
                 <header className="flex items-start gap-4 border-b p-5">
-                  {/* eslint-disable-next-line @next/next/no-img-element */}
-                  <img
-                    src={peek.avatarPath}
-                    alt={peek.name}
-                    className="h-20 w-16 shrink-0 rounded-lg object-cover object-top ring-1 ring-border"
-                  />
+                  <span className="relative block h-20 w-16 shrink-0 overflow-hidden rounded-lg ring-1 ring-border">
+                    <FadeInImage
+                      src={peek.avatarPath}
+                      alt={peek.name}
+                      className="h-full w-full object-cover object-top"
+                    />
+                  </span>
                   <div className="min-w-0 flex-1">
                     <h2 className="truncate text-lg font-semibold">{peek.name}</h2>
                   </div>

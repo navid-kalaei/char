@@ -7,6 +7,7 @@ import Link from "next/link";
 import { X } from "lucide-react";
 import { ImageLightbox } from "@/components/ui/image-lightbox";
 import { IconButton } from "@/components/ui/icon-button";
+import { FadeInImage } from "@/components/fade-in-image";
 import { cn } from "@/lib/utils";
 
 /** The curated character sheet payload — deliberately a WHITELIST. Prompt-side
@@ -85,8 +86,12 @@ export function CharacterSheet({
         )}
       >
         {/* Art header with the name overlaid. Tapping the image opens the full,
-            uncropped art in the lightbox — display-only, no upload/replace UI. */}
-        <div className="relative h-40 shrink-0 lg:h-48">
+            uncropped art in the lightbox — display-only, no upload/replace UI.
+            No crop heuristic here: the art shows WHOLE (object-contain) over a
+            blurred cover copy of itself, so the face is always in frame no
+            matter the art's aspect ratio or the sheet's width (the same
+            blur-fill pattern as the Discover hero). */}
+        <div className="relative h-44 shrink-0 overflow-hidden lg:h-52">
           <button
             type="button"
             onClick={() => setLightbox(true)}
@@ -96,8 +101,14 @@ export function CharacterSheet({
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img
               src={data.avatarPath}
+              alt=""
+              aria-hidden
+              className="absolute inset-0 h-full w-full scale-110 object-cover opacity-50 blur-lg"
+            />
+            <FadeInImage
+              src={data.avatarPath}
               alt={data.name}
-              className="h-full w-full object-cover"
+              className="relative h-full w-full object-contain"
             />
           </button>
           <div className="pointer-events-none absolute inset-x-0 bottom-0 bg-gradient-to-t from-card to-transparent px-4 pb-2 pt-10">

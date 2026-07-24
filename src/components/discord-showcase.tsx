@@ -1,6 +1,8 @@
 "use client";
 
 import * as React from "react";
+import { ChevronRight } from "lucide-react";
+import { DiscordIcon } from "@/components/brand-icons";
 import { track } from "@/lib/analytics/analytics-client";
 import { recordDiscordClick } from "@/lib/discord/discord-funnel";
 
@@ -28,41 +30,43 @@ function useShowcaseShown(
 }
 
 /**
- * Quiet community-proof strip for Discover: live online count + community
- * framing. Content, not a popup — renders nothing when the count is null
- * (fetch failed / below floor) or the invite URL is unconfigured, and must
- * never compete with the signup CTA.
+ * Quiet community-proof card for Discover: whole card is the Discord invite.
+ * Content, not a popup — vanishes entirely when the invite URL is unconfigured,
+ * and must never compete with the signup CTA. The online sub-line hides when the
+ * count is null (fetch failed / below floor); the card itself still shows.
  */
 export function DiscordShowcase({ onlineCount }: { onlineCount: number | null }) {
-  const visible = Boolean(INVITE_URL) && onlineCount !== null;
+  const visible = Boolean(INVITE_URL);
   useShowcaseShown(visible, "discover", onlineCount ?? undefined);
-  if (!visible || !INVITE_URL) return null;
+  if (!INVITE_URL) return null;
 
   return (
-    <section className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-xl border bg-card/40 px-4 py-3 text-sm text-muted-foreground">
-      <span className="flex items-center gap-2">
-        <span aria-hidden="true" className="h-2 w-2 rounded-full bg-emerald-500" />
-        <span>
-          <span className="font-medium text-foreground">{onlineCount} people online</span>{" "}
-          in the Char Discord
+    <a
+      href={INVITE_URL}
+      target="_blank"
+      rel="noopener noreferrer"
+      onClick={() => {
+        recordDiscordClick();
+        track("discord_showcase_joined", { placement: "discover" });
+      }}
+      className="group flex items-center gap-4 rounded-xl border border-border/60 bg-card px-4 py-3.5 transition-colors hover:bg-accent/40 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
+    >
+      <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-[#5865F2]/12 text-[#7984f5]">
+        <DiscordIcon className="h-5 w-5" />
+      </span>
+      <span className="min-w-0 flex-1">
+        <span className="block text-sm font-medium text-foreground">
+          Join the Char community
         </span>
+        {onlineCount != null && (
+          <span className="mt-0.5 flex items-center gap-1.5 text-xs text-muted-foreground">
+            <span aria-hidden="true" className="h-2 w-2 rounded-full bg-emerald-500" />
+            {onlineCount.toLocaleString()} online on Discord
+          </span>
+        )}
       </span>
-      <span>
-        Characters shared by the char community — new drops land in Discord first.
-      </span>
-      <a
-        href={INVITE_URL}
-        target="_blank"
-        rel="noopener noreferrer"
-        onClick={() => {
-          recordDiscordClick();
-          track("discord_showcase_joined", { placement: "discover" });
-        }}
-        className="font-medium text-[#5865F2] underline-offset-2 hover:underline"
-      >
-        Join →
-      </a>
-    </section>
+      <ChevronRight className="h-5 w-5 shrink-0 text-muted-foreground/70 transition-transform group-hover:translate-x-0.5" />
+    </a>
   );
 }
 

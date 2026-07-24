@@ -1,7 +1,11 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { requireUserId } from "@/lib/auth/current-user";
-import { getCharacter, characterToCardInput } from "@/lib/characters/characters";
+import {
+  getCharacter,
+  characterToCardInput,
+  listCharacterHistory,
+} from "@/lib/characters/characters";
 import { characterLoreView } from "@/lib/lorebooks/lorebooks";
 import { Button } from "@/components/ui/button";
 import { EditCharacterForm } from "../../character-form";
@@ -25,21 +29,32 @@ export default async function EditCharacterPage(props: {
 
   const isCopy = sp?.copied === "1";
   // getCharacter sets `id` to the lineageId — the key the lorebook junction and
-  // the inference path both use. Fetch the lore view server-side (derive on the
-  // server, not a client effect).
-  const loreView = await characterLoreView(userId, character.id);
+  // the inference path both use. Derive the lore view + current version number on
+  // the server (not a client effect).
+  const [loreView, history] = await Promise.all([
+    characterLoreView(userId, character.id),
+    listCharacterHistory(userId, lineageId),
+  ]);
   const cardInput = characterToCardInput(character);
+  const currentVersion = history.find((v) => v.isCurrent)?.version ?? null;
+
+  const attached = loreView.attached.length;
+  const global = loreView.globalCount;
+  const loreSummary =
+    attached === 0
+      ? "No books attached yet"
+      : `${attached} book${attached === 1 ? "" : "s"} attached`;
 
   return (
     <main className="container mx-auto max-w-form py-10">
-      <div className="mb-6">
+      <div className="mb-4">
         <Link href="/library">
           <Button variant="ghost" size="sm">
             ← My characters
           </Button>
         </Link>
       </div>
-      <header className="mb-8 space-y-1">
+      <header className="mb-6 space-y-1">
         <h1 className="text-3xl font-semibold tracking-tight">
           {isCopy ? "Edit your copy" : `Edit ${character.name}`}
         </h1>
@@ -50,33 +65,29 @@ export default async function EditCharacterPage(props: {
       <EditCharacterForm
         lineageId={lineageId}
         initial={cardInput}
-        initialTagsText={character.tags.join(", ")}
         initialAvatarUrl={character.avatarPath}
         baseCardId={character.cardId}
+        currentVersion={currentVersion}
         isCopy={isCopy}
-      />
-      {/* Lore is managed on its own page (reachable from the ⋯ menu too) so the
-          edit form stays focused on the versioned card; this is the pointer. */}
-      <div className="mt-6 rounded-xl border bg-card p-6">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="space-y-1">
-            <h2 className="text-lg font-semibold">Lore — what this character knows</h2>
-            <p className="text-sm text-muted-foreground">
-              {loreView.attached.length === 0
-                ? "No lore books attached yet."
-                : `${loreView.attached.length} book${loreView.attached.length === 1 ? "" : "s"} attached.`}
-              {loreView.globalCount > 0
-                ? ` ${loreView.globalCount} global book${loreView.globalCount === 1 ? "" : "s"} also apply.`
-                : ""}
-            </p>
+        // Lore stays on its own page (the versioned card form doesn't edit it); this
+        // is the compact pointer row, placed between History and Save.
+        lorePointer={
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border bg-background/40 px-4 py-3">
+            <div className="min-w-0 text-sm">
+              <span className="font-semibold">Lore — what this character knows</span>
+              <span className="ml-2 text-xs text-muted-foreground">
+                {loreSummary}
+                {global > 0 ? ` · ${global} global` : ""}
+              </span>
+            </div>
+            <Link href={`/characters/${encodeURIComponent(lineageId)}/lore`}>
+              <Button variant="outline" size="sm">
+                Manage lore →
+              </Button>
+            </Link>
           </div>
-          <Link href={`/characters/${encodeURIComponent(lineageId)}/lore`}>
-            <Button variant="outline" size="sm">
-              Manage lore →
-            </Button>
-          </Link>
-        </div>
-      </div>
+        }
+      />
     </main>
   );
 }

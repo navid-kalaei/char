@@ -23,11 +23,15 @@ type HistoryEntry = CharacterHistoryEntry;
 export function CharacterHistory({
   lineageId,
   reloadSignal = 0,
+  openSignal = 0,
 }: {
   lineageId: string;
-  /** Bumped by the edit form on each successful save: open + reload the list so
-   *  the just-created version shows up with its "Current" badge. */
+  /** Bumped by the edit form on each successful save: reload the list (kept closed)
+   *  so the just-created version shows up with its "Current" badge on next open. */
   reloadSignal?: number;
+  /** Bumped by the 409 conflict strip: open + reload so the user can review the
+   *  newest version without their in-form edits being touched. */
+  openSignal?: number;
 }) {
   const router = useRouter();
   const [open, setOpen] = useState(false);
@@ -99,6 +103,15 @@ export function CharacterHistory({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [reloadSignal]);
 
+  // The 409 conflict strip asks to surface the newest version: open + reload.
+  useEffect(() => {
+    if (openSignal === 0) return; // not requested on this mount
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    setOpen(true);
+    void load.run();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [openSignal]);
+
   const error = load.error ?? makeCurrent.error ?? chatFrom.error ?? rename.error;
   const rowBusy = makeCurrent.busy || chatFrom.busy;
 
@@ -114,19 +127,27 @@ export function CharacterHistory({
   }
 
   return (
-    <section className="rounded-xl border bg-card/50 p-4">
+    <section className="rounded-xl border bg-background/40">
       <button
         type="button"
         onClick={toggle}
         aria-expanded={open}
-        className="flex w-full items-center justify-between text-sm text-muted-foreground hover:text-foreground"
+        className="flex w-full flex-wrap items-center gap-2 px-4 py-3 text-left"
       >
-        <span>{open ? "▾" : "▸"} History &amp; versions</span>
-        <span className="text-xs">Name, restore, or chat with any version</span>
+        <span
+          className={`text-muted-foreground transition ${open ? "rotate-90" : ""}`}
+          aria-hidden="true"
+        >
+          ▸
+        </span>
+        <span className="text-sm font-semibold">History &amp; versions</span>
+        <span className="text-xs text-muted-foreground">
+          name, restore, or chat with any version
+        </span>
       </button>
 
       {open ? (
-        <div className="mt-3 space-y-2">
+        <div className="space-y-3 border-t px-4 py-4">
           {load.busy && entries === null ? (
             <p className="text-sm text-muted-foreground">Loading…</p>
           ) : entries && entries.length > 0 ? (
