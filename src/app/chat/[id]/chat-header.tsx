@@ -3,6 +3,7 @@
 import { ArrowLeft, Brain, ChevronRight } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { cn } from "@/lib/utils";
+import { FadeInImage } from "@/components/fade-in-image";
 
 /** How many tag chips the portrait/scrim shows — the sheet lists them all. */
 const PORTRAIT_TAG_LIMIT = 4;
@@ -30,12 +31,14 @@ export function PortraitPanel({
       type="button"
       onClick={onOpenSheet}
       aria-label={`${name} — view character sheet`}
-      className="relative hidden w-[300px] shrink-0 overflow-hidden border-r border-sidebar-border text-left focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring lg:block"
+      // Scales with the viewport so big screens don't get a skinny sliver:
+      // 300px at lg (the mock's 1180px frame), wider from xl up.
+      className="relative hidden w-[300px] shrink-0 overflow-hidden border-r border-sidebar-border text-left focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring lg:block xl:w-[340px] 2xl:w-[400px]"
     >
-      {/* eslint-disable-next-line @next/next/no-img-element */}
-      <img
+      <FadeInImage
         src={avatarPath}
         alt=""
+        fetchPriority="high"
         className="absolute inset-0 h-full w-full object-cover"
       />
       <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-background via-background/55 to-transparent px-[18px] pb-[18px] pt-[72px]">
@@ -88,11 +91,13 @@ export function MobileArtHeader({
   const router = useRouter();
   return (
     <div className="relative h-[210px] shrink-0 lg:hidden">
-      {/* eslint-disable-next-line @next/next/no-img-element */}
-      <img
+      <FadeInImage
         src={avatarPath}
         alt=""
-        className="absolute inset-0 h-full w-full object-cover"
+        fetchPriority="high"
+        // Upper-quarter anchor keeps the face in this short strip of tall card
+        // art (center → torso, hard top → hair/headroom).
+        className="absolute inset-0 h-full w-full object-cover object-[center_20%]"
       />
       <div className="absolute inset-x-0 top-0 flex items-center gap-2 bg-gradient-to-b from-background/70 to-transparent px-3 pb-6 pt-[max(0.5rem,env(safe-area-inset-top))]">
         <button
