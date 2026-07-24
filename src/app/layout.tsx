@@ -8,6 +8,7 @@ import { ConsentGate } from "@/components/consent-gate";
 import { CONSENT_COOKIE } from "@/lib/auth/consent";
 import { getDiscordOnlineCount } from "@/lib/discord/discord-widget";
 import { readAdminSettings } from "@/lib/settings/settings";
+import { getUserId } from "@/lib/auth/current-user";
 
 const DESCRIPTION =
   "AI character chat for adults (18+). Pick a character and start chatting. All characters are AI-generated fiction.";
@@ -52,10 +53,11 @@ export default async function RootLayout({ children }: { children: React.ReactNo
   // ConsentGate); reading cookies() here makes every route dynamic, which is
   // ~free: the app's pages are force-dynamic already. Helpline/exit copy is
   // instance-configurable (jurisdiction-dependent), read from admin settings.
-  const [discordOnline, cookieStore, adminSettings] = await Promise.all([
+  const [discordOnline, cookieStore, adminSettings, userId] = await Promise.all([
     getDiscordOnlineCount(),
     cookies(),
     readAdminSettings(),
+    getUserId(),
   ]);
   const consented = cookieStore.get(CONSENT_COOKIE)?.value === "1";
 
@@ -68,6 +70,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
               instead of floating mid-screen. */}
           <div className="flex flex-1 flex-col">{children}</div>
           <AppFooter
+            signedIn={Boolean(userId)}
             discordOnline={discordOnline}
             helplineText={adminSettings.helplineText}
             helplineUrl={adminSettings.helplineUrl}
