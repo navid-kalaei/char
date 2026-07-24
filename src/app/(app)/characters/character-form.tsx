@@ -1,459 +1,290 @@
 "use client";
 
+// The edit surface — the creator's review screen minus whole-character generation
+// (no landing, nominees, or avatar candidate rail), plus edit-only affordances:
+// History·versions, the version note, the clone banner, and 409 conflict handling.
+//
+// The center-column field stack is the SAME `ReviewFields` create renders, so the two
+// surfaces are field-for-field identical. Saving stores a NEW snapshot (the lineage's
+// current pointer moves); existing chats stay pinned to their own snapshot until the
+// chat's "use latest" chip is tapped.
+
 import { useRouter } from "next/navigation";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { apiSend } from "@/lib/api-client";
-import { useAsyncAction } from "@/lib/hooks/use-async-action";
+import { AlertTriangle, Info, X } from "lucide-react";
+import { apiSend, ApiError } from "@/lib/api-client";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
-import { Select } from "@/components/ui/select";
-import { Textarea } from "@/components/ui/textarea";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
-import { TokenBadge, useTokenCounts } from "@/components/token-count";
-import { CharCount } from "@/components/char-count";
-import {
-  DEPTH_PROMPT_ROLES,
-  type CharacterCardInput,
-} from "@/lib/characters/character-card";
-import {
-  ALTERNATE_GREETING_TASK,
-  alternateGreetingVariables,
-  CHARACTER_FIELDS,
-  fieldWandHint,
-  fieldsIn,
-  needsDescriptionHint,
-  type CharacterFieldDef,
-} from "@/lib/characters/character-fields";
-import {
-  Field,
-  GreetingsSection,
-  SamplingSection,
-} from "./character-form-sections";
+import type { CharacterCardInput } from "@/lib/characters/character-card";
+import { ReviewFields } from "./character-review-fields";
 import { CharacterHistory } from "./character-history";
-import { GenerateWand } from "@/components/generate-wand";
 
-/**
- * The shared character form (every field, token counts, validation). Behaviour
- * that differs between creating and editing — the initial values, the submit
- * action, button labels, and any banner/footer extras — is injected by the thin
- * `CharacterForm` (create) and `EditCharacterForm` (edit) variants below, so the
- * form body is written once. (Composition over a boolean `mode` prop.)
- */
-interface CharacterFormShellProps {
-  initial: CharacterCardInput;
-  initialTagsText: string;
-  /** Existing avatar to show as the preview (edit); null for a fresh form. */
-  initialAvatarUrl: string | null;
-  submitLabel: string;
-  submittingLabel: string;
-  cancelHref: string;
-  /** Optional banner above the form (e.g. the edit "applies to new chats" note). */
-  banner?: React.ReactNode;
-  /** Optional content below the form, above the footer (e.g. edit History). */
-  belowForm?: React.ReactNode;
-  /** Variant-specific submit. Throw to surface an error. Return a string to show
-   *  an in-place success banner (edit stays on the page); return nothing when the
-   *  variant navigates away (create). */
-  onSubmit: (payload: CharacterCardInput, avatarFile: File | null) => Promise<string | void>;
-}
-
-function CharacterFormShell({
+export function EditCharacterForm({
+  lineageId,
   initial,
-  initialTagsText,
   initialAvatarUrl,
-  submitLabel,
-  submittingLabel,
-  cancelHref,
-  banner,
-  belowForm,
-  onSubmit,
-}: CharacterFormShellProps) {
+  baseCardId,
+  currentVersion,
+  isCopy = false,
+  lorePointer,
+}: {
+  lineageId: string;
+  initial: CharacterCardInput;
+  /** Existing avatar to show as the portrait preview; reused unless replaced. */
+  initialAvatarUrl: string | null;
+  /** The snapshot this edit is based on (optimistic concurrency). */
+  baseCardId: string;
+  /** Current version number, for the "Saves as version {n+1}" note. Null → omit it. */
+  currentVersion: number | null;
+  /** Just-forked public character → show the clone-to-edit banner. */
+  isCopy?: boolean;
+  /** The lore pointer row (derived server-side), placed between History and Save. */
+  lorePointer?: React.ReactNode;
+}) {
+  const router = useRouter();
   const [form, setForm] = useState<CharacterCardInput>(() => initial);
-  const [tagsText, setTagsText] = useState(initialTagsText);
   const [avatarFile, setAvatarFile] = useState<File | null>(null);
   const [avatarPreview, setAvatarPreview] = useState<string | null>(initialAvatarUrl);
+  // A character saved without an uploaded image has an avatar path that 404s. The
+  // portrait is this screen's visual anchor, so degrade to the initials fallback
+  // instead of rendering a broken image.
+  const [avatarFailed, setAvatarFailed] = useState(false);
   const [dirty, setDirty] = useState(false);
-  // In-place success confirmation (edit variant). Cleared the moment the user
-  // touches the form again, so it never lingers as a stale "saved" claim.
+  // In-place confirmations. `success`/`error` clear the moment the user edits again;
+  // `conflict` persists until the next save attempt (the edits stay in the form).
   const [success, setSuccess] = useState<string | null>(null);
-  // Per-field wand busy map: while a field's wand is generating, THAT textarea is
-  // held non-editable and its content preserved (U5 non-destructive) until Accept.
-  // Keyed by field so concurrent wands never clobber each other's lock. The updater
-  // bails out on a no-op write, so unstable onGeneratingChange callbacks can't loop.
+  const [error, setError] = useState<string | null>(null);
+  const [conflict, setConflict] = useState(false);
+  const [showClone, setShowClone] = useState(isCopy);
+  const [saveBusy, setSaveBusy] = useState(false);
+  // Per-field wand busy map: while a field's wand generates, THAT textarea is held
+  // non-editable until Accept. Keyed by field so concurrent wands never collide.
   const [wandBusy, setWandBusy] = useState<Record<string, boolean>>({});
   const setFieldBusy = useCallback((key: string, v: boolean) => {
     setWandBusy((prev) => ((prev[key] ?? false) === v ? prev : { ...prev, [key]: v }));
   }, []);
+  // The snapshot each save is based on. We stay on the page after saving, so this
+  // MUST advance to the new snapshot — otherwise the next save would 409 against a
+  // stale base. `shownVersion` mirrors it so the version note stays accurate.
+  const [base, setBase] = useState(baseCardId);
+  const [shownVersion, setShownVersion] = useState<number | null>(currentVersion);
+  // Bumped after each save so History reloads (without opening). `openHistory` is
+  // bumped by the 409 strip to open + reload History.
+  const [savedAt, setSavedAt] = useState(0);
+  const [openHistory, setOpenHistory] = useState(0);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
-  // Validate, build the payload, and run the variant's submit. Throws surface in
-  // `save.error`; on failure we re-arm the dirty guard. (See `submit` below.)
-  const save = useAsyncAction(async () => {
-    if (!form.name.trim()) throw new Error("Name is required.");
-    const payload: CharacterCardInput = {
-      ...form,
-      name: form.name.trim(),
-      tags: tagsText
-        .split(",")
-        .map((t) => t.trim())
-        .filter(Boolean),
-      alternateGreetings: form.alternateGreetings.filter((g) => g.trim()),
-    };
-    setDirty(false); // success leaves it clean; we re-arm below only on failure
+  const update = useCallback(
+    <K extends keyof CharacterCardInput>(key: K, value: CharacterCardInput[K]) => {
+      setForm((prev) => ({ ...prev, [key]: value }));
+      setDirty(true);
+      setSuccess(null);
+      setError(null);
+    },
+    [],
+  );
+
+  function replaceAvatar(file: File) {
+    setAvatarFile(file);
+    setAvatarFailed(false);
+    setDirty(true);
     setSuccess(null);
-    try {
-      const message = await onSubmit(payload, avatarFile);
-      if (typeof message === "string" && message) setSuccess(message);
-    } catch (err) {
-      setDirty(true); // stay dirty so the unsaved-changes guard re-arms
-      throw err; // re-throw so useAsyncAction surfaces the message
-    }
-  });
+    const reader = new FileReader();
+    reader.onload = () => setAvatarPreview(reader.result as string);
+    reader.readAsDataURL(file);
+  }
 
   // Unsaved-changes guard: warn before a hard reload/close once the form is dirty.
   useEffect(() => {
-    if (!dirty || save.busy) return;
+    if (!dirty || saveBusy) return;
     const handler = (e: BeforeUnloadEvent) => {
       e.preventDefault();
       e.returnValue = "";
     };
     window.addEventListener("beforeunload", handler);
     return () => window.removeEventListener("beforeunload", handler);
-  }, [dirty, save.busy]);
+  }, [dirty, saveBusy]);
 
-  // Mark the form dirty and retract any prior "saved" confirmation. Centralized
-  // so EVERY edit path flips it — including button-driven ones (add/remove
-  // greeting, sliders) that fire no native change event — which is what makes
-  // gating the Save button on `dirty` safe.
-  function markDirty() {
-    setDirty(true);
-    setSuccess(null);
-  }
-
-  function update<K extends keyof CharacterCardInput>(key: K, value: CharacterCardInput[K]) {
-    setForm((prev) => ({ ...prev, [key]: value }));
-    markDirty();
-  }
-
-  function onAvatarPick(file: File | null) {
-    markDirty();
-    setAvatarFile(file);
-    if (!file) {
-      setAvatarPreview(null);
+  async function save() {
+    if (saveBusy) return;
+    if (!form.name.trim()) {
+      setError("Name is required.");
       return;
     }
-    const reader = new FileReader();
-    reader.onload = () => setAvatarPreview(reader.result as string);
-    reader.readAsDataURL(file);
+    setSaveBusy(true);
+    setError(null);
+    setSuccess(null);
+    setConflict(false);
+    try {
+      const payload: CharacterCardInput = {
+        ...form,
+        name: form.name.trim(),
+        tags: form.tags.map((t) => t.trim()).filter(Boolean),
+        alternateGreetings: form.alternateGreetings.filter((g) => g.trim()),
+      };
+      const fd = new FormData();
+      fd.append("payload", JSON.stringify(payload));
+      fd.append("baseCardId", base);
+      // An unchanged avatar keeps reusing the existing blob — only send a replacement.
+      if (avatarFile) fd.append("avatar", avatarFile);
+      const data = await apiSend<{
+        characterId?: string;
+        error?: string;
+        cardId?: string;
+        version?: number | null;
+        changed?: boolean;
+      }>("PUT", `/api/characters/${encodeURIComponent(lineageId)}`, fd);
+      if (!data.characterId) throw new Error(data.error ?? "Save failed");
+      if (data.cardId) setBase(data.cardId); // advance the base for the next save
+      if (data.version != null) setShownVersion(data.version);
+      setDirty(false);
+      setSavedAt((n) => n + 1); // refresh History (versions stay secondary)
+      setSuccess(
+        data.changed === false
+          ? "No changes to save."
+          : data.version != null
+            ? `Saved as version ${data.version}. Existing chats keep their version — new chats use this one.`
+            : "Saved. Existing chats keep their version — new chats use this one.",
+      );
+      router.refresh(); // keep the library + other server views fresh
+    } catch (err) {
+      // 409 = someone saved from another tab. NEVER discard the in-form edits or
+      // auto-overwrite: surface the conflict strip and let the user review History.
+      if (err instanceof ApiError && err.status === 409) {
+        setConflict(true);
+      } else {
+        setError(err instanceof Error ? err.message : "Couldn't save changes.");
+      }
+    } finally {
+      setSaveBusy(false);
+    }
   }
 
-  const initials = useMemo(
-    () => form.name.trim().slice(0, 2).toUpperCase() || "?",
-    [form.name]
-  );
-
-  // Per-field token counts — one batched, debounced request for the whole
-  // form, counted server-side under the active connection's model. The order is
-  // DERIVED from CHARACTER_FIELDS (then the three advanced prompts), so a field
-  // added or reordered there can't silently mis-address someone else's count.
-  const advancedTexts = [form.systemPrompt, form.postHistoryInstructions, form.depthPrompt.prompt];
-  const tokenTexts = [...CHARACTER_FIELDS.map((f) => form[f.key]), ...advancedTexts];
-  const advancedAt = CHARACTER_FIELDS.length;
-  const { counts, exact } = useTokenCounts(tokenTexts);
-  const tok = (i: number) => (tokenTexts[i]?.trim() ? counts?.[i] ?? null : null);
-  const fieldIndex = (field: CharacterFieldDef) => CHARACTER_FIELDS.indexOf(field);
-  // "Permanent" = everything sent on EVERY turn — i.e. all of the above except the
-  // first message, which is a chat message rather than part of the standing prompt.
-  const permanentIdx = tokenTexts
-    .map((_, i) => i)
-    .filter((i) => i !== CHARACTER_FIELDS.findIndex((f) => f.key === "firstMessage"));
-  const permanentTokens =
-    counts && permanentIdx.some((i) => tokenTexts[i]?.trim())
-      ? permanentIdx.reduce((sum, i) => sum + (counts[i] ?? 0), 0)
-      : null;
-
-  function submit(e: React.FormEvent) {
-    e.preventDefault();
-    void save.run();
-  }
+  const initials = form.name.trim().slice(0, 2).toUpperCase() || "?";
+  // During a conflict the lineage has moved on, so our version number is known-stale
+  // — say "a new version" rather than assert a number we know is wrong.
+  const versionNote =
+    shownVersion != null && !conflict
+      ? `Saves as version ${shownVersion + 1} · your existing chats are unaffected`
+      : "Saves as a new version · your existing chats are unaffected";
 
   return (
-    <form onSubmit={submit} onChange={markDirty} className="space-y-8">
-      {banner}
-      {/* Identity */}
-      <section className="space-y-4 rounded-xl border bg-card p-6">
-        <h2 className="text-lg font-semibold">Identity</h2>
-
-        <div className="flex flex-wrap items-center gap-6">
-          <Avatar className="h-28 w-24 rounded-lg">
-            {avatarPreview ? (
-              <AvatarImage src={avatarPreview} alt={form.name || "character"} />
-            ) : null}
-            <AvatarFallback className="rounded-lg">{initials}</AvatarFallback>
-          </Avatar>
-          <div className="flex flex-col gap-2">
-            <input
-              ref={fileInputRef}
-              type="file"
-              accept="image/png,image/jpeg,image/webp"
-              className="hidden"
-              onChange={(e) => onAvatarPick(e.target.files?.[0] ?? null)}
-            />
-            <div className="flex gap-2">
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                onClick={() => fileInputRef.current?.click()}
-              >
-                {avatarPreview ? "Replace avatar" : "Upload avatar"}
-              </Button>
-              {avatarPreview ? (
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="sm"
-                  onClick={() => onAvatarPick(null)}
-                >
-                  Remove
-                </Button>
-              ) : null}
-            </div>
-            <span className="text-xs text-muted-foreground">
-              PNG / JPG / WebP, up to 10 MB. A default is used if you skip this.
-            </span>
-          </div>
-        </div>
-
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-          <Field label="Name" hint="The character's display name. Required.">
-            <Input
-              value={form.name}
-              onChange={(e) => update("name", e.target.value)}
-              placeholder="e.g. Seraphina"
-              required
-            />
-          </Field>
-          <Field label="Tags" hint="Comma-separated. Shown as chips and used for filtering.">
-            <Input
-              value={tagsText}
-              onChange={(e) => setTagsText(e.target.value)}
-              placeholder="e.g. fantasy, mentor, knight"
-            />
-          </Field>
-        </div>
-      </section>
-
-      {/* Core definition */}
-      <section className="space-y-4 rounded-xl border bg-card p-6">
-        <div className="flex flex-wrap items-baseline justify-between gap-2">
-          <h2 className="text-lg font-semibold">Character definition</h2>
-          {permanentTokens != null ? (
-            <span className="text-xs text-muted-foreground">
-              Permanent prompt cost: <TokenBadge tokens={permanentTokens} exact={exact} />
-            </span>
-          ) : null}
-        </div>
-        <p className="text-sm text-muted-foreground">
-          The heart of the card. Use <code>{"{{char}}"}</code> for the character and{" "}
-          <code>{"{{user}}"}</code> for the player anywhere below.
-        </p>
-
-        {fieldsIn("definition").map((field) => (
-          <DescriptorField
-            key={field.key}
-            field={field}
-            form={form}
-            tokens={tok(fieldIndex(field))}
-            exact={exact}
-            busy={!!wandBusy[field.key]}
-            onChange={(v) => update(field.key, v)}
-            onGeneratingChange={(v) => setFieldBusy(field.key, v)}
-          />
-        ))}
-      </section>
-
-      {/* Greetings */}
-      <section className="space-y-4 rounded-xl border bg-card p-6">
-        <h2 className="text-lg font-semibold">Greetings</h2>
-
-        {fieldsIn("greeting").map((field) => (
-          <DescriptorField
-            key={field.key}
-            field={field}
-            form={form}
-            tokens={tok(fieldIndex(field))}
-            exact={exact}
-            busy={!!wandBusy[field.key]}
-            onChange={(v) => update(field.key, v)}
-            onGeneratingChange={(v) => setFieldBusy(field.key, v)}
-          />
-        ))}
-
-        <GreetingsSection
-          greetings={form.alternateGreetings}
-          onChange={(g) => update("alternateGreetings", g)}
-        />
-        {/* Accept APPENDS one new greeting (never rewrites existing entries, so no
-            readOnly lock). The existing greetings ride along as context so the
-            model produces a DISTINCT variant. */}
-        <GenerateWand
-          task={ALTERNATE_GREETING_TASK}
-          label="Generate alternate greeting"
-          variables={alternateGreetingVariables(form)}
-          onAccept={(text) => update("alternateGreetings", [...form.alternateGreetings, text])}
-          disabledHint={needsDescriptionHint(form)}
-        />
-      </section>
-
-      {/* Advanced prompts */}
-      <section className="space-y-4 rounded-xl border bg-card p-6">
-        <h2 className="text-lg font-semibold">Advanced prompts</h2>
-        <p className="text-sm text-muted-foreground">
-          Optional overrides. Leave blank to use your global defaults.
-        </p>
-
-        <Field
-          label="Main prompt override (system prompt)"
-          hint="Replaces the system prompt for this character when set."
-          tokens={tok(advancedAt)}
-          exact={exact}
-        >
-          <Textarea
-            value={form.systemPrompt}
-            onChange={(e) => update("systemPrompt", e.target.value)}
-            placeholder="Write {{char}}'s next reply in a fantasy roleplay between {{char}} and {{user}}…"
-            rows={4}
-          />
-        </Field>
-
-        <Field
-          label="Post-history instructions"
-          hint="Injected after the chat history — strong, last-word guidance for the model."
-          tokens={tok(advancedAt + 1)}
-          exact={exact}
-        >
-          <Textarea
-            value={form.postHistoryInstructions}
-            onChange={(e) => update("postHistoryInstructions", e.target.value)}
-            placeholder="Stay in character. Never break the fourth wall."
-            rows={4}
-          />
-        </Field>
-
-        <div className="space-y-3 rounded-lg border bg-background/40 p-4">
-          <div>
-            <span className="flex items-baseline justify-between gap-2">
-              <Label>Character&apos;s Note (depth prompt)</Label>
-              <TokenBadge tokens={tok(advancedAt + 2)} exact={exact} />
-            </span>
-            <p className="mt-0.5 text-xs text-muted-foreground">
-              A note injected at a fixed depth in the chat to keep key facts fresh.
-            </p>
-          </div>
-          <Textarea
-            value={form.depthPrompt.prompt}
-            onChange={(e) =>
-              update("depthPrompt", { ...form.depthPrompt, prompt: e.target.value })
-            }
-            placeholder="Remember: {{char}} is hiding a wounded arm under her cloak."
-            rows={3}
-          />
-          <div className="flex justify-end">
-            <CharCount value={form.depthPrompt.prompt} />
-          </div>
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-            <Field label="Depth" hint="How many messages from the end to inject at.">
-              <Input
-                type="number"
-                min={0}
-                value={form.depthPrompt.depth}
-                onChange={(e) =>
-                  update("depthPrompt", {
-                    ...form.depthPrompt,
-                    depth: Number(e.target.value),
-                  })
-                }
-              />
-            </Field>
-            <Field label="Role">
-              <Select
-                value={form.depthPrompt.role}
-                onChange={(e) =>
-                  update("depthPrompt", {
-                    ...form.depthPrompt,
-                    role: e.target.value as CharacterCardInput["depthPrompt"]["role"],
-                  })
-                }
-              >
-                {DEPTH_PROMPT_ROLES.map((role) => (
-                  <option key={role} value={role}>
-                    {role}
-                  </option>
-                ))}
-              </Select>
-            </Field>
-          </div>
-        </div>
-      </section>
-
-      <SamplingSection
-        sampling={form.sampling}
-        onChange={(s) => update("sampling", s)}
-      />
-
-      {/* Metadata & behaviour */}
-      <section className="space-y-4 rounded-xl border bg-card p-6">
-        <h2 className="text-lg font-semibold">Metadata &amp; behaviour</h2>
-
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-          <Field label="Creator" hint="Your name or handle (optional).">
-            <Input
-              value={form.creator}
-              onChange={(e) => update("creator", e.target.value)}
-              placeholder="e.g. navid"
-            />
-          </Field>
-          <Field label="Character version" hint="A free-form version label (optional).">
-            <Input
-              value={form.characterVersion}
-              onChange={(e) => update("characterVersion", e.target.value)}
-              placeholder="e.g. 1.0"
-            />
-          </Field>
-          <Field
-            label="Imported world name"
-            hint="Metadata from imported cards (kept for export). It does NOT inject — attach lore from the character's “Lore” section (when editing a saved character)."
+    <div className="space-y-5">
+      {showClone ? (
+        <div className="flex items-start gap-3 rounded-lg border border-primary/30 bg-primary/5 px-4 py-3 text-sm">
+          <Info className="mt-0.5 h-4 w-4 shrink-0 text-primary" aria-hidden="true" />
+          <p className="min-w-0 flex-1">
+            This is your private copy of a public character. Edits here never change the original.
+          </p>
+          <button
+            type="button"
+            onClick={() => setShowClone(false)}
+            aria-label="Dismiss"
+            className="shrink-0 text-muted-foreground transition hover:text-foreground"
           >
-            <Input
-              value={form.world}
-              onChange={(e) => update("world", e.target.value)}
-              placeholder="Optional world info name"
-            />
-          </Field>
-        </div>
-
-        <Field label="Creator's notes" hint="Notes shown to anyone who imports the card. Not sent to the model.">
-          <Textarea
-            value={form.creatorNotes}
-            onChange={(e) => update("creatorNotes", e.target.value)}
-            placeholder="Tips, content warnings, recommended settings…"
-            rows={3}
-          />
-        </Field>
-
-      </section>
-
-      {belowForm}
-
-      {save.error ? (
-        <div className="rounded-md border border-destructive/40 bg-destructive/10 px-4 py-3 text-sm text-destructive">
-          {save.error}
+            <X className="h-4 w-4" />
+          </button>
         </div>
       ) : null}
 
+      {conflict ? (
+        <div
+          role="alert"
+          className="flex flex-wrap items-center gap-x-2 gap-y-1 rounded-lg border border-amber-500/40 bg-amber-500/10 px-4 py-3 text-sm text-amber-800 dark:text-amber-300"
+        >
+          <AlertTriangle className="h-4 w-4 shrink-0" aria-hidden="true" />
+          <span>This character changed since you opened it.</span>
+          <button
+            type="button"
+            onClick={() => setOpenHistory((n) => n + 1)}
+            className="font-medium underline underline-offset-2"
+          >
+            Review the newest version
+          </button>
+          <span>— your edits stay in the form.</span>
+        </div>
+      ) : null}
+
+      <div className="grid grid-cols-[auto_1fr] gap-x-6 gap-y-5 sm:grid-cols-[1fr_200px] sm:items-start xl:grid-cols-[1fr_260px] 2xl:grid-cols-[1fr_320px] 2xl:gap-x-8">
+        {/* Portrait: right column on desktop; on mobile it shares row 1 with Name so
+            the image isn't stranded above a long field stack (7c). */}
+        <div className="col-start-1 row-start-1 space-y-2 sm:col-start-2 sm:row-span-2 sm:order-last">
+          <Avatar className="aspect-[3/4] h-auto w-24 rounded-xl border sm:w-full">
+            {avatarPreview && !avatarFailed ? (
+              <AvatarImage
+                src={avatarPreview}
+                alt={form.name || "character"}
+                className="aspect-[3/4]"
+                onError={() => setAvatarFailed(true)}
+                ref={(el) => {
+                  // The <img> is server-rendered, so a 404 resolves before hydration
+                  // and onError never fires — catch the already-failed load on mount.
+                  if (el?.complete && el.naturalWidth === 0) setAvatarFailed(true);
+                }}
+              />
+            ) : null}
+            <AvatarFallback className="rounded-xl text-2xl font-semibold text-muted-foreground">
+              {initials}
+            </AvatarFallback>
+          </Avatar>
+          <input
+            ref={fileInputRef}
+            type="file"
+            accept="image/png,image/jpeg,image/webp"
+            className="hidden"
+            onChange={(e) => {
+              const f = e.target.files?.[0];
+              if (f) replaceAvatar(f);
+            }}
+          />
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            className="sm:w-full"
+            onClick={() => fileInputRef.current?.click()}
+          >
+            Replace image…
+          </Button>
+        </div>
+
+        {/* Name — left column top; on mobile it shares row 1 with the portrait. */}
+        <div className="col-start-2 row-start-1 space-y-1.5 sm:col-start-1">
+          <label htmlFor="edit-name" className="text-sm font-medium">
+            Name <span className="text-xs font-normal text-muted-foreground">· required</span>
+          </label>
+          <Input
+            id="edit-name"
+            value={form.name}
+            onChange={(e) => update("name", e.target.value)}
+            placeholder="e.g. Seraphina"
+            required
+          />
+        </div>
+
+        {/* The shared field stack — full width on mobile, left column on desktop. */}
+        <div className="col-span-2 row-start-2 min-w-0 space-y-5 sm:col-span-1 sm:col-start-1 sm:row-start-2">
+          <ReviewFields
+            form={form}
+            update={update}
+            wandBusy={wandBusy}
+            setFieldBusy={setFieldBusy}
+            advancedNote="system prompt · post-history · creativity · metadata"
+          />
+        </div>
+      </div>
+
+      <CharacterHistory lineageId={lineageId} reloadSignal={savedAt} openSignal={openHistory} />
+
+      {lorePointer}
+
+      {error ? (
+        <div className="rounded-md border border-destructive/40 bg-destructive/10 px-4 py-3 text-sm text-destructive">
+          {error}
+        </div>
+      ) : null}
       {success ? (
         <div
           role="status"
@@ -463,155 +294,36 @@ function CharacterFormShell({
         </div>
       ) : null}
 
-      <div className="sticky bottom-0 flex items-center justify-end gap-3 border-t bg-background/80 py-4 backdrop-blur-sm">
-        <Link href={cancelHref}>
-          <Button
-            type="button"
-            variant="ghost"
-            onClick={(e) => {
-              // Guard in-app navigation too (beforeunload only covers hard
-              // reload/close): confirm before throwing away unsaved edits.
-              if (dirty && !window.confirm("Discard your unsaved changes?")) {
-                e.preventDefault();
-              }
-            }}
-          >
-            Cancel
-          </Button>
-        </Link>
-        <Button type="submit" disabled={save.busy || !dirty}>
-          {save.busy ? submittingLabel : submitLabel}
+      {/* Sticky on mobile so the primary action stays reachable; the version note
+          rides along under it. 44px tap target. The bottom offset clears the mobile
+          tab bar (`AppNav`'s fixed nav) — same clearance AppFooter uses; keep the
+          64px in step with `app-footer.tsx` if the tab bar ever resizes. */}
+      <div className="sticky bottom-[calc(64px+env(safe-area-inset-bottom))] -mx-4 space-y-2 border-t bg-background/90 px-4 py-3 backdrop-blur-sm sm:static sm:mx-0 sm:border-0 sm:bg-transparent sm:px-0 sm:backdrop-blur-none">
+        <Button
+          type="button"
+          size="lg"
+          disabled={saveBusy || !dirty}
+          onClick={() => void save()}
+          className="min-h-11 w-full text-base"
+        >
+          {saveBusy ? "Saving…" : "Save changes"}
         </Button>
+        <div className="flex items-center justify-between gap-3">
+          <span className="text-xs text-muted-foreground">{versionNote}</span>
+          <Link href="/library">
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              onClick={(e) => {
+                if (dirty && !window.confirm("Discard your unsaved changes?")) e.preventDefault();
+              }}
+            >
+              Cancel
+            </Button>
+          </Link>
+        </div>
       </div>
-    </form>
-  );
-}
-
-/**
- * One generated field, rendered from its shared descriptor
- * (`@/lib/characters/character-fields`). The redesigned creator renders the SAME
- * descriptors with the inline-pill layout — only presentation differs, so a task's
- * variables can never drift between the two surfaces.
- */
-function DescriptorField({
-  field,
-  form,
-  tokens,
-  exact,
-  busy,
-  onChange,
-  onGeneratingChange,
-}: {
-  field: CharacterFieldDef;
-  form: CharacterCardInput;
-  tokens: number | null;
-  exact: boolean;
-  busy: boolean;
-  onChange: (value: string) => void;
-  onGeneratingChange: (generating: boolean) => void;
-}) {
-  return (
-    <>
-      <Field label={field.label} hint={field.hint} tokens={tokens} exact={exact}>
-        <Textarea
-          value={form[field.key]}
-          onChange={(e) => onChange(e.target.value)}
-          placeholder={field.placeholder}
-          rows={field.rows}
-          className={field.mono ? "font-mono text-xs" : undefined}
-          readOnly={busy}
-        />
-      </Field>
-      <GenerateWand
-        task={field.task}
-        label={field.wandLabel(form)}
-        variables={field.variables(form)}
-        onAccept={onChange}
-        onGeneratingChange={onGeneratingChange}
-        disabledHint={fieldWandHint(field, form)}
-      />
-    </>
-  );
-}
-
-/**
- * Edit variant: the same form pre-populated from an existing snapshot. Saving
- * stores a NEW snapshot (the lineage's current pointer moves); existing chats
- * stay pinned to their own snapshot until the chat's "use latest" chip is tapped.
- * `isCopy` shows the clone-to-edit messaging for a just-forked public character.
- */
-export function EditCharacterForm({
-  lineageId,
-  initial,
-  initialTagsText,
-  initialAvatarUrl,
-  baseCardId,
-  isCopy = false,
-}: {
-  lineageId: string;
-  initial: CharacterCardInput;
-  initialTagsText: string;
-  initialAvatarUrl: string | null;
-  baseCardId: string;
-  isCopy?: boolean;
-}) {
-  const router = useRouter();
-  // The snapshot each save is based on (optimistic concurrency). We now stay on
-  // the page after saving, so this MUST advance to the new snapshot after every
-  // successful save — otherwise the next save would 409 against a stale base.
-  const [base, setBase] = useState(baseCardId);
-  // Bumped on each successful save so the History panel below reloads (and
-  // opens), surfacing the version that was just created.
-  const [savedAt, setSavedAt] = useState(0);
-  return (
-    <CharacterFormShell
-      initial={initial}
-      initialTagsText={initialTagsText}
-      initialAvatarUrl={initialAvatarUrl}
-      submitLabel="Save changes"
-      submittingLabel="Saving…"
-      cancelHref="/library"
-      banner={<EditBanner isCopy={isCopy} />}
-      belowForm={<CharacterHistory lineageId={lineageId} reloadSignal={savedAt} />}
-      onSubmit={async (payload, avatarFile) => {
-        const fd = new FormData();
-        fd.append("payload", JSON.stringify(payload));
-        fd.append("baseCardId", base);
-        if (avatarFile) fd.append("avatar", avatarFile);
-        const data = await apiSend<{
-          characterId?: string;
-          error?: string;
-          cardId?: string;
-          version?: number | null;
-          changed?: boolean;
-        }>("PUT", `/api/characters/${encodeURIComponent(lineageId)}`, fd);
-        if (!data.characterId) throw new Error(data.error ?? "Save failed");
-        if (data.cardId) setBase(data.cardId); // advance the base for the next save
-        setSavedAt((n) => n + 1); // refresh History (versions stay secondary)
-        router.refresh(); // keep the library + other server views fresh for later
-        // Plain confirmation — a normal user thinks "saved", not "version 3".
-        // The version detail lives quietly in the History panel for the curious.
-        return data.changed === false ? "No changes to save." : "Changes saved.";
-      }}
-    />
-  );
-}
-
-function EditBanner({ isCopy }: { isCopy: boolean }) {
-  return (
-    <div className="rounded-lg border border-primary/30 bg-primary/5 px-4 py-3 text-sm">
-      {isCopy ? (
-        <>
-          <span className="font-medium">Editing your private copy.</span> The original public
-          character is unchanged — your changes are saved to your library only.
-        </>
-      ) : (
-        <>
-          <span className="font-medium">Changes apply to new chats.</span> Your existing chats
-          stay on the version they started with — open one and tap{" "}
-          <span className="font-medium">“Use latest”</span> to update it.
-        </>
-      )}
     </div>
   );
 }
