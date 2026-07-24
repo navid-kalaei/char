@@ -3,6 +3,7 @@
 import * as React from "react";
 import Link from "next/link";
 import { ArrowRight } from "lucide-react";
+import { FadeInImage } from "@/components/fade-in-image";
 
 export interface ResumeCardData {
   /** The viewer's own lineage id — stable React key. */
@@ -89,13 +90,14 @@ function ResumeThumb({ name, avatarPath }: { name: string; avatarPath: string })
     );
   }
   return (
-    // eslint-disable-next-line @next/next/no-img-element
-    <img
-      src={avatarPath}
-      alt=""
-      loading="lazy"
-      onError={() => setErrored(true)}
-      className={`${box} object-cover object-top`}
-    />
+    <span className={`${box} relative block overflow-hidden`}>
+      <FadeInImage
+        src={avatarPath}
+        alt=""
+        loading="lazy"
+        onError={() => setErrored(true)}
+        className="h-full w-full object-cover object-top"
+      />
+    </span>
   );
 }
