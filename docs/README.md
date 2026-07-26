@@ -65,6 +65,7 @@ auto-triggered by the `/feature` Claude Code skill.
 
 ## operations/ — running the service in production *(current truth)*
 - [deployment.md](operations/deployment.md) — authoritative deploy guide; **§0 is an AI-agent runbook** (migrate → gated deploy → smoke), then env, Docker, Drizzle migrations, GlitchTip error monitoring, updates
+- [cloudflare.md](operations/cloudflare.md) — **the edge in front of prod**: owner action list (trusted-proxy hop count ⚠, origin lock-down, the UK/US-states geo-block that gates the first public page, verification recipe). Read before touching proxying, rate limiting, or client IPs
 - [backups.md](operations/backups.md) — one-archive backup + scratch-only restore, verify & cron recipe
 - [db-migrations.md](operations/db-migrations.md) — how migrations are owned (Better Auth + Drizzle), bootstrapped, verified, rolled back
 - [memory-cost-and-combined-pass.md](operations/memory-cost-and-combined-pass.md) — owner's guide to memory-maintenance COGS: the `/admin/analytics` cost cards, the co-gated summariser+extractor, and the optional combined-pass (`memoryCombinedPass`, OFF) + its A/B test

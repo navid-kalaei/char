@@ -192,7 +192,12 @@ downstream):
   adult self-labels (`rating` meta + RTA), canonical/robots metadata —
   architecture §8.1.
 - Ops: **Cloudflare geo-block rules** for the UK + US age-verification states,
-  live before the first public page (architecture §11 decided log).
+  live before the first public page (architecture §11 decided log). Owner action
+  list + verification recipe: **`docs/operations/cloudflare.md`** task 2. That doc's
+  **task 0 is a possibly-live misconfiguration** (`CHAR_TRUST_PROXY_HOPS` is 1 in
+  the example env but prod is behind Cloudflare, which collapses every visitor into
+  one rate-limit bucket) — settle it before 1b, since slice 6's view-count dedupe
+  keys off the same hashed IP.
 - `TrackEntityView` helper + the entity property contract for PostHog/funnel
   events (architecture §9) — first mount on `/u/[handle]`.
 - Tests: profile shows zero private data; gate-matrix probes for the new public

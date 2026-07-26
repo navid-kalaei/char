@@ -14,6 +14,12 @@ The stack runs two containers on a private network:
 
 `https://char.chat` → host nginx → `127.0.0.1:3000` → char → (internal) Postgres.
 
+> **The live deployment also sits behind Cloudflare** (owner-confirmed 2026-07-26) —
+> this guide describes the origin only. That extra hop is not cosmetic: it changes
+> `CHAR_TRUST_PROXY_HOPS` (§ env table below) and it is where the geo-block, R2, and
+> cache purging live. **Read [`cloudflare.md`](cloudflare.md)** before changing
+> anything about proxying, rate limiting, or client IPs.
+
 Persistent data lives in named Docker volumes: `char-pgdata` (Postgres — now
 includes **avatar image blobs**, item #16) and `char-data` (encrypted BYOK secrets,
 instance admin settings, the `char-models.yaml` catalog seed; avatars no longer
