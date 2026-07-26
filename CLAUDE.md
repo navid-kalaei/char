@@ -205,7 +205,9 @@ barrels are the pre-existing `inference/` and `entity-extraction/` ones. The dom
 `memory` (summarisation, vector store, entity/memory jobs) · `entity-extraction` ·
 `characters` (cards, store, trust, moderation, public library, card import) ·
 `lorebooks` · `personas` · `settings` · `analytics` · `discover` · `discord` ·
-`email` · `crypto` · `db` · `hooks`.
+`email` · `crypto` · `db` · `hooks` · `community` (the public/social layer —
+handles, and the shared unions + zod schemas every later community slice extends;
+see `docs/roadmap/community/architecture.md`).
 
 **The root is reserved for genuinely cross-cutting, domain-agnostic primitives** —
 `utils`, `validation`, `validators`, `env-flags`, `now`, `relative-time`, `user-paths`,
