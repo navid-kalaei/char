@@ -60,13 +60,49 @@ curl -sI https://<your-domain>/api/health | grep -iE 'cf-ray|^server:'   # cf-ra
 grep CHAR_TRUST_PROXY_HOPS /path/to/.env.production                      # what it's running
 ```
 
-**Fix, if proxied and the value is 1:**
+**Fix, if proxied and the value is 1** — on the server, in the repo checkout:
 
 ```bash
-# on the server
-sed -i 's/^CHAR_TRUST_PROXY_HOPS=1$/CHAR_TRUST_PROXY_HOPS=2/' .env.production
-./scripts/deploy.sh          # restart so the app re-reads it
+# 1. Set it. It must be a NON-EMPTY 2 (see the traps below).
+sed -i 's/^CHAR_TRUST_PROXY_HOPS=.*/CHAR_TRUST_PROXY_HOPS=2/' .env.production
+grep '^CHAR_TRUST_PROXY_HOPS=' .env.production        # expect exactly: CHAR_TRUST_PROXY_HOPS=2
+
+# 2. Recreate the app container so the process re-reads it (see trap 3).
+./scripts/deploy.sh
+#    …or, if the GlitchTip overlay is running, the two-file `up` from deployment.md §9.
+
+# 3. Verify the PROCESS has it — not just the file.
+docker compose --env-file .env.production -f docker-compose.prod.yml \
+  exec char printenv CHAR_TRUST_PROXY_HOPS          # must print 2
+
+# 4. Verify the behaviour.
+npm run verify:edge -- --url https://<your-domain>
 ```
+
+### Three traps that make the edit a silent no-op
+
+1. **Blank ≠ 2.** Compose forwards it as `${CHAR_TRUST_PROXY_HOPS:-1}`
+   (`docker-compose.prod.yml:186`), and `:-` treats **absent *and* empty** as unset.
+   So `CHAR_TRUST_PROXY_HOPS=` or a commented-out line both silently mean **1**. The
+   line must exist with a non-empty value.
+2. **Compose must be invoked with `--env-file`.** The `${...}` substitution only
+   happens when it is. `./scripts/deploy.sh` does this (`docker compose --env-file
+   $ENV_FILE -f $COMPOSE_FILE`). A hand-typed `docker compose -f
+   docker-compose.prod.yml up -d` **without** `--env-file` falls back to 1 while the
+   file on disk says 2 — which looks correct to anyone reading the file.
+3. **A restart is required; a rebuild is not.** `client-ip.ts` reads the value into a
+   module-level `const` at import time, so the running process never picks up a
+   change. But it is a *runtime* var, not a `NEXT_PUBLIC_*` build-time one, so
+   recreating the container is enough — no image rebuild needed.
+
+**Nothing fails the deploy if this is wrong.** `check:env` does not validate this var
+(there is no way to know the topology without a network probe), so step 3 and step 4
+are the only things standing between a wrong value and a silently degraded rate
+limiter. Do them.
+
+**Expect rate-limit counters to reset.** The subject is `hashIp(ip)`, so changing which
+IP gets hashed orphans every existing bucket. Harmless — old rows age out of the
+window — but limits will feel freshly empty right after the change.
 
 Then re-run `npm run verify:edge` and confirm every line is green.
 
