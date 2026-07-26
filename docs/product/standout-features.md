@@ -6,7 +6,7 @@
 anyone telling our story. Each feature is framed by **what it does for the user** and
 **why it matters competitively** — not how it's wired. For the engineering depth
 behind any of it, follow the linked doc or read
-[`PLATFORM-OVERVIEW.md`](PLATFORM-OVERVIEW.md).*
+[`platform-overview.md`](platform-overview.md).*
 
 > **The one-sentence pitch:** Char is an AI companion platform where your character
 > *actually remembers you*, you can talk to *any model on one wallet*, and *your data
