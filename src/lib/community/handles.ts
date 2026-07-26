@@ -58,10 +58,14 @@ export async function takenHandles(handles: string[]): Promise<Set<string>> {
   if (handles.length === 0) return new Set();
   const lowered = handles.map((h) => h.toLowerCase());
   const rows = await db
-    .select({ handle: sql<string>`lower(${user.handle})` })
+    .select({ handle: sql<string | null>`lower(${user.handle})` })
     .from(user)
     .where(sql`lower(${user.handle}) = ANY(${sql.param(lowered)}::text[])`);
-  return new Set(rows.map((r) => r.handle));
+  // `sql<T>` is an ASSERTION, not a check (fragility rule 10 — an `any`/cast that
+  // leaks in from an untyped boundary is still unchecked). Typing it as nullable
+  // and narrowing here means the day someone loosens the WHERE, a NULL becomes a
+  // dropped row rather than a `Set<string>` that secretly holds null.
+  return new Set(rows.flatMap((r) => (typeof r.handle === "string" ? [r.handle] : [])));
 }
 
 export type ClaimResult =

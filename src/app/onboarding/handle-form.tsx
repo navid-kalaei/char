@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { AlertTriangle, Check, Loader2, X } from "lucide-react";
 import { ApiError, apiGet, apiSend } from "@/lib/api-client";
@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { ButtonSpinner, ErrorBanner } from "@/components/auth/auth-ui";
+import { assertNever } from "@/lib/utils";
 import {
   DISPLAY_NAME_MAX,
   HANDLE_MAX,
@@ -27,7 +28,84 @@ type Status =
   | { kind: "idle" }
   | { kind: "checking" }
   | { kind: "available" }
-  | { kind: "unavailable"; error: string; suggestions: string[] };
+  | { kind: "unavailable"; error: string; suggestions: string[] }
+  /**
+   * The check itself failed (offline, 500, timeout) — deliberately NOT folded into
+   * `unavailable`. Reporting "couldn't reach the server" as "that handle is taken"
+   * is the load-error-as-empty-state trap (fragility rule 7), and here it would be
+   * worse than cosmetic: a handle is required to leave /onboarding, so a blip that
+   * disabled Confirm would strand the user outside the app with no way forward.
+   * So this state keeps Confirm ENABLED — the claim re-validates server-side and
+   * the unique index is the real authority, so the worst case is a clean 409.
+   */
+  | { kind: "uncheckable"; error: string };
+
+/**
+ * The inline status under the handle field. Declared at module scope (never inside
+ * `HandleForm` — an inline component remounts its whole subtree on every parent
+ * render) and switched exhaustively, so adding a `Status` variant is a compile
+ * error here rather than a silently blank status line.
+ */
+function StatusLine({
+  status,
+  handle,
+  onPick,
+}: {
+  status: Status;
+  handle: string;
+  onPick: (handle: string) => void;
+}) {
+  switch (status.kind) {
+    case "idle":
+      return (
+        <p className="text-muted-foreground">
+          {HANDLE_MIN}–{HANDLE_MAX} characters · letters, numbers, underscore
+        </p>
+      );
+    case "checking":
+      return <p className="text-muted-foreground">Checking availability…</p>;
+    case "available":
+      return (
+        <>
+          <p className="font-medium text-primary">@{handle} is available</p>
+          <p className="text-muted-foreground">
+            → your profile will live at <span className="text-foreground">/u/{handle}</span>
+          </p>
+        </>
+      );
+    case "unavailable":
+      return (
+        <>
+          <p className="font-medium text-destructive">{status.error}</p>
+          {status.suggestions.length > 0 ? (
+            <p className="flex flex-wrap items-center gap-1.5 text-muted-foreground">
+              try
+              {status.suggestions.map((s) => (
+                <button
+                  key={s}
+                  type="button"
+                  onClick={() => onPick(s)}
+                  className="rounded-full border border-input px-2 py-0.5 text-foreground transition-colors hover:bg-accent focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
+                >
+                  @{s}
+                </button>
+              ))}
+            </p>
+          ) : null}
+        </>
+      );
+    case "uncheckable":
+      // Neutral, not destructive: nothing is known to be wrong with the handle —
+      // we just couldn't ask. Confirm stays enabled (see the Status doc comment).
+      return (
+        <p className="text-muted-foreground">
+          {status.error} You can still confirm — we&apos;ll tell you if it&apos;s gone.
+        </p>
+      );
+    default:
+      return assertNever(status);
+  }
+}
 
 /**
  * The permanent-@handle step of /onboarding. One field, checked inline as you
@@ -50,6 +128,22 @@ export function HandleForm({ next, currentName }: { next: string; currentName: s
 
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const inFlight = useRef<AbortController | null>(null);
+
+  /**
+   * Cancel pending work on unmount. Both halves are load-bearing here, because
+   * this component unmounts on the happy path (a successful claim navigates to
+   * `next`) and the user's last keystroke can be inside the debounce window:
+   * without the clearTimeout a dead timer still fires a request nobody reads and
+   * keeps its closure alive, and without the abort an in-flight response resolves
+   * into `setStatus` on an unmounted tree. Same shape as `generate-wand.tsx`.
+   */
+  useEffect(
+    () => () => {
+      if (timer.current) clearTimeout(timer.current);
+      inFlight.current?.abort();
+    },
+    []
+  );
 
   function scheduleCheck(value: string) {
     if (timer.current) clearTimeout(timer.current);
@@ -84,12 +178,12 @@ export function HandleForm({ next, currentName }: { next: string; currentName: s
           );
         })
         .catch((err: unknown) => {
+          // An abort is us superseding our own request, not a failure.
           if (ctrl.signal.aborted) return;
           setStatus({
-            kind: "unavailable",
+            kind: "uncheckable",
             error:
-              err instanceof ApiError ? err.message : "Couldn't check that handle. Try again.",
-            suggestions: [],
+              err instanceof ApiError ? err.message : "Couldn't check availability right now.",
           });
         });
     }, CHECK_DEBOUNCE_MS);
@@ -108,6 +202,10 @@ export function HandleForm({ next, currentName }: { next: string; currentName: s
     e.preventDefault();
     if (busy) return;
     setError(null);
+    // Drop any queued/in-flight availability check: its answer is now worthless
+    // (we're claiming this handle) and letting it land would flip `status` mid-claim.
+    if (timer.current) clearTimeout(timer.current);
+    inFlight.current?.abort();
     setBusy(true);
     try {
       await apiSend(
@@ -126,7 +224,10 @@ export function HandleForm({ next, currentName }: { next: string; currentName: s
     }
   }
 
-  const canSubmit = status.kind === "available" && !busy;
+  // Enabled once the server says the handle is free — or once we know we CAN'T
+  // ask (see `Status`): a handle is mandatory to leave /onboarding, so an
+  // unreachable check must never be a dead end.
+  const canSubmit = (status.kind === "available" || status.kind === "uncheckable") && !busy;
 
   return (
     <form onSubmit={onSubmit} className="space-y-5">
@@ -170,45 +271,12 @@ export function HandleForm({ next, currentName }: { next: string; currentName: s
           </span>
         </div>
 
-        {/* One live region for every state, so the disabled Confirm button always
-            has a spoken/visible reason next to the field. */}
+        {/* One live region for every state, so a disabled Confirm button always has
+            a spoken/visible reason next to the field. Rendered by an EXHAUSTIVE
+            switch ending in assertNever (fragility rule 1): a chain of `kind ===`
+            ternaries would render nothing at all for a state someone adds later. */}
         <div id="handle-status" aria-live="polite" className="space-y-1.5 text-xs">
-          {status.kind === "idle" ? (
-            <p className="text-muted-foreground">
-              {HANDLE_MIN}–{HANDLE_MAX} characters · letters, numbers, underscore
-            </p>
-          ) : null}
-          {status.kind === "checking" ? (
-            <p className="text-muted-foreground">Checking availability…</p>
-          ) : null}
-          {status.kind === "available" ? (
-            <>
-              <p className="font-medium text-primary">@{handle} is available</p>
-              <p className="text-muted-foreground">
-                → your profile will live at <span className="text-foreground">/u/{handle}</span>
-              </p>
-            </>
-          ) : null}
-          {status.kind === "unavailable" ? (
-            <>
-              <p className="font-medium text-destructive">{status.error}</p>
-              {status.suggestions.length > 0 ? (
-                <p className="flex flex-wrap items-center gap-1.5 text-muted-foreground">
-                  try
-                  {status.suggestions.map((s) => (
-                    <button
-                      key={s}
-                      type="button"
-                      onClick={() => onHandleChange(s)}
-                      className="rounded-full border border-input px-2 py-0.5 text-foreground transition-colors hover:bg-accent focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
-                    >
-                      @{s}
-                    </button>
-                  ))}
-                </p>
-              ) : null}
-            </>
-          ) : null}
+          <StatusLine status={status} handle={handle} onPick={onHandleChange} />
         </div>
       </div>
 

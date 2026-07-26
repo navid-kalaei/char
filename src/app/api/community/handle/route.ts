@@ -37,6 +37,16 @@ const HANDLE_MAX_SUGGESTIONS = 3;
 /** Same shape either way — declared once, in the client-safe validators module. */
 type CheckResponse = HandleAvailability;
 
+/**
+ * No try/catch here, deliberately: a DB failure on a read-only check should
+ * propagate so `onRequestError` (= `Sentry.captureRequestError`, wired in
+ * `src/instrumentation.ts`) reports it to GlitchTip WITH the request context, and
+ * the form's own catch already degrades to "Couldn't check that handle." Catching
+ * it here would only strip that context — and re-reporting by hand on top of the
+ * framework hook would double-count the same failure. The POST below *does* catch,
+ * because a failed mutation needs a clean JSON error for the client and is worth
+ * tagging with the user id.
+ */
 export const GET = withUser(async (req) => {
   const raw = new URL(req.url).searchParams.get("handle") ?? "";
   const check = checkHandle(raw);

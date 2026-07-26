@@ -172,6 +172,13 @@ downstream):
 - Tests: `src/lib/community/validators.test.ts` + `npm run test:onboarding`
   (extended: gate mounts, uniqueness, immutability, isolation, no-Better-Auth-
   write-path, minor 403, cookie-cache).
+- Client-side failure posture worth keeping in later slices: a failed availability
+  check is its OWN state (`uncheckable`), never rendered as "taken", and it leaves
+  Confirm **enabled** — a handle is mandatory to leave `/onboarding`, so a blip
+  that disabled the button would strand the user outside the app. The server
+  re-validates and the unique index is the authority, so the worst case is a clean
+  409. Verified by patching `window.fetch` to reject in a `/browse` pass; the
+  booted-server suite structurally can't reach a client-only state.
 
 **Stage 1b — remaining:**
 
