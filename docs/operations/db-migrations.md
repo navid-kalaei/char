@@ -33,6 +33,8 @@ This is idempotent; run it on a fresh DB or to bring an existing one current.
 | `npm run db:migrate:status` | Show applied vs pending; **exits non-zero if any pending** (use as a deploy/CI gate). Flags applied rows with no journal entry (drift). |
 | `npm run db:rollback -- --yes` | Roll back the latest migration atomically (`--steps=N` for more). Refuses without `--yes`; refuses in prod without `--force-prod`. |
 | `npm run test:schema-drift` | Assert the `user`/`session` Drizzle mirror matches the live Better-Auth tables. |
+| `npm run test:migration-checksums` | Assert no already-recorded migration file was edited. `-- --update` records new ones (do that when you add a migration). Runs in CI. |
+| `npm run db:explain -- --table <t> --rows 200000 --sql '…{{t}}…'` | EXPLAIN a query against a temp clone of a real table's schema + indexes, filled with N synthetic rows. Use before shipping any new query — the dev DB seq-scans everything, so its plans prove nothing. |
 | `ALLOW_ROLLBACK_TEST=1 npm run test:rollback` | Rollback round-trip check (rollback→status→re-apply keeps tracking consistent). Destructive; throwaway/CI DB only. |
 | `npx drizzle-kit check` | Validate migration files for conflicts/collisions (run in CI before merge). |
 
@@ -88,9 +90,15 @@ full CI sequence (both jobs) was simulated locally end-to-end.
   hand-maintained mirrors of Better-Auth-owned tables. `test:schema-drift` guards
   it and now runs in CI; the mirror itself is still hand-maintained (could be
   regenerated from `drizzle-kit introspect`).
-- **No checksum validation of applied migrations.** `drizzle-kit check` validates
-  migration files against each other, not against what's recorded as applied — an
-  edit to an already-applied migration won't be caught. Enforced by discipline.
+- ~~**No checksum validation of applied migrations.**~~ **Closed** (2026-07-26).
+  `drizzle-kit check` validates migration files against each other, not against
+  what's recorded as applied, so editing an already-applied migration used to be
+  invisible — and "enforced by discipline" duly failed the first time it was
+  tested. `npm run test:migration-checksums` now records a sha256 per migration in
+  `migrations/meta/checksums.json` and fails in CI when a recorded file changes.
+  **When you add a migration, run it with `-- --update`.** A repo-side checksum
+  still can't know which databases applied what; it detects the divergence between
+  the file and every database that already ran it, which is the actionable half.
 - **Money as `bigint` mode `number`.** Exact only to 2^53 (~$9B in µUSD) — fine at
   current scale; revisit (bigint-as-string / numeric) if cross-wallet sums could
   approach that.
