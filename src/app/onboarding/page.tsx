@@ -13,15 +13,21 @@ import {
   CardTitle,
 } from "@/components/ui/card";
 import { OnboardingForm } from "./onboarding-form";
+import { HandleForm } from "./handle-form";
 
 export const dynamic = "force-dynamic";
 
 /**
- * One-time demographics gate. Reached after login (the (app) layout redirects
- * here whenever birthdate/gender are missing), so it catches BOTH email and
- * Discord users — Discord never carries a birthday or gender, so this is the
- * only place we can learn them. Lives outside the (app) route group on purpose,
- * so the layout gate that points here can't loop back on itself.
+ * One-time onboarding gate — now TWO steps, both driven from the server so the
+ * browser can't skip one: demographics (birthdate + gender), then the permanent
+ * community `@handle`. Reached after login (every gate mount redirects here while
+ * `needsOnboarding()` is true), so it catches BOTH email and Discord users —
+ * Discord carries neither a birthday, a gender, nor a handle. Lives outside the
+ * (app) route group on purpose, so the layout gate that points here can't loop
+ * back on itself.
+ *
+ * Step order matters: demographics first, because a stored minor must be locked
+ * out (below) before we hand them a public identity.
  */
 export default async function OnboardingPage(
   props: {
@@ -37,14 +43,43 @@ export default async function OnboardingPage(
   // A stored-minor account is locked out platform-wide — including this form
   // (its API would reject any change; the birthdate is immutable anyway).
   if (isMinor(user)) redirect(AGE_RESTRICTED_PATH);
-  // Already collected → nothing to do here.
-  if (user.birthdate && user.gender) redirect(next);
+
+  const needsDemographics = !user.birthdate || !user.gender;
+  const needsHandle = !user.handle;
+  // Everything collected → nothing to do here.
+  if (!needsDemographics && !needsHandle) redirect(next);
 
   // Admins are required to have 2FA. Send them straight to enrollment after
   // onboarding rather than dropping them into the app where admin actions would
   // dead-end (the action would 403 and bounce them here anyway).
   const adminNeedsEnroll = needsTwoFactorEnrollment(user);
   const target = adminNeedsEnroll ? ENROLL_2FA_PATH : next;
+
+  if (needsHandle && !needsDemographics) {
+    return (
+      <AuthShell>
+        <Card>
+          <CardHeader>
+            <CardTitle className="text-2xl">Choose your handle</CardTitle>
+            <CardDescription>
+              Your permanent identity on Char — it becomes your profile URL and how
+              you&apos;re credited everywhere.
+            </CardDescription>
+          </CardHeader>
+          <CardContent>
+            <HandleForm next={target} currentName={user.name} />
+          </CardContent>
+        </Card>
+      </AuthShell>
+    );
+  }
+
+  // Demographics step. While a handle is still owed, come BACK here rather than
+  // going to `next` — otherwise the gate at `next` bounces the user here anyway,
+  // costing a round trip (and, from a force-dynamic page, a meta-refresh).
+  const afterDemographics = needsHandle
+    ? `/onboarding?next=${encodeURIComponent(next)}`
+    : target;
 
   return (
     <AuthShell>
@@ -57,7 +92,7 @@ export default async function OnboardingPage(
           </CardDescription>
         </CardHeader>
         <CardContent>
-          <OnboardingForm next={target} />
+          <OnboardingForm next={afterDemographics} />
           <p className="mt-5 border-t pt-4 text-xs text-muted-foreground">
             {adminNeedsEnroll ? (
               // Admin accounts MUST enroll — tell them what happens next.
