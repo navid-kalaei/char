@@ -1,0 +1,306 @@
+# Community layer — implementation plan & ledger
+
+Status: **living ledger — update the slice table + per-slice status after every
+slice lands.** The technical contract all slices conform to:
+[`architecture.md`](architecture.md). Product/UX truth:
+[`../../DESIGN-BRIEF-COMMUNITY.md`](../../DESIGN-BRIEF-COMMUNITY.md).
+Wireframes: Claude Design project `c180029b-17a7-4723-8a29-1c993d599cef` —
+see [Wireframes](#wireframes--where-they-are-and-how-to-pull-them) below for
+the verified file map and retrieval instructions.
+
+**How to work a slice** (any agent session picking this up):
+
+0. Ready-made session prompts — one per stage, self-contained, big slices
+   pre-split — live in [`feature-prompts.md`](feature-prompts.md); the owner
+   pastes one per fresh session. Prefer those over improvising a prompt.
+1. Read `architecture.md` in full, then this file's ledger to see what exists.
+2. Pull the slice's wireframe file(s) from the Claude Design project.
+3. Follow `docs/feature-playbook.md` (the definition of done) — the checklist
+   below is the community-specific *addition*, not a replacement.
+4. Vertical slice: migration + `src/lib/community/` module code + routes +
+   page(s) + tests land together; merge green before the next slice.
+5. Update the ledger + graduate shipped design into `docs/architecture/` /
+   `docs/features/` per the docs conventions.
+
+## The standing checklist (every slice)
+
+- [ ] Migration conforms to `architecture.md` (additive only; deviations go
+      back into that doc first, with rationale)
+- [ ] Shared unions/zod schemas extended in `src/lib/community/types.ts` /
+      `validators.ts` — never a parallel string list (`assertNever` compiles)
+- [ ] Every mutation `withUser`/`withAdmin` + zod; `npm run test:route-guard`
+- [ ] Cross-user isolation tests for every new private read/write; public
+      reads touch `published_*` tables only
+- [ ] New public route: `PUBLIC_PATHS` comment-edit + ConsentGate + gate-matrix
+      runtime probes (logged-out / authed-not-onboarded / stored-minor /
+      onboarded / admin / admin-no-2FA) — architecture.md §8
+- [ ] Irreversibility/tombstone paths tested (publish → delete → stub renders,
+      chains intact)
+- [ ] Rate limits on new mutations + `emailVerified` gate on publish/comment/
+      react/fork/report mutations (favorites exempt — architecture §9)
+- [ ] Every publish path runs the `publish_screen` gate (architecture §10.1);
+      every image going public passes the provenance check (§10.2)
+- [ ] `npx tsc --noEmit` + `npm run lint` clean; `/browse` pass incl. an error
+      path
+- [ ] Docs updated: auth.md §13 gate matrix rows, this ledger, feature doc
+
+## Slice ledger
+
+| # | slice | epics | wireframe file(s) | status |
+| --- | --- | --- | --- | --- |
+| 0 | Contract docs (this + architecture.md) | — | all | ✅ done 2026-07-25 |
+| 1 | Identity: handle + profile | D | Profile and Handle Wireframes | ⬜ not started |
+| 2 | Image generation pipeline + provenance + screen | C2 (partial) | — (design via DESIGN-PROMPTS-COMMUNITY.md **Prompt 8**; build spec via architecture §11.1) | ⬜ not started |
+| 3 | Persona publishing | I | Persona Publishing Wireframes | ⬜ not started |
+| 4 | Chat publish + read page + fork | B, C1 | Chat Publishing Wireframes | ⬜ not started |
+| 5 | Character page + publish + remix + image publish | A, H, C2 | Character Page Wireframes | ⬜ not started |
+| 6 | Browse loops: gallery, favorites, inbox, tags | F, G, E | Retention Surfaces Wireframes | ⬜ not started |
+| 7 | Moderation queue + cascades | J | Moderation Queue Wireframes | ⬜ not started |
+| 8 | Nav integration + OG/share polish + sitemap | cross-cutting 6 | Nav Wireframes | ⬜ not started |
+
+## Wireframes — where they are and how to pull them
+
+Verified against the live project 2026-07-26. All eight wireframe files sit
+at the **root** of Claude Design project
+[`c180029b-17a7-4723-8a29-1c993d599cef`](https://claude.ai/design/p/c180029b-17a7-4723-8a29-1c993d599cef).
+
+**Retrieval from an agent session:** use the `claude_design` MCP
+(`https://api.anthropic.com/v1/design/mcp`, authenticate via `/design-login`)
+— the `DesignSync` tool's `list_files` / `get_file` methods with the project
+id above. ⚠ `list_projects` does **NOT** show this project (it is not a
+design-system-type project) — go straight to `list_files`/`get_file` with
+the id; an empty project listing does not mean the wireframes are gone.
+
+| file (project root) | content | prompt | slice(s) |
+| --- | --- | --- | --- |
+| `Community Wireframes.dc.html` | ⚠ the **"Community Component Library"** — the shared foundation components (attribution chip, reaction bar, irreversibility modal, tombstones, comments), **not** the browse surfaces, despite the name | 1 | all |
+| `Profile and Handle Wireframes.dc.html` | registration handle step + public profile | 2 | 1 |
+| `Persona Publishing Wireframes.dc.html` | persona publish flow + persona page | 3 | 3 |
+| `Chat Publishing Wireframes.dc.html` | chat publish modal, read-only page, fork | 4 | 4 |
+| `Character Page Wireframes.dc.html` | character page, image publish, remix gate | 5 | 5 |
+| `Retention Surfaces Wireframes.dc.html` | gallery, favorites, inbox, tag browse, OG/share | 6 | 6 |
+| `Moderation Queue Wireframes.dc.html` | admin queue, detail, cascade confirms | 7 | 7 |
+| `Nav Wireframes.dc.html` | app nav incl. the community sidebar entries (gallery, favorites) | — | 8 |
+
+- **No wireframe exists for Prompt 8** (image generation studio) — the known
+  slice-2 design gap; its output should be saved into this project when made.
+- **Ignore everything else in the project**: `design_handoff_*/` folders are
+  earlier, already-shipped features (their embedded `Nav Wireframes.dc.html`
+  copies are STALE snapshots — the root one is current), and `refs/` /
+  `scraps/` are working material.
+
+The image generator ships **early, as slice 2** (owner call 2026-07-25 —
+integrate generation with the platform now): it depends on nothing in the
+community layer (task spine + billing + R2 only), is standalone user value
+(private generation) from day one, and builds the content inventory the
+galleries and provenance-gated publishing (slice 5) need. It starts with a
+short generator design pass (architecture §11.1).
+
+## Slice dependencies & activation
+
+Hard prerequisites (a slice needs everything upstream of it — the ledger
+order satisfies this; slices 1 and 2 are independent and could run in
+parallel):
+
+```mermaid
+graph TD
+  S1["1 · identity<br/>(handle, profile, public-page template)"]
+  S2["2 · image generator<br/>(needs only billing/task spine + R2)"]
+  S3["3 · persona publishing"]
+  S4["4 · chat publish + fork"]
+  S5["5 · character page + remix + image publish"]
+  S6["6 · browse loops<br/>(gallery, favorites, inbox, tags)"]
+  S7["7 · moderation queue"]
+  S8["8 · nav, share/OG, sitemap"]
+  S1 -->|attribution, page template| S3
+  S2 -->|avatar provenance gate, inline modal| S3
+  S3 -->|persona gate| S4
+  S4 -->|chat shelves, comments, read patterns| S5
+  S2 -->|image publish + provenance| S5
+  S5 -->|all content types exist| S6
+  S3 -.->|first reports land| S7
+  S6 -->|all surfaces exist| S7
+  S7 --> S8
+```
+
+**Built in one slice, activated in a later one** (deliberate — each slice is
+complete and testable at its own boundary, but some product loops only close
+downstream):
+
+| built in | piece | becomes active/meaningful in |
+| --- | --- | --- |
+| 1 | `TrackEntityView` property contract | re-mounted by every public page as it ships (3–6) |
+| 1 | `bio`/`bio_link` columns (dormant) | bio UI + report mount — 3 |
+| 1+ | slug-accepting routes (`[[...slug]]`) | slug *emission* everywhere — 8 |
+| 2 | inline avatar-generation modal | 3 (persona publish + profile-avatar pick), 5 (import/remix publish) |
+| 3 | `IrreversibilityModal`, `ReactionBar`, `Tombstone`, `ReportModal` | re-mounted 4, 5, 6 |
+| 3 | `content_report` writes | priority email is live from 3; queue UI — 7 |
+| 4 | `Comments` component | re-mounted 5 (character page + lightbox) |
+| 4–5 | `view_count` columns + "Most viewed" chips | counting logic ships in 6 (read 0 until then) |
+| 3–5 | publish/react/fork/remix actions | notification writes retro-wired in 6 (loop silent until then) |
+
+## Per-slice scope
+
+### Slice 1 — Identity (Epic D)
+
+- Migration: `user.handle` / `bio` / `bio_link` (plain SQL, 0001-style) +
+  `lower(handle)` unique index; update the `auth.ts` type mirror. The bio
+  columns land dormant — bio UI (edit + render + report) ships in slice 3
+  with the report plumbing, so public bios are never unreportable (§2).
+- `src/lib/community/` bootstrap: `types.ts` (unions seeded), `validators.ts`
+  (handle schema + reserved list, bio caps).
+- Handle claim route (atomic `WHERE handle IS NULL`); registration handle step
+  + one-time prompt for existing users via `needsOnboarding()` extension.
+- `/u/[handle]` public page (tabs render empty states until content types
+  exist) + `AttributionChip` component + Discover-card attribution
+  (cross-cutting 3). Public profile avatars render the neutral/initials
+  variant until the user has a provenance-passing generated image to pick
+  (§10.2 scope — the generator is slice 2).
+- **The public-page template** (this slice sets it for all later public
+  pages): server-rendered content + ConsentGate as client overlay (crawlable),
+  adult self-labels (`rating` meta + RTA), canonical/robots metadata —
+  architecture §8.1.
+- Ops: **Cloudflare geo-block rules** for the UK + US age-verification states,
+  live before the first public page (architecture §11 decided log).
+- `TrackEntityView` helper + the entity property contract for PostHog/funnel
+  events (architecture §9) — first mount on `/u/[handle]`.
+- Tests: handle uniqueness/immutability (second write fails), reserved words,
+  onboarding-gate probes, profile shows zero private data.
+
+### Slice 2 — Image generation pipeline & provenance (architecture §10.1–10.2)
+
+- Prereq: the generator design doc (architecture §11.1 — economics decided:
+  curated hidden-provider model catalog with display name + hint tags,
+  metered + markup on the wallet, paid-only, no free tier) — owner-reviewed.
+  ⚠ Includes a NEW design deliverable: the generation UI + model picker is
+  not in the current wireframe set.
+- Migration: `generated_image` (content hash + explicit flag + screen verdict
+  + prompt metadata) — the hash column is the provenance registry; bytes go
+  to **Cloudflare R2** (architecture §3.3): bucket + creds in the env
+  contract (`check:env`), MinIO/dev-bucket for local dev, the authorizing
+  `/img/[hash]` serving route (bounded TTL; `PUBLIC_PATHS` entry — the
+  route self-authorizes per image and must serve logged-out visitors + OG
+  scrapers) + cache-purge helper, backups-doc note (no nightly blob dump).
+- **Prompt derivation flow** (architecture §11.1): the
+  `image_prompt_from_character` task (card + model style hint → generation
+  prompt) + the `generate-wand.tsx` Accept/Regen/Edit mount on the prompt
+  field; final prompt stored on `generated_image`. Plus the persona-rooted
+  `image_prompt_from_persona` task (§10.2 — persona avatars).
+- Generation flow (metered + markup, refund on failure, screened at
+  generation); the studio UI + the character's private library strip (the
+  result-state publish action stays STUBBED until slice 5 ships
+  `published_image`); model catalog seam (provider hidden behind display
+  names — mirror the `char_catalog` pattern); the H2-style inline avatar
+  picker as a shared component (character- and persona-rooted; mounted by
+  slices 3 and 5); provenance
+  membership check helper; enable Cloudflare CSAM Scanning (ops).
+- Tests: provenance check refuses foreign bytes, screen verdict stored,
+  metering/refund paths, explicit flag stamped, prompt-task outcome logging.
+
+### Slice 3 — Persona publishing (Epic I)
+
+- Migration: `published_persona`, `published_persona_version`,
+  `persona.based_on_public_id/seq`.
+- Publish flow (first `IrreversibilityModal` mount), version-on-republish,
+  `/p/[id]` page, "Use this persona" idempotent copy + update
+  offer, first `ReactionBar` mount (+ `reaction` table), tombstone-on-delete
+  (first `Tombstone` mount), first `ReportModal` + `content_report` table
+  (submission only; queue UI is slice 7). First `publish_screen` mount
+  (reuses the fail-closed card-moderation policy on persona text). Persona
+  avatar passes the §10.2 provenance gate: generate one inline (persona-
+  rooted `image_prompt_from_persona` task, slice-2 modal) or publish
+  avatar-less (neutral chip) — never a dead-end.
+- Bio UI — edit (own profile) + render on `/u/[handle]` + report mount
+  (columns landed dormant in slice 1; deferred here so public bios ship
+  WITH the report plumbing, §2) — and the profile-avatar picker
+  (pick-from-existing mode of the slice-2 inline modal; §10.2 is pick-only
+  for profile avatars).
+- **Priority-report email ships HERE** (pulled forward from slice 7,
+  2026-07-26): immediate admin email on `underage`/`nonconsensual` report
+  creation (existing email infra). Public UGC exists from this slice, so the
+  24 h SLA (architecture §10.4) must be honorable before the queue UI lands —
+  until slice 7, that email is the only thing making reports visible.
+- Deliverable alongside code: ToS additions (license grant, remixable-forever,
+  tombstone disclosure) + NCMEC/DSA reporting runbook, drafted in-house
+  (shipped unreviewed — owner-accepted, architecture §11 decided log).
+- Tests: version immutability, copy idempotency, tombstoned persona still
+  renders pinned snapshots, reaction one-per-emoji-per-user, bio caps + the
+  bio report path, isolation,
+  priority-report email fires on `underage`/`nonconsensual`.
+
+### Slice 4 — Chat publishing & forking (Epic B + C1 at scale)
+
+- Migration: `published_chat`, `published_chat_message`,
+  `chat.forked_from_published_chat_id/seq`, `comment` table.
+- Publish flow with persona gate (inline publish step) + anonymous toggle;
+  `/s/[id]` read page; per-message reactions; fork/branch-from-here
+  (copy → private chat, version pinned); Continuations; first `Comments`
+  mount; editable title/description; delete → tombstone; `publish_screen` on
+  the transcript (chunked), allow/refuse/allow-and-flag.
+- Tests: transcript freeze (source edits don't leak), hidden/swipe exclusion,
+  anonymous rows absent from profile, fork pins version, publish gate refusals,
+  screen refusal path.
+
+### Slice 5 — Character page, publish & remix (Epics A + H + C2)
+
+- Migration: `published_character` new columns + `published_character_version`
+  + `character_remix` + `published_image`; backfill seq-1 versions for
+  existing catalog rows (avatars grandfathered, §10.2).
+- User-facing character publish (remixable notice, decision 7; multimodal
+  `publish_screen`; provenance gate on the avatar — import-publish mounts the
+  slice-2 picker); `/c/[id]`:
+  hero, about, version timeline (all versions chattable), public
+  chats shelf, message highlights (Branch from here), comments, the
+  character ReactionBar (C1 — absent from the wireframe; follow the
+  persona-page pattern), page + lightbox report affordances, lineage +
+  remixes shelf; remix action + H2 distinctness gate; family stats (+ the
+  origin creator's profile headline aggregate, H5) + "+N variants" grid
+  stacking (H3).
+- Image publish flow (C2) + character-page gallery + creator hide (decision
+  19); image delete → tombstone, bytes purged if unreferenced (§10.3).
+- "Update available" offer on chats, computed from pinned vs latest version
+  (offer-never-push, §10.4); the `character_updated` notification write is
+  retro-wired in slice 6 with the rest — slice 5 writes no notification rows.
+- Tests: version chattability, remix provenance permanence, distinctness gate,
+  highlight ranking, existing-catalog backfill idempotent, provenance gate on
+  publish, gallery-image delete keeps referenced blobs, update offer never
+  mutates a pinned chat.
+
+### Slice 6 — Browse & retention (Epics F, G, E + tags)
+
+Cold start is decided (architecture §11.3): the owner imports/curates
+characters manually — build NO seed tooling. Open at this slice: which
+surfaces launch env-flag-gated + the gallery-sidebar volume threshold.
+
+- Migration: `favorite`, `notification`, view-count dedupe (per approved
+  definition).
+- `/gallery` (built; sidebar entry behind a volume/seed gate), `/favorites`,
+  `/inbox` + bell badge + notification writes wired into slices 3–5's actions
+  (retro-wired here — generation, slice 2, emits none), `/t/[tag]`,
+  clickable tags everywhere, view counting.
+- Tests: favorite privacy (no counts anywhere), notification aggregation,
+  view dedupe, isolation.
+
+### Slice 7 — Moderation (Epic J)
+
+- Migration: `moderation_action`.
+- `/admin/moderation` queue (grouped per item) + detail + dismiss/remove/ban;
+  the `removal.ts` cascade helper (architecture.md §5 matrix) + auto-flagging;
+  author notifications with reason; audit log; report affordance audit across
+  every UGC surface.
+- SLA wiring (architecture §10.4): priority sort in the queue (the immediate
+  admin email on `underage`/`nonconsensual` reports already ships with
+  slice 3).
+- Tests: each cascade row of the §5 matrix, auto-resolve on already-deleted,
+  ban tombstones everything, admin-only access (`withAdmin`), audit
+  completeness.
+
+### Slice 8 — Nav, share & growth surface
+
+- Nav wireframe integration (sidebar entries: gallery when gated-on,
+  favorites, inbox bell) across all three `AppNav` mounts; `ShareSheet` on the five public
+  surfaces (character page, published chat, image lightbox, persona page,
+  profile); OG `ImageResponse` routes per surface incl. blurred-explicit
+  variant; sitemap for public pages + slug emission through
+  `src/lib/community/urls.ts` on all three share targets (architecture §7.1).
+- Tests: OG explicit-blur, share URLs, nav parity across mounts.

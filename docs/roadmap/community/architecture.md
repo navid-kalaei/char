@@ -1,0 +1,565 @@
+# Community layer — technical architecture (the contract)
+
+Status: **approved contract (owner review + cross-validation pass 2026-07-26); nothing built yet.**
+This is the cross-cutting technical contract every implementation slice conforms
+to. The execution order and per-slice checklists live in [`plan.md`](plan.md).
+Product scope and UX truth: [`../../DESIGN-BRIEF-COMMUNITY.md`](../../DESIGN-BRIEF-COMMUNITY.md)
+(epics A–J + resolved product decisions 1–20). Wireframes: Claude Design project
+`c180029b-17a7-4723-8a29-1c993d599cef` (eight `* Wireframes.dc.html` files at
+the project root — verified file map + retrieval instructions in
+[`plan.md`](plan.md) §Wireframes; note `list_projects` won't show the project,
+use `get_file` with the id).
+
+When a slice ships, its portion of this doc graduates into `docs/architecture/`
+and `docs/features/`; this file tracks the *target* design until then.
+
+---
+
+## 1. Principles (why the schema looks like this)
+
+1. **Publishing is the one sanctioned crossing of per-user isolation.** All
+   public visibility flows through `published_*` tables — a snapshot-copy at
+   publish time, never a flag on private rows. Private tables stay strictly
+   `userId`-scoped; public tables are readable by anyone (including logged-out)
+   and writable only by their publisher/admin paths. No query ever joins a
+   visitor into another user's private tables.
+2. **Published content is immutable; presentation is editable.** Transcripts,
+   character versions, persona versions freeze at publish. Title/description/
+   tags stay editable (brief decision 20). This reuses the codebase's existing
+   snapshot idiom: `character_card` is already content-addressed + immutable,
+   and `published_character` already survives its publisher's deletion.
+3. **Deletion = tombstone, never row deletion.** Every `published_*` table has
+   `removed_at` + `removed_kind`; rows are never physically deleted (chains —
+   forks, remixes, continuations, lineage — must keep their trail). Attribution
+   flattens to "deleted user" when the publisher's account is gone.
+4. **Closed sets are discriminated unions** (fragility rule 5). Target kinds,
+   removal kinds, report reasons, notification kinds, reaction emoji — each is
+   ONE union in `src/lib/community/types.ts` with `assertNever` switches, so a
+   later slice adding a variant surfaces every touchpoint as a compile error.
+5. **Instant publish, report-driven moderation** (decision 10). No approval
+   queue. The report/tombstone plumbing therefore ships *with the first public
+   UGC*, even though the admin queue UI (Epic J) ships last.
+
+## 2. Identity — permanent @handle + display name (Epic D)
+
+The `user` table is Better-Auth-owned; app columns are added by plain SQL
+migration (precedent: `0001_user_stat_columns.sql`) and kept in sync by hand in
+the `src/db/schema/auth.ts` type mirror.
+
+New app columns on `user`:
+
+| column | type | notes |
+| --- | --- | --- |
+| `handle` | `text` nullable | permanent once set; `NULL` = not yet chosen |
+| `bio` | `text` nullable | ~160 chars, zod-capped |
+| `bio_link` | `text` nullable | one URL, zod-validated |
+
+- Unique index on `lower(handle)`. Handle syntax: one zod schema in
+  `src/lib/community/validators.ts` (client-safe seam, rule 11) — proposal:
+  `^[a-z0-9_]{3,20}$`, lowercase-normalized, reserved-word denylist (`admin`,
+  `anonymous`, `deleted`, route names…).
+- **Display name = the existing `user.name`** (Better Auth, already changeable).
+  No new column. Attribution always renders the pair "*name* @handle".
+- **Immutability**: handle is written by exactly one route whose UPDATE has
+  `WHERE handle IS NULL` (atomic set-once; same posture as the birthdate
+  immutability hook). No rename path exists, anywhere, including admin.
+- **Existing users**: handle-missing joins the onboarding gate —
+  `needsOnboarding()` extends to `handle IS NULL`, so enforcement inherits the
+  existing four gate mounts (no new gate plumbing; see §8).
+- **Profile page** `/u/[handle]` shows only `published_*` content. Bio is
+  reportable UGC (target kind `bio`, target id = userId). **Bio UI ships in
+  slice 3 with the report plumbing** (decided 2026-07-26) — the columns land
+  dormant with the slice-1 migration, but a public bio must never exist
+  before it is reportable (§1.5).
+
+## 3. Content model — the four publishable types
+
+### 3.1 Characters (Epic A + H; extends the existing catalog)
+
+`published_character` already exists (Discover catalog: `public_id`, `card_id`,
+`source_user_id`, `source_lineage_id`, `tags_override`, `archived_at`). It
+becomes the user-facing publish target too:
+
+- **New columns**: `removed_at bigint` + `removed_kind text` (tombstone),
+  `featured_at bigint` (admin curation becomes the *Featured* editorial layer,
+  decision 10), denormalized counters `chat_started_count`, `view_count`.
+- **New table `published_character_version`** — append-only:
+  `(public_id, seq, card_id, published_at)`, PK `(public_id, seq)`.
+  `published_character.card_id` stays = the latest version's `card_id`.
+  Every version is chattable (decision 18); stats aggregate at character level.
+  Version bytes are the existing immutable `character_card` rows — publishing a
+  version copies nothing, it pins a `card_id`.
+- **Migration story for existing rows** (brief engineering note): each existing
+  catalog row gets `published_character_version` seq 1 = its current `card_id`;
+  creator attribution = `source_user_id` (already recorded). Rows whose source
+  user lacks a handle render attribution from display name until the user picks
+  one. `archived_at` (admin unpublish) is **retired as an action** (decided
+  2026-07-25): user-published characters are irreversible; admin removal goes
+  through moderation (`removed_*`); already-archived rows stay hidden forever.
+  Keep `archived_at` honored in reads (`live = archived_at IS NULL AND removed_at IS NULL`).
+- **Remix (Epic H)**: new table `character_remix` —
+  `(lineage_id PK, source_public_id, source_version_seq, at)` — stamped at
+  remix time on the remixer's private lineage, permanent, pins the source
+  version. When the remix is published, the published row exposes provenance by
+  joining through this table (no copy). Lineage display (H4) and family stats
+  (H5) are recursive reads over `character_remix` × `published_character`.
+  Distinctness gate (H2: not same name AND avatar as the original) is a
+  publish-time server check, not a constraint.
+
+### 3.2 Chats (Epic B)
+
+- **`published_chat`**: `id` (public id), `source_chat_id` (no FK — survives
+  source deletion; also the "Published ✓" badge join for the owner),
+  `publisher_user_id` (nullable → "deleted user"), `anonymous boolean`
+  (decision 1; anonymous rows never join to profile pages), `title`,
+  `description` (both editable post-publish), `character_public_id` +
+  `character_card_id` (pinned version), `persona_public_id` +
+  `persona_version_seq` (pinned persona version, §3.4), `fork_of_published_chat_id`
+  + `fork_point_seq` (nullable — provenance stamped from the source chat's fork
+  columns; drives Continuations), `view_count`, `fork_count` (denormalized),
+  `published_at`, `removed_at`, `removed_kind`.
+- **`published_chat_message`**: `(published_chat_id, seq, role, content)`,
+  PK `(published_chat_id, seq)`, FK CASCADE to `published_chat`. A frozen COPY
+  of the visible transcript at publish time (hidden messages and non-selected
+  swipes excluded) — the live chat stays private and editable. Messages are
+  reaction targets (kind `chat_message`, target id = `publishedChatId:seq`).
+- **Fork (B3)**: private `chat` gains nullable columns
+  `forked_from_published_chat_id` + `forked_from_seq`. Forking copies
+  `published_chat_message` rows up to the branch point into a new private
+  `chat` + `chat_message` rows, pins `characterId` to the published chat's
+  `character_card_id` (decision 4), and bumps `fork_count`. A later publish of
+  that chat stamps `fork_of_*` from these columns → Continuations.
+- **Publish gate (B1)**: character must be public AND persona published
+  (Epic I); enforced server-side in the publish route, composed inline in the
+  modal UX.
+
+### 3.3 Images (Epics C2, F) — generator ships IN-PROGRAM
+
+**There is no in-app image generator today** (only avatar upload/serving;
+`scripts/novita-image.mjs` is a dev tool). C2 is generated-only by decision 15
+— and the provenance gate (§10) extends that to avatars — so the generator
+ships as its own slice *inside this program* (decided 2026-07-25), before
+character publishing. It needs a design pass of its own (model roster,
+metering on the billing spine, the at-generation `explicit` flag + screen):
+
+- **`generated_image`** (private): id, `user_id`, subject columns
+  `character_lineage_id` + `persona_id` (both nullable, exactly one set —
+  generation is always rooted in a character or, for persona-avatar
+  generation, a persona; §10.2), content **hash** (the R2 key — see storage
+  below), `explicit boolean`
+  (stamped at generation, decision 15), screen verdict, prompt metadata,
+  `created_at`. The hash column doubles as the **provenance registry** the
+  publish gate checks (§10).
+- **Storage (decided 2026-07-25): generated/published image bytes live in
+  Cloudflare R2, NOT Postgres.** Key = content hash (dedup free); bucket
+  private; Postgres rows are the source of truth/recovery index, R2 is dumb
+  blobs. **Avatars stay in the existing `bytea` store** (kilobyte-scale,
+  chat-critical — don't migrate what works); generated images invert every
+  property the `bytea` decision was made for (MB-scale, unbounded count,
+  public high-read). Serving: one app route (`/img/[hash]`) behind the
+  Cloudflare CDN — the route is the authorization choke point (owner-only for
+  private, public for published, 404 on `removed_at`/hidden) with long cache
+  headers but a bounded TTL (~24 h). Ops: R2 creds in the env contract
+  (`check:env`), local dev via MinIO or a dev bucket, no nightly blob dump
+  (R2 durability + DB index is the recovery story — note in backups doc).
+- **`published_image`**: `id`, `source_image_id`, `publisher_user_id`
+  (nullable), `character_public_id`, `explicit boolean` (copied),
+  `hidden_by_character_creator boolean` (A4 curation, decision 19 — hides from
+  the character page only; gallery/profile unaffected), `view_count`,
+  `published_at`, `removed_at`, `removed_kind`.
+
+### 3.4 Personas (Epic I)
+
+Personas gain publishing with **compulsory versioning** (decision 3). The
+private `persona` table stays mutable; versions are snapshotted into the
+published tables (personas have no content-addressed store, so unlike
+characters the version copies its bytes):
+
+- **`published_persona`**: `public_id`, `source_user_id` (nullable),
+  `source_persona_id` (no FK), `current_seq`, `published_at`, `removed_at`,
+  `removed_kind`. Unique on `(source_user_id, source_persona_id)` — republish
+  appends a version, never a new public identity.
+- **`published_persona_version`**: `(public_id, seq, name, description,
+  avatar_blob, published_at)`, PK `(public_id, seq)`, append-only, immutable.
+  Published chats pin `(persona_public_id, persona_version_seq)`; version rows
+  survive tombstoning, so anonymous chats and tombstoned personas still render
+  the unlinked name+avatar snapshot (B1 anonymity tension) with zero extra
+  snapshot storage.
+- **"Use this persona" (idempotent copy)**: private `persona` gains nullable
+  `based_on_public_id` + `based_on_seq`. Provenance is the dedup (decision in
+  brief): the CTA's state = does the viewer already have a persona with this
+  `based_on_public_id`. Upstream updates compare `based_on_seq` to
+  `current_seq` and *offer*, never push.
+
+## 4. Shared social tables (polymorphic, one union)
+
+`CommunityTargetKind` (in `src/lib/community/types.ts`) =
+`"character" | "chat" | "image" | "persona" | "chat_message" | "comment" | "bio"`.
+Target ids are the public ids (`chat_message` uses `publishedChatId:seq`).
+Which kinds each feature accepts is a per-feature subset union derived from the
+master (rule 5) — reactions: character/persona/image/chat_message; comments:
+character/chat/image; favorites: character/chat/image; reports: all seven.
+
+| table | columns | notes |
+| --- | --- | --- |
+| `reaction` | `(target_kind, target_id, emoji, user_id, at)` PK all-but-at | counts-only reads (decision 17): `COUNT(*) GROUP BY emoji` + the viewer's own rows. Emoji = closed union, **pinned 2026-07-25**: `❤️ 🔥 😂 😭 😳 👀`, zod-validated. Index `(target_kind, target_id)`. |
+| `comment` | `id, target_kind, target_id, user_id (nullable), body, parent_id (nullable, one level max — server-enforced), created_at, removed_at, removed_kind` | shared component mounts on character page, published chat, lightbox (decision 11). No reactions on comments v1. |
+| `favorite` | `(user_id, target_kind, target_id, at)` PK first three | fully private (Epic G): no counts exposed anywhere, no notifications. Reads are `user_id`-scoped like any private table. |
+| `content_report` | `id, target_kind, target_id, reporter_user_id, reason, note, created_at, resolved_at, resolved_by, resolution` | `reason` = closed union (`underage`, `nonconsensual`, `harassment`, `spam`, `other`). Queue groups by `(target_kind, target_id)` (J2: one row per item). |
+| `moderation_action` | `id, admin_user_id, action, target_kind, target_id, reason, cascade jsonb, at` | the J audit log. `cascade` lists every id removed/flagged by the one action (J3). `action` union: `dismiss`, `remove`, `ban`. |
+| `notification` | `id, user_id, kind, target_kind, target_id, count, last_actor_at, created_at, read_at` | aggregated (Epic E): unique `(user_id, kind, target_kind, target_id, read_at IS NULL)` — a repeat event bumps `count`/`last_actor_at` on the open row. `kind` union: `reacted`, `commented`, `forked`, `fork_published`, `remixed`, `remix_published`, `content_removed`, `character_updated` (§10 — new version published, sent to holders). No actor ids stored for `reacted` (decision 17). |
+
+**View counting** (decision 6 assumes it; **decided 2026-07-25**): a view =
+one `(viewer_hash, target)` per 24h, where `viewer_hash` = userId or salted IP
+hash for logged-out; author self-views excluded. Implemented as a small dedupe table with a rolled-up counter column
+on the target row; dedupe rows are prunable after the window.
+
+## 5. Removal & cascade semantics (Epic J3, decisions 12/14)
+
+`removed_kind` union: `author` | `moderation` | `account`. One shared helper
+(`src/lib/community/removal.ts`) executes removals so the cascade matrix lives
+in exactly one place:
+
+| removed target | cascades (removed together) | scrubbed | auto-flagged into queue |
+| --- | --- | --- | --- |
+| image | its comments + reactions | — | — |
+| chat | its message highlights (derived — vanish by query) | — | published forks ("parent removed") |
+| character | its published images + featuring published chats | — | published remixes |
+| persona (scrub-only) | — | persona chip flattens to neutral "User" | — |
+| persona (scrub+cascade) | featuring published chats | chip flattens | — |
+| account deletion | tombstone ALL the user's published content | attribution → "deleted user" (`publisher_user_id` NULL) | — |
+| ban (J2) | = account-deletion tombstone treatment | same | — |
+
+- Reactions/comments/favorites on a tombstoned target are retained rows but
+  unreachable (reads filter `removed_at`); no need to delete them.
+- Removed items vanish from all browse queries (`removed_at IS NULL` in every
+  list read — enforce via one shared `liveOnly()` query helper per table, not
+  ad-hoc WHERE clauses). Placeholders render only at direct URLs and chain rows.
+- Each cascade = one `moderation_action` row + one `notification`
+  (`content_removed`, with reason category) to the author.
+- **Image removals also purge the CDN**: the removal helper calls the
+  Cloudflare cache-purge API for the affected `/img/[hash]` URLs as part of
+  the cascade (a takedown — critical for the 24 h SLA — must not survive in
+  edge caches); the bounded route TTL is the backstop. Purged URLs are listed
+  in the action's `cascade` audit field.
+- Account deletion hooks the existing account-cleanup path (precedent: the
+  prompt-lifecycle `deleteUserTaskRuns` hook).
+
+## 6. Shared UI components (built by their first consuming slice)
+
+`src/components/community/`: `AttributionChip` (name @handle pair; tombstone/
+anonymous variants + the no-handle legacy fallback — display name only, §3.1),
+`ReactionBar` (+ picker popover), `IrreversibilityModal`
+(one shell, per-type copy — checkbox confirm), `Tombstone` (per-surface theme),
+`Comments` (composer, top/new sort, report, removed placeholder), `ReportModal`
+(closed reason list), `FavoriteStar`, `ShareSheet` (Copy link / X / Reddit /
+Web Share API). One component, N mounts — never re-implemented per surface.
+
+## 7. New routes & pages
+
+Share targets use short one-letter namespaces (decided 2026-07-25 — reddit-style
+`/x/` prefixes; a root-level `/[id]` was rejected: it collides with every
+current/future top-level route and would invert the `PUBLIC_PATHS` allowlist
+into "unknown root paths are public"):
+
+| route | access | notes |
+| --- | --- | --- |
+| `/c/[id]` | **public** | Epic A character page (private creator stays `/characters/*`) + optional slug (§7.1) |
+| `/u/[handle]` | **public** | Epic D profile (the handle IS the identity — no slug needed) |
+| `/s/[id]` | **public** | Epic B2 read-only published chat ("s" = story; private room stays `/chat/[id]`) + optional slug from title (§7.1) |
+| `/p/[id]` | **public** | Epic I persona page + optional slug (§7.1) |
+| `/gallery` | **public** | Epic F (sidebar entry gated on volume; navigational, not a share target — full word) |
+| `/t/[tag]` | **public** | cross-cutting 7 tag browse |
+| `/img/[hash]` | **public** (self-authorizing) | §3.3 image serving — per-image authz in the route: owner-only private, public published, 404 removed/hidden |
+| `/favorites` | signed-in | Epic G |
+| `/inbox` | signed-in | Epic E (bell popover + page) |
+| `/admin/moderation` | admin (+2FA) | Epic J — `withAdmin`/`requireAdmin` only |
+
+### 7.1 Human-readable URLs — decorative slug, id-canonical (decided)
+
+The three content share targets (`/c/`, `/s/`, `/p/`) carry an optional
+human-readable slug: `/c/[id]/[name-slug]`, implemented as an optional
+catch-all segment (`[id]/[[...slug]]`). The pattern (Reddit/StackOverflow
+style) — chosen over slug-as-identity because content names are deliberately
+neither unique (H2 allows same-name remixes) nor immutable (decision 20):
+
+- **The slug is a pure function of the name/title** (`slugify()`: NFKD →
+  lowercase → non-alphanumerics to `-` → trim, cap ~60 chars). It is **never
+  stored, never unique** — two characters named "Luna" share a slug and differ
+  by id; there is no collision to prevent, no slug column, no rename/redirect
+  table, and nothing to coordinate across replicas.
+- **Resolution is by id only.** If the slug segment ≠ the current canonical
+  slug (stale after rename, truncated, absent), the page issues
+  `permanentRedirect()` to the canonical URL. Pages set `alternates.canonical`.
+- **One URL builder** — `src/lib/community/urls.ts` exports `slugify()` +
+  `characterUrl()`/`publishedChatUrl()`/`personaUrl()`; every internal link, OG
+  card, share sheet, and sitemap entry goes through it, never a hand-built
+  path (fragility rule 3). Routes accept slugs from slice 1 of their page;
+  emitting them everywhere is slice 8 polish.
+- **Public ids are the uniqueness story, and they stay humane**: ~12 chars from
+  an unambiguous alphabet (no `0/O/1/l`), generated randomly per replica with
+  no coordination (32¹² ≈ 10¹⁸ space), arbitrated by the Postgres PK — a
+  theoretical collision fails the INSERT and the publish path retries once
+  with a fresh id. Same two-layer story as handles (`lower(handle)` unique
+  index + atomic `WHERE handle IS NULL` claim): random generation + DB unique
+  constraint, nothing else.
+
+APIs: all mutations `withUser` + zod `readJsonBody` (reactions, comments,
+favorites, reports, publish/fork/remix/copy actions); public page data loads
+are server components reading `published_*` directly (no private-table access);
+admin actions `withAdmin`. `test:route-guard` allowlists nothing new — every
+route uses the wrappers.
+
+## 8. Gate matrix for the new public routes (⚠ the route-group trap)
+
+These are the first logged-out-reachable content pages beyond Discover. The
+public pages live in the **existing `(public)` route group** — they inherit its
+already-verified gate wiring (18+ minor lockout first, then onboarding for
+signed-in users, per-visit `ConsentGate`, `AppNav` mount) instead of creating a
+fifth gate mount point. Required wiring per route:
+
+- **`src/proxy.ts` `PUBLIC_PATHS`/`isPublic`**: add the seven public
+  prefixes — the six page prefixes plus `/img` (the image route must serve
+  logged-out visitors and OG scrapers; it self-authorizes per image, §3.3) —
+  each with a comment (the deliberate-edit rule). `/favorites`, `/inbox` are
+  NOT added (session-gated).
+- **ConsentGate** (per-visit 18+ interstitial) applies to every public page —
+  same treatment as Discover.
+- **Signed-in gates still apply**: a stored-minor hits the 18+ lockout, a
+  not-onboarded user is redirected by the `(public)` layout exactly as on `/`.
+  Handle-missing joins `needsOnboarding()` (§2) so it inherits all four mounts.
+- **Interactions from logged-out** (react/comment/fork/favorite/start-chat)
+  prompt sign-in in place (cross-cutting 5) — APIs stay `withUser` (401 → the
+  client shows the prompt); no anonymous mutation paths.
+- **Verification**: extend the runtime gate-matrix probes (auth.md §13) with
+  one row per new route × user state before each slice ships.
+
+OG cards (cross-cutting 6): `next/og` `ImageResponse` per surface — no new
+service. The OG route for a page is public alongside it. Explicit-flagged
+content renders the blurred-card variant (decision 16); OG routes never emit
+explicit imagery. Sitemap for public pages ships with slice 8 (nav/share/OG).
+
+### 8.1 SEO & adult-content posture (decided 2026-07-25)
+
+Public pages are **indexed, not hidden**. Adult sites live on search traffic;
+SafeSearch filters explicit content per-user (and its default "Blur" mode
+still shows adult sites in web results), so the platform cooperates with
+classification instead of self-censoring:
+
+- **Index every legal public page.** Character descriptions are the long-tail
+  text that ranks; suppressing them would forfeit the organic half of the
+  growth loop for nothing.
+- **The 18+ consent gate renders as a client overlay ON TOP of server-rendered
+  content** — crawlers read the full page, visitors see the gate. Never serve
+  crawlers different content than users (cloaking — penalized). This
+  constrains ConsentGate's implementation on public pages and is set by the
+  first public page template (slice 1).
+- **Sitewide adult self-labeling** in the public page template:
+  `<meta name="rating" content="adult">` + the RTA label
+  (`RTA-5042-1996-1400-1577-RTA`). The trade: strict-Filter users and minors
+  (who would bounce at the gate anyway) reliably exclude us; the default-mode
+  majority still finds us. Honest labels, never classifier evasion.
+- **`noindex` is a thin-content tool, not a content-rating tool**: tombstone/
+  removed pages and sparse tag pages only. Explicit pages stay indexed —
+  SafeSearch blurs/filters them per user; we don't.
+- OG-card blurring (decision 16) is unchanged and orthogonal — it governs
+  off-platform link previews, not search.
+
+## 9. Anti-abuse
+
+Reactions/views are the ranking currency (brief engineering note). Publish,
+comment, react, report, and fork mutations all go through the existing
+`src/lib/rate-limit.ts` seam with per-action limits; view counting dedupes per
+§4. **Every community mutation — publish, comment, react, fork, AND report —
+additionally requires `emailVerified`** (decided 2026-07-25, stricter than
+the publish-only proposal; extended to fork + report 2026-07-26): unverified
+accounts can browse and favorite but cannot feed the ranking currency
+(reactions, views, fork counts) or the report queue. No new infrastructure.
+
+**Product analytics (entity-level).** Client analytics (PostHog) gets entity
+context via one standardized property contract, not URL parsing: a shared
+`TrackEntityView` helper mounted by every public page fires `entity_viewed`
+with `{entity_kind, entity_id, entity_name, creator_handle, …}` —
+`entity_kind` derives from the `CommunityTargetKind` union (one list), and
+the same properties ride every funnel event (`published`,
+`visitor_started_chat`, `fork_created`, …). `entity_id` is the stable
+aggregation key; `entity_name` is view-time denormalization for readable
+dashboards. This is analytics only — the ranking currency stays the
+server-side §4 view counter (dual-sink pattern, as with `message_sent`).
+
+## 10. Publish screen, image provenance & version updates (decided 2026-07-25)
+
+### 10.1 Automated publish screen
+
+Instant publish (decision 10) gains an **algorithmic** gate — instant for
+clean content, so it is not a pre-approval queue:
+
+- One `publish_screen` task in the existing prompt-task registry (metered
+  `runTask` spine). **Multimodal**: the card/persona/transcript text plus
+  every image about to become public go into the same call, regardless of how
+  the image originated.
+- Outcomes: **allow** / **refuse** (clear violation, reason shown) /
+  **allow-and-flag** (borderline → publishes instantly but lands an
+  auto-flagged row in the Epic J queue, reusing J3's auto-flag mechanics).
+- Per type: characters/personas reuse the existing fail-closed card-moderation
+  policy (`src/lib/characters/moderation`, `architecture/prompts.md`); chats
+  are screened at publish (chunked for long transcripts); **images are
+  screened at generation time** (the pipeline knows prompt + model; verdict
+  stored on `generated_image` alongside the explicit flag). Comments, bios,
+  reactions are NOT screened — high volume, small blast radius, report-driven.
+- **Photorealistic imagery is allowed publicly** (owner decision 2026-07-25),
+  so the screen's critical axes are *content*, not style — tuned strictest and
+  fail-closed on **apparent-minor** and **real-person likeness / NCII** (the
+  two axes where photoreal concentrates legal risk).
+- Edge layer: **Cloudflare CSAM Scanning Tool enabled** at the CDN
+  (fuzzy-hash vs. NCMEC) — ops task, slice 2.
+- The screen lowers the stakes of the moderation SLA (§10.4); it does not
+  replace it.
+
+### 10.2 Image provenance gate — generated-only public images, day one
+
+Every image that goes public — **gallery images AND avatars** — must
+hash-match the platform-generated set (`generated_image.hash`). Uploaded,
+imported, or edited-after-download bytes fail the membership check and are
+refused with "generate an avatar to publish." One indexed lookup; provenance
+is unforgeable server-side. Provenance proves *origin*, not *content* — the
+§10.1 screen still runs on generated output.
+
+- **Scope (decided 2026-07-26): ALL public imagery** — character avatars,
+  gallery images, **persona avatars, and profile avatars**. A persona or
+  profile avatar that doesn't hash-match renders as the neutral/initials
+  variant on public surfaces (publishing avatar-less is allowed; private
+  in-app views are unchanged). Consequences: persona avatar generation needs
+  a persona-rooted prompt task (`image_prompt_from_persona`, mirroring
+  §11.1's character task); the public profile avatar is **picked from the
+  user's existing generated images** (pick-only — no profile-rooted
+  generation; the picker is the inline modal's pick-from-existing mode and
+  ships in slice 3a, the first stage after both the profile page and the
+  generator exist). Prompt 8's character-rooted studio gains
+  these two entry points.
+
+- **Import-publish flow**: a SillyTavern-imported character MUST get a
+  generated avatar before publishing — the H2 inline avatar picker (generate
+  in-modal with progress, or pick from the user's existing generated images
+  of it) is the **shared component**, mounted in both remix-publish (H2) and
+  import-publish.
+- **Grandfathering (decided)**: existing admin-curated catalog avatars stay
+  (human-reviewed at curation time); the gate applies to new publishes and
+  new versions.
+
+### 10.3 Image classes & deletability
+
+| class | deletable? | why |
+| --- | --- | --- |
+| private generated images | freely, anytime | never public |
+| published gallery images | **yes** → tombstone; bytes purged if unreferenced | leaf content — no chains derive from an image; stub renders only at the direct lightbox URL; its comments/reactions go unreachable with it |
+| avatars in published versions | **never** | referenced by version history + other users' pinned chats |
+
+Crossover rule: a gallery image picked as an avatar (H2 picker) is **copied
+into the avatar `bytea` store at selection time** (trivial at avatar sizes) —
+so deleting the gallery publication (and purging its R2 object) can never
+break a card version's avatar. The two stores' guarantees stay independent.
+This asymmetry is intentional; don't "fix" it.
+
+### 10.4 Character version updates — offer, never push + SLA
+
+- A new published version (avatar or text — the version system deliberately
+  doesn't distinguish) never mutates anyone's chat: chats stay pinned.
+  Holders of the character (cloned it / have chats with it) get one
+  aggregated **`character_updated`** notification with an "update available"
+  offer on affected chats — the Epic I upstream-update rule, extended to
+  characters. Build order: slice 5 ships the offer (computed from the
+  chat's pinned version vs the latest); the notification row itself is
+  retro-wired in slice 6 with the `notification` table, like every other
+  kind. **No per-chat avatar picker**: the version is the unit of
+  choice (a parallel avatar override would be a second source of truth,
+  fragility rule 5). Old versions stay chattable, old avatars stay visible in
+  the timeline; nothing is ever deleted from version history.
+- Fan-out is async, one notification row per holder.
+  <!-- ponytail: linear fan-out per publish; batch job when a character has thousands of holders -->
+- **Moderation SLA (decided)**: `underage` + `nonconsensual` reports → human
+  review within **24 h**, immediate admin email on report creation + queue
+  priority sort. The email hook ships with the **first public UGC** (plan
+  slice 3, pulled forward 2026-07-26) — reports must never accumulate
+  unseen while the queue UI (slice 7) is unbuilt. All other categories → **72 h**, oldest-waiting sort. On a
+  confirmed underage hit: remove first, investigate second; retain removed
+  content per the §11 retention window.
+
+## 11. Open items (decided by owner before their slice starts)
+
+1. **Image generator design doc** (before slice 2 — generation is integrated
+   EARLY, owner call 2026-07-25) — the *decisions* are made, the doc turns
+   them into a build spec: **owner-curated model catalog** where users see
+   only a display name + a hint tag ("best for anime", "photorealistic") and
+   the provider/model routing stays hidden behind the scenes (mirror the
+   managed-inference catalog pattern — `char_catalog` / display-name seam);
+   **metered + small markup** on the prepaid-wallet spine, refund on failure;
+   **paid-only** — no free tier (accepted consequence: unfunded users can't
+   pass the avatar gate); explicit flag + §10.1 screen at generation.
+   **Prompt derivation (decided 2026-07-25)**: the generation prompt is
+   derived from the character card by an `image_prompt_from_character` task
+   (registry + `llm_prompt` store → owner-tunable at runtime in
+   `/admin/prompts`; template branches on the model's style hint), surfaced
+   through the existing `generate-wand.tsx` Accept/Regenerate/Edit pattern so
+   the user can optimize or hand-edit the prompt before generating; the final
+   prompt is stored on `generated_image`. The image-director critique loop
+   (render → vision-critique → refine) is deliberately v2 — 3–5× cost per
+   image; the seam (wraps the same generate call) stays clean. ⚠ **Design
+   gap**: the current wireframe set has no generation UI — the model picker +
+   prompt wand screen is a NEW design deliverable for the slice-2 pass
+   (ready-to-send prompt: `DESIGN-PROMPTS-COMMUNITY.md` Prompt 8).
+2. **Promo-code system** — owner may later grant free generations via promo
+   codes; mechanics (codes, payment interaction) deliberately undecided. Not
+   in this program; do not build speculative hooks for it.
+3. **Launch-gating details** (due at slice 6): which browse surfaces launch
+   env-flag-gated + the gallery-sidebar volume threshold. (Seeding is
+   decided: the owner imports characters manually — **no seed tooling or
+   seed-content maintenance in the repo**.)
+4. **Owner action items** (no code): file the fallback payment-processor
+   application (CCBill/Epoch/Segpay) now — longest lead time; Stripe stays
+   until/unless forced.
+5. **Push notifications — explicitly post-program** (decided 2026-07-25,
+   reaffirming the brief's v1 scope): the in-app inbox is the v1 loop. When
+   revisited, the path is **native Web Push** (service worker + VAPID, no
+   vendor SDK) as a dispatch hook on the `notification` table's write path —
+   nothing gets harder by waiting. Trigger to revisit: inbox engagement data
+   after slice 6.
+
+Decided: URL scheme (§7, 2026-07-25 — short `/c/` `/s/` `/p/` `/u/` `/t/`
+prefixes, root `/[id]` rejected); human-readable URLs via decorative
+id-canonical slugs on all three content share targets (§7.1, 2026-07-25 —
+slug-as-identity rejected: content names are non-unique and mutable); SEO
+posture (§8.1, 2026-07-25 — index everything legal + adult self-labels +
+crawlable overlay gate; blanket-`noindex` of NSFW rejected); publish screen +
+provenance gate + image deletability + offer-never-push version updates +
+moderation SLA (§10, 2026-07-25 — incl. photoreal allowed publicly, legacy
+catalog avatars grandfathered, generator moved in-program); view-count
+definition (§4, 2026-07-25 — 24h viewer-hash dedupe, self-views excluded);
+one-level comment replies (§4); reaction emoji union pinned (§4 —
+`❤️ 🔥 😂 😭 😳 👀`); `emailVerified` required for ALL community mutations
+incl. reactions (§9, 2026-07-25); admin unpublish retired (§3.1); anonymity
+disclosure copy — the publish modal states "Anonymous hides your identity
+from the public — not from moderation" (slice 4); legal bundle (2026-07-25 —
+removed-content retention 90 days internal-only then purge; **geo-block UK +
+US age-verification states via Cloudflare rules from the first public page**
+(ops, slice 1); ToS additions + NCMEC/DSA runbook drafted in-house and shipped
+WITHOUT counsel review — owner-accepted risk, revisit when revenue justifies
+counsel; fallback processor = owner action item); generator economics
+(2026-07-25 — curated hidden-provider model catalog, metered + markup,
+paid-only, promo system deferred); cold start (2026-07-25 — manual admin
+imports, no seed tooling); image storage (§3.3, 2026-07-25 — generated/
+published image bytes in Cloudflare R2 keyed by content hash, served via the
+authorizing `/img/[hash]` route behind the CDN with purge-on-removal;
+avatars stay in Postgres `bytea`). Cross-validation pass (2026-07-26):
+provenance gate covers ALL public imagery incl. persona + profile avatars
+(§10.2); the persona page is a fifth share surface (ShareSheet + OG card);
+per-message reports confirmed (reports accept all seven target kinds); bio
+UI deferred to slice 3 so public bios are never unreportable (§2);
+`emailVerified` extended to fork + report mutations (§9); reporter-side
+self-hide cut to v2 (brief J1); `/img/[hash]` joins `PUBLIC_PATHS` as a
+self-authorizing public prefix (§7/§8); `generated_image` gains a nullable
+persona subject column (§3.3); the character page mounts the ReactionBar
+(C1 — absent from the Character Page wireframe, add in the hi-fi pass); the
+profile-avatar picker ships in slice 3a (§10.2); the favorites nav entry
+ships in slice 8; the `character_updated` notification write is retro-wired
+in slice 6 — slice 5 ships the offer only (§10.4).

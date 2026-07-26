@@ -88,6 +88,15 @@ Findings are as of their date — verify before acting on any single item.
 
 ## roadmap/ — planned, not-yet-built work *(proposals, not current truth)*
 - [roadmap.md](roadmap/roadmap.md) — ordered priority list for what to build next (with a shipped section)
+
+### roadmap/community/ — the community layer (public pages, publishing, reactions)
+The active program: character pages, published chats/personas/images, profiles,
+reactions, moderation. Design truth: [`DESIGN-BRIEF-COMMUNITY.md`](DESIGN-BRIEF-COMMUNITY.md)
+(+ [`DESIGN-PROMPTS-COMMUNITY.md`](DESIGN-PROMPTS-COMMUNITY.md)); wireframes in
+Claude Design project `c180029b-17a7-4723-8a29-1c993d599cef`.
+- [community/architecture.md](roadmap/community/architecture.md) — the technical contract: full target schema, shared unions/zod seams, gate matrix for the new public routes, removal-cascade matrix, shared components
+- [community/plan.md](roadmap/community/plan.md) — **the living slice ledger**: build order, per-slice scope + checklist, current status — read this to know what exists and what's next
+- [community/feature-prompts.md](roadmap/community/feature-prompts.md) — copy-pastable `/feature` prompts, one per implementation stage (big slices pre-split), each self-contained for a fresh session
 - [image-storage-and-moderation.md](roadmap/image-storage-and-moderation.md) — avatar storage shipped (Postgres `bytea`); the **moderation** half is the remaining design
 - [character-editing-and-revisions.md](roadmap/character-editing-and-revisions.md) — v1 shipped (see `features/character-editing.md`); this doc now tracks only **Phase 2** named revisions
 
