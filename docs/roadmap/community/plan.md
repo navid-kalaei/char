@@ -145,13 +145,17 @@ downstream):
 
 **Stage 1a — ✅ landed 2026-07-26** (`feat/community-handle-identity`):
 
-- Migration **0024** `user.handle` / `bio` / `bio_link` + `UNIQUE INDEX ON
-  lower(handle)`, mirrored in `src/db/schema/auth.ts` (bio columns dormant —
+- Migration **0024** `user.handle` / `bio` / `bio_link` + a PARTIAL `UNIQUE INDEX
+  ON lower(handle) WHERE handle IS NOT NULL` (measured 1248 kB vs 4768 kB at 200k
+  rows / 20% claimed — a plain btree indexes the NULLs too, and most users are
+  pre-claim), mirrored in `src/db/schema/auth.ts` (bio columns dormant —
   bio UI ships in slice 3 with the report plumbing, §2).
 - `src/lib/community/`: `types.ts` (all five §4 unions seeded),
   `validators.ts` (handle schema + reserved denylist + bio/display-name caps +
-  the two response schemas), `handles.ts` (`claimHandle` /
-  `isHandleAvailable` / `filterAvailableHandles`).
+  the two response schemas), `handles.ts` (`claimHandle` + `takenHandles` — the
+  availability question is ONE indexed query covering the typed handle *and* its
+  fallback suggestions; querying `lower(handle)` is load-bearing, a bare
+  `handle = $1` seq-scans).
 - `POST|GET /api/community/handle` (`withUser` + zod): set-once
   `UPDATE … WHERE handle IS NULL`, 409 on taken/already-set, inline availability
   + deterministic suggestions. `handle` is an **`input: false`** Better Auth

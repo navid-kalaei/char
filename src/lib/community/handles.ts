@@ -10,9 +10,12 @@
  *     admin. Callers outside this module cannot write the column at all: it is
  *     declared `input: false` in Better Auth, so `POST /api/auth/update-user` and
  *     sign-up field smuggling are both rejected before reaching the DB.
- *  2. **Unique, case-insensitively.** A `UNIQUE INDEX ON lower(handle)`
- *     (migration 0024) arbitrates concurrent claims; the loser gets a 23505 that
- *     surfaces here as `"taken"`. We never pre-check-then-write and trust the gap.
+ *  2. **Unique, case-insensitively.** A partial `UNIQUE INDEX ON lower(handle)
+ *     WHERE handle IS NOT NULL` (migration 0024) arbitrates concurrent claims;
+ *     the loser gets a 23505 that surfaces here as `"taken"`. We never
+ *     pre-check-then-write and trust the gap — the availability check is UX, the
+ *     index is the authority (which is why the claim path runs ONE statement, not
+ *     a check followed by an insert).
  */
 
 import { and, eq, inArray, isNull, sql } from "drizzle-orm";
@@ -20,32 +23,37 @@ import { db } from "@/db/index";
 import { user } from "@/db/schema/auth";
 import { isUniqueViolation } from "@/lib/db/errors";
 
-/** Case-insensitive existence check over the `lower(handle)` unique index. */
-export async function isHandleAvailable(handle: string): Promise<boolean> {
-  const rows = await db
-    .select({ id: user.id })
-    .from(user)
-    .where(sql`lower(${user.handle}) = ${handle.toLowerCase()}`)
-    .limit(1);
-  return rows.length === 0;
-}
-
 /**
- * Narrow `candidates` to the ones nobody holds, preserving order, in ONE query —
- * used to make "@x is taken, try…" suggestions that are actually claimable.
+ * Which of `handles` are already claimed, lowercased — the whole availability
+ * question in ONE indexed round trip, whatever the caller wants to know about
+ * (the handle being typed AND every suggestion it might fall back to).
+ *
+ * Two deliberate shapes, both verified with EXPLAIN ANALYZE at 200k rows
+ * (20% claimed) — a 29-row dev table seq-scans everything and proves nothing:
+ *
+ *  • **`lower(handle)` verbatim, never `handle`.** The unique index is functional
+ *    and partial (`ON "user" (lower(handle)) WHERE handle IS NOT NULL`), so the
+ *    wrapper is load-bearing: comparing bare `handle` turns an Index Scan into a
+ *    Seq Scan over every user. No `AND handle IS NOT NULL` is needed to hit the
+ *    partial index — `lower()` is strict, so Postgres proves the predicate.
+ *  • **`lower(handle)` in the SELECT list, not `handle`.** The comparison key is
+ *    the lowercase form; returning it drops a per-row `toLowerCase()` in JS.
+ *
+ * `inArray` renders `in ($1, …, $n)`, which Postgres rewrites to `= ANY(array)`
+ * and index-scans. (An explicit single-array `= ANY(${arr}::text[])` looks
+ * tempting for a constant query text, but drizzle expands a JS array in a `sql`
+ * template into n placeholders, so it compiles to `ANY(($1,$2)::text[])` — a row
+ * expression cast to text[], which Postgres rejects outright. There is also no
+ * plan cache to fragment here: these are unnamed statements, re-parsed per call.)
  */
-export async function filterAvailableHandles(
-  candidates: string[],
-  limit: number
-): Promise<string[]> {
-  if (candidates.length === 0) return [];
-  const lowered = candidates.map((c) => c.toLowerCase());
+export async function takenHandles(handles: string[]): Promise<Set<string>> {
+  if (handles.length === 0) return new Set();
+  const lowered = handles.map((h) => h.toLowerCase());
   const rows = await db
-    .select({ handle: user.handle })
+    .select({ handle: sql<string>`lower(${user.handle})` })
     .from(user)
     .where(inArray(sql`lower(${user.handle})`, lowered));
-  const taken = new Set(rows.map((r) => r.handle?.toLowerCase()));
-  return candidates.filter((c) => !taken.has(c.toLowerCase())).slice(0, limit);
+  return new Set(rows.map((r) => r.handle));
 }
 
 export type ClaimResult =

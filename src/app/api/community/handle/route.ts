@@ -4,11 +4,7 @@ import { auth } from "@/lib/auth/auth";
 import { withUser } from "@/lib/auth/current-user";
 import { readJsonBody } from "@/lib/validation";
 import { reportError } from "@/lib/report-error";
-import {
-  claimHandle,
-  filterAvailableHandles,
-  isHandleAvailable,
-} from "@/lib/community/handles";
+import { claimHandle, takenHandles } from "@/lib/community/handles";
 import {
   checkHandle,
   DisplayNameSchema,
@@ -44,19 +40,26 @@ type CheckResponse = HandleAvailability;
 export const GET = withUser(async (req) => {
   const raw = new URL(req.url).searchParams.get("handle") ?? "";
   const check = checkHandle(raw);
+  // Syntax + reserved words are decided in-process, so a malformed handle costs
+  // no query at all.
   if (!check.ok) {
     return NextResponse.json<CheckResponse>({ available: false, error: check.error });
   }
-  if (await isHandleAvailable(check.handle)) {
+
+  // ONE query for the whole answer: the handle asked about plus the fallbacks we
+  // would suggest if it's gone. Checking the target first and the suggestions in
+  // a second round trip doubled the latency of the *common* path (a popular
+  // handle is taken) for no benefit — same index, same single scan either way.
+  const suggestions = handleSuggestions(check.handle);
+  const taken = await takenHandles([check.handle, ...suggestions]);
+
+  if (!taken.has(check.handle)) {
     return NextResponse.json<CheckResponse>({ available: true });
   }
   return NextResponse.json<CheckResponse>({
     available: false,
     error: `@${check.handle} is taken.`,
-    suggestions: await filterAvailableHandles(
-      handleSuggestions(check.handle),
-      HANDLE_MAX_SUGGESTIONS
-    ),
+    suggestions: suggestions.filter((s) => !taken.has(s)).slice(0, HANDLE_MAX_SUGGESTIONS),
   });
 });
 

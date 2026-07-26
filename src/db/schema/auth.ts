@@ -44,8 +44,9 @@ export const user = pgTable(
     // claimHandle() in src/lib/community/handles.ts, whose UPDATE carries
     // `WHERE handle IS NULL` — and readable off session.user because it is
     // declared as an `input: false` additionalField in auth.ts. Uniqueness is a
-    // UNIQUE index on lower(handle) (declared in the migration, not here:
-    // Drizzle can't express a functional index in the table builder).
+    // PARTIAL UNIQUE index on lower(handle) WHERE handle IS NOT NULL (declared in
+    // the migration, not here: Drizzle can't express a functional index in the
+    // table builder). Query it via `lower(handle)` — see lib/community/handles.ts.
     handle: text(),
     // Dormant until slice 3 (bio UI ships with the report plumbing).
     bio: text(),

@@ -542,8 +542,11 @@ anywhere, including admin. Two independent mechanisms, both structural:
   (`src/lib/community/handles.ts`), called only by
   `POST /api/community/handle` (`withUser` + zod): its `UPDATE … WHERE id = $userId
   AND handle IS NULL` matches zero rows on a second claim (→ 409), and a
-  `UNIQUE INDEX ON lower(handle)` arbitrates concurrent claims (23505 → 409
-  "taken"). Case-insensitive, so `@Yuki` and `@yuki` are one identity.
+  `UNIQUE INDEX ON lower(handle) WHERE handle IS NOT NULL` arbitrates concurrent
+  claims (23505 → 409 "taken"). Case-insensitive, so `@Yuki` and `@yuki` are one
+  identity. **Read it with `lower(handle)`** — the index is functional, so a bare
+  `handle = $1` seq-scans every user (`src/lib/community/handles.ts` has the
+  EXPLAIN notes; it is also why availability + suggestions are ONE query).
 - **Making `handle` `input: true` would open a write path around the syntax /
   reserved-word / set-once checks.** Don't.
 - **After a claim the route expires Better Auth's cached-session cookie**

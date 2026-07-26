@@ -14,7 +14,16 @@ ALTER TABLE "user" ADD COLUMN IF NOT EXISTS "handle" text;--> statement-breakpoi
 -- Case-insensitive uniqueness: @Yuki and @yuki are the same identity. This index
 -- IS the uniqueness story (user choice + DB constraint, nothing else) — a losing
 -- claim surfaces as a 23505 that the route maps to "taken".
-CREATE UNIQUE INDEX IF NOT EXISTS "user_handle_lower_idx" ON "user" (lower("handle"));--> statement-breakpoint
+--
+-- PARTIAL on purpose. Most users are pre-claim, and a plain btree indexes NULLs
+-- too, so the unqualified version carried one entry per user: measured 4768 kB vs
+-- 1248 kB at 200k rows / 20% claimed. Nothing is given up — a unique index never
+-- treats two NULLs as equal, so multi-NULL was always allowed — and the planner
+-- still picks it for a bare `lower(handle) = ANY(…)` with no explicit
+-- `handle IS NOT NULL` (lower() is strict, so Postgres proves the predicate).
+-- Both facts verified with EXPLAIN ANALYZE + a duplicate-insert test.
+CREATE UNIQUE INDEX IF NOT EXISTS "user_handle_lower_idx"
+  ON "user" (lower("handle")) WHERE "handle" IS NOT NULL;--> statement-breakpoint
 -- Profile bio + one optional link. DORMANT in this slice by design: the bio UI
 -- (edit + public render + report) ships in slice 3 together with the report
 -- plumbing, so a public bio can never exist before it is reportable (§2).
