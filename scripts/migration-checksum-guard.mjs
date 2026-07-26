@@ -6,6 +6,10 @@
 //   npm run test:migration-checksums          # verify
 //   npm run test:migration-checksums -- --update   # record new/changed files
 //
+// ponytail: repo-side hashes only. Recording what each DATABASE actually applied
+// would mean a checksum column in drizzle's tracking table (upstream's call) or a
+// boot-time comparison; the lockfile catches the case that actually happened.
+//
 // WHAT IT CAN AND CANNOT SEE: a repo-side checksum cannot know which databases have
 // applied what. It detects that a RECORDED migration's bytes changed — and since a
 // migration gets recorded when it is added, any later edit trips the guard. That

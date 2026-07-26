@@ -17,6 +17,11 @@
 // `{{t}}` replaced by the clone. Everything happens in one session on a TEMP table,
 // so the real table is never read, written, locked, or vacuumed.
 //
+// ponytail: uniform synthetic data, one query per invocation. Enough to answer
+// "index or seq scan"; it will NOT reproduce a skew-dependent plan. Upgrade path is
+// seeding from a real dump (`pg_dump --data-only` a sample) when a plan turns out to
+// hinge on distribution rather than on index shape.
+//
 // HONEST LIMITS — read before trusting a verdict:
 //  • Synthetic data has uniform distribution and no correlation. This answers "does
 //    the planner reach for the index" and "does cost grow with n"; it does NOT

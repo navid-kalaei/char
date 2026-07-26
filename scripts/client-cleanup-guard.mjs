@@ -18,6 +18,12 @@
 //
 // ESCAPE HATCH: a scoped `// cleanup-guard-ok: <reason>` comment on the line or
 // the line above, same posture as a scoped eslint-disable.
+//
+// ponytail: FILE-level regex, not scope-level analysis — it asks "does this file
+// tear anything down", not "is THIS controller the one torn down". A component that
+// cleans up one of two subscriptions passes. Upgrade path is an AST pass (ts-morph)
+// matching each primitive to a destructor in the same effect; not worth it until a
+// file-level miss actually bites.
 
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import path from "node:path";

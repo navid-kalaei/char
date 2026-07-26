@@ -139,6 +139,9 @@ export function checkHandle(input: unknown): HandleCheck {
  * syntax-wise.
  */
 export function handleSuggestions(input: string): string[] {
+  // ponytail: fixed candidate list, so a fully-taken family (yuki, yuki_, realyuki…)
+  // can return fewer than 3 — or none. Generate-and-probe in a loop if that shows up
+  // in practice; the caller already filters by real availability.
   const base = normalizeHandle(input).replace(/[^a-z0-9_]/g, "");
   if (!base) return [];
   const clip = (s: string) => s.slice(0, HANDLE_MAX);

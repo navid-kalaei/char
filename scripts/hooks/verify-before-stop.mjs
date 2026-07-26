@@ -11,6 +11,11 @@
 //  3. NEVER BLOCKS TWICE — `stop_hook_active` means we already blocked once this
 //     turn; report and let the turn end rather than looping forever on something
 //     the model may be unable to fix.
+//
+// ponytail: runs the WHOLE lint (~16s cold), not just the changed files, because
+// eslint's startup dominates anyway (4.3s for a single file) and the diff-hash cache
+// makes the repeat case free. Switch to per-file lint if a big refactor makes the
+// full run slow enough to notice.
 
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";

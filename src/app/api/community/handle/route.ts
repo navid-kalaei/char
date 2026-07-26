@@ -24,9 +24,10 @@ export const dynamic = "force-dynamic";
  * (`lib/community/validators.ts`), uniqueness + set-once from the DB
  * (`lib/community/handles.ts`). See architecture.md §2.
  *
- * No rate limit, deliberately: the claim is set-once at the DB level so it can't
- * be replayed, and the check is one indexed lookup, by an authenticated user,
- * over data that is public by design (handles ARE public profile URLs).
+ * ponytail: no rate limit. The claim is set-once at the DB level so it can't be
+ * replayed, and the check is one indexed lookup by an authenticated user over data
+ * that is public by design (handles ARE public profile URLs). Add the
+ * `src/lib/rate-limit.ts` seam to the GET if enumeration ever shows up in logs.
  * `emailVerified` is NOT required here either — unlike the community mutations of
  * §9, this is an onboarding gate step, and gating it would lock an unverified
  * account out of the whole app rather than out of publishing.

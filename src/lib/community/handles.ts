@@ -55,6 +55,9 @@ import { isUniqueViolation } from "@/lib/db/errors";
  *    placeholders, compiling to the invalid `ANY(($1,$2)::text[])`.
  */
 export async function takenHandles(handles: string[]): Promise<Set<string>> {
+  // ponytail: no cap on `handles`. Today's only caller passes ≤7 and one array
+  // param has no protocol ceiling; chunk it if a bulk caller ever appears (planning
+  // cost grows with n — measured 0.95 ms at 10k).
   if (handles.length === 0) return new Set();
   const lowered = handles.map((h) => h.toLowerCase());
   const rows = await db
