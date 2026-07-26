@@ -18,7 +18,7 @@
  *     a check followed by an insert).
  */
 
-import { and, eq, inArray, isNull, sql } from "drizzle-orm";
+import { and, eq, isNull, sql } from "drizzle-orm";
 import { db } from "@/db/index";
 import { user } from "@/db/schema/auth";
 import { isUniqueViolation } from "@/lib/db/errors";
@@ -28,7 +28,13 @@ import { isUniqueViolation } from "@/lib/db/errors";
  * question in ONE indexed round trip, whatever the caller wants to know about
  * (the handle being typed AND every suggestion it might fall back to).
  *
- * Two deliberate shapes, both verified with EXPLAIN ANALYZE at 200k rows
+ * **Memory is bounded by the INPUT, not by the table.** `lower(handle)` is UNIQUE,
+ * so the result set can never exceed `handles.length` rows of one short text
+ * column each — there is no shape of this query that streams the user table into
+ * the heap. Today's only caller passes at most 7 (the typed handle + up to six
+ * suggestions).
+ *
+ * Three deliberate shapes, all measured with EXPLAIN ANALYZE at 200k rows
  * (20% claimed) — a 29-row dev table seq-scans everything and proves nothing:
  *
  *  • **`lower(handle)` verbatim, never `handle`.** The unique index is functional
@@ -38,13 +44,15 @@ import { isUniqueViolation } from "@/lib/db/errors";
  *    partial index — `lower()` is strict, so Postgres proves the predicate.
  *  • **`lower(handle)` in the SELECT list, not `handle`.** The comparison key is
  *    the lowercase form; returning it drops a per-row `toLowerCase()` in JS.
- *
- * `inArray` renders `in ($1, …, $n)`, which Postgres rewrites to `= ANY(array)`
- * and index-scans. (An explicit single-array `= ANY(${arr}::text[])` looks
- * tempting for a constant query text, but drizzle expands a JS array in a `sql`
- * template into n placeholders, so it compiles to `ANY(($1,$2)::text[])` — a row
- * expression cast to text[], which Postgres rejects outright. There is also no
- * plan cache to fragment here: these are unnamed statements, re-parsed per call.)
+ *  • **`= ANY($1::text[])` via `sql.param`, NOT `inArray`.** `inArray` renders
+ *    `in ($1, …, $n)`: n bind parameters, and query text that changes with n.
+ *    Measured at 200k rows — planning 0.133 ms (n=7) and 2.4 ms (n=10k) vs
+ *    0.018 / 0.95 ms for the array form, same plan and same execution time — and
+ *    the placeholder form hard-FAILS past ~4.5k parameters on the wire protocol
+ *    ("bind message has 4464 parameter formats but 0 parameters") where one array
+ *    param takes 70k without complaint. Note the array must go through
+ *    `sql.param()`: a bare `${arr}` in a `sql` template is expanded into n
+ *    placeholders, compiling to the invalid `ANY(($1,$2)::text[])`.
  */
 export async function takenHandles(handles: string[]): Promise<Set<string>> {
   if (handles.length === 0) return new Set();
@@ -52,7 +60,7 @@ export async function takenHandles(handles: string[]): Promise<Set<string>> {
   const rows = await db
     .select({ handle: sql<string>`lower(${user.handle})` })
     .from(user)
-    .where(inArray(sql`lower(${user.handle})`, lowered));
+    .where(sql`lower(${user.handle}) = ANY(${sql.param(lowered)}::text[])`);
   return new Set(rows.map((r) => r.handle));
 }
 
