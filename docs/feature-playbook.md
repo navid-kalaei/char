@@ -140,7 +140,32 @@ the rest are review/test conventions — follow them anyway:
   a failure there is a fragility guard, not noise — fix the code, don't disable
   the rule (a genuine, documented exception uses a scoped `eslint-disable` with a
   one-line rationale, as in `instrumentation-node.ts`).
+- `npm run test:guards` — the fast static guards (auth on every route, client
+  cleanup, migration checksums). These also run automatically: a `PostToolUse` hook
+  typechecks each TS edit and a `Stop` hook runs lint + the guards before work is
+  handed back (`.claude/settings.json`, scripts in `scripts/hooks/`).
 - Run the relevant `test:*` suites; report the real counts.
+- **Any new or changed SQL query: `npm run db:explain`.**
+
+  ```bash
+  npm run db:explain -- --table user --rows 200000 --nulls 0.8 \
+    --sql 'SELECT id FROM {{t}} WHERE lower({{t}}.handle) = ANY($1::text[])' \
+    --params '[["yukidraws"]]'
+  ```
+
+  It clones the table's real indexes into a temp table, fills it, and gives a
+  Seq-Scan verdict. Non-negotiable because the dev database has a few dozen rows
+  and seq-scans *everything* — a plan taken against it is not evidence. Two things
+  only this catches: a functional index (`ON lower(col)`) silently missed by a query
+  on the bare column, and an index sized for the wrong NULL fraction.
+- **Execute a new raw-SQL fragment at least once.** `tsc` happily accepts SQL that
+  Postgres rejects (a JS array interpolated into a drizzle `sql` template becomes n
+  placeholders, so `= ANY(${arr}::text[])` is invalid SQL that only fails at runtime).
+- **A client component that starts long-lived work returns a destructor.** Check the
+  unmount path specifically — cancelling on the next keystroke is a different
+  problem. The leak is the request that outlives the component.
+- **Distinguish "couldn't load" from "empty"** on the client too, and never let an
+  unreachable check disable the only way forward through a mandatory step.
 - Don't run `next build` against the live `.next` (it clobbers a running dev
   server) — boot a separate port with `NEXT_DIST_DIR`, then tear it down and
   delete any throwaway DB rows.

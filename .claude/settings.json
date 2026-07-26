@@ -1,5 +1,33 @@
 {
   "enabledPlugins": {
     "ponytail@ponytail": true
+  },
+  "hooks": {
+    "PostToolUse": [
+      {
+        "matcher": "Edit|Write|MultiEdit",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "bash scripts/hooks/typecheck-after-edit.sh",
+            "asyncRewake": true,
+            "timeout": 120,
+            "statusMessage": "Typechecking the edit…"
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node scripts/hooks/verify-before-stop.mjs",
+            "timeout": 300,
+            "statusMessage": "Verifying uncommitted changes…"
+          }
+        ]
+      }
+    ]
   }
 }

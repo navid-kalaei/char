@@ -47,7 +47,7 @@ be careful. In short:
 ## Code hygiene — the fragility guards (they prevent whole bug classes)
 
 These conventions exist because each maps to a real recurring bug in
-`docs/CODE-FRAGILITY-AUDIT.md`. The ones marked *(lint)* are enforced by
+`docs/archive/code-quality/code-fragility-audit.md`. The ones marked *(lint)* are enforced by
 `eslint.config.mjs` and fail `npm run lint` — a hit is a fragility guard, not
 noise; fix the code, don't disable the rule (a genuine exception uses a scoped
 `eslint-disable` + one-line rationale, see `instrumentation-node.ts`).
@@ -105,7 +105,39 @@ noise; fix the code, don't disable the rule (a genuine exception uses a scoped
     always drift: the usage-log row and its schema had silently diverged by five
     fields, so zod was stripping data the server really sent.
 
-Full rationale + the enforcement/prevention analysis: `docs/CODE-FRAGILITY-AUDIT.md`.
+12. **Long-lived work in a client component is cancelled on unmount.** An
+    `AbortController`, `setInterval`, `addEventListener`, observer, or a timer held
+    in a `useRef` must be torn down by an effect that RETURNS a destructor
+    (`useEffect(() => () => ctrl.abort(), [])`, as in `generate-wand.tsx`).
+    Cancelling on the next keystroke is not the same thing: the leak is the request
+    that outlives the component and resolves `setState` into an unmounted tree.
+    *(guard: `npm run test:client-cleanup`.)*
+13. **A failed load is its own state, never the empty/negative one** — the client
+    half of rule 7. "Couldn't reach the server" must not render as "not
+    available"/"none found", and it must not disable the only way forward: a
+    mandatory step whose check is unreachable has to stay submittable (the server
+    re-validates anyway). See `Status` in `src/app/onboarding/handle-form.tsx`.
+14. **A new query is EXPLAINed at realistic scale before it ships.**
+    `npm run db:explain -- --table <t> --rows 200000 --nulls <frac> --sql '…{{t}}…'`
+    clones the real table's indexes into a temp table and gives a Seq-Scan verdict.
+    The dev database has a few dozen rows and seq-scans everything, so a plan taken
+    against it proves nothing. This is also the only way to catch that a functional
+    index (`ON lower(col)`) is silently missed by a query comparing the bare column.
+15. **Run a new query once, don't just typecheck it.** `tsc` cannot see that
+    `= ANY(${arr}::text[])` compiles to invalid SQL (drizzle expands a JS array in a
+    `sql` template into n placeholders). Raw-SQL fragments are only verified by
+    execution.
+
+Full rationale + the enforcement/prevention analysis:
+`docs/archive/code-quality/code-fragility-audit.md`.
+
+**Automated enforcement.** `npm run test:guards` runs the fast static guards
+(`test:route-guard`, `test:client-cleanup`, `test:migration-checksums`). Two Claude
+Code hooks in `.claude/settings.json` make them unskippable: a `PostToolUse` hook
+typechecks after every TS edit (async — no added latency, only interrupts on
+failure), and a `Stop` hook runs `lint` + the guards before work is handed back,
+skipping instantly when nothing under `src/` is uncommitted. Scripts live in
+`scripts/hooks/`; disable temporarily with `/hooks`.
 
 ---
 
