@@ -112,6 +112,7 @@
     "db:introspect": "drizzle-kit introspect",
     "db:generate": "drizzle-kit generate",
     "db:migrate": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import ./scripts/ts-register.mjs src/db/migrate.ts",
+    "db:explain": "node scripts/db-explain.mjs",
     "db:migrate:status": "node scripts/db-migrate-status.mjs",
     "db:rollback": "node scripts/db-rollback.mjs",
     "db:setup": "node scripts/db-setup.mjs",
