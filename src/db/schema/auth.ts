@@ -39,6 +39,18 @@ export const user = pgTable(
     messageCount: integer("messageCount").default(0).notNull(),
     tokensSent: bigint("tokensSent", { mode: "number" }).default(0).notNull(),
     tokensReceived: bigint("tokensReceived", { mode: "number" }).default(0).notNull(),
+    // ── community identity (migration 0024) ──
+    // The permanent @handle: NULL until claimed. Written by exactly ONE place —
+    // claimHandle() in src/lib/community/handles.ts, whose UPDATE carries
+    // `WHERE handle IS NULL` — and readable off session.user because it is
+    // declared as an `input: false` additionalField in auth.ts. Uniqueness is a
+    // PARTIAL UNIQUE index on lower(handle) WHERE handle IS NOT NULL (declared in
+    // the migration, not here: Drizzle can't express a functional index in the
+    // table builder). Query it via `lower(handle)` — see lib/community/handles.ts.
+    handle: text(),
+    // Dormant until slice 3 (bio UI ships with the report plumbing).
+    bio: text(),
+    bioLink: text("bio_link"),
   },
   (table) => [
     index("user_lastActiveAt_idx").on(table.lastActiveAt),

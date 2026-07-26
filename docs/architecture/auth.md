@@ -525,6 +525,35 @@ Every account is 18+ **by construction**; there is no conditional "minor mode":
   (plus the same check beside the 401 in the getSession-direct routes:
   settings, import ×2, topup-create). `isMinor` is checked BEFORE
   `needsOnboarding` (a minor missing gender must exit, not see the form).
+### The permanent `@handle` (community identity — has ONE writer)
+
+The public `user.handle` (migration 0024) is set-once and has no rename path
+anywhere, including admin. Two independent mechanisms, both structural:
+
+- **No client write path at all.** `handle` is declared in
+  `user.additionalFields` with **`input: false`**, so Better Auth's
+  `parseInputData` *rejects* the field ("handle is not allowed to be set") on
+  `POST /api/auth/update-user` and on sign-up field smuggling alike. This is
+  deliberately stricter than birthdate's validator + immutability-hook pair —
+  there is nothing to validate, because there is nothing to write. Declaring it
+  is what puts `handle` on `session.user` (read-only), which is what lets the
+  gate predicate stay synchronous.
+- **Set-once at the DB.** The single writer is `claimHandle()`
+  (`src/lib/community/handles.ts`), called only by
+  `POST /api/community/handle` (`withUser` + zod): its `UPDATE … WHERE id = $userId
+  AND handle IS NULL` matches zero rows on a second claim (→ 409), and a
+  `UNIQUE INDEX ON lower(handle) WHERE handle IS NOT NULL` arbitrates concurrent
+  claims (23505 → 409 "taken"). Case-insensitive, so `@Yuki` and `@yuki` are one
+  identity. **Read it with `lower(handle)`** — the index is functional, so a bare
+  `handle = $1` seq-scans every user (`src/lib/community/handles.ts` has the
+  EXPLAIN notes; it is also why availability + suggestions are ONE query).
+- **Making `handle` `input: true` would open a write path around the syntax /
+  reserved-word / set-once checks.** Don't.
+- **After a claim the route expires Better Auth's cached-session cookie**
+  (`authCookies.sessionData.name`). Without that, `session.cookieCache` (5 min)
+  keeps serving `handle: null` and the onboarding gate bounces the user back for
+  minutes after a successful claim.
+
 - **NSFW is not age-conditional anymore.** The old `viewerIsAdult()` /
   `nsfw-gate.ts` branches are deleted; After Dark is a pure content preference,
   **ON by default** once consented (the consent modal is the attestation, so
@@ -538,6 +567,15 @@ Every account is 18+ **by construction**; there is no conditional "minor mode":
 `start/[id]/page.tsx` — via the predicates `isMinor(user)` then
 `needsOnboarding(user)` in `src/lib/auth/demographics.ts`. There is **no single
 choke point** for pages, so:
+
+> **`needsOnboarding()` now covers THREE facts**: `!birthdate || !gender ||
+> !handle`. The community `@handle` joined the existing predicate rather than
+> getting a gate of its own — extending the one predicate makes the one-time
+> handle prompt inherit all four mounts, so there is no fifth place to forget
+> (community architecture §2). `/onboarding` then picks the step server-side:
+> demographics first (a stored minor must be locked out before being handed a
+> public identity), then the handle. Adding a fourth fact = edit this one
+> predicate + add a step branch to `onboarding/page.tsx`; touch nothing else.
 
 - **Adding a new top-level route or route group is the dangerous moment.** Decide
   explicitly: does it need auth? 18+ lockout/onboarding? admin? consent-modal
@@ -556,6 +594,7 @@ choke point** for pages, so:
 | --- | --- | --- | --- | --- | --- | --- |
 | Logged out | 200 (Discover) | 307 → /login | 307 → /login | 307 → /login | 401 | 401 |
 | Authed, not onboarded | 307 → /onboarding | 307 → /onboarding | 307 → /onboarding | 307 → /onboarding | 200 (own data) | 403 |
+| Authed, demographics done, **no handle** | 307 → /onboarding | 307 → /onboarding | 307 → /onboarding | 307 → /onboarding | 200 (own data) | 403 |
 | Stored minor (legacy) | 307 → /eighteen-plus | 307 → /eighteen-plus | 307 → /eighteen-plus | 307 → /eighteen-plus | 403 age_restricted | 403 |
 | Onboarded, non-admin | 200 | 200 | (200 / notFound) | 307 → / | 200 | 403 Forbidden |
 | Admin, no 2FA | 200 | 200 | 200 | 307 → /settings/account?enroll=2fa | 200 | 403 TwoFactorRequired |
@@ -565,7 +604,10 @@ choke point** for pages, so:
 
 Regression coverage: `npm run test:onboarding` (the gate across routes + states,
 the 18+ write-path floor incl. the update-user bypass + immutability + sign-up
-smuggle, the minor lockout, and the consent-modal SSR marker),
+smuggle, the minor lockout, the consent-modal SSR marker, and the whole `@handle`
+story — gate mounts while `handle IS NULL`, set-once + case-insensitive
+uniqueness, cross-user isolation, no Better-Auth write path, cookie-cache
+invalidation),
 `npm run test:route-guard` (every API auth-guarded), `npm run test:2fa` (the 2FA
 + admin gates), and `safe-redirect.test.ts` (open-redirect). Re-probe this matrix
 at runtime whenever a route group is added.

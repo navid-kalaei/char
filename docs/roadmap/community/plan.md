@@ -49,7 +49,7 @@ the verified file map and retrieval instructions.
 | # | slice | epics | wireframe file(s) | status |
 | --- | --- | --- | --- | --- |
 | 0 | Contract docs (this + architecture.md) | — | all | ✅ done 2026-07-25 |
-| 1 | Identity: handle + profile | D | Profile and Handle Wireframes | ⬜ not started |
+| 1 | Identity: handle + profile | D | Profile and Handle Wireframes | 🟡 1a landed 2026-07-26 (1b: `/u/[handle]` + public-page template) |
 | 2 | Image generation pipeline + provenance + screen | C2 (partial) | — (design via DESIGN-PROMPTS-COMMUNITY.md **Prompt 8**; build spec via architecture §11.1) | ⬜ not started |
 | 3 | Persona publishing | I | Persona Publishing Wireframes | ⬜ not started |
 | 4 | Chat publish + read page + fork | B, C1 | Chat Publishing Wireframes | ⬜ not started |
@@ -143,14 +143,45 @@ downstream):
 
 ### Slice 1 — Identity (Epic D)
 
-- Migration: `user.handle` / `bio` / `bio_link` (plain SQL, 0001-style) +
-  `lower(handle)` unique index; update the `auth.ts` type mirror. The bio
-  columns land dormant — bio UI (edit + render + report) ships in slice 3
-  with the report plumbing, so public bios are never unreportable (§2).
-- `src/lib/community/` bootstrap: `types.ts` (unions seeded), `validators.ts`
-  (handle schema + reserved list, bio caps).
-- Handle claim route (atomic `WHERE handle IS NULL`); registration handle step
-  + one-time prompt for existing users via `needsOnboarding()` extension.
+**Stage 1a — ✅ landed 2026-07-26** (`feat/community-handle-identity`):
+
+- Migration **0024** `user.handle` / `bio` / `bio_link` + a PARTIAL `UNIQUE INDEX
+  ON lower(handle) WHERE handle IS NOT NULL` (measured 1248 kB vs 4768 kB at 200k
+  rows / 20% claimed — a plain btree indexes the NULLs too, and most users are
+  pre-claim), mirrored in `src/db/schema/auth.ts` (bio columns dormant —
+  bio UI ships in slice 3 with the report plumbing, §2).
+- `src/lib/community/`: `types.ts` (all five §4 unions seeded),
+  `validators.ts` (handle schema + reserved denylist + bio/display-name caps +
+  the two response schemas), `handles.ts` (`claimHandle` + `takenHandles` — the
+  availability question is ONE indexed query covering the typed handle *and* its
+  fallback suggestions; querying `lower(handle)` is load-bearing, a bare
+  `handle = $1` seq-scans).
+- `POST|GET /api/community/handle` (`withUser` + zod): set-once
+  `UPDATE … WHERE handle IS NULL`, 409 on taken/already-set, inline availability
+  + deterministic suggestions. `handle` is an **`input: false`** Better Auth
+  additionalField — readable on `session.user`, unwritable by any client
+  (auth.md §13). The route expires the cached-session cookie so the gate opens
+  immediately.
+- `needsOnboarding()` extended with `!handle`; `/onboarding` became a two-step
+  server-driven flow + `handle-form.tsx` (debounced inline check, taken/invalid/
+  suggestion states, permanence warning last, prefilled optional display name).
+- Also fixed en route: `isUniqueViolation` had two copies and the
+  `character-store` one didn't walk drizzle's `DrizzleQueryError.cause`, so a
+  racing character edit 500'd instead of raising `CharacterEditConflict`. Now
+  one helper in `src/lib/db/errors.ts`.
+- Tests: `src/lib/community/validators.test.ts` + `npm run test:onboarding`
+  (extended: gate mounts, uniqueness, immutability, isolation, no-Better-Auth-
+  write-path, minor 403, cookie-cache).
+- Client-side failure posture worth keeping in later slices: a failed availability
+  check is its OWN state (`uncheckable`), never rendered as "taken", and it leaves
+  Confirm **enabled** — a handle is mandatory to leave `/onboarding`, so a blip
+  that disabled the button would strand the user outside the app. The server
+  re-validates and the unique index is the authority, so the worst case is a clean
+  409. Verified by patching `window.fetch` to reject in a `/browse` pass; the
+  booted-server suite structurally can't reach a client-only state.
+
+**Stage 1b — remaining:**
+
 - `/u/[handle]` public page (tabs render empty states until content types
   exist) + `AttributionChip` component + Discover-card attribution
   (cross-cutting 3). Public profile avatars render the neutral/initials
@@ -161,11 +192,17 @@ downstream):
   adult self-labels (`rating` meta + RTA), canonical/robots metadata —
   architecture §8.1.
 - Ops: **Cloudflare geo-block rules** for the UK + US age-verification states,
-  live before the first public page (architecture §11 decided log).
+  live before the first public page (architecture §11 decided log). Owner action
+  list + verification recipe: **`docs/operations/cloudflare.md`** task 2. That doc's
+  **task 0 is a possibly-live misconfiguration** (`CHAR_TRUST_PROXY_HOPS` is 1 in
+  the example env but prod is behind Cloudflare, which collapses every visitor into
+  one rate-limit bucket) — settle it before 1b, since slice 6's view-count dedupe
+  keys off the same hashed IP.
 - `TrackEntityView` helper + the entity property contract for PostHog/funnel
   events (architecture §9) — first mount on `/u/[handle]`.
-- Tests: handle uniqueness/immutability (second write fails), reserved words,
-  onboarding-gate probes, profile shows zero private data.
+- Tests: profile shows zero private data; gate-matrix probes for the new public
+  route. (Handle uniqueness/immutability, reserved words and the onboarding-gate
+  probes shipped with 1a.)
 
 ### Slice 2 — Image generation pipeline & provenance (architecture §10.1–10.2)
 

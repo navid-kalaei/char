@@ -406,12 +406,6 @@ export async function setLineageCurrent(
   });
 }
 
-/** True when an error is a Postgres unique-violation (23505) — e.g. two
- *  concurrent edits racing the same history seq on the `(lineageId, seq)` PK. */
-export function isUniqueViolation(err: unknown): boolean {
-  return typeof err === "object" && err !== null && "code" in err && (err as { code?: string }).code === "23505";
-}
-
 /** A lineage's snapshot history, oldest-first. */
 export async function listLineageHistory(lineageId: string): Promise<LineageHistoryEntry[]> {
   const rows = await db

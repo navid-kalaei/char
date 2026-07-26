@@ -36,6 +36,16 @@ jobs:
       # withAdmin). Catches an un-guarded or 2FA-bypassing admin feature at CI.
       - name: Route auth-guard
         run: npm run test:route-guard
+      # A client component that opens an AbortController / interval / listener must
+      # tear it down in a returned destructor. Caught a real leak in the onboarding
+      # handle form (request outlived the component, resolved into an unmounted tree).
+      - name: Client cleanup guard
+        run: npm run test:client-cleanup
+      # An already-recorded migration must never be edited in place — every database
+      # that applied it would silently diverge from the file. Closes the gap
+      # docs/operations/db-migrations.md previously left to "discipline".
+      - name: Migration checksums
+        run: npm run test:migration-checksums
       # Validates the EXAMPLE catalog template (schema + reasoning-reserve usage).
       # The live data/char-models.yaml has real keys and isn't in CI — its
       # authoritative gate is `npm run check:catalog` at deploy (scripts/deploy.sh).

@@ -11,6 +11,7 @@ import { readArchivedIds, removeFromArchive } from "@/lib/characters/character-a
 import { removeFromImported } from "@/lib/characters/character-trust";
 import { deleteChatsForCharacter } from "@/lib/chat/chats";
 import { reportError } from "@/lib/report-error";
+import { isUniqueViolation } from "@/lib/db/errors";
 import * as cstore from "@/lib/characters/character-store";
 
 /**
@@ -744,7 +745,7 @@ async function moveLineageCurrent(
     moved = await cstore.setLineageCurrent(lineage.id, cardId, now, lineage.currentCardId);
   } catch (err) {
     // Backstop: two writers that overlapped on the same MAX(seq).
-    if (cstore.isUniqueViolation(err)) throw new CharacterEditConflict();
+    if (isUniqueViolation(err)) throw new CharacterEditConflict();
     throw err;
   }
   if (!moved) throw new CharacterEditConflict();

@@ -14,6 +14,12 @@ The stack runs two containers on a private network:
 
 `https://char.chat` → host nginx → `127.0.0.1:3000` → char → (internal) Postgres.
 
+> **The live deployment also sits behind Cloudflare** (owner-confirmed 2026-07-26) —
+> this guide describes the origin only. That extra hop is not cosmetic: it changes
+> `CHAR_TRUST_PROXY_HOPS` (§ env table below) and it is where the geo-block, R2, and
+> cache purging live. **Read [`cloudflare.md`](cloudflare.md)** before changing
+> anything about proxying, rate limiting, or client IPs.
+
 Persistent data lives in named Docker volumes: `char-pgdata` (Postgres — now
 includes **avatar image blobs**, item #16) and `char-data` (encrypted BYOK secrets,
 instance admin settings, the `char-models.yaml` catalog seed; avatars no longer
@@ -53,11 +59,25 @@ docker run --rm --network char_internal --env-file .env.production \
   sh -c "npm ci --no-audit --no-fund && npm run db:migrate && npm run db:migrate:status"
 # 2) Build + start (gated: validates env + model catalog, then brings the stack up).
 ./scripts/deploy.sh
-# 3) Smoke.
+# 3) Smoke. NOTE: the health curl hits the ORIGIN, so it bypasses Cloudflare
+#    entirely and says nothing about the edge. verify:edge covers that half.
 docker compose -f docker-compose.prod.yml ps
 curl -fsS http://127.0.0.1:3000/api/health && echo OK
+npm run verify:edge -- --url https://<your-domain>   # topology + trusted-proxy hops
 ```
 
+- ⚠ **The community-handle release (migration 0024) gates EVERY existing user once.**
+  `needsOnboarding()` now includes `handle IS NULL`, and every pre-existing account
+  has a NULL handle, so on first load after this deploy every user — including you —
+  is redirected to `/onboarding` to claim a handle. That is the intended one-time
+  prompt (community architecture §2), but it means **a broken claim path locks the
+  entire user base out of the app**, not just out of publishing. So immediately after
+  this deploy: sign in as a real account and claim a handle end-to-end before
+  announcing anything. If it fails, the fast unblock is to set a handle directly
+  (`UPDATE "user" SET handle = '<something>' WHERE id = '<id>'` — the DB is the only
+  writer besides the route) while you fix forward; rolling back 0024 discards every
+  handle already claimed and handles are permanent by design, so prefer fixing
+  forward. Support load is one-time per user.
 - A release note mentioning an **auth**-schema change → also run the Better Auth
   migrate one-off (§4). A `NEXT_PUBLIC_*` change only takes effect on this rebuild
   (baked at build time) and must be wired as a Dockerfile ARG + compose build arg
@@ -221,7 +241,7 @@ webhook URLs use your real domain in place of `char.chat`.
 | **Metered managed inference** | `OPENROUTER_MANAGED_KEY` (runtime) | runtime | An [OpenRouter](https://openrouter.ai/keys) key char uses to run turns and debit wallets. **Also** flip "Metered billing" ON in `/admin` — key and toggle are each inert alone. **Set a hard monthly spend limit on this key in the OpenRouter dashboard** — the wallet caps each user, nothing caps char's total bill. Branded models + their prices live in `data/char-models.yaml`; **reasoning models cost more than their visible output** — see [Managed model catalog & reasoning costs](#managed-model-catalog--reasoning-costs). |
 | **Inference rate limit** | `CHAT_RATE_PER_MIN` (def 30), `CHAT_RATE_PER_DAY` (def 2000) (runtime) | runtime | None — per-user cap on `/api/chat`; admins exempt; window `0` disables. Defaults apply if blank. The only request-rate brake for BYOK users. |
 | **Chat import/export rate limit** | `CHAR_IMPORT_RATE_PER_MIN` (def 6), `CHAR_IMPORT_RATE_PER_DAY` (def 100), `CHAR_EXPORT_RATE_PER_MIN` (def 20), `CHAR_EXPORT_RATE_PER_DAY` (def 300) (runtime) | runtime | None — defaults apply if blank; `0` disables a window. Own bucket, so an import can't eat a user's message allowance. **Also enforced per-IP at 4×** these numbers, so a compromised session can't vacuum an account's history in a loop. |
-| **Trusted proxy hops** | `CHAR_TRUST_PROXY_HOPS` (def 1) (runtime) | runtime | **Set this correctly or per-IP rate limiting is wrong.** It's how many reverse proxies APPEND to `X-Forwarded-For` before the request reaches the app. The documented deploy (host nginx with `proxy_add_x_forwarded_for`) is **1**; behind a CDN that also appends, **2**. nginx appends the real peer to whatever XFF the *client* sent, so the trustworthy entry is the **rightmost** — too high and a client can forge its IP to bypass limits; too low and everyone behind the proxy shares one bucket. |
+| **Trusted proxy hops** | `CHAR_TRUST_PROXY_HOPS` (def 1) (runtime) | runtime | **Set this correctly or per-IP rate limiting is wrong.** It's how many reverse proxies APPEND to `X-Forwarded-For` before the request reaches the app. Plain host nginx (`proxy_add_x_forwarded_for`) is **1**; behind a CDN that also appends, **2**. nginx appends the real peer to whatever XFF the *client* sent, so the trustworthy entry is the **rightmost** — too high and a client can forge its IP to bypass limits; too low and everyone behind the proxy shares one bucket. ⚠ **This deployment sits behind Cloudflare, so the live value is 2, not the 1 that `.env.production.example` ships.** Don't set it from memory — `npm run verify:edge -- --url https://<domain>` detects the topology and tells you the required value ([cloudflare.md](cloudflare.md) task 0). Re-run it after any change to the proxy chain. |
 | **Memory backfill worker** | `CHAR_MEMORY_JOB_INTERVAL_MS` (blank = ON @ 5 s) (runtime) | runtime | None — drains `chat_memory_job` (embeds imported chat history; runs an opted-in "Build memory from this history" pass) in bounded slices with retry/backoff, so a 1000-message import never runs inline in a request. `0` turns it OFF. Fleet-safe: the queue leases rows with `FOR UPDATE SKIP LOCKED`, so every replica can drain it concurrently. |
 | **LLM task-run retention prune** | `CHAR_RETENTION_INTERVAL_MS` (blank = ON @ 24 h) (runtime) | runtime | None — tiered retention (D10c): scrubs raw `llm_task_run` bodies (input/output/final_text) older than **30 days** (`RAW_BODY_RETENTION_DAYS`) while keeping per-version aggregate stats forever. Batched (partition-friendly, never one big DELETE); DAILY, fleet advisory-locked (one instance per tick), first sweep ~2 min after boot. `0` turns it OFF (run the prune from external cron instead). When `CHAR_PROMPT_PLATFORM=langfuse`, the SAME sweep also prunes the **derived Langfuse trace copy** older than the SAME 30-day window via its delete API (Langfuse OSS TTL is Enterprise-gated, so we drive it) — best-effort, so a Langfuse hiccup never fails the Postgres scrub. Separately, `llm_task_run` rows **cascade-delete** with the user account (R15b) via the account-delete hook, which also best-effort erases the user's Langfuse traces (ClickHouse rows + MinIO blobs). |
 | **Secondary social links** | `NEXT_PUBLIC_SOCIAL_X_URL`, `…_REDDIT_URL`, `…_GITHUB_URL` (build) | build | None — just URLs. Shown in footer + Settings → Community; blank hides each. |
@@ -505,6 +525,11 @@ docker compose -f docker-compose.prod.yml exec postgres psql -U char -d char \
 
 # Public origin serves over TLS with the right host
 curl -sI https://char.chat | head -1
+
+# The edge in front of it: Cloudflare proxying detected, CHAR_TRUST_PROXY_HOPS
+# matching that topology, clientIp() resolving the visitor (not the CDN edge),
+# and the geo-block exclusions not over-blocking. See operations/cloudflare.md.
+npm run verify:edge -- --url https://char.chat --origin <origin-ip>
 ```
 
 Then in a browser: sign up (first account = admin), open `/admin`, create a
@@ -973,7 +998,7 @@ schema. **Safest upgrade order: run the `npm run db:migrate` one-off (section 4)
 non-zero if anything is still pending). Re-run the Better Auth migrate one-off
 only if a release note calls out an **auth**-schema change. To revert a bad
 migration, `npm run db:rollback -- --yes`. Full reference + rollback details:
-[DB-MIGRATIONS.md](DB-MIGRATIONS.md).
+[db-migrations.md](db-migrations.md).
 
 > **If error monitoring (§8) is enabled**, this stack was brought up with *two* `-f`
 > files, so updates must use both too — otherwise Compose treats the GlitchTip

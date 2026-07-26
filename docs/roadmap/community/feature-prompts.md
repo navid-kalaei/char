@@ -30,6 +30,10 @@ alone because it re-points the session at the canonical docs):
   booted-server (e2e-style) coverage for it; any stage that adds UI ends
   with a `/browse` pass that includes an error path. Extend or add `test:*`
   scripts per the repo's existing pattern.
+- **Model · effort in each title**: every stage title ends with the
+  recommended model + `/effort` tier — set both (`/model`, `/effort`) in the
+  fresh session BEFORE pasting the prompt. Rationale: the stage table at the
+  end of this file.
 - **Anti-abuse baseline** (architecture §9): every community mutation a
   stage adds — publish, comment, react, fork, report — is rate-limited AND
   `emailVerified`-gated (favorites exempt); the stage's tests cover the
@@ -43,91 +47,91 @@ alone because it re-points the session at the canonical docs):
 
 ## Slice 1 — Identity (Epic D) · 2 stages
 
-### 1a · Handle foundation (no public surface yet)
+### 1a · Handle foundation (no public surface yet) — Opus 5 · high
 
-> /feature Community layer, slice 1a — identity foundation. Read
-> `docs/roadmap/community/plan.md` (ledger + standing checklist + §Wireframes)
-> and `docs/roadmap/community/architecture.md` §2 in full before planning;
-> wireframe file "Profile and Handle Wireframes.dc.html" — NOT in the repo,
-> it lives in the Claude Design project (fetch per plan.md §Wireframes:
-> claude_design MCP, auth `/design-login`, DesignSync `get_file` with the
-> project id — `list_projects` won't show it). No preconditions — this is
-> the first slice. Work on a branch; plan first.
->
-> Scope: the `user.handle`/`bio`/`bio_link` migration (plain SQL, 0001-style;
-> `lower(handle)` unique index) + `src/db/schema/auth.ts` mirror;
-> `src/lib/community/` bootstrap — `types.ts` (seed the §4 unions) and
-> `validators.ts` (handle schema `^[a-z0-9_]{3,20}$`, reserved-word denylist
-> incl. all §7 route names, bio caps); the handle-claim API route (atomic
-> `UPDATE … WHERE handle IS NULL`, `withUser` + zod); the registration/
-> onboarding handle step UI (inline availability check, taken/invalid/
-> suggestion states, "cannot be changed" warning, optional skippable
-> display-name field) wired via the
-> `needsOnboarding()` extension so it inherits all four gate mounts.
->
-> Out of scope: the public profile page, AttributionChip, anything under
-> `/u/` (stage 1b).
->
-> Tests (same session): handle schema unit tests (valid/invalid/reserved),
-> claim-route booted-server tests — uniqueness, immutability (second write
-> fails), unauthenticated 401; onboarding gate probes for handle-missing
-> across user states; cross-user isolation (user A cannot set B's handle).
-> `/browse` the onboarding step incl. the taken-handle error path.
->
-> Done: verification green, plan.md ledger marks 1a, `docs/architecture/auth.md`
-> §13 updated for the extended onboarding predicate, commit via git-committer.
+/feature Community layer, slice 1a — identity foundation. Read
+`docs/roadmap/community/plan.md` (ledger + standing checklist + §Wireframes)
+and `docs/roadmap/community/architecture.md` §2 in full before planning;
+wireframe file "Profile and Handle Wireframes.dc.html" — NOT in the repo,
+it lives in the Claude Design project (fetch per plan.md §Wireframes:
+claude_design MCP, auth `/design-login`, DesignSync `get_file` with the
+project id — `list_projects` won't show it). No preconditions — this is
+the first slice. Work on a branch; plan first.
 
-### 1b · Public profile + the public-page template
+Scope: the `user.handle`/`bio`/`bio_link` migration (plain SQL, 0001-style;
+`lower(handle)` unique index) + `src/db/schema/auth.ts` mirror;
+`src/lib/community/` bootstrap — `types.ts` (seed the §4 unions) and
+`validators.ts` (handle schema `^[a-z0-9_]{3,20}$`, reserved-word denylist
+incl. all §7 route names, bio caps); the handle-claim API route (atomic
+`UPDATE … WHERE handle IS NULL`, `withUser` + zod); the registration/
+onboarding handle step UI (inline availability check, taken/invalid/
+suggestion states, "cannot be changed" warning, optional skippable
+display-name field) wired via the
+`needsOnboarding()` extension so it inherits all four gate mounts.
 
-> /feature Community layer, slice 1b — public profile `/u/[handle]`. Read
-> `docs/roadmap/community/plan.md` (ledger + §Wireframes) and
-> `docs/roadmap/community/architecture.md` §2, §7, §8, §8.1, §9, §10.2-scope
-> first; wireframe — NOT in the repo, it lives in the Claude Design project
-> (fetch per plan.md §Wireframes: claude_design MCP, auth `/design-login`,
-> DesignSync `get_file` with the project id — `list_projects` won't show it):
-> "Profile and Handle Wireframes.dc.html" + "Community Wireframes.dc.html"
-> (the component-library sheet — the AttributionChip design). Precondition:
-> 1a landed (check the ledger).
->
-> Scope: the `/u/[handle]` public page in the `(public)` route group — this
-> stage sets THE public-page template for every later public page:
-> server-rendered content with ConsentGate as a crawlable client overlay,
-> adult self-labels (`rating` meta + RTA label), canonical metadata
-> (architecture §8.1). `PUBLIC_PATHS` comment-edit for `/u`. Tabs render
-> intentional empty states (no content types exist yet). Header per wireframe;
-> public profile avatar renders ONLY a provenance-passing generated image,
-> else the neutral/initials variant (§10.2 scope — the generator may not
-> exist yet, so initials is the universal state for now). `AttributionChip`
-> component (`src/components/community/`, all four variants + the no-handle
-> legacy fallback — display name only, architecture §3.1) + mount it on
-> Discover cards (cross-cutting 3). `TrackEntityView` helper + the
-> `entity_viewed` property contract (§9), first mount here. Display-name
-> edit affordance in own-profile view. Bio is NOT rendered or edited in this
-> stage — bio UI ships in 3b with the report plumbing, so public bios are
-> never unreportable (architecture §2; decided 2026-07-26).
->
-> Out of scope: reactions, reports, share button, OG cards (later slices).
->
-> Ops (coordinate with me, the owner — do not skip silently): Cloudflare
-> geo-block rules for the UK + US age-verification states must be live
-> before this merges (architecture §11 decided log).
->
-> Tests (same session): profile page booted-server tests — shows ZERO
-> private data (assert against a seeded user with private chats/characters),
-> unknown handle 404; gate-matrix runtime probes for `/u/[handle]` across
-> all six user states (logged-out / authed-not-onboarded / stored-minor /
-> onboarded / admin / admin-no-2FA); crawlability check (page HTML contains
-> content without executing the consent overlay). `/browse` pass: visitor
-> view, own view, empty tabs, 404 path.
->
-> Done: verification green, ledger marks slice 1 ✅, auth.md §13 gate matrix
-> rows added, commit via git-committer.
+Out of scope: the public profile page, AttributionChip, anything under
+`/u/` (stage 1b).
+
+Tests (same session): handle schema unit tests (valid/invalid/reserved),
+claim-route booted-server tests — uniqueness, immutability (second write
+fails), unauthenticated 401; onboarding gate probes for handle-missing
+across user states; cross-user isolation (user A cannot set B's handle).
+`/browse` the onboarding step incl. the taken-handle error path.
+
+Done: verification green, plan.md ledger marks 1a, `docs/architecture/auth.md`
+§13 updated for the extended onboarding predicate, commit via git-committer.
+
+### 1b · Public profile + the public-page template — Fable 5 · xhigh
+
+/feature Community layer, slice 1b — public profile `/u/[handle]`. Read
+`docs/roadmap/community/plan.md` (ledger + §Wireframes) and
+`docs/roadmap/community/architecture.md` §2, §7, §8, §8.1, §9, §10.2-scope
+first; wireframe — NOT in the repo, it lives in the Claude Design project
+(fetch per plan.md §Wireframes: claude_design MCP, auth `/design-login`,
+DesignSync `get_file` with the project id — `list_projects` won't show it):
+"Profile and Handle Wireframes.dc.html" + "Community Wireframes.dc.html"
+(the component-library sheet — the AttributionChip design). Precondition:
+1a landed (check the ledger).
+
+Scope: the `/u/[handle]` public page in the `(public)` route group — this
+stage sets THE public-page template for every later public page:
+server-rendered content with ConsentGate as a crawlable client overlay,
+adult self-labels (`rating` meta + RTA label), canonical metadata
+(architecture §8.1). `PUBLIC_PATHS` comment-edit for `/u`. Tabs render
+intentional empty states (no content types exist yet). Header per wireframe;
+public profile avatar renders ONLY a provenance-passing generated image,
+else the neutral/initials variant (§10.2 scope — the generator may not
+exist yet, so initials is the universal state for now). `AttributionChip`
+component (`src/components/community/`, all four variants + the no-handle
+legacy fallback — display name only, architecture §3.1) + mount it on
+Discover cards (cross-cutting 3). `TrackEntityView` helper + the
+`entity_viewed` property contract (§9), first mount here. Display-name
+edit affordance in own-profile view. Bio is NOT rendered or edited in this
+stage — bio UI ships in 3b with the report plumbing, so public bios are
+never unreportable (architecture §2; decided 2026-07-26).
+
+Out of scope: reactions, reports, share button, OG cards (later slices).
+
+Ops (coordinate with me, the owner — do not skip silently): Cloudflare
+geo-block rules for the UK + US age-verification states must be live
+before this merges (architecture §11 decided log).
+
+Tests (same session): profile page booted-server tests — shows ZERO
+private data (assert against a seeded user with private chats/characters),
+unknown handle 404; gate-matrix runtime probes for `/u/[handle]` across
+all six user states (logged-out / authed-not-onboarded / stored-minor /
+onboarded / admin / admin-no-2FA); crawlability check (page HTML contains
+content without executing the consent overlay). `/browse` pass: visitor
+view, own view, empty tabs, 404 path.
+
+Done: verification green, ledger marks slice 1 ✅, auth.md §13 gate matrix
+rows added, commit via git-committer.
 
 ---
 
 ## Slice 2 — Image generation (architecture §10.1–10.2, §11.1) · prep + 3 stages
 
-### 2.0 · Prep (NOT /feature — do these before 2a–2c)
+### 2.0 · Prep (NOT /feature — do these before 2a–2c) — design-doc session: Fable 5 · xhigh
 
 1. **Owner decisions** (me): the curated model roster (display names + hint
    tags) and per-image pricing/markup.
@@ -142,565 +146,623 @@ alone because it re-points the session at the canonical docs):
    in the Claude Design project; save the output file into project
    `c180029b-17a7-4723-8a29-1c993d599cef` and add it to plan.md §Wireframes.
 
-### 2a · Storage + serving + provenance infra (no UI)
+### 2a · Storage + serving + provenance infra (no UI) — Opus 5 · high
 
-> /feature Community layer, slice 2a — image storage & provenance infra.
-> Read `docs/roadmap/community/plan.md`, `docs/roadmap/community/architecture.md`
-> §3.3 (storage) + §10.2, and `docs/roadmap/community/image-generator.md`
-> first. Preconditions: the design doc exists and is owner-approved; slice 1
-> not required (this track is independent).
->
-> Scope: Cloudflare R2 wiring — env contract entries (`check:env`,
-> `.env.production.example`, deployment doc §0/§8), MinIO or dev-bucket for
-> local dev; the `generated_image` migration (user_id; subject columns
-> character_lineage_id + persona_id — both nullable, exactly one set, §3.3;
-> content hash = R2 key, explicit flag, screen verdict, prompt metadata);
-> the authorizing `/img/[hash]` route (owner-only for private, public for
-> published, 404 on removed/hidden, long cache headers with bounded ~24h
-> TTL) + its `PUBLIC_PATHS` comment-edit — the route self-authorizes per
-> image and must serve logged-out visitors and OG scrapers; the Cloudflare
-> cache-purge helper; the provenance membership-check
-> helper (`generated_image.hash` lookup); backups-doc note (no nightly blob
-> dump — R2 durability + DB index is the recovery story).
->
-> Out of scope: generation calls, metering, any UI (2b/2c).
->
-> Tests (same session): `/img/[hash]` booted-server tests — owner sees own
-> private image, other user 404s (isolation), public/removed/hidden
-> behaviors; a cookie-less (logged-out) request reaches a published-state
-> image (`PUBLIC_PATHS` wired); provenance helper refuses foreign bytes
-> (hash not in table);
-> `npm run check:env` passes with the new vars.
->
-> Done: verification green, ledger marks 2a, deployment + backups docs
-> updated, commit via git-committer.
+/feature Community layer, slice 2a — image storage & provenance infra.
+Read `docs/roadmap/community/plan.md`, `docs/roadmap/community/architecture.md`
+§3.3 (storage) + §10.2, and `docs/roadmap/community/image-generator.md`
+first. Preconditions: the design doc exists and is owner-approved; slice 1
+not required (this track is independent).
 
-### 2b · Generation pipeline (metered, screened — still headless)
+Scope: Cloudflare R2 wiring — env contract entries (`check:env`,
+`.env.production.example`, deployment doc §0/§8), MinIO or dev-bucket for
+local dev; the `generated_image` migration (user_id; subject columns
+character_lineage_id + persona_id — both nullable, exactly one set, §3.3;
+content hash = R2 key, explicit flag, screen verdict, prompt metadata);
+the authorizing `/img/[hash]` route (owner-only for private, public for
+published, 404 on removed/hidden, long cache headers with bounded ~24h
+TTL) + its `PUBLIC_PATHS` comment-edit — the route self-authorizes per
+image and must serve logged-out visitors and OG scrapers; the Cloudflare
+cache-purge helper; the provenance membership-check
+helper (`generated_image.hash` lookup); backups-doc note (no nightly blob
+dump — R2 durability + DB index is the recovery story).
 
-> /feature Community layer, slice 2b — generation pipeline. Read
-> `docs/roadmap/community/plan.md`, `docs/roadmap/community/architecture.md`
-> §10.1 + §11.1, and `docs/roadmap/community/image-generator.md` first.
-> Precondition: 2a landed (check the ledger).
->
-> Scope: the model-catalog seam (owner-curated, display name + hint tag +
-> price; provider/model routing hidden — mirror the `char_catalog` pattern);
-> the metered generation flow on the prepaid-wallet spine (reserve → call →
-> settle; refund on failure — user NOT charged); screen-at-generation
-> (multimodal `publish_screen`-family task; verdict + explicit flag stored
-> on `generated_image`; fail-closed on apparent-minor and real-person/NCII
-> axes); the `image_prompt_from_character` and `image_prompt_from_persona`
-> prompt-registry tasks (`llm_prompt` store, owner-tunable in /admin/prompts);
-> bytes to R2 via the 2a contract. Add a fake-provider seam for tests
-> (pattern: `CHAR_FAKE_INFERENCE`).
->
-> Out of scope: all UI (2c).
->
-> Tests (same session): metering — happy path debits, failure refunds,
-> refusal stores verdict and is not billed; explicit flag stamped; prompt
-> tasks resolve from the registry; provenance rows written; isolation
-> (user A cannot read B's generated images). Booted-server tests for any
-> route added.
->
-> Done: verification green, ledger marks 2b, prompts/architecture docs
-> updated per conventions, commit via git-committer.
+Out of scope: generation calls, metering, any UI (2b/2c).
 
-### 2c · Studio UI + inline avatar modal
+Tests (same session): `/img/[hash]` booted-server tests — owner sees own
+private image, other user 404s (isolation), public/removed/hidden
+behaviors; a cookie-less (logged-out) request reaches a published-state
+image (`PUBLIC_PATHS` wired); provenance helper refuses foreign bytes
+(hash not in table);
+`npm run check:env` passes with the new vars.
 
-> /feature Community layer, slice 2c — the image generation studio. Read
-> `docs/roadmap/community/plan.md` (§Wireframes — Prompt 8's wireframe file),
-> `docs/roadmap/community/architecture.md` §11.1, and
-> `docs/roadmap/community/image-generator.md` first. Preconditions: 2a + 2b
-> landed; Prompt 8 wireframes exist in the design project.
->
-> Scope: the studio screen (character-rooted; model picker with display
-> name + hint + price, remembers last choice; prompt field via the existing
-> `generate-wand.tsx` Accept/Regenerate/Edit pattern; generate action with
-> price + insufficient-balance top-up nudge); progress + result states
-> (save / set-as-avatar / publish / generate-another / discard — publish is
-> a STUB this stage, hidden or disabled: `published_image` + the image
-> publish flow ship in 5c, which wires it); the character's private image
-> library strip (viewer shows the
-> prompt, "reuse this prompt"); ALL Prompt-8 states — insufficient balance,
-> failed (not charged — say so), safety-refused (calm copy, prompt kept),
-> explicit-flagged badge; the INLINE avatar-generation modal as a shared
-> component (compact studio: collapsed model default, pre-filled prompt,
-> in-modal progress, pick-from-existing; character-rooted AND persona-rooted
-> variants) — mounted later by slices 3 and 5. Set-as-avatar copies bytes
-> into the avatar `bytea` store (§10.3 crossover rule).
->
-> Ops (coordinate with me): enable the Cloudflare CSAM Scanning Tool.
->
-> Tests (same session): component/route tests for every state above;
-> `/browse` pass — full generate flow with the fake seam, PLUS the
-> insufficient-balance and safety-refusal error paths.
->
-> Done: verification green, ledger marks slice 2 ✅, feature doc written
-> (`docs/features/`), commit via git-committer.
+Done: verification green, ledger marks 2a, deployment + backups docs
+updated, commit via git-committer.
+
+### 2b · Generation pipeline (metered, screened — still headless) — Fable 5 · xhigh
+
+/feature Community layer, slice 2b — generation pipeline. Read
+`docs/roadmap/community/plan.md`, `docs/roadmap/community/architecture.md`
+§10.1 + §11.1, and `docs/roadmap/community/image-generator.md` first.
+Precondition: 2a landed (check the ledger).
+
+Scope: the model-catalog seam (owner-curated, display name + hint tag +
+price; provider/model routing hidden — mirror the `char_catalog` pattern);
+the metered generation flow on the prepaid-wallet spine (reserve → call →
+settle; refund on failure — user NOT charged); screen-at-generation
+(multimodal `publish_screen`-family task; verdict + explicit flag stored
+on `generated_image`; fail-closed on apparent-minor and real-person/NCII
+axes); the `image_prompt_from_character` and `image_prompt_from_persona`
+prompt-registry tasks (`llm_prompt` store, owner-tunable in /admin/prompts);
+bytes to R2 via the 2a contract. Add a fake-provider seam for tests
+(pattern: `CHAR_FAKE_INFERENCE`).
+
+Out of scope: all UI (2c).
+
+Tests (same session): metering — happy path debits, failure refunds,
+refusal stores verdict and is not billed; explicit flag stamped; prompt
+tasks resolve from the registry; provenance rows written; isolation
+(user A cannot read B's generated images). Booted-server tests for any
+route added.
+
+Done: verification green, ledger marks 2b, prompts/architecture docs
+updated per conventions, commit via git-committer.
+
+### 2c · Studio UI + inline avatar modal — Sonnet 5 · medium
+
+/feature Community layer, slice 2c — the image generation studio. Read
+`docs/roadmap/community/plan.md` (§Wireframes — Prompt 8's wireframe file),
+`docs/roadmap/community/architecture.md` §11.1, and
+`docs/roadmap/community/image-generator.md` first. Preconditions: 2a + 2b
+landed; Prompt 8 wireframes exist in the design project.
+
+Scope: the studio screen (character-rooted; model picker with display
+name + hint + price, remembers last choice; prompt field via the existing
+`generate-wand.tsx` Accept/Regenerate/Edit pattern; generate action with
+price + insufficient-balance top-up nudge); progress + result states
+(save / set-as-avatar / publish / generate-another / discard — publish is
+a STUB this stage, hidden or disabled: `published_image` + the image
+publish flow ship in 5c, which wires it); the character's private image
+library strip (viewer shows the
+prompt, "reuse this prompt"); ALL Prompt-8 states — insufficient balance,
+failed (not charged — say so), safety-refused (calm copy, prompt kept),
+explicit-flagged badge; the INLINE avatar-generation modal as a shared
+component (compact studio: collapsed model default, pre-filled prompt,
+in-modal progress, pick-from-existing; character-rooted AND persona-rooted
+variants) — mounted later by slices 3 and 5. Set-as-avatar copies bytes
+into the avatar `bytea` store (§10.3 crossover rule).
+
+Ops (coordinate with me): enable the Cloudflare CSAM Scanning Tool.
+
+Tests (same session): component/route tests for every state above;
+`/browse` pass — full generate flow with the fake seam, PLUS the
+insufficient-balance and safety-refusal error paths.
+
+Done: verification green, ledger marks slice 2 ✅, feature doc written
+(`docs/features/`), commit via git-committer.
 
 ---
 
 ## Slice 3 — Persona publishing (Epic I) · 2 stages + 1 docs deliverable
 
-### 3a · Publish flow + persona page
+### 3a · Publish flow + persona page — Fable 5 · xhigh
 
-> /feature Community layer, slice 3a — persona publishing. Read
-> `docs/roadmap/community/plan.md` (ledger + §Wireframes) and
-> `docs/roadmap/community/architecture.md` §3.4, §7, §8, §10.1, §10.2 first;
-> wireframe — NOT in the repo, it lives in the Claude Design project
-> (fetch per plan.md §Wireframes: claude_design MCP, auth `/design-login`,
-> DesignSync `get_file` with the project id — `list_projects` won't show it):
-> "Persona Publishing Wireframes.dc.html". Preconditions: slice 1
-> AND slice 2 landed (attribution/page template + avatar gate/inline modal).
->
-> Scope: migrations `published_persona` + `published_persona_version` +
-> `persona.based_on_public_id/seq`; the publish flow — first
-> `IrreversibilityModal` mount (build it as the shared template component),
-> `publish_screen` on persona text (reuse the fail-closed card-moderation
-> policy), the §10.2 avatar gate (generated avatar via the 2c inline modal
-> in persona-rooted mode, or publish avatar-less → neutral chip — never a
-> dead-end); version-on-republish (append, never a new identity); the
-> `/p/[id]` public page on the 1b template (+ `[[...slug]]` acceptance +
-> `personaUrl()` in `src/lib/community/urls.ts`), `PUBLIC_PATHS` edit;
-> tombstone-on-delete — first `Tombstone` component mount. Also: the
-> profile-avatar picker in the own-profile view (pick-from-existing mode of
-> the 2c inline modal, scoped to all the user's generated images — §10.2 is
-> pick-only for profile avatars) and the `TrackEntityView` mount on the new
-> page (§9).
->
-> Out of scope: reactions, reports, bio UI, use-this-persona (3b).
->
-> Tests (same session): version immutability (republish appends; published
-> rows never mutate), publish-screen refusal path, avatar-gate refusal of
-> non-generated bytes, tombstoned persona still renders pinned snapshots,
-> cross-user isolation, gate-matrix probes for `/p/[id]` (all six states),
-> slug canonical redirect, the profile-avatar picker offers only
-> provenance-passing images. `/browse`: publish incl. the avatar-gate path,
-> a screen-refusal error path, a profile-avatar pick; tombstoned page.
->
-> Done: verification green, ledger marks 3a, auth.md §13 rows, commit via
-> git-committer.
+/feature Community layer, slice 3a — persona publishing. Read
+`docs/roadmap/community/plan.md` (ledger + §Wireframes) and
+`docs/roadmap/community/architecture.md` §3.4, §7, §8, §10.1, §10.2 first;
+wireframe — NOT in the repo, it lives in the Claude Design project
+(fetch per plan.md §Wireframes: claude_design MCP, auth `/design-login`,
+DesignSync `get_file` with the project id — `list_projects` won't show it):
+"Persona Publishing Wireframes.dc.html". Preconditions: slice 1
+AND slice 2 landed (attribution/page template + avatar gate/inline modal).
 
-### 3b · Reactions + reports (+ the SLA email) + use-this-persona
+Scope: migrations `published_persona` + `published_persona_version` +
+`persona.based_on_public_id/seq`; the publish flow — first
+`IrreversibilityModal` mount (build it as the shared template component),
+`publish_screen` on persona text (reuse the fail-closed card-moderation
+policy), the §10.2 avatar gate (generated avatar via the 2c inline modal
+in persona-rooted mode, or publish avatar-less → neutral chip — never a
+dead-end); version-on-republish (append, never a new identity); the
+`/p/[id]` public page on the 1b template (+ `[[...slug]]` acceptance +
+`personaUrl()` in `src/lib/community/urls.ts`), `PUBLIC_PATHS` edit;
+tombstone-on-delete — first `Tombstone` component mount. Also: the
+profile-avatar picker in the own-profile view (pick-from-existing mode of
+the 2c inline modal, scoped to all the user's generated images — §10.2 is
+pick-only for profile avatars) and the `TrackEntityView` mount on the new
+page (§9).
 
-> /feature Community layer, slice 3b — first social mounts. Read
-> `docs/roadmap/community/plan.md` and `docs/roadmap/community/architecture.md`
-> §4, §9, §10.4 (SLA) first; wireframe — NOT in the repo, it lives in the Claude Design project
-> (fetch per plan.md §Wireframes: claude_design MCP, auth `/design-login`,
-> DesignSync `get_file` with the project id — `list_projects` won't show it):
-> "Persona Publishing Wireframes.dc.html"
-> + "Community Wireframes.dc.html" (the component library sheet).
-> Precondition: 3a landed.
->
-> Scope: the `reaction` table + `ReactionBar` component (pinned emoji union
-> ❤️ 🔥 😂 😭 😳 👀, counts-only reads, one-per-emoji-per-user) mounted on
-> the persona page; bio UI — edit affordance (own profile) + render on
-> `/u/[handle]` (columns landed in 1a; deferred here so public bios ship
-> WITH the report plumbing, architecture §2); the `content_report` table +
-> `ReportModal` (closed
-> reason union) mounted on persona + bio — **including the immediate admin
-> email on `underage`/`nonconsensual` report creation** (existing email
-> infra; pulled forward from slice 7 — until the queue UI exists this email
-> is the only visibility on reports); "Use this persona" idempotent copy
-> (provenance dedup, stateful CTA) + upstream update offer (one-tap /
-> ask-when-edited); rate limits + `emailVerified` gate on react/report per
-> §9 (401-prompts sign-in in place for logged-out).
->
-> Tests (same session): reaction one-per-emoji-per-user + counts-only read
-> shape + viewer-own-rows, unverified-email 403, rate-limit path, priority
-> email fires on the two reasons and NOT on others, copy idempotency
-> (second tap opens, never duplicates), update-offer never clobbers an
-> edited copy, bio caps/link validation + the bio report path, isolation on
-> every new table. `/browse`: react, report, bio edit,
-> use-persona flows incl. the signed-out prompt path.
->
-> Done: verification green, ledger marks slice 3 code ✅, commit via
-> git-committer.
+Out of scope: reactions, reports, bio UI, use-this-persona (3b).
 
-### 3c · ToS + safety runbook (plain docs session, no /feature)
+Tests (same session): version immutability (republish appends; published
+rows never mutate), publish-screen refusal path, avatar-gate refusal of
+non-generated bytes, tombstoned persona still renders pinned snapshots,
+cross-user isolation, gate-matrix probes for `/p/[id]` (all six states),
+slug canonical redirect, the profile-avatar picker offers only
+provenance-passing images. `/browse`: publish incl. the avatar-gate path,
+a screen-refusal error path, a profile-avatar pick; tombstoned page.
 
-> Draft the slice-3 legal deliverable per `docs/roadmap/community/plan.md`
-> slice 3 and `docs/roadmap/community/architecture.md` §11 decided log: ToS
-> additions (license grant, remixable-forever, tombstone disclosure,
-> anonymity-vs-moderation disclosure) + the NCMEC/DSA reporting runbook,
-> drafted in-house (owner-accepted: ships without counsel review). Put the
-> runbook in `docs/operations/`, wire the ToS text where the app serves it.
+Done: verification green, ledger marks 3a, auth.md §13 rows, commit via
+git-committer.
+
+### 3b · Reactions + reports (+ the SLA email) + use-this-persona — Opus 5 · high
+
+/feature Community layer, slice 3b — first social mounts. Read
+`docs/roadmap/community/plan.md` and `docs/roadmap/community/architecture.md`
+§4, §9, §10.4 (SLA) first; wireframe — NOT in the repo, it lives in the Claude Design project
+(fetch per plan.md §Wireframes: claude_design MCP, auth `/design-login`,
+DesignSync `get_file` with the project id — `list_projects` won't show it):
+"Persona Publishing Wireframes.dc.html"
++ "Community Wireframes.dc.html" (the component library sheet).
+Precondition: 3a landed.
+
+Scope: the `reaction` table + `ReactionBar` component (pinned emoji union
+❤️ 🔥 😂 😭 😳 👀, counts-only reads, one-per-emoji-per-user) mounted on
+the persona page; bio UI — edit affordance (own profile) + render on
+`/u/[handle]` (columns landed in 1a; deferred here so public bios ship
+WITH the report plumbing, architecture §2); the `content_report` table +
+`ReportModal` (closed
+reason union) mounted on persona + bio — **including the immediate admin
+email on `underage`/`nonconsensual` report creation** (existing email
+infra; pulled forward from slice 7 — until the queue UI exists this email
+is the only visibility on reports); "Use this persona" idempotent copy
+(provenance dedup, stateful CTA) + upstream update offer (one-tap /
+ask-when-edited); rate limits + `emailVerified` gate on react/report per
+§9 (401-prompts sign-in in place for logged-out).
+
+Tests (same session): reaction one-per-emoji-per-user + counts-only read
+shape + viewer-own-rows, unverified-email 403, rate-limit path, priority
+email fires on the two reasons and NOT on others, copy idempotency
+(second tap opens, never duplicates), update-offer never clobbers an
+edited copy, bio caps/link validation + the bio report path, isolation on
+every new table. `/browse`: react, report, bio edit,
+use-persona flows incl. the signed-out prompt path.
+
+Done: verification green, ledger marks slice 3 code ✅, commit via
+git-committer.
+
+### 3c · ToS + safety runbook (plain docs session, no /feature) — Fable 5 · xhigh
+
+Draft the slice-3 legal deliverable per `docs/roadmap/community/plan.md`
+slice 3 and `docs/roadmap/community/architecture.md` §11 decided log: ToS
+additions (license grant, remixable-forever, tombstone disclosure,
+anonymity-vs-moderation disclosure) + the NCMEC/DSA reporting runbook,
+drafted in-house (owner-accepted: ships without counsel review). Put the
+runbook in `docs/operations/`, wire the ToS text where the app serves it.
 
 ---
 
 ## Slice 4 — Chat publishing & forking (Epic B) · 2 stages
 
-### 4a · Publish flow + read-only page
+### 4a · Publish flow + read-only page — Fable 5 · xhigh
 
-> /feature Community layer, slice 4a — chat publishing + the read page.
-> Read `docs/roadmap/community/plan.md` (ledger + §Wireframes) and
-> `docs/roadmap/community/architecture.md` §3.2, §7, §8, §10.1 first;
-> wireframe — NOT in the repo, it lives in the Claude Design project
-> (fetch per plan.md §Wireframes: claude_design MCP, auth `/design-login`,
-> DesignSync `get_file` with the project id — `list_projects` won't show it):
-> "Chat Publishing Wireframes.dc.html". Precondition: slice 3
-> landed (persona gate + shared components exist).
->
-> Scope: migrations `published_chat` + `published_chat_message`; the publish
-> flow from the chat header ⋯ menu — IrreversibilityModal instance, the
-> persona gate (persona not published → inline publish step, never a
-> dead-end), anonymous toggle (with the "hides your identity from the
-> public — not from moderation" disclosure), title + optional description,
-> `publish_screen` on the transcript (chunked for long chats,
-> allow/refuse/allow-and-flag); transcript freeze = visible messages only
-> (hidden + non-selected swipes excluded); the `/s/[id]` read-only page on
-> the public template (+ slug + `publishedChatUrl()`), visually distinct
-> from the live room, per-message ReactionBar + report affordance, a
-> page-level report affordance (reports accept kind `chat`), persona chip
-> (unlinked snapshot when anonymous), the `TrackEntityView` mount (§9),
-> `PUBLIC_PATHS` edit; owner-side
-> "Published ✓" badge + editable title/description; delete → tombstone.
->
-> Out of scope: forking, Continuations, Comments (4b).
->
-> Tests (same session): transcript freeze (edit source after publish — no
-> leak), hidden/swipe exclusion, anonymous rows absent from profile and
-> unlinked persona chip, publish-gate refusals (character not public /
-> persona not published), screen refusal + allow-and-flag rows, per-message
-> reaction target ids, isolation, gate probes for `/s/[id]`, slug redirect.
-> `/browse`: publish (attributed + anonymous + persona-gate variants) and
-> an error path; read page logged-out.
->
-> Done: verification green, ledger marks 4a, auth.md §13 rows, commit via
-> git-committer.
+/feature Community layer, slice 4a — chat publishing + the read page.
+Read `docs/roadmap/community/plan.md` (ledger + §Wireframes) and
+`docs/roadmap/community/architecture.md` §3.2, §7, §8, §10.1 first;
+wireframe — NOT in the repo, it lives in the Claude Design project
+(fetch per plan.md §Wireframes: claude_design MCP, auth `/design-login`,
+DesignSync `get_file` with the project id — `list_projects` won't show it):
+"Chat Publishing Wireframes.dc.html". Precondition: slice 3
+landed (persona gate + shared components exist).
 
-### 4b · Fork + Continuations + Comments
+Scope: migrations `published_chat` + `published_chat_message`; the publish
+flow from the chat header ⋯ menu — IrreversibilityModal instance, the
+persona gate (persona not published → inline publish step, never a
+dead-end), anonymous toggle (with the "hides your identity from the
+public — not from moderation" disclosure), title + optional description,
+`publish_screen` on the transcript (chunked for long chats,
+allow/refuse/allow-and-flag); transcript freeze = visible messages only
+(hidden + non-selected swipes excluded); the `/s/[id]` read-only page on
+the public template (+ slug + `publishedChatUrl()`), visually distinct
+from the live room, per-message ReactionBar + report affordance, a
+page-level report affordance (reports accept kind `chat`), persona chip
+(unlinked snapshot when anonymous), the `TrackEntityView` mount (§9),
+`PUBLIC_PATHS` edit; owner-side
+"Published ✓" badge + editable title/description; delete → tombstone.
 
-> /feature Community layer, slice 4b — forking + comments. Read
-> `docs/roadmap/community/plan.md` and `docs/roadmap/community/architecture.md`
-> §3.2 (fork) + §4 (comment) first; wireframe — NOT in the repo, it lives in the Claude Design project
-> (fetch per plan.md §Wireframes: claude_design MCP, auth `/design-login`,
-> DesignSync `get_file` with the project id — `list_projects` won't show it):
-> "Chat Publishing Wireframes.dc.html" + "Community Wireframes.dc.html"
-> (the component-library sheet — the Comments design). Precondition: 4a
-> landed.
->
-> Scope: `chat.forked_from_published_chat_id/seq` columns; the fork flow —
-> one flow for fork-from-end and branch-from-any-message (brief confirm
-> showing the branch point, then straight into a live chat), copies
-> published messages up to the branch point, pins the published chat's
-> `character_card_id`, bumps `fork_count`; "forked from …" provenance link
-> on the private chat; Continuations section on `/s/[id]` (published forks
-> only; private forks only count); the shared `Comments` component (one
-> level of replies, top/new sort, report per comment, removed placeholder)
-> + `comment` table, mounted below the transcript; rate limits +
-> `emailVerified` on comment/fork mutations.
->
-> Tests (same session): fork pins the version (later character updates
-> don't reach it), fork-copy stops at branch point, private fork increments
-> count but absent from Continuations, later publish of a fork lands in
-> Continuations with `fork_of_*` stamped, comment one-level-max enforced
-> server-side, comment removed-placeholder, isolation, signed-out fork
-> prompts sign-in. `/browse`: fork from end + mid-message, comment incl.
-> an error path.
->
-> Done: verification green, ledger marks slice 4 ✅, feature doc, commit via
-> git-committer.
+Out of scope: forking, Continuations, Comments (4b).
+
+Tests (same session): transcript freeze (edit source after publish — no
+leak), hidden/swipe exclusion, anonymous rows absent from profile and
+unlinked persona chip, publish-gate refusals (character not public /
+persona not published), screen refusal + allow-and-flag rows, per-message
+reaction target ids, isolation, gate probes for `/s/[id]`, slug redirect.
+`/browse`: publish (attributed + anonymous + persona-gate variants) and
+an error path; read page logged-out.
+
+Done: verification green, ledger marks 4a, auth.md §13 rows, commit via
+git-committer.
+
+### 4b · Fork + Continuations + Comments — Opus 5 · high
+
+/feature Community layer, slice 4b — forking + comments. Read
+`docs/roadmap/community/plan.md` and `docs/roadmap/community/architecture.md`
+§3.2 (fork) + §4 (comment) first; wireframe — NOT in the repo, it lives in the Claude Design project
+(fetch per plan.md §Wireframes: claude_design MCP, auth `/design-login`,
+DesignSync `get_file` with the project id — `list_projects` won't show it):
+"Chat Publishing Wireframes.dc.html" + "Community Wireframes.dc.html"
+(the component-library sheet — the Comments design). Precondition: 4a
+landed.
+
+Scope: `chat.forked_from_published_chat_id/seq` columns; the fork flow —
+one flow for fork-from-end and branch-from-any-message (brief confirm
+showing the branch point, then straight into a live chat), copies
+published messages up to the branch point, pins the published chat's
+`character_card_id`, bumps `fork_count`; "forked from …" provenance link
+on the private chat; Continuations section on `/s/[id]` (published forks
+only; private forks only count); the shared `Comments` component (one
+level of replies, top/new sort, report per comment, removed placeholder)
++ `comment` table, mounted below the transcript; rate limits +
+`emailVerified` on comment/fork mutations.
+
+Tests (same session): fork pins the version (later character updates
+don't reach it), fork-copy stops at branch point, private fork increments
+count but absent from Continuations, later publish of a fork lands in
+Continuations with `fork_of_*` stamped, comment one-level-max enforced
+server-side, comment removed-placeholder, isolation, signed-out fork
+prompts sign-in. `/browse`: fork from end + mid-message, comment incl.
+an error path.
+
+Done: verification green, ledger marks slice 4 ✅, feature doc, commit via
+git-committer.
 
 ---
 
 ## Slice 5 — Character page, publish & remix (Epics A + H + C2) · 3 stages
 
-### 5a · Character publish + page core
+### 5a · Character publish + page core — Opus 5 · high
 
-> /feature Community layer, slice 5a — character publishing + `/c/[id]`
-> core. Read `docs/roadmap/community/plan.md` (ledger + §Wireframes) and
-> `docs/roadmap/community/architecture.md` §3.1, §7, §8, §10.1, §10.2 first;
-> wireframe — NOT in the repo, it lives in the Claude Design project
-> (fetch per plan.md §Wireframes: claude_design MCP, auth `/design-login`,
-> DesignSync `get_file` with the project id — `list_projects` won't show it):
-> "Character Page Wireframes.dc.html". Precondition: slice 4
-> landed.
->
-> Scope: migration — `published_character` new columns (removed_*,
-> featured_at, counters) + `published_character_version` + the seq-1
-> backfill for existing catalog rows (idempotent; legacy avatars
-> grandfathered per §10.2); user-facing publish flow (remixable-forever
-> notice, multimodal `publish_screen`, §10.2 avatar provenance gate —
-> import-publish mounts the 2c inline picker); the `/c/[id]` page on the
-> public template (+ slug + `characterUrl()`): hero (Start chat CTA,
-> stats, tags), curated About with expand, version timeline (every version
-> chattable, current marked; new-version publish appends), public-chats
-> shelf (Top / Most viewed / New chips — views read 0 until slice 6),
-> Comments mount, the character ReactionBar mount (characters are reactable,
-> C1/§4 — ⚠ absent from the Character Page wireframe; place it per the
-> persona-page pattern), a character-level report affordance, the
-> `TrackEntityView` mount (§9); `PUBLIC_PATHS` edit; `archived_at` honored
-> in reads.
->
-> Out of scope: remix (5b), image gallery/highlights/updates (5c).
->
-> Tests (same session): backfill idempotent (run twice), version
-> chattability incl. old versions, publish refusals (screen, avatar gate),
-> catalog reads exclude archived+removed, character reaction write +
-> counts-only read, isolation, gate probes for
-> `/c/[id]`, slug redirect. `/browse`: publish incl. an error path, page
-> logged-out + as owner.
->
-> Done: verification green, ledger marks 5a, auth.md §13 rows, commit via
-> git-committer.
+/feature Community layer, slice 5a — character publishing + `/c/[id]`
+core. Read `docs/roadmap/community/plan.md` (ledger + §Wireframes) and
+`docs/roadmap/community/architecture.md` §3.1, §7, §8, §10.1, §10.2 first;
+wireframe — NOT in the repo, it lives in the Claude Design project
+(fetch per plan.md §Wireframes: claude_design MCP, auth `/design-login`,
+DesignSync `get_file` with the project id — `list_projects` won't show it):
+"Character Page Wireframes.dc.html". Precondition: slice 4
+landed.
 
-### 5b · Remix + lineage
+Scope: migration — `published_character` new columns (removed_*,
+featured_at, counters) + `published_character_version` + the seq-1
+backfill for existing catalog rows (idempotent; legacy avatars
+grandfathered per §10.2); user-facing publish flow (remixable-forever
+notice, multimodal `publish_screen`, §10.2 avatar provenance gate —
+import-publish mounts the 2c inline picker); the `/c/[id]` page on the
+public template (+ slug + `characterUrl()`): hero (Start chat CTA,
+stats, tags), curated About with expand, version timeline (every version
+chattable, current marked; new-version publish appends), public-chats
+shelf (Top / Most viewed / New chips — views read 0 until slice 6),
+Comments mount, the character ReactionBar mount (characters are reactable,
+C1/§4 — ⚠ absent from the Character Page wireframe; place it per the
+persona-page pattern), a character-level report affordance, the
+`TrackEntityView` mount (§9); `PUBLIC_PATHS` edit; `archived_at` honored
+in reads.
 
-> /feature Community layer, slice 5b — remix. Read
-> `docs/roadmap/community/plan.md` and `docs/roadmap/community/architecture.md`
-> §3.1 (remix) first; wireframe — NOT in the repo, it lives in the Claude Design project
-> (fetch per plan.md §Wireframes: claude_design MCP, auth `/design-login`,
-> DesignSync `get_file` with the project id — `list_projects` won't show it):
-> "Character Page Wireframes.dc.html".
-> Precondition: 5a landed.
->
-> Scope: `character_remix` table (stamped at remix time, permanent, pins
-> source version); the Remix action (copy into own editable characters,
-> open editor); the H2 distinctness gate at publish (server check: not same
-> name AND avatar; inline resolution modal — name suggestion one-tap,
-> avatar via the 2c inline picker, generate or pick-existing, progress
-> in-modal, never a detour); lineage section ("remix of Parent v3 ←
-> origin", deep chains collapse), Remixes shelf + family stats on the
-> original + the origin creator's profile headline counts including the
-> downstream family aggregate (H5); the remix badge (full + corner-glyph
-> variants) on cards and hero + the "+N variants" stacking affordance when
-> an original and its remixes co-rank in a grid (H3 — Discover); remix
-> notifications deferred to slice 6 (write no notification rows yet).
->
-> Tests (same session): remix provenance permanence (source edits never
-> reach the remix; row survives source tombstone), distinctness gate — both
-> hit and clean paths, family stats aggregation incl. the profile headline
-> aggregate, co-ranked family rows stack to one card ("+N variants"),
-> isolation. `/browse`:
-> remix → edit → publish incl. the duplication-hit resolution path.
->
-> Done: verification green, ledger marks 5b, commit via git-committer.
+Out of scope: remix (5b), image gallery/highlights/updates (5c).
 
-### 5c · Image publish + gallery + highlights + version updates
+Tests (same session): backfill idempotent (run twice), version
+chattability incl. old versions, publish refusals (screen, avatar gate),
+catalog reads exclude archived+removed, character reaction write +
+counts-only read, isolation, gate probes for
+`/c/[id]`, slug redirect. `/browse`: publish incl. an error path, page
+logged-out + as owner.
 
-> /feature Community layer, slice 5c — images on the character page +
-> version-update offers. Read `docs/roadmap/community/plan.md` and
-> `docs/roadmap/community/architecture.md` §3.3 (published_image), §10.3,
-> §10.4 first; wireframe — NOT in the repo, it lives in the Claude Design project
-> (fetch per plan.md §Wireframes: claude_design MCP, auth `/design-login`,
-> DesignSync `get_file` with the project id — `list_projects` won't show it):
-> "Character Page Wireframes.dc.html".
-> Precondition: 5b landed.
->
-> Scope: `published_image` migration; the image publish flow (from studio
-> result + character gallery; IrreversibilityModal short-copy instance;
-> §10.2 provenance; character must be public); the character-page gallery
-> grid + lightbox (ReactionBar + Comments + a report affordance inside,
-> publisher attribution);
-> creator hide (`hidden_by_character_creator` — page-only, quiet hidden
-> state in the creator's management view); image delete → tombstone, R2
-> bytes purged only if unreferenced + CDN purge (§5); message highlights
-> section (most-reacted messages across public chats, Most-viewed filter,
-> read-in-context + Branch-from-here); the "update available" offer on
-> affected chats, computed from the chat's pinned version vs the latest
-> (offer-never-push — pinned chats never mutate). The `character_updated`
-> NOTIFICATION write is deferred to 6b with the `notification` table —
-> write no notification rows yet (same as 5b's remix deferral).
->
-> Tests (same session): gallery-image delete keeps referenced avatar blobs
-> + purges unreferenced, hide affects page only (survives in profile),
-> highlight ranking, update offer never mutates a pinned chat, explicit
-> flag propagates to `published_image`, isolation, lightbox comment/react
-> paths. `/browse`: image publish, hide, delete-tombstone, an error path.
->
-> Done: verification green, ledger marks slice 5 ✅, feature doc, commit
-> via git-committer.
+Done: verification green, ledger marks 5a, auth.md §13 rows, commit via
+git-committer.
+
+### 5b · Remix + lineage — Opus 5 · high
+
+/feature Community layer, slice 5b — remix. Read
+`docs/roadmap/community/plan.md` and `docs/roadmap/community/architecture.md`
+§3.1 (remix) first; wireframe — NOT in the repo, it lives in the Claude Design project
+(fetch per plan.md §Wireframes: claude_design MCP, auth `/design-login`,
+DesignSync `get_file` with the project id — `list_projects` won't show it):
+"Character Page Wireframes.dc.html".
+Precondition: 5a landed.
+
+Scope: `character_remix` table (stamped at remix time, permanent, pins
+source version); the Remix action (copy into own editable characters,
+open editor); the H2 distinctness gate at publish (server check: not same
+name AND avatar; inline resolution modal — name suggestion one-tap,
+avatar via the 2c inline picker, generate or pick-existing, progress
+in-modal, never a detour); lineage section ("remix of Parent v3 ←
+origin", deep chains collapse), Remixes shelf + family stats on the
+original + the origin creator's profile headline counts including the
+downstream family aggregate (H5); the remix badge (full + corner-glyph
+variants) on cards and hero + the "+N variants" stacking affordance when
+an original and its remixes co-rank in a grid (H3 — Discover); remix
+notifications deferred to slice 6 (write no notification rows yet).
+
+Tests (same session): remix provenance permanence (source edits never
+reach the remix; row survives source tombstone), distinctness gate — both
+hit and clean paths, family stats aggregation incl. the profile headline
+aggregate, co-ranked family rows stack to one card ("+N variants"),
+isolation. `/browse`:
+remix → edit → publish incl. the duplication-hit resolution path.
+
+Done: verification green, ledger marks 5b, commit via git-committer.
+
+### 5c · Image publish + gallery + highlights + version updates — Opus 5 · high
+
+/feature Community layer, slice 5c — images on the character page +
+version-update offers. Read `docs/roadmap/community/plan.md` and
+`docs/roadmap/community/architecture.md` §3.3 (published_image), §10.3,
+§10.4 first; wireframe — NOT in the repo, it lives in the Claude Design project
+(fetch per plan.md §Wireframes: claude_design MCP, auth `/design-login`,
+DesignSync `get_file` with the project id — `list_projects` won't show it):
+"Character Page Wireframes.dc.html".
+Precondition: 5b landed.
+
+Scope: `published_image` migration; the image publish flow (from studio
+result + character gallery; IrreversibilityModal short-copy instance;
+§10.2 provenance; character must be public); the character-page gallery
+grid + lightbox (ReactionBar + Comments + a report affordance inside,
+publisher attribution);
+creator hide (`hidden_by_character_creator` — page-only, quiet hidden
+state in the creator's management view); image delete → tombstone, R2
+bytes purged only if unreferenced + CDN purge (§5); message highlights
+section (most-reacted messages across public chats, Most-viewed filter,
+read-in-context + Branch-from-here); the "update available" offer on
+affected chats, computed from the chat's pinned version vs the latest
+(offer-never-push — pinned chats never mutate). The `character_updated`
+NOTIFICATION write is deferred to 6b with the `notification` table —
+write no notification rows yet (same as 5b's remix deferral).
+
+Tests (same session): gallery-image delete keeps referenced avatar blobs
++ purges unreferenced, hide affects page only (survives in profile),
+highlight ranking, update offer never mutates a pinned chat, explicit
+flag propagates to `published_image`, isolation, lightbox comment/react
+paths. `/browse`: image publish, hide, delete-tombstone, an error path.
+
+Done: verification green, ledger marks slice 5 ✅, feature doc, commit
+via git-committer.
 
 ---
 
 ## Slice 6 — Browse & retention (Epics F, G, E) · 3 stages
 
-### 6a · Favorites + view counting
+### 6a · Favorites + view counting — Sonnet 5 · medium
 
-> /feature Community layer, slice 6a — favorites + views. Read
-> `docs/roadmap/community/plan.md` and `docs/roadmap/community/architecture.md`
-> §4 (favorite, view counting) first; wireframe — NOT in the repo, it lives in the Claude Design project
-> (fetch per plan.md §Wireframes: claude_design MCP, auth `/design-login`,
-> DesignSync `get_file` with the project id — `list_projects` won't show it):
-> "Retention Surfaces Wireframes.dc.html". Precondition: slice 5 landed.
->
-> Scope: `favorite` table + `FavoriteStar` (visually distinct + physically
-> separated from the reaction heart) mounted on characters, published chats,
-> images; `/favorites` page (signed-in; tab per type, recently-saved order,
-> teaching empty state); the view-count dedupe table + rolled-up counters
-> per the §4 definition (24h viewer-hash window, salted IP for logged-out,
-> author self-views excluded, dedupe rows prunable) — wire real counts into
-> the Most-viewed chips and stats that have been reading 0 since slices 4–5.
-> Favorites are exempt from the `emailVerified` gate (§9) but stay
-> rate-limited.
->
-> Tests (same session): favorite privacy — no counts exposed on ANY surface
-> or API shape, absent from profiles, no notification written; view dedupe
-> (same viewer 24h = 1), self-view excluded, logged-out hash path;
-> isolation; `/favorites` requires a session (logged-out redirected).
-> `/browse`: star/unstar, favorites page, empty state.
->
-> Done: verification green, ledger marks 6a, commit via git-committer.
+/feature Community layer, slice 6a — favorites + views. Read
+`docs/roadmap/community/plan.md` and `docs/roadmap/community/architecture.md`
+§4 (favorite, view counting) first; wireframe — NOT in the repo, it lives in the Claude Design project
+(fetch per plan.md §Wireframes: claude_design MCP, auth `/design-login`,
+DesignSync `get_file` with the project id — `list_projects` won't show it):
+"Retention Surfaces Wireframes.dc.html". Precondition: slice 5 landed.
 
-### 6b · Notifications inbox (retro-wiring)
+Scope: `favorite` table + `FavoriteStar` (visually distinct + physically
+separated from the reaction heart) mounted on characters, published chats,
+images; `/favorites` page (signed-in; tab per type, recently-saved order,
+teaching empty state); the view-count dedupe table + rolled-up counters
+per the §4 definition (24h viewer-hash window, salted IP for logged-out,
+author self-views excluded, dedupe rows prunable) — wire real counts into
+the Most-viewed chips and stats that have been reading 0 since slices 4–5.
+Favorites are exempt from the `emailVerified` gate (§9) but stay
+rate-limited.
 
-> /feature Community layer, slice 6b — the inbox. Read
-> `docs/roadmap/community/plan.md` and `docs/roadmap/community/architecture.md`
-> §4 (notification) first; wireframe — NOT in the repo, it lives in the Claude Design project
-> (fetch per plan.md §Wireframes: claude_design MCP, auth `/design-login`,
-> DesignSync `get_file` with the project id — `list_projects` won't show it):
-> "Retention Surfaces Wireframes.dc.html".
-> Precondition: 6a landed.
->
-> Scope: `notification` table (aggregated: unique open row per
-> (user, kind, target), repeat events bump count/last_actor_at; no actor ids
-> on `reacted`); retro-wire writes into the existing slice 3–5 actions —
-> `reacted`, `commented`, `forked`, `fork_published`, `remixed`,
-> `remix_published`, `content_removed` (write path ready for slice 7),
-> `character_updated` (write it here on version publish — 5c deliberately
-> shipped only the update-available offer); the bell + unread
-> badge in the app chrome (all three `AppNav` mounts — check
-> `docs/architecture/app-shell-and-navigation.md`) + `/inbox` page
-> (reverse-chron, aggregated entries, read/unread, empty state, every entry
-> links to its target).
->
-> Tests (same session): aggregation (3 reacts = one row count 3), read
-> clears, per-kind write fires from each source action, no notification on
-> favorites or self-actions, isolation; `/inbox` requires a session.
-> `/browse`: badge increments, inbox
-> populated + empty, entry navigation.
->
-> Done: verification green, ledger marks 6b, commit via git-committer.
+Tests (same session): favorite privacy — no counts exposed on ANY surface
+or API shape, absent from profiles, no notification written; view dedupe
+(same viewer 24h = 1), self-view excluded, logged-out hash path;
+isolation; `/favorites` requires a session (logged-out redirected).
+`/browse`: star/unstar, favorites page, empty state.
 
-### 6c · Gallery + tags (+ the launch-gating decision)
+Done: verification green, ledger marks 6a, commit via git-committer.
 
-> /feature Community layer, slice 6c — gallery + tag browse. Read
-> `docs/roadmap/community/plan.md` and `docs/roadmap/community/architecture.md`
-> §7, §8, §11.3 first; wireframe — NOT in the repo, it lives in the Claude Design project
-> (fetch per plan.md §Wireframes: claude_design MCP, auth `/design-login`,
-> DesignSync `get_file` with the project id — `list_projects` won't show it):
-> "Retention Surfaces Wireframes.dc.html".
-> Precondition: 6b landed. FIRST: ask me the open §11.3 decisions — which
-> browse surfaces launch env-flag-gated, and the gallery-sidebar volume
-> threshold — before building the gating.
->
-> Scope: `/gallery` (public; masonry/infinite scroll, Top/New chips;
-> lightbox adds character chip + Start-chat CTA; sidebar entry behind the
-> decided env-flag/volume gate via `env-flags.ts`); `/t/[tag]` (public;
-> characters + images, sparse-tag empty state); clickable tag chips on
-> every surface that shows tags; `TrackEntityView` mounts on both pages
-> (§9); `PUBLIC_PATHS` edits for both.
->
-> Tests (same session): gallery excludes removed/hidden-per-context rules
-> (§4/§5 — hidden-by-creator still IN the global gallery), tag view
-> filters, gate probes for `/gallery` + `/t/[tag]` (all six states),
-> sidebar gate on/off. `/browse`: gallery scroll + lightbox funnel,
-> tag navigation, empty tag.
->
-> Done: verification green, ledger marks slice 6 ✅, feature doc, commit
-> via git-committer.
+### 6b · Notifications inbox (retro-wiring) — Opus 5 · high
+
+/feature Community layer, slice 6b — the inbox. Read
+`docs/roadmap/community/plan.md` and `docs/roadmap/community/architecture.md`
+§4 (notification) first; wireframe — NOT in the repo, it lives in the Claude Design project
+(fetch per plan.md §Wireframes: claude_design MCP, auth `/design-login`,
+DesignSync `get_file` with the project id — `list_projects` won't show it):
+"Retention Surfaces Wireframes.dc.html".
+Precondition: 6a landed.
+
+Scope: `notification` table (aggregated: unique open row per
+(user, kind, target), repeat events bump count/last_actor_at; no actor ids
+on `reacted`); retro-wire writes into the existing slice 3–5 actions —
+`reacted`, `commented`, `forked`, `fork_published`, `remixed`,
+`remix_published`, `content_removed` (write path ready for slice 7),
+`character_updated` (write it here on version publish — 5c deliberately
+shipped only the update-available offer); the bell + unread
+badge in the app chrome (all three `AppNav` mounts — check
+`docs/architecture/app-shell-and-navigation.md`) + `/inbox` page
+(reverse-chron, aggregated entries, read/unread, empty state, every entry
+links to its target).
+
+Tests (same session): aggregation (3 reacts = one row count 3), read
+clears, per-kind write fires from each source action, no notification on
+favorites or self-actions, isolation; `/inbox` requires a session.
+`/browse`: badge increments, inbox
+populated + empty, entry navigation.
+
+Done: verification green, ledger marks 6b, commit via git-committer.
+
+### 6c · Gallery + tags (+ the launch-gating decision) — Sonnet 5 · medium
+
+/feature Community layer, slice 6c — gallery + tag browse. Read
+`docs/roadmap/community/plan.md` and `docs/roadmap/community/architecture.md`
+§7, §8, §11.3 first; wireframe — NOT in the repo, it lives in the Claude Design project
+(fetch per plan.md §Wireframes: claude_design MCP, auth `/design-login`,
+DesignSync `get_file` with the project id — `list_projects` won't show it):
+"Retention Surfaces Wireframes.dc.html".
+Precondition: 6b landed. FIRST: ask me the open §11.3 decisions — which
+browse surfaces launch env-flag-gated, and the gallery-sidebar volume
+threshold — before building the gating.
+
+Scope: `/gallery` (public; masonry/infinite scroll, Top/New chips;
+lightbox adds character chip + Start-chat CTA; sidebar entry behind the
+decided env-flag/volume gate via `env-flags.ts`); `/t/[tag]` (public;
+characters + images, sparse-tag empty state); clickable tag chips on
+every surface that shows tags; `TrackEntityView` mounts on both pages
+(§9); `PUBLIC_PATHS` edits for both.
+
+Tests (same session): gallery excludes removed/hidden-per-context rules
+(§4/§5 — hidden-by-creator still IN the global gallery), tag view
+filters, gate probes for `/gallery` + `/t/[tag]` (all six states),
+sidebar gate on/off. `/browse`: gallery scroll + lightbox funnel,
+tag navigation, empty tag.
+
+Done: verification green, ledger marks slice 6 ✅, feature doc, commit
+via git-committer.
 
 ---
 
 ## Slice 7 — Moderation (Epic J) · 2 stages
 
-### 7a · The removal/cascade engine (headless)
+### 7a · The removal/cascade engine (headless) — Fable 5 · xhigh
 
-> /feature Community layer, slice 7a — removal cascades. Read
-> `docs/roadmap/community/plan.md` and `docs/roadmap/community/architecture.md`
-> §5 (the cascade matrix — implement it EXACTLY) first. Precondition:
-> slice 6 landed.
->
-> Scope: `moderation_action` migration; `src/lib/community/removal.ts` —
-> the ONE shared helper executing every removal kind: author-delete,
-> moderation-remove per type (image / chat / character / persona
-> scrub-only / persona scrub+cascade), account-deletion tombstone-all
-> (hook the existing account-cleanup path), ban (= account treatment +
-> lock); auto-flagging of derived content (published forks "parent
-> removed", remixes) into `content_report`; one audit row per cascade with
-> the full `cascade` id list; `content_removed` notification (with reason
-> category) via the 6b write path; CDN purge for affected `/img/[hash]`
-> URLs inside the cascade; the shared `liveOnly()` read helpers if any
-> list read still filters ad-hoc.
->
-> Tests (same session): ONE test per row of the §5 matrix (assert removed
-> set, scrubbed set, auto-flagged set exactly), tombstone stubs render at
-> direct URLs + chain rows while vanishing from all browse queries,
-> reactions/comments unreachable-not-deleted, account deletion flattens
-> attribution, purge called with the right URLs, audit completeness,
-> notification fired.
->
-> Done: verification green, ledger marks 7a, commit via git-committer.
+/feature Community layer, slice 7a — removal cascades. Read
+`docs/roadmap/community/plan.md` and `docs/roadmap/community/architecture.md`
+§5 (the cascade matrix — implement it EXACTLY) first. Precondition:
+slice 6 landed.
 
-### 7b · Admin queue UI
+Scope: `moderation_action` migration; `src/lib/community/removal.ts` —
+the ONE shared helper executing every removal kind: author-delete,
+moderation-remove per type (image / chat / character / persona
+scrub-only / persona scrub+cascade), account-deletion tombstone-all
+(hook the existing account-cleanup path), ban (= account treatment +
+lock); auto-flagging of derived content (published forks "parent
+removed", remixes) into `content_report`; one audit row per cascade with
+the full `cascade` id list; `content_removed` notification (with reason
+category) via the 6b write path; CDN purge for affected `/img/[hash]`
+URLs inside the cascade; the shared `liveOnly()` read helpers if any
+list read still filters ad-hoc.
 
-> /feature Community layer, slice 7b — the moderation queue. Read
-> `docs/roadmap/community/plan.md` and `docs/roadmap/community/architecture.md`
-> §4 (content_report), §5, §10.4 (SLA) first; wireframe — NOT in the repo, it lives in the Claude Design project
-> (fetch per plan.md §Wireframes: claude_design MCP, auth `/design-login`,
-> DesignSync `get_file` with the project id — `list_projects` won't show it):
-> "Moderation Queue Wireframes.dc.html". Precondition: 7a landed.
->
-> Scope: `/admin/moderation` — `requireAdmin`/`withAdmin` ONLY (2FA
-> enforced): queue grouped one row per reported item (preview, type, count,
-> top reason, oldest-report age; priority sort puts `underage`/
-> `nonconsensual` first, then oldest-waiting; filters type/reason/status),
-> detail view (content as users see it, all reports, author moderation
-> history, live link), actions dismiss / remove (persona: the two-depth
-> picker) / ban — each confirm lists its exact blast radius from the 7a
-> engine before executing; auto-resolve with note when the target is
-> already author-deleted; report-affordance audit across every UGC surface
-> (add any missing mount).
->
-> Tests (same session): admin-only access (user 403, admin-no-2FA blocked —
-> run `npm run test:2fa` + `test:route-guard`), queue grouping, priority
-> sort order, auto-resolve path, each action executes the matching 7a
-> cascade, audit rows. `/browse` as admin: full report → queue → remove →
-> tombstone round-trip, plus the ban confirm; verify an admin-no-2FA
-> session is blocked.
->
-> Done: verification green, ledger marks slice 7 ✅, feature doc, commit
-> via git-committer.
+Tests (same session): ONE test per row of the §5 matrix (assert removed
+set, scrubbed set, auto-flagged set exactly), tombstone stubs render at
+direct URLs + chain rows while vanishing from all browse queries,
+reactions/comments unreachable-not-deleted, account deletion flattens
+attribution, purge called with the right URLs, audit completeness,
+notification fired.
+
+Done: verification green, ledger marks 7a, commit via git-committer.
+
+### 7b · Admin queue UI — Opus 5 · high
+
+/feature Community layer, slice 7b — the moderation queue. Read
+`docs/roadmap/community/plan.md` and `docs/roadmap/community/architecture.md`
+§4 (content_report), §5, §10.4 (SLA) first; wireframe — NOT in the repo, it lives in the Claude Design project
+(fetch per plan.md §Wireframes: claude_design MCP, auth `/design-login`,
+DesignSync `get_file` with the project id — `list_projects` won't show it):
+"Moderation Queue Wireframes.dc.html". Precondition: 7a landed.
+
+Scope: `/admin/moderation` — `requireAdmin`/`withAdmin` ONLY (2FA
+enforced): queue grouped one row per reported item (preview, type, count,
+top reason, oldest-report age; priority sort puts `underage`/
+`nonconsensual` first, then oldest-waiting; filters type/reason/status),
+detail view (content as users see it, all reports, author moderation
+history, live link), actions dismiss / remove (persona: the two-depth
+picker) / ban — each confirm lists its exact blast radius from the 7a
+engine before executing; auto-resolve with note when the target is
+already author-deleted; report-affordance audit across every UGC surface
+(add any missing mount).
+
+Tests (same session): admin-only access (user 403, admin-no-2FA blocked —
+run `npm run test:2fa` + `test:route-guard`), queue grouping, priority
+sort order, auto-resolve path, each action executes the matching 7a
+cascade, audit rows. `/browse` as admin: full report → queue → remove →
+tombstone round-trip, plus the ban confirm; verify an admin-no-2FA
+session is blocked.
+
+Done: verification green, ledger marks slice 7 ✅, feature doc, commit
+via git-committer.
 
 ---
 
 ## Slice 8 — Nav, share & growth surface · 1 stage
 
-### 8 · Nav + ShareSheet + OG + sitemap + slugs
+### 8 · Nav + ShareSheet + OG + sitemap + slugs — Sonnet 5 · medium
 
-> /feature Community layer, slice 8 — nav integration + share/OG polish.
-> Read `docs/roadmap/community/plan.md` (ledger + §Wireframes) and
-> `docs/roadmap/community/architecture.md` §6, §7.1, §8 (OG) first;
-> wireframe — NOT in the repo, it lives in the Claude Design project
-> (fetch per plan.md §Wireframes: claude_design MCP, auth `/design-login`,
-> DesignSync `get_file` with the project id — `list_projects` won't show it):
-> "Nav Wireframes.dc.html" (project ROOT file — the copies in
-> design_handoff_*/ folders are stale) + "Retention Surfaces
-> Wireframes.dc.html" — the ShareSheet + OG card designs live there.
-> Precondition: slice 7 landed.
->
-> Scope: sidebar/nav entries (gallery when its gate is on, favorites, inbox
-> bell — the Nav wireframe includes all three)
-> consistent across ALL THREE `AppNav` mounts (see
-> `docs/architecture/app-shell-and-navigation.md` — divergence here is the
-> known shell trap); `ShareSheet` (Copy link + copied state, X, Reddit,
-> Web Share API on touch; desktop popover / mobile bottom sheet) on the
-> FIVE public surfaces (character, published chat, image lightbox, persona,
-> profile); OG `ImageResponse` route per surface incl. the blurred-explicit
-> variant (explicit imagery NEVER in a card; OG routes public alongside
-> their pages); sitemap for public pages (live, non-removed only; tombstones
-> noindex per §8.1); slug EMISSION everywhere via `src/lib/community/urls.ts`
-> — every internal link, share URL, OG url, and sitemap entry goes through
-> the builders, no hand-built paths.
->
-> Tests (same session): OG explicit-blur (flagged image → blurred variant;
-> safe → real), share URLs are canonical slugged URLs, nav parity test
-> across the three mounts, sitemap excludes removed/gated pages, grep-style
-> test that no community link bypasses `urls.ts`. `/browse`: share sheet on
-> all five surfaces (desktop + mobile viewport), copy-link state, nav
-> entries in all shells.
->
-> Done: verification green, ledger marks slice 8 ✅ — the program is
-> feature-complete: update `docs/README.md`, graduate shipped sections of
-> architecture.md into `docs/architecture/` + `docs/features/` per the
-> plan's graduation rule, commit via git-committer.
+/feature Community layer, slice 8 — nav integration + share/OG polish.
+Read `docs/roadmap/community/plan.md` (ledger + §Wireframes) and
+`docs/roadmap/community/architecture.md` §6, §7.1, §8 (OG) first;
+wireframe — NOT in the repo, it lives in the Claude Design project
+(fetch per plan.md §Wireframes: claude_design MCP, auth `/design-login`,
+DesignSync `get_file` with the project id — `list_projects` won't show it):
+"Nav Wireframes.dc.html" (project ROOT file — the copies in
+design_handoff_*/ folders are stale) + "Retention Surfaces
+Wireframes.dc.html" — the ShareSheet + OG card designs live there.
+Precondition: slice 7 landed.
+
+Scope: sidebar/nav entries (gallery when its gate is on, favorites, inbox
+bell — the Nav wireframe includes all three)
+consistent across ALL THREE `AppNav` mounts (see
+`docs/architecture/app-shell-and-navigation.md` — divergence here is the
+known shell trap); `ShareSheet` (Copy link + copied state, X, Reddit,
+Web Share API on touch; desktop popover / mobile bottom sheet) on the
+FIVE public surfaces (character, published chat, image lightbox, persona,
+profile); OG `ImageResponse` route per surface incl. the blurred-explicit
+variant (explicit imagery NEVER in a card; OG routes public alongside
+their pages); sitemap for public pages (live, non-removed only; tombstones
+noindex per §8.1); slug EMISSION everywhere via `src/lib/community/urls.ts`
+— every internal link, share URL, OG url, and sitemap entry goes through
+the builders, no hand-built paths.
+
+Tests (same session): OG explicit-blur (flagged image → blurred variant;
+safe → real), share URLs are canonical slugged URLs, nav parity test
+across the three mounts, sitemap excludes removed/gated pages, grep-style
+test that no community link bypasses `urls.ts`. `/browse`: share sheet on
+all five surfaces (desktop + mobile viewport), copy-link state, nav
+entries in all shells.
+
+Done: verification green, ledger marks slice 8 ✅ — the program is
+feature-complete: update `docs/README.md`, graduate shipped sections of
+architecture.md into `docs/architecture/` + `docs/features/` per the
+plan's graduation rule, commit via git-committer.
+
+---
+
+## Stage dependency map & tracking
+
+Status lives in ONE place: the **plan.md §Slice ledger** — every prompt's
+Done step already marks it ("🟡 3a landed" mid-slice, ✅ when the slice
+completes). This table is deliberately static (dependencies don't change);
+read it against the ledger:
+
+- **Done** = stages whose mark is in the ledger.
+- **Left** = every stage below without a mark.
+- **Unlocked** = every unmarked stage whose *needs* column is fully landed.
+
+| stage | needs (must be landed first) | unlocks | model · effort |
+| --- | --- | --- | --- |
+| 1a | — (nothing; first slice) | 1b | Opus 5 · high |
+| 1b | 1a; geo-block ops live before merge | 3a (together with 2c) | **Fable 5 · xhigh** |
+| 2.0 prep | owner: model roster + pricing (no code) | 2a (design doc approved); its Prompt 8 wireframes → 2c | **Fable 5 · xhigh** |
+| 2a | 2.0 design doc owner-approved | 2b | Opus 5 · high |
+| 2b | 2a | 2c | **Fable 5 · xhigh** |
+| 2c | 2b; Prompt 8 wireframes in the design project | 3a (together with 1b) | Sonnet 5 · medium |
+| 3a | 1b AND 2c | 3b | **Fable 5 · xhigh** |
+| 3b | 3a | 4a (3c may overlap) | Opus 5 · high |
+| 3c | nothing (docs-only; reads the §11 decided log) | slice 3 fully ✅ (does not block 4a) | **Fable 5 · xhigh** |
+| 4a | 3b | 4b | **Fable 5 · xhigh** |
+| 4b | 4a | 5a | Opus 5 · high |
+| 5a | 4b | 5b | Opus 5 · high |
+| 5b | 5a | 5c | Opus 5 · high |
+| 5c | 5b | 6a | Opus 5 · high |
+| 6a | 5c | 6b | Sonnet 5 · medium |
+| 6b | 6a | 6c | Opus 5 · high |
+| 6c | 6b; owner §11.3 gating decisions (the session asks first) | 7a | Sonnet 5 · medium |
+| 7a | 6c | 7b | **Fable 5 · xhigh** |
+| 7b | 7a | 8 | Opus 5 · high |
+| 8 | 7b | program complete (graduation + `docs/README.md`) | Sonnet 5 · medium |
+
+**Model & effort rationale.** The sessions write their own tests, so the
+safety net is only as strong as the model — never below Sonnet 5; Haiku
+nowhere. **Fable 5 at `/effort` xhigh** goes where a mistake is invisible
+to tests: template-setting first mounts (1b public-page template, 3a
+IrreversibilityModal/Tombstone + version immutability), money + fail-closed
+screening (2b), privacy/anonymity + transcript-freeze semantics (4a), the
+moderation cascade matrix (7a), and the two no-test-net writing sessions
+(2.0 design doc, 3c legal). **Opus 5 at high** for engineering with
+subtle-but-testable invariants — fast mode is fine on these. **Sonnet 5 at
+medium** for UI assembly where the prompt enumerates every state and the
+verification bar (tsc, lint, route-guard, `/browse`) catches the rest.
+Judgment call: bump 5a to Fable if the live-catalog backfill migration
+makes you nervous.
+
+Parallelism: the **slice-1 track (1a→1b)** and **slice-2 track
+(2.0→2a→2b→2c)** are the only concurrent CODE tracks; from 3a onward it is
+strictly one stage at a time. Non-code sessions (the 2.0 design-doc
+interview, Prompt 8 wireframes, 3c) overlap freely with any code stage.
+⚠ Concurrent tracks both generate Drizzle migrations and both edit the
+plan.md ledger: merge whichever track finishes first, then rebase the other
+and regenerate its migration number; the ledger conflict is trivial.

@@ -57,18 +57,30 @@ export function genderLabel(value: string | null | undefined): string | null {
 }
 
 /**
- * Whether an authenticated user still owes the /onboarding demographics gate —
- * we don't yet have BOTH birthdate and gender. A null user (logged out) never
- * needs onboarding. This is the single predicate behind the gate; it must be
- * enforced at EVERY authenticated entry point, not just one route group:
- * `(app)/layout.tsx` covers the app sections, and `(public)/page.tsx` (Discover
- * at `/`, the post-auth landing) covers the public landing — otherwise a freshly
- * signed-up user lands on `/` and slips past the age/demographics gate.
+ * Whether an authenticated user still owes something at /onboarding: BOTH
+ * demographics (birthdate + gender) and — since the community layer landed — a
+ * claimed `@handle`. A null user (logged out) never needs onboarding.
+ *
+ * This is the single predicate behind the gate; it must be enforced at EVERY
+ * authenticated entry point, not just one route group: `(app)/layout.tsx` covers
+ * the app sections, and `(public)/page.tsx` (Discover at `/`, the post-auth
+ * landing) covers the public landing — otherwise a freshly signed-up user lands
+ * on `/` and slips past the age/demographics gate.
+ *
+ * Handle-missing joins this predicate ON PURPOSE (community architecture §2)
+ * rather than getting a gate of its own: extending the one predicate makes the
+ * one-time handle prompt inherit all four existing mounts, so there is no fifth
+ * place to forget. `handle` rides `session.user` because it is declared as an
+ * `input: false` additionalField in auth.ts — readable, unwritable by clients.
+ * /onboarding itself decides WHICH step is owed.
  */
 export function needsOnboarding(
-  user: { birthdate?: string | null; gender?: string | null } | null | undefined
+  user:
+    | { birthdate?: string | null; gender?: string | null; handle?: string | null }
+    | null
+    | undefined
 ): boolean {
-  return !!user && (!user.birthdate || !user.gender);
+  return !!user && (!user.birthdate || !user.gender || !user.handle);
 }
 
 // The minimum age to use Char at all. Char is an adults-only (18+) platform:

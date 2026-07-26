@@ -211,6 +211,23 @@ export const auth = betterAuth({
           }),
         },
       },
+      // The permanent community @handle (migration 0024). Declared here ONLY so it
+      // rides `session.user` — that is what lets the onboarding gate predicate stay
+      // synchronous across its four mount points.
+      //
+      // `input: false` is the security half, and it is deliberately stricter than
+      // birthdate's validator+immutability-hook pair: Better Auth's parseInputData
+      // REJECTS an input:false field outright ("handle is not allowed to be set"),
+      // so POST /api/auth/update-user and sign-up field smuggling cannot write a
+      // handle at all. The single writer is claimHandle() in
+      // src/lib/community/handles.ts, whose UPDATE carries `WHERE handle IS NULL`.
+      // Making this `input: true` would open a write path around the syntax /
+      // reserved-word / set-once checks — don't.
+      handle: {
+        type: "string",
+        required: false,
+        input: false,
+      },
     },
     // Self-serve account deletion from /settings/account. Better Auth verifies
     // the user's password against THEIR OWN session-derived id (no client-named

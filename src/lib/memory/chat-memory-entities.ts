@@ -22,6 +22,7 @@ import { z } from "zod";
 // loader (scripts/ts-register.mjs), which honours neither the "@/" alias nor a
 // bare directory import.
 import { db, chatMemoryEntity as entityTable, chatSceneState as sceneTable } from "@/db/index";
+import { isUniqueViolation } from "@/lib/db/errors";
 import { readChatById } from "@/lib/chat/chats";
 import { readEffectiveSettings } from "@/lib/settings/settings";
 import {
@@ -300,16 +301,6 @@ async function getOwnedEntity(userId: string, chatId: string, id: string): Promi
 }
 
 // ── Writes ─────────────────────────────────────────────────────────────────--
-
-/** True when `err` is (or wraps) a Postgres unique violation — the
- *  chat_memory_entity_chat_name_key backstop (fragility sweep 2026-07-19 #9).
- *  Walks the cause chain because drizzle may wrap the pg DatabaseError. */
-function isUniqueViolation(err: unknown): boolean {
-  for (let e = err, depth = 0; e && depth < 5; e = (e as { cause?: unknown }).cause, depth++) {
-    if ((e as { code?: unknown }).code === "23505") return true;
-  }
-  return false;
-}
 
 /** Create a user-captured entity ("Remember this" / "(remember: …)"). */
 export async function createEntity(
