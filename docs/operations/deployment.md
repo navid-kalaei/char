@@ -511,6 +511,11 @@ docker compose -f docker-compose.prod.yml exec postgres psql -U char -d char \
 
 # Public origin serves over TLS with the right host
 curl -sI https://char.chat | head -1
+
+# The edge in front of it: Cloudflare proxying detected, CHAR_TRUST_PROXY_HOPS
+# matching that topology, clientIp() resolving the visitor (not the CDN edge),
+# and the geo-block exclusions not over-blocking. See operations/cloudflare.md.
+npm run verify:edge -- --url https://char.chat --origin <origin-ip>
 ```
 
 Then in a browser: sign up (first account = admin), open `/admin`, create a

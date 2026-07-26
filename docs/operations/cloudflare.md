@@ -30,17 +30,34 @@ into a single rate-limit bucket. One abusive client then 429s unrelated users.
 `deployment.md` §224 already documents this as the "too low" failure; it just never
 said we're behind a CDN.
 
-**Check (2 minutes):**
+**Check — run this ON THE SERVER, from the repo directory:**
 
 ```bash
-# 1. Is the app hostname actually PROXIED (orange cloud), not DNS-only (grey)?
-#    A proxied response carries Cloudflare's own headers.
-curl -sI https://<your-domain>/api/health | grep -iE 'cf-ray|^server:'
-#    cf-ray present  → proxied → hops must be 2
-#    no cf-ray       → DNS-only → hops stays 1, nothing to change
+npm run verify:edge -- --url https://<your-domain> --origin <your-origin-ip>
+```
 
-# 2. What is the server actually running with?
-grep CHAR_TRUST_PROXY_HOPS /path/to/.env.production
+It probes the live host for Cloudflare's `cf-ray`, derives the hop count that
+topology requires, reads the actual `CHAR_TRUST_PROXY_HOPS` from `.env.production`,
+and then feeds the exact `X-Forwarded-For` chain that topology produces into the
+**shipped `clientIp()`** — asserting it returns the visitor and not Cloudflare's
+edge. A wrong value fails loudly and says which direction it's wrong in:
+
+```
+✗ CHAR_TRUST_PROXY_HOPS=1 matches the detected topology (expected 2)
+    — TOO LOW: the app reads the CDN edge IP as the visitor, so every visitor
+      shares one rate-limit bucket
+✗ clientIp() resolves the visitor (198.51.100.77) from "1.2.3.4, 198.51.100.77, 172.70.100.5"
+    — got 172.70.100.5 — that's Cloudflare's edge, not your visitor
+```
+
+From a laptop it still reports the topology and everything external; it just skips
+the hop verdict (no `.env.production` to read) unless you pass `--hops <n>`.
+
+The manual equivalent, if you'd rather not run the script:
+
+```bash
+curl -sI https://<your-domain>/api/health | grep -iE 'cf-ray|^server:'   # cf-ray ⇒ proxied ⇒ needs 2
+grep CHAR_TRUST_PROXY_HOPS /path/to/.env.production                      # what it's running
 ```
 
 **Fix, if proxied and the value is 1:**
@@ -51,10 +68,12 @@ sed -i 's/^CHAR_TRUST_PROXY_HOPS=1$/CHAR_TRUST_PROXY_HOPS=2/' .env.production
 ./scripts/deploy.sh          # restart so the app re-reads it
 ```
 
-**Then confirm the app sees real visitor IPs**, not one shared edge IP: hit a
-rate-limited endpoint from two different networks (phone on cellular vs. laptop on
-wifi) and confirm they don't share a budget. A quicker proxy check: the
-`rateLimit` table should show many distinct hashed subjects, not a handful.
+Then re-run `npm run verify:edge` and confirm every line is green.
+
+`verify:edge` proves the resolution logic against the live topology, which is the
+part that was previously unverifiable. If you want end-to-end confirmation from real
+traffic as well: hit a rate-limited endpoint from two different networks (phone on
+cellular vs. laptop on wifi) and confirm they don't share a budget.
 
 **Knock-on:** `hashIp()` is also what slice 6's view-count dedupe will key on
 (`architecture.md` §4 — "a view = one `(viewer_hash, target)` per 24 h"). If the hop
@@ -142,8 +161,13 @@ excluded from the geo rule itself, or hosted off-origin.
 2. Load the site. You should be blocked / redirected.
 3. Confirm the page a blocked visitor sees is comprehensible, not a raw 403.
 4. **Remove that clause.**
-5. Spot-check an exclusion still works while the rule is live:
-   `curl -sI https://<your-domain>/api/health` → 200.
+5. With the rule live, re-run `npm run verify:edge -- --url https://<your-domain>` —
+   it asserts the exclusions (`/api/health`, `/api/billing/webhook/stripe`) are not
+   returning 403, which is how over-blocking shows up.
+
+`verify:edge` **cannot** confirm the geo rule itself works — it runs from an allowed
+jurisdiction, so a passing run says nothing about what a UK visitor sees. Step 1 is
+the only check that does, which is why it isn't automated away.
 
 Record the date you verified in the rule description.
 
