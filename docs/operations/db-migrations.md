@@ -95,7 +95,10 @@ full CI sequence (both jobs) was simulated locally end-to-end.
   what's recorded as applied, so editing an already-applied migration used to be
   invisible — and "enforced by discipline" duly failed the first time it was
   tested. `npm run test:migration-checksums` now records a sha256 per migration in
-  `migrations/meta/checksums.json` and fails in CI when a recorded file changes.
+  `migrations/checksums.json` and fails in CI when a recorded file changes. (It lives
+  beside the `.sql` files, NOT in `migrations/meta/` — that directory is drizzle-kit's
+  own namespace and it parses every JSON in there as a snapshot, so a stray file makes
+  `drizzle-kit check` fail with "data is malformed".)
   **When you add a migration, run it with `-- --update`.** A repo-side checksum
   still can't know which databases applied what; it detects the divergence between
   the file and every database that already ran it, which is the actionable half.

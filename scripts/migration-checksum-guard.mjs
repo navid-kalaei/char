@@ -26,7 +26,10 @@ import path from "node:path";
 
 const ROOT = path.resolve(import.meta.dirname, "..");
 const MIGRATIONS = path.join(ROOT, "migrations");
-const LOCKFILE = path.join(MIGRATIONS, "meta", "checksums.json");
+// Beside the .sql files, NOT in migrations/meta/ — that directory belongs to
+// drizzle-kit, which parses every JSON in it as a snapshot. A stray file there makes
+// `drizzle-kit check` fail with "data is malformed" (learned the hard way).
+const LOCKFILE = path.join(MIGRATIONS, "checksums.json");
 const UPDATE = process.argv.includes("--update");
 
 const sha = (buf) => createHash("sha256").update(buf).digest("hex");

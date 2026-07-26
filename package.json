@@ -86,7 +86,7 @@
     "test:onboarding": "node scripts/onboarding-gate-tests.mjs",
     "test:client-cleanup": "node scripts/client-cleanup-guard.mjs",
     "test:migration-checksums": "node scripts/migration-checksum-guard.mjs",
-    "test:guards": "npm run test:route-guard && npm run test:client-cleanup && npm run test:migration-checksums",
+    "test:guards": "npm run test:route-guard && npm run test:client-cleanup && npm run test:migration-checksums && npx drizzle-kit check",
     "test:e2e:smoke": "node scripts/e2e-smoke.mjs",
     "test:e2e:full": "node scripts/e2e-full.mjs",
     "test:lorebook-store": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import ./scripts/ts-register.mjs scripts/lorebook-store-tests.ts",
