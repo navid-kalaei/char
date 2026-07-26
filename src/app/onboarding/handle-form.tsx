@@ -128,6 +128,7 @@ export function HandleForm({ next, currentName }: { next: string; currentName: s
 
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const inFlight = useRef<AbortController | null>(null);
+  const handleInput = useRef<HTMLInputElement>(null);
 
   /**
    * Cancel pending work on unmount. Both halves are load-bearing here, because
@@ -221,6 +222,12 @@ export function HandleForm({ next, currentName }: { next: string; currentName: s
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "Network error. Try again.");
       setBusy(false);
+      // Move focus to the field that needs fixing. Without this a keyboard or
+      // screen-reader user gets no cue that the submit failed: the banner appears
+      // above the form, outside the tab position they were left in. The most
+      // likely failure is a 409 (someone claimed it in the seconds since the
+      // check), which is fixed by editing exactly this input.
+      handleInput.current?.focus();
     }
   }
 
@@ -245,6 +252,7 @@ export function HandleForm({ next, currentName }: { next: string; currentName: s
           <Input
             id="handle"
             name="handle"
+            ref={handleInput}
             value={handle}
             onChange={(e) => onHandleChange(e.target.value)}
             placeholder="your_handle…"
