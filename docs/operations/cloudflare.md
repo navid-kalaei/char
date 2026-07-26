@@ -118,6 +118,75 @@ Fix it before slice 6 regardless of the rate-limit impact.
 
 ---
 
+## Environments — what applies where
+
+**The correct `CHAR_TRUST_PROXY_HOPS` is a property of the environment's topology, not
+a global constant.** Same template file, different right answer per environment. Never
+copy the value between them; run `verify:edge` in each.
+
+| Environment | In front of the app | Hops | Geo-block |
+| --- | --- | --- | --- |
+| **Local dev** (`next dev`) | nothing — `docker-compose.yml` is only Postgres | **1** (the default; don't set it in `.env.local`) | n/a, Cloudflare isn't in the path |
+| **Staging** | *does not exist yet* — see below | 2 if proxied (orange), 1 if DNS-only (grey) | see the zone-wide caveat below |
+| **Production** | Cloudflare → host nginx | **2** | task 2 |
+
+### Local dev: per-IP rate limiting is silently OFF
+
+There are no proxy headers on `localhost`, so `clientIp()` returns `null`, `ipSubject()`
+returns `null`, and callers skip the IP limit entirely — see the `if (ip)` guard in
+`src/lib/chat/chat-transfer-rate.ts`. Only the per-user limit applies. **That is not a
+bug, but it means you cannot observe IP limiting locally by accident.** To exercise it,
+supply the header yourself (at hops=1 the rightmost entry is taken, so one value is
+enough):
+
+```bash
+curl -H 'X-Forwarded-For: 198.51.100.5' http://localhost:3000/api/...
+```
+
+`verify:edge` works locally too, and correctly reports `DIRECT (no CDN)`:
+
+```bash
+npm run verify:edge -- --url http://localhost:3000 --hops 1
+```
+
+(Pass `--hops` on a dev box: there's no `.env.production` to read, so the hop verdict is
+skipped otherwise.)
+
+### Staging: not built, and this is the release that makes it matter
+
+`scripts/deploy.sh` already accepts a different env file (`./scripts/deploy.sh
+.env.staging`), so the deploy path supports staging — but there is no `.env.staging`, no
+staging compose file, and no staging DNS. Everything ships dev → prod.
+
+That has been survivable. It stops being survivable around this slice, because both
+changes in flight fail in ways prod can't safely absorb:
+
+- **The handle gate locks out 100% of users if the claim path breaks** — `needsOnboarding()`
+  now includes `handle IS NULL`, so a bad deploy doesn't degrade a feature, it denies
+  the app.
+- **A geo-block misconfiguration is invisible from your own country.** You cannot see
+  what a UK visitor sees from where you are, so "it looks fine" carries no information.
+
+Deciding whether to build staging is out of scope for this doc; the point is that the
+usual "test carefully in prod" answer doesn't cover these two.
+
+### If you do add staging, the Cloudflare-specific traps
+
+- **WAF custom rules are ZONE-wide by default.** If staging is a subdomain of the same
+  zone, the geo rule applies to it too — usually what you want, but if the two must
+  differ, scope the rule with `http.host`. Conversely, a rule scoped to the prod
+  hostname leaves staging completely ungated.
+- **A publicly reachable staging host serving adult content is a real exposure**, not
+  just untidy: it needs to be un-indexable *and* closed. Cloudflare Access (zero-trust)
+  or basic auth at nginx, in addition to the same geo rule.
+- **Run task 0 there independently.** A staging subdomain that's grey-clouded needs
+  hops=1 while prod needs 2 — and the failure is silent in both directions.
+- Staging needs its own Postgres, its own Stripe **test-mode** keys, and (from slice 2)
+  its own R2 bucket. Sharing any of those with prod turns a staging mistake into a prod
+  incident.
+
+---
+
 ## Task 1 — lock the origin to Cloudflare
 
 A geo-block at the edge is bypassable by anyone who finds the origin IP and connects
