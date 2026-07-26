@@ -6,7 +6,12 @@
 //     generic Better Auth /api/auth/update-user + sign-up field smuggling);
 //   - birthdate immutability (no self-aging-up via update-user);
 //   - the stored-minor lockout (pages 307 → /eighteen-plus, APIs 403);
-//   - the per-visit consent modal marker + the public /terms and /eighteen-plus.
+//   - the per-visit consent modal marker + the public /terms and /eighteen-plus;
+//   - the community @handle step (slice 1a): the gate fires while `handle IS NULL`
+//     across every mount, the claim route's set-once + case-insensitive
+//     uniqueness, cross-user isolation, that no Better-Auth write path can set a
+//     handle, and that claiming clears the 5-minute session cookie cache (else the
+//     gate would keep bouncing the user for minutes after a successful claim).
 //
 //   npm run test:onboarding
 //
@@ -24,7 +29,13 @@ const BASE = EXTERNAL ?? `http://localhost:${PORT}`;
 const RUN = Date.now();
 const EMAIL = `onboard-${RUN}@local.dev`;
 const SMUGGLE_EMAIL = `onboard-${RUN}-smuggle@local.dev`;
+const HANDLE_SMUGGLE_EMAIL = `onboard-${RUN}-hsmuggle@local.dev`;
+const RIVAL_EMAIL = `onboard-${RUN}-rival@local.dev`;
 const PASSWORD = "password12345";
+// Run-unique handles (handles are permanent — a fixed one would collide with the
+// previous run's leftovers). `t<epoch-ms>` is 14 chars of [a-z0-9_].
+const HANDLE = `t${RUN}`;
+const RIVAL_HANDLE = `t${RUN}b`;
 
 // A birthdate that is unambiguously under 18 whenever the test runs.
 function minorBirthdate() {
@@ -201,14 +212,109 @@ async function run() {
   const minorUpdate = await u.fetch("/api/auth/update-user", json({ birthdate: minorBirthdate() }));
   check("🔒 under-18 birthdate via /api/auth/update-user is rejected (400)", minorUpdate.status === 400, `status ${minorUpdate.status}`);
 
-  // Complete onboarding, then / becomes reachable.
+  // Complete the demographics step. The gate does NOT open yet — the community
+  // @handle is the second thing /onboarding owes (needsOnboarding → handle IS NULL).
   const save = await u.fetch("/api/onboarding", json({ birthdate: "1995-06-15", gender: "male" }));
   check("POST /api/onboarding saves demographics", save.status >= 200 && save.status < 300, `status ${save.status} ${await save.clone().text().catch(() => "")}`);
 
+  // ── community @handle step (slice 1a) ─────────────────────────────────────
+  // Handle-missing must hold at all FOUR gate mounts, exactly like demographics —
+  // the whole point of extending the one predicate instead of adding a fifth gate.
+  for (const path of ["/", "/library", "/chats", "/chat/nonexistent-id", "/start/nonexistent-id"]) {
+    const r = await u.fetch(path);
+    check(`🔒 handle-less user is redirected from ${path} to /onboarding`, redirectsTo(r, "/onboarding"), `status ${r.status} loc ${r.headers.get("location")}`);
+  }
+  // The step itself renders (demographics done → the handle card).
+  const handlePage = await u.fetch("/onboarding");
+  const handleHtml = handlePage.status === 200 ? await handlePage.text() : "";
+  check("handle-less user gets the handle step at /onboarding", handlePage.status === 200 && handleHtml.includes("Choose your handle"), `status ${handlePage.status}`);
+
+  // Unauthenticated callers can't reach the claim route at all.
+  const anonClaim = await anon.fetch("/api/community/handle", json({ handle: HANDLE }));
+  check("🔒 unauthenticated POST /api/community/handle → 401", anonClaim.status === 401, `status ${anonClaim.status}`);
+  const anonCheck = await anon.fetch(`/api/community/handle?handle=${HANDLE}`);
+  check("🔒 unauthenticated GET /api/community/handle → 401", anonCheck.status === 401, `status ${anonCheck.status}`);
+
+  // Invalid + reserved handles are refused server-side (never trust the form).
+  for (const [label, bad] of [["too short", "ab"], ["symbols", "yuki draws!"], ["reserved", "admin"], ["reserved (mixed case)", "AdMiN"]]) {
+    const r = await u.fetch("/api/community/handle", json({ handle: bad }));
+    check(`🔒 claiming a ${label} handle → 400`, r.status === 400, `status ${r.status}`);
+  }
+  const nonString = await u.fetch("/api/community/handle", json({ handle: { evil: true } }));
+  check("🔒 claiming a non-string handle → 400", nonString.status === 400, `status ${nonString.status}`);
+
+  // Availability check, then the claim.
+  const freeCheck = await u.fetch(`/api/community/handle?handle=${HANDLE}`);
+  const freeBody = await freeCheck.json().catch(() => ({}));
+  check("GET availability reports a free handle as available", freeCheck.status === 200 && freeBody.available === true, `status ${freeCheck.status} body ${JSON.stringify(freeBody)}`);
+
+  const claim = await u.fetch("/api/community/handle", json({ handle: HANDLE, displayName: "Onboard Tester" }));
+  const claimBody = await claim.json().catch(() => ({}));
+  check("POST claims the handle", claim.status === 200 && claimBody.handle === HANDLE, `status ${claim.status} body ${JSON.stringify(claimBody)}`);
+
+  const takenCheck = await u.fetch(`/api/community/handle?handle=${HANDLE}`);
+  const takenBody = await takenCheck.json().catch(() => ({}));
+  check("GET availability reports a claimed handle as taken, with suggestions", takenBody.available === false && Array.isArray(takenBody.suggestions) && takenBody.suggestions.length > 0, `body ${JSON.stringify(takenBody)}`);
+
+  // IMMUTABILITY: the UPDATE carries `WHERE handle IS NULL`, so a second claim
+  // by the same account matches zero rows however it arrives.
+  const reclaim = await u.fetch("/api/community/handle", json({ handle: `${HANDLE}x` }));
+  const reclaimBody = await reclaim.json().catch(() => ({}));
+  check("🔒 a second claim by the same user → 409 (handle is permanent)", reclaim.status === 409 && reclaimBody.reason === "already_set", `status ${reclaim.status} body ${JSON.stringify(reclaimBody)}`);
+
+  // No Better-Auth write path can set or change a handle (`input: false`).
+  const authWrite = await u.fetch("/api/auth/update-user", json({ handle: `${HANDLE}z` }));
+  check("🔒 handle via /api/auth/update-user is refused", authWrite.status >= 400, `status ${authWrite.status}`);
+
+  // THE COOKIE-CACHE REGRESSION: the session cookie cache (5 min) still held
+  // `handle: null` at claim time; the route expires it, so the gate must open
+  // IMMEDIATELY rather than minutes later.
   const homeOk = await u.fetch("/");
-  check("onboarded user reaches Discover at / (200)", homeOk.status === 200, `status ${homeOk.status} loc ${homeOk.headers.get("location")}`);
+  check("onboarded user reaches Discover at / (200) right after claiming", homeOk.status === 200, `status ${homeOk.status} loc ${homeOk.headers.get("location")}`);
   const libOk = await u.fetch("/library");
   check("onboarded user reaches /library (200)", libOk.status === 200, `status ${libOk.status} loc ${libOk.headers.get("location")}`);
+  const onboardDone = await u.fetch("/onboarding");
+  check("fully-onboarded user is bounced OFF /onboarding", redirectsTo(onboardDone, "/"), `status ${onboardDone.status} loc ${onboardDone.headers.get("location")}`);
+
+  // ── uniqueness + cross-user isolation ────────────────────────────────────
+  // A second account may not take the same handle, not even a case variant (the
+  // UNIQUE INDEX is on lower(handle)) — and its own row must stay untouched.
+  const rival = client();
+  const rivalSignup = await rival.fetch("/api/auth/sign-up/email", json({ email: RIVAL_EMAIL, password: PASSWORD, name: "Rival" }));
+  check("second account signs up", rivalSignup.status === 200, `status ${rivalSignup.status}`);
+
+  const dupe = await rival.fetch("/api/community/handle", json({ handle: HANDLE }));
+  const dupeBody = await dupe.json().catch(() => ({}));
+  check("🔒 a second account claiming the same handle → 409 taken", dupe.status === 409 && dupeBody.reason === "taken", `status ${dupe.status} body ${JSON.stringify(dupeBody)}`);
+  const dupeCase = await rival.fetch("/api/community/handle", json({ handle: HANDLE.toUpperCase() }));
+  check("🔒 a case variant of a claimed handle → 409 taken", dupeCase.status === 409, `status ${dupeCase.status}`);
+
+  // Identity comes from the SESSION: a userId smuggled into the body is ignored,
+  // so one user can never write another's handle (the body has no such field).
+  if (process.env.DATABASE_URL) {
+    const pool = new pg.Pool({ connectionString: process.env.DATABASE_URL, max: 1 });
+    try {
+      const ids = await pool.query(`SELECT id, email, handle FROM "user" WHERE email IN ($1, $2)`, [EMAIL, RIVAL_EMAIL]);
+      const victim = ids.rows.find((r) => r.email === EMAIL);
+      const attacker = ids.rows.find((r) => r.email === RIVAL_EMAIL);
+      check("claimer's row holds the handle", victim?.handle === HANDLE, `handle ${victim?.handle}`);
+      check("the other account's handle is still NULL", attacker?.handle == null, `handle ${attacker?.handle}`);
+
+      // Smuggle the victim's id AND a fresh handle: the route must claim for the
+      // CALLER (the rival), leaving the victim's permanent handle untouched.
+      const smuggle = await rival.fetch("/api/community/handle", json({ userId: victim?.id, id: victim?.id, handle: RIVAL_HANDLE }));
+      check("claim with a smuggled userId still succeeds for the CALLER", smuggle.status === 200, `status ${smuggle.status}`);
+      const after = await pool.query(`SELECT email, handle FROM "user" WHERE email IN ($1, $2)`, [EMAIL, RIVAL_EMAIL]);
+      const victimAfter = after.rows.find((r) => r.email === EMAIL);
+      const attackerAfter = after.rows.find((r) => r.email === RIVAL_EMAIL);
+      check("🔒 cross-user isolation: the victim's handle is unchanged", victimAfter?.handle === HANDLE, `handle ${victimAfter?.handle}`);
+      check("🔒 the smuggled claim landed on the caller's own row", attackerAfter?.handle === RIVAL_HANDLE, `handle ${attackerAfter?.handle}`);
+    } finally {
+      await pool.end().catch(() => {});
+    }
+  } else {
+    console.log("  \x1b[33m⊘ SKIP\x1b[0m handle isolation DB assertions (no DATABASE_URL)");
+  }
 
   // Birthdate immutability: once stored, update-user can't change it (a stored
   // minor must not be able to self-age-up; hook in auth.ts databaseHooks).
@@ -235,6 +341,25 @@ async function run() {
     }
   }
   check("🔒 under-18 birthdate smuggled into sign-up does not persist", smuggleBlocked, `signup status ${smuggleRes.status}`);
+
+  // Same smuggling test for the handle: `input: false` makes Better Auth refuse
+  // the field outright, so a handle can never be self-assigned at sign-up.
+  const handleSmuggler = client();
+  const hsRes = await handleSmuggler.fetch(
+    "/api/auth/sign-up/email",
+    json({ email: HANDLE_SMUGGLE_EMAIL, password: PASSWORD, name: "HSmuggle", handle: `${HANDLE}s` })
+  );
+  let handleSmuggleBlocked = hsRes.status >= 400;
+  if (!handleSmuggleBlocked && process.env.DATABASE_URL) {
+    const pool = new pg.Pool({ connectionString: process.env.DATABASE_URL, max: 1 });
+    try {
+      const r = await pool.query(`SELECT handle FROM "user" WHERE email = $1`, [HANDLE_SMUGGLE_EMAIL]);
+      handleSmuggleBlocked = r.rows.length > 0 && r.rows[0].handle == null;
+    } finally {
+      await pool.end().catch(() => {});
+    }
+  }
+  check("🔒 a handle smuggled into sign-up does not persist", handleSmuggleBlocked, `signup status ${hsRes.status}`);
 
   // ── Stored-minor lockout (pre-existing under-18 account) ─────────────────
   if (!process.env.DATABASE_URL) {
@@ -269,6 +394,10 @@ async function run() {
   check("🔒 minor POST /api/billing/topup/create → 403", minorTopup.status === 403, `status ${minorTopup.status}`);
   const minorSettings = await m.fetch("/api/settings");
   check("🔒 minor GET /api/settings → 403", minorSettings.status === 403, `status ${minorSettings.status}`);
+  // The 18+ lockout covers the community surface too — a locked-out account must
+  // not be able to mint a public identity.
+  const minorHandle = await m.fetch("/api/community/handle", json({ handle: `${HANDLE}m` }));
+  check("🔒 minor POST /api/community/handle → 403", minorHandle.status === 403, `status ${minorHandle.status}`);
 
   // The exit page itself stays reachable for the locked-out account.
   const minorExit = await m.fetch("/eighteen-plus");
