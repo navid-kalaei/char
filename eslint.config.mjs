@@ -158,6 +158,17 @@ export default defineConfig([
           message:
             "Number(process.env.X) is NaN on garbage input — use numEnv() from src/lib/env-flags.ts so a bad value falls back instead of silently disabling the guard (audit #20).",
         },
+        {
+          // A hand-rolled SQLSTATE check reads `err.code`, but Drizzle wraps every
+          // driver error in a DrizzleQueryError whose `.cause` is the real pg error
+          // — so the naive comparison silently NEVER matches. That shipped: the
+          // character store's local copy missed the wrapper, and a racing character
+          // edit 500'd instead of raising CharacterEditConflict, while the memory
+          // store's cause-walking copy worked. One helper now owns the question.
+          selector: `Literal[value="23505"]`,
+          message:
+            "Don't compare a SQLSTATE by hand — Drizzle wraps driver errors, so `err.code === '23505'` never matches. Use isUniqueViolation() from src/lib/db/errors.ts (it walks the cause chain).",
+        },
       ],
     },
   },

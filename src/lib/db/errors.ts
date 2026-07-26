@@ -14,7 +14,10 @@
 // ever adds and bounds a pathological cause cycle.
 const MAX_CAUSE_DEPTH = 5;
 
+// This module IS the one sanctioned home for the literal; the lint rule that bans
+// it everywhere else points every call site here.
 /** The SQLSTATE for a unique-constraint violation. */
+// eslint-disable-next-line no-restricted-syntax
 const UNIQUE_VIOLATION = "23505";
 
 /**
