@@ -4,7 +4,7 @@ import * as React from "react";
 import { createPortal } from "react-dom";
 import { useIsClient } from "usehooks-ts";
 import Link from "next/link";
-import { X } from "lucide-react";
+import { Maximize2, X } from "lucide-react";
 import { ImageLightbox } from "@/components/ui/image-lightbox";
 import { IconButton } from "@/components/ui/icon-button";
 import { FadeInImage } from "@/components/fade-in-image";
@@ -111,8 +111,10 @@ export function CharacterSheet({
               className="relative h-full w-full object-contain"
             />
           </button>
-          <div className="pointer-events-none absolute inset-x-0 bottom-0 bg-gradient-to-t from-card to-transparent px-4 pb-2 pt-10">
+          <div className="pointer-events-none absolute inset-x-0 bottom-0 flex items-end justify-between gap-2 bg-gradient-to-t from-card to-transparent px-4 pb-2 pt-10">
             <span className="text-lg font-semibold">{data.name}</span>
+            {/* Affordance only — the whole header is the button. */}
+            <Maximize2 className="mb-1.5 h-3.5 w-3.5 shrink-0 text-muted-foreground" />
           </div>
           <IconButton
             aria-label="Close"
