@@ -1,21 +1,14 @@
 /**
- * The handle store — the ONLY place `user.handle` is written.
+ * The handle store — the ONLY place `user.handle` is written. Set-once and
+ * case-insensitively unique, both structurally rather than procedurally; the
+ * invariant and its two mechanisms are documented ONCE, in
+ * `docs/architecture/auth.md` §13 ("The permanent @handle"). Don't restate them
+ * here — a second copy of an invariant's explanation drifts exactly like a second
+ * copy of a constant.
  *
- * Two guarantees, both structural rather than procedural
- * (`docs/roadmap/community/architecture.md` §2):
- *
- *  1. **Set-once.** The UPDATE carries `WHERE handle IS NULL`, so a second claim
- *     matches zero rows however it arrives (retry, double-submit, two replicas).
- *     There is no read-then-write window and no rename path — not here, not in
- *     admin. Callers outside this module cannot write the column at all: it is
- *     declared `input: false` in Better Auth, so `POST /api/auth/update-user` and
- *     sign-up field smuggling are both rejected before reaching the DB.
- *  2. **Unique, case-insensitively.** A partial `UNIQUE INDEX ON lower(handle)
- *     WHERE handle IS NOT NULL` (migration 0024) arbitrates concurrent claims;
- *     the loser gets a 23505 that surfaces here as `"taken"`. We never
- *     pre-check-then-write and trust the gap — the availability check is UX, the
- *     index is the authority (which is why the claim path runs ONE statement, not
- *     a check followed by an insert).
+ * What matters at THIS call site: the availability check is UX, the unique index is
+ * the authority. That's why the claim path is one statement, never a check followed
+ * by a write.
  */
 
 import { and, eq, isNull, sql } from "drizzle-orm";
