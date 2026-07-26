@@ -169,6 +169,13 @@
       "when": 1784497522385,
       "tag": "0023_smiling_blackheart",
       "breakpoints": true
+    },
+    {
+      "idx": 24,
+      "version": "7",
+      "when": 1785098800637,
+      "tag": "0024_user_handle",
+      "breakpoints": true
     }
   ]
 }
