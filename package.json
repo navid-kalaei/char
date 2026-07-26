@@ -84,6 +84,7 @@
     "test:summariser-hang": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import ./scripts/ts-register.mjs scripts/summariser-hang-tests.ts",
     "test:account-erasure": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import ./scripts/ts-register.mjs scripts/account-erasure-tests.ts",
     "test:onboarding": "node scripts/onboarding-gate-tests.mjs",
+    "test:client-cleanup": "node scripts/client-cleanup-guard.mjs",
     "test:e2e:smoke": "node scripts/e2e-smoke.mjs",
     "test:e2e:full": "node scripts/e2e-full.mjs",
     "test:lorebook-store": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import ./scripts/ts-register.mjs scripts/lorebook-store-tests.ts",
