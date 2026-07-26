@@ -1,0 +1,121 @@
+import { NextResponse } from "next/server";
+import { z } from "zod";
+import { auth } from "@/lib/auth/auth";
+import { withUser } from "@/lib/auth/current-user";
+import { readJsonBody } from "@/lib/validation";
+import { reportError } from "@/lib/report-error";
+import {
+  claimHandle,
+  filterAvailableHandles,
+  isHandleAvailable,
+} from "@/lib/community/handles";
+import {
+  checkHandle,
+  DisplayNameSchema,
+  handleSuggestions,
+  type HandleAvailability,
+} from "@/lib/community/validators";
+
+export const runtime = "nodejs";
+export const dynamic = "force-dynamic";
+
+/**
+ * The permanent @handle: availability check (GET) + the single claim path (POST).
+ *
+ * Identity is the session's, always — the body names no userId, so one user can
+ * never claim on another's behalf (`withUser` supplies the verified id).
+ * Syntax/reserved words come from the shared client-safe schema
+ * (`lib/community/validators.ts`), uniqueness + set-once from the DB
+ * (`lib/community/handles.ts`). See architecture.md §2.
+ *
+ * No rate limit, deliberately: the claim is set-once at the DB level so it can't
+ * be replayed, and the check is one indexed lookup, by an authenticated user,
+ * over data that is public by design (handles ARE public profile URLs).
+ * `emailVerified` is NOT required here either — unlike the community mutations of
+ * §9, this is an onboarding gate step, and gating it would lock an unverified
+ * account out of the whole app rather than out of publishing.
+ */
+
+const HANDLE_MAX_SUGGESTIONS = 3;
+
+/** Same shape either way — declared once, in the client-safe validators module. */
+type CheckResponse = HandleAvailability;
+
+export const GET = withUser(async (req) => {
+  const raw = new URL(req.url).searchParams.get("handle") ?? "";
+  const check = checkHandle(raw);
+  if (!check.ok) {
+    return NextResponse.json<CheckResponse>({ available: false, error: check.error });
+  }
+  if (await isHandleAvailable(check.handle)) {
+    return NextResponse.json<CheckResponse>({ available: true });
+  }
+  return NextResponse.json<CheckResponse>({
+    available: false,
+    error: `@${check.handle} is taken.`,
+    suggestions: await filterAvailableHandles(
+      handleSuggestions(check.handle),
+      HANDLE_MAX_SUGGESTIONS
+    ),
+  });
+});
+
+// Typed only (`unknown` payloads validated below) so the domain rejections carry
+// their own single-sourced sentences instead of zod's "handle: …" prefixing.
+const ClaimSchema = z.object({
+  handle: z.unknown(),
+  displayName: z.unknown().optional(),
+});
+
+export const POST = withUser(async (req, _ctx, userId) => {
+  const parsed = await readJsonBody(req, ClaimSchema);
+  if (!parsed.ok) return NextResponse.json({ error: parsed.error }, { status: parsed.status });
+
+  const check = checkHandle(parsed.data.handle);
+  if (!check.ok) return NextResponse.json({ error: check.error }, { status: 400 });
+
+  // Blank/absent display name = keep the account's current `user.name` untouched.
+  let displayName: string | undefined;
+  const rawName = parsed.data.displayName;
+  if (typeof rawName === "string" && rawName.trim() !== "") {
+    const name = DisplayNameSchema.safeParse(rawName);
+    if (!name.success) {
+      return NextResponse.json(
+        { error: name.error.issues[0]?.message ?? "Invalid display name." },
+        { status: 400 }
+      );
+    }
+    displayName = name.data;
+  }
+
+  let result;
+  try {
+    result = await claimHandle(userId, check.handle, displayName);
+  } catch (err) {
+    reportError("community.handle.claim", err, { userId });
+    return NextResponse.json({ error: "Couldn't claim that handle. Try again." }, { status: 500 });
+  }
+
+  if (!result.ok) {
+    // Both are 409s: the handle is spoken for, or this account already has one.
+    const error =
+      result.reason === "taken"
+        ? `@${check.handle} is taken.`
+        : "Your handle is already set and can't be changed.";
+    return NextResponse.json({ error, reason: result.reason }, { status: 409 });
+  }
+
+  const res = NextResponse.json({ handle: result.handle });
+  // THE GOTCHA: session.cookieCache (auth.ts, 5 min) still holds the pre-claim
+  // user, and needsOnboarding() reads handle off session.user — so without this
+  // the gate keeps bouncing the user back to /onboarding for up to five minutes.
+  // Expiring Better Auth's cached-session cookie forces the next getSession() to
+  // read through to the DB (which re-populates the cache). The name comes from
+  // Better Auth's own cookie config, never hard-coded.
+  const { authCookies } = await auth.$context;
+  res.cookies.set(authCookies.sessionData.name, "", {
+    path: authCookies.sessionData.attributes.path,
+    maxAge: 0,
+  });
+  return res;
+});
