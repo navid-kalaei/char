@@ -85,6 +85,7 @@
     "test:account-erasure": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import ./scripts/ts-register.mjs scripts/account-erasure-tests.ts",
     "test:onboarding": "node scripts/onboarding-gate-tests.mjs",
     "test:profile": "node scripts/profile-tests.mjs",
+    "test:images": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import ./scripts/ts-register.mjs scripts/image-tests.ts",
     "test:client-cleanup": "node scripts/client-cleanup-guard.mjs",
     "test:migration-checksums": "node scripts/migration-checksum-guard.mjs",
     "test:guards": "npm run test:route-guard && npm run test:client-cleanup && npm run test:migration-checksums && npx drizzle-kit check",

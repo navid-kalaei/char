@@ -25,6 +25,9 @@ const ID_COL_TABLES = ["user_settings"];
 const USER_ID_COL_TABLES = [
   "user_secret",
   "character_pointer",
+  // Before its subjects (character_lineage / persona), whose FKs would cascade
+  // it anyway — explicit keeps the wipe honest if a constraint ever changes.
+  "generated_image",
   "character_lineage",
   // Before `chat`: the FK cascade would take these anyway, but being explicit keeps
   // the wipe honest if the constraint ever changes.

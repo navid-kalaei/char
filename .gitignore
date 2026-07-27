@@ -15,6 +15,9 @@ data/users/
 data/persona-avatars/
 #   - content-addressed character avatar blobs
 data/char-store/
+#   - generated-image bytes, dev/test only (prod puts these in Cloudflare R2;
+#     the on-disk fallback throws under NODE_ENV=production)
+data/blobs/
 # Char managed-inference catalog — holds provider API keys, private.
 # (the tracked template is data/char-models.example.yaml)
 data/char-models.yaml
@@ -47,6 +50,9 @@ st/data/
 /.next-onboard/
 # Isolated dist dir for decoupling validation servers (NEXT_DIST_DIR=.next-decouple).
 /.next-decouple/
+# Isolated dist dirs for the profile + generated-image suites.
+/.next-profile/
+/.next-images/
 *.zip
 chars/
 
