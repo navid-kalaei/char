@@ -21,7 +21,7 @@
 // re-run with --update and say so in the commit message.
 
 import { createHash } from "node:crypto";
-import { readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 
 const ROOT = path.resolve(import.meta.dirname, "..");
@@ -89,6 +89,41 @@ for (const f of removed) {
   console.log(`  \x1b[31m✗ ${f} was recorded but is gone\x1b[0m — deleting an applied migration breaks replay.`);
 }
 if (fail === 0) console.log(`  \x1b[32m✓\x1b[0m ${files.length} migrations unchanged since they were recorded`);
+
+// ── Every migration needs a hand-written inverse in migrations/down/ ─────────
+// `npm run test:rollback` only ever exercises the LATEST migration, so a missing
+// down file is invisible until that migration happens to be newest — at which
+// point main goes red and nobody knows why. That is exactly what 0028 did. This
+// check moves the failure to the moment the file is added.
+//
+// The allowlist below is PRE-EXISTING debt, not a licence: these seven shipped
+// before anyone noticed the gap, and writing a correct inverse for each needs
+// its own pass (they predate the current schema). `npm run db:rollback` cannot
+// step past them today. Do not add to this list — write the down file instead.
+const DOWN_EXEMPT = new Set([
+  "0006_opposite_tinkerer.sql",
+  "0007_open_baron_strucker.sql",
+  "0008_smooth_brood.sql",
+  "0009_bumpy_vance_astro.sql",
+  "0015_married_anita_blake.sql",
+  "0018_third_retro_girl.sql",
+  "0020_zippy_captain_universe.sql",
+]);
+const DOWN_DIR = path.join(MIGRATIONS, "down");
+const missingDown = files.filter(
+  (f) => !DOWN_EXEMPT.has(f) && !existsSync(path.join(DOWN_DIR, f)),
+);
+for (const f of missingDown) {
+  fail++;
+  console.log(
+    `  \x1b[31m✗ ${f} has no migrations/down/${f}\x1b[0m — write the inverse (see db-migrations.md); test:rollback fails the day it is newest.`,
+  );
+}
+if (missingDown.length === 0) {
+  console.log(
+    `  \x1b[32m✓\x1b[0m every migration has a down file (${DOWN_EXEMPT.size} pre-existing exemptions)`,
+  );
+}
 
 console.log(`\n${fail === 0 ? "\x1b[32m" : "\x1b[31m"}${files.length - fail} passed, ${fail} failed\x1b[0m`);
 if (fail > 0) process.exitCode = 1;

@@ -57,6 +57,14 @@ This is idempotent; run it on a fresh DB or to bring an existing one current.
   transaction, so the schema and the tracking can't diverge; a later `db:migrate`
   re-applies it. For real data recovery prefer a backup restore over rolling the
   baseline back. **When you add a migration, add its `migrations/down/` inverse.**
+  That is now ENFORCED by `npm run test:migration-checksums` (part of
+  `test:guards`), which fails on any migration lacking a down file. It exists
+  because `test:rollback` only exercises the *latest* migration, so a missing
+  inverse stayed invisible until that migration happened to be newest — 0028
+  shipped without one and turned main's CI red at the next merge, with nothing
+  in the failure naming the cause. Seven pre-2026-07 migrations are explicitly
+  exempted in the guard as known debt (`db:rollback` cannot step past them);
+  don't add to that list.
 - **Fail-fast at boot.** `src/instrumentation.ts` now **aborts startup** if
   migrations fail, rather than serving a broken/partial schema. The orchestrator
   restart recovers a transient DB hiccup; a genuinely-broken migration stays
