@@ -1,11 +1,16 @@
 # Image generator — build spec (community slice 2)
 
-Status: **owner-approved; stage 2a (§3 + §7 — storage, provenance, serving)
-shipped 2026-07-26.** §§4–6 + §8 (generation, screen, UI) are the remaining
-build. Turns the
+Status: **owner-approved; stages 2a (§3 + §7 — storage, provenance, serving)
+and 2b (§§2, 4–6 — catalog, prompt tasks, generation, screen) shipped
+2026-07-26.** §8 (UI — stage 2c) is the remaining build. Turns the
 decided economics of `architecture.md` §11.1 + §3.3 + §10.1–10.3 into the
 build contract for plan.md slice 2. Nothing here re-opens a decision; the new
-material is the roster, the prices, and the concrete seams.
+material is the roster, the prices, and the concrete seams. 2b deltas vs. this
+spec, all recorded in plan.md's ledger entry: the fake seam grew prompt-marker
+verdict control; `image_screen` gained the registry's `internal: true` class
+(rejected by /api/tasks/generate); the screen model pin is the active prompt
+row's model (seed `char-screen`) rather than a catalog pointer — same
+repin-without-deploy property, one fewer mechanism.
 
 ## 1. Decisions locked (owner, 2026-07-26)
 

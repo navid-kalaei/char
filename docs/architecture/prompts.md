@@ -99,11 +99,44 @@ load-time validation:
 Instance-global config — not per-user. It respects the strict per-user isolation
 invariant (nothing here is keyed by user).
 
+## The task registry (`llm_prompt` store) — runtime-tunable task prompts
+
+The "any DB table for prompts" deferral below predates the prompt-management
+program and no longer holds for **tasks**: the managed task family (the
+magic-wand generations + the internal pipeline tasks) resolves its prompt text
+at runtime from Postgres (`llm_prompt`, seeded from `TASK_DEFS` in
+`src/lib/prompts/tasks.ts`, owner-tunable in `/admin/prompts`). Full contract:
+`docs/roadmap/engineering/prompt-store.md`. Adding a task = one `LLM_TASKS`
+entry + one `TASK_DEFS` def; route, executor, seeding, admin UI, billing, and
+rate limiting all derive from the registry (no migration).
+
+Two task classes:
+
+- **User-invocable** (the default): metered to the caller through `runTask`
+  (`/api/tasks/generate`), surfaced by `generate-wand.tsx`. Includes the
+  character-field family and the slice-2b image prompt-derivation pair
+  **`image_prompt_from_character`** / **`image_prompt_from_persona`** (card or
+  persona → an image-generation prompt in the chosen image model's format —
+  the format/hint variables come from the image catalog, trusted; the card/
+  persona fields are fenced untrusted data).
+- **`internal: true`** tasks are executed by a dedicated server flow and are
+  REJECTED by `/api/tasks/generate` (400): their cost is platform-paid and
+  their inputs are server-assembled. The one instance is **`image_screen`**
+  (community §10.1): the multimodal screen-at-generation gate in
+  `src/lib/images/screen.ts` — provider structured output against
+  `imageScreenResultSchema`, model pinned by the active prompt row (seed:
+  `char-screen`), FAIL-CLOSED on any failure, tuned strictest on
+  apparent-minor and real-person/NCII. Its verdict + explicit flag land on
+  `generated_image`; the screen call is never metered to the user.
+
+The large **chat-composition** prompts below are unchanged — they stay
+const-modules under `src/lib/prompts/`, not registry tasks.
+
 ## Deliberately deferred (audit "Optional, larger")
 
-- **Per-tenant / A-B prompt overrides** and any **DB table for prompts.** The
-  const module + file-backed `POLICY` is the shipped target; a DB/override layer
-  is a separate, larger change.
+- **Per-tenant / A-B prompt overrides** and any **DB table for prompts** —
+  *for the chat-composition prompt surface*. (Tasks got their DB store above;
+  the composer/memory/moderation prompts remain const modules by design.)
 - **`card-moderation.ts`'s `parseVerdict`** stays a hand-rolled parser (a
   safety-critical path where prose + parser are co-located in one file) — already
   deferred under Item #6.
