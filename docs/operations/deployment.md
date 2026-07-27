@@ -714,10 +714,25 @@ character, send a chat message (requires connecting a provider key in settings).
   including NCMEC reporting and the manual removal SQL:
   [`moderation-runbook.md`](moderation-runbook.md).
 - **Community rate knobs** — `CHAR_REACT_*`, `CHAR_REPORT_*`,
-  `CHAR_PERSONA_COPY_*`, `CHAR_PERSONA_PUBLISH_*` in
+  `CHAR_PERSONA_COPY_*`, `CHAR_PERSONA_PUBLISH_*`, `CHAR_CHAT_PUBLISH_*`,
+  `CHAR_FORK_*`, `CHAR_COMMENT_*`, `CHAR_CHARACTER_PUBLISH_*` in
   `.env.production.example` (all optional; blank uses the in-code defaults, `0`
   disables a window). Each community action has its own bucket, so raising one
-  never spends another's budget.
+  never spends another's budget. `CHAR_CHARACTER_PUBLISH_*` is the tightest
+  (3/min, 30/day) because a character publish runs a MULTIMODAL screen — the
+  priciest LLM call the platform pays for per user action.
+- **Character publishing (community slice 5a) needs the `char-screen` catalog
+  entry** — the same pin `publish_screen` and `image_screen` already use, so a
+  deployment that has been running slice 2b/3a onwards already has it. Without
+  it EVERY publish fails closed with 503 `screen_unavailable` (which is the
+  correct posture, not a bug). Verify with `npm run check:catalog`. The screen is
+  platform-paid COGS, never metered to the user.
+- **A `published_character` row must have a version row.** Migration 0032
+  backfills the whole legacy catalog at boot, and every publish path appends one
+  — but any MANUAL catalog SQL (moderation runbook, an import script) must insert
+  the matching `published_character_version` row too, or the character becomes
+  invisible to the chat-publish gate and its avatar stops serving. See
+  `docs/features/character-publishing.md` §5.
 - **Payments hardening** (do before taking real money, if metered billing is on):
   - **Cap the OpenRouter key** — set a hard monthly spend limit in the OpenRouter
     dashboard. The wallet gates each user; nothing in-app caps char's total bill.
