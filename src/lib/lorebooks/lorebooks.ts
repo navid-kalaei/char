@@ -150,36 +150,46 @@ async function ownedBook(userId: string, id: string): Promise<LorebookRow> {
 
 async function setCharacterLinks(lorebookId: string, characterIds: string[]): Promise<void> {
   await db.delete(lorebookCharacter).where(eq(lorebookCharacter.lorebookId, lorebookId));
-  for (const cid of characterIds) {
-    await db
-      .insert(lorebookCharacter)
-      .values({ lorebookId, characterId: cid })
-      .onConflictDoNothing();
-  }
+  if (characterIds.length === 0) return;
+  await db
+    .insert(lorebookCharacter)
+    .values(characterIds.map((characterId) => ({ lorebookId, characterId })))
+    .onConflictDoNothing();
 }
 
 async function insertEntry(lorebookId: string, e: LorebookEntry): Promise<void> {
-  await db.insert(lorebookEntry).values({
-    id: e.id,
-    lorebookId,
-    title: e.title,
-    keys: e.keys,
-    secondaryKeys: e.secondaryKeys,
-    selectiveLogic: e.selectiveLogic,
-    useProbability: e.useProbability,
-    probability: e.probability,
-    content: e.content,
-    constant: e.constant,
-    priority: e.priority,
-    position: e.position,
-    depth: e.depth,
-    scanDepth: e.scanDepth,
-    enabled: e.enabled,
-    caseInsensitive: e.caseInsensitive,
-    matchWholeWord: e.matchWholeWord,
-    createdAt: e.createdAt,
-    updatedAt: e.updatedAt,
-  });
+  await insertEntries(lorebookId, [e]);
+}
+
+/** ONE statement for N entries. An imported lorebook routinely carries dozens to
+ *  hundreds of them, and a per-entry round trip made import latency scale with
+ *  entry count for no reason. Empty input inserts nothing (drizzle throws on an
+ *  empty VALUES list). */
+async function insertEntries(lorebookId: string, entries: LorebookEntry[]): Promise<void> {
+  if (entries.length === 0) return;
+  await db.insert(lorebookEntry).values(
+    entries.map((e) => ({
+      id: e.id,
+      lorebookId,
+      title: e.title,
+      keys: e.keys,
+      secondaryKeys: e.secondaryKeys,
+      selectiveLogic: e.selectiveLogic,
+      useProbability: e.useProbability,
+      probability: e.probability,
+      content: e.content,
+      constant: e.constant,
+      priority: e.priority,
+      position: e.position,
+      depth: e.depth,
+      scanDepth: e.scanDepth,
+      enabled: e.enabled,
+      caseInsensitive: e.caseInsensitive,
+      matchWholeWord: e.matchWholeWord,
+      createdAt: e.createdAt,
+      updatedAt: e.updatedAt,
+    })),
+  );
 }
 
 async function touchBook(id: string): Promise<void> {
@@ -419,10 +429,10 @@ export async function setLorebookLinksForCharacter(
         )
       );
   }
-  for (const id of wanted) {
+  if (wanted.length > 0) {
     await db
       .insert(lorebookCharacter)
-      .values({ lorebookId: id, characterId })
+      .values(wanted.map((lorebookId) => ({ lorebookId, characterId })))
       .onConflictDoNothing();
   }
 }
@@ -551,6 +561,7 @@ export async function importCharacterBook(
     .values({ lorebookId: id, characterId })
     .onConflictDoNothing();
 
+  const imported: LorebookEntry[] = [];
   for (const raw of rawEntries) {
     const e = (raw ?? {}) as Record<string, unknown>;
     const ext = (e.extensions ?? {}) as Record<string, unknown>;
@@ -591,8 +602,9 @@ export async function importCharacterBook(
       depth: numberOr(ext.depth, 4),
       scanDepth: bookScanDepth,
     });
-    await insertEntry(id, entry);
+    imported.push(entry);
   }
+  await insertEntries(id, imported);
   return getLorebook(userId, id);
 }
 
