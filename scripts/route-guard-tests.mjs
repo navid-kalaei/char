@@ -10,7 +10,8 @@
 //      hand-rolled role check (or a bare handler) would silently skip both the
 //      role gate AND the 2FA gate. This is the privilege-escalation backstop.
 //
-//   2. Every API route authenticates SOMEHOW. Any route.ts that exports a
+//   2. Every route handler authenticates SOMEHOW — anywhere under src/app, not
+//      just api/ (a Route Handler can live outside it; /img/[hash] does). Any route.ts that exports a
 //      handler must reference one of the sanctioned auth entry points
 //      (`withUser`, `withAdmin`, or `getSession`) — unless it's in the explicit
 //      PUBLIC_ALLOWLIST below. A new route that forgets auth entirely fails here
@@ -21,7 +22,10 @@
 import { readFileSync, readdirSync, statSync } from "node:fs";
 import path from "node:path";
 
-const API_DIR = "src/app/api";
+// Every route handler, not just src/app/api — a Route Handler can live anywhere
+// under app/ (e.g. /img/[hash], the image-serving choke point), and one outside
+// api/ is exactly the kind that would otherwise ship unguarded.
+const APP_DIR = "src/app";
 
 // Genuinely public / self-authenticating routes. Adding to this list is a
 // deliberate "this endpoint is intentionally reachable without a session"
@@ -90,7 +94,7 @@ const HANDLER_RE = /export\s+(?:const|async\s+function)\s+(GET|POST|PUT|PATCH|DE
 const ADMIN_OK_RE = /export\s+const\s+(GET|POST|PUT|PATCH|DELETE)\s*=\s*withAdmin\s*\(/;
 const ADMIN_HANDLER_RE = /export\s+(?:const|async\s+function)\s+(GET|POST|PUT|PATCH|DELETE)\b/g;
 
-const routes = walk(API_DIR);
+const routes = walk(APP_DIR);
 console.log(`\nRoute auth-guard — scanning ${routes.length} route.ts files\n`);
 
 for (const file of routes) {

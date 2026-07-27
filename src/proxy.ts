@@ -57,6 +57,14 @@ function isPublic(pathname: string): boolean {
   // (public) route-group layout, not here. Bare "/u" is included so it 404s
   // cleanly instead of 307ing to /login and dead-ending at a post-login 404.
   if (pathname === "/u" || pathname.startsWith("/u/")) return true;
+  // Generated-image bytes (community §3.3). The route is the authorization choke
+  // point and self-authorizes PER IMAGE against the `generated_image` row, so it
+  // must be reachable with no session: published images (slice 5) are served to
+  // logged-out visitors and OG scrapers, and a 307-to-/login here would render as
+  // a broken image instead of a clean 404. Today it is owner-only — everything
+  // else 404s. Prefix literal kept inline to keep this file a dependency-free
+  // leaf; the shared definition is IMAGE_PATH_PREFIX in src/lib/images/urls.ts.
+  if (pathname.startsWith("/img/")) return true;
   // Stripe webhook: server-to-server with no session cookie. Unauthenticated by
   // design — gated by Stripe signature verification in the route handler, not
   // by the session. Without this it 401s here and no top-up ever credits.
