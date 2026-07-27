@@ -185,6 +185,11 @@ services:
       CHAR_CHAT_PUBLISH_RATE_PER_MIN: ${CHAR_CHAT_PUBLISH_RATE_PER_MIN:-5}
       CHAR_CHAT_PUBLISH_RATE_PER_DAY: ${CHAR_CHAT_PUBLISH_RATE_PER_DAY:-50}
       CHAR_CHAT_PUBLISH_MAX_SCREEN_CHUNKS: ${CHAR_CHAT_PUBLISH_MAX_SCREEN_CHUNKS:-12}
+      # Forks & comments (community slice 4b) — per-user brakes.
+      CHAR_FORK_RATE_PER_MIN: ${CHAR_FORK_RATE_PER_MIN:-10}
+      CHAR_FORK_RATE_PER_DAY: ${CHAR_FORK_RATE_PER_DAY:-100}
+      CHAR_COMMENT_RATE_PER_MIN: ${CHAR_COMMENT_RATE_PER_MIN:-15}
+      CHAR_COMMENT_RATE_PER_DAY: ${CHAR_COMMENT_RATE_PER_DAY:-300}
       # Card-import moderation policy. Blank = the image-bundled config/moderation-
       # policy.yaml; set to a path on the mounted data volume (e.g.
       # data/moderation-policy.yaml) for no-redeploy edits. MUST be forwarded here

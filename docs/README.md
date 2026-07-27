@@ -85,6 +85,7 @@ auto-triggered by the `/feature` Claude Code skill.
 - [image-studio.md](features/image-studio.md) — the paid image generator's UI: studio + priced generate, every money/safety state, the private library, the §10.3 set-as-avatar crossover, and the shared inline avatar modal
 - [persona-publishing.md](features/persona-publishing.md) — persona publishing + `/p/[id]` (slice 3a): the irreversibility modal, `publish_screen`, the §10.2 avatar + profile-avatar gates, versions, tombstones
 - [community-social.md](features/community-social.md) — the social layer (slice 3b): reactions, content reports + the 24 h-SLA admin email, profile bios, "Use this persona" + the offer-never-push update, account-deletion tombstones
+- [community-forks-comments.md](features/community-forks-comments.md) — forking a published story (slice 4b): the one fork flow (from the end / from any message), version pinning, the provenance banner, the Continuations shelf, and the shared server-rendered `Comments` component
 
 ## reviews/ — dated point-in-time snapshots *(not standing truth)*
 Findings are as of their date — verify before acting on any single item.

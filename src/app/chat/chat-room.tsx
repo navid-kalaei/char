@@ -5,6 +5,7 @@ import {
   publishedStateForChat,
 } from "@/lib/community/published-chats";
 import { publishedStateForPersona } from "@/lib/community/published-personas";
+import { forkProvenanceForChat } from "@/lib/community/forks";
 import { publishedChatUrl } from "@/lib/community/urls";
 import { getCharacter, getCharacterSnapshot, getVersionInfo } from "@/lib/characters/characters";
 import { listPersonas } from "@/lib/personas/personas";
@@ -135,12 +136,16 @@ export async function ChatRoom({ characterId, requestedChatId }: ChatRoomProps) 
 
   // ── Chat publishing state (slice 4a) — all server-derived; the client only
   // displays it and the publish route re-derives every gate. ──
-  const [session, chatPublication, characterPublic, personaPublication] = await Promise.all([
-    getSession(),
-    publishedStateForChat(userId, chat.id),
-    isCharacterCardPublic(chat.characterId),
-    activePersona ? publishedStateForPersona(userId, activePersona.id) : Promise.resolve(null),
-  ]);
+  const [session, chatPublication, characterPublic, personaPublication, forkedFrom] =
+    await Promise.all([
+      getSession(),
+      publishedStateForChat(userId, chat.id),
+      isCharacterCardPublic(chat.characterId),
+      activePersona ? publishedStateForPersona(userId, activePersona.id) : Promise.resolve(null),
+      // Slice 4b: the persistent "Forked from …" provenance link. Null for every
+      // chat that isn't a fork (which is almost all of them).
+      forkProvenanceForChat(userId, chat.id),
+    ]);
   const publishInfo = {
     chatId: chat.id,
     characterName: character.name,
@@ -267,6 +272,11 @@ export async function ChatRoom({ characterId, requestedChatId }: ChatRoomProps) 
         }}
         insufficientCreditNoByok={creditGate.blocked}
         publish={publishInfo}
+        forkedFrom={
+          forkedFrom
+            ? { title: forkedFrom.title, url: forkedFrom.url, handle: forkedFrom.handle, removed: forkedFrom.removed }
+            : null
+        }
       />
     </main>
   );

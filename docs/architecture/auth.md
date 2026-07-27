@@ -632,6 +632,22 @@ chunked screen) and `PATCH|DELETE /api/community/chats/[id]` (meta edit —
 re-screened; author tombstone). Per-message reactions/reports use target ids
 `publicId:seq` resolved by `community/targets.ts` (tombstoned parent → 404).
 
+Slice 4b added two more mutations reachable from that same page, both
+`withUser` + zod + `emailVerifiedGate` + their own rate bucket:
+`POST /api/community/chats/[id]/fork` (fork bucket) and
+`POST /api/community/comments` / `DELETE /api/community/comments/[id]`
+(comment bucket; the DELETE is deliberately NOT email-gated — removing your own
+content must never need verification). A **401 on either is load-bearing UX**,
+not just a rejection: it is what makes the page's in-place sign-in prompt appear
+(§8's "no anonymous mutations"), so a change that turned it into a redirect would
+break the logged-out reader's only way forward. The `comment` report target kind
+resolves THROUGH its parent (a comment on a tombstoned story is not reportable),
+one level only — `COMMENT_TARGET_KINDS` excludes `comment`, so the recursion in
+`targets.ts` is bounded by the union rather than by a depth counter. The fork
+writes a PRIVATE chat, so the room it lands in inherits `chat/layout.tsx`'s gates
+like any other chat, and the provenance banner is a `userId`-scoped read
+(another account's chat id resolves to nothing).
+
 `/img/[hash]` (community slice 2a) is proxy-public and self-authorizing, so it is
 not a column above: the owner of the image gets 200 in every signed-in state
 except **stored minor** (404 — the 18+ invariant holds for private bytes), and —
@@ -661,6 +677,10 @@ gates, and the `/img` public profile-avatar branch),
 `npm run test:chat-publish` (the `/s/[id]` column across all seven states, the
 chat publish gates, transcript freeze/no-leak, anonymity incl. the unlinked
 persona chip, chunked-screen coverage, and the tombstone family),
+`npm run test:chat-fork` (the fork + comment mutations' gates —
+401/403-unverified/400-bad-branch/404-tombstoned-source/422-character-gone —
+fork version pinning, branch-point truncation, the comment one-level rule, the
+removed placeholders, and cross-user isolation of a fork's provenance),
 `npm run test:route-guard` (every API auth-guarded), `npm run test:2fa` (the 2FA
 + admin gates), and `safe-redirect.test.ts` (open-redirect). Re-probe this matrix
 at runtime whenever a route group is added.

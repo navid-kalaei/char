@@ -11,10 +11,13 @@ import {
   type PublishedChatRow,
 } from "@/lib/community/published-chats";
 import { getPublishedPersona, getVersionContent } from "@/lib/community/published-personas";
+import { listContinuations } from "@/lib/community/forks";
 import { attributionUsers } from "@/lib/community/profiles";
 import { readReactionsForTargets, EMPTY_REACTIONS } from "@/lib/community/reactions";
 import { publishedChatUrl, personaUrl, slugify } from "@/lib/community/urls";
 import { chatMessageTargetId } from "@/lib/community/types";
+import { parseCommentSort } from "@/lib/community/validators";
+import { getActivePersona } from "@/lib/personas/personas";
 import { assertNever } from "@/lib/utils";
 import { PublicShell } from "@/components/public-shell";
 import { TrackEntityView } from "@/components/community/track-entity-view";
@@ -22,6 +25,8 @@ import { AttributionChip, type Attribution } from "@/components/community/attrib
 import { Tombstone } from "@/components/community/tombstone";
 import { ReactionBar } from "@/components/community/reaction-bar";
 import { ReportMenu } from "@/components/community/report-modal";
+import { BranchFromHere, ForkCta } from "@/components/community/fork-chat";
+import { Comments } from "@/components/community/comments";
 
 /**
  * The read-only published-chat ("story") page — `/s/[id]` (community §3.2/§7,
@@ -31,14 +36,17 @@ import { ReportMenu } from "@/components/community/report-modal";
  * `published_*` rows — never the private chat.
  *
  * Deliberately NOT the live room (the wireframe's one rule): a dark read-only
- * ribbon, a reading column, no composer, no rail shell. Fork CTA,
- * Continuations and Comments are slice 4b.
+ * ribbon, a reading column, no composer, no rail shell. Slice 4b added the fork
+ * affordances (the primary CTA + a per-message "Branch from here"), the
+ * Continuations shelf of published forks, and the shared Comments mount.
  */
 
 export const dynamic = "force-dynamic";
 
 type PageProps = {
   params: Promise<{ id: string; slug?: string[] }>;
+  /** `?c=top|new` — the comment sort. Server state, so the tab is a plain link. */
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
 };
 
 const resolveChat = cache(async (rawParam: string): Promise<PublishedChatRow | null> => {
@@ -83,6 +91,10 @@ export default async function PublishedChatPage(props: PageProps) {
   const { id, slug } = await props.params;
   const chat = await resolveChat(id);
   if (!chat) notFound();
+  // Unknown/garbage `?c=` falls back to the default rather than 400ing a crawler
+  // out of a perfectly good page.
+  const rawSort = (await props.searchParams).c;
+  const commentSort = parseCommentSort(typeof rawSort === "string" ? rawSort : undefined);
 
   // ── Tombstone stub (wireframe §04) — renders at any slug. ──
   if (chat.removedKind !== null) {
@@ -97,7 +109,7 @@ export default async function PublishedChatPage(props: PageProps) {
     permanentRedirect(publishedChatUrl(chat.publicId, chat.title));
   }
 
-  const [messages, session, personaParent, personaVersion, catalogRows] = await Promise.all([
+  const [messages, session, personaParent, personaVersion, catalogRows, continuations] = await Promise.all([
     listPublishedChatMessages(chat.publicId),
     getSession(),
     getPublishedPersona(chat.personaPublicId),
@@ -115,11 +127,17 @@ export default async function PublishedChatPage(props: PageProps) {
         ),
       )
       .limit(1),
+    // The Continuations shelf: PUBLISHED forks only. Private forks are counted
+    // (`chat.forkCount`) but never listed — they are someone's private chat.
+    listContinuations(chat.publicId),
   ]);
 
   const viewerId = session?.user?.id ?? null;
   const isOwn = !!chat.publisherUserId && viewerId === chat.publisherUserId;
   const canonicalPath = publishedChatUrl(chat.publicId, chat.title);
+  // Whose voice a fork would speak in — the VIEWER's active persona, not the
+  // author's (the confirm says so out loud). Null when logged out or persona-less.
+  const viewerPersona = viewerId ? await getActivePersona(viewerId) : null;
   const characterAvatarUrl = catalogRows[0]
     ? `/api/public-avatar/${encodeURIComponent(catalogRows[0].cardId)}`
     : null;
@@ -276,6 +294,9 @@ export default async function PublishedChatPage(props: PageProps) {
           <p className="mt-3 text-xs text-muted-foreground/80">
             {chat.messageCount} {chat.messageCount === 1 ? "message" : "messages"}
             {reactionTotal > 0 ? ` · ${reactionTotal} ${reactionTotal === 1 ? "reaction" : "reactions"}` : ""}
+            {/* Forks counts BOTH public and private continuations (4b) — no fake
+                "0 forks" before anyone has taken it anywhere. */}
+            {chat.forkCount > 0 ? ` · ${chat.forkCount} ${chat.forkCount === 1 ? "fork" : "forks"}` : ""}
             {" · published "}
             {DATE_FORMAT.format(new Date(chat.publishedAt))}
           </p>
@@ -291,7 +312,11 @@ export default async function PublishedChatPage(props: PageProps) {
               <article
                 key={m.seq}
                 id={`msg-${m.seq}`}
-                className={isUser ? "flex flex-col items-end" : "flex flex-col items-start"}
+                // `group` so a message's quiet "Branch from here" can reveal on
+                // hover of the whole bubble (wireframe §02), not just of itself.
+                className={
+                  isUser ? "group flex flex-col items-end" : "group flex flex-col items-start"
+                }
               >
                 <div
                   className={
@@ -322,6 +347,18 @@ export default async function PublishedChatPage(props: PageProps) {
                     signedIn={!!viewerId}
                     returnTo={canonicalPath}
                   />
+                  {/* Branch from this exact point — the mid-chat half of the ONE
+                      fork flow (wireframe §03). Available on your own story too:
+                      a fork is a private continuation, not a republish. */}
+                  <BranchFromHere
+                    publicId={chat.publicId}
+                    seq={m.seq}
+                    messageCount={chat.messageCount}
+                    characterName={chat.characterName}
+                    personaName={viewerPersona?.name ?? null}
+                    signedIn={!!viewerId}
+                    returnTo={canonicalPath}
+                  />
                   {!isOwn ? (
                     <ReportMenu
                       targetKind="chat_message"
@@ -336,6 +373,77 @@ export default async function PublishedChatPage(props: PageProps) {
             );
           })}
         </section>
+
+        {/* ── The one primary action (wireframe §02) ── */}
+        <section className="mt-8 flex flex-col items-center gap-2 rounded-2xl border border-border bg-secondary/30 px-4 py-6 text-center">
+          <p className="text-sm font-semibold">Want to see where it goes?</p>
+          <p className="max-w-md text-xs text-muted-foreground">
+            Continue this story privately, as yourself — you get a copy of the transcript and write
+            the rest. The original stays exactly as it is.
+          </p>
+          <ForkCta
+            publicId={chat.publicId}
+            messageCount={chat.messageCount}
+            characterName={chat.characterName}
+            personaName={viewerPersona?.name ?? null}
+            signedIn={!!viewerId}
+            returnTo={canonicalPath}
+            className="mt-1.5"
+          />
+        </section>
+
+        {/* ── Continuations: the PUBLISHED forks (wireframe §02) ── */}
+        {continuations.length > 0 ? (
+          <section aria-label="Continuations" className="mt-10 border-t pt-6">
+            <h2 className="text-sm font-semibold">
+              Continuations{" "}
+              {/* Built as ONE string: React's SSR text separator would split
+                  "2 published forks" across `<!-- -->` boundaries (slice-1b trap). */}
+              <span className="ml-0.5 font-normal tabular-nums text-muted-foreground">
+                {`${continuations.length} published ${continuations.length === 1 ? "fork" : "forks"}`}
+              </span>
+            </h2>
+            <ul className="mt-3 flex flex-col gap-2">
+              {continuations.map((c) => (
+                <li key={c.publicId}>
+                  <Link
+                    href={c.url}
+                    className="flex items-center gap-3 rounded-xl border border-border px-3.5 py-2.5 transition-colors hover:bg-secondary/50"
+                  >
+                    <span className="min-w-0 flex-1">
+                      <span className="block truncate text-sm font-medium">{c.title}</span>
+                      {/* ONE interpolated string, not adjacent text + expression
+                          nodes: React's SSR separator would split "branched at
+                          msg 5" in the served HTML (slice-1b trap). Anonymous
+                          forks stay in the chain, without a handle — §1.3: a
+                          chain never loses a link. */}
+                      <span className="block truncate text-[11px] text-muted-foreground">
+                        {`${
+                          c.handle ? `@${c.handle}` : c.anonymous ? "Anonymous" : "deleted user"
+                        } · branched at msg ${c.branchSeq}${
+                          c.addedMessages > 0 ? ` · +${c.addedMessages} msgs` : ""
+                        }`}
+                      </span>
+                    </span>
+                    <span aria-hidden className="text-muted-foreground/60">
+                      ›
+                    </span>
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          </section>
+        ) : null}
+
+        {/* ── Comments: first mount of the shared component (slice 5 re-mounts it
+            on the character page + lightbox) ── */}
+        <Comments
+          targetKind="chat"
+          targetId={chat.publicId}
+          sort={commentSort}
+          viewerId={viewerId}
+          basePath={canonicalPath}
+        />
 
         <p className="mt-10 border-t pt-4 text-center text-xs text-muted-foreground/60">
           This is a frozen copy, published {DATE_FORMAT.format(new Date(chat.publishedAt))} — the

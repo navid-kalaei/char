@@ -580,6 +580,26 @@ persona-page pattern), a character-level report affordance, the
 `TrackEntityView` mount (§9); `PUBLIC_PATHS` edit; `archived_at` honored
 in reads.
 
+**Also in scope — widen the B1 chat-publish gate to the version table
+(carried over from 4b; do NOT defer this).** `publishChat`'s character
+gate (and its UX twin `isCharacterCardPublic`) currently match the chat's
+pinned `card_id` against `published_character.card_id`, i.e. against the
+CURRENT snapshot only. THIS SLICE is what makes that card move on every
+new version, so leaving the gate as-is turns a rare failure into a
+routine one: every fork (its pinned card is the story's, by decision 4)
+and every chat that lags a version becomes unpublishable with a
+misleading "character isn't public". Replace the equality with "is this
+card ANY published version of a live character" —
+`published_character_version v JOIN published_character c ON
+c.public_id = v.public_id WHERE v.card_id = $1 AND c.archived_at IS NULL
+AND c.removed_at IS NULL` — which is the honest reading of B1, since
+decision 18 makes every published version publicly chattable. Single-
+source the predicate (the two call sites spell the WHERE separately
+today — fragility rule 3) and keep the deliberate refusal intact: a card
+that was NEVER published (a private edit, an unpublished remix) must
+still fail. Test both: a fork of a story whose character has since been
+versioned publishes; a privately-edited card still 422s.
+
 Out of scope: remix (5b), image gallery/highlights/updates (5c).
 
 Tests (same session): backfill idempotent (run twice), version

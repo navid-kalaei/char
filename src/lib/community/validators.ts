@@ -9,10 +9,13 @@
 
 import { z } from "zod";
 import {
+  COMMENT_SORTS,
+  COMMENT_TARGET_KINDS,
   REACTION_EMOJI,
   REACTION_TARGET_KINDS,
   REPORT_REASONS,
   REPORT_TARGET_KINDS,
+  type CommentSort,
 } from "@/lib/community/types";
 
 /** Handle syntax: lowercase letters, digits and underscore, 3–20 chars. */
@@ -288,6 +291,58 @@ export const ChatPublishedSchema = z.object({
   url: z.string().min(1),
 });
 export type ChatPublished = z.infer<typeof ChatPublishedSchema>;
+
+// ── forking (slice 4b — §3.2 "Fork") ─────────────────────────────────────────
+
+/**
+ * POST /api/community/chats/[id]/fork. `seq` is the frozen 1-based branch point;
+ * OMIT it for "fork from the end" (the two entry points are one server path —
+ * the only difference is whether a branch point was named). The upper bound is
+ * the source's own `message_count`, checked server-side; this cap just keeps a
+ * nonsense number out of the query.
+ */
+export const ChatForkSchema = z.object({
+  seq: z.number().int().min(1).max(1_000_000).optional(),
+});
+
+/** The fork response: where the forker's new PRIVATE chat lives. */
+export const ChatForkedSchema = z.object({
+  chatId: z.string().min(1),
+  /** Canonical private chat path — clients navigate, never rebuild. */
+  url: z.string().min(1),
+  /** How many messages were carried over (what the confirm promised). */
+  carriedMessages: z.number().int().min(1),
+});
+export type ChatForked = z.infer<typeof ChatForkedSchema>;
+
+// ── comments (slice 4b — §4) ─────────────────────────────────────────────────
+
+/** Long enough for a real thought, short enough that a thread stays readable. */
+export const COMMENT_BODY_MAX = 2000;
+
+export const CommentBodySchema = z
+  .string()
+  .trim()
+  .min(1, "Write something first.")
+  .max(COMMENT_BODY_MAX, `Keep comments under ${COMMENT_BODY_MAX} characters.`);
+
+/** POST /api/community/comments. `parentId` present = a reply; one level max,
+ *  enforced server-side (the parent must itself be a root). */
+export const CommentCreateSchema = z.object({
+  targetKind: z.enum(COMMENT_TARGET_KINDS),
+  targetId: z.string().min(1).max(128),
+  body: CommentBodySchema,
+  parentId: z.string().min(1).max(128).optional(),
+});
+
+/** POST /api/community/comments response. */
+export const CommentCreatedSchema = z.object({ id: z.string().min(1) });
+
+/** `?c=` on a public page — the Top | New tab. Anything else falls back to the
+ *  default rather than 400ing a crawler out of a perfectly good page. */
+export function parseCommentSort(raw: string | undefined): CommentSort {
+  return (COMMENT_SORTS as readonly string[]).includes(raw ?? "") ? (raw as CommentSort) : "top";
+}
 
 // ── "Use this persona" + the upstream update offer (§3.4 / §10.4) ────────────
 

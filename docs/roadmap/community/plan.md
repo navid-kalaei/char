@@ -52,7 +52,7 @@ the verified file map and retrieval instructions.
 | 1 | Identity: handle + profile | D | Profile and Handle Wireframes | ✅ done 2026-07-26 (1a handle + 1b `/u/[handle]` / public-page template — see `docs/features/community-profile.md`) |
 | 2 | Image generation pipeline + provenance + screen | C2 (partial) | Image Generation Studio Wireframes (**Prompt 8**); build spec via architecture §11.1 | ✅ done (2a storage/provenance + 2b generation/metering/screen 2026-07-26; 2c studio UI 2026-07-27 — see `docs/features/image-studio.md`) |
 | 3 | Persona publishing | I | Persona Publishing Wireframes | ✅ done 2026-07-27 (3a publish flow + versions + `/p/[id]` + tombstones + profile avatar — `docs/features/persona-publishing.md`; 3b reactions + reports + priority email + bio UI + use-this-persona + account tombstone — `docs/features/community-social.md`; 3c ToS anonymity disclosure + runbook review) |
-| 4 | Chat publish + read page + fork | B, C1 | Chat Publishing Wireframes | 🟨 4a done 2026-07-27 (publish flow + `/s/[id]` read page); 4b (fork + Continuations + Comments) not started |
+| 4 | Chat publish + read page + fork | B, C1 | Chat Publishing Wireframes | ✅ done 2026-07-27 (4a publish flow + `/s/[id]` read page; 4b fork + Continuations + Comments — see `docs/features/community-forks-comments.md`) |
 | 5 | Character page + publish + remix + image publish | A, H, C2 | Character Page Wireframes | ⬜ not started |
 | 6 | Browse loops: gallery, favorites, inbox, tags | F, G, E | Retention Surfaces Wireframes | ⬜ not started |
 | 7 | Moderation queue + cascades | J | Moderation Queue Wireframes | ⬜ not started |
@@ -136,9 +136,9 @@ downstream):
 | 2 | inline avatar-generation modal | 3 (persona publish + profile-avatar pick), 5 (import/remix publish) |
 | 3 | `IrreversibilityModal`, `ReactionBar`, `Tombstone`, `ReportModal` | re-mounted 4, 5, 6 |
 | 3 | `content_report` writes | ✅ priority email live since 3b; queue UI — 7 |
-| 4 | `Comments` component | re-mounted 5 (character page + lightbox) |
+| 4 | `Comments` component | ✅ built + mounted on `/s/[id]` in 4b; re-mounted 5 (character page + lightbox) by passing a different `targetKind` |
 | 4–5 | `view_count` columns + "Most viewed" chips | counting logic ships in 6 (read 0 until then) |
-| 3–5 | publish/react/fork/remix actions | notification writes retro-wired in 6 (loop silent until then) |
+| 3–5 | publish/react/fork/remix actions | notification writes retro-wired in 6 (loop silent until then) — 4b's forks and comments emit none |
 
 ## Per-slice scope
 
@@ -511,23 +511,88 @@ Comments are 4b):
   views"); the owner's "Published" badge is on the chat-history list + ⋯ menu
   (the wireframe's list mock), not the in-room header.
 
-**Stage 4b — ⬜ not started** (fork + Continuations + Comments):
+**Stage 4b — ✅ landed 2026-07-27** (feature doc:
+[`../../features/community-forks-comments.md`](../../features/community-forks-comments.md)):
 
-- Migration: `chat.forked_from_published_chat_id/seq`, `comment` table.
-- Publish flow with persona gate (inline publish step) + anonymous toggle;
-  `/s/[id]` read page; per-message reactions; fork/branch-from-here
-  (copy → private chat, version pinned); Continuations; first `Comments`
-  mount; editable title/description; delete → tombstone; `publish_screen` on
-  the transcript (chunked), allow/refuse/allow-and-flag.
-- Tests: transcript freeze (source edits don't leak), hidden/swipe exclusion,
-  anonymous rows absent from profile, fork pins version, publish gate refusals,
-  screen refusal path.
+- Migration **0031**: `chat.forked_from_published_chat_id/seq` (written ONCE by
+  the fork path; `writeChatMeta`'s upsert omits both from its `set:` list so no
+  ordinary chat write can clear them), the `comment` table (polymorphic over the
+  new `COMMENT_TARGET_KINDS` = character/chat/image — 4b mounts `chat`, slice 5
+  mounts the other two by passing a different kind), and the partial
+  `published_chat_fork_idx`. 0030's dormant `fork_of_*` columns are what 4b
+  finally stamps. All three new reads EXPLAIN'd at 200k rows (rule 14).
+- **One fork flow, two entry points** (`src/lib/community/forks.ts`): the primary
+  "Fork & continue" (branch at the end) and a message's quiet "Branch from here"
+  differ only in the branch point, so there is ONE route and ONE confirm modal.
+  Gate order: live source (a tombstoned story can't be forked) → catalog identity
+  (`character_public_id`, NOT the card — see below) → branch point in range (400,
+  never a silent clamp) → copy the frozen slice → lineage/pointer at the PINNED
+  card → `createForkedChat` → `fork_count`. The confirm is a plain `Modal`, not
+  the `IrreversibilityModal`: a fork is private and deletable, and the
+  agree-checkbox ritual is reserved for what can't be undone.
+- **Version pinning is the load-bearing bit** (decision 4): the chat pins
+  `published_chat.character_card_id` — the exact snapshot the story was written
+  against — while the gate only requires the CHARACTER to still be public. A
+  later character update cannot reach into a fork. The forker gets a real
+  entitlement to those bytes (pointer + lineage at the pinned card, the same
+  reuse-or-create rule `clonePublicCharacter` uses for `/start/[id]`), because
+  chat resolves cards from the caller's own account.
+- `createForkedChat` in `chats.ts`, sharing the extracted
+  `insertChatWithMessages` with `createImportedChat` (both materialise a whole
+  chat at once; `persistChatTx` loops per message and stomps `updatedAt`).
+  Memory pointers follow the import posture — the carried history must not drag
+  through the metered summariser/extractor on the forker's first reply, while the
+  free local vector index starts at 0.
+- **Provenance + Continuations**: a persistent "Forked from … · @handle" banner
+  on the private chat (a `userId`-scoped read — another account's chat id
+  resolves to nothing), and a Continuations shelf listing the PUBLISHED forks
+  with branch point + added count. Private forks are counted (`fork_count`) and
+  never listed. **Anonymous forks stay in the shelf without a handle** — unlike
+  the profile/persona shelves (identity joins), this is a content chain and §1.3
+  requires chains to keep their trail.
+- **The shared `Comments` component** — a SERVER component (comment text is the
+  long-tail indexable content §8.1 says to publish; a client-fetched thread would
+  be invisible to crawlers), so the Top/New tab is a plain `?c=` link and only
+  the composer, reply and delete are client islands (`comment-forms.tsx`). One
+  level of threading, enforced **server-side** (a CHECK can't express "my
+  parent's parent is null", and a third level would live in the table while never
+  rendering); removed comments keep their slot as a placeholder with the body
+  projected out of the read entirely. Not screened (§10.1). Reportable via the
+  `comment` target kind, resolved THROUGH its parent in `targets.ts`.
+- Routes: `POST /api/community/chats/[id]/fork`, `POST /api/community/comments`,
+  `DELETE /api/community/comments/[id]` — all `withUser` + zod + rate bucket, the
+  first two behind `emailVerifiedGate` (§9); the comment DELETE deliberately is
+  NOT (removing your own content must never need verification). New env: the four
+  `CHAR_FORK_*` / `CHAR_COMMENT_*` rate knobs. Account deletion tombstones
+  comments too (`tombstoneUserComments`, beside the persona/chat hooks).
+- Tests: `npm run test:chat-fork` (71 booted-server checks, port 3191, in
+  `ci-http-suites.mjs`) + a `/browse` pass covering both fork entry points, the
+  landings, comment + reply, the Continuations shelf, and the unverified-account
+  error path on BOTH mutations. auth.md §13 updated.
+- Residuals (deliberate, detailed in the feature doc): a fork of a story whose
+  character has since been updated can't be **published** (4a's B1 gate matches
+  the catalog's CURRENT card — slice 5's version table fixes it for every stale
+  chat at once); comment "Top" ranks by reply count (no reactions on comments in
+  v1); the root list caps at 100 threads with the cap disclosed; no `Change`
+  persona control in the fork confirm (the room's picker is one tap away); no
+  notification rows yet (retro-wired in slice 6).
 
 ### Slice 5 — Character page, publish & remix (Epics A + H + C2)
 
 - Migration: `published_character` new columns + `published_character_version`
   + `character_remix` + `published_image`; backfill seq-1 versions for
   existing catalog rows (avatars grandfathered, §10.2).
+- **Carried over from 4b — widen the B1 chat-publish gate in 5a, not later.**
+  `publishChat` / `isCharacterCardPublic` match the chat's pinned `card_id`
+  against `published_character.card_id` (the CURRENT snapshot). 5a is what makes
+  that card advance on every version, so the gate must become "is this card ANY
+  published version of a live character" (join `published_character_version`,
+  single-sourced predicate — the two call sites spell it separately today). Until
+  then a fork — whose pinned card is the story's, by decision 4 — cannot be
+  published, and neither can any chat a version behind. A card that was never
+  published must still fail. Details + the exact predicate:
+  [`../../features/community-forks-comments.md`](../../features/community-forks-comments.md)
+  §Residuals.
 - User-facing character publish (remixable notice, decision 7; multimodal
   `publish_screen`; provenance gate on the avatar — import-publish mounts the
   slice-2 picker); `/c/[id]`:

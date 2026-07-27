@@ -120,6 +120,26 @@ export const REPORT_TARGET_KINDS = COMMUNITY_TARGET_KINDS;
 export type ReportTargetKind = CommunityTargetKind;
 
 /**
+ * Comments accept character/chat/image (§4) — the three surfaces with a page to
+ * discuss. Slice 4b mounts `chat`; slice 5 mounts the other two by passing a
+ * different kind to the SAME component and table (no new plumbing).
+ *
+ * Deliberately NOT `chat_message` (per-message discussion belongs in a fork, not
+ * a thread), `persona`/`bio` (identity surfaces, not content), or `comment`
+ * (replies are `parent_id`, one level — a comment is never a comment's *target*).
+ */
+export const COMMENT_TARGET_KINDS = [
+  "character",
+  "chat",
+  "image",
+] as const satisfies readonly CommunityTargetKind[];
+export type CommentTargetKind = (typeof COMMENT_TARGET_KINDS)[number];
+
+/** How a comment list is ordered (wireframe §05's Top | New tabs). */
+export const COMMENT_SORTS = ["top", "new"] as const;
+export type CommentSort = (typeof COMMENT_SORTS)[number];
+
+/**
  * The two reasons that carry the §10.4 24 h SLA: human review within a day, and
  * an IMMEDIATE admin email at report creation (slice 3b — until the queue UI
  * lands in slice 7, that email is the only thing that makes a report visible).

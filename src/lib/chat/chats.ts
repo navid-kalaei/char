@@ -743,56 +743,135 @@ export async function createImportedChat(
       // affordance keys off (memory-backfill.ts).
       sourceHash: input.sourceHash,
     };
-    assertSafeId(shell.id);
-
-    // writeChatMeta with syncMessages:false semantics — we do the message rows
-    // ourselves, in bulk, below. On a fresh id this is a plain INSERT at version 0.
-    await tx.insert(chatTable).values({
-      id: shell.id,
-      userId,
-      characterId: shell.characterId,
-      lineageId: shell.lineageId,
-      title: shell.title,
-      summary: shell.summary,
-      summarisedThrough: shell.summarisedThrough,
-      vectorIndexedThrough: shell.vectorIndexedThrough,
-      extractedThrough: shell.extractedThrough,
-      extractionFailures: shell.extractionFailures,
-      authorsNote: shell.authorsNote,
-      createdAt: shell.createdAt,
-      updatedAt: shell.updatedAt,
-      version: 0,
-      sourceHash: input.sourceHash,
-    });
-
-    const messageRows = messages.map((m, i) => ({
-      id: m.id ?? randomUUID(),
-      chatId: shell.id,
-      seq: i, // dense from 0 — the UNIQUE(chat_id, seq) contract
-      role: m.role,
-      content: m.content,
-      at: m.at,
-      hidden: m.hidden ?? false,
-      swipeId: m.swipes ? m.swipe_id ?? 0 : null,
-    }));
-    const swipeRows = messages.flatMap((m) =>
-      (m.swipes ?? []).map((content, idx) => ({ messageId: m.id ?? "", idx, content }))
-    );
-
-    // Batched so a very long chat can't blow Postgres's 65535-parameter ceiling
-    // (8 columns × 1000 rows = 8000 params per statement).
-    for (const batch of chunk(messageRows, BULK_INSERT_ROWS)) {
-      await tx.insert(chatMessageTable).values(batch);
-    }
-    for (const batch of chunk(swipeRows, BULK_INSERT_ROWS)) {
-      await tx.insert(messageSwipeTable).values(batch);
-    }
-
+    await insertChatWithMessages(tx, userId, shell, { sourceHash: input.sourceHash });
     return { kind: "created", chat: shell };
   });
 
   if (result.kind === "created") scheduleStatsRefresh(userId);
   return result;
+}
+
+/**
+ * Materialise a WHOLE chat — row + every message + every swipe — inside the
+ * caller's transaction, with batched multi-row INSERTs. Shared by the two paths
+ * that create a chat with a history already in hand (ST import and the community
+ * fork), for which the alternatives are both wrong: `persistChatTx` loops one
+ * INSERT per message and stomps `updatedAt` to now, and appendMessage-per-message
+ * would take the chat lock and refresh stats N times.
+ *
+ * `seq` is the array index — dense from 0, satisfying UNIQUE(chat_id, seq) by
+ * construction. `extra` carries the columns that are written ONCE at creation and
+ * are absent from writeChatMeta's `set:` list (import hash / fork provenance), so
+ * no later chat write can clear them.
+ */
+async function insertChatWithMessages(
+  tx: Tx,
+  userId: string,
+  shell: ChatSession,
+  extra: {
+    sourceHash?: string | null;
+    forkedFromPublishedChatId?: string;
+    forkedFromSeq?: number;
+  } = {}
+): Promise<void> {
+  assertSafeId(shell.id);
+  // On a fresh id this is a plain INSERT at version 0 (writeChatMeta with
+  // syncMessages:false semantics — the message rows are done in bulk below).
+  await tx.insert(chatTable).values({
+    id: shell.id,
+    userId,
+    characterId: shell.characterId,
+    lineageId: shell.lineageId,
+    title: shell.title,
+    summary: shell.summary,
+    summarisedThrough: shell.summarisedThrough,
+    vectorIndexedThrough: shell.vectorIndexedThrough,
+    extractedThrough: shell.extractedThrough,
+    extractionFailures: shell.extractionFailures,
+    authorsNote: shell.authorsNote,
+    createdAt: shell.createdAt,
+    updatedAt: shell.updatedAt,
+    version: 0,
+    ...extra,
+  });
+
+  const messages = shell.messages;
+  const messageRows = messages.map((m, i) => ({
+    id: m.id ?? randomUUID(),
+    chatId: shell.id,
+    seq: i, // dense from 0 — the UNIQUE(chat_id, seq) contract
+    role: m.role,
+    content: m.content,
+    at: m.at,
+    hidden: m.hidden ?? false,
+    swipeId: m.swipes ? m.swipe_id ?? 0 : null,
+  }));
+  const swipeRows = messages.flatMap((m) =>
+    (m.swipes ?? []).map((content, idx) => ({ messageId: m.id ?? "", idx, content }))
+  );
+
+  // Batched so a very long chat can't blow Postgres's 65535-parameter ceiling
+  // (8 columns × 1000 rows = 8000 params per statement).
+  for (const batch of chunk(messageRows, BULK_INSERT_ROWS)) {
+    await tx.insert(chatMessageTable).values(batch);
+  }
+  for (const batch of chunk(swipeRows, BULK_INSERT_ROWS)) {
+    await tx.insert(messageSwipeTable).values(batch);
+  }
+}
+
+/** What createForkedChat needs — the caller (community/forks.ts) has already
+ *  resolved the gates, the pinned card and the frozen transcript slice. */
+export interface ForkedChatInput {
+  /** The forking user's lineage for the PINNED card (created/reused by the caller). */
+  lineageId: string;
+  /** The published chat's `character_card_id` — the version the fork pins (decision 4). */
+  cardId: string;
+  title: string;
+  /** The carried-over transcript, in order. */
+  messages: Array<Omit<ChatMessage, "id">>;
+  /** Provenance: the source publication + the frozen seq the copy stops at. */
+  forkedFromPublishedChatId: string;
+  forkedFromSeq: number;
+}
+
+/**
+ * Create a private chat as a FORK of a published one (community §3.2). The chat
+ * is an ordinary private chat from here on — composer, edits, its own publishing
+ * — carrying only the two provenance columns and the copied transcript.
+ *
+ * Memory pointers follow the import posture for the same reason: the carried-over
+ * history must not silently drag through the METERED summariser/extractor on the
+ * forker's first reply (they didn't write it and shouldn't pay to have it
+ * digested), while the free local vector index starts at 0 so the fork can recall
+ * what it inherited.
+ */
+export async function createForkedChat(
+  userId: string,
+  input: ForkedChatInput
+): Promise<ChatSession> {
+  const messages: ChatMessage[] = input.messages.map((m) => ({ ...m, id: randomUUID() }));
+  const now = Date.now();
+  const shell: ChatSession = {
+    ...newChatShell(input.cardId, input.lineageId),
+    title: input.title,
+    messages,
+    summarisedThrough: messages.length,
+    extractedThrough: messages.length,
+    createdAt: now,
+    updatedAt: now,
+  };
+  // The POINTERS lock, like createImportedChat: the chat row doesn't exist yet,
+  // and the active-pointer write below has to be atomic with the creation.
+  await withChatTx(lockKey(userId, POINTERS_KEY), async (tx) => {
+    await insertChatWithMessages(tx, userId, shell, {
+      forkedFromPublishedChatId: input.forkedFromPublishedChatId,
+      forkedFromSeq: input.forkedFromSeq,
+    });
+    await setActivePointer(userId, input.lineageId, shell.id, tx);
+  });
+  scheduleStatsRefresh(userId);
+  return shell;
 }
 
 /**

@@ -140,6 +140,18 @@ becomes the user-facing publish target too:
   `chat` + `chat_message` rows, pins `characterId` to the published chat's
   `character_card_id` (decision 4), and bumps `fork_count`. A later publish of
   that chat stamps `fork_of_*` from these columns → Continuations.
+  *Built 4b — two clarifications the implementation forced, both recorded here
+  because they are contract, not detail:* the "character must be public" gate
+  matches the CATALOG IDENTITY (`character_public_id`), never the pinned card —
+  matching the card would make a fork impossible the moment the creator published
+  a new version, which is precisely the case version pinning exists to serve. And
+  because chat resolves cards from the caller's own account, the fork must
+  materialise the forker's own pointer + lineage AT the pinned card (reuse-or-
+  create, the `clonePublicCharacter` rule); pinning a `card_id` the forker has no
+  entitlement to would 404 in the room. `fork_count` counts private forks too
+  (it answers "did anyone take this somewhere"); Continuations lists only the
+  published ones, anonymous forks INCLUDED but handle-less — the shelf is a
+  content chain (§1.3), not an identity join like the profile/persona shelves.
 - **Publish gate (B1)**: character must be public AND persona published
   (Epic I); enforced server-side in the publish route, composed inline in the
   modal UX.
@@ -217,7 +229,7 @@ character/chat/image; favorites: character/chat/image; reports: all seven.
 | table | columns | notes |
 | --- | --- | --- |
 | `reaction` | `(target_kind, target_id, emoji, user_id, at)` PK all-but-at | counts-only reads (decision 17): `COUNT(*) GROUP BY emoji` + the viewer's own rows. Emoji = closed union, **pinned 2026-07-25**: `❤️ 🔥 😂 😭 😳 👀`, zod-validated. Index `(target_kind, target_id)`. |
-| `comment` | `id, target_kind, target_id, user_id (nullable), body, parent_id (nullable, one level max — server-enforced), created_at, removed_at, removed_kind` | shared component mounts on character page, published chat, lightbox (decision 11). No reactions on comments v1. |
+| `comment` | `id, target_kind, target_id, user_id (nullable), body, parent_id (nullable, one level max — server-enforced), created_at, removed_at, removed_kind` | shared component mounts on character page, published chat, lightbox (decision 11). No reactions on comments v1. *Built 4b: the component is a SERVER component (comment text is the §8.1 indexable long tail; a client-fetched thread is invisible to crawlers), so the Top/New tab is a `?c=` link and only composer/reply/delete are client islands. "Top" = reply count, since v1 has no reactions to rank by. The one-level rule is enforced in `comments.ts` — a CHECK cannot express "my parent's parent is null", and a third level would live in the table while never rendering. A tombstoned comment keeps its slot (its replies need an anchor, and a moderation removal must stay visible) with `body` projected out of the read entirely.* |
 | `favorite` | `(user_id, target_kind, target_id, at)` PK first three | fully private (Epic G): no counts exposed anywhere, no notifications. Reads are `user_id`-scoped like any private table. |
 | `content_report` | `id, target_kind, target_id, reporter_user_id, reason, note, created_at, resolved_at, resolved_by, resolution` | `reason` = closed union (`underage`, `nonconsensual`, `harassment`, `spam`, `other`). Queue groups by `(target_kind, target_id)` (J2: one row per item). |
 | `moderation_action` | `id, admin_user_id, action, target_kind, target_id, reason, cascade jsonb, at` | the J audit log. `cascade` lists every id removed/flagged by the one action (J3). `action` union: `dismiss`, `remove`, `ban`. |

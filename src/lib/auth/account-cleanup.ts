@@ -3,6 +3,7 @@ import { writeDoc } from "@/lib/db/doc-store";
 import { deleteUserTaskRuns } from "@/lib/prompts/run-lifecycle";
 import { tombstoneUserPersonas } from "@/lib/community/published-personas";
 import { tombstoneUserChats } from "@/lib/community/published-chats";
+import { tombstoneUserComments } from "@/lib/community/comments";
 import { reportError } from "@/lib/report-error";
 
 /**
@@ -107,6 +108,18 @@ export async function retireDeletedUser(user: {
   } catch (err) {
     console.error("[account] failed to tombstone published chats for", user.id, err);
     reportError("account.tombstone-chats", err, { userId: user.id });
+  }
+
+  // Community §5, same treatment for comments (slice 4b): a comment is public
+  // UGC the deleted user wrote, so it goes with the rest of their content — the
+  // placeholder holds the slot so replies underneath it keep their anchor, and
+  // the body is never served again.
+  try {
+    const n = await tombstoneUserComments(user.id);
+    if (n > 0) console.warn(`[account] tombstoned ${n} comment(s) for`, user.id);
+  } catch (err) {
+    console.error("[account] failed to tombstone comments for", user.id, err);
+    reportError("account.tombstone-comments", err, { userId: user.id });
   }
 
   // R15b cascade-delete: purge the user's LLM task run logs (raw intimate content).

@@ -20,7 +20,7 @@
 
 import { randomUUID } from "crypto";
 import { and, eq, sql } from "drizzle-orm";
-import { db, contentReport } from "@/db/index";
+import { db, comment, contentReport } from "@/db/index";
 import { user } from "@/db/schema/auth";
 import { resolveAppUrl } from "@/lib/billing/app-url";
 import { sendEmailBestEffort } from "@/lib/email/send";
@@ -160,9 +160,24 @@ async function publicTargetPath(
       const parsed = parseChatMessageTargetId(id);
       return parsed ? `${publishedChatUrl(parsed.publishedChatId)}#msg-${parsed.seq}` : null;
     }
+    case "comment": {
+      // Land the moderator on the page the comment lives on, at the comment.
+      // One level only — a comment's target is never another comment
+      // (COMMENT_TARGET_KINDS), so this can't recurse further.
+      const rows = await db
+        .select({ targetKind: comment.targetKind, targetId: comment.targetId })
+        .from(comment)
+        .where(eq(comment.id, id))
+        .limit(1);
+      const row = rows[0];
+      if (!row) return null;
+      const parentKind = row.targetKind as CommunityTargetKind;
+      if (parentKind === "comment") return null;
+      const parentPath = await publicTargetPath(parentKind, row.targetId);
+      return parentPath ? `${parentPath}#comment-${id}` : null;
+    }
     case "character":
     case "image":
-    case "comment":
       return null;
     default:
       return assertNever(kind);
