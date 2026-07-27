@@ -5,6 +5,8 @@ import { listCharacters } from "@/lib/characters/characters";
 import { previewFor } from "@/lib/chat/chat-preview";
 import { formatRelativeTime } from "@/lib/relative-time";
 import { listPersonas } from "@/lib/personas/personas";
+import { livePublishedChatsBySource } from "@/lib/community/published-chats";
+import { publishedChatUrl } from "@/lib/community/urls";
 import { Button } from "@/components/ui/button";
 import { DiscordNudge } from "@/components/discord-nudge";
 import { ChatsView, type ChatRow } from "./chats-view";
@@ -15,11 +17,12 @@ export const fetchCache = "force-no-store";
 
 export default async function ChatsPage() {
   const userId = await requireUserId();
-  const [chats, characters, personaStore, activeMap] = await Promise.all([
+  const [chats, characters, personaStore, activeMap, publishedBySource] = await Promise.all([
     listChats(userId),
     listCharacters(userId),
     listPersonas(userId),
     getActiveChatMap(userId),
+    livePublishedChatsBySource(userId),
   ]);
   const charById = new Map(characters.map((c) => [c.id, c]));
   const activePersona =
@@ -34,6 +37,7 @@ export default async function ChatsPage() {
     const characterName = char?.name ?? "Unknown character";
     const { preview, isEmpty } = previewFor(chat, characterName, userName);
     const activityAt = lastActivityAt(chat);
+    const publication = publishedBySource.get(chat.id) ?? null;
     return {
       chatId: chat.id,
       characterId: lineageId,
@@ -48,6 +52,9 @@ export default async function ChatsPage() {
       isActive: activeMap[lineageId] === chat.id,
       isEmpty,
       archived: chat.archived,
+      published: publication
+        ? { url: publishedChatUrl(publication.publicId, publication.title), anonymous: publication.anonymous }
+        : null,
     };
   });
 
