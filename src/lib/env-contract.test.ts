@@ -101,6 +101,7 @@ const READ_ALLOWLIST = new Set([
   "NEXT_RUNTIME", // framework-set (nodejs vs edge)
   "DATABASE_URL", // assembled inside docker-compose.prod.yml from POSTGRES_PASSWORD
   "DRIZZLE_MIGRATIONS_DIR", // migrator-image knob (src/db/migrate.ts), never an app-container var
+  "GIT_SHA", // build-injected (Dockerfile ARG→ENV via deploy.sh), never operator-set; /api/health version stamp
 ]);
 
 // NODE_ENV-contained test seams: readable only behind the CHAR_FAKE_INFERENCE /
