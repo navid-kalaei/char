@@ -134,3 +134,23 @@ catalog:
       # — docs/architecture/memory.md §6). Don't swap in mistral-nemo: it echoes the
       # fenced current_scene back unchanged, so scene `present` goes stale.
       - { credential: or-primary, model: mistralai/mistral-small-24b-instruct-2501, priority: 1 }
+
+  # The image-generation content screen (community slice 2b). The `image_screen`
+  # prompt task pins this id (repin in /admin/prompts, no deploy). Must be a
+  # VISION-capable, structured-output-capable model; while it is missing/disabled
+  # every image generation FAILS CLOSED (refunded, nothing delivered). The screen
+  # call is platform-paid — the price here is internal accounting, never a user
+  # debit. showToUsers:false keeps it out of the chat picker.
+  - id: char-screen
+    name: Char Screen
+    description: Internal — vision model for the image-generation content screen (not user-facing).
+    enabled: true
+    showToUsers: false
+    price:
+      inputPerMillion: 0.30
+      outputPerMillion: 0.30
+    contextWindow: 32768
+    structuredOutput: true
+    backends:
+      # Qwen-VL-class critic (the image-director pipeline's vision family).
+      - { credential: or-primary, model: qwen/qwen2.5-vl-72b-instruct, priority: 1 }

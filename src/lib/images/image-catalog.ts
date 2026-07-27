@@ -1,0 +1,286 @@
+// The image-generation model catalog (community slice 2b, image-generator.md §2)
+// — a SEPARATE singleton JSONB doc (`image_catalog`), same machinery as the
+// managed-inference catalog (item #17 / billing/char-catalog.ts): Postgres is the
+// source of truth, the YAML file (`data/image-models.yaml`) is SEED-ONLY plus a
+// runtime fallback, credentials are encrypted at rest (crypto/secret-box), prices
+// stay plaintext, and every replica converges through the doc's `updated_at`
+// probe. Deliberately NOT a bolt-on to char_catalog: an image model's row shape
+// (per-image price, render params, checkpoint) shares almost nothing with a text
+// model's (per-token price, sampling, context window).
+//
+// The DISPLAY-NAME SEAM (architecture §11.1): users only ever see the public
+// projection — display name + hint tag + price. Provider, checkpoint, and render
+// params never serialize to the client.
+// ponytail: no admin UI — one model; roster edits are a YAML edit + `npm run
+// image-catalog:seed -- --force` (the char_catalog reimport pattern). Build the
+// editor when the roster outgrows a YAML edit (~4+ models).
+
+import { promises as fs } from "fs";
+import path from "path";
+import yaml from "js-yaml";
+import { z } from "zod";
+import { numEnv } from "@/lib/env-flags";
+import { decryptString, encryptString } from "@/lib/crypto/secret-box";
+
+// --- shape (zod is the validator at BOTH external boundaries — the stored JSONB
+// doc and the YAML seed file — fragility rule 4; the TS types derive from it,
+// rule 11) -------------------------------------------------------------------
+
+const imageBackendSchema = z.object({
+  /** Closed union — a new image provider is a new variant + assertNever branch
+   *  in novita.ts's caller, never a stringly fall-through. */
+  provider: z.literal("novita"),
+  /** Name of an entry in the (encrypted) credentials block. */
+  credential: z.string().min(1),
+  /** The real upstream model_name — never reaches the browser. */
+  checkpoint: z.string().min(1),
+  params: z.object({
+    width: z.number().int().positive(),
+    height: z.number().int().positive(),
+    steps: z.number().int().positive(),
+    guidance: z.number().positive(),
+    sampler: z.string().min(1),
+  }),
+});
+
+export const imageModelSchema = z.object({
+  /** Branded catalog id, e.g. "realistic". */
+  id: z.string().min(1),
+  /** Display name users see. */
+  name: z.string().min(1),
+  /** e.g. "photorealistic" — the ONLY routing hint users ever see. */
+  hintTag: z.string().min(1),
+  enabled: z.boolean(),
+  /** User price per image, µUSD (ALL-IN). */
+  priceMicroPerImage: z.number().int().nonnegative(),
+  /** Operator-declared COGS per image, µUSD — margin analytics only. */
+  costMicroPerImage: z.number().int().nonnegative().optional(),
+  /** Branches the prompt-derivation task's format instruction (§11.1). */
+  promptFormat: z.enum(["booru", "prose"]),
+  /** FLUX-class models refuse hardcore content; a UX + screen hint. */
+  explicitCapable: z.boolean(),
+  /** Prepended server-side at generation; never part of the user's prompt. */
+  qualityPrefix: z.string().optional(),
+  /** Appended server-side to the negative prompt. */
+  negativeDefault: z.string().optional(),
+  // ponytail: single backend per model; add a priority list when a second image
+  // provider exists.
+  backend: imageBackendSchema,
+});
+
+const imageCatalogConfigSchema = z.object({
+  /** credential name → API key. May be empty pre-configuration; the real
+   *  provider path fails cleanly on a missing key, the fake seam never needs one. */
+  credentials: z.record(z.string(), z.string()).default({}),
+  catalog: z.array(imageModelSchema),
+});
+
+export type ImageModel = z.infer<typeof imageModelSchema>;
+export type ImageCatalogConfig = z.infer<typeof imageCatalogConfigSchema>;
+
+/** The catalog as PERSISTED in Postgres — credentials encrypted, rest plaintext. */
+export interface StoredImageCatalogDoc {
+  credentials_enc?: string;
+  catalog: unknown[];
+}
+
+/** What the browser may see (the display-name seam): nothing that routes. */
+export interface PublicImageModel {
+  id: string;
+  name: string;
+  hintTag: string;
+  priceMicroPerImage: number;
+  explicitCapable: boolean;
+}
+
+// --- loader (mirrors char-catalog: DB doc → YAML fallback, TTL + probe) ------
+
+const CATALOG_TABLE = "image_catalog";
+const CATALOG_KEY = "global";
+const RELOAD_TTL_MS = numEnv(process.env.CHAR_IMAGE_MODELS_RELOAD_TTL_MS, 5000);
+const CONFIG_PATH =
+  process.env.CHAR_IMAGE_MODELS_CONFIG ?? path.join(process.cwd(), "data", "image-models.yaml");
+
+interface CatalogCache {
+  config: ImageCatalogConfig | null;
+  source: "db" | "file";
+  token: number | null;
+}
+let cache: CatalogCache | null = null;
+let lastCheckAt = 0;
+let inflight: Promise<ImageCatalogConfig | null> | null = null;
+
+function fromStoredDoc(stored: StoredImageCatalogDoc): unknown {
+  const credentials = stored.credentials_enc
+    ? (JSON.parse(decryptString(stored.credentials_enc)) as Record<string, unknown>)
+    : {};
+  const { credentials_enc: _enc, ...rest } = stored;
+  void _enc;
+  return { ...rest, credentials };
+}
+
+function toStoredDoc(cfg: ImageCatalogConfig): StoredImageCatalogDoc {
+  const { credentials, ...rest } = cfg;
+  return {
+    ...rest,
+    // Omit the block entirely when there are no credentials — a doc written by a
+    // credential-less environment (tests, pre-config) then needs no key agreement.
+    ...(Object.keys(credentials).length
+      ? { credentials_enc: encryptString(JSON.stringify(credentials)) }
+      : {}),
+  };
+}
+
+function validateConfig(raw: unknown): ImageCatalogConfig {
+  const r = imageCatalogConfigSchema.safeParse(raw);
+  if (!r.success) {
+    const detail = r.error.issues.map((i) => `${i.path.join(".")}: ${i.message}`).join("; ");
+    throw new Error(`Invalid image catalog: ${detail}`);
+  }
+  const seen = new Set<string>();
+  for (const m of r.data.catalog) {
+    if (seen.has(m.id)) throw new Error(`Invalid image catalog: duplicate model id "${m.id}"`);
+    seen.add(m.id);
+  }
+  return r.data;
+}
+
+async function probeDbVersion(): Promise<number | null> {
+  try {
+    const { readDocVersion } = await import("@/lib/db/doc-store");
+    return await readDocVersion(CATALOG_TABLE, CATALOG_KEY);
+  } catch (err) {
+    if ((err as { code?: string }).code !== "42P01") {
+      console.warn("[image-catalog] DB probe failed; falling back to YAML seed:", err);
+    }
+    return null;
+  }
+}
+
+async function readDbConfig(): Promise<ImageCatalogConfig> {
+  const { readDoc } = await import("@/lib/db/doc-store");
+  const stored = await readDoc<StoredImageCatalogDoc>(CATALOG_TABLE, CATALOG_KEY);
+  if (!stored) throw new Error("image_catalog doc vanished between probe and read");
+  return validateConfig(fromStoredDoc(stored));
+}
+
+async function readRawFromFile(): Promise<unknown | null> {
+  let text: string;
+  try {
+    text = await fs.readFile(CONFIG_PATH, "utf-8");
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code === "ENOENT") return null;
+    throw err;
+  }
+  const root = yaml.load(text, { filename: CONFIG_PATH });
+  if (!root || typeof root !== "object" || Array.isArray(root))
+    throw new Error("Image catalog root is not a mapping.");
+  return root;
+}
+
+async function statMtime(): Promise<number | null> {
+  try {
+    return (await fs.stat(CONFIG_PATH)).mtimeMs;
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code === "ENOENT") return null;
+    throw err;
+  }
+}
+
+/** Load the catalog: DB doc when present (authoritative), else the YAML seed
+ *  file, else null. A PRESENT-but-malformed config in either source throws LOUD
+ *  and is not cached. Single-flight + TTL'd `updated_at` probe, exactly like
+ *  char-catalog — replicas converge within RELOAD_TTL_MS of an edit. */
+export function loadImageCatalog(): Promise<ImageCatalogConfig | null> {
+  if (inflight) return inflight;
+  inflight = (async () => {
+    const now = Date.now();
+    if (cache && now - lastCheckAt < RELOAD_TTL_MS) return cache.config;
+    lastCheckAt = now;
+
+    const dbVersion = await probeDbVersion();
+    if (dbVersion !== null) {
+      if (cache && cache.source === "db" && cache.token === dbVersion) return cache.config;
+      const config = await readDbConfig();
+      cache = { config, source: "db", token: dbVersion };
+      return config;
+    }
+
+    const mtimeMs = await statMtime();
+    if (cache && cache.source === "file" && cache.token === mtimeMs) return cache.config;
+    const raw = await readRawFromFile();
+    const config = raw ? validateConfig(raw) : null;
+    cache = { config, source: "file", token: mtimeMs };
+    return config;
+  })().finally(() => {
+    inflight = null;
+  });
+  return inflight;
+}
+
+/** Drop the cache so the next load re-probes (used after seed/reimport). */
+export function reloadImageCatalog(): Promise<ImageCatalogConfig | null> {
+  cache = null;
+  lastCheckAt = 0;
+  inflight = null;
+  return loadImageCatalog();
+}
+
+/** Resolve a branded image-model id — ENABLED models only. */
+export async function resolveImageModel(id: string): Promise<ImageModel | null> {
+  const cfg = await loadImageCatalog();
+  const m = cfg?.catalog.find((x) => x.id === id);
+  return m && m.enabled ? m : null;
+}
+
+/** The API key for a model's backend credential, or "" when unconfigured — the
+ *  real provider path fails cleanly on ""; the fake seam never reads it. */
+export async function imageCredentialKey(model: ImageModel): Promise<string> {
+  const cfg = await loadImageCatalog();
+  return cfg?.credentials[model.backend.credential] ?? "";
+}
+
+/** The browser-safe roster (enabled models only) — id, display name, hint tag,
+ *  price, explicit capability. Checkpoint/provider/params NEVER serialize here. */
+export async function getPublicImageCatalog(): Promise<PublicImageModel[]> {
+  const cfg = await loadImageCatalog();
+  if (!cfg) return [];
+  return cfg.catalog
+    .filter((m) => m.enabled)
+    .map((m) => ({
+      id: m.id,
+      name: m.name,
+      hintTag: m.hintTag,
+      priceMicroPerImage: m.priceMicroPerImage,
+      explicitCapable: m.explicitCapable,
+    }));
+}
+
+// --- seeding (YAML → Postgres), the char-catalog pattern ---------------------
+
+/** Idempotent boot seed: import the YAML seed into Postgres IF the doc is
+ *  absent. Absent-only inside the advisory lock — admin/operator edits in the DB
+ *  are never clobbered by a boot. */
+export async function seedImageCatalogIfAbsent(): Promise<{ seeded: boolean; reason: string }> {
+  const { readDoc, mutateDoc } = await import("@/lib/db/doc-store");
+  if (await readDoc<StoredImageCatalogDoc>(CATALOG_TABLE, CATALOG_KEY))
+    return { seeded: false, reason: "already-present" };
+  const raw = await readRawFromFile();
+  if (!raw) return { seeded: false, reason: "no-seed-file" };
+  const doc = toStoredDoc(validateConfig(raw)); // fail LOUD before it lands
+  await mutateDoc<StoredImageCatalogDoc>(CATALOG_TABLE, CATALOG_KEY, (cur) => cur ?? doc);
+  await reloadImageCatalog();
+  return { seeded: true, reason: "seeded-from-file" };
+}
+
+/** Force-import the YAML seed, OVERWRITING the DB doc (operator action:
+ *  `npm run image-catalog:seed -- --force`). Validates first (fail LOUD). */
+export async function reimportImageCatalogFromFile(): Promise<{ imported: boolean; reason: string }> {
+  const raw = await readRawFromFile();
+  if (!raw) return { imported: false, reason: "no-seed-file" };
+  const doc = toStoredDoc(validateConfig(raw));
+  const { writeDoc } = await import("@/lib/db/doc-store");
+  await writeDoc<StoredImageCatalogDoc>(CATALOG_TABLE, CATALOG_KEY, doc);
+  await reloadImageCatalog();
+  return { imported: true, reason: "imported-from-file" };
+}

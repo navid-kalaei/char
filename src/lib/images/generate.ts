@@ -1,0 +1,254 @@
+// The metered image-generation flow (community slice 2b — image-generator.md §5).
+// ONE entry point, `generateImage`, is the enforcement boundary; the API route is
+// a thin HTTP mapper over it. Ordered gates, each a typed error the client can
+// render:
+//
+//   0. kill switch                — CHAR_IMAGE_GENERATION=off disables without a deploy.
+//   1. subject ownership          — lineage/persona scoped by userId; a foreign or
+//                                   absent id is the SAME miss (cross-user probe
+//                                   indistinguishable — isolation rule 6).
+//   2. catalog resolve            — enabled model or model_unavailable.
+//   3. rate limit                 — per-user bucket; a click spends money.
+//   4. RESERVE the full price     — the wallet gate (billing/timing.ts ordering).
+//   5. generate (Novita, 90 s)    — CHAR_FAKE_IMAGE fakes only the provider HTTP.
+//   6. store bytes                — sha256 → content-addressed blob (idempotent).
+//   7. SCREEN (§10.1, fail-closed)— verdict + explicit stamped; refuse → refund,
+//                                   bytes purged, row KEPT as the abuse trail.
+//   8. record the row             — the provenance registry entry (§10.2).
+//   9. SETTLE (anchor-then-debit) — or RELEASE on any failure: the user is never
+//                                   charged for anything not delivered.
+//
+// Money trail: the ledger debit's refId is the reserve id (wallet idempotency);
+// meta carries { kind: "image_generation", imageId, modelId }. A leaked reserve
+// (process death mid-flow) is caught by the existing wallet reconciler.
+
+import { createHash, randomUUID } from "crypto";
+import { disabledEnv, numEnv } from "@/lib/env-flags";
+import { getLineage } from "@/lib/characters/character-store";
+import { getPersona } from "@/lib/personas/personas";
+import { resolveImageModel, imageCredentialKey } from "@/lib/images/image-catalog";
+import { checkRateLimit } from "@/lib/rate-limit";
+import {
+  recordSettleInputs,
+  releaseReserve,
+  reserveForTurn,
+  settleTurn,
+} from "@/lib/billing/wallet";
+import { novitaTxt2Img } from "@/lib/images/novita";
+import { screenGeneratedImage } from "@/lib/images/screen";
+import { putBlob } from "@/lib/images/blobs";
+import { insertGeneratedImage, deleteBlobIfUnreferenced } from "@/lib/images/store";
+import { imagePath } from "@/lib/images/urls";
+import { logUpstreamError } from "@/lib/inference/upstream-error";
+import { recordEvent } from "@/lib/analytics/analytics-events";
+import { nowMs } from "@/lib/now";
+
+// Per-user brake on the generate button (spec §5: seed 5/min — a knob, not a
+// constant). Same bucket machinery as every other limited action.
+const PER_MIN = numEnv(process.env.CHAR_IMAGE_RATE_PER_MIN, 5);
+const PER_DAY = numEnv(process.env.CHAR_IMAGE_RATE_PER_DAY, 200);
+
+export type GenerateImageErrorCode =
+  | "feature_disabled"
+  | "subject_not_found"
+  | "model_unavailable"
+  | "rate_limited"
+  | "insufficient_balance"
+  | "generation_failed"
+  | "screen_refused";
+
+export type GenerateImageResult =
+  | {
+      ok: true;
+      id: string;
+      hash: string;
+      url: string;
+      explicit: boolean;
+      verdict: "allow" | "flag";
+    }
+  | {
+      ok: false;
+      code: GenerateImageErrorCode;
+      message: string;
+      retryAfterSec?: number;
+      requiredMicro?: number;
+      availableMicro?: number;
+    };
+
+export interface GenerateImageInput {
+  modelId: string;
+  characterLineageId?: string;
+  personaId?: string;
+  /** The FINAL user-approved prompt (post-wand). Stored verbatim on the row. */
+  prompt: string;
+  negative?: string;
+  seed?: number;
+}
+
+export async function generateImage(
+  userId: string,
+  input: GenerateImageInput,
+): Promise<GenerateImageResult> {
+  if (disabledEnv(process.env.CHAR_IMAGE_GENERATION)) {
+    return { ok: false, code: "feature_disabled", message: "Image generation is currently unavailable." };
+  }
+
+  // 1. Subject ownership — every generated image roots in exactly one owned
+  // subject (§10.2). The route's zod enforces exactly-one; here the id must
+  // resolve UNDER THIS USER or it doesn't exist.
+  const subjectOk = input.characterLineageId
+    ? (await getLineage(userId, input.characterLineageId)) !== null
+    : input.personaId
+      ? (await getPersona(userId, input.personaId)) !== null
+      : false;
+  if (!subjectOk) {
+    return { ok: false, code: "subject_not_found", message: "Character or persona not found." };
+  }
+
+  // 2. Catalog resolve (enabled models only — the display-name seam).
+  const model = await resolveImageModel(input.modelId);
+  if (!model) {
+    return { ok: false, code: "model_unavailable", message: "This image model is not available." };
+  }
+
+  // 3. Rate limit.
+  const rate = await checkRateLimit({
+    bucket: "image_generate",
+    subject: userId,
+    perMin: PER_MIN,
+    perDay: PER_DAY,
+  });
+  if (!rate.ok) {
+    return {
+      ok: false,
+      code: "rate_limited",
+      message: `Too many generations — try again in a moment (${rate.scope} limit).`,
+      retryAfterSec: rate.retryAfterSec,
+    };
+  }
+
+  // 4. Reserve the FULL per-image price (known exactly — no pad needed).
+  const reservation = await reserveForTurn({
+    userId,
+    maxCostMicro: model.priceMicroPerImage,
+    priceKnown: true,
+    model: `image:${model.id}`,
+  });
+  if (!reservation.ok) {
+    return {
+      ok: false,
+      code: "insufficient_balance",
+      message: "Add credit to generate images.",
+      requiredMicro: reservation.requiredMicro,
+      availableMicro: reservation.availableMicro,
+    };
+  }
+  const reserveId = reservation.reserveId;
+
+  const started = Date.now();
+  let hash: string | null = null;
+  try {
+    // 5. Generate. Quality prefix + default negatives are CATALOG fields applied
+    // here, server-side — never part of (or visible in) the user's prompt.
+    const positive = [model.qualityPrefix, input.prompt].filter(Boolean).join(", ");
+    const negative = [model.negativeDefault, input.negative].filter(Boolean).join(", ");
+    const seed = input.seed ?? -1;
+    const apiKey = await imageCredentialKey(model);
+    const bytes = await novitaTxt2Img(apiKey, {
+      checkpoint: model.backend.checkpoint,
+      prompt: positive,
+      negative,
+      width: model.backend.params.width,
+      height: model.backend.params.height,
+      steps: model.backend.params.steps,
+      guidance: model.backend.params.guidance,
+      sampler: model.backend.params.sampler,
+      seed,
+    });
+
+    // 6. Content-addressed store (idempotent: same bytes → same key).
+    hash = createHash("sha256").update(bytes).digest("hex");
+    await putBlob(hash, bytes);
+
+    // 7. Screen — throws on ANY failure (fail-closed; caught below as a failed
+    // generation: refund, bytes purged, nothing delivered).
+    const screen = await screenGeneratedImage({
+      bytes,
+      prompt: input.prompt,
+      hintTag: model.hintTag,
+    });
+
+    // 8. Record. The row stores the user's FINAL prompt (no quality prefix) and
+    // the exact upstream params, screen verdict + classifier-stamped explicit.
+    const id = randomUUID();
+    await insertGeneratedImage({
+      id,
+      userId,
+      characterLineageId: input.characterLineageId ?? null,
+      personaId: input.personaId ?? null,
+      hash,
+      modelId: model.id,
+      prompt: input.prompt,
+      negative: input.negative?.trim() ? input.negative : null,
+      params: { checkpoint: model.backend.checkpoint, ...model.backend.params, seed },
+      explicit: screen.explicit,
+      screenVerdict: screen.verdict,
+      screenReason: screen.reason,
+      createdAt: nowMs(),
+    });
+
+    void recordEvent({
+      userId,
+      name: "image_generated",
+      props: {
+        model_id: model.id,
+        verdict: screen.verdict,
+        explicit: screen.explicit,
+        latency_ms: Date.now() - started,
+      },
+    });
+
+    if (screen.verdict === "refuse") {
+      // Refund + purge, KEEP the row (hash + prompt + verdict = the abuse
+      // trail; excluded from provenance and every listing). No refused imagery
+      // is retained, and the user pays nothing.
+      await deleteBlobIfUnreferenced(hash);
+      await releaseReserve(userId, reserveId).catch(() => {});
+      return {
+        ok: false,
+        code: "screen_refused",
+        message: screen.reason ?? "This image was refused by the content screen. You were not charged.",
+      };
+    }
+
+    // 9. Settle — durable anchor FIRST (awaited), so a lost debit is finished by
+    // the reconciler instead of abandoned (chat-billing's load-bearing ordering).
+    const settleMeta = { kind: "image_generation", imageId: id, modelId: model.id };
+    await recordSettleInputs({
+      userId,
+      reserveId,
+      actualCostMicro: model.priceMicroPerImage,
+      meta: settleMeta,
+    }).catch((e) => console.warn("[images] settle-anchor write failed (swallowed):", e));
+    await settleTurn({
+      userId,
+      reserveId,
+      actualCostMicro: model.priceMicroPerImage,
+      meta: settleMeta,
+    }).catch((e) => logUpstreamError("images.generate/settle", null, e));
+
+    return { ok: true, id, hash, url: imagePath(hash), explicit: screen.explicit, verdict: screen.verdict };
+  } catch (err) {
+    // Provider failure / timeout / screen failure / storage failure: full
+    // refund (the hold was never debited), no row for a provider failure, and
+    // no orphaned bytes. Never leak upstream detail to the client.
+    logUpstreamError("images.generate", null, err);
+    if (hash) await deleteBlobIfUnreferenced(hash).catch(() => {});
+    await releaseReserve(userId, reserveId).catch(() => {});
+    return {
+      ok: false,
+      code: "generation_failed",
+      message: "Image generation failed — you were not charged. Please try again.",
+    };
+  }
+}

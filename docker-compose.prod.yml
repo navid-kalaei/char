@@ -164,6 +164,13 @@ services:
       CHAR_MAX_CONTEXT_TOKENS: ${CHAR_MAX_CONTEXT_TOKENS:-8192}
       CHAR_MODELS_CONFIG: ${CHAR_MODELS_CONFIG:-data/char-models.yaml}
       CHAR_MODELS_RELOAD_TTL_MS: ${CHAR_MODELS_RELOAD_TTL_MS:-5000}
+      # Image-generation catalog (slice 2b) — same seed-then-Postgres mechanics.
+      CHAR_IMAGE_MODELS_CONFIG: ${CHAR_IMAGE_MODELS_CONFIG:-data/image-models.yaml}
+      CHAR_IMAGE_MODELS_RELOAD_TTL_MS: ${CHAR_IMAGE_MODELS_RELOAD_TTL_MS:-5000}
+      CHAR_IMAGE_RATE_PER_MIN: ${CHAR_IMAGE_RATE_PER_MIN:-5}
+      CHAR_IMAGE_RATE_PER_DAY: ${CHAR_IMAGE_RATE_PER_DAY:-200}
+      # Kill switch (ON unless explicitly off) — must be forwarded to be usable.
+      CHAR_IMAGE_GENERATION: ${CHAR_IMAGE_GENERATION:-}
       # Card-import moderation policy. Blank = the image-bundled config/moderation-
       # policy.yaml; set to a path on the mounted data volume (e.g.
       # data/moderation-policy.yaml) for no-redeploy edits. MUST be forwarded here

@@ -337,6 +337,12 @@ else OK(`ops failure notifications on (Discord webhook set)`);
 if (set("CHAR_FAKE_INFERENCE"))
   E(`CHAR_FAKE_INFERENCE is set — dev/test-only billing seam, must NEVER be set in production`);
 else OK(`CHAR_FAKE_INFERENCE not set (correct for prod)`);
+// Same seam, image provider (community slice 2b): fakes only the Novita HTTP
+// calls; metering/screen/storage still run real. Self-disabled under
+// NODE_ENV=production, denied here so it can never ship through the pipeline.
+if (set("CHAR_FAKE_IMAGE"))
+  E(`CHAR_FAKE_IMAGE is set — dev/test-only image-provider seam, must NEVER be set in production`);
+else OK(`CHAR_FAKE_IMAGE not set (correct for prod)`);
 if (set("CHAR_FAKE_EXTRACTION"))
   E(`CHAR_FAKE_EXTRACTION is set — dev/test-only memory-extraction seam, must NEVER be set in production`);
 else OK(`CHAR_FAKE_EXTRACTION not set (correct for prod)`);
@@ -381,6 +387,9 @@ if (OFF_TOKENS.has((env.CHAR_IMPORT_MODERATION ?? "").trim().toLowerCase()))
 // forgotten "off" doesn't silently keep the wand features dark forever.
 if (OFF_TOKENS.has((env.CHAR_LLM_TASKS ?? "").trim().toLowerCase()))
   W(`CHAR_LLM_TASKS is disabled (off/0/false/no) — the whole LLM-tasks feature family (magic wands) is OFF`);
+// Same posture for the image-generation kill switch (community slice 2b).
+if (OFF_TOKENS.has((env.CHAR_IMAGE_GENERATION ?? "").trim().toLowerCase()))
+  W(`CHAR_IMAGE_GENERATION is disabled (off/0/false/no) — image generation is OFF`);
 // `file` skips the Postgres catalog, so admin "Char models" edits go invisible.
 if ((env.CHAR_CATALOG_SOURCE ?? "").trim() === "file")
   W(`CHAR_CATALOG_SOURCE=file forces the YAML-only catalog (skips Postgres) — admin catalog edits won't apply; leave unset in prod`);

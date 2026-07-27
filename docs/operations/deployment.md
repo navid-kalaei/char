@@ -979,6 +979,24 @@ Setup:
    **There is no dev/local equivalent** — it is bound to a proxied Cloudflare
    zone, so a dev server that never passes through the edge cannot be scanned.
 
+5. **Slice 2b — enable generation itself.** The model roster + provider key live
+   in the `image_catalog` Postgres doc, seeded once at boot from
+   `data/image-models.yaml` (`CHAR_IMAGE_MODELS_CONFIG`). To go live:
+   - Put the **Novita API key** into the YAML's `credentials.novita` and push it
+     with `npm run image-catalog:seed -- --force` (the doc encrypts it at rest;
+     after the first seed the DB is authoritative and YAML edits do nothing
+     without `--force`).
+   - Make sure the **`char-screen`** vision model exists (enabled) in the
+     *char* catalog — the fail-closed `image_screen` gate runs on it, and while
+     it is missing every generation refunds and delivers nothing. A DB that was
+     seeded before 2b doesn't have it: add it via the admin Char-models page or
+     `npm run catalog:seed -- --force` (which overwrites admin edits — prefer
+     the admin page on a live instance). Repinning the screen to another model
+     later is an `/admin/prompts` edit, no deploy.
+   - Knobs (all optional, compose-forwarded): `CHAR_IMAGE_RATE_PER_MIN` (5) /
+     `CHAR_IMAGE_RATE_PER_DAY` (200), `CHAR_IMAGE_MODELS_RELOAD_TTL_MS` (5000),
+     and the kill switch `CHAR_IMAGE_GENERATION=off` (blank = on).
+
 Notes:
 
 - Nothing to back up separately — see `docs/operations/backups.md`; R2 durability
@@ -986,6 +1004,9 @@ Notes:
 - **Local dev needs none of this**: with the four vars blank the store falls back
   to `data/blobs/<hash>` on disk. That fallback **throws under
   `NODE_ENV=production`**, so it can never silently become the production path.
+- **`CHAR_FAKE_IMAGE` is the image twin of `CHAR_FAKE_INFERENCE`** (test seam,
+  fakes only the Novita HTTP calls): NODE_ENV-contained, default-off, and
+  `check:env` fails a prod env file that carries it.
 
 ### Error monitoring (GlitchTip)
 

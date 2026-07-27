@@ -44,6 +44,17 @@ export async function register() {
     } catch (err) {
       console.warn("[instrumentation] catalog seed skipped (YAML fallback stays active):", err);
     }
+    // Slice 2b — seed the image-generation catalog (image_catalog doc) from its
+    // YAML seed file IF absent. Same posture as the char catalog above: best-
+    // effort, absent-only, advisory-locked; the loader falls back to the YAML
+    // until the doc exists.
+    try {
+      const { seedImageCatalogIfAbsent } = await import("./lib/images/image-catalog");
+      const r = await seedImageCatalogIfAbsent();
+      if (r.seeded) console.log("[instrumentation] image catalog seeded to Postgres from YAML.");
+    } catch (err) {
+      console.warn("[instrumentation] image catalog seed skipped (YAML fallback stays active):", err);
+    }
     // Managed prompt store — seed each registered task's code default as version 1,
     // active, IF the task has no rows yet (docs/roadmap/engineering/prompt-store.md).
     // Absent-only + advisory-locked → one replica seeds, admin edits survive. Also

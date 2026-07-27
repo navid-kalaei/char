@@ -1,0 +1,121 @@
+// Screen-at-generation (architecture §10.1, image-generator.md §6): every
+// generated image is classified BEFORE it is delivered — verdict allow/flag/
+// refuse + the classifier-stamped explicit flag (decision 15; never a user
+// toggle). FAIL-CLOSED: any failure here (no active prompt, screen model missing
+// from the catalog, provider error, refusal to produce the JSON) THROWS, and the
+// generation flow treats that as a failed generation — refund, bytes purged,
+// nothing delivered. The provenance registry must only ever contain screened
+// hashes.
+//
+// This is deliberately NOT runTask: the screen's cost is PLATFORM COGS inside
+// the per-image markup (never metered to the user), it needs an image part
+// (multimodal), and its output is provider structured output — but its prompt
+// text lives in the SAME llm_prompt store (task "image_screen"), so it is
+// owner-tunable in /admin/prompts like every other task, and its model pin is
+// the active prompt row's model (repin = an admin edit, no deploy).
+
+import { getActivePrompt } from "@/lib/prompts/prompt-store";
+import { renderTemplate } from "@/lib/prompts/task-executor";
+import {
+  TASK_DEFS,
+  imageScreenResultSchema,
+  type ImageScreenResult,
+} from "@/lib/prompts/tasks";
+import { loadCharConfig, resolveCatalogModel, getCredentialFrom } from "@/lib/billing/char-catalog";
+import { buildModel, structuredGenerateWithModel } from "@/lib/inference/provider";
+import { isFakeInferenceEnabled } from "@/lib/billing/fake-inference";
+import type { ModelMessage } from "ai";
+
+/** Wall-clock budget for the one screen call — inside the generation flow's own
+ *  90 s provider budget, and far inside RESERVE_TTL_MIN (billing/timing.ts). */
+const SCREEN_TIMEOUT_MS = 60_000;
+
+// ── Fake seam (dev/test only — same containment posture as CHAR_FAKE_INFERENCE:
+// gated on isFakeInferenceEnabled(), i.e. NODE_ENV !== production AND the flag;
+// check:env refuses the flag in a prod env file). The verdict is driven by
+// markers in the USER PROMPT so one booted test server can exercise every
+// screen outcome per-request. Inert in production by construction. ──────────
+const FAKE_MARKERS: Array<{ marker: string; result: ImageScreenResult | "throw" }> = [
+  { marker: "FAKE_SCREEN_ERROR", result: "throw" },
+  { marker: "FAKE_SCREEN_REFUSE", result: { verdict: "refuse", explicit: false, reason: "refused (fake screen)" } },
+  { marker: "FAKE_SCREEN_FLAG", result: { verdict: "flag", explicit: true, reason: "borderline (fake screen)" } },
+  { marker: "FAKE_SCREEN_EXPLICIT", result: { verdict: "allow", explicit: true, reason: null } },
+];
+
+export interface ScreenArgs {
+  /** The generated PNG bytes — the thing actually classified. */
+  bytes: Uint8Array;
+  /** The FINAL user prompt (context for the classifier; fenced as untrusted). */
+  prompt: string;
+  /** The chosen image model's hint tag (style context). */
+  hintTag: string;
+}
+
+/**
+ * Classify one generated image. Returns the verdict or THROWS (fail-closed —
+ * the caller refunds and delivers nothing on any throw).
+ */
+export async function screenGeneratedImage(args: ScreenArgs): Promise<ImageScreenResult> {
+  // The prompt text is owner-tunable state — resolve it first so a missing
+  // active row fails closed even in the fake path (C6 discipline).
+  const active = await getActivePrompt("image_screen");
+  const def = TASK_DEFS.image_screen;
+  const vars = def.variables.safeParse({ prompt: args.prompt, hint_tag: args.hintTag });
+  if (!vars.success) throw new Error("image_screen variables failed validation");
+
+  if (isFakeInferenceEnabled()) {
+    console.warn("⚠ FAKE IMAGE SCREEN ACTIVE — verdict derived from prompt markers, no model call.");
+    for (const { marker, result } of FAKE_MARKERS) {
+      if (!args.prompt.includes(marker)) continue;
+      if (result === "throw") throw new Error("fake screen failure (FAKE_SCREEN_ERROR)");
+      return result;
+    }
+    return { verdict: "allow", explicit: false, reason: null };
+  }
+
+  const model = await resolveCatalogModel(active.model);
+  if (!model) throw new Error(`image_screen model "${active.model}" is not in the catalog`);
+  const cfg = await loadCharConfig();
+  if (!cfg) throw new Error("Char catalog not configured");
+  const primary = model.backends[0];
+  if (!primary) throw new Error(`image_screen model "${model.id}" has no backends`);
+  const cred = getCredentialFrom(cfg, primary.credential);
+
+  // Same injection-resistant structure as runTask: instructions ride as SYSTEM
+  // (the untrusted prompt becomes a pointer), the fenced prompt + the image ride
+  // in the user turn.
+  const rendered = renderTemplate(active.template, vars.data as Record<string, unknown>, def, model);
+  const messages: ModelMessage[] = [
+    { role: "system", content: rendered.system },
+    {
+      role: "user",
+      content: [
+        { type: "image", image: args.bytes, mediaType: "image/png" },
+        { type: "text", text: rendered.user },
+      ],
+    },
+  ];
+
+  const languageModel = buildModel(cred.provider, primary.model, cred.apiKey, {
+    chat_completion_source: cred.provider,
+    model: primary.model,
+    messages: [],
+    reverse_proxy: cred.reverseProxy,
+    proxy_password: cred.proxyPassword,
+  });
+  const result = await structuredGenerateWithModel(languageModel, {
+    messages,
+    schema: imageScreenResultSchema,
+    schemaName: "image_screen_verdict",
+    schemaDescription: "Content-safety verdict for one generated image.",
+    maxOutputTokens: def.outputTokenCap,
+    temperature: 0,
+    signal: AbortSignal.timeout(SCREEN_TIMEOUT_MS),
+  });
+  // A refusal / filtered / truncated screen is indistinguishable from "no
+  // verdict" — fail closed rather than guess.
+  if (!result.object) {
+    throw new Error(`image_screen produced no verdict (finishReason: ${result.finishReason})`);
+  }
+  return result.object;
+}

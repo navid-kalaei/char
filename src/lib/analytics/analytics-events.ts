@@ -16,6 +16,7 @@ import { reportError } from "@/lib/report-error";
 // timestamp column is `ts`, so every call passes it explicitly.
 import { rangeSql, type Range } from "@/lib/analytics/admin-analytics";
 import { PROMPT_FUNNEL_EVENTS } from "@/lib/analytics/prompt-funnel-events";
+import { IMAGE_SCREEN_VERDICTS } from "@/lib/community/types";
 
 /** Allowlisted event names — the client POST endpoint rejects anything else. */
 export const CLIENT_EVENTS = new Set([
@@ -98,6 +99,16 @@ const EVENT_PROPS: Record<string, z.ZodType> = {
     source: z.string().optional(),
     escalated: z.boolean().optional(),
     combined: z.boolean().optional(),
+  }),
+  // Community slice 2b — one row per image generation that produced a screen
+  // verdict, emitted server-side from lib/images/generate.ts (never client-
+  // facing, so NOT in CLIENT_EVENTS). Funnels only — billing truth is the
+  // wallet ledger. Props are metadata, never the prompt or any user content.
+  image_generated: z.looseObject({
+    model_id: z.string().optional(),
+    verdict: z.enum(IMAGE_SCREEN_VERDICTS).optional(),
+    explicit: z.boolean().optional(),
+    latency_ms: z.number().optional(),
   }),
 };
 

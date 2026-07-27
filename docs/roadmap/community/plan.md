@@ -50,7 +50,7 @@ the verified file map and retrieval instructions.
 | --- | --- | --- | --- | --- |
 | 0 | Contract docs (this + architecture.md) | — | all | ✅ done 2026-07-25 |
 | 1 | Identity: handle + profile | D | Profile and Handle Wireframes | ✅ done 2026-07-26 (1a handle + 1b `/u/[handle]` / public-page template — see `docs/features/community-profile.md`) |
-| 2 | Image generation pipeline + provenance + screen | C2 (partial) | — (design via DESIGN-PROMPTS-COMMUNITY.md **Prompt 8**; build spec via architecture §11.1) | 🟨 in progress (2a storage/provenance infra ✅ done 2026-07-26; 2b generation + 2c UI pending) |
+| 2 | Image generation pipeline + provenance + screen | C2 (partial) | — (design via DESIGN-PROMPTS-COMMUNITY.md **Prompt 8**; build spec via architecture §11.1) | 🟨 in progress (2a storage/provenance ✅ + 2b generation/metering/screen ✅ done 2026-07-26; 2c UI pending) |
 | 3 | Persona publishing | I | Persona Publishing Wireframes | ⬜ not started |
 | 4 | Chat publish + read page + fork | B, C1 | Chat Publishing Wireframes | ⬜ not started |
 | 5 | Character page + publish + remix + image publish | A, H, C2 | Character Page Wireframes | ⬜ not started |
@@ -263,22 +263,53 @@ no metering, no UI):
   refused, purge contract, the whole `/img` 404 family + the logged-out
   reachability proof, and `check:env`'s R2 rules happy-path AND each failure).
 
-**Stages 2b (generation) + 2c (UI) — ⬜ remaining:**
+**Stage 2b — ✅ landed 2026-07-26** (generation pipeline; no UI):
 
-- **Prompt derivation flow** (architecture §11.1): the
-  `image_prompt_from_character` task (card + model style hint → generation
-  prompt) + the `generate-wand.tsx` Accept/Regen/Edit mount on the prompt
-  field; final prompt stored on `generated_image`. Plus the persona-rooted
-  `image_prompt_from_persona` task (§10.2 — persona avatars).
-- Generation flow (metered + markup, refund on failure, screened at
-  generation); the studio UI + the character's private library strip (the
-  result-state publish action stays STUBBED until slice 5 ships
-  `published_image`); model catalog seam (provider hidden behind display
-  names — mirror the `char_catalog` pattern); the H2-style inline avatar
-  picker as a shared component (character- and persona-rooted; mounted by
-  slices 3 and 5); enable Cloudflare CSAM Scanning (ops — deployment §8).
-- Tests (extend `test:images`): screen verdict stored, metering/refund paths,
-  explicit flag stamped, prompt-task outcome logging.
+- **`image_catalog` seam** (migration **0026** + `src/lib/images/image-catalog.ts`):
+  a separate `char_catalog`-style singleton doc — zod-validated, secret-box-
+  encrypted credentials, `data/image-models.yaml` seed-only
+  (`npm run image-catalog:seed [-- --force]`), `updated_at` cross-replica probe,
+  boot seed in instrumentation. `getPublicImageCatalog()` is the display-name
+  seam: id/name/hintTag/price/explicitCapable only — checkpoint/provider/params
+  never serialize. Seed roster: `realistic` (Pony Realism v2.2, $0.02/image).
+- **Registry tasks**: `image_prompt_from_character` / `image_prompt_from_persona`
+  (ordinary metered wand tasks; format+hint variables ride from the catalog) and
+  the **`internal: true`** `image_screen` task — a new TaskDef class the public
+  task route REJECTS (400); executed by `src/lib/images/screen.ts` via provider
+  structured output (multimodal image part + fenced prompt), model pinned by the
+  active prompt row (seed `char-screen`, added to `data/char-models.yaml` —
+  pre-2b DBs must add it, deployment §8·5), FAIL-CLOSED, never metered to users.
+- **`POST /api/images/generate`** (`withUser` + zod; `src/lib/images/generate.ts`):
+  ordered gates — kill switch (`CHAR_IMAGE_GENERATION`), owner-scoped subject
+  (foreign/absent = same 404), enabled-model resolve, per-user rate bucket
+  `image_generate` (5/min, 200/day knobs), wallet reserve of the full catalog
+  price → Novita submit+poll (90 s hard budget) → sha256 → blob put → screen →
+  `generated_image` row → anchor-then-settle. Any failure releases the hold
+  (user NEVER charged for an undelivered image); screen-refuse refunds, purges
+  bytes (`deleteBlobIfUnreferenced` — EXPLAIN'd, index scan @200k), KEEPS the
+  row as the abuse trail. `image_generated` analytics event (server-side sink).
+- **`CHAR_FAKE_IMAGE`** seam (fakes ONLY the Novita HTTP; triple-contained like
+  `CHAR_FAKE_INFERENCE`, check:env denies it) + prompt-marker-driven fake screen
+  verdicts, so one booted server exercises allow/flag/refuse/screen-error/
+  provider-error per request.
+- Tests: `test:images` grew 49 → **123** checks (catalog seam + no-leak
+  projection, registry resolution + HTTP wand runs + internal-task rejection,
+  and the full money matrix: exact-price debit, refund-on-failure ×3, refusal
+  not billed, explicit/flag stamping, isolation, 402/404/400/503 families,
+  minor/anon gates). Residual: the route's 429 is asserted at the shared-
+  limiter level, not over HTTP (boot env raises the knob so functional tests
+  can't trip it).
+
+**Stage 2c (UI) — ⬜ remaining:**
+
+- The studio UI (Prompt 8 wireframe): model picker over `getPublicImageCatalog`,
+  `generate-wand.tsx` Accept/Regen/Edit mounts on the two derivation tasks,
+  priced generate button → `POST /api/images/generate`, progress/result/refund
+  states; the character editor's private library strip; the shared inline
+  avatar-generation modal (mounted by slices 3 and 5); the result-state publish
+  action stays STUBBED until slice 5 ships `published_image`. Ops alongside:
+  enable Cloudflare CSAM Scanning (deployment §8) and fund the Novita
+  credential + `char-screen` catalog entry in prod (deployment §8·5).
 
 ### Slice 3 — Persona publishing (Epic I)
 

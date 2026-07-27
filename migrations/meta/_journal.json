@@ -183,6 +183,13 @@
       "when": 1785118211054,
       "tag": "0025_generated_image",
       "breakpoints": true
+    },
+    {
+      "idx": 26,
+      "version": "7",
+      "when": 1785122487086,
+      "tag": "0026_image_catalog",
+      "breakpoints": true
     }
   ]
 }
