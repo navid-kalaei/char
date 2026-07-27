@@ -1,0 +1,33 @@
+# Field documentation for data/image-models.yaml (the image-generation catalog
+# seed — community slice 2b, image-generator.md §2). The live file is seed-only:
+# Postgres (`image_catalog` singleton doc) is the source of truth after first
+# boot; push YAML edits with `npm run image-catalog:seed -- --force`.
+
+credentials:
+  # credential name → provider API key. Encrypted at rest in Postgres
+  # (crypto/secret-box, CHAR_SECRETS_KEY || BETTER_AUTH_SECRET). An empty key
+  # makes every real generation fail cleanly (user refunded) — fill it in before
+  # enabling a model for real traffic.
+  novita: "sk-..."
+
+catalog:
+  - id: realistic            # branded id — stable, referenced by generated_image.model_id
+    name: Realistic          # display name users see (the ONLY identity shown)
+    hintTag: photorealistic  # the ONLY routing hint users see ("best for anime", …)
+    enabled: true            # disabled models resolve as absent (503 to callers)
+    priceMicroPerImage: 20000 # user price per image, µUSD (ALL-IN — markup included)
+    costMicroPerImage: 8000  # optional operator-declared COGS, µUSD (margin analytics only)
+    promptFormat: booru      # booru | prose — branches the prompt-derivation task
+    explicitCapable: true    # FLUX-class models refuse hardcore; UX + screen hint
+    qualityPrefix: "score_9" # optional; prepended server-side, never user-visible
+    negativeDefault: "score_6" # optional; appended server-side to the negative prompt
+    backend:                 # exactly one backend per model (no failover chain yet)
+      provider: novita       # closed union; new provider = code change
+      credential: novita     # name in the credentials block above
+      checkpoint: some_model.safetensors # real upstream model_name — never reaches the browser
+      params:                # render params sent upstream, recorded on generated_image
+        width: 832
+        height: 1216
+        steps: 32
+        guidance: 6
+        sampler: DPM++ 2M Karras

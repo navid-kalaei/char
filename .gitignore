@@ -25,6 +25,9 @@ data/blobs/
 # Char managed-inference catalog — holds provider API keys, private.
 # (the tracked template is data/char-models.example.yaml)
 data/char-models.yaml
+# Image-generation catalog seed — holds the Novita API key, private.
+# (the tracked template is data/image-models.example.yaml)
+data/image-models.yaml
 # Generated image renders from the image-director dev tool.
 renders/
 .gstack/
