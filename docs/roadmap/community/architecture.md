@@ -488,8 +488,9 @@ This asymmetry is intentional; don't "fix" it.
 ## 11. Open items (decided by owner before their slice starts)
 
 1. **Image generator design doc** (before slice 2 — generation is integrated
-   EARLY, owner call 2026-07-25) — the *decisions* are made, the doc turns
-   them into a build spec: **owner-curated model catalog** where users see
+   EARLY, owner call 2026-07-25) — **drafted 2026-07-26: `image-generator.md`**
+   (roster/pricing interview done; awaiting owner review). The *decisions* are
+   made, the doc turns them into a build spec: **owner-curated model catalog** where users see
    only a display name + a hint tag ("best for anime", "photorealistic") and
    the provider/model routing stays hidden behind the scenes (mirror the
    managed-inference catalog pattern — `char_catalog` / display-name seam);

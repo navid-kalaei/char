@@ -213,7 +213,8 @@ doc: `docs/features/community-profile.md`):
 
 ### Slice 2 — Image generation pipeline & provenance (architecture §10.1–10.2)
 
-- Prereq: the generator design doc (architecture §11.1 — economics decided:
+- Prereq: the generator design doc — **drafted: `image-generator.md`**
+  (architecture §11.1 — economics decided:
   curated hidden-provider model catalog with display name + hint tags,
   metered + markup on the wallet, paid-only, no free tier) — owner-reviewed.
   ⚠ Includes a NEW design deliverable: the generation UI + model picker is
