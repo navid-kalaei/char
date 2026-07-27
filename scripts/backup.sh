@@ -6,6 +6,7 @@
 # they're already inside the dump. See docs/operations/backups.md.
 #
 #   scripts/backup.sh
+#   scripts/backup.sh --tag pre-deploy-production-abc123   # stamped archive name
 #
 # pg_dump runs INSIDE the char-postgres container, so the host needs no Postgres
 # client tools and the client/server versions always match.
@@ -16,6 +17,14 @@ PG_USER="${PG_USER:-char}"
 PG_DB="${PG_DB:-char}"
 DATA_DIR="${DATA_DIR:-data}"
 BACKUP_DIR="${BACKUP_DIR:-backups}"
+
+# Optional --tag <t>: appended to the archive name so a backup is attributable
+# (deploy.sh tags pre-migration backups with the env + SHA being deployed).
+TAG=""
+if [ "${1:-}" = "--tag" ]; then
+  TAG="${2:?--tag needs a value}"
+  case "$TAG" in (*[!A-Za-z0-9._-]*) echo "✗ --tag may only contain [A-Za-z0-9._-]" >&2; exit 1;; esac
+fi
 
 ts="$(date +%Y%m%d-%H%M%S)"
 work="$(mktemp -d)"
@@ -51,6 +60,6 @@ cat > "$work/manifest.json" <<EOF
 EOF
 
 mkdir -p "$BACKUP_DIR"
-out="$BACKUP_DIR/char-backup-$ts.tar.gz"
+out="$BACKUP_DIR/char-backup-$ts${TAG:+-$TAG}.tar.gz"
 tar -C "$work" -czf "$out" db.dump data manifest.json
 echo "done: $out ($(du -h "$out" | cut -f1))"
