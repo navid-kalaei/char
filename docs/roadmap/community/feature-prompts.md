@@ -42,6 +42,16 @@ alone because it re-points the session at the canonical docs):
   `npm run test:route-guard`, the stage's suites, `/browse` where UI) +
   plan.md ledger updated (mark the stage, e.g. "🟡 3a landed") + affected
   docs updated + committed via the git-committer agent.
+- ⚠ **Dev server: use `npx next dev --webpack`.** Turbopack currently garbles
+  the `env(safe-area-inset-*)` arbitrary classes into `globals.css` and then
+  **500s every route, including API routes** — so a `/browse` pass or a booted
+  test server fails in a way that looks like a backend bug (JSON endpoints
+  return the HTML error page). Reproduces on a clean `main`; `rm -rf .next`
+  does NOT fix it. Verified clean under `--webpack` (2026-07-27).
+- **Prompt edits need a second step.** Seeding from `TASK_DEFS` is absent-only,
+  so changing a template in code reaches FRESH databases only — an already-seeded
+  environment keeps its `llm_prompt` row until the same text is saved + activated
+  in `/admin/prompts`. See `docs/architecture/prompts.md`.
 
 ---
 
@@ -186,7 +196,7 @@ image (`PUBLIC_PATHS` wired); provenance helper refuses foreign bytes
 Done: verification green, ledger marks 2a, deployment + backups docs
 updated, commit via git-committer.
 
-### 2b · Generation pipeline (metered, screened — still headless) — Fable 5 · xhigh — ✅ landed 2026-07-26 (branch `feat/community-image-generation-2b`, not yet pushed/merged — merge green before 2c; delivery record: plan.md §Slice 2 "Stage 2b")
+### 2b · Generation pipeline (metered, screened — still headless) — Fable 5 · xhigh — ✅ landed + merged to main 2026-07-26 (delivery record: plan.md §Slice 2 "Stage 2b")
 
 /feature Community layer, slice 2b — generation pipeline. Read
 `docs/roadmap/community/plan.md`, `docs/roadmap/community/architecture.md`
@@ -215,7 +225,7 @@ route added.
 Done: verification green, ledger marks 2b, prompts/architecture docs
 updated per conventions, commit via git-committer.
 
-### 2c · Studio UI + inline avatar modal — Sonnet 5 · medium
+### 2c · Studio UI + inline avatar modal — Sonnet 5 · medium — ✅ landed + merged to main 2026-07-27 (slice 2 ✅ complete; feature doc: `docs/features/image-studio.md`)
 
 /feature Community layer, slice 2c — the image generation studio. Read
 `docs/roadmap/community/plan.md` (§Wireframes — Prompt 8's wireframe file),
@@ -247,6 +257,32 @@ insufficient-balance and safety-refusal error paths.
 
 Done: verification green, ledger marks slice 2 ✅, feature doc written
 (`docs/features/`), commit via git-committer.
+
+**Delivered — what 3a can rely on** (deltas from the prompt above, all
+deliberate; full record in plan.md §Slice 2 "Stage 2c"):
+
+- **The prompt field derives ON ENTRY**, not on click (owner call — it costs one
+  metered task per mount). It rides three new opt-in props on
+  `generate-wand.tsx` (`autoStart` / `fillOnResult` / `confirmRegenerate`) plus a
+  returned `recordOutcome`; every pre-existing wand caller is unchanged.
+- **Publish is ABSENT from the result actions, not a disabled stub.** 5c mounts
+  the real action — there is nothing to un-hide.
+- The shared modal is `src/components/images/avatar-generation-modal.tsx`:
+  - persona-rooted → the `PersonaAvatarModal` wrapper
+    (`open`/`onClose`/`personaId`/`name`/`description`/`reason`/`onApplied`); it
+    already POSTs the avatar apply, so 3a only mounts it.
+  - profile picker → `<AvatarGenerationModal mode="pick" pickScope="all" …>`.
+- ⚠ **3a must add the profile-avatar TARGET.** `POST /api/images/[id]/avatar`
+  accepts `characterLineageId | personaId` only — there is no user/profile
+  variant yet, so the pick-only modal has a picker but nowhere to apply. Extend
+  `AvatarTarget` in `src/lib/images/library.ts` + the route's zod union.
+- The picker is provenance-safe by construction: `GET /api/images?scope=all`
+  already returns only the viewer's own non-`refuse`d rows, which IS the §10.2
+  membership set — no extra filtering needed for "offers only
+  provenance-passing images".
+- Next migration number is **0028** (0027 = the `generated_image` listing index).
+- Open, not blocking: the pipeline has no global concurrency cap —
+  `docs/roadmap/engineering/image-pipeline-concurrency-and-memory.md`.
 
 ---
 
