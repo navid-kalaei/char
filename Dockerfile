@@ -85,6 +85,10 @@ WORKDIR /app
 ENV NODE_ENV=production
 ENV PORT=3000
 ENV HOSTNAME=0.0.0.0
+# Deploy traceability (R2): the commit this image was built from, surfaced by
+# /api/health so "what is this environment running?" is one curl.
+ARG GIT_SHA=
+ENV GIT_SHA=$GIT_SHA
 
 RUN groupadd -r nodejs && useradd -r -g nodejs nextjs
 

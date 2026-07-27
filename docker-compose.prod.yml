@@ -8,6 +8,16 @@
 #   - postgres        -> internal network ONLY. No published port.
 #
 # All persistent state is in named volumes (survives `down`; wiped by `down -v`).
+#
+# Staging runs on the SAME host from this SAME file (never fork a compose file
+# per environment — docs/CICD-DEVOPS-PROPOSAL.md §4): all divergence lives in
+# .env.staging, which sets COMPOSE_PROJECT_NAME=char-staging (separate volume
+# namespace), CHAR_CONTAINER_PREFIX=char-staging (container names must be unique
+# host-wide), and CHAR_HTTP_PORT=3001 (published port). Prod's defaults below
+# keep today's names/port exactly as they were.
+#
+# GIT_SHA is exported by scripts/deploy.sh — images are tagged char-app:<sha>
+# for traceable rollback (rollback = GIT_SHA=<old-sha> … up -d --no-build).
 name: char
 
 services:
@@ -15,7 +25,7 @@ services:
     # pgvector image (Postgres 18 + the `vector` extension) for vector memory.
     # The app runs `CREATE EXTENSION IF NOT EXISTS vector` on first use.
     image: pgvector/pgvector:pg18
-    container_name: char-postgres
+    container_name: ${CHAR_CONTAINER_PREFIX:-char}-postgres
     restart: unless-stopped
     environment:
       POSTGRES_USER: char
@@ -40,8 +50,10 @@ services:
     build:
       context: .
       target: migrator
-    image: char-migrate
-    container_name: char-migrate
+    # Env-agnostic image, SHA-tagged: staging and prod at the same commit share
+    # one image (the divergence is all runtime env, never baked in).
+    image: char-migrate:${GIT_SHA:-latest}
+    container_name: ${CHAR_CONTAINER_PREFIX:-char}-migrate
     restart: "no"
     depends_on:
       postgres:
@@ -55,6 +67,9 @@ services:
     build:
       context: .
       args:
+        # Deploy traceability: the git SHA baked into the image so /api/health
+        # answers "what is this environment running?" (deploy.sh exports it).
+        GIT_SHA: ${GIT_SHA:-}
         # NEXT_PUBLIC_* are inlined at build time — must be passed as build args.
         NEXT_PUBLIC_REQUIRE_EMAIL_VERIFICATION: ${NEXT_PUBLIC_REQUIRE_EMAIL_VERIFICATION:-0}
         NEXT_PUBLIC_POSTHOG_KEY: ${NEXT_PUBLIC_POSTHOG_KEY:-}
@@ -79,7 +94,8 @@ services:
         # Browser error reporting — client DSN, inlined at build time. Use the
         # PUBLIC GlitchTip origin here (the browser must reach it); blank = off.
         NEXT_PUBLIC_SENTRY_DSN: ${NEXT_PUBLIC_SENTRY_DSN:-}
-    container_name: char-app
+    image: char-app:${GIT_SHA:-latest}
+    container_name: ${CHAR_CONTAINER_PREFIX:-char}-app
     restart: unless-stopped
     depends_on:
       postgres:
@@ -211,8 +227,9 @@ services:
       - char-data:/app/data
     networks: [internal]
     ports:
-      # Loopback ONLY. Your host nginx proxies https://char.chat -> 127.0.0.1:3000.
-      - "127.0.0.1:3000:3000"
+      # Loopback ONLY. Your host nginx proxies https://char.chat -> 127.0.0.1:3000
+      # (staging: its own server block -> 127.0.0.1:${CHAR_HTTP_PORT}).
+      - "127.0.0.1:${CHAR_HTTP_PORT:-3000}:3000"
 
 networks:
   internal:
