@@ -4,6 +4,7 @@ import * as React from "react";
 import { createPortal } from "react-dom";
 import { useIsClient } from "usehooks-ts";
 import { Button } from "@/components/ui/button";
+import { useDialogChrome } from "@/lib/hooks/use-dialog-chrome";
 import { cn } from "@/lib/utils";
 
 interface ConfirmDialogProps {
@@ -39,19 +40,8 @@ export function ConfirmDialog({
 }: ConfirmDialogProps) {
   const mounted = useIsClient();
 
-  React.useEffect(() => {
-    if (!open) return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape" && !busy) onCancel();
-    };
-    document.addEventListener("keydown", onKey);
-    const prevOverflow = document.body.style.overflow;
-    document.body.style.overflow = "hidden";
-    return () => {
-      document.removeEventListener("keydown", onKey);
-      document.body.style.overflow = prevOverflow;
-    };
-  }, [open, busy, onCancel]);
+  // `locked: busy` — a dialog mid-action must not vanish under Escape.
+  const cardRef = useDialogChrome<HTMLDivElement>(open, onCancel, { locked: busy });
 
   if (!mounted || !open) return null;
 
@@ -64,6 +54,8 @@ export function ConfirmDialog({
       className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-xs animate-in fade-in duration-150"
     >
       <div
+        ref={cardRef}
+        tabIndex={-1}
         onClick={(e) => e.stopPropagation()}
         className="w-full max-w-md rounded-xl border bg-card p-6 shadow-2xl animate-in zoom-in-95 duration-150"
       >

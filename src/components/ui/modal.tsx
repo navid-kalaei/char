@@ -1,27 +1,23 @@
 "use client";
 
-// The portal-modal shell, extracted.
+// The portal-modal SHELL: header row · scrollable body · footer, as a full-height
+// sheet on mobile and a centered card from `sm` up (shape follows
+// `model-picker-dialog`). Use it for anything that wants that standard chrome.
 //
-// This exact recipe — `useIsClient` mount gate, `createPortal` to body, a
-// click-to-close backdrop, an Escape handler, and body scroll lock — is currently
-// copy-pasted in five components (`confirm-dialog`, `image-lightbox`,
-// `model-picker-dialog`, `discord-invite-modal`, `discover/character-peek`,
-// plus the drawer-shaped `chat/[id]/character-sheet`). None of them restores
-// focus to the trigger on close.
-//
-// New overlays build on this instead of making a seventh copy. Migrating the
-// existing six is deliberately out of scope, but this is the one place a focus
-// trap would be added — today it does the cheap half (focus restore) that the
-// copies all miss.
-//
-// Responsive shape follows `model-picker-dialog`: a full-height sheet on mobile,
-// a centered card from `sm` up.
+// The BEHAVIOUR — Escape, scroll lock, focus in/trapped/restored — is not here;
+// it lives in `useDialogChrome` and is shared with the dialogs whose markup
+// genuinely differs (the lightbox, the confirm box, the character drawer). That
+// split is the point: this file used to say the recipe was copy-pasted into six
+// components and that migrating them was out of scope. It stayed out of scope
+// because they differ in shape, not in behaviour — so the behaviour moved to a
+// hook they could all adopt, and the copies are gone.
 
 import * as React from "react";
 import { createPortal } from "react-dom";
 import { useIsClient } from "usehooks-ts";
 import { X } from "lucide-react";
 import { IconButton } from "@/components/ui/icon-button";
+import { useDialogChrome } from "@/lib/hooks/use-dialog-chrome";
 import { cn } from "@/lib/utils";
 
 export function Modal({
@@ -44,25 +40,8 @@ export function Modal({
   className?: string;
 }) {
   const mounted = useIsClient();
-  // Restore focus to whatever opened the dialog — otherwise closing drops focus to
-  // <body> and a keyboard user restarts from the top of the page.
-  const restoreRef = React.useRef<HTMLElement | null>(null);
-
-  React.useEffect(() => {
-    if (!open) return;
-    restoreRef.current = document.activeElement as HTMLElement | null;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onClose();
-    };
-    document.addEventListener("keydown", onKey);
-    const prevOverflow = document.body.style.overflow;
-    document.body.style.overflow = "hidden";
-    return () => {
-      document.removeEventListener("keydown", onKey);
-      document.body.style.overflow = prevOverflow;
-      restoreRef.current?.focus?.();
-    };
-  }, [open, onClose]);
+  // Escape · scroll lock · focus in/trapped/restored — see use-dialog-chrome.
+  const cardRef = useDialogChrome<HTMLDivElement>(open, onClose);
 
   if (!mounted || !open) return null;
 
@@ -75,6 +54,8 @@ export function Modal({
       className="fixed inset-0 z-50 flex items-stretch justify-center bg-black/70 backdrop-blur-xs animate-in fade-in duration-150 sm:items-start sm:p-4 sm:pt-[8vh]"
     >
       <div
+        ref={cardRef}
+        tabIndex={-1}
         onClick={(e) => e.stopPropagation()}
         // The safe-area insets are inline `style`, NOT Tailwind arbitrary values:
         // `pb-[max(0.5rem,env(safe-area-inset-bottom))]` made Tailwind emit a

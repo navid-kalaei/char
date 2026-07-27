@@ -8,6 +8,7 @@ import { Maximize2, X } from "lucide-react";
 import { ImageLightbox } from "@/components/ui/image-lightbox";
 import { IconButton } from "@/components/ui/icon-button";
 import { FadeInImage } from "@/components/fade-in-image";
+import { useDialogChrome } from "@/lib/hooks/use-dialog-chrome";
 import { cn } from "@/lib/utils";
 
 /** The curated character sheet payload — deliberately a WHITELIST. Prompt-side
@@ -45,19 +46,9 @@ export function CharacterSheet({
   const mounted = useIsClient();
   const [lightbox, setLightbox] = React.useState(false);
 
-  React.useEffect(() => {
-    if (!open) return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onClose();
-    };
-    document.addEventListener("keydown", onKey);
-    const prevOverflow = document.body.style.overflow;
-    document.body.style.overflow = "hidden";
-    return () => {
-      document.removeEventListener("keydown", onKey);
-      document.body.style.overflow = prevOverflow;
-    };
-  }, [open, onClose]);
+  // The drawer stays MOUNTED when closed (that's what makes it slide), so the
+  // hook is what scopes Escape/scroll-lock/focus to the open state.
+  const panelRef = useDialogChrome<HTMLElement>(open, onClose);
 
   if (!mounted) return null;
 
@@ -71,6 +62,8 @@ export function CharacterSheet({
         />
       ) : null}
       <aside
+        ref={panelRef}
+        tabIndex={-1}
         role="dialog"
         aria-modal="true"
         aria-label={`${data.name} — character sheet`}

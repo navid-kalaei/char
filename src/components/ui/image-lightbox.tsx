@@ -4,6 +4,7 @@ import * as React from "react";
 import { createPortal } from "react-dom";
 import { useIsClient } from "usehooks-ts";
 import { X } from "lucide-react";
+import { useDialogChrome } from "@/lib/hooks/use-dialog-chrome";
 import { cn } from "@/lib/utils";
 
 interface ImageLightboxProps {
@@ -122,21 +123,12 @@ export function ImageLightbox({ src, alt, open, onClose, caption }: ImageLightbo
   const mounted = useIsClient();
   const { transform, handlers, reset } = useLightboxGestures(onClose);
 
+  // Escape · scroll lock · focus in/trapped/restored. The pan/zoom reset stays
+  // its own effect — it is view state, not dialog chrome.
+  const dialogRef = useDialogChrome<HTMLDivElement>(open, onClose);
   React.useEffect(() => {
-    if (!open) return;
-    reset();
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onClose();
-    };
-    document.addEventListener("keydown", onKey);
-    // Lock background scroll while the viewer is open.
-    const prevOverflow = document.body.style.overflow;
-    document.body.style.overflow = "hidden";
-    return () => {
-      document.removeEventListener("keydown", onKey);
-      document.body.style.overflow = prevOverflow;
-    };
-  }, [open, onClose, reset]);
+    if (open) reset();
+  }, [open, reset]);
 
   if (!mounted || !open) return null;
 
@@ -144,6 +136,8 @@ export function ImageLightbox({ src, alt, open, onClose, caption }: ImageLightbo
 
   return createPortal(
     <div
+      ref={dialogRef}
+      tabIndex={-1}
       role="dialog"
       aria-modal="true"
       aria-label={caption ? `${caption} — full image` : "Full image"}

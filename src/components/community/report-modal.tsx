@@ -57,6 +57,7 @@ export function ReportMenu({
   const [open, setOpen] = React.useState(false);
   const [reporting, setReporting] = React.useState(false);
   const menuRef = React.useRef<HTMLDivElement | null>(null);
+  const triggerRef = React.useRef<HTMLButtonElement | null>(null);
 
   React.useEffect(() => {
     if (!open) return;
@@ -77,6 +78,7 @@ export function ReportMenu({
   return (
     <div ref={menuRef} className={cn("relative", className)}>
       <button
+        ref={triggerRef}
         type="button"
         onClick={() => setOpen((o) => !o)}
         aria-expanded={open}
@@ -96,6 +98,11 @@ export function ReportMenu({
             role="menuitem"
             onClick={() => {
               setOpen(false);
+              // Park focus on the ⋯ button BEFORE the dialog opens: the dialog
+              // restores focus to whatever was focused when it opened, and this
+              // menu item is about to unmount with the menu — restoring to a
+              // detached node drops focus to <body>.
+              triggerRef.current?.focus();
               setReporting(true);
             }}
             className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-sm text-foreground transition-colors hover:bg-secondary focus-visible:outline-hidden focus-visible:bg-secondary"

@@ -10,6 +10,7 @@ import { Button } from "@/components/ui/button";
 import { IconButton } from "@/components/ui/icon-button";
 import { FadeInImage } from "@/components/fade-in-image";
 import { apiSend } from "@/lib/api-client";
+import { useDialogChrome } from "@/lib/hooks/use-dialog-chrome";
 import { cn } from "@/lib/utils";
 
 // Everything the peek dialog shows, pre-templated on the server. Built by
@@ -67,19 +68,8 @@ export function CharacterPeekButton({ peek, label, className }: Props) {
     }
   }
 
-  React.useEffect(() => {
-    if (!open) return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") setOpen(false);
-    };
-    document.addEventListener("keydown", onKey);
-    const prevOverflow = document.body.style.overflow;
-    document.body.style.overflow = "hidden";
-    return () => {
-      document.removeEventListener("keydown", onKey);
-      document.body.style.overflow = prevOverflow;
-    };
-  }, [open]);
+  const close = React.useCallback(() => setOpen(false), []);
+  const cardRef = useDialogChrome<HTMLDivElement>(open, close);
 
   const show = (e: React.MouseEvent) => {
     // Triggers overlay link-wrapped cards — never let the click fall through
@@ -118,6 +108,8 @@ export function CharacterPeekButton({ peek, label, className }: Props) {
               className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-xs animate-in fade-in duration-150"
             >
               <div
+                ref={cardRef}
+                tabIndex={-1}
                 onClick={(e) => e.stopPropagation()}
                 className="flex max-h-[85vh] w-full max-w-lg flex-col overflow-hidden rounded-xl border bg-card shadow-2xl animate-in zoom-in-95 duration-150"
               >

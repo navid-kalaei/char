@@ -3,6 +3,7 @@
 import * as React from "react";
 import { createPortal } from "react-dom";
 import { usePathname } from "next/navigation";
+import { useDialogChrome } from "@/lib/hooks/use-dialog-chrome";
 import { DiscordIcon } from "@/components/brand-icons";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { track } from "@/lib/analytics/analytics-client";
@@ -62,19 +63,9 @@ export function DiscordInviteModal() {
     []
   );
 
-  React.useEffect(() => {
-    if (!open) return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") dismiss("escape");
-    };
-    document.addEventListener("keydown", onKey);
-    const prevOverflow = document.body.style.overflow;
-    document.body.style.overflow = "hidden";
-    return () => {
-      document.removeEventListener("keydown", onKey);
-      document.body.style.overflow = prevOverflow;
-    };
-  }, [open, dismiss]);
+  // Escape routes through dismiss() so the reason is still recorded.
+  const escapeClose = React.useCallback(() => dismiss("escape"), [dismiss]);
+  const cardRef = useDialogChrome<HTMLDivElement>(open, escapeClose);
 
   if (!INVITE_URL || !open) return null;
 
@@ -87,6 +78,8 @@ export function DiscordInviteModal() {
       className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-xs animate-in fade-in duration-150"
     >
       <div
+        ref={cardRef}
+        tabIndex={-1}
         onClick={(e) => e.stopPropagation()}
         className="w-full max-w-md rounded-xl border bg-card p-6 shadow-2xl animate-in zoom-in-95 duration-150"
       >
