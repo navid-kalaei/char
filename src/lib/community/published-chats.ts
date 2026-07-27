@@ -30,6 +30,9 @@ import {
 } from "@/db/index";
 import { isUniqueViolation } from "@/lib/db/errors";
 import { applyTemplating } from "@/lib/prompts/templating";
+import { PUBLISH_SCREEN_CONTENT_CAP } from "@/lib/prompts/tasks";
+import { reportError } from "@/lib/report-error";
+import { numEnv } from "@/lib/env-flags";
 import { getCard } from "@/lib/characters/character-store";
 import { getActivePersona } from "@/lib/personas/personas";
 import { publishedStateForPersona } from "@/lib/community/published-personas";
@@ -53,6 +56,22 @@ type StoredVerdict = Exclude<ImageScreenVerdict, "refuse">;
 // chunk of its own (MAX_MESSAGE_CHARS bounds native messages; imports may not).
 const SCREEN_CHUNK_CHARS = 16_000;
 
+// Ceiling on how many chunks ONE publish will screen. Every chunk is a
+// platform-paid LLM call inside the user's HTTP request, so without a ceiling
+// a megabyte-scale imported history means hundreds of sequential calls — the
+// request times out after we've paid for a good chunk of them. Past the cap
+// the publish fails FAST with a clear "too long" instead (the user can Hide
+// messages to shrink the visible transcript, or publish a shorter chat).
+// Knob, not constant: raising it trades request time for reach, and the owner
+// may want to after seeing who hits it (every hit is reported to GlitchTip).
+const MAX_SCREEN_CHUNKS = numEnv(process.env.CHAR_CHAT_PUBLISH_MAX_SCREEN_CHUNKS, 12);
+
+// Chunks are screened a few at a time: sequential is too slow near the cap
+// (12 chunks × a few seconds each brushes the proxy's request budget), full
+// fan-out defeats refuse's early exit. 3 keeps worst-case wall time ~4 rounds
+// while at most 2 extra in-flight calls are paid for after a refusal lands.
+const SCREEN_CONCURRENCY = 3;
+
 export function planScreenChunks(lines: readonly string[]): string[] {
   const chunks: string[] = [];
   let current: string[] = [];
@@ -70,18 +89,30 @@ export function planScreenChunks(lines: readonly string[]): string[] {
   return chunks;
 }
 
-/** Screen every chunk; refuse wins (and short-circuits), else flag is sticky.
- *  THROWS on any screen failure — fail-closed, the caller blocks the publish. */
+/** Screen every chunk (SCREEN_CONCURRENCY at a time); refuse wins (and stops
+ *  scheduling further chunks), else flag is sticky. THROWS on any screen
+ *  failure — fail-closed, the caller blocks the publish. */
 async function screenChunks(
   chunks: readonly string[],
 ): Promise<{ verdict: StoredVerdict } | { verdict: "refuse"; reason: string | null }> {
   let flagged = false;
-  for (const content of chunks) {
-    const result = await screenPublishText({ kind: "chat", content });
-    if (result.verdict === "refuse") return { verdict: "refuse", reason: result.reason };
-    if (result.verdict === "flag") flagged = true;
-  }
-  return { verdict: flagged ? "flag" : "allow" };
+  let refusal: { verdict: "refuse"; reason: string | null } | null = null;
+  let next = 0;
+  const worker = async (): Promise<void> => {
+    while (refusal === null) {
+      const i = next;
+      next += 1;
+      const content = chunks[i];
+      if (content === undefined) return;
+      const result = await screenPublishText({ kind: "chat", content });
+      if (result.verdict === "refuse") refusal = { verdict: "refuse", reason: result.reason };
+      else if (result.verdict === "flag") flagged = true;
+    }
+  };
+  await Promise.all(
+    Array.from({ length: Math.min(SCREEN_CONCURRENCY, chunks.length) }, () => worker()),
+  );
+  return refusal ?? { verdict: flagged ? "flag" : "allow" };
 }
 
 // ── Publish ──────────────────────────────────────────────────────────────────
@@ -104,6 +135,7 @@ export type PublishChatResult =
         | "character_not_public"
         | "no_persona"
         | "persona_not_published"
+        | "transcript_too_long"
         | "screen_refused"
         | "screen_unavailable";
       message: string;
@@ -202,9 +234,36 @@ export async function publishChat(
     ...(input.description ? [`Description: ${input.description}`] : []),
     ...frozen.map((m) => `${speaker(m.role)}: ${m.content}`),
   ];
+  const chunks = planScreenChunks(lines);
+  // The screen budget (see MAX_SCREEN_CHUNKS). The per-chunk cap catches the
+  // one shape the chunk count doesn't: a single imported message so large it
+  // would fail the screen task's own content validation and read as an outage.
+  if (chunks.length > MAX_SCREEN_CHUNKS || chunks.some((c) => c.length > PUBLISH_SCREEN_CONTENT_CAP)) {
+    const chars = lines.reduce((sum, l) => sum + l.length, 0);
+    // Owner visibility, not an exception: every hit lands in GlitchTip with the
+    // SIZES (never content) so "who needs long-chat publishing" is answerable.
+    reportError(
+      "community.chat.publish-too-long",
+      new Error("chat publish blocked: transcript exceeds the screen budget"),
+      {
+        userId,
+        chatId,
+        chars,
+        messages: frozen.length,
+        chunks: chunks.length,
+        maxChunks: MAX_SCREEN_CHUNKS,
+      },
+    );
+    const budget = (MAX_SCREEN_CHUNKS * SCREEN_CHUNK_CHARS).toLocaleString("en-US");
+    return {
+      ok: false,
+      code: "transcript_too_long",
+      message: `This chat is too long to publish — the content screen reviews up to ~${budget} characters of transcript per story. Hide messages you don't want in the story, or publish a shorter chat.`,
+    };
+  }
   let screen;
   try {
-    screen = await screenChunks(planScreenChunks(lines));
+    screen = await screenChunks(chunks);
   } catch {
     return {
       ok: false,

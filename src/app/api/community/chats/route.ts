@@ -61,6 +61,7 @@ export const POST = withUser(async (req, _ctx, userId) => {
       case "character_not_public":
       case "no_persona":
       case "persona_not_published":
+      case "transcript_too_long":
       case "screen_refused":
         return NextResponse.json({ error: result.message, code: result.code }, { status: 422 });
       case "already_published":

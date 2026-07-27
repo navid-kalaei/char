@@ -13,6 +13,8 @@
 //     message of a many-chunk transcript still refuses/flags (proves later
 //     chunks are screened), screen error → 503 fail-closed, flag stored on the
 //     row; title/description edits re-screen and can only WORSEN the verdict;
+//     the SCREEN BUDGET fails fast (422 transcript_too_long, zero rows, owner
+//     alert) past MAX_SCREEN_CHUNKS and for a single over-cap message;
 //   - anonymity (decision 1): anonymous stories show "Anonymous", never the
 //     handle; the persona chip is an UNLINKED snapshot; the story is absent
 //     from the publisher's profile AND the persona page's shelf; the owner's
@@ -790,6 +792,42 @@ async function run(pool) {
     refuseTitle.status === 422 && refuseTitle.body.code === "screen_refused",
     `status ${refuseTitle.status} code ${refuseTitle.body.code}`,
   );
+
+  // ── The screen budget: fail-fast past MAX_SCREEN_CHUNKS (default 12 ≈ 192k
+  // chars), and for a single message over the per-call content cap. ─────────
+  const chatTooLong = await seedChat(
+    pool,
+    publisherId,
+    pubChar.cardId,
+    Array.from({ length: 26 }, (_, i) => ({
+      role: i % 2 ? "user" : "character",
+      content: `Endless message ${i} ${"y".repeat(8000)}`,
+    })),
+  );
+  const tooLong = await publishChat(publisher, { chatId: chatTooLong, title: `Too long ${RUN}` });
+  check(
+    "🔒 transcript over the screen budget → 422 transcript_too_long (fail-fast, no screen spend)",
+    tooLong.status === 422 && tooLong.body.code === "transcript_too_long",
+    `status ${tooLong.status} code ${tooLong.body.code}`,
+  );
+  const chatHugeMsg = await seedChat(pool, publisherId, pubChar.cardId, [
+    { role: "character", content: `One giant imported message ${"z".repeat(110_000)}` },
+  ]);
+  const hugeMsg = await publishChat(publisher, { chatId: chatHugeMsg, title: `Huge msg ${RUN}` });
+  check(
+    "🔒 a single message over the per-call cap → 422 too_long, not a fake outage",
+    hugeMsg.status === 422 && hugeMsg.body.code === "transcript_too_long",
+    `status ${hugeMsg.status} code ${hugeMsg.body.code}`,
+  );
+  {
+    const n = (
+      await pool.query(
+        `SELECT COUNT(*)::int AS n FROM published_chat WHERE source_chat_id IN ($1, $2)`,
+        [chatTooLong, chatHugeMsg],
+      )
+    ).rows[0]?.n;
+    check("🔒 over-budget publishes left ZERO published rows", n === 0, `n ${n}`);
+  }
 
   // ── Anonymous publish (decision 1) ─────────────────────────────────────────
   const ANON_TITLE = `A colder ending ${RUN}`;
