@@ -55,6 +55,18 @@ export const generatedImage = pgTable(
     // The provenance lookup (`hash` + `user_id`) and the /img/[hash] serving read.
     // Hash is high-cardinality, so one index on it covers both.
     index("generated_image_hash_idx").using("btree", table.hash.asc().nullsLast()),
+    // The slice-2c LISTING read: a user's own images, newest first, optionally
+    // narrowed to one subject. Without it that query seq-scans the whole table at
+    // realistic scale (verified: Seq Scan, 200k rows, ~20 ms — fragility rule 14);
+    // with it the leading `user_id` equality plus the DESC ordering makes it an
+    // index scan that also satisfies the sort. Deliberately NOT per-subject: a
+    // single user's image count is small, so filtering the user's slice in memory
+    // is cheaper than a second index to maintain.
+    index("generated_image_user_created_idx").using(
+      "btree",
+      table.userId.asc().nullsLast(),
+      table.createdAt.desc().nullsLast(),
+    ),
     foreignKey({
       columns: [table.characterLineageId],
       foreignColumns: [characterLineage.id],
