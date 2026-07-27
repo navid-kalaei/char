@@ -1,0 +1,109 @@
+// The §10.1 publish screen for TEXT going public (slice 3a: personas; slices
+// 4–5 reuse it for chats/characters). FAIL-CLOSED: any failure — no active
+// prompt, screen model missing from the catalog, provider error, refusal to
+// produce the JSON — THROWS, and the publish flow blocks the publish (nothing
+// goes public unscreened). Refuse blocks with the reason; allow/flag publish
+// (flag is stored on the version row as the slice-7 queue's trail).
+//
+// Deliberately NOT runTask, for image_screen's reasons (src/lib/images/
+// screen.ts): platform COGS never metered to the user, provider structured
+// output — but the prompt text lives in the SAME llm_prompt store (task
+// "publish_screen"), owner-tunable in /admin/prompts, model pinned by the
+// active row. The hard-block category list is injected from the SAME policy
+// file that gates card imports (moderation-policy.yaml) — one policy, two gates.
+
+import { getActivePrompt } from "@/lib/prompts/prompt-store";
+import { renderTemplate } from "@/lib/prompts/task-executor";
+import {
+  TASK_DEFS,
+  publishScreenResultSchema,
+  type PublishScreenResult,
+} from "@/lib/prompts/tasks";
+import { moderationPolicyText } from "@/lib/prompts/moderation-policy";
+import { loadCharConfig, resolveCatalogModel, getCredentialFrom } from "@/lib/billing/char-catalog";
+import { buildModel, structuredGenerateWithModel } from "@/lib/inference/provider";
+import { isFakeInferenceEnabled } from "@/lib/billing/fake-inference";
+import type { ModelMessage } from "ai";
+
+const SCREEN_TIMEOUT_MS = 60_000;
+
+// ── Fake seam (dev/test only; same containment as the image screen: gated on
+// isFakeInferenceEnabled(), markers in the CONTENT drive the verdict so one
+// booted test server exercises every outcome per-request). ──────────────────
+const FAKE_MARKERS: Array<{ marker: string; result: PublishScreenResult | "throw" }> = [
+  { marker: "FAKE_SCREEN_ERROR", result: "throw" },
+  { marker: "FAKE_SCREEN_REFUSE", result: { verdict: "refuse", reason: "refused (fake screen)" } },
+  { marker: "FAKE_SCREEN_FLAG", result: { verdict: "flag", reason: "borderline (fake screen)" } },
+];
+
+export interface PublishScreenArgs {
+  kind: "persona" | "character" | "chat";
+  /** The full text becoming public (server-assembled, e.g. name + description). */
+  content: string;
+}
+
+/**
+ * Screen one piece of text about to be published. Returns the verdict or
+ * THROWS (fail-closed — the caller must block the publish on any throw).
+ */
+export async function screenPublishText(args: PublishScreenArgs): Promise<PublishScreenResult> {
+  // Owner-tunable state resolves first so a missing active row fails closed
+  // even in the fake path; the policy file throws LOUD if missing/empty.
+  const active = await getActivePrompt("publish_screen");
+  const def = TASK_DEFS.publish_screen;
+  const vars = def.variables.safeParse({
+    kind: args.kind,
+    content: args.content,
+    policy: moderationPolicyText(),
+  });
+  if (!vars.success) throw new Error("publish_screen variables failed validation");
+
+  if (isFakeInferenceEnabled()) {
+    console.warn("⚠ FAKE PUBLISH SCREEN ACTIVE — verdict derived from content markers, no model call.");
+    for (const { marker, result } of FAKE_MARKERS) {
+      if (!args.content.includes(marker)) continue;
+      if (result === "throw") throw new Error("fake screen failure (FAKE_SCREEN_ERROR)");
+      return result;
+    }
+    return { verdict: "allow", reason: null };
+  }
+
+  const model = await resolveCatalogModel(active.model);
+  if (!model) throw new Error(`publish_screen model "${active.model}" is not in the catalog`);
+  const cfg = await loadCharConfig();
+  if (!cfg) throw new Error("Char catalog not configured");
+  const primary = model.backends[0];
+  if (!primary) throw new Error(`publish_screen model "${model.id}" has no backends`);
+  const cred = getCredentialFrom(cfg, primary.credential);
+
+  // Injection-resistant structure (runTask's): instructions as SYSTEM, the
+  // fenced untrusted content in the user turn.
+  const rendered = renderTemplate(active.template, vars.data as Record<string, unknown>, def, model);
+  const messages: ModelMessage[] = [
+    { role: "system", content: rendered.system },
+    { role: "user", content: rendered.user },
+  ];
+
+  const languageModel = buildModel(cred.provider, primary.model, cred.apiKey, {
+    chat_completion_source: cred.provider,
+    model: primary.model,
+    messages: [],
+    reverse_proxy: cred.reverseProxy,
+    proxy_password: cred.proxyPassword,
+  });
+  const result = await structuredGenerateWithModel(languageModel, {
+    messages,
+    schema: publishScreenResultSchema,
+    schemaName: "publish_screen_verdict",
+    schemaDescription: "Content-safety verdict for text being published to the community.",
+    maxOutputTokens: def.outputTokenCap,
+    temperature: 0,
+    signal: AbortSignal.timeout(SCREEN_TIMEOUT_MS),
+  });
+  // A refusal / filtered / truncated screen is indistinguishable from "no
+  // verdict" — fail closed rather than guess.
+  if (!result.object) {
+    throw new Error(`publish_screen produced no verdict (finishReason: ${result.finishReason})`);
+  }
+  return result.object;
+}

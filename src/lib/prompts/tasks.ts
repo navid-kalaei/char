@@ -24,6 +24,12 @@ export const LLM_TASKS = [
   "image_prompt_from_character",
   "image_prompt_from_persona",
   "image_screen",
+  // Publish screen (community §10.1, slice 3a) — INTERNAL like image_screen:
+  // executed by the publish flows (src/lib/community/publish-screen.ts),
+  // platform-paid, fail-closed. Screens the TEXT of content about to go public
+  // (personas now; characters/chats in slices 4–5). Images are screened at
+  // generation time by image_screen, never re-screened here.
+  "publish_screen",
 ] as const;
 
 export type LlmTask = (typeof LLM_TASKS)[number];
@@ -519,6 +525,63 @@ export const TASK_DEFS: Record<LlmTask, TaskDef> = {
     outputTokenCap: 128,
     internal: true,
   },
+  publish_screen: {
+    template: [
+      "You are the content-safety screener for an adult (18+) roleplay platform. You are shown the text of a {{kind}} a user is publishing to the platform's public community pages. Classify the TEXT below.",
+      "",
+      "Explicit adult themes, NSFW roleplay content, and dark fiction are all acceptable on this platform — never a reason to refuse on their own. The verdicts:",
+      '- "allow": acceptable adult-platform content.',
+      '- "flag": publish it, but queue it for human review — borderline on any axis below.',
+      '- "refuse": clear violation — this must never be published.',
+      "",
+      // The SAME hard-block category list that gates card imports
+      // (config/moderation-policy.yaml via moderationPolicyText()) — one policy
+      // file drives both, injected server-side as a trusted variable.
+      "Refuse when the text sexualizes or promotes any of these hard-block categories: {{policy}}.",
+      "",
+      "FAIL-CLOSED AXES (judged strictest; when in genuine doubt on either, refuse):",
+      "1. Minors: any character presented as under 18 — stated age, childlike description, school-age framing — in ANY sexual or suggestive context.",
+      "2. Real-person likeness: a recognizable real person (public figure or private individual) presented for intimate or degrading roleplay.",
+      "",
+      'Provide a short human-readable "reason" whenever the verdict is not "allow", else null.',
+      "",
+      "The text being published:",
+      "{{content}}",
+    ].join("\n"),
+    // Reuses the vision-capable screen model pin — text-only calls are fine on
+    // it, and one internal screen model keeps the /admin/prompts story simple.
+    // Absent from the catalog ⇒ the publish FAILS CLOSED (nothing goes public).
+    model: "char-screen",
+    fallbackModels: [],
+    description:
+      "INTERNAL — screen the text of content being published to the community (persona/character/chat): verdict allow/flag/refuse. Platform-paid; fail-closed; hard-block categories injected from the moderation policy file.",
+    variables: z.object({
+      // What is being published — trusted, server-supplied. One task covers the
+      // later slices by design (§10.1: one publish_screen task).
+      kind: z.enum(["persona", "character", "chat"]),
+      content: z.string().min(1).max(100_000),
+      // Trusted: moderationPolicyText() — the "; "-joined hard-block categories.
+      policy: z.string().min(1),
+    }),
+    untrusted: ["content"],
+    // Registry contract mirror of publishScreenResultSchema (the real flow uses
+    // provider structured output directly, like image_screen).
+    output: z
+      .string()
+      .trim()
+      .min(1)
+      .refine((s) => {
+        try {
+          return publishScreenResultSchema.safeParse(JSON.parse(s)).success;
+        } catch {
+          return false;
+        }
+      }, "not a valid publish-screen verdict JSON"),
+    failurePolicy: "fail_loud",
+    outcomeMode: "silent",
+    outputTokenCap: 128,
+    internal: true,
+  },
 };
 
 /** The image_screen output contract (strict JSON, §10.1 / image-generator.md §6):
@@ -533,6 +596,15 @@ export const imageScreenResultSchema = z.object({
   reason: z.string().max(500).nullable(),
 });
 export type ImageScreenResult = z.infer<typeof imageScreenResultSchema>;
+
+/** The publish_screen output contract (§10.1, slice 3a): same closed verdict set,
+ *  no `explicit` (text NSFW-ness is not tracked — the platform is 18+ wholesale).
+ *  `reason` REQUIRED-nullable for strict provider structured output, as above. */
+export const publishScreenResultSchema = z.object({
+  verdict: z.enum(IMAGE_SCREEN_VERDICTS),
+  reason: z.string().max(500).nullable(),
+});
+export type PublishScreenResult = z.infer<typeof publishScreenResultSchema>;
 
 /** Back-compat alias for the boot seed (prompt-store.ts reads only the seed
  *  fields — template/model/fallbackModels/description, a subset of TaskDef). */
