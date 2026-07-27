@@ -208,9 +208,11 @@ ignores these rules opens a hole**. Full detail + rationale:
 >   modal exemption?) and wire them.
 > - **The app SHELL has the same multi-places problem as the gates.** `AppNav` is
 >   the shell (sidebar + mobile chrome wrapped around the page body) and is
->   mounted in **THREE** places: `(app)/layout.tsx`, `(public)/page.tsx` (because
->   Discover (`/`) lives in `(public)` — logged-out-reachable *and* the default
->   post-auth landing), and `chat/layout.tsx` (forced `variant="rail"`: 64px icon
+>   mounted in **THREE** places: `(app)/layout.tsx`, `PublicShell`
+>   (`src/components/public-shell.tsx` — the dual-state wrap every public page
+>   uses: signed-in shell / logged-out `PublicHeader`; Discover (`/`) and
+>   `/u/[handle]` mount it, later community pages reuse it), and
+>   `chat/layout.tsx` (forced `variant="rail"`: 64px icon
 >   rail, no mobile chrome — chat's art header owns the mobile viewport). Same for
 >   `AppThemeShell`. A shell change made in only one place makes the others
 >   silently diverge. See `docs/architecture/app-shell-and-navigation.md`.

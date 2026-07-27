@@ -49,7 +49,7 @@ the verified file map and retrieval instructions.
 | # | slice | epics | wireframe file(s) | status |
 | --- | --- | --- | --- | --- |
 | 0 | Contract docs (this + architecture.md) | — | all | ✅ done 2026-07-25 |
-| 1 | Identity: handle + profile | D | Profile and Handle Wireframes | 🟡 1a landed 2026-07-26 (1b: `/u/[handle]` + public-page template) |
+| 1 | Identity: handle + profile | D | Profile and Handle Wireframes | ✅ done 2026-07-26 (1a handle + 1b `/u/[handle]` / public-page template — see `docs/features/community-profile.md`) |
 | 2 | Image generation pipeline + provenance + screen | C2 (partial) | — (design via DESIGN-PROMPTS-COMMUNITY.md **Prompt 8**; build spec via architecture §11.1) | ⬜ not started |
 | 3 | Persona publishing | I | Persona Publishing Wireframes | ⬜ not started |
 | 4 | Chat publish + read page + fork | B, C1 | Chat Publishing Wireframes | ⬜ not started |
@@ -180,29 +180,36 @@ downstream):
   409. Verified by patching `window.fetch` to reject in a `/browse` pass; the
   booted-server suite structurally can't reach a client-only state.
 
-**Stage 1b — remaining:**
+**Stage 1b — ✅ landed 2026-07-26** (`feat/community-public-profile`; feature
+doc: `docs/features/community-profile.md`):
 
-- `/u/[handle]` public page (tabs render empty states until content types
-  exist) + `AttributionChip` component + Discover-card attribution
-  (cross-cutting 3). Public profile avatars render the neutral/initials
-  variant until the user has a provenance-passing generated image to pick
-  (§10.2 scope — the generator is slice 2).
-- **The public-page template** (this slice sets it for all later public
-  pages): server-rendered content + ConsentGate as client overlay (crawlable),
-  adult self-labels (`rating` meta + RTA), canonical/robots metadata —
-  architecture §8.1.
-- Ops: **Cloudflare geo-block rules** for the UK + US age-verification states,
-  live before the first public page (architecture §11 decided log). Owner action
-  list + verification recipe: **`docs/operations/cloudflare.md`** task 2. That doc's
-  **task 0 is a possibly-live misconfiguration** (`CHAR_TRUST_PROXY_HOPS` is 1 in
-  the example env but prod is behind Cloudflare, which collapses every visitor into
-  one rate-limit bucket) — settle it before 1b, since slice 6's view-count dedupe
-  keys off the same hashed IP.
-- `TrackEntityView` helper + the entity property contract for PostHog/funnel
-  events (architecture §9) — first mount on `/u/[handle]`.
-- Tests: profile shows zero private data; gate-matrix probes for the new public
-  route. (Handle uniqueness/immutability, reserved words and the onboarding-gate
-  probes shipped with 1a.)
+- `/u/[handle]` in the `(public)` group (all four tabs are intentional empty
+  states — owner call 2026-07-26: no catalog-derived counts either; the
+  `profileCounts()` seam holds the zeros each content slice replaces). Initials
+  avatar is the universal state until slice 3a's picker (§10.2). Display-name
+  edit (own view) via `POST /api/community/profile` + the same cookie-cache
+  expiry as the handle claim. Banned users' profiles 404 (§5).
+- **The public-page template** landed as `PublicShell` + the checklist in the
+  feature doc: server-rendered content under the root ConsentGate overlay
+  (crawlable, no cloaking), sitewide `rating: ["adult", RTA]` self-labels,
+  id-canonical `generateMetadata`, decode-then-validate params. ⚠ Learned the
+  hard way: **no loading.tsx/Suspense boundary above a public content page** —
+  streaming flushes HTTP 200 before `notFound()` sets the status (Discover's
+  skeleton moved into `(public)/(discover)/` for this).
+- `AttributionChip` (all four variants + no-handle legacy fallback) mounted on
+  Discover cards; attribution resolved per-request OUTSIDE the
+  `unstable_cache` payload (`listCatalog()` + `attributionUsers()`), banned →
+  `deleted` variant.
+- `TrackEntityView` + the §9 `entity_viewed` contract
+  (`src/lib/community/analytics.ts`) — first mount on the profile; PostHog
+  only (the `withUser` analytics sink would 401 logged-out views).
+- Tests: `npm run test:profile` (45 booted-server checks: 7-state gate matrix,
+  zero-private-data, 404 family, crawlability + self-labels, name-edit,
+  Discover chip) + `/browse` pass. auth.md §13 gained the `/u/[handle]` column.
+- Ops (owner): **Cloudflare geo-block (task 2) was NOT live at merge time —
+  owner is setting it up; the branch merge waits on that confirmation.**
+  Task 0 (`CHAR_TRUST_PROXY_HOPS`) is handled by the owner's deploy session
+  per `docs/operations/cloudflare.md` / deployment.md (docs verified accurate).
 
 ### Slice 2 — Image generation pipeline & provenance (architecture §10.1–10.2)
 

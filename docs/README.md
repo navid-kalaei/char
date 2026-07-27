@@ -78,6 +78,7 @@ auto-triggered by the `/feature` Claude Code skill.
 - [discover-page.md](features/discover-page.md) — the `/` layout: one ranked grid, spotlight as a grid cell, sections-as-chips, "Jump back in"
 - [publish-to-discover.md](features/publish-to-discover.md) — admin publish/unpublish of characters to Discover (self-contained `published_character` catalog; no shared account)
 - [discord-growth.md](features/discord-growth.md) — the live Discord community funnel (navbar, modal, nudges, showcase)
+- [community-profile.md](features/community-profile.md) — public profile `/u/[handle]` + THE public-page template later community pages copy (PublicShell, crawlable consent overlay, real-404 rule, AttributionChip, `entity_viewed`)
 
 ## reviews/ — dated point-in-time snapshots *(not standing truth)*
 Findings are as of their date — verify before acting on any single item.

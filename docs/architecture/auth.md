@@ -496,7 +496,7 @@ probe), it still goes through `PUBLIC_PATHS` and must do its own verification
 | --- | --- | --- | --- |
 | Edge | `src/proxy.ts` | session-cookie **presence**; CSRF (same-origin on mutations) | Cookie presence only — NOT validity, NOT onboarding. `PUBLIC_PATHS` bypass it entirely. |
 | Group layout | `(app)/layout.tsx` | auth (redirect /login) + 18+ lockout + onboarding + gender theme | Covers all `(app)/*` routes. |
-| Group layout | `(public)/layout.tsx` | 18+ lockout + onboarding (logged-in only) | `/` (Discover) is public for logged-out, gated for un-onboarded logged-in. |
+| Group layout | `(public)/layout.tsx` | 18+ lockout + onboarding (logged-in only) | `/` (Discover) AND `/u/[handle]` (public profile, slice 1b) are public for logged-out, gated for un-onboarded logged-in. New public community pages join this group — never a fifth gate mount. |
 | Group layout | `chat/layout.tsx` | 18+ lockout + onboarding | Auth itself is enforced downstream by `ChatRoom` (`requireUserId`) + proxy. |
 | Page (self-gate) | `start/[id]/page.tsx` | auth + 18+ lockout + onboarding | `/start` is in `PUBLIC_PATHS`, so it MUST self-gate. |
 | Admin layout | `(app)/admin/layout.tsx` | admin role | Plus `withAdmin` on every admin API. |
@@ -590,17 +590,24 @@ choke point** for pages, so:
 
 ### Verified gate matrix (runtime, not code reading)
 
-| State | `/` | `/library`, `/chats`, `/settings` | `/chat/*`, `/start/*` | `/admin` | `/api/*` (user) | `/api/admin/*` |
-| --- | --- | --- | --- | --- | --- | --- |
-| Logged out | 200 (Discover) | 307 → /login | 307 → /login | 307 → /login | 401 | 401 |
-| Authed, not onboarded | 307 → /onboarding | 307 → /onboarding | 307 → /onboarding | 307 → /onboarding | 200 (own data) | 403 |
-| Authed, demographics done, **no handle** | 307 → /onboarding | 307 → /onboarding | 307 → /onboarding | 307 → /onboarding | 200 (own data) | 403 |
-| Stored minor (legacy) | 307 → /eighteen-plus | 307 → /eighteen-plus | 307 → /eighteen-plus | 307 → /eighteen-plus | 403 age_restricted | 403 |
-| Onboarded, non-admin | 200 | 200 | (200 / notFound) | 307 → / | 200 | 403 Forbidden |
-| Admin, no 2FA | 200 | 200 | 200 | 307 → /settings/account?enroll=2fa | 200 | 403 TwoFactorRequired |
-| Admin, 2FA enrolled | 200 | 200 | 200 | 200 | 200 | 200 |
+| State | `/` | `/u/[handle]` | `/library`, `/chats`, `/settings` | `/chat/*`, `/start/*` | `/admin` | `/api/*` (user) | `/api/admin/*` |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| Logged out | 200 (Discover) | 200 (public profile) | 307 → /login | 307 → /login | 307 → /login | 401 | 401 |
+| Authed, not onboarded | 307 → /onboarding | 307 → /onboarding | 307 → /onboarding | 307 → /onboarding | 307 → /onboarding | 200 (own data) | 403 |
+| Authed, demographics done, **no handle** | 307 → /onboarding | 307 → /onboarding | 307 → /onboarding | 307 → /onboarding | 307 → /onboarding | 200 (own data) | 403 |
+| Stored minor (legacy) | 307 → /eighteen-plus | 307 → /eighteen-plus | 307 → /eighteen-plus | 307 → /eighteen-plus | 307 → /eighteen-plus | 403 age_restricted | 403 |
+| Onboarded, non-admin | 200 | 200 | 200 | (200 / notFound) | 307 → / | 200 | 403 Forbidden |
+| Admin, no 2FA | 200 | 200 | 200 | 200 | 307 → /settings/account?enroll=2fa | 200 | 403 TwoFactorRequired |
+| Admin, 2FA enrolled | 200 | 200 | 200 | 200 | 200 | 200 | 200 |
 
 `/terms` and `/eighteen-plus` are proxy-public and consent-exempt in every state.
+`/u/[handle]` 404s for unknown/invalid/reserved handles and **banned** users (§5
+tombstone treatment), resolves case-insensitively with a lowercase canonical, and
+serves crawlers the full server-rendered page under the consent overlay (community
+architecture §8.1). ⚠ A public content page must have NO loading.tsx/Suspense
+boundary above its data lookup — streaming flushes HTTP 200 before `notFound()`
+can set the status (that's why Discover's skeleton lives in the nested
+`(public)/(discover)/` group).
 
 Regression coverage: `npm run test:onboarding` (the gate across routes + states,
 the 18+ write-path floor incl. the update-user bypass + immutability + sign-up
@@ -608,6 +615,10 @@ smuggle, the minor lockout, the consent-modal SSR marker, and the whole `@handle
 story — gate mounts while `handle IS NULL`, set-once + case-insensitive
 uniqueness, cross-user isolation, no Better-Auth write path, cookie-cache
 invalidation),
+`npm run test:profile` (the whole `/u/[handle]` column: all seven states, the
+404s incl. banned + malformed encoding, zero-private-data, crawlability +
+adult self-labels, the display-name edit route incl. its cookie-cache expiry,
+and Discover creator attribution),
 `npm run test:route-guard` (every API auth-guarded), `npm run test:2fa` (the 2FA
 + admin gates), and `safe-redirect.test.ts` (open-redirect). Re-probe this matrix
 at runtime whenever a route group is added.

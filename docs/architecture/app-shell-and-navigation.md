@@ -39,17 +39,27 @@ sidebar, then the content column. It is mounted by:
 
 | File | Covers | Variant |
 | --- | --- | --- |
-| `src/app/(app)/layout.tsx` | every authenticated page except `/` and `/chat/*` | `full` |
-| `src/app/(public)/page.tsx` | `/` (Discover), signed-in branch only | `full` |
+| `src/app/(app)/layout.tsx` | every authenticated page except `/`, `/u/*` and `/chat/*` | `full` |
+| `src/components/public-shell.tsx` (`PublicShell`) | every public page's signed-in branch — `/` (Discover) and `/u/[handle]` today, later community pages as they ship | `full` |
 | `src/app/chat/layout.tsx` | `/chat/[id]` (+ `/[chatId]`) | `rail` (forced) |
+
+**Public pages mount the shell through ONE component** (community slice 1b):
+`PublicShell` owns the dual-state wrap — signed-in → `AppThemeShell` + `AppNav`,
+logged-out → `PublicHeader` (`src/components/public-header.tsx`, the light
+Sign-in/Create-account bar). Discover's previously-inlined copy moved there, so
+a new public page wraps its body in `<PublicShell>` instead of becoming a
+fourth hand-copied mount.
 
 **Discover lives in the `(public)` route group, not `(app)`** — it is reachable
 logged-out and is also the default post-auth landing. So the `(app)` layout does
 *not* cover it, and any change to the shell's props or wrapping has to land in
-both call sites or `/` silently diverges from the rest of the app. This is the
+every mount or `/` silently diverges from the rest of the app. This is the
 same route-group hazard documented in
 [`auth.md` §13](auth.md#13-the-route-group-gating-trap) — there is no single
-choke point for pages.
+choke point for pages. (Discover's page file sits in the nested
+`(public)/(discover)/` group so its loading skeleton can't wrap `/u/*` — a
+Suspense boundary above a public content page would break its real-404 status,
+see auth.md §13.)
 
 `/chat/[id]` sits outside both groups and mounts the shell itself with
 **`variant="rail"`** — a forced 64px icon rail on desktop (the collapse
@@ -181,11 +191,11 @@ inherits the same vars. Two rules keep that honest:
    soft-navigating out of `(app)` left the destination themed while a hard load
    of the same URL was not — one page, two appearances depending on how you got
    there.
-2. **Discover renders `AppThemeShell` too** (signed-in branch of
-   `(public)/page.tsx`), because `(app)/layout.tsx` does not cover that route
-   group. Without it the now-persistent sidebar would visibly change accent as
-   you moved between `/` and `/chats`. Logged-out visitors get no theme and keep
-   the house blue.
+2. **Public pages render `AppThemeShell` too** (the signed-in branch of
+   `PublicShell`), because `(app)/layout.tsx` does not cover the `(public)`
+   route group. Without it the now-persistent sidebar would visibly change
+   accent as you moved between `/` (or `/u/*`) and `/chats`. Logged-out
+   visitors get no theme and keep the house blue.
 
 ---
 
@@ -194,8 +204,9 @@ inherits the same vars. Two rules keep that honest:
 | Concern | File |
 | --- | --- |
 | The shell: sidebar, mobile header, tab bar, More sheet, account menu, rail variant | `src/components/app-nav.tsx` |
-| Mount for every authenticated page except `/` and `/chat/*` | `src/app/(app)/layout.tsx` |
-| Mount for `/` (signed-in branch) + the public header | `src/app/(public)/page.tsx` |
+| Mount for every authenticated page except `/`, `/u/*` and `/chat/*` | `src/app/(app)/layout.tsx` |
+| Mount for public pages (dual-state: signed-in shell / logged-out header) | `src/components/public-shell.tsx` |
+| The logged-out light bar public pages share | `src/components/public-header.tsx` |
 | Mount for `/chat/*` (forced `variant="rail"`, no mobile chrome) | `src/app/chat/layout.tsx` |
 | Tab-bar clearance + global footer | `src/components/app-footer.tsx` |
 | Accent class + `<html>` mirror | `src/components/app-theme-shell.tsx` |
