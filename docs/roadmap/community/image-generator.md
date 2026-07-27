@@ -1,8 +1,9 @@
 # Image generator — build spec (community slice 2)
 
-Status: **owner-approved; stages 2a (§3 + §7 — storage, provenance, serving)
-and 2b (§§2, 4–6 — catalog, prompt tasks, generation, screen) shipped
-2026-07-26.** §8 (UI — stage 2c) is the remaining build. Turns the
+Status: **owner-approved; COMPLETE.** 2a (§3 + §7 — storage, provenance,
+serving) and 2b (§§2, 4–6 — catalog, prompt tasks, generation, screen) shipped
+2026-07-26; **2c (§8 — the studio UI) shipped 2026-07-27** — current truth for
+what users touch now lives in `docs/features/image-studio.md`. Turns the
 decided economics of `architecture.md` §11.1 + §3.3 + §10.1–10.3 into the
 build contract for plan.md slice 2. Nothing here re-opens a decision; the new
 material is the roster, the prices, and the concrete seams. 2b deltas vs. this
@@ -235,11 +236,18 @@ existing wallet reconciler. Analytics: one `image_generated` event
 - **Backups doc note** (shipped): no nightly blob dump — R2 durability +
   the `generated_image` index is the recovery story.
 
-## 8. UI (Prompt 8 — the known design gap)
+## 8. UI (Prompt 8) — ✅ SHIPPED (stage 2c, 2026-07-27)
 
-Design deliverable: `DESIGN-PROMPTS-COMMUNITY.md` Prompt 8 (generation studio
-+ model picker + the two §10.2 entry points). Functional requirements the
-wireframe must cover; build follows the wireframe:
+Built to the *Image Generation Studio Wireframes* file. **Feature doc (current
+truth): `docs/features/image-studio.md`.** Deltas from this spec, all deliberate:
+the prompt field is derived ON ENTRY rather than click-to-suggest (owner call —
+one metered task per mount, implemented as `generate-wand.tsx`'s new
+`autoStart`/`fillOnResult`/`confirmRegenerate` props); Publish is **absent**, not
+a stub button; `promptFormat` joined the public catalog projection (the
+derivation task takes it as a variable); the model picker is one responsive
+radio-card list rather than a desktop list plus a mobile sheet.
+
+The requirements the wireframe had to cover, all met:
 
 - **Studio** (private page inside the gated `(app)` group — no route-group
   trap): model picker showing display name + hint tag + price; prompt field
@@ -255,7 +263,7 @@ wireframe must cover; build follows the wireframe:
   sanitized reason and the refund ("you were not charged") — failure is its
   own state, never an empty library (rule 13).
 
-## 9. Tests (`npm run test:images`)
+## 9. Tests (`npm run test:images` + `npx vitest run src/components/images/`)
 
 Booted-server suite + a fake-provider seam **`CHAR_FAKE_IMAGE`** (returns a
 fixed PNG; triple-contained exactly like `CHAR_FAKE_INFERENCE`: NODE_ENV +

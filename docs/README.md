@@ -80,6 +80,7 @@ auto-triggered by the `/feature` Claude Code skill.
 - [publish-to-discover.md](features/publish-to-discover.md) — admin publish/unpublish of characters to Discover (self-contained `published_character` catalog; no shared account)
 - [discord-growth.md](features/discord-growth.md) — the live Discord community funnel (navbar, modal, nudges, showcase)
 - [community-profile.md](features/community-profile.md) — public profile `/u/[handle]` + THE public-page template later community pages copy (PublicShell, crawlable consent overlay, real-404 rule, AttributionChip, `entity_viewed`)
+- [image-studio.md](features/image-studio.md) — the paid image generator's UI: studio + priced generate, every money/safety state, the private library, the §10.3 set-as-avatar crossover, and the shared inline avatar modal
 
 ## reviews/ — dated point-in-time snapshots *(not standing truth)*
 Findings are as of their date — verify before acting on any single item.

@@ -1,0 +1,187 @@
+# Image generation studio (community slice 2c)
+
+**Status: shipped 2026-07-27.** The user-facing half of the image generator —
+the studio screen, the private library, and the shared inline avatar modal. The
+pipeline underneath it (storage, provenance, metering, screen) shipped as slices
+2a/2b; this doc covers what a user touches. Build contract:
+[`roadmap/community/image-generator.md`](../roadmap/community/image-generator.md)
+§8, wireframe: *Image Generation Studio Wireframes* (Prompt 8).
+
+---
+
+## What a user can do
+
+| Surface | Where | What |
+| --- | --- | --- |
+| **Studio** | `/characters/[id]/images` | Pick a model, get a prompt written from the card, generate one image for a stated price |
+| **Library strip** | character editor + the studio itself | Every image generated for that character, private, newest first |
+| **Viewer** | tap a tile | The source prompt, "Reuse this prompt", set-as-avatar, delete |
+| **Inline avatar modal** | *not mounted yet* — slices 3 and 5 | The studio at modal scale, or pick from images already generated |
+
+Generation is always rooted in a **subject** — a character or a persona, never a
+blank canvas (architecture §10.2). That is a prop on the component and a DB
+CHECK on the row; there is no code path that produces an unrooted image.
+
+---
+
+## The screen, state by state
+
+The studio is a small state machine, and every state below is asserted in
+`src/components/images/image-studio.test.tsx`.
+
+**Prompt derivation runs on entry.** Opening the studio fires the
+`image_prompt_from_character` (or `..._from_persona`) task and writes the result
+straight into the field — the field "arrives pre-filled, never empty" (owner call
+2026-07-26). This costs one metered task per mount; it was chosen over
+click-to-suggest deliberately, knowing that. `?prompt=` (the library's reuse
+action) skips the derivation entirely.
+
+The three wand controls still map 1:1 onto the run-log outcome enum, they just
+live on the field instead of in a preview panel:
+
+| the user… | outcome recorded |
+| --- | --- |
+| generates with the suggestion as-is | `accepted` |
+| types over it, then generates | `edited` |
+| presses ↻ Regenerate suggestion | `regenerated` (on the previous run) |
+| leaves without generating | null → reads as rejected |
+
+The outcome is patched **when the user presses Generate**, not when the text
+lands — until money is spent, nothing has been chosen. Regenerating over
+hand-written text asks first.
+
+**Money and safety states.** Each one is its own state with its own copy; none of
+them is an empty studio, and none of them loses the user's inputs:
+
+- **Insufficient balance** — Generate is *disabled, never hidden*, the price stays
+  on it, and an inline nudge links to `/settings/billing`. Pre-emptive only when
+  the balance is actually known: an unknown balance leaves the button live and
+  lets the server answer 402 (rule 13).
+- **Generating** — in-place progress, inputs visible but locked, no cancel (the
+  charge settles only on success, so cancelling would cost the user the image
+  without saving them anything).
+- **Failed** — "you were not charged", one-tap retry, inputs untouched. The
+  message is already sanitized server-side; no provider body reaches the browser.
+- **Safety-refused** — calm, non-accusatory, no policy lecture; the prompt stays
+  in the field, editable. Not charged.
+- **Explicit-flagged** — an 18+ badge on the result and nothing else changes. It
+  is informational (the platform is 18+); the flag matters later, at publish time.
+
+**The result.** Save · Set as avatar · Generate another · Discard. The image is
+already saved server-side by the time it renders, so *Save* just closes the result
+and *Discard* deletes it. **Publish is not here**: `published_image` and the image
+publish flow ship in slice 5c, and there is deliberately no stub button to click
+until they do.
+
+---
+
+## Set as avatar — the §10.3 crossover rule
+
+Applying a generated image as an avatar **copies the bytes into the avatar
+store**; it does not point the avatar at the image.
+
+```
+generated_image (R2 blob, hash-keyed)  ──copy──▶  character_avatar / persona.avatar_blob
+        │                                                    │
+        └── deletable any time, bytes purged                 └── survives that deletion
+```
+
+The two stores keep independent guarantees on purpose: an avatar is referenced by
+version history and by other users' pinned chats, so deleting a private image (or
+later tombstoning a published one) must never be able to break it. `test:images`
+asserts exactly this — apply, delete the image, and the avatar still serves.
+
+For a **character** that means a new immutable card snapshot (the avatar is part
+of the card's content hash), so applying an avatar appends a version like any
+other edit; the UI says so. Existing chats stay pinned to their own snapshot. For
+a **persona** the bytes land on the user-scoped persona row.
+
+The avatar *target* is explicit in the request rather than inferred from the
+image's subject, because the pickers cross subjects: slice 3 applies any image to
+a persona, and slice 3a's profile picker reads the user's whole set.
+
+---
+
+## Server contract
+
+All four routes are `withUser` + zod. Identity is the session's; every query in
+`src/lib/images/library.ts` is scoped by `userId`, and a foreign id is always the
+same answer as an absent one.
+
+| route | does |
+| --- | --- |
+| `GET /api/images/generate` | the roster probe — the public projection only (name, hint, price, `promptFormat`); checkpoint/provider/params never serialize |
+| `POST /api/images/generate` | one metered generation (slice 2b — unchanged) |
+| `GET /api/images?characterLineageId=… \| personaId=… \| scope=all` | the viewer's own images; exactly one scope, `scope=all` must be asked for |
+| `DELETE /api/images/[id]` | hard-delete + purge the blob if no other row shares the hash |
+| `POST /api/images/[id]/avatar` | the crossover above; body names the target |
+
+`refuse`d rows are excluded from **everything** — listing, deletion, and
+set-as-avatar. They exist only as the abuse trail, their bytes are already
+purged, and they are not part of the provenance registry.
+
+**Listing index.** `generated_image_user_created_idx` on `(user_id, created_at
+DESC)` (migration 0027). Without it the listing seq-scans: verified at 200 k rows
+via `npm run db:explain`, Seq Scan ≈ 20 ms → Index Scan ≈ 0.03 ms.
+
+---
+
+## Where the code is
+
+```
+src/lib/images/library.ts              listing · delete · applyImageAsAvatar (the crossover)
+src/app/api/images/route.ts            GET listing
+src/app/api/images/[id]/route.ts       DELETE
+src/app/api/images/[id]/avatar/route.ts POST set-as-avatar
+src/app/(app)/characters/[id]/images/  the studio page (RSC roster) + its client half
+src/components/images/
+  image-studio.tsx                     the state machine, page AND modal scale
+  image-model-picker.tsx               display name + hint + price, expanded or collapsed
+  image-states.tsx                     insufficient / failed / refused / progress / 18+ badge
+  image-library.tsx                    strip · viewer · picker grid
+  avatar-generation-modal.tsx          the shared inline modal (mounted by 3 and 5)
+src/components/generate-wand.tsx       + autoStart / fillOnResult / confirmRegenerate
+```
+
+The studio component is shared, not duplicated: the modal renders the same
+`<ImageStudio compact>` with a single "Use as avatar" result action. `compact`
+collapses the model row and tightens the progress panel — nothing else differs.
+
+---
+
+## Tests
+
+- `npm run test:images` — 164 checks. The 2c section covers the roster probe (and
+  that it leaks no routing detail), the listing (refused rows excluded, foreign
+  subject empty, `scope=all` still per-user, 400s), delete (foreign → 404 *and the
+  row survives*, shared-hash bytes kept until the last row goes), and set-as-avatar
+  (new snapshot, bytes copied, crossover independence, persona variant, foreign
+  target 404, refused 404, byte-less 410).
+- `npx vitest run src/components/images/` — 27 checks over the DOM: every state
+  above, plus "a failed load is not an empty one" for both the roster and the
+  library.
+- `/browse` pass (2026-07-27) against a fake-seam server: derivation-on-entry,
+  insufficient balance, full generate with the ledger showing exactly one
+  20 000 µUSD debit, result actions with no Publish, library + viewer + reuse
+  link, and a safety refusal that adds **no** debit.
+
+---
+
+## Deliberate simplifications
+
+- One responsive radio-card list instead of the wireframe's separate desktop list
+  and mobile bottom sheet. The roster is one model; build the sheet when scrolling
+  it costs something.
+- The library caps at 200 images with no pagination (`IMAGE_LIST_LIMIT`).
+- Generated bytes skip image re-validation on the set-as-avatar path — they are
+  ours, content-addressed, and already screened.
+- The modal's pick-only mode (`mode="pick"`) is built and tested but has no
+  caller until slice 3a mounts the profile-avatar picker.
+
+## Ops
+
+Enabling **Cloudflare CSAM Scanning** on the zone is the one manual step
+(deployment.md §8·4). It only scans bytes served through the Cloudflare cache, so
+it covers nothing until slice 5 serves published images publicly — it is a
+backstop on public bytes, never a substitute for the fail-closed `image_screen`
+gate that already runs on every generation.

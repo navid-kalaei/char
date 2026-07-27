@@ -240,7 +240,8 @@ barrels are the pre-existing `inference/` and `entity-extraction/` ones. The dom
 `characters` (cards, store, trust, moderation, public library, card import) ·
 `lorebooks` · `personas` · `settings` · `analytics` · `discover` · `discord` ·
 `email` · `crypto` · `db` · `hooks` · `images` (generated-image bytes in R2,
-the `/img/[hash]` serving contract + the provenance gate) · `community` (the public/social layer —
+the `/img/[hash]` serving contract, the provenance gate, and the §10.3 crossover
+that COPIES a picked image's bytes into the avatar store — never a pointer) · `community` (the public/social layer —
 handles, and the shared unions + zod schemas every later community slice extends;
 see `docs/roadmap/community/architecture.md`).
 
