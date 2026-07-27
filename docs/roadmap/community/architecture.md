@@ -505,10 +505,10 @@ This asymmetry is intentional; don't "fix" it.
    the user can optimize or hand-edit the prompt before generating; the final
    prompt is stored on `generated_image`. The image-director critique loop
    (render → vision-critique → refine) is deliberately v2 — 3–5× cost per
-   image; the seam (wraps the same generate call) stays clean. ⚠ **Design
-   gap**: the current wireframe set has no generation UI — the model picker +
-   prompt wand screen is a NEW design deliverable for the slice-2 pass
-   (ready-to-send prompt: `DESIGN-PROMPTS-COMMUNITY.md` Prompt 8).
+   image; the seam (wraps the same generate call) stays clean. The former
+   design gap is closed: Prompt 8's wireframe ("Image Generation Studio
+   Wireframes") is in the Claude Design project as of 2026-07-26 (v0,
+   pending owner review — see plan.md §Wireframes).
 2. **Promo-code system** — owner may later grant free generations via promo
    codes; mechanics (codes, payment interaction) deliberately undecided. Not
    in this program; do not build speculative hooks for it.

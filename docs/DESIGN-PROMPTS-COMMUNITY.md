@@ -10,10 +10,11 @@ How to use:
   wireframes — structure, hierarchy, flows, and states — not visual design.
   For the later high-fidelity pass, reuse these same prompts with the
   deliverable line swapped and the approved wireframes attached.
-- **Prompts 1–7 are DONE** — their outputs live in Claude Design project
+- **All eight prompts are DONE** — outputs live in Claude Design project
   `c180029b-17a7-4723-8a29-1c993d599cef` (file map + how to retrieve them:
   `docs/roadmap/community/plan.md` §Wireframes; Prompt 1's sheet is the file
-  named "Community Wireframes"). Prompt 8 has no output yet.
+  named "Community Wireframes"). Prompt 8's output ("Image Generation Studio
+  Wireframes") landed 2026-07-26 — agent-authored v0, pending owner review.
 - **2026-07-26 cross-validation deltas** are folded into the prompt text
   below, but the Prompt 1–7 wireframes predate them — pick these up in the
   hi-fi pass: the character page carries a reaction bar + a page-level

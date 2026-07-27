@@ -81,9 +81,10 @@ the id; an empty project listing does not mean the wireframes are gone.
 | `Retention Surfaces Wireframes.dc.html` | gallery, favorites, inbox, tag browse, OG/share | 6 | 6 |
 | `Moderation Queue Wireframes.dc.html` | admin queue, detail, cascade confirms | 7 | 7 |
 | `Nav Wireframes.dc.html` | app nav incl. the community sidebar entries (gallery, favorites) | — | 8 |
+| `Image Generation Studio Wireframes.dc.html` | studio (model picker · wand prompt · priced generate), progress/result + money/safety states, private library, inline avatar modal (incl. profile pick-only variant) | 8 | 2, 3a, 5 |
 
-- **No wireframe exists for Prompt 8** (image generation studio) — the known
-  slice-2 design gap; its output should be saved into this project when made.
+- **Prompt 8's wireframe landed 2026-07-26** (agent-authored v0, pending owner
+  review alongside `image-generator.md`) — the slice-2 design gap is closed.
 - **Ignore everything else in the project**: `design_handoff_*/` folders are
   earlier, already-shipped features (their embedded `Nav Wireframes.dc.html`
   copies are STALE snapshots — the root one is current), and `refs/` /
@@ -217,8 +218,8 @@ doc: `docs/features/community-profile.md`):
   (architecture §11.1 — economics decided:
   curated hidden-provider model catalog with display name + hint tags,
   metered + markup on the wallet, paid-only, no free tier) — owner-reviewed.
-  ⚠ Includes a NEW design deliverable: the generation UI + model picker is
-  not in the current wireframe set.
+  The generation-UI wireframe (Prompt 8) is in the Claude Design project
+  (§Wireframes) as of 2026-07-26, pending the same review.
 - Migration: `generated_image` (content hash + explicit flag + screen verdict
   + prompt metadata) — the hash column is the provenance registry; bytes go
   to **Cloudflare R2** (architecture §3.3): bucket + creds in the env
