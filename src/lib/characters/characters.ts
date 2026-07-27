@@ -6,7 +6,12 @@ import {
   normalizeCharacterCard,
   toDepthPromptRole,
 } from "@/lib/characters/character-card";
-import type { CatalogEntry } from "@/lib/characters/published-catalog";
+import { revalidateTag } from "next/cache";
+import {
+  tombstonePublishedCharacter,
+  type CatalogEntry,
+} from "@/lib/characters/published-catalog";
+import { PUBLIC_LIBRARY_TAG } from "@/lib/characters/public-library-tag";
 import { readArchivedIds, removeFromArchive } from "@/lib/characters/character-archive";
 import { removeFromImported } from "@/lib/characters/character-trust";
 import { deleteChatsForCharacter } from "@/lib/chat/chats";
@@ -556,6 +561,13 @@ export async function getCharacterSnapshot(
  * entries so nothing dangles. The shared, immutable card records / avatar blobs
  * and entitlement pointers stay (other lineages may share a deduped card; a
  * later GC sweep reclaims true orphans). Pass deleteChats=false to keep chats.
+ *
+ * If the character was PUBLISHED, this also tombstones its public page (§1.3 /
+ * slice 5a) — the same posture as deletePersona and deleteChat. It lives here
+ * rather than in the route so every caller inherits it: a public page whose only
+ * management surface just disappeared must not stay live and unmanageable.
+ * Everything pinned to one of its versions (chats, forks, published stories)
+ * keeps working — version rows and immutable cards are untouched.
  */
 export async function deleteCharacterCard(
   userId: string,
@@ -564,11 +576,18 @@ export async function deleteCharacterCard(
 ): Promise<void> {
   await cstore.deleteLineage(userId, lineageId);
   // Best-effort local cleanup — a failure here shouldn't fail the delete.
-  await Promise.all([
+  const [tombstoned] = await Promise.all([
+    tombstonePublishedCharacter(userId, lineageId, "author").catch((err: unknown) => {
+      // Unlike the others, this one leaves ORPHANED PUBLIC CONTENT if it fails —
+      // report it rather than swallowing it silently.
+      reportError("characters.delete.tombstone-publication", err, { userId, lineageId });
+      return null;
+    }),
     removeFromArchive(userId, lineageId).catch(() => {}),
     removeFromImported(userId, lineageId).catch(() => {}),
     deleteChats ? deleteChatsForCharacter(userId, lineageId).catch(() => {}) : Promise.resolve(),
   ]);
+  if (tombstoned) revalidateTag(PUBLIC_LIBRARY_TAG, "max");
 }
 
 /**
