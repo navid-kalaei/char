@@ -108,6 +108,52 @@ export async function toggleReaction(
 }
 
 /**
+ * Reaction state for MANY targets of one kind in one query — the published-chat
+ * page mounts a ReactionBar per message, and per-target reads would be N round
+ * trips for a transcript. Same projection rules as `readReactions` (counts +
+ * the viewer's own picks, never who). Targets with no rows are simply absent
+ * from the map — render `EMPTY_REACTIONS`.
+ */
+export async function readReactionsForTargets(
+  kind: ReactionTargetKind,
+  ids: string[],
+  viewerId: string | null,
+): Promise<Map<string, ReactionState>> {
+  const unique = [...new Set(ids)].filter(Boolean);
+  if (unique.length === 0) return new Map();
+  const rows = await db
+    .select({
+      targetId: reaction.targetId,
+      emoji: reaction.emoji,
+      n: sql<number>`COUNT(*)::int`,
+      mine: sql<boolean>`COUNT(*) FILTER (WHERE ${reaction.userId} = ${viewerId ?? ""}) > 0`,
+    })
+    .from(reaction)
+    .where(
+      and(
+        eq(reaction.targetKind, kind),
+        // ONE array param via sql.param — see countReactionsForTargets (rule 15).
+        sql`${reaction.targetId} = ANY(${sql.param(unique)}::text[])`,
+      ),
+    )
+    .groupBy(reaction.targetId, reaction.emoji);
+
+  const map = new Map<string, ReactionState>();
+  for (const row of rows) {
+    const emoji = asEmoji(row.emoji);
+    if (!emoji) continue;
+    let state = map.get(row.targetId);
+    if (!state) {
+      state = { counts: {}, mine: [] };
+      map.set(row.targetId, state);
+    }
+    state.counts[emoji] = row.n;
+    if (row.mine) state.mine.push(emoji);
+  }
+  return map;
+}
+
+/**
  * Total reactions across a set of targets — the profile header's "reactions
  * received" aggregate. Bounded by the caller's already-loaded id list (the page
  * has the user's published personas in hand), so this is an index probe per id

@@ -62,6 +62,10 @@ function isPublic(pathname: string): boolean {
   // pages still render their stub. Version-avatar bytes ride the already-public
   // /api/public-avatar/ prefix above.
   if (pathname === "/p" || pathname.startsWith("/p/")) return true;
+  // Published-chat ("story") pages /s/[id] (community §7, slice 4a): same
+  // posture as /p/ — public share surface, gates live in the (public) route
+  // group layout, tombstoned pages still render their stub.
+  if (pathname === "/s" || pathname.startsWith("/s/")) return true;
   // Generated-image bytes (community §3.3). The route is the authorization choke
   // point and self-authorizes PER IMAGE against the `generated_image` row, so it
   // must be reachable with no session: published images (slice 5) are served to

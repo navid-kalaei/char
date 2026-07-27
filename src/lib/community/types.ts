@@ -135,6 +135,23 @@ export function isPriorityReason(reason: ReportReason): reason is PriorityReport
   return (PRIORITY_REPORT_REASONS as readonly ReportReason[]).includes(reason);
 }
 
+// ── The composite `chat_message` target id (§4: `publishedChatId:seq`). ONE
+//    builder + ONE parser, here in the pure leaf so pages (server), the social
+//    tables' resolver, and client components all spell it identically. ────────
+
+export function chatMessageTargetId(publishedChatId: string, seq: number): string {
+  return `${publishedChatId}:${seq}`;
+}
+
+export function parseChatMessageTargetId(
+  id: string,
+): { publishedChatId: string; seq: number } | null {
+  const m = /^([^:]+):(\d{1,9})$/.exec(id);
+  if (!m?.[1] || !m[2]) return null;
+  const seq = Number(m[2]);
+  return seq >= 1 ? { publishedChatId: m[1], seq } : null;
+}
+
 /**
  * How a user answers the "the creator published a newer version" offer on a
  * persona copy (§10.4 offer-never-push, persona wireframe §04):

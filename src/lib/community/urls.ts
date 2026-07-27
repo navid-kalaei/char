@@ -41,3 +41,9 @@ export function personaUrl(publicId: string, name?: string): string {
   const slug = name ? slugify(name) : "";
   return slug ? `/p/${publicId}/${slug}` : `/p/${publicId}`;
 }
+
+/** Canonical published-chat ("story", §7) page path — slug from the title. */
+export function publishedChatUrl(publicId: string, title?: string): string {
+  const slug = title ? slugify(title) : "";
+  return slug ? `/s/${publicId}/${slug}` : `/s/${publicId}`;
+}
