@@ -9,7 +9,7 @@
  */
 
 import { cache } from "react";
-import { and, eq, inArray, sql } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import { db } from "@/db/index";
 import { user } from "@/db/schema/auth";
 
@@ -86,8 +86,14 @@ export interface AttributionUser {
  * included so callers can flatten a banned creator to the "deleted user" variant
  * (§5) instead of rendering a live named link to a 404 profile.
  *
- * PK lookup via `inArray` — builder-generated SQL (no raw fragment to misexpand,
- * rule 15); Discover passes at most a few hundred ids.
+ * PK lookup via ONE array param (`= ANY($1::text[])` through `sql.param`), NOT
+ * `inArray`: `inArray` renders n bind placeholders, and the wire protocol
+ * hard-fails past ~4.5k of them (measured in `takenHandles`, handles.ts — same
+ * shape, same reasons). Today's input is a handful of unique creators; slice 5
+ * opens user publishing, and the homepage must not 500 the day Discover crosses
+ * a few thousand distinct creators. The array MUST go through `sql.param()` — a
+ * bare `${arr}` in a sql template expands into n placeholders, compiling to the
+ * invalid `ANY(($1,$2)::text[])` (rule 15; executed + EXPLAINed, not just typed).
  */
 export async function attributionUsers(ids: string[]): Promise<Map<string, AttributionUser>> {
   const unique = [...new Set(ids)].filter(Boolean);
@@ -95,7 +101,7 @@ export async function attributionUsers(ids: string[]): Promise<Map<string, Attri
   const rows = await db
     .select({ id: user.id, name: user.name, handle: user.handle, banned: user.banned })
     .from(user)
-    .where(inArray(user.id, unique));
+    .where(sql`${user.id} = ANY(${sql.param(unique)}::text[])`);
   return new Map(
     rows.map((r) => [r.id, { name: r.name, handle: r.handle, banned: r.banned === true }])
   );
