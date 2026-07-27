@@ -19,6 +19,11 @@
 #
 # Apple Silicon: run x86 runner images under emulation (matches ubuntu-latest).
 --container-architecture linux/amd64
+# Colima can't bind-mount the host docker socket into job containers
+# ("mkdir …docker.sock: operation not supported") — don't mount it. Trade-off:
+# jobs that themselves run docker (docker-build) can't execute under act; the
+# image build is covered locally by the deploy.sh rehearsal instead.
+--container-daemon-socket -
 # Medium-size runner image that actually contains node/npm (the default micro
 # image is too bare for this repo's jobs).
 -P ubuntu-latest=catthehacker/ubuntu:act-latest
