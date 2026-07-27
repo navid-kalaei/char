@@ -13,6 +13,7 @@ import {
 import { sql } from "drizzle-orm";
 import { bytea } from "./avatar";
 import {
+  COMMENT_TARGET_KINDS,
   IMAGE_SCREEN_VERDICTS,
   REMOVAL_KINDS,
   REACTION_EMOJI,
@@ -162,6 +163,14 @@ export const publishedChat = pgTable(
     index("published_chat_persona_idx")
       .on(table.personaPublicId)
       .where(sql`removed_at IS NULL`),
+    // The Continuations shelf (slice 4b): "which published stories forked from
+    // THIS one". Partial on both predicates the read always carries, so the
+    // index only holds the handful of rows that are actually forks — the vast
+    // majority of published_chat rows are not (EXPLAIN'd at 200k rows: seq scan
+    // 18 ms → index scan 0.04 ms).
+    index("published_chat_fork_idx")
+      .on(table.forkOfPublishedChatId)
+      .where(sql`fork_of_published_chat_id IS NOT NULL AND removed_at IS NULL`),
     check("published_chat_removed_kind", sql.raw(`removed_kind IS NULL OR removed_kind IN (${KINDS})`)),
     check("published_chat_removed_pair", sql`(removed_at IS NULL) = (removed_kind IS NULL)`),
     check("published_chat_verdict", sql.raw(`screen_verdict IN (${STORED_VERDICTS})`)),
@@ -249,5 +258,48 @@ export const contentReport = pgTable(
     index("content_report_target_idx").on(table.targetKind, table.targetId),
     check("content_report_target_kind", sql.raw(`target_kind IN (${sqlList(REPORT_TARGET_KINDS)})`)),
     check("content_report_reason", sql.raw(`reason IN (${sqlList(REPORT_REASONS)})`)),
+  ],
+);
+
+// ── Community slice 4b — comments (architecture §4).
+//
+// Polymorphic like reaction/content_report: ONE table for every commentable
+// surface (chat now, character + image in slice 5). Threading is ONE level —
+// `parent_id` may only point at a root comment, enforced server-side in
+// comments.ts (a CHECK can't express "the parent's parent is null"), so a reply
+// to a reply flattens under the same parent instead of nesting forever.
+//
+// Not screened (§10.1: comments/bios/reactions are high-volume, small blast
+// radius, report-driven) and never physically deleted: removal is a tombstone so
+// a removed root keeps its slot and its replies stay readable (§1.3).
+export const comment = pgTable(
+  "comment",
+  {
+    id: text().primaryKey().notNull(),
+    targetKind: text("target_kind").notNull(),
+    /** The target's PUBLIC id (never a private row id). */
+    targetId: text("target_id").notNull(),
+    /** No FK, nullable: a comment survives its author's account deletion, with
+     *  attribution flattened to "deleted user" at read time (§1.3). */
+    userId: text("user_id"),
+    body: text().notNull(),
+    /** One level max — a root comment has NULL; a reply points at a root. */
+    parentId: text("parent_id"),
+    createdAt: bigint("created_at", { mode: "number" }).notNull(),
+    removedAt: bigint("removed_at", { mode: "number" }),
+    removedKind: text("removed_kind"),
+  },
+  (table) => [
+    // The one read: a target's whole thread, newest-or-oldest first. Covers both
+    // sorts and the count (EXPLAIN'd at 200k rows — index scan, no sort node).
+    index("comment_target_idx").on(table.targetKind, table.targetId, table.createdAt),
+    // Reply lookup when a root is removed/deleted, and the one-level check.
+    index("comment_parent_idx").on(table.parentId).where(sql`parent_id IS NOT NULL`),
+    check("comment_target_kind", sql.raw(`target_kind IN (${sqlList(COMMENT_TARGET_KINDS)})`)),
+    check("comment_removed_kind", sql.raw(`removed_kind IS NULL OR removed_kind IN (${KINDS})`)),
+    check("comment_removed_pair", sql`(removed_at IS NULL) = (removed_kind IS NULL)`),
+    // A comment can never be its own parent (the cheap half of the one-level
+    // rule the DB *can* express).
+    check("comment_parent_not_self", sql`parent_id IS NULL OR parent_id <> id`),
   ],
 );

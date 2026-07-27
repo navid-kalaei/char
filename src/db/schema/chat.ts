@@ -59,6 +59,15 @@ export const chat = pgTable(
     // forever; createImportedChat releases the dead row's hash (sets it NULL) inside
     // the same transaction. See src/lib/chat-import/commit.ts.
     sourceHash: text("source_hash"),
+    // Community slice 4b (architecture §3.2 "Fork"): where this chat was forked
+    // from, and at which frozen seq the copied transcript stops. NULL on every
+    // natively-started chat. No FK — the source publication may be tombstoned
+    // (the provenance link then renders the stub, which is the point of a
+    // tombstone). Written ONCE by the fork path and never touched again: the
+    // chats.ts upsert (`writeChatMeta`) deliberately omits both columns from its
+    // `set:` list, so no ordinary chat write can clear them.
+    forkedFromPublishedChatId: text("forked_from_published_chat_id"),
+    forkedFromSeq: integer("forked_from_seq"),
   },
   (table) => [
     index("chat_user_char_idx").using(
