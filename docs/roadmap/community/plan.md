@@ -457,9 +457,17 @@ Comments are 4b):
   published; pins `(persona_public_id, current_seq)`) → freeze (visible only:
   `hidden` excluded, `content` IS the selected swipe; dense 1-based seqs;
   {{char}}/{{user}} rendered) → CHUNKED §10.1 screen (~16k-char chunks of whole
-  messages, refuse short-circuits, flag sticky, title/description ride the
-  first chunk, fail-closed 503). Deliberately acyclic with `chats.ts` (reads
-  chat rows via the db handle) so `deleteChat` can call the tombstone hook.
+  messages, 3 in flight, refuse short-circuits, flag sticky, title/description
+  ride the first chunk, fail-closed 503). Deliberately acyclic with `chats.ts`
+  (reads chat rows via the db handle) so `deleteChat` can call the tombstone
+  hook. **Screen budget (post-4a hardening, same day):** at most
+  `CHAR_CHAT_PUBLISH_MAX_SCREEN_CHUNKS` (default 12 ≈ 192k chars) chunks per
+  publish — past it, or for a single message over the per-call content cap,
+  the publish fails FAST with 422 `transcript_too_long` (zero screen spend) and
+  the hit is reported to GlitchTip (`community.chat.publish-too-long`, sizes
+  only) so demand for longer stories is measurable before raising the knob.
+  Operator doc for the whole judgment seam:
+  [`../../architecture/publish-screen.md`](../../architecture/publish-screen.md).
 - Publish UX (wireframe §01): `publish-chat.tsx` from the chat header ⋯ —
   persona gate step resolves INLINE via the extracted shared
   `PersonaPublishFlow` (`components/community/persona-publish-flow.tsx`, now
