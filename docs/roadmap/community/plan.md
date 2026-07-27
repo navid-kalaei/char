@@ -207,8 +207,14 @@ doc: `docs/features/community-profile.md`):
 - Tests: `npm run test:profile` (45 booted-server checks: 7-state gate matrix,
   zero-private-data, 404 family, crawlability + self-labels, name-edit,
   Discover chip) + `/browse` pass. auth.md §13 gained the `/u/[handle]` column.
-- Ops (owner): **Cloudflare geo-block (task 2) was NOT live at merge time —
-  owner is setting it up; the branch merge waits on that confirmation.**
+- Ops (owner): **the Cloudflare geo-block (task 2) is now a DEPLOY gate, not a
+  merge gate** (owner call 2026-07-26). 1b merged to `main` on 2026-07-26 with
+  the block not yet confirmed live — safe because merging ships nothing:
+  production deploys are a deliberate act (`workflow_dispatch` /
+  deployment.md §0). **The block must be live before the next production
+  deploy**, since that is what puts `/u/[handle]` in front of the public. The
+  gate is restated where it will actually be read — deployment.md §0's release
+  notes — because that runbook is what an agent executes at deploy time.
   Task 0 (`CHAR_TRUST_PROXY_HOPS`) is handled by the owner's deploy session
   per `docs/operations/cloudflare.md` / deployment.md (docs verified accurate).
 

@@ -204,11 +204,14 @@ Without this, task 2 is a speed bump rather than a control.
 
 ---
 
-## Task 2 — the geo-block (the slice-1b precondition)
+## Task 2 — the geo-block (gates the first PUBLIC DEPLOY)
 
 `architecture.md` §11 decided log: **geo-block the UK + the US age-verification states
 via Cloudflare rules, live before the first public page.** `/u/[handle]` (slice 1b) is
-that page, so this gates 1b's *merge*.
+that page. It was originally written as a gate on 1b's *merge*; since merging ships
+nothing (prod deploys are `workflow_dispatch`/by-hand — deployment.md §0), 1b merged to
+`main` on 2026-07-26 and **this is now a gate on the next production DEPLOY** — the
+moment the page actually becomes reachable.
 
 **Where:** Cloudflare dashboard → **Security → WAF → Custom rules → Create rule**,
 action **Block**.

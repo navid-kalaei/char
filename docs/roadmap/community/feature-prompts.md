@@ -81,7 +81,7 @@ across user states; cross-user isolation (user A cannot set B's handle).
 Done: verification green, plan.md ledger marks 1a, `docs/architecture/auth.md`
 §13 updated for the extended onboarding predicate, commit via git-committer.
 
-### 1b · Public profile + the public-page template — Fable 5 · xhigh — ✅ landed 2026-07-26 (branch merge awaits the geo-block ops confirmation)
+### 1b · Public profile + the public-page template — Fable 5 · xhigh — ✅ landed + merged to main 2026-07-26 (geo-block is now a DEPLOY gate, deployment.md §0)
 
 /feature Community layer, slice 1b — public profile `/u/[handle]`. Read
 `docs/roadmap/community/plan.md` (ledger + §Wireframes) and
@@ -732,7 +732,7 @@ read it against the ledger:
 | stage | needs (must be landed first) | unlocks | model · effort |
 | --- | --- | --- | --- |
 | 1a | — (nothing; first slice) | 1b | Opus 5 · high |
-| 1b | 1a; geo-block ops live before merge | 3a (together with 2c) | **Fable 5 · xhigh** |
+| 1b | 1a; geo-block ops live before the first public DEPLOY | 3a (together with 2c) | **Fable 5 · xhigh** |
 | 2.0 prep | owner: model roster + pricing (no code) | 2a (design doc approved); its Prompt 8 wireframes → 2c | **Fable 5 · xhigh** |
 | 2a | 2.0 design doc owner-approved | 2b | Opus 5 · high |
 | 2b | 2a | 2c | **Fable 5 · xhigh** |
