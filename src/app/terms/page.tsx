@@ -91,9 +91,11 @@ export default async function TermsPage() {
         {/* ── Community additions (slice 3, 2026-07-27). Drafted in-house and
             shipped WITHOUT counsel review — an owner-accepted risk recorded in
             docs/roadmap/community/architecture.md §11; revisit when revenue
-            justifies counsel. Three things a user must be told BEFORE they can
+            justifies counsel. Four things a user must be told BEFORE they can
             publish: what license they grant, that published work is remixable
-            forever, and that deletion leaves an attributed record. ── */}
+            forever, that deletion leaves an attributed record, and that
+            anonymity is public-facing only (3c — the 4a anonymous toggle's
+            inline copy must match that paragraph). ── */}
         <section>
           <h2 className="text-lg font-semibold text-foreground">
             5. Publishing to the community
@@ -132,6 +134,17 @@ export default async function TermsPage() {
             keep working. Deleting your account removes your content the same way and
             drops your name from those markers. Published version history is never
             rewritten: a version someone else is using stays available to them.
+          </p>
+          <p className="mt-2">
+            <strong className="font-medium text-foreground">
+              Anonymous means anonymous to the public, not to Char.
+            </strong>{" "}
+            Where Char offers the option to publish without attribution, that hides your
+            identity from other users only. Anonymous publications remain linked to your
+            account on our side, go through the same automated screening and human
+            moderation as attributed content, and we can identify the publisher when
+            moderating or when the law requires it — for example in response to a valid
+            legal request.
           </p>
           <p className="mt-2">
             Public content is screened automatically before it is published, and

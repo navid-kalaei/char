@@ -51,7 +51,7 @@ the verified file map and retrieval instructions.
 | 0 | Contract docs (this + architecture.md) | — | all | ✅ done 2026-07-25 |
 | 1 | Identity: handle + profile | D | Profile and Handle Wireframes | ✅ done 2026-07-26 (1a handle + 1b `/u/[handle]` / public-page template — see `docs/features/community-profile.md`) |
 | 2 | Image generation pipeline + provenance + screen | C2 (partial) | Image Generation Studio Wireframes (**Prompt 8**); build spec via architecture §11.1 | ✅ done (2a storage/provenance + 2b generation/metering/screen 2026-07-26; 2c studio UI 2026-07-27 — see `docs/features/image-studio.md`) |
-| 3 | Persona publishing | I | Persona Publishing Wireframes | ✅ done 2026-07-27 (3a publish flow + versions + `/p/[id]` + tombstones + profile avatar — `docs/features/persona-publishing.md`; 3b reactions + reports + priority email + bio UI + use-this-persona + account tombstone — `docs/features/community-social.md`) |
+| 3 | Persona publishing | I | Persona Publishing Wireframes | ✅ done 2026-07-27 (3a publish flow + versions + `/p/[id]` + tombstones + profile avatar — `docs/features/persona-publishing.md`; 3b reactions + reports + priority email + bio UI + use-this-persona + account tombstone — `docs/features/community-social.md`; 3c ToS anonymity disclosure + runbook review) |
 | 4 | Chat publish + read page + fork | B, C1 | Chat Publishing Wireframes | ⬜ not started |
 | 5 | Character page + publish + remix + image publish | A, H, C2 | Character Page Wireframes | ⬜ not started |
 | 6 | Browse loops: gallery, favorites, inbox, tags | F, G, E | Retention Surfaces Wireframes | ⬜ not started |
@@ -424,6 +424,18 @@ no metering, no UI):
   key is EXHAUSTIVE (every reaction payload was rejected client-side —
   `partialRecord`), and native `type="url"` validation swallowed the bio link's
   inline error (`noValidate`).
+
+**Stage 3c — ✅ done 2026-07-27** (review-and-finish of the 3b docs, commit-level
+scope): verified `moderation-runbook.md` + `/terms` §5 against architecture §11 +
+the code (email subject, purge env vars, tombstone columns, SLA numbers,
+deployment §8·4, ban → profile-404); fixed one drift (the runbook's manual ban
+SQL wrote `removed_kind='moderation'` for the banned user's catalog — §5 decided
+ban = `'account'` treatment; only the violating item itself is `'moderation'`);
+wrote the missing anonymity-vs-moderation disclosure into `/terms` §5
+("anonymous to the public, not to Char" — the 4a toggle's inline copy must match
+it, noted in the 4a prompt); runbook §7 owner action items confirmed accurate
+(ESP registration + CSAM scanning + admin inboxes + eventual counsel review all
+still open and correctly stated).
 
 ### Slice 4 — Chat publishing & forking (Epic B + C1 at scale)
 
