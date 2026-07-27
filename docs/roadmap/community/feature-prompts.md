@@ -186,7 +186,7 @@ image (`PUBLIC_PATHS` wired); provenance helper refuses foreign bytes
 Done: verification green, ledger marks 2a, deployment + backups docs
 updated, commit via git-committer.
 
-### 2b · Generation pipeline (metered, screened — still headless) — Fable 5 · xhigh
+### 2b · Generation pipeline (metered, screened — still headless) — Fable 5 · xhigh — ✅ landed 2026-07-26 (branch `feat/community-image-generation-2b`, not yet pushed/merged — merge green before 2c; delivery record: plan.md §Slice 2 "Stage 2b")
 
 /feature Community layer, slice 2b — generation pipeline. Read
 `docs/roadmap/community/plan.md`, `docs/roadmap/community/architecture.md`
