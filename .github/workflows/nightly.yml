@@ -84,6 +84,21 @@ jobs:
           AUTH_DISABLE_RATELIMIT: "1"
           NEXT_DIST_DIR: .next-nightly
           PORT: "3199"
+          # Community suites (see scripts/ci-http-suites.mjs). The mail sink is
+          # what makes "the priority report emailed an admin" observable at all;
+          # check:env denies this var in production, so it can only ever be a
+          # CI/dev value. The publish/react/copy knobs are raised because these
+          # suites act faster than any human; the REPORT knob stays
+          # production-shaped on purpose — its 429 is an assertion.
+          CHAR_FAKE_EMAIL_LOG: ${{ github.workspace }}/nightly-mail.jsonl
+          CHAR_PERSONA_PUBLISH_RATE_PER_MIN: "1000"
+          CHAR_PERSONA_PUBLISH_RATE_PER_DAY: "10000"
+          CHAR_REACT_RATE_PER_MIN: "1000"
+          CHAR_REACT_RATE_PER_DAY: "10000"
+          CHAR_PERSONA_COPY_RATE_PER_MIN: "1000"
+          CHAR_PERSONA_COPY_RATE_PER_DAY: "10000"
+          CHAR_REPORT_RATE_PER_MIN: "8"
+          CHAR_REPORT_RATE_PER_DAY: "100"
         run: |
           nohup npx next dev -p 3199 > server.log 2>&1 &
           echo "waiting for server…"
@@ -99,21 +114,20 @@ jobs:
       - name: Seed admin + character
         run: node scripts/billing-nightly-seed.mjs
 
-      # Security gate HTTP suites (run against the live server via CHAR_BASE):
-      # the onboarding/age gate across routes + user states, the full 2FA
-      # surface incl. the admin-elevation-requires-2FA regression, and the two
-      # public/self-authorizing community surfaces — /u/[handle] (zero private
-      # data, the 404 family, the 7-state gate matrix) and /img/[hash] (owner
-      # only, and the cookie-less request must REACH the route rather than 307
-      # to /login, which is what proves the PUBLIC_PATHS entry is still wired).
-      - name: Security gates (onboarding + 2FA + public surfaces)
+      # Security gate HTTP suites, run against the live server via CHAR_BASE.
+      # THE LIST LIVES IN scripts/ci-http-suites.mjs, never here: the inline
+      # copy this replaced had already drifted (persona-publish and
+      # community-social were missing, so the newest public surfaces and every
+      # community auth gate ran only when a human remembered them locally).
+      # Each suite documents the server env it needs; the "Start server" step
+      # above is where that env is set.
+      - name: Security gates (onboarding + 2FA + public + community surfaces)
         env:
           CHAR_BASE: http://localhost:3199
-        run: |
-          npm run test:onboarding
-          npm run test:2fa
-          npm run test:profile
-          npm run test:images
+          # Must match the server's sink (set in "Start server") — the
+          # priority-report assertions read the file the SERVER writes.
+          CHAR_FAKE_EMAIL_LOG: ${{ github.workspace }}/nightly-mail.jsonl
+        run: npm run test:ci:http
 
       # ── Billing steps: nightly/manual only — PR runs stop at the security gates ──
       - name: Billing audit (BYOK-zero, margin, over-spend bound, summary)

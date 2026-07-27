@@ -44,7 +44,13 @@ const EXTERNAL = process.env.CHAR_BASE ?? null;
 const BASE = EXTERNAL ?? `http://localhost:${PORT}`;
 const RUN = Date.now();
 const PASSWORD = "password12345";
-const EMAIL_LOG = path.join(os.tmpdir(), `char-social-mail-${RUN}.jsonl`);
+// The mail sink the SERVER writes to. When we boot the server ourselves we pick
+// the path; under CHAR_BASE (the nightly runs every HTTP suite against one
+// long-lived server) the server already has its own CHAR_FAKE_EMAIL_LOG and we
+// must read THAT file — reading a path nothing writes would silently turn every
+// priority-email assertion into "no email fired".
+const EMAIL_LOG =
+  process.env.CHAR_FAKE_EMAIL_LOG?.trim() || path.join(os.tmpdir(), `char-social-mail-${RUN}.jsonl`);
 
 const CREATOR_EMAIL = `social-${RUN}-creator@local.dev`;
 const VIEWER_EMAIL = `social-${RUN}-viewer@local.dev`;
@@ -213,10 +219,14 @@ async function cleanup() {
   } finally {
     await pool.end().catch(() => {});
   }
-  try {
-    unlinkSync(EMAIL_LOG);
-  } catch {
-    /* never written */
+  // Only OUR temp sink is ours to delete — under CHAR_BASE the file belongs to
+  // the long-lived server (and to the suites sharing it).
+  if (!process.env.CHAR_FAKE_EMAIL_LOG) {
+    try {
+      unlinkSync(EMAIL_LOG);
+    } catch {
+      /* never written */
+    }
   }
 }
 

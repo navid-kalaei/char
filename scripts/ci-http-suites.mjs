@@ -1,0 +1,69 @@
+// The single-source list of HTTP SECURITY-GATE suites — the ones that run
+// against a live server (CHAR_BASE) rather than the DB directly (fragility
+// rule 3: nightly.yml must not hand-maintain a second copy of this list).
+//
+//   CHAR_BASE=http://localhost:3199 npm run test:ci:http
+//
+// This file exists because the YAML copy had ALREADY drifted: `test:profile`,
+// `test:2fa`, `test:onboarding` and `test:images` were listed, but
+// `test:persona-publish` and `test:community-social` — the suites covering the
+// newest public surfaces and every community auth gate — were never added, so
+// they ran only when a human remembered to run them locally. A list nobody owns
+// silently stops covering the thing it was written for.
+//
+// These suites all accept CHAR_BASE and skip their own server boot; the CALLER
+// is responsible for the server having the right env (see the required-env
+// column below, mirrored in nightly.yml's "Start server" step).
+import { spawnSync } from "node:child_process";
+
+// [npm script, why it is a security gate, server env it needs]
+const SUITES = [
+  [
+    "test:onboarding",
+    "the 18+/onboarding gate across routes × user states (the route-group trap)",
+    [],
+  ],
+  [
+    "test:2fa",
+    "the whole 2FA surface incl. admin-elevation-requires-2FA",
+    [],
+  ],
+  [
+    "test:profile",
+    "/u/[handle]: zero private data, the 404 family, the 7-state gate matrix",
+    [],
+  ],
+  [
+    "test:images",
+    "/img/[hash] owner-only + the cookie-less request REACHING the route (proves PUBLIC_PATHS)",
+    ["CHAR_FAKE_IMAGE"],
+  ],
+  [
+    "test:persona-publish",
+    "the publish gates, the §10.2 avatar gate, tombstones, and /p/[id]'s 7-state matrix",
+    ["CHAR_PERSONA_PUBLISH_RATE_PER_MIN", "CHAR_PERSONA_PUBLISH_RATE_PER_DAY"],
+  ],
+  [
+    "test:community-social",
+    "react/report/copy auth gates, the priority-report email, isolation on the social tables",
+    ["CHAR_FAKE_EMAIL_LOG", "CHAR_REPORT_RATE_PER_MIN", "CHAR_REACT_RATE_PER_MIN"],
+  ],
+];
+
+if (!process.env.CHAR_BASE) {
+  console.error("CHAR_BASE is required — these suites run against a live server.");
+  process.exit(2);
+}
+
+for (const [name, why, needs] of SUITES) {
+  const t0 = Date.now();
+  console.log(`\n══ ${name} — ${why} ══`);
+  if (needs.length) console.log(`   (server must set: ${needs.join(", ")})`);
+  const r = spawnSync("npm", ["run", name], { stdio: "inherit", env: process.env });
+  if (r.status !== 0) {
+    console.error(`✗ ${name} failed`);
+    process.exit(r.status ?? 1);
+  }
+  console.log(`✓ ${name} (${Math.round((Date.now() - t0) / 1000)}s)`);
+}
+console.log(`\n✓ all ${SUITES.length} HTTP security suites passed`);
