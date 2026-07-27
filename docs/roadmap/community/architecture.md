@@ -180,7 +180,10 @@ characters the version copies its bytes):
   `removed_kind`. Unique on `(source_user_id, source_persona_id)` — republish
   appends a version, never a new public identity.
 - **`published_persona_version`**: `(public_id, seq, name, description,
-  avatar_blob, published_at)`, PK `(public_id, seq)`, append-only, immutable.
+  avatar_blob, screen_verdict, published_at)`, PK `(public_id, seq)`,
+  append-only, immutable. (`screen_verdict` added at build time, slice 3a:
+  the §10.1 allow|flag stored where the screened content lives, so the slice-7
+  queue can find allow-and-flag publishes — refuse never creates a row.)
   Published chats pin `(persona_public_id, persona_version_seq)`; version rows
   survive tombstoning, so anonymous chats and tombstoned personas still render
   the unlinked name+avatar snapshot (B1 anonymity tension) with zero extra
@@ -436,7 +439,13 @@ is unforgeable server-side. Provenance proves *origin*, not *content* — the
   generation; the picker is the inline modal's pick-from-existing mode and
   ships in slice 3a, the first stage after both the profile page and the
   generator exist). Prompt 8's character-rooted studio gains
-  these two entry points.
+  these two entry points. *Storage (decided at build time, slice 3a): the
+  profile avatar is a POINTER — `user.avatar_image_hash` — re-verified against
+  `generated_image` on every read and served through `/img/[hash]`'s public
+  branch; no byte copy, because a profile avatar is mutable presentation
+  (re-pickable anytime), unlike version avatars, whose §3.4 byte copies are
+  what immutable history requires. Deleting the image cleanly reverts the
+  profile to the initials avatar.*
 
 - **Import-publish flow**: a SillyTavern-imported character MUST get a
   generated avatar before publishing — the H2 inline avatar picker (generate

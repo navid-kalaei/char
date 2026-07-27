@@ -51,7 +51,7 @@ the verified file map and retrieval instructions.
 | 0 | Contract docs (this + architecture.md) | — | all | ✅ done 2026-07-25 |
 | 1 | Identity: handle + profile | D | Profile and Handle Wireframes | ✅ done 2026-07-26 (1a handle + 1b `/u/[handle]` / public-page template — see `docs/features/community-profile.md`) |
 | 2 | Image generation pipeline + provenance + screen | C2 (partial) | Image Generation Studio Wireframes (**Prompt 8**); build spec via architecture §11.1 | ✅ done (2a storage/provenance + 2b generation/metering/screen 2026-07-26; 2c studio UI 2026-07-27 — see `docs/features/image-studio.md`) |
-| 3 | Persona publishing | I | Persona Publishing Wireframes | ⬜ not started |
+| 3 | Persona publishing | I | Persona Publishing Wireframes | 🔶 3a done 2026-07-27 (publish flow + versions + `/p/[id]` + tombstones + profile avatar — `docs/features/persona-publishing.md`); 3b pending: reactions, reports + priority email, bio UI, use-this-persona |
 | 4 | Chat publish + read page + fork | B, C1 | Chat Publishing Wireframes | ⬜ not started |
 | 5 | Character page + publish + remix + image publish | A, H, C2 | Character Page Wireframes | ⬜ not started |
 | 6 | Browse loops: gallery, favorites, inbox, tags | F, G, E | Retention Surfaces Wireframes | ⬜ not started |
@@ -347,32 +347,60 @@ no metering, no UI):
 
 ### Slice 3 — Persona publishing (Epic I)
 
-- Migration: `published_persona`, `published_persona_version`,
-  `persona.based_on_public_id/seq`.
-- Publish flow (first `IrreversibilityModal` mount), version-on-republish,
-  `/p/[id]` page, "Use this persona" idempotent copy + update
-  offer, first `ReactionBar` mount (+ `reaction` table), tombstone-on-delete
-  (first `Tombstone` mount), first `ReportModal` + `content_report` table
-  (submission only; queue UI is slice 7). First `publish_screen` mount
-  (reuses the fail-closed card-moderation policy on persona text). Persona
-  avatar passes the §10.2 provenance gate: generate one inline (persona-
-  rooted `image_prompt_from_persona` task, slice-2 modal) or publish
-  avatar-less (neutral chip) — never a dead-end.
+**Stage 3a — ✅ landed 2026-07-27** (feature doc: `docs/features/persona-publishing.md`):
+
+- Migration **0028**: `published_persona` + `published_persona_version`
+  (append-only; also stores the §10.1 `screen_verdict` allow|flag — the slice-7
+  queue's trail), `persona.based_on_public_id/seq` (dormant until 3b), and
+  `user.avatar_image_hash` (hand-SQL, §10.2 profile avatar POINTER — resolved
+  against `generated_image` at read time, no byte copy; deleting the image
+  reverts the profile to initials).
+- Publish flow: first **`IrreversibilityModal`** mount (shared 4-slot template),
+  the **`publish_screen`** internal registry task (image_screen posture:
+  platform-paid, `char-screen` pin, FAIL-CLOSED, hard-block categories injected
+  from `moderation-policy.yaml` — NOT the BYOK `moderateCardText` path, which a
+  user connection could forge), §10.2 avatar gate BEFORE the screen (cheap
+  first; explicit `avatarless` publish or the 2c inline modal in persona-rooted
+  mode — never a dead-end), version-on-republish (atomic
+  `current_seq + 1` append in one tx; a removed publication 409s forever),
+  tombstone-on-delete inside `deletePersona` (first **`Tombstone`** mount:
+  author/account keep the attribution chip, moderation scrubs it + its avatar).
+- `/p/[id]/[[...slug]]` on the 1b public-page template (+ `personaUrl()`/
+  `slugify()` in `community/urls.ts`, `/p` in `PUBLIC_PATHS`, `?v=` frozen-
+  version views, tombstones render 200 + noindex, `TrackEntityView` mount);
+  version avatars served via `/api/public-avatar/persona/[id]/[seq]` (byte copy
+  on the version row — author tombstones keep serving for pinned snapshots).
+- Profile: the §10.2 **pick-only** avatar picker (2c modal `mode="pick"`,
+  `pickScope="all"`), `/img/[hash]` gained its first PUBLIC branch (current
+  provenance-verified profile avatars), the profile personas tab + count went
+  live. First `emailVerified` gate (§9, `community/guards.ts`) + rate bucket
+  `persona_publish` (knobs in `.env.production.example` + compose).
+- Tests: `npm run test:persona-publish` (83 booted-server checks: gates,
+  immutability, screen fake-marker matrix, avatar-gate matrix incl.
+  refused-provenance, isolation, seven-state gate matrix, slug 308s, tombstone
+  family, profile-avatar pick/clear + `/img` public branch) + `/browse` pass
+  (publish incl. avatar-gate + generate-inline, screen refusal, profile pick,
+  tombstoned page). auth.md §13 updated.
+
+**Stage 3b — ⬜ remaining** (the rest of the original slice-3 scope):
+
+- Migration: `reaction` + `content_report` tables.
+- "Use this persona" idempotent copy + update offer (the `persona.based_on_*`
+  columns landed dormant in 3a), first `ReactionBar` mount on `/p/[id]`,
+  first `ReportModal` + report submission (queue UI is slice 7; the persona
+  page's ⋯ menu mounts "Report persona").
 - Bio UI — edit (own profile) + render on `/u/[handle]` + report mount
   (columns landed dormant in slice 1; deferred here so public bios ship
-  WITH the report plumbing, §2) — and the profile-avatar picker
-  (pick-from-existing mode of the slice-2 inline modal; §10.2 is pick-only
-  for profile avatars).
+  WITH the report plumbing, §2).
 - **Priority-report email ships HERE** (pulled forward from slice 7,
   2026-07-26): immediate admin email on `underage`/`nonconsensual` report
-  creation (existing email infra). Public UGC exists from this slice, so the
+  creation (existing email infra). Public UGC exists since 3a, so the
   24 h SLA (architecture §10.4) must be honorable before the queue UI lands —
   until slice 7, that email is the only thing making reports visible.
 - Deliverable alongside code: ToS additions (license grant, remixable-forever,
   tombstone disclosure) + NCMEC/DSA reporting runbook, drafted in-house
   (shipped unreviewed — owner-accepted, architecture §11 decided log).
-- Tests: version immutability, copy idempotency, tombstoned persona still
-  renders pinned snapshots, reaction one-per-emoji-per-user, bio caps + the
+- Tests: copy idempotency, reaction one-per-emoji-per-user, bio caps + the
   bio report path, isolation,
   priority-report email fires on `underage`/`nonconsensual`.
 
