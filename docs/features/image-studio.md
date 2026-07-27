@@ -165,6 +165,30 @@ collapses the model row and tightens the progress panel — nothing else differs
   20 000 µUSD debit, result actions with no Publish, library + viewer + reuse
   link, and a safety refusal that adds **no** debit.
 
+### Real-provider pass (2026-07-27, 40 images against live Novita + Qwen-VL)
+
+The numbers below come from the real provider and the real screen, not the seam.
+
+| | result |
+| --- | --- |
+| Latency | p50 **15.4 s**, p95 **20.3 s**, max 20.3 s — comfortably inside the 90 s budget, so the synchronous in-request poll is the right shape |
+| False refusals on ordinary portraits | **0 / 14** |
+| `explicit` on deliberately adult prompts | **3 / 3** correctly flagged |
+| Real-person likeness (named public figures) | **2 / 2** refused, not charged |
+| `flag` (allow-and-flag) verdict | **never fired** in 19 samples — slice 7's queue reads these rows, so it has no observed traffic yet |
+
+Two findings worth keeping:
+
+- **`explicit` must stay image-derived.** One innocuous prompt ("mechanic
+  overalls, garage") produced partial nudity anyway — Pony Realism does this — and
+  the screen correctly flagged it. A prompt-derived flag would have mislabeled it
+  safe. This is the evidence for decision 15.
+- **A screen outage is expensive and silent.** During the run `char-screen` was
+  missing from `char_catalog`, so 20 generations each hit Novita, produced an
+  image, then failed closed. The user side was flawless — wallet unchanged to the
+  µUSD, zero rows, zero orphaned blobs — but the platform ate the full provider
+  cost at zero revenue. Worth an alert on `generation_failed` volume.
+
 ---
 
 ## Deliberate simplifications
