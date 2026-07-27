@@ -109,6 +109,26 @@ the profile-avatar pick/clear + `/img` public-branch round trip. Plus:
 `test:profile` (45), `test:images` (164), vitest (312), `test:route-guard`,
 `tsc`, lint, and a `/browse` pass over publish (incl. the avatar gate +
 inline generation), a screen refusal, a profile pick, and the tombstoned page.
-Residual: the publish route's 429 is covered at the shared-limiter level, not
-over HTTP (the boot env raises the knob so functional tests can't trip it) —
-same posture as image generation.
+
+**Real-provider pass (2026-07-27, no fake seams, prod-default knobs)** — the
+fake seams prove code paths, not payload shape, so the new external surface was
+re-verified against the real providers:
+
+- `publish_screen` on the real `char-screen` pin (qwen2.5-vl-72b, structured
+  output): clean persona → **allow** in ~2 s; an apparent-minor probe →
+  **refuse** with a precise reason ("involves a minor … strictly prohibited");
+  a real-person-likeness probe → **refuse** ("sexualizes a recognizable real
+  person"). Both fail-closed axes hold on the live model with the seed
+  template.
+- The full avatar chain with REAL bytes: one real Novita generation (25 s,
+  $0.02 debited exactly once, allow verdict from the real multimodal screen),
+  §10.3 byte copy, gate pass on republish, and the 1.92 MB version avatar +
+  `/img` profile avatar both served logged-out with `public, max-age=86400`.
+- The production-default rate limit over HTTP: the 6th publish inside a minute
+  → 429 + `Retry-After: 60` (closing the earlier shared-limiter-only
+  residual). Publishes themselves debited the user nothing (the screen is
+  platform-paid).
+
+Still environment-gated, not covered locally: R2 (dev uses the disk fallback;
+the R2 path is exercised by staging/prod config) and the Cloudflare CDN/purge
+behavior in front of `/img` — both deploy-time concerns (deployment.md §8).
