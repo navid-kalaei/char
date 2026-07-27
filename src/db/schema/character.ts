@@ -1,5 +1,6 @@
-import { pgTable, index, uniqueIndex, primaryKey, check, text, jsonb, bigint, integer } from "drizzle-orm/pg-core";
+import { pgTable, index, uniqueIndex, primaryKey, foreignKey, check, text, jsonb, bigint, integer } from "drizzle-orm/pg-core";
 import { sql } from "drizzle-orm";
+import { REMOVAL_KIND_LIST, STORED_VERDICT_LIST } from "./check-lists";
 
 // character-store.ts / character-archive.ts / character-trust.ts / published-catalog.ts
 
@@ -171,6 +172,24 @@ export const characterImported = pgTable(
 //                    forking the content-addressed card.
 //   • `archived_at` — unpublish sets it; Discover filters `archived_at IS NULL`. The
 //                    row is KEPT so a later republish reuses the same `public_id`.
+//
+// Community slice 5a (architecture §3.1) turns this admin-only catalog into the
+// USER-facing publish target as well, so it grows the columns every other
+// `published_*` table already has:
+//   • `removed_*`      — the §1.3 tombstone (author/moderation/account). Distinct
+//                        from `archived_at`, which is the RETIRED admin-unpublish
+//                        action: already-archived rows stay hidden forever, and
+//                        `live = archived_at IS NULL AND removed_at IS NULL`.
+//   • `featured_at`    — admin curation becomes the *Featured* editorial layer
+//                        (decision 10); dormant until a surface sorts on it.
+//   • `current_seq`    — the latest `published_character_version.seq`. Additive
+//                        vs. §3.1 (rationale recorded there): the atomic
+//                        `current_seq + 1` UPDATE is what makes concurrent
+//                        republishes race-safe, exactly as on published_persona;
+//                        MAX(seq) would race, and card_id can't stand in for it
+//                        (a revert republishes bytes the character already had).
+//   • counters         — `chat_started_count` (stamped by /start) and `view_count`
+//                        (counting logic is slice 6 — reads 0 until then).
 export const publishedCharacter = pgTable(
   "published_character",
   {
@@ -181,6 +200,12 @@ export const publishedCharacter = pgTable(
     tagsOverride: jsonb("tags_override").$type<string[]>(),
     archivedAt: bigint("archived_at", { mode: "number" }),
     publishedAt: bigint("published_at", { mode: "number" }).notNull(),
+    currentSeq: integer("current_seq").notNull().default(1),
+    featuredAt: bigint("featured_at", { mode: "number" }),
+    chatStartedCount: integer("chat_started_count").notNull().default(0),
+    viewCount: integer("view_count").notNull().default(0),
+    removedAt: bigint("removed_at", { mode: "number" }),
+    removedKind: text("removed_kind"),
   },
   (table) => [
     // One catalog entry per source lineage — republish UPDATES it, never duplicates.
@@ -195,6 +220,52 @@ export const publishedCharacter = pgTable(
     check(
       "published_character_tags_arr",
       sql`(tags_override IS NULL) OR (jsonb_typeof(tags_override) = 'array'::text)`,
+    ),
+    check(
+      "published_character_removed_kind",
+      sql.raw(`removed_kind IS NULL OR removed_kind IN (${REMOVAL_KIND_LIST})`),
+    ),
+    // Tombstone fields travel together (same invariant as every other
+    // published_* table) — a kind without a timestamp is a write-path bug.
+    check("published_character_removed_pair", sql`(removed_at IS NULL) = (removed_kind IS NULL)`),
+  ],
+);
+
+/**
+ * Append-only version history for a published character (§3.1). Publishing a
+ * version COPIES NOTHING — the bytes are the immutable `character_card` row it
+ * pins, so a version is `(public_id, seq) → card_id`. Every version stays
+ * chattable forever (decision 18); `published_character.card_id` mirrors the
+ * newest version's.
+ *
+ * `screen_verdict` is nullable ONLY for the seq-1 rows backfilled from the
+ * pre-5a admin catalog: those were human-curated, never machine-screened, and
+ * NULL says that honestly rather than claiming an "allow" nobody produced
+ * (§10.2 grandfathering). Every row written from here on carries a verdict.
+ */
+export const publishedCharacterVersion = pgTable(
+  "published_character_version",
+  {
+    publicId: text("public_id").notNull(),
+    seq: integer().notNull(),
+    cardId: text("card_id").notNull(),
+    screenVerdict: text("screen_verdict"),
+    publishedAt: bigint("published_at", { mode: "number" }).notNull(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.publicId, table.seq] }),
+    foreignKey({
+      columns: [table.publicId],
+      foreignColumns: [publishedCharacter.publicId],
+      name: "published_character_version_public_id_fkey",
+    }),
+    // The widened B1 chat-publish gate + the public-avatar gate both ask "is
+    // this card ANY published version?" — a card_id lookup, not a public_id one.
+    // Without this index that question seq-scans the whole version table.
+    index("published_character_version_card_idx").on(table.cardId),
+    check(
+      "published_character_version_verdict",
+      sql.raw(`screen_verdict IS NULL OR screen_verdict IN (${STORED_VERDICT_LIST})`),
     ),
   ],
 );
