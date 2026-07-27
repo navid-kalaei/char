@@ -497,7 +497,7 @@ probe), it still goes through `PUBLIC_PATHS` and must do its own verification
 | --- | --- | --- | --- |
 | Edge | `src/proxy.ts` | session-cookie **presence**; CSRF (same-origin on mutations) | Cookie presence only — NOT validity, NOT onboarding. `PUBLIC_PATHS` bypass it entirely. |
 | Group layout | `(app)/layout.tsx` | auth (redirect /login) + 18+ lockout + onboarding + gender theme | Covers all `(app)/*` routes. |
-| Group layout | `(public)/layout.tsx` | 18+ lockout + onboarding (logged-in only) | `/` (Discover), `/u/[handle]` (public profile, slice 1b) AND `/p/[id]` (persona page, slice 3a) are public for logged-out, gated for un-onboarded logged-in. New public community pages join this group — never a fifth gate mount. |
+| Group layout | `(public)/layout.tsx` | 18+ lockout + onboarding (logged-in only) | `/` (Discover), `/u/[handle]` (public profile, slice 1b), `/p/[id]` (persona page, slice 3a) AND `/s/[id]` (published chat, slice 4a) are public for logged-out, gated for un-onboarded logged-in. New public community pages join this group — never a fifth gate mount. |
 | Group layout | `chat/layout.tsx` | 18+ lockout + onboarding | Auth itself is enforced downstream by `ChatRoom` (`requireUserId`) + proxy. |
 | Page (self-gate) | `start/[id]/page.tsx` | auth + 18+ lockout + onboarding | `/start` is in `PUBLIC_PATHS`, so it MUST self-gate. |
 | Route handler (self-gate) | `img/[hash]/route.ts` | per-image ownership + 18+ lockout; public branch per hash | `/img/*` is in `PUBLIC_PATHS` (it must serve logged-out visitors + OG scrapers), so authorization is PER IMAGE: owner of a non-refused `generated_image` row → private bytes; a hash that is some non-banned user's CURRENT profile avatar (slice 3a, provenance re-verified per request) → public bytes; **everything else is the same 404**. NOT `withUser` — a wrapper would 401 the logged-out reader the route exists for. Slice 5 extends the public branch to `published_image`. |
@@ -593,7 +593,7 @@ choke point** for pages, so:
 
 ### Verified gate matrix (runtime, not code reading)
 
-| State | `/` | `/u/[handle]`, `/p/[id]` | `/library`, `/chats`, `/settings` | `/chat/*`, `/start/*` | `/admin` | `/api/*` (user) | `/api/admin/*` |
+| State | `/` | `/u/[handle]`, `/p/[id]`, `/s/[id]` | `/library`, `/chats`, `/settings` | `/chat/*`, `/start/*` | `/admin` | `/api/*` (user) | `/api/admin/*` |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | Logged out | 200 (Discover) | 200 (public page) | 307 → /login | 307 → /login | 307 → /login | 401 | 401 |
 | Authed, not onboarded | 307 → /onboarding | 307 → /onboarding | 307 → /onboarding | 307 → /onboarding | 307 → /onboarding | 200 (own data) | 403 |
@@ -619,6 +619,18 @@ slugs 308 to the canonical, §7.1), `?v=N` renders an old frozen version
 read-only, unknown/invalid ids 404, and a TOMBSTONED persona renders its stub at
 200 with `noindex` (author/account removals keep the attribution chip; a
 moderation removal scrubs it, §5).
+
+`/s/[id]` (published-chat "story" page, slice 4a) shares the same column, probed
+by `npm run test:chat-publish`. Its specifics: same decorative-slug 308s (a
+title EDIT moves the canonical — decision 20 keeps title/description mutable
+while the transcript is frozen), a tombstoned story renders its stub at 200 +
+`noindex` (author/account keep attribution — unless the story was published
+ANONYMOUSLY, which the tombstone preserves; moderation scrubs), and its
+mutations live at `POST /api/community/chats` (publish; `withUser` +
+`emailVerifiedGate` + `chat_publish` rate bucket + the B1 gates + the §10.1
+chunked screen) and `PATCH|DELETE /api/community/chats/[id]` (meta edit —
+re-screened; author tombstone). Per-message reactions/reports use target ids
+`publicId:seq` resolved by `community/targets.ts` (tombstoned parent → 404).
 
 `/img/[hash]` (community slice 2a) is proxy-public and self-authorizing, so it is
 not a column above: the owner of the image gets 200 in every signed-in state
@@ -646,6 +658,9 @@ reachability proof + the provenance gate),
 the publish route's gates — 401/403-unverified/404-foreign/422s/409/503 —
 version immutability, tombstone rendering, the §10.2 avatar + profile-avatar
 gates, and the `/img` public profile-avatar branch),
+`npm run test:chat-publish` (the `/s/[id]` column across all seven states, the
+chat publish gates, transcript freeze/no-leak, anonymity incl. the unlinked
+persona chip, chunked-screen coverage, and the tombstone family),
 `npm run test:route-guard` (every API auth-guarded), `npm run test:2fa` (the 2FA
 + admin gates), and `safe-redirect.test.ts` (open-redirect). Re-probe this matrix
 at runtime whenever a route group is added.
