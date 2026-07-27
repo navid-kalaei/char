@@ -343,6 +343,12 @@ else OK(`CHAR_FAKE_INFERENCE not set (correct for prod)`);
 if (set("CHAR_FAKE_IMAGE"))
   E(`CHAR_FAKE_IMAGE is set — dev/test-only image-provider seam, must NEVER be set in production`);
 else OK(`CHAR_FAKE_IMAGE not set (correct for prod)`);
+// Diverts ALL outbound mail to a local JSON-lines file (recipient + subject
+// only). In prod that would silently swallow password resets, 2FA codes and the
+// §10.4 priority-report alert — deny it here as well as at runtime.
+if (set("CHAR_FAKE_EMAIL_LOG"))
+  E(`CHAR_FAKE_EMAIL_LOG is set — dev/test-only email sink, must NEVER be set in production (it would swallow every outbound email)`);
+else OK(`CHAR_FAKE_EMAIL_LOG not set (correct for prod)`);
 if (set("CHAR_FAKE_EXTRACTION"))
   E(`CHAR_FAKE_EXTRACTION is set — dev/test-only memory-extraction seam, must NEVER be set in production`);
 else OK(`CHAR_FAKE_EXTRACTION not set (correct for prod)`);
