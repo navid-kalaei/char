@@ -2,6 +2,7 @@ import { z } from "zod";
 import { writeDoc } from "@/lib/db/doc-store";
 import { deleteUserTaskRuns } from "@/lib/prompts/run-lifecycle";
 import { tombstoneUserPersonas } from "@/lib/community/published-personas";
+import { tombstoneUserChats } from "@/lib/community/published-chats";
 import { reportError } from "@/lib/report-error";
 
 /**
@@ -95,6 +96,17 @@ export async function retireDeletedUser(user: {
     // user can no longer fix themselves — alert, don't just log.
     console.error("[account] failed to tombstone published personas for", user.id, err);
     reportError("account.tombstone-personas", err, { userId: user.id });
+  }
+
+  // Community §5, same treatment for published chats (slice 4a): the private
+  // chat rows carry no FK to the auth row, so no cascade ever reaches the
+  // app-level delete path — without this the stories would stay live, orphaned.
+  try {
+    const n = await tombstoneUserChats(user.id);
+    if (n > 0) console.warn(`[account] tombstoned ${n} published chat(s) for`, user.id);
+  } catch (err) {
+    console.error("[account] failed to tombstone published chats for", user.id, err);
+    reportError("account.tombstone-chats", err, { userId: user.id });
   }
 
   // R15b cascade-delete: purge the user's LLM task run logs (raw intimate content).
