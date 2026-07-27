@@ -35,6 +35,11 @@
     "**/*.ts",
     "**/*.tsx",
     ".next/types/**/*.ts",
+    // Every isolated dist dir a test/verify server boots into
+    // (NEXT_DIST_DIR=.next-<suite>). `next dev` re-adds a CONCRETE entry per dir
+    // it sees, so a local run still dirties this file — `git checkout
+    // tsconfig.json` after. These globs are what make those adds redundant, so a
+    // fresh checkout and CI need no list at all.
     ".next-*/types/**/*.ts",
     ".next-*/dev/types/**/*.ts",
     ".next/dev/types/**/*.ts"
