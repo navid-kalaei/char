@@ -1,0 +1,248 @@
+"use client";
+
+// The inline avatar-generation modal (Prompt 8 §04) — the §10.2 provenance gate's
+// escape hatch, built here and MOUNTED LATER: slice 3 (persona publish, profile
+// avatar) and slice 5 (import/remix publish). It is deliberately shipped ahead of
+// its callers so those slices mount a component that is already tested, and so
+// "publishing needs a generated avatar" is never a dead end when they arrive.
+//
+// It is "the studio's components at modal scale — not a separate design": the
+// same <ImageStudio> in `compact` mode, the same tiles, the same states. The only
+// modal-specific behaviour is the two tabs and the single "Use as avatar" exit
+// that applies the image and returns to the interrupted flow.
+//
+// ponytail: no bottom-sheet variant — `Modal` is already a full-height sheet on
+// mobile and a centered card from `sm` up, which is the wireframe's two shapes.
+
+import { useCallback, useState } from "react";
+import { Button } from "@/components/ui/button";
+import { Modal } from "@/components/ui/modal";
+import { apiSend } from "@/lib/api-client";
+import { useApiQuery } from "@/lib/hooks/use-api-query";
+import {
+  ImageListResponseSchema,
+  ImageRosterResponseSchema,
+  type GeneratedImageView,
+} from "@/lib/validators";
+import { ImageStudio, type StudioSubject } from "@/components/images/image-studio";
+import { ImagePickerGrid, imageListKey } from "@/components/images/image-library";
+import { cn } from "@/lib/utils";
+
+export interface AvatarGenerationModalProps {
+  open: boolean;
+  onClose: () => void;
+  /**
+   * What the prompt is rooted in. Character- and persona-rooted are the two
+   * variants slices 3 and 5 mount; the persona one is why
+   * `image_prompt_from_persona` exists.
+   */
+  subject: StudioSubject;
+  /**
+   * Which of the user's images the "Pick from existing" tab offers. Defaults to
+   * the subject's own. `all` is slice 3a's profile-avatar picker, which pulls
+   * from every subject.
+   */
+  pickScope?: "subject" | "all";
+  /**
+   * Pick-only (no Generate tab) — profile avatars are PICKED from existing
+   * generated images, never generated fresh (§10.2). Slice 3a passes this.
+   */
+  mode?: "generate" | "pick";
+  /** Why the modal opened, e.g. "Publishing needs a generated avatar". */
+  reason?: string;
+  title?: string;
+  /** Apply the chosen image and return to the interrupted flow. Throwing shows
+   *  the message in place; the modal stays open so nothing is lost. */
+  onApply: (image: { id: string; hash: string; url: string }) => void | Promise<void>;
+}
+
+export function AvatarGenerationModal({
+  open,
+  onClose,
+  subject,
+  pickScope = "subject",
+  mode = "generate",
+  reason,
+  title,
+  onApply,
+}: AvatarGenerationModalProps) {
+  const pickOnly = mode === "pick";
+  const [tab, setTab] = useState<"generate" | "pick">(pickOnly ? "pick" : "generate");
+  const [selected, setSelected] = useState<GeneratedImageView | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  // Conditional fetch: nothing loads until the modal is actually open.
+  const listKey = open
+    ? imageListKey(
+        pickScope === "all"
+          ? { kind: "all" }
+          : subject.kind === "character"
+            ? { kind: "character", lineageId: subject.lineageId }
+            : { kind: "persona", personaId: subject.personaId },
+      )
+    : null;
+  const { data: listData, error: listError, mutate: refreshList } = useApiQuery(
+    listKey,
+    ImageListResponseSchema,
+  );
+  const existing = listData?.images ?? [];
+
+  // The roster comes over the wire here (the modal opens inside client-side
+  // flows, so there is no server component above it to pass it down).
+  const { data: roster, error: rosterError } = useApiQuery(
+    open && !pickOnly ? "/api/images/generate" : null,
+    ImageRosterResponseSchema,
+  );
+
+  // "empty grid falls back to the Generate tab" — DERIVED, not an effect, so it
+  // costs no extra render. It only applies once the list has actually LOADED: an
+  // errored load must not masquerade as an empty one (rule 13), so `listError`
+  // keeps the user on the pick tab where the retry lives.
+  const emptyPick = listData !== undefined && existing.length === 0;
+  const activeTab: "generate" | "pick" =
+    pickOnly ? "pick" : tab === "pick" && emptyPick ? "generate" : tab;
+
+  const apply = useCallback(
+    async (image: { id: string; hash: string; url: string }) => {
+      setBusy(true);
+      setError(null);
+      try {
+        await onApply(image);
+        onClose();
+      } catch (err) {
+        setError(err instanceof Error ? err.message : "Couldn't use this image.");
+      } finally {
+        setBusy(false);
+      }
+    },
+    [onApply, onClose],
+  );
+
+  if (!open) return null;
+
+  const heading = title ?? `Create an avatar for ${subject.name}`;
+
+  return (
+    <Modal open title={heading} onClose={onClose} className="sm:max-w-lg">
+      <div className="space-y-4">
+        {reason ? (
+          <p className="rounded-lg border bg-muted/40 px-3 py-2 text-sm text-muted-foreground">
+            {reason}
+          </p>
+        ) : null}
+
+        {pickOnly ? (
+          <p className="text-sm text-muted-foreground">from images you&rsquo;ve generated</p>
+        ) : (
+          <div role="tablist" className="flex gap-1 rounded-lg bg-muted/50 p-1">
+            {(["generate", "pick"] as const).map((t) => (
+              <button
+                key={t}
+                type="button"
+                role="tab"
+                aria-selected={activeTab === t}
+                onClick={() => setTab(t)}
+                className={cn(
+                  "min-h-9 flex-1 rounded-md px-3 text-sm font-medium transition-colors",
+                  activeTab === t ? "bg-background shadow-sm" : "text-muted-foreground hover:text-foreground",
+                )}
+              >
+                {t === "generate" ? "Generate" : "Pick from existing"}
+              </button>
+            ))}
+          </div>
+        )}
+
+        {error ? (
+          <p role="alert" className="text-sm text-destructive">
+            {error}
+          </p>
+        ) : null}
+
+        {activeTab === "generate" ? (
+          <ImageStudio
+            subject={subject}
+            models={roster?.models ?? []}
+            rosterError={rosterError != null}
+            compact
+            onGenerated={() => void refreshList()}
+            // In-modal result: ONE action, which applies and returns.
+            onUse={(image) => apply(image)}
+          />
+        ) : (
+          <div className="space-y-4">
+            {listError ? (
+              <div role="alert" className="flex flex-wrap items-center gap-3 text-sm text-destructive">
+                <span className="flex-1">Couldn&rsquo;t load your images.</span>
+                <Button type="button" variant="outline" size="sm" onClick={() => void refreshList()}>
+                  Retry
+                </Button>
+              </div>
+            ) : existing.length === 0 ? (
+              <p className="rounded-lg border border-dashed bg-muted/20 p-4 text-sm text-muted-foreground">
+                {pickOnly
+                  ? "You haven't generated any images yet. Open a character's image studio to make one."
+                  : "No images yet — generate one."}
+              </p>
+            ) : (
+              <ImagePickerGrid
+                images={existing}
+                selectedId={selected?.id ?? null}
+                onSelect={setSelected}
+              />
+            )}
+            <div className="flex flex-wrap justify-end gap-2">
+              <Button type="button" variant="ghost" onClick={onClose}>
+                Cancel
+              </Button>
+              <Button
+                type="button"
+                disabled={!selected || busy}
+                onClick={() => selected && void apply(selected)}
+              >
+                {busy ? "Applying…" : pickOnly ? "Use" : "Use as avatar"}
+              </Button>
+            </div>
+          </div>
+        )}
+      </div>
+    </Modal>
+  );
+}
+
+/**
+ * The persona-rooted variant as a one-call helper, since that is what slice 3
+ * needs and it is the difference between "mount the modal" and "mount the modal
+ * and remember which endpoint applies a persona avatar".
+ */
+export function PersonaAvatarModal({
+  open,
+  onClose,
+  personaId,
+  name,
+  description,
+  reason,
+  onApplied,
+}: {
+  open: boolean;
+  onClose: () => void;
+  personaId: string;
+  name: string;
+  description: string;
+  reason?: string;
+  onApplied?: () => void;
+}) {
+  return (
+    <AvatarGenerationModal
+      open={open}
+      onClose={onClose}
+      subject={{ kind: "persona", personaId, name, description }}
+      reason={reason}
+      onApply={async (image) => {
+        await apiSend("POST", `/api/images/${encodeURIComponent(image.id)}/avatar`, { personaId });
+        onApplied?.();
+      }}
+    />
+  );
+}

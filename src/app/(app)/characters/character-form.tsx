@@ -28,7 +28,7 @@ export function EditCharacterForm({
   baseCardId,
   currentVersion,
   isCopy = false,
-  lorePointer,
+  belowHistory,
 }: {
   lineageId: string;
   initial: CharacterCardInput;
@@ -40,8 +40,9 @@ export function EditCharacterForm({
   currentVersion: number | null;
   /** Just-forked public character → show the clone-to-edit banner. */
   isCopy?: boolean;
-  /** The lore pointer row (derived server-side), placed between History and Save. */
-  lorePointer?: React.ReactNode;
+  /** Server-derived rows placed between History and Save — the lore pointer and
+   *  the character's private image library (slice 2c). */
+  belowHistory?: React.ReactNode;
 }) {
   const router = useRouter();
   const [form, setForm] = useState<CharacterCardInput>(() => initial);
@@ -278,7 +279,7 @@ export function EditCharacterForm({
 
       <CharacterHistory lineageId={lineageId} reloadSignal={savedAt} openSignal={openHistory} />
 
-      {lorePointer}
+      {belowHistory}
 
       {error ? (
         <div className="rounded-md border border-destructive/40 bg-destructive/10 px-4 py-3 text-sm text-destructive">
