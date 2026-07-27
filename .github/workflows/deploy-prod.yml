@@ -24,3 +24,9 @@ jobs:
       # work tree, and backups + deploys.log must survive it.
       - name: Deploy (gated deploy.sh, same script as manual)
         run: BACKUP_DIR="$HOME/char-ops/production/backups" ./scripts/deploy.sh .env.production.enc
+      # No-ops when the DISCORD_OPS_WEBHOOK_URL repo secret is unset (§13.6).
+      - name: Notify Discord on failure
+        if: failure()
+        env:
+          DISCORD_OPS_WEBHOOK_URL: ${{ secrets.DISCORD_OPS_WEBHOOK_URL }}
+        run: ./scripts/notify-discord.sh "❌ ${{ github.workflow }} FAILED — ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"

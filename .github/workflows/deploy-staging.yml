@@ -51,3 +51,10 @@ jobs:
       # work tree, and backups + deploys.log must survive it.
       - name: Deploy (gated deploy.sh, same script as manual)
         run: BACKUP_DIR="$HOME/char-ops/staging/backups" ./scripts/deploy.sh .env.staging.enc
+      # An auto-deploy that fails silently is worse than a manual one (§13.6).
+      # No-ops when the DISCORD_OPS_WEBHOOK_URL repo secret is unset.
+      - name: Notify Discord on failure
+        if: failure()
+        env:
+          DISCORD_OPS_WEBHOOK_URL: ${{ secrets.DISCORD_OPS_WEBHOOK_URL }}
+        run: ./scripts/notify-discord.sh "❌ ${{ github.workflow }} failed on ${{ github.ref_name }} — ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
