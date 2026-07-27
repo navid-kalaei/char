@@ -4,14 +4,17 @@ import * as React from "react";
 import Link from "next/link";
 import { cn } from "@/lib/utils";
 import type { ProfileCounts } from "@/lib/community/profiles";
+// `import type` is erased at build — the server module never enters the bundle.
+import type { PublishedPersonaCard } from "@/lib/community/published-personas";
+import { personaUrl } from "@/lib/community/urls";
 
 /**
  * The profile's four content tabs (wireframe §03). Local-state switching over
  * FOUR server-rendered panels — every panel is in the SSR HTML (hidden, not
  * conditionally rendered), so crawlers read all of it and switching costs no
- * fetch. All four are intentional empty states until their content types ship
- * (chats/images/personas: slices 3–5; characters activates with the character
- * page in slice 5 — owner call 2026-07-26, see profileCounts).
+ * fetch. Personas went live in slice 3a; the rest are intentional empty states
+ * until their content types ship (chats/images: slices 4–5; characters
+ * activates with the character page in slice 5 — owner call 2026-07-26).
  */
 
 const TABS = [
@@ -41,10 +44,12 @@ export function ProfileTabs({
   displayName,
   isOwn,
   counts,
+  personas,
 }: {
   displayName: string;
   isOwn: boolean;
   counts: ProfileCounts;
+  personas: PublishedPersonaCard[];
 }) {
   const [active, setActive] = React.useState<TabKey>("characters");
   const tabRefs = React.useRef<(HTMLButtonElement | null)[]>([]);
@@ -112,6 +117,42 @@ export function ProfileTabs({
           aria-labelledby={`profile-tab-${tab.key}`}
           hidden={active !== tab.key}
         >
+          {tab.key === "personas" && personas.length > 0 ? (
+            <ul className="grid grid-cols-2 gap-4 py-6 sm:grid-cols-3 lg:grid-cols-4">
+              {personas.map((p) => (
+                <li key={p.publicId}>
+                  <Link
+                    href={personaUrl(p.publicId, p.name)}
+                    className="flex flex-col items-center gap-2.5 rounded-xl border border-border bg-card p-4 text-center transition-colors hover:bg-secondary/50 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
+                  >
+                    {p.hasAvatar ? (
+                      // Version-avatar bytes are immutable, so no cache-buster.
+                      // eslint-disable-next-line @next/next/no-img-element
+                      <img
+                        src={`/api/public-avatar/persona/${encodeURIComponent(p.publicId)}/${p.currentSeq}`}
+                        alt=""
+                        width={64}
+                        height={64}
+                        loading="lazy"
+                        className="h-16 w-16 rounded-full border border-border object-cover"
+                      />
+                    ) : (
+                      <span
+                        aria-hidden
+                        className="flex h-16 w-16 items-center justify-center rounded-full border border-border bg-primary/15 text-lg font-semibold text-primary"
+                      >
+                        {(p.name || "?").slice(0, 2).toUpperCase()}
+                      </span>
+                    )}
+                    <span className="w-full truncate text-sm font-medium">{p.name}</span>
+                    <span className="text-[10px] uppercase tracking-wide text-muted-foreground">
+                      v{p.currentSeq}
+                    </span>
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          ) : (
           <div className="flex flex-col items-center gap-3 px-6 py-14 text-center">
             <span
               aria-hidden
@@ -138,6 +179,7 @@ export function ProfileTabs({
               </Link>
             ) : null}
           </div>
+          )}
         </div>
       ))}
     </div>

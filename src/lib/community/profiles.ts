@@ -10,8 +10,9 @@
 
 import { cache } from "react";
 import { and, eq, sql } from "drizzle-orm";
-import { db } from "@/db/index";
+import { db, generatedImage } from "@/db/index";
 import { user } from "@/db/schema/auth";
+import { imagePath, isImageHash } from "@/lib/images/urls";
 
 /** The public identity surface of one user — everything `/u/[handle]` renders. */
 export interface PublicProfile {
@@ -20,7 +21,26 @@ export interface PublicProfile {
   handle: string;
   /** ISO timestamp string (Better Auth `createdAt`) — the "Joined …" date. */
   createdAt: string;
+  /**
+   * The picked profile avatar's content hash (§10.2 pick-only), or null for the
+   * initials avatar. Provenance is re-verified AT READ: the hash counts only
+   * while a non-refused `generated_image` row with it still belongs to this
+   * user — deleting the image cleanly reverts the profile to initials.
+   */
+  avatarHash: string | null;
 }
+
+/** SQL fragment: `user.avatar_image_hash` if it still provenance-passes, else NULL.
+ *  Outer columns are qualified via the TABLE (`${user}."col"`), not `${user.col}`:
+ *  drizzle renders a column interpolation UNQUALIFIED here, and inside the
+ *  correlated subquery the bare `"id"` then resolved to generated_image.id —
+ *  silently making the EXISTS always false (rule 15: caught by execution, not tsc). */
+const verifiedAvatarHash = sql<string | null>`CASE WHEN EXISTS (
+    SELECT 1 FROM ${generatedImage} gi
+    WHERE gi.hash = ${user}."avatar_image_hash"
+      AND gi.user_id = ${user}."id"
+      AND gi.screen_verdict <> 'refuse'
+  ) THEN ${user}."avatar_image_hash" ELSE NULL END`;
 
 /**
  * Resolve a profile by handle, or null for unknown/banned. `handle` must already
@@ -41,7 +61,13 @@ export interface PublicProfile {
  */
 export const getPublicProfile = cache(async (handle: string): Promise<PublicProfile | null> => {
   const rows = await db
-    .select({ id: user.id, name: user.name, handle: user.handle, createdAt: user.createdAt })
+    .select({
+      id: user.id,
+      name: user.name,
+      handle: user.handle,
+      createdAt: user.createdAt,
+      avatarHash: verifiedAvatarHash,
+    })
     .from(user)
     .where(and(sql`lower(${user.handle}) = ${handle.toLowerCase()}`, sql`${user.banned} IS NOT TRUE`))
     .limit(1);
@@ -49,8 +75,72 @@ export const getPublicProfile = cache(async (handle: string): Promise<PublicProf
   // handle is nullable in the mirror; the WHERE guarantees it, but narrow instead
   // of asserting (rule 10 — no cast past a nullable boundary).
   if (!row || typeof row.handle !== "string") return null;
-  return { id: row.id, name: row.name, handle: row.handle, createdAt: row.createdAt };
+  return {
+    id: row.id,
+    name: row.name,
+    handle: row.handle,
+    createdAt: row.createdAt,
+    avatarHash: row.avatarHash,
+  };
 });
+
+/**
+ * Set (or clear, with null) the caller's public profile avatar — §10.2
+ * PICK-ONLY: the image must be one of the caller's own non-refused generated
+ * images; there is no upload path and no byte copy (the hash is a pointer,
+ * /img/[hash] serves the bytes). Foreign, unknown, and refused images are the
+ * same miss (isolation rule 6).
+ */
+export async function setProfileAvatar(
+  userId: string,
+  imageId: string | null,
+): Promise<{ ok: true; avatarUrl: string | null } | { ok: false }> {
+  if (imageId === null) {
+    await db.update(user).set({ avatarImageHash: null }).where(eq(user.id, userId));
+    return { ok: true, avatarUrl: null };
+  }
+  const rows = await db
+    .select({ hash: generatedImage.hash })
+    .from(generatedImage)
+    .where(
+      and(
+        eq(generatedImage.id, imageId),
+        eq(generatedImage.userId, userId),
+        sql`${generatedImage.screenVerdict} <> 'refuse'`,
+      ),
+    )
+    .limit(1);
+  const hash = rows[0]?.hash;
+  if (!hash) return { ok: false };
+  await db.update(user).set({ avatarImageHash: hash }).where(eq(user.id, userId));
+  return { ok: true, avatarUrl: imagePath(hash) };
+}
+
+/**
+ * The /img/[hash] public branch's question: is this hash some non-banned user's
+ * CURRENT profile avatar (with provenance still intact)? One probe over the
+ * partial `user_avatar_image_hash_idx`; the join re-verifies the generated_image
+ * row so a deleted/refused image can never keep serving through a stale pointer.
+ */
+export async function isPublicProfileAvatar(hash: string): Promise<boolean> {
+  if (!isImageHash(hash)) return false;
+  const rows = await db
+    .select({ one: sql`1` })
+    .from(user)
+    .innerJoin(
+      generatedImage,
+      and(eq(generatedImage.userId, user.id), eq(generatedImage.hash, sql`${user.avatarImageHash}`)),
+    )
+    .where(
+      and(
+        eq(user.avatarImageHash, hash),
+        sql`${user.banned} IS NOT TRUE`,
+        sql`${generatedImage.screenVerdict} <> 'refuse'`,
+      ),
+    )
+    .limit(1);
+  return rows.length > 0;
+}
 
 /**
  * The profile page's headline counts.
