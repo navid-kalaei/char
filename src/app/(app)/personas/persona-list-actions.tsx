@@ -75,7 +75,10 @@ export function PersonaListActions({
           onClick={makeActive}
           disabled={busy !== null}
         >
-          {busy === "activate" ? "…" : "Use this persona"}
+          {/* "Make active", not "Use this persona": since slice 3b the latter
+              is the public page's COPY action, and two different meanings on
+              one word in one product is a bug report waiting to happen. */}
+          {busy === "activate" ? "…" : "Make active"}
         </Button>
       ) : null}
       {!isDefault ? (
