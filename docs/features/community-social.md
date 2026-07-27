@@ -130,7 +130,24 @@ tombstoning with the page flattening to "deleted user".
 
 Plus: `test:persona-publish` (83), `test:profile` (45), `test:images` (164),
 vitest (312), `test:route-guard` (99), `test:guards`, `tsc`, lint, and EXPLAIN at
-200k rows on all three new query shapes (fragility rule 14 — all index scans).
+200k rows (fragility rule 14):
+
+| query | verdict |
+| --- | --- |
+| reaction counts + viewer's own for one target | index-**only** scan on the PK |
+| reactions across a set of target ids (profile aggregate) | index scan on the PK |
+| a copy by `(user_id, based_on_public_id)` | index scan on `persona_user_idx` |
+| the upstream-offer join | driving table (200k `persona`) index-scans `persona_user_idx`; the two joins are exact-PK lookups. **Caveat:** `db:explain` clones one table, so the join sides were real dev tables (a few rows) — their access path at scale is inferred from the PKs, not measured. |
+
+### Query notes (what this deliberately does NOT do)
+
+`loadOffers` is **one round trip** whether it serves the whole roster or a single
+copy. The first draft was an N+1 — a baseline-version lookup per offer, inside a
+sequential loop — and each of those lookups selected the version row wholesale,
+i.e. dragged the avatar **byte copy** (megabytes) across the wire to compare two
+strings. It is now a LEFT JOIN selecting `name`/`description` only. `applyUpstream`
+takes the single-persona form rather than computing the caller's entire roster to
+act on one row.
 
 A `/browse` pass covered the signed-out prompt path (react → "Sign in to react",
 report → sign-in copy instead of the reason list), the signed-in react/un-react
