@@ -246,10 +246,45 @@ sops -d --input-type dotenv --output-type dotenv .env.production.enc > /tmp/char
    `staging`, watch the migrate service run against prod-shaped data. Note:
    staging then holds real user data (PII) — it must stay as locked down as prod.
 
-> **Known gap (flagged, not yet built): off-host backups.** Backups live on the
-> deploy host only — the host disk dying loses them. Planned: encrypted restic/
-> rclone push to object storage. Until then treat "backup" as "backup unless
-> the disk itself dies".
+### Off-host backups, disk alarm, failure notifications (host cron)
+
+`scripts/offsite-backup.sh` pushes the local backup archives to an encrypted
+restic repository (Backblaze B2; any restic backend works) with a
+keep-daily/weekly/monthly prune policy and a 1% read-data integrity check.
+`scripts/disk-alarm.sh` is the pre-Grafana disk tripwire. Both read their
+config (`RESTIC_*`, `B2_*`, `DISCORD_OPS_WEBHOOK_URL`, `DISK_ALARM_THRESHOLD`
+— see `.env.production.example`) from the encrypted env file via
+`sops exec-env`, and both ping the Discord ops webhook on failure
+(`scripts/notify-discord.sh` — a deliberate no-op when the webhook is unset).
+
+One-time: install `restic` on the host; create the B2 bucket + a bucket-scoped
+application key; generate `RESTIC_PASSWORD` (`openssl rand -hex 32`) and store
+it **in the password manager too** — losing it makes every offsite snapshot
+unreadable. Then `env:edit` the values in and add the cron lines:
+
+```cron
+17 3 * * *    cd /opt/char && sops exec-env .env.production.enc './scripts/offsite-backup.sh'
+*/30 * * * *  cd /opt/char && sops exec-env .env.production.enc './scripts/disk-alarm.sh'
+```
+
+Restore test (do once after setup, then occasionally): `restic restore latest
+--target /tmp/restore-drill` + scratch-verify the newest archive per §10.
+
+The deploy/nightly workflows post to the same webhook on `failure()` — set the
+`DISCORD_OPS_WEBHOOK_URL` **repo secret** in GitHub for that half.
+
+### Stack registry
+
+`scripts/stack.sh list` enumerates every compose stack on the host (app,
+langfuse, glitchtip) with its compose file, project name, and lifecycle;
+`stack.sh <ps|logs|up|down|backup> <stack>` operates on one. The app stack
+refuses `up`/`down` there — it deploys only via the gated `deploy.sh`.
+`stack.sh backup langfuse` captures its three stores (pg_dump + ClickHouse +
+MinIO volume tars — crash-consistent; Langfuse holds *derived* traces, the app
+DB is the source of truth). Langfuse org/project/API keys are reproducible
+from env via the compose `LANGFUSE_INIT_*` vars (see
+`docs/operations/langfuse-local-dev.md`) — that, not click-config, is the R7
+seed path.
 
 ---
 

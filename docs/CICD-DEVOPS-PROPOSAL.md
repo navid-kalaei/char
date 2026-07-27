@@ -2,11 +2,15 @@
 
 Status: **CONFIRMED & IMPLEMENTED (laptop side)** (2026-07-26). All §11
 decisions were confirmed by the owner (5: staging on the same host; 6: CI
-hardening bundled; 8: folder tidy skipped). Build-order steps 0–4 + the CI
-hardening are implemented; what remains is the one-time host-side setup
-(runner install, age key on host, staging nginx/DNS/cert) — runbook in
-`docs/operations/deployment.md` §0b — plus step 5 (`stack.sh` + Langfuse
-seed script) and the flagged off-host-backup gap (§13.3).
+hardening bundled; 8: folder tidy skipped). Build-order steps 0–5, the CI
+hardening, off-host backups (§13.3, restic → B2), failure notifications
+(§13.6, Discord webhook), and the disk alarm (§13.5) are implemented. One
+deviation from §7.2: no `seed-langfuse.mjs` — the compose-native
+`LANGFUSE_INIT_*` vars already make Langfuse org/project/keys reproducible
+from env, so a REST seed script would duplicate a platform feature. What
+remains is the one-time host-side setup (runner install, age key on host,
+staging nginx/DNS/cert, B2 bucket, cron lines, repo secret) — runbook in
+`docs/operations/deployment.md` §0b.
 
 This document restates the requirements gathered from the owner, describes the
 current state, and proposes a complete CI/CD + DevOps process that satisfies
