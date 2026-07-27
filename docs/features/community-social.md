@@ -167,6 +167,16 @@ update.
   submit**, showing a browser tooltip instead of `BioLinkSchema`'s own sentence.
   `noValidate` on the form puts the single-sourced message back.
 
+**CI:** `test:community-social` and `test:persona-publish` joined the nightly
+security gates, which now run from **one list** (`scripts/ci-http-suites.mjs`,
+`npm run test:ci:http`) instead of a hand-maintained copy in `nightly.yml`. The
+inline copy had already drifted: `persona-publish` was never added when 3a
+shipped, so the newest public surfaces ran only when a human remembered them.
+Both were verified against a shared `CHAR_BASE` server the way nightly runs
+them. One caveat found doing it: running every suite against one long-lived
+`next dev` occasionally trips a Next build-manifest race (a spurious 500 on one
+request, clean on re-run) — a pre-existing property of that design, not new.
+
 **Not covered:** the queue UI, cascades, and author notifications are slice 7 —
 until then removals are manual SQL (runbook §4). The reaction bar's mounts on
 chats/characters/images arrive with those slices; `publicTargetExists` returns
