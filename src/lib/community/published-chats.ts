@@ -151,7 +151,14 @@ export async function publishChat(
   // tombstone hook from deleteChat; and the freeze needs no swipe hydration —
   // `chat_message.content` IS the selected swipe, by the chats.ts invariant).
   const chatRows = await db
-    .select({ characterId: chatTable.characterId })
+    .select({
+      characterId: chatTable.characterId,
+      // 4b: fork provenance rides from the private chat onto the publication —
+      // this stamp, and nothing else, is what puts the story in the source's
+      // Continuations shelf (§3.2).
+      forkedFromPublishedChatId: chatTable.forkedFromPublishedChatId,
+      forkedFromSeq: chatTable.forkedFromSeq,
+    })
     .from(chatTable)
     .where(and(eq(chatTable.id, chatId), eq(chatTable.userId, userId)))
     .limit(1);
@@ -299,6 +306,11 @@ export async function publishChat(
           characterName,
           personaPublicId: personaState.publicId,
           personaVersionSeq: personaState.currentSeq,
+          // Continuation provenance (4b) — copied verbatim from the private
+          // chat's fork columns. Both or neither: the pair is written together
+          // by the fork path and never edited.
+          forkOfPublishedChatId: chat.forkedFromPublishedChatId,
+          forkPointSeq: chat.forkedFromSeq,
           messageCount: frozen.length,
           screenVerdict: screen.verdict,
           publishedAt: now,
@@ -457,6 +469,8 @@ export interface PublishedChatRow {
   personaPublicId: string;
   personaVersionSeq: number;
   messageCount: number;
+  /** Denormalized: public AND private forks (4b) — the header stat. */
+  forkCount: number;
   publishedAt: number;
   removedKind: RemovalKind | null;
 }
@@ -480,6 +494,7 @@ export async function getPublishedChat(publicId: string): Promise<PublishedChatR
     personaPublicId: r.personaPublicId,
     personaVersionSeq: r.personaVersionSeq,
     messageCount: r.messageCount,
+    forkCount: r.forkCount,
     publishedAt: r.publishedAt,
     // The CHECK pins the column to the union; narrow, don't cast wide.
     removedKind: (r.removedKind as RemovalKind | null) ?? null,

@@ -1,7 +1,8 @@
 "use client";
 
 import { useCallback, useEffect, useEffectEvent, useRef, useState } from "react";
-import { ArrowUp, ChevronDown, Loader2, Sparkles } from "lucide-react";
+import { ArrowUp, ChevronDown, GitBranch, Loader2, Sparkles } from "lucide-react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import dynamic from "next/dynamic";
 import { Button } from "@/components/ui/button";
@@ -114,6 +115,16 @@ interface ChatPanelProps {
   /** Server-derived chat-publishing state (slice 4a) — gates, persona pin,
    *  existing publication. Drives the ⋯ entries + the publish/manage modals. */
   publish: ChatPublishInfo;
+  /** Server-derived fork provenance (slice 4b) — the persistent "Forked from …"
+   *  banner. Null for every chat that wasn't forked from a published story. */
+  forkedFrom: {
+    title: string;
+    url: string;
+    /** Publisher's @handle, or null when anonymous / handle-less / deleted. */
+    handle: string | null;
+    /** The source publication is tombstoned — the link lands on the stub. */
+    removed: boolean;
+  } | null;
 }
 
 export function ChatPanel({
@@ -139,6 +150,7 @@ export function ChatPanel({
   connection,
   insufficientCreditNoByok,
   publish,
+  forkedFrom,
 }: ChatPanelProps) {
   const router = useRouter();
   const [messages, setMessages] = useState<Message[]>(() =>
@@ -519,6 +531,30 @@ export function ChatPanel({
           />
           {menu(false)}
         </header>
+
+        {/* "Forked from …" (slice 4b, wireframe §03 "Landed") — persistent, not
+            dismissable: it is this chat's provenance, and the one way back to the
+            story it continues. */}
+        {forkedFrom ? (
+          <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 border-b bg-secondary/40 px-4 py-1.5 text-[11px]">
+            <GitBranch className="h-3 w-3 shrink-0 text-muted-foreground" aria-hidden />
+            <span className="text-muted-foreground">Forked from</span>
+            <Link
+              href={forkedFrom.url}
+              className="min-w-0 truncate font-medium underline-offset-2 hover:underline"
+            >
+              {forkedFrom.title}
+            </Link>
+            {/* ONE expression per label: `@{handle}` would be split by React's
+                SSR `<!-- -->` text separator (the slice-1b trap). */}
+            {forkedFrom.handle ? (
+              <span className="text-muted-foreground">{`· @${forkedFrom.handle}`}</span>
+            ) : null}
+            {forkedFrom.removed ? (
+              <span className="text-muted-foreground">· removed</span>
+            ) : null}
+          </div>
+        ) : null}
 
         {newerSnapshotAvailable && !updateDismissed ? (
           <div className="flex flex-wrap items-center gap-x-3 gap-y-1 border-b bg-primary/5 px-4 py-2 text-xs">
