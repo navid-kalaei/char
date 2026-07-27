@@ -241,7 +241,14 @@ the character + linked lorebook are created. Extends the existing manual creator
 
 ## Smaller independent wins (slot in anytime, not on the chain)
 
-- **Library search** (old #8) — *chat* search already exists (`chats-view.tsx:36`); the character **library** has no search/filter. Pure UX, no dependencies.
+- **Chat summaries on public pages** (owner idea, 2026-07-28 — rough, unscoped) — surface an AI-written
+  summary/blurb of a chat on the character page (and/or the `/s/[id]` story page / published-chat
+  shelves) so browsers can tell what a story is about without reading it. ⚠ The existing rolling
+  `chat.summary` is **private working memory** (built from the whole history for prompt compression —
+  memory-pipeline.md Part 2) and must never be published as-is; a public blurb needs its own
+  generation over the *frozen public transcript* at publish time, through `publish_screen` like every
+  other published text. Natural build moment: community slice 5 (`/c/[id]` shelves) or as a
+  published-chat enhancement after 4b.
 - **PNG character-card export** (old #12) — public viewing exists via `/start/[id]`; finish with v3-card PNG download for owners (turns users into a distribution channel).
 - **BYOK / per-user embeddings** — intentionally *not* prioritized; external embedders refuse NSFW and ship private chats to third parties. Keep embeddings local/self-hosted (memory doc §11.4).
 
