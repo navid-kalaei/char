@@ -1,0 +1,53 @@
+name: Deploy staging
+
+# The `staging` branch is a deploy POINTER, not a merge station: push to it
+# (`git push origin main:staging`, force-push fine) whenever you want that code
+# on the staging host. CI-lite gates obviously-broken pushes on a GitHub runner;
+# the deploy itself runs on the SELF-HOSTED runner via the same gated deploy.sh
+# used for prod and by hand. Staging deliberately does NOT wait for the full
+# database CI job — staging IS the integration test for deploys.
+#
+# SECURITY INVARIANT (docs/CICD-DEVOPS-PROPOSAL.md §13.4): nothing PR-triggered
+# may ever run on the self-hosted runner — it holds prod secrets and the age
+# key. CI jobs → GitHub-hosted runners; deploy jobs → self-hosted; never mixed.
+on:
+  push:
+    branches: [staging]
+
+# Never kill a mid-flight deploy; a superseding push queues behind it.
+concurrency:
+  group: deploy-staging
+  cancel-in-progress: false
+
+jobs:
+  ci-lite:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Type check
+        run: npx tsc --noEmit
+      - name: Lint
+        run: npm run lint
+      - name: Route auth-guard
+        run: npm run test:route-guard
+
+  deploy:
+    needs: ci-lite
+    runs-on: [self-hosted, deploy-host]
+    environment: staging
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      # deploy.sh's pre-flight checks (check-env/check-catalog) run on host node
+      # and need js-yaml; the app build itself happens inside Docker.
+      - run: npm ci
+      # BACKUP_DIR sits OUTSIDE the runner workdir: actions/checkout cleans the
+      # work tree, and backups + deploys.log must survive it.
+      - name: Deploy (gated deploy.sh, same script as manual)
+        run: BACKUP_DIR="$HOME/char-ops/staging/backups" ./scripts/deploy.sh .env.staging.enc
