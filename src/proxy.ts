@@ -52,6 +52,11 @@ function isPublic(pathname: string): boolean {
   // when the visitor isn't signed in).
   if (pathname.startsWith("/api/public-avatar/")) return true;
   if (pathname.startsWith("/start/")) return true;
+  // Public profiles /u/[handle] (community §7): readable logged-out and by
+  // crawlers; signed-in gates (18+ lockout, onboarding) are enforced by the
+  // (public) route-group layout, not here. Bare "/u" is included so it 404s
+  // cleanly instead of 307ing to /login and dead-ending at a post-login 404.
+  if (pathname === "/u" || pathname.startsWith("/u/")) return true;
   // Stripe webhook: server-to-server with no session cookie. Unauthenticated by
   // design — gated by Stripe signature verification in the route handler, not
   // by the session. Without this it 401s here and no top-up ever credits.

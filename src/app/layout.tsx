@@ -30,9 +30,12 @@ export const metadata: Metadata = {
     title: "Char — AI Character Chat (18+)",
     description: DESCRIPTION,
   },
-  // RTA (Restricted To Adults) content label — lets parental-control software
-  // and filtering DNS block the whole site. Standard, verbatim label string.
-  other: { rating: "RTA-5042-1996-1400-1577-RTA" },
+  // Sitewide adult self-labels (community architecture §8.1 — honest labels,
+  // never classifier evasion): the generic `rating: adult` meta for SafeSearch/
+  // crawler classification, plus the RTA (Restricted To Adults) label so
+  // parental-control software and filtering DNS can block the whole site.
+  // Array value → one <meta name="rating"> tag per entry.
+  other: { rating: ["adult", "RTA-5042-1996-1400-1577-RTA"] },
 };
 
 // Explicit mobile viewport: device-width + scale 1 so phones don't render the

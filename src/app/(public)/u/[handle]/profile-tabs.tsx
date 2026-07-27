@@ -1,0 +1,145 @@
+"use client";
+
+import * as React from "react";
+import Link from "next/link";
+import { cn } from "@/lib/utils";
+import type { ProfileCounts } from "@/lib/community/profiles";
+
+/**
+ * The profile's four content tabs (wireframe §03). Local-state switching over
+ * FOUR server-rendered panels — every panel is in the SSR HTML (hidden, not
+ * conditionally rendered), so crawlers read all of it and switching costs no
+ * fetch. All four are intentional empty states until their content types ship
+ * (chats/images/personas: slices 3–5; characters activates with the character
+ * page in slice 5 — owner call 2026-07-26, see profileCounts).
+ */
+
+const TABS = [
+  {
+    key: "characters",
+    label: "Characters",
+    noun: "characters",
+    ownHref: "/library",
+    ownCta: "Go to your characters",
+  },
+  { key: "chats", label: "Chats", noun: "chats", ownHref: "/chats", ownCta: "Go to your chats" },
+  // ponytail: no own-view pointer for images — there is no image surface to
+  // point at until the slice-2 generator ships; a dead link is worse than none.
+  { key: "images", label: "Images", noun: "images", ownHref: null, ownCta: null },
+  {
+    key: "personas",
+    label: "Personas",
+    noun: "personas",
+    ownHref: "/personas",
+    ownCta: "Go to your personas",
+  },
+] as const;
+
+type TabKey = (typeof TABS)[number]["key"];
+
+export function ProfileTabs({
+  displayName,
+  isOwn,
+  counts,
+}: {
+  displayName: string;
+  isOwn: boolean;
+  counts: ProfileCounts;
+}) {
+  const [active, setActive] = React.useState<TabKey>("characters");
+  const tabRefs = React.useRef<(HTMLButtonElement | null)[]>([]);
+
+  // Roving tabindex + arrow keys — the ARIA tabs contract, so role="tab" isn't
+  // a semantic lie to screen readers.
+  function onKeyDown(e: React.KeyboardEvent, index: number) {
+    let next: number | null = null;
+    if (e.key === "ArrowRight") next = (index + 1) % TABS.length;
+    else if (e.key === "ArrowLeft") next = (index - 1 + TABS.length) % TABS.length;
+    else if (e.key === "Home") next = 0;
+    else if (e.key === "End") next = TABS.length - 1;
+    if (next === null) return;
+    e.preventDefault();
+    const tab = TABS[next];
+    if (!tab) return;
+    setActive(tab.key);
+    tabRefs.current[next]?.focus();
+  }
+
+  return (
+    <div className="mt-10">
+      <div
+        role="tablist"
+        aria-label="Published content"
+        className="flex gap-1 overflow-x-auto border-b"
+      >
+        {TABS.map((tab, i) => {
+          const selected = active === tab.key;
+          return (
+            <button
+              key={tab.key}
+              ref={(el) => {
+                tabRefs.current[i] = el;
+              }}
+              type="button"
+              role="tab"
+              id={`profile-tab-${tab.key}`}
+              aria-selected={selected}
+              aria-controls={`profile-panel-${tab.key}`}
+              tabIndex={selected ? 0 : -1}
+              onClick={() => setActive(tab.key)}
+              onKeyDown={(e) => onKeyDown(e, i)}
+              className={cn(
+                "-mb-px flex items-center gap-1.5 whitespace-nowrap border-b-2 px-4 py-2.5 text-sm font-medium transition-colors focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring",
+                selected
+                  ? "border-primary text-foreground"
+                  : "border-transparent text-muted-foreground hover:text-foreground"
+              )}
+            >
+              {tab.label}
+              <span className="text-xs tabular-nums text-muted-foreground/70">
+                {counts[tab.key]}
+              </span>
+            </button>
+          );
+        })}
+      </div>
+
+      {TABS.map((tab) => (
+        <div
+          key={tab.key}
+          role="tabpanel"
+          id={`profile-panel-${tab.key}`}
+          aria-labelledby={`profile-tab-${tab.key}`}
+          hidden={active !== tab.key}
+        >
+          <div className="flex flex-col items-center gap-3 px-6 py-14 text-center">
+            <span
+              aria-hidden
+              className="flex h-12 w-12 items-center justify-center rounded-xl border-[1.5px] border-dashed border-border text-xl text-muted-foreground/50"
+            >
+              ◇
+            </span>
+            <div className="flex flex-col items-center gap-1">
+              <p className="text-sm font-semibold text-muted-foreground">
+                {isOwn ? "Nothing published here yet" : `No public ${tab.noun} yet`}
+              </p>
+              <p className="max-w-xs text-xs leading-relaxed text-muted-foreground/70">
+                {isOwn
+                  ? "What you publish lands on your profile automatically. Content is managed where you made it — not here."
+                  : `${displayName} hasn't published any ${tab.noun}. Published ${tab.noun} would appear here.`}
+              </p>
+            </div>
+            {isOwn && tab.ownHref ? (
+              <Link
+                href={tab.ownHref}
+                className="mt-1 rounded-lg border border-border bg-secondary/50 px-3.5 py-2 text-xs font-medium text-foreground transition-colors hover:bg-secondary focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
+              >
+                {tab.ownCta} →
+              </Link>
+            ) : null}
+          </div>
+        </div>
+      ))}
+    </div>
+  );
+}
