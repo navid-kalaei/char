@@ -123,6 +123,17 @@ becomes the user-facing publish target too:
   of the visible transcript at publish time (hidden messages and non-selected
   swipes excluded) — the live chat stays private and editable. Messages are
   reaction targets (kind `chat_message`, target id = `publishedChatId:seq`).
+  *Built 4a — additive deltas from the column list above, with rationale:*
+  `published_chat` also stores `character_name` (frozen display name — the
+  header must survive catalog rename/removal without parsing card JSONB per
+  view), `message_count` (transcript is immutable, so lists never COUNT the
+  message table) and `screen_verdict` allow|flag (the §10.1 allow-and-flag
+  trail, same posture as `published_persona_version.screen_verdict`; a title/
+  description edit re-screens and can only worsen it). Frozen `seq` is
+  renumbered dense 1-based (source seqs have hidden-message gaps); frozen
+  `content` has `{{char}}`/`{{user}}` macros RENDERED (readers have no live
+  template context). The persona pin is the publisher's ACTIVE persona at
+  publish time (chats don't record which persona spoke historically).
 - **Fork (B3)**: private `chat` gains nullable columns
   `forked_from_published_chat_id` + `forked_from_seq`. Forking copies
   `published_chat_message` rows up to the branch point into a new private

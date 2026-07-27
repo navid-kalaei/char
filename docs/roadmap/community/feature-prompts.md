@@ -448,7 +448,7 @@ without counsel review.
 
 ## Slice 4 — Chat publishing & forking (Epic B) · 2 stages
 
-### 4a · Publish flow + read-only page — Fable 5 · xhigh
+### 4a · Publish flow + read-only page — Fable 5 · xhigh — ✅ landed 2026-07-27 (delivery record: plan.md §Slice 4 "Stage 4a")
 
 /feature Community layer, slice 4a — chat publishing + the read page.
 Read `docs/roadmap/community/plan.md` (ledger + §Wireframes) and
@@ -489,6 +489,32 @@ an error path; read page logged-out.
 
 Done: verification green, ledger marks 4a, auth.md §13 rows, commit via
 git-committer.
+
+**Delivered — what 4b can rely on** (deltas all deliberate; full record in
+plan.md §Slice 4 "Stage 4a"):
+
+- **`published_chat.fork_of_published_chat_id`/`fork_point_seq` landed DORMANT
+  in 0030** — 4b's migration only adds the PRIVATE-chat columns
+  (`chat.forked_from_published_chat_id/seq`) + the `comment` table. Next
+  migration number: **0031**.
+- Read helpers in `src/lib/community/published-chats.ts`:
+  `getPublishedChat`, `listPublishedChatMessages` (frozen transcript —
+  fork-copy source), `publishedStateForChat`, `livePublishedChatsBySource`,
+  `listPublishedChatsForUser/ForPersona` (both EXCLUDE anonymous — keep that
+  posture for Continuations: private forks only count, published forks list).
+  `fork_count` column exists, unread; bump it in the fork write.
+- The composite message target id has ONE builder/parser —
+  `chatMessageTargetId()`/`parseChatMessageTargetId()` in `community/types.ts`;
+  "Branch from here" should address messages by the same public seq.
+- `/s` page: `src/app/(public)/s/[id]/[[...slug]]/page.tsx` — per-message
+  `id="msg-N"` anchors exist (report email deep-links); mount Continuations +
+  Comments below the transcript; the fork CTA bar goes above them (wireframe
+  §02). The owner-side modals live in `src/app/chat/[id]/publish-chat.tsx`.
+- Comments accept kinds `character|chat|image` (§4) — extend `targets.ts`'s
+  `chat` case is already live; `comment` kind still returns false until 4b.
+- Test harness: `scripts/chat-publish-tests.mjs`, port **3192** (+ squat
+  guard); extend it or take 3191 for a new suite. `nightly.yml` already raises
+  `CHAR_CHAT_PUBLISH_RATE_*`.
 
 ### 4b · Fork + Continuations + Comments — Opus 5 · high
 

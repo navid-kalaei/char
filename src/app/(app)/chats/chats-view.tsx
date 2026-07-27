@@ -35,6 +35,9 @@ export interface ChatRow {
   isActive: boolean;
   isEmpty: boolean;
   archived: boolean;
+  /** Live publication of this chat (slice 4a) — drives the Published badge +
+   *  the public link. `anonymous` is owner-only information (wireframe §04). */
+  published: { url: string; anonymous: boolean } | null;
 }
 
 interface Props {
@@ -199,6 +202,18 @@ export function ChatsView({ rows }: Props) {
                         archived
                       </span>
                     ) : null}
+                    {row.published ? (
+                      <>
+                        <span className="rounded-full bg-primary/15 px-1.5 py-0.5 text-[10px] font-medium uppercase tracking-wide text-primary">
+                          published
+                        </span>
+                        {row.published.anonymous ? (
+                          <span className="rounded-full border border-border px-1.5 py-0.5 text-[10px] uppercase tracking-wide text-muted-foreground">
+                            anon
+                          </span>
+                        ) : null}
+                      </>
+                    ) : null}
                   </div>
                   <p className="mt-1 line-clamp-2 text-sm text-muted-foreground">
                     {row.preview || "No messages yet."}
@@ -209,6 +224,14 @@ export function ChatsView({ rows }: Props) {
                   preview, and the ⋯ trigger is always present (tappable on
                   touch, where there is no hover). */}
               <div className="flex shrink-0 items-center pr-2 pl-1">
+                {row.published ? (
+                  <Link
+                    href={row.published.url}
+                    className="mr-1 hidden rounded-md border border-border px-2 py-1 text-[11px] font-medium text-muted-foreground transition-colors hover:bg-accent hover:text-foreground sm:block"
+                  >
+                    View public ↗
+                  </Link>
+                ) : null}
                 <ChatActions
                   chatId={row.chatId}
                   title={row.title}

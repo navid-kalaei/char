@@ -211,6 +211,13 @@
       "when": 1785170332499,
       "tag": "0029_community_social",
       "breakpoints": true
+    },
+    {
+      "idx": 30,
+      "version": "7",
+      "when": 1785180960829,
+      "tag": "0030_chat_publishing",
+      "breakpoints": true
     }
   ]
 }

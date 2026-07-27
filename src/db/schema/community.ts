@@ -8,6 +8,7 @@ import {
   text,
   integer,
   bigint,
+  boolean,
 } from "drizzle-orm/pg-core";
 import { sql } from "drizzle-orm";
 import { bytea } from "./avatar";
@@ -19,6 +20,7 @@ import {
   REPORT_REASONS,
   REPORT_TARGET_KINDS,
 } from "../../lib/community/types";
+import { STORED_ROLES } from "../../lib/inference/message-roles";
 
 // Community slice 3a — persona publishing (architecture.md §3.4).
 //
@@ -30,7 +32,9 @@ import {
 // is a tombstone (`removed_at`/`removed_kind`) so pinned snapshots in published
 // chats (slice 4) and attribution chains keep rendering.
 
-const KINDS = REMOVAL_KINDS.map((k) => `'${k}'`).join(", ");
+const sqlList = (values: readonly string[]) => values.map((v) => `'${v}'`).join(", ");
+
+const KINDS = sqlList(REMOVAL_KINDS);
 // A version row only exists for content that passed the publish screen — refuse
 // blocks the publish entirely, so the stored verdict is allow|flag ("flag" is
 // the §10.1 allow-and-flag trail the slice-7 queue will read).
@@ -92,6 +96,104 @@ export const publishedPersonaVersion = pgTable(
   ],
 );
 
+// ── Community slice 4a — chat publishing (architecture §3.2).
+//
+// A publish freezes the VISIBLE transcript (hidden messages and non-selected
+// swipes excluded) into an immutable copy; the live chat stays private and
+// editable. Unlike personas there are no versions: one chat publishes exactly
+// once (the source unique index), the transcript never changes, and only
+// title/description stay editable (decision 20). Deletion tombstones (§1.3).
+
+export const publishedChat = pgTable(
+  "published_chat",
+  {
+    publicId: text("public_id").primaryKey().notNull(),
+    // No FK: the publication must survive deletion of the private chat (that's
+    // the tombstone path). Also the owner-side "Published ✓" badge join.
+    sourceChatId: text("source_chat_id").notNull(),
+    // No FK: survives publisher account deletion (attribution flattens to
+    // "deleted user" at read time). NEVER read for attribution when
+    // `anonymous` — anonymous rows keep the link for moderation only (§11 /
+    // ToS §5: anonymous to the public, not to Char).
+    publisherUserId: text("publisher_user_id"),
+    anonymous: boolean().notNull().default(false),
+    // Presentation — editable post-publish (decision 20), unlike the transcript.
+    title: text().notNull(),
+    description: text().notNull().default(""),
+    // The B1 gate's receipts: the live catalog entry at publish time + the exact
+    // card snapshot the chat composed against (4b forks pin this, decision 4).
+    characterPublicId: text("character_public_id").notNull(),
+    characterCardId: text("character_card_id").notNull(),
+    // Frozen display name (additive vs. architecture §3.2, noted there): the
+    // header must keep rendering after the catalog entry is renamed/removed,
+    // without parsing card JSONB per page view.
+    characterName: text("character_name").notNull(),
+    // Pinned persona version (§3.4): the version row survives persona
+    // tombstoning, so the chip's name+avatar snapshot always renders — linked
+    // when attributed, unlinked when anonymous (a live link would out the
+    // publisher).
+    personaPublicId: text("persona_public_id").notNull(),
+    personaVersionSeq: integer("persona_version_seq").notNull(),
+    // Continuation provenance — dormant until 4b's fork flow stamps them.
+    forkOfPublishedChatId: text("fork_of_published_chat_id"),
+    forkPointSeq: integer("fork_point_seq"),
+    // Frozen at publish (the transcript can't change) — additive vs. §3.2 so
+    // list rows never COUNT the message table.
+    messageCount: integer("message_count").notNull(),
+    // §10.1 allow|flag, merged across the chunked transcript screen (any flag →
+    // flag) — the slice-7 queue's trail, same posture as
+    // published_persona_version.screen_verdict. Refuse never creates a row.
+    // A post-publish title/description edit re-screens and can only WORSEN this
+    // (allow → flag), never clear a transcript flag.
+    screenVerdict: text("screen_verdict").notNull(),
+    // Denormalized counters: counting logic ships in slice 6 (views) / 4b (forks).
+    viewCount: integer("view_count").notNull().default(0),
+    forkCount: integer("fork_count").notNull().default(0),
+    publishedAt: bigint("published_at", { mode: "number" }).notNull(),
+    removedAt: bigint("removed_at", { mode: "number" }),
+    removedKind: text("removed_kind"),
+  },
+  (table) => [
+    // One publication per source chat, forever — a tombstoned publication 409s
+    // on republish (permanence is what the user agreed to). Leading column also
+    // serves the profile/owner listings, like published_persona_source_idx.
+    uniqueIndex("published_chat_source_idx").on(table.publisherUserId, table.sourceChatId),
+    // The persona page's "published chats using this persona" shelf.
+    index("published_chat_persona_idx")
+      .on(table.personaPublicId)
+      .where(sql`removed_at IS NULL`),
+    check("published_chat_removed_kind", sql.raw(`removed_kind IS NULL OR removed_kind IN (${KINDS})`)),
+    check("published_chat_removed_pair", sql`(removed_at IS NULL) = (removed_kind IS NULL)`),
+    check("published_chat_verdict", sql.raw(`screen_verdict IN (${STORED_VERDICTS})`)),
+  ],
+);
+
+export const publishedChatMessage = pgTable(
+  "published_chat_message",
+  {
+    publishedChatId: text("published_chat_id").notNull(),
+    /** 1-based position in the FROZEN transcript (renumbered dense over the
+     *  visible messages — source seqs have hidden-message gaps). Also the
+     *  public half of the `chat_message` reaction/report target id,
+     *  `publishedChatId:seq`. */
+    seq: integer().notNull(),
+    role: text().notNull(),
+    /** Rendered content ({{char}}/{{user}} macros resolved at freeze time —
+     *  readers have no live template context, and the raw macros would leak
+     *  nothing but look broken). */
+    content: text().notNull(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.publishedChatId, table.seq] }),
+    foreignKey({
+      columns: [table.publishedChatId],
+      foreignColumns: [publishedChat.publicId],
+      name: "published_chat_message_chat_id_fkey",
+    }).onDelete("cascade"),
+    check("published_chat_message_role", sql.raw(`role IN (${sqlList(STORED_ROLES)})`)),
+  ],
+);
+
 // ── Community slice 3b — the first two SHARED social tables (architecture §4).
 //
 // Both are polymorphic over `CommunityTargetKind`: one table serves every
@@ -99,8 +201,6 @@ export const publishedPersonaVersion = pgTable(
 // another table. The CHECKs below are GENERATED from the unions in
 // lib/community/types.ts — adding a kind/emoji/reason there is what forces the
 // migration, and the DB can never accept a value the union doesn't have.
-
-const sqlList = (values: readonly string[]) => values.map((v) => `'${v}'`).join(", ");
 
 export const reaction = pgTable(
   "reaction",

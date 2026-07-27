@@ -13,7 +13,7 @@ function patchSession(chatId: string, body: unknown): Promise<unknown> {
 }
 
 /** The chat ⋯ menu — exactly: Connection & model…, Edit character, Rename chat,
- * Download chat, Delete chat. */
+ * Download chat, Publish chat…/Manage story…, Delete chat. */
 export function ChatMenu({
   characterId,
   chatId,
@@ -21,6 +21,9 @@ export function ChatMenu({
   currentModel,
   onOpenConnection,
   onChanged,
+  published,
+  onOpenPublish,
+  onOpenManage,
   scrim = false,
 }: {
   characterId: string;
@@ -31,6 +34,12 @@ export function ChatMenu({
   /** Opens the existing connection/model switcher dialog. */
   onOpenConnection: () => void;
   onChanged: () => void;
+  /** This chat's publication (slice 4a). Null = never published. */
+  published: { url: string; removed: boolean } | null;
+  /** Opens the publish flow (parent-rendered, like the connection dialog). */
+  onOpenPublish: () => void;
+  /** Opens the manage-story modal for a live publication. */
+  onOpenManage: () => void;
   /** Restyle the trigger for the mobile art-header scrim. */
   scrim?: boolean;
 }) {
@@ -76,7 +85,13 @@ export function ChatMenu({
   }
 
   async function deleteCurrent() {
-    if (!confirm("Delete this chat entirely?")) return;
+    // A live publication is tombstoned with the chat (published-chats.ts hook)
+    // — the confirm must say so before the click, not after.
+    const prompt =
+      published && !published.removed
+        ? "Delete this chat entirely? Its published story is removed too — a permanent tombstone stays at the public link."
+        : "Delete this chat entirely?";
+    if (!confirm(prompt)) return;
     setBusy(true);
     try {
       await apiSend("DELETE", `/api/chat-sessions/${encodeURIComponent(chatId)}`);
@@ -217,6 +232,52 @@ export function ChatMenu({
                     SillyTavern-compatible .jsonl
                   </span>
                 </button>
+                <div className="border-t" />
+                {published === null ? (
+                  <button
+                    className={item}
+                    onClick={() => {
+                      setOpen(false);
+                      onOpenPublish();
+                    }}
+                    disabled={busy}
+                  >
+                    ↗ Publish chat…
+                    <span className="block text-xs text-muted-foreground">
+                      Share it as a public, read-only story
+                    </span>
+                  </button>
+                ) : !published.removed ? (
+                  <>
+                    <button
+                      className={item}
+                      onClick={() => {
+                        setOpen(false);
+                        router.push(published.url);
+                      }}
+                      disabled={busy}
+                    >
+                      View public page ↗
+                    </button>
+                    <button
+                      className={item}
+                      onClick={() => {
+                        setOpen(false);
+                        onOpenManage();
+                      }}
+                      disabled={busy}
+                    >
+                      Manage story…
+                      <span className="block text-xs text-muted-foreground">
+                        Edit title/description · delete
+                      </span>
+                    </button>
+                  </>
+                ) : (
+                  <p className="px-3 py-2 text-xs text-muted-foreground">
+                    This chat&rsquo;s published story was removed; it can&rsquo;t be republished.
+                  </p>
+                )}
                 {error ? (
                   <p className="px-3 pb-2 text-xs text-destructive" role="alert">
                     {error}

@@ -14,6 +14,9 @@ import {
 import { readArchivedChatIds, removeFromArchive } from "@/lib/chat/chat-archive";
 import { messageSnippet } from "@/lib/chat/chat-snippet";
 import { markChatDeleted, readDeletedChatIds, removeFromTrash } from "@/lib/chat/chat-trash";
+// Safe direction-wise: published-chats.ts deliberately reads chat rows via the
+// db handle, never via this module, so the pair stays acyclic.
+import { tombstonePublishedChatBySource } from "@/lib/community/published-chats";
 // Cross-process per-key serialization for every read-modify-write below: each
 // mutator opens ONE db.transaction, takes the per-key advisory lock at the top,
 // then reads + writes inside it (see withChatTx). Lock + read + write are atomic
@@ -1407,6 +1410,11 @@ export async function deleteChat(userId: string, chatId: string): Promise<void> 
   // A deleted chat is no longer "archived" — drop any archive entry so the two
   // registries stay disjoint and the chat can't reappear under either toggle.
   await removeFromArchive(userId, chatId);
+  // Community §1.3: deleting the private chat tombstones its publication (same
+  // posture as deletePersona → tombstoneOwnPersona — a live publication whose
+  // only management surface is gone must not stay up unmanageable). The delete
+  // confirm warns about this whenever the chat is published.
+  await tombstonePublishedChatBySource(userId, chatId);
   scheduleStatsRefresh(userId);
 }
 
@@ -1521,6 +1529,9 @@ export async function deleteChatsForCharacter(
     .where(and(eq(chatTable.userId, userId), eq(chatTable.lineageId, lineageId)));
   await Promise.all(rows.map((r) => removeFromArchive(userId, r.id)));
   await Promise.all(rows.map((r) => removeFromTrash(userId, r.id)));
+  // Deleting a character hard-deletes its chats — tombstone any publications
+  // (same §1.3 hook as deleteChat).
+  await Promise.all(rows.map((r) => tombstonePublishedChatBySource(userId, r.id)));
   await withChatTx(lockKey(userId, POINTERS_KEY), async (tx) => {
     await clearActivePointer(userId, lineageId, tx);
   });

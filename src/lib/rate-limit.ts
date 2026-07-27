@@ -41,7 +41,11 @@ export type RateBucket =
   // eat the other's (or a paying user's chat allowance).
   | "react"
   | "report"
-  | "persona_copy";
+  | "persona_copy"
+  // Chat publishing (slice 4a): publish + post-publish meta edits share one
+  // budget — both run the platform-paid publish screen, and the screen cost is
+  // what the limit is really bounding.
+  | "chat_publish";
 
 export type RateScope = "minute" | "day";
 

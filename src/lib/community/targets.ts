@@ -14,10 +14,10 @@
  */
 
 import { and, eq, isNull, or, sql } from "drizzle-orm";
-import { db, publishedPersona } from "@/db/index";
+import { db, publishedPersona, publishedChat, publishedChatMessage } from "@/db/index";
 import { user } from "@/db/schema/auth";
 import { isPublicId } from "@/lib/community/public-id";
-import type { CommunityTargetKind } from "@/lib/community/types";
+import { parseChatMessageTargetId, type CommunityTargetKind } from "@/lib/community/types";
 import { assertNever } from "@/lib/utils";
 
 /**
@@ -65,12 +65,40 @@ export async function publicTargetExists(
         .limit(1);
       return rows.length > 0;
     }
-    // Not published-able yet: chats + comments are slice 4, characters (as a
-    // user-facing public page) + images are slice 5, chat_message rides slice 4.
+    case "chat": {
+      if (!isPublicId(id)) return false;
+      const rows = await db
+        .select({ one: sql`1` })
+        .from(publishedChat)
+        .where(and(eq(publishedChat.publicId, id), isNull(publishedChat.removedAt)))
+        .limit(1);
+      return rows.length > 0;
+    }
+    case "chat_message": {
+      // §4 composite id `publishedChatId:seq`. The PARENT must be live — a
+      // tombstoned chat's messages are gone, so there is nothing left to react
+      // to or report (message rows survive physically, like all tombstoned
+      // content, but stop being valid targets).
+      const parsed = parseChatMessageTargetId(id);
+      if (!parsed || !isPublicId(parsed.publishedChatId)) return false;
+      const rows = await db
+        .select({ one: sql`1` })
+        .from(publishedChatMessage)
+        .innerJoin(publishedChat, eq(publishedChat.publicId, publishedChatMessage.publishedChatId))
+        .where(
+          and(
+            eq(publishedChatMessage.publishedChatId, parsed.publishedChatId),
+            eq(publishedChatMessage.seq, parsed.seq),
+            isNull(publishedChat.removedAt),
+          ),
+        )
+        .limit(1);
+      return rows.length > 0;
+    }
+    // Not published-able yet: comments are slice 4b, characters (as a
+    // user-facing public page) + images are slice 5.
     case "character":
-    case "chat":
     case "image":
-    case "chat_message":
     case "comment":
       return false;
     default:

@@ -249,6 +249,46 @@ export const ReportSchema = z.object({
   note: z.string().trim().max(REPORT_NOTE_MAX).optional(),
 });
 
+// ── chat publishing (slice 4a — §3.2) ────────────────────────────────────────
+
+export const CHAT_TITLE_MAX = 120;
+export const CHAT_DESCRIPTION_MAX = 500;
+
+export const ChatTitleSchema = z
+  .string()
+  .trim()
+  .min(1, "Give your story a title.")
+  .max(CHAT_TITLE_MAX, `Keep the title under ${CHAT_TITLE_MAX} characters.`);
+
+export const ChatDescriptionSchema = z
+  .string()
+  .trim()
+  .max(CHAT_DESCRIPTION_MAX, `Keep the description under ${CHAT_DESCRIPTION_MAX} characters.`);
+
+/** POST /api/community/chats — publish one chat. `chatId` is the PRIVATE chat
+ *  id; the server re-derives everything else (gates, transcript, persona pin)
+ *  from the session + stored rows, never from the body. */
+export const ChatPublishSchema = z.object({
+  chatId: z.string().min(1).max(128),
+  title: ChatTitleSchema,
+  description: ChatDescriptionSchema.optional().default(""),
+  anonymous: z.boolean().optional().default(false),
+});
+
+/** PATCH /api/community/chats/[id] — the two mutable fields (decision 20). */
+export const ChatMetaUpdateSchema = z.object({
+  title: ChatTitleSchema,
+  description: ChatDescriptionSchema.optional().default(""),
+});
+
+/** POST /api/community/chats response. */
+export const ChatPublishedSchema = z.object({
+  publicId: z.string().min(1),
+  /** Canonical public path, built by publishedChatUrl() — clients navigate, never rebuild. */
+  url: z.string().min(1),
+});
+export type ChatPublished = z.infer<typeof ChatPublishedSchema>;
+
 // ── "Use this persona" + the upstream update offer (§3.4 / §10.4) ────────────
 
 /** POST /api/community/personas/use */

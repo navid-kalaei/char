@@ -181,6 +181,9 @@ services:
       CHAR_REPORT_RATE_PER_DAY: ${CHAR_REPORT_RATE_PER_DAY:-50}
       CHAR_PERSONA_COPY_RATE_PER_MIN: ${CHAR_PERSONA_COPY_RATE_PER_MIN:-20}
       CHAR_PERSONA_COPY_RATE_PER_DAY: ${CHAR_PERSONA_COPY_RATE_PER_DAY:-200}
+      # Chat publishing (community slice 4a) — publish + published-story meta edits.
+      CHAR_CHAT_PUBLISH_RATE_PER_MIN: ${CHAR_CHAT_PUBLISH_RATE_PER_MIN:-5}
+      CHAR_CHAT_PUBLISH_RATE_PER_DAY: ${CHAR_CHAT_PUBLISH_RATE_PER_DAY:-50}
       # Card-import moderation policy. Blank = the image-bundled config/moderation-
       # policy.yaml; set to a path on the mounted data volume (e.g.
       # data/moderation-policy.yaml) for no-redeploy edits. MUST be forwarded here

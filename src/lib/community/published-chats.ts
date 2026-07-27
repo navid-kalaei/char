@@ -1,0 +1,565 @@
+// Chat publishing (community slice 4a — architecture §3.2). The one write path
+// across the isolation boundary for chats: a publish FREEZES the visible
+// transcript (hidden messages and non-selected swipes excluded; `content` is
+// already the selected swipe — the chats.ts invariant) into immutable
+// `published_chat_message` rows. Unlike personas there are no versions: one
+// chat publishes exactly once, forever — only title/description stay editable
+// (decision 20), and deletion tombstones (§1.3).
+//
+// Gate order in publishChat (cheap → expensive):
+//   1. ownership       — chat scoped by userId (foreign/absent = same miss)
+//   2. one-publication — the (publisher, source) unique pair; a removed
+//                        publication never resurrects
+//   3. character gate  — B1: the chat's PINNED card must be live in the public
+//                        catalog (content-addressed card_id match — a private
+//                        edit produces a different card_id and correctly fails)
+//   4. persona gate    — B1: the user's ACTIVE persona must be published; the
+//                        publish pins (persona_public_id, current_seq)
+//   5. publish screen  — §10.1, CHUNKED for long transcripts, fail-closed
+//                        (refuse blocks, any flag is stored as the queue trail)
+//   6. insert          — public id mint + parent/message rows in one tx
+
+import { and, asc, desc, eq, isNull, sql } from "drizzle-orm";
+import {
+  db,
+  chat as chatTable,
+  chatMessage,
+  publishedChat,
+  publishedChatMessage,
+  publishedCharacter,
+} from "@/db/index";
+import { isUniqueViolation } from "@/lib/db/errors";
+import { applyTemplating } from "@/lib/prompts/templating";
+import { getCard } from "@/lib/characters/character-store";
+import { getActivePersona } from "@/lib/personas/personas";
+import { publishedStateForPersona } from "@/lib/community/published-personas";
+import { screenPublishText } from "@/lib/community/publish-screen";
+import { newPublicId, isPublicId } from "@/lib/community/public-id";
+import type { RemovalKind, ImageScreenVerdict } from "@/lib/community/types";
+import type { StoredRole } from "@/lib/inference/message-roles";
+import { nowMs } from "@/lib/now";
+
+/** allow|flag — what a `published_chat` row may store (refuse never lands). */
+type StoredVerdict = Exclude<ImageScreenVerdict, "refuse">;
+
+// ── §10.1 chunking ───────────────────────────────────────────────────────────
+// The screen model reads the whole transcript, but one call can't: a long chat
+// (imports run to thousands of messages) would blow the screen model's context
+// and fail closed on length, not content. So the transcript is packed into
+// chunks of whole messages and screened sequentially: any refuse blocks the
+// publish (and stops paying for further calls), any flag survives the merge.
+// ~16k chars ≈ 4k tokens — comfortably inside every catalog model's context
+// alongside the policy prompt. A single message longer than the budget gets a
+// chunk of its own (MAX_MESSAGE_CHARS bounds native messages; imports may not).
+const SCREEN_CHUNK_CHARS = 16_000;
+
+export function planScreenChunks(lines: readonly string[]): string[] {
+  const chunks: string[] = [];
+  let current: string[] = [];
+  let size = 0;
+  for (const line of lines) {
+    if (size > 0 && size + line.length > SCREEN_CHUNK_CHARS) {
+      chunks.push(current.join("\n"));
+      current = [];
+      size = 0;
+    }
+    current.push(line);
+    size += line.length + 1;
+  }
+  if (current.length > 0) chunks.push(current.join("\n"));
+  return chunks;
+}
+
+/** Screen every chunk; refuse wins (and short-circuits), else flag is sticky.
+ *  THROWS on any screen failure — fail-closed, the caller blocks the publish. */
+async function screenChunks(
+  chunks: readonly string[],
+): Promise<{ verdict: StoredVerdict } | { verdict: "refuse"; reason: string | null }> {
+  let flagged = false;
+  for (const content of chunks) {
+    const result = await screenPublishText({ kind: "chat", content });
+    if (result.verdict === "refuse") return { verdict: "refuse", reason: result.reason };
+    if (result.verdict === "flag") flagged = true;
+  }
+  return { verdict: flagged ? "flag" : "allow" };
+}
+
+// ── Publish ──────────────────────────────────────────────────────────────────
+
+export interface PublishChatInput {
+  title: string;
+  description: string;
+  anonymous: boolean;
+}
+
+export type PublishChatResult =
+  | { ok: true; publicId: string; title: string }
+  | {
+      ok: false;
+      code:
+        | "not_found"
+        | "empty_chat"
+        | "already_published"
+        | "removed"
+        | "character_not_public"
+        | "no_persona"
+        | "persona_not_published"
+        | "screen_refused"
+        | "screen_unavailable";
+      message: string;
+    };
+
+export async function publishChat(
+  userId: string,
+  chatId: string,
+  input: PublishChatInput,
+): Promise<PublishChatResult> {
+  // 1. Ownership — direct userId-scoped row reads (NOT chats.ts's readChatById:
+  // this module must stay import-acyclic with chats.ts, which calls our
+  // tombstone hook from deleteChat; and the freeze needs no swipe hydration —
+  // `chat_message.content` IS the selected swipe, by the chats.ts invariant).
+  const chatRows = await db
+    .select({ characterId: chatTable.characterId })
+    .from(chatTable)
+    .where(and(eq(chatTable.id, chatId), eq(chatTable.userId, userId)))
+    .limit(1);
+  const chat = chatRows[0];
+  if (!chat) return { ok: false, code: "not_found", message: "Chat not found." };
+
+  // 2. One publication per chat, forever.
+  const existing = await publishedStateForChat(userId, chatId);
+  if (existing) {
+    return existing.removed
+      ? { ok: false, code: "removed", message: "This chat's public page was removed and can't be republished." }
+      : { ok: false, code: "already_published", message: "This chat is already published." };
+  }
+
+  // 3. B1 character gate: the pinned snapshot must be live in the public
+  // catalog. Content-addressed equality is the whole check — a visitor can
+  // resolve exactly this card from the catalog, so nothing private leaks.
+  const catalogRows = await db
+    .select({ publicId: publishedCharacter.publicId })
+    .from(publishedCharacter)
+    .where(and(eq(publishedCharacter.cardId, chat.characterId), isNull(publishedCharacter.archivedAt)))
+    .orderBy(publishedCharacter.publishedAt)
+    .limit(1);
+  const catalog = catalogRows[0];
+  if (!catalog) {
+    return {
+      ok: false,
+      code: "character_not_public",
+      message: "This chat's character isn't public, so the chat can't be published.",
+    };
+  }
+  const card = await getCard(chat.characterId);
+  const characterName = (typeof card?.card.name === "string" && card.card.name) || "Character";
+
+  // 4. B1 persona gate: the ACTIVE persona is what the story is "as", and it
+  // must already have a public page (the client resolves this inline — the
+  // persona publish modal layers over the gate — so these misses are the
+  // safety net, not the UX).
+  const persona = await getActivePersona(userId);
+  if (!persona) {
+    return { ok: false, code: "no_persona", message: "Pick a persona before publishing a chat." };
+  }
+  const personaState = await publishedStateForPersona(userId, persona.id);
+  if (!personaState || personaState.removed) {
+    return {
+      ok: false,
+      code: "persona_not_published",
+      message: "Publish your persona first — a published chat links (or snapshots) its persona.",
+    };
+  }
+
+  // 5. Freeze: visible messages only — hidden rows excluded by the WHERE, and
+  // non-selected swipes excluded by construction (`content` IS the selected
+  // swipe; the alternates live only in message_swipe). Renumbered dense from 1:
+  // source seqs have hidden-message gaps, and the public seq is a reaction/
+  // report target id that must be stable and meaningless. {{char}}/{{user}}
+  // macros render here because readers have no live template context (the live
+  // room renders them the same way, chat-room.tsx).
+  const personaName = persona.name || "User";
+  const sourceMessages = await db
+    .select({ role: chatMessage.role, content: chatMessage.content })
+    .from(chatMessage)
+    .where(and(eq(chatMessage.chatId, chatId), eq(chatMessage.hidden, false)))
+    .orderBy(asc(chatMessage.seq));
+  const frozen = sourceMessages.map((m, i) => ({
+    seq: i + 1,
+    // The chats layer only ever writes StoredRole values; narrow, don't cast wide.
+    role: m.role as StoredRole,
+    content: applyTemplating(m.content, characterName, personaName),
+  }));
+  if (frozen.length === 0) {
+    return { ok: false, code: "empty_chat", message: "There's nothing visible to publish yet." };
+  }
+
+  // 6. §10.1 screen — title/description are going public too, so they ride the
+  // first chunk. Fail-closed: an unavailable screen blocks the publish.
+  const speaker = (role: StoredRole) => (role === "user" ? personaName : characterName);
+  const lines = [
+    `Title: ${input.title}`,
+    ...(input.description ? [`Description: ${input.description}`] : []),
+    ...frozen.map((m) => `${speaker(m.role)}: ${m.content}`),
+  ];
+  let screen;
+  try {
+    screen = await screenChunks(planScreenChunks(lines));
+  } catch {
+    return {
+      ok: false,
+      code: "screen_unavailable",
+      message: "Publishing is temporarily unavailable — please try again shortly.",
+    };
+  }
+  if (screen.verdict === "refuse") {
+    return {
+      ok: false,
+      code: "screen_refused",
+      message: screen.reason ?? "This chat can't be published under the content rules.",
+    };
+  }
+
+  // 7. Insert. The loop absorbs both losable races: a public-id PK collision
+  // (fresh id next pass) and a concurrent publish of the same chat (source
+  // unique → next pass reports already_published).
+  const now = nowMs();
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const publicId = newPublicId();
+    try {
+      await db.transaction(async (tx) => {
+        await tx.insert(publishedChat).values({
+          publicId,
+          sourceChatId: chatId,
+          publisherUserId: userId,
+          anonymous: input.anonymous,
+          title: input.title,
+          description: input.description,
+          characterPublicId: catalog.publicId,
+          characterCardId: chat.characterId,
+          characterName,
+          personaPublicId: personaState.publicId,
+          personaVersionSeq: personaState.currentSeq,
+          messageCount: frozen.length,
+          screenVerdict: screen.verdict,
+          publishedAt: now,
+        });
+        // Batched so a multi-thousand-message import stays well under the
+        // wire-protocol parameter ceiling (4 params/row).
+        const BATCH = 1000;
+        for (let i = 0; i < frozen.length; i += BATCH) {
+          await tx.insert(publishedChatMessage).values(
+            frozen.slice(i, i + BATCH).map((m) => ({ publishedChatId: publicId, ...m })),
+          );
+        }
+      });
+      return { ok: true, publicId, title: input.title };
+    } catch (err) {
+      if (isUniqueViolation(err)) {
+        const raced = await publishedStateForChat(userId, chatId);
+        if (raced) {
+          return { ok: false, code: "already_published", message: "This chat is already published." };
+        }
+        continue; // public-id collision — mint a fresh one
+      }
+      throw err;
+    }
+  }
+  throw new Error("publishChat: lost the publish race three times — giving up");
+}
+
+// ── Presentation edits (decision 20: title/description only) ────────────────
+
+export type UpdateChatMetaResult =
+  | { ok: true }
+  | { ok: false; code: "not_found" | "screen_refused" | "screen_unavailable"; message: string };
+
+/**
+ * Edit the two mutable fields of a live publication. The new text is going
+ * public, so it re-runs the §10.1 screen (one small call); a flag can only
+ * WORSEN the stored verdict — the transcript's flag trail never clears.
+ */
+export async function updatePublishedChatMeta(
+  userId: string,
+  publicId: string,
+  input: { title: string; description: string },
+): Promise<UpdateChatMetaResult> {
+  if (!isPublicId(publicId)) return { ok: false, code: "not_found", message: "Publication not found." };
+
+  let screen;
+  try {
+    screen = await screenPublishText({
+      kind: "chat",
+      content: `Title: ${input.title}\n\nDescription: ${input.description}`,
+    });
+  } catch {
+    return {
+      ok: false,
+      code: "screen_unavailable",
+      message: "Saving is temporarily unavailable — please try again shortly.",
+    };
+  }
+  if (screen.verdict === "refuse") {
+    return {
+      ok: false,
+      code: "screen_refused",
+      message: screen.reason ?? "This title can't be published under the content rules.",
+    };
+  }
+
+  const rows = await db
+    .update(publishedChat)
+    .set({
+      title: input.title,
+      description: input.description,
+      ...(screen.verdict === "flag" ? { screenVerdict: "flag" satisfies StoredVerdict } : {}),
+    })
+    .where(
+      and(
+        eq(publishedChat.publicId, publicId),
+        eq(publishedChat.publisherUserId, userId),
+        isNull(publishedChat.removedAt),
+      ),
+    )
+    .returning({ publicId: publishedChat.publicId });
+  if (rows.length === 0) return { ok: false, code: "not_found", message: "Publication not found." };
+  return { ok: true };
+}
+
+// ── Tombstones (§1.3 / §5 — never row deletion) ──────────────────────────────
+
+/** "Delete story" from the manage modal: owner tombstone by public id. */
+export async function tombstoneOwnPublishedChat(userId: string, publicId: string): Promise<boolean> {
+  if (!isPublicId(publicId)) return false;
+  const rows = await db
+    .update(publishedChat)
+    .set({ removedAt: nowMs(), removedKind: "author" satisfies RemovalKind })
+    .where(
+      and(
+        eq(publishedChat.publicId, publicId),
+        eq(publishedChat.publisherUserId, userId),
+        isNull(publishedChat.removedAt),
+      ),
+    )
+    .returning({ publicId: publishedChat.publicId });
+  return rows.length > 0;
+}
+
+/** Deleting the private chat tombstones its publication too (same posture as
+ *  deletePersona → tombstoneOwnPersona: a publication whose only management
+ *  surface is gone must not stay live and unmanageable). */
+export async function tombstonePublishedChatBySource(userId: string, chatId: string): Promise<void> {
+  await db
+    .update(publishedChat)
+    .set({ removedAt: nowMs(), removedKind: "author" satisfies RemovalKind })
+    .where(
+      and(
+        eq(publishedChat.publisherUserId, userId),
+        eq(publishedChat.sourceChatId, chatId),
+        isNull(publishedChat.removedAt),
+      ),
+    );
+}
+
+/** §5 account deletion: tombstone ALL the user's published chats (hooked into
+ *  retireDeletedUser beside tombstoneUserPersonas). Returns the count. */
+export async function tombstoneUserChats(userId: string): Promise<number> {
+  const rows = await db
+    .update(publishedChat)
+    .set({ removedAt: nowMs(), removedKind: "account" satisfies RemovalKind })
+    .where(and(eq(publishedChat.publisherUserId, userId), isNull(publishedChat.removedAt)))
+    .returning({ publicId: publishedChat.publicId });
+  return rows.length;
+}
+
+// ── Reads ────────────────────────────────────────────────────────────────────
+
+/** The B1 character gate's question, for the client's gate display (the server
+ *  re-derives it inside publishChat — this is UX state, never authority). */
+export async function isCharacterCardPublic(cardId: string): Promise<boolean> {
+  const rows = await db
+    .select({ one: sql`1` })
+    .from(publishedCharacter)
+    .where(and(eq(publishedCharacter.cardId, cardId), isNull(publishedCharacter.archivedAt)))
+    .limit(1);
+  return rows.length > 0;
+}
+
+export interface PublishedChatRow {
+  publicId: string;
+  sourceChatId: string;
+  publisherUserId: string | null;
+  anonymous: boolean;
+  title: string;
+  description: string;
+  characterPublicId: string;
+  characterCardId: string;
+  characterName: string;
+  personaPublicId: string;
+  personaVersionSeq: number;
+  messageCount: number;
+  publishedAt: number;
+  removedKind: RemovalKind | null;
+}
+
+/** The parent row by public id (tombstoned included — the page renders the stub). */
+export async function getPublishedChat(publicId: string): Promise<PublishedChatRow | null> {
+  if (!isPublicId(publicId)) return null;
+  const rows = await db.select().from(publishedChat).where(eq(publishedChat.publicId, publicId)).limit(1);
+  const r = rows[0];
+  if (!r) return null;
+  return {
+    publicId: r.publicId,
+    sourceChatId: r.sourceChatId,
+    publisherUserId: r.publisherUserId,
+    anonymous: r.anonymous,
+    title: r.title,
+    description: r.description,
+    characterPublicId: r.characterPublicId,
+    characterCardId: r.characterCardId,
+    characterName: r.characterName,
+    personaPublicId: r.personaPublicId,
+    personaVersionSeq: r.personaVersionSeq,
+    messageCount: r.messageCount,
+    publishedAt: r.publishedAt,
+    // The CHECK pins the column to the union; narrow, don't cast wide.
+    removedKind: (r.removedKind as RemovalKind | null) ?? null,
+  };
+}
+
+export interface FrozenMessage {
+  seq: number;
+  role: StoredRole;
+  content: string;
+}
+
+/** The frozen transcript, in order. Callers only reach this for live parents
+ *  (the tombstone stub renders no transcript). */
+export async function listPublishedChatMessages(publicId: string): Promise<FrozenMessage[]> {
+  if (!isPublicId(publicId)) return [];
+  const rows = await db
+    .select({
+      seq: publishedChatMessage.seq,
+      role: publishedChatMessage.role,
+      content: publishedChatMessage.content,
+    })
+    .from(publishedChatMessage)
+    .where(eq(publishedChatMessage.publishedChatId, publicId))
+    .orderBy(publishedChatMessage.seq);
+  // The role CHECK pins the column to StoredRole; narrow per row.
+  return rows.map((r) => ({ seq: r.seq, role: r.role as StoredRole, content: r.content }));
+}
+
+/** The owner's publication state for one chat (null = never published) —
+ *  drives the ⋯ menu entry, the Published badge and the manage modal. */
+export async function publishedStateForChat(
+  userId: string,
+  chatId: string,
+): Promise<{ publicId: string; title: string; description: string; anonymous: boolean; removed: boolean } | null> {
+  const rows = await db
+    .select({
+      publicId: publishedChat.publicId,
+      title: publishedChat.title,
+      description: publishedChat.description,
+      anonymous: publishedChat.anonymous,
+      removedAt: publishedChat.removedAt,
+    })
+    .from(publishedChat)
+    .where(and(eq(publishedChat.publisherUserId, userId), eq(publishedChat.sourceChatId, chatId)))
+    .limit(1);
+  const r = rows[0];
+  return r
+    ? {
+        publicId: r.publicId,
+        title: r.title,
+        description: r.description,
+        anonymous: r.anonymous,
+        removed: r.removedAt !== null,
+      }
+    : null;
+}
+
+/** The owner's LIVE publications keyed by private chat id — the chat history
+ *  page's badges + "View public" links (owner-only; includes anonymous ones,
+ *  flagged so the owner sees they're unattributed). */
+export async function livePublishedChatsBySource(
+  userId: string,
+): Promise<Map<string, { publicId: string; title: string; anonymous: boolean }>> {
+  const rows = await db
+    .select({
+      sourceChatId: publishedChat.sourceChatId,
+      publicId: publishedChat.publicId,
+      title: publishedChat.title,
+      anonymous: publishedChat.anonymous,
+    })
+    .from(publishedChat)
+    .where(and(eq(publishedChat.publisherUserId, userId), isNull(publishedChat.removedAt)));
+  return new Map(
+    rows.map((r) => [r.sourceChatId, { publicId: r.publicId, title: r.title, anonymous: r.anonymous }]),
+  );
+}
+
+export interface PublishedChatCard {
+  publicId: string;
+  title: string;
+  description: string;
+  characterName: string;
+  messageCount: number;
+  publishedAt: number;
+  publisherUserId: string | null;
+}
+
+/**
+ * A user's LIVE published chats for their public profile. `anonymous` rows are
+ * EXCLUDED here, not in the caller — an anonymous publication must never join
+ * to a profile page (decision 1), and keeping the filter beside the query makes
+ * that unforgeable by a future call site.
+ */
+export async function listPublishedChatsForUser(userId: string): Promise<PublishedChatCard[]> {
+  return db
+    .select(publishedChatCardCols)
+    .from(publishedChat)
+    .where(
+      and(
+        eq(publishedChat.publisherUserId, userId),
+        eq(publishedChat.anonymous, false),
+        isNull(publishedChat.removedAt),
+      ),
+    )
+    .orderBy(desc(publishedChat.publishedAt));
+}
+
+/**
+ * Live published chats pinning a persona — the persona page's shelf. Anonymous
+ * rows are EXCLUDED: the pinned persona is almost always the publisher's own,
+ * so listing an anonymous story on its persona's page would out the publisher
+ * the same way a linked chip would (§3.4's B1 anonymity tension).
+ */
+export async function listPublishedChatsForPersona(
+  personaPublicId: string,
+  limit = 20,
+): Promise<PublishedChatCard[]> {
+  if (!isPublicId(personaPublicId)) return [];
+  return db
+    .select(publishedChatCardCols)
+    .from(publishedChat)
+    .where(
+      and(
+        eq(publishedChat.personaPublicId, personaPublicId),
+        eq(publishedChat.anonymous, false),
+        isNull(publishedChat.removedAt),
+      ),
+    )
+    .orderBy(desc(publishedChat.publishedAt))
+    .limit(limit);
+}
+
+const publishedChatCardCols = {
+  publicId: publishedChat.publicId,
+  title: publishedChat.title,
+  description: publishedChat.description,
+  characterName: publishedChat.characterName,
+  messageCount: publishedChat.messageCount,
+  publishedAt: publishedChat.publishedAt,
+  publisherUserId: publishedChat.publisherUserId,
+};

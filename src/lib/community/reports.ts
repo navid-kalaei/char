@@ -26,8 +26,13 @@ import { resolveAppUrl } from "@/lib/billing/app-url";
 import { sendEmailBestEffort } from "@/lib/email/send";
 import { priorityReportEmail } from "@/lib/email/templates";
 import { publicTargetExists } from "@/lib/community/targets";
-import { personaUrl, profileUrl } from "@/lib/community/urls";
-import { isPriorityReason, type CommunityTargetKind, type ReportReason } from "@/lib/community/types";
+import { personaUrl, profileUrl, publishedChatUrl } from "@/lib/community/urls";
+import {
+  isPriorityReason,
+  parseChatMessageTargetId,
+  type CommunityTargetKind,
+  type ReportReason,
+} from "@/lib/community/types";
 import { reportError } from "@/lib/report-error";
 import { assertNever } from "@/lib/utils";
 import { nowMs } from "@/lib/now";
@@ -148,10 +153,15 @@ async function publicTargetPath(
       const handle = rows[0]?.handle;
       return handle ? profileUrl(handle) : null;
     }
-    case "character":
     case "chat":
+      return publishedChatUrl(id);
+    case "chat_message": {
+      // The moderator lands on the story page at the reported message.
+      const parsed = parseChatMessageTargetId(id);
+      return parsed ? `${publishedChatUrl(parsed.publishedChatId)}#msg-${parsed.seq}` : null;
+    }
+    case "character":
     case "image":
-    case "chat_message":
     case "comment":
       return null;
     default:

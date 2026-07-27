@@ -18,8 +18,11 @@
 
 import { assertNever } from "@/lib/utils";
 
-/** How a chat message author is persisted (see `ChatMessage.role`). */
-export type StoredRole = "user" | "character";
+/** How a chat message author is persisted (see `ChatMessage.role`). The array
+ *  is the runtime source (the `published_chat_message` role CHECK derives from
+ *  it); the type is the compile-time one — one list, rule 5. */
+export const STORED_ROLES = ["user", "character"] as const;
+export type StoredRole = (typeof STORED_ROLES)[number];
 
 /** The role the model receives on the wire (OpenAI-compatible chat vocab). */
 export type WireRole = "system" | "user" | "assistant";

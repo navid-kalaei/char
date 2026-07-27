@@ -12,7 +12,8 @@ import {
 import { attributionUsers } from "@/lib/community/profiles";
 import { readReactions } from "@/lib/community/reactions";
 import { existingCopyOf } from "@/lib/community/persona-copies";
-import { personaUrl, slugify } from "@/lib/community/urls";
+import { listPublishedChatsForPersona } from "@/lib/community/published-chats";
+import { personaUrl, publishedChatUrl, slugify } from "@/lib/community/urls";
 import { assertNever } from "@/lib/utils";
 import { PublicShell } from "@/components/public-shell";
 import { TrackEntityView } from "@/components/community/track-entity-view";
@@ -155,10 +156,14 @@ export default async function PersonaPage(props: PageProps) {
   // the same counts everywhere (splitting them per version would fragment the
   // ranking currency across a timeline nobody browses).
   const viewerId = session?.user?.id ?? null;
-  const [reactions, existingCopy] = await Promise.all([
+  const [reactions, existingCopy, personaChats] = await Promise.all([
     readReactions({ kind: "persona", id: persona.publicId }, viewerId),
     viewerId && !isOwn ? existingCopyOf(viewerId, persona.publicId) : Promise.resolve(null),
+    listPublishedChatsForPersona(persona.publicId),
   ]);
+  const chatPublishers = await attributionUsers(
+    personaChats.map((c) => c.publisherUserId).filter((id): id is string => id !== null),
+  );
   const canonicalPath = personaUrl(persona.publicId, current.name);
 
   return (
@@ -357,26 +362,59 @@ export default async function PersonaPage(props: PageProps) {
           </p>
         </section>
 
-        {/* ── Published-chats shelf — intentional empty until slice 4 ── */}
+        {/* ── Published-chats shelf (slice 4a). Anonymous stories are excluded
+            at the query — listing one here would out its publisher (§3.4). ── */}
         <section className="mt-8 border-t pt-6">
           <div className="mb-4 flex items-baseline gap-2.5">
             <h2 className="text-sm font-semibold">Published chats using this persona</h2>
-            <span className="text-xs tabular-nums text-muted-foreground">0</span>
+            <span className="text-xs tabular-nums text-muted-foreground">{personaChats.length}</span>
           </div>
-          <div className="flex flex-col items-center gap-3 rounded-xl border border-dashed border-border px-6 py-10 text-center">
-            <span
-              aria-hidden
-              className="flex h-11 w-11 items-center justify-center rounded-xl border-[1.5px] border-dashed border-border text-lg text-muted-foreground/50"
-            >
-              ◇
-            </span>
-            <div className="flex flex-col items-center gap-1">
-              <p className="text-sm font-semibold text-muted-foreground">No published chats yet</p>
-              <p className="max-w-xs text-xs leading-relaxed text-muted-foreground/70">
-                When someone publishes a chat that features this persona, it&apos;ll show up here.
-              </p>
+          {personaChats.length === 0 ? (
+            <div className="flex flex-col items-center gap-3 rounded-xl border border-dashed border-border px-6 py-10 text-center">
+              <span
+                aria-hidden
+                className="flex h-11 w-11 items-center justify-center rounded-xl border-[1.5px] border-dashed border-border text-lg text-muted-foreground/50"
+              >
+                ◇
+              </span>
+              <div className="flex flex-col items-center gap-1">
+                <p className="text-sm font-semibold text-muted-foreground">No published chats yet</p>
+                <p className="max-w-xs text-xs leading-relaxed text-muted-foreground/70">
+                  When someone publishes a chat that features this persona, it&apos;ll show up here.
+                </p>
+              </div>
             </div>
-          </div>
+          ) : (
+            <ul className="flex flex-col gap-2.5">
+              {personaChats.map((c) => {
+                const publisher = c.publisherUserId
+                  ? chatPublishers.get(c.publisherUserId)
+                  : undefined;
+                return (
+                  <li key={c.publicId}>
+                    <Link
+                      href={publishedChatUrl(c.publicId, c.title)}
+                      className="flex items-center gap-3 rounded-xl border border-border px-4 py-3 transition-colors hover:bg-secondary/40"
+                    >
+                      <div className="min-w-0 flex-1">
+                        <p className="truncate text-sm font-semibold">{c.title}</p>
+                        <p className="mt-0.5 truncate text-xs text-muted-foreground">
+                          with {c.characterName}
+                          {publisher && !publisher.banned && publisher.handle
+                            ? ` · @${publisher.handle}`
+                            : ""}
+                          {` · ${c.messageCount} ${c.messageCount === 1 ? "message" : "messages"}`}
+                        </p>
+                      </div>
+                      <span aria-hidden className="text-muted-foreground/50">
+                        ›
+                      </span>
+                    </Link>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
         </section>
       </main>
     </PublicShell>

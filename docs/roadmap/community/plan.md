@@ -52,7 +52,7 @@ the verified file map and retrieval instructions.
 | 1 | Identity: handle + profile | D | Profile and Handle Wireframes | ✅ done 2026-07-26 (1a handle + 1b `/u/[handle]` / public-page template — see `docs/features/community-profile.md`) |
 | 2 | Image generation pipeline + provenance + screen | C2 (partial) | Image Generation Studio Wireframes (**Prompt 8**); build spec via architecture §11.1 | ✅ done (2a storage/provenance + 2b generation/metering/screen 2026-07-26; 2c studio UI 2026-07-27 — see `docs/features/image-studio.md`) |
 | 3 | Persona publishing | I | Persona Publishing Wireframes | ✅ done 2026-07-27 (3a publish flow + versions + `/p/[id]` + tombstones + profile avatar — `docs/features/persona-publishing.md`; 3b reactions + reports + priority email + bio UI + use-this-persona + account tombstone — `docs/features/community-social.md`; 3c ToS anonymity disclosure + runbook review) |
-| 4 | Chat publish + read page + fork | B, C1 | Chat Publishing Wireframes | ⬜ not started |
+| 4 | Chat publish + read page + fork | B, C1 | Chat Publishing Wireframes | 🟨 4a done 2026-07-27 (publish flow + `/s/[id]` read page); 4b (fork + Continuations + Comments) not started |
 | 5 | Character page + publish + remix + image publish | A, H, C2 | Character Page Wireframes | ⬜ not started |
 | 6 | Browse loops: gallery, favorites, inbox, tags | F, G, E | Retention Surfaces Wireframes | ⬜ not started |
 | 7 | Moderation queue + cascades | J | Moderation Queue Wireframes | ⬜ not started |
@@ -439,8 +439,73 @@ still open and correctly stated).
 
 ### Slice 4 — Chat publishing & forking (Epic B + C1 at scale)
 
-- Migration: `published_chat`, `published_chat_message`,
-  `chat.forked_from_published_chat_id/seq`, `comment` table.
+**Stage 4a — ✅ landed 2026-07-27** (publish flow + read page; fork/Continuations/
+Comments are 4b):
+
+- Migration **0030**: `published_chat` + `published_chat_message` (frozen COPY,
+  FK CASCADE, role CHECK derived from `STORED_ROLES`). Additive deltas from
+  architecture §3.2, rationale recorded there: `character_name` (frozen),
+  `message_count`, `screen_verdict` allow|flag (the §10.1 trail — meta edits
+  re-screen and can only WORSEN it). Fork columns on `published_chat` landed
+  dormant (`fork_of_published_chat_id`/`fork_point_seq`); the PRIVATE-chat fork
+  columns are 4b's migration. Both new list queries EXPLAIN'd at 200k rows
+  (index scans on `published_chat_source_idx` / `_persona_idx`).
+- `src/lib/community/published-chats.ts`: `publishChat` gate order ownership →
+  one-publication-forever (unique source pair; tombstoned → 409 forever) → B1
+  character gate (content-addressed `card_id` match against the LIVE catalog —
+  a private edit correctly fails) → B1 persona gate (ACTIVE persona must be
+  published; pins `(persona_public_id, current_seq)`) → freeze (visible only:
+  `hidden` excluded, `content` IS the selected swipe; dense 1-based seqs;
+  {{char}}/{{user}} rendered) → CHUNKED §10.1 screen (~16k-char chunks of whole
+  messages, refuse short-circuits, flag sticky, title/description ride the
+  first chunk, fail-closed 503). Deliberately acyclic with `chats.ts` (reads
+  chat rows via the db handle) so `deleteChat` can call the tombstone hook.
+- Publish UX (wireframe §01): `publish-chat.tsx` from the chat header ⋯ —
+  persona gate step resolves INLINE via the extracted shared
+  `PersonaPublishFlow` (`components/community/persona-publish-flow.tsx`, now
+  mounted by both the personas page and the chat gate), anonymous toggle in the
+  IrreversibilityModal footer `options` slot with the §11 disclosure copy
+  matching `/terms` §5 ("hides your identity from the public — not from
+  moderation"), title + optional description in the preview slot. Owner side
+  (wireframe §04): Published/anon badges + "View public ↗" in the chat history
+  list, Manage story modal (edit title/description — re-screened server-side —
+  + Delete story → tombstone confirm), delete-chat confirm warns when
+  published. Deleting the private chat (or the character, or the account)
+  tombstones the publication (`deleteChat`/`deleteChatsForCharacter`/
+  `retireDeletedUser` hooks).
+- `/s/[id]/[[...slug]]` on the public-page template: read-only ribbon (visually
+  NOT the live room), frozen transcript with per-message `ReactionBar`
+  (`chat_message`, target id `publicId:seq` via `chatMessageTargetId()` in
+  types.ts) + per-message report + page-level report (kind `chat`), persona
+  chip linked when attributed / UNLINKED snapshot when anonymous / neutral
+  "User" when moderation-scrubbed, character chip with live-catalog avatar +
+  frozen name, `TrackEntityView` kind `chat`, tombstone stubs (author/account/
+  moderation; anonymous tombstones stay anonymous), `/s` in `PUBLIC_PATHS`.
+  Anonymous rows are excluded from the profile chats tab AND the `/p` shelf at
+  the QUERY level (`listPublishedChatsForUser` / `listPublishedChatsForPersona`).
+  `targets.ts` + `reports.ts` resolve the two new kinds; `readReactionsForTargets`
+  batches the whole transcript's reaction state into one query.
+- Routes: `POST /api/community/chats`, `PATCH|DELETE /api/community/chats/[id]`
+  (`withUser` + zod + `emailVerifiedGate` + rate bucket `chat_publish` — knobs
+  in `.env.production.example`, compose, nightly.yml). New env: only the two
+  rate knobs.
+- Tests: `npm run test:chat-publish` (96 booted-server checks, port 3192;
+  registered in `ci-http-suites.mjs`) — freeze/no-leak, hidden+swipe exclusion,
+  macro rendering, chunk coverage via marker-in-last-message, anonymity matrix,
+  B1 gate refusals, screen refuse/flag/error, meta-edit screening + verdict
+  monotonicity, per-message reaction/report targets incl. tombstone-404s,
+  isolation, 7-state gate matrix, slug/rename 308s, all three tombstone kinds.
+  auth.md §13 updated (`/s/[id]` rows + route notes).
+- Residuals (deliberate): profile "reactions received" doesn't count
+  chat-message reactions yet (composite target ids need slice-6 counting infra
+  — `ponytail:` note at the query); `view_count`/`fork_count` land dormant
+  (slice 6 / 4b); stats row shows message/reaction counts only (no fake "0
+  views"); the owner's "Published" badge is on the chat-history list + ⋯ menu
+  (the wireframe's list mock), not the in-room header.
+
+**Stage 4b — ⬜ not started** (fork + Continuations + Comments):
+
+- Migration: `chat.forked_from_published_chat_id/seq`, `comment` table.
 - Publish flow with persona gate (inline publish step) + anonymous toggle;
   `/s/[id]` read page; per-message reactions; fork/branch-from-here
   (copy → private chat, version pinned); Continuations; first `Comments`

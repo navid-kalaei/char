@@ -6,15 +6,16 @@ import { cn } from "@/lib/utils";
 import type { ProfileCounts } from "@/lib/community/profiles";
 // `import type` is erased at build — the server module never enters the bundle.
 import type { PublishedPersonaCard } from "@/lib/community/published-personas";
-import { personaUrl } from "@/lib/community/urls";
+import type { PublishedChatCard } from "@/lib/community/published-chats";
+import { personaUrl, publishedChatUrl } from "@/lib/community/urls";
 
 /**
  * The profile's four content tabs (wireframe §03). Local-state switching over
  * FOUR server-rendered panels — every panel is in the SSR HTML (hidden, not
  * conditionally rendered), so crawlers read all of it and switching costs no
- * fetch. Personas went live in slice 3a; the rest are intentional empty states
- * until their content types ship (chats/images: slices 4–5; characters
- * activates with the character page in slice 5 — owner call 2026-07-26).
+ * fetch. Personas went live in slice 3a and chats in slice 4a; the rest are
+ * intentional empty states until their content types ship (images/characters
+ * activate with the character page in slice 5 — owner call 2026-07-26).
  */
 
 const TABS = [
@@ -45,11 +46,15 @@ export function ProfileTabs({
   isOwn,
   counts,
   personas,
+  chats,
 }: {
   displayName: string;
   isOwn: boolean;
   counts: ProfileCounts;
   personas: PublishedPersonaCard[];
+  /** LIVE, non-anonymous published chats (the query excludes anonymous — an
+   *  anonymous story must never join a profile, decision 1). */
+  chats: PublishedChatCard[];
 }) {
   const [active, setActive] = React.useState<TabKey>("characters");
   const tabRefs = React.useRef<(HTMLButtonElement | null)[]>([]);
@@ -117,7 +122,29 @@ export function ProfileTabs({
           aria-labelledby={`profile-tab-${tab.key}`}
           hidden={active !== tab.key}
         >
-          {tab.key === "personas" && personas.length > 0 ? (
+          {tab.key === "chats" && chats.length > 0 ? (
+            <ul className="flex flex-col gap-2.5 py-6">
+              {chats.map((c) => (
+                <li key={c.publicId}>
+                  <Link
+                    href={publishedChatUrl(c.publicId, c.title)}
+                    className="flex items-center gap-3 rounded-xl border border-border bg-card px-4 py-3 transition-colors hover:bg-secondary/50 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
+                  >
+                    <div className="min-w-0 flex-1">
+                      <p className="truncate text-sm font-semibold">{c.title}</p>
+                      <p className="mt-0.5 truncate text-xs text-muted-foreground">
+                        with {c.characterName} · {c.messageCount}{" "}
+                        {c.messageCount === 1 ? "message" : "messages"}
+                      </p>
+                    </div>
+                    <span aria-hidden className="text-muted-foreground/50">
+                      ›
+                    </span>
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          ) : tab.key === "personas" && personas.length > 0 ? (
             <ul className="grid grid-cols-2 gap-4 py-6 sm:grid-cols-3 lg:grid-cols-4">
               {personas.map((p) => (
                 <li key={p.publicId}>

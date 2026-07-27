@@ -26,6 +26,7 @@ import { useInlineEdit } from "@/lib/hooks/use-inline-edit";
 import { useChatScroll } from "@/lib/hooks/use-chat-scroll";
 import { useCoarsePointer } from "@/lib/hooks/use-coarse-pointer";
 import { ChatMenu } from "./chat-menu";
+import { ChatPublishModals, type ChatPublishInfo } from "./publish-chat";
 import { MessageRow } from "./message-row";
 import { HistoryDropdown, type SiblingChatRef } from "./history-dropdown";
 import { PersonaPicker, type PersonaRef } from "./persona-picker";
@@ -110,6 +111,9 @@ interface ChatPanelProps {
   /** Server-resolved: managed connection, no usable BYOK, insufficient credit
    *  for even a minimal turn. Only meaningful before the first user message. */
   insufficientCreditNoByok: boolean;
+  /** Server-derived chat-publishing state (slice 4a) — gates, persona pin,
+   *  existing publication. Drives the ⋯ entries + the publish/manage modals. */
+  publish: ChatPublishInfo;
 }
 
 export function ChatPanel({
@@ -134,6 +138,7 @@ export function ChatPanel({
   siblingChats,
   connection,
   insufficientCreditNoByok,
+  publish,
 }: ChatPanelProps) {
   const router = useRouter();
   const [messages, setMessages] = useState<Message[]>(() =>
@@ -182,6 +187,8 @@ export function ChatPanel({
   // connection & model switcher (⋯ menu, truncation notice).
   const [sheetOpen, setSheetOpen] = useState(false);
   const [connOpen, setConnOpen] = useState(false);
+  // Which publish-flow surface the ⋯ menu asked for (slice 4a); null = closed.
+  const [publishOpen, setPublishOpen] = useState<"publish" | "manage" | null>(null);
   // Local mirror of the live connection so the ⋯ menu hint updates the instant
   // a switch lands, without waiting on the server-component refresh.
   const [conn, setConn] = useState({
@@ -445,6 +452,11 @@ export function ChatPanel({
       currentModel={conn.model}
       onOpenConnection={() => setConnOpen(true)}
       onChanged={() => router.refresh()}
+      published={
+        publish.published ? { url: publish.published.url, removed: publish.published.removed } : null
+      }
+      onOpenPublish={() => setPublishOpen("publish")}
+      onOpenManage={() => setPublishOpen("manage")}
       scrim={scrim}
     />
   );
@@ -781,6 +793,12 @@ export function ChatPanel({
         onRetryLore={retryLore}
       />
       <CharacterSheet data={sheet} open={sheetOpen} onClose={() => setSheetOpen(false)} />
+      <ChatPublishModals
+        info={publish}
+        chatTitle={currentTitle}
+        open={publishOpen}
+        onClose={() => setPublishOpen(null)}
+      />
       <ModelPickerDialog
         open={connOpen}
         onClose={() => setConnOpen(false)}

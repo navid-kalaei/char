@@ -4,6 +4,7 @@ import { getSession } from "@/lib/auth/current-user";
 import { checkHandle } from "@/lib/community/validators";
 import { getPublicProfile, profileCounts, type PublicProfile } from "@/lib/community/profiles";
 import { listPublishedForUser } from "@/lib/community/published-personas";
+import { listPublishedChatsForUser } from "@/lib/community/published-chats";
 import { countReactionsForTargets } from "@/lib/community/reactions";
 import { profileUrl } from "@/lib/community/urls";
 import { imagePath } from "@/lib/images/urls";
@@ -87,12 +88,20 @@ export default async function ProfilePage(props: PageProps) {
 
   const session = await getSession();
   const isOwn = session?.user?.id === profile.id;
-  // Slice 3a replaced the personas zero with the real published list (the seam
-  // each content slice fills — see profileCounts).
-  const publishedPersonas = await listPublishedForUser(profile.id);
+  // Slices 3a/4a replaced the personas/chats zeros with the real published
+  // lists (the seam each content slice fills — see profileCounts). The chats
+  // query EXCLUDES anonymous publications (decision 1).
+  const [publishedPersonas, publishedChats] = await Promise.all([
+    listPublishedForUser(profile.id),
+    listPublishedChatsForUser(profile.id),
+  ]);
   // Slice 3b fills the reactions zero: totals across the content types that
-  // actually have a reaction bar today (personas). Bounded by the ids already
-  // loaded above — an index probe per id, not a scan.
+  // have a reaction bar AND a cheap per-user key (personas). Bounded by the ids
+  // already loaded above — an index probe per id, not a scan.
+  // ponytail: chat_message reactions aren't counted here — their target ids are
+  // per-message composites (publicId:seq), so a per-user total needs either a
+  // prefix scan (collation-fragile) or a denormalized counter; add with the
+  // slice-6 counting infrastructure if the stat matters.
   const reactionsReceived = await countReactionsForTargets(
     "persona",
     publishedPersonas.map((p) => p.publicId),
@@ -100,6 +109,7 @@ export default async function ProfilePage(props: PageProps) {
   const counts = {
     ...profileCounts(),
     personas: publishedPersonas.length,
+    chats: publishedChats.length,
     reactions: reactionsReceived,
   };
   const joined = JOINED_FORMAT.format(new Date(profile.createdAt));
@@ -212,13 +222,14 @@ export default async function ProfilePage(props: PageProps) {
           </div>
         </section>
 
-        {/* ── Tabs — personas live (slice 3a); the rest are intentional empty
-            states until their slices ship (wireframe §03) ── */}
+        {/* ── Tabs — personas (3a) + chats (4a) live; characters/images are
+            intentional empty states until slice 5 (wireframe §03) ── */}
         <ProfileTabs
           displayName={profile.name}
           isOwn={isOwn}
           counts={counts}
           personas={publishedPersonas}
+          chats={publishedChats}
         />
       </main>
     </PublicShell>

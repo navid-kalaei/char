@@ -94,6 +94,7 @@
     "test:profile": "node scripts/profile-tests.mjs",
     "test:persona-publish": "node scripts/persona-publish-tests.mjs",
     "test:community-social": "node scripts/community-social-tests.mjs",
+    "test:chat-publish": "node scripts/chat-publish-tests.mjs",
     "test:images": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import ./scripts/ts-register.mjs scripts/image-tests.ts",
     "test:client-cleanup": "node scripts/client-cleanup-guard.mjs",
     "test:migration-checksums": "node scripts/migration-checksum-guard.mjs",

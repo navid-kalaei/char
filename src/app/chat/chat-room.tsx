@@ -1,5 +1,11 @@
 import { notFound } from "next/navigation";
-import { requireUserId } from "@/lib/auth/current-user";
+import { requireUserId, getSession } from "@/lib/auth/current-user";
+import {
+  isCharacterCardPublic,
+  publishedStateForChat,
+} from "@/lib/community/published-chats";
+import { publishedStateForPersona } from "@/lib/community/published-personas";
+import { publishedChatUrl } from "@/lib/community/urls";
 import { getCharacter, getCharacterSnapshot, getVersionInfo } from "@/lib/characters/characters";
 import { listPersonas } from "@/lib/personas/personas";
 import {
@@ -127,6 +133,46 @@ export async function ChatRoom({ characterId, requestedChatId }: ChatRoomProps) 
   const tmpl = (s: string | null | undefined) =>
     applyTemplating(s, character.name, userName);
 
+  // ── Chat publishing state (slice 4a) — all server-derived; the client only
+  // displays it and the publish route re-derives every gate. ──
+  const [session, chatPublication, characterPublic, personaPublication] = await Promise.all([
+    getSession(),
+    publishedStateForChat(userId, chat.id),
+    isCharacterCardPublic(chat.characterId),
+    activePersona ? publishedStateForPersona(userId, activePersona.id) : Promise.resolve(null),
+  ]);
+  const publishInfo = {
+    chatId: chat.id,
+    characterName: character.name,
+    visibleMessageCount: chat.messages.filter((m) => !m.hidden).length,
+    characterPublic,
+    persona: activePersona
+      ? {
+          id: activePersona.id,
+          name: activePersona.name,
+          description: activePersona.description ?? "",
+          avatarPath: activePersona.avatarPath ?? null,
+          publishedSeq:
+            personaPublication && !personaPublication.removed ? personaPublication.currentSeq : null,
+          publishedRemoved: personaPublication?.removed ?? false,
+        }
+      : null,
+    publisher: {
+      name: session?.user?.name ?? "You",
+      handle: session?.user?.handle ?? null,
+    },
+    published: chatPublication
+      ? {
+          publicId: chatPublication.publicId,
+          url: publishedChatUrl(chatPublication.publicId, chatPublication.title),
+          title: chatPublication.title,
+          description: chatPublication.description,
+          anonymous: chatPublication.anonymous,
+          removed: chatPublication.removed,
+        }
+      : null,
+  };
+
   const initialMessages = chat.messages.map((m) => ({
     role: m.role,
     content: tmpl(m.content),
@@ -220,6 +266,7 @@ export async function ChatRoom({ characterId, requestedChatId }: ChatRoomProps) 
           recents: settings.recentModels.map((r) => ({ source: r.source, model: r.model })),
         }}
         insufficientCreditNoByok={creditGate.blocked}
+        publish={publishInfo}
       />
     </main>
   );
