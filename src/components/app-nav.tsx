@@ -23,7 +23,7 @@ import { signOut } from "@/lib/auth/client";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { DiscordIcon } from "@/components/brand-icons";
 import { SocialIconLink } from "@/components/social-links";
-import { cn } from "@/lib/utils";
+import { cn, initialsFrom } from "@/lib/utils";
 
 type NavItem = { href: string; label: string; icon: LucideIcon };
 
@@ -86,14 +86,6 @@ const ROW =
 const RAIL_ROW = "flex items-center justify-center rounded-sm p-2 transition-colors";
 const ROW_IDLE = "text-muted-foreground hover:bg-secondary hover:text-foreground";
 const ROW_ACTIVE = "bg-accent text-foreground";
-
-function initialsFrom(nameOrEmail: string) {
-  // split() always yields at least one element, so [0] is never truly undefined.
-  const base = nameOrEmail.includes("@") ? nameOrEmail.split("@")[0] ?? "" : nameOrEmail;
-  const parts = base.split(/[\s._-]+/).filter(Boolean);
-  const letters = (parts[0]?.[0] ?? "") + (parts[1]?.[0] ?? "");
-  return (letters || base.slice(0, 2)).toUpperCase();
-}
 
 function SidebarLink({
   item,
