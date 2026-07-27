@@ -81,6 +81,7 @@ auto-triggered by the `/feature` Claude Code skill.
 - [discord-growth.md](features/discord-growth.md) — the live Discord community funnel (navbar, modal, nudges, showcase)
 - [community-profile.md](features/community-profile.md) — public profile `/u/[handle]` + THE public-page template later community pages copy (PublicShell, crawlable consent overlay, real-404 rule, AttributionChip, `entity_viewed`)
 - [image-studio.md](features/image-studio.md) — the paid image generator's UI: studio + priced generate, every money/safety state, the private library, the §10.3 set-as-avatar crossover, and the shared inline avatar modal
+- [persona-publishing.md](features/persona-publishing.md) — persona publishing + `/p/[id]` (slice 3a): the irreversibility modal, `publish_screen`, the §10.2 avatar + profile-avatar gates, versions, tombstones
 
 ## reviews/ — dated point-in-time snapshots *(not standing truth)*
 Findings are as of their date — verify before acting on any single item.

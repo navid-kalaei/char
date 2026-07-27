@@ -29,7 +29,13 @@ import {
  * The limited actions. A closed set, so adding one forces you to give it limits
  * rather than silently sharing another action's budget.
  */
-export type RateBucket = "chat" | "chat_import" | "chat_export" | "llm_task" | "image_generate";
+export type RateBucket =
+  | "chat"
+  | "chat_import"
+  | "chat_export"
+  | "llm_task"
+  | "image_generate"
+  | "persona_publish";
 
 export type RateScope = "minute" | "day";
 

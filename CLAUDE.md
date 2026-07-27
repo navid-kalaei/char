@@ -242,7 +242,9 @@ barrels are the pre-existing `inference/` and `entity-extraction/` ones. The dom
 `email` · `crypto` · `db` · `hooks` · `images` (generated-image bytes in R2,
 the `/img/[hash]` serving contract, the provenance gate, and the §10.3 crossover
 that COPIES a picked image's bytes into the avatar store — never a pointer) · `community` (the public/social layer —
-handles, and the shared unions + zod schemas every later community slice extends;
+handles, profiles + the §10.2 profile avatar, persona publishing + the
+fail-closed `publish_screen`, public ids/urls, and the shared unions + zod
+schemas every later community slice extends;
 see `docs/roadmap/community/architecture.md`).
 
 **The root is reserved for genuinely cross-cutting, domain-agnostic primitives** —

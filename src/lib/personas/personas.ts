@@ -16,6 +16,7 @@ import { and, asc, eq, sql } from "drizzle-orm";
 // "@/" alias nor a bare directory import. `persona` is aliased to `personaTable`
 // to avoid colliding with local `persona` variables below.
 import { db, persona as personaTable, personaPref } from "@/db/index";
+import { tombstoneOwnPersona } from "@/lib/community/published-personas";
 
 export {
   type Persona,
@@ -191,6 +192,10 @@ export async function deletePersona(userId: string, id: string): Promise<void> {
     .where(and(eq(personaTable.id, id), eq(personaTable.userId, userId)))
     .returning({ id: personaTable.id });
   if (del.length === 0) throw new PersonaError(404, "Persona not found");
+  // Community §1.3: if this persona was published, its public page becomes a
+  // permanent, attributed tombstone — here in the shared delete path, so every
+  // caller (route today, account cleanup later) gets the same semantics.
+  await tombstoneOwnPersona(userId, id);
   // The FK SET NULL already cleared any slot pointing at the deleted persona;
   // COALESCE re-points a now-null slot at the fallback (null if none remain).
   await db

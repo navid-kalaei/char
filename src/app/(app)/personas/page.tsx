@@ -1,6 +1,8 @@
 import Link from "next/link";
 import { requireUserId } from "@/lib/auth/current-user";
 import { listPersonas } from "@/lib/personas/personas";
+import { livePublishedBySource } from "@/lib/community/published-personas";
+import { personaUrl } from "@/lib/community/urls";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
@@ -10,7 +12,10 @@ export const dynamic = "force-dynamic";
 
 export default async function PersonasPage() {
   const userId = await requireUserId();
-  const { personas, activeId, defaultId } = await listPersonas(userId);
+  const [{ personas, activeId, defaultId }, publishedBySource] = await Promise.all([
+    listPersonas(userId),
+    livePublishedBySource(userId),
+  ]);
 
   return (
     <main className="container mx-auto max-w-list py-10">
@@ -41,6 +46,7 @@ export default async function PersonasPage() {
           {personas.map((p) => {
             const isActive = p.id === activeId;
             const isDefault = p.id === defaultId;
+            const published = publishedBySource.get(p.id) ?? null;
             return (
               <li key={p.id}>
                 <Card>
@@ -66,6 +72,14 @@ export default async function PersonasPage() {
                             default
                           </span>
                         ) : null}
+                        {published ? (
+                          <Link
+                            href={personaUrl(published.publicId, p.name)}
+                            className="rounded-full bg-violet-500/15 px-2 py-0.5 text-xs font-medium text-violet-300 hover:underline"
+                          >
+                            published · v{published.currentSeq}
+                          </Link>
+                        ) : null}
                       </CardTitle>
                       {p.title ? (
                         <CardDescription>{p.title}</CardDescription>
@@ -82,6 +96,7 @@ export default async function PersonasPage() {
                       id={p.id}
                       isActive={isActive}
                       isDefault={isDefault}
+                      isPublished={published !== null}
                     />
                   </CardContent>
                 </Card>

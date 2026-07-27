@@ -172,6 +172,22 @@ export type HandleAvailability = z.infer<typeof HandleAvailabilitySchema>;
 /** POST /api/community/handle */
 export const HandleClaimedSchema = z.object({ handle: z.string() });
 
+/** POST /api/community/personas/[id]/publish */
+export const PersonaPublishedSchema = z.object({
+  publicId: z.string().min(1),
+  seq: z.number().int().min(1),
+  /** Canonical public path, built by personaUrl() — clients navigate, never rebuild. */
+  url: z.string().min(1),
+});
+export type PersonaPublished = z.infer<typeof PersonaPublishedSchema>;
+
+/** POST /api/community/profile/avatar */
+export const ProfileAvatarSetSchema = z.object({
+  /** The picked image's public serving path, or null after a clear. */
+  avatarUrl: z.string().nullable(),
+});
+export type ProfileAvatarSet = z.infer<typeof ProfileAvatarSetSchema>;
+
 // ── profile bio (columns land dormant in slice 1a; UI ships in slice 3) ──────
 
 /** ~160 chars, one line — the profile headline, not a blog. */

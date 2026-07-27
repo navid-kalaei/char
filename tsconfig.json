@@ -65,7 +65,9 @@
     ".next-browse/types/**/*.ts",
     ".next-browse/dev/types/**/*.ts",
     ".next-images/types/**/*.ts",
-    ".next-images/dev/types/**/*.ts"
+    ".next-images/dev/types/**/*.ts",
+    ".next-persona/types/**/*.ts",
+    ".next-persona/dev/types/**/*.ts"
   ],
   "exclude": [
     "node_modules",

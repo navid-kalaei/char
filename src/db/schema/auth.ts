@@ -51,6 +51,14 @@ export const user = pgTable(
     // Dormant until slice 3 (bio UI ships with the report plumbing).
     bio: text(),
     bioLink: text("bio_link"),
+    // ── community profile avatar (migration 0028, §10.2 pick-only) ──
+    // Content hash of a generated image the user PICKED as their public profile
+    // avatar. A pointer, not a copy: reads re-verify a non-refused
+    // `generated_image` row with this hash still belongs to the user (that keeps
+    // provenance authoritative and makes image deletion a clean fallback to the
+    // initials avatar). Written only by setProfileAvatar() in
+    // src/lib/community/profiles.ts. Partial index in the migration.
+    avatarImageHash: text("avatar_image_hash"),
   },
   (table) => [
     index("user_lastActiveAt_idx").on(table.lastActiveAt),

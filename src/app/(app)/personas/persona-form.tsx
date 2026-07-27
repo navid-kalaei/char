@@ -18,10 +18,15 @@ import {
   type PersonaPosition,
   type PersonaRole,
 } from "@/lib/personas/persona-types";
+import { PublishPersonaSection, type PublishedState } from "./publish-persona";
 
 interface PersonaFormProps {
   persona?: Persona;
   isDefault?: boolean;
+  /** Community publish state (edit page only) — null = never published. */
+  published?: PublishedState | null;
+  /** The signed-in identity a publish is attributed to (edit page only). */
+  publisher?: { name: string; handle: string | null } | null;
 }
 
 interface FormState {
@@ -46,7 +51,7 @@ function initialState(p?: Persona): FormState {
   };
 }
 
-export function PersonaForm({ persona, isDefault }: PersonaFormProps) {
+export function PersonaForm({ persona, isDefault, published, publisher }: PersonaFormProps) {
   const router = useRouter();
   const [form, setForm] = useState<FormState>(() => initialState(persona));
   const [makeDefault, setMakeDefault] = useState(Boolean(isDefault));
@@ -58,6 +63,10 @@ export function PersonaForm({ persona, isDefault }: PersonaFormProps) {
   const [error, setError] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const isEdit = Boolean(persona);
+  // Publishing snapshots the SAVED row, so unsaved edits gate the publish CTA.
+  // Same shape on both sides (initialState builds each), so JSON compare is exact.
+  const dirty =
+    avatarFile !== null || JSON.stringify(form) !== JSON.stringify(initialState(persona));
 
   function update<K extends keyof FormState>(key: K, value: FormState[K]) {
     setForm((prev) => ({ ...prev, [key]: value }));
@@ -125,6 +134,7 @@ export function PersonaForm({ persona, isDefault }: PersonaFormProps) {
   }
 
   return (
+    <>
     <form onSubmit={submit} className="space-y-8">
       <section className="space-y-4 rounded-xl border bg-card p-6">
         <h2 className="text-lg font-semibold">Identity</h2>
@@ -278,6 +288,19 @@ export function PersonaForm({ persona, isDefault }: PersonaFormProps) {
         </Button>
       </div>
     </form>
+
+    {/* Outside the <form> so none of its buttons can ever submit it. */}
+    {persona && publisher ? (
+      <div className="mt-8">
+        <PublishPersonaSection
+          persona={persona}
+          published={published ?? null}
+          publisher={publisher}
+          dirty={dirty}
+        />
+      </div>
+    ) : null}
+    </>
   );
 }
 

@@ -34,9 +34,11 @@ export interface AvatarGenerationModalProps {
   /**
    * What the prompt is rooted in. Character- and persona-rooted are the two
    * variants slices 3 and 5 mount; the persona one is why
-   * `image_prompt_from_persona` exists.
+   * `image_prompt_from_persona` exists. Optional ONLY for `mode="pick"` (the
+   * profile-avatar picker has no subject — it pulls from every image); the
+   * Generate tab cannot render without one.
    */
-  subject: StudioSubject;
+  subject?: StudioSubject;
   /**
    * Which of the user's images the "Pick from existing" tab offers. Defaults to
    * the subject's own. `all` is slice 3a's profile-avatar picker, which pulls
@@ -66,7 +68,8 @@ export function AvatarGenerationModal({
   title,
   onApply,
 }: AvatarGenerationModalProps) {
-  const pickOnly = mode === "pick";
+  // No subject → nothing to root a generation in: pick-only over everything.
+  const pickOnly = mode === "pick" || !subject;
   const [tab, setTab] = useState<"generate" | "pick">(pickOnly ? "pick" : "generate");
   const [selected, setSelected] = useState<GeneratedImageView | null>(null);
   const [busy, setBusy] = useState(false);
@@ -75,7 +78,7 @@ export function AvatarGenerationModal({
   // Conditional fetch: nothing loads until the modal is actually open.
   const listKey = open
     ? imageListKey(
-        pickScope === "all"
+        pickScope === "all" || !subject
           ? { kind: "all" }
           : subject.kind === "character"
             ? { kind: "character", lineageId: subject.lineageId }
@@ -121,7 +124,7 @@ export function AvatarGenerationModal({
 
   if (!open) return null;
 
-  const heading = title ?? `Create an avatar for ${subject.name}`;
+  const heading = title ?? (subject ? `Create an avatar for ${subject.name}` : "Pick an image");
 
   return (
     <Modal open title={heading} onClose={onClose} className="sm:max-w-lg">
@@ -160,7 +163,7 @@ export function AvatarGenerationModal({
           </p>
         ) : null}
 
-        {activeTab === "generate" ? (
+        {activeTab === "generate" && subject ? (
           <ImageStudio
             subject={subject}
             models={roster?.models ?? []}

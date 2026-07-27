@@ -497,10 +497,11 @@ probe), it still goes through `PUBLIC_PATHS` and must do its own verification
 | --- | --- | --- | --- |
 | Edge | `src/proxy.ts` | session-cookie **presence**; CSRF (same-origin on mutations) | Cookie presence only — NOT validity, NOT onboarding. `PUBLIC_PATHS` bypass it entirely. |
 | Group layout | `(app)/layout.tsx` | auth (redirect /login) + 18+ lockout + onboarding + gender theme | Covers all `(app)/*` routes. |
-| Group layout | `(public)/layout.tsx` | 18+ lockout + onboarding (logged-in only) | `/` (Discover) AND `/u/[handle]` (public profile, slice 1b) are public for logged-out, gated for un-onboarded logged-in. New public community pages join this group — never a fifth gate mount. |
+| Group layout | `(public)/layout.tsx` | 18+ lockout + onboarding (logged-in only) | `/` (Discover), `/u/[handle]` (public profile, slice 1b) AND `/p/[id]` (persona page, slice 3a) are public for logged-out, gated for un-onboarded logged-in. New public community pages join this group — never a fifth gate mount. |
 | Group layout | `chat/layout.tsx` | 18+ lockout + onboarding | Auth itself is enforced downstream by `ChatRoom` (`requireUserId`) + proxy. |
 | Page (self-gate) | `start/[id]/page.tsx` | auth + 18+ lockout + onboarding | `/start` is in `PUBLIC_PATHS`, so it MUST self-gate. |
-| Route handler (self-gate) | `img/[hash]/route.ts` | per-image ownership + 18+ lockout | `/img/*` is in `PUBLIC_PATHS` (it must serve logged-out visitors + OG scrapers once images publish, slice 5), so authorization is PER IMAGE: owner of a non-refused `generated_image` row → the bytes; **everything else is the same 404**. NOT `withUser` — a wrapper would 401 the logged-out reader the route exists for. |
+| Route handler (self-gate) | `img/[hash]/route.ts` | per-image ownership + 18+ lockout; public branch per hash | `/img/*` is in `PUBLIC_PATHS` (it must serve logged-out visitors + OG scrapers), so authorization is PER IMAGE: owner of a non-refused `generated_image` row → private bytes; a hash that is some non-banned user's CURRENT profile avatar (slice 3a, provenance re-verified per request) → public bytes; **everything else is the same 404**. NOT `withUser` — a wrapper would 401 the logged-out reader the route exists for. Slice 5 extends the public branch to `published_image`. |
+| Route handler (self-gate) | `api/public-avatar/persona/[id]/[seq]/route.ts` | per-row publication state | Published-persona version avatars (slice 3a): a frozen byte copy on the version row, served logged-out. Unknown id/seq, avatar-less versions, and MODERATION-removed personas are the same 404; author tombstones keep serving (pinned snapshots in published chats must keep rendering). Rides the already-public `/api/public-avatar/` prefix. |
 | Admin layout | `(app)/admin/layout.tsx` | admin role | Plus `withAdmin` on every admin API. |
 | Per-route | `requireUserId` / `requireAdmin` (pages), `withUser` / `withAdmin` (APIs) | auth + 18+ lockout + (admin) + 2FA-for-admins | The real per-request enforcement; APIs re-validate the session. |
 | Client overlay | `ConsentGate` in `src/app/layout.tsx` | per-visit 18+ consent modal (session cookie `char_consent`) | Consent UX, NOT a security boundary — covers every route incl. logged-out; exempts `/terms` + `/eighteen-plus`. |
@@ -592,9 +593,9 @@ choke point** for pages, so:
 
 ### Verified gate matrix (runtime, not code reading)
 
-| State | `/` | `/u/[handle]` | `/library`, `/chats`, `/settings` | `/chat/*`, `/start/*` | `/admin` | `/api/*` (user) | `/api/admin/*` |
+| State | `/` | `/u/[handle]`, `/p/[id]` | `/library`, `/chats`, `/settings` | `/chat/*`, `/start/*` | `/admin` | `/api/*` (user) | `/api/admin/*` |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| Logged out | 200 (Discover) | 200 (public profile) | 307 → /login | 307 → /login | 307 → /login | 401 | 401 |
+| Logged out | 200 (Discover) | 200 (public page) | 307 → /login | 307 → /login | 307 → /login | 401 | 401 |
 | Authed, not onboarded | 307 → /onboarding | 307 → /onboarding | 307 → /onboarding | 307 → /onboarding | 307 → /onboarding | 200 (own data) | 403 |
 | Authed, demographics done, **no handle** | 307 → /onboarding | 307 → /onboarding | 307 → /onboarding | 307 → /onboarding | 307 → /onboarding | 200 (own data) | 403 |
 | Stored minor (legacy) | 307 → /eighteen-plus | 307 → /eighteen-plus | 307 → /eighteen-plus | 307 → /eighteen-plus | 307 → /eighteen-plus | 403 age_restricted | 403 |
@@ -611,11 +612,21 @@ boundary above its data lookup — streaming flushes HTTP 200 before `notFound()
 can set the status (that's why Discover's skeleton lives in the nested
 `(public)/(discover)/` group).
 
+`/p/[id]` (persona page, slice 3a) shares the `/u/[handle]` column exactly — same
+group layout, same seven states, probed by `npm run test:persona-publish`. Its
+specifics: resolution is by id only (`[[...slug]]` is decorative — bare/stale
+slugs 308 to the canonical, §7.1), `?v=N` renders an old frozen version
+read-only, unknown/invalid ids 404, and a TOMBSTONED persona renders its stub at
+200 with `noindex` (author/account removals keep the attribution chip; a
+moderation removal scrubs it, §5).
+
 `/img/[hash]` (community slice 2a) is proxy-public and self-authorizing, so it is
 not a column above: the owner of the image gets 200 in every signed-in state
-except **stored minor** (404 — the 18+ invariant holds for bytes too), and every
-other state/actor gets 404, including logged out. The one thing to re-probe when
-touching it: a cookie-less request must REACH the route (404) and never 307 to
+except **stored minor** (404 — the 18+ invariant holds for private bytes), and —
+since slice 3a — a hash that is some user's current, provenance-verified profile
+avatar serves 200 to EVERYONE (public imagery, `public, max-age=86400`); every
+other case 404s, including logged out. The one thing to re-probe when
+touching it: a cookie-less request must REACH the route (404/200) and never 307 to
 `/login` — that redirect would mean the `PUBLIC_PATHS` entry regressed and every
 public image + OG scrape would break.
 
@@ -631,6 +642,10 @@ adult self-labels, the display-name edit route incl. its cookie-cache expiry,
 and Discover creator attribution),
 `npm run test:images` (the `/img/[hash]` 404 family + the logged-out
 reachability proof + the provenance gate),
+`npm run test:persona-publish` (the `/p/[id]` column across all seven states,
+the publish route's gates — 401/403-unverified/404-foreign/422s/409/503 —
+version immutability, tombstone rendering, the §10.2 avatar + profile-avatar
+gates, and the `/img` public profile-avatar branch),
 `npm run test:route-guard` (every API auth-guarded), `npm run test:2fa` (the 2FA
 + admin gates), and `safe-redirect.test.ts` (open-redirect). Re-probe this matrix
 at runtime whenever a route group is added.

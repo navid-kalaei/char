@@ -272,10 +272,11 @@ deliberate; full record in plan.md §Slice 2 "Stage 2c"):
     (`open`/`onClose`/`personaId`/`name`/`description`/`reason`/`onApplied`); it
     already POSTs the avatar apply, so 3a only mounts it.
   - profile picker → `<AvatarGenerationModal mode="pick" pickScope="all" …>`.
-- ⚠ **3a must add the profile-avatar TARGET.** `POST /api/images/[id]/avatar`
-  accepts `characterLineageId | personaId` only — there is no user/profile
-  variant yet, so the pick-only modal has a picker but nowhere to apply. Extend
-  `AvatarTarget` in `src/lib/images/library.ts` + the route's zod union.
+- ~~⚠ 3a must add the profile-avatar TARGET~~ — **resolved differently in 3a**:
+  profile avatars are a POINTER (`user.avatar_image_hash`, re-verified at read),
+  not a §10.3 byte copy, so 3a added a dedicated
+  `POST /api/community/profile/avatar` instead of extending `AvatarTarget`.
+  `AvatarTarget` remains `characterLineageId | personaId` — correct as-is.
 - The picker is provenance-safe by construction: `GET /api/images?scope=all`
   already returns only the viewer's own non-`refuse`d rows, which IS the §10.2
   membership set — no extra filtering needed for "offers only
@@ -288,7 +289,7 @@ deliberate; full record in plan.md §Slice 2 "Stage 2c"):
 
 ## Slice 3 — Persona publishing (Epic I) · 2 stages + 1 docs deliverable
 
-### 3a · Publish flow + persona page — Fable 5 · xhigh
+### 3a · Publish flow + persona page — Fable 5 · xhigh — ✅ landed 2026-07-27 (branch `feat/community-persona-publishing-3a`, unmerged at time of writing; delivery record: plan.md §Slice 3 "Stage 3a" + `docs/features/persona-publishing.md`; open items: `slice-3a-followups.md`)
 
 /feature Community layer, slice 3a — persona publishing. Read
 `docs/roadmap/community/plan.md` (ledger + §Wireframes) and
@@ -327,6 +328,53 @@ a screen-refusal error path, a profile-avatar pick; tombstoned page.
 Done: verification green, ledger marks 3a, auth.md §13 rows, commit via
 git-committer.
 
+**Delivered — what 3b can rely on** (deltas from the prompt above, all
+deliberate; full record in plan.md §Slice 3 "Stage 3a" +
+`slice-3a-followups.md`):
+
+- ⚠ **Deploy gate: 3b's reports + priority email must land before any
+  PRODUCTION deploy that includes 3a** — 3a created the first user-published
+  public UGC and it currently has no report path
+  (`slice-3a-followups.md` §1). Merging 3a to main is fine; deploying is not.
+- **`publish_screen` is an INTERNAL registry task**, not the BYOK
+  `moderateCardText` path (a user connection could forge that): platform-paid,
+  pinned `char-screen`, FAIL-CLOSED, policy categories injected from
+  `moderation-policy.yaml`. Its `kind` enum is already
+  `persona | character | chat` — 4a/5a reuse it by passing their kind, no new
+  task. Executor to copy: `src/lib/community/publish-screen.ts`; in tests the
+  verdict is driven by `FAKE_SCREEN_REFUSE/FLAG/ERROR` markers in the content
+  under `CHAR_FAKE_INFERENCE`. Real-provider verified (live refusals on both
+  fail-closed axes — see the feature doc).
+- **Shared components live and tested**: `IrreversibilityModal`
+  (4-slot template; the footer `options` slot is where 4a's anonymous toggle
+  mounts) and `Tombstone` in `src/components/community/`. The persona flow
+  deliberately shipped WITHOUT an anonymous toggle — §3.4 has no column;
+  anonymity is chats-only (decision 1) unless the contract changes.
+- **§9 plumbing exists**: `emailVerifiedGate()` in
+  `src/lib/community/guards.ts` (3b's react/report mutations call it) and the
+  `RateBucket` pattern (`persona_publish` knobs in `.env.production.example` +
+  compose — copy that pairing for new buckets). `ApiError` now carries the
+  server's `{code}` — clients branch on `err.code`, never message text.
+- **3b needs migrations only for `reaction` + `content_report`** — the
+  `persona.based_on_public_id/seq` columns landed dormant in 0028. Next
+  migration number: **0029**.
+- **Read helpers for the persona page/CTA**: `getPublishedPersona`,
+  `getVersionContent`, `listVersionMeta`, `publishedStateForPersona`,
+  `livePublishedBySource` (`src/lib/community/published-personas.ts`) +
+  `personaUrl()`/`slugify()`. The `/p` page has NO ⋯ menu yet — 3b adds it
+  (first consumer: "Report persona"); the ReactionBar mounts in the CTA row
+  per wireframe §02.
+- **Also assigned to 3b** (from `slice-3a-followups.md` §2): the §5
+  account-deletion tombstone — `retireDeletedUser`
+  (`src/lib/auth/account-cleanup.ts`) must set
+  `removed_at`/`removed_kind='account'` on the user's live `published_persona`
+  rows (~6 lines; mirror `tombstoneOwnPersona`; the `account` tombstone
+  variant already renders and is tested).
+- **Test harness**: extend `scripts/persona-publish-tests.mjs`
+  (`npm run test:persona-publish`, port **3194** + a pre-boot port-squat guard
+  — copy that guard into any new suite; a stale server on a shared port
+  silently absorbs the run with the wrong env).
+
 ### 3b · Reactions + reports (+ the SLA email) + use-this-persona — Opus 5 · high
 
 /feature Community layer, slice 3b — first social mounts. Read
@@ -350,13 +398,22 @@ infra; pulled forward from slice 7 — until the queue UI exists this email
 is the only visibility on reports); "Use this persona" idempotent copy
 (provenance dedup, stateful CTA) + upstream update offer (one-tap /
 ask-when-edited); rate limits + `emailVerified` gate on react/report per
-§9 (401-prompts sign-in in place for logged-out).
+§9 (401-prompts sign-in in place for logged-out — the gate helper is
+`emailVerifiedGate()` in `src/lib/community/guards.ts`, built in 3a).
+Also: the §5 account-deletion tombstone for published personas —
+`retireDeletedUser` (`src/lib/auth/account-cleanup.ts`) sets
+`removed_at`/`removed_kind='account'` on the user's live
+`published_persona` rows (handed off from 3a, see
+`slice-3a-followups.md` §2; mirror `tombstoneOwnPersona` — the `account`
+tombstone variant already renders).
 
 Tests (same session): reaction one-per-emoji-per-user + counts-only read
 shape + viewer-own-rows, unverified-email 403, rate-limit path, priority
 email fires on the two reasons and NOT on others, copy idempotency
 (second tap opens, never duplicates), update-offer never clobbers an
-edited copy, bio caps/link validation + the bio report path, isolation on
+edited copy, bio caps/link validation + the bio report path, account
+deletion tombstones the user's published personas (kind `account`, chip
+flattens to "deleted user"), isolation on
 every new table. `/browse`: react, report, bio edit,
 use-persona flows incl. the signed-out prompt path.
 
@@ -390,8 +447,10 @@ landed (persona gate + shared components exist).
 Scope: migrations `published_chat` + `published_chat_message`; the publish
 flow from the chat header ⋯ menu — IrreversibilityModal instance, the
 persona gate (persona not published → inline publish step, never a
-dead-end), anonymous toggle (with the "hides your identity from the
-public — not from moderation" disclosure), title + optional description,
+dead-end), anonymous toggle (mounts in the shared IrreversibilityModal's
+footer `options` slot, built for exactly this in 3a; carries the "hides
+your identity from the public — not from moderation" disclosure), title +
+optional description,
 `publish_screen` on the transcript (chunked for long chats,
 allow/refuse/allow-and-flag); transcript freeze = visible messages only
 (hidden + non-selected swipes excluded); the `/s/[id]` read-only page on

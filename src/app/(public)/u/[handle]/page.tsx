@@ -3,12 +3,13 @@ import { notFound } from "next/navigation";
 import { getSession } from "@/lib/auth/current-user";
 import { checkHandle } from "@/lib/community/validators";
 import { getPublicProfile, profileCounts, type PublicProfile } from "@/lib/community/profiles";
+import { listPublishedForUser } from "@/lib/community/published-personas";
 import { profileUrl } from "@/lib/community/urls";
-import { initialsFrom } from "@/lib/utils";
+import { imagePath } from "@/lib/images/urls";
 import { PublicShell } from "@/components/public-shell";
 import { TrackEntityView } from "@/components/community/track-entity-view";
-import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { ProfileTabs } from "./profile-tabs";
+import { ProfileAvatar } from "./profile-avatar";
 import { EditNameButton } from "./edit-name";
 
 /**
@@ -83,7 +84,10 @@ export default async function ProfilePage(props: PageProps) {
 
   const session = await getSession();
   const isOwn = session?.user?.id === profile.id;
-  const counts = profileCounts();
+  // Slice 3a replaced the personas zero with the real published list (the seam
+  // each content slice fills — see profileCounts).
+  const publishedPersonas = await listPublishedForUser(profile.id);
+  const counts = { ...profileCounts(), personas: publishedPersonas.length };
   const joined = JOINED_FORMAT.format(new Date(profile.createdAt));
 
   return (
@@ -101,13 +105,13 @@ export default async function ProfilePage(props: PageProps) {
       <main className="mx-auto w-full max-w-5xl px-4 pb-12 pt-8 lg:px-8">
         {/* ── Header: avatar · name @handle · joined · counts (wireframe §02) ── */}
         <section className="flex flex-col items-center gap-5 text-center sm:flex-row sm:items-start sm:gap-7 sm:text-left">
-          {/* Initials avatar — the universal state until the §10.2 provenance-
-              passing generated-avatar picker ships (slice 3a). */}
-          <Avatar className="h-20 w-20 shrink-0 border border-border sm:h-[104px] sm:w-[104px]">
-            <AvatarFallback className="bg-primary/15 text-2xl font-semibold text-primary sm:text-3xl">
-              {initialsFrom(profile.name || profile.handle)}
-            </AvatarFallback>
-          </Avatar>
+          {/* §10.2 pick-only avatar (slice 3a): a provenance-verified generated
+              image, or the initials fallback. Own view mounts the picker. */}
+          <ProfileAvatar
+            name={profile.name || profile.handle}
+            avatarUrl={profile.avatarHash ? imagePath(profile.avatarHash) : null}
+            isOwn={isOwn}
+          />
 
           <div className="flex min-w-0 flex-1 flex-col gap-4">
             <div className="flex flex-col gap-1.5">
@@ -155,8 +159,14 @@ export default async function ProfilePage(props: PageProps) {
           </div>
         </section>
 
-        {/* ── Tabs — four intentional empty states (wireframe §03) ── */}
-        <ProfileTabs displayName={profile.name} isOwn={isOwn} counts={counts} />
+        {/* ── Tabs — personas live (slice 3a); the rest are intentional empty
+            states until their slices ship (wireframe §03) ── */}
+        <ProfileTabs
+          displayName={profile.name}
+          isOwn={isOwn}
+          counts={counts}
+          personas={publishedPersonas}
+        />
       </main>
     </PublicShell>
   );

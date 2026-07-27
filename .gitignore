@@ -60,6 +60,7 @@ st/data/
 # Isolated dist dirs for the profile + generated-image suites.
 /.next-profile/
 /.next-images/
+/.next-persona/
 *.zip
 chars/
 
