@@ -135,6 +135,20 @@ export const COMMENT_TARGET_KINDS = [
 ] as const satisfies readonly CommunityTargetKind[];
 export type CommentTargetKind = (typeof COMMENT_TARGET_KINDS)[number];
 
+/**
+ * How the character page's public-chats shelf is ordered (character wireframe
+ * §01's Top | Most viewed | New chips). Lives here, in the pure leaf, because
+ * the chips are rendered from this list and the query orders by it — one list.
+ */
+export const PUBLISHED_CHAT_SORTS = ["top", "viewed", "new"] as const;
+export type PublishedChatSort = (typeof PUBLISHED_CHAT_SORTS)[number];
+
+export const PUBLISHED_CHAT_SORT_LABELS: Record<PublishedChatSort, string> = {
+  top: "Top",
+  viewed: "Most viewed",
+  new: "New",
+};
+
 /** How a comment list is ordered (wireframe §05's Top | New tabs). */
 export const COMMENT_SORTS = ["top", "new"] as const;
 export type CommentSort = (typeof COMMENT_SORTS)[number];

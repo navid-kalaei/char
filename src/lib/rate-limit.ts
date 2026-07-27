@@ -46,6 +46,10 @@ export type RateBucket =
   // budget — both run the platform-paid publish screen, and the screen cost is
   // what the limit is really bounding.
   | "chat_publish"
+  // Character publishing (slice 5a): the most expensive publish on the platform
+  // — its screen call is MULTIMODAL (card text + avatar), so it gets its own,
+  // tighter budget rather than sharing the chat publisher's.
+  | "character_publish"
   // Slice 4b. A fork writes a whole chat (rows scale with the source
   // transcript), so it is bounded much tighter than a comment, which is one
   // small row — but both feed the ranking currency (`fork_count`, thread

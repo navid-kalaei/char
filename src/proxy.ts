@@ -66,6 +66,14 @@ function isPublic(pathname: string): boolean {
   // posture as /p/ — public share surface, gates live in the (public) route
   // group layout, tombstoned pages still render their stub.
   if (pathname === "/s" || pathname.startsWith("/s/")) return true;
+  // Character pages /c/[id] (community §7, slice 5a) — THE anchor surface:
+  // every share link, every search result and every internal link about a
+  // public character points here, so it must be readable logged-out and by
+  // crawlers (§8.1). Same posture as /p/ and /s/: the signed-in gates (18+
+  // lockout, onboarding) are enforced by the (public) route-group layout, and
+  // tombstoned characters still render their stub. The PRIVATE creator surface
+  // stays at /characters/* and is not public.
+  if (pathname === "/c" || pathname.startsWith("/c/")) return true;
   // Generated-image bytes (community §3.3). The route is the authorization choke
   // point and self-authorizes PER IMAGE against the `generated_image` row, so it
   // must be reachable with no session: published images (slice 5) are served to

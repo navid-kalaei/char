@@ -11,11 +11,13 @@ import { z } from "zod";
 import {
   COMMENT_SORTS,
   COMMENT_TARGET_KINDS,
+  PUBLISHED_CHAT_SORTS,
   REACTION_EMOJI,
   REACTION_TARGET_KINDS,
   REPORT_REASONS,
   REPORT_TARGET_KINDS,
   type CommentSort,
+  type PublishedChatSort,
 } from "@/lib/community/types";
 
 /** Handle syntax: lowercase letters, digits and underscore, 3–20 chars. */
@@ -315,6 +317,27 @@ export const ChatForkedSchema = z.object({
 });
 export type ChatForked = z.infer<typeof ChatForkedSchema>;
 
+// ── character publishing (slice 5a — §3.1) ───────────────────────────────────
+
+/**
+ * POST /api/community/characters/[id]/publish. The body is EMPTY on purpose:
+ * everything that becomes public — the card, its tags, the avatar — is
+ * re-derived server-side from the lineage named in the path, so there is nothing
+ * a client could send that the server should believe. (Contrast the chat
+ * publish, which carries a title and description the user actually authors.)
+ */
+export const CharacterPublishSchema = z.object({});
+
+/** The publish response: where the character's public page lives. */
+export const CharacterPublishedSchema = z.object({
+  publicId: z.string().min(1),
+  /** The version this publish became — 1 on a first publish (§3.1). */
+  seq: z.number().int().min(1),
+  /** Canonical `/c/[id]/[slug]` path; clients navigate, never rebuild it. */
+  url: z.string().min(1),
+});
+export type CharacterPublished = z.infer<typeof CharacterPublishedSchema>;
+
 // ── comments (slice 4b — §4) ─────────────────────────────────────────────────
 
 /** Long enough for a real thought, short enough that a thread stays readable. */
@@ -342,6 +365,14 @@ export const CommentCreatedSchema = z.object({ id: z.string().min(1) });
  *  default rather than 400ing a crawler out of a perfectly good page. */
 export function parseCommentSort(raw: string | undefined): CommentSort {
   return (COMMENT_SORTS as readonly string[]).includes(raw ?? "") ? (raw as CommentSort) : "top";
+}
+
+/** `?t=` on the character page — the Top | Most viewed | New shelf chip. Same
+ *  forgiving posture as the comment sort: garbage is the default, not a 400. */
+export function parsePublishedChatSort(raw: string | undefined): PublishedChatSort {
+  return (PUBLISHED_CHAT_SORTS as readonly string[]).includes(raw ?? "")
+    ? (raw as PublishedChatSort)
+    : "top";
 }
 
 // ── "Use this persona" + the upstream update offer (§3.4 / §10.4) ────────────

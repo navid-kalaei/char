@@ -42,6 +42,20 @@ export function personaUrl(publicId: string, name?: string): string {
   return slug ? `/p/${publicId}/${slug}` : `/p/${publicId}`;
 }
 
+/** Canonical character page path (§7) — slug from the character's name. */
+export function characterUrl(publicId: string, name?: string): string {
+  const slug = name ? slugify(name) : "";
+  return slug ? `/c/${publicId}/${slug}` : `/c/${publicId}`;
+}
+
+/** Where "Start chat" points: the existing clone-then-chat entry, optionally
+ *  pinned to a published VERSION (decision 18 — every version is chattable).
+ *  `seq` omitted = the latest, which is what the hero CTA always uses. */
+export function startChatUrl(publicId: string, seq?: number): string {
+  const base = `/start/${encodeURIComponent(publicId)}`;
+  return seq === undefined ? base : `${base}?v=${seq}`;
+}
+
 /** Canonical published-chat ("story", §7) page path — slug from the title. */
 export function publishedChatUrl(publicId: string, title?: string): string {
   const slug = title ? slugify(title) : "";
