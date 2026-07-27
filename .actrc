@@ -1,0 +1,29 @@
+# nektos/act defaults for this repo (proposal §9 layer 4: occasional YAML-level
+# debugging of the GitHub-HOSTED CI jobs — job wiring, if: conditions, triggers).
+# NOT for the deploy jobs: self-hosted-runner jobs and service containers don't
+# map 1:1 to act; the deploy pipeline's local test is scripts/deploy.sh itself.
+#
+#   act -l                 list workflows/jobs act can see
+#   act -n -j static       dry-run a job's plan (no containers) — verified working
+#   act -j static          actually run the static CI job locally (pulls the
+#                          ~GB catthehacker runner image on first use; slow
+#                          under x86 emulation on Apple Silicon)
+#
+# KNOWN LIMIT (verified, act 0.2.89): `act -n` PANICS on the `database` job —
+# act's dry-run nil-derefs waiting on the postgres `services:` container. Not
+# our YAML's fault. For the database job use `npm run ci:local` (real postgres,
+# same image as CI) — that's the faithful predictor anyway.
+#
+# Colima note: act talks to the Docker socket directly — if it can't connect,
+#   export DOCKER_HOST=$(docker context inspect -f '{{.Endpoints.docker.Host}}')
+#
+# Apple Silicon: run x86 runner images under emulation (matches ubuntu-latest).
+--container-architecture linux/amd64
+# Colima can't bind-mount the host docker socket into job containers
+# ("mkdir …docker.sock: operation not supported") — don't mount it. Trade-off:
+# jobs that themselves run docker (docker-build) can't execute under act; the
+# image build is covered locally by the deploy.sh rehearsal instead.
+--container-daemon-socket -
+# Medium-size runner image that actually contains node/npm (the default micro
+# image is too bare for this repo's jobs).
+-P ubuntu-latest=catthehacker/ubuntu:act-latest

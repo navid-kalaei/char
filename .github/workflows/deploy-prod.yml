@@ -1,0 +1,32 @@
+name: Deploy production
+
+# Production deploys are a DELIBERATE ACT (R10): manual trigger only — commits
+# landing directly on main must never auto-ship. Runs the exact same gated
+# deploy.sh as staging and as a by-hand deploy on the host; this workflow only
+# adds traceability (a visible run: commit, actor, timestamp, log, and a row in
+# GitHub's production environment timeline).
+on:
+  workflow_dispatch: {}
+
+concurrency:
+  group: deploy-prod
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: [self-hosted, deploy-host]
+    environment: production
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - run: npm ci
+      # BACKUP_DIR sits OUTSIDE the runner workdir: actions/checkout cleans the
+      # work tree, and backups + deploys.log must survive it.
+      - name: Deploy (gated deploy.sh, same script as manual)
+        run: BACKUP_DIR="$HOME/char-ops/production/backups" ./scripts/deploy.sh .env.production.enc
+      # No-ops when the DISCORD_OPS_WEBHOOK_URL repo secret is unset (§13.6).
+      - name: Notify Discord on failure
+        if: failure()
+        env:
+          DISCORD_OPS_WEBHOOK_URL: ${{ secrets.DISCORD_OPS_WEBHOOK_URL }}
+        run: ./scripts/notify-discord.sh "❌ ${{ github.workflow }} FAILED — ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"

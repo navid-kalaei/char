@@ -1,40 +1,108 @@
 #!/usr/bin/env bash
 # Gated deploy for char. Validates the env file AND the managed model catalog,
-# and only on success builds + starts the containers. Any failed check aborts
-# BEFORE anything is deployed (set -e). This is the one command to run on the
-# deploy host so the pre-flight checks can't be skipped.
+# takes an UNCONDITIONAL pre-migration backup, and only on success builds +
+# starts the containers. Any failed check aborts BEFORE anything is deployed
+# (set -e). This is the one deploy path — run by hand on the host or by the
+# deploy-staging/deploy-prod workflows on the self-hosted runner; both are the
+# same script, so testing it locally IS testing the pipeline (R12).
 #
-#   ./scripts/deploy.sh                 # uses .env.production + docker-compose.prod.yml
-#   ./scripts/deploy.sh .env.staging    # different env file
+#   ./scripts/deploy.sh                      # .env.production (or its .enc) + docker-compose.prod.yml
+#   ./scripts/deploy.sh .env.staging.enc     # SOPS-encrypted env file (decrypted transiently)
 #   COMPOSE_FILE=docker-compose.yml ./scripts/deploy.sh
+#   BACKUP_DIR=$HOME/char-ops/production/backups ./scripts/deploy.sh   # backups + deploys.log home
 #
-# Needs: node (for the checks) + docker compose, on the host.
+# Needs on the host: node (for the checks), docker compose, git, and — only for
+# .enc env files — sops + the project age key in ~/.config/sops/age/keys.txt.
 set -euo pipefail
 
 ENV_FILE="${1:-.env.production}"
 COMPOSE_FILE="${COMPOSE_FILE:-docker-compose.prod.yml}"
+BACKUP_DIR="${BACKUP_DIR:-backups}"
 
+# ── 1/6 Resolve + (if SOPS-encrypted) transiently decrypt the env file ───────
+# A plaintext name whose sibling .enc exists falls through to the .enc, so
+# `./scripts/deploy.sh .env.production` keeps working after the SOPS migration.
+if [ ! -f "$ENV_FILE" ] && [ -f "$ENV_FILE.enc" ]; then ENV_FILE="$ENV_FILE.enc"; fi
 if [ ! -f "$ENV_FILE" ]; then
   echo "✗ env file not found: $ENV_FILE" >&2
   exit 1
 fi
 
-echo "==> 1/3 Validating $ENV_FILE (check:env)"
+PLAIN=""
+cleanup() { if [ -n "$PLAIN" ]; then rm -f "$PLAIN"; fi; }
+trap cleanup EXIT   # plaintext never persists on disk past this run
+case "$ENV_FILE" in
+  *.enc)
+    if ! command -v sops >/dev/null 2>&1; then
+      echo "✗ $ENV_FILE is SOPS-encrypted but sops is not installed (brew/apt install sops + the age key)" >&2
+      exit 1
+    fi
+    echo "==> 1/6 Decrypting $ENV_FILE (sops → transient tmp, removed on exit)"
+    PLAIN="$(mktemp)"
+    chmod 600 "$PLAIN"
+    sops -d --input-type dotenv --output-type dotenv "$ENV_FILE" > "$PLAIN"
+    ENV_FILE="$PLAIN"
+    ;;
+  *)
+    echo "==> 1/6 Using plaintext env file $ENV_FILE"
+    ;;
+esac
+
+# Read one value from the env file (last write wins, quotes stripped — matches
+# scripts/check-env.mjs's parser).
+envval() {
+  grep -E "^[[:space:]]*$1=" "$ENV_FILE" 2>/dev/null | tail -1 | sed -E 's/^[^=]+=//; s/^["'\'']//; s/["'\'']$//' || true
+}
+
+CHAR_ENV="$(envval CHAR_ENV)"
+ENV_NAME="${CHAR_ENV:-production}"
+PREFIX="$(envval CHAR_CONTAINER_PREFIX)"; PREFIX="${PREFIX:-char}"
+PROJECT="$(envval COMPOSE_PROJECT_NAME)"
+GIT_SHA="$(git rev-parse --short=12 HEAD 2>/dev/null || echo unknown)"
+export GIT_SHA   # compose interpolates it into the image tags + build arg
+
+echo "==> 2/6 Validating env file (check:env)"
 node scripts/check-env.mjs "$ENV_FILE"
 
-echo "==> 2/3 Validating managed model catalog — reasoning reserves (check:catalog)"
+echo "==> 3/6 Validating managed model catalog — reasoning reserves (check:catalog)"
 # Hand the catalog check the managed key for AUTHORITATIVE OpenRouter detection.
 # (It also falls back to the catalog's own key / a static name list, so this is
 # best-effort — a blank key just means the static fallback + a warning.)
-OR_KEY="$(grep -E '^[[:space:]]*OPENROUTER_MANAGED_KEY=' "$ENV_FILE" 2>/dev/null | head -1 | sed -E 's/^[^=]+=//; s/^["'\'']//; s/["'\'']$//' || true)"
-OPENROUTER_MANAGED_KEY="$OR_KEY" node scripts/check-catalog.mjs
+OPENROUTER_MANAGED_KEY="$(envval OPENROUTER_MANAGED_KEY)" node scripts/check-catalog.mjs
 
-DC="docker compose --env-file $ENV_FILE -f $COMPOSE_FILE"
+DC="docker compose --env-file $ENV_FILE -f $COMPOSE_FILE${PROJECT:+ -p $PROJECT}"
 
-echo "==> 3/4 Build images + bootstrap DB + start"
+# ── 4/6 Pre-migration backup — unconditional (R4) ────────────────────────────
+# It is structurally impossible to run a migration without a fresh backup:
+# there is deliberately NO --no-backup escape hatch, and a backup failure
+# aborts the deploy (set -e) — the correct behavior when the safety net is
+# broken. Skipped ONLY when the database container doesn't exist yet (first
+# deploy: nothing to back up).
+echo "==> 4/6 Pre-migration backup (tag: pre-deploy-${ENV_NAME}-${GIT_SHA})"
+if [ "$(docker inspect --format '{{.State.Running}}' "${PREFIX}-postgres" 2>/dev/null || echo false)" = "true" ]; then
+  PG_CONTAINER="${PREFIX}-postgres" BACKUP_DIR="$BACKUP_DIR" \
+    bash scripts/backup.sh --tag "pre-deploy-${ENV_NAME}-${GIT_SHA}"
+  # Bounded history: keep the newest 10 pre-deploy backups for this env.
+  ls -1t "$BACKUP_DIR"/char-backup-*-pre-deploy-"${ENV_NAME}"-*.tar.gz 2>/dev/null | tail -n +11 | while read -r old; do
+    echo "    pruning old pre-deploy backup: $old"
+    rm -f "$old"
+  done
+else
+  echo "    ${PREFIX}-postgres is not running — first deploy, nothing to back up yet"
+fi
+
+# Rollback seam: tag the image the app container is CURRENTLY running before we
+# build over it. Rollback = GIT_SHA=previous-${ENV_NAME} $DC up -d --no-build char
+prev_id="$(docker inspect --format '{{.Image}}' "${PREFIX}-app" 2>/dev/null || true)"
+if [ -n "$prev_id" ]; then
+  docker tag "$prev_id" "char-app:previous-${ENV_NAME}"
+fi
+
+echo "==> 5/6 Build images (char-app:${GIT_SHA}) + bootstrap DB + start"
 # Ordering is enforced by compose: postgres (wait healthy) → migrate (must exit 0)
 # → char. If the migration fails, `up` exits non-zero and the app NEVER starts —
-# set -e stops the deploy right here.
+# set -e stops the deploy right here. Restore path: scripts/restore.sh with the
+# pre-deploy backup above + the previous-${ENV_NAME} image tag.
 if ! $DC up -d --build; then
   echo "✗ deploy failed during build/migrate/start. Migration log:" >&2
   $DC logs migrate 2>&1 | tail -40 >&2 || true
@@ -44,13 +112,23 @@ fi
 echo "==> Migration status (from the one-shot migrate service):"
 $DC logs migrate 2>&1 | sed 's/^/    /' | tail -25
 
-echo "==> 4/4 Waiting for the app to report healthy"
+echo "==> 6/6 Waiting for the app to report healthy"
 for i in $(seq 1 60); do
-  status="$(docker inspect --format '{{if .State.Health}}{{.State.Health.Status}}{{else}}none{{end}}' char-app 2>/dev/null || echo missing)"
+  status="$(docker inspect --format '{{if .State.Health}}{{.State.Health.Status}}{{else}}none{{end}}' "${PREFIX}-app" 2>/dev/null || echo missing)"
   if [ "$status" = "healthy" ]; then echo "    app healthy ✓"; break; fi
   if [ "$status" = "unhealthy" ]; then echo "✗ app is UNHEALTHY — logs:" >&2; $DC logs --tail=60 char >&2; exit 1; fi
   if [ "$i" -eq 60 ]; then echo "✗ app did not become healthy within ~2m — logs:" >&2; $DC logs --tail=60 char >&2; exit 1; fi
   sleep 2
 done
 
-echo "==> Deploy complete + healthy. Tail: $DC logs -f char"
+# Traceability postscript (R2): local append-only deploy log + bounded image
+# history (keep the newest 5 SHA tags per image; `docker rmi` refuses in-use
+# images, so an active rollback target can't be pruned away).
+mkdir -p "$BACKUP_DIR"
+echo "$(date -u +%FT%TZ) env=${ENV_NAME} sha=${GIT_SHA} by=$(whoami)" >> "$BACKUP_DIR/deploys.log"
+for img in char-app char-migrate; do
+  docker images "$img" --format '{{.Tag}}' | grep -E '^[0-9a-f]{7,40}$' | tail -n +6 \
+    | sed "s/^/${img}:/" | xargs docker rmi >/dev/null 2>&1 || true
+done
+
+echo "==> Deploy complete + healthy. env=${ENV_NAME} sha=${GIT_SHA}  (log: $BACKUP_DIR/deploys.log)  Tail: $DC logs -f char"

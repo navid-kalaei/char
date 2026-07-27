@@ -1,0 +1,65 @@
+// The single-source list of DB-backed CI suites (fragility rule 3: ci.yml's
+// `database` job and `npm run ci:local` must run the SAME list — this file IS
+// the list; neither YAML nor another script may copy it).
+//
+//   npm run test:ci:db
+//
+// Assumes the schema is already bootstrapped (`npm run db:setup`) against
+// process.env.DATABASE_URL. Runs each suite sequentially, fail-fast.
+import { spawnSync } from "node:child_process";
+
+// [npm script, extra env]. Order mirrors the old ci.yml steps: cheap schema
+// gates first, the model-downloading vectors suite last so a slow/flaky fetch
+// doesn't block the cheaper signal.
+const SUITES = [
+  ["test:schema-drift", {}],
+  ["test:rollback", { ALLOW_ROLLBACK_TEST: "1" }],
+  ["test:secrets", {}],
+  ["test:concurrency", {}],
+  ["test:chat-store", {}],
+  ["test:chat-export", {}],
+  ["test:lorebooks", {}],
+  ["test:lorebook-store", {}],
+  ["test:character-store", {}],
+  ["test:characters-native", {}],
+  ["test:character-edit", {}],
+  ["test:public-library-native", {}],
+  ["test:import-native", {}],
+  ["test:validation", {}],
+  ["test:analytics", {}],
+  ["test:prompt-store", {}],
+  ["test:task-exec", {}],
+  ["test:task-outcome", {}],
+  ["test:prompt-admin", {}],
+  ["test:prompt-lifecycle", {}],
+  // LangfusePlatform adapter — live portion SKIPS cleanly when LANGFUSE_HOST is unset.
+  ["test:langfuse", {}],
+  // Dynamic memory tier — extraction eval harness (scenarios A–R).
+  ["test:memory", {}],
+  // Lineage backfill: self-managed scratch DB (skips if the role lacks CREATEDB).
+  ["test:lineage-migration", {}],
+  // Billing money-correctness (fixed seed → deterministic). HTTP/e2e billing runs nightly.
+  ["test:billing:wallet", {}],
+  ["test:billing:reconcile", {}],
+  ["test:billing:catalog", {}],
+  ["test:billing:routing", {}],
+  ["test:billing:reserve", {}],
+  ["test:billing:invariants", {}],
+  // Heaviest (downloads the embedding model) — deliberately last.
+  ["test:vectors", {}],
+];
+
+for (const [name, extraEnv] of SUITES) {
+  const t0 = Date.now();
+  console.log(`\n══ ${name} ══`);
+  const r = spawnSync("npm", ["run", name], {
+    stdio: "inherit",
+    env: { ...process.env, ...extraEnv },
+  });
+  if (r.status !== 0) {
+    console.error(`✗ ${name} failed`);
+    process.exit(r.status ?? 1);
+  }
+  console.log(`✓ ${name} (${Math.round((Date.now() - t0) / 1000)}s)`);
+}
+console.log(`\n✓ all ${SUITES.length} DB suites passed`);

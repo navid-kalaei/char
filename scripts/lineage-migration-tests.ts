@@ -67,7 +67,7 @@ async function main() {
   }
 
   const url = scratchUrl(base);
-  // Bootstrap the FULL schema (Better Auth → drizzle 0000..0005) on the scratch DB.
+  // Bootstrap the FULL schema (Better Auth → the entire drizzle chain) on the scratch DB.
   const setup = spawnSync("npm", ["run", "db:setup"], {
     env: { ...process.env, DATABASE_URL: url },
     stdio: "inherit",
@@ -132,14 +132,18 @@ async function main() {
       lbId,
       cardCreated,
     ]);
-    await pool.query(
-      `INSERT INTO published_character (source_user_id, source_character_id, public_id, published_at) VALUES ($1,$2,$3,$4)`,
-      [U, cardCreated, "pub-1", now]
-    );
+    // NOTE: published_character is NOT seeded here. Migration 0019 (discover
+    // catalog decouple) DROPs + recreates that table with a new shape (keyed by
+    // source_lineage_id, no source_character_id), so on any current chain the
+    // legacy shape this backfill targeted can never exist — 0005's
+    // published_character UPDATE is unreachable history, skipped below.
 
     // ── Run the 0005 backfill DML over the legacy data ───────────────────────
     const runBackfill = async () => {
-      for (const stmt of statements("migrations/0005_lineage_backfill.sql")) await pool.query(stmt);
+      for (const stmt of statements("migrations/0005_lineage_backfill.sql")) {
+        if (/published_character/i.test(stmt)) continue; // pre-0019 shape only — see NOTE above
+        await pool.query(stmt);
+      }
     };
     await runBackfill();
 
@@ -184,10 +188,7 @@ async function main() {
       "lorebook_character re-keyed",
       (await one(`SELECT character_id FROM lorebook_character WHERE lorebook_id=$1`, [lbId]))?.character_id === linCreated
     );
-    check(
-      "published_character re-keyed to source lineageId",
-      (await one(`SELECT source_character_id FROM published_character WHERE source_user_id=$1`, [U]))?.source_character_id === linCreated
-    );
+    // (published_character re-key assertion removed with the seed — see NOTE.)
 
     // ── Assertions: chat.lineage_id (best-effort) ────────────────────────────
     check(

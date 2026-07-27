@@ -38,6 +38,21 @@ const E = (m) => errors.push(m);
 const W = (m) => warns.push(m);
 const OK = (m) => oks.push(m);
 
+// ── Environment marker (CHAR_ENV) — the staging-vs-prod safety assertion ─────
+// CHAR_ENV names which environment this file configures, so a paste mistake
+// (live Stripe keys in staging) becomes a failed pre-flight, not an incident.
+const charEnv = (env.CHAR_ENV ?? "").trim();
+if (!charEnv) W(`CHAR_ENV not set — set "staging" or "production" so env-specific guards apply`);
+else if (charEnv !== "staging" && charEnv !== "production")
+  E(`CHAR_ENV=${charEnv} is invalid — expected "staging" or "production"`);
+else OK(`CHAR_ENV=${charEnv}`);
+if (charEnv === "staging") {
+  if (/^sk_live_/.test(env.STRIPE_SECRET_KEY ?? ""))
+    E(`CHAR_ENV=staging but STRIPE_SECRET_KEY is a LIVE key (sk_live_…) — staging must use sk_test_… (a paste mistake here moves real money)`);
+  if (set("BETTER_AUTH_URL") && !/staging/i.test(env.BETTER_AUTH_URL))
+    W(`CHAR_ENV=staging but BETTER_AUTH_URL (${env.BETTER_AUTH_URL}) doesn't look like a staging domain`);
+}
+
 // ── Required for any working deploy ──────────────────────────────────────────
 for (const k of [
   "POSTGRES_PASSWORD",
@@ -104,7 +119,7 @@ if (set("DISCORD_GUILD_ID") && !/^\d{17,20}$/.test(env.DISCORD_GUILD_ID))
 if (set("STRIPE_SECRET_KEY")) {
   if (!set("STRIPE_WEBHOOK_SECRET")) E(`STRIPE_SECRET_KEY set but STRIPE_WEBHOOK_SECRET blank — top-ups will never credit`);
   else OK(`Stripe keys set`);
-  if (/^sk_test_/.test(env.STRIPE_SECRET_KEY)) W(`STRIPE_SECRET_KEY is a TEST key (sk_test_…) — use sk_live_… in production`);
+  if (charEnv !== "staging" && /^sk_test_/.test(env.STRIPE_SECRET_KEY)) W(`STRIPE_SECRET_KEY is a TEST key (sk_test_…) — use sk_live_… in production`);
   if (set("STRIPE_WEBHOOK_SECRET") && !/^whsec_/.test(env.STRIPE_WEBHOOK_SECRET)) W(`STRIPE_WEBHOOK_SECRET doesn't start with whsec_`);
 }
 if (set("OPENROUTER_MANAGED_KEY") && !set("STRIPE_SECRET_KEY"))
@@ -291,6 +306,24 @@ if (gtVars.some(Boolean)) {
     W(`Cloudflare cache purge not configured — a removed/moderated image can stay served from the edge until the route's 24h TTL expires`);
   else OK(`Cloudflare cache purge configured`);
 }
+
+// ── Ops: off-host backups + failure notifications (host-side cron vars) ──────
+// Neither is read by the app; they feed scripts/offsite-backup.sh,
+// scripts/disk-alarm.sh, and scripts/notify-discord.sh via `sops exec-env`.
+if (!set("RESTIC_REPOSITORY")) {
+  W(`RESTIC_REPOSITORY blank — OFF-HOST backups are disabled: backups die with the host disk (deployment.md §0b)`);
+} else {
+  if (!set("RESTIC_PASSWORD"))
+    E(`RESTIC_REPOSITORY set but RESTIC_PASSWORD blank — restic cannot open the repo (and put the passphrase in the password manager: losing it loses every offsite snapshot)`);
+  if (/^b2:/.test(env.RESTIC_REPOSITORY) && (!set("B2_ACCOUNT_ID") || !set("B2_ACCOUNT_KEY")))
+    E(`RESTIC_REPOSITORY targets Backblaze (b2:…) but B2_ACCOUNT_ID/B2_ACCOUNT_KEY are not both set`);
+  if (set("RESTIC_PASSWORD")) OK(`off-host backups configured (${env.RESTIC_REPOSITORY.split(":")[0]} target)`);
+}
+if (!set("DISCORD_OPS_WEBHOOK_URL"))
+  W(`DISCORD_OPS_WEBHOOK_URL blank — ops failure notifications (deploy/nightly/offsite-backup/disk-alarm) are OFF`);
+else if (!/^https:\/\/discord\.com\/api\/webhooks\//.test(env.DISCORD_OPS_WEBHOOK_URL))
+  W(`DISCORD_OPS_WEBHOOK_URL doesn't look like https://discord.com/api/webhooks/… — notifies will silently fail`);
+else OK(`ops failure notifications on (Discord webhook set)`);
 
 // ── Dev/test-only flags that must NEVER ship to production ────────────────────
 // Each weakens a safety property in prod, so fail the deploy outright (the

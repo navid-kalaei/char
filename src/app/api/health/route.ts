@@ -9,13 +9,17 @@ import { db } from "@/db";
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
+// Baked in at image build (Dockerfile ARG GIT_SHA, exported by deploy.sh) —
+// "what is this environment running?" is one curl. "dev" outside a deploy.
+const version = process.env.GIT_SHA || "dev";
+
 export async function GET() {
   try {
     await db.execute(sql`SELECT 1`);
-    return NextResponse.json({ status: "ok", db: true });
+    return NextResponse.json({ status: "ok", db: true, version });
   } catch (err) {
     return NextResponse.json(
-      { status: "degraded", db: false, error: err instanceof Error ? err.message : "db unreachable" },
+      { status: "degraded", db: false, version, error: err instanceof Error ? err.message : "db unreachable" },
       { status: 503 }
     );
   }

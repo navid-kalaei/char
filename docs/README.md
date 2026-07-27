@@ -64,8 +64,9 @@ auto-triggered by the `/feature` Claude Code skill.
 - [chat-import-export.md](architecture/chat-import-export.md) — SillyTavern-**format** chat import + export: the real wire format, the mapping contract + swipe-invariant repair, the analyze→commit trust boundary, and the security posture for untrusted-file ingest
 
 ## operations/ — running the service in production *(current truth)*
-- [deployment.md](operations/deployment.md) — authoritative deploy guide; **§0 is an AI-agent runbook** (migrate → gated deploy → smoke), then env, Docker, Drizzle migrations, GlitchTip error monitoring, updates
+- [deployment.md](operations/deployment.md) — authoritative deploy guide; **§0 is an AI-agent runbook** (migrate → gated deploy → smoke), **§0b is CI/CD**: staging auto-deploy, SOPS/age env custody, rollback runbook, self-hosted runner setup; then env, Docker, Drizzle migrations, R2 image storage, GlitchTip error monitoring, updates
 - [cloudflare.md](operations/cloudflare.md) — **the edge in front of prod**: owner action list (trusted-proxy hop count ⚠, origin lock-down, the UK/US-states geo-block that gates the first public page, verification recipe). Read before touching proxying, rate limiting, or client IPs
+- [CICD-DEVOPS-PROPOSAL.md](CICD-DEVOPS-PROPOSAL.md) — the confirmed CI/CD design (requirements R1–R13 → mechanisms); implemented laptop-side 2026-07-26, host-side setup pending
 - [backups.md](operations/backups.md) — one-archive backup + scratch-only restore, verify & cron recipe
 - [db-migrations.md](operations/db-migrations.md) — how migrations are owned (Better Auth + Drizzle), bootstrapped, verified, rolled back
 - [memory-cost-and-combined-pass.md](operations/memory-cost-and-combined-pass.md) — owner's guide to memory-maintenance COGS: the `/admin/analytics` cost cards, the co-gated summariser+extractor, and the optional combined-pass (`memoryCombinedPass`, OFF) + its A/B test

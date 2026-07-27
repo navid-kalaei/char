@@ -1,0 +1,18 @@
+# SOPS config (R13): the env files are committed ENCRYPTED (.env.*.enc) —
+# variable names stay plaintext (so git diff shows WHICH vars changed), values
+# are AES-256-GCM encrypted to the age recipient below. Access = possession of
+# the matching private key (~/.config/sops/age/keys.txt on the laptop and the
+# deploy host, recovery copy in the password manager — never in the repo, never
+# in GitHub secrets).
+#
+#   edit:    npm run env:edit -- .env.production.enc     (decrypts into $EDITOR)
+#   deploy:  scripts/deploy.sh decrypts transiently, never persists plaintext
+#   NOTE:    .env files need explicit dotenv typing — always go through
+#            env:edit / deploy.sh rather than bare `sops` so the
+#            --input-type/--output-type dotenv flags are applied.
+#
+# One keypair PER PROJECT: this repo's files decrypt with this project's key
+# only — a compromised host or leaked key exposes one project, not all.
+creation_rules:
+  - path_regex: \.env\..*
+    age: age173j0wmz529kn64dukzu4fgg5c6rx3nejzpakm37r4lgacw3elaps7f3644

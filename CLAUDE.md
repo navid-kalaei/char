@@ -266,7 +266,17 @@ without touching its own import lines.
 
 - **Deploying?** `docs/operations/deployment.md` — its **§0 "Agent runbook"** is
   the executable read-and-deploy path (migrate before boot, gated `./scripts/deploy.sh`,
-  smoke). Keep §0 + `.env.production.example` accurate when a feature adds env vars,
+  smoke).
+- **CI/CD (deployment.md §0b + docs/CICD-DEVOPS-PROPOSAL.md):** push to
+  `staging` auto-deploys to staging via the self-hosted runner; prod deploys are
+  MANUAL only (`deploy-prod.yml` dispatch or on-host `deploy.sh`). Real env
+  files live SOPS/age-encrypted in git (`.env.production.enc`/`.env.staging.enc`
+  — edit with `npm run env:edit -- <file>`, never commit plaintext). `deploy.sh`
+  takes an unconditional pre-migration backup (no skip flag) and SHA-tags images
+  (`char-app:<sha>`, `:previous-<env>` = rollback). `npm run ci:local` predicts
+  CI before pushing; the DB suite list is single-sourced in
+  `scripts/ci-db-suites.mjs` (never copy it into YAML). Nothing PR-triggered may
+  ever run on the self-hosted runner. Keep §0 + `.env.production.example` accurate when a feature adds env vars,
   build args, services, or steps. Every `NEXT_PUBLIC_*` must be wired Dockerfile
   ARG + compose build arg or it's silently empty in prod; run `npm run check:env`.
 - **Uploads have a PLATFORM body ceiling, not just your route's cap.** Because we have

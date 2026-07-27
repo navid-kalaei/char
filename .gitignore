@@ -2,6 +2,10 @@ node_modules
 .next
 .env*.local
 .env.production
+# Plaintext env instances must never land in git — the COMMITTED form is the
+# SOPS-encrypted .env.*.enc (see .sops.yaml). `.env*.local` above misses these:
+.env.staging
+.env.local-staging*
 # Langfuse overlay prod secrets — .env*.local above doesn't catch this name (deployment.md §8)
 .env.langfuse.production
 # promptgen testing-tool secrets — see scripts/.env.example
