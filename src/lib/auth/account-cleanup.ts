@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { writeDoc } from "@/lib/db/doc-store";
 import { deleteUserTaskRuns } from "@/lib/prompts/run-lifecycle";
+import { tombstoneUserPersonas } from "@/lib/community/published-personas";
 import { reportError } from "@/lib/report-error";
 
 /**
@@ -78,6 +79,22 @@ export async function retireDeletedUser(user: {
     );
   } catch (err) {
     console.error("[account] failed to write deletion tombstone for", user.id, err);
+  }
+
+  // Community §5: tombstone every published persona this account owned. The
+  // private `persona` rows are already gone (DB cascade with the auth row), so
+  // the app-level delete path — and its author tombstone — never ran; without
+  // this, the public pages would stay LIVE, orphaned from any account. The
+  // `account` tombstone keeps the chain intact (published chats that pinned a
+  // version keep rendering) while the content itself stops being public.
+  try {
+    const n = await tombstoneUserPersonas(user.id);
+    if (n > 0) console.warn(`[account] tombstoned ${n} published persona(s) for`, user.id);
+  } catch (err) {
+    // Orphaned public content after a deletion request is a privacy/ToS gap the
+    // user can no longer fix themselves — alert, don't just log.
+    console.error("[account] failed to tombstone published personas for", user.id, err);
+    reportError("account.tombstone-personas", err, { userId: user.id });
   }
 
   // R15b cascade-delete: purge the user's LLM task run logs (raw intimate content).

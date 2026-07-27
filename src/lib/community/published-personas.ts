@@ -178,6 +178,27 @@ export async function tombstoneOwnPersona(userId: string, personaId: string): Pr
     );
 }
 
+/**
+ * Account-deletion tombstone (§5: "account deletion → tombstone ALL the user's
+ * published content"). Hooked into `retireDeletedUser`, because Better Auth's
+ * deleteUser removes the private `persona` rows by DB cascade — app-level
+ * `deletePersona` (and therefore `tombstoneOwnPersona`) never runs, so without
+ * this a deleted account's persona pages would stay LIVE with their attribution
+ * flattened to "deleted user". Same shape as the author tombstone, different
+ * kind: the `account` variant renders its own copy on the page.
+ *
+ * Returns how many publications were tombstoned (the caller logs it).
+ * Slice 7's `removal.ts` cascade helper absorbs this into the full matrix.
+ */
+export async function tombstoneUserPersonas(userId: string): Promise<number> {
+  const rows = await db
+    .update(publishedPersona)
+    .set({ removedAt: nowMs(), removedKind: "account" satisfies RemovalKind })
+    .where(and(eq(publishedPersona.sourceUserId, userId), isNull(publishedPersona.removedAt)))
+    .returning({ publicId: publishedPersona.publicId });
+  return rows.length;
+}
+
 // ── Reads ───────────────────────────────────────────────────────────────────
 
 export interface PublishedPersonaRow {
