@@ -67,6 +67,7 @@ auto-triggered by the `/feature` Claude Code skill.
 - [deployment.md](operations/deployment.md) — authoritative deploy guide; **§0 is an AI-agent runbook** (migrate → gated deploy → smoke), **§0b is CI/CD**: staging auto-deploy, SOPS/age env custody, rollback runbook, self-hosted runner setup; then env, Docker, Drizzle migrations, R2 image storage, GlitchTip error monitoring, updates
 - [cloudflare.md](operations/cloudflare.md) — **the edge in front of prod**: owner action list (trusted-proxy hop count ⚠, origin lock-down, the UK/US-states geo-block that gates the first public page, verification recipe). Read before touching proxying, rate limiting, or client IPs
 - [CICD-DEVOPS-PROPOSAL.md](CICD-DEVOPS-PROPOSAL.md) — the confirmed CI/CD design (requirements R1–R13 → mechanisms); implemented laptop-side 2026-07-26, host-side setup pending
+- [moderation-runbook.md](operations/moderation-runbook.md) — **what to do when a report arrives**: the 24 h/72 h SLA, NCMEC CyberTipline procedure + the 90-day preservation duty, manual removal/ban SQL until the slice-7 queue, DSA gap table. Drafted in-house, unreviewed by counsel
 - [backups.md](operations/backups.md) — one-archive backup + scratch-only restore, verify & cron recipe
 - [db-migrations.md](operations/db-migrations.md) — how migrations are owned (Better Auth + Drizzle), bootstrapped, verified, rolled back
 - [memory-cost-and-combined-pass.md](operations/memory-cost-and-combined-pass.md) — owner's guide to memory-maintenance COGS: the `/admin/analytics` cost cards, the co-gated summariser+extractor, and the optional combined-pass (`memoryCombinedPass`, OFF) + its A/B test
@@ -82,6 +83,7 @@ auto-triggered by the `/feature` Claude Code skill.
 - [community-profile.md](features/community-profile.md) — public profile `/u/[handle]` + THE public-page template later community pages copy (PublicShell, crawlable consent overlay, real-404 rule, AttributionChip, `entity_viewed`)
 - [image-studio.md](features/image-studio.md) — the paid image generator's UI: studio + priced generate, every money/safety state, the private library, the §10.3 set-as-avatar crossover, and the shared inline avatar modal
 - [persona-publishing.md](features/persona-publishing.md) — persona publishing + `/p/[id]` (slice 3a): the irreversibility modal, `publish_screen`, the §10.2 avatar + profile-avatar gates, versions, tombstones
+- [community-social.md](features/community-social.md) — the social layer (slice 3b): reactions, content reports + the 24 h-SLA admin email, profile bios, "Use this persona" + the offer-never-push update, account-deletion tombstones
 
 ## reviews/ — dated point-in-time snapshots *(not standing truth)*
 Findings are as of their date — verify before acting on any single item.

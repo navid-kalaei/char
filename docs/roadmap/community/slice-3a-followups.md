@@ -8,7 +8,17 @@ this doc is only what's still open, ranked by consequence. Update or delete
 entries as they land; anything still relevant at 3b/7 planning time should fold
 into those slices' checklists.
 
+> **Status 2026-07-27: items 1 and 2 are CLOSED by slice 3b** (reports + the
+> priority email + the ToS additions + the NCMEC/DSA runbook + the account
+> tombstone all landed — `docs/features/community-social.md`). Items 3–5 are
+> still open; item 3 is the live production gate list.
+
 ## 1. Deploy ordering: do NOT ship 3a to production before 3b's report plumbing
+   — ✅ **CLOSED 2026-07-27**: 3b shipped the report affordance, the
+   `content_report` table, the priority email, the ToS additions and the
+   NCMEC/DSA runbook (`docs/operations/moderation-runbook.md`). Public UGC is
+   reportable and the 24 h SLA is honorable. The remaining deploy gates are the
+   ops ones in §3.
 
 3a creates the platform's **first user-published public UGC** (persona pages),
 but the report affordance, the `content_report` table, and the priority
@@ -28,6 +38,10 @@ report path and no SLA trigger**.
   in plan.md).
 
 ## 2. Behavior gap: account deletion does not tombstone published personas
+   — ✅ **CLOSED 2026-07-27** (slice 3b): `retireDeletedUser` now calls
+   `tombstoneUserPersonas` (kind `account`), asserted end-to-end in
+   `npm run test:community-social`. Slice 7's `removal.ts` absorbs it into the
+   full cascade matrix. The note below about orphaned PRIVATE rows still stands.
 
 `retireDeletedUser` (`src/lib/auth/account-cleanup.ts`, the Better Auth
 `deleteUser` afterDelete hook) never touches `published_persona`. So today a
