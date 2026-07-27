@@ -140,7 +140,11 @@ export function CharacterImageLibrary({
       ) : (
         <div className="-mx-1 flex snap-x gap-3 overflow-x-auto px-1 pb-1">
           {images.map((img) => (
-            <div key={img.id} className="w-28 snap-start sm:w-32">
+            // `shrink-0` is load-bearing: without it a flex row of 18 tiles
+            // COMPRESSES to fit instead of overflowing, so the strip silently
+            // stops scrolling and every tile becomes a 42px smudge. Only shows up
+            // once a real library has more than a handful of images in it.
+            <div key={img.id} className="w-28 shrink-0 snap-start sm:w-32">
               <ImageTile image={img} onClick={() => setViewing(img)} />
             </div>
           ))}
