@@ -61,23 +61,6 @@ async function loadCurrentVersion(publicId: string): Promise<SourceVersion | nul
   return rows[0] ?? null;
 }
 
-/** Look up the version a copy was reconciled with — the "have you edited it?"
- *  comparison baseline. */
-async function loadVersion(publicId: string, seq: number): Promise<SourceVersion | null> {
-  const rows = await db
-    .select({
-      publicId: publishedPersonaVersion.publicId,
-      seq: publishedPersonaVersion.seq,
-      name: publishedPersonaVersion.name,
-      description: publishedPersonaVersion.description,
-      avatarBlob: publishedPersonaVersion.avatarBlob,
-    })
-    .from(publishedPersonaVersion)
-    .where(and(eq(publishedPersonaVersion.publicId, publicId), eq(publishedPersonaVersion.seq, seq)))
-    .limit(1);
-  return rows[0] ?? null;
-}
-
 /** The avatar URL shape personas.ts uses — versioned so a changed blob isn't
  *  masked by the year-long immutable cache on the serving route. */
 function avatarPathFor(personaId: string, at: number): string {
@@ -176,6 +159,20 @@ export interface UpstreamOffer {
  * rows — this is not a scan surface).
  */
 export async function upstreamOffersFor(userId: string): Promise<Map<string, UpstreamOffer>> {
+  return new Map((await loadOffers(userId)).map((o) => [o.personaId, o]));
+}
+
+/**
+ * The one offer query. ONE round trip whether the caller wants the whole roster
+ * or a single copy (`personaId`), because the "have you edited it?" baseline is
+ * a second join — not a lookup per row.
+ *
+ * The baseline join is LEFT, and it selects only `name`/`description`: the
+ * comparison needs two strings, and `published_persona_version` also carries the
+ * avatar BYTE COPY (megabytes). Selecting the row wholesale to compare two
+ * columns would drag every offer's avatar across the wire on every roster paint.
+ */
+async function loadOffers(userId: string, personaId?: string): Promise<UpstreamOffer[]> {
   const rows = await db
     .select({
       personaId: personaTable.id,
@@ -184,30 +181,42 @@ export async function upstreamOffersFor(userId: string): Promise<Map<string, Ups
       currentSeq: publishedPersona.currentSeq,
       name: personaTable.name,
       description: personaTable.description,
+      baselineName: publishedPersonaVersion.name,
+      baselineDescription: publishedPersonaVersion.description,
     })
     .from(personaTable)
     .innerJoin(publishedPersona, eq(publishedPersona.publicId, personaTable.basedOnPublicId))
+    .leftJoin(
+      publishedPersonaVersion,
+      and(
+        eq(publishedPersonaVersion.publicId, personaTable.basedOnPublicId),
+        eq(publishedPersonaVersion.seq, personaTable.basedOnSeq),
+      ),
+    )
     .where(
       and(
         eq(personaTable.userId, userId),
+        personaId === undefined ? undefined : eq(personaTable.id, personaId),
         isNull(publishedPersona.removedAt),
         sql`${personaTable.basedOnSeq} < ${publishedPersona.currentSeq}`,
       ),
     );
 
-  const offers = new Map<string, UpstreamOffer>();
+  const offers: UpstreamOffer[] = [];
   for (const row of rows) {
     if (row.basedOnSeq === null) continue; // both based_on columns are written together
-    const baseline = await loadVersion(row.publicId, row.basedOnSeq);
-    offers.set(row.personaId, {
+    offers.push({
       personaId: row.personaId,
       publicId: row.publicId,
       basedOnSeq: row.basedOnSeq,
       currentSeq: row.currentSeq,
-      // No baseline row (impossible today — versions are append-only and never
-      // deleted) is treated as EDITED: the safe side of a data surprise is the
+      // A missing baseline (impossible today — version rows are append-only and
+      // never deleted) reads as EDITED: the safe side of a data surprise is the
       // one that refuses to overwrite the user's copy.
-      edited: !baseline || baseline.name !== row.name || baseline.description !== row.description,
+      edited:
+        row.baselineName === null ||
+        row.baselineName !== row.name ||
+        row.baselineDescription !== row.description,
     });
   }
   return offers;
@@ -227,8 +236,9 @@ export async function applyUpstream(
   personaId: string,
   mode: UpstreamMode,
 ): Promise<UpstreamResult> {
-  const offers = await upstreamOffersFor(userId);
-  const offer = offers.get(personaId);
+  // Scoped to THIS persona — acting on one copy must not read (and compute the
+  // edited-state of) the caller's entire roster.
+  const offer = (await loadOffers(userId, personaId))[0];
   if (!offer) {
     // Either the persona isn't the caller's (isolation: a foreign id is the same
     // miss as an absent one), or there is genuinely nothing to update.
