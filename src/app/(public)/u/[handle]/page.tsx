@@ -4,13 +4,16 @@ import { getSession } from "@/lib/auth/current-user";
 import { checkHandle } from "@/lib/community/validators";
 import { getPublicProfile, profileCounts, type PublicProfile } from "@/lib/community/profiles";
 import { listPublishedForUser } from "@/lib/community/published-personas";
+import { countReactionsForTargets } from "@/lib/community/reactions";
 import { profileUrl } from "@/lib/community/urls";
 import { imagePath } from "@/lib/images/urls";
 import { PublicShell } from "@/components/public-shell";
 import { TrackEntityView } from "@/components/community/track-entity-view";
+import { ReportMenu } from "@/components/community/report-modal";
 import { ProfileTabs } from "./profile-tabs";
 import { ProfileAvatar } from "./profile-avatar";
 import { EditNameButton } from "./edit-name";
+import { EditBioButton } from "./edit-bio";
 
 /**
  * The public profile — `/u/[handle]` (community §2, wireframe "Profile and
@@ -87,7 +90,18 @@ export default async function ProfilePage(props: PageProps) {
   // Slice 3a replaced the personas zero with the real published list (the seam
   // each content slice fills — see profileCounts).
   const publishedPersonas = await listPublishedForUser(profile.id);
-  const counts = { ...profileCounts(), personas: publishedPersonas.length };
+  // Slice 3b fills the reactions zero: totals across the content types that
+  // actually have a reaction bar today (personas). Bounded by the ids already
+  // loaded above — an index probe per id, not a scan.
+  const reactionsReceived = await countReactionsForTargets(
+    "persona",
+    publishedPersonas.map((p) => p.publicId),
+  );
+  const counts = {
+    ...profileCounts(),
+    personas: publishedPersonas.length,
+    reactions: reactionsReceived,
+  };
   const joined = JOINED_FORMAT.format(new Date(profile.createdAt));
 
   return (
@@ -140,6 +154,44 @@ export default async function ProfilePage(props: PageProps) {
               <p className="text-xs text-muted-foreground/80">Joined {joined}</p>
             </div>
 
+            {/* ── Bio (slice 3b) — public UGC, so it ships WITH its report
+                affordance (§2). Rendered server-side like everything else on
+                this page; the link is rel-hardened because it points wherever a
+                stranger typed. ── */}
+            {profile.bio || profile.bioLink ? (
+              <div className="flex flex-col items-center gap-1.5 sm:items-start">
+                <div className="flex max-w-prose items-start gap-2">
+                  {profile.bio ? (
+                    <p className="whitespace-pre-wrap text-sm leading-relaxed text-foreground/90">
+                      {profile.bio}
+                    </p>
+                  ) : null}
+                  {!isOwn ? (
+                    <ReportMenu
+                      targetKind="bio"
+                      // §4: a bio's target id is the USER id — it's UGC hanging
+                      // off the profile, not a row with a public id of its own.
+                      targetId={profile.id}
+                      targetLabel="bio"
+                      signedIn={!!session?.user}
+                      returnTo={profileUrl(profile.handle)}
+                      className="shrink-0"
+                    />
+                  ) : null}
+                </div>
+                {profile.bioLink ? (
+                  <a
+                    href={profile.bioLink}
+                    target="_blank"
+                    rel="noopener noreferrer nofollow ugc"
+                    className="max-w-full truncate text-sm text-primary underline underline-offset-4 hover:text-primary/80"
+                  >
+                    {profile.bioLink.replace(/^https?:\/\//, "")}
+                  </a>
+                ) : null}
+              </div>
+            ) : null}
+
             {/* Counts of PUBLISHED content only — all zeros until the content
                 slices ship their tables (see profileCounts). */}
             <div className="flex flex-wrap items-stretch justify-center gap-x-7 gap-y-3 sm:justify-start">
@@ -152,8 +204,9 @@ export default async function ProfilePage(props: PageProps) {
             </div>
 
             {isOwn ? (
-              <div className="flex justify-center sm:justify-start">
+              <div className="flex flex-wrap justify-center gap-2 sm:justify-start">
                 <EditNameButton currentName={profile.name} />
+                <EditBioButton currentBio={profile.bio} currentLink={profile.bioLink} />
               </div>
             ) : null}
           </div>
