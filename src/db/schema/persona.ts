@@ -27,6 +27,11 @@ export const persona = pgTable(
     // by construction (lives on the user-scoped persona row); `avatar_path` is the
     // served-URL string the frontend reads. Nullable until backfilled/uploaded.
     avatarBlob: bytea("avatar_blob"),
+    // "Use this persona" provenance (community §3.4, dormant until slice 3b):
+    // set when this persona was copied from a published one; `based_on_seq` is
+    // the version copied, compared against `current_seq` for the update offer.
+    basedOnPublicId: text("based_on_public_id"),
+    basedOnSeq: integer("based_on_seq"),
     createdAt: bigint("created_at", { mode: "number" }).notNull(),
     updatedAt: bigint("updated_at", { mode: "number" }).notNull(),
   },
