@@ -1,0 +1,56 @@
+import { and, eq, ne } from "drizzle-orm";
+import { db } from "@/db/index";
+import { generatedImage } from "@/db/schema/images";
+import { isImageHash } from "@/lib/images/urls";
+
+/**
+ * The image provenance gate (community architecture §10.2).
+ *
+ * Every image that goes public — gallery images AND avatars — must hash-match a
+ * row this user generated on the platform. Uploaded, imported, or
+ * edited-after-download bytes simply aren't in the table, so they fail the
+ * membership check: provenance is unforgeable server-side, and it costs one
+ * indexed lookup.
+ *
+ * `refuse`d rows are deliberately excluded — their bytes were purged and the row
+ * exists only as an abuse trail, so a refused hash must never pass the gate.
+ * (Provenance proves ORIGIN, not content; the §10.1 screen is the content half.)
+ */
+
+export type OwnedImage = { id: string; hash: string; explicit: boolean };
+
+/**
+ * The user's non-refused image with this hash, or null. Scoped by `userId` at the
+ * data layer (isolation rule 6): another user's identical-bytes row is invisible
+ * here, which is also what makes the serving route's cross-user probe a 404.
+ */
+export async function findOwnedImage(userId: string, hash: string): Promise<OwnedImage | null> {
+  // A malformed hash can never match a row — bail before touching the DB (and
+  // before the index lookup) rather than trusting the caller to have checked.
+  if (!isImageHash(hash)) return null;
+  const rows = await db
+    .select({
+      id: generatedImage.id,
+      hash: generatedImage.hash,
+      explicit: generatedImage.explicit,
+    })
+    .from(generatedImage)
+    .where(
+      and(
+        eq(generatedImage.hash, hash),
+        eq(generatedImage.userId, userId),
+        ne(generatedImage.screenVerdict, "refuse")
+      )
+    )
+    .limit(1);
+  return rows[0] ?? null;
+}
+
+/**
+ * The §10.2 membership check every publish path calls: may THIS user make bytes
+ * with this hash public? Foreign bytes (never generated here) and another user's
+ * image both answer false.
+ */
+export async function ownsGeneratedHash(userId: string, hash: string): Promise<boolean> {
+  return (await findOwnedImage(userId, hash)) !== null;
+}

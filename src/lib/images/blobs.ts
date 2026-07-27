@@ -1,0 +1,158 @@
+import { mkdir, readFile, unlink, writeFile } from "node:fs/promises";
+import path from "node:path";
+import {
+  DeleteObjectCommand,
+  GetObjectCommand,
+  HeadObjectCommand,
+  PutObjectCommand,
+  S3Client,
+} from "@aws-sdk/client-s3";
+import { isImageHash } from "@/lib/images/urls";
+
+/**
+ * Generated-image bytes (community architecture §3.3). Content-addressed: the
+ * key is the sha256 of the bytes, so storing the same image twice is free and a
+ * key can never name someone else's object by guessing (a 256-bit hash is not
+ * enumerable) — but the KEY IS NOT THE AUTHORIZATION. `/img/[hash]` authorizes
+ * every read against the `generated_image` row; this module is a dumb store.
+ *
+ * Prod = Cloudflare R2 (S3 API). Dev/test = `data/blobs/<hash>` on disk when the
+ * four CHAR_R2_* vars are absent, so local work and `npm run test:images` need no
+ * bucket. The fallback REFUSES to run under NODE_ENV=production (and `check:env`
+ * fails a prod env file missing the R2 vars), so it can never become the prod path.
+ *
+ * Avatars stay in the Postgres `bytea` store — see §3.3; the two stores'
+ * guarantees are deliberately independent.
+ */
+
+const LOCAL_DIR = path.join(process.cwd(), "data", "blobs");
+
+type R2Config = {
+  endpoint: string;
+  bucket: string;
+  accessKeyId: string;
+  secretAccessKey: string;
+};
+
+function r2Config(): R2Config | null {
+  const endpoint = process.env.CHAR_R2_ENDPOINT;
+  const bucket = process.env.CHAR_R2_BUCKET;
+  const accessKeyId = process.env.CHAR_R2_ACCESS_KEY_ID;
+  const secretAccessKey = process.env.CHAR_R2_SECRET_ACCESS_KEY;
+  if (!endpoint || !bucket || !accessKeyId || !secretAccessKey) return null;
+  return { endpoint, bucket, accessKeyId, secretAccessKey };
+}
+
+/** True when bytes go to R2 (prod). False = the dev/test filesystem fallback. */
+export function usingR2(): boolean {
+  return r2Config() !== null;
+}
+
+let cached: { cfg: R2Config; client: S3Client } | null = null;
+
+function clientFor(cfg: R2Config): S3Client {
+  if (cached && cached.cfg.endpoint === cfg.endpoint && cached.cfg.bucket === cfg.bucket) {
+    return cached.client;
+  }
+  const client = new S3Client({
+    region: "auto", // R2 has no regions; the SDK still requires the field
+    endpoint: cfg.endpoint,
+    credentials: { accessKeyId: cfg.accessKeyId, secretAccessKey: cfg.secretAccessKey },
+  });
+  cached = { cfg, client };
+  return client;
+}
+
+// Validated on every call — it is also what keeps the local fallback's path join
+// inside data/blobs (no traversal is reachable from a well-formed hash).
+function assertHash(hash: string): string {
+  if (!isImageHash(hash)) throw new Error("Invalid blob hash");
+  return hash;
+}
+
+function localPath(hash: string): string {
+  return path.join(LOCAL_DIR, assertHash(hash));
+}
+
+/** The dev fallback must never be the production path — fail loudly instead. */
+function requireLocalAllowed(): void {
+  if (process.env.NODE_ENV === "production") {
+    throw new Error(
+      "Image storage is not configured: set CHAR_R2_ENDPOINT / CHAR_R2_BUCKET / " +
+        "CHAR_R2_ACCESS_KEY_ID / CHAR_R2_SECRET_ACCESS_KEY (the on-disk fallback is dev-only)"
+    );
+  }
+}
+
+/** Store bytes under their hash. Idempotent — same hash, same bytes. */
+export async function putBlob(hash: string, bytes: Uint8Array, contentType = "image/png"): Promise<void> {
+  assertHash(hash);
+  const cfg = r2Config();
+  if (!cfg) {
+    requireLocalAllowed();
+    await mkdir(LOCAL_DIR, { recursive: true });
+    await writeFile(localPath(hash), bytes);
+    return;
+  }
+  await clientFor(cfg).send(
+    new PutObjectCommand({ Bucket: cfg.bucket, Key: hash, Body: bytes, ContentType: contentType })
+  );
+}
+
+/**
+ * Read the bytes back, or null when the object is gone. Buffered, not streamed:
+ * a generated portrait is ~1 MB and buffering keeps the route a two-liner.
+ * <!-- ponytail: buffered read; switch to transformToWebStream() if images grow -->
+ */
+export async function getBlob(hash: string): Promise<Uint8Array | null> {
+  assertHash(hash);
+  const cfg = r2Config();
+  if (!cfg) {
+    requireLocalAllowed();
+    try {
+      return await readFile(localPath(hash));
+    } catch {
+      return null;
+    }
+  }
+  try {
+    const out = await clientFor(cfg).send(new GetObjectCommand({ Bucket: cfg.bucket, Key: hash }));
+    if (!out.Body) return null;
+    return await out.Body.transformToByteArray();
+  } catch {
+    // NoSuchKey and every other read failure surface the same way: the caller
+    // (the serving route) 404s and reports the inconsistency itself.
+    return null;
+  }
+}
+
+/** Delete the object. Missing = success (deleting twice must not throw). */
+export async function deleteBlob(hash: string): Promise<void> {
+  assertHash(hash);
+  const cfg = r2Config();
+  if (!cfg) {
+    requireLocalAllowed();
+    await unlink(localPath(hash)).catch(() => {});
+    return;
+  }
+  await clientFor(cfg).send(new DeleteObjectCommand({ Bucket: cfg.bucket, Key: hash }));
+}
+
+/** Whether the object exists — used by tests and the future orphan sweep. */
+export async function blobExists(hash: string): Promise<boolean> {
+  assertHash(hash);
+  const cfg = r2Config();
+  if (!cfg) {
+    requireLocalAllowed();
+    return await readFile(localPath(hash)).then(
+      () => true,
+      () => false
+    );
+  }
+  try {
+    await clientFor(cfg).send(new HeadObjectCommand({ Bucket: cfg.bucket, Key: hash }));
+    return true;
+  } catch {
+    return false;
+  }
+}
