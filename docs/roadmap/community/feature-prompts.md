@@ -375,7 +375,7 @@ deliberate; full record in plan.md §Slice 3 "Stage 3a" +
   — copy that guard into any new suite; a stale server on a shared port
   silently absorbs the run with the wrong env).
 
-### 3b · Reactions + reports (+ the SLA email) + use-this-persona — Opus 5 · high
+### 3b · Reactions + reports (+ the SLA email) + use-this-persona — Opus 5 · high — ✅ landed + merged to main 2026-07-27 (delivery record: plan.md §Slice 3 "Stage 3b"; feature doc: `docs/features/community-social.md`)
 
 /feature Community layer, slice 3b — first social mounts. Read
 `docs/roadmap/community/plan.md` and `docs/roadmap/community/architecture.md`
@@ -422,12 +422,27 @@ git-committer.
 
 ### 3c · ToS + safety runbook (plain docs session, no /feature) — Fable 5 · xhigh
 
-Draft the slice-3 legal deliverable per `docs/roadmap/community/plan.md`
-slice 3 and `docs/roadmap/community/architecture.md` §11 decided log: ToS
-additions (license grant, remixable-forever, tombstone disclosure,
-anonymity-vs-moderation disclosure) + the NCMEC/DSA reporting runbook,
-drafted in-house (owner-accepted: ships without counsel review). Put the
-runbook in `docs/operations/`, wire the ToS text where the app serves it.
+⚠ **Most of this already exists** — the 3b session wrote it unprompted
+(commit `1118367cc`). This is a REVIEW-and-finish session, not a drafting
+one. Do not rewrite what is there unless it is wrong.
+
+Already written, in scope for your review:
+`docs/operations/moderation-runbook.md` (SLA, triage, NCMEC §3, DSA §6,
+removal-until-slice-7, owner action items) and `src/app/terms/page.tsx` §5
+(license grant, remixable-forever, "Deletion leaves a record" =
+the tombstone disclosure).
+
+The one genuine gap: **the anonymity-vs-moderation disclosure is absent**
+from the ToS. Anonymous publishing itself does not ship until 4a, so write
+the ToS paragraph now — publishing anonymously hides identity from the
+public, NOT from moderation or from a legal request — and note in the 4a
+prompt that the toggle's inline copy must match it.
+
+Also do: read the two artifacts against
+`docs/roadmap/community/architecture.md` §11 decided log + plan.md slice 3
+and fix anything that drifted; confirm the runbook's §7 owner action items
+are still accurate. Drafted in-house throughout — owner-accepted, ships
+without counsel review.
 
 ---
 
