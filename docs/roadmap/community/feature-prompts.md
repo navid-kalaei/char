@@ -420,7 +420,7 @@ use-persona flows incl. the signed-out prompt path.
 Done: verification green, ledger marks slice 3 code ✅, commit via
 git-committer.
 
-### 3c · ToS + safety runbook (plain docs session, no /feature) — Fable 5 · xhigh
+### 3c · ToS + safety runbook (plain docs session, no /feature) — Fable 5 · xhigh — ✅ done 2026-07-27 (delivery record: plan.md §Slice 3 "Stage 3c")
 
 ⚠ **Most of this already exists** — the 3b session wrote it unprompted
 (commit `1118367cc`). This is a REVIEW-and-finish session, not a drafting
@@ -464,8 +464,9 @@ flow from the chat header ⋯ menu — IrreversibilityModal instance, the
 persona gate (persona not published → inline publish step, never a
 dead-end), anonymous toggle (mounts in the shared IrreversibilityModal's
 footer `options` slot, built for exactly this in 3a; carries the "hides
-your identity from the public — not from moderation" disclosure), title +
-optional description,
+your identity from the public — not from moderation" disclosure, and its
+inline copy must match the `/terms` §5 anonymity paragraph written in 3c),
+title + optional description,
 `publish_screen` on the transcript (chunked for long chats,
 allow/refuse/allow-and-flag); transcript freeze = visible messages only
 (hidden + non-selected swipes excluded); the `/s/[id]` read-only page on

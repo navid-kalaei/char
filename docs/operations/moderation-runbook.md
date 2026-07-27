@@ -108,10 +108,13 @@ UPDATE published_persona
 -- Ban an account (§5 treats a ban as the account-deletion tombstone: their
 -- profile 404s and their attribution flattens to "deleted user" everywhere).
 UPDATE "user" SET banned = true WHERE id = '<user_id>';
--- Their published personas must be tombstoned explicitly until removal.ts lands:
+-- Their published personas must be tombstoned explicitly until removal.ts
+-- lands. Kind 'account' per the §5 matrix (ban = account-deletion treatment);
+-- the violating item itself was already removed as 'moderation' above — only
+-- that kind scrubs attribution + imagery:
 UPDATE published_persona
    SET removed_at = (EXTRACT(EPOCH FROM now()) * 1000)::bigint,
-       removed_kind = 'moderation'
+       removed_kind = 'account'
  WHERE source_user_id = '<user_id>' AND removed_at IS NULL;
 ```
 
