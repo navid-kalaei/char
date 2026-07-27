@@ -45,18 +45,21 @@ repo checkout on the server, with `.env.production` already filled in.
 
 ```bash
 git pull
-# 1) Apply migrations BEFORE the new app boots (boot fails fast on a bad schema).
-PGPW="$(grep '^POSTGRES_PASSWORD=' .env.production | cut -d= -f2-)"
-docker run --rm --network char_internal --env-file .env.production \
-  -e DATABASE_URL="postgres://char:${PGPW}@postgres:5432/char" \
-  -v "$PWD":/repo -w /repo node:20-alpine \
-  sh -c "npm ci --no-audit --no-fund && npm run db:migrate && npm run db:migrate:status"
-# 2) Build + start (gated: validates env + model catalog, then brings the stack up).
-./scripts/deploy.sh
-# 3) Smoke.
+# One gated command — deploy.sh runs the whole ordered sequence:
+#   1/6 decrypt env (.enc via sops, transient)   2/6 check:env   3/6 check:catalog
+#   4/6 PRE-MIGRATION BACKUP (unconditional — no skip flag; a backup failure aborts)
+#   5/6 build (image tagged char-app:<git-sha>) + migrate (one-shot service; failure
+#       stops the app from ever starting) + start   6/6 health gate
+./scripts/deploy.sh .env.production.enc   # plaintext .env.production also still works
+# Smoke.
 docker compose -f docker-compose.prod.yml ps
-curl -fsS http://127.0.0.1:3000/api/health && echo OK
+curl -fsS http://127.0.0.1:3000/api/health && echo OK   # response includes the deployed SHA
 ```
+
+Do **not** run migrations by hand before `deploy.sh` — the pre-migration backup
+lives inside the script (step 4/6), so a manual migrate would run against an
+un-backed-up database. The compose `migrate` service already orders
+postgres-healthy → migrate-succeeded → app-start.
 
 - A release note mentioning an **auth**-schema change → also run the Better Auth
   migrate one-off (§4). A `NEXT_PUBLIC_*` change only takes effect on this rebuild
@@ -144,6 +147,109 @@ optional-and-fine-to-leave-blank.
 
 **STOP and ask the user first** before: enabling error monitoring (§8), wiping
 any volume (§11 destructive), or anything a release note flags as manual.
+
+---
+
+## 0b. CI/CD: staging, secrets custody, rollback (design: docs/CICD-DEVOPS-PROPOSAL.md)
+
+### Branch model & triggers
+
+| Branch | CI | Deploy |
+|--------|----|--------|
+| feature branches / PRs | full CI | never |
+| `main` | full CI on every push | **manual** to prod: `deploy-prod.yml` via *workflow_dispatch*, or `./scripts/deploy.sh` on the host |
+| `staging` | CI-lite (tsc, lint, route-guard) | **automatic** to staging (`deploy-staging.yml`, self-hosted runner) |
+
+`staging` is a deploy *pointer*, not a merge station: `git push origin
+main:staging` (or any branch → `staging`, force-push fine) means "run this on
+the staging host now". Auth-surface PRs additionally trigger the nightly
+workflow's security-gate steps (2FA + onboarding) per-PR.
+
+### Env-file custody (SOPS + age)
+
+The real env files are committed **encrypted**: `.env.production.enc`,
+`.env.staging.enc` (names plaintext → `git diff` shows *which* var changed;
+values AES-256-GCM). Access = possession of the project age key, which lives in
+exactly three places: laptop `~/.config/sops/age/keys.txt` (macOS sops also
+reads `~/Library/Application Support/sops/age/keys.txt` — symlink it), the
+deploy host's same path, and the password manager (recovery copy). Never in
+GitHub secrets, never in the repo.
+
+- **Edit**: `npm run env:edit -- .env.production.enc` (decrypt → `$EDITOR` →
+  re-encrypt on save; commit like any file). The dotenv `--input-type`/
+  `--output-type` flags matter — always go through `env:edit` or `deploy.sh`.
+- **Deploy**: `deploy.sh` decrypts to a `chmod 600` tempfile and removes it on
+  exit — plaintext never persists.
+- **Rotating a compromised secret**: rotate **at the provider**; git history
+  keeps old ciphertext decryptable to key-holders forever, so re-encrypting
+  alone fixes nothing.
+- **Cross-env drift**: `npm run config:diff` (variable *names* only, no values).
+
+### One-time host setup (staging + runner)
+
+1. **Age key onto the host**: append the project's `AGE-SECRET-KEY-…` line (from
+   the password manager) to `~/.config/sops/age/keys.txt` (`chmod 600`) for the
+   user that runs deploys. Install `sops` (and `age`) on the host.
+2. **Staging plumbing**: DNS record for the staging domain → this host; an nginx
+   server block mirroring §5 but `proxy_pass http://127.0.0.1:3001` + its own
+   cert; fill the real staging domain into `.env.staging.enc` (`env:edit` —
+   `check:env` blocks deploy while `CHANGE_ME` remains). Staging's isolation
+   from prod on the same host is entirely `COMPOSE_PROJECT_NAME=char-staging`
+   (own volumes/network) + `CHAR_CONTAINER_PREFIX=char-staging` (own container
+   names) + `CHAR_HTTP_PORT=3001`, all inside `.env.staging.enc`. Test-mode
+   Stripe keys + a staging Discord OAuth app only — `check:env` refuses
+   `sk_live_` under `CHAR_ENV=staging`.
+3. **Self-hosted runner** (deploy jobs only): GitHub repo → Settings → Actions →
+   Runners → New self-hosted runner; install under a dedicated user with docker
+   group + the age key; add the label **`deploy-host`**; run as a systemd
+   service (`./svc.sh install && ./svc.sh start`); restrict the runner to this
+   repo. **Invariant: nothing PR-triggered ever runs on this runner** — CI runs
+   on GitHub-hosted runners only (a PR's code executing on the box that holds
+   prod secrets would be game over). Keep the repo private.
+4. Workflow-driven deploys keep backups + `deploys.log` OUTSIDE the runner
+   workdir (checkout cleans it): `~/char-ops/<env>/backups`, set via
+   `BACKUP_DIR` in the workflow env.
+
+### Rollback runbook
+
+Rollback drives `docker compose` directly (deploy.sh only rolls *forward*), so
+if the host has no plaintext env file, decrypt transiently first and use that
+path as `--env-file`:
+
+```bash
+sops -d --input-type dotenv --output-type dotenv .env.production.enc > /tmp/char-env \
+  && chmod 600 /tmp/char-env   # rm it when done
+```
+
+1. **App-only rollback** (bad code, schema fine — the common case):
+   ```bash
+   GIT_SHA=previous-production docker compose --env-file .env.production \
+     -f docker-compose.prod.yml up -d --no-build char
+   ```
+   `deploy.sh` tags the running image `char-app:previous-<env>` before every
+   build, and keeps the last 5 SHA tags (`docker images char-app`) — any of
+   those SHAs works as `GIT_SHA=<sha>`. Verify: `curl .../api/health` shows the
+   expected `version`.
+2. **Schema rollback too** (migration was the problem): restore the
+   SHA-stamped pre-deploy backup, then roll the app back:
+   ```bash
+   ls -1t <BACKUP_DIR>/char-backup-*-pre-deploy-production-*.tar.gz | head -1
+   # scratch-verify first, then restore per §10 / docs/operations/backups.md:
+   ./scripts/restore.sh <that-archive>
+   GIT_SHA=<pre-deploy-sha> docker compose --env-file .env.production \
+     -f docker-compose.prod.yml up -d --no-build char
+   ```
+   The pre-deploy SHA is in the archive name; `deploys.log` (in `BACKUP_DIR`)
+   is the append-only history of what went out when.
+3. **Breaking-change rehearsal** (do this BEFORE scary prod migrations):
+   restore the latest prod backup into staging's database, push the branch to
+   `staging`, watch the migrate service run against prod-shaped data. Note:
+   staging then holds real user data (PII) — it must stay as locked down as prod.
+
+> **Known gap (flagged, not yet built): off-host backups.** Backups live on the
+> deploy host only — the host disk dying loses them. Planned: encrypted restic/
+> rclone push to object storage. Until then treat "backup" as "backup unless
+> the disk itself dies".
 
 ---
 

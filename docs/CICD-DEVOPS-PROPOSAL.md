@@ -1,7 +1,12 @@
 # CI/CD & DevOps design proposal
 
-Status: **PROPOSAL — awaiting confirmation** (2026-07-24). Nothing in this
-document is implemented yet unless marked *(already exists)*.
+Status: **CONFIRMED & IMPLEMENTED (laptop side)** (2026-07-26). All §11
+decisions were confirmed by the owner (5: staging on the same host; 6: CI
+hardening bundled; 8: folder tidy skipped). Build-order steps 0–4 + the CI
+hardening are implemented; what remains is the one-time host-side setup
+(runner install, age key on host, staging nginx/DNS/cert) — runbook in
+`docs/operations/deployment.md` §0b — plus step 5 (`stack.sh` + Langfuse
+seed script) and the flagged off-host-backup gap (§13.3).
 
 This document restates the requirements gathered from the owner, describes the
 current state, and proposes a complete CI/CD + DevOps process that satisfies
