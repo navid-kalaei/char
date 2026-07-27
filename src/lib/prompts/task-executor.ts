@@ -401,7 +401,7 @@ export async function recordTaskOutcome(args: {
  * budget is the model's window minus the output cap and the fixed template
  * frame, split evenly across untrusted vars.
  */
-function renderTemplate(
+export function renderTemplate(
   template: string,
   vars: Record<string, unknown>,
   def: TaskDef,

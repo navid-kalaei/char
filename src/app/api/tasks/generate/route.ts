@@ -8,7 +8,7 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { withUser } from "@/lib/auth/current-user";
 import { readJsonBody } from "@/lib/validation";
-import { llmTaskSchema, taskOutcomeSchema } from "@/lib/prompts/tasks";
+import { llmTaskSchema, taskOutcomeSchema, TASK_DEFS } from "@/lib/prompts/tasks";
 import { runTask, recordTaskOutcome, type TaskErrorCode } from "@/lib/prompts/task-executor";
 import { isManagedSource } from "@/lib/connection/providers";
 import { readEffectiveSettings } from "@/lib/settings/settings";
@@ -40,6 +40,16 @@ export const POST = withUser(async (req, _ctx, userId) => {
   const parsed = await readJsonBody(req, BodySchema);
   if (!parsed.ok) return NextResponse.json({ error: parsed.error }, { status: parsed.status });
   const { task, variables, groupId, attempt } = parsed.data;
+
+  // Internal tasks (e.g. image_screen) run inside their own server flow with
+  // platform-paid metering and server-assembled inputs — invoking one here would
+  // bill the caller for a text-only run of a multimodal screen. Reject.
+  if (TASK_DEFS[task].internal) {
+    return NextResponse.json(
+      { error: "This task cannot be invoked directly.", code: "invalid_variables" },
+      { status: 400 },
+    );
+  }
 
   const result = await runTask({ userId, task, variables, groupId, attempt });
   if (result.ok) {
