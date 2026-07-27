@@ -22,6 +22,7 @@ import Link from "next/link";
 import { ApiError, apiSend } from "@/lib/api-client";
 import { ReactionStateSchema } from "@/lib/community/validators";
 import { REACTION_EMOJI, type ReactionEmoji, type ReactionTargetKind } from "@/lib/community/types";
+import { usePopoverDismiss } from "@/lib/hooks/use-popover-dismiss";
 import { cn } from "@/lib/utils";
 
 export interface ReactionBarProps {
@@ -57,22 +58,8 @@ export function ReactionBar({
   const ctrlRef = React.useRef<AbortController | null>(null);
   React.useEffect(() => () => ctrlRef.current?.abort(), []);
 
-  const pickerRef = React.useRef<HTMLDivElement | null>(null);
-  React.useEffect(() => {
-    if (!picking) return;
-    const close = (e: MouseEvent) => {
-      if (!pickerRef.current?.contains(e.target as Node)) setPicking(false);
-    };
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") setPicking(false);
-    };
-    document.addEventListener("mousedown", close);
-    document.addEventListener("keydown", onKey);
-    return () => {
-      document.removeEventListener("mousedown", close);
-      document.removeEventListener("keydown", onKey);
-    };
-  }, [picking]);
+  const closePicker = React.useCallback(() => setPicking(false), []);
+  const pickerRef = usePopoverDismiss<HTMLDivElement>(picking, closePicker);
 
   async function toggle(emoji: ReactionEmoji) {
     setPicking(false);

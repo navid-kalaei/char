@@ -28,6 +28,7 @@ import {
   type CommunityTargetKind,
   type ReportReason,
 } from "@/lib/community/types";
+import { usePopoverDismiss } from "@/lib/hooks/use-popover-dismiss";
 import { cn } from "@/lib/utils";
 
 export interface ReportMenuProps {
@@ -56,24 +57,9 @@ export function ReportMenu({
 }: ReportMenuProps) {
   const [open, setOpen] = React.useState(false);
   const [reporting, setReporting] = React.useState(false);
-  const menuRef = React.useRef<HTMLDivElement | null>(null);
   const triggerRef = React.useRef<HTMLButtonElement | null>(null);
-
-  React.useEffect(() => {
-    if (!open) return;
-    const close = (e: MouseEvent) => {
-      if (!menuRef.current?.contains(e.target as Node)) setOpen(false);
-    };
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") setOpen(false);
-    };
-    document.addEventListener("mousedown", close);
-    document.addEventListener("keydown", onKey);
-    return () => {
-      document.removeEventListener("mousedown", close);
-      document.removeEventListener("keydown", onKey);
-    };
-  }, [open]);
+  const close = React.useCallback(() => setOpen(false), []);
+  const menuRef = usePopoverDismiss<HTMLDivElement>(open, close);
 
   return (
     <div ref={menuRef} className={cn("relative", className)}>
