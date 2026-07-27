@@ -48,6 +48,11 @@ const SUITES = [
     "react/report/copy auth gates, the priority-report email, isolation on the social tables",
     ["CHAR_FAKE_EMAIL_LOG", "CHAR_REPORT_RATE_PER_MIN", "CHAR_REACT_RATE_PER_MIN"],
   ],
+  [
+    "test:chat-publish",
+    "the B1 publish gates, transcript freeze/no-leak, anonymity, and /s/[id]'s 7-state matrix",
+    ["CHAR_CHAT_PUBLISH_RATE_PER_MIN", "CHAR_CHAT_PUBLISH_RATE_PER_DAY"],
+  ],
 ];
 
 if (!process.env.CHAR_BASE) {
