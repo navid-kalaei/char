@@ -17,6 +17,7 @@ jobs:
   # timestamp-watermark model under parallel development.
   static:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -41,11 +42,16 @@ jobs:
       # authoritative gate is `npm run check:catalog` at deploy (scripts/deploy.sh).
       - name: Catalog template check
         run: node scripts/check-catalog.mjs data/char-models.example.yaml
+      # Every NEXT_PUBLIC_* must be wired example ↔ Dockerfile ARG ↔ compose
+      # build arg, or it's silently empty in prod bundles.
+      - name: NEXT_PUBLIC wiring
+        run: npm run check:nextpublic
 
   # React-layer behavior tests (Vitest + jsdom). No database, no server boot —
   # complements the DB-backed `database` job and the HTTP e2e scripts.
   unit-tests:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -59,8 +65,20 @@ jobs:
   # Full database pipeline against a fresh Postgres (pgvector image, matching prod):
   # ordered bootstrap → status gate → auth-mirror drift guard → rollback round-trip
   # → the integration suites. Proves the whole migration + ORM stack from empty.
+  # Builds the production Docker image (all stages) so Dockerfile breakage —
+  # a missing COPY, a standalone-build failure, a bad ARG — is caught per-PR
+  # instead of at the first deploy. No secrets: NEXT_PUBLIC args just default.
+  docker-build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build production image
+        run: docker build --build-arg GIT_SHA=${{ github.sha }} .
+
   database:
     runs-on: ubuntu-latest
+    timeout-minutes: 45
     services:
       postgres:
         image: pgvector/pgvector:pg18
@@ -94,62 +112,9 @@ jobs:
       # Gate: assert there are no pending migrations after setup.
       - name: Migration status (no pending)
         run: npm run db:migrate:status
-      # Auth-table mirror must match the live Better-Auth schema.
-      - name: Auth-mirror drift guard
-        run: npm run test:schema-drift
-      # Down migrations + db:rollback + re-apply keep tracking consistent.
-      - name: Rollback round-trip
-        env:
-          ALLOW_ROLLBACK_TEST: "1"
-        run: npm run test:rollback
-
-      # Integration suites that exercise the ORM against the bootstrapped schema.
-      # (HTTP/e2e suites that boot a server are intentionally excluded here.)
-      - name: Storage + ORM suites
-        run: |
-          npm run test:secrets
-          npm run test:concurrency
-          npm run test:chat-store
-          npm run test:chat-export
-          npm run test:lorebooks
-          npm run test:lorebook-store
-          npm run test:character-store
-          npm run test:characters-native
-          npm run test:character-edit
-          npm run test:public-library-native
-          npm run test:import-native
-          npm run test:validation
-          npm run test:analytics
-          npm run test:prompt-store
-          npm run test:task-exec
-          npm run test:task-outcome
-          npm run test:prompt-admin
-          npm run test:prompt-lifecycle
-          # LangfusePlatform adapter: SDK-isolation grep guard + secret redaction +
-          # selector union. The live writeTrace/deleteTraces portion SKIPS cleanly
-          # when LANGFUSE_HOST is unset (CI has no Langfuse), like the DB-backed skips.
-          npm run test:langfuse
-      # Dynamic memory tier — the extraction eval harness (entity store, extraction
-      # via the deterministic fake seam, injection, rollback, billing, co-gate +
-      # combined pass). In-process + DB-backed, no server boot. Scenarios A–R.
-      - name: Memory tier (extraction eval harness)
-        run: npm run test:memory
-      # Lineage backfill: self-managed scratch DB (skips if the role lacks CREATEDB).
-      - name: Lineage migration + backfill
-        run: npm run test:lineage-migration
-      # Billing money-correctness suites (real PG). The property-based invariants
-      # run with the built-in FIXED seed + ~500 sequences → deterministic & fast.
-      # HTTP/e2e billing suites (billing-tests.mjs, billing-e2e-audit.mjs) boot a
-      # server and run NIGHTLY instead (see .github/workflows/nightly.yml).
-      - name: Billing suites
-        run: |
-          npm run test:billing:wallet
-          npm run test:billing:reconcile
-          npm run test:billing:catalog
-          npm run test:billing:routing
-          npm run test:billing:reserve
-          npm run test:billing:invariants
-      # Heaviest (downloads the embedding model) — last so a slow/flaky model
-      # fetch doesn't block the cheaper signal above.
-      - name: Vector memory (pgvector)
-        run: npm run test:vectors
+      # Everything else (schema drift, rollback round-trip, storage/ORM suites,
+      # memory tier, lineage, billing, vectors) runs from the ONE suite list in
+      # scripts/ci-db-suites.mjs — shared verbatim with `npm run ci:local`, so
+      # this YAML never names an individual suite (single-source rule).
+      - name: DB suites (test:ci:db — single-source list)
+        run: npm run test:ci:db

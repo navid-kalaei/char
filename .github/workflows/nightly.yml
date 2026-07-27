@@ -1,21 +1,35 @@
-name: Nightly billing e2e
+name: Nightly billing e2e + security gates
 
 # The HTTP/e2e billing suites boot a server (admin + character + Stripe test
 # mode) — too heavy for the per-PR `database` job, so they run nightly here
 # (docs/TESTING-STRATEGY.md §7.5). Also re-runs the property-based invariants at
 # a HIGH count with a VARYING seed to keep finding new sequences.
+#
+# ALSO runs on PRs that touch the auth/gate surface (paths mirror the gate
+# matrix in CLAUDE.md) — a 2FA/onboarding-gate regression must not wait up to
+# 24h for the cron. On PR runs only the security-gate steps execute; the
+# billing steps are nightly-only (see the `if:` guards below).
 on:
   schedule:
     - cron: "0 7 * * *" # 07:00 UTC daily
   workflow_dispatch: {}
+  pull_request:
+    paths:
+      - "src/lib/auth/**"
+      - "src/proxy.ts"
+      - "src/app/**/layout.tsx"
+      - "src/app/onboarding/**"
+      - "src/app/eighteen-plus/**"
+      - "src/app/api/auth/**"
 
 concurrency:
-  group: nightly-billing
+  group: nightly-billing-${{ github.event_name == 'pull_request' && github.ref || 'scheduled' }}
   cancel-in-progress: true
 
 jobs:
   billing-e2e:
     runs-on: ubuntu-latest
+    timeout-minutes: 60
     services:
       postgres:
         image: pgvector/pgvector:pg18
@@ -87,13 +101,17 @@ jobs:
           npm run test:onboarding
           npm run test:2fa
 
+      # ── Billing steps: nightly/manual only — PR runs stop at the security gates ──
       - name: Billing audit (BYOK-zero, margin, over-spend bound, summary)
+        if: github.event_name != 'pull_request'
         run: npm run audit:billing
 
       - name: Billing HTTP suite (chargeback, 402, credit/refund idempotency)
+        if: github.event_name != 'pull_request'
         run: node scripts/billing-tests.mjs
 
       - name: Property invariants (high count, varying seed)
+        if: github.event_name != 'pull_request'
         env:
           BILLING_FC_RUNS: "5000"
           BILLING_FC_SEED: ${{ github.run_id }}
