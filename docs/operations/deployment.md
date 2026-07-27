@@ -78,6 +78,12 @@ npm run verify:edge -- --url https://<your-domain>   # topology + trusted-proxy 
   writer besides the route) while you fix forward; rolling back 0024 discards every
   handle already claimed and handles are permanent by design, so prefer fixing
   forward. Support load is one-time per user.
+- **Migration 0025 (`generated_image`) is additive and inert.** It adds one empty
+  table for the image generator (community slice 2); nothing writes to it until
+  generation ships, and no existing table is touched. The new `CHAR_R2_*` /
+  `CLOUDFLARE_*` vars are **optional right now** — leave them blank and the deploy
+  is unaffected (`check:env` warns, doesn't fail). Wire them before enabling image
+  generation: §8 "Generated-image storage (Cloudflare R2)".
 - A release note mentioning an **auth**-schema change → also run the Better Auth
   migrate one-off (§4). A `NEXT_PUBLIC_*` change only takes effect on this rebuild
   (baked at build time) and must be wired as a Dockerfile ARG + compose build arg
@@ -772,6 +778,51 @@ always present, so a fresh deploy has a valid policy out of the box.
 - Editing the bundled `config/moderation-policy.yaml` is a config (YAML) change,
   not a logic change, but still requires a redeploy — use the volume override for
   zero-redeploy edits.
+
+### Generated-image storage (Cloudflare R2)
+
+> **Agent: required only once image generation ships to users** (community slice
+> 2b). With the vars blank the app runs normally — nothing generates or serves
+> images. Do NOT wire this speculatively; do wire it before enabling generation.
+
+Generated image bytes live in **Cloudflare R2**, not Postgres (community
+architecture §3.3). Postgres (`generated_image`, migration 0025) stays the source
+of truth and the recovery index; R2 holds dumb blobs keyed by content hash.
+Character/persona **avatars are unaffected** — they stay in Postgres `bytea`.
+
+Setup:
+
+1. **Create a bucket** in the Cloudflare dashboard → R2. Keep it **PRIVATE** —
+   do NOT enable the public `r2.dev` URL or a public custom domain. `/img/[hash]`
+   is the only reader and the only authorization point; a publicly readable bucket
+   would serve every private image around it. `check:env` hard-fails an endpoint
+   pointing at `r2.dev` for exactly this reason.
+2. **Create an API token** scoped to *Object Read & Write* on that bucket, and set
+   all four vars (a partial set is an error — the app then has no usable store):
+
+   ```
+   CHAR_R2_ENDPOINT=https://<accountid>.r2.cloudflarestorage.com
+   CHAR_R2_BUCKET=<bucket>
+   CHAR_R2_ACCESS_KEY_ID=…
+   CHAR_R2_SECRET_ACCESS_KEY=…
+   ```
+
+3. **Edge cache purge (recommended).** A takedown must not survive in the CDN
+   cache — the removal cascade purges `/img/<hash>` by URL. Create a second API
+   token with **Zone → Cache Purge** on this zone and set `CLOUDFLARE_ZONE_ID` +
+   `CLOUDFLARE_PURGE_TOKEN`. Unset = no purge is sent and the route's bounded
+   24 h TTL is the only backstop (the app reports the gap in production).
+4. **Enable Cloudflare CSAM Scanning** on the zone (dashboard → Security → CSAM
+   Scanning). This is the edge half of the §10.1 screen and is expected to be on
+   before any user-generated imagery is public.
+
+Notes:
+
+- Nothing to back up separately — see `docs/operations/backups.md`; R2 durability
+  plus the `generated_image` index is the recovery story.
+- **Local dev needs none of this**: with the four vars blank the store falls back
+  to `data/blobs/<hash>` on disk. That fallback **throws under
+  `NODE_ENV=production`**, so it can never silently become the production path.
 
 ### Error monitoring (GlitchTip)
 

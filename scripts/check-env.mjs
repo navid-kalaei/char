@@ -257,6 +257,41 @@ if (gtVars.some(Boolean)) {
   } else OK(`CHAR_PROMPT_PLATFORM off (blank/fake) — no external trace calls`);
 }
 
+// ── Generated-image storage (Cloudflare R2) ──────────────────────────────────
+// The four vars are all-or-nothing: the app only talks to R2 when the SET is
+// complete, and the on-disk fallback it would otherwise use throws under
+// NODE_ENV=production. So a partial set is the dangerous state — it looks
+// configured and stores nothing.
+{
+  const R2 = ["CHAR_R2_ENDPOINT", "CHAR_R2_BUCKET", "CHAR_R2_ACCESS_KEY_ID", "CHAR_R2_SECRET_ACCESS_KEY"];
+  const present = R2.filter(set);
+  if (present.length === 0) {
+    W(`R2 image storage not configured (CHAR_R2_* blank) — image generation has NO usable store in production (every read/write throws); required before the image generator ships`);
+  } else if (present.length < R2.length) {
+    E(`R2 image storage is PARTIALLY configured — set ALL of ${R2.join(", ")} (missing: ${R2.filter((k) => !set(k)).join(", ")}); a partial set stores nothing`);
+  } else {
+    if (!/^https:\/\//.test(env.CHAR_R2_ENDPOINT))
+      W(`CHAR_R2_ENDPOINT is not https:// — expected https://<accountid>.r2.cloudflarestorage.com`);
+    // The bucket must be PRIVATE: /img/[hash] is the authorization choke point,
+    // and a public r2.dev/custom-domain endpoint would serve bytes around it.
+    if (/\br2\.dev\b/.test(env.CHAR_R2_ENDPOINT))
+      E(`CHAR_R2_ENDPOINT points at a PUBLIC r2.dev URL — the bucket must be private and reached over the S3 API endpoint; a public bucket bypasses /img/[hash] authorization entirely`);
+    else OK(`R2 image storage configured`);
+  }
+  // Server-only credentials — a NEXT_PUBLIC_ mirror would bake bucket write
+  // access into the client bundle. There is no legitimate one.
+  for (const k of Object.keys(env))
+    if (/^NEXT_PUBLIC_(CHAR_R2|CLOUDFLARE)/i.test(k))
+      E(`${k} is set — R2/Cloudflare credentials are SERVER-ONLY; a NEXT_PUBLIC_ prefix bakes them into the browser bundle. Remove the prefix.`);
+  // Edge cache purge (optional, but both halves or neither).
+  const cf = ["CLOUDFLARE_ZONE_ID", "CLOUDFLARE_PURGE_TOKEN"].map(set);
+  if (cf.some(Boolean) && !cf.every(Boolean))
+    E(`Cloudflare cache purge needs BOTH CLOUDFLARE_ZONE_ID and CLOUDFLARE_PURGE_TOKEN — with one blank no purge is ever sent`);
+  else if (!cf.some(Boolean))
+    W(`Cloudflare cache purge not configured — a removed/moderated image can stay served from the edge until the route's 24h TTL expires`);
+  else OK(`Cloudflare cache purge configured`);
+}
+
 // ── Dev/test-only flags that must NEVER ship to production ────────────────────
 // Each weakens a safety property in prod, so fail the deploy outright (the
 // runtime also self-disables CHAR_FAKE_INFERENCE under NODE_ENV=production).

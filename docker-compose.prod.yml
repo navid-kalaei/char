@@ -188,6 +188,17 @@ services:
       # turns one OFF (e.g. run it from external cron instead).
       CHAR_MEMORY_JOB_INTERVAL_MS: ${CHAR_MEMORY_JOB_INTERVAL_MS:-5000}
       CHAR_RETENTION_INTERVAL_MS: ${CHAR_RETENTION_INTERVAL_MS:-86400000}
+      # Generated-image bytes → Cloudflare R2 (community §3.3). All four required
+      # for image generation; with any blank the app has NO usable image store in
+      # production (the dev on-disk fallback refuses to run there) and check:env
+      # fails. CLOUDFLARE_* purge the edge on takedown — optional, but without it a
+      # removed image stays cached until the route's 24h TTL expires.
+      CHAR_R2_ENDPOINT: ${CHAR_R2_ENDPOINT:-}
+      CHAR_R2_BUCKET: ${CHAR_R2_BUCKET:-}
+      CHAR_R2_ACCESS_KEY_ID: ${CHAR_R2_ACCESS_KEY_ID:-}
+      CHAR_R2_SECRET_ACCESS_KEY: ${CHAR_R2_SECRET_ACCESS_KEY:-}
+      CLOUDFLARE_ZONE_ID: ${CLOUDFLARE_ZONE_ID:-}
+      CLOUDFLARE_PURGE_TOKEN: ${CLOUDFLARE_PURGE_TOKEN:-}
       # Model context-window catalog re-fetch cadence (seconds, min 60 in code).
       CHAR_MODEL_CAPS_TTL_SECONDS: ${CHAR_MODEL_CAPS_TTL_SECONDS:-900}
       # Catalog source override — `file` forces YAML-only (ops escape hatch).

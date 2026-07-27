@@ -12,7 +12,16 @@ Char's state now lives almost entirely in **Postgres**:
    backfilled — those are redundant with the dump and are **excluded** from the
    archive).
 
-`scripts/backup.sh` captures both into a single timestamped archive;
+3. **Cloudflare R2** — generated image blobs (community architecture §3.3), keyed
+   by content hash. **Deliberately NOT in the backup archive**: there is no
+   nightly blob dump. R2's own durability plus the `generated_image` table (which
+   IS in `db.dump` — it holds every hash, prompt, subject and verdict) is the
+   recovery story; a restore rebuilds the index and the objects are still in the
+   bucket. Losing the bucket is the one case backups don't cover — the DB rows
+   then tell you exactly which images are gone, which is why the index matters
+   more than the bytes. Avatars are unaffected (they're in Postgres `bytea`).
+
+`scripts/backup.sh` captures the first two into a single timestamped archive;
 `scripts/restore.sh` restores an archive into a **scratch** target (it refuses
 to touch the live database or `data/`).
 
