@@ -93,6 +93,8 @@ jobs:
           CHAR_FAKE_EMAIL_LOG: ${{ github.workspace }}/nightly-mail.jsonl
           CHAR_PERSONA_PUBLISH_RATE_PER_MIN: "1000"
           CHAR_PERSONA_PUBLISH_RATE_PER_DAY: "10000"
+          CHAR_CHAT_PUBLISH_RATE_PER_MIN: "1000"
+          CHAR_CHAT_PUBLISH_RATE_PER_DAY: "10000"
           CHAR_REACT_RATE_PER_MIN: "1000"
           CHAR_REACT_RATE_PER_DAY: "10000"
           CHAR_PERSONA_COPY_RATE_PER_MIN: "1000"
