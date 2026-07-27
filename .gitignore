@@ -55,13 +55,11 @@ st/data/
 /.next-billing/
 # Isolated dist dir for the onboarding/18+ gate suite (scripts/onboarding-gate-tests.mjs).
 /.next-onboard/
-# Isolated dist dir for decoupling validation servers (NEXT_DIST_DIR=.next-decouple).
-/.next-decouple/
-# Isolated dist dirs for the profile + generated-image suites.
-/.next-profile/
-/.next-images/
-/.next-persona/
-/.next-social/
+# Every isolated dist dir (NEXT_DIST_DIR=.next-<suite>) a test/verify server
+# boots into. A GLOB, not a hand-kept list: the list version silently missed
+# .next-social when that suite landed, and the miss only shows up as build
+# output staged into a commit.
+/.next-*/
 *.zip
 chars/
 
