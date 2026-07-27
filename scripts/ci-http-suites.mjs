@@ -58,6 +58,16 @@ const SUITES = [
     "fork version pinning + branch points, Continuations, and the comment one-level rule",
     ["CHAR_FORK_RATE_PER_MIN", "CHAR_COMMENT_RATE_PER_MIN", "CHAR_CHAT_PUBLISH_RATE_PER_MIN"],
   ],
+  [
+    "test:character-publish",
+    "the §10.2 avatar-provenance gate, version chattability, the widened B1 gate, and /c/[id]'s 7-state matrix",
+    [
+      "CHAR_CHARACTER_PUBLISH_RATE_PER_MIN",
+      "CHAR_CHARACTER_PUBLISH_RATE_PER_DAY",
+      "CHAR_CHAT_PUBLISH_RATE_PER_MIN",
+      "CHAR_PERSONA_PUBLISH_RATE_PER_MIN",
+    ],
+  ],
 ];
 
 if (!process.env.CHAR_BASE) {

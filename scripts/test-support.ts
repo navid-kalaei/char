@@ -63,7 +63,16 @@ export async function wipeUsers(pool: MinimalPool, userIds: string[]): Promise<v
   for (const t of USER_ID_COL_TABLES) {
     await pool.query(`DELETE FROM ${t} WHERE user_id = ANY($1)`, [userIds]).catch(() => {});
   }
-  // publish_map → published_character is keyed by the source user id.
+  // publish_map → published_character is keyed by the source user id. Its
+  // version rows (slice 5a) hold an FK to it, so they go FIRST — otherwise the
+  // parent delete raises a foreign-key violation and the whole wipe aborts.
+  await pool
+    .query(
+      `DELETE FROM published_character_version WHERE public_id IN
+         (SELECT public_id FROM published_character WHERE source_user_id = ANY($1))`,
+      [userIds],
+    )
+    .catch(() => {});
   await pool
     .query(`DELETE FROM published_character WHERE source_user_id = ANY($1)`, [userIds])
     .catch(() => {});

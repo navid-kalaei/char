@@ -37,6 +37,12 @@ async function tolerant<T>(p: Promise<T>): Promise<T | null> {
   }
 }
 
+// Slice 5a routed the admin publish through the one publish core, so it now runs
+// the §10.1 screen like every other publish path. This suite is about catalog
+// mechanics, not moderation, so it takes the fake seam (NODE_ENV stays
+// non-production); the screen's own behaviour is covered by test:character-publish.
+process.env.CHAR_FAKE_INFERENCE ??= "prompt=1;completion=1;cost=0;reply=test";
+
 async function main() {
   if (!process.env.DATABASE_URL) {
     console.log("  \x1b[33m⊘ SKIP\x1b[0m DATABASE_URL not set / .env.local not found");
@@ -52,6 +58,12 @@ async function main() {
   const { pgPool } = await import("../src/lib/auth/db.ts");
 
   async function clearCatalog(): Promise<void> {
+    // Version rows first — they hold the FK to published_character (slice 5a).
+    await pgPool.query(
+      `DELETE FROM published_character_version WHERE public_id IN
+         (SELECT public_id FROM published_character WHERE source_user_id = ANY($1))`,
+      [USERS],
+    );
     await pgPool.query(`DELETE FROM published_character WHERE source_user_id = ANY($1)`, [USERS]);
   }
   await wipeUsers(pgPool, USERS);
