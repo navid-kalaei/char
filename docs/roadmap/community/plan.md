@@ -51,7 +51,7 @@ the verified file map and retrieval instructions.
 | 0 | Contract docs (this + architecture.md) | — | all | ✅ done 2026-07-25 |
 | 1 | Identity: handle + profile | D | Profile and Handle Wireframes | ✅ done 2026-07-26 (1a handle + 1b `/u/[handle]` / public-page template — see `docs/features/community-profile.md`) |
 | 2 | Image generation pipeline + provenance + screen | C2 (partial) | Image Generation Studio Wireframes (**Prompt 8**); build spec via architecture §11.1 | ✅ done (2a storage/provenance + 2b generation/metering/screen 2026-07-26; 2c studio UI 2026-07-27 — see `docs/features/image-studio.md`) |
-| 3 | Persona publishing | I | Persona Publishing Wireframes | 🔶 3a done 2026-07-27 (publish flow + versions + `/p/[id]` + tombstones + profile avatar — `docs/features/persona-publishing.md`); 3b pending: reactions, reports + priority email, bio UI, use-this-persona |
+| 3 | Persona publishing | I | Persona Publishing Wireframes | 🔶 3a done 2026-07-27 (publish flow + versions + `/p/[id]` + tombstones + profile avatar — `docs/features/persona-publishing.md`; open items: [`slice-3a-followups.md`](slice-3a-followups.md) — **3b reports are a prod-deploy gate for 3a**); 3b pending: reactions, reports + priority email, bio UI, use-this-persona |
 | 4 | Chat publish + read page + fork | B, C1 | Chat Publishing Wireframes | ⬜ not started |
 | 5 | Character page + publish + remix + image publish | A, H, C2 | Character Page Wireframes | ⬜ not started |
 | 6 | Browse loops: gallery, favorites, inbox, tags | F, G, E | Retention Surfaces Wireframes | ⬜ not started |
