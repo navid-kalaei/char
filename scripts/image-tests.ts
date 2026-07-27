@@ -24,6 +24,7 @@
 
 import { spawn } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
+import { mkdtempSync, writeFileSync } from "node:fs";
 import { mkdtemp, writeFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -31,11 +32,62 @@ import { ensureDatabaseUrl } from "./test-support.ts";
 
 ensureDatabaseUrl();
 
+// ── Slice 2b: the generation pipeline runs against a TEMP image-model roster
+// (known price, no credentials — the CHAR_FAKE_IMAGE seam never needs a key).
+// Written + exported through the env BEFORE the dynamic imports, because the
+// image-catalog module captures CHAR_IMAGE_MODELS_CONFIG at load. The same path
+// goes into the booted server's env; the DB doc is snapshotted and restored in
+// cleanup so a dev database's real roster survives the run.
+const PRICE = 20_000; // µUSD — the temp roster's per-image price
+const IMG_YAML = path.join(mkdtempSync(path.join(tmpdir(), "char-imgcat-")), "image-models.yaml");
+writeFileSync(
+  IMG_YAML,
+  [
+    "credentials: {}",
+    "catalog:",
+    "  - id: imgtest",
+    "    name: Test Model",
+    "    hintTag: photorealistic",
+    "    enabled: true",
+    `    priceMicroPerImage: ${PRICE}`,
+    "    promptFormat: booru",
+    "    explicitCapable: true",
+    '    qualityPrefix: "score_9, score_8_up"',
+    '    negativeDefault: "score_6"',
+    "    backend:",
+    "      provider: novita",
+    "      credential: novita",
+    "      checkpoint: test-checkpoint.safetensors",
+    "      params: { width: 832, height: 1216, steps: 32, guidance: 6, sampler: DPM++ 2M Karras }",
+    "  - id: imgoff",
+    "    name: Disabled Model",
+    "    hintTag: anime",
+    "    enabled: false",
+    "    priceMicroPerImage: 10000",
+    "    promptFormat: prose",
+    "    explicitCapable: false",
+    "    backend:",
+    "      provider: novita",
+    "      credential: novita",
+    "      checkpoint: off.safetensors",
+    "      params: { width: 512, height: 512, steps: 20, guidance: 7, sampler: Euler a }",
+  ].join("\n"),
+);
+process.env.CHAR_IMAGE_MODELS_CONFIG = IMG_YAML;
+process.env.CHAR_IMAGE_MODELS_RELOAD_TTL_MS = "0";
+
 const { pgPool } = await import("@/lib/auth/db");
 const { putBlob, getBlob, deleteBlob, blobExists, usingR2 } = await import("@/lib/images/blobs");
 const { ownsGeneratedHash, findOwnedImage } = await import("@/lib/images/provenance");
 const { purgeImageCache } = await import("@/lib/images/purge");
 const { imagePath, imageUrl, isImageHash } = await import("@/lib/images/urls");
+const { reimportImageCatalogFromFile, getPublicImageCatalog, resolveImageModel } = await import(
+  "@/lib/images/image-catalog"
+);
+const { getActivePrompt } = await import("@/lib/prompts/prompt-store");
+const { credit, getBalance } = await import("@/lib/billing/wallet");
+const { checkRateLimit } = await import("@/lib/rate-limit");
+const { createPersona } = await import("@/lib/personas/personas");
 
 const PORT = Number(process.env.IMAGE_PORT ?? 3198);
 const BASE = process.env.CHAR_BASE ?? `http://localhost:${PORT}`;
@@ -44,7 +96,37 @@ const PASSWORD = "password12345";
 const OWNER_EMAIL = `img-${RUN}-owner@local.dev`;
 const OTHER_EMAIL = `img-${RUN}-other@local.dev`;
 const MINOR_EMAIL = `img-${RUN}-minor@local.dev`;
+const POOR_EMAIL = `img-${RUN}-poor@local.dev`;
 const LINEAGE = `imglin-${RUN}`;
+const OTHER_LINEAGE = `imglin-o-${RUN}`;
+
+// The 2b fake-seam markers (single-sourced as behavior in lib/images/screen.ts +
+// novita.ts; the strings here are the test-side half of that contract).
+const M_REFUSE = "FAKE_SCREEN_REFUSE";
+const M_FLAG = "FAKE_SCREEN_FLAG";
+const M_EXPLICIT = "FAKE_SCREEN_EXPLICIT";
+const M_SCREEN_ERR = "FAKE_SCREEN_ERROR";
+const M_PROVIDER_FAIL = "FAKE_IMAGE_FAIL";
+
+/** Content hashes delivered during the run — their blobs are removed in cleanup. */
+const deliveredHashes: string[] = [];
+let creditSeq = 0;
+async function fund(userId: string, micro: number): Promise<void> {
+  await credit({ userId, amountMicro: micro, source: "admin", refId: `img-seed-${userId}-${creditSeq++}` });
+}
+async function balanceOf(userId: string): Promise<number> {
+  return (await getBalance(userId)).balanceMicro;
+}
+async function heldOf(userId: string): Promise<number> {
+  return (await getBalance(userId)).heldMicro;
+}
+async function debitCount(userId: string): Promise<number> {
+  const r = await pgPool.query<{ n: string }>(
+    `SELECT count(*) AS n FROM wallet_ledger WHERE user_id = $1 AND kind = 'debit'`,
+    [userId],
+  );
+  return Number(r.rows[0]?.n ?? 0);
+}
 
 let pass = 0;
 let fail = 0;
@@ -139,6 +221,16 @@ function bootServer() {
       TURNSTILE_SECRET_KEY: "",
       NEXT_PUBLIC_TURNSTILE_SITE_KEY: "",
       AUTH_DISABLE_RATELIMIT: "1",
+      // Slice 2b: fake ONLY the image provider (metering/screen/storage run
+      // real) + the LLM provider (wand tasks + the marker-driven fake screen).
+      CHAR_FAKE_IMAGE: "1",
+      CHAR_FAKE_INFERENCE: "prompt=400;completion=60;cost=0.001;reply=red hair, freckles, portrait, warm lighting",
+      CHAR_IMAGE_MODELS_CONFIG: IMG_YAML,
+      CHAR_IMAGE_MODELS_RELOAD_TTL_MS: "0",
+      // High enough that functional tests never trip; the limiter itself is
+      // unit-tested in-process below.
+      CHAR_IMAGE_RATE_PER_MIN: "1000",
+      CHAR_IMAGE_RATE_PER_DAY: "100000",
     },
     detached: true,
     stdio: ["ignore", "pipe", "pipe"],
@@ -169,11 +261,53 @@ async function seedImage(
   return { id, hash, bytes };
 }
 
+/** The image_catalog doc as it was BEFORE the run (restored in cleanup so a dev
+ *  database's real roster survives). Populated after the server boot (which is
+ *  what applies migration 0026 on a fresh DB). */
+let catalogSnapshot: { data: unknown; updated_at: string | number } | null | undefined;
+
+async function snapshotImageCatalog(): Promise<void> {
+  const r = await pgPool
+    .query<{ data: unknown; updated_at: string | number }>(
+      `SELECT data, updated_at FROM image_catalog WHERE id = 'global'`
+    )
+    .catch(() => null);
+  catalogSnapshot = r?.rows[0] ?? null;
+}
+
+async function restoreImageCatalog(): Promise<void> {
+  if (catalogSnapshot === undefined) return; // snapshot never ran
+  if (catalogSnapshot === null) {
+    await pgPool.query(`DELETE FROM image_catalog WHERE id = 'global'`).catch(() => {});
+    return;
+  }
+  await pgPool
+    .query(
+      `INSERT INTO image_catalog (id, data, updated_at) VALUES ('global', $1, $2)
+       ON CONFLICT (id) DO UPDATE SET data = EXCLUDED.data, updated_at = EXCLUDED.updated_at`,
+      [JSON.stringify(catalogSnapshot.data), catalogSnapshot.updated_at]
+    )
+    .catch(() => {});
+}
+
 async function cleanup(): Promise<void> {
+  const ids = (
+    await pgPool
+      .query<{ id: string }>(`SELECT id FROM "user" WHERE email LIKE $1`, [`img-${RUN}%@local.dev`])
+      .catch(() => ({ rows: [] as { id: string }[] }))
+  ).rows.map((r) => r.id);
+  if (ids.length) {
+    // Slice-2b residue: money rows, task runs, analytics, personas, images.
+    for (const t of ["wallet_ledger", "wallet_reserve", "wallet", "llm_task_run", "analytics_event", "chat_rate_hit", "generated_image", "persona"]) {
+      await pgPool.query(`DELETE FROM ${t} WHERE user_id = ANY($1)`, [ids]).catch(() => {});
+    }
+  }
+  for (const h of deliveredHashes) await deleteBlob(h).catch(() => {});
   await pgPool
     .query(`DELETE FROM generated_image WHERE character_lineage_id = $1`, [LINEAGE])
     .catch(() => {});
-  await pgPool.query(`DELETE FROM character_lineage WHERE id = $1`, [LINEAGE]).catch(() => {});
+  await pgPool.query(`DELETE FROM character_lineage WHERE id LIKE $1`, [`imglin%${RUN}`]).catch(() => {});
+  await restoreImageCatalog();
   await pgPool.query(`DELETE FROM "user" WHERE email LIKE $1`, [`img-${RUN}%@local.dev`]).catch(() => {});
 }
 
@@ -337,6 +471,275 @@ async function testServing(
   );
 }
 
+// ── D. Image catalog seam (slice 2b — the display-name seam) ─────────────────
+async function testImageCatalog(): Promise<void> {
+  console.log("\nImage catalog seam (image-generator.md §2)\n");
+  const pub = await getPublicImageCatalog();
+  const test = pub.find((m) => m.id === "imgtest");
+  check("public roster lists the enabled model", !!test);
+  check("public price is the catalog price", test?.priceMicroPerImage === PRICE);
+  check("public hint tag rides along", test?.hintTag === "photorealistic");
+  check("disabled model is absent from the public roster", !pub.some((m) => m.id === "imgoff"));
+  const wire = JSON.stringify(pub);
+  check(
+    "🔒 provider routing NEVER serializes to the client (no checkpoint/credential/params)",
+    !/checkpoint|credential|safetensors|novita|params/.test(wire),
+    wire.slice(0, 200)
+  );
+  check("resolveImageModel: enabled model resolves", (await resolveImageModel("imgtest")) !== null);
+  check("resolveImageModel: DISABLED model resolves as absent", (await resolveImageModel("imgoff")) === null);
+  check("resolveImageModel: unknown model resolves as absent", (await resolveImageModel("nope")) === null);
+}
+
+// ── D. Prompt-registry tasks (slice 2b — llm_prompt store) ───────────────────
+async function testPromptTasks(owner: ReturnType<typeof client>): Promise<void> {
+  console.log("\nPrompt-registry tasks (image-generator.md §4/§6)\n");
+  // The booted server's seedPromptsIfAbsent (instrumentation) is what inserted
+  // these; resolving them here proves registry → store → resolver end to end.
+  for (const task of ["image_prompt_from_character", "image_prompt_from_persona", "image_screen"] as const) {
+    const active = await getActivePrompt(task).catch(() => null);
+    check(`${task} resolves from the registry-seeded store`, !!active && active.template.length > 0);
+  }
+
+  // The derivation wands are ordinary metered tasks over the SAME route the UI
+  // uses (2c mounts generate-wand.tsx on them — nothing route-side left to build).
+  const char = await owner.fetch(
+    "/api/tasks/generate",
+    json({
+      task: "image_prompt_from_character",
+      variables: {
+        name: "Ada",
+        description: "A red-haired hacker with freckles.",
+        prompt_format: "booru",
+        hint_tag: "photorealistic",
+      },
+      groupId: randomUUID(),
+      attempt: 1,
+    })
+  );
+  const charBody = (await char.json().catch(() => ({}))) as { output?: string };
+  check("image_prompt_from_character runs metered over HTTP", char.status === 200, `status ${char.status}`);
+  check("…and returns a non-empty derived prompt", !!charBody.output && charBody.output.length > 0);
+
+  const persona = await owner.fetch(
+    "/api/tasks/generate",
+    json({
+      task: "image_prompt_from_persona",
+      variables: {
+        name: "Nav",
+        description: "A tall wanderer in a long coat.",
+        prompt_format: "prose",
+        hint_tag: "photorealistic",
+      },
+      groupId: randomUUID(),
+      attempt: 1,
+    })
+  );
+  check("image_prompt_from_persona runs metered over HTTP", persona.status === 200, `status ${persona.status}`);
+
+  // image_screen is INTERNAL: platform-paid + multimodal — the public task route
+  // must refuse to run it (it would bill the caller for a text-only screen).
+  const screen = await owner.fetch(
+    "/api/tasks/generate",
+    json({
+      task: "image_screen",
+      variables: { prompt: "anything", hint_tag: "" },
+      groupId: randomUUID(),
+      attempt: 1,
+    })
+  );
+  check("🔒 image_screen is NOT invocable via /api/tasks/generate", screen.status === 400, `status ${screen.status}`);
+}
+
+// ── E. Generation flow: money, screen, provenance (slice 2b) ─────────────────
+type GenOk = { id: string; hash: string; url: string; explicit: boolean; verdict: string };
+type GenErr = { error: string; code: string; requiredMicro?: number; availableMicro?: number };
+
+async function testGeneration(
+  owner: ReturnType<typeof client>,
+  other: ReturnType<typeof client>,
+  minor: ReturnType<typeof client>,
+  poor: ReturnType<typeof client>,
+  ownerId: string,
+  otherId: string,
+  poorId: string
+): Promise<void> {
+  console.log("\nGeneration flow — POST /api/images/generate (image-generator.md §5)\n");
+  const gen = (c: ReturnType<typeof client>, over: Record<string, unknown> = {}) =>
+    c.fetch(
+      "/api/images/generate",
+      json({
+        modelId: "imgtest",
+        subject: { characterLineageId: LINEAGE },
+        prompt: "red hair, freckles, portrait",
+        ...over,
+      })
+    );
+  const rowById = async (id: string) =>
+    (
+      await pgPool.query(
+        `SELECT user_id, character_lineage_id, persona_id, hash, model_id, prompt, negative,
+                params, explicit, screen_verdict, screen_reason
+           FROM generated_image WHERE id = $1`,
+        [id]
+      )
+    ).rows[0] as
+      | {
+          user_id: string;
+          character_lineage_id: string | null;
+          persona_id: string | null;
+          hash: string;
+          model_id: string;
+          prompt: string;
+          params: { checkpoint?: string; seed?: number };
+          explicit: boolean;
+          screen_verdict: string;
+          screen_reason: string | null;
+        }
+      | undefined;
+  const rowsWithPrompt = async (userId: string, needle: string) =>
+    Number(
+      (
+        await pgPool.query<{ n: string }>(
+          `SELECT count(*) AS n FROM generated_image WHERE user_id = $1 AND prompt LIKE $2`,
+          [userId, `%${needle}%`]
+        )
+      ).rows[0]?.n ?? 0
+    );
+
+  // ── Happy path: debit = catalog price, row + bytes + provenance + serving ──
+  let b = await balanceOf(ownerId);
+  let d = await debitCount(ownerId);
+  const ok = await gen(owner);
+  const okBody = (await ok.json()) as GenOk;
+  check("happy path returns 200", ok.status === 200, `status ${ok.status}`);
+  check("response carries id/hash/url/explicit/verdict", !!okBody.id && !!okBody.hash && okBody.url === `/img/${okBody.hash}`);
+  check("clean image is allow + not explicit", okBody.verdict === "allow" && okBody.explicit === false);
+  check("💰 debit is EXACTLY the catalog price", (await balanceOf(ownerId)) === b - PRICE, `bal ${await balanceOf(ownerId)} want ${b - PRICE}`);
+  check("💰 exactly one new debit ledger row", (await debitCount(ownerId)) === d + 1);
+  check("💰 no leaked reserve", (await heldOf(ownerId)) === 0);
+  const okRow = await rowById(okBody.id);
+  deliveredHashes.push(okBody.hash);
+  check("provenance row written, owner-scoped", okRow?.user_id === ownerId && okRow?.hash === okBody.hash);
+  check("row stores the user's FINAL prompt (no quality prefix)", okRow?.prompt === "red hair, freckles, portrait");
+  check("row records the real upstream params", okRow?.params?.checkpoint === "test-checkpoint.safetensors" && okRow?.params?.seed === -1);
+  check("row verdict/explicit stamped from the screen", okRow?.screen_verdict === "allow" && okRow?.explicit === false);
+  check("bytes are in the blob store", (await getBlob(okBody.hash)) !== null);
+  check("hash passes the provenance gate for the owner", await ownsGeneratedHash(ownerId, okBody.hash));
+  check("🔒 …and FAILS it for another user", !(await ownsGeneratedHash(otherId, okBody.hash)));
+  check("owner can fetch the served image", (await owner.fetch(imagePath(okBody.hash))).status === 200);
+  check("🔒 another user gets 404 on the served image", (await other.fetch(imagePath(okBody.hash))).status === 404);
+
+  // ── Persona-rooted generation ──
+  const persona = await createPersona(ownerId, { name: "Test Persona", description: "A tall wanderer." });
+  b = await balanceOf(ownerId);
+  const pRes = await gen(owner, { subject: { personaId: persona.id } });
+  const pBody = (await pRes.json()) as GenOk;
+  check("persona-rooted generation succeeds", pRes.status === 200, `status ${pRes.status}`);
+  const pRow = await rowById(pBody.id);
+  deliveredHashes.push(pBody.hash);
+  check("…row roots in the persona (lineage NULL)", pRow?.persona_id === persona.id && pRow?.character_lineage_id === null);
+  check("💰 …and debits the price", (await balanceOf(ownerId)) === b - PRICE);
+
+  // ── Explicit flag: classifier-stamped, not user-supplied ──
+  const ex = await gen(owner, { prompt: `red hair, portrait ${M_EXPLICIT}` });
+  const exBody = (await ex.json()) as GenOk;
+  check("explicit verdict delivers normally", ex.status === 200 && exBody.verdict === "allow");
+  check("explicit flag stamped on response + row", exBody.explicit === true && (await rowById(exBody.id))?.explicit === true);
+  deliveredHashes.push(exBody.hash);
+
+  // ── allow-and-flag: delivered, billed, queued for review via the row ──
+  b = await balanceOf(ownerId);
+  const fl = await gen(owner, { prompt: `red hair, portrait ${M_FLAG}` });
+  const flBody = (await fl.json()) as GenOk;
+  check("flag verdict still DELIVERS (allow-and-flag §10.1)", fl.status === 200 && flBody.verdict === "flag");
+  check("💰 flagged generation is billed", (await balanceOf(ownerId)) === b - PRICE);
+  check("flag verdict stored for the slice-7 queue", (await rowById(flBody.id))?.screen_verdict === "flag");
+  check("flagged bytes exist (delivered)", (await getBlob(flBody.hash)) !== null);
+  deliveredHashes.push(flBody.hash);
+
+  // ── Screen REFUSE: refund, bytes purged, row kept as the abuse trail ──
+  b = await balanceOf(ownerId);
+  d = await debitCount(ownerId);
+  const rf = await gen(owner, { prompt: `red hair, portrait ${M_REFUSE}` });
+  const rfBody = (await rf.json()) as GenErr;
+  check("screen refuse → 422 screen_refused with a reason", rf.status === 422 && rfBody.code === "screen_refused" && !!rfBody.error);
+  check("💰 refusal is NOT billed (balance unchanged)", (await balanceOf(ownerId)) === b, `bal ${await balanceOf(ownerId)} want ${b}`);
+  check("💰 refusal adds no debit row", (await debitCount(ownerId)) === d);
+  check("💰 refusal leaks no reserve", (await heldOf(ownerId)) === 0);
+  const rfHash = (
+    await pgPool.query<{ hash: string }>(
+      `SELECT hash FROM generated_image WHERE user_id = $1 AND screen_verdict = 'refuse' AND prompt LIKE $2`,
+      [ownerId, `%${M_REFUSE}%`]
+    )
+  ).rows[0]?.hash;
+  check("refused row is KEPT (verdict + prompt = the abuse trail)", !!rfHash);
+  check("refused bytes are PURGED", !!rfHash && (await getBlob(rfHash)) === null);
+  check("🔒 refused hash fails the provenance gate", !rfHash || !(await ownsGeneratedHash(ownerId, rfHash)));
+  check("🔒 refused image serves 404 even to its owner", !rfHash || (await owner.fetch(imagePath(rfHash))).status === 404);
+
+  // ── Screen FAILURE: fail-closed — refund, nothing delivered, no row ──
+  b = await balanceOf(ownerId);
+  const se = await gen(owner, { prompt: `portrait ${M_SCREEN_ERR}` });
+  check("screen failure → 502 generation_failed (fail-closed)", se.status === 502 && ((await se.json()) as GenErr).code === "generation_failed");
+  check("💰 screen failure refunds (balance unchanged)", (await balanceOf(ownerId)) === b);
+  check("screen failure inserts NO row (unscreened is never recorded)", (await rowsWithPrompt(ownerId, M_SCREEN_ERR)) === 0);
+  check("💰 screen failure leaks no reserve", (await heldOf(ownerId)) === 0);
+
+  // ── Provider failure: refund, no row ──
+  b = await balanceOf(ownerId);
+  const pf = await gen(owner, { prompt: `portrait ${M_PROVIDER_FAIL}` });
+  check("provider failure → 502 generation_failed", pf.status === 502);
+  check("💰 provider failure refunds (balance unchanged)", (await balanceOf(ownerId)) === b);
+  check("provider failure inserts NO row", (await rowsWithPrompt(ownerId, M_PROVIDER_FAIL)) === 0);
+  check("💰 provider failure leaks no reserve", (await heldOf(ownerId)) === 0);
+
+  // ── Insufficient balance: typed 402, no debit, no hold (ownership gates
+  // first, so the poor user needs their OWN subject to reach the wallet gate) ──
+  const poorLineage = `imglin-p-${RUN}`;
+  await pgPool.query(
+    `INSERT INTO character_lineage (id, user_id, current_card_id, source, added_at)
+     VALUES ($1,$2,'imgcard','native',$3)`,
+    [poorLineage, poorId, Date.now()]
+  );
+  const ins = await gen(poor, { subject: { characterLineageId: poorLineage } });
+  const insBody = (await ins.json()) as GenErr;
+  check("insufficient balance → 402 with the micro amounts", ins.status === 402 && insBody.code === "insufficient_balance", `status ${ins.status}`);
+  check("…requiredMicro = the price, availableMicro = the wallet", insBody.requiredMicro === PRICE && insBody.availableMicro === 5_000);
+  check("💰 blocked generation debits nothing", (await debitCount(poorId)) === 0);
+  check("💰 blocked generation holds nothing", (await heldOf(poorId)) === 0);
+
+  // ── Isolation: foreign/unknown subjects are the SAME 404 ──
+  check("🔒 another user's lineage → 404", (await gen(owner, { subject: { characterLineageId: OTHER_LINEAGE } })).status === 404);
+  check("🔒 another user's persona → 404", (await gen(other, { subject: { personaId: persona.id } })).status === 404);
+  check("unknown lineage → 404", (await gen(owner, { subject: { characterLineageId: "nope" } })).status === 404);
+  check("unknown persona → 404", (await gen(owner, { subject: { personaId: "nope" } })).status === 404);
+
+  // ── Validation + roster gates ──
+  check("both subjects set → 400", (await gen(owner, { subject: { characterLineageId: LINEAGE, personaId: persona.id } })).status === 400);
+  check("no subject → 400", (await gen(owner, { subject: {} })).status === 400);
+  check("empty prompt → 400", (await gen(owner, { prompt: "" })).status === 400);
+  check("unknown model → 503", (await gen(owner, { modelId: "nope" })).status === 503);
+  check("DISABLED model → 503 (not generatable)", (await gen(owner, { modelId: "imgoff" })).status === 503);
+
+  // ── Gate matrix: minor + logged-out ──
+  const mn = await gen(minor);
+  check("🔒 stored minor → 403 (18+ lockout, central)", mn.status === 403, `status ${mn.status}`);
+  const anon = await gen(client());
+  check("🔒 cookie-less request cannot generate", [307, 401, 403].includes(anon.status), `status ${anon.status}`);
+
+  // ── Rate limit: the shared limiter wired to its own bucket (unit-level — the
+  // route seeds 5/min via CHAR_IMAGE_RATE_PER_MIN; boot env raises it so the
+  // functional tests above never trip) ──
+  const rateSubject = `imgrate-${RUN}`;
+  const r1 = await checkRateLimit({ bucket: "image_generate", subject: rateSubject, perMin: 2, perDay: 100 });
+  const r2 = await checkRateLimit({ bucket: "image_generate", subject: rateSubject, perMin: 2, perDay: 100 });
+  const r3 = await checkRateLimit({ bucket: "image_generate", subject: rateSubject, perMin: 2, perDay: 100 });
+  check("image_generate bucket: first two pass", r1.ok && r2.ok);
+  check("…third trips the minute window with a Retry-After", !r3.ok && r3.scope === "minute" && r3.retryAfterSec > 0);
+  await pgPool.query(`DELETE FROM chat_rate_hit WHERE user_id = $1`, [rateSubject]).catch(() => {});
+}
+
 // ── C. check:env R2 rules ────────────────────────────────────────────────────
 async function testCheckEnv(): Promise<void> {
   console.log("\ncheck:env — R2 / Cloudflare rules\n");
@@ -389,6 +792,12 @@ async function testCheckEnv(): Promise<void> {
 
     const none = await run([]);
     check("no R2 config is a WARNING, not an error (generation not enabled yet)", none.code === 0 && none.out.includes("R2 image storage not configured"));
+
+    // Slice 2b containment + kill-switch rules.
+    const fakeImg = await run(["CHAR_FAKE_IMAGE=1"]);
+    check("CHAR_FAKE_IMAGE in a prod env file is an ERROR (seam containment)", fakeImg.code === 1 && fakeImg.out.includes("CHAR_FAKE_IMAGE"));
+    const killImg = await run(["CHAR_IMAGE_GENERATION=off"]);
+    check("CHAR_IMAGE_GENERATION=off is a WARNING, not an error (legit kill switch)", killImg.code === 0 && killImg.out.includes("CHAR_IMAGE_GENERATION is disabled"));
   } finally {
     await rm(dir, { recursive: true, force: true });
   }
@@ -409,6 +818,7 @@ async function main(): Promise<void> {
 
     const owner = await makeUser(OWNER_EMAIL, "Img Owner");
     const other = await makeUser(OTHER_EMAIL, "Img Other");
+    const poor = await makeUser(POOR_EMAIL, "Img Poor");
     await makeUser(MINOR_EMAIL, "Img Minor");
     await pgPool.query(`UPDATE "user" SET birthdate = $1 WHERE email = $2`, [minorBirthdate(), MINOR_EMAIL]);
     const minor = client();
@@ -416,17 +826,26 @@ async function main(): Promise<void> {
 
     const ids = await pgPool.query<{ id: string; email: string }>(
       `SELECT id, email FROM "user" WHERE email = ANY($1)`,
-      [[OWNER_EMAIL, OTHER_EMAIL]]
+      [[OWNER_EMAIL, OTHER_EMAIL, POOR_EMAIL]]
     );
     const ownerId = ids.rows.find((r) => r.email === OWNER_EMAIL)?.id ?? "";
     const otherId = ids.rows.find((r) => r.email === OTHER_EMAIL)?.id ?? "";
-    if (!ownerId || !otherId) throw new Error("seeded users not found");
+    const poorId = ids.rows.find((r) => r.email === POOR_EMAIL)?.id ?? "";
+    if (!ownerId || !otherId || !poorId) throw new Error("seeded users not found");
 
     await pgPool.query(
       `INSERT INTO character_lineage (id, user_id, current_card_id, source, added_at)
-       VALUES ($1,$2,'imgcard','native',$3)`,
-      [LINEAGE, ownerId, Date.now()]
+       VALUES ($1,$2,'imgcard','native',$3), ($4,$5,'imgcard','native',$3)`,
+      [LINEAGE, ownerId, Date.now(), OTHER_LINEAGE, otherId]
     );
+
+    // Slice 2b: pin the DB image catalog to the temp roster (snapshot first —
+    // restored in cleanup), and fund the wallets the money tests need.
+    await snapshotImageCatalog();
+    const imported = await reimportImageCatalogFromFile();
+    if (!imported.imported) throw new Error(`image catalog import failed: ${imported.reason}`);
+    await fund(ownerId, 500_000); // covers 4 priced generations + the wand runs
+    await fund(poorId, 5_000); // under the 20 000 µUSD price → the 402 case
 
     const owned = await seedImage(ownerId, png(2));
     const refused = await seedImage(ownerId, png(3), { verdict: "refuse", store: false });
@@ -437,6 +856,9 @@ async function main(): Promise<void> {
     await testProvenance(ownerId, otherId, owned, refused);
     await testPurge(owned.hash);
     await testServing(owner, other, minor, owned, refused, ghost);
+    await testImageCatalog();
+    await testPromptTasks(owner);
+    await testGeneration(owner, other, minor, poor, ownerId, otherId, poorId);
     await testCheckEnv();
 
     await deleteBlob(owned.hash);
