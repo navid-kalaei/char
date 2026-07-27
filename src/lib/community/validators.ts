@@ -8,6 +8,12 @@
  */
 
 import { z } from "zod";
+import {
+  REACTION_EMOJI,
+  REACTION_TARGET_KINDS,
+  REPORT_REASONS,
+  REPORT_TARGET_KINDS,
+} from "@/lib/community/types";
 
 /** Handle syntax: lowercase letters, digits and underscore, 3–20 chars. */
 export const HANDLE_MIN = 3;
@@ -205,6 +211,57 @@ export const BioLinkSchema = z
     (v) => v === "" || /^https?:\/\/\S+$/i.test(v),
     "Enter a full URL starting with http:// or https://"
   );
+
+/** POST /api/community/profile — bio + link travel together (see updateBio). */
+export const BioUpdateSchema = z.object({ bio: BioSchema, bioLink: BioLinkSchema });
+export type BioUpdate = z.infer<typeof BioUpdateSchema>;
+
+// ── reactions & reports (slice 3b — the shared social tables, §4) ────────────
+
+/** POST /api/community/reactions. Every field is a closed union derived from
+ *  `types.ts`, so a client can't invent a kind, an emoji, or a target shape. */
+export const ReactionToggleSchema = z.object({
+  targetKind: z.enum(REACTION_TARGET_KINDS),
+  targetId: z.string().min(1).max(128),
+  emoji: z.enum(REACTION_EMOJI),
+});
+
+/** The reaction-bar response — counts only, plus the VIEWER's own picks (§4
+ *  decision 17: never who reacted). One declaration, parsed by the client. */
+export const ReactionStateSchema = z.object({
+  // `partialRecord`, NOT `record`: zod 4 makes an enum-keyed record EXHAUSTIVE,
+  // so a plain z.record here rejects every real payload — the resting state has
+  // counts only for the emoji someone actually picked. (Caught in the browser,
+  // not by tsc: the schema types fine and only fails at runtime parse.)
+  counts: z.partialRecord(z.enum(REACTION_EMOJI), z.number().int().nonnegative()),
+  mine: z.array(z.enum(REACTION_EMOJI)),
+});
+
+/** Free text is only ever offered behind "Other" (wireframe §04) — a report is
+ *  a signal, not a message thread, so the cap is small on purpose. */
+export const REPORT_NOTE_MAX = 500;
+
+/** POST /api/community/reports. Reports accept ALL seven target kinds. */
+export const ReportSchema = z.object({
+  targetKind: z.enum(REPORT_TARGET_KINDS),
+  targetId: z.string().min(1).max(128),
+  reason: z.enum(REPORT_REASONS),
+  note: z.string().trim().max(REPORT_NOTE_MAX).optional(),
+});
+
+// ── "Use this persona" + the upstream update offer (§3.4 / §10.4) ────────────
+
+/** POST /api/community/personas/use */
+export const UsePersonaSchema = z.object({ publicId: z.string().min(1).max(64) });
+
+/** The copy response: where the user's copy lives, and whether this tap made it. */
+export const PersonaCopiedSchema = z.object({
+  personaId: z.string().min(1),
+  seq: z.number().int().min(1),
+  /** True when the user already had a copy — the CTA opens it, never duplicates. */
+  alreadyHad: z.boolean(),
+});
+export type PersonaCopied = z.infer<typeof PersonaCopiedSchema>;
 
 // ── display name (the existing, mutable `user.name` — no new column, §2) ─────
 

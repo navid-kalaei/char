@@ -1,0 +1,79 @@
+/**
+ * "Does this public target exist, and is it still live?" — the ONE resolver the
+ * polymorphic social tables (reactions, reports; comments and favorites later)
+ * ask before writing a row (community architecture §4).
+ *
+ * Without it, any signed-in user could POST a reaction or a report against an
+ * arbitrary string and grow rows that point at nothing — junk in the slice-7
+ * moderation queue and phantom counts in the ranking currency.
+ *
+ * The switch is exhaustive over `CommunityTargetKind` and ends in
+ * `assertNever`, so the day slice 4 adds published chats, THIS FILE is a
+ * compile error until the new kind is resolved — a kind can never silently fall
+ * through to "accepted" or "rejected".
+ */
+
+import { and, eq, isNull, or, sql } from "drizzle-orm";
+import { db, publishedPersona } from "@/db/index";
+import { user } from "@/db/schema/auth";
+import { isPublicId } from "@/lib/community/public-id";
+import type { CommunityTargetKind } from "@/lib/community/types";
+import { assertNever } from "@/lib/utils";
+
+/**
+ * True when `id` names a target that is publicly visible right now. A
+ * tombstoned (removed_at) persona is NOT a valid target: its content is gone,
+ * so there is nothing left to react to or report.
+ *
+ * Kinds whose tables don't exist yet return false — a reaction/report against
+ * them is the same 404 as an unknown id, which is exactly what a client of a
+ * not-yet-shipped surface should get.
+ */
+export async function publicTargetExists(
+  kind: CommunityTargetKind,
+  id: string,
+): Promise<boolean> {
+  switch (kind) {
+    case "persona": {
+      if (!isPublicId(id)) return false;
+      const rows = await db
+        .select({ one: sql`1` })
+        .from(publishedPersona)
+        .where(and(eq(publishedPersona.publicId, id), isNull(publishedPersona.removedAt)))
+        .limit(1);
+      return rows.length > 0;
+    }
+    case "bio": {
+      // §2/§4: a bio is UGC hanging off the profile, so its target id is the
+      // USER id. Reportable only while it exists and is publicly visible — a
+      // banned user's profile 404s (§5), and an empty bio is nothing to report.
+      const rows = await db
+        .select({ one: sql`1` })
+        .from(user)
+        .where(
+          and(
+            eq(user.id, id),
+            sql`${user.banned} IS NOT TRUE`,
+            // drizzle's `or()`, NOT a raw `sql\`a OR b\`` chunk: `and()` splices
+            // raw fragments in UNPARENTHESIZED, so a bare OR re-associates the
+            // whole WHERE into `(id AND banned AND bio<>'') OR bio_link<>''` —
+            // which matched ANY user with a link and made every bio look
+            // reportable. Caught by executing it, not by tsc (rule 15).
+            or(sql`coalesce(${user.bio}, '') <> ''`, sql`coalesce(${user.bioLink}, '') <> ''`),
+          ),
+        )
+        .limit(1);
+      return rows.length > 0;
+    }
+    // Not published-able yet: chats + comments are slice 4, characters (as a
+    // user-facing public page) + images are slice 5, chat_message rides slice 4.
+    case "character":
+    case "chat":
+    case "image":
+    case "chat_message":
+    case "comment":
+      return false;
+    default:
+      return assertNever(kind);
+  }
+}
