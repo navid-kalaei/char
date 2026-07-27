@@ -272,6 +272,24 @@ if (gtVars.some(Boolean)) {
   } else OK(`CHAR_PROMPT_PLATFORM off (blank/fake) — no external trace calls`);
 }
 
+// ── Ops: off-host backups + failure notifications (host-side cron vars) ──────
+// Neither is read by the app; they feed scripts/offsite-backup.sh,
+// scripts/disk-alarm.sh, and scripts/notify-discord.sh via `sops exec-env`.
+if (!set("RESTIC_REPOSITORY")) {
+  W(`RESTIC_REPOSITORY blank — OFF-HOST backups are disabled: backups die with the host disk (deployment.md §0b)`);
+} else {
+  if (!set("RESTIC_PASSWORD"))
+    E(`RESTIC_REPOSITORY set but RESTIC_PASSWORD blank — restic cannot open the repo (and put the passphrase in the password manager: losing it loses every offsite snapshot)`);
+  if (/^b2:/.test(env.RESTIC_REPOSITORY) && (!set("B2_ACCOUNT_ID") || !set("B2_ACCOUNT_KEY")))
+    E(`RESTIC_REPOSITORY targets Backblaze (b2:…) but B2_ACCOUNT_ID/B2_ACCOUNT_KEY are not both set`);
+  if (set("RESTIC_PASSWORD")) OK(`off-host backups configured (${env.RESTIC_REPOSITORY.split(":")[0]} target)`);
+}
+if (!set("DISCORD_OPS_WEBHOOK_URL"))
+  W(`DISCORD_OPS_WEBHOOK_URL blank — ops failure notifications (deploy/nightly/offsite-backup/disk-alarm) are OFF`);
+else if (!/^https:\/\/discord\.com\/api\/webhooks\//.test(env.DISCORD_OPS_WEBHOOK_URL))
+  W(`DISCORD_OPS_WEBHOOK_URL doesn't look like https://discord.com/api/webhooks/… — notifies will silently fail`);
+else OK(`ops failure notifications on (Discord webhook set)`);
+
 // ── Dev/test-only flags that must NEVER ship to production ────────────────────
 // Each weakens a safety property in prod, so fail the deploy outright (the
 // runtime also self-disables CHAR_FAKE_INFERENCE under NODE_ENV=production).
