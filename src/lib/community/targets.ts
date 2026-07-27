@@ -14,7 +14,7 @@
  */
 
 import { and, eq, isNull, or, sql } from "drizzle-orm";
-import { db, publishedPersona, publishedChat, publishedChatMessage } from "@/db/index";
+import { db, comment, publishedPersona, publishedChat, publishedChatMessage } from "@/db/index";
 import { user } from "@/db/schema/auth";
 import { isPublicId } from "@/lib/community/public-id";
 import { parseChatMessageTargetId, type CommunityTargetKind } from "@/lib/community/types";
@@ -95,11 +95,27 @@ export async function publicTargetExists(
         .limit(1);
       return rows.length > 0;
     }
-    // Not published-able yet: comments are slice 4b, characters (as a
-    // user-facing public page) + images are slice 5.
+    case "comment": {
+      // A comment is reportable while it is LIVE and its own target still is —
+      // a comment on a tombstoned story is as unreachable as the story, so
+      // there is nothing left to report. The recursion is exactly one level
+      // deep (COMMENT_TARGET_KINDS excludes `comment`, so a comment's target is
+      // never another comment) — bounded by the union, not by a depth counter.
+      const rows = await db
+        .select({ targetKind: comment.targetKind, targetId: comment.targetId })
+        .from(comment)
+        .where(and(eq(comment.id, id), isNull(comment.removedAt)))
+        .limit(1);
+      const row = rows[0];
+      if (!row) return false;
+      const kind = row.targetKind as CommunityTargetKind;
+      if (kind === "comment") return false; // unrepresentable by the union; belt-and-braces
+      return publicTargetExists(kind, row.targetId);
+    }
+    // Not published-able yet: characters (as a user-facing public page) and
+    // images are slice 5.
     case "character":
     case "image":
-    case "comment":
       return false;
     default:
       return assertNever(kind);
