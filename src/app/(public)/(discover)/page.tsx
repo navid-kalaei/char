@@ -6,6 +6,9 @@ import { getSession } from "@/lib/auth/current-user";
 import { CONSENT_COOKIE } from "@/lib/auth/consent";
 import { listCharacters, NO_DESCRIPTION, type Character } from "@/lib/characters/characters";
 import { listPublicCharacters } from "@/lib/characters/public-library";
+import { listCatalog } from "@/lib/characters/published-catalog";
+import { attributionUsers } from "@/lib/community/profiles";
+import { type Attribution } from "@/components/community/attribution-chip";
 import {
   DISCOVER_SEGMENTS,
   getAllSegmentRankings,
@@ -147,6 +150,7 @@ export default async function Home(
     trendingRanking,
     engagingRanking,
     popularityMap,
+    catalogEntries,
   ] = await Promise.all([
     listPublicCharacters(),
     userId ? listCharacters(userId) : Promise.resolve<Character[]>([]),
@@ -159,7 +163,29 @@ export default async function Home(
     getTrendingRanking(),
     getEngagingRanking(),
     getCharacterPopularityMap(),
+    // Creator attribution rides OUTSIDE the cached public-characters payload:
+    // a per-request live-rows scan (small, indexed) + a PK batch lookup below,
+    // so a display-name edit shows immediately instead of going stale for
+    // DISCOVER_REVALIDATE_SEC inside the unstable_cache blob.
+    listCatalog(),
   ]);
+
+  // publicId → creator, mapped through the §3.1 chip variants: missing or
+  // banned user → "deleted" (a banned creator's profile 404s, so a live named
+  // link would dead-end — §5 ban = tombstone treatment); no handle yet →
+  // legacy display-name-only.
+  const sourceUserByPublicId = new Map(catalogEntries.map((e) => [e.publicId, e.sourceUserId]));
+  const creators = await attributionUsers(catalogEntries.map((e) => e.sourceUserId));
+  const attributionFor = (publicId: string): Attribution | null => {
+    const sourceUserId = sourceUserByPublicId.get(publicId);
+    // Not in the live catalog (stale cache entry right after an unpublish) —
+    // render no chip rather than guessing.
+    if (!sourceUserId) return null;
+    const creator = creators.get(sourceUserId);
+    if (!creator || creator.banned) return { kind: "deleted" };
+    if (!creator.handle) return { kind: "legacy", name: creator.name };
+    return { kind: "user", name: creator.name, handle: creator.handle };
+  };
 
   const activePersona =
     personaStore?.personas.find((p) => p.id === personaStore.activeId) ?? null;
@@ -199,6 +225,7 @@ export default async function Home(
         saved,
         href,
         peek: buildCharacterPeek(c, userName, { saved, href }),
+        attribution: attributionFor(c.id),
       },
     };
   });

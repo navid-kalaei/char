@@ -5,6 +5,10 @@ import Link from "next/link";
 import { ArrowRight, Check, Star } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { FadeInImage } from "@/components/fade-in-image";
+import {
+  AttributionChip,
+  type Attribution,
+} from "@/components/community/attribution-chip";
 import { useDiscoverFilter } from "./discover-filter-context";
 import {
   CharacterPeekButton,
@@ -31,6 +35,9 @@ export interface DiscoverCardData {
   href: string;
   /** Full-profile payload for the ⓘ peek dialog (full description etc.). */
   peek?: CharacterPeekData;
+  /** Creator credit (community §3.1); null/absent → no chip (e.g. a stale
+   *  cache entry that just left the live catalog). */
+  attribution?: Attribution | null;
 }
 
 /**
@@ -54,6 +61,7 @@ export function DiscoverCard({
   saved,
   href,
   peek,
+  attribution,
   spotlight = false,
 }: DiscoverCardData & {
   /** Today's spotlight — the 2×2 lead cell of the grid. Fills its cell (the
@@ -143,6 +151,21 @@ export function DiscoverCard({
         >
           {name}
         </h3>
+        {attribution ? (
+          // Creator credit (community §3.1). Only the linked variant re-enables
+          // pointer events — an unlinked chip must stay click-transparent so it
+          // doesn't punch a dead zone into the card's stretched link. Sibling of
+          // that link (never nested), same trick as the tag pills below.
+          <div
+            className={cn(
+              "max-w-full drop-shadow-sm",
+              attribution.kind === "user" && "pointer-events-auto w-fit",
+              peek && "pr-9"
+            )}
+          >
+            <AttributionChip attribution={attribution} size="compact" />
+          </div>
+        ) : null}
         {blurb ? (
           // pr clears the ⓘ circle in the corner so the clamp ellipsis never
           // hides under it. At 3-up mobile a grid tile is ~110px wide — the
