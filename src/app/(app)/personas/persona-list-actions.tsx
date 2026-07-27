@@ -10,10 +10,13 @@ export function PersonaListActions({
   id,
   isActive,
   isDefault,
+  isPublished = false,
 }: {
   id: string;
   isActive: boolean;
   isDefault: boolean;
+  /** Live on a public page — deleting then leaves a permanent tombstone (§1.3). */
+  isPublished?: boolean;
 }) {
   const router = useRouter();
   const [busy, setBusy] = useState<null | "activate" | "default" | "delete">(null);
@@ -43,7 +46,10 @@ export function PersonaListActions({
   }
 
   async function remove() {
-    if (!confirm("Delete this persona?")) return;
+    const warning = isPublished
+      ? "Delete this persona? Its public page becomes a permanent, attributed tombstone — this can't be undone."
+      : "Delete this persona?";
+    if (!confirm(warning)) return;
     setBusy("delete");
     try {
       await apiSend("DELETE", `/api/personas/${id}`);

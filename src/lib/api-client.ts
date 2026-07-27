@@ -34,10 +34,15 @@ export function parseApiErrorBody(body: unknown): ApiErrorBody {
  */
 export class ApiError extends Error {
   readonly status: number;
-  constructor(status: number, message: string) {
+  /** The server's machine-readable `{ code }`, when it sent one — lets callers
+   *  branch on the case (e.g. `avatar_not_generated`) instead of matching
+   *  human-facing message text. */
+  readonly code?: string;
+  constructor(status: number, message: string, code?: string) {
     super(message);
     this.name = "ApiError";
     this.status = status;
+    this.code = code;
   }
 }
 
@@ -79,7 +84,8 @@ async function request<T>(
   const res = await fetch(url, { method, headers: h, body: payload, signal, cache });
   const json = await parseJson(res);
   if (!res.ok) {
-    const message = messageFromBody(json, res.statusText || "Request failed");
+    const errBody = parseApiErrorBody(json);
+    const message = errBody.error || res.statusText || "Request failed";
     // An un-enrolled admin hitting a `withAdmin` route gets 403 TwoFactorRequired.
     // Enrolling is the ONLY resolution, so steer them there globally instead of
     // failing silently — this covers every admin action (publish, NSFW metadata,
@@ -93,7 +99,7 @@ async function request<T>(
     ) {
       window.location.assign(ENROLL_2FA_PATH);
     }
-    throw new ApiError(res.status, message);
+    throw new ApiError(res.status, message, errBody.code);
   }
   // When a schema is supplied, the boundary cast dies here: parse throws on a
   // shape mismatch instead of silently trusting the server.
