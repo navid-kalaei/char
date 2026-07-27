@@ -119,9 +119,7 @@ export function ReportMenu({
   );
 }
 
-/** The modal itself — exported so a surface with its own trigger (a lightbox
- *  toolbar, a comment row) can mount it without the ⋯. */
-export function ReportModal(props: {
+export interface ReportModalProps {
   open: boolean;
   onClose: () => void;
   targetKind: CommunityTargetKind;
@@ -129,7 +127,11 @@ export function ReportModal(props: {
   targetLabel: string;
   signedIn: boolean;
   returnTo?: string;
-}) {
+}
+
+/** The modal itself — exported so a surface with its own trigger (a lightbox
+ *  toolbar, a comment row) can mount it without the ⋯. */
+export function ReportModal(props: ReportModalProps) {
   // Mount-per-open (same posture as IrreversibilityModal): a fresh open is a
   // fresh report, so there is no stale reason or note to reset.
   return props.open ? <ReportModalOpen {...props} /> : null;
@@ -143,15 +145,7 @@ function ReportModalOpen({
   targetLabel,
   signedIn,
   returnTo,
-}: {
-  open: boolean;
-  onClose: () => void;
-  targetKind: CommunityTargetKind;
-  targetId: string;
-  targetLabel: string;
-  signedIn: boolean;
-  returnTo?: string;
-}) {
+}: ReportModalProps) {
   const [reason, setReason] = React.useState<ReportReason | null>(null);
   const [note, setNote] = React.useState("");
   const [busy, setBusy] = React.useState(false);
