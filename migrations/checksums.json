@@ -27,5 +27,6 @@
   "0025_generated_image.sql": "fe2c8fd95f651edcafb0f4bf012bc928d6fcab7c6a45fbbc496dd4618f2e58bc",
   "0026_image_catalog.sql": "98e02b7e239b434dd7c9cab3dc8ba91d9f04c8f845e9a451ce1aaaf1c4f0b7ac",
   "0027_generated_image_user_created_idx.sql": "8be5b5d7352c275d248cfe12f8823cd763d112eb5b0c0128487af333c273cba7",
-  "0028_persona_publishing.sql": "c8bd0412b41a6349c517d53943554d54af460234c72762a91696c9d117286027"
+  "0028_persona_publishing.sql": "c8bd0412b41a6349c517d53943554d54af460234c72762a91696c9d117286027",
+  "0029_community_social.sql": "46a2ee109ecbd3653c3d17d1ddcba66c6952d7f0627267f8123ebd625e11d400"
 }
