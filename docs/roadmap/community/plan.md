@@ -337,6 +337,10 @@ no metering, no UI):
   src/components/images/` (27 DOM checks over every state); `/browse` pass covering
   derivation-on-entry, insufficient balance, a full priced generation with the
   ledger showing exactly one debit, and a safety refusal with NO debit.
+- **Engineering leftover (not blocking):** the pipeline has no global concurrency
+  cap and holds ~7–9 MiB per in-flight generation; `/img/[hash]` buffers whole
+  blobs. Fine at current volume, an incident at a few hundred concurrent —
+  `docs/roadmap/engineering/image-pipeline-concurrency-and-memory.md`.
 - **Ops still open (owner):** enable Cloudflare CSAM Scanning on the zone
   (deployment §8·4) and fund the Novita credential + `char-screen` catalog entry in
   prod (deployment §8·5).

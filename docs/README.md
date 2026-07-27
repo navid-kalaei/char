@@ -113,6 +113,7 @@ Claude Design project `c180029b-17a7-4723-8a29-1c993d599cef`.
 ### roadmap/engineering/ — technical backlog & tech-debt *(not product roadmap)*
 - [code-quality-wave-6.md](roadmap/engineering/code-quality-wave-6.md) — the never-started "Wave 6" hardening: test harness, eslint→0, the ~26 unvalidated cast migrations (surfaced out of the archived code-quality program)
 - [testing-strategy.md](roadmap/engineering/testing-strategy.md) — automated-testing strategy (fast-check adopted; Playwright / k6 / user-flow docs still pending)
+- [image-pipeline-concurrency-and-memory.md](roadmap/engineering/image-pipeline-concurrency-and-memory.md) — **open**: no leaks, but image generation has no global concurrency cap and holds ~7–9 MiB per in-flight request; `/img/[hash]` buffers whole blobs. Fixes ranked, cheapest first
 - [wallet-reconciliation-and-zod.md](roadmap/engineering/wallet-reconciliation-and-zod.md) — durable settle anchor (`reserve_id`) + zod on remaining mutating routes
 - [ssrf-request-filtering-agent-migration.md](roadmap/engineering/ssrf-request-filtering-agent-migration.md) — replace the custom import-URL SSRF guard with `request-filtering-agent` (closes the rebinding TOCTOU)
 - [dependency-upgrades-phase-2.md](roadmap/engineering/dependency-upgrades-phase-2.md) — the Phase 2 isolated leaf-major bumps (transformers, sharp, lucide, js-yaml, TS 6)

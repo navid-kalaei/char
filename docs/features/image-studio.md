@@ -191,6 +191,15 @@ Two findings worth keeping:
 
 ---
 
+## Known open work
+
+**Concurrency and memory are unbounded** — no leaks, but nothing caps simultaneous
+generations, and each in-flight request holds ~7–9 MiB for up to 90 s (the
+per-user rate limit does not compose into a global one). `/img/[hash]` also
+buffers whole blobs per cold view. Not a problem at current volume; an incident
+at a few hundred concurrent. Analysis, numbers and the ranked fixes:
+[`roadmap/engineering/image-pipeline-concurrency-and-memory.md`](../roadmap/engineering/image-pipeline-concurrency-and-memory.md).
+
 ## Deliberate simplifications
 
 - One responsive radio-card list instead of the wireframe's separate desktop list
