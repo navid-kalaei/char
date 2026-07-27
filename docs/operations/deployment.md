@@ -812,9 +812,24 @@ Setup:
    token with **Zone → Cache Purge** on this zone and set `CLOUDFLARE_ZONE_ID` +
    `CLOUDFLARE_PURGE_TOKEN`. Unset = no purge is sent and the route's bounded
    24 h TTL is the only backstop (the app reports the gap in production).
-4. **Enable Cloudflare CSAM Scanning** on the zone (dashboard → Security → CSAM
-   Scanning). This is the edge half of the §10.1 screen and is expected to be on
-   before any user-generated imagery is public.
+4. **Enable Cloudflare CSAM Scanning** on the zone: dashboard → account + zone →
+   **Caching → Configuration** → *CSAM Scanning Tool* → **Configure**, and give it
+   a notification address (matches are emailed once a day with the file paths;
+   Cloudflare also blocks the matched content where it can). Managing blocks later
+   needs the Admin, Super Admin or Trust & Safety role — Security Center →
+   *Blocked Content*.
+
+   ⚠ **It only sees what Cloudflare CACHES.** The tool compares "content served
+   for your website through the Cloudflare cache" against the NCMEC hash lists, so
+   it scans nothing while `/img/[hash]` responds `Cache-Control: private` (every
+   image in slice 2a). It starts covering real traffic when slice 5 serves
+   published images `public, max-age=86400`. Turn it on whenever — it is free and
+   changes nothing else — but do NOT count it as coverage for private generated
+   images. The in-app `image_screen` gate (fail-closed, at generation) is what
+   actually decides whether bytes are ever delivered; this is the edge backstop
+   on already-public bytes.
+   **There is no dev/local equivalent** — it is bound to a proxied Cloudflare
+   zone, so a dev server that never passes through the edge cannot be scanned.
 
 Notes:
 

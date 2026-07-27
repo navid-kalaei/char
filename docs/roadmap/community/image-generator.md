@@ -188,8 +188,13 @@ existing wallet reconciler. Analytics: one `image_generated` event
 - `flag` = §10.1 allow-and-flag: image delivered normally; slice 7's queue
   reads `screen_verdict = 'flag'` rows (no `content_report` write needed —
   that table doesn't exist until slice 3).
-- Edge layer: enable **Cloudflare CSAM Scanning** on the zone (ops task, this
-  slice — §10.1).
+- Edge layer: enable **Cloudflare CSAM Scanning** on the zone (ops task —
+  deployment.md §8 has the exact dashboard path). ⚠ Verified 2026-07-26: it only
+  scans content served **through the Cloudflare cache**, so it covers nothing
+  until slice 5 serves published images `public, max-age=86400` — private images
+  (`Cache-Control: private`) never enter the edge cache. It is a backstop on
+  public bytes, NOT a substitute for this fail-closed `image_screen` gate, and it
+  has no dev/local equivalent (a zone feature, not an app feature).
 
 ## 7. R2 storage & serving contract (§3.3) — ✅ SHIPPED (stage 2a, 2026-07-26)
 
