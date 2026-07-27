@@ -190,6 +190,13 @@
       "when": 1785122487086,
       "tag": "0026_image_catalog",
       "breakpoints": true
+    },
+    {
+      "idx": 27,
+      "version": "7",
+      "when": 1785153829672,
+      "tag": "0027_generated_image_user_created_idx",
+      "breakpoints": true
     }
   ]
 }

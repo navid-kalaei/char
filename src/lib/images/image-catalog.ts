@@ -21,6 +21,7 @@ import yaml from "js-yaml";
 import { z } from "zod";
 import { numEnv } from "@/lib/env-flags";
 import { decryptString, encryptString } from "@/lib/crypto/secret-box";
+import type { PublicImageModel } from "@/lib/validators";
 
 // --- shape (zod is the validator at BOTH external boundaries — the stored JSONB
 // doc and the YAML seed file — fragility rule 4; the TS types derive from it,
@@ -84,14 +85,10 @@ export interface StoredImageCatalogDoc {
   catalog: unknown[];
 }
 
-/** What the browser may see (the display-name seam): nothing that routes. */
-export interface PublicImageModel {
-  id: string;
-  name: string;
-  hintTag: string;
-  priceMicroPerImage: number;
-  explicitCapable: boolean;
-}
+/** What the browser may see (the display-name seam): nothing that routes. The
+ *  shape is declared ONCE, in the client-safe `lib/validators.ts` (rule 11) —
+ *  the studio parses it back with the same schema. */
+export type { PublicImageModel };
 
 // --- loader (mirrors char-catalog: DB doc → YAML fallback, TTL + probe) ------
 
@@ -241,19 +238,25 @@ export async function imageCredentialKey(model: ImageModel): Promise<string> {
 }
 
 /** The browser-safe roster (enabled models only) — id, display name, hint tag,
- *  price, explicit capability. Checkpoint/provider/params NEVER serialize here. */
+ *  price, explicit capability, prompt format. Checkpoint/provider/params NEVER
+ *  serialize here; this projection is the ONLY thing that reaches a client. */
 export async function getPublicImageCatalog(): Promise<PublicImageModel[]> {
   const cfg = await loadImageCatalog();
   if (!cfg) return [];
-  return cfg.catalog
-    .filter((m) => m.enabled)
-    .map((m) => ({
-      id: m.id,
-      name: m.name,
-      hintTag: m.hintTag,
-      priceMicroPerImage: m.priceMicroPerImage,
-      explicitCapable: m.explicitCapable,
-    }));
+  return cfg.catalog.filter((m) => m.enabled).map(toPublicImageModel);
+}
+
+/** The projection itself, so a caller that already resolved a model (the library
+ *  listing, joining rows to display names) doesn't reload the whole roster. */
+export function toPublicImageModel(m: ImageModel): PublicImageModel {
+  return {
+    id: m.id,
+    name: m.name,
+    hintTag: m.hintTag,
+    priceMicroPerImage: m.priceMicroPerImage,
+    explicitCapable: m.explicitCapable,
+    promptFormat: m.promptFormat,
+  };
 }
 
 // --- seeding (YAML → Postgres), the char-catalog pattern ---------------------

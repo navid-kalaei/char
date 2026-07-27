@@ -110,6 +110,28 @@ at runtime from Postgres (`llm_prompt`, seeded from `TASK_DEFS` in
 entry + one `TASK_DEFS` def; route, executor, seeding, admin UI, billing, and
 rate limiting all derive from the registry (no migration).
 
+> ### ⚠ Editing `TASK_DEFS` does NOT change a live prompt
+> Seeding is **absent-only** (`seedPromptsIfAbsent`): it inserts a task's code
+> default as version 1 *only when that task has no rows at all*, so an admin's
+> edits are never clobbered by a deploy. The flip side is the trap — once an
+> environment has seeded a task, **its `llm_prompt` row is the prompt** and a
+> code change to the template ships nothing there. It reaches fresh databases
+> only.
+>
+> So a prompt fix is TWO steps, and the second is per-environment:
+> 1. edit `TASK_DEFS` (correct for new installs, and keeps code the source of
+>    truth for the seed), then
+> 2. apply the same template in **`/admin/prompts`** on every already-seeded
+>    environment — save a version, activate it. That is exactly what the admin
+>    surface exists for (repin without a deploy), not a workaround.
+>
+> This bit for real on 2026-07-27: `IMAGE_PROMPT_FORMAT_RULES` listed the booru
+> and prose formats as two bullets, the model read them as a *menu* and returned
+> both under markdown headings — straight into the user's studio prompt field and
+> on to the image provider. Fixing the code alone would have left every existing
+> environment broken. Symptom to watch for: "I fixed the prompt and nothing
+> changed."
+
 Two task classes:
 
 - **User-invocable** (the default): metered to the caller through `runTask`

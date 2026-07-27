@@ -50,7 +50,7 @@ the verified file map and retrieval instructions.
 | --- | --- | --- | --- | --- |
 | 0 | Contract docs (this + architecture.md) | — | all | ✅ done 2026-07-25 |
 | 1 | Identity: handle + profile | D | Profile and Handle Wireframes | ✅ done 2026-07-26 (1a handle + 1b `/u/[handle]` / public-page template — see `docs/features/community-profile.md`) |
-| 2 | Image generation pipeline + provenance + screen | C2 (partial) | — (design via DESIGN-PROMPTS-COMMUNITY.md **Prompt 8**; build spec via architecture §11.1) | 🟨 in progress (2a storage/provenance ✅ + 2b generation/metering/screen ✅ done 2026-07-26; 2c UI pending) |
+| 2 | Image generation pipeline + provenance + screen | C2 (partial) | Image Generation Studio Wireframes (**Prompt 8**); build spec via architecture §11.1 | ✅ done (2a storage/provenance + 2b generation/metering/screen 2026-07-26; 2c studio UI 2026-07-27 — see `docs/features/image-studio.md`) |
 | 3 | Persona publishing | I | Persona Publishing Wireframes | ⬜ not started |
 | 4 | Chat publish + read page + fork | B, C1 | Chat Publishing Wireframes | ⬜ not started |
 | 5 | Character page + publish + remix + image publish | A, H, C2 | Character Page Wireframes | ⬜ not started |
@@ -300,16 +300,50 @@ no metering, no UI):
   limiter level, not over HTTP (boot env raises the knob so functional tests
   can't trip it).
 
-**Stage 2c (UI) — ⬜ remaining:**
+**Stage 2c (UI) — ✅ landed 2026-07-27** (feature doc: `docs/features/image-studio.md`):
 
-- The studio UI (Prompt 8 wireframe): model picker over `getPublicImageCatalog`,
-  `generate-wand.tsx` Accept/Regen/Edit mounts on the two derivation tasks,
-  priced generate button → `POST /api/images/generate`, progress/result/refund
-  states; the character editor's private library strip; the shared inline
-  avatar-generation modal (mounted by slices 3 and 5); the result-state publish
-  action stays STUBBED until slice 5 ships `published_image`. Ops alongside:
-  enable Cloudflare CSAM Scanning (deployment §8) and fund the Novita
-  credential + `char-screen` catalog entry in prod (deployment §8·5).
+- **Studio** at `/characters/[id]/images` (inside `(app)`, so it inherits that
+  layout's gates — no route-group trap). Roster server-rendered through
+  `getPublicImageCatalog`; `promptFormat` joined the public projection because the
+  derivation task takes it as a variable (it describes how a prompt is written, not
+  what routes). Model picker = display name + hint + price, last choice remembered
+  via `useLocalStorage`, validated by MEMBERSHIP in the live roster.
+- **Prompt derived ON ENTRY** (owner call 2026-07-26, chosen over click-to-suggest
+  knowing it costs one metered task per mount). Implemented as three new
+  `generate-wand.tsx` props — `autoStart` / `fillOnResult` / `confirmRegenerate` —
+  plus a returned `recordOutcome`, so the outcome is patched when the user SPENDS
+  (accepted vs. edited), not when the text lands. Every pre-existing wand caller is
+  untouched (all three default off).
+- **All Prompt-8 states**: insufficient balance (disabled, never hidden; pre-emptive
+  only when the balance is known), in-place progress, result (Save / Set as avatar /
+  Generate another / Discard), failed and safety-refused (both say "not charged",
+  both keep the inputs), 18+ badge on explicit-flagged. **Publish is absent, not
+  stubbed** — 5c mounts the real action.
+- **Private library strip** on the studio + the character editor (the editor's
+  `lorePointer` slot became `belowHistory`), viewer with the source prompt +
+  "Reuse this prompt" (which skips the derivation charge), delete, set-as-avatar.
+- **Set as avatar = the §10.3 crossover**: bytes COPIED into the avatar store
+  (`character_avatar` via a new card snapshot, or `persona.avatar_blob`), so
+  deleting the generated image can never break a card version's avatar. The target
+  is explicit in the body — the pickers cross subjects.
+- **Shared inline avatar modal** built and tested, mounted by nobody yet (slices 3
+  and 5); `mode="pick"` is slice 3a's profile picker.
+- Four routes, all `withUser` + zod: roster probe `GET /api/images/generate`,
+  `GET /api/images`, `DELETE /api/images/[id]`, `POST /api/images/[id]/avatar`.
+  `refuse`d rows are excluded from listing, delete AND set-as-avatar.
+- Migration **0027** `generated_image_user_created_idx` — the listing seq-scanned
+  without it (EXPLAIN'd at 200k rows: 20 ms → 0.03 ms, fragility rule 14).
+- Tests: `test:images` 123 → **164** checks; new `npx vitest run
+  src/components/images/` (27 DOM checks over every state); `/browse` pass covering
+  derivation-on-entry, insufficient balance, a full priced generation with the
+  ledger showing exactly one debit, and a safety refusal with NO debit.
+- **Engineering leftover (not blocking):** the pipeline has no global concurrency
+  cap and holds ~7–9 MiB per in-flight generation; `/img/[hash]` buffers whole
+  blobs. Fine at current volume, an incident at a few hundred concurrent —
+  `docs/roadmap/engineering/image-pipeline-concurrency-and-memory.md`.
+- **Ops still open (owner):** enable Cloudflare CSAM Scanning on the zone
+  (deployment §8·4) and fund the Novita credential + `char-screen` catalog entry in
+  prod (deployment §8·5).
 
 ### Slice 3 — Persona publishing (Epic I)
 

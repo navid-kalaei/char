@@ -8,6 +8,7 @@ import {
 } from "@/lib/characters/characters";
 import { characterLoreView } from "@/lib/lorebooks/lorebooks";
 import { Button } from "@/components/ui/button";
+import { CharacterImageLibrary } from "@/components/images/image-library";
 import { EditCharacterForm } from "../../character-form";
 
 export const dynamic = "force-dynamic";
@@ -69,22 +70,30 @@ export default async function EditCharacterPage(props: {
         baseCardId={character.cardId}
         currentVersion={currentVersion}
         isCopy={isCopy}
-        // Lore stays on its own page (the versioned card form doesn't edit it); this
-        // is the compact pointer row, placed between History and Save.
-        lorePointer={
-          <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border bg-background/40 px-4 py-3">
-            <div className="min-w-0 text-sm">
-              <span className="font-semibold">Lore — what this character knows</span>
-              <span className="ml-2 text-xs text-muted-foreground">
-                {loreSummary}
-                {global > 0 ? ` · ${global} global` : ""}
-              </span>
+        // Lore stays on its own page (the versioned card form doesn't edit it) and
+        // so does the image studio; these are the compact pointer rows between
+        // History and Save.
+        belowHistory={
+          <div className="space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border bg-background/40 px-4 py-3">
+              <div className="min-w-0 text-sm">
+                <span className="font-semibold">Lore — what this character knows</span>
+                <span className="ml-2 text-xs text-muted-foreground">
+                  {loreSummary}
+                  {global > 0 ? ` · ${global} global` : ""}
+                </span>
+              </div>
+              <Link href={`/characters/${encodeURIComponent(lineageId)}/lore`}>
+                <Button variant="outline" size="sm">
+                  Manage lore →
+                </Button>
+              </Link>
             </div>
-            <Link href={`/characters/${encodeURIComponent(lineageId)}/lore`}>
-              <Button variant="outline" size="sm">
-                Manage lore →
-              </Button>
-            </Link>
+            <CharacterImageLibrary
+              lineageId={lineageId}
+              characterName={character.name}
+              studioHref={`/characters/${encodeURIComponent(lineageId)}/images`}
+            />
           </div>
         }
       />

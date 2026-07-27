@@ -110,6 +110,9 @@ const M_PROVIDER_FAIL = "FAKE_IMAGE_FAIL";
 
 /** Content hashes delivered during the run — their blobs are removed in cleanup. */
 const deliveredHashes: string[] = [];
+/** Every hash this suite seeded, so cleanup can also drop the COPIES the
+ *  set-as-avatar crossover leaves in the shared `character_avatar` store. */
+const seededHashes: string[] = [];
 let creditSeq = 0;
 async function fund(userId: string, micro: number): Promise<void> {
   await credit({ userId, amountMicro: micro, source: "admin", refId: `img-seed-${userId}-${creditSeq++}` });
@@ -250,6 +253,7 @@ async function seedImage(
 ): Promise<Seeded> {
   const hash = sha256(bytes);
   const id = randomUUID();
+  seededHashes.push(hash);
   if (opts.store !== false) await putBlob(hash, bytes);
   await pgPool.query(
     `INSERT INTO generated_image
@@ -302,7 +306,12 @@ async function cleanup(): Promise<void> {
       await pgPool.query(`DELETE FROM ${t} WHERE user_id = ANY($1)`, [ids]).catch(() => {});
     }
   }
-  for (const h of deliveredHashes) await deleteBlob(h).catch(() => {});
+  for (const h of [...deliveredHashes, ...seededHashes]) await deleteBlob(h).catch(() => {});
+  if (seededHashes.length) {
+    await pgPool
+      .query(`DELETE FROM character_avatar WHERE hash = ANY($1)`, [seededHashes])
+      .catch(() => {});
+  }
   await pgPool
     .query(`DELETE FROM generated_image WHERE character_lineage_id = $1`, [LINEAGE])
     .catch(() => {});
@@ -740,6 +749,211 @@ async function testGeneration(
   await pgPool.query(`DELETE FROM chat_rate_hit WHERE user_id = $1`, [rateSubject]).catch(() => {});
 }
 
+// ── F. Studio surfaces: roster probe, listing, delete, set-as-avatar (2c) ────
+//
+// The studio UI's whole server contract. The isolation checks here are the ones
+// that matter: a listing that leaked another user's images, or a DELETE that
+// accepted a foreign id, would be an IDOR the auth wrapper cannot catch — the
+// wrapper gates WHO, these queries gate WHOSE.
+async function testStudioRoutes(
+  owner: ReturnType<typeof client>,
+  other: ReturnType<typeof client>,
+  ownerId: string,
+  otherId: string
+): Promise<void> {
+  console.log("\nStudio surfaces — roster, library, delete, set-as-avatar (slice 2c)\n");
+
+  // ── Roster probe (GET /api/images/generate) ──
+  const roster = await owner.fetch("/api/images/generate");
+  const rosterBody = (await roster.json()) as { models?: Record<string, unknown>[] };
+  check("GET /api/images/generate returns 200 for a signed-in user", roster.status === 200);
+  const testModel = rosterBody.models?.find((m) => m.id === "imgtest");
+  check("…lists the enabled model with name + hint + price + promptFormat", !!testModel &&
+    testModel.name === "Test Model" && testModel.hintTag === "photorealistic" &&
+    testModel.priceMicroPerImage === PRICE && testModel.promptFormat === "booru");
+  check("…omits the DISABLED model", !rosterBody.models?.some((m) => m.id === "imgoff"));
+  const rosterJson = JSON.stringify(rosterBody);
+  check(
+    "🔒 roster leaks NO routing detail (checkpoint / provider / params)",
+    !rosterJson.includes("test-checkpoint") && !rosterJson.includes("novita") &&
+      !rosterJson.includes("sampler") && !rosterJson.includes("832")
+  );
+  const anonRoster = await client().fetch("/api/images/generate");
+  check("🔒 anonymous roster request is not 200", anonRoster.status !== 200, `status ${anonRoster.status}`);
+
+  // ── Listing (GET /api/images) ──
+  type ListBody = { images?: { id: string; url: string; hash: string; prompt: string }[] };
+  const listOwn = await owner.fetch(`/api/images?characterLineageId=${LINEAGE}`);
+  const listOwnBody = (await listOwn.json()) as ListBody;
+  check("GET /api/images (own character) is 200", listOwn.status === 200);
+  const ownImages = listOwnBody.images ?? [];
+  check("…returns the owner's images for that subject", ownImages.length > 0);
+  check("…every url is the /img/<hash> contract", ownImages.every((i) => i.url === `/img/${i.hash}`));
+
+  const refusedIds = (
+    await pgPool.query<{ id: string }>(
+      `SELECT id FROM generated_image WHERE user_id = $1 AND screen_verdict = 'refuse'`,
+      [ownerId]
+    )
+  ).rows.map((r) => r.id);
+  check(
+    "🔒 refused rows are EXCLUDED from the listing (abuse trail, not content)",
+    refusedIds.length > 0 && !ownImages.some((i) => refusedIds.includes(i.id)),
+    `${refusedIds.length} refused row(s) seeded`
+  );
+
+  // The isolation case: `other` asks for the OWNER's lineage by id.
+  const listForeign = await other.fetch(`/api/images?characterLineageId=${LINEAGE}`);
+  const listForeignBody = (await listForeign.json()) as ListBody;
+  check(
+    "🔒 a foreign subject id returns NO images (not another user's)",
+    listForeign.status === 200 && (listForeignBody.images ?? []).length === 0
+  );
+
+  const listAll = await other.fetch("/api/images?scope=all");
+  const listAllBody = (await listAll.json()) as ListBody;
+  const ownerHashes = new Set(ownImages.map((i) => i.hash));
+  check(
+    "🔒 scope=all is still per-user — none of the owner's images appear",
+    listAll.status === 200 && !(listAllBody.images ?? []).some((i) => ownerHashes.has(i.hash))
+  );
+
+  check("no scope at all is a 400", (await owner.fetch("/api/images")).status === 400);
+  check(
+    "two scopes at once is a 400",
+    (await owner.fetch(`/api/images?characterLineageId=${LINEAGE}&scope=all`)).status === 400
+  );
+  check("🔒 anonymous listing is not 200", (await client().fetch("/api/images?scope=all")).status !== 200);
+
+  // ── Delete (DELETE /api/images/[id]) ──
+  const doomed = await seedImage(ownerId, png(70));
+  const rowExists = async (id: string) =>
+    Number(
+      (await pgPool.query<{ n: string }>(`SELECT count(*) AS n FROM generated_image WHERE id = $1`, [id]))
+        .rows[0]?.n ?? 0
+    ) > 0;
+
+  const foreignDelete = await other.fetch(`/api/images/${doomed.id}`, { method: "DELETE" });
+  check("🔒 deleting ANOTHER user's image is a 404", foreignDelete.status === 404, `status ${foreignDelete.status}`);
+  check("🔒 …and the row is still there (the 404 wasn't a silent delete)", await rowExists(doomed.id));
+  check("🔒 …and its bytes are still there", await blobExists(doomed.hash));
+
+  const del = await owner.fetch(`/api/images/${doomed.id}`, { method: "DELETE" });
+  check("owner deletes their own image → 200", del.status === 200, `status ${del.status}`);
+  check("…the row is gone", !(await rowExists(doomed.id)));
+  check("…the unreferenced blob is purged", !(await blobExists(doomed.hash)));
+  check(
+    "deleting it twice is a 404 (idempotent, not a 500)",
+    (await owner.fetch(`/api/images/${doomed.id}`, { method: "DELETE" })).status === 404
+  );
+
+  // A hash shared by two rows must survive the first delete — content-addressing
+  // means one object can back several rows (§ store.ts deleteBlobIfUnreferenced).
+  const twinBytes = png(71);
+  const twinA = await seedImage(ownerId, twinBytes);
+  const twinB = await seedImage(otherId, twinBytes);
+  check("two rows can share one hash (content-addressed dedup)", twinA.hash === twinB.hash);
+  await owner.fetch(`/api/images/${twinA.id}`, { method: "DELETE" });
+  check(
+    "🔒 deleting one of two rows on a shared hash KEEPS the bytes",
+    await blobExists(twinA.hash)
+  );
+  await other.fetch(`/api/images/${twinB.id}`, { method: "DELETE" });
+  check("…deleting the last one purges them", !(await blobExists(twinA.hash)));
+
+  // ── Set as avatar (POST /api/images/[id]/avatar) — the §10.3 crossover ──
+  // A real character (created through the normal route) is needed: applying an
+  // avatar re-saves the CURRENT card, so the lineage must resolve to a real card.
+  const form = new FormData();
+  form.set("payload", JSON.stringify({ name: `Avatar Target ${RUN}`, description: "for the crossover test" }));
+  const created = await owner.fetch("/api/characters/create", { method: "POST", body: form });
+  const createdBody = (await created.json()) as { characterId?: string; lineageId?: string };
+  const avatarLineage = createdBody.lineageId ?? createdBody.characterId ?? "";
+  check("seeded a real character for the avatar test", created.status === 200 && !!avatarLineage,
+    `status ${created.status}`);
+
+  const cardIdOf = async (lineageId: string) =>
+    (
+      await pgPool.query<{ current_card_id: string }>(
+        `SELECT current_card_id FROM character_lineage WHERE id = $1`,
+        [lineageId]
+      )
+    ).rows[0]?.current_card_id ?? "";
+  const avatarBlobExists = async (hash: string) =>
+    Number(
+      (await pgPool.query<{ n: string }>(`SELECT count(*) AS n FROM character_avatar WHERE hash = $1`, [hash]))
+        .rows[0]?.n ?? 0
+    ) > 0;
+
+  const source = await seedImage(ownerId, png(72));
+  const beforeCard = await cardIdOf(avatarLineage);
+
+  const foreignApply = await other.fetch(`/api/images/${source.id}/avatar`, json({ characterLineageId: avatarLineage }));
+  check("🔒 applying with ANOTHER user's session is a 404", foreignApply.status === 404, `status ${foreignApply.status}`);
+  const foreignTarget = await owner.fetch(`/api/images/${source.id}/avatar`, json({ characterLineageId: OTHER_LINEAGE }));
+  check("🔒 applying to a character you don't own is a 404", foreignTarget.status === 404, `status ${foreignTarget.status}`);
+  check(
+    "both a target and no target at all are 400s",
+    (await owner.fetch(`/api/images/${source.id}/avatar`, json({}))).status === 400 &&
+      (await owner.fetch(`/api/images/${source.id}/avatar`, json({ characterLineageId: avatarLineage, personaId: "x" })))
+        .status === 400
+  );
+
+  const applied = await owner.fetch(`/api/images/${source.id}/avatar`, json({ characterLineageId: avatarLineage }));
+  const appliedBody = (await applied.json()) as { ok?: boolean; avatarUrl?: string; version?: number };
+  check("owner applies their image as the character avatar → 200", applied.status === 200, `status ${applied.status}`);
+  const afterCard = await cardIdOf(avatarLineage);
+  check("…a NEW card snapshot is current (avatars are part of the card hash)", afterCard !== beforeCard);
+  check("…the response points at the new snapshot", appliedBody.avatarUrl === `/api/avatar/${afterCard}`);
+  check(
+    "§10.3 CROSSOVER: the bytes were COPIED into the avatar bytea store",
+    await avatarBlobExists(source.hash)
+  );
+
+  // The point of the crossover rule: the two stores are independent afterwards.
+  await owner.fetch(`/api/images/${source.id}`, { method: "DELETE" });
+  check("…deleting the generated image purges its R2/blob object", !(await blobExists(source.hash)));
+  check("…but the AVATAR copy survives (a card version can never lose its image)",
+    await avatarBlobExists(source.hash));
+  const avatarServed = await owner.fetch(`/api/avatar/${afterCard}`);
+  check("…and the avatar still SERVES over HTTP", avatarServed.status === 200, `status ${avatarServed.status}`);
+
+  // ── Persona-rooted apply (the slice-3 variant, built here) ──
+  const persona = await createPersona(ownerId, { name: `Img Persona ${RUN}`, description: "test persona" });
+  const personaImage = await seedImage(ownerId, png(73));
+  const personaApply = await owner.fetch(`/api/images/${personaImage.id}/avatar`, json({ personaId: persona.id }));
+  check("persona-rooted apply → 200", personaApply.status === 200, `status ${personaApply.status}`);
+  const personaBlob = (
+    await pgPool.query<{ n: string }>(
+      `SELECT count(*) AS n FROM persona WHERE id = $1 AND user_id = $2 AND avatar_blob IS NOT NULL`,
+      [persona.id, ownerId]
+    )
+  ).rows[0]?.n;
+  check("…the bytes landed on the user-scoped persona row", Number(personaBlob ?? 0) === 1);
+  const foreignPersona = await other.fetch(`/api/images/${personaImage.id}/avatar`, json({ personaId: persona.id }));
+  check("🔒 another user can't set an avatar on that persona", foreignPersona.status === 404);
+
+  // ── Refused + byte-less rows are not usable ──
+  const refusedId = refusedIds[0];
+  if (refusedId) {
+    check(
+      "🔒 a REFUSED image can't be applied as an avatar (excluded from provenance)",
+      (await owner.fetch(`/api/images/${refusedId}/avatar`, json({ characterLineageId: avatarLineage }))).status === 404
+    );
+    check(
+      "🔒 …nor deleted through the listing route as if it were content",
+      (await owner.fetch(`/api/images/${refusedId}`, { method: "DELETE" })).status === 404
+    );
+  }
+  const byteless = await seedImage(ownerId, png(74), { store: false });
+  check(
+    "an image whose bytes are gone fails with 410, not a 500",
+    (await owner.fetch(`/api/images/${byteless.id}/avatar`, json({ characterLineageId: avatarLineage }))).status === 410
+  );
+
+  await pgPool.query(`DELETE FROM character_lineage WHERE id = $1`, [avatarLineage]).catch(() => {});
+}
+
 // ── C. check:env R2 rules ────────────────────────────────────────────────────
 async function testCheckEnv(): Promise<void> {
   console.log("\ncheck:env — R2 / Cloudflare rules\n");
@@ -859,6 +1073,7 @@ async function main(): Promise<void> {
     await testImageCatalog();
     await testPromptTasks(owner);
     await testGeneration(owner, other, minor, poor, ownerId, otherId, poorId);
+    await testStudioRoutes(owner, other, ownerId, otherId);
     await testCheckEnv();
 
     await deleteBlob(owned.hash);

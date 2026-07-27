@@ -9,6 +9,7 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { withUser } from "@/lib/auth/current-user";
 import { readJsonBody } from "@/lib/validation";
+import { getPublicImageCatalog } from "@/lib/images/image-catalog";
 import {
   generateImage,
   type GenerateImageErrorCode,
@@ -44,6 +45,20 @@ const STATUS: Record<GenerateImageErrorCode, number> = {
   generation_failed: 502,
   screen_refused: 422,
 };
+
+/**
+ * The roster probe, mirroring `GET /api/tasks/generate`'s entitlement probe: the
+ * studio page server-renders the roster, but the inline avatar modal is mounted
+ * from client-side flows (slices 3 and 5) and needs it at open time.
+ *
+ * Only the public projection ever serializes — no provider, checkpoint or render
+ * params (image-generator.md §2). A transport failure is the CLIENT's to
+ * distinguish from an empty roster (rule 13); this route never turns one into
+ * the other.
+ */
+export const GET = withUser(async () => {
+  return NextResponse.json({ models: await getPublicImageCatalog() });
+});
 
 export const POST = withUser(async (req, _ctx, userId) => {
   const parsed = await readJsonBody(req, BodySchema);

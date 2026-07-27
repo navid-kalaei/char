@@ -1,0 +1,237 @@
+// The viewer's OWN generated images: listing, deletion, and the §10.3 crossover
+// (an image picked as an avatar is COPIED into the avatar `bytea` store, so
+// deleting the image can never break a card version's avatar).
+//
+// Every function here takes `userId` first and scopes on it — this is the whole
+// isolation surface for slice 2c (fragility rule 6). A foreign or absent id is
+// the SAME miss, so a cross-user probe is indistinguishable from a typo.
+//
+// `refuse`d rows are excluded everywhere: they exist only as the abuse trail
+// (image-generator.md §5·11), their bytes are already purged, and they are not
+// part of the provenance registry.
+
+import { and, desc, eq, ne, sql } from "drizzle-orm";
+import { db } from "@/db/index";
+import { generatedImage } from "@/db/schema/images";
+import { getBlob } from "@/lib/images/blobs";
+import { deleteBlobIfUnreferenced } from "@/lib/images/store";
+import { imagePath } from "@/lib/images/urls";
+import { getPublicImageCatalog } from "@/lib/images/image-catalog";
+import { getCharacter, characterToCardInput, updateCharacterCard } from "@/lib/characters/characters";
+import { getPersona, saveAvatar } from "@/lib/personas/personas";
+import type { GeneratedImageView } from "@/lib/validators";
+
+/**
+ * How many images one listing returns. The library strip and the pick-from-
+ * existing grid both render everything they're given, so this is the real cap on
+ * what a heavy user sees — generous, but bounded so the payload can't grow
+ * without limit.
+ * ponytail: a flat cap, no pagination — 200 images is ~$4 of generation; add
+ * paging when a real user passes it.
+ */
+export const IMAGE_LIST_LIMIT = 200;
+
+/** Which of the viewer's images to list. `all` powers the profile-avatar picker
+ *  (§10.2 — pick from ANY subject); the two subject scopes power the character
+ *  library strip and the persona avatar modal. */
+export type ImageScope =
+  | { kind: "character"; characterLineageId: string }
+  | { kind: "persona"; personaId: string }
+  | { kind: "all" };
+
+export async function listUserImages(
+  userId: string,
+  scope: ImageScope,
+): Promise<GeneratedImageView[]> {
+  const subjectFilter =
+    scope.kind === "character"
+      ? eq(generatedImage.characterLineageId, scope.characterLineageId)
+      : scope.kind === "persona"
+        ? eq(generatedImage.personaId, scope.personaId)
+        : undefined;
+
+  const rows = await db
+    .select()
+    .from(generatedImage)
+    .where(
+      and(
+        eq(generatedImage.userId, userId),
+        ne(generatedImage.screenVerdict, "refuse"),
+        ...(subjectFilter ? [subjectFilter] : []),
+      ),
+    )
+    .orderBy(desc(generatedImage.createdAt))
+    .limit(IMAGE_LIST_LIMIT);
+
+  // Resolve display names + prices ONCE against the live roster. A model that has
+  // since been disabled or removed yields nulls — the image still lists, just
+  // without the "Made with X · $0.02" line. Dropping it would turn a roster edit
+  // into silent data loss in the UI.
+  const catalog = await getPublicImageCatalog().catch(() => []);
+  const byId = new Map(catalog.map((m) => [m.id, m]));
+
+  return rows.map((r) => {
+    const model = byId.get(r.modelId);
+    return {
+      id: r.id,
+      hash: r.hash,
+      url: imagePath(r.hash),
+      modelId: r.modelId,
+      modelName: model?.name ?? null,
+      priceMicroPerImage: model?.priceMicroPerImage ?? null,
+      prompt: r.prompt,
+      negative: r.negative,
+      explicit: r.explicit,
+      characterLineageId: r.characterLineageId,
+      personaId: r.personaId,
+      createdAt: r.createdAt,
+    };
+  });
+}
+
+interface OwnedImageRow {
+  id: string;
+  hash: string;
+  characterLineageId: string | null;
+  personaId: string | null;
+}
+
+/** One of the viewer's own, non-refused images — or null (foreign id and absent
+ *  id are the same answer). */
+async function findUserImage(userId: string, id: string): Promise<OwnedImageRow | null> {
+  const rows = await db
+    .select({
+      id: generatedImage.id,
+      hash: generatedImage.hash,
+      characterLineageId: generatedImage.characterLineageId,
+      personaId: generatedImage.personaId,
+    })
+    .from(generatedImage)
+    .where(
+      and(
+        eq(generatedImage.id, id),
+        eq(generatedImage.userId, userId),
+        ne(generatedImage.screenVerdict, "refuse"),
+      ),
+    )
+    .limit(1);
+  return rows[0] ?? null;
+}
+
+/**
+ * Hard-delete one private image (§10.3: private images are freely deletable) and
+ * purge its bytes iff nothing else references the hash. Returns false when the
+ * image isn't the viewer's — the caller maps that to a 404.
+ *
+ * Deliberately NOT a soft delete: an unpublished image is leaf content with no
+ * chains derived from it, and a row kept around would stay in the provenance
+ * registry, which would let a "deleted" image still authorize a publish.
+ */
+export async function deleteUserImage(userId: string, id: string): Promise<boolean> {
+  const image = await findUserImage(userId, id);
+  if (!image) return false;
+  await db
+    .delete(generatedImage)
+    .where(and(eq(generatedImage.id, id), eq(generatedImage.userId, userId)));
+  // After the row is gone: any remaining non-refused row on this hash (a twin
+  // in another subject, or another user's identical bytes) keeps the object.
+  await deleteBlobIfUnreferenced(image.hash);
+  return true;
+}
+
+/** Where a picked image's bytes are copied to. The image's own subject and the
+ *  avatar target are independent on purpose — the profile/persona pickers
+ *  (slices 3a/3) pull from ALL of a user's images, any subject. */
+export type AvatarTarget =
+  | { kind: "character"; characterLineageId: string }
+  | { kind: "persona"; personaId: string };
+
+export type ApplyAvatarResult =
+  | { ok: true; kind: "character"; avatarUrl: string; version: number | null; changed: boolean }
+  | { ok: true; kind: "persona"; avatarUrl: string }
+  | { ok: false; code: "not_found" | "bytes_missing" | "conflict"; message: string };
+
+/**
+ * §10.3 CROSSOVER RULE — copy the image's bytes INTO the avatar store rather
+ * than pointing the avatar at the image. The two stores keep independent
+ * guarantees: deleting the generated image (and purging its R2 object) must
+ * never break a card version's avatar, which is referenced by version history
+ * and by other users' pinned chats. This asymmetry is intentional.
+ *
+ * For a character that means a NEW immutable card snapshot (the avatar is part
+ * of the card's content hash), so applying an avatar appends a version — the
+ * same as any other edit. Existing chats stay pinned to their own snapshot.
+ */
+export async function applyImageAsAvatar(
+  userId: string,
+  imageId: string,
+  target: AvatarTarget,
+): Promise<ApplyAvatarResult> {
+  const image = await findUserImage(userId, imageId);
+  if (!image) return { ok: false, code: "not_found", message: "Image not found." };
+
+  // The bytes are ours: generated by this pipeline, content-addressed, and
+  // already screened (§10.1), so they skip the upload path's format validation.
+  // ponytail: no re-validation of our own screened bytes; add readValidatedImage
+  // here if an external source ever writes generated_image rows.
+  const bytes = await getBlob(image.hash);
+  if (!bytes) {
+    return {
+      ok: false,
+      code: "bytes_missing",
+      message: "This image's file is no longer available.",
+    };
+  }
+
+  if (target.kind === "persona") {
+    const persona = await getPersona(userId, target.personaId);
+    if (!persona) return { ok: false, code: "not_found", message: "Persona not found." };
+    const updated = await saveAvatar(userId, target.personaId, bytes);
+    return { ok: true, kind: "persona", avatarUrl: updated.avatarPath ?? "" };
+  }
+
+  const character = await getCharacter(userId, target.characterLineageId);
+  if (!character) return { ok: false, code: "not_found", message: "Character not found." };
+  // Re-save the CURRENT card content with the new avatar. `character.cardId` is
+  // the snapshot we just read, so it is also the correct CAS base — a racing edit
+  // in another tab loses here rather than clobbering.
+  const saved = await updateCharacterCard(
+    userId,
+    target.characterLineageId,
+    characterToCardInput(character),
+    new File([new Uint8Array(bytes)], "avatar.png", { type: "image/png" }),
+    character.cardId,
+  );
+  return {
+    ok: true,
+    kind: "character",
+    // `/api/avatar/<cardId>` is the shape `characters.ts` emits (the route reads a
+    // CARD id, not a lineage id). Content-addressing is the cache-bust: new avatar
+    // ⇒ new cardId ⇒ new URL, so the hour-long cache never shows the old portrait.
+    avatarUrl: `/api/avatar/${encodeURIComponent(saved.cardId)}`,
+    version: saved.version,
+    changed: saved.changed,
+  };
+}
+
+/** Count of the viewer's non-refused images for one subject — the character
+ *  editor's strip header renders it without shipping the whole listing. */
+export async function countUserImages(userId: string, scope: ImageScope): Promise<number> {
+  const subjectFilter =
+    scope.kind === "character"
+      ? eq(generatedImage.characterLineageId, scope.characterLineageId)
+      : scope.kind === "persona"
+        ? eq(generatedImage.personaId, scope.personaId)
+        : undefined;
+  const rows = await db
+    .select({ n: sql<number>`count(*)::int` })
+    .from(generatedImage)
+    .where(
+      and(
+        eq(generatedImage.userId, userId),
+        ne(generatedImage.screenVerdict, "refuse"),
+        ...(subjectFilter ? [subjectFilter] : []),
+      ),
+    );
+  return rows[0]?.n ?? 0;
+}

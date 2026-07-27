@@ -152,9 +152,14 @@ const CONTEXT_HEAD = ["Character name: {{name}}", "", "Description:", "{{descrip
 // image model's catalog entry), so ONE owner-tunable template covers both booru
 // and prose models — the registry stays dumb-substitution only (D4).
 const IMAGE_PROMPT_FORMAT_RULES = [
-  'The target image model\'s style hint is "{{hint_tag}}". Write the prompt in the "{{prompt_format}}" format:',
+  'The target image model\'s style hint is "{{hint_tag}}". Write the prompt in the "{{prompt_format}}" format, where those names mean:',
   "- booru: a comma-separated list of concise lowercase booru-style tags — subject, physical appearance, clothing, pose, expression, setting, lighting. No sentences.",
   "- prose: one or two vivid natural-language sentences describing the subject and scene.",
+  // Without this line the two bullets above read as a MENU of deliverables, and
+  // the model returns both under markdown headings — the whole blob then lands in
+  // the user's prompt field and is sent verbatim to the image provider. Observed
+  // for real on char-prime 2026-07-27; the fake seam's canned reply hid it.
+  'Those two names are definitions, not a menu. Emit the "{{prompt_format}}" version ONLY — raw prompt text, no heading, no label, no markdown, never both formats, and never more than one prompt.',
 ].join("\n");
 const IMAGE_PROMPT_CONTENT_RULES =
   "Describe ONLY what is visible in one portrait image: physical appearance, notable features, outfit, expression, pose, and a fitting setting. No inner life, backstory, names, or dialogue. Do NOT add quality tags, score tags, watermarks/artist tags, or a negative prompt — those are appended automatically by the platform.";

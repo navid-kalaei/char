@@ -1,0 +1,1 @@
+CREATE INDEX "generated_image_user_created_idx" ON "generated_image" USING btree ("user_id","created_at" DESC NULLS LAST);

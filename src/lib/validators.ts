@@ -96,10 +96,85 @@ export const CharModelsResponseSchema = z.object({
   error: z.string().optional(),
 });
 
-/** GET /api/billing/balance — the viewer's spendable µUSD balance, in dollars. */
+/** GET /api/billing/balance — the viewer's spendable balance. Both units come off
+ *  the same route; µUSD is the authoritative one (the image studio compares it to
+ *  a µUSD catalog price, so rounding through dollars would be a real off-by-one
+ *  at the "can I afford this?" gate). */
 export const BalanceResponseSchema = z.object({
   availableUsd: z.number().optional(),
+  availableMicro: z.number().optional(),
 });
+
+// ── generated images (community slice 2) ────────────────────────────────────
+
+/**
+ * The browser-safe image-model projection — the display-name seam
+ * (image-generator.md §2): a user picks by name + hint + price and never learns
+ * the provider, the checkpoint, or the render params.
+ *
+ * `promptFormat` is here because the prompt-derivation task takes it as a
+ * variable, so the client has to send it; it describes how a prompt is WRITTEN
+ * ("booru" tags vs. prose), which reveals nothing that routes.
+ *
+ * `lib/images/image-catalog.ts` derives its `PublicImageModel` from this schema,
+ * so the wire shape has exactly one declaration (fragility rule 11).
+ */
+export const PublicImageModelSchema = z.object({
+  id: z.string(),
+  name: z.string(),
+  hintTag: z.string(),
+  priceMicroPerImage: z.number(),
+  explicitCapable: z.boolean(),
+  promptFormat: z.enum(["booru", "prose"]),
+});
+export type PublicImageModel = z.infer<typeof PublicImageModelSchema>;
+
+/** GET /api/images/generate — the roster probe (mirrors GET /api/tasks/generate's
+ *  entitlement probe). Enabled models only; an empty array is a real answer
+ *  ("no image models configured"), a failed request is NOT (rule 13). */
+export const ImageRosterResponseSchema = z.object({
+  models: z.array(PublicImageModelSchema),
+});
+
+/**
+ * One of the viewer's own generated images, as the library/pickers render it.
+ * `modelName`/`priceMicroPerImage` are resolved against the live catalog and are
+ * null when the model has since been disabled or removed — the image is still
+ * shown, just without provenance sugar (never dropped from the listing).
+ */
+export const GeneratedImageViewSchema = z.object({
+  id: z.string(),
+  hash: z.string(),
+  /** Site-relative `/img/<hash>` — derived server-side from `lib/images/urls.ts`. */
+  url: z.string(),
+  modelId: z.string(),
+  modelName: z.string().nullable(),
+  priceMicroPerImage: z.number().nullable(),
+  prompt: z.string(),
+  negative: z.string().nullable(),
+  explicit: z.boolean(),
+  characterLineageId: z.string().nullable(),
+  personaId: z.string().nullable(),
+  createdAt: z.number(),
+});
+export type GeneratedImageView = z.infer<typeof GeneratedImageViewSchema>;
+
+/** GET /api/images — the viewer's own images for one subject (or all of them). */
+export const ImageListResponseSchema = z.object({
+  images: z.array(GeneratedImageViewSchema),
+});
+
+/** POST /api/images/generate — one delivered image. `refuse` never reaches here
+ *  (it is a 422 with the refusal reason), so the verdict union is the delivered
+ *  pair only. */
+export const GenerateImageResponseSchema = z.object({
+  id: z.string(),
+  hash: z.string(),
+  url: z.string(),
+  explicit: z.boolean(),
+  verdict: z.enum(["allow", "flag"]),
+});
+export type GenerateImageResponse = z.infer<typeof GenerateImageResponseSchema>;
 
 // ── usage log ────────────────────────────────────────────────────────────────
 
