@@ -45,7 +45,13 @@ export type RateBucket =
   // Chat publishing (slice 4a): publish + post-publish meta edits share one
   // budget — both run the platform-paid publish screen, and the screen cost is
   // what the limit is really bounding.
-  | "chat_publish";
+  | "chat_publish"
+  // Slice 4b. A fork writes a whole chat (rows scale with the source
+  // transcript), so it is bounded much tighter than a comment, which is one
+  // small row — but both feed the ranking currency (`fork_count`, thread
+  // volume) and so get their own budget rather than sharing one.
+  | "fork"
+  | "comment";
 
 export type RateScope = "minute" | "day";
 

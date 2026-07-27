@@ -101,6 +101,10 @@ jobs:
           CHAR_PERSONA_COPY_RATE_PER_DAY: "10000"
           CHAR_REPORT_RATE_PER_MIN: "8"
           CHAR_REPORT_RATE_PER_DAY: "100"
+          CHAR_FORK_RATE_PER_MIN: "1000"
+          CHAR_FORK_RATE_PER_DAY: "10000"
+          CHAR_COMMENT_RATE_PER_MIN: "1000"
+          CHAR_COMMENT_RATE_PER_DAY: "10000"
         run: |
           nohup npx next dev -p 3199 > server.log 2>&1 &
           echo "waiting for server…"

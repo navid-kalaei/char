@@ -53,6 +53,11 @@ const SUITES = [
     "the B1 publish gates, transcript freeze/no-leak, anonymity, and /s/[id]'s 7-state matrix",
     ["CHAR_CHAT_PUBLISH_RATE_PER_MIN", "CHAR_CHAT_PUBLISH_RATE_PER_DAY"],
   ],
+  [
+    "test:chat-fork",
+    "fork version pinning + branch points, Continuations, and the comment one-level rule",
+    ["CHAR_FORK_RATE_PER_MIN", "CHAR_COMMENT_RATE_PER_MIN", "CHAR_CHAT_PUBLISH_RATE_PER_MIN"],
+  ],
 ];
 
 if (!process.env.CHAR_BASE) {
