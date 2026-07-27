@@ -50,7 +50,7 @@ the verified file map and retrieval instructions.
 | --- | --- | --- | --- | --- |
 | 0 | Contract docs (this + architecture.md) | — | all | ✅ done 2026-07-25 |
 | 1 | Identity: handle + profile | D | Profile and Handle Wireframes | ✅ done 2026-07-26 (1a handle + 1b `/u/[handle]` / public-page template — see `docs/features/community-profile.md`) |
-| 2 | Image generation pipeline + provenance + screen | C2 (partial) | — (design via DESIGN-PROMPTS-COMMUNITY.md **Prompt 8**; build spec via architecture §11.1) | ⬜ not started |
+| 2 | Image generation pipeline + provenance + screen | C2 (partial) | — (design via DESIGN-PROMPTS-COMMUNITY.md **Prompt 8**; build spec via architecture §11.1) | 🟨 in progress (2a storage/provenance infra ✅ done 2026-07-26; 2b generation + 2c UI pending) |
 | 3 | Persona publishing | I | Persona Publishing Wireframes | ⬜ not started |
 | 4 | Chat publish + read page + fork | B, C1 | Chat Publishing Wireframes | ⬜ not started |
 | 5 | Character page + publish + remix + image publish | A, H, C2 | Character Page Wireframes | ⬜ not started |
@@ -220,13 +220,45 @@ doc: `docs/features/community-profile.md`):
   metered + markup on the wallet, paid-only, no free tier) — owner-reviewed.
   The generation-UI wireframe (Prompt 8) is in the Claude Design project
   (§Wireframes) as of 2026-07-26, pending the same review.
-- Migration: `generated_image` (content hash + explicit flag + screen verdict
-  + prompt metadata) — the hash column is the provenance registry; bytes go
-  to **Cloudflare R2** (architecture §3.3): bucket + creds in the env
-  contract (`check:env`), MinIO/dev-bucket for local dev, the authorizing
-  `/img/[hash]` serving route (bounded TTL; `PUBLIC_PATHS` entry — the
-  route self-authorizes per image and must serve logged-out visitors + OG
-  scrapers) + cache-purge helper, backups-doc note (no nightly blob dump).
+
+**Stage 2a — ✅ landed 2026-07-26** (storage & provenance infra; no generation,
+no metering, no UI):
+
+- Migration **0025** `generated_image` — subject columns (`character_lineage_id`
+  / `persona_id`, DB CHECK enforces exactly one), content hash (indexed; index
+  scan verified at 200k rows), explicit flag, screen verdict (CHECK derived from
+  `IMAGE_SCREEN_VERDICTS` in `src/lib/community/types.ts`), prompt metadata.
+- `src/lib/images/`: `blobs.ts` (the R2 wrapper — `@aws-sdk/client-s3`; named
+  `blobs.ts` not `r2.ts` because it also holds the dev fallback), `provenance.ts`
+  (`ownsGeneratedHash` / `findOwnedImage` — the §10.2 membership check, excluding
+  `refuse`d rows), `purge.ts` (Cloudflare purge-by-URL, never throws, reports),
+  `urls.ts` (the one definition of `/img/<hash>` + the sha256 hash validator).
+- `/img/[hash]` (`src/app/img/[hash]/route.ts`) — the authorization choke point,
+  the first route handler outside `src/app/api` (so `test:route-guard` now scans
+  all of `src/app`). Owner-only today; every other case is the SAME 404
+  (foreign user, logged-out, stored minor, `refuse` verdict, missing bytes,
+  malformed hash). `private, max-age=3600` + `Vary: Cookie`. `PUBLIC_PATHS`
+  prefix entry in `src/proxy.ts` with the rationale comment.
+- **The public branch is slice 5's** (owner call 2026-07-26): `published_image`
+  doesn't exist yet, so there is nothing to key "is this public" off. Slice 5
+  adds the published/tombstoned/hidden branch + `public, max-age=86400`. What
+  2a proves instead is that a cookie-less request **reaches** the route
+  (404, not a 307 to `/login`) — that is the `PUBLIC_PATHS` wiring itself.
+- Env contract: `CHAR_R2_ENDPOINT` / `_BUCKET` / `_ACCESS_KEY_ID` /
+  `_SECRET_ACCESS_KEY` + `CLOUDFLARE_ZONE_ID` / `CLOUDFLARE_PURGE_TOKEN` in
+  `.env.production.example`, the compose `environment:` map, `check:env`
+  (all-or-nothing R2 set, `r2.dev` public-bucket refusal, `NEXT_PUBLIC_` mirror
+  refusal, purge pair), deployment §0 + §8, backups note (no nightly blob dump).
+- **Local dev/test storage is `data/blobs/<hash>` on disk**, used whenever the
+  four R2 vars are absent and throwing under `NODE_ENV=production` (owner call
+  2026-07-26 — chosen over requiring MinIO so `test:images` needs no Docker).
+- Tests: `npm run test:images` (49 checks — blob round-trip + key validation,
+  the three DB invariants, provenance incl. foreign bytes / foreign owner /
+  refused, purge contract, the whole `/img` 404 family + the logged-out
+  reachability proof, and `check:env`'s R2 rules happy-path AND each failure).
+
+**Stages 2b (generation) + 2c (UI) — ⬜ remaining:**
+
 - **Prompt derivation flow** (architecture §11.1): the
   `image_prompt_from_character` task (card + model style hint → generation
   prompt) + the `generate-wand.tsx` Accept/Regen/Edit mount on the prompt
@@ -238,10 +270,9 @@ doc: `docs/features/community-profile.md`):
   `published_image`); model catalog seam (provider hidden behind display
   names — mirror the `char_catalog` pattern); the H2-style inline avatar
   picker as a shared component (character- and persona-rooted; mounted by
-  slices 3 and 5); provenance
-  membership check helper; enable Cloudflare CSAM Scanning (ops).
-- Tests: provenance check refuses foreign bytes, screen verdict stored,
-  metering/refund paths, explicit flag stamped, prompt-task outcome logging.
+  slices 3 and 5); enable Cloudflare CSAM Scanning (ops — deployment §8).
+- Tests (extend `test:images`): screen verdict stored, metering/refund paths,
+  explicit flag stamped, prompt-task outcome logging.
 
 ### Slice 3 — Persona publishing (Epic I)
 

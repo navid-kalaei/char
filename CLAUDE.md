@@ -239,7 +239,8 @@ barrels are the pre-existing `inference/` and `entity-extraction/` ones. The dom
 `memory` (summarisation, vector store, entity/memory jobs) · `entity-extraction` ·
 `characters` (cards, store, trust, moderation, public library, card import) ·
 `lorebooks` · `personas` · `settings` · `analytics` · `discover` · `discord` ·
-`email` · `crypto` · `db` · `hooks` · `community` (the public/social layer —
+`email` · `crypto` · `db` · `hooks` · `images` (generated-image bytes in R2,
+the `/img/[hash]` serving contract + the provenance gate) · `community` (the public/social layer —
 handles, and the shared unions + zod schemas every later community slice extends;
 see `docs/roadmap/community/architecture.md`).
 

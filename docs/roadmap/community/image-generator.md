@@ -1,6 +1,8 @@
 # Image generator — build spec (community slice 2)
 
-Status: **draft for owner review** (interview answers 2026-07-26). Turns the
+Status: **owner-approved; stage 2a (§3 + §7 — storage, provenance, serving)
+shipped 2026-07-26.** §§4–6 + §8 (generation, screen, UI) are the remaining
+build. Turns the
 decided economics of `architecture.md` §11.1 + §3.3 + §10.1–10.3 into the
 build contract for plan.md slice 2. Nothing here re-opens a decision; the new
 material is the roster, the prices, and the concrete seams.
@@ -73,7 +75,7 @@ interface ImageModel {
   priceMicroPerImage, explicitCapable }` — checkpoint/provider/params never
   serialize to the client (the display-name seam, §11.1).
 
-## 3. Data model — `generated_image` (Drizzle migration)
+## 3. Data model — `generated_image` (Drizzle migration) — ✅ SHIPPED (migration 0025)
 
 Per §3.3, private-only in slice 2 (`published_image` is slice 5):
 
@@ -93,11 +95,13 @@ Per §3.3, private-only in slice 2 (`published_image` is slice 5):
 - **Provenance membership helper** (`src/lib/images/provenance.ts`):
   `ownsGeneratedHash(userId, hash)` → one indexed lookup on `(hash)` filtered
   by `user_id` + `screen_verdict <> 'refuse'`. This is the §10.2 gate every
-  publish path (slices 3/5) calls.
+  publish path (slices 3/5) calls. `findOwnedImage()` is the same query when the
+  caller needs the row (the serving route).
 - **Deletion** (§10.3: private images freely deletable): hard-delete the row,
   then purge the R2 object **iff no other `generated_image` row shares the
   hash** (slice 5's purge helper re-checks `published_image` refs too).
-- EXPLAIN the hash lookup at 200k rows before shipping (fragility rule 14).
+- EXPLAIN the hash lookup at 200k rows before shipping (fragility rule 14) —
+  done: index scan on `generated_image_hash_idx`, 0.03 ms at 200k rows.
 
 ## 4. Prompt derivation — two registry tasks
 
@@ -187,29 +191,38 @@ existing wallet reconciler. Analytics: one `image_generated` event
 - Edge layer: enable **Cloudflare CSAM Scanning** on the zone (ops task, this
   slice — §10.1).
 
-## 7. R2 storage & serving contract (§3.3)
+## 7. R2 storage & serving contract (§3.3) — ✅ SHIPPED (stage 2a, 2026-07-26)
 
 - **Bucket**: private; key = content hash; bytes are dumb blobs, Postgres is
   the index/recovery story. Client: `@aws-sdk/client-s3` (S3-compatible API)
   — the slice's one new dependency; hand-rolling SigV4 is where lazy becomes
-  a security bug. Thin wrapper `src/lib/images/r2.ts` (put/get/delete/head).
-- **Env contract** (all four in `.env.production.example`, `check:env`,
-  deployment.md §0 + §8): `CHAR_R2_ENDPOINT`, `CHAR_R2_BUCKET`,
-  `CHAR_R2_ACCESS_KEY_ID`, `CHAR_R2_SECRET_ACCESS_KEY`. None are
-  `NEXT_PUBLIC_*` — no Dockerfile ARG plumbing. Local dev: MinIO (the
-  Langfuse compose already runs one) or a dev bucket.
+  a security bug. Wrapper is **`src/lib/images/blobs.ts`** (put/get/delete/head)
+  — named for what it is, since it also carries the dev fallback below.
+- **Env contract** (all four in `.env.production.example`, the compose
+  `environment:` map, `check:env`, deployment.md §0 + §8): `CHAR_R2_ENDPOINT`,
+  `CHAR_R2_BUCKET`, `CHAR_R2_ACCESS_KEY_ID`, `CHAR_R2_SECRET_ACCESS_KEY`. None
+  are `NEXT_PUBLIC_*` — no Dockerfile ARG plumbing; `check:env` errors on a
+  `NEXT_PUBLIC_` mirror, on a partial set, and on a public `r2.dev` endpoint.
+  **Local dev/test = `data/blobs/<hash>` on disk** when the four are absent
+  (owner call 2026-07-26, chosen over MinIO so the suite needs no Docker); it
+  throws under `NODE_ENV=production`, so it can't become the prod path.
 - **Serving route `/img/[hash]`** — the single authorization choke point:
   - `isPublic` **prefix** entry in `src/proxy.ts` with the required comment
     (security rule 5) — it must serve logged-out visitors and OG scrapers,
     and it self-authorizes per image.
-  - Slice 2 logic: row exists + owner session → stream from R2 with
-    `Cache-Control: private, max-age=3600`; anything else (no row, foreign
-    user, logged-out, `refuse` verdict) → **404**, one shape.
+  - Slice 2a logic: row exists + owner session → serve with
+    `Cache-Control: private, max-age=3600` + `Vary: Cookie`; anything else (no
+    row, foreign user, logged-out, stored minor, `refuse` verdict, missing
+    bytes, malformed hash) → **404**, one shape.
   - Slice 5 extends: published + not tombstoned/hidden → public,
-    `Cache-Control: public, max-age=86400` (the bounded ~24 h TTL).
-  - **Cache-purge helper** ships now next to `r2.ts` (Cloudflare purge-by-URL;
-    slice 5's tombstone path calls it).
-- **Backups doc note** (this slice): no nightly blob dump — R2 durability +
+    `Cache-Control: public, max-age=86400` (the bounded ~24 h TTL). Nothing in
+    2a can be public — `published_image` is slice 5's table — so 2a's
+    logged-out test asserts the request REACHES the route (404, not a
+    307 to `/login`), which is what the `PUBLIC_PATHS` entry buys.
+- **Cache-purge helper**: `src/lib/images/purge.ts` (Cloudflare purge-by-URL,
+  `CLOUDFLARE_ZONE_ID` + `CLOUDFLARE_PURGE_TOKEN`, batched at 30, never throws,
+  reports failures). Slice 5's tombstone path calls it.
+- **Backups doc note** (shipped): no nightly blob dump — R2 durability +
   the `generated_image` index is the recovery story.
 
 ## 8. UI (Prompt 8 — the known design gap)

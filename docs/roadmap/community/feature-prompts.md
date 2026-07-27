@@ -47,7 +47,7 @@ alone because it re-points the session at the canonical docs):
 
 ## Slice 1 — Identity (Epic D) · 2 stages
 
-### 1a · Handle foundation (no public surface yet) — Opus 5 · high
+### 1a · Handle foundation (no public surface yet) — Opus 5 · high — ✅ landed 2026-07-26
 
 /feature Community layer, slice 1a — identity foundation. Read
 `docs/roadmap/community/plan.md` (ledger + standing checklist + §Wireframes)
@@ -81,7 +81,7 @@ across user states; cross-user isolation (user A cannot set B's handle).
 Done: verification green, plan.md ledger marks 1a, `docs/architecture/auth.md`
 §13 updated for the extended onboarding predicate, commit via git-committer.
 
-### 1b · Public profile + the public-page template — Fable 5 · xhigh
+### 1b · Public profile + the public-page template — Fable 5 · xhigh — ✅ landed 2026-07-26 (branch merge awaits the geo-block ops confirmation)
 
 /feature Community layer, slice 1b — public profile `/u/[handle]`. Read
 `docs/roadmap/community/plan.md` (ledger + §Wireframes) and
@@ -131,10 +131,12 @@ rows added, commit via git-committer.
 
 ## Slice 2 — Image generation (architecture §10.1–10.2, §11.1) · prep + 3 stages
 
-### 2.0 · Prep (NOT /feature — do these before 2a–2c) — design-doc session: Fable 5 · xhigh
+### 2.0 · Prep (NOT /feature — do these before 2a–2c) — design-doc session: Fable 5 · xhigh — ✅ done 2026-07-26, owner-approved
 
 1. **Owner decisions** (me): the curated model roster (display names + hint
-   tags) and per-image pricing/markup.
+   tags) and per-image pricing/markup. — ✅ decided via interview, captured
+   in `image-generator.md` §1 (Pony Realism v2.2 only; per-model pricing;
+   $0.02/image seed).
 2. **Design-doc session** (plain prompt, no /feature): *"Write
    `docs/roadmap/community/image-generator.md` — the build spec from
    `docs/roadmap/community/architecture.md` §11.1 + §3.3 + §10.1–10.3.
@@ -142,11 +144,16 @@ rows added, commit via git-committer.
    (mirror `char_catalog`), metering/refund on the wallet spine, the
    `image_prompt_from_character` + `image_prompt_from_persona` tasks,
    screen-at-generation, R2 storage contract."* — I review before 2a.
+   — ✅ written 2026-07-26 (`79aeb6f90`); **owner review is the remaining
+   gate for 2a** (checklist at the doc's end).
 3. **Prompt 8 wireframes**: run `docs/DESIGN-PROMPTS-COMMUNITY.md` Prompt 8
    in the Claude Design project; save the output file into project
    `c180029b-17a7-4723-8a29-1c993d599cef` and add it to plan.md §Wireframes.
+   — ✅ uploaded 2026-07-26 ("Image Generation Studio Wireframes.dc.html",
+   agent-authored v0; review alongside the doc unblocks 2c's wireframe
+   precondition).
 
-### 2a · Storage + serving + provenance infra (no UI) — Opus 5 · high
+### 2a · Storage + serving + provenance infra (no UI) — Opus 5 · high — ✅ landed 2026-07-26
 
 /feature Community layer, slice 2a — image storage & provenance infra.
 Read `docs/roadmap/community/plan.md`, `docs/roadmap/community/architecture.md`

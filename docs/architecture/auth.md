@@ -467,7 +467,8 @@ system is correct.**
    trust-device.
 
 9. **`npm run test:route-guard` enforces rules 2 and 4 statically** — it scans
-   `src/app/api/**/route.ts` and fails if an admin route handler isn't wrapped in
+   **`src/app/**/route.ts`** (every route handler, not just `api/` — one can live
+   anywhere under `app/`, e.g. `/img/[hash]`) and fails if an admin route handler isn't wrapped in
    `withAdmin`, or if any route exports a handler without referencing an auth
    check (`withUser`/`withAdmin`/`getSession`) and isn't in the explicit public
    allowlist. This is the backstop that keeps a newly-added route from silently
@@ -499,6 +500,7 @@ probe), it still goes through `PUBLIC_PATHS` and must do its own verification
 | Group layout | `(public)/layout.tsx` | 18+ lockout + onboarding (logged-in only) | `/` (Discover) AND `/u/[handle]` (public profile, slice 1b) are public for logged-out, gated for un-onboarded logged-in. New public community pages join this group — never a fifth gate mount. |
 | Group layout | `chat/layout.tsx` | 18+ lockout + onboarding | Auth itself is enforced downstream by `ChatRoom` (`requireUserId`) + proxy. |
 | Page (self-gate) | `start/[id]/page.tsx` | auth + 18+ lockout + onboarding | `/start` is in `PUBLIC_PATHS`, so it MUST self-gate. |
+| Route handler (self-gate) | `img/[hash]/route.ts` | per-image ownership + 18+ lockout | `/img/*` is in `PUBLIC_PATHS` (it must serve logged-out visitors + OG scrapers once images publish, slice 5), so authorization is PER IMAGE: owner of a non-refused `generated_image` row → the bytes; **everything else is the same 404**. NOT `withUser` — a wrapper would 401 the logged-out reader the route exists for. |
 | Admin layout | `(app)/admin/layout.tsx` | admin role | Plus `withAdmin` on every admin API. |
 | Per-route | `requireUserId` / `requireAdmin` (pages), `withUser` / `withAdmin` (APIs) | auth + 18+ lockout + (admin) + 2FA-for-admins | The real per-request enforcement; APIs re-validate the session. |
 | Client overlay | `ConsentGate` in `src/app/layout.tsx` | per-visit 18+ consent modal (session cookie `char_consent`) | Consent UX, NOT a security boundary — covers every route incl. logged-out; exempts `/terms` + `/eighteen-plus`. |
@@ -609,6 +611,14 @@ boundary above its data lookup — streaming flushes HTTP 200 before `notFound()
 can set the status (that's why Discover's skeleton lives in the nested
 `(public)/(discover)/` group).
 
+`/img/[hash]` (community slice 2a) is proxy-public and self-authorizing, so it is
+not a column above: the owner of the image gets 200 in every signed-in state
+except **stored minor** (404 — the 18+ invariant holds for bytes too), and every
+other state/actor gets 404, including logged out. The one thing to re-probe when
+touching it: a cookie-less request must REACH the route (404) and never 307 to
+`/login` — that redirect would mean the `PUBLIC_PATHS` entry regressed and every
+public image + OG scrape would break.
+
 Regression coverage: `npm run test:onboarding` (the gate across routes + states,
 the 18+ write-path floor incl. the update-user bypass + immutability + sign-up
 smuggle, the minor lockout, the consent-modal SSR marker, and the whole `@handle`
@@ -619,6 +629,8 @@ invalidation),
 404s incl. banned + malformed encoding, zero-private-data, crawlability +
 adult self-labels, the display-name edit route incl. its cookie-cache expiry,
 and Discover creator attribution),
+`npm run test:images` (the `/img/[hash]` 404 family + the logged-out
+reachability proof + the provenance gate),
 `npm run test:route-guard` (every API auth-guarded), `npm run test:2fa` (the 2FA
 + admin gates), and `safe-redirect.test.ts` (open-redirect). Re-probe this matrix
 at runtime whenever a route group is added.
