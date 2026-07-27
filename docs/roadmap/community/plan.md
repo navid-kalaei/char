@@ -582,6 +582,17 @@ Comments are 4b):
 - Migration: `published_character` new columns + `published_character_version`
   + `character_remix` + `published_image`; backfill seq-1 versions for
   existing catalog rows (avatars grandfathered, §10.2).
+- **Carried over from 4b — widen the B1 chat-publish gate in 5a, not later.**
+  `publishChat` / `isCharacterCardPublic` match the chat's pinned `card_id`
+  against `published_character.card_id` (the CURRENT snapshot). 5a is what makes
+  that card advance on every version, so the gate must become "is this card ANY
+  published version of a live character" (join `published_character_version`,
+  single-sourced predicate — the two call sites spell it separately today). Until
+  then a fork — whose pinned card is the story's, by decision 4 — cannot be
+  published, and neither can any chat a version behind. A card that was never
+  published must still fail. Details + the exact predicate:
+  [`../../features/community-forks-comments.md`](../../features/community-forks-comments.md)
+  §Residuals.
 - User-facing character publish (remixable notice, decision 7; multimodal
   `publish_screen`; provenance gate on the avatar — import-publish mounts the
   slice-2 picker); `/c/[id]`:

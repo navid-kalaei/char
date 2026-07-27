@@ -140,12 +140,33 @@ index scan with no sort node for `new`, and the reply-count subquery rides
 ## Residuals (deliberate)
 
 - **A fork of a story whose character has since been updated can't be
-  published.** `publishChat`'s B1 gate matches the chat's pinned `card_id`
-  against the catalog's CURRENT card, so any chat on an older snapshot — forked
-  or not — fails it. This is 4a's gate behaviour, not new here, and slice 5's
-  `published_character_version` table is what fixes it for everyone at once
-  ("is this card public" becomes "is it any published version of a live
-  character").
+  published — and slice 5a must fix it, not merely enable a fix.**
+  `publishChat`'s B1 gate (and its UX twin `isCharacterCardPublic`) match the
+  chat's pinned `card_id` against `published_character.card_id`, i.e. the CURRENT
+  snapshot, so any chat on an older snapshot — forked or not — fails with a
+  misleading `character_not_public`. For a fork that is plainly too strict: the
+  forker edited nothing, and the pinned card is publicly resolvable right now
+  inside the source story's frozen transcript.
+
+  It is rare today (publishing to Discover is admin-only, so the catalog card
+  seldom moves) and becomes **routine the moment 5a ships**, because user
+  publishing + versions advance `published_character.card_id` on every new
+  version. So the fix belongs IN 5a, and is written into its scope
+  ([`../roadmap/community/feature-prompts.md`](../roadmap/community/feature-prompts.md)
+  §5a): replace the equality with "is this card ANY published version of a live
+  character" —
+
+  ```sql
+  EXISTS (SELECT 1 FROM published_character_version v
+            JOIN published_character c ON c.public_id = v.public_id
+          WHERE v.card_id = $1 AND c.archived_at IS NULL AND c.removed_at IS NULL)
+  ```
+
+  — which is the honest reading of B1 ("a visitor can resolve exactly this
+  card"), since decision 18 makes every published version publicly chattable.
+  Single-source the predicate: the two call sites spell the WHERE separately
+  today (rule 3). What must NOT change: a card that was never published — a
+  private edit, an unpublished remix — still fails, which is the gate working.
 - **Comment "Top" ranks by reply count**, because comments carry no reactions in
   v1 (§4). The subquery runs for every root of the target before the LIMIT —
   fine into the thousands; denormalize a counter if a thread ever gets big
