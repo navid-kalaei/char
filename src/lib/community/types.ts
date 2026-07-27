@@ -55,6 +55,20 @@ export const REPORT_REASONS = [
 ] as const;
 export type ReportReason = (typeof REPORT_REASONS)[number];
 
+/**
+ * The single set of reason labels — the report modal's radio list, the admin
+ * email's subject, and (slice 7) the queue all render THESE strings. A `Record`
+ * over the union, so adding a reason is a compile error here rather than an
+ * unlabelled radio somewhere (fragility rule 3: one list, never two).
+ */
+export const REPORT_REASON_LABELS: Record<ReportReason, string> = {
+  underage: "Underage content",
+  nonconsensual: "Non-consensual content",
+  harassment: "Harassment or hate",
+  spam: "Spam or scam",
+  other: "Other",
+};
+
 /** Inbox notification kinds (Epic E) — aggregated per (kind, target). */
 export const NOTIFICATION_KINDS = [
   "reacted",
@@ -85,3 +99,53 @@ export type ImageScreenVerdict = (typeof IMAGE_SCREEN_VERDICTS)[number];
 /** The reaction palette — pinned 2026-07-25, deliberately small and closed. */
 export const REACTION_EMOJI = ["❤️", "🔥", "😂", "😭", "😳", "👀"] as const;
 export type ReactionEmoji = (typeof REACTION_EMOJI)[number];
+
+// ── Per-feature target subsets (§4). DERIVED from the master list, never a
+//    parallel string list: `satisfies` makes a typo or a kind the master doesn't
+//    have a compile error here, and the DB CHECKs are generated from these
+//    arrays, so the schema can't drift from the union either. ────────────────
+
+/** Reactions accept character/persona/image/chat_message (not chat, comment, bio). */
+export const REACTION_TARGET_KINDS = [
+  "character",
+  "persona",
+  "image",
+  "chat_message",
+] as const satisfies readonly CommunityTargetKind[];
+export type ReactionTargetKind = (typeof REACTION_TARGET_KINDS)[number];
+
+/** Reports accept ALL seven kinds (cross-validation pass 2026-07-26) — every
+ *  piece of UGC on the platform must be reportable, including a profile bio. */
+export const REPORT_TARGET_KINDS = COMMUNITY_TARGET_KINDS;
+export type ReportTargetKind = CommunityTargetKind;
+
+/**
+ * The two reasons that carry the §10.4 24 h SLA: human review within a day, and
+ * an IMMEDIATE admin email at report creation (slice 3b — until the queue UI
+ * lands in slice 7, that email is the only thing that makes a report visible).
+ * Everything else is 72 h, oldest-waiting.
+ */
+export const PRIORITY_REPORT_REASONS = [
+  "underage",
+  "nonconsensual",
+] as const satisfies readonly ReportReason[];
+export type PriorityReportReason = (typeof PRIORITY_REPORT_REASONS)[number];
+
+export function isPriorityReason(reason: ReportReason): reason is PriorityReportReason {
+  return (PRIORITY_REPORT_REASONS as readonly ReportReason[]).includes(reason);
+}
+
+/**
+ * How a user answers the "the creator published a newer version" offer on a
+ * persona copy (§10.4 offer-never-push, persona wireframe §04):
+ *
+ *  - `update`    one-tap; UNEDITED copies only (the server refuses an edited one)
+ *  - `overwrite` the edited-copy choice: take theirs, my edits go — explicit
+ *  - `separate`  keep mine untouched, add a second persona at the new version
+ *  - `dismiss`   "Keep mine" — the badge clears until the NEXT version
+ *
+ * Lives here (not beside its server implementation) because the choice sheet is
+ * a client component: one declaration, imported by both halves (rule 11).
+ */
+export const UPSTREAM_MODES = ["update", "overwrite", "separate", "dismiss"] as const;
+export type UpstreamMode = (typeof UPSTREAM_MODES)[number];

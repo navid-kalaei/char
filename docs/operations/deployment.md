@@ -700,6 +700,24 @@ character, send a chat message (requires connecting a provider key in settings).
   an empty catalog just means an empty Discover.
 - **LLM provider** — each user connects their own provider/API key in the app's
   connection settings (BYOK); nothing to configure server-side.
+- **Moderation reachability (community slice 3b) — ⚠ not optional once public
+  UGC is deployed.** An `underage`/`nonconsensual` content report emails **every
+  `role = 'admin'` account** the moment it is filed, and until the moderation
+  queue UI ships (slice 7) that email is the ONLY thing that surfaces a report.
+  There is deliberately no separate moderation-alias env var, so **an admin with
+  an unread or dead inbox is a hole in the 24 h review SLA**. Before a deploy
+  that carries public UGC, confirm: (1) `RESEND_API_KEY` + `EMAIL_FROM` are set
+  and mail actually delivers, (2) every admin account's address is real and
+  monitored, (3) `CHAR_FAKE_EMAIL_LOG` is UNSET (`npm run check:env` fails the
+  deploy if it isn't — it would divert every outbound email, including password
+  resets and 2FA codes, into a local file). Procedure for handling a report,
+  including NCMEC reporting and the manual removal SQL:
+  [`moderation-runbook.md`](moderation-runbook.md).
+- **Community rate knobs** — `CHAR_REACT_*`, `CHAR_REPORT_*`,
+  `CHAR_PERSONA_COPY_*`, `CHAR_PERSONA_PUBLISH_*` in
+  `.env.production.example` (all optional; blank uses the in-code defaults, `0`
+  disables a window). Each community action has its own bucket, so raising one
+  never spends another's budget.
 - **Payments hardening** (do before taking real money, if metered billing is on):
   - **Cap the OpenRouter key** — set a hard monthly spend limit in the OpenRouter
     dashboard. The wallet gates each user; nothing in-app caps char's total bill.

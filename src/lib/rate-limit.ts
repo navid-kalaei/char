@@ -35,7 +35,13 @@ export type RateBucket =
   | "chat_export"
   | "llm_task"
   | "image_generate"
-  | "persona_publish";
+  | "persona_publish"
+  // Community §9 anti-abuse: reactions are the ranking currency and reports are
+  // a claim on a moderator's 24 h — both get their own budget so neither can
+  // eat the other's (or a paying user's chat allowance).
+  | "react"
+  | "report"
+  | "persona_copy";
 
 export type RateScope = "minute" | "day";
 

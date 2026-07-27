@@ -51,7 +51,7 @@ the verified file map and retrieval instructions.
 | 0 | Contract docs (this + architecture.md) | — | all | ✅ done 2026-07-25 |
 | 1 | Identity: handle + profile | D | Profile and Handle Wireframes | ✅ done 2026-07-26 (1a handle + 1b `/u/[handle]` / public-page template — see `docs/features/community-profile.md`) |
 | 2 | Image generation pipeline + provenance + screen | C2 (partial) | Image Generation Studio Wireframes (**Prompt 8**); build spec via architecture §11.1 | ✅ done (2a storage/provenance + 2b generation/metering/screen 2026-07-26; 2c studio UI 2026-07-27 — see `docs/features/image-studio.md`) |
-| 3 | Persona publishing | I | Persona Publishing Wireframes | 🔶 3a done 2026-07-27 (publish flow + versions + `/p/[id]` + tombstones + profile avatar — `docs/features/persona-publishing.md`; open items: [`slice-3a-followups.md`](slice-3a-followups.md) — **3b reports are a prod-deploy gate for 3a**); 3b pending: reactions, reports + priority email, bio UI, use-this-persona |
+| 3 | Persona publishing | I | Persona Publishing Wireframes | ✅ done 2026-07-27 (3a publish flow + versions + `/p/[id]` + tombstones + profile avatar — `docs/features/persona-publishing.md`; 3b reactions + reports + priority email + bio UI + use-this-persona + account tombstone — `docs/features/community-social.md`) |
 | 4 | Chat publish + read page + fork | B, C1 | Chat Publishing Wireframes | ⬜ not started |
 | 5 | Character page + publish + remix + image publish | A, H, C2 | Character Page Wireframes | ⬜ not started |
 | 6 | Browse loops: gallery, favorites, inbox, tags | F, G, E | Retention Surfaces Wireframes | ⬜ not started |
@@ -135,7 +135,7 @@ downstream):
 | 1+ | slug-accepting routes (`[[...slug]]`) | slug *emission* everywhere — 8 |
 | 2 | inline avatar-generation modal | 3 (persona publish + profile-avatar pick), 5 (import/remix publish) |
 | 3 | `IrreversibilityModal`, `ReactionBar`, `Tombstone`, `ReportModal` | re-mounted 4, 5, 6 |
-| 3 | `content_report` writes | priority email is live from 3; queue UI — 7 |
+| 3 | `content_report` writes | ✅ priority email live since 3b; queue UI — 7 |
 | 4 | `Comments` component | re-mounted 5 (character page + lightbox) |
 | 4–5 | `view_count` columns + "Most viewed" chips | counting logic ships in 6 (read 0 until then) |
 | 3–5 | publish/react/fork/remix actions | notification writes retro-wired in 6 (loop silent until then) |
@@ -382,27 +382,48 @@ no metering, no UI):
   (publish incl. avatar-gate + generate-inline, screen refusal, profile pick,
   tombstoned page). auth.md §13 updated.
 
-**Stage 3b — ⬜ remaining** (the rest of the original slice-3 scope):
+**Stage 3b — ✅ landed 2026-07-27** (feature doc:
+[`../../features/community-social.md`](../../features/community-social.md)):
 
-- Migration: `reaction` + `content_report` tables.
-- "Use this persona" idempotent copy + update offer (the `persona.based_on_*`
-  columns landed dormant in 3a), first `ReactionBar` mount on `/p/[id]`,
-  first `ReportModal` + report submission (queue UI is slice 7; the persona
-  page's ⋯ menu mounts "Report persona").
-- Bio UI — edit (own profile) + render on `/u/[handle]` + report mount
-  (columns landed dormant in slice 1; deferred here so public bios ship
-  WITH the report plumbing, §2).
-- **Priority-report email ships HERE** (pulled forward from slice 7,
-  2026-07-26): immediate admin email on `underage`/`nonconsensual` report
-  creation (existing email infra). Public UGC exists since 3a, so the
-  24 h SLA (architecture §10.4) must be honorable before the queue UI lands —
-  until slice 7, that email is the only thing making reports visible.
-- Deliverable alongside code: ToS additions (license grant, remixable-forever,
-  tombstone disclosure) + NCMEC/DSA reporting runbook, drafted in-house
-  (shipped unreviewed — owner-accepted, architecture §11 decided log).
-- Tests: copy idempotency, reaction one-per-emoji-per-user, bio caps + the
-  bio report path, isolation,
-  priority-report email fires on `underage`/`nonconsensual`.
+- Migration **0029**: `reaction` (PK `(target_kind, target_id, emoji, user_id)`
+  — the one-per-emoji-per-user rule IS the primary key; no secondary index, the
+  PK's leading columns serve both reads, EXPLAIN'd index-only at 200k) +
+  `content_report` (queue index on the target pair; deliberately NO unique
+  (reporter, target) — deduping would swallow a re-report under a priority
+  reason). Every CHECK is generated from the §4 unions in `types.ts`.
+- First `ReactionBar` mount on `/p/[id]` (counts-only, viewer's own picks, the
+  `+` picker for zero-count emoji) and first `ReportModal` + ⋯ menu, mounted on
+  the persona page AND the profile bio. Reports accept all seven target kinds
+  via ONE resolver, `community/targets.ts` — exhaustive over
+  `CommunityTargetKind` + `assertNever`, so slice 4/5 mounting a new kind is a
+  compile error, never a silent accept.
+- **Priority-report email is live**: `underage`/`nonconsensual` fan out to every
+  `role='admin'` account immediately (owner call 2026-07-27 — no ops-alias env
+  var; the admin list is already the authority on who can action a report and
+  can't rot into a dead alias). Runbook:
+  [`../../operations/moderation-runbook.md`](../../operations/moderation-runbook.md).
+- Bio UI (edit on own profile + public render + report mount); the profile's
+  "reactions received" zero became a real count.
+- "Use this persona": idempotent by provenance under an advisory lock (a
+  concurrent double-tap yields ONE copy), stateful CTA, and the §10.4
+  offer-never-push update — one tap for an unedited copy, and a **server-side
+  409 that makes overwriting an edited copy impossible without an explicit
+  choice**. `based_on_seq` is redefined as "the version this copy is RECONCILED
+  with", which is what lets "Keep mine" clear the badge with no new column.
+- §5 account-deletion tombstone landed in `retireDeletedUser` (the 3a hand-off):
+  Better Auth's cascade removes the private rows, so the app-level delete path
+  never ran and pages would have stayed live.
+- ToS additions (license grant, remixable-forever, tombstone disclosure) in
+  `/terms` §5 + the NCMEC/DSA runbook — both drafted in-house and shipped
+  WITHOUT counsel review (owner-accepted, architecture §11).
+- New dev/test seam: `CHAR_FAKE_EMAIL_LOG` (mail → a JSONL file, recipient +
+  subject only). Without it "sent nothing" and "silently no-oped with no API
+  key" are indistinguishable, and the priority email is the whole SLA.
+- Tests: `npm run test:community-social` (77 booted-server checks) + a `/browse`
+  pass. Two bugs only the browser could find: zod 4's `z.record` over an enum
+  key is EXHAUSTIVE (every reaction payload was rejected client-side —
+  `partialRecord`), and native `type="url"` validation swallowed the bio link's
+  inline error (`noValidate`).
 
 ### Slice 4 — Chat publishing & forking (Epic B + C1 at scale)
 

@@ -88,8 +88,60 @@ export default async function TermsPage() {
           </p>
         </section>
 
+        {/* ── Community additions (slice 3, 2026-07-27). Drafted in-house and
+            shipped WITHOUT counsel review — an owner-accepted risk recorded in
+            docs/roadmap/community/architecture.md §11; revisit when revenue
+            justifies counsel. Three things a user must be told BEFORE they can
+            publish: what license they grant, that published work is remixable
+            forever, and that deletion leaves an attributed record. ── */}
         <section>
-          <h2 className="text-lg font-semibold text-foreground">5. Your account</h2>
+          <h2 className="text-lg font-semibold text-foreground">
+            5. Publishing to the community
+          </h2>
+          <p className="mt-2">
+            Char is private by default. Nothing you write, generate, or upload becomes
+            public unless you explicitly publish it, and every publish is confirmed
+            through a dialog that shows exactly what will be visible.
+          </p>
+          <p className="mt-2">
+            <strong className="font-medium text-foreground">The license you grant.</strong>{" "}
+            You keep ownership of what you create. When you publish something, you grant
+            Char a worldwide, non-exclusive, royalty-free licence to host, store, copy,
+            display, and distribute it as part of operating the platform, and you grant
+            other users the right to view it and to use the features Char offers on it —
+            copying a published persona into their own, forking a published chat,
+            remixing a published character. This licence exists so the product can
+            function; it does not transfer ownership and does not permit Char to sell
+            your work as a standalone product.
+          </p>
+          <p className="mt-2">
+            <strong className="font-medium text-foreground">
+              Published work is remixable, and derivatives are permanent.
+            </strong>{" "}
+            Copies, forks, and remixes that other users make are theirs. They do not
+            disappear when you delete the original, and you cannot revoke them. If you
+            are not comfortable with that, do not publish.
+          </p>
+          <p className="mt-2">
+            <strong className="font-medium text-foreground">
+              Deletion leaves a record.
+            </strong>{" "}
+            Deleting published content removes the content itself, but its public page
+            remains as a marker showing that something was there, who published it, and
+            that it was removed — so conversations, forks, and lineage that depend on it
+            keep working. Deleting your account removes your content the same way and
+            drops your name from those markers. Published version history is never
+            rewritten: a version someone else is using stays available to them.
+          </p>
+          <p className="mt-2">
+            Public content is screened automatically before it is published, and
+            published images must have been generated on Char. A screen that refuses your
+            content is not a judgement about you, and you can edit and try again.
+          </p>
+        </section>
+
+        <section>
+          <h2 className="text-lg font-semibold text-foreground">6. Your account</h2>
           <p className="mt-2">
             You are responsible for your account and for keeping your credentials safe.
             Accounts determined to belong to users under 18 are locked out of the
@@ -98,11 +150,14 @@ export default async function TermsPage() {
         </section>
 
         <section>
-          <h2 className="text-lg font-semibold text-foreground">6. Reporting</h2>
+          <h2 className="text-lg font-semibold text-foreground">7. Reporting</h2>
           <p className="mt-2">
-            To report content or conduct that violates these terms, contact the operators
-            through the support channel linked in the footer. Reports are reviewed and
-            acted upon.
+            Every piece of public content carries a report control in its ⋯ menu. Reports
+            are reviewed by a person: content reported as involving a minor or as
+            non-consensual is reviewed within 24 hours, everything else within 72. You
+            can also contact the operators through the support channel linked in the
+            footer. We remove content that violates these terms and may suspend or
+            terminate the accounts responsible.
           </p>
         </section>
       </div>

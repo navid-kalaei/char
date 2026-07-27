@@ -2,19 +2,24 @@ import Link from "next/link";
 import { requireUserId } from "@/lib/auth/current-user";
 import { listPersonas } from "@/lib/personas/personas";
 import { livePublishedBySource } from "@/lib/community/published-personas";
+import { upstreamOffersFor } from "@/lib/community/persona-copies";
 import { personaUrl } from "@/lib/community/urls";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { PersonaListActions } from "./persona-list-actions";
+import { UpstreamOffer } from "./upstream-offer";
 
 export const dynamic = "force-dynamic";
 
 export default async function PersonasPage() {
   const userId = await requireUserId();
-  const [{ personas, activeId, defaultId }, publishedBySource] = await Promise.all([
+  const [{ personas, activeId, defaultId }, publishedBySource, upstreamOffers] = await Promise.all([
     listPersonas(userId),
     livePublishedBySource(userId),
+    // §10.4: copies whose source published a newer version. Offered here, never
+    // pushed — nothing about the copy changes until the user picks.
+    upstreamOffersFor(userId),
   ]);
 
   return (
@@ -47,6 +52,7 @@ export default async function PersonasPage() {
             const isActive = p.id === activeId;
             const isDefault = p.id === defaultId;
             const published = publishedBySource.get(p.id) ?? null;
+            const offer = upstreamOffers.get(p.id) ?? null;
             return (
               <li key={p.id}>
                 <Card>
@@ -79,6 +85,14 @@ export default async function PersonasPage() {
                           >
                             published · v{published.currentSeq}
                           </Link>
+                        ) : null}
+                        {offer ? (
+                          <UpstreamOffer
+                            personaId={p.id}
+                            basedOnSeq={offer.basedOnSeq}
+                            currentSeq={offer.currentSeq}
+                            edited={offer.edited}
+                          />
                         ) : null}
                       </CardTitle>
                       {p.title ? (

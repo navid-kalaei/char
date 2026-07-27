@@ -5,6 +5,7 @@ import { createPortal } from "react-dom";
 import Link from "next/link";
 import { Check, Search, Star } from "lucide-react";
 import { getProvider } from "@/lib/connection/providers";
+import { useDialogChrome } from "@/lib/hooks/use-dialog-chrome";
 import { cn } from "@/lib/utils";
 import { apiSend } from "@/lib/api-client";
 import { useModelSources } from "@/lib/hooks/use-model-sources";
@@ -95,20 +96,10 @@ export function ModelPickerDialog({
     if (open) requestAnimationFrame(() => searchRef.current?.focus());
   }, [open]);
 
-  // Escape to close + lock body scroll while open.
-  useEffect(() => {
-    if (!open) return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape" && !busy) onClose();
-    };
-    document.addEventListener("keydown", onKey);
-    const prev = document.body.style.overflow;
-    document.body.style.overflow = "hidden";
-    return () => {
-      document.removeEventListener("keydown", onKey);
-      document.body.style.overflow = prev;
-    };
-  }, [open, busy, onClose]);
+  // Escape · scroll lock · focus trap (`locked: busy` keeps a mid-switch dialog
+  // from vanishing). The rAF autofocus above still wins for the search input:
+  // it runs after this hook's synchronous focus-in.
+  const cardRef = useDialogChrome<HTMLDivElement>(open, onClose, { locked: busy });
 
   const sections = useMemo<Section[]>(
     () => buildSections({ query, bySource, favorites, recents: initialRecents, profiles }),
@@ -197,6 +188,8 @@ export function ModelPickerDialog({
       className="fixed inset-0 z-50 flex items-stretch justify-center bg-black/70 backdrop-blur-xs animate-in fade-in duration-150 sm:items-start sm:p-4 sm:pt-[10vh]"
     >
       <div
+        ref={cardRef}
+        tabIndex={-1}
         onClick={(e) => e.stopPropagation()}
         onKeyDown={onListKeyDown}
         className="flex h-full w-full flex-col overflow-hidden border bg-card text-card-foreground shadow-2xl animate-in duration-150 sm:h-auto sm:max-h-[78vh] sm:max-w-lg sm:rounded-xl sm:zoom-in-95"

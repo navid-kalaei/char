@@ -10,12 +10,17 @@ import {
   type PublishedPersonaRow,
 } from "@/lib/community/published-personas";
 import { attributionUsers } from "@/lib/community/profiles";
+import { readReactions } from "@/lib/community/reactions";
+import { existingCopyOf } from "@/lib/community/persona-copies";
 import { personaUrl, slugify } from "@/lib/community/urls";
 import { assertNever } from "@/lib/utils";
 import { PublicShell } from "@/components/public-shell";
 import { TrackEntityView } from "@/components/community/track-entity-view";
 import { AttributionChip, type Attribution } from "@/components/community/attribution-chip";
 import { Tombstone } from "@/components/community/tombstone";
+import { ReactionBar } from "@/components/community/reaction-bar";
+import { ReportMenu } from "@/components/community/report-modal";
+import { UsePersonaButton } from "@/components/community/use-persona";
 
 /**
  * The public persona page — `/p/[id]` (community §3.4/§7, persona wireframe
@@ -145,6 +150,17 @@ export default async function PersonaPage(props: PageProps) {
   const firstPublished = versions.at(-1)?.publishedAt ?? persona.publishedAt;
   const lastPublished = versions[0]?.publishedAt ?? persona.publishedAt;
 
+  // Slice 3b. Reactions are keyed to the PERSONA, not the version being viewed —
+  // an old-version view is a lens on the same published thing, so the bar shows
+  // the same counts everywhere (splitting them per version would fragment the
+  // ranking currency across a timeline nobody browses).
+  const viewerId = session?.user?.id ?? null;
+  const [reactions, existingCopy] = await Promise.all([
+    readReactions({ kind: "persona", id: persona.publicId }, viewerId),
+    viewerId && !isOwn ? existingCopyOf(viewerId, persona.publicId) : Promise.resolve(null),
+  ]);
+  const canonicalPath = personaUrl(persona.publicId, current.name);
+
   return (
     <PublicShell>
       <TrackEntityView
@@ -203,6 +219,20 @@ export default async function PersonaPage(props: PageProps) {
                 <span className="rounded-md border border-border bg-secondary px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
                   Persona
                 </span>
+                {/* The quiet ⋯ (wireframe §02): its only item today is "Report
+                    persona" — the description is UGC. Own content isn't
+                    reportable by its author; slice 8's Share joins the menu for
+                    everyone. */}
+                {!isOwn ? (
+                  <ReportMenu
+                    targetKind="persona"
+                    targetId={persona.publicId}
+                    targetLabel="persona"
+                    signedIn={!!viewerId}
+                    returnTo={canonicalPath}
+                    className="sm:ml-auto"
+                  />
+                ) : null}
               </div>
               <p className="text-xs text-muted-foreground/80">
                 Published {DATE_FORMAT.format(new Date(firstPublished))}
@@ -219,16 +249,6 @@ export default async function PersonaPage(props: PageProps) {
               <AttributionChip attribution={attribution} size="compact" />
             </div>
 
-            {isOwn ? (
-              <div className="flex justify-center sm:justify-start">
-                <Link
-                  href={`/personas/${encodeURIComponent(persona.sourcePersonaId)}`}
-                  className="rounded-lg border border-border bg-secondary/50 px-3.5 py-2 text-xs font-medium text-foreground transition-colors hover:bg-secondary focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
-                >
-                  This is yours — edit persona →
-                </Link>
-              </div>
-            ) : null}
           </div>
         </section>
 
@@ -241,6 +261,35 @@ export default async function PersonaPage(props: PageProps) {
           ) : (
             <p className="text-sm italic text-muted-foreground">No description.</p>
           )}
+        </section>
+
+        {/* ── CTA + reactions (wireframe §02 order: description → primary action
+            → reactions). State C (it's yours) replaces the copy CTA. ── */}
+        <section className="mt-6 flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
+          {isOwn ? (
+            <Link
+              href={`/personas/${encodeURIComponent(persona.sourcePersonaId)}`}
+              className="rounded-lg border border-border bg-secondary/50 px-3.5 py-2 text-xs font-medium text-foreground transition-colors hover:bg-secondary focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
+            >
+              This is yours — edit persona →
+            </Link>
+          ) : (
+            <UsePersonaButton
+              publicId={persona.publicId}
+              existingPersonaId={existingCopy?.personaId ?? null}
+              signedIn={!!viewerId}
+              returnTo={canonicalPath}
+            />
+          )}
+          <ReactionBar
+            targetKind="persona"
+            targetId={persona.publicId}
+            counts={reactions.counts}
+            mine={reactions.mine}
+            signedIn={!!viewerId}
+            returnTo={canonicalPath}
+            className="sm:items-end"
+          />
         </section>
 
         {/* ── Version history (wireframe §02 timeline) ── */}

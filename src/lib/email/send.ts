@@ -22,9 +22,31 @@ const from = process.env.EMAIL_FROM?.trim() || "Char <onboarding@resend.dev>";
 
 const resend = apiKey ? new Resend(apiKey) : null;
 
+/**
+ * Dev/test seam: a file path that receives one JSON line per send instead of
+ * mail going out. Without it a test can't tell "no key configured, silently
+ * no-oped" from "the code decided not to send" — and for the community priority
+ * report (architecture §10.4) that distinction IS the feature under test.
+ *
+ * Triple-contained like CHAR_FAKE_INFERENCE / CHAR_FAKE_IMAGE: inert unless the
+ * var is set, force-disabled under NODE_ENV=production, and denied outright by
+ * `npm run check:env`. It records ONLY the recipient and subject — never the
+ * body — so a stray log file can't become a copy of user content.
+ */
+const fakeEmailLog =
+  process.env.NODE_ENV === "production" ? undefined : process.env.CHAR_FAKE_EMAIL_LOG?.trim();
+
 let warnedDisabled = false;
 
 export async function sendEmail(message: EmailMessage): Promise<void> {
+  if (fakeEmailLog) {
+    const { appendFile } = await import("fs/promises");
+    await appendFile(
+      fakeEmailLog,
+      `${JSON.stringify({ to: message.to, subject: message.subject, at: Date.now() })}\n`,
+    );
+    return;
+  }
   if (!resend) {
     if (!warnedDisabled) {
       console.warn(

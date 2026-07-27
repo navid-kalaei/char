@@ -2,6 +2,7 @@ import {
   pgTable,
   primaryKey,
   uniqueIndex,
+  index,
   check,
   foreignKey,
   text,
@@ -10,7 +11,14 @@ import {
 } from "drizzle-orm/pg-core";
 import { sql } from "drizzle-orm";
 import { bytea } from "./avatar";
-import { IMAGE_SCREEN_VERDICTS, REMOVAL_KINDS } from "../../lib/community/types";
+import {
+  IMAGE_SCREEN_VERDICTS,
+  REMOVAL_KINDS,
+  REACTION_EMOJI,
+  REACTION_TARGET_KINDS,
+  REPORT_REASONS,
+  REPORT_TARGET_KINDS,
+} from "../../lib/community/types";
 
 // Community slice 3a — persona publishing (architecture.md §3.4).
 //
@@ -81,5 +89,65 @@ export const publishedPersonaVersion = pgTable(
       name: "published_persona_version_public_id_fkey",
     }),
     check("published_persona_version_verdict", sql.raw(`screen_verdict IN (${STORED_VERDICTS})`)),
+  ],
+);
+
+// ── Community slice 3b — the first two SHARED social tables (architecture §4).
+//
+// Both are polymorphic over `CommunityTargetKind`: one table serves every
+// content type, so slice 4/5 mount their kinds by adding a subject resolver, not
+// another table. The CHECKs below are GENERATED from the unions in
+// lib/community/types.ts — adding a kind/emoji/reason there is what forces the
+// migration, and the DB can never accept a value the union doesn't have.
+
+const sqlList = (values: readonly string[]) => values.map((v) => `'${v}'`).join(", ");
+
+export const reaction = pgTable(
+  "reaction",
+  {
+    targetKind: text("target_kind").notNull(),
+    /** The PUBLIC id of the target (`chat_message` uses `publishedChatId:seq`). */
+    targetId: text("target_id").notNull(),
+    emoji: text().notNull(),
+    userId: text("user_id").notNull(),
+    at: bigint({ mode: "number" }).notNull(),
+  },
+  (table) => [
+    // The PK *is* the one-per-emoji-per-user rule (decision 17) — a double tap
+    // conflicts instead of double-counting, so the invariant is structural
+    // rather than something every write path has to remember.
+    primaryKey({ columns: [table.targetKind, table.targetId, table.emoji, table.userId] }),
+    // Reads are always "this target's counts" + "this viewer's own rows", and
+    // both filter on the PK's leading two columns — which the PK index already
+    // serves. No extra index (the §4 `(target_kind, target_id)` index would be a
+    // strict prefix duplicate); EXPLAIN'd at 200k rows, index-only scan.
+    check("reaction_target_kind", sql.raw(`target_kind IN (${sqlList(REACTION_TARGET_KINDS)})`)),
+    check("reaction_emoji", sql.raw(`emoji IN (${sqlList(REACTION_EMOJI)})`)),
+  ],
+);
+
+export const contentReport = pgTable(
+  "content_report",
+  {
+    id: text().primaryKey().notNull(),
+    targetKind: text("target_kind").notNull(),
+    targetId: text("target_id").notNull(),
+    /** No FK: a report must outlive the reporter's account (the queue keeps its
+     *  trail; §5 account deletion never erases moderation history). */
+    reporterUserId: text("reporter_user_id").notNull(),
+    reason: text().notNull(),
+    /** Free text, only offered behind "Other" — capped by zod at the route. */
+    note: text(),
+    createdAt: bigint("created_at", { mode: "number" }).notNull(),
+    // Written by the slice-7 queue; unread until then.
+    resolvedAt: bigint("resolved_at", { mode: "number" }),
+    resolvedBy: text("resolved_by"),
+    resolution: text(),
+  },
+  (table) => [
+    // The slice-7 queue groups by (target_kind, target_id) — J2, one row per item.
+    index("content_report_target_idx").on(table.targetKind, table.targetId),
+    check("content_report_target_kind", sql.raw(`target_kind IN (${sqlList(REPORT_TARGET_KINDS)})`)),
+    check("content_report_reason", sql.raw(`reason IN (${sqlList(REPORT_REASONS)})`)),
   ],
 );

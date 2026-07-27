@@ -1,4 +1,9 @@
 import type { EmailMessage } from "@/lib/email/send";
+import {
+  REPORT_REASON_LABELS,
+  type CommunityTargetKind,
+  type ReportReason,
+} from "@/lib/community/types";
 
 /**
  * Plain, dependency-free email templates. Kept deliberately minimal: inline
@@ -200,6 +205,89 @@ export function twoFactorOtpEmail(to: string, code: string): EmailMessage {
   </div>`.trim();
 
   return { to, subject, html, text };
+}
+
+/**
+ * The §10.4 priority-report alert (community slice 3b): sent to every admin the
+ * moment an `underage` or `nonconsensual` report is filed. Until the moderation
+ * queue UI ships (slice 7) this email is the ONLY thing that surfaces a report,
+ * so it carries everything needed to act without a queue: the reason, a direct
+ * link to the content, and the target's ids for a manual lookup if the link is
+ * dead by the time it's read.
+ *
+ * Deliberately no reporter identity (the reporter is not the moderator's
+ * business at triage time) and no report body beyond the optional note — the
+ * reported CONTENT lives behind the link, so an inbox never becomes a copy of
+ * material we may be about to take down. `to` is filled per-recipient by the
+ * caller.
+ */
+/**
+ * Escape text that came from a USER before it goes into email HTML. The
+ * reporter writes the note; without this they choose markup that renders in an
+ * admin's mail client (a spoofed "verified" badge, a link that isn't the one it
+ * claims to be) — i.e. they get to phish the person triaging their report.
+ * The other interpolations are closed-union / server-built values, but they run
+ * through the same helper so nothing here depends on remembering which is which.
+ */
+function esc(value: string): string {
+  return value
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
+
+export function priorityReportEmail(report: {
+  reason: ReportReason;
+  targetKind: CommunityTargetKind;
+  targetId: string;
+  /** Absolute URL of the reported item, or null when its surface isn't built yet. */
+  url: string | null;
+  note: string | null;
+}): Omit<EmailMessage, "to"> {
+  const label = REPORT_REASON_LABELS[report.reason];
+  const subject = `[Char · action within 24h] ${label} report on a ${report.targetKind}`;
+
+  const text = [
+    `A PRIORITY report was filed: ${label}.`,
+    "",
+    `Target: ${report.targetKind} · ${report.targetId}`,
+    report.url ? `Review: ${report.url}` : "Review: (no public page for this target kind yet)",
+    report.note ? `\nReporter note: ${report.note}` : "",
+    "",
+    "This category carries a 24-hour human-review SLA. On a confirmed underage hit:",
+    "remove first, investigate second.",
+  ].join("\n");
+
+  const html = `
+  <div style="font-family: -apple-system, Segoe UI, Roboto, Helvetica, Arial, sans-serif; max-width: 520px; margin: 0 auto; padding: 24px; color: #111;">
+    <p style="font-size: 12px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: #b91c1c; margin: 0 0 8px;">Priority report · 24h SLA</p>
+    <h1 style="font-size: 20px; margin: 0 0 16px;">${label}</h1>
+    <p style="font-size: 14px; line-height: 1.5; margin: 0 0 8px;">
+      Target: <strong>${esc(report.targetKind)}</strong>
+      <span style="font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 13px; color: #555;">${esc(report.targetId)}</span>
+    </p>
+    ${
+      report.note
+        ? `<p style="font-size: 14px; line-height: 1.5; margin: 0 0 16px; padding: 10px 12px; background: #f4f4f5; border-radius: 6px;">Reporter note: ${esc(report.note)}</p>`
+        : ""
+    }
+    ${
+      report.url
+        ? `<p style="margin: 16px 0 24px;">
+      <a href="${esc(report.url)}" style="display: inline-block; background: #111; color: #fff; text-decoration: none; padding: 10px 18px; border-radius: 8px; font-size: 14px;">
+        Review the content
+      </a>
+    </p>`
+        : `<p style="font-size: 13px; color: #666; margin: 16px 0 24px;">No public page exists for this target kind yet — look it up by id.</p>`
+    }
+    <p style="font-size: 12px; line-height: 1.5; color: #666; margin: 0;">
+      This category carries a 24-hour human-review SLA. On a confirmed underage hit: remove first, investigate second.
+    </p>
+  </div>`.trim();
+
+  return { subject, html, text };
 }
 
 /**

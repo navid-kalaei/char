@@ -28,6 +28,14 @@ export interface PublicProfile {
    * user — deleting the image cleanly reverts the profile to initials.
    */
   avatarHash: string | null;
+  /**
+   * The profile bio (slice 3b). Columns landed dormant in 1a and the UI waited
+   * for THIS slice on purpose (§2): a bio is public UGC, and public UGC must
+   * never exist before it is reportable. Empty string is normalized to null so
+   * "no bio" is one state, not two.
+   */
+  bio: string | null;
+  bioLink: string | null;
 }
 
 /** SQL fragment: `user.avatar_image_hash` if it still provenance-passes, else NULL.
@@ -67,6 +75,8 @@ export const getPublicProfile = cache(async (handle: string): Promise<PublicProf
       handle: user.handle,
       createdAt: user.createdAt,
       avatarHash: verifiedAvatarHash,
+      bio: user.bio,
+      bioLink: user.bioLink,
     })
     .from(user)
     .where(and(sql`lower(${user.handle}) = ${handle.toLowerCase()}`, sql`${user.banned} IS NOT TRUE`))
@@ -81,6 +91,8 @@ export const getPublicProfile = cache(async (handle: string): Promise<PublicProf
     handle: row.handle,
     createdAt: row.createdAt,
     avatarHash: row.avatarHash,
+    bio: row.bio?.trim() || null,
+    bioLink: row.bioLink?.trim() || null,
   };
 });
 
@@ -206,4 +218,22 @@ export async function attributionUsers(ids: string[]): Promise<Map<string, Attri
  */
 export async function updateDisplayName(userId: string, name: string): Promise<void> {
   await db.update(user).set({ name }).where(eq(user.id, userId));
+}
+
+/**
+ * Write the caller's public bio (slice 3b). Both fields are always written
+ * together — the editor edits them together, so a partial write would let a
+ * cleared bio keep its orphaned link. Empty normalizes to NULL (one "no bio"
+ * state). Validated by `BioSchema`/`BioLinkSchema` at the route; the link is
+ * http(s)-only there, which is what keeps `javascript:`/`data:` out of an
+ * anchor rendered on a public page.
+ */
+export async function updateBio(
+  userId: string,
+  fields: { bio: string; bioLink: string },
+): Promise<void> {
+  await db
+    .update(user)
+    .set({ bio: fields.bio.trim() || null, bioLink: fields.bioLink.trim() || null })
+    .where(eq(user.id, userId));
 }
