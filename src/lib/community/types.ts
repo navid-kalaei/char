@@ -68,6 +68,20 @@ export const NOTIFICATION_KINDS = [
 ] as const;
 export type NotificationKind = (typeof NOTIFICATION_KINDS)[number];
 
+/**
+ * Verdict of the at-generation image screen (§10.1). `allow` ships normally,
+ * `flag` ships but lands in the moderation queue (slice 7 reads these rows),
+ * `refuse` is never delivered: the bytes are purged, the user is refunded, and
+ * the row is kept only as the abuse trail — so a refused hash must fail the
+ * provenance check (`src/lib/images/provenance.ts`).
+ *
+ * Stamped by the screen, never by the user. The DB CHECK is derived from this
+ * list, so adding a verdict here is what forces the migration + the exhaustive
+ * switches to be updated.
+ */
+export const IMAGE_SCREEN_VERDICTS = ["allow", "flag", "refuse"] as const;
+export type ImageScreenVerdict = (typeof IMAGE_SCREEN_VERDICTS)[number];
+
 /** The reaction palette — pinned 2026-07-25, deliberately small and closed. */
 export const REACTION_EMOJI = ["❤️", "🔥", "😂", "😭", "😳", "👀"] as const;
 export type ReactionEmoji = (typeof REACTION_EMOJI)[number];

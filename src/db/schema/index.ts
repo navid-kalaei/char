@@ -21,3 +21,4 @@ export * from "./billing";
 export * from "./vector";
 export * from "./chat-registries";
 export * from "./prompts";
+export * from "./images";

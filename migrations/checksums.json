@@ -23,5 +23,6 @@
   "0021_marvelous_madelyne_pryor.sql": "1b2a430cc4f7a60dbc8d075326b11b7fbdc54d69b7983cd2367b779179ead226",
   "0022_nervous_slapstick.sql": "72de5109dfb76951547f8009c2f0bb7b9153c05504ae1145330f82555a63cfe5",
   "0023_smiling_blackheart.sql": "0100f12b174c6da3163396982ac8305f604a5cb853629d150817c849a933d444",
-  "0024_user_handle.sql": "b5f5575e6d5cd25325fc157a6da033aca662f12478fcf3f00c8bbd8fac522ae7"
+  "0024_user_handle.sql": "b5f5575e6d5cd25325fc157a6da033aca662f12478fcf3f00c8bbd8fac522ae7",
+  "0025_generated_image.sql": "fe2c8fd95f651edcafb0f4bf012bc928d6fcab7c6a45fbbc496dd4618f2e58bc"
 }
