@@ -16,10 +16,13 @@ import {
 import { getTrendingRanking } from "@/lib/discover/discover-trending";
 import { getEngagingRanking } from "@/lib/discover/discover-engaging";
 import { getCharacterPopularityMap } from "@/lib/discover/discover-popularity";
+import { getCharacterReactionMap } from "@/lib/discover/discover-reactions";
+import { DISCOVER_PRIVACY_MIN_USERS, DISCOVER_SHELF_SIZE } from "@/lib/discover/discover-constants";
 import {
   DISCOVER_VIEWS,
   NEW_VIEW_SIZE,
   VIEW_ENGAGING,
+  VIEW_LOVED,
   VIEW_NEW,
   VIEW_STAFF_PICKS,
   VIEW_TRENDING,
@@ -150,6 +153,7 @@ export default async function Home(
     trendingRanking,
     engagingRanking,
     popularityMap,
+    reactionMap,
     catalogEntries,
   ] = await Promise.all([
     listPublicCharacters(),
@@ -163,6 +167,7 @@ export default async function Home(
     getTrendingRanking(),
     getEngagingRanking(),
     getCharacterPopularityMap(),
+    getCharacterReactionMap(),
     // Creator attribution rides OUTSIDE the cached public-characters payload:
     // a per-request live-rows scan (small, indexed) + a PK batch lookup below,
     // so a display-name edit shows immediately instead of going stale for
@@ -226,6 +231,9 @@ export default async function Home(
         href,
         peek: buildCharacterPeek(c, userName, { saved, href }),
         attribution: attributionFor(c.id),
+        // Only passed when non-zero: the card renders nothing rather than a
+        // "♥ 0" on every character nobody has reacted to yet.
+        reactions: reactionMap[c.id] || undefined,
       },
     };
   });
@@ -241,11 +249,21 @@ export default async function Home(
   const sfwItems = items.filter((i) => !isNsfw(i.character));
   const sfwByName = byName.filter((i) => !isNsfw(i.character));
 
+  // Curation = `featured_at` on the catalog row (decision 10's editorial layer),
+  // NOT the card-level `favorite` flag it replaces. `favorite` arrives inside
+  // imported cards' `extensions.fav` and has no toggle anywhere, so it made
+  // "Staff picks" mean "whatever the import happened to carry" — untenable now
+  // that anyone can publish. An instance sees Staff picks empty until an admin
+  // features something, which is the honest state.
+  const featuredIds = new Set(
+    catalogEntries.filter((e) => e.featuredAt !== null).map((e) => e.publicId),
+  );
+
   // Today's spotlight: rotate daily so the top feels alive without flickering
-  // within a day. Prefer staff favorites (the curated best); fall back to the
+  // within a day. Prefer featured picks (the curated best); fall back to the
   // whole catalog. Sort the pool by id so the daily index is deterministic.
-  const favorites = sfwItems.filter((i) => i.character.favorite);
-  const spotlightPool = (favorites.length ? favorites : sfwItems)
+  const featured = sfwItems.filter((i) => featuredIds.has(i.character.id));
+  const spotlightPool = (featured.length ? featured : sfwItems)
     .slice()
     .sort((a, b) => a.character.id.localeCompare(b.character.id));
   const spotlightItem = spotlightPool.length
@@ -289,15 +307,16 @@ export default async function Home(
     }
   }
 
-  // The curated views (Trending / New / Staff picks / Where the hours go) are
-  // chips over the one grid, not shelves above it — so membership ships the
-  // same way segment membership does: as a synthetic keyword on the card. Same
-  // ranked sets as before, keyed by the snapshot cardId (usage-derived
-  // rankings) or resolved from the card itself.
+  // The curated views (Trending / New / Most loved / Staff picks / Where the
+  // hours go) are chips over the one grid, not shelves above it — so membership
+  // ships the same way segment membership does: as a synthetic keyword on the
+  // card. Every set below is keyed by the catalog PUBLIC id: the usage rankings
+  // now group by it (discover-usage.ts fans usage in across a character's
+  // versions), and reactions/curation are public-id-native.
   const viewTokensById = new Map<string, string[]>();
-  const addView = (cardIds: Iterable<string>, label: string) => {
+  const addView = (publicIds: Iterable<string>, label: string) => {
     const token = label.toLowerCase();
-    for (const id of cardIds) {
+    for (const id of publicIds) {
       const arr = viewTokensById.get(id) ?? [];
       arr.push(token);
       viewTokensById.set(id, arr);
@@ -305,7 +324,19 @@ export default async function Home(
   };
   addView(trendingRanking, VIEW_TRENDING);
   addView(engagingRanking, VIEW_ENGAGING);
-  addView(favorites.map((i) => i.character.cardId), VIEW_STAFF_PICKS);
+  addView(featuredIds, VIEW_STAFF_PICKS);
+  addView(
+    // The most-reacted characters. Floored at DISCOVER_PRIVACY_MIN_USERS — the
+    // same k-anonymity/quality floor the usage rankings use, and it applies just
+    // as well here (the reaction PK is one-per-user, so a count IS a distinct
+    // count): two hearts is not "most loved", it's two friends.
+    Object.entries(reactionMap)
+      .filter(([, n]) => n >= DISCOVER_PRIVACY_MIN_USERS)
+      .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
+      .slice(0, DISCOVER_SHELF_SIZE)
+      .map(([id]) => id),
+    VIEW_LOVED
+  );
   addView(
     // Newest first, by creation time. Cards with no known createdAt are dropped
     // rather than sorted to the bottom as "old".
@@ -313,20 +344,25 @@ export default async function Home(
       .filter((i) => i.character.createdAt > 0)
       .sort((a, b) => b.character.createdAt - a.character.createdAt)
       .slice(0, NEW_VIEW_SIZE)
-      .map((i) => i.character.cardId),
+      .map((i) => i.character.id),
     VIEW_NEW
   );
 
   // Trending order doubles as the lead signal of the "Recommended" sort.
   const trendingRankById = new Map(trendingRanking.map((id, i) => [id, i]));
+  const chatStartedById = new Map(catalogEntries.map((e) => [e.publicId, e.chatStartedCount]));
 
   // The full catalog handed to the client browser for live search / filter /
   // sort. keywords (traits + tags + segment + view tokens) power both chip
   // filtering and free-text match. Built off byName so the pre-sort baseline is
   // alphabetical.
   const browserItems: DiscoverBrowserItem[] = browserSource.map((item) => {
-    const cardId = item.character.cardId;
-    const trendingRank = trendingRankById.get(cardId);
+    // ONE key for every global signal: the catalog public id. (Before slice 5a's
+    // version table these were keyed by the snapshot cardId, which meant a
+    // character lost its whole standing the moment its creator published an
+    // update — see discover-usage.ts.)
+    const publicId = item.character.id;
+    const trendingRank = trendingRankById.get(publicId);
     return {
       card: item.card,
       keywords: [
@@ -334,17 +370,18 @@ export default async function Home(
           [
             ...item.character.summary.traits,
             ...item.character.tags,
-            // Rankings come from usage_event → keyed by cardId (snapshot).
-            ...(segmentTokensById.get(cardId) ?? []),
-            ...(viewTokensById.get(cardId) ?? []),
+            ...(segmentTokensById.get(publicId) ?? []),
+            ...(viewTokensById.get(publicId) ?? []),
           ].map((t) => t.toLowerCase())
         ),
       ],
       createdAt: item.character.createdAt,
-      // The viewer's recent-use is keyed by their OWN lineage (the clone); usage
-      // popularity is global and keyed by the shared snapshot cardId.
-      lastUsedAt: resumeInfo[ownByCard.get(cardId)?.id ?? ""]?.at ?? 0,
-      popularity: popularityMap[cardId] ?? 0,
+      // The viewer's recent-use is the one PER-USER signal, so it stays keyed by
+      // their OWN lineage (the clone), resolved through the shared snapshot.
+      lastUsedAt: resumeInfo[ownByCard.get(item.character.cardId)?.id ?? ""]?.at ?? 0,
+      popularity: popularityMap[publicId] ?? 0,
+      reactions: reactionMap[publicId] ?? 0,
+      chatStarted: chatStartedById.get(publicId) ?? 0,
       ...(trendingRank === undefined ? {} : { trendingRank }),
       nsfw: isNsfw(item.character),
     };
