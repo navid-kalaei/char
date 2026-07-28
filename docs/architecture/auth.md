@@ -653,7 +653,10 @@ forever 409 → already-public-elsewhere 422 → the §10.2 avatar-provenance ga
 422 → the §10.1 MULTIMODAL screen (card text + the avatar in one call,
 fail-closed 503). **The admin door (`POST /api/admin/publish/[id]`, `withAdmin`)
 runs the same core**, waiving only the §10.2 provenance gate (grandfathered
-curation, §10.2) — never the screen.
+curation, §10.2) — never the screen. The same route's **`PATCH`** (also
+`withAdmin` + zod) is Discover curation: it features/un-features a live catalog
+entry by its PUBLIC id — deliberately not the lineage id the POST/DELETE take,
+since an admin curates characters they did not publish.
 
 Two page-adjacent gates worth re-probing when touching this area:
 `/start/[id]?v=N` clones a specific published VERSION (decision 18), and an
