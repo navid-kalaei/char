@@ -6,14 +6,11 @@ import {
   normalizeCharacterCard,
   toDepthPromptRole,
 } from "@/lib/characters/character-card";
-import { revalidateTag } from "next/cache";
 import {
   tombstonePublishedCharacter,
   type CatalogEntry,
 } from "@/lib/characters/published-catalog";
-import { tombstoneImagesForCharacter } from "@/lib/community/published-images";
 import { tagKey as normTagKey } from "@/lib/community/types";
-import { PUBLIC_LIBRARY_TAG } from "@/lib/characters/public-library-tag";
 import { readArchivedIds, removeFromArchive } from "@/lib/characters/character-archive";
 import { removeFromImported } from "@/lib/characters/character-trust";
 import { deleteChatsForCharacter } from "@/lib/chat/chats";
@@ -590,15 +587,20 @@ export async function deleteCharacterCard(
     deleteChats ? deleteChatsForCharacter(userId, lineageId).catch(() => {}) : Promise.resolve(),
   ]);
   if (tombstoned) {
-    // §5 cascade (slice 5c): the character's published images go with the page
-    // they lived on — including images OTHER users published there, whose only
-    // context was that page (their private copies are untouched). Best-effort
+    // §5 cascade (slice 7a, via the ONE matrix executor): the character's
+    // published images go with the page they lived on — including images OTHER
+    // users published there — and so do the published chats FEATURING it, other
+    // publishers' included (their private chats are untouched). Best-effort
     // like the tombstone itself, and reported for the same reason: a failure
-    // leaves orphaned public bytes.
-    await tombstoneImagesForCharacter(tombstoned, "author").catch((err: unknown) => {
-      reportError("characters.delete.cascade-images", err, { userId, lineageId });
-    });
-    revalidateTag(PUBLIC_LIBRARY_TAG, "max");
+    // leaves orphaned public content. Dynamic import: a static one would close
+    // the cycle characters → removal → notifications → published-cards →
+    // characters (whose only symptom is an undefined at module-eval time).
+    try {
+      const { cascadeRemovedCharacter } = await import("@/lib/community/removal");
+      await cascadeRemovedCharacter(tombstoned, "author");
+    } catch (err) {
+      reportError("characters.delete.cascade", err, { userId, lineageId });
+    }
   }
 }
 

@@ -37,6 +37,7 @@ import { parseStoredCard } from "@/lib/characters/characters";
 import {
   getPublishedCharacterRow,
   getVersionCardId,
+  liveOnly as catalogLive,
 } from "@/lib/characters/published-catalog";
 import {
   publishedCardColumns,
@@ -304,8 +305,7 @@ export async function listRemixes(
     .where(
       and(
         eq(characterRemix.sourcePublicId, publicId),
-        isNull(publishedCharacter.archivedAt),
-        isNull(publishedCharacter.removedAt),
+        catalogLive(),
       ),
     )
     .orderBy(sql`${publishedCharacter.chatStartedCount} DESC, ${publishedCharacter.publishedAt} DESC`)
