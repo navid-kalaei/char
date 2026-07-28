@@ -53,7 +53,7 @@ the verified file map and retrieval instructions.
 | 2 | Image generation pipeline + provenance + screen | C2 (partial) | Image Generation Studio Wireframes (**Prompt 8**); build spec via architecture §11.1 | ✅ done (2a storage/provenance + 2b generation/metering/screen 2026-07-26; 2c studio UI 2026-07-27 — see `docs/features/image-studio.md`) |
 | 3 | Persona publishing | I | Persona Publishing Wireframes | ✅ done 2026-07-27 (3a publish flow + versions + `/p/[id]` + tombstones + profile avatar — `docs/features/persona-publishing.md`; 3b reactions + reports + priority email + bio UI + use-this-persona + account tombstone — `docs/features/community-social.md`; 3c ToS anonymity disclosure + runbook review) |
 | 4 | Chat publish + read page + fork | B, C1 | Chat Publishing Wireframes | ✅ done 2026-07-27 (4a publish flow + `/s/[id]` read page; 4b fork + Continuations + Comments — see `docs/features/community-forks-comments.md`) |
-| 5 | Character page + publish + remix + image publish | A, H, C2 | Character Page Wireframes | 🟡 5a done 2026-07-27 (publish + versions + `/c/[id]` + the widened B1 gate — `docs/features/character-publishing.md`); 5b remix + 5c gallery/image-publish open |
+| 5 | Character page + publish + remix + image publish | A, H, C2 | Character Page Wireframes | 🟡 5a done 2026-07-27 (publish + versions + `/c/[id]` + the widened B1 gate — `docs/features/character-publishing.md`); 5b done 2026-07-27 (remix + H2 gate + lineage/family + badge/stacking — `docs/features/character-remix.md`); 5c gallery/image-publish open |
 | 6 | Browse loops: gallery, favorites, inbox, tags | F, G, E | Retention Surfaces Wireframes | ⬜ not started |
 | 7 | Moderation queue + cascades | J | Moderation Queue Wireframes | ⬜ not started |
 | 8 | Nav integration + OG/share polish + sitemap | cross-cutting 6 | Nav Wireframes | ⬜ not started |
@@ -138,7 +138,7 @@ downstream):
 | 3 | `content_report` writes | ✅ priority email live since 3b; queue UI — 7 |
 | 4 | `Comments` component | ✅ built + mounted on `/s/[id]` in 4b; re-mounted on `/c/[id]` in 5a; the image lightbox is 5c |
 | 4–5 | `view_count` columns + "Most viewed" chips | counting logic ships in 6 (read 0 until then — 5a renders the chip, never a fake "0 views" stat) |
-| 3–5 | publish/react/fork/remix actions | notification writes retro-wired in 6 (loop silent until then) — 4b's forks and comments emit none |
+| 3–5 | publish/react/fork/remix actions | notification writes retro-wired in 6 (loop silent until then) — 4b's forks/comments and 5b's remixes emit none |
 
 ## Per-slice scope
 
@@ -635,11 +635,52 @@ Comments are 4b):
   too (§5 privacy consistency wins; the row survives, so an operator can clear
   `removed_at`).
 
-**Stages 5b + 5c — ⬜ open:**
+**Stage 5b — ✅ landed 2026-07-27** (feature doc:
+[`../../features/character-remix.md`](../../features/character-remix.md)):
 
-- 5b: `character_remix` migration; remix action + the H2 distinctness gate; the
-  lineage + remixes shelf; family stats (+ the origin creator's profile headline
-  aggregate, H5); "+N variants" grid stacking (H3); the remix badge everywhere.
+- Migration **0033**: `character_remix (lineage_id PK, source_public_id,
+  source_version_seq, at)` — FK-less on purpose (it outlives both the source's
+  tombstone and the remixer deleting their copy) — plus
+  `published_character_source_lineage_idx`, without which EVERY provenance read
+  seq-scans the catalog (the unique index starts with `source_user_id`, so it
+  cannot serve a lineage-only join; EXPLAIN'd at 200k rows).
+- `POST /api/community/remix` (`withUser` + zod + `emailVerifiedGate` + the new
+  `character_remix` rate bucket, knobs in `.env.production.example`/compose/
+  nightly) mints a NEW lineage at the pinned version's card and stamps the row —
+  never reusing an existing clone, since reuse would retro-stamp a copy made for
+  some other reason. `POST /api/characters/[id]/rename` is the one-tap fix (an
+  ordinary edit under the hood; the modal knows a name and nothing else, and the
+  full editor endpoint takes a whole multipart card).
+- **The H2 distinctness gate lives in the ONE publish core**, so both doors
+  inherit it. Two gate-order deltas it forced, both recorded in architecture
+  §3.1: a remix **inherits its pinned source version's avatar** for §10.2 (those
+  bytes are platform-generated and were screened when the original published
+  them — without it the wireframe's whole duplication case is unreachable), and
+  5a's `already_public` refusal is **skipped for a remix of its own source** (it
+  fired first and told the user to "edit it and remix", which is what they just
+  did). The refusal carries the material to resolve it (original + suggestion) —
+  `ApiError` now keeps the raw body for that, safeParsed by the modal.
+- `/c/[id]`: hero badge, the secondary Remix CTA, and the **Lineage & remixes**
+  section (chain with collapsed middle, shelf ranked by chats, family stats).
+  `familyStats` is ONE bounded recursive CTE seeded with N ids, so the profile's
+  H5 aggregate costs one query regardless of family size. Only PUBLISHED
+  descendants count — no private-remix counter, nothing leaked.
+- Discover: the corner-glyph badge + **"+N variants" stacking** (`stackFamilies`,
+  pure and unit-tested). The family root is the highest ancestor PRESENT in the
+  grid, which is what makes it co-ranking rather than lineage; order is preserved,
+  so a remix that outranks its original keeps the slot (H5).
+- The profile's Characters count + tab went live with the H5 aggregate (a real
+  count over an empty tab reads as broken).
+- Tests: `npm run test:character-remix` (53 booted-server checks, port 3189, in
+  `ci-http-suites.mjs`) + 7 `stackFamilies` unit cases + a `/browse` pass through
+  remix → edit → publish → duplication hit → one-tap rename → published.
+- Residuals (deliberate, detailed in the feature doc): no notification rows (6),
+  no "remix this version" entry point, the shelf caps at 6 with the cap
+  disclosed, and no idempotency on the action (H1 says multiple remixes are
+  legitimate).
+
+**Stage 5c — ⬜ open:**
+
 - 5c: `published_image`; image publish flow (C2) + character-page gallery +
   creator hide (decision 19); image delete → tombstone, bytes purged if
   unreferenced (§10.3); the lightbox (reactions + comments + report); message
@@ -647,9 +688,8 @@ Comments are 4b):
 - Also still open: the "update available" offer on chats, computed from pinned
   vs latest version (offer-never-push, §10.4) — the `character_updated`
   notification write is retro-wired in slice 6 with the rest.
-- Tests: remix provenance permanence, distinctness gate, highlight ranking,
-  gallery-image delete keeps referenced blobs, update offer never mutates a
-  pinned chat.
+- Tests: highlight ranking, gallery-image delete keeps referenced blobs, update
+  offer never mutates a pinned chat.
 
 ### Slice 6 — Browse & retention (Epics F, G, E + tags)
 

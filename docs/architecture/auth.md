@@ -658,6 +658,19 @@ curation, §10.2) — never the screen. The same route's **`PATCH`** (also
 entry by its PUBLIC id — deliberately not the lineage id the POST/DELETE take,
 since an admin curates characters they did not publish.
 
+Slice 5b added the page's second mutation, `POST /api/community/remix`
+(`withUser` + zod + `emailVerifiedGate` + the `character_remix` bucket): the body
+names the ORIGINAL's public id and everything else — which version is pinned,
+whose library the copy lands in — is derived from the session and the live
+catalog, so a tombstoned or archived source is the same 404 as an unknown one.
+Its 401 is the same load-bearing UX as the fork's (the page's in-place sign-in
+prompt). The one-tap rename beside it is `POST /api/characters/[id]/rename`
+(`withUser` + zod, `[id]` = lineage id, foreign/unknown = the same 404) — an
+ordinary edit narrowed to one field, so the publish modal never has to
+reconstruct a card it did not load. **The H2 distinctness gate lives in the
+publish core**, so both publish doors run it; its 422 carries the original and a
+rename suggestion because that refusal is meant to be resolved in place.
+
 Two page-adjacent gates worth re-probing when touching this area:
 `/start/[id]?v=N` clones a specific published VERSION (decision 18), and an
 out-of-range or tombstoned version is a 404, never a silent fall back to the

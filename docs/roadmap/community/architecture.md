@@ -129,6 +129,23 @@ becomes the user-facing publish target too:
   (H5) are recursive reads over `character_remix` × `published_character`.
   Distinctness gate (H2: not same name AND avatar as the original) is a
   publish-time server check, not a constraint.
+  *Built 5b — three deltas the implementation forced, recorded here because they
+  are contract:* (a) the join `published_character.source_lineage_id =
+  character_remix.lineage_id` needs its own index — the catalog's unique index
+  leads with `source_user_id` and cannot serve a lineage-only lookup, so without
+  it every badge/shelf/family read seq-scans the catalog. (b) **A remix INHERITS
+  its pinned source version's avatar for the §10.2 gate**: those bytes are in the
+  platform-generated set and were screened when the original published them, and
+  the `character_remix` row is the entitlement. Owner-scoping still applies to
+  every other avatar — that check, not set membership, is what refuses a
+  re-uploaded download — but without the inheritance a remixer is told their
+  avatar "wasn't generated on Char" (untrue) and the H2 duplication case is
+  unreachable for exactly the remixes it was designed for. (c) 5a's
+  already-public refusal is **skipped when the card is live under the remix's OWN
+  source**: it fired before H2 and told the user to "edit it and remix", which is
+  what they just did — H2 is that state's refusal, and unlike the other it can be
+  resolved inline. Family stats count only LIVE PUBLISHED descendants (no private
+  remix counter — unlike `fork_count`, nothing leaks about private work).
 
 ### 3.2 Chats (Epic B)
 

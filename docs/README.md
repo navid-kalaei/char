@@ -87,6 +87,7 @@ auto-triggered by the `/feature` Claude Code skill.
 - [community-social.md](features/community-social.md) — the social layer (slice 3b): reactions, content reports + the 24 h-SLA admin email, profile bios, "Use this persona" + the offer-never-push update, account-deletion tombstones
 - [community-forks-comments.md](features/community-forks-comments.md) — forking a published story (slice 4b): the one fork flow (from the end / from any message), version pinning, the provenance banner, the Continuations shelf, and the shared server-rendered `Comments` component
 - [character-publishing.md](features/character-publishing.md) — character publishing + `/c/[id]` (slice 5a): the one publish core behind two doors, versions as pinned cards, the §10.2 provenance gate, the multimodal `publish_screen`, and the widened B1 chat-publish predicate
+- [character-remix.md](features/character-remix.md) — remix (slice 5b): the permanent version-pinning stamp, the H2 distinctness gate resolved inline, lineage + family stats (H5), and the "+N variants" grid stacking
 
 ## reviews/ — dated point-in-time snapshots *(not standing truth)*
 Findings are as of their date — verify before acting on any single item.
