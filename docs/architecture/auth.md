@@ -496,7 +496,7 @@ probe), it still goes through `PUBLIC_PATHS` and must do its own verification
 | Layer | File | Enforces | Notes |
 | --- | --- | --- | --- |
 | Edge | `src/proxy.ts` | session-cookie **presence**; CSRF (same-origin on mutations) | Cookie presence only — NOT validity, NOT onboarding. `PUBLIC_PATHS` bypass it entirely. |
-| Group layout | `(app)/layout.tsx` | auth (redirect /login) + 18+ lockout + onboarding + gender theme | Covers all `(app)/*` routes. |
+| Group layout | `(app)/layout.tsx` | auth (redirect /login) + 18+ lockout + onboarding + gender theme | Covers all `(app)/*` routes — including `/favorites` (slice 6a), which is why that page needed no gate of its own. |
 | Group layout | `(public)/layout.tsx` | 18+ lockout + onboarding (logged-in only) | `/` (Discover), `/u/[handle]` (public profile, slice 1b), `/p/[id]` (persona page, slice 3a), `/s/[id]` (published chat, slice 4a) AND `/c/[id]` (character page, slice 5a) are public for logged-out, gated for un-onboarded logged-in. New public community pages join this group — never a fifth gate mount. |
 | Group layout | `chat/layout.tsx` | 18+ lockout + onboarding | Auth itself is enforced downstream by `ChatRoom` (`requireUserId`) + proxy. |
 | Page (self-gate) | `start/[id]/page.tsx` | auth + 18+ lockout + onboarding | `/start` is in `PUBLIC_PATHS`, so it MUST self-gate. |
@@ -689,6 +689,27 @@ ordinary edit narrowed to one field, so the publish modal never has to
 reconstruct a card it did not load. **The H2 distinctness gate lives in the
 publish core**, so both publish doors run it; its 422 carries the original and a
 rename suggestion because that refusal is meant to be resolved in place.
+
+**Slice 6a adds one signed-in page and one public-page side effect.**
+`/favorites` lives in the `(app)` group, so it inherits that layout's whole
+column — logged out is a 307 to `/login`, a stored minor hits `/eighteen-plus`,
+an un-onboarded user `/onboarding` — and adds `requireUserId()` on top, which is
+what scopes the read. It is `robots: noindex` and is NOT in `PUBLIC_PATHS`. Its
+mutation is `POST /api/community/favorites` (`withUser` + zod + the `favorite`
+rate bucket + the live-target check) and it is **the one community mutation
+deliberately NOT behind `emailVerifiedGate`** — §9 exempts favorites, because
+they expose no count, notify nobody and feed no ranking. Its response is
+`{ favorited }` and nothing else: an API that never sends a total is one nobody
+can build a public count on.
+
+The side effect is **view counting**: the four public pages record a view during
+their own render (`recordView` in `community/views.ts`), not from a client
+beacon — so no new public mutation endpoint exists and views count with
+JavaScript off. One view per (viewer, target) per 24 h, keyed by userId or a
+SALTED IP hash (`hashIp`, never a raw IP), the author's own views excluded, and
+announced crawlers skipped by user agent so `/c/[id]`'s deliberate indexability
+(§8.1) doesn't inflate the ranking currency. Probed by
+`npm run test:community-favorites`.
 
 Two page-adjacent gates worth re-probing when touching this area:
 `/start/[id]?v=N` clones a specific published VERSION (decision 18), and an

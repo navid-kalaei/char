@@ -89,6 +89,7 @@ auto-triggered by the `/feature` Claude Code skill.
 - [character-publishing.md](features/character-publishing.md) — character publishing + `/c/[id]` (slice 5a): the one publish core behind two doors, versions as pinned cards, the §10.2 provenance gate, the multimodal `publish_screen`, and the widened B1 chat-publish predicate
 - [character-remix.md](features/character-remix.md) — remix (slice 5b): the permanent version-pinning stamp, the H2 distinctness gate resolved inline, lineage + family stats (H5), and the "+N variants" grid stacking
 - [character-gallery.md](features/character-gallery.md) — image publishing + the gallery (slice 5c): the screen-less publish and its two-hop character resolution, the lightbox as a VIEW of `/c/[id]`, creator hide vs. delete, the tombstone byte-purge matrix, message highlights, and the computed §10.4 update offer
+- [community-favorites-and-views.md](features/community-favorites-and-views.md) — favorites + view counting (slice 6a): the private ☆ whose privacy is structural (PK column order, no count function, a `{favorited}`-only response), `/favorites`, and the §4 view counter recorded during the public page's own render
 
 ## reviews/ — dated point-in-time snapshots *(not standing truth)*
 Findings are as of their date — verify before acting on any single item.

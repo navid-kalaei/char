@@ -54,7 +54,7 @@ the verified file map and retrieval instructions.
 | 3 | Persona publishing | I | Persona Publishing Wireframes | ✅ done 2026-07-27 (3a publish flow + versions + `/p/[id]` + tombstones + profile avatar — `docs/features/persona-publishing.md`; 3b reactions + reports + priority email + bio UI + use-this-persona + account tombstone — `docs/features/community-social.md`; 3c ToS anonymity disclosure + runbook review) |
 | 4 | Chat publish + read page + fork | B, C1 | Chat Publishing Wireframes | ✅ done 2026-07-27 (4a publish flow + `/s/[id]` read page; 4b fork + Continuations + Comments — see `docs/features/community-forks-comments.md`) |
 | 5 | Character page + publish + remix + image publish | A, H, C2 | Character Page Wireframes | ✅ done 2026-07-28 (5a publish + versions + `/c/[id]` — `docs/features/character-publishing.md`; 5b remix + H2 gate + lineage/family — `docs/features/character-remix.md`; 5c gallery + lightbox + creator hide + highlights + the §10.4 update offer — `docs/features/character-gallery.md`) |
-| 6 | Browse loops: gallery, favorites, inbox, tags | F, G, E | Retention Surfaces Wireframes | ⬜ not started |
+| 6 | Browse loops: gallery, favorites, inbox, tags | F, G, E | Retention Surfaces Wireframes | 🟡 in progress (6a favorites + view counting ✅ 2026-07-28 — `docs/features/community-favorites-and-views.md`; 6b inbox + 6c gallery/tags open) |
 | 7 | Moderation queue + cascades | J | Moderation Queue Wireframes | ⬜ not started |
 | 8 | Nav integration + OG/share polish + sitemap | cross-cutting 6 | Nav Wireframes | ⬜ not started |
 
@@ -737,17 +737,51 @@ Comments are 4b):
 ### Slice 6 — Browse & retention (Epics F, G, E + tags)
 
 Cold start is decided (architecture §11.3): the owner imports/curates
-characters manually — build NO seed tooling. Open at this slice: which
-surfaces launch env-flag-gated + the gallery-sidebar volume threshold.
+characters manually — build NO seed tooling. Open at 6c: which surfaces launch
+env-flag-gated + the gallery-sidebar volume threshold.
 
-- Migration: `favorite`, `notification`, view-count dedupe (per approved
-  definition).
-- `/gallery` (built; sidebar entry behind a volume/seed gate), `/favorites`,
-  `/inbox` + bell badge + notification writes wired into slices 3–5's actions
-  (retro-wired here — generation, slice 2, emits none), `/t/[tag]`,
-  clickable tags everywhere, view counting.
-- Tests: favorite privacy (no counts anywhere), notification aggregation,
-  view dedupe, isolation.
+**Stage 6a — ✅ landed 2026-07-28** (feature doc:
+[`../../features/community-favorites-and-views.md`](../../features/community-favorites-and-views.md)):
+
+- Migration **0035**: `favorite` (PK `(user_id, target_kind, target_id)` —
+  leading with the USER, unlike `reaction`, so the "how many favorited X" query
+  Epic G forbids is the one that would have to scan) + `entity_view`, the §4
+  dedupe table. Both new reads EXPLAIN'd at 200k rows.
+- **The privacy promise is structural, in four places**: the PK's column order,
+  the absence of any count function in `favorites.ts`, the `{ favorited }`-only
+  response schema, and a star that renders no digit even in its `aria-label`.
+- **The one community mutation with NO `emailVerifiedGate`** (§9 exempts it —
+  a favorite exposes no count, notifies nobody, feeds no ranking), so the new
+  `favorite` rate bucket is its only brake.
+- `FavoriteStar` (square · outline · silent, always at the opposite end of a
+  surface from the round counted heart — wireframe §2a) mounted on the character
+  hero, the story header and the image lightbox; `/favorites` in the `(app)`
+  group (that layout IS the access story), three `?tab=` server links, live
+  targets only so a tombstone drops out with no cascade, teaching empty state.
+- **View counting records during the public page's own render** — no client
+  beacon, so no new public mutation endpoint, no `PUBLIC_PATHS` edit, and views
+  count with JS off. One statement (`ON CONFLICT DO UPDATE … WHERE at < cutoff
+  RETURNING`) decides "is this a new view", so there is no read-then-write race;
+  `u:<userId>` / `ip:<salted hash>` viewer keys, author self-views excluded,
+  announced crawlers skipped by UA (kept SHORT — an earlier draft matched
+  `headlesschrome` and discarded every headless-browser view).
+- Wired the dormant counters into the UI: the character stats row, the story
+  meta line, the lightbox, the "Most viewed" chip and the highlights `viewed`
+  sort — all reading 0 since slices 4a/5a.
+- Tests: `npm run test:community-favorites` (50 booted-server checks, port 3187,
+  in `ci-http-suites.mjs`) + a `/browse` pass. auth.md §13 updated. New env: the
+  two `CHAR_FAVORITE_RATE_*` knobs.
+- Residuals (deliberate, detailed in the feature doc): no `/favorites` nav entry
+  (slice 8), no star on Discover cards or gallery tiles, `pruneEntityViews` is
+  written but unscheduled, and the tab counts are capped list lengths.
+
+**Stages 6b–6c — ⬜ not started:**
+
+- Migration: `notification`.
+- `/gallery` (built; sidebar entry behind a volume/seed gate), `/inbox` + bell
+  badge + notification writes wired into slices 3–5's actions (retro-wired here
+  — generation, slice 2, emits none), `/t/[tag]`, clickable tags everywhere.
+- Tests: notification aggregation, gallery/tag gate probes.
 
 ### Slice 7 — Moderation (Epic J)
 
