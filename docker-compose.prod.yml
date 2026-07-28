@@ -195,6 +195,9 @@ services:
       # Image publishing (community slice 5c) — no screen; bounds gallery spam.
       CHAR_IMAGE_PUBLISH_RATE_PER_MIN: ${CHAR_IMAGE_PUBLISH_RATE_PER_MIN:-6}
       CHAR_IMAGE_PUBLISH_RATE_PER_DAY: ${CHAR_IMAGE_PUBLISH_RATE_PER_DAY:-60}
+      # Favorites (community slice 6a) — the only brake on the ☆ (no §9 gate).
+      CHAR_FAVORITE_RATE_PER_MIN: ${CHAR_FAVORITE_RATE_PER_MIN:-60}
+      CHAR_FAVORITE_RATE_PER_DAY: ${CHAR_FAVORITE_RATE_PER_DAY:-2000}
       # Forks & comments (community slice 4b) — per-user brakes.
       CHAR_FORK_RATE_PER_MIN: ${CHAR_FORK_RATE_PER_MIN:-10}
       CHAR_FORK_RATE_PER_DAY: ${CHAR_FORK_RATE_PER_DAY:-100}

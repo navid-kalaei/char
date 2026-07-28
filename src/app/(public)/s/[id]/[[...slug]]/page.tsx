@@ -14,6 +14,8 @@ import { getPublishedPersona, getVersionContent } from "@/lib/community/publishe
 import { listContinuations } from "@/lib/community/forks";
 import { attributionUsers } from "@/lib/community/profiles";
 import { readReactionsForTargets, EMPTY_REACTIONS } from "@/lib/community/reactions";
+import { isFavorited } from "@/lib/community/favorites";
+import { recordView, viewContext } from "@/lib/community/views";
 import { publishedChatUrl, personaUrl, slugify } from "@/lib/community/urls";
 import { chatMessageTargetId } from "@/lib/community/types";
 import { parseCommentSort } from "@/lib/community/validators";
@@ -24,6 +26,7 @@ import { TrackEntityView } from "@/components/community/track-entity-view";
 import { AttributionChip, type Attribution } from "@/components/community/attribution-chip";
 import { Tombstone } from "@/components/community/tombstone";
 import { ReactionBar } from "@/components/community/reaction-bar";
+import { FavoriteStar } from "@/components/community/favorite-star";
 import { ReportMenu } from "@/components/community/report-modal";
 import { BranchFromHere, ForkCta } from "@/components/community/fork-chat";
 import { Comments } from "@/components/community/comments";
@@ -170,6 +173,13 @@ export default async function PublishedChatPage(props: PageProps) {
       : null;
   const personaLinked = !chat.anonymous && !personaScrubbed;
 
+  // Slice 6a: the §4 view counter (the publisher's own views excluded) and this
+  // viewer's private save state.
+  const [saved] = await Promise.all([
+    isFavorited(viewerId, { kind: "chat", id: chat.publicId }),
+    recordView("chat", chat.publicId, chat.publisherUserId, await viewContext(viewerId)),
+  ]);
+
   // One query for every message's reaction state (never N round trips).
   const targetIds = messages.map((m) => chatMessageTargetId(chat.publicId, m.seq));
   const reactionsByTarget = await readReactionsForTargets("chat_message", targetIds, viewerId);
@@ -205,6 +215,15 @@ export default async function PublishedChatPage(props: PageProps) {
         <section className="border-b pb-6">
           <div className="flex flex-wrap items-start justify-between gap-3">
             <h1 className="min-w-0 text-2xl font-semibold -tracking-[0.02em]">{chat.title}</h1>
+            {/* The private ☆ — trailing the title, far from the per-message ♥
+                bars in the transcript (retention wireframe §2a). */}
+            <FavoriteStar
+              targetKind="chat"
+              targetId={chat.publicId}
+              favorited={saved}
+              signedIn={!!viewerId}
+              returnTo={canonicalPath}
+            />
             {!isOwn ? (
               <ReportMenu
                 targetKind="chat"
@@ -293,6 +312,8 @@ export default async function PublishedChatPage(props: PageProps) {
 
           <p className="mt-3 text-xs text-muted-foreground/80">
             {chat.messageCount} {chat.messageCount === 1 ? "message" : "messages"}
+            {/* Real since slice 6a — dropped at zero, like every other stat. */}
+            {chat.viewCount > 0 ? ` · ${chat.viewCount} ${chat.viewCount === 1 ? "view" : "views"}` : ""}
             {reactionTotal > 0 ? ` · ${reactionTotal} ${reactionTotal === 1 ? "reaction" : "reactions"}` : ""}
             {/* Forks counts BOTH public and private continuations (4b) — no fake
                 "0 forks" before anyone has taken it anywhere. */}

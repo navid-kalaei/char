@@ -747,7 +747,7 @@ via git-committer.
 
 ## Slice 6 — Browse & retention (Epics F, G, E) · 3 stages
 
-### 6a · Favorites + view counting — Sonnet 5 · medium
+### 6a · Favorites + view counting — Sonnet 5 · medium — ✅ landed 2026-07-28 (delivery record: plan.md §Slice 6 "Stage 6a"; feature doc: `docs/features/community-favorites-and-views.md`)
 
 /feature Community layer, slice 6a — favorites + views. Read
 `docs/roadmap/community/plan.md` and `docs/roadmap/community/architecture.md`
@@ -951,9 +951,10 @@ third thing to forget to update. Read it against the ledger:
 - **Unlocked** = every unmarked stage whose *needs* column is fully landed.
 
 **Where we are (2026-07-28):** slices 1–5 ✅ complete and merged to `main`
-(5a + 5b + 5c landed together in `feat/community-character-remix-5b`). That is
-14 of 20 stages. **Next unlocked: 6a** — and only 6a, since everything after it
-chains single-file (6b → 6c → 7a → 7b → 8).
+(5a + 5b + 5c landed together in `feat/community-character-remix-5b`), and 6a
+(favorites + view counting) is ✅ landed. That is 15 of 20 stages.
+**Next unlocked: 6b** — and only 6b, since everything after it chains
+single-file (6c → 7a → 7b → 8).
 Update this one line when a stage lands; leave the table alone.
 
 | stage | needs (must be landed first) | unlocks | model · effort |

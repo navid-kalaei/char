@@ -11,12 +11,14 @@ import { z } from "zod";
 import {
   COMMENT_SORTS,
   COMMENT_TARGET_KINDS,
+  FAVORITE_TARGET_KINDS,
   PUBLISHED_CHAT_SORTS,
   REACTION_EMOJI,
   REACTION_TARGET_KINDS,
   REPORT_REASONS,
   REPORT_TARGET_KINDS,
   type CommentSort,
+  type FavoriteTargetKind,
   type PublishedChatSort,
 } from "@/lib/community/types";
 
@@ -482,3 +484,26 @@ export const ImagePublishedSchema = z.object({
  *  (decision 19). `hidden` is the desired end state, not a flip, so a repeated
  *  tap from two tabs converges instead of ping-ponging. */
 export const ImageHideSchema = z.object({ hidden: z.boolean() });
+
+// ── favorites (slice 6a — §4, Epic G) ────────────────────────────────────────
+
+/** POST /api/community/favorites — a TOGGLE, like the reaction endpoint. */
+export const FavoriteToggleSchema = z.object({
+  targetKind: z.enum(FAVORITE_TARGET_KINDS),
+  targetId: z.string().min(1).max(128),
+});
+
+/**
+ * The response. Deliberately a lone boolean: a favorite is private, so unlike
+ * `ReactionStateSchema` there is no count to send back — and there being nothing
+ * to send is the API-shape half of the privacy promise (a client can't render a
+ * total it was never given).
+ */
+export const FavoriteStateSchema = z.object({ favorited: z.boolean() });
+
+/** `/favorites?tab=` — a closed union, so a junk tab falls back rather than 404s. */
+export function parseFavoriteTab(raw: string | undefined): FavoriteTargetKind {
+  return (FAVORITE_TARGET_KINDS as readonly string[]).includes(raw ?? "")
+    ? (raw as FavoriteTargetKind)
+    : "character";
+}

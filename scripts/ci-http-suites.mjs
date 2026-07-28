@@ -84,6 +84,17 @@ const SUITES = [
       "CHAR_COMMENT_RATE_PER_MIN",
     ],
   ],
+  [
+    "test:community-favorites",
+    "favorite privacy (no count on any surface or API shape), the §9 emailVerified EXEMPTION, isolation, /favorites' session gate, and the §4 view definition (24 h dedupe, self-views excluded, salted-IP logged-out path)",
+    [
+      "CHAR_FAVORITE_RATE_PER_MIN",
+      "CHAR_FAVORITE_RATE_PER_DAY",
+      "CHAR_CHARACTER_PUBLISH_RATE_PER_MIN",
+      "CHAR_IMAGE_PUBLISH_RATE_PER_MIN",
+      "CHAR_TRUST_PROXY_HOPS",
+    ],
+  ],
 ];
 
 if (!process.env.CHAR_BASE) {

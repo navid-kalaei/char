@@ -136,6 +136,45 @@ export const COMMENT_TARGET_KINDS = [
 export type CommentTargetKind = (typeof COMMENT_TARGET_KINDS)[number];
 
 /**
+ * Favorites accept character/chat/image (§4) — the three things a reader saves
+ * to come back to. Deliberately NOT `persona`/`bio` (identity, not content),
+ * `chat_message` or `comment` (fragments of a thing you'd save whole).
+ *
+ * A favorite is FULLY PRIVATE (Epic G): no counts are exposed on any surface,
+ * nothing is notified, and reads are `user_id`-scoped like any private table.
+ * That is why this list is separate from `REACTION_TARGET_KINDS` even though
+ * both are "things you can tap" — the two must never share a code path.
+ */
+export const FAVORITE_TARGET_KINDS = [
+  "character",
+  "chat",
+  "image",
+] as const satisfies readonly CommunityTargetKind[];
+export type FavoriteTargetKind = (typeof FAVORITE_TARGET_KINDS)[number];
+
+/** The `/favorites` tab labels — one list, rendered by the tabs and the empty
+ *  state, keyed by the kind so a new favoritable kind is a compile error here. */
+export const FAVORITE_TAB_LABELS: Record<FavoriteTargetKind, string> = {
+  character: "Characters",
+  chat: "Chats",
+  image: "Images",
+};
+
+/**
+ * What the §4 view counter counts. The same three kinds as favorites today, but
+ * for a different reason — these are exactly the tables carrying a `view_count`
+ * column (`published_character`, `published_chat`, `published_image`). Personas
+ * and profiles are viewable and deliberately uncounted: views are ranking
+ * currency, and neither ranks.
+ */
+export const VIEW_TARGET_KINDS = [
+  "character",
+  "chat",
+  "image",
+] as const satisfies readonly CommunityTargetKind[];
+export type ViewTargetKind = (typeof VIEW_TARGET_KINDS)[number];
+
+/**
  * How the character page's public-chats shelf is ordered (character wireframe
  * §01's Top | Most viewed | New chips). Lives here, in the pure leaf, because
  * the chips are rendered from this list and the query orders by it — one list.

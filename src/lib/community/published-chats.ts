@@ -472,6 +472,8 @@ export interface PublishedChatRow {
   messageCount: number;
   /** Denormalized: public AND private forks (4b) — the header stat. */
   forkCount: number;
+  /** §4 view counter — real since slice 6a (0 for anything read only before). */
+  viewCount: number;
   publishedAt: number;
   removedKind: RemovalKind | null;
 }
@@ -496,6 +498,7 @@ export async function getPublishedChat(publicId: string): Promise<PublishedChatR
     personaVersionSeq: r.personaVersionSeq,
     messageCount: r.messageCount,
     forkCount: r.forkCount,
+    viewCount: r.viewCount,
     publishedAt: r.publishedAt,
     // The CHECK pins the column to the union; narrow, don't cast wide.
     removedKind: (r.removedKind as RemovalKind | null) ?? null,
