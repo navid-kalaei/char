@@ -15,6 +15,10 @@ import { db } from "@/db/index";
 import { generatedImage } from "@/db/schema/images";
 import { getBlob } from "@/lib/images/blobs";
 import { deleteBlobIfUnreferenced } from "@/lib/images/store";
+import {
+  publishedImageIdsFor,
+  tombstoneOwnPublishedImage,
+} from "@/lib/community/published-images";
 import { imagePath } from "@/lib/images/urls";
 import { getPublicImageCatalog } from "@/lib/images/image-catalog";
 import { getCharacter, characterToCardInput, updateCharacterCard } from "@/lib/characters/characters";
@@ -69,6 +73,8 @@ export async function listUserImages(
   // into silent data loss in the UI.
   const catalog = await getPublicImageCatalog().catch(() => []);
   const byId = new Map(catalog.map((m) => [m.id, m]));
+  // Slice 5c: which of these are already published, in ONE query for the page.
+  const published = await publishedImageIdsFor(userId, rows.map((r) => r.id));
 
   return rows.map((r) => {
     const model = byId.get(r.modelId);
@@ -85,6 +91,7 @@ export async function listUserImages(
       characterLineageId: r.characterLineageId,
       personaId: r.personaId,
       createdAt: r.createdAt,
+      publishedId: published.get(r.id) ?? null,
     };
   });
 }
@@ -133,6 +140,15 @@ export async function deleteUserImage(userId: string, id: string): Promise<boole
   await db
     .delete(generatedImage)
     .where(and(eq(generatedImage.id, id), eq(generatedImage.userId, userId)));
+  // Slice 5c: deleting the private image takes its gallery publication with it.
+  // The publication is the SAME bytes — leaving it live would keep serving what
+  // the user just deleted — and §10.3 makes published gallery images deletable
+  // anyway; this is that path, reached from the other end. Tombstone, never a
+  // row delete: its comments and reactions keep their anchor and the direct URL
+  // renders a stub. It also purges the edge and drops the object if nothing else
+  // references it, which is why the unconditional purge below is not enough.
+  const publication = (await publishedImageIdsFor(userId, [id])).get(id);
+  if (publication) await tombstoneOwnPublishedImage(userId, publication);
   // After the row is gone: any remaining non-refused row on this hash (a twin
   // in another subject, or another user's identical bytes) keeps the object.
   await deleteBlobIfUnreferenced(image.hash);

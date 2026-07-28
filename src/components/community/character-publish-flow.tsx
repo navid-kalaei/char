@@ -14,11 +14,24 @@
 //     §10.2 is explicit that an imported character MUST get a generated avatar
 //     first, and a character page without a portrait is not a product. So the
 //     gate offers exactly one way forward — generate or pick one, in place.
+//
+// Slice 5b adds the H2 DISTINCTNESS gate as a third step, on the same principle
+// as the avatar gate: a server refusal that the modal RESOLVES rather than
+// reports. Speed is the design constraint (H2: "this is the moment users
+// abandon"), so a duplication hit costs one screen and a few taps — the rename
+// is one tap, the avatar reuses the very same 2c picker already mounted below,
+// and neither ever leaves the flow.
 
 import * as React from "react";
 import { useRouter } from "next/navigation";
 import { ApiError, apiSend } from "@/lib/api-client";
-import { CharacterPublishedSchema, type CharacterPublished } from "@/lib/community/validators";
+import {
+  CharacterPublishedSchema,
+  CharacterRenamedSchema,
+  DistinctnessRefusalSchema,
+  type CharacterPublished,
+  type DistinctnessHit,
+} from "@/lib/community/validators";
 import { Button } from "@/components/ui/button";
 import { Modal } from "@/components/ui/modal";
 import { IrreversibilityModal } from "@/components/community/irreversibility-modal";
@@ -54,36 +67,68 @@ export function CharacterPublishFlow(props: CharacterPublishFlowProps) {
   return <Flow {...props} />;
 }
 
-type Step = "confirm" | "avatarGate" | "generate";
+type Step = "confirm" | "avatarGate" | "generate" | "distinctness";
 
 function Flow({ character, publisher, nextSeq, onClose, onPublished }: CharacterPublishFlowProps) {
   const router = useRouter();
   const [step, setStep] = React.useState<Step>("confirm");
+  // What the H2 refusal sent along: the original to compare against + the
+  // one-tap rename. Held so the resolution screen can render without a
+  // second round-trip.
+  const [hit, setHit] = React.useState<DistinctnessHit | null>(null);
+  // The rename applied in-modal, so the side-by-side shows what will publish
+  // (the server is still the authority — Publish re-runs the whole gate).
+  const [name, setName] = React.useState(character.name);
+  // The avatar as the flow currently knows it — replaced in place when the
+  // picker applies a new one, so both gates' previews show what will publish
+  // instead of the snapshot this component was mounted with.
+  const [avatarPath, setAvatarPath] = React.useState(character.avatarPath);
+  // Which gate opened the picker, so "Back"/cancel returns to the right one.
+  const [avatarFrom, setAvatarFrom] = React.useState<"avatarGate" | "distinctness">("avatarGate");
   const isRepublish = nextSeq > 1;
 
-  const publish = React.useCallback(async () => {
-    const res = await apiSend(
-      "POST",
-      `/api/community/characters/${encodeURIComponent(character.id)}/publish`,
-      {},
-      CharacterPublishedSchema,
-    );
-    router.refresh();
-    onPublished(res);
+  /** Publish; `false` = the H2 gate stopped it and the flow moved to the
+   *  resolution step (a fork in the flow, not a failure). Anything else throws
+   *  and is shown in place. */
+  const publish = React.useCallback(async (): Promise<boolean> => {
+    try {
+      const res = await apiSend(
+        "POST",
+        `/api/community/characters/${encodeURIComponent(character.id)}/publish`,
+        {},
+        CharacterPublishedSchema,
+      );
+      router.refresh();
+      onPublished(res);
+      return true;
+    } catch (err) {
+      // The H2 gate is a fork in the flow, not an error to display — but only
+      // when the refusal actually carried the material to resolve it (rule 4:
+      // the body is safeParsed, never trusted by shape).
+      if (err instanceof ApiError && err.code === "remix_not_distinct") {
+        const parsed = DistinctnessRefusalSchema.safeParse(err.body);
+        if (parsed.success) {
+          setHit(parsed.data.distinctness);
+          setStep("distinctness");
+          return false;
+        }
+      }
+      throw err;
+    }
   }, [character.id, router, onPublished]);
 
   const preview = (
     <div className="flex items-start gap-3 rounded-lg border bg-muted/30 p-3">
       {/* eslint-disable-next-line @next/next/no-img-element */}
       <img
-        src={character.avatarPath}
+        src={avatarPath}
         alt=""
         width={48}
         height={64}
         className="h-16 w-12 shrink-0 rounded-md border border-border object-cover"
       />
       <div className="min-w-0 flex-1">
-        <p className="truncate text-sm font-semibold">{character.name}</p>
+        <p className="truncate text-sm font-semibold">{name}</p>
         <p className="line-clamp-3 text-xs leading-relaxed text-muted-foreground">
           {character.description || <span className="italic">No description.</span>}
         </p>
@@ -166,28 +211,60 @@ function Flow({ character, publisher, nextSeq, onClose, onPublished }: Character
             <Button type="button" variant="ghost" onClick={onClose}>
               Cancel
             </Button>
-            <Button type="button" onClick={() => setStep("generate")}>
+            <Button
+              type="button"
+              onClick={() => {
+                setAvatarFrom("avatarGate");
+                setStep("generate");
+              }}
+            >
               Generate or pick an avatar
             </Button>
           </div>
         </div>
       </Modal>
 
+      {/* H2 duplication hit — resolved INLINE (wireframe §06): the side-by-side,
+          a one-tap rename, and the same picker as above. Publish stays available
+          throughout; the server re-runs the gate, so the only thing that can
+          "enable" it is a change that really happened. */}
+      {hit ? (
+        <DistinctnessStep
+          open={step === "distinctness"}
+          onClose={onClose}
+          hit={hit}
+          name={name}
+          avatarPath={avatarPath}
+          onRenamed={(next) => setName(next)}
+          onPickAvatar={() => {
+            setAvatarFrom("distinctness");
+            setStep("generate");
+          }}
+          characterId={character.id}
+          onPublish={publish}
+          confirmLabel={isRepublish ? `Publish v${nextSeq}` : "Publish character"}
+        />
+      ) : null}
+
       <AvatarGenerationModal
         open={step === "generate"}
         // The modal calls onApply THEN onClose on success, so a successful apply
-        // has already moved us to "confirm" — a plain setStep("avatarGate") here
-        // would clobber it back. Only a real cancel returns to the gate.
-        onClose={() => setStep((prev) => (prev === "confirm" ? prev : "avatarGate"))}
+        // has already moved us on — a plain setStep(avatarFrom) here would clobber
+        // it back. Only a real cancel returns to the gate that opened the picker.
+        onClose={() => setStep((prev) => (prev === "generate" ? avatarFrom : prev))}
         subject={{
           kind: "character",
           lineageId: character.id,
-          name: character.name,
+          name,
           description: character.description,
           personality: character.personality,
           tags: character.tags.join(", "),
         }}
-        reason="Publishing needs a generated avatar."
+        reason={
+          avatarFrom === "distinctness"
+            ? "A remix needs its own name or its own portrait."
+            : "Publishing needs a generated avatar."
+        }
         onApply={async (image) => {
           // The §10.3 crossover: this COPIES the bytes into the avatar store as a
           // new card snapshot, which is what makes the provenance hash match on
@@ -196,10 +273,220 @@ function Flow({ character, publisher, nextSeq, onClose, onPublished }: Character
           await apiSend("POST", `/api/images/${encodeURIComponent(image.id)}/avatar`, {
             characterLineageId: character.id,
           });
+          setAvatarPath(image.url);
           router.refresh();
-          setStep("confirm");
+          setStep(avatarFrom === "distinctness" ? "distinctness" : "confirm");
         }}
       />
     </>
+  );
+}
+
+/**
+ * The H2 duplication hit, resolved in place (wireframe §06).
+ *
+ * Two fixes, either of which is enough — the gate is name AND avatar, so
+ * changing one is the whole job. The rename is one tap on the suggestion (it
+ * saves immediately, so the side-by-side updates to what will actually publish);
+ * the avatar hands off to the picker that is already mounted for the §10.2 gate.
+ * Publish is never disabled on a client guess: the server re-runs the gate, and
+ * a second hit says so instead of pretending nothing happened.
+ */
+function DistinctnessStep({
+  open,
+  onClose,
+  hit,
+  name,
+  avatarPath,
+  characterId,
+  onRenamed,
+  onPickAvatar,
+  onPublish,
+  confirmLabel,
+}: {
+  open: boolean;
+  onClose: () => void;
+  hit: DistinctnessHit;
+  name: string;
+  avatarPath: string;
+  characterId: string;
+  onRenamed: (name: string) => void;
+  onPickAvatar: () => void;
+  onPublish: () => Promise<boolean>;
+  confirmLabel: string;
+}) {
+  const [draft, setDraft] = React.useState(name);
+  const [busy, setBusy] = React.useState(false);
+  const [error, setError] = React.useState<string | null>(null);
+  // The name the SERVER has. Renaming is a real save (a new card snapshot), so
+  // the row can say "saved" honestly instead of implying an unsaved edit.
+  const [savedName, setSavedName] = React.useState(name);
+
+  const ctrlRef = React.useRef<AbortController | null>(null);
+  React.useEffect(() => () => ctrlRef.current?.abort(), []);
+
+  async function rename(next: string) {
+    const trimmed = next.trim();
+    if (!trimmed || trimmed === savedName) return;
+    setBusy(true);
+    setError(null);
+    const ctrl = new AbortController();
+    ctrlRef.current = ctrl;
+    try {
+      const res = await apiSend(
+        "POST",
+        `/api/characters/${encodeURIComponent(characterId)}/rename`,
+        { name: trimmed },
+        CharacterRenamedSchema,
+        { signal: ctrl.signal },
+      );
+      setSavedName(res.name);
+      setDraft(res.name);
+      onRenamed(res.name);
+    } catch (err) {
+      if (ctrl.signal.aborted) return;
+      setError(err instanceof Error ? err.message : "Couldn't save the name. Try again.");
+    } finally {
+      if (!ctrl.signal.aborted) setBusy(false);
+    }
+  }
+
+  async function publish() {
+    setBusy(true);
+    setError(null);
+    try {
+      const ok = await onPublish();
+      if (!ok) {
+        setError(
+          "Still the same name and portrait as the original — change one of them to publish.",
+        );
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Something went wrong. Try again.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <Modal
+      open={open}
+      onClose={onClose}
+      title="Make it tellable apart"
+      className="sm:max-w-lg"
+      footer={
+        <>
+          <Button type="button" variant="ghost" onClick={onClose} disabled={busy}>
+            Cancel
+          </Button>
+          <Button type="button" onClick={() => void publish()} disabled={busy}>
+            {busy ? "Working…" : confirmLabel}
+          </Button>
+        </>
+      }
+    >
+      <div className="space-y-4">
+        <p role="alert" className="rounded-lg border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm">
+          Same <strong>name</strong> and <strong>avatar</strong> as the original. Change at least
+          one — every published remix has to be recognisably its own.
+        </p>
+
+        {/* Side by side: yours vs the original (wireframe §06). */}
+        <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-3">
+          <Side label="yours" name={savedName} avatarPath={avatarPath} />
+          <span aria-hidden className="text-lg text-muted-foreground">
+            ≈
+          </span>
+          <Side label="original" name={hit.original.name} avatarPath={hit.original.avatarPath} href={hit.original.url} />
+        </div>
+
+        {/* Fix 1 — the name, with the one-tap suggestion. */}
+        <div className="space-y-1.5">
+          <label htmlFor="remix-name" className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+            Name
+          </label>
+          <div className="flex flex-wrap gap-2">
+            <input
+              id="remix-name"
+              value={draft}
+              onChange={(e) => setDraft(e.target.value)}
+              disabled={busy}
+              className="h-9 min-w-0 flex-1 rounded-lg border border-border bg-background px-3 text-sm focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
+            />
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              disabled={busy || draft.trim() === savedName}
+              onClick={() => void rename(draft)}
+            >
+              Save name
+            </Button>
+          </div>
+          <button
+            type="button"
+            disabled={busy}
+            onClick={() => void rename(hit.suggestion)}
+            className="text-left text-xs text-primary underline underline-offset-4 hover:text-primary/80 disabled:opacity-60"
+          >
+            ＋ {hit.suggestion}
+          </button>
+        </div>
+
+        {/* Fix 2 — the portrait, through the same picker the §10.2 gate uses. */}
+        <div className="space-y-1.5">
+          <span className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+            Avatar
+          </span>
+          <div className="flex flex-wrap gap-2">
+            <Button type="button" variant="outline" size="sm" disabled={busy} onClick={onPickAvatar}>
+              ✦ Generate or pick a new avatar
+            </Button>
+          </div>
+        </div>
+
+        {error ? (
+          <p role="alert" className="text-sm text-destructive">
+            {error}
+          </p>
+        ) : null}
+      </div>
+    </Modal>
+  );
+}
+
+function Side({
+  label,
+  name,
+  avatarPath,
+  href,
+}: {
+  label: string;
+  name: string;
+  avatarPath: string;
+  href?: string;
+}) {
+  const body = (
+    <span className="flex min-w-0 items-center gap-2.5 rounded-lg border bg-muted/30 p-2.5">
+      {/* eslint-disable-next-line @next/next/no-img-element */}
+      <img
+        src={avatarPath}
+        alt=""
+        width={36}
+        height={48}
+        className="h-12 w-9 shrink-0 rounded-md border border-border object-cover"
+      />
+      <span className="flex min-w-0 flex-col">
+        <span className="text-[10px] uppercase tracking-wide text-muted-foreground/70">{label}</span>
+        <span className="truncate text-sm font-medium">{name}</span>
+      </span>
+    </span>
+  );
+  return href ? (
+    <a href={href} target="_blank" rel="noopener noreferrer" className="min-w-0">
+      {body}
+    </a>
+  ) : (
+    <span className="min-w-0">{body}</span>
   );
 }

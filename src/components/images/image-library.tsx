@@ -18,6 +18,7 @@ import { useApiQuery } from "@/lib/hooks/use-api-query";
 import { ImageListResponseSchema, type GeneratedImageView } from "@/lib/validators";
 import { ExplicitBadge } from "@/components/images/image-states";
 import { usdFromMicro } from "@/components/images/price";
+import { PublishImageButton } from "@/components/community/publish-image";
 import { cn } from "@/lib/utils";
 
 /** `GET /api/images` query for one subject — built here so the library, the
@@ -77,10 +78,13 @@ export function CharacterImageLibrary({
   lineageId,
   characterName,
   studioHref,
+  publish,
 }: {
   lineageId: string;
   characterName: string;
   studioHref: string;
+  /** Slice 5c: mount the Publish action in the viewer. See ImageStudioProps. */
+  publish?: { characterPublic: boolean; characterUrl?: string };
 }) {
   const key = imageListKey({ kind: "character", lineageId });
   const { data, error, isLoading, mutate } = useApiQuery(key, ImageListResponseSchema);
@@ -158,6 +162,8 @@ export function CharacterImageLibrary({
           `${studioHref}?prompt=${encodeURIComponent(img.prompt)}&model=${encodeURIComponent(img.modelId)}`
         }
         onDelete={remove}
+        publish={publish}
+        characterName={characterName}
         onSetAsAvatar={async (img) => {
           await apiSend("POST", `/api/images/${encodeURIComponent(img.id)}/avatar`, {
             characterLineageId: lineageId,
@@ -184,12 +190,17 @@ export function ImageViewer({
   reusePromptHref,
   onDelete,
   onSetAsAvatar,
+  publish,
+  characterName,
 }: {
   image: GeneratedImageView | null;
   onClose: () => void;
   reusePromptHref?: (image: GeneratedImageView) => string;
   onDelete?: (image: GeneratedImageView) => Promise<void>;
   onSetAsAvatar?: (image: GeneratedImageView) => Promise<void>;
+  /** Slice 5c: the gallery-publish entry point (wireframe §04 B). */
+  publish?: { characterPublic: boolean; characterUrl?: string };
+  characterName?: string;
 }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -257,6 +268,27 @@ export function ImageViewer({
             >
               {busy ? "Applying…" : "Set as avatar"}
             </Button>
+          ) : null}
+          {publish && characterName ? (
+            image.publishedId ? (
+              // Published is FOREVER (§10.3), so the state replaces the action
+              // rather than sitting beside it as a second, misleading button.
+              <Link
+                href={`${publish.characterUrl ?? ""}?img=${encodeURIComponent(image.publishedId)}`}
+                className="inline-flex items-center rounded-md border px-3 py-1.5 text-sm font-medium transition-colors hover:bg-secondary"
+              >
+                Published ✓ — view it
+              </Link>
+            ) : (
+              <PublishImageButton
+                imageId={image.id}
+                url={image.url}
+                characterName={characterName}
+                explicit={image.explicit}
+                characterPublic={publish.characterPublic}
+                characterUrl={publish.characterUrl}
+              />
+            )
           ) : null}
           {onDelete ? (
             <Button

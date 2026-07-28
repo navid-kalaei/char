@@ -28,6 +28,7 @@ import { readEffectiveSettings } from "@/lib/settings/settings";
 import { getProvider } from "@/lib/connection/providers";
 import { resolveChatCreditGate } from "@/lib/billing/chat-billing";
 import { applyTemplating } from "@/lib/prompts/templating";
+import { upstreamCharacterUpdate } from "@/lib/community/published-characters";
 import { ChatPanel } from "../chat/[id]/chat-panel";
 import { TrackCharacterOpen } from "@/components/track-character-open";
 
@@ -98,9 +99,15 @@ export async function ChatRoom({ characterId, requestedChatId }: ChatRoomProps) 
 
   // Which version this chat is pinned to (and, when stale, what's now current) —
   // so the banner can name it rather than show an opaque "newer version" chip.
-  const [pinnedVersion, currentVersion] = await Promise.all([
+  const [pinnedVersion, currentVersion, upstreamUpdate] = await Promise.all([
     getVersionInfo(userId, lineageId, chat.characterId),
     newerSnapshotAvailable ? getVersionInfo(userId, lineageId, current.cardId) : Promise.resolve(null),
+    // §10.4 (slice 5c): "the CREATOR published a newer version". Only asked when
+    // the local banner isn't already up — one of the two is the right sentence,
+    // never both, and this one costs three reads so it stays behind that check.
+    newerSnapshotAvailable
+      ? Promise.resolve(null)
+      : upstreamCharacterUpdate(userId, lineageId, chat.characterId),
   ]);
 
   const [{ personas, activeId }, allSiblingChats, lorebooks, settings] =
@@ -221,6 +228,7 @@ export async function ChatRoom({ characterId, requestedChatId }: ChatRoomProps) 
         characterId={character.id}
         cardId={character.cardId}
         newerSnapshotAvailable={newerSnapshotAvailable}
+        upstreamUpdate={upstreamUpdate}
         pinnedVersion={pinnedVersion}
         currentVersion={currentVersion}
         chatId={chat.id}

@@ -683,6 +683,31 @@ remix → edit → publish incl. the duplication-hit resolution path.
 
 Done: verification green, ledger marks 5b, commit via git-committer.
 
+**Delivered — what 5c can rely on** (full record in plan.md §Slice 5 "Stage 5b" +
+`docs/features/character-remix.md`):
+
+- **Next migration number: 0034.** 0033 added `character_remix` +
+  `published_character_source_lineage_idx`.
+- **The publish core's gate order moved**, and 5c's image-publish gate should
+  read it before adding anything: a remix now (a) inherits its pinned source
+  version's avatar through the §10.2 provenance check, and (b) skips 5a's
+  `already_public` refusal when the card is live under its OWN source. Both are
+  recorded as contract in architecture §3.1.
+- **`ApiError` now carries the raw error body** (`err.body`, `unknown` — the
+  caller safeParses it). That is how the H2 refusal ships the material its modal
+  needs; the image-publish refusals can use the same seam instead of parsing
+  message text.
+- **`published-cards.ts`** is the ONE resolver for "a list of published
+  characters" (catalog rows → name/url/avatar card). It lives outside
+  `published-catalog.ts` deliberately: resolving a name pulls in `characters.ts`,
+  which imports the catalog, and the cycle would only ever show up as an
+  undefined at module-eval time.
+- **The `/c/[id]` page now has five sections + Lineage**; 5c's gallery and
+  message highlights slot between About and Public chats per the wireframe's
+  reading order.
+- Test harness: `scripts/character-remix-tests.mjs` (`npm run
+  test:character-remix`, port **3189** + the squat guard), in `ci-http-suites.mjs`.
+
 ### 5c · Image publish + gallery + highlights + version updates — Opus 5 · high
 
 /feature Community layer, slice 5c — images on the character page +
@@ -925,10 +950,10 @@ third thing to forget to update. Read it against the ledger:
 - **Left** = every stage below without a mark.
 - **Unlocked** = every unmarked stage whose *needs* column is fully landed.
 
-**Where we are (2026-07-27):** slices 1–4 ✅ complete and merged; **5a** landed
-and merged. That is 12 of 20 stages. **Next unlocked: 5b** — and only 5b, since
-everything after it chains single-file (5c → 6a → 6b → 6c → 7a → 7b → 8). Update
-this one line when a stage lands; leave the table alone.
+**Where we are (2026-07-27):** slices 1–4 ✅ complete and merged; **5a** and
+**5b** landed. That is 13 of 20 stages. **Next unlocked: 5c** — and only 5c,
+since everything after it chains single-file (6a → 6b → 6c → 7a → 7b → 8).
+Update this one line when a stage lands; leave the table alone.
 
 | stage | needs (must be landed first) | unlocks | model · effort |
 | --- | --- | --- | --- |

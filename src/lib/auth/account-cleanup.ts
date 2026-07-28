@@ -4,6 +4,10 @@ import { deleteUserTaskRuns } from "@/lib/prompts/run-lifecycle";
 import { tombstoneUserPersonas } from "@/lib/community/published-personas";
 import { tombstoneUserChats } from "@/lib/community/published-chats";
 import { tombstoneUserComments } from "@/lib/community/comments";
+import {
+  tombstoneImagesForCharacter,
+  tombstoneUserImages,
+} from "@/lib/community/published-images";
 import { tombstoneUserCharacters } from "@/lib/characters/published-catalog";
 import { PUBLIC_LIBRARY_TAG } from "@/lib/characters/public-library-tag";
 import { revalidateTag } from "next/cache";
@@ -121,14 +125,29 @@ export async function retireDeletedUser(user: {
   // the catalog's account-independence (published-catalog.ts) is about a row
   // surviving deletion, not about staying LIVE after it.
   try {
-    const n = await tombstoneUserCharacters(user.id);
-    if (n > 0) {
-      console.warn(`[account] tombstoned ${n} published character(s) for`, user.id);
+    const removed = await tombstoneUserCharacters(user.id);
+    if (removed.length > 0) {
+      console.warn(`[account] tombstoned ${removed.length} published character(s) for`, user.id);
+      // §5 cascade: a removed character takes its published images with it —
+      // including images OTHER users published on its page, whose only context
+      // was that page (their private copies are untouched).
+      for (const publicId of removed) await tombstoneImagesForCharacter(publicId, "account");
       revalidateTag(PUBLIC_LIBRARY_TAG, "max");
     }
   } catch (err) {
     console.error("[account] failed to tombstone published characters for", user.id, err);
     reportError("account.tombstone-characters", err, { userId: user.id });
+  }
+
+  // Community §5, same treatment for published images (slice 5c). This one also
+  // purges the CDN and drops the R2 objects that nothing else references — a
+  // deletion request has to stop the bytes being served, not just the page.
+  try {
+    const n = await tombstoneUserImages(user.id);
+    if (n > 0) console.warn(`[account] tombstoned ${n} published image(s) for`, user.id);
+  } catch (err) {
+    console.error("[account] failed to tombstone published images for", user.id, err);
+    reportError("account.tombstone-images", err, { userId: user.id });
   }
 
   // Community §5, same treatment for comments (slice 4b): a comment is public

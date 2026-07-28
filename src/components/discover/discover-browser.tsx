@@ -32,6 +32,9 @@ export interface DiscoverBrowserItem {
   trendingRank?: number;
   /** Marked NSFW — shown in the feed/search only with the After Dark toggle on. */
   nsfw: boolean;
+  /** The catalog public id this card is a remix OF (H3) — what the grid groups a
+   *  co-ranking family by. Absent for originals. */
+  remixOfId?: string;
 }
 
 interface Props {

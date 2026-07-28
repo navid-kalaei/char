@@ -658,6 +658,38 @@ curation, §10.2) — never the screen. The same route's **`PATCH`** (also
 entry by its PUBLIC id — deliberately not the lineage id the POST/DELETE take,
 since an admin curates characters they did not publish.
 
+**Slice 5c adds a VIEW, not a route.** The image lightbox is `/c/[id]?img=<id>`
+— there is no `/i/[id]` and no new `PUBLIC_PATHS` entry — so it inherits the
+character page's whole column: the same gates, the same slug 308 (`img` rides
+through with `t`/`c`/`h`), the same consent overlay. Its own rules: an image id
+that isn't one of THIS character's 404s (a bad share link must say so, not
+silently show the character page), a tombstoned publication renders a 200 stub +
+`noindex`, and it carries its own `alternates.canonical` so a shared image URL
+does not declare the character page as its canonical. Its mutations are `POST
+/api/community/images` (`withUser` + zod + `emailVerifiedGate` + the
+`image_publish` bucket — the target character is resolved SERVER-side from the
+image's subject, never named by the client) and `PATCH|DELETE
+/api/community/images/[id]`: PATCH is the character CREATOR's hide (scoped
+inside the helper — the publisher and any stranger get the same 404), DELETE is
+the PUBLISHER's tombstone and is deliberately NOT behind `emailVerifiedGate`
+(removing your own content must never need verification — the comment DELETE's
+rule). `/img/[hash]` gained its second public branch: a LIVE `published_image`
+hash serves to anyone with `public, max-age=86400`; a tombstoned one is the same
+404, and the removal purges the edge.
+
+Slice 5b added the page's second mutation, `POST /api/community/remix`
+(`withUser` + zod + `emailVerifiedGate` + the `character_remix` bucket): the body
+names the ORIGINAL's public id and everything else — which version is pinned,
+whose library the copy lands in — is derived from the session and the live
+catalog, so a tombstoned or archived source is the same 404 as an unknown one.
+Its 401 is the same load-bearing UX as the fork's (the page's in-place sign-in
+prompt). The one-tap rename beside it is `POST /api/characters/[id]/rename`
+(`withUser` + zod, `[id]` = lineage id, foreign/unknown = the same 404) — an
+ordinary edit narrowed to one field, so the publish modal never has to
+reconstruct a card it did not load. **The H2 distinctness gate lives in the
+publish core**, so both publish doors run it; its 422 carries the original and a
+rename suggestion because that refusal is meant to be resolved in place.
+
 Two page-adjacent gates worth re-probing when touching this area:
 `/start/[id]?v=N` clones a specific published VERSION (decision 18), and an
 out-of-range or tombstoned version is a 404, never a silent fall back to the
@@ -719,6 +751,10 @@ provenance matrix incl. a refused or foreign generated image, version
 chattability via `/start?v=`, the widened B1 chat-publish gate, archived-vs-
 tombstoned reads, the migration backfill's idempotency, and character reactions
 + comments),
+`npm run test:community-images` (the image-publish gates —
+401/403-unverified/404-foreign-or-refused/422-character-not-public/409-duplicate/
+409-removed-forever — `/img`'s published branch, creator-hide scoping, the
+delete→tombstone byte matrix, and the §10.4 offer-never-push invariant),
 `npm run test:chat-fork` (the fork + comment mutations' gates —
 401/403-unverified/400-bad-branch/404-tombstoned-source/422-character-gone —
 fork version pinning, branch-point truncation, the comment one-level rule, the

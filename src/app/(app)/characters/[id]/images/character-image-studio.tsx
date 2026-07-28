@@ -22,6 +22,7 @@ export function CharacterImageStudio({
   models,
   initialPrompt,
   initialModelId,
+  publish,
 }: {
   lineageId: string;
   name: string;
@@ -31,6 +32,9 @@ export function CharacterImageStudio({
   models: PublicImageModel[];
   initialPrompt?: string;
   initialModelId?: string;
+  /** Slice 5c: whether this character is public, and where its page is —
+   *  resolved on the server so the Publish action never guesses. */
+  publish: { characterPublic: boolean; characterUrl?: string };
 }) {
   const { mutate } = useSWRConfig();
   const [avatarNote, setAvatarNote] = useState<string | null>(null);
@@ -61,6 +65,7 @@ export function CharacterImageStudio({
         initialModelId={initialModelId}
         onGenerated={refreshLibrary}
         onSetAsAvatar={setAsAvatar}
+        publish={publish}
       />
       {avatarNote ? (
         <p role="status" className="rounded-lg border border-emerald-500/40 bg-emerald-500/10 px-3 py-2 text-sm text-emerald-700 dark:text-emerald-400">
@@ -71,6 +76,7 @@ export function CharacterImageStudio({
         lineageId={lineageId}
         characterName={name}
         studioHref={`/characters/${encodeURIComponent(lineageId)}/images`}
+        publish={publish}
       />
     </div>
   );

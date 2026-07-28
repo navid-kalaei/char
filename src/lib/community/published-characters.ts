@@ -16,29 +16,46 @@
 //   2. republish state — a tombstoned publication 409s forever; identical bytes
 //                        are a no-op, not a phantom new version
 //   3. already public  — this exact card is live under someone else's
-//                        publication → remix it (5b), don't clone-publish it
+//                        publication → remix it (5b), don't clone-publish it.
+//                        SKIPPED when it is this remix's own source: the H2 gate
+//                        below is that state's refusal, and it can be resolved
 //   4. §10.2 avatar    — the provenance gate: the card's avatar must hash-match
-//                        an owned, non-refused generated image
-//   5. §10.1 screen    — MULTIMODAL: the card text AND the avatar bytes in one
+//                        an owned, non-refused generated image — OR be the one
+//                        this remix inherited from its pinned source version
+//   5. H2 distinctness — a REMIX may not publish with the original's name AND
+//                        avatar (slice 5b). Beside the avatar gate, so both
+//                        doors inherit it and both refusals cost no LLM call
+//   6. §10.1 screen    — MULTIMODAL: the card text AND the avatar bytes in one
 //                        call, fail-closed
-//   6. versioned upsert
+//   7. versioned upsert
 
 import { revalidateTag } from "next/cache";
 import {
   PublicationRemovedError,
   cardPublishedElsewhere,
+  getPublishedCharacterRow,
+  listCharacterVersions,
+  livePublishedByLineage,
+  publishedCharacterForCard,
   publishedStateForLineage,
   tombstonePublishedCharacter,
   upsertPublished,
 } from "@/lib/characters/published-catalog";
 import { getCharacter, type Character } from "@/lib/characters/characters";
-import { getAvatar, getCard } from "@/lib/characters/character-store";
+import { getAvatar, getCard, getLineage } from "@/lib/characters/character-store";
 import { PUBLIC_LIBRARY_TAG } from "@/lib/characters/public-library-tag";
 import { isUniqueViolation } from "@/lib/db/errors";
 import { ownsGeneratedHash } from "@/lib/images/provenance";
 import { screenPublishText } from "@/lib/community/publish-screen";
+import {
+  remixDistinctness,
+  remixSourceForLineage,
+  type DistinctnessHit,
+} from "@/lib/community/remix";
+import { tombstoneImagesForCharacter } from "@/lib/community/published-images";
+import { attributionUsers } from "@/lib/community/profiles";
 import { newPublicId } from "@/lib/community/public-id";
-import { characterUrl } from "@/lib/community/urls";
+import { characterUrl, startChatUrl } from "@/lib/community/urls";
 import type { RemovalKind } from "@/lib/community/types";
 
 export type PublishCharacterCode =
@@ -46,6 +63,7 @@ export type PublishCharacterCode =
   | "removed"
   | "already_public"
   | "avatar_not_generated"
+  | "remix_not_distinct"
   | "screen_refused"
   | "screen_unavailable";
 
@@ -71,7 +89,15 @@ export type PublishCharacterResult =
        */
       changed: boolean;
     }
-  | { ok: false; code: PublishCharacterCode; message: string };
+  | {
+      ok: false;
+      code: PublishCharacterCode;
+      message: string;
+      /** Present ONLY on `remix_not_distinct` (H2): what the remix has to be told
+       *  apart from, and the one-tap rename to offer. A refusal the UI can
+       *  RESOLVE, so it ships the material to resolve it with. */
+      distinctness?: DistinctnessHit;
+    };
 
 export interface PublishCharacterOptions {
   /**
@@ -151,12 +177,24 @@ export async function publishCharacter(
     };
   }
 
+  // Remix provenance, resolved ONCE: the next three gates all need it (the
+  // already-public refusal, §10.2 avatar inheritance, and the H2 comparison).
+  // Null for a character that isn't a remix.
+  const remixSource = await remixSourceForLineage(userId, lineageId);
+
   // 3. An unmodified copy of someone else's public character (owner call
   // 2026-07-27). Content-addressing makes this exact: identical bytes ⇒
   // identical card_id. The product answer is a remix (slice 5b), which keeps the
   // provenance chain and has to pass the H2 distinctness gate.
   const elsewhere = await cardPublishedElsewhere(cardId, userId, lineageId);
-  if (elsewhere) {
+  // …and a user who already TOOK that path skips this refusal, because they are
+  // standing in it: an unedited remix has its source's exact bytes, so this
+  // fires first and tells them to "edit it and remix" — which is what they did.
+  // The H2 gate below is the honest refusal for that state, and it can be
+  // resolved inline. Scoped to their OWN source, so an identical copy of some
+  // THIRD character is still refused here.
+  const isOwnSource = remixSource !== null && elsewhere?.publicId === remixSource.sourcePublicId;
+  if (elsewhere && !isOwnSource) {
     return {
       ok: false,
       code: "already_public",
@@ -180,7 +218,17 @@ export async function publishCharacter(
         message: "Give this character a generated avatar before publishing it.",
       };
     }
-    if (!(await ownsGeneratedHash(userId, avatarHash))) {
+    // A REMIX inherits its pinned source version's portrait (slice 5b — an
+    // additive reading of §10.2, recorded in architecture §3.1). Those bytes are
+    // in the platform-generated set and were screened when the ORIGINAL
+    // published them; the `character_remix` row is the entitlement. Without this
+    // the remixer would be told their avatar "wasn't generated on Char" —
+    // untrue, and it would make the H2 duplication case (same name AND avatar)
+    // unreachable for exactly the remixes it was designed for.
+    // Owner-scoping still applies to every other avatar: that check, not set
+    // membership, is what stops someone re-uploading a downloaded public image.
+    const inherited = remixSource !== null && remixSource.avatarHash === avatarHash;
+    if (!inherited && !(await ownsGeneratedHash(userId, avatarHash))) {
       return {
         ok: false,
         code: "avatar_not_generated",
@@ -190,7 +238,27 @@ export async function publishCharacter(
     }
   }
 
-  // 5. §10.1 screen. MULTIMODAL for characters: the card text and the avatar that
+  // 5. H2 distinctness (slice 5b). Only a REMIX can trip this — it is driven by
+  // the `character_remix` stamp, never by two unrelated characters that happen
+  // to share a name. Before the screen for the avatar gate's reason (a refusal
+  // must cost no vision call), and the refusal carries what the modal needs to
+  // resolve it in place rather than dead-ending the user.
+  const publisher = (await attributionUsers([userId])).get(userId)?.name ?? "";
+  const notDistinct = remixDistinctness(
+    remixSource,
+    { name: character.name, avatarHash },
+    publisher,
+  );
+  if (notDistinct) {
+    return {
+      ok: false,
+      code: "remix_not_distinct",
+      message: `A remix has to be tellable apart from ${notDistinct.original.name} — change its name or its avatar.`,
+      distinctness: notDistinct,
+    };
+  }
+
+  // 6. §10.1 screen. MULTIMODAL for characters: the card text and the avatar that
   // goes public with it are one publication, so they are judged in one call —
   // text that is fine beside one image is not automatically fine beside another.
   // Fail-closed: an unavailable screen blocks the publish.
@@ -260,21 +328,67 @@ export async function publishCharacter(
   };
 }
 
+export interface UpstreamCharacterUpdate {
+  publicId: string;
+  characterName: string;
+  /** The version the holder's copy sits on (null if it isn't a published one). */
+  yourSeq: number | null;
+  /** The version the creator has published since. */
+  latestSeq: number;
+  /** Where "chat with the new version" goes — a NEW chat on the latest card. */
+  startUrl: string;
+}
+
 /**
- * Deleting the private character tombstones its publication (same posture as
- * deletePersona → tombstoneOwnPersona, deleteChat → tombstonePublishedChatBySource):
- * a public page whose only management surface is gone must not stay live and
- * unmanageable. Every chat, story and fork pinned to one of its versions keeps
- * working — the version rows and the immutable cards are untouched.
+ * §10.4, the OFFER half: "the creator published a newer version". Computed, per
+ * chat, from the card the chat's character copy is pinned to versus the catalog's
+ * current one — there is no column and no fan-out, so a publish costs nothing and
+ * **cannot touch anyone's chat**. That is the whole invariant: chats stay pinned,
+ * the offer is the only thing that appears (the `character_updated` notification
+ * row is retro-wired in slice 6 with the rest).
+ *
+ * Returns null unless ALL of these hold:
+ *  • the caller isn't the publisher — their own edits are the existing "use
+ *    latest" banner, which is a different sentence and a different action;
+ *  • their copy is an UNEDITED clone of a published version (that is exactly what
+ *    `publishedCharacterForCard` answers) — once they have edited it, the copy is
+ *    their own character and an upstream diff is not an update to offer;
+ *  • the catalog has moved past that version.
+ *
+ * Taking the offer (owner call 2026-07-28) starts a NEW chat on the new version
+ * via the existing `/start/[id]` clone-or-reuse path. The existing chat and the
+ * existing library copy are never written to — nothing to reconcile, nothing to
+ * lose, and "old versions stay chattable" stays literally true.
  */
-export async function tombstoneOwnPublishedCharacter(
+export async function upstreamCharacterUpdate(
   userId: string,
   lineageId: string,
-): Promise<void> {
-  const publicId = await tombstonePublishedCharacter(
-    userId,
-    lineageId,
-    "author" satisfies RemovalKind,
-  );
-  if (publicId) revalidateTag(PUBLIC_LIBRARY_TAG, "max");
+  pinnedCardId: string,
+): Promise<UpstreamCharacterUpdate | null> {
+  const lineage = await getLineage(userId, lineageId);
+  if (!lineage) return null;
+  // Their own publication → not an upstream update.
+  if ((await livePublishedByLineage(userId)).has(lineageId)) return null;
+
+  const source = await publishedCharacterForCard(lineage.currentCardId);
+  if (!source) return null;
+  const row = await getPublishedCharacterRow(source.publicId);
+  if (!row || row.removedKind !== null || row.archived) return null;
+  // The chat composes against `pinnedCardId`; if the catalog is already on those
+  // bytes there is nothing newer to offer, whichever card the lineage sits on.
+  if (row.cardId === pinnedCardId) return null;
+
+  const versions = await listCharacterVersions(source.publicId);
+  const yours = versions.find((v) => v.cardId === pinnedCardId);
+  // Name the version honestly or not at all: an unnamed "newer version" beats a
+  // number we'd have to guess at.
+  const card = await getCard(row.cardId);
+  const name = typeof card?.card.name === "string" ? card.card.name : "this character";
+  return {
+    publicId: source.publicId,
+    characterName: name,
+    yourSeq: yours?.seq ?? null,
+    latestSeq: row.currentSeq,
+    startUrl: startChatUrl(source.publicId),
+  };
 }

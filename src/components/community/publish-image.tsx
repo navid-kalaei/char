@@ -1,0 +1,172 @@
+"use client";
+
+// Publishing a generated image to its character's gallery (community §3.3,
+// character wireframe §04 "publish entry points" + §05 "image publish modal").
+//
+// The IrreversibilityModal's fourth mount, and the SHORTEST instance of it — the
+// wireframe is explicit that this one is briefer than the chat/character modals:
+// an image is one object. No title field, no persona gate, no anonymous toggle
+// (images are always attributed in v1), and the explicit/safe flag is SHOWN, not
+// chosen — it was stamped by the classifier at generation.
+//
+// Two entry points, one component: the studio's just-generated result and the
+// private library strip both render `<PublishImageButton>`.
+
+import * as React from "react";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { Upload } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { Modal } from "@/components/ui/modal";
+import { IrreversibilityModal } from "@/components/community/irreversibility-modal";
+import { ApiError, apiSend } from "@/lib/api-client";
+import { ImagePublishedSchema } from "@/lib/community/validators";
+import { cn } from "@/lib/utils";
+
+export interface PublishImageProps {
+  /** The PRIVATE generated image's id — the only thing the route takes. */
+  imageId: string;
+  /** Its serving path (`/img/<hash>`), for the "what becomes visible" preview. */
+  url: string;
+  characterName: string;
+  explicit: boolean;
+  /** False when the character isn't public yet: the button stays VISIBLE and
+   *  explains itself rather than vanishing (the studio's posture for every
+   *  blocked action — an absent control teaches nothing). */
+  characterPublic: boolean;
+  /** Where the character's public page lives, when it has one. */
+  characterUrl?: string;
+  className?: string;
+  /** Called after a successful publish, before the refresh. */
+  onPublished?: (publicId: string) => void;
+}
+
+export function PublishImageButton(props: PublishImageProps) {
+  const [open, setOpen] = React.useState(false);
+  return (
+    <>
+      <Button
+        type="button"
+        variant="outline"
+        size="sm"
+        onClick={() => setOpen(true)}
+        className={cn(props.className)}
+      >
+        <Upload className="mr-1.5 h-3.5 w-3.5" aria-hidden />
+        Publish
+      </Button>
+      {open ? <PublishImageModal {...props} onClose={() => setOpen(false)} /> : null}
+    </>
+  );
+}
+
+function PublishImageModal({
+  imageId,
+  url,
+  characterName,
+  explicit,
+  characterPublic,
+  characterUrl,
+  onPublished,
+  onClose,
+}: PublishImageProps & { onClose: () => void }) {
+  const router = useRouter();
+  const ctrlRef = React.useRef<AbortController | null>(null);
+  React.useEffect(() => () => ctrlRef.current?.abort(), []);
+
+  // The gate the user can actually resolve — say so instead of failing at
+  // confirm time, and point at the fix (the same posture as the §10.2 avatar
+  // gate in the character publish flow).
+  if (!characterPublic) {
+    return (
+      <Modal open title="Publish this image" onClose={onClose} className="sm:max-w-md">
+        <p className="text-sm text-muted-foreground">
+          Gallery images live on a character&rsquo;s public page, so{" "}
+          <span className="font-medium text-foreground">{characterName}</span> has to be published
+          first. Publish the character from your library, then come back — the image is saved and
+          waiting.
+        </p>
+      </Modal>
+    );
+  }
+
+  async function publish() {
+    const ctrl = new AbortController();
+    ctrlRef.current = ctrl;
+    try {
+      const res = await apiSend(
+        "POST",
+        "/api/community/images",
+        { imageId },
+        ImagePublishedSchema,
+        { signal: ctrl.signal },
+      );
+      onPublished?.(res.publicId);
+      onClose();
+      router.refresh();
+    } catch (err) {
+      if (ctrl.signal.aborted) return;
+      // Rethrown: the modal keeps itself open and renders the message inline.
+      if (err instanceof ApiError && err.code === "email_unverified") {
+        throw new Error("Verify your email address to publish an image.");
+      }
+      throw err instanceof Error ? err : new Error("Couldn't publish the image. Try again.");
+    }
+  }
+
+  return (
+    <IrreversibilityModal
+      open
+      onClose={onClose}
+      title="Publish this image — permanently"
+      preview={
+        <div className="flex items-center gap-3.5 rounded-lg border bg-muted/40 p-3">
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img
+            src={url}
+            alt=""
+            width={72}
+            height={72}
+            className="h-[72px] w-[72px] shrink-0 rounded-md border border-border object-cover"
+          />
+          <div className="flex min-w-0 flex-col gap-1 text-sm">
+            <span className="truncate font-medium">of {characterName}</span>
+            <span className="text-xs text-muted-foreground">
+              Appears in: the character&rsquo;s gallery · your profile
+            </span>
+            <span className="text-[11px] text-muted-foreground/80">
+              {/* Shown, never chosen — stamped at generation (decision 15). */}
+              Flagged {explicit ? "18+" : "safe"} at generation
+            </span>
+          </div>
+        </div>
+      }
+      consequences={[
+        { icon: "✕", text: "Permanent — an image can't be unpublished." },
+        {
+          icon: "◱",
+          text: "Public and attributed to you; deleting it later leaves an attributed record.",
+        },
+        {
+          icon: "◌",
+          text: (
+            <>
+              {characterName}&rsquo;s creator can hide it from{" "}
+              {characterUrl ? (
+                <Link href={characterUrl} className="underline underline-offset-4">
+                  their page
+                </Link>
+              ) : (
+                "their page"
+              )}
+              . It stays on your profile either way.
+            </>
+          ),
+        },
+      ]}
+      agreeLabel="I understand publishing is permanent."
+      confirmLabel="Publish"
+      onConfirm={publish}
+    />
+  );
+}

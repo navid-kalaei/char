@@ -7,7 +7,9 @@ import type { ProfileCounts } from "@/lib/community/profiles";
 // `import type` is erased at build — the server module never enters the bundle.
 import type { PublishedPersonaCard } from "@/lib/community/published-personas";
 import type { PublishedChatCard } from "@/lib/community/published-chats";
-import { personaUrl, publishedChatUrl } from "@/lib/community/urls";
+import type { PublishedCharacterCard } from "@/lib/characters/published-cards";
+import type { GalleryImage } from "@/lib/community/published-images";
+import { characterImageUrl, personaUrl, publishedChatUrl } from "@/lib/community/urls";
 
 /**
  * The profile's four content tabs (wireframe §03). Local-state switching over
@@ -27,9 +29,13 @@ const TABS = [
     ownCta: "Go to your characters",
   },
   { key: "chats", label: "Chats", noun: "chats", ownHref: "/chats", ownCta: "Go to your chats" },
-  // ponytail: no own-view pointer for images — there is no image surface to
-  // point at until the slice-2 generator ships; a dead link is worse than none.
-  { key: "images", label: "Images", noun: "images", ownHref: null, ownCta: null },
+  {
+    key: "images",
+    label: "Images",
+    noun: "images",
+    ownHref: "/library",
+    ownCta: "Go to your characters",
+  },
   {
     key: "personas",
     label: "Personas",
@@ -47,14 +53,21 @@ export function ProfileTabs({
   counts,
   personas,
   chats,
+  characters,
+  images,
 }: {
   displayName: string;
   isOwn: boolean;
   counts: ProfileCounts;
+  /** LIVE published characters (slice 5b) — archived and tombstoned excluded. */
+  characters: PublishedCharacterCard[];
   personas: PublishedPersonaCard[];
   /** LIVE, non-anonymous published chats (the query excludes anonymous — an
    *  anonymous story must never join a profile, decision 1). */
   chats: PublishedChatCard[];
+  /** LIVE published images, INCLUDING ones a character's creator hid from their
+   *  page — that hide is page-only curation and never reaches a profile. */
+  images: GalleryImage[];
 }) {
   const [active, setActive] = React.useState<TabKey>("characters");
   const tabRefs = React.useRef<(HTMLButtonElement | null)[]>([]);
@@ -122,7 +135,31 @@ export function ProfileTabs({
           aria-labelledby={`profile-tab-${tab.key}`}
           hidden={active !== tab.key}
         >
-          {tab.key === "chats" && chats.length > 0 ? (
+          {tab.key === "characters" && characters.length > 0 ? (
+            <ul className="grid grid-cols-2 gap-4 py-6 sm:grid-cols-3 lg:grid-cols-4">
+              {characters.map((c) => (
+                <li key={c.publicId}>
+                  <Link
+                    href={c.url}
+                    className="flex flex-col gap-2 rounded-xl border border-border bg-card p-3 transition-colors hover:bg-secondary/50 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
+                  >
+                    {/* Content-addressed card bytes — immutable, no cache-buster.
+                        eslint-disable-next-line @next/next/no-img-element */}
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img
+                      src={`/api/public-avatar/${encodeURIComponent(c.cardId)}`}
+                      alt=""
+                      width={150}
+                      height={200}
+                      loading="lazy"
+                      className="aspect-3/4 w-full rounded-lg border border-border object-cover"
+                    />
+                    <span className="w-full truncate text-sm font-medium">{c.name}</span>
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          ) : tab.key === "chats" && chats.length > 0 ? (
             <ul className="flex flex-col gap-2.5 py-6">
               {chats.map((c) => (
                 <li key={c.publicId}>
@@ -140,6 +177,27 @@ export function ProfileTabs({
                     <span aria-hidden className="text-muted-foreground/50">
                       ›
                     </span>
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          ) : tab.key === "images" && images.length > 0 ? (
+            <ul className="grid grid-cols-3 gap-3 py-6 sm:grid-cols-4">
+              {images.map((img) => (
+                <li key={img.publicId}>
+                  <Link
+                    href={characterImageUrl(img.characterPublicId, img.publicId)}
+                    className="block overflow-hidden rounded-xl border border-border focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
+                  >
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img
+                      src={img.url}
+                      alt=""
+                      width={200}
+                      height={200}
+                      loading="lazy"
+                      className="aspect-square w-full object-cover"
+                    />
                   </Link>
                 </li>
               ))}

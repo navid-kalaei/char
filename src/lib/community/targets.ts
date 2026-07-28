@@ -18,6 +18,7 @@ import { db, comment, publishedPersona, publishedChat, publishedChatMessage } fr
 import { user } from "@/db/schema/auth";
 import { getPublishedCharacterRow } from "@/lib/characters/published-catalog";
 import { isPublicId } from "@/lib/community/public-id";
+import { publishedImageExists } from "@/lib/community/published-images";
 import { parseChatMessageTargetId, type CommunityTargetKind } from "@/lib/community/types";
 import { assertNever } from "@/lib/utils";
 
@@ -122,9 +123,15 @@ export async function publicTargetExists(
       const row = await getPublishedCharacterRow(id);
       return row !== null && row.removedKind === null && !row.archived;
     }
-    // Not published-able yet: images are slice 5c.
-    case "image":
-      return false;
+    case "image": {
+      // Slice 5c. The target id is the PUBLICATION's id, not the private
+      // generated image's — a private image is nobody's to react to or report.
+      // A creator-HIDDEN image is still a valid target: a hide removes it from
+      // one character page, not from the platform (decision 19), so the
+      // reactions and comments it already carries stay reachable at its URL.
+      if (!isPublicId(id)) return false;
+      return publishedImageExists(id);
+    }
     default:
       return assertNever(kind);
   }

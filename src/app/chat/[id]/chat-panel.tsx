@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useEffectEvent, useRef, useState } from "react";
 import { ArrowUp, ChevronDown, GitBranch, Loader2, Sparkles } from "lucide-react";
 import Link from "next/link";
+import type { UpstreamCharacterUpdate } from "@/lib/community/published-characters";
 import { useRouter } from "next/navigation";
 import dynamic from "next/dynamic";
 import { Button } from "@/components/ui/button";
@@ -56,6 +57,8 @@ function versionText(version: number, label: string | null): string {
 
 /** A character version as the banner names it — the shape `getVersionInfo()`
  *  already returns, so the server component passes it straight through. */
+// `import type` is fully erased, so the server module's type is safe here and
+// the wire shape keeps ONE declaration (rule 11).
 interface VersionRef {
   version: number;
   label: string | null;
@@ -88,6 +91,13 @@ interface ChatPanelProps {
   /** True when the character was edited after this chat started — surfaces the
    *  passive "use latest" banner. State-derived, not an event. */
   newerSnapshotAvailable: boolean;
+  /**
+   * §10.4 (slice 5c): the CREATOR of a public character published a newer
+   * version, and this chat's copy is an unedited clone of an older one. Server
+   * says null when there is nothing to offer — and null whenever the local
+   * "use latest" banner is showing, so the two never stack.
+   */
+  upstreamUpdate: UpstreamCharacterUpdate | null;
   pinnedVersion: VersionRef | null;
   /** The lineage's current version (only set when newer than the pinned one). */
   currentVersion: VersionRef | null;
@@ -131,6 +141,7 @@ export function ChatPanel({
   characterId,
   cardId,
   newerSnapshotAvailable,
+  upstreamUpdate,
   pinnedVersion,
   currentVersion,
   chatId,
@@ -553,6 +564,51 @@ export function ChatPanel({
             {forkedFrom.removed ? (
               <span className="text-muted-foreground">· removed</span>
             ) : null}
+          </div>
+        ) : null}
+
+        {/* §10.4 offer-never-push: the creator shipped a new version, and this
+            chat stays exactly as it is. Taking it starts a NEW chat on the new
+            version (owner call 2026-07-28) — nothing here is rewritten, so
+            there is no reconciliation and nothing to lose. */}
+        {upstreamUpdate && !updateDismissed ? (
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 border-b bg-primary/5 px-4 py-2 text-xs">
+            <Sparkles className="h-3.5 w-3.5 text-primary" />
+            <span className="text-muted-foreground">
+              {upstreamUpdate.yourSeq != null ? (
+                <>
+                  {`The creator published v${upstreamUpdate.latestSeq} of `}
+                  <span className="font-medium text-foreground">
+                    {upstreamUpdate.characterName}
+                  </span>
+                  {`. This chat stays on v${upstreamUpdate.yourSeq}.`}
+                </>
+              ) : (
+                <>
+                  {"The creator published a newer version of "}
+                  <span className="font-medium text-foreground">
+                    {upstreamUpdate.characterName}
+                  </span>
+                  {". This chat stays as it is."}
+                </>
+              )}
+            </span>
+            <div className="ml-auto flex items-center gap-1">
+              <Link href={upstreamUpdate.startUrl}>
+                <Button type="button" variant="outline" size="sm">
+                  {`Chat with v${upstreamUpdate.latestSeq} →`}
+                </Button>
+              </Link>
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                onClick={() => setUpdateDismissed(true)}
+                aria-label="Dismiss"
+              >
+                Dismiss
+              </Button>
+            </div>
           </div>
         ) : null}
 

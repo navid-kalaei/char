@@ -319,9 +319,19 @@ export async function listCharacterVersions(publicId: string): Promise<Character
 }
 
 /** The card a specific published version pins — the `/start/[id]?v=N` target.
- *  Live characters only: an old version of a tombstoned character is as gone as
- *  the character. */
-export async function getVersionCardId(publicId: string, seq: number): Promise<string | null> {
+ *  Live characters only BY DEFAULT: an old version of a tombstoned character is
+ *  as gone as the character.
+ *
+ *  `includeRemoved` opts out, for the one case that legitimately needs the bytes
+ *  of a dead publication: remix provenance (§3.1/H4). A remix's lineage row pins
+ *  `(public_id, seq)` forever, and its badge and lineage chain must keep naming
+ *  the original after the original is tombstoned — §1.3's whole point. It is a
+ *  READ of a frozen name/avatar, never a path back into chatting it. */
+export async function getVersionCardId(
+  publicId: string,
+  seq: number,
+  opts: { includeRemoved?: boolean } = {},
+): Promise<string | null> {
   if (!isSafeId(publicId) || !Number.isInteger(seq) || seq < 1) return null;
   const rows = await db
     .select({ cardId: publishedCharacterVersion.cardId })
@@ -334,7 +344,7 @@ export async function getVersionCardId(publicId: string, seq: number): Promise<s
       and(
         eq(publishedCharacterVersion.publicId, publicId),
         eq(publishedCharacterVersion.seq, seq),
-        liveOnly(),
+        ...(opts.includeRemoved ? [] : [liveOnly()]),
       ),
     )
     .limit(1);
@@ -519,9 +529,11 @@ export async function tombstonePublishedCharacter(
   return rows[0]?.publicId ?? null;
 }
 
-/** §5 account deletion: tombstone every character this user published. */
-export async function tombstoneUserCharacters(sourceUserId: string): Promise<number> {
-  if (!isSafeId(sourceUserId)) return 0;
+/** §5 account deletion: tombstone every character this user published. Returns
+ *  the public ids, because the caller has to run the §5 cascade over them (a
+ *  removed character takes its published images with it — slice 5c). */
+export async function tombstoneUserCharacters(sourceUserId: string): Promise<string[]> {
+  if (!isSafeId(sourceUserId)) return [];
   const rows = await db
     .update(publishedCharacter)
     .set({ removedAt: nowMs(), removedKind: "account" satisfies RemovalKind })
@@ -529,7 +541,7 @@ export async function tombstoneUserCharacters(sourceUserId: string): Promise<num
       and(eq(publishedCharacter.sourceUserId, sourceUserId), isNull(publishedCharacter.removedAt)),
     )
     .returning({ publicId: publishedCharacter.publicId });
-  return rows.length;
+  return rows.map((r) => r.publicId);
 }
 
 /** The hero's "N chats" stat. Fire-and-forget from /start — a counter, not a

@@ -1,0 +1,414 @@
+/**
+ * Character remix (community architecture §3.1 "Remix", Epic H — slice 5b).
+ *
+ * A remix is the character-shaped twin of the chat fork (4b): a published
+ * character is COPIED into the remixer's own editable library, private until
+ * they publish it, carrying a permanent credit back to the original.
+ *
+ * Three properties are the whole feature, and each is a property of the DATA,
+ * not of a code path that has to remember:
+ *
+ *  1. **Provenance is stamped once and pins the SOURCE VERSION** (H1). The
+ *     `character_remix` row is written at remix time and never updated, so the
+ *     original publishing v4 tomorrow can neither reach into the copy (the
+ *     lineage sits on the v3 card) nor rewrite what the copy says it came from.
+ *  2. **The row outlives everything around it.** No FKs: the source publication
+ *     can be tombstoned and the remixer can delete their own character — the
+ *     chain keeps its trail either way (§1.3).
+ *  3. **A remix must be tellable apart before it can be published** (H2). The
+ *     distinctness gate is a publish-time server check (`remixDistinctness`),
+ *     deliberately not a constraint: sameness is legal to *have*, only illegal
+ *     to publish, and it is resolved inline rather than by a refusal.
+ *
+ * Multiple remixes of one character are legitimate and NOT deduped (H1 —
+ * unlike the persona copy, whose whole point is one copy per source).
+ */
+
+import { and, eq, isNull, sql } from "drizzle-orm";
+import { alias } from "drizzle-orm/pg-core";
+import {
+  db,
+  characterLineage,
+  characterRemix,
+  publishedCharacter,
+} from "@/db/index";
+import { addPointer, createLineage, getCard } from "@/lib/characters/character-store";
+import { parseStoredCard } from "@/lib/characters/characters";
+import {
+  getPublishedCharacterRow,
+  getVersionCardId,
+} from "@/lib/characters/published-catalog";
+import {
+  publishedCardColumns,
+  toPublishedCards,
+  type PublishedCharacterCard,
+} from "@/lib/characters/published-cards";
+import { characterUrl, slugify } from "@/lib/community/urls";
+// The refusal payload's shape is declared ONCE, in the client-safe validators
+// module the publish modal imports (rule 11) — never re-typed here.
+import type { DistinctnessHit } from "@/lib/community/validators";
+import { nowMs } from "@/lib/now";
+
+export type { DistinctnessHit };
+
+/** How far a lineage/family walk follows the chain. The graph is acyclic by
+ *  construction (a remix's source is published BEFORE the remix exists, and the
+ *  row is never updated), so this is a backstop against pathological data — and
+ *  the reason every recursive read below is bounded. */
+const MAX_CHAIN_DEPTH = 12;
+
+/** How many ancestors the lineage section can render before the middle collapses
+ *  into "via N remixes" (H4: origin and parent ALWAYS show). */
+export const LINEAGE_VISIBLE = 2;
+
+// ── The remix action (H1) ────────────────────────────────────────────────────
+
+export type RemixResult =
+  | { ok: true; lineageId: string; name: string; editUrl: string; sourceSeq: number }
+  | { ok: false; code: "not_found"; message: string };
+
+/**
+ * Remix a live published character into `userId`'s own library.
+ *
+ * Pins the CURRENT published version: the copy is of what the remixer is looking
+ * at, and `source_version_seq` records exactly which bytes that was. There is no
+ * "remix version N" entry point — the timeline's job is chatting old versions
+ * (decision 18), and a remix of a superseded version is a product question
+ * nobody has asked.
+ *
+ * Always mints a NEW lineage, even when the user already owns a clone of the
+ * same card: identity is what the remix stamps, and reusing a lineage would
+ * retro-stamp a copy they made for some other reason.
+ * <!-- ponytail: the new lineage's `source` is "public" (the bytes did come from
+ *      the catalog) rather than a new "remix" OwnedSource — a fourth source value
+ *      would ripple through trust, filters and labels to say something the
+ *      character_remix row already says. -->
+ */
+export async function remixCharacter(userId: string, publicId: string): Promise<RemixResult> {
+  const gone = {
+    ok: false,
+    code: "not_found",
+    message: "That character isn't available to remix.",
+  } as const;
+
+  // Live only, like the fork gate: a tombstoned or admin-archived publication is
+  // not something new copies get made from (existing remixes keep working — the
+  // stamped rows are what §1.3 preserves).
+  const row = await getPublishedCharacterRow(publicId);
+  if (!row || row.archived || row.removedKind !== null) return gone;
+
+  const seq = row.currentSeq;
+  const cardId = (await getVersionCardId(publicId, seq)) ?? row.cardId;
+  const record = await getCard(cardId);
+  const name = record ? (parseStoredCard(record.card)?.name ?? null) : null;
+  if (!name) return gone; // a card we can't resolve is not a character we can copy
+
+  const now = nowMs();
+  await addPointer(userId, cardId, "public", now);
+  const lineageId = await createLineage(userId, cardId, "public", now);
+  await db.insert(characterRemix).values({
+    lineageId,
+    sourcePublicId: publicId,
+    sourceVersionSeq: seq,
+    at: now,
+  });
+
+  return {
+    ok: true,
+    lineageId,
+    name,
+    sourceSeq: seq,
+    // Straight into the editor (H1: "copies the character into the user's own
+    // editable characters and opens the editor") — the remix is only worth
+    // anything once it diverges, and the H2 gate will insist on it anyway.
+    editUrl: `/characters/${encodeURIComponent(lineageId)}/edit`,
+  };
+}
+
+// ── Provenance reads ─────────────────────────────────────────────────────────
+
+/** What a remixed lineage was taken from, resolved down to the frozen bytes. */
+export interface RemixSource {
+  sourcePublicId: string;
+  /** The published version the copy pins (never moves). */
+  seq: number;
+  at: number;
+  /** The source's name AT that version — provenance, so it never restates a
+   *  later rename. Version rows are never deleted, so this always resolves. */
+  name: string;
+  /** The source version's avatar content hash (the other half of the H2 gate). */
+  avatarHash: string | null;
+  /** The card that version pins — what the public-avatar route serves. */
+  cardId: string;
+  /** The original's creator, for the badge's "by @handle" half. NULL when the
+   *  original's catalog row is gone entirely (the badge then names the character
+   *  only — H3: it shrinks, it never disappears). */
+  sourceUserId: string | null;
+  url: string;
+}
+
+/** One provenance edge as the queries below read it, before resolution. */
+interface RemixEdge {
+  sourcePublicId: string;
+  seq: number;
+  at: number;
+  sourceUserId: string | null;
+}
+
+/** Resolve an edge down to the frozen card's display fields. Reads the version
+ *  row REGARDLESS of liveness: a tombstoned original still has to render its
+ *  name in a chain (§1.3), even though its own page is a stub. */
+async function resolveEdge(edge: RemixEdge): Promise<RemixSource | null> {
+  const cardId = await getVersionCardId(edge.sourcePublicId, edge.seq, { includeRemoved: true });
+  if (!cardId) return null;
+  const record = await getCard(cardId);
+  const name = record ? parseStoredCard(record.card)?.name : null;
+  if (!name) return null;
+  return {
+    ...edge,
+    name,
+    avatarHash: record?.avatarHash ?? null,
+    cardId,
+    url: characterUrl(edge.sourcePublicId, name),
+  };
+}
+
+/** The parent catalog row, joined for its creator. LEFT, and unfiltered by
+ *  liveness: provenance outlives the publication it points at. */
+const parentCatalog = alias(publishedCharacter, "parent_catalog");
+
+/**
+ * The remix provenance of one of the caller's OWN lineages — scoped through
+ * `character_lineage.user_id`, so another account's lineage id resolves to null
+ * like every other private read. Null = this character isn't a remix.
+ */
+export async function remixSourceForLineage(
+  userId: string,
+  lineageId: string,
+): Promise<RemixSource | null> {
+  const rows = await db
+    .select({
+      sourcePublicId: characterRemix.sourcePublicId,
+      seq: characterRemix.sourceVersionSeq,
+      at: characterRemix.at,
+      sourceUserId: parentCatalog.sourceUserId,
+    })
+    .from(characterRemix)
+    .innerJoin(characterLineage, eq(characterLineage.id, characterRemix.lineageId))
+    .leftJoin(parentCatalog, eq(parentCatalog.publicId, characterRemix.sourcePublicId))
+    .where(and(eq(characterRemix.lineageId, lineageId), eq(characterLineage.userId, userId)))
+    .limit(1);
+  const row = rows[0];
+  if (!row) return null;
+  return resolveEdge(row);
+}
+
+/**
+ * Batch "which of these published characters are remixes, and of what" — the
+ * badge on Discover cards (H3) and on the character page hero.
+ *
+ * The join is `published_character.source_lineage_id = character_remix.lineage_id`:
+ * lineage ids are random surrogates (globally unique), so this is 1:1 without
+ * needing a user id on the remix row.
+ */
+export async function remixSourcesFor(
+  publicIds: string[],
+): Promise<Map<string, RemixSource>> {
+  const unique = [...new Set(publicIds)].filter(Boolean);
+  if (unique.length === 0) return new Map();
+  const rows = await db
+    .select({
+      child: publishedCharacter.publicId,
+      sourcePublicId: characterRemix.sourcePublicId,
+      seq: characterRemix.sourceVersionSeq,
+      at: characterRemix.at,
+      sourceUserId: parentCatalog.sourceUserId,
+    })
+    .from(characterRemix)
+    .innerJoin(
+      publishedCharacter,
+      eq(publishedCharacter.sourceLineageId, characterRemix.lineageId),
+    )
+    .leftJoin(parentCatalog, eq(parentCatalog.publicId, characterRemix.sourcePublicId))
+    // ONE array param (`= ANY($1::text[])`), never `inArray`: Discover passes the
+    // whole live catalog, and n placeholders hard-fail past ~4.5k (profiles.ts).
+    .where(sql`${publishedCharacter.publicId} = ANY(${sql.param(unique)}::text[])`);
+  const out = new Map<string, RemixSource>();
+  for (const r of rows) {
+    const source = await resolveEdge(r);
+    if (source) out.set(r.child, source);
+  }
+  return out;
+}
+
+/** One published character's remix source, or null. */
+export async function remixSourceFor(publicId: string): Promise<RemixSource | null> {
+  return (await remixSourcesFor([publicId])).get(publicId) ?? null;
+}
+
+/**
+ * The ancestry of a published character, nearest parent FIRST (H4). Bounded by
+ * `MAX_CHAIN_DEPTH`; the UI renders parent + origin and collapses the middle.
+ * Each hop is one indexed lookup and real chains are one or two long, so this is
+ * a loop rather than a recursive CTE — the depth cap is the reason it can be.
+ */
+export async function lineageAncestors(publicId: string): Promise<RemixSource[]> {
+  const chain: RemixSource[] = [];
+  const seen = new Set<string>([publicId]);
+  let current = publicId;
+  for (let i = 0; i < MAX_CHAIN_DEPTH; i++) {
+    const parent = await remixSourceFor(current);
+    // `seen` is belt-and-braces: the graph cannot cycle (see MAX_CHAIN_DEPTH),
+    // but a cycle here would be an infinite page render, not a wrong number.
+    if (!parent || seen.has(parent.sourcePublicId)) break;
+    chain.push(parent);
+    seen.add(parent.sourcePublicId);
+    current = parent.sourcePublicId;
+  }
+  return chain;
+}
+
+// ── The Remixes shelf + family stats (H4 / H5) ───────────────────────────────
+
+/**
+ * The published remixes OF one character (the mirror of 4b's Continuations
+ * shelf). Direct children only — the shelf answers "who made a version of this",
+ * while `familyStats` answers "how big did this get".
+ *
+ * Ranked by chats: the shelf's job (H5) is to funnel traffic to the ones people
+ * actually use, including the ones that outgrew the original.
+ */
+export async function listRemixes(
+  publicId: string,
+  limit = 6,
+): Promise<PublishedCharacterCard[]> {
+  const rows = await db
+    .select(publishedCardColumns)
+    .from(characterRemix)
+    .innerJoin(
+      publishedCharacter,
+      eq(publishedCharacter.sourceLineageId, characterRemix.lineageId),
+    )
+    .where(
+      and(
+        eq(characterRemix.sourcePublicId, publicId),
+        isNull(publishedCharacter.archivedAt),
+        isNull(publishedCharacter.removedAt),
+      ),
+    )
+    .orderBy(sql`${publishedCharacter.chatStartedCount} DESC, ${publishedCharacter.publishedAt} DESC`)
+    .limit(limit);
+
+  // Shared resolver (a remix shelf row and a profile row are the same card):
+  // a row whose card can't be resolved is dropped, never a nameless tile.
+  return toPublishedCards(rows);
+}
+
+export interface FamilyStats {
+  /** LIVE published descendants at any depth, excluding the seeds themselves. */
+  remixes: number;
+  /** Chats started across the whole family, seeds INCLUDED — "look what I
+   *  started" is the original creator's number, so it counts their own too. */
+  chats: number;
+}
+
+/**
+ * Aggregate the remix family below one or more published characters (H5).
+ *
+ * ONE recursive walk, seeded with every id the caller cares about: the character
+ * page passes its own id, the profile passes all of the creator's — so a profile
+ * headline costs one query no matter how many characters (or descendants) it has.
+ * Only LIVE rows count; a tombstoned remix keeps its chain (§1.3) but is not a
+ * thing anyone can go and use.
+ */
+export async function familyStats(publicIds: string[]): Promise<FamilyStats> {
+  const unique = [...new Set(publicIds)].filter(Boolean);
+  if (unique.length === 0) return { remixes: 0, chats: 0 };
+  // UNION (not UNION ALL) dedupes: a diamond is impossible today, but a node
+  // visited twice would double-count chats, which is the kind of wrong nobody
+  // notices. Depth-capped for the same reason as the loop above.
+  const rows = await db.execute<{ remixes: string; chats: string }>(sql`
+    WITH RECURSIVE family AS (
+      SELECT unnest(${sql.param(unique)}::text[]) AS public_id, 0 AS depth
+      UNION
+      SELECT pc.public_id, f.depth + 1
+      FROM family f
+      JOIN character_remix cr ON cr.source_public_id = f.public_id
+      JOIN published_character pc ON pc.source_lineage_id = cr.lineage_id
+      WHERE f.depth < ${MAX_CHAIN_DEPTH}
+        AND pc.archived_at IS NULL
+        AND pc.removed_at IS NULL
+    )
+    SELECT
+      count(*) FILTER (WHERE f.depth > 0) AS remixes,
+      COALESCE(sum(pc.chat_started_count), 0) AS chats
+    FROM family f
+    JOIN published_character pc ON pc.public_id = f.public_id
+    WHERE pc.archived_at IS NULL AND pc.removed_at IS NULL
+  `);
+  const row = rows.rows[0];
+  return {
+    remixes: Number(row?.remixes ?? 0),
+    chats: Number(row?.chats ?? 0),
+  };
+}
+
+// ── The H2 distinctness gate ─────────────────────────────────────────────────
+
+/**
+ * Names compare NORMALIZED (case, punctuation and spacing folded), because "the
+ * original's name" is a thing a reader recognises, not a byte string: "Astrid,
+ * the Oracle" beside "astrid the oracle" is not two characters told apart.
+ * Falls back to a plain fold when slugify yields nothing (a fully non-Latin
+ * name), which would otherwise make every such pair "the same name".
+ */
+function sameName(a: string, b: string): boolean {
+  const norm = (s: string) => slugify(s) || s.trim().toLowerCase().replace(/\s+/g, " ");
+  return norm(a) === norm(b);
+}
+
+/**
+ * H2: a remix may not be published with the original's name AND avatar.
+ *
+ * Returns the hit (what to show, what to suggest) or null when the publish may
+ * proceed. AND, not OR, on purpose: one changed axis is enough to tell two cards
+ * apart in a grid, and demanding both would block the legitimate "same portrait,
+ * different character" and "renamed, art unchanged" cases.
+ *
+ * Non-remixes never reach the comparison (`source` is null for them) — this is
+ * provenance-driven, so it can never fire on two unrelated characters that
+ * happen to share a name.
+ *
+ * Pure: the caller resolves the source once and uses it for BOTH this and the
+ * §10.2 avatar-inheritance check, rather than querying the same row twice.
+ */
+export function remixDistinctness(
+  source: RemixSource | null,
+  candidate: { name: string; avatarHash: string | null },
+  publisherName: string,
+): DistinctnessHit | null {
+  if (!source) return null;
+  if (!sameName(source.name, candidate.name)) return null;
+  // Avatar sameness is byte identity — the store is content-addressed, so a
+  // regenerated or re-picked avatar is a different hash by construction. Two
+  // NULLs count as the same (both render the same empty portrait), though the
+  // §10.2 gate refuses an avatar-less character before this point anyway.
+  if (source.avatarHash !== candidate.avatarHash) return null;
+  return {
+    original: {
+      name: source.name,
+      url: source.url,
+      avatarPath: `/api/public-avatar/${encodeURIComponent(source.cardId)}`,
+    },
+    suggestion: remixNameSuggestion(candidate.name, publisherName),
+  };
+}
+
+/** "Astrid, the oracle" + "Mika" → "Astrid, the oracle — Mika's remix" (the
+ *  wireframe's one-tap suggestion). Pure, so the client can render it before the
+ *  user commits and the server can offer the identical string. */
+export function remixNameSuggestion(name: string, publisher: string): string {
+  const who = publisher.trim() || "my";
+  const possessive = who.endsWith("s") ? `${who}’` : `${who}’s`;
+  return `${name.trim()} — ${possessive} remix`;
+}

@@ -156,6 +156,10 @@ export const GeneratedImageViewSchema = z.object({
   characterLineageId: z.string().nullable(),
   personaId: z.string().nullable(),
   createdAt: z.number(),
+  /** The image's GALLERY publication id, or null (slice 5c). Non-null means the
+   *  library shows "Published ✓" and a link instead of the Publish action —
+   *  publishing is once and forever, so the state has to be visible per image. */
+  publishedId: z.string().nullable(),
 });
 export type GeneratedImageView = z.infer<typeof GeneratedImageViewSchema>;
 
