@@ -98,15 +98,6 @@ function cookiesFrom(res, prev = "") {
 function client(initial = "") {
   let cookie = initial;
   const self = {
-    /** Drop one cookie from the jar (by name substring). Used to shed the
-     *  signed session-DATA cache so the next request re-validates the session
-     *  TOKEN against the database. */
-    strip(name) {
-      cookie = cookie
-        .split("; ")
-        .filter((c) => !c.split("=")[0].includes(name))
-        .join("; ");
-    },
     async fetch(p, opts = {}) {
       const headers = { ...(opts.headers ?? {}), Cookie: cookie };
       if (opts.method && opts.method !== "GET") headers.Origin = BASE;
@@ -600,6 +591,12 @@ async function run(pool, removal) {
   check("reader reacts to I1", (await react(reader, "image", I1)) === 200);
   const i1Comment = await comment(reader, "image", I1, "lovely image");
   check("reader comments on I1", i1Comment.status === 200);
+  // An OPEN report on I1 — the removal must close it (J2: "which reports it
+  // resolved").
+  check(
+    "reader reports I1",
+    (await reader.fetch("/api/community/reports", json({ targetKind: "image", targetId: I1, reason: "spam" }))).status === 200,
+  );
   // A reaction on S1's second message → a highlight on C2's page.
   check(
     "reader reacts to a message of S1 (highlight fuel)",
@@ -668,7 +665,21 @@ async function run(pool, removal) {
         sameSet(row.cascade.removed, imgRes.cascade.removed) &&
         sameSet(row.cascade.flagged, imgRes.cascade.flagged) &&
         sameSet(row.cascade.scrubbed, imgRes.cascade.scrubbed) &&
-        JSON.stringify(row.cascade.purgedUrls) === JSON.stringify(imgRes.cascade.purgedUrls),
+        JSON.stringify(row.cascade.purgedUrls) === JSON.stringify(imgRes.cascade.purgedUrls) &&
+        JSON.stringify(row.cascade.resolvedReports) === JSON.stringify(imgRes.cascade.resolvedReports),
+    );
+    const rep = await pool.query(
+      `SELECT id, resolved_by, resolution FROM content_report WHERE target_kind = 'image' AND target_id = $1`,
+      [I1],
+    );
+    check(
+      "the open report on I1 resolved `removed` by the admin",
+      rep.rows.length === 1 && rep.rows[0].resolved_by === adminId && rep.rows[0].resolution === "removed",
+      JSON.stringify(rep.rows),
+    );
+    check(
+      "…and its id is in cascade.resolvedReports",
+      imgRes.ok && rep.rows[0] && imgRes.cascade.resolvedReports.includes(rep.rows[0].id),
     );
     const note = await pool.query(
       `SELECT user_id, reason FROM notification WHERE kind = 'content_removed' AND target_kind = 'image' AND target_id = $1`,
@@ -927,6 +938,151 @@ async function run(pool, removal) {
     check("unknown target → not_found", !ghost.ok && ghost.code === "not_found");
   }
 
+  // ═══ dismiss (J2: content stands, reports close, audit row lands) ════════
+  console.log("\ndismiss:");
+  {
+    check(
+      "reader reports C1",
+      (await reader.fetch("/api/community/reports", json({ targetKind: "character", targetId: C1, reason: "spam" }))).status === 200,
+    );
+    const dis = await removal.moderationDismiss({
+      adminUserId: adminId,
+      targetKind: "character",
+      targetId: C1,
+      reason: "spam",
+    });
+    check("moderationDismiss ok, one report resolved", dis.ok && dis.resolvedReports.length === 1);
+    const rep = await pool.query(
+      `SELECT resolved_by, resolution FROM content_report WHERE target_kind = 'character' AND target_id = $1`,
+      [C1],
+    );
+    check(
+      "the report is closed `dismissed` by the admin",
+      rep.rows.length === 1 && rep.rows[0].resolved_by === adminId && rep.rows[0].resolution === "dismissed",
+    );
+    check("C1 UNTOUCHED (dismiss removes nothing)", (await removedKindOf(pool, "published_character", "public_id", C1)) === "live");
+    const audit = await pool.query(
+      `SELECT action FROM moderation_action WHERE target_kind = 'character' AND target_id = $1`,
+      [C1],
+    );
+    check("audit row action = `dismiss`", audit.rows.length === 1 && audit.rows[0].action === "dismiss");
+    const note = await pool.query(
+      `SELECT count(*)::int AS n FROM notification WHERE kind = 'content_removed' AND target_id = $1`,
+      [C1],
+    );
+    check("a dismiss notifies nobody", note.rows[0].n === 0);
+  }
+
+  // ═══ moderation remove: COMMENT (no matrix cascade — the slot survives) ══
+  console.log("\nmoderation remove — comment:");
+  {
+    const c = await comment(reader, "character", C1, `An offending remark ${RUN}`);
+    check("reader comments on C1", c.status === 200 && c.id !== null);
+    const res = await removal.moderationRemove({
+      adminUserId: adminId,
+      targetKind: "comment",
+      targetId: c.id,
+      reason: "harassment",
+    });
+    check(
+      "moderationRemove(comment): removed = {comment}, nothing else",
+      res.ok && sameSet(res.cascade.removed, [{ kind: "comment", id: c.id }]) && res.cascade.purgedUrls.length === 0,
+    );
+    const row = await pool.query(`SELECT removed_kind, body FROM comment WHERE id = $1`, [c.id]);
+    check("comment tombstoned `moderation`, body retained in row", row.rows[0]?.removed_kind === "moderation" && row.rows[0]?.body.length > 0);
+    const page = await client().page(`/c/${C1}`);
+    const html = await page.text();
+    check(
+      "C1's thread shows the moderation placeholder, never the body",
+      /Comment removed by moderation/i.test(html) && !html.includes(`An offending remark ${RUN}`),
+    );
+    const note = await pool.query(
+      `SELECT user_id, reason FROM notification WHERE kind = 'content_removed' AND target_kind = 'comment' AND target_id = $1`,
+      [c.id],
+    );
+    check(
+      "author notified with the reason",
+      note.rows.length === 1 && note.rows[0].user_id === readerId && note.rows[0].reason === "harassment",
+    );
+  }
+
+  // ═══ moderation remove: BIO (a scrub — the columns clear, no tombstone) ══
+  console.log("\nmoderation remove — bio:");
+  {
+    const set = await reader.fetch("/api/community/profile", json({ bio: `Violating bio ${RUN}`, bioLink: "" }));
+    check("reader sets a bio", set.status === 200, `status ${set.status}`);
+    const res = await removal.moderationRemove({
+      adminUserId: adminId,
+      targetKind: "bio",
+      targetId: readerId,
+      reason: "spam",
+    });
+    check(
+      "moderationRemove(bio): scrubbed = {bio}, removed empty",
+      res.ok && sameSet(res.cascade.scrubbed, [{ kind: "bio", id: readerId }]) && res.cascade.removed.length === 0,
+    );
+    const row = await pool.query(`SELECT bio, bio_link FROM "user" WHERE id = $1`, [readerId]);
+    check("bio columns cleared", row.rows[0]?.bio === null && row.rows[0]?.bio_link === null);
+    const note = await pool.query(
+      `SELECT count(*)::int AS n FROM notification WHERE kind = 'content_removed' AND target_kind = 'bio' AND target_id = $1`,
+      [readerId],
+    );
+    check("author notified", note.rows[0].n === 1);
+    const again = await removal.moderationRemove({
+      adminUserId: adminId,
+      targetKind: "bio",
+      targetId: readerId,
+      reason: "spam",
+    });
+    check("re-removing an empty bio → already_removed", !again.ok && again.code === "already_removed");
+  }
+
+  // ═══ moderation remove: CHAT_MESSAGE (resolves to its story) ═════════════
+  console.log("\nmoderation remove — chat_message:");
+  {
+    const s8Chat = await seedChat(pool, readerId, c1.cardId, [
+      { role: "user", content: "fine opener" },
+      { role: "character", content: `the offending line ${RUN}` },
+    ]);
+    const S8 = await publishChat(reader, s8Chat, `Message Story ${RUN}`);
+    check(
+      "publisher reports message S8:1",
+      (await publisher.fetch("/api/community/reports", json({ targetKind: "chat_message", targetId: `${S8}:1`, reason: "harassment" }))).status === 200,
+    );
+    const res = await removal.moderationRemove({
+      adminUserId: adminId,
+      targetKind: "chat_message",
+      targetId: `${S8}:2`,
+      reason: "harassment",
+    });
+    check(
+      "moderationRemove(chat_message) removes the STORY",
+      res.ok && sameSet(res.cascade.removed, [{ kind: "chat", id: S8 }]),
+    );
+    check("S8 tombstoned `moderation`", (await removedKindOf(pool, "published_chat", "public_id", S8)) === "moderation");
+    const audit = await pool.query(
+      `SELECT action FROM moderation_action WHERE target_kind = 'chat_message' AND target_id = $1`,
+      [`${S8}:2`],
+    );
+    check("audit row keeps the MESSAGE-level target", audit.rows.length === 1 && audit.rows[0].action === "remove");
+    const rep = await pool.query(
+      `SELECT resolution FROM content_report WHERE target_kind = 'chat_message' AND target_id = $1`,
+      [`${S8}:1`],
+    );
+    check(
+      "the sibling message report resolved with the story",
+      rep.rows.length === 1 && rep.rows[0].resolution === "removed",
+    );
+    const note = await pool.query(
+      `SELECT user_id, reason FROM notification WHERE kind = 'content_removed' AND target_kind = 'chat_message' AND target_id = $1`,
+      [`${S8}:2`],
+    );
+    check(
+      "author notified at the message-level target",
+      note.rows.length === 1 && note.rows[0].user_id === readerId && note.rows[0].reason === "harassment",
+    );
+  }
+
   // ═══ §5 row: ACCOUNT DELETION (over the real HTTP flow) ══════════════════
   console.log("\n§5 row — account deletion:");
   // The flatten probe: doomed comments on the reader's story BEFORE deleting,
@@ -973,6 +1129,10 @@ async function run(pool, removal) {
 
   // ═══ §5 row: BAN ═════════════════════════════════════════════════════════
   console.log("\n§5 row — ban:");
+  check(
+    "publisher reports I4 (a ban must close it)",
+    (await publisher.fetch("/api/community/reports", json({ targetKind: "image", targetId: I4, reason: "spam" }))).status === 200,
+  );
   const banRes = await removal.banUser({ adminUserId: adminId, userId: bannedId, reason: "spam" });
   check("banUser ok", banRes.ok === true);
   {
@@ -980,14 +1140,13 @@ async function run(pool, removal) {
     check("user locked (banned + reason)", row.rows[0]?.banned === true && row.rows[0]?.banReason === "spam");
     const sessions = await pool.query(`SELECT count(*)::int AS n FROM session WHERE "userId" = $1`, [bannedId]);
     check("sessions revoked", sessions.rows[0].n === 0);
-    // An open tab keeps Better Auth's SIGNED session-data cookie for ≤5 min
-    // (the cookie cache — same platform tradeoff as the 1a handle claim); the
-    // DB-side lock is what ban controls, so shed the cache and prove the token
-    // alone is dead.
-    banned.strip("session_data");
+    // IMMEDIATELY — with the signed session-data cookie still in the jar. The
+    // getSession ban gate re-reads `user.banned` from the database on every
+    // resolution, so Better Auth's ≤5-min cookie cache cannot keep a banned
+    // account signed in.
     const authed = await banned.fetch("/api/personas");
     check(
-      "the open session is dead once past the cookie cache",
+      "the open session is dead IMMEDIATELY (cookie cache still warm)",
       authed.status !== 200,
       `status ${authed.status}`,
     );
@@ -1018,6 +1177,15 @@ async function run(pool, removal) {
     check(
       "ban cascade purge receipt covers I4",
       cascade && cascade.purgedUrls.length === 1 && cascade.purgedUrls[0].endsWith(`/img/${i4.hash}`),
+    );
+    const rep = await pool.query(
+      `SELECT id, resolution FROM content_report WHERE target_kind = 'image' AND target_id = $1`,
+      [I4],
+    );
+    check(
+      "the open report on I4 resolved by the ban",
+      rep.rows.length === 1 && rep.rows[0].resolution === "removed" &&
+        banRes.ok && banRes.cascade.resolvedReports.includes(rep.rows[0].id),
     );
     const profile = await client().page(`/u/${H("ban")}`);
     check("banned profile 404s", profile.status === 404, `status ${profile.status}`);
