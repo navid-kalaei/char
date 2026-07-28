@@ -6,9 +6,8 @@
 //
 // A segment shows as a personalized ROW only to a matching viewer (a woman sees
 // "Loved by the girls"); everyone else can still reach the same set through the
-// synthetic filter chip in the catalog grid. character_id in usage_event is the
-// cloned-from-public id, which equals the public card id (clone keeps the source
-// id — see (public)/page.tsx), so the ranked ids map straight onto the catalog.
+// synthetic filter chip in the catalog grid. Ranked ids are catalog PUBLIC ids,
+// counted across every published version of the character (discover-usage.ts).
 
 import { unstable_cache } from "next/cache";
 import { sql } from "drizzle-orm";
@@ -18,6 +17,11 @@ import {
   DISCOVER_REVALIDATE_SEC,
   DISCOVER_SHELF_SIZE,
 } from "@/lib/discover/discover-constants";
+import {
+  GROUP_BY_CHARACTER,
+  USAGE_BY_CHARACTER,
+  type CharacterUsageRow,
+} from "@/lib/discover/discover-usage";
 
 export interface DiscoverSegment {
   /** The user.gender value that both powers AND is shown this shelf. */
@@ -43,20 +47,20 @@ export const DISCOVER_SEGMENTS: DiscoverSegment[] = [
  *  swallows a missing usage_event table (fresh DB, no inference yet). */
 async function querySegment(gender: string): Promise<string[]> {
   try {
-    const { rows } = await db.execute<{ character_id: string }>(
-      sql`SELECT ue.character_id AS character_id,
+    const { rows } = await db.execute<CharacterUsageRow>(
+      sql`SELECT c.public_id AS public_id,
                  count(DISTINCT ue.user_id) AS users
-            FROM usage_event ue
+          ${USAGE_BY_CHARACTER}
             JOIN "user" u ON u.id = ue.user_id
            WHERE u.gender = ${gender}
              AND ue.character_id IS NOT NULL
              AND ue.character_id <> ''
-           GROUP BY ue.character_id
+          ${GROUP_BY_CHARACTER}
           HAVING count(DISTINCT ue.user_id) >= ${DISCOVER_PRIVACY_MIN_USERS}
-           ORDER BY users DESC, ue.character_id ASC
+           ORDER BY users DESC, c.public_id ASC
            LIMIT ${DISCOVER_SHELF_SIZE}`
     );
-    return rows.map((r) => String(r.character_id));
+    return rows.map((r) => String(r.public_id));
   } catch {
     // Best-effort: a segment shelf is a nice-to-have, never a reason to 500 the
     // home page (e.g. usage_event not created yet on a brand-new instance).
