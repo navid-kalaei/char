@@ -529,9 +529,11 @@ export async function tombstonePublishedCharacter(
   return rows[0]?.publicId ?? null;
 }
 
-/** §5 account deletion: tombstone every character this user published. */
-export async function tombstoneUserCharacters(sourceUserId: string): Promise<number> {
-  if (!isSafeId(sourceUserId)) return 0;
+/** §5 account deletion: tombstone every character this user published. Returns
+ *  the public ids, because the caller has to run the §5 cascade over them (a
+ *  removed character takes its published images with it — slice 5c). */
+export async function tombstoneUserCharacters(sourceUserId: string): Promise<string[]> {
+  if (!isSafeId(sourceUserId)) return [];
   const rows = await db
     .update(publishedCharacter)
     .set({ removedAt: nowMs(), removedKind: "account" satisfies RemovalKind })
@@ -539,7 +541,7 @@ export async function tombstoneUserCharacters(sourceUserId: string): Promise<num
       and(eq(publishedCharacter.sourceUserId, sourceUserId), isNull(publishedCharacter.removedAt)),
     )
     .returning({ publicId: publishedCharacter.publicId });
-  return rows.length;
+  return rows.map((r) => r.publicId);
 }
 
 /** The hero's "N chats" stat. Fire-and-forget from /start — a counter, not a

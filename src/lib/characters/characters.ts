@@ -11,6 +11,7 @@ import {
   tombstonePublishedCharacter,
   type CatalogEntry,
 } from "@/lib/characters/published-catalog";
+import { tombstoneImagesForCharacter } from "@/lib/community/published-images";
 import { PUBLIC_LIBRARY_TAG } from "@/lib/characters/public-library-tag";
 import { readArchivedIds, removeFromArchive } from "@/lib/characters/character-archive";
 import { removeFromImported } from "@/lib/characters/character-trust";
@@ -587,7 +588,17 @@ export async function deleteCharacterCard(
     removeFromImported(userId, lineageId).catch(() => {}),
     deleteChats ? deleteChatsForCharacter(userId, lineageId).catch(() => {}) : Promise.resolve(),
   ]);
-  if (tombstoned) revalidateTag(PUBLIC_LIBRARY_TAG, "max");
+  if (tombstoned) {
+    // §5 cascade (slice 5c): the character's published images go with the page
+    // they lived on — including images OTHER users published there, whose only
+    // context was that page (their private copies are untouched). Best-effort
+    // like the tombstone itself, and reported for the same reason: a failure
+    // leaves orphaned public bytes.
+    await tombstoneImagesForCharacter(tombstoned, "author").catch((err: unknown) => {
+      reportError("characters.delete.cascade-images", err, { userId, lineageId });
+    });
+    revalidateTag(PUBLIC_LIBRARY_TAG, "max");
+  }
 }
 
 /**
