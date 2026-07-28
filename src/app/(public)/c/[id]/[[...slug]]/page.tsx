@@ -12,6 +12,8 @@ import { getCard } from "@/lib/characters/character-store";
 import { publicCardToCharacter, type Character } from "@/lib/characters/characters";
 import { attributionUsers } from "@/lib/community/profiles";
 import { readReactions } from "@/lib/community/reactions";
+import { isFavorited } from "@/lib/community/favorites";
+import { recordView, viewContext } from "@/lib/community/views";
 import { listPublishedChatsForCharacter } from "@/lib/community/published-chats";
 import {
   familyStats,
@@ -52,6 +54,7 @@ import { DeletePublishedImage, ImageHideToggle } from "@/components/community/im
 import { assertNever } from "@/lib/utils";
 import { PublicShell } from "@/components/public-shell";
 import { TrackEntityView } from "@/components/community/track-entity-view";
+import { FavoriteStar } from "@/components/community/favorite-star";
 import { AttributionChip, type Attribution } from "@/components/community/attribution-chip";
 import { Tombstone } from "@/components/community/tombstone";
 import { ReactionBar } from "@/components/community/reaction-bar";
@@ -228,6 +231,15 @@ export default async function CharacterPage(props: PageProps) {
     );
   }
 
+  // Slice 6a: the §4 view counter — one per (viewer, character) per 24 h, the
+  // creator's own views excluded. Recorded during this render (the page is
+  // force-dynamic), which is why "Most viewed" and the stats row below finally
+  // read something other than 0.
+  const [saved] = await Promise.all([
+    isFavorited(viewerId, { kind: "character", id: row.publicId }),
+    recordView("character", row.publicId, row.sourceUserId, await viewContext(viewerId)),
+  ]);
+
   const [reactions, chats, ancestors, remixes, family, gallery, galleryTotal, highlights] =
     await Promise.all([
     // Keyed to the CHARACTER, not the version being viewed — same rule as the
@@ -297,6 +309,10 @@ export default async function CharacterPage(props: PageProps) {
   const reactionTotal = Object.values(reactions.counts).reduce((a, b) => a + b, 0);
   const stats = (
     [
+      // Slice 6a: views are counted now (§4), so the stat is real and joins the
+      // row. It leads because it is the broadest signal — every other number
+      // here is a subset of the people who looked.
+      [row.viewCount, row.viewCount === 1 ? "view" : "views"],
       [row.chatStartedCount, row.chatStartedCount === 1 ? "chat" : "chats"],
       [reactionTotal, reactionTotal === 1 ? "reaction" : "reactions"],
       [chats.length, chats.length === 1 ? "published story" : "published stories"],
@@ -362,6 +378,16 @@ export default async function CharacterPage(props: PageProps) {
                 <h1 className="min-w-0 flex-1 text-2xl font-semibold -tracking-[0.02em]">
                   {character.name}
                 </h1>
+                {/* The private ☆ sits HERE, trailing the title — deliberately at
+                    the opposite end of the hero from the ♥ reaction bar below
+                    (retention wireframe §2a: never adjacent, never confusable). */}
+                <FavoriteStar
+                  targetKind="character"
+                  targetId={row.publicId}
+                  favorited={saved}
+                  signedIn={!!viewerId}
+                  returnTo={canonicalPath}
+                />
                 {/* The quiet ⋯ (wireframe §01): "everything public carries a ⋯ →
                     Report". Own content isn't reportable by its author. */}
                 {!isOwn ? (
@@ -407,10 +433,7 @@ export default async function CharacterPage(props: PageProps) {
               </ul>
             ) : null}
 
-            {/* Stats. Two rules, both from the wireframe:
-                • `view_count` is never shown — it reads 0 until slice 6 ships
-                  counting, and a "0 views" that is really "not measured yet" is
-                  worse than an absent stat;
+            {/* Stats. The wireframe's rule, unchanged by slice 6a adding views:
                 • a zero is DROPPED, and an all-zero row disappears entirely. A
                   freshly published character would otherwise lead with three
                   zeros, which §03 calls out as reading broken rather than new;
@@ -1098,10 +1121,14 @@ async function ImageLightbox({
 
   // Siblings for ‹ ›. The creator's own hidden images page too — they are the
   // only one who can see them, and skipping them would make the arrows lie.
-  const [siblings, reactions, publishers] = await Promise.all([
+  const [siblings, reactions, publishers, saved] = await Promise.all([
     listGalleryImages(character.publicId, isCharacterCreator),
     readReactions({ kind: "image", id: image.publicId }, viewerId),
     attributionUsers([image.publisherUserId]),
+    isFavorited(viewerId, { kind: "image", id: image.publicId }),
+    // Slice 6a: the lightbox IS the image's page, so this is where its view is
+    // counted — the publisher's own don't (§4).
+    recordView("image", image.publicId, image.publisherUserId, await viewContext(viewerId)),
   ]);
   const index = siblings.findIndex((s) => s.publicId === image.publicId);
   const prev = index > 0 ? siblings[index - 1] : undefined;
@@ -1138,7 +1165,21 @@ async function ImageLightbox({
               {`${index + 1} / ${siblings.length}`}
             </span>
           ) : null}
+          {image.viewCount > 0 ? (
+            <span className="tabular-nums text-muted-foreground/70">
+              {NUMBER_FORMAT.format(image.viewCount)} {image.viewCount === 1 ? "view" : "views"}
+            </span>
+          ) : null}
           <div className="ml-auto flex items-center gap-2">
+            {/* The private ☆ rides the top bar; the public ♥ lives in the info
+                rail below (retention wireframe §2a: never adjacent). */}
+            <FavoriteStar
+              targetKind="image"
+              targetId={image.publicId}
+              favorited={saved}
+              signedIn={!!viewerId}
+              returnTo={imagePath}
+            />
             {prev ? (
               <Link
                 href={characterImageUrl(character.publicId, prev.publicId, character.name)}

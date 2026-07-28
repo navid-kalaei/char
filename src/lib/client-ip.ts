@@ -38,7 +38,16 @@ const TRUST_PROXY_HOPS = Math.max(1, Math.floor(numEnv(process.env.CHAR_TRUST_PR
  * connection with no proxy headers — e.g. local dev). Never throws.
  */
 export function clientIp(req: Request): string | null {
-  const xff = req.headers.get("x-forwarded-for");
+  return clientIpFromHeaders(req.headers);
+}
+
+/**
+ * The same extraction from a bare header bag — for server components, which
+ * have `headers()` from next/headers but no `Request` (the slice-6a view
+ * counter records during the page's own render). Same rules, one implementation.
+ */
+export function clientIpFromHeaders(headers: Pick<Headers, "get">): string | null {
+  const xff = headers.get("x-forwarded-for");
   if (xff) {
     const parts = xff
       .split(",")
@@ -51,7 +60,7 @@ export function clientIp(req: Request): string | null {
   }
   // Single-proxy fallbacks. These are set BY the proxy (not appended-to), so they
   // are not chain-forgeable the way XFF is.
-  const real = req.headers.get("x-real-ip")?.trim();
+  const real = headers.get("x-real-ip")?.trim();
   return real || null;
 }
 

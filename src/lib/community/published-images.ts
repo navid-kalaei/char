@@ -185,6 +185,8 @@ export interface GalleryImage {
   explicit: boolean;
   hidden: boolean;
   publishedAt: number;
+  /** §4 view counter — real since slice 6a (0 for everything published before). */
+  viewCount: number;
 }
 
 /**
@@ -221,6 +223,7 @@ function toGalleryImage(r: typeof publishedImage.$inferSelect): GalleryImage {
     explicit: r.explicit,
     hidden: r.hiddenByCharacterCreator,
     publishedAt: r.publishedAt,
+    viewCount: r.viewCount,
   };
 }
 
