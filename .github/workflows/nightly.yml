@@ -103,6 +103,10 @@ jobs:
           CHAR_IMAGE_PUBLISH_RATE_PER_DAY: "10000"
           CHAR_FAVORITE_RATE_PER_MIN: "1000"
           CHAR_FAVORITE_RATE_PER_DAY: "10000"
+          # Slice 6c's launch flag. ON here so test:community-browse can exercise
+          # /gallery at all; the flag's OFF side is proven by that suite's own
+          # second server boot, not by this one.
+          CHAR_GALLERY: "on"
           CHAR_REACT_RATE_PER_MIN: "1000"
           CHAR_REACT_RATE_PER_DAY: "10000"
           CHAR_PERSONA_COPY_RATE_PER_MIN: "1000"
