@@ -60,6 +60,11 @@ export type RateBucket =
   // into creators, so it is bounded generously but not shared with `fork` (they
   // are different loops and must not be able to starve each other).
   | "character_remix"
+  // Slice 5c. Publishing an image runs no screen (images are judged at
+  // generation), so this bounds row growth and gallery spam rather than a
+  // platform cost — hence a budget of its own, generous but not shared with the
+  // publish actions that DO pay for a screen.
+  | "image_publish"
   | "comment";
 
 export type RateScope = "minute" | "day";

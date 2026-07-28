@@ -4,6 +4,7 @@ import { isMinor } from "@/lib/auth/demographics";
 import { getBlob } from "@/lib/images/blobs";
 import { findOwnedImage } from "@/lib/images/provenance";
 import { isPublicProfileAvatar } from "@/lib/community/profiles";
+import { isPublishedImageHash } from "@/lib/community/published-images";
 import { reportError } from "@/lib/report-error";
 
 /**
@@ -45,6 +46,13 @@ export async function GET(_req: Request, props: { params: Promise<{ hash: string
   // Public branch (slice 3a): a current, provenance-verified profile avatar is
   // public imagery — served to logged-out visitors and OG scrapers.
   if (await isPublicProfileAvatar(hash)) return serve(hash, null, "public");
+
+  // Slice 5c: a LIVE gallery publication (§3.3). Tombstoned → back to the same
+  // 404, and the removal purges the edge (`purgeRemovedImages`) so the shared
+  // cache below can't outlive the takedown by more than the bounded TTL.
+  // Creator-hidden images still serve: a hide takes an image off ONE character
+  // page, it does not unpublish it (decision 19).
+  if (await isPublishedImageHash(hash)) return serve(hash, null, "public");
 
   return notFound();
 }

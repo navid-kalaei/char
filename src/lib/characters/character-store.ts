@@ -13,7 +13,7 @@ import { promises as fs } from "fs";
 import { createHash, randomUUID } from "crypto";
 import path from "path";
 import { z } from "zod";
-import { and, asc, desc, eq, inArray, max } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, max, sql } from "drizzle-orm";
 // Relative + explicit /index (not "@/db"): this module is also loaded by the
 // strip-only script loader (scripts/ts-register.mjs), which honours neither the
 // "@/" alias nor a bare directory import.
@@ -359,6 +359,36 @@ export async function findLineagesByCurrentCard(
     .where(and(eq(characterLineage.userId, userId), eq(characterLineage.currentCardId, cardId)))
     .orderBy(desc(characterLineage.addedAt));
   return rows.map(rowToLineage);
+}
+
+/**
+ * The user's lineage sitting on ANY of these cards, newest-added first — "does
+ * this viewer hold this character", asked over a published character's version
+ * cards (slice 5c: the gallery's Publish entry point needs the holder's own
+ * studio path, and a holder may be pinned to an older version).
+ *
+ * ONE array param via `sql.param`, not `inArray`: a bare `${arr}` compiles to
+ * the invalid `ANY(($1,$2)::text[])` (fragility rule 15).
+ */
+export async function findLineageByAnyCard(
+  userId: string,
+  cardIds: string[]
+): Promise<Lineage | null> {
+  const unique = [...new Set(cardIds)].filter(Boolean);
+  if (unique.length === 0) return null;
+  const rows = await db
+    .select(lineageCols)
+    .from(characterLineage)
+    .where(
+      and(
+        eq(characterLineage.userId, userId),
+        sql`${characterLineage.currentCardId} = ANY(${sql.param(unique)}::text[])`
+      )
+    )
+    .orderBy(desc(characterLineage.addedAt))
+    .limit(1);
+  const row = rows[0];
+  return row ? rowToLineage(row) : null;
 }
 
 /**

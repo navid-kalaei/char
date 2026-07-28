@@ -48,6 +48,21 @@ export function characterUrl(publicId: string, name?: string): string {
   return slug ? `/c/${publicId}/${slug}` : `/c/${publicId}`;
 }
 
+/**
+ * The image lightbox (slice 5c) — a VIEW of the character page, not a route of
+ * its own: `?img=<publishedImageId>`. One share target per image without a new
+ * public path, and the page's own gates, tombstone stub and 308 all apply
+ * unchanged. `name` keeps the link canonical so it never bounces through the
+ * slug redirect.
+ */
+export function characterImageUrl(
+  characterPublicId: string,
+  imagePublicId: string,
+  name?: string,
+): string {
+  return `${characterUrl(characterPublicId, name)}?img=${encodeURIComponent(imagePublicId)}`;
+}
+
 /** Where "Start chat" points: the existing clone-then-chat entry, optionally
  *  pinned to a published VERSION (decision 18 — every version is chattable).
  *  `seq` omitted = the latest, which is what the hero CTA always uses. */

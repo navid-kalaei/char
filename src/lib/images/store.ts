@@ -3,10 +3,11 @@
 // is the provenance registry (§10.2), so every insert carries the screen verdict
 // and the classifier-stamped explicit flag — never a default.
 
-import { and, eq, ne, sql } from "drizzle-orm";
+import { and, eq, isNull, ne, sql } from "drizzle-orm";
 import { z } from "zod";
 import { db } from "@/db/index";
 import { generatedImage } from "@/db/schema/images";
+import { publishedImage } from "@/db/schema/community";
 import { deleteBlob } from "@/lib/images/blobs";
 import type { ImageScreenVerdict } from "@/lib/community/types";
 
@@ -47,16 +48,33 @@ export async function insertGeneratedImage(row: NewGeneratedImage): Promise<void
 }
 
 /**
- * Delete the blob for `hash` IFF no non-refused generated_image row still
- * references it (identical bytes are content-addressed to ONE object — another
- * user's allow-verdict twin must keep its bytes). Refused rows never need bytes
- * (§10.3: the row is only the abuse trail). Slice 5's tombstone purge extends
- * this check to `published_image` refs.
+ * Delete the blob for `hash` IFF nothing still references it (identical bytes are
+ * content-addressed to ONE object — another user's allow-verdict twin must keep
+ * its bytes). Two reference classes, and BOTH have to be empty:
+ *
+ *  • a non-refused `generated_image` row — refused rows never need bytes (§10.3:
+ *    the row is only the abuse trail);
+ *  • a LIVE `published_image` row (slice 5c) — a gallery publication outlives the
+ *    private image the publisher deleted, so the object has to outlive it too. A
+ *    tombstoned publication doesn't count: nothing serves its bytes any more.
+ *
+ * Avatars are deliberately absent from this list: the §10.3 crossover COPIES a
+ * picked image's bytes into the `bytea` avatar store, so no avatar has ever
+ * depended on this object (that asymmetry is the point — don't "fix" it).
+ *
+ * The two tables are queried separately rather than UNION'd: each is one index
+ * probe on `hash`, and the first non-zero short-circuits the second.
  */
 export async function deleteBlobIfUnreferenced(hash: string): Promise<void> {
-  const rows = await db
+  const priv = await db
     .select({ n: sql<number>`count(*)::int` })
     .from(generatedImage)
     .where(and(eq(generatedImage.hash, hash), ne(generatedImage.screenVerdict, "refuse")));
-  if ((rows[0]?.n ?? 0) === 0) await deleteBlob(hash);
+  if ((priv[0]?.n ?? 0) > 0) return;
+  const pub = await db
+    .select({ n: sql<number>`count(*)::int` })
+    .from(publishedImage)
+    .where(and(eq(publishedImage.hash, hash), isNull(publishedImage.removedAt)));
+  if ((pub[0]?.n ?? 0) > 0) return;
+  await deleteBlob(hash);
 }

@@ -464,3 +464,21 @@ export const DisplayNameSchema = z
   .trim()
   .min(1, "Enter a display name, or leave it blank to keep your current one.")
   .max(DISPLAY_NAME_MAX, `Keep your display name under ${DISPLAY_NAME_MAX} characters.`);
+
+// ── Image publishing (slice 5c, §3.3) ───────────────────────────────────────
+
+/** POST /api/community/images — publish one of the caller's generated images to
+ *  its character's page. The character is resolved SERVER-side from the image's
+ *  subject (never named by the client), so this is the whole body. */
+export const ImagePublishSchema = z.object({ imageId: z.string().min(1).max(128) });
+
+/** POST /api/community/images response. */
+export const ImagePublishedSchema = z.object({
+  publicId: z.string().min(1),
+  url: z.string().min(1),
+});
+
+/** PATCH /api/community/images/[id] — the character creator's A4 hide toggle
+ *  (decision 19). `hidden` is the desired end state, not a flip, so a repeated
+ *  tap from two tabs converges instead of ping-ponging. */
+export const ImageHideSchema = z.object({ hidden: z.boolean() });
