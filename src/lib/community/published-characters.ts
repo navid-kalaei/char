@@ -33,12 +33,16 @@ import { revalidateTag } from "next/cache";
 import {
   PublicationRemovedError,
   cardPublishedElsewhere,
+  getPublishedCharacterRow,
+  listCharacterVersions,
+  livePublishedByLineage,
+  publishedCharacterForCard,
   publishedStateForLineage,
   tombstonePublishedCharacter,
   upsertPublished,
 } from "@/lib/characters/published-catalog";
 import { getCharacter, type Character } from "@/lib/characters/characters";
-import { getAvatar, getCard } from "@/lib/characters/character-store";
+import { getAvatar, getCard, getLineage } from "@/lib/characters/character-store";
 import { PUBLIC_LIBRARY_TAG } from "@/lib/characters/public-library-tag";
 import { isUniqueViolation } from "@/lib/db/errors";
 import { ownsGeneratedHash } from "@/lib/images/provenance";
@@ -48,9 +52,10 @@ import {
   remixSourceForLineage,
   type DistinctnessHit,
 } from "@/lib/community/remix";
+import { tombstoneImagesForCharacter } from "@/lib/community/published-images";
 import { attributionUsers } from "@/lib/community/profiles";
 import { newPublicId } from "@/lib/community/public-id";
-import { characterUrl } from "@/lib/community/urls";
+import { characterUrl, startChatUrl } from "@/lib/community/urls";
 import type { RemovalKind } from "@/lib/community/types";
 
 export type PublishCharacterCode =
@@ -323,21 +328,67 @@ export async function publishCharacter(
   };
 }
 
+export interface UpstreamCharacterUpdate {
+  publicId: string;
+  characterName: string;
+  /** The version the holder's copy sits on (null if it isn't a published one). */
+  yourSeq: number | null;
+  /** The version the creator has published since. */
+  latestSeq: number;
+  /** Where "chat with the new version" goes — a NEW chat on the latest card. */
+  startUrl: string;
+}
+
 /**
- * Deleting the private character tombstones its publication (same posture as
- * deletePersona → tombstoneOwnPersona, deleteChat → tombstonePublishedChatBySource):
- * a public page whose only management surface is gone must not stay live and
- * unmanageable. Every chat, story and fork pinned to one of its versions keeps
- * working — the version rows and the immutable cards are untouched.
+ * §10.4, the OFFER half: "the creator published a newer version". Computed, per
+ * chat, from the card the chat's character copy is pinned to versus the catalog's
+ * current one — there is no column and no fan-out, so a publish costs nothing and
+ * **cannot touch anyone's chat**. That is the whole invariant: chats stay pinned,
+ * the offer is the only thing that appears (the `character_updated` notification
+ * row is retro-wired in slice 6 with the rest).
+ *
+ * Returns null unless ALL of these hold:
+ *  • the caller isn't the publisher — their own edits are the existing "use
+ *    latest" banner, which is a different sentence and a different action;
+ *  • their copy is an UNEDITED clone of a published version (that is exactly what
+ *    `publishedCharacterForCard` answers) — once they have edited it, the copy is
+ *    their own character and an upstream diff is not an update to offer;
+ *  • the catalog has moved past that version.
+ *
+ * Taking the offer (owner call 2026-07-28) starts a NEW chat on the new version
+ * via the existing `/start/[id]` clone-or-reuse path. The existing chat and the
+ * existing library copy are never written to — nothing to reconcile, nothing to
+ * lose, and "old versions stay chattable" stays literally true.
  */
-export async function tombstoneOwnPublishedCharacter(
+export async function upstreamCharacterUpdate(
   userId: string,
   lineageId: string,
-): Promise<void> {
-  const publicId = await tombstonePublishedCharacter(
-    userId,
-    lineageId,
-    "author" satisfies RemovalKind,
-  );
-  if (publicId) revalidateTag(PUBLIC_LIBRARY_TAG, "max");
+  pinnedCardId: string,
+): Promise<UpstreamCharacterUpdate | null> {
+  const lineage = await getLineage(userId, lineageId);
+  if (!lineage) return null;
+  // Their own publication → not an upstream update.
+  if ((await livePublishedByLineage(userId)).has(lineageId)) return null;
+
+  const source = await publishedCharacterForCard(lineage.currentCardId);
+  if (!source) return null;
+  const row = await getPublishedCharacterRow(source.publicId);
+  if (!row || row.removedKind !== null || row.archived) return null;
+  // The chat composes against `pinnedCardId`; if the catalog is already on those
+  // bytes there is nothing newer to offer, whichever card the lineage sits on.
+  if (row.cardId === pinnedCardId) return null;
+
+  const versions = await listCharacterVersions(source.publicId);
+  const yours = versions.find((v) => v.cardId === pinnedCardId);
+  // Name the version honestly or not at all: an unnamed "newer version" beats a
+  // number we'd have to guess at.
+  const card = await getCard(row.cardId);
+  const name = typeof card?.card.name === "string" ? card.card.name : "this character";
+  return {
+    publicId: source.publicId,
+    characterName: name,
+    yourSeq: yours?.seq ?? null,
+    latestSeq: row.currentSeq,
+    startUrl: startChatUrl(source.publicId),
+  };
 }
