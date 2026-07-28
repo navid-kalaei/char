@@ -68,6 +68,11 @@ const SUITES = [
       "CHAR_PERSONA_PUBLISH_RATE_PER_MIN",
     ],
   ],
+  [
+    "test:character-remix",
+    "the remix auth gates, the H2 distinctness gate, §10.2 avatar inheritance, and provenance isolation",
+    ["CHAR_REMIX_RATE_PER_MIN", "CHAR_REMIX_RATE_PER_DAY", "CHAR_CHARACTER_PUBLISH_RATE_PER_MIN"],
+  ],
 ];
 
 if (!process.env.CHAR_BASE) {

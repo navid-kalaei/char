@@ -97,6 +97,7 @@
     "test:chat-publish": "node scripts/chat-publish-tests.mjs",
     "test:chat-fork": "node scripts/chat-fork-tests.mjs",
     "test:character-publish": "node scripts/character-publish-tests.mjs",
+    "test:character-remix": "node scripts/character-remix-tests.mjs",
     "test:images": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import ./scripts/ts-register.mjs scripts/image-tests.ts",
     "test:client-cleanup": "node scripts/client-cleanup-guard.mjs",
     "test:migration-checksums": "node scripts/migration-checksum-guard.mjs",
