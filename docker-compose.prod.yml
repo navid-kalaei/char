@@ -189,6 +189,9 @@ services:
       # this the priciest publish, so it gets the tightest budget.
       CHAR_CHARACTER_PUBLISH_RATE_PER_MIN: ${CHAR_CHARACTER_PUBLISH_RATE_PER_MIN:-3}
       CHAR_CHARACTER_PUBLISH_RATE_PER_DAY: ${CHAR_CHARACTER_PUBLISH_RATE_PER_DAY:-30}
+      # Remix (community slice 5b) — no screen to pay for, so a looser budget.
+      CHAR_REMIX_RATE_PER_MIN: ${CHAR_REMIX_RATE_PER_MIN:-10}
+      CHAR_REMIX_RATE_PER_DAY: ${CHAR_REMIX_RATE_PER_DAY:-100}
       # Forks & comments (community slice 4b) — per-user brakes.
       CHAR_FORK_RATE_PER_MIN: ${CHAR_FORK_RATE_PER_MIN:-10}
       CHAR_FORK_RATE_PER_DAY: ${CHAR_FORK_RATE_PER_DAY:-100}
