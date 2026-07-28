@@ -158,6 +158,42 @@ export const characterImported = pgTable(
   ],
 );
 
+/**
+ * Remix provenance (community slice 5b — architecture §3.1 "Remix", Epic H).
+ *
+ * ONE row per remixed lineage, stamped at remix time and NEVER updated: it pins
+ * the source publication AND the exact version the copy was taken from, which is
+ * what makes "the original's later edits never reach the remix" (H1) a property
+ * of the data rather than a promise.
+ *
+ * Deliberately FK-less, like every other provenance row in the community layer:
+ *   • the source publication may be tombstoned (§1.3 — chains keep their trail);
+ *   • the remixer may delete their private character, and the row must outlive it
+ *     so the published remix's badge and the family tree still resolve.
+ * `lineage_id` is the PK because a lineage is remixed from exactly one place —
+ * multiple remixes OF one character are separate lineages (H1: no dedup, unlike
+ * the persona copy).
+ */
+export const characterRemix = pgTable(
+  "character_remix",
+  {
+    /** The REMIXER's new lineage (their private, editable copy). */
+    lineageId: text("lineage_id").primaryKey().notNull(),
+    /** `published_character.public_id` of the original. */
+    sourcePublicId: text("source_public_id").notNull(),
+    /** The `published_character_version.seq` the copy was taken from. Version
+     *  rows are append-only and never deleted, so this always resolves — even
+     *  after the source is tombstoned. */
+    sourceVersionSeq: integer("source_version_seq").notNull(),
+    at: bigint({ mode: "number" }).notNull(),
+  },
+  (table) => [
+    // "Which published characters are remixes of THIS one" — the Remixes shelf,
+    // the family walk, and the Discover badge batch all read by source.
+    index("character_remix_source_idx").on(table.sourcePublicId),
+  ],
+);
+
 // The Discover catalog — a self-contained table over content-addressed
 // `character_card` rows, NOT a shadow user account (the pre-decoupling model that
 // silently emptied Discover when its pinned `PUBLIC_LIBRARY_USER_ID` account was
@@ -217,6 +253,13 @@ export const publishedCharacter = pgTable(
     index("published_character_live_idx")
       .on(table.archivedAt)
       .where(sql`archived_at IS NULL`),
+    // Slice 5b joins the catalog BY SOURCE LINEAGE — `character_remix` is keyed
+    // by the remixer's lineage, so every provenance read (badge batch, remix
+    // shelf, family walk) lands here. The unique index above starts with
+    // `source_user_id`, so it cannot serve a lineage-only lookup: without this
+    // one, each of those joins seq-scans the whole catalog (EXPLAIN'd at 200k
+    // rows — 12 ms seq scan → 0.03 ms index scan, fragility rule 14).
+    index("published_character_source_lineage_idx").on(table.sourceLineageId),
     check(
       "published_character_tags_arr",
       sql`(tags_override IS NULL) OR (jsonb_typeof(tags_override) = 'array'::text)`,

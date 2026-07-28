@@ -232,6 +232,13 @@
       "when": 1785190913070,
       "tag": "0032_community_character_publishing",
       "breakpoints": true
+    },
+    {
+      "idx": 33,
+      "version": "7",
+      "when": 1785200466483,
+      "tag": "0033_community_character_remix",
+      "breakpoints": true
     }
   ]
 }
