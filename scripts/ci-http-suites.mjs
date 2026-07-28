@@ -118,6 +118,21 @@ const SUITES = [
       "CHAR_IMAGE_PUBLISH_RATE_PER_MIN",
     ],
   ],
+  [
+    "test:community-removal",
+    "the §5 cascade matrix (one test per row), tombstones unreachable-not-deleted, the ban lock, audit completeness, and that account deletion sweeps transitively",
+    [
+      "CHAR_GALLERY",
+      "CHAR_CHARACTER_PUBLISH_RATE_PER_MIN",
+      "CHAR_CHAT_PUBLISH_RATE_PER_MIN",
+      "CHAR_PERSONA_PUBLISH_RATE_PER_MIN",
+      "CHAR_IMAGE_PUBLISH_RATE_PER_MIN",
+      "CHAR_FORK_RATE_PER_MIN",
+      "CHAR_REMIX_RATE_PER_MIN",
+      "CHAR_REACT_RATE_PER_MIN",
+      "CHAR_COMMENT_RATE_PER_MIN",
+    ],
+  ],
 ];
 
 if (!process.env.CHAR_BASE) {
