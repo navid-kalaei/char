@@ -1,6 +1,9 @@
 import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { NextResponse } from "next/server";
+import { eq } from "drizzle-orm";
+import { db } from "@/db/index";
+import { user as userTable } from "@/db/schema/auth";
 import { auth } from "@/lib/auth/auth";
 import { AGE_RESTRICTED_PATH, ENROLL_2FA_PATH, TWO_FACTOR_REQUIRED_CODE } from "@/lib/auth/auth-paths";
 import { isMinor, UNDERAGE_ERROR } from "@/lib/auth/demographics";
@@ -30,6 +33,27 @@ import { touchUser } from "@/lib/auth/presence";
 // per-call cost is negligible and correctness is absolute.
 export async function getSession() {
   const session = await auth.api.getSession({ headers: await headers() });
+  // The BAN gate (community §5, slice 7a). Better Auth's cookie cache means a
+  // resolved session may not have touched the database for up to its TTL — so
+  // `banUser` deleting the session rows only reached an OPEN tab minutes later.
+  // A moderation lock that lags is a lock that lets the abuse continue, so the
+  // flag is re-read here, at the ONE place every identity resolution flows
+  // through (withUser, withAdmin, requireUserId, and the getSession-direct
+  // routes alike). Cost: a single-column PK lookup (self-evidently an index
+  // scan) on requests that already run many queries; a thrown DB error
+  // propagates like any other infrastructure failure — never fail-open.
+  if (session?.user?.id) {
+    const rows = await db
+      .select({ banned: userTable.banned })
+      .from(userTable)
+      .where(eq(userTable.id, session.user.id))
+      .limit(1);
+    const row = rows[0];
+    // No row (account deleted mid-cache) or banned → no session. Treated as
+    // signed-out everywhere; a sign-in attempt then gets Better Auth's own
+    // banned refusal, which is where the "you are banned" message lives.
+    if (!row || row.banned) return null;
+  }
   // Presence: stamp last-active for the resolved user. Throttled + fire-and-
   // forget inside touchUser, so this adds no latency to the request.
   if (session?.user?.id) touchUser(session.user.id);

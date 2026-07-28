@@ -91,7 +91,14 @@ Browser ──(Better Auth session cookie)──► Next.js ──(server-side o
 ### 4.2 Identity helpers — `src/lib/auth/current-user.ts`
 
 - `getSession()` — resolves the session fresh per call (deliberately **not**
-  wrapped in React `cache()`; see §6).
+  wrapped in React `cache()`; see §6). It also carries the **ban gate**
+  (community §5, slice 7a): after a session resolves — possibly from Better
+  Auth's ≤5-min signed cookie cache, which never touches the database — the
+  `user.banned` flag is re-read (one PK lookup) and a banned or deleted user
+  row yields `null`. This is what makes a moderation ban effective on an OPEN
+  tab immediately rather than after the cache TTL, and it covers every
+  consumer at once: `withUser`, `withAdmin`, `requireUserId`, and the
+  getSession-direct routes.
 - `requireUserId()` — pages: returns `userId` or redirects to `/login`.
 - `withUser()` — route handlers: passes the `userId` or returns 401.
 - `requireAdmin()` / `withAdmin()` — admin-only (redirect / 403). These are also
