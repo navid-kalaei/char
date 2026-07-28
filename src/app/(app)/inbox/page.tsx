@@ -11,6 +11,7 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import { requireUserId } from "@/lib/auth/current-user";
+import { RefreshBadge } from "./refresh-badge";
 import { listInbox, markAllRead, INBOX_PAGE_SIZE } from "@/lib/community/notifications";
 import type { NotificationKind } from "@/lib/community/types";
 import { formatRelativeTime } from "@/lib/relative-time";
@@ -27,10 +28,13 @@ import { formatRelativeTime } from "@/lib/relative-time";
  * **Opening it marks everything read** — the same posture as 6a's view counter:
  * the read happens in the page's own render, so there is no beacon, no mutation
  * endpoint, no `PUBLIC_PATHS` edit, and it works with JS off. The list is read
- * BEFORE the mark, so this visit still shows which rows were new; the bell's
- * badge is clear on the next load. (That is also why the bell links here with
- * `prefetch={false}` — a hover-prefetch that rendered this page would clear the
- * badge without anyone looking at it.)
+ * BEFORE the mark, so this visit still shows which rows were new. (That is also
+ * why the bell links here with `prefetch={false}` — a hover-prefetch that
+ * rendered this page would clear the badge without anyone looking at it.)
+ *
+ * `RefreshBadge` then re-renders the shell so the bell agrees: the badge is a
+ * server prop on a layout Next reuses across soft navigations, so reading here
+ * would otherwise leave a stale count behind. See that file for the measurement.
  */
 
 export const dynamic = "force-dynamic";
@@ -69,6 +73,8 @@ export default async function InboxPage() {
           <p className="text-sm text-muted-foreground">{unread} unread</p>
         ) : null}
       </header>
+
+      <RefreshBadge cleared={unread > 0} />
 
       {entries.length === 0 ? (
         // §3c: no CTA — there is nothing for the user to DO here. It reassures
