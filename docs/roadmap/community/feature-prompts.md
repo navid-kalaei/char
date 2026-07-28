@@ -849,7 +849,7 @@ in plan.md §Slice 6 "Stage 6b" + `docs/features/community-inbox.md`):
   test:community-notifications`, port **3186** + the squat guard), registered in
   `ci-http-suites.mjs`. Next free port below it: **3185**.
 
-### 6c · Gallery + tags (+ the launch-gating decision) — Sonnet 5 · medium
+### 6c · Gallery + tags (+ the launch-gating decision) — Sonnet 5 · medium — ✅ landed + merged to main 2026-07-28 (slice 6 ✅ complete; delivery record: plan.md §Slice 6 "Stage 6c"; feature doc: `docs/features/community-browse.md`)
 
 /feature Community layer, slice 6c — gallery + tag browse. Read
 `docs/roadmap/community/plan.md` and `docs/roadmap/community/architecture.md`
@@ -876,6 +876,46 @@ tag navigation, empty tag.
 
 Done: verification green, ledger marks slice 6 ✅, feature doc, commit
 via git-committer.
+
+**Delivered — what 7a (and 8) can rely on** (deltas all deliberate; full record
+in plan.md + `docs/features/community-browse.md`):
+
+- **The §11.3 launch decisions are made** (owner, 2026-07-28) and recorded in
+  architecture §11 item 3: only `/gallery` is env-gated (`CHAR_GALLERY`, default
+  OFF → the page 404s), `/t/[tag]` ships live, the sidebar entry needs the flag
+  AND 24 live images, label "Gallery". **No further launch-gating questions are
+  open** — 7a and 8 do not need to ask.
+- **Next migration number is 0038.** 0037 is one partial index
+  (`published_image_live_recent_idx`), no new table.
+- **No new API route, no new mutation, no new rate knob.** The only new env var
+  on the whole slice is `CHAR_GALLERY` (documented in `.env.production.example`,
+  forwarded by compose, warned about by `check:env`). Two new `PUBLIC_PATHS`
+  prefixes: `/gallery` and `/t`.
+- **For 7a — every browse read 6c added already honours removal**, so a cascade
+  needs no new call site here: the global feed filters `removed_at IS NULL` AND
+  INNER JOINs `published_character` on `archived_at IS NULL AND removed_at IS
+  NULL`, and `/t/[tag]` reads through the cached live catalog. ⚠ The one rule to
+  preserve when writing the cascade: a creator-HIDDEN image is NOT removed — it
+  stays in the global gallery and on the publisher's profile (decision 19). If a
+  7a cascade ever sets `hidden_by_character_creator` it is doing the wrong thing;
+  removal is `removed_at`/`removed_kind`, always.
+- **CDN purge already has its shared entry point**: `purgeRemovedImages(hashes)`
+  in `published-images.ts` (purge + `deleteBlobIfUnreferenced`, never throws).
+  7a's cascade should call THAT, not `purgeImageCache` directly, or the
+  unreferenced-blob drop silently stops happening.
+- **`tagKey()` (types.ts) is now the ONE tag normalizer** and the tag stoplist
+  lives in `community/tags.ts`. Anything in 7b/8 that renders or matches a tag
+  goes through `TagChip` / `tagUrl`, never a hand-built `/t/...`.
+- **For 8 — the nav work is half-done and deliberately so**: `AppNav` carries a
+  conditional `showGallery` prop resolved per mount by `galleryNavVisible()`
+  (same pattern as 6b's `unreadNotifications`). Slice 8 owns the mobile BOTTOM
+  TAB bar (Gallery is currently only in the More sheet) and the `/favorites`
+  entry. `GALLERY_PATH` + `tagUrl` are in `community/urls.ts` for the sitemap.
+- Test harness: `scripts/community-browse-tests.mjs`, port **3185** (next free
+  below it: 3184), in `ci-http-suites.mjs`; nightly's server sets
+  `CHAR_GALLERY: "on"`. It boots TWO servers — the flag's OFF side cannot be
+  proven any other way, and that pattern is reusable for any later env-gated
+  surface.
 
 ---
 
@@ -1001,12 +1041,12 @@ third thing to forget to update. Read it against the ledger:
 - **Left** = every stage below without a mark.
 - **Unlocked** = every unmarked stage whose *needs* column is fully landed.
 
-**Where we are (2026-07-28):** slices 1–5 ✅ complete and merged to `main`
-(5a + 5b + 5c landed together in `feat/community-character-remix-5b`), and 6a
-(favorites + view counting) + 6b (the inbox + the slice 3–5 notification
-retro-wiring) are ✅ landed and merged to `main` too. That is 16 of 20 stages.
-**Next unlocked: 6c** — and only 6c, since everything after it chains
-single-file (6c → 7a → 7b → 8).
+**Where we are (2026-07-28):** slices 1–6 ✅ complete and merged to `main`
+(5a + 5b + 5c landed together in `feat/community-character-remix-5b`; 6a
+favorites + view counting, 6b the inbox + the slice 3–5 notification
+retro-wiring, and 6c the gallery + tag browse each landed on their own branch).
+That is 17 of 20 stages. **Next unlocked: 7a** — and only 7a, since everything
+after it chains single-file (7a → 7b → 8).
 Update this one line when a stage lands; leave the table alone.
 
 | stage | needs (must be landed first) | unlocks | model · effort |
