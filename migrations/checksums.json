@@ -32,5 +32,6 @@
   "0030_chat_publishing.sql": "acd5f4c72ec59925ac0e565f24001c3744c126d770174805972663674085870c",
   "0031_community_forks_comments.sql": "b3ea44e66d52651783627e0c99402e05c421b82b2d264f0f8b709e5929dc1bb8",
   "0032_community_character_publishing.sql": "fe600757352491576d8561a833465a6fa44a209d47de3b22c1c7ffd7c909beea",
-  "0033_community_character_remix.sql": "0ca10e9322c5b0827c5b6a79cd604d5b901eadc087472cdb4e942a8b31dfec27"
+  "0033_community_character_remix.sql": "0ca10e9322c5b0827c5b6a79cd604d5b901eadc087472cdb4e942a8b31dfec27",
+  "0034_community_published_images.sql": "6a736f7290b32c8827cdb7899f9f048b0eda86e74095aeb1bdc34d61d1bdedc2"
 }

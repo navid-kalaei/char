@@ -305,3 +305,71 @@ export const comment = pgTable(
     check("comment_parent_not_self", sql`parent_id IS NULL OR parent_id <> id`),
   ],
 );
+
+// ── Community slice 5c — published images (architecture §3.3).
+//
+// The gallery publication of ONE generated image. The bytes are NOT copied: they
+// stay the single content-addressed R2 object the private `generated_image` row
+// already points at, and `hash` is duplicated here so serving, the CDN purge and
+// the unreferenced-blob check never need the private row (which the publisher may
+// delete out from under the publication — §10.3 makes only version avatars
+// undeletable). Publishing does NOT re-screen: images are screened at GENERATION
+// (§10.1), so the verdict is copied here as the slice-7 queue's trail, exactly as
+// published_persona_version does for personas.
+//
+// Two additive deltas vs. §3.3, recorded in architecture.md §3.3:
+//   • `publisher_user_id` is NOT NULL — images are always attributed in v1 (no
+//     anonymous toggle, character wireframe §05), and account deletion tombstones
+//     the row like every other published_* table rather than nulling attribution;
+//   • `hash` + `screen_verdict` + `source_character_lineage_id` are stored, for
+//     the reasons above (serving without the private row, the §10.1 trail, and
+//     the studio's "already published" state).
+export const publishedImage = pgTable(
+  "published_image",
+  {
+    publicId: text("public_id").primaryKey().notNull(),
+    // No FK: §10.3 lets the publisher delete the private image, and the
+    // publication (with its comments and reactions) must outlive it.
+    sourceImageId: text("source_image_id").notNull(),
+    publisherUserId: text("publisher_user_id").notNull(),
+    /** The catalog id of the character page this lands on — resolved server-side
+     *  from the image's subject lineage, never taken from the client. */
+    characterPublicId: text("character_public_id").notNull(),
+    /** The image's own subject lineage, kept so the studio can show "published"
+     *  per image without a join back through the catalog. */
+    sourceCharacterLineageId: text("source_character_lineage_id").notNull(),
+    /** sha256 of the bytes = the R2 key (see the header note). */
+    hash: text().notNull(),
+    /** Copied from the generation-time classifier — displayed, never chosen. */
+    explicit: boolean().notNull(),
+    screenVerdict: text("screen_verdict").notNull(),
+    /** A4 curation (decision 19): the CHARACTER's creator can hide an image from
+     *  the character page only. It survives everywhere else — the gallery and the
+     *  publisher's profile — because the page reflects the creator's taste and
+     *  nobody's work is destroyed. Reversible, unlike every other removal here. */
+    hiddenByCharacterCreator: boolean("hidden_by_character_creator").notNull().default(false),
+    viewCount: integer("view_count").notNull().default(0),
+    publishedAt: bigint("published_at", { mode: "number" }).notNull(),
+    removedAt: bigint("removed_at", { mode: "number" }),
+    removedKind: text("removed_kind"),
+  },
+  (table) => [
+    // One publication per generated image, forever — a tombstoned publication
+    // 409s on republish, the same permanence published_chat_source_idx enforces.
+    uniqueIndex("published_image_source_idx").on(table.sourceImageId),
+    // The character page's gallery read (the hot one) — partial on the predicate
+    // it always carries, like published_chat_character_idx.
+    index("published_image_character_idx")
+      .on(table.characterPublicId, table.publishedAt)
+      .where(sql`removed_at IS NULL`),
+    // The profile's images tab, and the account-deletion tombstone sweep.
+    index("published_image_publisher_idx")
+      .on(table.publisherUserId, table.publishedAt)
+      .where(sql`removed_at IS NULL`),
+    // /img/[hash]'s public branch + the unreferenced-blob check before a purge.
+    index("published_image_hash_idx").on(table.hash),
+    check("published_image_removed_kind", sql.raw(`removed_kind IS NULL OR removed_kind IN (${KINDS})`)),
+    check("published_image_removed_pair", sql`(removed_at IS NULL) = (removed_kind IS NULL)`),
+    check("published_image_verdict", sql.raw(`screen_verdict IN (${STORED_VERDICTS})`)),
+  ],
+);
