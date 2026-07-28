@@ -231,6 +231,29 @@ metering on the billing spine, the at-generation `explicit` flag + screen):
   `hidden_by_character_creator boolean` (A4 curation, decision 19 — hides from
   the character page only; gallery/profile unaffected), `view_count`,
   `published_at`, `removed_at`, `removed_kind`.
+  *Built slice 5c (migration 0034), with four additive deltas recorded here:*
+  - *`publisher_user_id` is **NOT NULL** — images are always attributed in v1
+    (no anonymous toggle, character wireframe §05), and account deletion
+    tombstones the row like every other `published_*` table rather than
+    nulling attribution;*
+  - *`hash` is stored, so serving, the CDN purge and the unreferenced-blob
+    check never need the private `generated_image` row — which §10.3 lets the
+    publisher delete out from under the publication;*
+  - *`screen_verdict` (allow|flag) is COPIED from the generation-time screen —
+    publishing an image runs no screen of its own (§10.1: images are judged at
+    generation), and the slice-7 queue still needs the trail;*
+  - *`source_character_lineage_id`, so the studio can show per-image published
+    state without joining back through the catalog.*
+  *Uniqueness: one publication per `source_image_id`, forever — a tombstoned
+  one 409s on republish (the published_chat permanence rule). Which PUBLIC
+  character an image lands on is resolved server-side from the image's subject
+  lineage — the publisher's own live publication if they have one, else
+  `publishedCharacterForCard(lineage.currentCardId)` — which is what lets a
+  HOLDER publish to someone else's character page (wireframe §04's
+  "published by @…"). The client never names a target page.*
+  *There is no `/i/[id]` route: the lightbox is a VIEW of the character page
+  (`/c/[id]?img=<publishedImageId>`), so it inherits that page's gates,
+  tombstone posture and slug canonicalisation and adds no public path.*
 
 ### 3.4 Personas (Epic I)
 
@@ -548,6 +571,16 @@ This asymmetry is intentional; don't "fix" it.
   choice (a parallel avatar override would be a second source of truth,
   fragility rule 5). Old versions stay chattable, old avatars stay visible in
   the timeline; nothing is ever deleted from version history.
+  *Built slice 5c. The offer is COMPUTED, per chat, from the pinned card vs the
+  catalog's current one (`upstreamCharacterUpdate`) — no column, no fan-out, so
+  a publish writes nothing into anyone's chat. It appears only when the viewer
+  isn't the publisher AND their copy is an unedited clone of a published version
+  (once they have edited it, it is their own character, and there is no upstream
+  "update" to offer). **Taking it starts a NEW chat on the new version** via the
+  existing `/start/[id]` clone-or-reuse path (owner call 2026-07-28): the
+  existing chat and the existing library copy are never written to, so there is
+  nothing to reconcile and nothing to lose. The room shows this OR the local
+  "use latest" banner, never both.*
 - Fan-out is async, one notification row per holder.
   <!-- ponytail: linear fan-out per publish; batch job when a character has thousands of holders -->
 - **Moderation SLA (decided)**: `underage` + `nonconsensual` reports → human

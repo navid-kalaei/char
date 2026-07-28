@@ -250,7 +250,10 @@ publishing (the ONE publish core both the user and admin doors run through —
 and note the ONE "is this card any published version of a live character"
 predicate, `publishedCharacterForCard()`, lives beside the catalog in
 `characters/published-catalog.ts` and is shared by the chat-publish gate, its UX
-twin, and the public-avatar gate), public ids/urls, and the shared unions + zod
+twin, and the public-avatar gate), image publishing (`published-images.ts` — the
+gallery/lightbox reads plus the ONE "which public character does this image land
+on" resolver, and the tombstone that purges the CDN and drops the R2 object only
+when nothing references it), public ids/urls, and the shared unions + zod
 schemas every later community slice extends; see
 `docs/roadmap/community/architecture.md`).
 

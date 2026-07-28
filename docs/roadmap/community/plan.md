@@ -53,7 +53,7 @@ the verified file map and retrieval instructions.
 | 2 | Image generation pipeline + provenance + screen | C2 (partial) | Image Generation Studio Wireframes (**Prompt 8**); build spec via architecture §11.1 | ✅ done (2a storage/provenance + 2b generation/metering/screen 2026-07-26; 2c studio UI 2026-07-27 — see `docs/features/image-studio.md`) |
 | 3 | Persona publishing | I | Persona Publishing Wireframes | ✅ done 2026-07-27 (3a publish flow + versions + `/p/[id]` + tombstones + profile avatar — `docs/features/persona-publishing.md`; 3b reactions + reports + priority email + bio UI + use-this-persona + account tombstone — `docs/features/community-social.md`; 3c ToS anonymity disclosure + runbook review) |
 | 4 | Chat publish + read page + fork | B, C1 | Chat Publishing Wireframes | ✅ done 2026-07-27 (4a publish flow + `/s/[id]` read page; 4b fork + Continuations + Comments — see `docs/features/community-forks-comments.md`) |
-| 5 | Character page + publish + remix + image publish | A, H, C2 | Character Page Wireframes | 🟡 5a done 2026-07-27 (publish + versions + `/c/[id]` + the widened B1 gate — `docs/features/character-publishing.md`); 5b done 2026-07-27 (remix + H2 gate + lineage/family + badge/stacking — `docs/features/character-remix.md`); 5c gallery/image-publish open |
+| 5 | Character page + publish + remix + image publish | A, H, C2 | Character Page Wireframes | ✅ done 2026-07-28 (5a publish + versions + `/c/[id]` — `docs/features/character-publishing.md`; 5b remix + H2 gate + lineage/family — `docs/features/character-remix.md`; 5c gallery + lightbox + creator hide + highlights + the §10.4 update offer — `docs/features/character-gallery.md`) |
 | 6 | Browse loops: gallery, favorites, inbox, tags | F, G, E | Retention Surfaces Wireframes | ⬜ not started |
 | 7 | Moderation queue + cascades | J | Moderation Queue Wireframes | ⬜ not started |
 | 8 | Nav integration + OG/share polish + sitemap | cross-cutting 6 | Nav Wireframes | ⬜ not started |
@@ -136,9 +136,9 @@ downstream):
 | 2 | inline avatar-generation modal | 3 (persona publish + profile-avatar pick), 5 (import/remix publish) |
 | 3 | `IrreversibilityModal`, `ReactionBar`, `Tombstone`, `ReportModal` | re-mounted 4, 5, 6 |
 | 3 | `content_report` writes | ✅ priority email live since 3b; queue UI — 7 |
-| 4 | `Comments` component | ✅ built + mounted on `/s/[id]` in 4b; re-mounted on `/c/[id]` in 5a; the image lightbox is 5c |
-| 4–5 | `view_count` columns + "Most viewed" chips | counting logic ships in 6 (read 0 until then — 5a renders the chip, never a fake "0 views" stat) |
-| 3–5 | publish/react/fork/remix actions | notification writes retro-wired in 6 (loop silent until then) — 4b's forks/comments and 5b's remixes emit none |
+| 4 | `Comments` component | ✅ built + mounted on `/s/[id]` in 4b, `/c/[id]` in 5a, the image lightbox in 5c |
+| 4–5 | `view_count` columns + "Most viewed" chips | counting logic ships in 6 (read 0 until then — 5a/5c render the chips, never a fake "0 views" stat) |
+| 3–5 | publish/react/fork/remix actions | notification writes retro-wired in 6b (loop silent until then) — 4b's forks/comments, 5b's remixes and 5c's `character_updated` emit none |
 
 ## Per-slice scope
 
@@ -679,17 +679,60 @@ Comments are 4b):
   disclosed, and no idempotency on the action (H1 says multiple remixes are
   legitimate).
 
-**Stage 5c — ⬜ open:**
+**Stage 5c — ✅ landed 2026-07-28** (feature doc:
+[`../../features/character-gallery.md`](../../features/character-gallery.md)) —
+**slice 5 is complete**:
 
-- 5c: `published_image`; image publish flow (C2) + character-page gallery +
-  creator hide (decision 19); image delete → tombstone, bytes purged if
-  unreferenced (§10.3); the lightbox (reactions + comments + report); message
-  highlights ("Branch from here").
-- Also still open: the "update available" offer on chats, computed from pinned
-  vs latest version (offer-never-push, §10.4) — the `character_updated`
-  notification write is retro-wired in slice 6 with the rest.
-- Tests: highlight ranking, gallery-image delete keeps referenced blobs, update
-  offer never mutates a pinned chat.
+- Migration **0034** `published_image`, with four additive deltas recorded in
+  architecture §3.3: `publisher_user_id` NOT NULL (images are always attributed
+  in v1 and account deletion tombstones like every other `published_*` table),
+  plus a stored `hash`, `screen_verdict` and `source_character_lineage_id` —
+  serving/purging must not need the private row the publisher may delete, the
+  §10.1 trail must survive for slice 7, and the studio shows per-image published
+  state without joining the catalog. All four reads EXPLAIN'd at 200k rows.
+- **The shortest publish on the platform: it runs NO screen.** Images are
+  screened at generation (§10.1), so publishing copies that verdict, and §10.2
+  provenance is *inherent* — the only publishable thing is a `generated_image`
+  row the caller owns, which IS the registry. The gate that took thought is
+  "which public character does this land on": the publisher's own live
+  publication, else `publishedCharacterForCard(currentCardId)` — which is what
+  lets a HOLDER publish to someone else's page (wireframe §04's "published by
+  @…") while an edited-but-unpublished copy honestly resolves to nothing.
+- **The lightbox is a VIEW of `/c/[id]`** (`?img=<id>`), not a route: one
+  shareable URL with its own canonical, crawlable comments (§8.1), no focus trap
+  needed, and it inherits the page's gates/tombstone/slug-308 with no new public
+  path. Comments' 4th mount; ReactionBar on the `image` kind; `targets.ts`
+  resolves it (a HIDDEN image stays a valid target — hide is page curation, not
+  removal).
+- **Hide ≠ delete** (decision 19): character-creator only, page-only, reversible,
+  and the creator's own view keeps hidden tiles muted — that IS the wireframe's
+  "Manage gallery" screen, merged into the page instead of built twice.
+- Delete → tombstone + CDN purge + `deleteBlobIfUnreferenced` extended to count
+  live `published_image` rows. **Avatars are deliberately absent from that
+  check**: the §10.3 crossover copied those bytes, so no version's avatar ever
+  depended on the object (asserted). Deleting the PRIVATE image tombstones its
+  publication from the other end. Cascades: character delete (in `characters.ts`,
+  the ONE delete path — 5a's never-called helper was deleted rather than left as
+  a second door) and account deletion.
+- **Message highlights** rank by an index-only aggregate over the reaction PK
+  (driving from the scarce table, not from the messages), each offering "Read in
+  context" + 4b's Branch-from-here; a tombstoned story's highlights vanish BY
+  QUERY, so §5 needs no cascade.
+- **The §10.4 update offer is computed, never stored** — no column, no fan-out,
+  so a publish writes nothing into anyone's chat. Taking it starts a NEW chat on
+  the new version (owner call 2026-07-28); the existing chat and library copy are
+  never written to. It never stacks with the local "use latest" banner.
+- The profile's images tab + count went live (hidden images INCLUDED — a
+  character creator's page curation must not reach into a publisher's profile).
+- Tests: `npm run test:community-images` (77 booted-server checks, port 3188, in
+  `ci-http-suites.mjs`) + a `/browse` pass through publish → gallery → lightbox →
+  hide → delete → the republish-refused error path. New env: the two
+  `CHAR_IMAGE_PUBLISH_RATE_*` knobs.
+- Residuals (deliberate, detailed in the feature doc): no notification rows (6b),
+  `view_count` dormant, the gallery caps at 24 with the cap disclosed, no
+  arrow-key/backdrop dismissal on the lightbox, and the highlights aggregate
+  scales with platform-wide message reactions (the `ponytail:` note names the
+  index that fixes it).
 
 ### Slice 6 — Browse & retention (Epics F, G, E + tags)
 

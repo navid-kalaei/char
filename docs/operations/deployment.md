@@ -715,14 +715,19 @@ character, send a chat message (requires connecting a provider key in settings).
   [`moderation-runbook.md`](moderation-runbook.md).
 - **Community rate knobs** — `CHAR_REACT_*`, `CHAR_REPORT_*`,
   `CHAR_PERSONA_COPY_*`, `CHAR_PERSONA_PUBLISH_*`, `CHAR_CHAT_PUBLISH_*`,
-  `CHAR_FORK_*`, `CHAR_COMMENT_*`, `CHAR_CHARACTER_PUBLISH_*`, `CHAR_REMIX_*` in
+  `CHAR_FORK_*`, `CHAR_COMMENT_*`, `CHAR_CHARACTER_PUBLISH_*`, `CHAR_REMIX_*`,
+  `CHAR_IMAGE_PUBLISH_*` in
   `.env.production.example` (all optional; blank uses the in-code defaults, `0`
   disables a window). Each community action has its own bucket, so raising one
   never spends another's budget. `CHAR_CHARACTER_PUBLISH_*` is the tightest
   (3/min, 30/day) because a character publish runs a MULTIMODAL screen — the
   priciest LLM call the platform pays for per user action; `CHAR_REMIX_*` is the
   loosest of the publish-adjacent set (10/min, 100/day) because a remix runs no
-  screen at all and is the creator on-ramp.
+  screen at all and is the creator on-ramp. `CHAR_IMAGE_PUBLISH_*` (6/min,
+  60/day, slice 5c) bounds gallery spam rather than a platform cost — publishing
+  an image runs no screen either (images are judged at generation), so what the
+  limit protects is other people's character pages, which anyone holding the
+  character can publish onto.
 - **Character publishing (community slice 5a) needs the `char-screen` catalog
   entry** — the same pin `publish_screen` and `image_screen` already use, so a
   deployment that has been running slice 2b/3a onwards already has it. Without
