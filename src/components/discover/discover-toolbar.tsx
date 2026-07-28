@@ -1,27 +1,23 @@
 "use client";
 
 import * as React from "react";
-import { Clock, Flame, Moon, Search, Shuffle, Sparkles, Star, X } from "lucide-react";
+import { Clock, Flame, Heart, Moon, Search, Shuffle, Sparkles, Star, X } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
 import {
+  DISCOVER_SORTS,
   VIEW_ENGAGING,
+  VIEW_LOVED,
   VIEW_NEW,
   VIEW_STAFF_PICKS,
   VIEW_TRENDING,
+  sortLabel,
+  type SortKey,
 } from "@/lib/discover/discover-rank";
 
-export type SortKey = "recommended" | "recent" | "popular" | "newest" | "az";
-
-const SORTS: { key: SortKey; label: string }[] = [
-  { key: "recommended", label: "Recommended" },
-  { key: "recent", label: "Recently used" },
-  { key: "popular", label: "Most popular" },
-  { key: "newest", label: "Newest" },
-  { key: "az", label: "A–Z" },
-];
+export type { SortKey };
 
 // The curated views get an icon so they read as sections-turned-chips rather
 // than as more tags. Keyed by the same lowercased label the filter matches on,
@@ -29,6 +25,7 @@ const SORTS: { key: SortKey; label: string }[] = [
 const VIEW_ICONS: Record<string, React.ComponentType<{ className?: string }>> = {
   [VIEW_TRENDING.toLowerCase()]: Flame,
   [VIEW_NEW.toLowerCase()]: Sparkles,
+  [VIEW_LOVED.toLowerCase()]: Heart,
   [VIEW_STAFF_PICKS.toLowerCase()]: Star,
   [VIEW_ENGAGING.toLowerCase()]: Clock,
 };
@@ -128,9 +125,9 @@ export function DiscoverToolbar({
             aria-label="Sort characters"
             className="h-10 min-w-0 flex-1 sm:w-auto sm:flex-none sm:min-w-[150px]"
           >
-            {SORTS.map((s) => (
-              <option key={s.key} value={s.key}>
-                {s.label}
+            {DISCOVER_SORTS.map((key) => (
+              <option key={key} value={key}>
+                {sortLabel(key)}
               </option>
             ))}
           </Select>
