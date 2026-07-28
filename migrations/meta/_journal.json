@@ -246,6 +246,13 @@
       "when": 1785222783089,
       "tag": "0034_community_published_images",
       "breakpoints": true
+    },
+    {
+      "idx": 35,
+      "version": "7",
+      "when": 1785226162659,
+      "tag": "0035_community_favorites_views",
+      "breakpoints": true
     }
   ]
 }

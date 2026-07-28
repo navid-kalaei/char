@@ -15,10 +15,12 @@ import { bytea } from "./avatar";
 import { REMOVAL_KIND_LIST, STORED_VERDICT_LIST, sqlList } from "./check-lists";
 import {
   COMMENT_TARGET_KINDS,
+  FAVORITE_TARGET_KINDS,
   REACTION_EMOJI,
   REACTION_TARGET_KINDS,
   REPORT_REASONS,
   REPORT_TARGET_KINDS,
+  VIEW_TARGET_KINDS,
 } from "../../lib/community/types";
 import { STORED_ROLES } from "../../lib/inference/message-roles";
 
@@ -371,5 +373,59 @@ export const publishedImage = pgTable(
     check("published_image_removed_kind", sql.raw(`removed_kind IS NULL OR removed_kind IN (${KINDS})`)),
     check("published_image_removed_pair", sql`(removed_at IS NULL) = (removed_kind IS NULL)`),
     check("published_image_verdict", sql.raw(`screen_verdict IN (${STORED_VERDICTS})`)),
+  ],
+);
+
+// ── Community slice 6a — favorites + view counting (architecture §4). ─────────
+
+// A favorite is the PRIVATE twin of a reaction: same polymorphic shape, opposite
+// visibility rules. Nothing here is ever counted in public, nobody is notified,
+// and every read is `user_id`-scoped — so unlike `reaction`, this table's
+// leading PK column is the USER, not the target. That ordering is the invariant
+// made structural: a "how many people favorited X" query would have to scan the
+// whole table, which is exactly the query Epic G says must not exist.
+export const favorite = pgTable(
+  "favorite",
+  {
+    userId: text("user_id").notNull(),
+    targetKind: text("target_kind").notNull(),
+    /** The target's PUBLIC id — same id space as reaction/comment/report. */
+    targetId: text("target_id").notNull(),
+    at: bigint({ mode: "number" }).notNull(),
+  },
+  (table) => [
+    // One save per (user, target); a double-tap conflicts instead of duplicating.
+    primaryKey({ columns: [table.userId, table.targetKind, table.targetId] }),
+    // The /favorites tab read: this user's rows of one kind, newest first. The
+    // PK's leading pair serves the lookup but not the order, so the DESC sort
+    // rides here (EXPLAIN'd at 200k rows — rule 14).
+    index("favorite_user_recent_idx").on(table.userId, table.targetKind, table.at),
+    check("favorite_target_kind", sql.raw(`target_kind IN (${sqlList(FAVORITE_TARGET_KINDS)})`)),
+  ],
+);
+
+// The §4 view-count dedupe table: one row per (target, viewer) FOREVER, with
+// `at` = the last view that was actually counted. The 24 h window is enforced by
+// the write's `ON CONFLICT … DO UPDATE … WHERE at < cutoff` — so a repeat view
+// inside the window updates nothing and returns no row, and the counter bump is
+// keyed off that. One statement, no read-then-write race.
+//
+// `viewer_hash` is `u:<userId>` for a signed-in viewer and `ip:<salted hash>`
+// for a logged-out one (never a raw IP — it is PII, and the counter has no need
+// to name anyone). Rows are prunable: deleting one older than the window only
+// lets that viewer be counted again, which is what would have happened anyway.
+export const entityView = pgTable(
+  "entity_view",
+  {
+    targetKind: text("target_kind").notNull(),
+    targetId: text("target_id").notNull(),
+    viewerHash: text("viewer_hash").notNull(),
+    at: bigint({ mode: "number" }).notNull(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.targetKind, table.targetId, table.viewerHash] }),
+    // The prune sweep's only query ("everything older than the window").
+    index("entity_view_at_idx").on(table.at),
+    check("entity_view_target_kind", sql.raw(`target_kind IN (${sqlList(VIEW_TARGET_KINDS)})`)),
   ],
 );
