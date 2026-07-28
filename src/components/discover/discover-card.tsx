@@ -2,7 +2,7 @@
 
 import * as React from "react";
 import Link from "next/link";
-import { ArrowRight, Check, Star } from "lucide-react";
+import { ArrowRight, Check, Heart, Star } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { FadeInImage } from "@/components/fade-in-image";
 import {
@@ -38,6 +38,9 @@ export interface DiscoverCardData {
   /** Creator credit (community §3.1); null/absent → no chip (e.g. a stale
    *  cache entry that just left the live catalog). */
   attribution?: Attribution | null;
+  /** Community reactions on the character. ABSENT when zero — a "♥ 0" on every
+   *  un-reacted card is noise, and it makes a young catalog look dead. */
+  reactions?: number;
 }
 
 /**
@@ -62,6 +65,7 @@ export function DiscoverCard({
   href,
   peek,
   attribution,
+  reactions,
   spotlight = false,
 }: DiscoverCardData & {
   /** Today's spotlight — the 2×2 lead cell of the grid. Fills its cell (the
@@ -114,11 +118,26 @@ export function DiscoverCard({
         </span>
       ) : null}
 
-      {/* Saved state, top-right (the common unsaved case shows nothing). */}
+      {/* Saved state, top-right (the common unsaved case shows nothing) — and
+          under it the reaction count, so "Most loved" is a visible ordering
+          rather than an invisible one. Rendered only when someone has actually
+          reacted (see DiscoverCardData.reactions). */}
       {saved ? (
         <span className="absolute right-2 top-2 z-20 inline-flex items-center gap-1 rounded-full bg-primary/90 px-2 py-0.5 text-[11px] font-medium text-primary-foreground shadow-xs backdrop-blur-sm">
           <Check className="h-3 w-3" />
           Saved
+        </span>
+      ) : null}
+      {reactions ? (
+        <span
+          className={cn(
+            "absolute right-2 z-20 inline-flex items-center gap-1 rounded-full bg-black/55 px-2 py-0.5 text-[11px] font-medium tabular-nums text-white shadow-xs backdrop-blur-sm",
+            saved ? "top-9" : "top-2",
+          )}
+          title={`${reactions} ${reactions === 1 ? "reaction" : "reactions"}`}
+        >
+          <Heart className="h-3 w-3 fill-current" />
+          {reactions}
         </span>
       ) : null}
 

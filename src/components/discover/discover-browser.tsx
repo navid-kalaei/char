@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import { useCoarsePointer } from "@/lib/hooks/use-coarse-pointer";
 import { useNsfwGate } from "@/lib/hooks/use-nsfw-gate";
 import { useDiscoverFilters } from "@/lib/hooks/use-discover-filters";
-import { compareRecommended } from "@/lib/discover/discover-rank";
+import { sortComparator, type RankableCard } from "@/lib/discover/discover-rank";
 import { type DiscoverCardData } from "./discover-card";
 import { DiscoverFilterContext } from "./discover-filter-context";
 import { DiscoverFeed } from "./discover-feed";
@@ -23,6 +23,10 @@ export interface DiscoverBrowserItem {
   lastUsedAt: number;
   /** Distinct lifetime chatters — the "Most popular" sort key; 0 if never used. */
   popularity: number;
+  /** Community reactions on the character — the "Most loved" sort key. */
+  reactions: number;
+  /** Chats started from this character — the "Most chats" sort key. */
+  chatStarted: number;
   /** Position in the global trending ranking; absent when not trending. Leads
    *  the "Recommended" sort. */
   trendingRank?: number;
@@ -98,23 +102,20 @@ export function DiscoverBrowser({
   // Sort once; the browse grid and the filtered results share this ordering so
   // a card never jumps position when a search narrows the set.
   const sorted = React.useMemo(() => {
-    const arr = items.slice();
-    arr.sort((a, b) => {
-      if (sort === "az") return a.card.name.localeCompare(b.card.name);
-      if (sort === "popular")
-        return b.popularity - a.popularity || a.card.name.localeCompare(b.card.name);
-      if (sort === "newest")
-        return b.createdAt - a.createdAt || a.card.name.localeCompare(b.card.name);
-      if (sort === "recent")
-        // characters you've used float up (most-recent first); the rest fall
-        // back to alphabetical so the long tail stays stable.
-        return b.lastUsedAt - a.lastUsedAt || a.card.name.localeCompare(b.card.name);
-      return compareRecommended(
-        { name: a.card.name, trendingRank: a.trendingRank, popularity: a.popularity },
-        { name: b.card.name, trendingRank: b.trendingRank, popularity: b.popularity }
-      );
+    // The comparator comes from the ONE sort registry (discover-rank.ts), which
+    // also owns the labels the toolbar renders — so a new sort can't ship with a
+    // label but no ordering, or vice versa.
+    const compare = sortComparator(sort);
+    const rankable = (it: DiscoverBrowserItem): RankableCard => ({
+      name: it.card.name,
+      trendingRank: it.trendingRank,
+      popularity: it.popularity,
+      reactions: it.reactions,
+      chatStarted: it.chatStarted,
+      createdAt: it.createdAt,
+      lastUsedAt: it.lastUsedAt,
     });
-    return arr;
+    return items.slice().sort((a, b) => compare(rankable(a), rankable(b)));
   }, [items, sort]);
 
   // The NSFW gate is the base layer: until it's passed, NSFW cards are absent

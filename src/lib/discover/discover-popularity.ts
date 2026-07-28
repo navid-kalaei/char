@@ -7,39 +7,42 @@
 //
 // Returns a MAP (id -> count), not a ranked array, so the client can sort the
 // whole catalog by it — the same shape getCharacterActivityMap returns to feed
-// the "Recently used" sort. character_id equals the public card id (clone keeps
-// the source id), so the counts map straight onto the catalog.
+// the "Recently used" sort. Keyed by the catalog PUBLIC id and counted across
+// every published version of the character (see discover-usage.ts).
 
 import { unstable_cache } from "next/cache";
 import { sql } from "drizzle-orm";
 import { db } from "@/db/index";
 import { USAGE_KIND_CHAT } from "@/lib/billing/usage-log";
 import { DISCOVER_REVALIDATE_SEC } from "@/lib/discover/discover-constants";
+import {
+  GROUP_BY_CHARACTER,
+  USAGE_BY_CHARACTER,
+  type CharacterUsageRow,
+} from "@/lib/discover/discover-usage";
 
-// Raw-SQL row shape. `users` is a Postgres count (bigint) — node-postgres hands
-// those back as STRINGS, so it is typed as such and coerced at the boundary below.
-type PopularityRow = {
-  character_id: string;
-  users: string;
-};
+// `users` is a Postgres count (bigint) — node-postgres hands those back as
+// STRINGS, so it is typed as such and coerced at the boundary below.
+type PopularityRow = CharacterUsageRow & { users: string };
 
-/** Map of public character id -> distinct lifetime chatters. Returns {} when
- *  there's nothing to count, and swallows a missing usage_event table (fresh
- *  DB) — an absent map just means "Most popular" degrades to the alphabetical
- *  tie-break, never a 500. */
+/** Map of public character id -> distinct lifetime chatters, summed across all
+ *  of the character's published versions. Returns {} when there's nothing to
+ *  count, and swallows a missing usage_event table (fresh DB) — an absent map
+ *  just means "Most popular" degrades to the alphabetical tie-break, never a
+ *  500. */
 async function queryPopularity(): Promise<Record<string, number>> {
   try {
     const { rows } = await db.execute<PopularityRow>(
-      sql`SELECT ue.character_id AS character_id,
+      sql`SELECT c.public_id AS public_id,
                  count(DISTINCT ue.user_id) AS users
-            FROM usage_event ue
+          ${USAGE_BY_CHARACTER}
            WHERE ue.kind = ${USAGE_KIND_CHAT}
              AND ue.character_id IS NOT NULL
              AND ue.character_id <> ''
-           GROUP BY ue.character_id`
+          ${GROUP_BY_CHARACTER}`
     );
     const map: Record<string, number> = {};
-    for (const r of rows) map[String(r.character_id)] = Number(r.users);
+    for (const r of rows) map[String(r.public_id)] = Number(r.users);
     return map;
   } catch {
     return {};

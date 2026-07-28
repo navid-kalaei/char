@@ -8,14 +8,19 @@
 //
 // Ranked by DISTINCT users per window (never message volume), so one heavy user
 // can't manufacture a trend — the same anti-gaming + privacy floor the segments
-// rely on. character_id equals the public card id (clone keeps the source id),
-// so the ranked ids map straight onto the catalog (see (public)/page.tsx).
+// rely on. Ranked ids are catalog PUBLIC ids, counted across every published
+// version of the character (see discover-usage.ts).
 
 import { unstable_cache } from "next/cache";
 import { sql } from "drizzle-orm";
 import { db } from "@/db/index";
 import { USAGE_KIND_CHAT } from "@/lib/billing/usage-log";
 import { DISCOVER_REVALIDATE_SEC, DISCOVER_SHELF_SIZE } from "@/lib/discover/discover-constants";
+import {
+  GROUP_BY_CHARACTER,
+  USAGE_BY_CHARACTER,
+  type CharacterUsageRow,
+} from "@/lib/discover/discover-usage";
 
 // The "now" window vs the prior window it is measured against. A character is
 // trending when its recent per-day pace outruns its baseline per-day pace.
@@ -32,8 +37,7 @@ const SMOOTHING = 0.5;
 // Raw-SQL row shape. The two user counts are Postgres counts (bigint) —
 // node-postgres hands those back as STRINGS, so they are typed as such and
 // coerced at the boundary below.
-type TrendRow = {
-  character_id: string;
+type TrendRow = CharacterUsageRow & {
   recent_users: string;
   prior_users: string;
 };
@@ -45,7 +49,7 @@ type TrendRow = {
 async function queryTrending(): Promise<string[]> {
   try {
     const { rows } = await db.execute<TrendRow>(
-      sql`SELECT ue.character_id AS character_id,
+      sql`SELECT c.public_id AS public_id,
                  count(DISTINCT ue.user_id) FILTER (
                    WHERE ue.created_at >= now() - make_interval(days => ${RECENT_DAYS}::int)
                  ) AS recent_users,
@@ -53,12 +57,12 @@ async function queryTrending(): Promise<string[]> {
                    WHERE ue.created_at <  now() - make_interval(days => ${RECENT_DAYS}::int)
                      AND ue.created_at >= now() - make_interval(days => (${RECENT_DAYS} + ${BASELINE_DAYS})::int)
                  ) AS prior_users
-            FROM usage_event ue
+          ${USAGE_BY_CHARACTER}
            WHERE ue.kind = ${USAGE_KIND_CHAT}
              AND ue.character_id IS NOT NULL
              AND ue.character_id <> ''
              AND ue.created_at >= now() - make_interval(days => (${RECENT_DAYS} + ${BASELINE_DAYS})::int)
-           GROUP BY ue.character_id
+          ${GROUP_BY_CHARACTER}
           HAVING count(DISTINCT ue.user_id) FILTER (
                    WHERE ue.created_at >= now() - make_interval(days => ${RECENT_DAYS}::int)
                  ) >= ${MIN_RECENT_USERS}`
@@ -71,7 +75,7 @@ async function queryTrending(): Promise<string[]> {
       const priorRate = prior / BASELINE_DAYS;
       // Acceleration: recent pace relative to baseline pace. >1 means rising.
       const score = (recentRate + SMOOTHING) / (priorRate + SMOOTHING);
-      return { id: String(r.character_id), score, recent };
+      return { id: String(r.public_id), score, recent };
     });
 
     // Hottest first; among similar acceleration the more active wins; id keeps

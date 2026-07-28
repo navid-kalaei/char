@@ -26,11 +26,11 @@ Jump back in                          See all →     ← signed-in + has chats 
 
 1. **No banner hero.** The daily spotlight is the top-left `col-span-2
    row-span-2` cell of the grid — it reads as content, not as an ad, and costs
-   zero vertical space. Same daily rotation as the old hero (favorites first,
-   deterministic within a UTC day), picked from the SFW set only because it is
-   server-rendered and can't react to the client After Dark toggle.
-2. **Sections are chips, not shelves.** Trending / New / Staff picks / Where the
-   hours go are filter chips over the same grid. Membership ships as a
+   zero vertical space. Same daily rotation as the old hero (**featured** picks
+   first, deterministic within a UTC day), picked from the SFW set only because
+   it is server-rendered and can't react to the client After Dark toggle.
+2. **Sections are chips, not shelves.** Trending / New / Most loved / Staff
+   picks / Where the hours go are filter chips over the same grid. Membership ships as a
    **synthetic keyword** on the card (`viewTokensById` in `page.tsx`), exactly
    the mechanism the gender segments already used — so chip filtering needs no
    machinery beyond the existing `keywords.includes(tag)`. The labels are
@@ -60,7 +60,32 @@ Jump back in                          See all →     ← signed-in + has chats 
    a Create button on: the page header carries the `Discover` title, the
    subtitle, and **Create character** — which is deliberately *not* a nav item.
    The toolbar therefore sticks at `top-0`, not `top-14`.
-9. **Grid cards carry no 18+ badge.** The After Dark toggle and its chip are the
+9. **Every global signal is keyed by the catalog PUBLIC id, never the snapshot
+   card.** `usage_event.character_id` records the chat's *pinned card*, so the
+   usage rankings (popularity / trending / depth / segments) fan in through
+   `published_character_version` — see `discover-usage.ts`. Before that join,
+   publishing a new version pointed Discover at a snapshot with no history and
+   **reset the character's standing to zero**; harmless while only an admin could
+   edit a catalog card, routine the moment slice 5a let anyone publish an update.
+   The fan-in is done in SQL rather than by summing per-card counts, because
+   these are `count(DISTINCT user_id)` numbers and `DISCOVER_PRIVACY_MIN_USERS`
+   is a k-anonymity floor over them: summing would let two people who each tried
+   two versions clear a floor meant for three people.
+10. **"Most loved" is the one purely human signal.** Popularity, trending and
+   depth are all inferred from usage; a reaction is somebody choosing to say so.
+   It is also version-stable for free (a reaction targets the character's public
+   id, not a card). The chip floors at `DISCOVER_PRIVACY_MIN_USERS` reactions —
+   two hearts is not "most loved", it's two friends — and the count renders on
+   the card **only when non-zero**, so the ordering is visible without stamping
+   "♥ 0" on every new character.
+11. **"Staff picks" reads `featured_at`, not the card's `favorite` flag.**
+   Decision 10's editorial layer, toggled by an admin through
+   `PATCH /api/admin/publish/[id]`. The old `favorite` flag arrived inside
+   imported cards' `extensions.fav` and had no UI anywhere, so curation meant
+   "whatever the import happened to carry" — untenable now that Discover is
+   user-generated. A fresh instance shows Staff picks empty until an admin
+   features something, which is the honest state, and the chip self-hides.
+12. **Grid cards carry no 18+ badge.** The After Dark toggle and its chip are the
    affordance; a per-card badge on an adults-only platform was noise. The
    spotlight badge and the `Saved ✓` marker stay.
 
@@ -69,7 +94,9 @@ Jump back in                          See all →     ← signed-in + has chats 
 | Concern | File |
 | --- | --- |
 | Data assembly, view keywords, spotlight pick, page header, shell mount | `src/app/(public)/page.tsx` |
-| Chip labels + `compareRecommended` | `src/lib/discover/discover-rank.ts` |
+| Chip labels + the sort registry (label AND comparator per `SortKey`) | `src/lib/discover/discover-rank.ts` |
+| The usage→character fan-in join (and why it exists) | `src/lib/discover/discover-usage.ts` |
+| Reaction counts (the "Most loved" signal) | `src/lib/discover/discover-reactions.ts` |
 | Resume target / snippet / last-activity | `getResumeInfoMap` in `src/lib/chat/chats.ts` |
 | One-line message preview (pure) | `src/lib/chat/chat-snippet.ts` |
 | Filter/sort/gate orchestration | `src/components/discover/discover-browser.tsx` |

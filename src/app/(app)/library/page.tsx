@@ -141,6 +141,9 @@ export default async function LibraryPage() {
               ? `/chat/${encodeURIComponent(c.id)}/${encodeURIComponent(resumeChatId)}`
               : `/chat/${encodeURIComponent(c.id)}`;
             const realCount = realChatCounts.get(c.id) ?? 0;
+            // The live publication, if any — drives both the user's publish
+            // state and (for admins) the Feature toggle's target + state.
+            const live = communityPublished.get(c.id);
             const blurb = applyTemplating(c.summary.blurb, c.name, userName);
             const tags = c.tags;
             const hasSummary = Boolean(blurb) || tags.length > 0;
@@ -150,11 +153,18 @@ export default async function LibraryPage() {
                   characterId={c.id}
                   name={c.name}
                   archived={false}
-                  publish={isAdmin ? { published: publishedIds.has(c.id) } : undefined}
+                  publish={
+                    isAdmin
+                      ? {
+                          published: publishedIds.has(c.id),
+                          ...(live ? { featured: { publicId: live.publicId, on: live.featured } } : {}),
+                        }
+                      : undefined
+                  }
                   communityPublish={{
-                    published: !!communityPublished.get(c.id),
-                    url: communityPublished.get(c.id)?.url ?? null,
-                    nextSeq: (communityPublished.get(c.id)?.currentSeq ?? 0) + 1,
+                    published: !!live,
+                    url: live?.url ?? null,
+                    nextSeq: (live?.currentSeq ?? 0) + 1,
                     publisher,
                     target: {
                       name: c.name,

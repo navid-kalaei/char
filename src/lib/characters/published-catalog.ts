@@ -63,6 +63,13 @@ export interface CatalogEntry {
   sourceLineageId: string;
   tagsOverride: string[] | null;
   publishedAt: number;
+  /** Admin curation — the *Featured* editorial layer (decision 10). Non-null =
+   *  a staff pick. Replaced the card-level `favorite` flag as Discover's
+   *  curation signal: `favorite` is import data with no way to toggle it. */
+  featuredAt: number | null;
+  /** Denormalized "N chats" counter — the "Most chats" Discover sort. Lives on
+   *  the catalog row (not usage_event), so it is version-stable for free. */
+  chatStartedCount: number;
 }
 
 function toEntry(row: {
@@ -72,6 +79,8 @@ function toEntry(row: {
   sourceLineageId: string;
   tagsOverride: unknown;
   publishedAt: number;
+  featuredAt: number | null;
+  chatStartedCount: number;
 }): CatalogEntry {
   return {
     publicId: row.publicId,
@@ -80,6 +89,8 @@ function toEntry(row: {
     sourceLineageId: row.sourceLineageId,
     tagsOverride: parseTags(row.tagsOverride),
     publishedAt: row.publishedAt,
+    featuredAt: row.featuredAt,
+    chatStartedCount: row.chatStartedCount,
   };
 }
 
@@ -429,14 +440,16 @@ export async function publishedStateForLineage(
  *  ⋯ menu's Publish / Publish update split and its "View public page" link. */
 export async function livePublishedByLineage(
   sourceUserId: string,
-): Promise<Map<string, { publicId: string; currentSeq: number; url: string }>> {
+): Promise<
+  Map<string, { publicId: string; currentSeq: number; url: string; featured: boolean }>
+> {
   if (!isSafeId(sourceUserId)) return new Map();
   const rows = await db
     .select({
       sourceLineageId: publishedCharacter.sourceLineageId,
       publicId: publishedCharacter.publicId,
       currentSeq: publishedCharacter.currentSeq,
-      cardId: publishedCharacter.cardId,
+      featuredAt: publishedCharacter.featuredAt,
     })
     .from(publishedCharacter)
     .where(and(eq(publishedCharacter.sourceUserId, sourceUserId), liveOnly()));
@@ -445,7 +458,12 @@ export async function livePublishedByLineage(
   return new Map(
     rows.map((r) => [
       r.sourceLineageId,
-      { publicId: r.publicId, currentSeq: r.currentSeq, url: `/c/${r.publicId}` },
+      {
+        publicId: r.publicId,
+        currentSeq: r.currentSeq,
+        url: `/c/${r.publicId}`,
+        featured: r.featuredAt !== null,
+      },
     ]),
   );
 }
@@ -564,6 +582,27 @@ export async function setCatalogTags(
         liveOnly(),
       ),
     );
+}
+
+/**
+ * Admin curation: feature (or un-feature) a live catalog entry — decision 10's
+ * *Featured* editorial layer, and what "Staff picks" on Discover now means.
+ *
+ * This replaced the card-level `favorite` flag, which came in on imported cards'
+ * `extensions.fav` and had no toggle anywhere: whatever a card happened to carry
+ * silently became curation. Now that Discover is user-generated, curation needs
+ * a lever an admin can actually pull.
+ *
+ * Returns false when the entry isn't live (unknown, archived, tombstoned).
+ */
+export async function setCatalogFeatured(publicId: string, featured: boolean): Promise<boolean> {
+  if (!isSafeId(publicId)) return false;
+  const rows = await db
+    .update(publishedCharacter)
+    .set({ featuredAt: featured ? nowMs() : null })
+    .where(and(eq(publishedCharacter.publicId, publicId), liveOnly()))
+    .returning({ publicId: publishedCharacter.publicId });
+  return rows.length > 0;
 }
 
 /** The source lineage ids this user currently has LIVE on Discover — drives the

@@ -125,6 +125,78 @@ async function main() {
   check("republish-after-unpublish: same public id restored", pub3?.ok === true && pub3.publicId === publicId);
   check("republish-after-unpublish: live again", (await getCatalogEntry(publicId!))?.cardId === cardId);
 
+  // --- RANKING SURVIVES A VERSION BUMP (the regression this suite exists to ---
+  // --- catch since slice 5a). usage_event records the chat's PINNED CARD, and
+  // publishing v2 moves the catalog's card_id — so a ranking keyed on the
+  // current snapshot silently forgot every existing chatter the moment a
+  // creator improved their character. The fan-in through
+  // published_character_version is what keeps the history attached.
+  {
+    const { getCharacterPopularityMap } = await import(
+      "../src/lib/discover/discover-popularity.ts"
+    );
+    const { getCharacterReactionMap } = await import(
+      "../src/lib/discover/discover-reactions.ts"
+    );
+    const { setCatalogFeatured, getCatalogEntry: entryOf } = await import(
+      "../src/lib/characters/published-catalog.ts"
+    );
+
+    // Three distinct users chat the CURRENT card (v1 of this publication).
+    const v1Card = (await entryOf(publicId!))!.cardId;
+    for (const u of [USER_A, USER_B, "publib-test-user-c"]) {
+      await pgPool.query(
+        `INSERT INTO usage_event (id, user_id, kind, provider, model, character_id,
+           prompt_tokens, completion_tokens, total_tokens, token_source, cost_usd)
+         VALUES (gen_random_uuid(), $1, 'chat', 'p', 'm', $2, 1, 1, 2, 'provider', 0)`,
+        [u, v1Card],
+      );
+    }
+    const before = (await getCharacterPopularityMap())[publicId!] ?? 0;
+    check("ranking: usage counts against the CHARACTER, not the card", before === 3, `got ${before}`);
+
+    // Now publish a new version: the catalog's card_id moves to fresh bytes
+    // that nobody has ever chatted.
+    input.description = "Rewritten — same character, new version.";
+    const { updateCharacterCard } = await import("../src/lib/characters/characters.ts");
+    await updateCharacterCard(ADMIN, adminLineage, input, null, v1Card);
+    await tolerant(publishCharacter(ADMIN, adminLineage));
+    const v2Card = (await entryOf(publicId!))!.cardId;
+    check("ranking: the catalog moved to a new snapshot", v2Card !== v1Card);
+
+    const after = (await getCharacterPopularityMap())[publicId!] ?? 0;
+    check(
+      "🔒 ranking SURVIVES the version bump (publishing an update must not reset it)",
+      after === 3,
+      `was ${before}, now ${after}`,
+    );
+    check("ranking: still keyed by public id, not the new card", (await getCharacterPopularityMap())[v2Card] === undefined);
+
+    // Reactions target the character directly, so they are version-stable with
+    // no join — assert that too, since it is what "Most loved" sorts on.
+    await pgPool.query(
+      `INSERT INTO reaction (target_kind, target_id, emoji, user_id, at)
+       VALUES ('character', $1, '❤️', $2, $3), ('character', $1, '🔥', $4, $3)`,
+      [publicId, USER_A, Date.now(), USER_B],
+    );
+    const reactions = (await getCharacterReactionMap())[publicId!] ?? 0;
+    check("reactions: counted per character across emoji", reactions === 2, `got ${reactions}`);
+
+    // Curation (decision 10): featured_at is the Staff-picks signal now.
+    check("featured: off by default", (await entryOf(publicId!))?.featuredAt === null);
+    check("featured: an admin can feature a live entry", await setCatalogFeatured(publicId!, true));
+    check("featured: …and it reads back", (await entryOf(publicId!))?.featuredAt !== null);
+    check("featured: un-featuring clears it", await setCatalogFeatured(publicId!, false));
+    check("featured: …back to null", (await entryOf(publicId!))?.featuredAt === null);
+    check(
+      "🔒 featured: an unknown id is refused, never a silent no-op success",
+      (await setCatalogFeatured("publib-test-nope", true)) === false,
+    );
+
+    await pgPool.query(`DELETE FROM usage_event WHERE character_id = ANY($1)`, [[v1Card, v2Card]]);
+    await pgPool.query(`DELETE FROM reaction WHERE target_id = $1`, [publicId]);
+  }
+
   // --- THE RESILIENCE WIN: catalog survives the publisher's account deletion ----
   // Simulate deletion the way PRODUCTION does it: account-cleanup purges the user's
   // task runs, and their character data is dropped — but NOTHING deletes the
@@ -135,8 +207,13 @@ async function main() {
   await pgPool.query(`DELETE FROM character_lineage WHERE user_id = $1`, [ADMIN]);
   await pgPool.query(`DELETE FROM character_pointer WHERE user_id = $1`, [ADMIN]);
   check("resilience: publisher's own library is gone", (await getCharacter(ADMIN, adminLineage)) === null);
-  check("resilience: Discover entry SURVIVES the publisher's deletion", (await getCatalogEntry(publicId!))?.cardId === cardId);
-  check("resilience: card still live on Discover after publisher gone", await isCardPublished(cardId));
+  // "Survives" = the entry is still LIVE, not that it is still on the original
+  // snapshot (the version-bump block above deliberately moved it to v2).
+  check("resilience: Discover entry SURVIVES the publisher's deletion", (await getCatalogEntry(publicId!)) !== null);
+  check(
+    "resilience: the ORIGINAL snapshot is still publicly reachable (old versions stay chattable)",
+    await isCardPublished(cardId),
+  );
   check("resilience: a user can STILL clone it after the publisher is gone", typeof (await clonePublicCharacter(USER_B, publicId!)) === "string");
 
   await wipeUsers(pgPool, USERS);

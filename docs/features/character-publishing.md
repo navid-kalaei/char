@@ -269,8 +269,10 @@ the character shelf is an index scan on `published_chat_character_idx`
 - **"Top" ranks by forks**, not reactions — the composite `chat_message` target
   ids need slice 6's counting infrastructure. Marked with a `ponytail:` note at
   the query.
-- **`view_count` and `featured_at` land dormant.** Counting is slice 6;
-  `featured_at` is the editorial layer (decision 10) and nothing sorts on it yet.
+- **`view_count` lands dormant** — counting is slice 6. (`featured_at` did too,
+  for one day: it now drives Discover's "Staff picks" chip and daily spotlight,
+  toggled by `PATCH /api/admin/publish/[id]` — see
+  [`discover-page.md`](discover-page.md).)
 - **`chat_started_count` has no per-visitor dedupe** — a counter, not a ledger.
   Slice 6 owns the counting contract for views and can apply the same rule.
 - **No notification rows.** Slice 5 writes none; the `character_updated` offer
