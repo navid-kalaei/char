@@ -961,27 +961,32 @@ plan.md §Slice 7 "Stage 7a" + architecture §4/§5 *Built 7a* notes):
   never needs a jsonb join to say why something was removed).
 - **The engine's whole surface** (`src/lib/community/removal.ts`):
   `moderationRemove({ adminUserId, targetKind, targetId, reason, depth? })`
-  (depth only for `persona`: `"scrub" | "cascade"` —
-  `PERSONA_REMOVAL_DEPTHS` in types.ts is the picker's list), `banUser({
-  adminUserId, userId, reason })`, and the result codes 7b's confirms need:
-  `not_found` vs **`already_removed`** (J2's auto-resolve-with-note state) and
-  `already_banned`. Both return the full `CascadeAudit` — the confirm dialog's
-  "blast radius" list is `cascade.removed`/`flagged`/`purgedUrls`, no extra
-  query.
-- **`dismiss` is NOT built** — the `moderation_action.action` union has it
-  (write a row, touch nothing), the queue owns writing it.
+  covering **all seven report target kinds** (depth only for `persona`:
+  `"scrub" | "cascade"` — `PERSONA_REMOVAL_DEPTHS` in types.ts is the picker's
+  list; `comment` tombstones the comment; `bio` scrubs the columns;
+  `chat_message` removes the STORY while the audit row + notification keep the
+  message-level target), `moderationDismiss({ adminUserId, targetKind,
+  targetId, reason })`, `banUser({ adminUserId, userId, reason })`, and the
+  result codes 7b's confirms need: `not_found` vs **`already_removed`** (J2's
+  auto-resolve-with-note state) and `already_banned`. Remove/ban return the
+  full `CascadeAudit` — the confirm dialog's "blast radius" list is
+  `cascade.removed`/`flagged`/`purgedUrls`, no extra query.
+- **Report resolution is the ENGINE's job, not the queue's**: every
+  remove/dismiss/ban closes the open `content_report` rows on its whole
+  cascade (a removed chat's per-message reports included) and records the ids
+  in `cascade.resolvedReports` — 7b renders resolution state, it never writes
+  `resolved_*` itself. `dismiss` needs no live target (dismissing reports on
+  an already-author-deleted item IS the J2 auto-resolve — add the note copy in
+  the UI).
 - **Reason is the closed `REPORT_REASONS` union**, CHECK-pinned on both new
   columns. The admin email/queue labels are `REPORT_REASON_LABELS`.
 - **Auto-flags are ordinary `content_report` rows**: reporter = the acting
   admin, reason `other`, note EXACTLY `parent removed` (the exported
   `AUTO_FLAG_NOTE`) — the queue can badge them distinctly by matching it.
-- **`moderationRemove` covers image/chat/character/persona.** A report against
-  `comment`/`bio`/`chat_message` needs a 7b decision (comment tombstone +
-  bio clear are one-line actions; a message report probably resolves to its
-  story) — nothing in 7a blocks either shape.
-- **Ban's cookie-cache caveat**: an open tab stays signed in for ≤5 min after
-  a ban (Better Auth's signed session-data cookie; DB sessions are dead
-  immediately). Don't present ban as instant sign-out in the confirm copy.
+- **Ban is immediate**: `getSession()` re-reads `user.banned` per identity
+  resolution, so the ≤5-min cookie cache no longer keeps a banned account
+  signed in. The confirm copy may honestly say the account is locked and
+  signed out.
 - Test harness: `scripts/community-removal-tests.mjs` (`npm run
   test:community-removal`, port **3184** + squat guard, in
   `ci-http-suites.mjs`) — runs under `ts-register` (`--import`), so it calls

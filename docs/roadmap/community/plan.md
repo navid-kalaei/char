@@ -939,22 +939,34 @@ queue UI and its feature doc are 7b):
 - The persona "scrub" is confirmed read-time: every surface already keys the
   flatten off `removed_kind = 'moderation'` (chip → "User", version avatar
   404s, page → stub) — the engine writes the kind, no version rows rewritten.
-- Tests: `npm run test:community-removal` (**92** checks, port 3184, in
+- **Same-day follow-up (owner ask): the 7a gaps closed.** `moderationRemove`
+  now covers **all seven** report target kinds (`comment` = own tombstone;
+  `bio` = column scrub — no tombstone shape, violating text not retained;
+  `chat_message` = resolves to its story, audit + notification keep the
+  message-level target). `moderationDismiss` landed (audit row + closes the
+  target's open reports, no liveness check — dismissing an already-deleted
+  target IS J2's auto-resolve). Every remove/ban closes the open
+  `content_report` rows across its whole cascade (incl. a removed chat's
+  per-message reports) and records them in `cascade.resolvedReports`. And the
+  ban became **immediate**: `getSession()` re-reads `user.banned` per identity
+  resolution (one PK lookup), so the ≤5-min cookie cache can no longer keep a
+  banned account signed in — the same read kills sessions of deleted user rows
+  mid-cache.
+- Tests: `npm run test:community-removal` (**119** checks, port 3184, in
   `ci-http-suites.mjs`; runs under `ts-register` so it drives the headless
   engine directly while a booted server proves the pages) — one block per §5
   matrix row asserting removed/scrubbed/flagged sets EXACTLY, purge receipts,
-  audit completeness (incl. no-second-row on re-remove), notification + reason
-  rendering, retained-but-unreachable reactions/comments, stub + chain-row
-  rendering, browse-query vanish, account deletion over the real
-  `/api/auth/delete-user`, and the ban lock family. Cascade UPDATE predicates
-  EXPLAIN'd at 200k rows (index scans). No new route, no new env, no
-  `PUBLIC_PATHS` edit.
-- Residuals (deliberate): the ban lock reaches an OPEN tab only after Better
-  Auth's ≤5-min session-cookie cache expires (DB sessions die immediately —
-  same tradeoff as the 1a handle claim, asserted in the suite by shedding the
-  cache cookie); `dismiss` writes no row yet (7b's queue action);
-  `moderationRemove` covers the four §5 content types — comment/bio/
-  chat_message report handling is 7b's queue decision.
+  audit completeness (incl. no-second-row on re-remove), report resolution on
+  remove/dismiss/ban, the comment/bio/chat_message families, notification +
+  reason rendering, retained-but-unreachable reactions/comments, stub +
+  chain-row rendering, browse-query vanish, account deletion over the real
+  `/api/auth/delete-user`, and the ban family incl. the cache-warm
+  immediate-401. Cascade UPDATE predicates EXPLAIN'd at 200k rows (index
+  scans). No new route, no new env, no `PUBLIC_PATHS` edit.
+- Residuals (deliberate): account deletion leaves its content's open reports
+  UNRESOLVED (no admin acted — the queue's J2 auto-resolve state handles them);
+  the per-request ban read is a deliberate +1 PK lookup on every authenticated
+  request (measured against handlers that already run many queries).
 
 ### Slice 8 — Nav, share & growth surface
 
