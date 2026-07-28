@@ -297,7 +297,7 @@ character/chat/image; favorites: character/chat/image; reports: all seven.
 | `favorite` | `(user_id, target_kind, target_id, at)` PK first three | fully private (Epic G): no counts exposed anywhere, no notifications. Reads are `user_id`-scoped like any private table. |
 | `content_report` | `id, target_kind, target_id, reporter_user_id, reason, note, created_at, resolved_at, resolved_by, resolution` | `reason` = closed union (`underage`, `nonconsensual`, `harassment`, `spam`, `other`). Queue groups by `(target_kind, target_id)` (J2: one row per item). |
 | `moderation_action` | `id, admin_user_id, action, target_kind, target_id, reason, cascade jsonb, at` | the J audit log. `cascade` lists every id removed/flagged by the one action (J3). `action` union: `dismiss`, `remove`, `ban`. |
-| `notification` | `id, user_id, kind, target_kind, target_id, count, last_actor_at, created_at, read_at` | aggregated (Epic E): unique `(user_id, kind, target_kind, target_id, read_at IS NULL)` — a repeat event bumps `count`/`last_actor_at` on the open row. `kind` union: `reacted`, `commented`, `forked`, `fork_published`, `remixed`, `remix_published`, `content_removed`, `character_updated` (§10 — new version published, sent to holders). No actor ids stored for `reacted` (decision 17). |
+| `notification` | `id, user_id, kind, target_kind, target_id, count, last_actor_user_id, last_actor_at, created_at, read_at` | aggregated (Epic E): unique `(user_id, kind, target_kind, target_id, read_at IS NULL)` — a repeat event bumps `count`/`last_actor_at` on the open row. `kind` union: `reacted`, `commented`, `forked`, `fork_published`, `remixed`, `remix_published`, `content_removed`, `character_updated` (§10 — new version published, sent to holders). No actor ids stored for `reacted` (decision 17). *Built 6b. One additive delta: **`last_actor_user_id`** (nullable) — "no actor ids for `reacted`" only means something if the other kinds DO name theirs ("@rin commented…"), and the wireframe's rows do. It is NULL for exactly two cases, both decided centrally in `notify()` rather than at any call site: `reacted`, and an ANONYMOUS publisher (a fork published anonymously must not out its author in the source author's inbox — §11 / ToS §5). The aggregation rule is the PARTIAL unique index itself, so no write path has to remember it; **reading is `/inbox`'s own render** (`markAllRead` after the list is read — 6a's view-counter posture), which is why there is no read endpoint and no new public path. `count` counts EVENTS, not people: with no actor id on a reaction there is nobody to de-duplicate by, so the copy says "3 new reactions", never "3 people".* |
 
 **View counting** (decision 6 assumes it; **decided 2026-07-25**): a view =
 one `(viewer_hash, target)` per 24h, where `viewer_hash` = userId or salted IP
@@ -583,6 +583,14 @@ This asymmetry is intentional; don't "fix" it.
   "use latest" banner, never both.*
 - Fan-out is async, one notification row per holder.
   <!-- ponytail: linear fan-out per publish; batch job when a character has thousands of holders -->
+  *Built 6b: ONE multi-row upsert (`notifyMany`) at the end of the publish core,
+  to every user whose lineage still sits on an older PUBLISHED version's card —
+  the same "unedited clone of a published version" predicate the per-chat offer
+  uses. Never on a first publish (nobody can hold what was never public), never
+  to the publisher. It needed one index: `character_lineage_current_card_idx`,
+  since the fan-out asks by CARD across all users (EXPLAIN'd at 200k rows,
+  11.7 ms seq scan → 0.03 ms). Note a FORKER becomes a holder — the fork's
+  entitlement lineage is an unedited clone — which is correct and intended.*
 - **Moderation SLA (decided)**: `underage` + `nonconsensual` reports → human
   review within **24 h**, immediate admin email on report creation + queue
   priority sort. The email hook ships with the **first public UGC** (plan

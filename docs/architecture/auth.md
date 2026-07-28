@@ -496,7 +496,7 @@ probe), it still goes through `PUBLIC_PATHS` and must do its own verification
 | Layer | File | Enforces | Notes |
 | --- | --- | --- | --- |
 | Edge | `src/proxy.ts` | session-cookie **presence**; CSRF (same-origin on mutations) | Cookie presence only — NOT validity, NOT onboarding. `PUBLIC_PATHS` bypass it entirely. |
-| Group layout | `(app)/layout.tsx` | auth (redirect /login) + 18+ lockout + onboarding + gender theme | Covers all `(app)/*` routes — including `/favorites` (slice 6a), which is why that page needed no gate of its own. |
+| Group layout | `(app)/layout.tsx` | auth (redirect /login) + 18+ lockout + onboarding + gender theme | Covers all `(app)/*` routes — including `/favorites` (slice 6a) and `/inbox` (slice 6b), which is why those pages needed no gate of their own. |
 | Group layout | `(public)/layout.tsx` | 18+ lockout + onboarding (logged-in only) | `/` (Discover), `/u/[handle]` (public profile, slice 1b), `/p/[id]` (persona page, slice 3a), `/s/[id]` (published chat, slice 4a) AND `/c/[id]` (character page, slice 5a) are public for logged-out, gated for un-onboarded logged-in. New public community pages join this group — never a fifth gate mount. |
 | Group layout | `chat/layout.tsx` | 18+ lockout + onboarding | Auth itself is enforced downstream by `ChatRoom` (`requireUserId`) + proxy. |
 | Page (self-gate) | `start/[id]/page.tsx` | auth + 18+ lockout + onboarding | `/start` is in `PUBLIC_PATHS`, so it MUST self-gate. |
@@ -710,6 +710,24 @@ SALTED IP hash (`hashIp`, never a raw IP), the author's own views excluded, and
 announced crawlers skipped by user agent so `/c/[id]`'s deliberate indexability
 (§8.1) doesn't inflate the ranking currency. Probed by
 `npm run test:community-favorites`.
+
+**Slice 6b adds one signed-in page and no new API route at all.** `/inbox`
+lives in the `(app)` group like `/favorites`, so it inherits that layout's whole
+column (logged out → 307 `/login`, stored minor → `/eighteen-plus`, un-onboarded
+→ `/onboarding`) and adds `requireUserId()`, which is what scopes the read. It
+is `robots: noindex` and NOT in `PUBLIC_PATHS`. There is no mutation endpoint
+because **reading is a side effect of the page's own render** (`markAllRead`,
+after the list is read) — the same posture as 6a's view counter, so nothing new
+can be POSTed at, and the inbox clears with JavaScript off. The notification
+WRITES are all server-side, inside the existing slice 3–5 actions; every one of
+them already runs behind its own `withUser` + zod + rate-limited route.
+
+Two things to keep true when touching notifications: every read in
+`community/notifications.ts` is `user_id`-scoped (a notification is private user
+data pointing at a public id), and the ACTOR is dropped for `reacted`
+(decision 17) and for an anonymous publisher — both centrally in `notify()`, not
+at the call sites, so a new call site cannot leak an identity by passing one.
+Probed by `npm run test:community-notifications`.
 
 Two page-adjacent gates worth re-probing when touching this area:
 `/start/[id]?v=N` clones a specific published VERSION (decision 18), and an

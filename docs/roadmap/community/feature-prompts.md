@@ -774,7 +774,7 @@ isolation; `/favorites` requires a session (logged-out redirected).
 
 Done: verification green, ledger marks 6a, commit via git-committer.
 
-### 6b · Notifications inbox (retro-wiring) — Opus 5 · high
+### 6b · Notifications inbox (retro-wiring) — Opus 5 · high — ✅ landed 2026-07-28 (delivery record: plan.md §Slice 6 "Stage 6b"; feature doc: `docs/features/community-inbox.md`)
 
 /feature Community layer, slice 6b — the inbox. Read
 `docs/roadmap/community/plan.md` and `docs/roadmap/community/architecture.md`
@@ -951,9 +951,10 @@ third thing to forget to update. Read it against the ledger:
 - **Unlocked** = every unmarked stage whose *needs* column is fully landed.
 
 **Where we are (2026-07-28):** slices 1–5 ✅ complete and merged to `main`
-(5a + 5b + 5c landed together in `feat/community-character-remix-5b`), and 6a
-(favorites + view counting) is ✅ landed. That is 15 of 20 stages.
-**Next unlocked: 6b** — and only 6b, since everything after it chains
+(5a + 5b + 5c landed together in `feat/community-character-remix-5b`), 6a
+(favorites + view counting) and 6b (the inbox + the slice 3–5 notification
+retro-wiring) are ✅ landed. That is 16 of 20 stages.
+**Next unlocked: 6c** — and only 6c, since everything after it chains
 single-file (6c → 7a → 7b → 8).
 Update this one line when a stage lands; leave the table alone.
 

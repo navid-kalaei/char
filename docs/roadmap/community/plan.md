@@ -54,7 +54,7 @@ the verified file map and retrieval instructions.
 | 3 | Persona publishing | I | Persona Publishing Wireframes | ✅ done 2026-07-27 (3a publish flow + versions + `/p/[id]` + tombstones + profile avatar — `docs/features/persona-publishing.md`; 3b reactions + reports + priority email + bio UI + use-this-persona + account tombstone — `docs/features/community-social.md`; 3c ToS anonymity disclosure + runbook review) |
 | 4 | Chat publish + read page + fork | B, C1 | Chat Publishing Wireframes | ✅ done 2026-07-27 (4a publish flow + `/s/[id]` read page; 4b fork + Continuations + Comments — see `docs/features/community-forks-comments.md`) |
 | 5 | Character page + publish + remix + image publish | A, H, C2 | Character Page Wireframes | ✅ done 2026-07-28 (5a publish + versions + `/c/[id]` — `docs/features/character-publishing.md`; 5b remix + H2 gate + lineage/family — `docs/features/character-remix.md`; 5c gallery + lightbox + creator hide + highlights + the §10.4 update offer — `docs/features/character-gallery.md`) |
-| 6 | Browse loops: gallery, favorites, inbox, tags | F, G, E | Retention Surfaces Wireframes | 🟡 in progress (6a favorites + view counting ✅ 2026-07-28 — `docs/features/community-favorites-and-views.md`; 6b inbox + 6c gallery/tags open) |
+| 6 | Browse loops: gallery, favorites, inbox, tags | F, G, E | Retention Surfaces Wireframes | 🟡 in progress (6a favorites + view counting ✅ 2026-07-28 — `docs/features/community-favorites-and-views.md`; 6b inbox + notification retro-wiring ✅ 2026-07-28 — `docs/features/community-inbox.md`; 6c gallery/tags open) |
 | 7 | Moderation queue + cascades | J | Moderation Queue Wireframes | ⬜ not started |
 | 8 | Nav integration + OG/share polish + sitemap | cross-cutting 6 | Nav Wireframes | ⬜ not started |
 
@@ -138,7 +138,7 @@ downstream):
 | 3 | `content_report` writes | ✅ priority email live since 3b; queue UI — 7 |
 | 4 | `Comments` component | ✅ built + mounted on `/s/[id]` in 4b, `/c/[id]` in 5a, the image lightbox in 5c |
 | 4–5 | `view_count` columns + "Most viewed" chips | counting logic ships in 6 (read 0 until then — 5a/5c render the chips, never a fake "0 views" stat) |
-| 3–5 | publish/react/fork/remix actions | notification writes retro-wired in 6b (loop silent until then) — 4b's forks/comments, 5b's remixes and 5c's `character_updated` emit none |
+| 3–5 | publish/react/fork/remix actions | ✅ notification writes retro-wired in 6b (2026-07-28) — react, comment, fork, fork-publish, remix, remix-publish and `character_updated` all emit now |
 
 ## Per-slice scope
 
@@ -775,13 +775,57 @@ env-flag-gated + the gallery-sidebar volume threshold.
   (slice 8), no star on Discover cards or gallery tiles, `pruneEntityViews` is
   written but unscheduled, and the tab counts are capped list lengths.
 
-**Stages 6b–6c — ⬜ not started:**
+**Stage 6b — ✅ landed 2026-07-28** (feature doc:
+[`../../features/community-inbox.md`](../../features/community-inbox.md)):
 
-- Migration: `notification`.
-- `/gallery` (built; sidebar entry behind a volume/seed gate), `/inbox` + bell
-  badge + notification writes wired into slices 3–5's actions (retro-wired here
-  — generation, slice 2, emits none), `/t/[tag]`, clickable tags everywhere.
-- Tests: notification aggregation, gallery/tag gate probes.
+- Migration **0036**: `notification`, whose aggregation rule IS its index —
+  `notification_open_idx` unique on `(user_id, kind, target_kind, target_id)`
+  **partial on `read_at IS NULL`**, so there is one open row per (recipient,
+  kind, target), a repeat event can only bump `count`/`last_actor_at`, and
+  reading drops the row out of the index so the next event opens a fresh one. One
+  additive delta recorded in architecture §4 — `last_actor_user_id` (nullable;
+  NULL for `reacted` per decision 17 and for an anonymous publisher, both decided
+  inside `notify()` rather than at the call sites). Plus
+  `character_lineage_current_card_idx`, without which the §10.4 fan-out
+  seq-scans every lineage on the platform (EXPLAIN'd at 200k rows: 11.7 ms →
+  0.03 ms). Both notification reads EXPLAIN'd too (index scan / index-ONLY scan).
+- **The retro-wiring**, inside the existing action functions rather than their
+  routes (so a second caller inherits it): `reacted` (adds only), `commented`,
+  `forked`, `fork_published` (pointing at the NEW publication, anonymous
+  publishers unnamed), `remixed`, `remix_published` (first publish only), and
+  the §10.4 `character_updated` fan-out — ONE multi-row upsert to every holder of
+  an older published version, which is the same "unedited clone" predicate the
+  per-chat offer uses, and touches no chat. `content_removed`'s path is ready and
+  its rendering tested; slice 7 calls `notify()` and is done, with nothing dead
+  left behind for it.
+- Two questions answered once instead of seven times: **`targetOwner()`** joins
+  `publicTargetExists` in `targets.ts` (exhaustive + `assertNever`, so a new kind
+  is a compile error, never a silently un-notified surface), and the actor is
+  always PASSED (it is what suppresses self-notifications) but not always
+  STORED. `notify()` never throws — a comment must not fail because its
+  notification did.
+- **`/inbox`** in the `(app)` group (that layout IS the access story) and the
+  bell in the app chrome — defined once in `AppNav`, so all THREE mounts get it,
+  each passing `countUnread()`. **Opening the page marks everything read, in its
+  own render** (6a's view-counter posture): no mutation endpoint, no
+  `PUBLIC_PATHS` edit, works with JS off — hence no "Mark all read" button
+  (deviation from wireframe §3b: it would be a no-op) and `prefetch={false}` on
+  the bell. Copy deviation: "3 new reactions", never the wireframe's "3 people",
+  since with no actor ids there is nobody to de-duplicate by.
+- Tests: `npm run test:community-notifications` (54 booted-server checks, port
+  3186, in `ci-http-suites.mjs`) driving the REAL flows end to end + a `/browse`
+  pass. auth.md §13 and the app-shell doc updated. **No new env, no new API
+  route, no new public path.**
+- Residuals (deliberate, detailed in the feature doc): the badge is a layout prop
+  and can read stale until the next full render; no "replied" notification; no
+  decrement on un-react; 50 entries with the cap disclosed; push stays
+  post-program (§11.5).
+
+**Stage 6c — ⬜ not started:**
+
+- `/gallery` (built; sidebar entry behind a volume/seed gate), `/t/[tag]`,
+  clickable tags everywhere.
+- Tests: gallery/tag gate probes.
 
 ### Slice 7 — Moderation (Epic J)
 
