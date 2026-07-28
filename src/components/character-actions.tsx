@@ -2,7 +2,7 @@
 
 import * as React from "react";
 import { useRouter } from "next/navigation";
-import { Archive, BookOpen, Globe, MoreVertical, Pencil, RefreshCw, RotateCcw, Tag, Trash2 } from "lucide-react";
+import { Archive, BookOpen, Globe, MoreVertical, Pencil, RefreshCw, RotateCcw, Star, Tag, Trash2 } from "lucide-react";
 import { ApiError, apiSend } from "@/lib/api-client";
 import { Button } from "@/components/ui/button";
 import { IconButton } from "@/components/ui/icon-button";
@@ -31,7 +31,12 @@ interface CharacterActionsProps {
    * only the §10.2 avatar-provenance gate (grandfathered curation), which is
    * what keeps the manual cold-start runbook workable.
    */
-  publish?: { published: boolean };
+  publish?: {
+    published: boolean;
+    /** Live catalog id + current curation state — present only once published,
+     *  since featuring is an operation on the public entry, not the lineage. */
+    featured?: { publicId: string; on: boolean };
+  };
   /**
    * The user-facing community publish (slice 5a, §3.1). Present for every
    * signed-in owner; carries the state the flow's copy needs (is this a first
@@ -135,6 +140,26 @@ export function CharacterActions({
       // Nudge only on the first publish — "Announce it" makes no sense for
       // updates or unpublish.
       setJustPublished(method === "POST" && publish ? !publish.published : false);
+      setOpen(false);
+      router.refresh();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Network error");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  // Curation (decision 10): feature/unfeature the PUBLIC catalog entry, so this
+  // takes the public id, not the lineage id the publish calls use.
+  async function doFeature(next: boolean) {
+    const publicId = publish?.featured?.publicId;
+    if (!publicId) return;
+    setBusy(true);
+    setError(null);
+    try {
+      await apiSend("PATCH", `/api/admin/publish/${encodeURIComponent(publicId)}`, {
+        featured: next,
+      });
       setOpen(false);
       router.refresh();
     } catch (err) {
@@ -294,6 +319,15 @@ export function CharacterActions({
                 >
                   Update on Discover
                 </MenuItem>
+                {publish.featured ? (
+                  <MenuItem
+                    icon={<Star className={cn("h-4 w-4", publish.featured.on && "fill-current")} />}
+                    onClick={() => doFeature(!publish.featured?.on)}
+                    disabled={busy}
+                  >
+                    {publish.featured.on ? "Unfeature" : "Feature on Discover"}
+                  </MenuItem>
+                ) : null}
                 <MenuItem
                   icon={<Globe className="h-4 w-4" />}
                   onClick={() => doPublish("DELETE")}

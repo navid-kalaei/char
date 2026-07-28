@@ -1,7 +1,14 @@
 import { NextResponse } from "next/server";
+import { revalidateTag } from "next/cache";
+import { z } from "zod";
 import { withAdmin } from "@/lib/auth/current-user";
+import { readJsonBody } from "@/lib/validation";
 import { publishCharacter, unpublishCharacter } from "@/lib/characters/public-library";
+import { setCatalogFeatured } from "@/lib/characters/published-catalog";
+import { PUBLIC_LIBRARY_TAG } from "@/lib/characters/public-library-tag";
 import { publicErrorMessage } from "@/lib/inference/upstream-error";
+
+const FeatureSchema = z.object({ featured: z.boolean() });
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -26,6 +33,26 @@ export const POST = withAdmin(async (_req, { params }: { params: Promise<{ id: s
     const message = publicErrorMessage(err, "Publish failed. Try again.");
     return NextResponse.json({ error: message }, { status: 502 });
   }
+});
+
+/**
+ * PATCH — feature (or un-feature) a live catalog entry on Discover: decision
+ * 10's *Featured* editorial layer, and what the "Staff picks" chip + the daily
+ * spotlight now read. `[id]` here is the catalog PUBLIC id (unlike POST/DELETE,
+ * which take the admin's own lineage id) — featuring is curation over the public
+ * catalog, so an admin can feature a character they didn't publish, which is the
+ * whole point now that anyone can publish.
+ */
+export const PATCH = withAdmin(async (req, { params }: { params: Promise<{ id: string }> }) => {
+  const parsed = await readJsonBody(req, FeatureSchema);
+  if (!parsed.ok) return NextResponse.json({ error: parsed.error }, { status: parsed.status });
+  const publicId = decodeURIComponent((await params).id);
+  const ok = await setCatalogFeatured(publicId, parsed.data.featured);
+  if (!ok) {
+    return NextResponse.json({ error: "That character isn't live on Discover." }, { status: 404 });
+  }
+  revalidateTag(PUBLIC_LIBRARY_TAG, "max");
+  return NextResponse.json({ ok: true, featured: parsed.data.featured });
 });
 
 // DELETE — unpublish: archive the public copy (reversible; mapping kept).
