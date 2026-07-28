@@ -747,7 +747,7 @@ via git-committer.
 
 ## Slice 6 — Browse & retention (Epics F, G, E) · 3 stages
 
-### 6a · Favorites + view counting — Sonnet 5 · medium — ✅ landed 2026-07-28 (delivery record: plan.md §Slice 6 "Stage 6a"; feature doc: `docs/features/community-favorites-and-views.md`)
+### 6a · Favorites + view counting — Sonnet 5 · medium — ✅ landed + merged to main 2026-07-28 (delivery record: plan.md §Slice 6 "Stage 6a"; feature doc: `docs/features/community-favorites-and-views.md`)
 
 /feature Community layer, slice 6a — favorites + views. Read
 `docs/roadmap/community/plan.md` and `docs/roadmap/community/architecture.md`
@@ -774,7 +774,7 @@ isolation; `/favorites` requires a session (logged-out redirected).
 
 Done: verification green, ledger marks 6a, commit via git-committer.
 
-### 6b · Notifications inbox (retro-wiring) — Opus 5 · high — ✅ landed 2026-07-28 (delivery record: plan.md §Slice 6 "Stage 6b"; feature doc: `docs/features/community-inbox.md`)
+### 6b · Notifications inbox (retro-wiring) — Opus 5 · high — ✅ landed + merged to main 2026-07-28 (delivery record: plan.md §Slice 6 "Stage 6b"; feature doc: `docs/features/community-inbox.md`)
 
 /feature Community layer, slice 6b — the inbox. Read
 `docs/roadmap/community/plan.md` and `docs/roadmap/community/architecture.md`
@@ -803,6 +803,51 @@ favorites or self-actions, isolation; `/inbox` requires a session.
 populated + empty, entry navigation.
 
 Done: verification green, ledger marks 6b, commit via git-committer.
+
+**Delivered — what 6c (and 7a) can rely on** (deltas all deliberate; full record
+in plan.md §Slice 6 "Stage 6b" + `docs/features/community-inbox.md`):
+
+- **Next migration number: 0037.** 0036 added `notification` +
+  `character_lineage_current_card_idx` — the §10.4 fan-out asks "who holds this
+  CARD" across all users, which the user-leading lineage index cannot serve
+  (EXPLAIN'd at 200k rows: 11.7 ms seq scan → 0.03 ms).
+- **6b added NO env var, NO API route and NO public path.** Reading is a side
+  effect of `/inbox`'s own render (`markAllRead` AFTER the list read — 6a's
+  view-counter posture), so there is nothing new to rate-limit or allowlist. If
+  you reuse that pattern it costs exactly one trap: any `<Link>` to such a page
+  needs `prefetch={false}`, or a hover-prefetch performs the side effect.
+- **The bell is deliberately NOT a `NavItem`.** `PRIMARY`/`WORKSHOP`/tail still
+  drive every other row (and `moreActive` derives from them), but the badge
+  forced a bespoke `BellRow` in `app-nav.tsx`. 6c's gallery entry is an ordinary
+  `NavItem` behind the §11.3 gate; slice 8 does the full nav-wireframe pass.
+- ⚠ **All three `AppNav` mounts now pass `unreadNotifications`**
+  (`(app)/layout.tsx`, `PublicShell`, `chat/layout.tsx`). A prop added to one
+  mount and not the others is the documented shell trap — if 6c gives its gallery
+  entry a prop, it belongs in all three.
+- **Badge freshness is a solved trap worth knowing**: a layout prop is only as
+  fresh as the last render of that layout, and Next reuses a layout across a soft
+  navigation that doesn't change it (measured: stale within one layout; fresh
+  across route groups and on hard load). `/inbox` ships `RefreshBadge` —
+  `router.refresh()` once, only when the visit actually cleared something. Any
+  later COUNTED nav entry inherits the same problem.
+- **`targetOwner()` now sits beside `publicTargetExists`** in
+  `community/targets.ts`, both exhaustive over `CommunityTargetKind` +
+  `assertNever` — a new target kind is a compile error in two places now.
+- **For 7a — the `content_removed` seam**: one call,
+  `notify({ userId, kind: "content_removed", targetKind, targetId })`; it never
+  throws, so a cascade cannot fail because its notification did. ⚠ **There is no
+  reason column.** §5 says the notification carries a "reason category" and 6b
+  shipped none on purpose (nothing dead left behind for a slice that hadn't run)
+  — 7a decides: join its own `moderation_action` row at read time, or add the
+  column in its own migration. The inbox already renders the entry, its icon and
+  a "Content rules" link.
+- **Open decision raised by 6b, parked in architecture §11 item 6**: a reply
+  notifies the CONTENT's owner, not the person being replied to. Closing it
+  amends the §4 union (a `replied` kind, or a `comment` target that resolves to
+  a page). Blocks nothing; trigger is comments getting real traffic.
+- Test harness: `scripts/community-notifications-tests.mjs` (`npm run
+  test:community-notifications`, port **3186** + the squat guard), registered in
+  `ci-http-suites.mjs`. Next free port below it: **3185**.
 
 ### 6c · Gallery + tags (+ the launch-gating decision) — Sonnet 5 · medium
 
@@ -850,8 +895,12 @@ scrub-only / persona scrub+cascade), account-deletion tombstone-all
 (hook the existing account-cleanup path), ban (= account treatment +
 lock); auto-flagging of derived content (published forks "parent
 removed", remixes) into `content_report`; one audit row per cascade with
-the full `cascade` id list; `content_removed` notification (with reason
-category) via the 6b write path; CDN purge for affected `/img/[hash]`
+the full `cascade` id list; the `content_removed` notification via 6b's write
+path — one `notify({ userId, kind: "content_removed", targetKind, targetId })`
+per cascade (it never throws, so a cascade cannot fail because its notification
+did); ⚠ `notification` has NO reason column, so decide HERE whether the "reason
+category" §5 asks for is joined from your `moderation_action` row at read time
+or added as a column in this slice's migration; CDN purge for affected `/img/[hash]`
 URLs inside the cascade; the shared `liveOnly()` read helpers if any
 list read still filters ad-hoc.
 
@@ -911,9 +960,11 @@ design_handoff_*/ folders are stale) + "Retention Surfaces
 Wireframes.dc.html" — the ShareSheet + OG card designs live there.
 Precondition: slice 7 landed.
 
-Scope: sidebar/nav entries (gallery when its gate is on, favorites, inbox
-bell — the Nav wireframe includes all three)
-consistent across ALL THREE `AppNav` mounts (see
+Scope: sidebar/nav entries — gallery (when its gate is on) and favorites; the
+**inbox bell already shipped in 6b** across all three mounts, so audit it for
+parity rather than rebuilding it (its badge is a `countUnread()` prop per mount,
+and it is deliberately not a `NavItem` — see 6b's delivered block). Keep all
+three `AppNav` mounts consistent (see
 `docs/architecture/app-shell-and-navigation.md` — divergence here is the
 known shell trap); `ShareSheet` (Copy link + copied state, X, Reddit,
 Web Share API on touch; desktop popover / mobile bottom sheet) on the
@@ -951,9 +1002,9 @@ third thing to forget to update. Read it against the ledger:
 - **Unlocked** = every unmarked stage whose *needs* column is fully landed.
 
 **Where we are (2026-07-28):** slices 1–5 ✅ complete and merged to `main`
-(5a + 5b + 5c landed together in `feat/community-character-remix-5b`), 6a
-(favorites + view counting) and 6b (the inbox + the slice 3–5 notification
-retro-wiring) are ✅ landed. That is 16 of 20 stages.
+(5a + 5b + 5c landed together in `feat/community-character-remix-5b`), and 6a
+(favorites + view counting) + 6b (the inbox + the slice 3–5 notification
+retro-wiring) are ✅ landed and merged to `main` too. That is 16 of 20 stages.
 **Next unlocked: 6c** — and only 6c, since everything after it chains
 single-file (6c → 7a → 7b → 8).
 Update this one line when a stage lands; leave the table alone.
