@@ -71,6 +71,13 @@ export const POST = withUser(
         case "already_public":
         case "screen_refused":
           return NextResponse.json({ error: result.message, code: result.code }, { status: 422 });
+        // H2 (slice 5b): a refusal the modal RESOLVES in place, so it carries
+        // the original to compare against and the one-tap rename to offer.
+        case "remix_not_distinct":
+          return NextResponse.json(
+            { error: result.message, code: result.code, distinctness: result.distinctness },
+            { status: 422 },
+          );
         case "removed":
           return NextResponse.json({ error: result.message, code: result.code }, { status: 409 });
         case "screen_unavailable":

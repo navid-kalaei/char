@@ -38,11 +38,20 @@ export class ApiError extends Error {
    *  branch on the case (e.g. `avatar_not_generated`) instead of matching
    *  human-facing message text. */
   readonly code?: string;
-  constructor(status: number, message: string, code?: string) {
+  /**
+   * The raw parsed error body. A few refusals are RESOLVABLE and ship the
+   * material to resolve them with (the H2 distinctness gate sends the original
+   * to compare against + a one-tap rename), which `{ error, code }` alone can't
+   * carry. `unknown` on purpose: the caller safeParses the shape it expects
+   * (rule 4) — this is a wire boundary, not a typed payload.
+   */
+  readonly body: unknown;
+  constructor(status: number, message: string, code?: string, body?: unknown) {
     super(message);
     this.name = "ApiError";
     this.status = status;
     this.code = code;
+    this.body = body;
   }
 }
 
@@ -99,7 +108,7 @@ async function request<T>(
     ) {
       window.location.assign(ENROLL_2FA_PATH);
     }
-    throw new ApiError(res.status, message, errBody.code);
+    throw new ApiError(res.status, message, errBody.code, json);
   }
   // When a schema is supplied, the boundary cast dies here: parse throws on a
   // shape mismatch instead of silently trusting the server.

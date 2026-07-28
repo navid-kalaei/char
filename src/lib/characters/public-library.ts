@@ -158,6 +158,12 @@ export async function publishCharacter(
       return { ok: false, status: 409, error: result.message };
     case "already_public":
       return { ok: false, status: 422, error: result.message };
+    // Reachable from the admin door too: curation publishes a lineage, and an
+    // admin can have remixed one (the H2 gate is not part of the §10.2
+    // grandfathering — "tellable apart" is a property of the catalog, not of
+    // who is publishing).
+    case "remix_not_distinct":
+      return { ok: false, status: 422, error: result.message };
     case "screen_refused":
       return { ok: false, status: 422, error: result.message };
     case "screen_unavailable":
