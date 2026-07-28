@@ -55,6 +55,11 @@ export type RateBucket =
   // small row — but both feed the ranking currency (`fork_count`, thread
   // volume) and so get their own budget rather than sharing one.
   | "fork"
+  // Slice 5b. A remix is the fork's character-shaped twin — it writes a lineage
+  // and a provenance row, runs no screen, and is the on-ramp that turns readers
+  // into creators, so it is bounded generously but not shared with `fork` (they
+  // are different loops and must not be able to starve each other).
+  | "character_remix"
   | "comment";
 
 export type RateScope = "minute" | "day";

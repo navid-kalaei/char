@@ -338,6 +338,71 @@ export const CharacterPublishedSchema = z.object({
 });
 export type CharacterPublished = z.infer<typeof CharacterPublishedSchema>;
 
+// ── remix (slice 5b — §3.1, Epic H) ──────────────────────────────────────────
+
+/**
+ * POST /api/community/remix — `publicId` is the ORIGINAL's catalog id (this is
+ * an action on public content, unlike publish, which names one of the caller's
+ * own lineages). No version parameter: a remix always pins the version the
+ * remixer is looking at, resolved server-side (H1).
+ */
+export const RemixSchema = z.object({ publicId: z.string().min(1).max(64) });
+
+/** The remix response: where the remixer's new PRIVATE copy lives. */
+export const RemixedSchema = z.object({
+  lineageId: z.string().min(1),
+  name: z.string().min(1),
+  /** Canonical editor path; clients navigate, never rebuild it. */
+  editUrl: z.string().min(1),
+  /** The source version this copy pins, forever. */
+  sourceSeq: z.number().int().min(1),
+});
+export type Remixed = z.infer<typeof RemixedSchema>;
+
+/**
+ * The H2 distinctness refusal's payload — the ONE declaration of the shape,
+ * shared by the server (which builds it) and the publish modal (which renders
+ * it), per rule 11. It rides on the 422 body because the refusal is meant to be
+ * RESOLVED in place, not read and abandoned.
+ */
+export const DistinctnessHitSchema = z.object({
+  original: z.object({
+    name: z.string(),
+    /** The original's public page — the side-by-side card links to it. */
+    url: z.string(),
+    /** Public-avatar path for the pinned source version's portrait. */
+    avatarPath: z.string(),
+  }),
+  /** One-tap rename suggestion ("Astrid — Mika's remix"). */
+  suggestion: z.string(),
+});
+export type DistinctnessHit = z.infer<typeof DistinctnessHitSchema>;
+
+/** What a `remix_not_distinct` 422 body carries, safeParsed by the modal. */
+export const DistinctnessRefusalSchema = z.object({ distinctness: DistinctnessHitSchema });
+
+/**
+ * A character's display name, as the inline rename accepts it. Deliberately
+ * TIGHTER than the card schema's guard-rail cap (which is a pathological-input
+ * ceiling for prompt prose, not a product limit): this one is a name a card and
+ * a grid tile have to render.
+ */
+export const CHARACTER_NAME_MAX = 100;
+export const CharacterNameSchema = z
+  .string()
+  .trim()
+  .min(1, "Give the character a name.")
+  .max(CHARACTER_NAME_MAX, `Keep the name under ${CHARACTER_NAME_MAX} characters.`);
+
+/** POST /api/characters/[id]/rename. */
+export const CharacterRenameSchema = z.object({ name: CharacterNameSchema });
+
+/** The rename response: the saved name + the snapshot it now sits on. */
+export const CharacterRenamedSchema = z.object({
+  name: z.string().min(1),
+  cardId: z.string().min(1),
+});
+
 // ── comments (slice 4b — §4) ─────────────────────────────────────────────────
 
 /** Long enough for a real thought, short enough that a thread stays readable. */
