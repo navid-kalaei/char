@@ -62,6 +62,8 @@ import { RemixBadge } from "@/components/community/remix-badge";
 import { RemixCta } from "@/components/community/remix-character";
 import { ReportMenu } from "@/components/community/report-modal";
 import { Comments } from "@/components/community/comments";
+import { TagChip } from "@/components/community/tag-chip";
+import { displayTags } from "@/lib/community/tags";
 
 /**
  * The public character page — `/c/[id]` (community §3.1/§7, character wireframe
@@ -272,6 +274,9 @@ export default async function CharacterPage(props: PageProps) {
       : Promise.resolve(null),
   ]);
   const hiddenCount = gallery.filter((g) => g.hidden).length;
+  // Tag chips became doorways in 6c; stoplisted platform tags are dropped, so
+  // this page and Discover agree on what counts as a browsable tag.
+  const browsableTags = displayTags(character.tags);
   const ownLineageId = isOwn ? row.sourceLineageId : (viewerLineage?.id ?? null);
   const studioPath = ownLineageId
     ? `/characters/${encodeURIComponent(ownLineageId)}/images`
@@ -412,22 +417,20 @@ export default async function CharacterPage(props: PageProps) {
               <AttributionChip attribution={attribution} size="compact" />
             </div>
 
-            {character.tags.length ? (
+            {browsableTags.length ? (
               <ul className="flex flex-wrap gap-1.5">
-                {/* Tags are plain chips in 5a — clickable tag browse is /t/[tag],
-                    slice 6. A link to a route that doesn't exist is worse than
-                    no link. */}
-                {character.tags.slice(0, 12).map((t) => (
-                  <li
-                    key={t}
-                    className="rounded-full border border-primary/20 bg-primary/10 px-2.5 py-0.5 text-[11px] font-medium leading-5 text-primary"
-                  >
-                    {t}
+                {/* Slice 6c: every chip is a doorway to /t/[tag]. Stoplisted
+                    platform noise ("ROOT", "GPT4") is dropped rather than
+                    linked — Discover already refuses to offer those as chips,
+                    and a tag page for one is a page nobody wants. */}
+                {browsableTags.slice(0, 12).map((t) => (
+                  <li key={t}>
+                    <TagChip tag={t} />
                   </li>
                 ))}
-                {character.tags.length > 12 ? (
+                {browsableTags.length > 12 ? (
                   <li className="px-1 text-[11px] leading-5 text-muted-foreground">
-                    +{character.tags.length - 12} more
+                    +{browsableTags.length - 12} more
                   </li>
                 ) : null}
               </ul>

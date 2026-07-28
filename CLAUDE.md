@@ -253,8 +253,11 @@ predicate, `publishedCharacterForCard()`, lives beside the catalog in
 twin, and the public-avatar gate), image publishing (`published-images.ts` — the
 gallery/lightbox reads plus the ONE "which public character does this image land
 on" resolver, and the tombstone that purges the CDN and drops the R2 object only
-when nothing references it), public ids/urls, and the shared unions + zod
-schemas every later community slice extends; see
+when nothing references it), the browse surfaces (`gallery.ts` — the global feed
+plus the `CHAR_GALLERY` launch gate and its 24-image nav threshold; `tags.ts` —
+PURE and client-safe, because a tag has no table and `tagKey()` is the ONE
+normalizer three call sites used to each own), public ids/urls, and the shared
+unions + zod schemas every later community slice extends; see
 `docs/roadmap/community/architecture.md`).
 
 **The root is reserved for genuinely cross-cutting, domain-agnostic primitives** —

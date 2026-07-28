@@ -1,0 +1,1 @@
+CREATE INDEX "published_image_live_recent_idx" ON "published_image" USING btree ("published_at") WHERE removed_at IS NULL;

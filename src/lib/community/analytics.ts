@@ -14,11 +14,17 @@ import { COMMUNITY_TARGET_KINDS } from "@/lib/community/types";
 
 /**
  * What kind of thing a public page shows. Derived from the master target-kind
- * union (one list, rule 5) plus `"profile"` — a profile is a page-level entity
- * (its reportable UGC facet is the `bio` target kind) but never a reaction/
- * comment target itself.
+ * union (one list, rule 5) plus three PAGE-level entities that are not social
+ * targets:
+ *
+ *  - `profile` — its reportable UGC facet is the `bio` target kind;
+ *  - `gallery` — the one global browse surface (slice 6c); `entity_id` is the
+ *    active sort, so the funnel can tell "Top" traffic from "New" traffic;
+ *  - `tag` — `entity_id` is the normalized tag key (`tagKey()`), which is what
+ *    makes "which tags do people actually browse" answerable. Tag pages are the
+ *    long tail: nothing else in the program says which doorways get used.
  */
-export const ENTITY_KINDS = ["profile", ...COMMUNITY_TARGET_KINDS] as const;
+export const ENTITY_KINDS = ["profile", "gallery", "tag", ...COMMUNITY_TARGET_KINDS] as const;
 export type EntityKind = (typeof ENTITY_KINDS)[number];
 
 export interface EntityViewProps {

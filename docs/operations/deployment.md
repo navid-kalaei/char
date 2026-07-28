@@ -716,9 +716,10 @@ character, send a chat message (requires connecting a provider key in settings).
 - **Community rate knobs** — `CHAR_REACT_*`, `CHAR_REPORT_*`,
   `CHAR_PERSONA_COPY_*`, `CHAR_PERSONA_PUBLISH_*`, `CHAR_CHAT_PUBLISH_*`,
   `CHAR_FORK_*`, `CHAR_COMMENT_*`, `CHAR_CHARACTER_PUBLISH_*`, `CHAR_REMIX_*`,
-  `CHAR_IMAGE_PUBLISH_*` in
+  `CHAR_IMAGE_PUBLISH_*`, `CHAR_FAVORITE_*` in
   `.env.production.example` (all optional; blank uses the in-code defaults, `0`
-  disables a window). Each community action has its own bucket, so raising one
+  disables a window). Slice 6c added NO rate knob — the browse surfaces are pure
+  reads with no mutation of their own. Each community action has its own bucket, so raising one
   never spends another's budget. `CHAR_CHARACTER_PUBLISH_*` is the tightest
   (3/min, 30/day) because a character publish runs a MULTIMODAL screen — the
   priciest LLM call the platform pays for per user action; `CHAR_REMIX_*` is the
@@ -728,6 +729,17 @@ character, send a chat message (requires connecting a provider key in settings).
   an image runs no screen either (images are judged at generation), so what the
   limit protects is other people's character pages, which anyone holding the
   character can publish onto.
+- **The `/gallery` LAUNCH FLAG (community slice 6c) — the one browse surface that
+  ships OFF.** `CHAR_GALLERY` is unset by default, and while it is unset
+  `/gallery` is a plain 404 and the sidebar entry is hidden. This is a product
+  gate, not a safety one: set `CHAR_GALLERY=on` (compose already forwards it, so
+  it is an env edit + restart, **no rebuild**) when there is enough published art
+  for the page to read as a place. `npm run check:env` WARNS while it is off, so
+  a deploy log always says which state you are in. Two things it does NOT gate:
+  `/t/[tag]`, which ships live because every tag chip on the platform links there
+  (a flag would turn those into dead links); and the sidebar ENTRY, which
+  additionally needs 24 live published images — so turning the flag on makes the
+  page shareable and indexable without immediately putting it in the nav.
 - **Character publishing (community slice 5a) needs the `char-screen` catalog
   entry** — the same pin `publish_screen` and `image_screen` already use, so a
   deployment that has been running slice 2b/3a onwards already has it. Without

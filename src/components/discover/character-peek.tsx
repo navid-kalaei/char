@@ -9,6 +9,7 @@ import { ArrowRight, Check, Info, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { IconButton } from "@/components/ui/icon-button";
 import { FadeInImage } from "@/components/fade-in-image";
+import { TagChip } from "@/components/community/tag-chip";
 import { apiSend } from "@/lib/api-client";
 import { useDialogChrome } from "@/lib/hooks/use-dialog-chrome";
 import { cn } from "@/lib/utils";
@@ -21,8 +22,11 @@ export interface CharacterPeekData {
   /** The character identity (lineageId) — used for "make a copy to edit". */
   lineageId: string;
   avatarPath: string;
-  /** Trait + tag chips, deduped. */
-  chips: string[];
+  /** Summariser-derived personality keywords — plain chips, never links. */
+  traits: string[];
+  /** Browsable tags (stoplist applied, deduped against traits) — each links to
+   *  its `/t/[tag]` page. */
+  tags: string[];
   description: string;
   personality: string;
   scenario: string;
@@ -138,11 +142,17 @@ export function CharacterPeekButton({ peek, label, className }: Props) {
                   {/* Full tag list lives here (scrollable body), not the fixed
                       header — this is the "see everything" view behind the ⓘ, so
                       it shows ALL tags rather than a capped preview. */}
-                  {peek.chips.length ? (
+                  {peek.tags.length || peek.traits.length ? (
                     <div className="flex flex-wrap gap-1.5">
-                      {peek.chips.map((c) => (
+                      {/* Tags lead and NAVIGATE (slice 6c); traits follow as
+                          plain chips — they describe this character and there is
+                          no "all the sardonic ones" page to send anyone to. */}
+                      {peek.tags.map((t) => (
+                        <TagChip key={`tag:${t}`} tag={t} />
+                      ))}
+                      {peek.traits.map((c) => (
                         <span
-                          key={c}
+                          key={`trait:${c}`}
                           className="rounded-full border border-primary/20 bg-primary/10 px-2 py-0.5 text-[11px] font-medium text-primary"
                         >
                           {c}

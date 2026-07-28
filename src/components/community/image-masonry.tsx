@@ -1,0 +1,96 @@
+"use client";
+
+import * as React from "react";
+import { Button } from "@/components/ui/button";
+import { ImageTile } from "@/components/community/image-tile";
+import type { GalleryTile } from "@/lib/community/gallery";
+
+/**
+ * The masonry image grid — `/gallery` (retention wireframe §1a/§1c) and the
+ * image half of `/t/[tag]` (§4a).
+ *
+ * Masonry via CSS `columns`, which is the whole reason this is a grid and not a
+ * `grid`: generated art is portrait, square and landscape at once, and cropping
+ * every tile to a square (the 5c character-page gallery's choice, correct there
+ * because it is a small shelf) throws away the composition on a page where the
+ * art IS the content.
+ *
+ * "Infinite scroll" is Discover's pattern, not a fetch loop: the whole capped
+ * page is server-rendered (crawlable — §8.1) and this component reveals it as
+ * the visitor scrolls, then hands over to an explicit button so the footer stays
+ * reachable. No cursor endpoint, no new public route, and with JS off the first
+ * page still renders.
+ *
+ * Tiles carry the PUBLIC reaction count only. The private ☆ never appears on a
+ * grid (wireframe §2a) — it lives in the lightbox, which is where a tap can't be
+ * confused for the ♥ beside it.
+ */
+
+const INITIAL = 24;
+const STEP = 24;
+/** Auto-reveals before the explicit button takes over — Discover's ratio. */
+const AUTO_STEPS = 2;
+
+export function ImageMasonry({
+  tiles,
+  /** Character name per publication id, for the alt text; missing = generic. */
+  names,
+  emptyState,
+}: {
+  tiles: GalleryTile[];
+  names?: Record<string, string>;
+  emptyState?: React.ReactNode;
+}) {
+  const sentinelRef = React.useRef<HTMLDivElement | null>(null);
+  const [visible, setVisible] = React.useState(INITIAL);
+
+  const shown = tiles.slice(0, visible);
+  const remaining = tiles.length - shown.length;
+  const autoMode = remaining > 0 && visible < INITIAL + AUTO_STEPS * STEP;
+  // Read by the observer callback, which can fire after a state update already
+  // left auto mode — the ref keeps a stale firing from over-revealing.
+  const autoModeRef = React.useRef(autoMode);
+  React.useEffect(() => {
+    autoModeRef.current = autoMode;
+  });
+
+  React.useEffect(() => {
+    if (!autoMode) return;
+    const el = sentinelRef.current;
+    if (!el || typeof IntersectionObserver === "undefined") return;
+    const io = new IntersectionObserver(
+      (entries) => {
+        if (autoModeRef.current && entries.some((e) => e.isIntersecting)) {
+          setVisible((n) => n + STEP);
+        }
+      },
+      { rootMargin: "600px 0px" },
+    );
+    io.observe(el);
+    // Rule 12: the observer outlives the render that made it unless this runs.
+    return () => io.disconnect();
+  }, [autoMode]);
+
+  if (tiles.length === 0) return <>{emptyState}</>;
+
+  return (
+    <div className="space-y-6">
+      <div className="columns-2 gap-3 sm:columns-3 lg:columns-4">
+        {shown.map((tile) => (
+          <ImageTile key={tile.publicId} tile={tile} name={names?.[tile.characterPublicId]} />
+        ))}
+      </div>
+
+      {autoMode ? (
+        <div ref={sentinelRef} aria-hidden className="h-px" />
+      ) : remaining > 0 ? (
+        <div className="flex justify-center">
+          <Button variant="outline" onClick={() => setVisible((n) => n + STEP)}>
+            Show {Math.min(remaining, STEP)} more
+            <span className="ml-1.5 text-muted-foreground">({remaining} left)</span>
+          </Button>
+        </div>
+      ) : null}
+    </div>
+  );
+}

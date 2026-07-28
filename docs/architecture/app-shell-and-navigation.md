@@ -86,7 +86,7 @@ container.
 ## Desktop sidebar
 
 224px, `bg-sidebar` with a `border-sidebar-border` right edge. Order is by daily
-use: **Discover / Chats / My characters**, then a `WORKSHOP` header over
+use: **Discover / (Gallery, when gated on) / Chats / My characters**, then a `WORKSHOP` header over
 **Personas / Lorebooks / Import**, then a `flex-1` spacer that pins the bottom
 cluster: **Notifications**, **Discord**, **Admin** (only when `isAdmin`),
 **Settings**, and the account card.
@@ -111,6 +111,18 @@ cluster: **Notifications**, **Discord**, **Admin** (only when `isAdmin`),
   marks rows read — otherwise the bell keeps claiming unread items the user just
   read. A notification ARRIVING mid-session still won't light the bell until the
   next full render; that is polling/push (architecture §11.5, post-program).
+- **The one CONDITIONAL item is Gallery** (community slice 6c), sitting directly
+  after Discover — both are "browse what exists". Like the bell it is a **prop**
+  (`showGallery`), resolved server-side by `galleryNavVisible()` at each of the
+  THREE mounts, and it needs BOTH the `CHAR_GALLERY` launch flag and 24 live
+  published images: a permanent nav slot leading to four images teaches the
+  visitor the surface is empty. The probe is an `OFFSET 23 LIMIT 1` index walk,
+  not a `count(*)`, precisely because it runs in the shell on nearly every page —
+  which is also why it needs no cache and flips the moment the 24th image lands.
+  On MOBILE it lives in the **More sheet**, not the bottom tab bar: the bar's
+  three destination tabs are fixed and reshuffling them is slice 8's nav work.
+  Without the sheet entry the whole surface would be unreachable from the phone
+  chrome.
 - **No Create item.** "Create character" is a page action in the Discover
   header, not navigation.
 - **Connection is not in the nav.** It is reached from Settings, which already

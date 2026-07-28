@@ -9,6 +9,8 @@ import { listPublicCharacters } from "@/lib/characters/public-library";
 import { listCatalog } from "@/lib/characters/published-catalog";
 import { attributionUsers } from "@/lib/community/profiles";
 import { remixSourcesFor } from "@/lib/community/remix";
+import { displayTags, popularTags } from "@/lib/community/tags";
+import { tagKey } from "@/lib/community/types";
 import { type Attribution } from "@/components/community/attribution-chip";
 import {
   DISCOVER_SEGMENTS,
@@ -60,58 +62,17 @@ interface DiscoverItem {
  *  a swipe away on mobile). The full list lives on /chats. */
 const RESUME_CAP = 4;
 
-// Platform / format / model tags that ride along on imported cards but make
-// poor discovery doorways (a "ROOT" or "GPT4" chip tells a browser nothing).
-// Normalized (lowercased, alphanumerics only) for matching.
-const TAG_STOPLIST = new Set([
-  "tavern",
-  "root",
-  "oai",
-  "cai",
-  "gpt4",
-  "gpt",
-  "sfw",
-  "nsfw",
-  "meta",
-  "helpers",
-  "english",
-  "ai",
-  "v2alternategreetings",
-  "expressions",
-]);
-const normTag = (t: string) => t.toLowerCase().replace(/[^a-z0-9]/g, "");
-
-/** A card's display-worthy tags — the stoplisted platform noise dropped. */
-const displayTags = (c: Character) =>
-  c.tags.filter((t) => {
-    const k = normTag(t);
-    return Boolean(k) && !TAG_STOPLIST.has(k);
-  });
+// The tag stoplist + display filter moved to @/lib/community/tags in slice 6c:
+// /t/[tag] has to agree with Discover about which tags are real doorways.
 
 /** Marked NSFW via the reserved `nsfw` tag (any casing). */
-const isNsfw = (c: Character) => c.tags.some((t) => normTag(t) === "nsfw");
+const isNsfw = (c: Character) => c.tags.some((t) => tagKey(t) === "nsfw");
 
 const MAX_SUGGESTIONS = 8;
 
 /** The most-used (non-stoplisted) tags, as one-tap filter chips. */
-function buildPopularTags(items: DiscoverItem[]): string[] {
-  const byTag = new Map<string, { label: string; count: number }>();
-  for (const item of items) {
-    const seen = new Set<string>();
-    for (const tag of item.character.tags) {
-      const key = normTag(tag);
-      if (!key || TAG_STOPLIST.has(key) || seen.has(key)) continue;
-      seen.add(key);
-      const bucket = byTag.get(key);
-      if (bucket) bucket.count += 1;
-      else byTag.set(key, { label: tag, count: 1 });
-    }
-  }
-  return [...byTag.values()]
-    .sort((a, b) => b.count - a.count || a.label.localeCompare(b.label))
-    .slice(0, MAX_SUGGESTIONS)
-    .map((b) => b.label);
-}
+const buildPopularTags = (items: DiscoverItem[]): string[] =>
+  popularTags(items.map((i) => i.character), MAX_SUGGESTIONS);
 
 // `/` is Discover: the shared public library as ONE ranked grid. The page is
 // inverted relative to a shelf-per-theme layout — "Jump back in" leads for a
@@ -255,7 +216,7 @@ export default async function Home(
         avatarPath: c.avatarPath,
         blurb: applyTemplating(c.summary.blurb, c.name, userName),
         traits: c.summary.traits,
-        tags: displayTags(c),
+        tags: displayTags(c.tags),
         saved,
         href,
         peek: buildCharacterPeek(c, userName, { saved, href }),

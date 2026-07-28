@@ -96,6 +96,16 @@ const SUITES = [
     ],
   ],
   [
+    "test:community-browse",
+    "the /gallery + /t/[tag] gate matrices (the first public routes since 5c), the CHAR_GALLERY launch flag's OFF side, and that a creator HIDE does not leak into a removal",
+    [
+      "CHAR_GALLERY",
+      "CHAR_CHARACTER_PUBLISH_RATE_PER_MIN",
+      "CHAR_IMAGE_PUBLISH_RATE_PER_MIN",
+      "CHAR_REACT_RATE_PER_MIN",
+    ],
+  ],
+  [
     "test:community-notifications",
     "the inbox: cross-user isolation on `notification`, /inbox's session gate, the anonymity rule on `fork_published`, and that favorites/self-actions notify nobody",
     [

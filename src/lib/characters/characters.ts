@@ -12,6 +12,7 @@ import {
   type CatalogEntry,
 } from "@/lib/characters/published-catalog";
 import { tombstoneImagesForCharacter } from "@/lib/community/published-images";
+import { tagKey as normTagKey } from "@/lib/community/types";
 import { PUBLIC_LIBRARY_TAG } from "@/lib/characters/public-library-tag";
 import { readArchivedIds, removeFromArchive } from "@/lib/characters/character-archive";
 import { removeFromImported } from "@/lib/characters/character-trust";
@@ -607,11 +608,6 @@ export async function deleteCharacterCard(
  * plumbing and the Discover tag stoplist; "marking NSFW" is just adding it.
  */
 const NSFW_TAG = "nsfw";
-
-/** Normalized comparison form for a tag — lowercase, alphanumerics only. */
-function normTagKey(t: string): string {
-  return t.toLowerCase().replace(/[^a-z0-9]/g, "");
-}
 
 /** True when a tag is the reserved NSFW marker, in any casing/punctuation. */
 function isNsfwTag(tag: string): boolean {

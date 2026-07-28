@@ -242,6 +242,52 @@ export function parseChatMessageTargetId(
   return seq >= 1 ? { publishedChatId: m[1], seq } : null;
 }
 
+// ── Tags (slice 6c) ─────────────────────────────────────────────────────────
+
+/**
+ * A tag's IDENTITY: lowercase, alphanumerics only. "Sci-Fi", "sci fi" and
+ * "SciFi" are one tag, so they must be one `/t/[tag]` URL, one count and one
+ * page — and the character-store's own NSFW check has always used exactly this
+ * form. It lives here, in the pure client-safe leaf, because both halves need
+ * it: `characters.ts` normalizes what it STORES, `urls.ts` normalizes what it
+ * LINKS to, and a client chip does the same on the way out. Three copies of a
+ * normalizer is three ways to disagree about whether two tags are the same tag.
+ *
+ * Display spelling is never normalized — a page shows the spelling the creator
+ * typed and links by the key.
+ */
+export function tagKey(raw: string): string {
+  return raw.toLowerCase().replace(/[^a-z0-9]/g, "");
+}
+
+/**
+ * How the global gallery is ordered (retention wireframe §1a — exactly two
+ * chips, deliberately: tag scoping is `/t/[tag]`'s job, not a second filter row
+ * competing with the art). One list; the chips render from it and the query
+ * orders by it.
+ */
+export const GALLERY_SORTS = ["top", "new"] as const;
+export type GallerySort = (typeof GALLERY_SORTS)[number];
+
+export const GALLERY_SORT_LABELS: Record<GallerySort, string> = {
+  top: "Top",
+  new: "New",
+};
+
+/**
+ * The tag page's All | Characters | Images segment (wireframe §4a). `all` is a
+ * MIXED grid, not two stacked lists — the wireframe's point is that a tag reads
+ * as a place.
+ */
+export const TAG_SEGMENTS = ["all", "characters", "images"] as const;
+export type TagSegment = (typeof TAG_SEGMENTS)[number];
+
+export const TAG_SEGMENT_LABELS: Record<TagSegment, string> = {
+  all: "All",
+  characters: "Characters",
+  images: "Images",
+};
+
 /**
  * How a user answers the "the creator published a newer version" offer on a
  * persona copy (§10.4 offer-never-push, persona wireframe §04):

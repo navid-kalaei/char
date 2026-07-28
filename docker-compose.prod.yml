@@ -195,6 +195,10 @@ services:
       # Image publishing (community slice 5c) — no screen; bounds gallery spam.
       CHAR_IMAGE_PUBLISH_RATE_PER_MIN: ${CHAR_IMAGE_PUBLISH_RATE_PER_MIN:-6}
       CHAR_IMAGE_PUBLISH_RATE_PER_DAY: ${CHAR_IMAGE_PUBLISH_RATE_PER_DAY:-60}
+      # Browse surfaces (community slice 6c). The /gallery LAUNCH gate — empty
+      # (the default) keeps the page a 404, so the surface opens by setting this
+      # and restarting, with no rebuild. /t/[tag] is deliberately not gated.
+      CHAR_GALLERY: ${CHAR_GALLERY:-}
       # Favorites (community slice 6a) — the only brake on the ☆ (no §9 gate).
       CHAR_FAVORITE_RATE_PER_MIN: ${CHAR_FAVORITE_RATE_PER_MIN:-60}
       CHAR_FAVORITE_RATE_PER_DAY: ${CHAR_FAVORITE_RATE_PER_DAY:-2000}

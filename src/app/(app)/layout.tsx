@@ -4,6 +4,7 @@ import { getSession } from "@/lib/auth/current-user";
 import { genderThemeClass, isMinor, needsOnboarding } from "@/lib/auth/demographics";
 import { getDiscordOnlineCount } from "@/lib/discord/discord-widget";
 import { countUnread } from "@/lib/community/notifications";
+import { galleryNavVisible } from "@/lib/community/gallery";
 import { AppNav } from "@/components/app-nav";
 import { AppThemeShell } from "@/components/app-theme-shell";
 import { DiscordInviteModal } from "@/components/discord-invite-modal";
@@ -42,9 +43,10 @@ export default async function AppLayout({
   // timeout, so it never stalls the shell.
   // Both are per-request shell data; the unread badge is one index-only count
   // (slice 6b). Parallel so neither waits on the other.
-  const [discordOnline, unreadNotifications] = await Promise.all([
+  const [discordOnline, unreadNotifications, showGallery] = await Promise.all([
     getDiscordOnlineCount(),
     countUnread(session.user.id),
+    galleryNavVisible(),
   ]);
 
   // Accent theme derived from the user's gender. AppThemeShell carries the
@@ -61,6 +63,7 @@ export default async function AppLayout({
         userEmail={session.user.email ?? ""}
         discordOnline={discordOnline}
         unreadNotifications={unreadNotifications}
+        showGallery={showGallery}
       >
         {children}
       </AppNav>
