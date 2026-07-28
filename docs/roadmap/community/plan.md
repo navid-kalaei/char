@@ -54,7 +54,7 @@ the verified file map and retrieval instructions.
 | 3 | Persona publishing | I | Persona Publishing Wireframes | ✅ done 2026-07-27 (3a publish flow + versions + `/p/[id]` + tombstones + profile avatar — `docs/features/persona-publishing.md`; 3b reactions + reports + priority email + bio UI + use-this-persona + account tombstone — `docs/features/community-social.md`; 3c ToS anonymity disclosure + runbook review) |
 | 4 | Chat publish + read page + fork | B, C1 | Chat Publishing Wireframes | ✅ done 2026-07-27 (4a publish flow + `/s/[id]` read page; 4b fork + Continuations + Comments — see `docs/features/community-forks-comments.md`) |
 | 5 | Character page + publish + remix + image publish | A, H, C2 | Character Page Wireframes | ✅ done 2026-07-28 (5a publish + versions + `/c/[id]` — `docs/features/character-publishing.md`; 5b remix + H2 gate + lineage/family — `docs/features/character-remix.md`; 5c gallery + lightbox + creator hide + highlights + the §10.4 update offer — `docs/features/character-gallery.md`) |
-| 6 | Browse loops: gallery, favorites, inbox, tags | F, G, E | Retention Surfaces Wireframes | 🟡 in progress (6a favorites + view counting ✅ 2026-07-28 — `docs/features/community-favorites-and-views.md`; 6b inbox + notification retro-wiring ✅ 2026-07-28 — `docs/features/community-inbox.md`; 6c gallery/tags open) |
+| 6 | Browse loops: gallery, favorites, inbox, tags | F, G, E | Retention Surfaces Wireframes | ✅ done 2026-07-28 (6a favorites + view counting — `docs/features/community-favorites-and-views.md`; 6b inbox + notification retro-wiring — `docs/features/community-inbox.md`; 6c `/gallery` + `/t/[tag]` + clickable tag chips — `docs/features/community-browse.md`) |
 | 7 | Moderation queue + cascades | J | Moderation Queue Wireframes | ⬜ not started |
 | 8 | Nav integration + OG/share polish + sitemap | cross-cutting 6 | Nav Wireframes | ⬜ not started |
 
@@ -737,8 +737,12 @@ Comments are 4b):
 ### Slice 6 — Browse & retention (Epics F, G, E + tags)
 
 Cold start is decided (architecture §11.3): the owner imports/curates
-characters manually — build NO seed tooling. Open at 6c: which surfaces launch
-env-flag-gated + the gallery-sidebar volume threshold.
+characters manually — build NO seed tooling. The two launch-gating questions
+§11.3 left open were answered at 6c (owner, 2026-07-28): **only `/gallery` is
+env-flag-gated** (`CHAR_GALLERY`, default OFF — `/t/[tag]` ships live because
+tag chips link to it from every surface), the sidebar entry additionally needs
+**24 live published images**, and the nav label is **"Gallery"** (not the
+wireframe's "Stills" — `/c/[id]` already says "Gallery").
 
 **Stage 6a — ✅ landed 2026-07-28** (feature doc:
 [`../../features/community-favorites-and-views.md`](../../features/community-favorites-and-views.md)):
@@ -826,11 +830,64 @@ env-flag-gated + the gallery-sidebar volume threshold.
   de-duplicate by); 50 entries with the cap disclosed; push stays post-program
   (§11.5).
 
-**Stage 6c — ⬜ not started:**
+**Stage 6c — ✅ landed 2026-07-28** (feature doc:
+[`../../features/community-browse.md`](../../features/community-browse.md)) —
+**slice 6 is complete**:
 
-- `/gallery` (built; sidebar entry behind a volume/seed gate), `/t/[tag]`,
-  clickable tags everywhere.
-- Tests: gallery/tag gate probes.
+- **Pure reads.** No new API route, no new mutation, no new table, no new rate
+  knob — every gate that mattered already existed, and 6c pointed them at content
+  that already exists. The only schema change is migration **0037**
+  `published_image_live_recent_idx` (`published_at` partial on `removed_at IS
+  NULL`): every other index on the table leads with a scoping column, so the
+  global feed could use none of them and seq-scanned + sorted the whole table.
+- **`/gallery`** on the 1b public-page template: masonry (CSS `columns` — the 5c
+  square crop is right for a shelf, wrong where the art IS the page), Top/New as
+  plain `?sort=` links, Discover's server-rendered + progressively-revealed
+  "infinite scroll" (no cursor endpoint, first screen works with JS off). The
+  content rule that is easy to get backwards: a creator-HIDDEN image is still
+  here (decision 19 hide = page curation; the global gallery is the publisher's
+  shelf), only `removed_at` excludes.
+- **Liveness is a JOIN, not a post-filter.** The lightbox IS the character page,
+  so an image whose character left the live catalog is a tile leading to a 404.
+  Removal cascades (§5) but an admin ARCHIVE does not — the feed INNER JOINs the
+  catalog. The first cut filtered against the cached Discover payload and would
+  have inherited its 5-minute staleness on a browse surface.
+- **Sorts EXPLAIN'd at 200k/100k live**: New is an index scan stopping at the cap
+  (0.06 ms); Top adds a top-N heapsort of the live set (~30 ms) because no index
+  can order by a count in another table. Deliberately uncached so a publisher
+  sees their image immediately; the `ponytail:` note names the fix (denormalize
+  `reaction_count`, never cache).
+- **`/t/[tag]`: a tag has NO TABLE** — it is a string on a published card, so the
+  page filters the already-cached catalog (no query, no index, no write path) and
+  `community/tags.ts` is a PURE client-safe leaf, unit-tested without a DB.
+  Images carry no tags: an image is under a tag because its CHARACTER is.
+  Identity is `tagKey()` (lowercase, alphanumerics), so every spelling is one
+  page and any other spelling 308s — §7.1's posture applied to tags. Mixed
+  interleaved grid (§4a: a tag reads as a place, not two lists), All/Characters/
+  Images segments that dim-but-stay-clickable when empty, the §4b sparse block
+  with co-occurring related tags, `noindex` under 3 items (§8.1's ONE legitimate
+  use).
+- **Tag chips became doorways**: one `TagChip`, mounted on the character hero and
+  the Discover peek sheet. `tagKey` + the tag stoplist were single-sourced out of
+  three copies (character store, URL builder, Discover page) — three normalizers
+  is three ways to disagree about whether two tags are the same tag. The peek
+  sheet now carries traits and tags SEPARATELY (merging them would either make
+  traits dead links or leave tags unclickable).
+- `ENTITY_KINDS` gained `gallery` (entity_id = the sort) and `tag` (entity_id =
+  the key), so "Top vs New" and "which doorways get used" are answerable.
+- Tests: `npm run test:community-browse` (**59** booted-server checks, port 3185,
+  in `ci-http-suites.mjs`) — content rules, both sorts, tag filtering across
+  spellings, segments, sparse + empty tags, the 308/404 family, tag chips, the
+  **six-state gate matrix for BOTH pages**, the sidebar gate both ways, and the
+  launch flag's OFF side via a SECOND server boot (the flag is environment, so
+  that is the only honest proof) — plus 17 `tags.test.ts` unit cases and a
+  `/browse` pass (desktop + mobile). auth.md §13 updated. New env: `CHAR_GALLERY`
+  only.
+- Residuals (deliberate, detailed in the feature doc): no sort control on the tag
+  page; no ☆ follow-a-tag (it would amend the §4 favorite union); Gallery is in
+  the More sheet on mobile rather than a 5th bottom tab (slice 8's nav work); the
+  lightbox's "Back to gallery" still points at the character page's section; flat
+  caps (240 / 60+60) with the cap disclosed; no search box.
 
 ### Slice 7 — Moderation (Epic J)
 

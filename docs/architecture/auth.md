@@ -593,7 +593,7 @@ choke point** for pages, so:
 
 ### Verified gate matrix (runtime, not code reading)
 
-| State | `/` | `/u/[handle]`, `/p/[id]`, `/s/[id]`, `/c/[id]` | `/library`, `/chats`, `/settings` | `/chat/*`, `/start/*` | `/admin` | `/api/*` (user) | `/api/admin/*` |
+| State | `/` | `/u/[handle]`, `/p/[id]`, `/s/[id]`, `/c/[id]`, `/gallery`, `/t/[tag]` | `/library`, `/chats`, `/settings` | `/chat/*`, `/start/*` | `/admin` | `/api/*` (user) | `/api/admin/*` |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | Logged out | 200 (Discover) | 200 (public page) | 307 → /login | 307 → /login | 307 → /login | 401 | 401 |
 | Authed, not onboarded | 307 → /onboarding | 307 → /onboarding | 307 → /onboarding | 307 → /onboarding | 307 → /onboarding | 200 (own data) | 403 |
@@ -728,6 +728,37 @@ data pointing at a public id), and the ACTOR is dropped for `reacted`
 (decision 17) and for an anonymous publisher — both centrally in `notify()`, not
 at the call sites, so a new call site cannot leak an identity by passing one.
 Probed by `npm run test:community-notifications`.
+
+**Slice 6c adds two PUBLIC pages and, again, no API route.** `/gallery` and
+`/t/[tag]` join the public column above — same `(public)` group, same six states,
+probed by `npm run test:community-browse`. Both are pure reads with no mutation
+of their own, so the only new wiring is two `PUBLIC_PATHS` prefixes (each with
+its rationale comment) and, for the gallery, one extra gate:
+
+- **`/gallery` is additionally behind the `CHAR_GALLERY` launch flag** (default
+  OFF), enforced by the PAGE as a plain `notFound()`. It is deliberately NOT
+  enforced in `proxy.ts`: that file is the public/private allowlist, not a
+  feature-flag registry, and bouncing to `/login` would tell a visitor the
+  surface exists. Off means indistinguishable from a route that never shipped —
+  asserted by a second server boot in the suite, since the flag is environment.
+- **`/t/[tag]` is NOT flag-gated**, on purpose: every tag chip on the platform
+  links there, and a flag that turned those into dead links would be worse than
+  no flag. A tag that normalizes to nothing (`/t/---`) or a malformed segment is
+  a 404; an empty but well-formed tag is a **200** with its own empty state plus
+  `noindex` (§8.1's thin-content rule — never a content-rating one), and any
+  non-canonical spelling 308s to `tagKey()`'s form.
+- The **sidebar entry** is a third, independent gate: the flag AND 24 live
+  published images. It is resolved server-side per AppNav mount (all three) and
+  passed as a prop, exactly like 6b's unread count — a shell change made in one
+  mount only is how the three silently diverge.
+
+One content rule worth keeping straight when touching the gallery: an image
+HIDDEN by the character's creator is still in the GLOBAL gallery (decision 19's
+hide is page curation, not removal); only `removed_at` excludes. And liveness of
+the owning character is an INNER JOIN in the feed query, not a filter against the
+cached Discover payload — an archived character's images must stop tiling
+immediately, not after a cache window, because the tile's only destination is
+that character's page.
 
 Two page-adjacent gates worth re-probing when touching this area:
 `/start/[id]?v=N` clones a specific published VERSION (decision 18), and an

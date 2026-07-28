@@ -396,6 +396,15 @@ if (OFF_TOKENS.has((env.CHAR_LLM_TASKS ?? "").trim().toLowerCase()))
 // Same posture for the image-generation kill switch (community slice 2b).
 if (OFF_TOKENS.has((env.CHAR_IMAGE_GENERATION ?? "").trim().toLowerCase()))
   W(`CHAR_IMAGE_GENERATION is disabled (off/0/false/no) — image generation is OFF`);
+// The slice-6c LAUNCH gate, and the mirror image of the two above: `/gallery`
+// ships OFF, so its notable state is being ON. Informational either way — it is
+// a product decision, not a safety one — but a deploy log that never mentions
+// it is how a surface stays dark for a month after launch day.
+{
+  const gallery = (env.CHAR_GALLERY ?? "").trim().toLowerCase();
+  if (gallery === "" || OFF_TOKENS.has(gallery))
+    W(`CHAR_GALLERY is off/unset — the /gallery browse surface is OFF (its launch default; set "on" to open it)`);
+}
 // `file` skips the Postgres catalog, so admin "Char models" edits go invisible.
 if ((env.CHAR_CATALOG_SOURCE ?? "").trim() === "file")
   W(`CHAR_CATALOG_SOURCE=file forces the YAML-only catalog (skips Postgres) — admin catalog edits won't apply; leave unset in prod`);

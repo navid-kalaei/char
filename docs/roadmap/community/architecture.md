@@ -358,8 +358,8 @@ into "unknown root paths are public"):
 | `/u/[handle]` | **public** | Epic D profile (the handle IS the identity — no slug needed) |
 | `/s/[id]` | **public** | Epic B2 read-only published chat ("s" = story; private room stays `/chat/[id]`) + optional slug from title (§7.1) |
 | `/p/[id]` | **public** | Epic I persona page + optional slug (§7.1) |
-| `/gallery` | **public** | Epic F (sidebar entry gated on volume; navigational, not a share target — full word) |
-| `/t/[tag]` | **public** | cross-cutting 7 tag browse |
+| `/gallery` | **public** | Epic F (navigational, not a share target — full word). *Built 6c: additionally behind the `CHAR_GALLERY` launch flag (§11.3), enforced by the PAGE as a 404 — `PUBLIC_PATHS` is the public/private allowlist, not a feature-flag registry. The sidebar entry needs the flag AND 24 live images.* |
+| `/t/[tag]` | **public** | cross-cutting 7 tag browse. *Built 6c: a tag has no table — the page filters the cached public catalog, and images ride their character's tags. Identity is `tagKey()` (lowercase, alphanumerics), so every spelling is one page and any other spelling 308s to it — §7.1's id-canonical posture applied to tags. NOT flag-gated: every tag chip on the platform links here.* |
 | `/img/[hash]` | **public** (self-authorizing) | §3.3 image serving — per-image authz in the route: owner-only private, public published, 404 removed/hidden |
 | `/favorites` | signed-in | Epic G |
 | `/inbox` | signed-in | Epic E (bell popover + page) |
@@ -626,10 +626,21 @@ This asymmetry is intentional; don't "fix" it.
 2. **Promo-code system** — owner may later grant free generations via promo
    codes; mechanics (codes, payment interaction) deliberately undecided. Not
    in this program; do not build speculative hooks for it.
-3. **Launch-gating details** (due at slice 6): which browse surfaces launch
-   env-flag-gated + the gallery-sidebar volume threshold. (Seeding is
-   decided: the owner imports characters manually — **no seed tooling or
-   seed-content maintenance in the repo**.)
+3. **Launch-gating details** — **DECIDED 2026-07-28** (owner, at slice 6c):
+   - **Only `/gallery` launches env-flag-gated**, via `CHAR_GALLERY` (default
+     OFF → the page is a plain 404, indistinguishable from a route that does not
+     exist). `/t/[tag]` ships LIVE and is deliberately not behind the flag: tag
+     chips link there from Discover, every character page and the peek sheet, and
+     a flag that turned those into dead links would be worse than no flag.
+   - **The gallery-sidebar volume threshold is 24 live published images**
+     (`GALLERY_NAV_MIN_IMAGES`) — one full desktop masonry screen. It is
+     INDEPENDENT of the flag: the page can be live, shareable and indexable while
+     the nav entry stays hidden. Implemented as an `OFFSET 23 LIMIT 1` probe (not
+     a count) because it runs in the app shell on nearly every page.
+   - Nav label: **"Gallery"**, not the wireframe's proposed "Stills" — the route
+     is `/gallery` and `/c/[id]` already says "Gallery"/"Back to gallery".
+   (Seeding was already decided: the owner imports characters manually — **no
+   seed tooling or seed-content maintenance in the repo**.)
 4. **Owner action items** (no code): file the fallback payment-processor
    application (CCBill/Epoch/Segpay) now — longest lead time; Stripe stays
    until/unless forced.
