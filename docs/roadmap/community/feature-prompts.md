@@ -57,7 +57,7 @@ alone because it re-points the session at the canonical docs):
 
 ## Slice 1 — Identity (Epic D) · 2 stages
 
-### 1a · Handle foundation (no public surface yet) — Opus 5 · high — ✅ landed 2026-07-26
+### 1a · Handle foundation (no public surface yet) — Opus 5 · high — ✅ landed + merged to main 2026-07-26
 
 /feature Community layer, slice 1a — identity foundation. Read
 `docs/roadmap/community/plan.md` (ledger + standing checklist + §Wireframes)
@@ -163,7 +163,7 @@ rows added, commit via git-committer.
    agent-authored v0; review alongside the doc unblocks 2c's wireframe
    precondition).
 
-### 2a · Storage + serving + provenance infra (no UI) — Opus 5 · high — ✅ landed 2026-07-26
+### 2a · Storage + serving + provenance infra (no UI) — Opus 5 · high — ✅ landed + merged to main 2026-07-26
 
 /feature Community layer, slice 2a — image storage & provenance infra.
 Read `docs/roadmap/community/plan.md`, `docs/roadmap/community/architecture.md`
@@ -289,7 +289,7 @@ deliberate; full record in plan.md §Slice 2 "Stage 2c"):
 
 ## Slice 3 — Persona publishing (Epic I) · 2 stages + 1 docs deliverable
 
-### 3a · Publish flow + persona page — Fable 5 · xhigh — ✅ landed 2026-07-27 (branch `feat/community-persona-publishing-3a`, unmerged at time of writing; delivery record: plan.md §Slice 3 "Stage 3a" + `docs/features/persona-publishing.md`; open items: `slice-3a-followups.md`)
+### 3a · Publish flow + persona page — Fable 5 · xhigh — ✅ landed + merged to main 2026-07-27 (delivery record: plan.md §Slice 3 "Stage 3a" + `docs/features/persona-publishing.md`; open items: `slice-3a-followups.md`)
 
 /feature Community layer, slice 3a — persona publishing. Read
 `docs/roadmap/community/plan.md` (ledger + §Wireframes) and
@@ -448,7 +448,7 @@ without counsel review.
 
 ## Slice 4 — Chat publishing & forking (Epic B) · 2 stages
 
-### 4a · Publish flow + read-only page — Fable 5 · xhigh — ✅ landed 2026-07-27 (delivery record: plan.md §Slice 4 "Stage 4a")
+### 4a · Publish flow + read-only page — Fable 5 · xhigh — ✅ landed + merged to main 2026-07-27 (delivery record: plan.md §Slice 4 "Stage 4a")
 
 /feature Community layer, slice 4a — chat publishing + the read page.
 Read `docs/roadmap/community/plan.md` (ledger + §Wireframes) and
@@ -516,7 +516,7 @@ plan.md §Slice 4 "Stage 4a"):
   guard); extend it or take 3191 for a new suite. `nightly.yml` already raises
   `CHAR_CHAT_PUBLISH_RATE_*`.
 
-### 4b · Fork + Continuations + Comments — Opus 5 · high
+### 4b · Fork + Continuations + Comments — Opus 5 · high — ✅ landed + merged to main 2026-07-27 (slice 4 ✅ complete; delivery record: plan.md §Slice 4 "Stage 4b"; feature doc: `docs/features/community-forks-comments.md`)
 
 /feature Community layer, slice 4b — forking + comments. Read
 `docs/roadmap/community/plan.md` and `docs/roadmap/community/architecture.md`
@@ -553,7 +553,7 @@ git-committer.
 
 ## Slice 5 — Character page, publish & remix (Epics A + H + C2) · 3 stages
 
-### 5a · Character publish + page core — Opus 5 · high
+### 5a · Character publish + page core — Opus 5 · high — ✅ landed + merged to main 2026-07-27 (delivery record: plan.md §Slice 5 "Stage 5a"; feature doc: `docs/features/character-publishing.md`)
 
 /feature Community layer, slice 5a — character publishing + `/c/[id]`
 core. Read `docs/roadmap/community/plan.md` (ledger + §Wireframes) and
@@ -611,6 +611,45 @@ logged-out + as owner.
 
 Done: verification green, ledger marks 5a, auth.md §13 rows, commit via
 git-committer.
+
+**Delivered — what 5b can rely on** (deltas all deliberate; full record in
+plan.md §Slice 5 "Stage 5a" + `docs/features/character-publishing.md`):
+
+- **A `published_character` row with no `published_character_version` row is now
+  an invalid state.** Every publish appends one and migration 0032 backfilled
+  the legacy catalog — so any fixture or hand-written SQL that seeds a catalog
+  row must seed its version row too, or the character is invisible to the B1
+  gate and its avatar stops serving. This broke the 4a/4b test fixtures on day
+  one. Next migration number: **0033**.
+- **ONE publish core, two doors**: `publishCharacter(userId, lineageId, { avatarGate })`
+  in `src/lib/community/published-characters.ts`, called by the user route AND
+  the admin's `POST /api/admin/publish/[id]`. **5b's H2 distinctness gate slots
+  into that gate order** (documented in the module header) — put it beside the
+  §10.2 avatar gate so both doors inherit it. The inline resolution modal reuses
+  the same 2c picker the avatar gate already mounts
+  (`components/community/character-publish-flow.tsx` is the pattern).
+- **The B1 predicate is `publishedCharacterForCard()`** — in
+  `characters/published-catalog.ts`, NOT `community/`, to keep
+  `published-chats.ts` import-acyclic. Three call sites share it (chat-publish
+  gate, its UX twin, the public-avatar gate). A remix pins a source VERSION, so
+  read `listCharacterVersions()` / `getVersionCardId()` from the same module.
+- ⚠ **Discover was restructured right after 5a** (not a community slice; see
+  `docs/features/discover-page.md` #9–#11) and 5b's H3 "+N variants" stacking
+  lands in exactly those files. Two things changed under you: sorts are now a
+  registry in `discover-rank.ts` (label AND comparator per `SortKey`), and every
+  global signal keys by the catalog `public_id` rather than the snapshot
+  `card_id`. `DiscoverCardData` gained `reactions?`; add the remix badge beside
+  it, not instead of it.
+- **`featured_at` is live** as the Staff-picks / spotlight signal, toggled by
+  `PATCH /api/admin/publish/[id]` (takes the PUBLIC id — POST/DELETE take the
+  lineage id). It replaced the card-level `favorite` flag.
+- Test harness: `scripts/character-publish-tests.mjs` (`npm run
+  test:character-publish`, port **3190** + the squat guard), registered in
+  `ci-http-suites.mjs`. The catalog-mechanics suite is
+  `test:public-library-native` (DB-only) — the version-bump ranking regression
+  lives there.
+- Residual 5b may want to close: the daily spotlight is still pinned first in
+  the Discover grid even under an explicit sort.
 
 ### 5b · Remix + lineage — Opus 5 · high
 
