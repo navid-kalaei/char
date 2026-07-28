@@ -43,9 +43,12 @@ import { attributionUsers } from "@/lib/community/profiles";
 import { targetOwner } from "@/lib/community/targets";
 import {
   NOTIFICATION_KIND_LABELS,
+  REPORT_REASON_LABELS,
+  REPORT_REASONS,
   parseChatMessageTargetId,
   type CommunityTargetKind,
   type NotificationKind,
+  type ReportReason,
 } from "@/lib/community/types";
 import {
   characterImageUrl,
@@ -79,6 +82,12 @@ export interface NotifyInput {
    * "Someone published a fork of your story".
    */
   anonymousActor?: boolean;
+  /**
+   * §5's "reason category", carried only by `content_removed` (slice 7a — the
+   * removal cascade passes its `moderation_action` reason). Stored in the
+   * `reason` column; every other kind leaves it null.
+   */
+  reason?: ReportReason;
 }
 
 /**
@@ -95,10 +104,15 @@ export async function notify(input: NotifyInput): Promise<void> {
   // they just aren't news.
   if (actor && actor === input.userId) return;
   // Decision 17 lives HERE, not in the call sites: a reaction stores no actor
-  // id, whatever the caller passes. Same for an anonymous publisher. Making it
+  // id, whatever the caller passes. Same for an anonymous publisher, and for
+  // `content_removed` (slice 7a passes the acting ADMIN for self-suppression;
+  // naming them in a user's inbox would disclose who moderates). Making it
   // structural is what keeps "counts only, never who" true after the fourth
   // surface mounts a ReactionBar.
-  const stored = input.kind === "reacted" || input.anonymousActor ? null : actor;
+  const stored =
+    input.kind === "reacted" || input.kind === "content_removed" || input.anonymousActor
+      ? null
+      : actor;
   try {
     const now = nowMs();
     await db
@@ -113,6 +127,7 @@ export async function notify(input: NotifyInput): Promise<void> {
         lastActorUserId: stored,
         lastActorAt: now,
         createdAt: now,
+        reason: input.reason ?? null,
       })
       .onConflictDoUpdate({
         target: [
@@ -128,6 +143,7 @@ export async function notify(input: NotifyInput): Promise<void> {
           count: sql`${notification.count} + 1`,
           lastActorUserId: stored,
           lastActorAt: now,
+          reason: input.reason ?? null,
         },
       });
   } catch (err) {
@@ -182,7 +198,10 @@ export async function notifyMany(
   const actor = input.actorUserId ?? null;
   const recipients = [...new Set(userIds)].filter((id) => id && id !== actor);
   if (recipients.length === 0) return 0;
-  const stored = input.kind === "reacted" || input.anonymousActor ? null : actor;
+  const stored =
+    input.kind === "reacted" || input.kind === "content_removed" || input.anonymousActor
+      ? null
+      : actor;
   try {
     const now = nowMs();
     await db
@@ -198,6 +217,7 @@ export async function notifyMany(
           lastActorUserId: stored,
           lastActorAt: now,
           createdAt: now,
+          reason: input.reason ?? null,
         })),
       )
       .onConflictDoUpdate({
@@ -212,6 +232,7 @@ export async function notifyMany(
           count: sql`${notification.count} + 1`,
           lastActorUserId: stored,
           lastActorAt: now,
+          reason: input.reason ?? null,
         },
       });
     return recipients.length;
@@ -420,6 +441,7 @@ function sentence(
   actor: string | null,
   targetKind: CommunityTargetKind,
   label: string | null,
+  reason: ReportReason | null,
 ): { lead: string; rest: string } {
   const noun = NOUNS[targetKind];
   const named = label ? `“${label}”` : `your ${noun}`;
@@ -459,7 +481,14 @@ function sentence(
           : "published a remix of your character",
       };
     case "content_removed":
-      return { lead: `Your ${noun}`, rest: "was removed by moderation" };
+      // §5: the author is told the reason CATEGORY — the closed label, never the
+      // reporter's free text.
+      return {
+        lead: `Your ${noun}`,
+        rest: reason
+          ? `was removed by moderation — ${REPORT_REASON_LABELS[reason]}`
+          : "was removed by moderation",
+      };
     case "character_updated":
       // The recipient HOLDS this character; they don't own it — "your character"
       // would be a lie, and §10.4's whole point is that their copy is theirs.
@@ -509,12 +538,17 @@ export async function listInbox(
         ? (parseChatMessageTargetId(r.targetId)?.publishedChatId ?? r.targetId)
         : r.targetId;
     const display = targets.get(key(r.targetKind, id));
+    // The CHECK pins the column to the union ∪ NULL; narrow, don't cast wide.
+    const reason = (REPORT_REASONS as readonly string[]).includes(r.reason ?? "")
+      ? (r.reason as ReportReason)
+      : null;
     const { lead, rest } = sentence(
       r.kind,
       r.count,
       r.lastActorUserId ? actorName(actors.get(r.lastActorUserId)) : null,
       r.targetKind,
       display?.label ?? null,
+      reason,
     );
     return {
       id: r.id,

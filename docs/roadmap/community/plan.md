@@ -55,7 +55,7 @@ the verified file map and retrieval instructions.
 | 4 | Chat publish + read page + fork | B, C1 | Chat Publishing Wireframes | ✅ done 2026-07-27 (4a publish flow + `/s/[id]` read page; 4b fork + Continuations + Comments — see `docs/features/community-forks-comments.md`) |
 | 5 | Character page + publish + remix + image publish | A, H, C2 | Character Page Wireframes | ✅ done 2026-07-28 (5a publish + versions + `/c/[id]` — `docs/features/character-publishing.md`; 5b remix + H2 gate + lineage/family — `docs/features/character-remix.md`; 5c gallery + lightbox + creator hide + highlights + the §10.4 update offer — `docs/features/character-gallery.md`) |
 | 6 | Browse loops: gallery, favorites, inbox, tags | F, G, E | Retention Surfaces Wireframes | ✅ done 2026-07-28 (6a favorites + view counting — `docs/features/community-favorites-and-views.md`; 6b inbox + notification retro-wiring — `docs/features/community-inbox.md`; 6c `/gallery` + `/t/[tag]` + clickable tag chips — `docs/features/community-browse.md`) |
-| 7 | Moderation queue + cascades | J | Moderation Queue Wireframes | ⬜ not started |
+| 7 | Moderation queue + cascades | J | Moderation Queue Wireframes | 🟨 7a done 2026-07-28 (the §5 cascade engine, headless — see Stage 7a below); 7b queue UI not started |
 | 8 | Nav integration + OG/share polish + sitemap | cross-cutting 6 | Nav Wireframes | ⬜ not started |
 
 ## Wireframes — where they are and how to pull them
@@ -891,7 +891,7 @@ wireframe's "Stills" — `/c/[id]` already says "Gallery").
 
 ### Slice 7 — Moderation (Epic J)
 
-- Migration: `moderation_action`.
+- Migration: `moderation_action`. ✅ 7a
 - `/admin/moderation` queue (grouped per item) + detail + dismiss/remove/ban;
   the `removal.ts` cascade helper (architecture.md §5 matrix) + auto-flagging;
   author notifications with reason; audit log; report affordance audit across
@@ -902,6 +902,71 @@ wireframe's "Stills" — `/c/[id]` already says "Gallery").
 - Tests: each cascade row of the §5 matrix, auto-resolve on already-deleted,
   ban tombstones everything, admin-only access (`withAdmin`), audit
   completeness.
+
+**Stage 7a — ✅ landed 2026-07-28** (the removal/cascade engine, headless — the
+queue UI and its feature doc are 7b):
+
+- Migration **0038**: `moderation_action` (the J audit log — CHECKs generated
+  from the new `MODERATION_ACTIONS` / `MODERATION_TARGET_KINDS` unions in
+  `types.ts`; `target_kind` adds `account` because a ban's target is a user,
+  recorded in architecture §4) + `notification.reason` (nullable, CHECK over
+  `REPORT_REASONS` — the §5 "reason category", chosen as a column over a
+  read-time jsonb join; also §4). `cascade` jsonb is zod `CascadeAuditSchema`
+  (`validators.ts`): `{removed, scrubbed, flagged, purgedUrls}`.
+- **`src/lib/community/removal.ts`** — the ONE §5 matrix executor. Per-type
+  cascades (image / chat / character / persona at the two J3 depths), the
+  `moderationRemove` door (tombstone → auto-flag derived content through
+  `createReport` with note exactly `parent removed` → ONE audit row with the
+  full cascade → ONE `content_removed` notify to the ROOT owner, reason
+  attached, actor never stored), `tombstoneAllUserContent` (the account sweep,
+  now shared by `retireDeletedUser` AND `banUser`), and `banUser` (lock first —
+  `banned` + `banReason` + session-row deletion — then the `account` sweep, then
+  the ban audit row). Flag/audit/notify fire on MODERATION removals only;
+  cascaded rows inherit the root's kind; full decision record in
+  architecture §5's *Built 7a* block.
+- **The author character-delete path gained the missing §5 half**:
+  `deleteCharacterCard` now cascades featuring published chats too (5c had only
+  images) via the shared `cascadeRemovedCharacter` (dynamic import — a static
+  one closes an import cycle through notifications). `retireDeletedUser`'s five
+  per-type blocks collapsed into the one sweep, which also made account
+  deletion transitive (a deleted user's character takes OTHER users' featuring
+  stories with it, kind `account`) — previously only images cascaded.
+- **`liveOnly()` per table** (§5's enforcement bullet): exported from
+  `published-catalog` / `published-chats` / `published-images` /
+  `published-personas`, swapped into every ad-hoc `removed_at IS NULL` list
+  read and tombstone write (targets.ts, forks.ts, remix.ts, gallery.ts
+  included).
+- The persona "scrub" is confirmed read-time: every surface already keys the
+  flatten off `removed_kind = 'moderation'` (chip → "User", version avatar
+  404s, page → stub) — the engine writes the kind, no version rows rewritten.
+- **Same-day follow-up (owner ask): the 7a gaps closed.** `moderationRemove`
+  now covers **all seven** report target kinds (`comment` = own tombstone;
+  `bio` = column scrub — no tombstone shape, violating text not retained;
+  `chat_message` = resolves to its story, audit + notification keep the
+  message-level target). `moderationDismiss` landed (audit row + closes the
+  target's open reports, no liveness check — dismissing an already-deleted
+  target IS J2's auto-resolve). Every remove/ban closes the open
+  `content_report` rows across its whole cascade (incl. a removed chat's
+  per-message reports) and records them in `cascade.resolvedReports`. And the
+  ban became **immediate**: `getSession()` re-reads `user.banned` per identity
+  resolution (one PK lookup), so the ≤5-min cookie cache can no longer keep a
+  banned account signed in — the same read kills sessions of deleted user rows
+  mid-cache.
+- Tests: `npm run test:community-removal` (**119** checks, port 3184, in
+  `ci-http-suites.mjs`; runs under `ts-register` so it drives the headless
+  engine directly while a booted server proves the pages) — one block per §5
+  matrix row asserting removed/scrubbed/flagged sets EXACTLY, purge receipts,
+  audit completeness (incl. no-second-row on re-remove), report resolution on
+  remove/dismiss/ban, the comment/bio/chat_message families, notification +
+  reason rendering, retained-but-unreachable reactions/comments, stub +
+  chain-row rendering, browse-query vanish, account deletion over the real
+  `/api/auth/delete-user`, and the ban family incl. the cache-warm
+  immediate-401. Cascade UPDATE predicates EXPLAIN'd at 200k rows (index
+  scans). No new route, no new env, no `PUBLIC_PATHS` edit.
+- Residuals (deliberate): account deletion leaves its content's open reports
+  UNRESOLVED (no admin acted — the queue's J2 auto-resolve state handles them);
+  the per-request ban read is a deliberate +1 PK lookup on every authenticated
+  request (measured against handlers that already run many queries).
 
 ### Slice 8 — Nav, share & growth surface
 

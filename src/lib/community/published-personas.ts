@@ -163,6 +163,10 @@ export async function publishPersona(
   throw new Error("publishPersona: lost the publish race three times — giving up");
 }
 
+/** §5's per-table liveness predicate for `published_persona` list reads and
+ *  tombstone writes — never an ad-hoc `removed_at IS NULL`. */
+export const liveOnly = () => isNull(publishedPersona.removedAt);
+
 /** Author tombstone, hooked into deletePersona: deleting the private persona
  *  leaves the permanent, attributed public stub (§1.3 / wireframe §05). */
 export async function tombstoneOwnPersona(userId: string, personaId: string): Promise<void> {
@@ -173,7 +177,7 @@ export async function tombstoneOwnPersona(userId: string, personaId: string): Pr
       and(
         eq(publishedPersona.sourceUserId, userId),
         eq(publishedPersona.sourcePersonaId, personaId),
-        isNull(publishedPersona.removedAt),
+        liveOnly(),
       ),
     );
 }
@@ -187,16 +191,16 @@ export async function tombstoneOwnPersona(userId: string, personaId: string): Pr
  * flattened to "deleted user". Same shape as the author tombstone, different
  * kind: the `account` variant renders its own copy on the page.
  *
- * Returns how many publications were tombstoned (the caller logs it).
- * Slice 7's `removal.ts` cascade helper absorbs this into the full matrix.
+ * Returns the tombstoned public ids — the removal cascade's audit (slice 7a)
+ * records them; callers that only log may just count.
  */
-export async function tombstoneUserPersonas(userId: string): Promise<number> {
+export async function tombstoneUserPersonas(userId: string): Promise<string[]> {
   const rows = await db
     .update(publishedPersona)
     .set({ removedAt: nowMs(), removedKind: "account" satisfies RemovalKind })
-    .where(and(eq(publishedPersona.sourceUserId, userId), isNull(publishedPersona.removedAt)))
+    .where(and(eq(publishedPersona.sourceUserId, userId), liveOnly()))
     .returning({ publicId: publishedPersona.publicId });
-  return rows.length;
+  return rows.map((r) => r.publicId);
 }
 
 // ── Reads ───────────────────────────────────────────────────────────────────
@@ -332,7 +336,7 @@ export async function livePublishedBySource(
       currentSeq: publishedPersona.currentSeq,
     })
     .from(publishedPersona)
-    .where(and(eq(publishedPersona.sourceUserId, userId), isNull(publishedPersona.removedAt)));
+    .where(and(eq(publishedPersona.sourceUserId, userId), liveOnly()));
   return new Map(rows.map((r) => [r.sourcePersonaId, { publicId: r.publicId, currentSeq: r.currentSeq }]));
 }
 
@@ -363,7 +367,7 @@ export async function listPublishedForUser(userId: string): Promise<PublishedPer
         eq(publishedPersonaVersion.seq, publishedPersona.currentSeq),
       ),
     )
-    .where(and(eq(publishedPersona.sourceUserId, userId), isNull(publishedPersona.removedAt)))
+    .where(and(eq(publishedPersona.sourceUserId, userId), liveOnly()))
     .orderBy(desc(publishedPersona.publishedAt));
   return rows;
 }

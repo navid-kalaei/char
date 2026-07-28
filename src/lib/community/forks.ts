@@ -42,6 +42,7 @@ import {
 import { addPointer, createLineage, findLineagesByCurrentCard } from "@/lib/characters/character-store";
 import { createForkedChat } from "@/lib/chat/chats";
 import { notifyTargetOwner } from "@/lib/community/notifications";
+import { liveOnly as chatLive } from "@/lib/community/published-chats";
 import { attributionUsers } from "@/lib/community/profiles";
 import { isPublicId } from "@/lib/community/public-id";
 import { publishedChatUrl } from "@/lib/community/urls";
@@ -87,7 +88,7 @@ export async function forkPublishedChat(
       messageCount: publishedChat.messageCount,
     })
     .from(publishedChat)
-    .where(and(eq(publishedChat.publicId, publicId), isNull(publishedChat.removedAt)))
+    .where(and(eq(publishedChat.publicId, publicId), chatLive()))
     .limit(1);
   const source = sourceRows[0];
   if (!source) {
@@ -312,7 +313,7 @@ export async function listContinuations(publicId: string, limit = 20): Promise<C
     .where(
       and(
         eq(publishedChat.forkOfPublishedChatId, publicId),
-        isNull(publishedChat.removedAt),
+        chatLive(),
       ),
     )
     .orderBy(desc(publishedChat.publishedAt))

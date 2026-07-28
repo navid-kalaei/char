@@ -24,6 +24,8 @@ import {
 } from "@/db/index";
 import { user } from "@/db/schema/auth";
 import { getPublishedCharacterRow } from "@/lib/characters/published-catalog";
+import { liveOnly as chatLive } from "@/lib/community/published-chats";
+import { liveOnly as personaLive } from "@/lib/community/published-personas";
 import { isPublicId } from "@/lib/community/public-id";
 import { publishedImageExists } from "@/lib/community/published-images";
 import { parseChatMessageTargetId, type CommunityTargetKind } from "@/lib/community/types";
@@ -48,7 +50,7 @@ export async function publicTargetExists(
       const rows = await db
         .select({ one: sql`1` })
         .from(publishedPersona)
-        .where(and(eq(publishedPersona.publicId, id), isNull(publishedPersona.removedAt)))
+        .where(and(eq(publishedPersona.publicId, id), personaLive()))
         .limit(1);
       return rows.length > 0;
     }
@@ -79,7 +81,7 @@ export async function publicTargetExists(
       const rows = await db
         .select({ one: sql`1` })
         .from(publishedChat)
-        .where(and(eq(publishedChat.publicId, id), isNull(publishedChat.removedAt)))
+        .where(and(eq(publishedChat.publicId, id), chatLive()))
         .limit(1);
       return rows.length > 0;
     }
@@ -98,7 +100,7 @@ export async function publicTargetExists(
           and(
             eq(publishedChatMessage.publishedChatId, parsed.publishedChatId),
             eq(publishedChatMessage.seq, parsed.seq),
-            isNull(publishedChat.removedAt),
+            chatLive(),
           ),
         )
         .limit(1);

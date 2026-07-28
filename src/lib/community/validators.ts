@@ -11,6 +11,7 @@ import { z } from "zod";
 import {
   COMMENT_SORTS,
   COMMENT_TARGET_KINDS,
+  COMMUNITY_TARGET_KINDS,
   FAVORITE_TARGET_KINDS,
   GALLERY_SORTS,
   PUBLISHED_CHAT_SORTS,
@@ -524,3 +525,34 @@ export function parseGallerySort(raw: string | undefined): GallerySort {
 export function parseTagSegment(raw: string | undefined): TagSegment {
   return (TAG_SEGMENTS as readonly string[]).includes(raw ?? "") ? (raw as TagSegment) : "all";
 }
+
+// ── Removal cascades (slice 7a — §5, Epic J) ────────────────────────────────
+
+/** One tombstoned/flagged item in a cascade's audit trail. */
+const CascadeItemSchema = z.object({
+  kind: z.enum(COMMUNITY_TARGET_KINDS),
+  id: z.string(),
+});
+
+/**
+ * The `moderation_action.cascade` jsonb payload (§4/§5): the FULL blast radius
+ * of one admin action. Stored by `removal.ts`, safeParsed by the 7b queue on
+ * read (rule 4 — stored JSONB is an external boundary). The `.default([])`s are
+ * the forward-compat posture: a later field never invalidates old rows.
+ */
+export const CascadeAuditSchema = z.object({
+  /** Everything tombstoned by the action, root first. */
+  removed: z.array(CascadeItemSchema),
+  /** Content whose CONTENT survives but whose identity display is flattened
+   *  (today: a moderation-removed persona's chip → neutral "User"). */
+  scrubbed: z.array(CascadeItemSchema).default([]),
+  /** Derived content auto-flagged into `content_report` ("parent removed"). */
+  flagged: z.array(CascadeItemSchema).default([]),
+  /** The `/img/[hash]` URLs the CDN purge was issued for (§5). */
+  purgedUrls: z.array(z.string()).default([]),
+  /** `content_report` ids this action closed (J2's "which reports it
+   *  resolved") — every open report on a removed/dismissed target. */
+  resolvedReports: z.array(z.string()).default([]),
+});
+
+export type CascadeAudit = z.infer<typeof CascadeAuditSchema>;

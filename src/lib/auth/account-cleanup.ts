@@ -1,16 +1,7 @@
 import { z } from "zod";
 import { writeDoc } from "@/lib/db/doc-store";
 import { deleteUserTaskRuns } from "@/lib/prompts/run-lifecycle";
-import { tombstoneUserPersonas } from "@/lib/community/published-personas";
-import { tombstoneUserChats } from "@/lib/community/published-chats";
-import { tombstoneUserComments } from "@/lib/community/comments";
-import {
-  tombstoneImagesForCharacter,
-  tombstoneUserImages,
-} from "@/lib/community/published-images";
-import { tombstoneUserCharacters } from "@/lib/characters/published-catalog";
-import { PUBLIC_LIBRARY_TAG } from "@/lib/characters/public-library-tag";
-import { revalidateTag } from "next/cache";
+import { tombstoneAllUserContent } from "@/lib/community/removal";
 import { reportError } from "@/lib/report-error";
 
 /**
@@ -90,76 +81,30 @@ export async function retireDeletedUser(user: {
     console.error("[account] failed to write deletion tombstone for", user.id, err);
   }
 
-  // Community §5: tombstone every published persona this account owned. The
-  // private `persona` rows are already gone (DB cascade with the auth row), so
-  // the app-level delete path — and its author tombstone — never ran; without
-  // this, the public pages would stay LIVE, orphaned from any account. The
-  // `account` tombstone keeps the chain intact (published chats that pinned a
-  // version keep rendering) while the content itself stops being public.
+  // Community §5: "account deletion → tombstone ALL the user's published
+  // content", via the ONE cascade engine (slice 7a — removal.ts owns the
+  // matrix; ban executes the same sweep). Needed here because Better Auth's DB
+  // cascade removes the private rows, so no app-level delete path — and no
+  // author tombstone — ever runs; without this the public pages would stay
+  // LIVE, orphaned from any account. Characters take their §5 cascade with
+  // them (published images + featuring chats, other users' included), images
+  // purge the CDN and drop unreferenced R2 objects, and attribution flattens
+  // to "deleted user" at read time. Each step inside is individually
+  // best-effort and reports its own failures; this outer catch is the backstop
+  // for the engine itself.
   try {
-    const n = await tombstoneUserPersonas(user.id);
-    if (n > 0) console.warn(`[account] tombstoned ${n} published persona(s) for`, user.id);
+    const swept = await tombstoneAllUserContent(user.id);
+    if (swept.removed.length > 0) {
+      console.warn(
+        `[account] tombstoned ${swept.removed.length} published item(s) for`,
+        user.id,
+      );
+    }
   } catch (err) {
     // Orphaned public content after a deletion request is a privacy/ToS gap the
     // user can no longer fix themselves — alert, don't just log.
-    console.error("[account] failed to tombstone published personas for", user.id, err);
-    reportError("account.tombstone-personas", err, { userId: user.id });
-  }
-
-  // Community §5, same treatment for published chats (slice 4a): the private
-  // chat rows carry no FK to the auth row, so no cascade ever reaches the
-  // app-level delete path — without this the stories would stay live, orphaned.
-  try {
-    const n = await tombstoneUserChats(user.id);
-    if (n > 0) console.warn(`[account] tombstoned ${n} published chat(s) for`, user.id);
-  } catch (err) {
-    console.error("[account] failed to tombstone published chats for", user.id, err);
-    reportError("account.tombstone-chats", err, { userId: user.id });
-  }
-
-  // Community §5, same treatment for published characters (slice 5a). Note this
-  // is the one content type that was public BEFORE the tombstone contract
-  // existed — admin-curated catalog rows are owned by an admin account, so a
-  // deleted admin's curated characters tombstone here too. That is §5's rule as
-  // written ("account deletion → tombstone ALL the user's published content");
-  // the catalog's account-independence (published-catalog.ts) is about a row
-  // surviving deletion, not about staying LIVE after it.
-  try {
-    const removed = await tombstoneUserCharacters(user.id);
-    if (removed.length > 0) {
-      console.warn(`[account] tombstoned ${removed.length} published character(s) for`, user.id);
-      // §5 cascade: a removed character takes its published images with it —
-      // including images OTHER users published on its page, whose only context
-      // was that page (their private copies are untouched).
-      for (const publicId of removed) await tombstoneImagesForCharacter(publicId, "account");
-      revalidateTag(PUBLIC_LIBRARY_TAG, "max");
-    }
-  } catch (err) {
-    console.error("[account] failed to tombstone published characters for", user.id, err);
-    reportError("account.tombstone-characters", err, { userId: user.id });
-  }
-
-  // Community §5, same treatment for published images (slice 5c). This one also
-  // purges the CDN and drops the R2 objects that nothing else references — a
-  // deletion request has to stop the bytes being served, not just the page.
-  try {
-    const n = await tombstoneUserImages(user.id);
-    if (n > 0) console.warn(`[account] tombstoned ${n} published image(s) for`, user.id);
-  } catch (err) {
-    console.error("[account] failed to tombstone published images for", user.id, err);
-    reportError("account.tombstone-images", err, { userId: user.id });
-  }
-
-  // Community §5, same treatment for comments (slice 4b): a comment is public
-  // UGC the deleted user wrote, so it goes with the rest of their content — the
-  // placeholder holds the slot so replies underneath it keep their anchor, and
-  // the body is never served again.
-  try {
-    const n = await tombstoneUserComments(user.id);
-    if (n > 0) console.warn(`[account] tombstoned ${n} comment(s) for`, user.id);
-  } catch (err) {
-    console.error("[account] failed to tombstone comments for", user.id, err);
-    reportError("account.tombstone-comments", err, { userId: user.id });
+    console.error("[account] failed to tombstone published content for", user.id, err);
+    reportError("account.tombstone-content", err, { userId: user.id });
   }
 
   // R15b cascade-delete: purge the user's LLM task run logs (raw intimate content).

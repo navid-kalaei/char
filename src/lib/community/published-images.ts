@@ -173,6 +173,11 @@ export async function publishImage(userId: string, imageId: string): Promise<Pub
   }
 }
 
+/** §5's per-table liveness predicate: every list read and tombstone write on
+ *  `published_image` filters through this, never an ad-hoc
+ *  `removed_at IS NULL`. (Single-row stub reads deliberately don't.) */
+export const liveOnly = () => isNull(publishedImage.removedAt);
+
 export interface GalleryImage {
   publicId: string;
   /** The character page this publication lives on — the lightbox URL's other
@@ -204,7 +209,7 @@ export async function listGalleryImages(
     .where(
       and(
         eq(publishedImage.characterPublicId, characterPublicId),
-        isNull(publishedImage.removedAt),
+        liveOnly(),
         ...(includeHidden ? [] : [eq(publishedImage.hiddenByCharacterCreator, false)]),
       ),
     )
@@ -239,7 +244,7 @@ export async function countGalleryImages(
     .where(
       and(
         eq(publishedImage.characterPublicId, characterPublicId),
-        isNull(publishedImage.removedAt),
+        liveOnly(),
         ...(includeHidden ? [] : [eq(publishedImage.hiddenByCharacterCreator, false)]),
       ),
     );
@@ -274,7 +279,7 @@ export async function publishedImageExists(publicId: string): Promise<boolean> {
   const rows = await db
     .select({ one: sql`1` })
     .from(publishedImage)
-    .where(and(eq(publishedImage.publicId, publicId), isNull(publishedImage.removedAt)))
+    .where(and(eq(publishedImage.publicId, publicId), liveOnly()))
     .limit(1);
   return rows.length > 0;
 }
@@ -285,7 +290,7 @@ export async function isPublishedImageHash(hash: string): Promise<boolean> {
   const rows = await db
     .select({ one: sql`1` })
     .from(publishedImage)
-    .where(and(eq(publishedImage.hash, hash), isNull(publishedImage.removedAt)))
+    .where(and(eq(publishedImage.hash, hash), liveOnly()))
     .limit(1);
   return rows.length > 0;
 }
@@ -304,7 +309,7 @@ export async function publishedImageIdsFor(
       and(
         eq(publishedImage.publisherUserId, userId),
         inArray(publishedImage.sourceImageId, imageIds),
-        isNull(publishedImage.removedAt),
+        liveOnly(),
       ),
     );
   return new Map(rows.map((r) => [r.sourceImageId, r.publicId]));
@@ -317,7 +322,7 @@ export async function listPublishedImagesForUser(userId: string): Promise<Galler
   const rows = await db
     .select()
     .from(publishedImage)
-    .where(and(eq(publishedImage.publisherUserId, userId), isNull(publishedImage.removedAt)))
+    .where(and(eq(publishedImage.publisherUserId, userId), liveOnly()))
     .orderBy(desc(publishedImage.publishedAt))
     .limit(GALLERY_LIMIT);
   return rows.map(toGalleryImage);
@@ -365,7 +370,7 @@ export async function tombstoneOwnPublishedImage(
       and(
         eq(publishedImage.publicId, publicId),
         eq(publishedImage.publisherUserId, userId),
-        isNull(publishedImage.removedAt),
+        liveOnly(),
       ),
     )
     .returning({ hash: publishedImage.hash });
@@ -389,15 +394,22 @@ export async function purgeRemovedImages(hashes: string[]): Promise<string[]> {
   return urls;
 }
 
+/** What an image tombstone sweep touched — the ids feed the §5 cascade audit,
+ *  the URLs are its purge receipts. */
+export interface TombstonedImages {
+  publicIds: string[];
+  purgedUrls: string[];
+}
+
 /** §5 account deletion: tombstone every image this user published. */
-export async function tombstoneUserImages(userId: string): Promise<number> {
+export async function tombstoneUserImages(userId: string): Promise<TombstonedImages> {
   const rows = await db
     .update(publishedImage)
     .set({ removedAt: nowMs(), removedKind: "account" satisfies RemovalKind })
-    .where(and(eq(publishedImage.publisherUserId, userId), isNull(publishedImage.removedAt)))
-    .returning({ hash: publishedImage.hash });
-  await purgeRemovedImages(rows.map((r) => r.hash));
-  return rows.length;
+    .where(and(eq(publishedImage.publisherUserId, userId), liveOnly()))
+    .returning({ publicId: publishedImage.publicId, hash: publishedImage.hash });
+  const purgedUrls = await purgeRemovedImages(rows.map((r) => r.hash));
+  return { publicIds: rows.map((r) => r.publicId), purgedUrls };
 }
 
 /**
@@ -409,17 +421,17 @@ export async function tombstoneUserImages(userId: string): Promise<number> {
 export async function tombstoneImagesForCharacter(
   characterPublicId: string,
   kind: RemovalKind,
-): Promise<number> {
+): Promise<TombstonedImages> {
   const rows = await db
     .update(publishedImage)
     .set({ removedAt: nowMs(), removedKind: kind })
     .where(
       and(
         eq(publishedImage.characterPublicId, characterPublicId),
-        isNull(publishedImage.removedAt),
+        liveOnly(),
       ),
     )
-    .returning({ hash: publishedImage.hash });
-  await purgeRemovedImages(rows.map((r) => r.hash));
-  return rows.length;
+    .returning({ publicId: publishedImage.publicId, hash: publishedImage.hash });
+  const purgedUrls = await purgeRemovedImages(rows.map((r) => r.hash));
+  return { publicIds: rows.map((r) => r.publicId), purgedUrls };
 }

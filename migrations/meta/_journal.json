@@ -267,6 +267,13 @@
       "when": 1785260220048,
       "tag": "0037_community_gallery_index",
       "breakpoints": true
+    },
+    {
+      "idx": 38,
+      "version": "7",
+      "when": 1785270000802,
+      "tag": "0038_community_moderation_actions",
+      "breakpoints": true
     }
   ]
 }

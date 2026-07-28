@@ -27,6 +27,7 @@
 import { isNull, sql } from "drizzle-orm";
 import { db, publishedImage } from "@/db/index";
 import { truthyEnv } from "@/lib/env-flags";
+import { liveOnly as imageLive } from "@/lib/community/published-images";
 import { imagePath } from "@/lib/images/urls";
 import type { GallerySort } from "@/lib/community/types";
 import { assertNever } from "@/lib/utils";
@@ -209,7 +210,7 @@ export async function galleryNavVisible(): Promise<boolean> {
     const rows = await db
       .select({ one: sql`1` })
       .from(publishedImage)
-      .where(isNull(publishedImage.removedAt))
+      .where(imageLive())
       .limit(1)
       .offset(GALLERY_NAV_MIN_IMAGES - 1);
     return rows.length > 0;

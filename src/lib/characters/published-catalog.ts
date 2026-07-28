@@ -50,10 +50,12 @@ function parseTags(raw: unknown): string[] | null {
  *   • `removed_at`  — the §5 tombstone (author / moderation / account). The row
  *     survives so `/c/[id]` can render a stub and chains keep their trail; it is
  *     simply gone from every LIST.
- * One helper, imported by every query here, so a new read can't quietly ship with
- * only half the predicate.
+ * One helper, imported by every query here — and EXPORTED (slice 7a) for the
+ * other modules that join the catalog (forks, remixes, removal cascades) — so a
+ * new read can't quietly ship with only half the predicate.
  */
-const liveOnly = () => and(isNull(publishedCharacter.archivedAt), isNull(publishedCharacter.removedAt));
+export const liveOnly = () =>
+  and(isNull(publishedCharacter.archivedAt), isNull(publishedCharacter.removedAt));
 
 /** One live catalog entry, as Discover / clone consume it. */
 export interface CatalogEntry {

@@ -309,12 +309,13 @@ export async function deleteOwnComment(userId: string, id: string): Promise<bool
 }
 
 /** §5 account deletion: tombstone every comment this account wrote (hooked into
- *  retireDeletedUser beside tombstoneUserChats). Returns the count. */
-export async function tombstoneUserComments(userId: string): Promise<number> {
+ *  retireDeletedUser beside tombstoneUserChats). Returns the comment ids —
+ *  the removal cascade's audit (slice 7a) records them. */
+export async function tombstoneUserComments(userId: string): Promise<string[]> {
   const rows = await db
     .update(comment)
     .set({ removedAt: nowMs(), removedKind: "account" satisfies RemovalKind })
     .where(and(eq(comment.userId, userId), isNull(comment.removedAt)))
     .returning({ id: comment.id });
-  return rows.length;
+  return rows.map((r) => r.id);
 }

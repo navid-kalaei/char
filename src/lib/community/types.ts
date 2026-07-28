@@ -100,6 +100,35 @@ export const NOTIFICATION_KIND_LABELS: Record<NotificationKind, string> = {
 };
 
 /**
+ * What an admin can do from the moderation queue (§4 `moderation_action.action`).
+ * Slice 7a executes `remove` and `ban`; `dismiss` is the queue UI's (7b) — it
+ * writes an action row and touches no content.
+ */
+export const MODERATION_ACTIONS = ["dismiss", "remove", "ban"] as const;
+export type ModerationActionKind = (typeof MODERATION_ACTIONS)[number];
+
+/**
+ * What a `moderation_action` row can point at: any social target, plus
+ * `account` — a ban's target is a USER, not a piece of content, and none of the
+ * seven content kinds can honestly name one (additive delta vs. §4, recorded
+ * there). Derived from the master list, never a parallel copy.
+ */
+export const MODERATION_TARGET_KINDS = [...COMMUNITY_TARGET_KINDS, "account"] as const;
+export type ModerationTargetKind = (typeof MODERATION_TARGET_KINDS)[number];
+
+/**
+ * §5's two persona-removal depths (design brief J3: "admin picks the depth,
+ * because the containment depends on what violated"):
+ *  - `scrub`   — violation is the avatar/description: the persona page dies and
+ *                the chip in published chats flattens to neutral "User", but the
+ *                chats themselves stand;
+ *  - `cascade` — violation is the name (woven through transcript text, can't be
+ *                redacted): featuring published chats are removed too.
+ */
+export const PERSONA_REMOVAL_DEPTHS = ["scrub", "cascade"] as const;
+export type PersonaRemovalDepth = (typeof PERSONA_REMOVAL_DEPTHS)[number];
+
+/**
  * Verdict of the at-generation image screen (§10.1). `allow` ships normally,
  * `flag` ships but lands in the moderation queue (slice 7 reads these rows),
  * `refuse` is never delivered: the bytes are purged, the user is refunded, and

@@ -921,7 +921,7 @@ in plan.md + `docs/features/community-browse.md`):
 
 ## Slice 7 — Moderation (Epic J) · 2 stages
 
-### 7a · The removal/cascade engine (headless) — Fable 5 · xhigh
+### 7a · The removal/cascade engine (headless) — Fable 5 · xhigh — ✅ landed 2026-07-28 on `feat/community-removal-7a` (merge to main pending; delivery record: plan.md §Slice 7 "Stage 7a")
 
 /feature Community layer, slice 7a — removal cascades. Read
 `docs/roadmap/community/plan.md` and `docs/roadmap/community/architecture.md`
@@ -953,11 +953,54 @@ notification fired.
 
 Done: verification green, ledger marks 7a, commit via git-committer.
 
+**Delivered — what 7b can rely on** (deltas all deliberate; full record in
+plan.md §Slice 7 "Stage 7a" + architecture §4/§5 *Built 7a* notes):
+
+- **Next migration number: 0039.** 0038 added `moderation_action` +
+  `notification.reason` (the §5 reason category became a COLUMN — the queue
+  never needs a jsonb join to say why something was removed).
+- **The engine's whole surface** (`src/lib/community/removal.ts`):
+  `moderationRemove({ adminUserId, targetKind, targetId, reason, depth? })`
+  covering **all seven report target kinds** (depth only for `persona`:
+  `"scrub" | "cascade"` — `PERSONA_REMOVAL_DEPTHS` in types.ts is the picker's
+  list; `comment` tombstones the comment; `bio` scrubs the columns;
+  `chat_message` removes the STORY while the audit row + notification keep the
+  message-level target), `moderationDismiss({ adminUserId, targetKind,
+  targetId, reason })`, `banUser({ adminUserId, userId, reason })`, and the
+  result codes 7b's confirms need: `not_found` vs **`already_removed`** (J2's
+  auto-resolve-with-note state) and `already_banned`. Remove/ban return the
+  full `CascadeAudit` — the confirm dialog's "blast radius" list is
+  `cascade.removed`/`flagged`/`purgedUrls`, no extra query.
+- **Report resolution is the ENGINE's job, not the queue's**: every
+  remove/dismiss/ban closes the open `content_report` rows on its whole
+  cascade (a removed chat's per-message reports included) and records the ids
+  in `cascade.resolvedReports` — 7b renders resolution state, it never writes
+  `resolved_*` itself. `dismiss` needs no live target (dismissing reports on
+  an already-author-deleted item IS the J2 auto-resolve — add the note copy in
+  the UI).
+- **Reason is the closed `REPORT_REASONS` union**, CHECK-pinned on both new
+  columns. The admin email/queue labels are `REPORT_REASON_LABELS`.
+- **Auto-flags are ordinary `content_report` rows**: reporter = the acting
+  admin, reason `other`, note EXACTLY `parent removed` (the exported
+  `AUTO_FLAG_NOTE`) — the queue can badge them distinctly by matching it.
+- **Ban is immediate**: `getSession()` re-reads `user.banned` per identity
+  resolution, so the ≤5-min cookie cache no longer keeps a banned account
+  signed in. The confirm copy may honestly say the account is locked and
+  signed out.
+- Test harness: `scripts/community-removal-tests.mjs` (`npm run
+  test:community-removal`, port **3184** + squat guard, in
+  `ci-http-suites.mjs`) — runs under `ts-register` (`--import`), so it calls
+  the engine directly; 7b should EXTEND it (or add its own harness on the next
+  free port, **3183**) with the queue's HTTP layer: admin-only access, queue
+  grouping, priority sort, auto-resolve, dismiss.
+
 ### 7b · Admin queue UI — Opus 5 · high
 
 /feature Community layer, slice 7b — the moderation queue. Read
-`docs/roadmap/community/plan.md` and `docs/roadmap/community/architecture.md`
-§4 (content_report), §5, §10.4 (SLA) first; wireframe — NOT in the repo, it lives in the Claude Design project
+`docs/roadmap/community/plan.md`, `docs/roadmap/community/architecture.md`
+§4 (content_report), §5 (incl. the *Built 7a* notes), §10.4 (SLA), and the
+7a "Delivered" block directly above this prompt first; wireframe — NOT in
+the repo, it lives in the Claude Design project
 (fetch per plan.md §Wireframes: claude_design MCP, auth `/design-login`,
 DesignSync `get_file` with the project id — `list_projects` won't show it):
 "Moderation Queue Wireframes.dc.html". Precondition: 7a landed.
@@ -965,20 +1008,32 @@ DesignSync `get_file` with the project id — `list_projects` won't show it):
 Scope: `/admin/moderation` — `requireAdmin`/`withAdmin` ONLY (2FA
 enforced): queue grouped one row per reported item (preview, type, count,
 top reason, oldest-report age; priority sort puts `underage`/
-`nonconsensual` first, then oldest-waiting; filters type/reason/status),
-detail view (content as users see it, all reports, author moderation
-history, live link), actions dismiss / remove (persona: the two-depth
-picker) / ban — each confirm lists its exact blast radius from the 7a
-engine before executing; auto-resolve with note when the target is
-already author-deleted; report-affordance audit across every UGC surface
-(add any missing mount).
+`nonconsensual` first, then oldest-waiting; filters type/reason/status —
+resolution state comes from `content_report.resolved_*`, which the 7a
+engine writes; the queue RENDERS it, never writes it), detail view
+(content as users see it, all reports, author moderation history from
+`moderation_action`, live link), and the action wiring — this is UI over
+the finished engine, do NOT re-implement removal semantics:
+dismiss → `moderationDismiss`; remove → `moderationRemove` (all seven
+target kinds are supported; persona takes the two-depth picker via
+`PERSONA_REMOVAL_DEPTHS`); ban → `banUser` (immediate — the confirm copy
+may say the account is locked and signed out). Each confirm lists its
+blast radius from the returned `CascadeAudit`
+(`removed`/`flagged`/`purgedUrls`); an `already_removed` result IS the
+J2 auto-resolve state — surface it as "already deleted by its author,
+reports dismissed" and close the reports with `moderationDismiss`.
+Auto-flagged rows (`content_report.note === AUTO_FLAG_NOTE`) get their
+"parent removed" badge. Also: the report-affordance audit across every
+UGC surface (add any missing ReportModal mount).
 
 Tests (same session): admin-only access (user 403, admin-no-2FA blocked —
 run `npm run test:2fa` + `test:route-guard`), queue grouping, priority
-sort order, auto-resolve path, each action executes the matching 7a
-cascade, audit rows. `/browse` as admin: full report → queue → remove →
-tombstone round-trip, plus the ban confirm; verify an admin-no-2FA
-session is blocked.
+sort order, the auto-resolve path, each action calling the matching 7a
+engine door (assert via its audit row + resolved reports — the cascade
+semantics themselves are already covered by test:community-removal's 119
+checks, don't duplicate them). `/browse` as admin: full report → queue →
+remove → tombstone round-trip, plus the ban confirm; verify an
+admin-no-2FA session is blocked.
 
 Done: verification green, ledger marks slice 7 ✅, feature doc, commit
 via git-committer.
@@ -1044,9 +1099,11 @@ third thing to forget to update. Read it against the ledger:
 **Where we are (2026-07-28):** slices 1–6 ✅ complete and merged to `main`
 (5a + 5b + 5c landed together in `feat/community-character-remix-5b`; 6a
 favorites + view counting, 6b the inbox + the slice 3–5 notification
-retro-wiring, and 6c the gallery + tag browse each landed on their own branch).
-That is 17 of 20 stages. **Next unlocked: 7a** — and only 7a, since everything
-after it chains single-file (7a → 7b → 8).
+retro-wiring, and 6c the gallery + tag browse each landed on their own branch);
+7a ✅ landed on `feat/community-removal-7a` (merge to main pending — the
+same-day gap-closure follow-up included). That is 18 of 20 stages.
+**Next unlocked: 7b** — and only 7b, since the chain stays single-file
+(7b → 8).
 Update this one line when a stage lands; leave the table alone.
 
 | stage | needs (must be landed first) | unlocks | model · effort |

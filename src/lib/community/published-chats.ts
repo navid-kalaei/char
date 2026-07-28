@@ -414,13 +414,19 @@ export async function updatePublishedChatMeta(
       and(
         eq(publishedChat.publicId, publicId),
         eq(publishedChat.publisherUserId, userId),
-        isNull(publishedChat.removedAt),
+        liveOnly(),
       ),
     )
     .returning({ publicId: publishedChat.publicId });
   if (rows.length === 0) return { ok: false, code: "not_found", message: "Publication not found." };
   return { ok: true };
 }
+
+/** §5's per-table liveness predicate: every list read AND tombstone write
+ *  filters through this, never an ad-hoc `removed_at IS NULL` — so a new read
+ *  can't quietly ship without it. (Single-row stub reads deliberately don't:
+ *  they render tombstones.) */
+export const liveOnly = () => isNull(publishedChat.removedAt);
 
 // ── Tombstones (§1.3 / §5 — never row deletion) ──────────────────────────────
 
@@ -434,7 +440,7 @@ export async function tombstoneOwnPublishedChat(userId: string, publicId: string
       and(
         eq(publishedChat.publicId, publicId),
         eq(publishedChat.publisherUserId, userId),
-        isNull(publishedChat.removedAt),
+        liveOnly(),
       ),
     )
     .returning({ publicId: publishedChat.publicId });
@@ -452,20 +458,21 @@ export async function tombstonePublishedChatBySource(userId: string, chatId: str
       and(
         eq(publishedChat.publisherUserId, userId),
         eq(publishedChat.sourceChatId, chatId),
-        isNull(publishedChat.removedAt),
+        liveOnly(),
       ),
     );
 }
 
 /** §5 account deletion: tombstone ALL the user's published chats (hooked into
- *  retireDeletedUser beside tombstoneUserPersonas). Returns the count. */
-export async function tombstoneUserChats(userId: string): Promise<number> {
+ *  retireDeletedUser beside tombstoneUserPersonas). Returns the public ids —
+ *  the removal cascade's audit needs them, callers may just count. */
+export async function tombstoneUserChats(userId: string): Promise<string[]> {
   const rows = await db
     .update(publishedChat)
     .set({ removedAt: nowMs(), removedKind: "account" satisfies RemovalKind })
-    .where(and(eq(publishedChat.publisherUserId, userId), isNull(publishedChat.removedAt)))
+    .where(and(eq(publishedChat.publisherUserId, userId), liveOnly()))
     .returning({ publicId: publishedChat.publicId });
-  return rows.length;
+  return rows.map((r) => r.publicId);
 }
 
 // ── Reads ────────────────────────────────────────────────────────────────────
@@ -593,7 +600,7 @@ export async function livePublishedChatsBySource(
       anonymous: publishedChat.anonymous,
     })
     .from(publishedChat)
-    .where(and(eq(publishedChat.publisherUserId, userId), isNull(publishedChat.removedAt)));
+    .where(and(eq(publishedChat.publisherUserId, userId), liveOnly()));
   return new Map(
     rows.map((r) => [r.sourceChatId, { publicId: r.publicId, title: r.title, anonymous: r.anonymous }]),
   );
@@ -655,7 +662,7 @@ export async function listPublishedChatsForUser(userId: string): Promise<Publish
       and(
         eq(publishedChat.publisherUserId, userId),
         eq(publishedChat.anonymous, false),
-        isNull(publishedChat.removedAt),
+        liveOnly(),
       ),
     )
     .orderBy(desc(publishedChat.publishedAt));
@@ -679,7 +686,7 @@ export async function listPublishedChatsForPersona(
       and(
         eq(publishedChat.personaPublicId, personaPublicId),
         eq(publishedChat.anonymous, false),
-        isNull(publishedChat.removedAt),
+        liveOnly(),
       ),
     )
     .orderBy(desc(publishedChat.publishedAt))
@@ -717,7 +724,7 @@ export async function listPublishedChatsForCharacter(
     .where(
       and(
         eq(publishedChat.characterPublicId, characterPublicId),
-        isNull(publishedChat.removedAt),
+        liveOnly(),
       ),
     )
     .orderBy(...chatShelfOrder(sort))
