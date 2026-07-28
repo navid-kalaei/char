@@ -6,6 +6,7 @@ import { getPublicProfile, profileCounts, type PublicProfile } from "@/lib/commu
 import { listPublishedForUser } from "@/lib/community/published-personas";
 import { listPublishedChatsForUser } from "@/lib/community/published-chats";
 import { listPublishedCharactersForUser } from "@/lib/characters/published-cards";
+import { listPublishedImagesForUser } from "@/lib/community/published-images";
 import { familyStats } from "@/lib/community/remix";
 import { countReactionsForTargets } from "@/lib/community/reactions";
 import { profileUrl } from "@/lib/community/urls";
@@ -93,12 +94,16 @@ export default async function ProfilePage(props: PageProps) {
   // Slices 3a/4a replaced the personas/chats zeros with the real published
   // lists (the seam each content slice fills — see profileCounts). The chats
   // query EXCLUDES anonymous publications (decision 1).
-  const [publishedPersonas, publishedChats, publishedCharacters] = await Promise.all([
+  const [publishedPersonas, publishedChats, publishedCharacters, publishedImages] = await Promise.all([
     listPublishedForUser(profile.id),
     listPublishedChatsForUser(profile.id),
     // Slice 5b fills the characters zero (the tab and its count go live
     // together — a real count over an empty tab reads as broken).
     listPublishedCharactersForUser(profile.id),
+    // Slice 5c. Deliberately includes images a character's creator has HIDDEN
+    // from their page (decision 19): a hide is that creator's page curation, and
+    // it must never reach into the publisher's own profile.
+    listPublishedImagesForUser(profile.id),
   ]);
   // Slice 3b fills the reactions zero: totals across the content types that
   // have a reaction bar AND a cheap per-user key (personas). Bounded by the ids
@@ -118,6 +123,7 @@ export default async function ProfilePage(props: PageProps) {
   const counts = {
     ...profileCounts(),
     characters: publishedCharacters.length,
+    images: publishedImages.length,
     personas: publishedPersonas.length,
     chats: publishedChats.length,
     reactions: reactionsReceived,
@@ -213,8 +219,8 @@ export default async function ProfilePage(props: PageProps) {
               </div>
             ) : null}
 
-            {/* Counts of PUBLISHED content only (see profileCounts — images
-                stay zero until slice 5c ships their table). */}
+            {/* Counts of PUBLISHED content only (see profileCounts). Every one
+                is real since 5c filled the last zero. */}
             <div className="flex flex-wrap items-stretch justify-center gap-x-7 gap-y-3 sm:justify-start">
               <Stat value={counts.characters} label="Characters" />
               <Stat value={counts.chats} label="Chats" />
@@ -239,8 +245,8 @@ export default async function ProfilePage(props: PageProps) {
           </div>
         </section>
 
-        {/* ── Tabs — personas (3a) + chats (4a) live; characters/images are
-            intentional empty states until slice 5 (wireframe §03) ── */}
+        {/* ── Tabs — all four live: personas (3a), chats (4a), characters (5b),
+            images (5c) (wireframe §03) ── */}
         <ProfileTabs
           displayName={profile.name}
           isOwn={isOwn}
@@ -248,6 +254,7 @@ export default async function ProfilePage(props: PageProps) {
           personas={publishedPersonas}
           chats={publishedChats}
           characters={publishedCharacters}
+          images={publishedImages}
         />
       </main>
     </PublicShell>

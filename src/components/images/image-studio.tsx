@@ -41,6 +41,7 @@ import {
   SafetyRefused,
 } from "@/components/images/image-states";
 import { usdFromMicro } from "@/components/images/price";
+import { PublishImageButton } from "@/components/community/publish-image";
 
 /** What a generation is rooted in. The wand variables come straight off it, so a
  *  caller supplies real card/persona text once and the studio never re-fetches. */
@@ -89,6 +90,14 @@ export interface ImageStudioProps {
   onUse?: (image: GenerateImageResponse) => void | Promise<void>;
   /** Page mode: "Set as avatar" on the result. Absent ⇒ the action is not shown. */
   onSetAsAvatar?: (image: GenerateImageResponse) => void | Promise<void>;
+  /**
+   * Slice 5c: mount the Publish action on the result (wireframe §04 A). Absent ⇒
+   * no publish affordance at all (the avatar modal, the persona studio). Present
+   * with `characterPublic: false` ⇒ the button is SHOWN and explains the gate —
+   * "publish the character first" is a fix the user can act on, and a vanished
+   * control teaches nothing.
+   */
+  publish?: { characterPublic: boolean; characterUrl?: string };
 }
 
 export function ImageStudio({
@@ -101,6 +110,7 @@ export function ImageStudio({
   onGenerated,
   onUse,
   onSetAsAvatar,
+  publish,
 }: ImageStudioProps) {
   // Selection precedence, DERIVED (no restore effect, so no cascading render):
   // an explicit request (reuse-this-prompt) → this session's pick → the
@@ -405,9 +415,19 @@ export function ImageStudio({
                     {applyBusy ? "Applying…" : "Set as avatar"}
                   </Button>
                 ) : null}
-                {/* Publish is slice 5c's — `published_image` and the image publish
-                    flow don't exist yet, so there is deliberately no stub button
-                    to click. 5c mounts the real action here. */}
+                {/* Slice 5c: publish straight from the result (wireframe §04 A).
+                    Only for a character-rooted image — a persona portrait has no
+                    gallery to land in. */}
+                {publish && subject.kind === "character" ? (
+                  <PublishImageButton
+                    imageId={result.id}
+                    url={result.url}
+                    characterName={subject.name}
+                    explicit={result.explicit}
+                    characterPublic={publish.characterPublic}
+                    characterUrl={publish.characterUrl}
+                  />
+                ) : null}
                 <Button type="button" variant="outline" onClick={() => setPhase("idle")}>
                   Generate another
                 </Button>

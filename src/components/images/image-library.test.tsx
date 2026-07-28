@@ -48,6 +48,7 @@ const IMG: GeneratedImageView = {
   prompt: "red hair, freckles, portrait",
   negative: null,
   explicit: false,
+  publishedId: null,
   characterLineageId: "lin-1",
   personaId: null,
   createdAt: Date.UTC(2026, 6, 26),

@@ -3,6 +3,8 @@ import { notFound } from "next/navigation";
 import { requireUserId } from "@/lib/auth/current-user";
 import { getCharacter } from "@/lib/characters/characters";
 import { getPublicImageCatalog } from "@/lib/images/image-catalog";
+import { publicCharacterForLineage } from "@/lib/community/published-images";
+import { characterUrl } from "@/lib/community/urls";
 import { Button } from "@/components/ui/button";
 import { CharacterImageStudio } from "./character-image-studio";
 
@@ -30,7 +32,13 @@ export default async function CharacterImageStudioPage(props: {
   const character = await getCharacter(userId, lineageId);
   if (!character) notFound();
 
-  const models = await getPublicImageCatalog();
+  // Slice 5c: the gallery-publish gate, resolved server-side. A character the
+  // user holds but hasn't published resolves to null — the Publish button still
+  // renders and explains the fix (see ImageStudioProps.publish).
+  const [models, publicId] = await Promise.all([
+    getPublicImageCatalog(),
+    publicCharacterForLineage(userId, lineageId),
+  ]);
 
   return (
     <main className="container mx-auto max-w-form py-10">
@@ -57,6 +65,10 @@ export default async function CharacterImageStudioPage(props: {
         initialPrompt={sp?.prompt}
         initialModelId={sp?.model}
         models={models}
+        publish={{
+          characterPublic: publicId !== null,
+          ...(publicId ? { characterUrl: characterUrl(publicId, character.name) } : {}),
+        }}
       />
     </main>
   );

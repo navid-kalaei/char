@@ -9,6 +9,8 @@ import {
 import { characterLoreView } from "@/lib/lorebooks/lorebooks";
 import { Button } from "@/components/ui/button";
 import { CharacterImageLibrary } from "@/components/images/image-library";
+import { publicCharacterForLineage } from "@/lib/community/published-images";
+import { characterUrl } from "@/lib/community/urls";
 import { EditCharacterForm } from "../../character-form";
 
 export const dynamic = "force-dynamic";
@@ -32,9 +34,12 @@ export default async function EditCharacterPage(props: {
   // getCharacter sets `id` to the lineageId — the key the lorebook junction and
   // the inference path both use. Derive the lore view + current version number on
   // the server (not a client effect).
-  const [loreView, history] = await Promise.all([
+  const [loreView, history, publicId] = await Promise.all([
     characterLoreView(userId, character.id),
     listCharacterHistory(userId, lineageId),
+    // Slice 5c: the strip's Publish action needs to know whether this character
+    // has a public page to publish an image ONTO.
+    publicCharacterForLineage(userId, lineageId),
   ]);
   const cardInput = characterToCardInput(character);
   const currentVersion = history.find((v) => v.isCurrent)?.version ?? null;
@@ -93,6 +98,10 @@ export default async function EditCharacterPage(props: {
               lineageId={lineageId}
               characterName={character.name}
               studioHref={`/characters/${encodeURIComponent(lineageId)}/images`}
+              publish={{
+                characterPublic: publicId !== null,
+                ...(publicId ? { characterUrl: characterUrl(publicId, character.name) } : {}),
+              }}
             />
           </div>
         }

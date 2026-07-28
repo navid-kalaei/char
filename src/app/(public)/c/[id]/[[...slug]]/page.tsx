@@ -19,9 +19,36 @@ import {
   listRemixes,
   LINEAGE_VISIBLE,
 } from "@/lib/community/remix";
-import { characterUrl, publishedChatUrl, slugify, startChatUrl } from "@/lib/community/urls";
-import { PUBLISHED_CHAT_SORTS, PUBLISHED_CHAT_SORT_LABELS } from "@/lib/community/types";
+import {
+  countGalleryImages,
+  getPublishedImage,
+  listGalleryImages,
+  type PublishedImageRow,
+} from "@/lib/community/published-images";
+import {
+  listHighlights,
+  parseHighlightSort,
+  HIGHLIGHT_SORTS,
+  HIGHLIGHT_SORT_LABELS,
+} from "@/lib/community/highlights";
+import { findLineageByAnyCard } from "@/lib/characters/character-store";
+import { getActivePersona } from "@/lib/personas/personas";
+import { readReactionsForTargets, EMPTY_REACTIONS } from "@/lib/community/reactions";
+import {
+  characterImageUrl,
+  characterUrl,
+  publishedChatUrl,
+  slugify,
+  startChatUrl,
+} from "@/lib/community/urls";
+import {
+  PUBLISHED_CHAT_SORTS,
+  PUBLISHED_CHAT_SORT_LABELS,
+  type CommentSort,
+} from "@/lib/community/types";
 import { parseCommentSort, parsePublishedChatSort } from "@/lib/community/validators";
+import { BranchFromHere } from "@/components/community/fork-chat";
+import { DeletePublishedImage, ImageHideToggle } from "@/components/community/image-controls";
 import { assertNever } from "@/lib/utils";
 import { PublicShell } from "@/components/public-shell";
 import { TrackEntityView } from "@/components/community/track-entity-view";
@@ -79,6 +106,17 @@ const resolveCard = cache(async (row: PublishedCharacterRow): Promise<Character 
   });
 });
 
+/** The `?img=` lightbox's subject, when the URL names one that belongs to THIS
+ *  character. A foreign or unknown id is nothing — the page 404s rather than
+ *  quietly showing the character page, so a bad share link says so. */
+const resolveLightbox = cache(
+  async (characterPublicId: string, imageId: string | undefined) => {
+    if (!imageId) return null;
+    const image = await getPublishedImage(imageId);
+    return image && image.characterPublicId === characterPublicId ? image : null;
+  },
+);
+
 export async function generateMetadata(props: PageProps): Promise<Metadata> {
   const { id } = await props.params;
   const row = await resolveCharacter(id);
@@ -97,6 +135,21 @@ export async function generateMetadata(props: PageProps): Promise<Metadata> {
   const character = await resolveCard(row);
   if (!character) notFound();
   const blurb = character.shortDescription || character.summary.blurb || character.description;
+
+  // The lightbox is a VIEW of this page (§3.3 has no image route), so it carries
+  // its own canonical and title — otherwise every shared image URL would declare
+  // the character page as its canonical and collapse into one result.
+  const image = await resolveLightbox(row.publicId, firstValue((await props.searchParams).img));
+  if (image) {
+    return {
+      title: `Image of ${character.name} · Char`,
+      description: blurb.length > 160 ? `${blurb.slice(0, 157)}…` : blurb,
+      alternates: { canonical: characterImageUrl(row.publicId, image.publicId, character.name) },
+      // §8.1: a tombstone is the thin-content noindex case, here as everywhere.
+      ...(image.removedKind !== null ? { robots: { index: false } } : {}),
+    };
+  }
+
   return {
     title: `${character.name} — Character · Char`,
     description: blurb.length > 160 ? `${blurb.slice(0, 157)}…` : blurb,
@@ -137,6 +190,7 @@ export default async function CharacterPage(props: PageProps) {
 
   const chatSort = parsePublishedChatSort(firstValue(searchParams.t));
   const commentSort = parseCommentSort(firstValue(searchParams.c));
+  const highlightSort = parseHighlightSort(firstValue(searchParams.h));
 
   const [versions, creators, session] = await Promise.all([
     listCharacterVersions(row.publicId),
@@ -145,18 +199,72 @@ export default async function CharacterPage(props: PageProps) {
   ]);
   const viewerId = session?.user?.id ?? null;
 
-  const [reactions, chats, ancestors, remixes, family] = await Promise.all([
+  // The creator sees their HIDDEN images too — that is the A4 management view
+  // (decision 19), merged into the page itself rather than living on a separate
+  // "Manage gallery" screen: the same grid, plus a toggle per tile.
+  const isOwn = viewerId === row.sourceUserId;
+
+  // ── The lightbox (wireframe §04) is a VIEW of this page, keyed by `?img=`.
+  //    Deliberately NOT a JS overlay: rendered server-side it is one shareable
+  //    URL, crawlable (its comments are the §8.1 long tail), needs no focus trap
+  //    to be accessible, and inherits this page's gates and tombstone posture.
+  //    An id that isn't one of THIS character's images 404s — a bad share link
+  //    must say so rather than silently show the character page.
+  //    ponytail: no ‹ › keyboard paging (the wireframe's arrow keys); the prev/
+  //    next links are server-rendered <a>s. Add a key handler if readers ask.
+  const imageParam = firstValue(searchParams.img);
+  if (imageParam !== undefined) {
+    const image = await resolveLightbox(row.publicId, imageParam);
+    if (!image) notFound();
+    return (
+      <ImageLightbox
+        image={image}
+        character={{ name: character.name, publicId: row.publicId, cardId: row.cardId }}
+        canonicalPath={canonicalPath}
+        viewerId={viewerId}
+        isCharacterCreator={isOwn}
+        commentSort={commentSort}
+      />
+    );
+  }
+
+  const [reactions, chats, ancestors, remixes, family, gallery, galleryTotal, highlights] =
+    await Promise.all([
     // Keyed to the CHARACTER, not the version being viewed — same rule as the
     // persona page: a version is a lens on one published thing, and splitting
     // the ranking currency across a timeline nobody browses would fragment it.
-    readReactions({ kind: "character", id: row.publicId }, viewerId),
-    listPublishedChatsForCharacter(row.publicId, chatSort),
-    // Slice 5b (H4): the cross-user tree, distinct from the version history
-    // below it (which is this creator's own edits over time).
-    lineageAncestors(row.publicId),
-    listRemixes(row.publicId),
-    familyStats([row.publicId]),
+      readReactions({ kind: "character", id: row.publicId }, viewerId),
+      listPublishedChatsForCharacter(row.publicId, chatSort),
+      // Slice 5b (H4): the cross-user tree, distinct from the version history
+      // below it (which is this creator's own edits over time).
+      lineageAncestors(row.publicId),
+      listRemixes(row.publicId),
+      familyStats([row.publicId]),
+      // Slice 5c: the gallery (§3.3) and the most-reacted moments across this
+      // character's public stories (wireframe §01).
+      listGalleryImages(row.publicId, isOwn),
+      countGalleryImages(row.publicId, isOwn),
+      listHighlights(row.publicId, highlightSort),
+    ]);
+  // Everything the two new sections need, batched: the gallery's per-image
+  // reaction totals (one query for the whole grid), the viewer's active persona
+  // (whose name the highlights' Branch-from-here confirm shows), and the
+  // viewer's own copy of this character — which is what the Publish entry point
+  // needs, since publishing an image starts in the STUDIO, and a holder may sit
+  // on an older version than the current one.
+  const [imageReactions, viewerPersona, viewerLineage] = await Promise.all([
+    readReactionsForTargets("image", gallery.map((g) => g.publicId), viewerId),
+    viewerId && highlights.length > 0 ? getActivePersona(viewerId) : Promise.resolve(null),
+    viewerId && !isOwn
+      ? findLineageByAnyCard(viewerId, versions.map((v) => v.cardId))
+      : Promise.resolve(null),
   ]);
+  const hiddenCount = gallery.filter((g) => g.hidden).length;
+  const ownLineageId = isOwn ? row.sourceLineageId : (viewerLineage?.id ?? null);
+  const studioPath = ownLineageId
+    ? `/characters/${encodeURIComponent(ownLineageId)}/images`
+    : null;
+
   // ONE batch lookup for every identity this page renders: story publishers, the
   // remix creators in the shelf, and the original's creator for the badge.
   const others = await attributionUsers([
@@ -185,7 +293,6 @@ export default async function CharacterPage(props: PageProps) {
       : !creator.handle
         ? { kind: "legacy", name: creator.name }
         : { kind: "user", name: creator.name, handle: creator.handle };
-  const isOwn = viewerId === row.sourceUserId;
 
   const reactionTotal = Object.values(reactions.counts).reduce((a, b) => a + b, 0);
   const stats = (
@@ -384,6 +491,120 @@ export default async function CharacterPage(props: PageProps) {
           </section>
         ) : null}
 
+        {/* ── Gallery (wireframe §01 + §04) — generated images of this character,
+            published by anyone who has it. The creator's view adds the hide
+            toggle per tile and keeps hidden ones visible, muted (decision 19). ── */}
+        <section id="gallery" className="mt-10 border-t pt-6">
+          <div className="mb-4 flex flex-wrap items-center gap-3">
+            <h2 className="text-sm font-semibold">
+              Gallery{" "}
+              <span className="ml-0.5 font-normal tabular-nums text-muted-foreground">
+                {galleryTotal}
+              </span>
+            </h2>
+            {isOwn && hiddenCount > 0 ? (
+              <span className="text-[11px] text-muted-foreground/70">
+                {`${hiddenCount} hidden — only you see these`}
+              </span>
+            ) : null}
+            {studioPath ? (
+              <Link
+                href={studioPath}
+                className="ml-auto rounded-lg border border-border px-3 py-1.5 text-xs font-medium transition-colors hover:bg-secondary"
+              >
+                ＋ Publish an image
+              </Link>
+            ) : null}
+          </div>
+          {gallery.length === 0 ? (
+            // §03's empty state: teaches the action, and a guest sees the same
+            // copy with the button pointing at the way in.
+            <div className="flex flex-col items-center gap-3 rounded-xl border border-dashed border-border px-6 py-10 text-center">
+              <span
+                aria-hidden
+                className="flex h-11 w-11 items-center justify-center rounded-xl border-[1.5px] border-dashed border-border text-lg text-muted-foreground/50"
+              >
+                ＋
+              </span>
+              <div className="flex flex-col items-center gap-1">
+                <p className="text-sm font-semibold text-muted-foreground">No images yet</p>
+                <p className="max-w-xs text-xs leading-relaxed text-muted-foreground/70">
+                  {`Generate one of ${character.name} and be the first to publish it.`}
+                </p>
+              </div>
+              <Link
+                href={studioPath ?? startChatUrl(row.publicId)}
+                className="rounded-lg border border-border px-3.5 py-2 text-xs font-medium transition-colors hover:bg-secondary"
+              >
+                {studioPath ? "Generate an image →" : "Start chat to generate images →"}
+              </Link>
+            </div>
+          ) : (
+            <>
+              <ul className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
+                {gallery.map((img) => {
+                  const state = imageReactions.get(img.publicId) ?? EMPTY_REACTIONS;
+                  const total = Object.values(state.counts).reduce((a, b) => a + b, 0);
+                  return (
+                    <li key={img.publicId} className="relative">
+                      <Link
+                        href={characterImageUrl(row.publicId, img.publicId, character.name)}
+                        className="group block overflow-hidden rounded-xl border border-border focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
+                      >
+                        {/* Content-addressed bytes — immutable, no cache-buster.
+                            eslint-disable-next-line @next/next/no-img-element */}
+                        {/* eslint-disable-next-line @next/next/no-img-element */}
+                        <img
+                          src={img.url}
+                          alt={`${character.name} — published image`}
+                          width={300}
+                          height={300}
+                          loading="lazy"
+                          className={
+                            img.hidden
+                              ? "aspect-square w-full object-cover opacity-40 grayscale"
+                              : "aspect-square w-full object-cover transition-transform group-hover:scale-[1.02]"
+                          }
+                        />
+                      </Link>
+                      <div className="pointer-events-none absolute inset-x-1.5 bottom-1.5 flex items-end justify-between gap-1">
+                        {total > 0 ? (
+                          <span className="rounded-full bg-background/85 px-1.5 py-0.5 text-[11px] font-medium tabular-nums backdrop-blur">
+                            ♥ {total}
+                          </span>
+                        ) : (
+                          <span />
+                        )}
+                        {img.hidden ? (
+                          <span className="rounded-full border border-dashed border-border bg-background/85 px-1.5 py-0.5 text-[10px] uppercase tracking-wide text-muted-foreground backdrop-blur">
+                            Hidden
+                          </span>
+                        ) : img.explicit ? (
+                          <span className="rounded-full bg-background/85 px-1.5 py-0.5 text-[10px] font-semibold backdrop-blur">
+                            18+
+                          </span>
+                        ) : null}
+                      </div>
+                      {isOwn ? (
+                        <ImageHideToggle
+                          publicId={img.publicId}
+                          hidden={img.hidden}
+                          className="absolute right-1.5 top-1.5"
+                        />
+                      ) : null}
+                    </li>
+                  );
+                })}
+              </ul>
+              {galleryTotal > gallery.length ? (
+                <p className="mt-2.5 text-[11px] text-muted-foreground/70">
+                  {`Showing the ${gallery.length} newest of ${galleryTotal}.`}
+                </p>
+              ) : null}
+            </>
+          )}
+        </section>
+
         {/* ── Public chats shelf (wireframe §01). Anonymous stories are INCLUDED
             (a content shelf, not an identity join) and render handle-less. ── */}
         <section id="stories" className="mt-10 border-t pt-6">
@@ -473,6 +694,78 @@ export default async function CharacterPage(props: PageProps) {
             </ul>
           )}
         </section>
+
+        {/* ── Message highlights (wireframe §01): the most-reacted moments across
+            this character's public stories. Absent when nothing has been reacted
+            to — an empty quote stack teaches nothing, and the shelf above
+            already points at the stories. ── */}
+        {highlights.length > 0 ? (
+          <section id="highlights" className="mt-10 border-t pt-6">
+            <div className="mb-4 flex flex-wrap items-baseline gap-x-3 gap-y-1.5">
+              <h2 className="text-sm font-semibold">Message highlights</h2>
+              <span className="text-xs text-muted-foreground">
+                most-reacted moments across public chats
+              </span>
+              <div
+                className="ml-auto flex items-center gap-1"
+                role="group"
+                aria-label="Sort highlights"
+              >
+                {HIGHLIGHT_SORTS.map((s) => (
+                  <Link
+                    key={s}
+                    href={`${canonicalPath}${s === "reacted" ? "" : `?h=${s}`}#highlights`}
+                    scroll={false}
+                    aria-current={s === highlightSort ? "true" : undefined}
+                    className={
+                      s === highlightSort
+                        ? "rounded-full border border-primary/50 bg-primary/10 px-2.5 py-1 text-[11px] font-semibold"
+                        : "rounded-full border border-border px-2.5 py-1 text-[11px] text-muted-foreground transition-colors hover:bg-secondary"
+                    }
+                  >
+                    {HIGHLIGHT_SORT_LABELS[s]}
+                  </Link>
+                ))}
+              </div>
+            </div>
+            <ul className="flex flex-col gap-3">
+              {highlights.map((h) => (
+                <li
+                  key={h.targetId}
+                  className="rounded-xl border border-border px-4 py-3.5"
+                >
+                  <blockquote className="line-clamp-4 whitespace-pre-wrap text-[15px] leading-relaxed text-foreground/90">
+                    <span aria-hidden className="mr-1 text-muted-foreground/50">
+                      “
+                    </span>
+                    {h.content}
+                  </blockquote>
+                  <div className="mt-2.5 flex flex-wrap items-center gap-x-3 gap-y-1.5 text-xs text-muted-foreground">
+                    <span className="truncate">{`from ${h.chatTitle}`}</span>
+                    <span className="tabular-nums">{`♥ ${h.reactionCount}`}</span>
+                    <Link
+                      href={h.url}
+                      className="font-medium underline underline-offset-4 hover:text-foreground"
+                    >
+                      Read in context ›
+                    </Link>
+                    {/* Highlights are PLAYABLE (wireframe annotation): the same
+                        fork flow as the story page, pinned to this message. */}
+                    <BranchFromHere
+                      publicId={h.publishedChatId}
+                      seq={h.seq}
+                      messageCount={h.messageCount}
+                      characterName={h.characterName}
+                      personaName={viewerPersona?.name ?? null}
+                      signedIn={!!viewerId}
+                      returnTo={canonicalPath}
+                    />
+                  </div>
+                </li>
+              ))}
+            </ul>
+          </section>
+        ) : null}
 
         {/* ── Version history (wireframe §01/§03: every version chattable, the
             single-version case collapses to one row with no timeline rail). ── */}
@@ -740,12 +1033,230 @@ function firstValue(v: string | string[] | undefined): string | undefined {
  *  reader who switched sort back to the default view. */
 function queryString(sp: { [key: string]: string | string[] | undefined }): string {
   const params = new URLSearchParams();
-  for (const key of ["t", "c"] as const) {
+  for (const key of ["t", "c", "h", "img"] as const) {
     const value = firstValue(sp[key]);
     if (value !== undefined) params.set(key, value);
   }
   const qs = params.toString();
   return qs ? `?${qs}` : "";
+}
+
+/**
+ * The image lightbox (wireframe §04) — the image, an info rail carrying the
+ * character funnel and the publisher chip, the reaction bar, a report
+ * affordance, and the shared Comments component's FOURTH mount.
+ *
+ * Rendered as a page view rather than a JS overlay (see the call site): the
+ * wireframe's "dark chrome so the image reads" survives as a dark image panel,
+ * and ‹ › page the gallery as ordinary links.
+ */
+async function ImageLightbox({
+  image,
+  character,
+  canonicalPath,
+  viewerId,
+  isCharacterCreator,
+  commentSort,
+}: {
+  image: PublishedImageRow;
+  character: { name: string; publicId: string; cardId: string };
+  canonicalPath: string;
+  viewerId: string | null;
+  isCharacterCreator: boolean;
+  commentSort: CommentSort;
+}) {
+  const imagePath = characterImageUrl(character.publicId, image.publicId, character.name);
+
+  if (image.removedKind !== null) {
+    const removed = image.removedKind;
+    return (
+      <PublicShell>
+        <main className="mx-auto w-full max-w-2xl px-4 pb-12 pt-10 lg:px-8">
+          <Tombstone
+            title={
+              removed === "moderation"
+                ? "Removed by moderation"
+                : "This image was removed by the person who published it"
+            }
+            detail={
+              removed === "moderation"
+                ? "This image violated the content guidelines and was removed."
+                : "The image is gone. This record stays so the conversation underneath it still makes sense."
+            }
+          >
+            <Link
+              href={canonicalPath}
+              className="rounded-lg border border-border bg-background px-3.5 py-2 text-xs font-medium transition-colors hover:bg-secondary"
+            >
+              {`Back to ${character.name} →`}
+            </Link>
+          </Tombstone>
+        </main>
+      </PublicShell>
+    );
+  }
+
+  // Siblings for ‹ ›. The creator's own hidden images page too — they are the
+  // only one who can see them, and skipping them would make the arrows lie.
+  const [siblings, reactions, publishers] = await Promise.all([
+    listGalleryImages(character.publicId, isCharacterCreator),
+    readReactions({ kind: "image", id: image.publicId }, viewerId),
+    attributionUsers([image.publisherUserId]),
+  ]);
+  const index = siblings.findIndex((s) => s.publicId === image.publicId);
+  const prev = index > 0 ? siblings[index - 1] : undefined;
+  const next = index >= 0 ? siblings[index + 1] : undefined;
+  const publisher = publishers.get(image.publisherUserId);
+  const publisherAttribution: Attribution =
+    !publisher || publisher.banned
+      ? { kind: "deleted" }
+      : !publisher.handle
+        ? { kind: "legacy", name: publisher.name }
+        : { kind: "user", name: publisher.name, handle: publisher.handle };
+  const isPublisher = viewerId === image.publisherUserId;
+
+  return (
+    <PublicShell>
+      <TrackEntityView
+        entity={{
+          entity_kind: "image",
+          entity_id: image.publicId,
+          entity_name: character.name,
+          creator_handle: publisher && !publisher.banned ? publisher.handle : null,
+        }}
+      />
+      <main className="mx-auto w-full max-w-4xl px-4 pb-12 pt-6 lg:px-8">
+        <div className="mb-3 flex items-center gap-3 text-xs">
+          <Link
+            href={`${canonicalPath}#gallery`}
+            className="font-medium text-muted-foreground underline underline-offset-4 hover:text-foreground"
+          >
+            ‹ Back to gallery
+          </Link>
+          {index >= 0 ? (
+            <span className="tabular-nums text-muted-foreground/70">
+              {`${index + 1} / ${siblings.length}`}
+            </span>
+          ) : null}
+          <div className="ml-auto flex items-center gap-2">
+            {prev ? (
+              <Link
+                href={characterImageUrl(character.publicId, prev.publicId, character.name)}
+                aria-label="Previous image"
+                className="rounded-full border border-border px-2.5 py-1 transition-colors hover:bg-secondary"
+              >
+                ‹
+              </Link>
+            ) : null}
+            {next ? (
+              <Link
+                href={characterImageUrl(character.publicId, next.publicId, character.name)}
+                aria-label="Next image"
+                className="rounded-full border border-border px-2.5 py-1 transition-colors hover:bg-secondary"
+              >
+                ›
+              </Link>
+            ) : null}
+          </div>
+        </div>
+
+        <div className="flex flex-col gap-6 lg:flex-row lg:items-start">
+          {/* Dark panel so the image reads (wireframe §04). */}
+          <div className="flex items-center justify-center rounded-xl bg-neutral-950 p-2 lg:flex-1">
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img
+              src={image.url}
+              alt={`Published image of ${character.name}`}
+              width={768}
+              height={768}
+              className="max-h-[70vh] w-auto max-w-full rounded-lg object-contain"
+            />
+          </div>
+
+          {/* Info rail: every image is a funnel back into the character. */}
+          <aside className="flex w-full shrink-0 flex-col gap-4 lg:w-72">
+            <div className="flex items-center gap-3 rounded-xl border border-border p-3">
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img
+                src={`/api/public-avatar/${encodeURIComponent(character.cardId)}`}
+                alt=""
+                width={44}
+                height={58}
+                className="h-14 w-11 shrink-0 rounded-md border border-border object-cover"
+              />
+              <div className="flex min-w-0 flex-1 flex-col gap-1">
+                <Link href={canonicalPath} className="truncate text-sm font-semibold hover:underline">
+                  {character.name}
+                </Link>
+                <Link
+                  href={startChatUrl(character.publicId)}
+                  className="w-fit rounded-md bg-primary px-2.5 py-1 text-xs font-semibold text-primary-foreground transition-colors hover:bg-primary/90"
+                >
+                  Start chat →
+                </Link>
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="text-[11px] uppercase tracking-wide text-muted-foreground/70">
+                published by
+              </span>
+              <AttributionChip attribution={publisherAttribution} size="compact" />
+              {image.explicit ? (
+                <span className="rounded-full border border-border px-1.5 py-0.5 text-[10px] font-semibold">
+                  18+
+                </span>
+              ) : null}
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2">
+              <ReactionBar
+                targetKind="image"
+                targetId={image.publicId}
+                counts={reactions.counts}
+                mine={reactions.mine}
+                signedIn={!!viewerId}
+                returnTo={imagePath}
+              />
+              {!isPublisher ? (
+                <ReportMenu
+                  targetKind="image"
+                  targetId={image.publicId}
+                  targetLabel="image"
+                  signedIn={!!viewerId}
+                  returnTo={imagePath}
+                />
+              ) : null}
+            </div>
+
+            {/* Management, each to whoever owns that decision (§04). */}
+            {isPublisher || isCharacterCreator ? (
+              <div className="flex flex-wrap items-center gap-2 border-t pt-3">
+                {isCharacterCreator ? (
+                  <ImageHideToggle publicId={image.publicId} hidden={image.hidden} />
+                ) : null}
+                {isPublisher ? <DeletePublishedImage publicId={image.publicId} /> : null}
+                {image.hidden ? (
+                  <span className="text-[11px] text-muted-foreground/70">
+                    Hidden from this character&rsquo;s page — still on the publisher&rsquo;s profile.
+                  </span>
+                ) : null}
+              </div>
+            ) : null}
+          </aside>
+        </div>
+
+        {/* The shared component's fourth mount (§4: comments accept image). */}
+        <Comments
+          targetKind="image"
+          targetId={image.publicId}
+          sort={commentSort}
+          viewerId={viewerId}
+          basePath={imagePath}
+        />
+      </main>
+    </PublicShell>
+  );
 }
 
 /** Wireframe §01's tombstone treatment. Author/account removals keep the

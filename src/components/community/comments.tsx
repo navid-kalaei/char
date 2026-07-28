@@ -60,7 +60,10 @@ export async function Comments({ targetKind, targetId, sort, viewerId, basePath 
               key={s}
               // `scroll={false}` + the #comments anchor: switching sort must not
               // throw the reader back to the top of a long transcript.
-              href={`${basePath}${s === "top" ? "" : `?c=${s}`}#comments`}
+              // `basePath` may already carry a query — the slice-5c image
+              // lightbox is a VIEW of the character page (`?img=…`), not a route
+              // of its own — so the separator is derived, never a hardcoded "?".
+              href={`${basePath}${s === "top" ? "" : `${basePath.includes("?") ? "&" : "?"}c=${s}`}#comments`}
               scroll={false}
               aria-current={s === sort ? "true" : undefined}
               className={
