@@ -30,6 +30,8 @@
 //   7. versioned upsert
 
 import { revalidateTag } from "next/cache";
+import { sql } from "drizzle-orm";
+import { db, characterLineage } from "@/db/index";
 import {
   PublicationRemovedError,
   cardPublishedElsewhere,
@@ -52,8 +54,10 @@ import {
   remixSourceForLineage,
   type DistinctnessHit,
 } from "@/lib/community/remix";
+import { notify, notifyMany } from "@/lib/community/notifications";
 import { tombstoneImagesForCharacter } from "@/lib/community/published-images";
 import { attributionUsers } from "@/lib/community/profiles";
+import { targetOwner } from "@/lib/community/targets";
 import { newPublicId } from "@/lib/community/public-id";
 import { characterUrl, startChatUrl } from "@/lib/community/urls";
 import type { RemovalKind } from "@/lib/community/types";
@@ -316,6 +320,7 @@ export async function publishCharacter(
   // user publishes are visible on Discover immediately), so a publish that
   // didn't bust it would look like it silently failed.
   revalidateTag(PUBLIC_LIBRARY_TAG, "max");
+  await notifyPublish(userId, result.publicId, result.seq, cardId, remixSource, state?.currentSeq ?? 0);
   return {
     ok: true,
     publicId: result.publicId,
@@ -326,6 +331,64 @@ export async function publishCharacter(
     // an un-archive. The only no-op is the short-circuit above.
     changed: true,
   };
+}
+
+/**
+ * The two notifications a successful publish owes (slice 6b — 5b/5c shipped the
+ * actions and deliberately wrote no rows):
+ *
+ *  • `remix_published` — the ORIGINAL's creator hears that a remix of theirs
+ *    went public. Only on the remix's FIRST publish: every later version of it
+ *    is the remixer's own work, not news about the original.
+ *  • `character_updated` — §10.4's fan-out. Every HOLDER of an older published
+ *    version (the same predicate `upstreamCharacterUpdate` uses per chat: their
+ *    lineage still sits on a published version's card, i.e. an unedited clone)
+ *    gets one row. Nobody's chat is touched — the offer stays computed; this
+ *    only makes it discoverable from the inbox.
+ *
+ * Never throws: a publish that succeeded must not report failure because its
+ * notification didn't (`notify`/`notifyMany` swallow their own errors).
+ */
+async function notifyPublish(
+  userId: string,
+  publicId: string,
+  seq: number,
+  cardId: string,
+  remixSource: { sourcePublicId: string } | null,
+  previousSeq: number,
+): Promise<void> {
+  if (remixSource && seq === 1) {
+    const original = await targetOwner("character", remixSource.sourcePublicId);
+    if (original) {
+      await notify({
+        userId: original,
+        kind: "remix_published",
+        targetKind: "character",
+        // Points at the REMIX — the page they'd want to look at.
+        targetId: publicId,
+        actorUserId: userId,
+      });
+    }
+  }
+
+  // A first publish has no holders by definition (nobody could have cloned a
+  // character that wasn't public yet), and an UN-ARCHIVE appended no version —
+  // "a new version" would be a lie to everyone holding the current one.
+  if (seq <= 1 || seq === previousSeq) return;
+  const olderCards = (await listCharacterVersions(publicId))
+    .map((v) => v.cardId)
+    .filter((id) => id !== cardId);
+  if (olderCards.length === 0) return;
+  const holders = await db
+    .selectDistinct({ userId: characterLineage.userId })
+    .from(characterLineage)
+    // ONE array param via sql.param — a bare `${arr}` renders n placeholders and
+    // compiles to invalid SQL inside ANY() (fragility rule 15).
+    .where(sql`${characterLineage.currentCardId} = ANY(${sql.param(olderCards)}::text[])`);
+  await notifyMany(
+    holders.map((h) => h.userId),
+    { kind: "character_updated", targetKind: "character", targetId: publicId, actorUserId: userId },
+  );
 }
 
 export interface UpstreamCharacterUpdate {

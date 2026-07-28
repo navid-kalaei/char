@@ -41,6 +41,7 @@ import {
 } from "@/db/index";
 import { addPointer, createLineage, findLineagesByCurrentCard } from "@/lib/characters/character-store";
 import { createForkedChat } from "@/lib/chat/chats";
+import { notifyTargetOwner } from "@/lib/community/notifications";
 import { attributionUsers } from "@/lib/community/profiles";
 import { isPublicId } from "@/lib/community/public-id";
 import { publishedChatUrl } from "@/lib/community/urls";
@@ -183,6 +184,17 @@ export async function forkPublishedChat(
     .update(publishedChat)
     .set({ forkCount: sql`${publishedChat.forkCount} + 1` })
     .where(eq(publishedChat.publicId, publicId));
+
+  // 7. Slice 6b: tell the story's author someone is continuing it. The fork is
+  // private, so this inbox row is the ONLY place it surfaces — Continuations
+  // lists published forks only. Forking your own story notifies nobody
+  // (`notify` drops a self-action).
+  await notifyTargetOwner({
+    kind: "forked",
+    targetKind: "chat",
+    targetId: publicId,
+    actorUserId: userId,
+  });
 
   return {
     ok: true,

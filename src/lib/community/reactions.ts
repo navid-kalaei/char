@@ -19,6 +19,7 @@
 
 import { and, eq, sql } from "drizzle-orm";
 import { db, reaction } from "@/db/index";
+import { notifyTargetOwner } from "@/lib/community/notifications";
 import { REACTION_EMOJI, type ReactionEmoji, type ReactionTargetKind } from "@/lib/community/types";
 import { nowMs } from "@/lib/now";
 
@@ -92,7 +93,19 @@ export async function toggleReaction(
     .returning({ emoji: reaction.emoji });
 
   const reacted = inserted.length > 0;
-  if (!reacted) {
+  if (reacted) {
+    // Slice 6b: the creator hears "3 new reactions", never WHO. `userId` IS
+    // passed — it is what stops you notifying yourself — but `notify()` drops it
+    // on the floor for this kind, so decision 17 holds no matter what we pass.
+    // Only an ADD notifies: an un-react is not news, and the count never
+    // decrements (it means "how much happened since you last looked").
+    await notifyTargetOwner({
+      kind: "reacted",
+      targetKind: target.kind,
+      targetId: target.id,
+      actorUserId: userId,
+    });
+  } else {
     await db
       .delete(reaction)
       .where(

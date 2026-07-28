@@ -36,7 +36,9 @@ import { reportError } from "@/lib/report-error";
 import { numEnv } from "@/lib/env-flags";
 import { getCard } from "@/lib/characters/character-store";
 import { getActivePersona } from "@/lib/personas/personas";
+import { notify } from "@/lib/community/notifications";
 import { publishedStateForPersona } from "@/lib/community/published-personas";
+import { targetOwner } from "@/lib/community/targets";
 import { screenPublishText } from "@/lib/community/publish-screen";
 import { newPublicId, isPublicId } from "@/lib/community/public-id";
 import type {
@@ -327,6 +329,26 @@ export async function publishChat(
           );
         }
       });
+      // Slice 6b: a published fork is news for the ORIGINAL story's author —
+      // the Continuations shelf now has a new row, and this is what tells them.
+      // An anonymous publisher stays anonymous here too (`anonymousActor`):
+      // the source author is "the public" as far as ToS §5 is concerned.
+      // The recipient is the SOURCE's author, but the entry points at the NEW
+      // publication — the thing they'd actually want to open (their own story is
+      // one tap away from it).
+      if (chat.forkedFromPublishedChatId) {
+        const author = await targetOwner("chat", chat.forkedFromPublishedChatId);
+        if (author) {
+          await notify({
+            userId: author,
+            kind: "fork_published",
+            targetKind: "chat",
+            targetId: publicId,
+            actorUserId: userId,
+            anonymousActor: input.anonymous,
+          });
+        }
+      }
       return { ok: true, publicId, title: input.title };
     } catch (err) {
       if (isUniqueViolation(err)) {
