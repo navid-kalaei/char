@@ -67,6 +67,12 @@ export const characterLineage = pgTable(
       table.userId.asc().nullsLast(),
       table.addedAt.desc().nullsFirst(),
     ),
+    // Slice 6b's §10.4 fan-out: "who holds an unedited clone of one of this
+    // character's published versions" is a lookup BY CARD across all users —
+    // the user-leading index above cannot serve it, and without this the
+    // publish path seq-scans every lineage on the platform (EXPLAIN'd at 200k
+    // rows: 11.7 ms → 0.03 ms, fragility rule 14).
+    index("character_lineage_current_card_idx").on(table.currentCardId),
     check(
       "character_lineage_tags_arr",
       sql`(tags_override IS NULL) OR (jsonb_typeof(tags_override) = 'array'::text)`,

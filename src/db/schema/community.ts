@@ -15,7 +15,9 @@ import { bytea } from "./avatar";
 import { REMOVAL_KIND_LIST, STORED_VERDICT_LIST, sqlList } from "./check-lists";
 import {
   COMMENT_TARGET_KINDS,
+  COMMUNITY_TARGET_KINDS,
   FAVORITE_TARGET_KINDS,
+  NOTIFICATION_KINDS,
   REACTION_EMOJI,
   REACTION_TARGET_KINDS,
   REPORT_REASONS,
@@ -427,5 +429,58 @@ export const entityView = pgTable(
     // The prune sweep's only query ("everything older than the window").
     index("entity_view_at_idx").on(table.at),
     check("entity_view_target_kind", sql.raw(`target_kind IN (${sqlList(VIEW_TARGET_KINDS)})`)),
+  ],
+);
+
+// ── Community slice 6b — the notification inbox (architecture §4, Epic E). ────
+//
+// AGGREGATED by construction: the unique index below is partial on
+// `read_at IS NULL`, so there is at most ONE OPEN row per
+// (recipient, kind, target) and a repeat event bumps `count`/`last_actor_at`
+// instead of appending. Reading closes the row, so the next event opens a fresh
+// one — that is the whole lifecycle, and it lives in the index rather than in
+// any write path's memory.
+//
+// One additive delta vs. §4's column list, recorded in architecture.md §4:
+// `last_actor_user_id`. §4 says "no actor ids stored for `reacted`" (decision
+// 17), which only means something if the other kinds DO name their actor — the
+// wireframe's rows are "@rin commented…", "@lio forked your chat…". It is
+// nullable and left NULL for exactly two cases: `reacted` (decision 17) and an
+// ANONYMOUS publisher (a fork published anonymously must not out its author in
+// the source author's inbox — §11 / ToS §5).
+export const notification = pgTable(
+  "notification",
+  {
+    id: text().primaryKey().notNull(),
+    /** The RECIPIENT. Every read in notifications.ts is scoped by it (rule 6). */
+    userId: text("user_id").notNull(),
+    kind: text().notNull(),
+    /** Polymorphic over the master union — `content_removed` can point at any
+     *  of the seven kinds, so this CHECK is the master list, not a subset. */
+    targetKind: text("target_kind").notNull(),
+    targetId: text("target_id").notNull(),
+    /** Events folded into this row (1 on creation). Counts EVENTS, not people:
+     *  with no actor id on `reacted` there is nobody to de-duplicate by, which
+     *  is why the rendered copy says "3 new reactions", never "3 people". */
+    count: integer().notNull().default(1),
+    /** No FK: an actor's account deletion must not delete someone else's inbox
+     *  row (attribution flattens to "Someone" at read time, like every other
+     *  attribution join). NULL for `reacted` + anonymous actors (see header). */
+    lastActorUserId: text("last_actor_user_id"),
+    lastActorAt: bigint("last_actor_at", { mode: "number" }).notNull(),
+    createdAt: bigint("created_at", { mode: "number" }).notNull(),
+    readAt: bigint("read_at", { mode: "number" }),
+  },
+  (table) => [
+    // The aggregation rule, as an index (§4). Partial, so read rows fall out of
+    // it entirely: they neither block a new open row nor bloat the index.
+    uniqueIndex("notification_open_idx")
+      .on(table.userId, table.kind, table.targetKind, table.targetId)
+      .where(sql`read_at IS NULL`),
+    // The inbox read: this user's rows, newest event first. (The unread COUNT
+    // rides notification_open_idx — same leading column, same partial predicate.)
+    index("notification_user_recent_idx").on(table.userId, table.lastActorAt),
+    check("notification_kind", sql.raw(`kind IN (${sqlList(NOTIFICATION_KINDS)})`)),
+    check("notification_target_kind", sql.raw(`target_kind IN (${sqlList(COMMUNITY_TARGET_KINDS)})`)),
   ],
 );

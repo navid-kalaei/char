@@ -27,6 +27,7 @@
 import { randomUUID } from "crypto";
 import { and, asc, desc, eq, isNull, sql } from "drizzle-orm";
 import { db, comment } from "@/db/index";
+import { notifyTargetOwner } from "@/lib/community/notifications";
 import { attributionUsers } from "@/lib/community/profiles";
 import { publicTargetExists } from "@/lib/community/targets";
 import type {
@@ -277,6 +278,18 @@ export async function createComment(
     body: input.body,
     parentId: input.parentId ?? null,
     createdAt: nowMs(),
+  });
+  // Slice 6b: the CONTENT's owner hears about it, for a root comment and a
+  // reply alike.
+  // ponytail: a reply does not additionally notify the parent COMMENT's author
+  // — that is a "replied" event the §4 union doesn't have, and adding it means
+  // a `comment` target that resolves to no page. Worth revisiting if threads
+  // get busy enough that people miss replies.
+  await notifyTargetOwner({
+    kind: "commented",
+    targetKind: input.targetKind,
+    targetId: input.targetId,
+    actorUserId: userId,
   });
   return { ok: true, id };
 }

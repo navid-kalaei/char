@@ -1,6 +1,7 @@
 import { getSession } from "@/lib/auth/current-user";
 import { genderThemeClass } from "@/lib/auth/demographics";
 import { getDiscordOnlineCount } from "@/lib/discord/discord-widget";
+import { countUnread } from "@/lib/community/notifications";
 import { AppNav } from "@/components/app-nav";
 import { AppThemeShell } from "@/components/app-theme-shell";
 import { PublicHeader } from "@/components/public-header";
@@ -49,6 +50,7 @@ export async function PublicShell({ children }: { children: React.ReactNode }) {
         userName={user.name ?? ""}
         userEmail={user.email ?? ""}
         discordOnline={discordOnline}
+        unreadNotifications={await countUnread(user.id)}
       >
         {children}
       </AppNav>

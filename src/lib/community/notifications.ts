@@ -1,0 +1,531 @@
+/**
+ * The notification inbox (community architecture §4, Epic E — slice 6b).
+ *
+ * Slices 3–5 shipped every action that *deserves* a notification (react,
+ * comment, fork, publish-a-fork, remix, publish-a-remix, publish a new version)
+ * and deliberately wrote none, because the table didn't exist. This module is
+ * the table's whole surface: the ONE write helper every one of those actions
+ * now calls, and the reads behind `/inbox` and the bell.
+ *
+ * Three invariants:
+ *
+ *  1. **Aggregation is the index, not the code.** `notification_open_idx` is
+ *     unique on (user, kind, target) *partial on `read_at IS NULL`*, so a
+ *     repeat event can only ever bump `count`/`last_actor_at` on the one open
+ *     row. Reading closes the row; the next event opens a fresh one. No write
+ *     path has to remember the rule, and two concurrent events cannot both
+ *     decide they are the first.
+ *  2. **Notifying is never load-bearing.** `notify()` catches everything: a
+ *     comment must not fail because its notification did. Failures land in
+ *     GlitchTip instead.
+ *  3. **You are never notified about yourself**, and an ANONYMOUS actor is
+ *     never named (the recipient still gets the event — "someone forked your
+ *     story" — but anonymity is anonymity: ToS §5 promises the public can't see
+ *     who, and the story's author is the public).
+ *
+ * Reads are `user_id`-scoped like any private table (fragility rule 6).
+ */
+
+import { randomUUID } from "node:crypto";
+import { and, desc, eq, isNull, sql } from "drizzle-orm";
+import {
+  db,
+  notification,
+  publishedChat,
+  publishedImage,
+  publishedPersona,
+  publishedPersonaVersion,
+  publishedCharacter,
+} from "@/db/index";
+import { publishedCardColumns, toPublishedCards } from "@/lib/characters/published-cards";
+import { imageUrl } from "@/lib/images/urls";
+import { attributionUsers } from "@/lib/community/profiles";
+import { targetOwner } from "@/lib/community/targets";
+import {
+  NOTIFICATION_KIND_LABELS,
+  parseChatMessageTargetId,
+  type CommunityTargetKind,
+  type NotificationKind,
+} from "@/lib/community/types";
+import {
+  characterImageUrl,
+  characterUrl,
+  personaUrl,
+  publishedChatUrl,
+} from "@/lib/community/urls";
+import { nowMs } from "@/lib/now";
+import { reportError } from "@/lib/report-error";
+import { assertNever } from "@/lib/utils";
+
+// ── Write ────────────────────────────────────────────────────────────────────
+
+export interface NotifyInput {
+  /** The RECIPIENT (never the actor). */
+  userId: string;
+  kind: NotificationKind;
+  targetKind: CommunityTargetKind;
+  /** The target's PUBLIC id — what the inbox entry links to. */
+  targetId: string;
+  /**
+   * Who did it. **Always pass it, even when it must not be stored** — this is
+   * what suppresses self-notifications, and a caller that omits it makes
+   * reacting to your own image notify you. Whether it is STORED is decided
+   * below, not by the caller.
+   */
+  actorUserId?: string | null;
+  /**
+   * The actor is publishing anonymously (§11 / ToS §5). They still suppress
+   * their own notification, but their id is not written: the recipient sees
+   * "Someone published a fork of your story".
+   */
+  anonymousActor?: boolean;
+}
+
+/**
+ * Write one notification, folding into the recipient's open row for the same
+ * (kind, target) if there is one.
+ *
+ * Never throws and never returns a failure: every caller is a user action that
+ * has already succeeded by the time it gets here.
+ */
+export async function notify(input: NotifyInput): Promise<void> {
+  const actor = input.actorUserId ?? null;
+  // Invariant 3. Reacting to your own image, forking your own story (which 4b
+  // explicitly allows) and republishing your own character are all legitimate —
+  // they just aren't news.
+  if (actor && actor === input.userId) return;
+  // Decision 17 lives HERE, not in the call sites: a reaction stores no actor
+  // id, whatever the caller passes. Same for an anonymous publisher. Making it
+  // structural is what keeps "counts only, never who" true after the fourth
+  // surface mounts a ReactionBar.
+  const stored = input.kind === "reacted" || input.anonymousActor ? null : actor;
+  try {
+    const now = nowMs();
+    await db
+      .insert(notification)
+      .values({
+        id: randomUUID(),
+        userId: input.userId,
+        kind: input.kind,
+        targetKind: input.targetKind,
+        targetId: input.targetId,
+        count: 1,
+        lastActorUserId: stored,
+        lastActorAt: now,
+        createdAt: now,
+      })
+      .onConflictDoUpdate({
+        target: [
+          notification.userId,
+          notification.kind,
+          notification.targetKind,
+          notification.targetId,
+        ],
+        // Matches the PARTIAL unique index — without it Postgres has no unique
+        // constraint to arbitrate on and the statement errors.
+        targetWhere: isNull(notification.readAt),
+        set: {
+          count: sql`${notification.count} + 1`,
+          lastActorUserId: stored,
+          lastActorAt: now,
+        },
+      });
+  } catch (err) {
+    // Invariant 2: the caller's action already happened. Losing the inbox row
+    // is a bug worth seeing, never a reason to fail the user's write.
+    reportError("community.notify", err, {
+      userId: input.userId,
+      kind: input.kind,
+      targetKind: input.targetKind,
+    });
+  }
+}
+
+/**
+ * Notify whoever OWNS a public target — the shape reactions and comments need
+ * ("someone did a thing to your content"). Resolves the recipient through the
+ * one owner resolver (`targets.ts`), so no call site hand-joins its own idea of
+ * ownership. A target with no resolvable owner (deleted account) notifies
+ * nobody.
+ */
+export async function notifyTargetOwner(input: {
+  kind: NotificationKind;
+  targetKind: CommunityTargetKind;
+  targetId: string;
+  actorUserId?: string | null;
+  anonymousActor?: boolean;
+}): Promise<void> {
+  try {
+    const owner = await targetOwner(input.targetKind, input.targetId);
+    if (!owner) return;
+    await notify({ ...input, userId: owner });
+  } catch (err) {
+    reportError("community.notify.owner", err, {
+      kind: input.kind,
+      targetKind: input.targetKind,
+    });
+  }
+}
+
+/**
+ * Fan one event out to many recipients — §10.4's "one notification row per
+ * holder" (a new character version). ONE multi-row upsert, so a character with
+ * a thousand holders costs one statement, not a thousand round trips.
+ * <!-- ponytail: still linear in holders. The row count is the product's, not
+ *      the query's; a batch/queue job is the fix if a character ever has enough
+ *      holders for the INSERT itself to matter. -->
+ */
+export async function notifyMany(
+  userIds: string[],
+  input: Omit<NotifyInput, "userId">,
+): Promise<number> {
+  const actor = input.actorUserId ?? null;
+  const recipients = [...new Set(userIds)].filter((id) => id && id !== actor);
+  if (recipients.length === 0) return 0;
+  const stored = input.kind === "reacted" || input.anonymousActor ? null : actor;
+  try {
+    const now = nowMs();
+    await db
+      .insert(notification)
+      .values(
+        recipients.map((userId) => ({
+          id: randomUUID(),
+          userId,
+          kind: input.kind,
+          targetKind: input.targetKind,
+          targetId: input.targetId,
+          count: 1,
+          lastActorUserId: stored,
+          lastActorAt: now,
+          createdAt: now,
+        })),
+      )
+      .onConflictDoUpdate({
+        target: [
+          notification.userId,
+          notification.kind,
+          notification.targetKind,
+          notification.targetId,
+        ],
+        targetWhere: isNull(notification.readAt),
+        set: {
+          count: sql`${notification.count} + 1`,
+          lastActorUserId: stored,
+          lastActorAt: now,
+        },
+      });
+    return recipients.length;
+  } catch (err) {
+    reportError("community.notify.many", err, {
+      kind: input.kind,
+      targetKind: input.targetKind,
+      recipients: recipients.length,
+    });
+    return 0;
+  }
+}
+
+// ── Read ─────────────────────────────────────────────────────────────────────
+
+/** How many entries `/inbox` shows. Capped and DISCLOSED rather than paginated,
+ *  the same posture as the gallery's 24 and favorites' 60. */
+export const INBOX_PAGE_SIZE = 50;
+
+export interface InboxEntry {
+  id: string;
+  kind: NotificationKind;
+  /** The bolded lead of the sentence (wireframe §3b) — an actor or a count. */
+  lead: string;
+  /** The rest of the sentence. */
+  rest: string;
+  /** Where the whole row goes. Null when the target can't be resolved to a
+   *  page (a removed comment, a bio) — the row still renders, unlinked. */
+  href: string | null;
+  /** The right-hand thumbnail, when the target kind has art. */
+  imageUrl: string | null;
+  /** The meta line's event-type label. */
+  label: string;
+  at: number;
+  unread: boolean;
+}
+
+/** The unread badge. Served by `notification_open_idx` (leading `user_id`,
+ *  partial on exactly this predicate) — an index-only count, no table reads. */
+export async function countUnread(userId: string): Promise<number> {
+  const rows = await db
+    .select({ n: sql<number>`COUNT(*)::int` })
+    .from(notification)
+    .where(and(eq(notification.userId, userId), isNull(notification.readAt)));
+  return rows[0]?.n ?? 0;
+}
+
+/**
+ * Close every open row for this user. Called by `/inbox` during its own render
+ * — the same posture as 6a's view counter: seeing the list IS reading it, so
+ * there is no beacon, no mutation endpoint and no `PUBLIC_PATHS` edit, and the
+ * badge clears with JS off. The page reads the rows FIRST, so the visit that
+ * clears them is also the one that renders them as unread.
+ */
+export async function markAllRead(userId: string): Promise<number> {
+  const rows = await db
+    .update(notification)
+    .set({ readAt: nowMs() })
+    .where(and(eq(notification.userId, userId), isNull(notification.readAt)))
+    .returning({ id: notification.id });
+  return rows.length;
+}
+
+/** One resolved target: what to call it, where it goes, what it looks like. */
+interface TargetDisplay {
+  label: string | null;
+  href: string | null;
+  imageUrl: string | null;
+}
+
+const NOUNS: Record<CommunityTargetKind, string> = {
+  character: "character",
+  chat: "story",
+  image: "image",
+  persona: "persona",
+  chat_message: "story",
+  comment: "comment",
+  bio: "bio",
+};
+
+function key(kind: CommunityTargetKind, id: string): string {
+  return `${kind}:${id}`;
+}
+
+/**
+ * Resolve every target on the page in ONE query per kind present (never one per
+ * row). Liveness is deliberately NOT filtered: a `content_removed` entry is
+ * *about* something that stopped being live, and a tombstoned story still has a
+ * title to name. The page's own gates handle what happens when the link is
+ * followed.
+ */
+async function resolveTargets(
+  rows: { targetKind: CommunityTargetKind; targetId: string }[],
+): Promise<Map<string, TargetDisplay>> {
+  const byKind = new Map<CommunityTargetKind, Set<string>>();
+  for (const r of rows) {
+    let ids = byKind.get(r.targetKind);
+    if (!ids) {
+      ids = new Set();
+      byKind.set(r.targetKind, ids);
+    }
+    // A chat_message target is `publishedChatId:seq` — the STORY is what
+    // resolves and what the row links to.
+    const id =
+      r.targetKind === "chat_message"
+        ? (parseChatMessageTargetId(r.targetId)?.publishedChatId ?? r.targetId)
+        : r.targetId;
+    ids.add(id);
+  }
+  const out = new Map<string, TargetDisplay>();
+
+  const characterIds = [...(byKind.get("character") ?? [])];
+  if (characterIds.length > 0) {
+    const catalog = await db
+      .select(publishedCardColumns)
+      .from(publishedCharacter)
+      .where(sql`${publishedCharacter.publicId} = ANY(${sql.param(characterIds)}::text[])`);
+    for (const card of await toPublishedCards(catalog)) {
+      out.set(key("character", card.publicId), {
+        label: card.name,
+        href: card.url,
+        imageUrl: `/api/public-avatar/${encodeURIComponent(card.cardId)}`,
+      });
+    }
+  }
+
+  const chatIds = [
+    ...new Set([...(byKind.get("chat") ?? []), ...(byKind.get("chat_message") ?? [])]),
+  ];
+  if (chatIds.length > 0) {
+    const chats = await db
+      .select({ publicId: publishedChat.publicId, title: publishedChat.title })
+      .from(publishedChat)
+      .where(sql`${publishedChat.publicId} = ANY(${sql.param(chatIds)}::text[])`);
+    for (const c of chats) {
+      const display: TargetDisplay = {
+        label: c.title,
+        href: publishedChatUrl(c.publicId, c.title),
+        imageUrl: null,
+      };
+      out.set(key("chat", c.publicId), display);
+      out.set(key("chat_message", c.publicId), display);
+    }
+  }
+
+  const imageIds = [...(byKind.get("image") ?? [])];
+  if (imageIds.length > 0) {
+    const images = await db
+      .select({
+        publicId: publishedImage.publicId,
+        hash: publishedImage.hash,
+        characterPublicId: publishedImage.characterPublicId,
+      })
+      .from(publishedImage)
+      .where(sql`${publishedImage.publicId} = ANY(${sql.param(imageIds)}::text[])`);
+    for (const i of images) {
+      out.set(key("image", i.publicId), {
+        label: null,
+        // The lightbox is a VIEW of the character page (§3.3), not a route.
+        href: characterImageUrl(i.characterPublicId, i.publicId),
+        imageUrl: imageUrl(i.hash),
+      });
+    }
+  }
+
+  const personaIds = [...(byKind.get("persona") ?? [])];
+  if (personaIds.length > 0) {
+    const personas = await db
+      .select({ publicId: publishedPersona.publicId, name: publishedPersonaVersion.name })
+      .from(publishedPersona)
+      .innerJoin(
+        publishedPersonaVersion,
+        and(
+          eq(publishedPersonaVersion.publicId, publishedPersona.publicId),
+          eq(publishedPersonaVersion.seq, publishedPersona.currentSeq),
+        ),
+      )
+      .where(sql`${publishedPersona.publicId} = ANY(${sql.param(personaIds)}::text[])`);
+    for (const p of personas) {
+      out.set(key("persona", p.publicId), {
+        label: p.name,
+        href: personaUrl(p.publicId, p.name),
+        imageUrl: null,
+      });
+    }
+  }
+
+  // ponytail: `comment` and `bio` targets resolve to no page — they exist only
+  // for slice 7's `content_removed`, where the sentence ("your comment was
+  // removed") is the whole message and there is nothing left to link to.
+  return out;
+}
+
+/** `@handle`, falling back to the display name, and never naming a banned
+ *  account (§5 treats a ban as the account-deletion tombstone). */
+function actorName(actor: { name: string; handle: string | null; banned: boolean } | undefined) {
+  if (!actor || actor.banned) return null;
+  return actor.handle ? `@${actor.handle}` : actor.name || null;
+}
+
+/** The sentence for one entry. Exhaustive over the kind union (a new kind is a
+ *  compile error here, never an entry that renders blank). */
+function sentence(
+  kind: NotificationKind,
+  count: number,
+  actor: string | null,
+  targetKind: CommunityTargetKind,
+  label: string | null,
+): { lead: string; rest: string } {
+  const noun = NOUNS[targetKind];
+  const named = label ? `“${label}”` : `your ${noun}`;
+  const yours = label ? `your ${noun} ${named}` : `your ${noun}`;
+  const who = actor ?? "Someone";
+  switch (kind) {
+    case "reacted":
+      // EVENTS, not people: with no actor ids (decision 17) there is nobody to
+      // de-duplicate by, so "3 people" would be a claim we can't back.
+      return {
+        lead: count === 1 ? "A new reaction" : `${count} new reactions`,
+        rest:
+          targetKind === "chat_message" ? `on a message in ${yours}` : `on ${yours}`,
+      };
+    case "commented":
+      return count === 1
+        ? { lead: who, rest: `commented on ${yours}` }
+        : { lead: `${count} new comments`, rest: `on ${yours}` };
+    case "forked":
+      return count === 1
+        ? { lead: who, rest: `forked ${yours}` }
+        : { lead: `${count} new forks`, rest: `of ${yours}` };
+    case "fork_published":
+      // The target is the fork, not the original, so the label would name THEIR
+      // story — deliberately unused here.
+      return { lead: who, rest: "published a fork of your story" };
+    case "remixed":
+      return count === 1
+        ? { lead: who, rest: `remixed ${yours}` }
+        : { lead: `${count} new remixes`, rest: `of ${yours}` };
+    case "remix_published":
+      // The target here is the REMIX's own page — the interesting thing to open.
+      return {
+        lead: who,
+        rest: label
+          ? `published “${label}”, a remix of your character`
+          : "published a remix of your character",
+      };
+    case "content_removed":
+      return { lead: `Your ${noun}`, rest: "was removed by moderation" };
+    case "character_updated":
+      // The recipient HOLDS this character; they don't own it — "your character"
+      // would be a lie, and §10.4's whole point is that their copy is theirs.
+      return {
+        lead: who,
+        rest: `published a new version of ${label ? named : "a character you use"}`,
+      };
+    default:
+      return assertNever(kind);
+  }
+}
+
+/**
+ * The inbox, newest event first. One query for the rows, one for the actors,
+ * and one per target KIND present — never one per row.
+ */
+export async function listInbox(
+  userId: string,
+  limit = INBOX_PAGE_SIZE,
+): Promise<InboxEntry[]> {
+  const rows = await db
+    .select()
+    .from(notification)
+    .where(eq(notification.userId, userId))
+    .orderBy(desc(notification.lastActorAt))
+    .limit(limit);
+  if (rows.length === 0) return [];
+
+  // The CHECK constraints pin both columns to their unions; narrow, don't cast
+  // wide (rule 10) — a value the union lost simply stops rendering.
+  const typed = rows.flatMap((r) => {
+    const kind = r.kind as NotificationKind;
+    const targetKind = r.targetKind as CommunityTargetKind;
+    return kind in NOTIFICATION_KIND_LABELS && targetKind in NOUNS
+      ? [{ ...r, kind, targetKind }]
+      : [];
+  });
+
+  const [actors, targets] = await Promise.all([
+    attributionUsers(typed.map((r) => r.lastActorUserId ?? "")),
+    resolveTargets(typed),
+  ]);
+
+  return typed.map((r) => {
+    const id =
+      r.targetKind === "chat_message"
+        ? (parseChatMessageTargetId(r.targetId)?.publishedChatId ?? r.targetId)
+        : r.targetId;
+    const display = targets.get(key(r.targetKind, id));
+    const { lead, rest } = sentence(
+      r.kind,
+      r.count,
+      r.lastActorUserId ? actorName(actors.get(r.lastActorUserId)) : null,
+      r.targetKind,
+      display?.label ?? null,
+    );
+    return {
+      id: r.id,
+      kind: r.kind,
+      lead,
+      rest,
+      href: display?.href ?? null,
+      imageUrl: display?.imageUrl ?? null,
+      label: NOTIFICATION_KIND_LABELS[r.kind],
+      at: r.lastActorAt,
+      unread: r.readAt === null,
+    };
+  });
+}

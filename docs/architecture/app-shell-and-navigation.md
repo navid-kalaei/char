@@ -88,14 +88,29 @@ container.
 224px, `bg-sidebar` with a `border-sidebar-border` right edge. Order is by daily
 use: **Discover / Chats / My characters**, then a `WORKSHOP` header over
 **Personas / Lorebooks / Import**, then a `flex-1` spacer that pins the bottom
-cluster: **Discord**, **Admin** (only when `isAdmin`), **Settings**, and the
-account card.
+cluster: **Notifications**, **Discord**, **Admin** (only when `isAdmin`),
+**Settings**, and the account card.
 
 - **Active state** is a pathname prefix match (`isActive`), exact for `/`.
   Active = `bg-accent text-foreground`; idle = `text-muted-foreground` with
   `hover:bg-secondary`.
 - **No badges on Chats.** Characters only reply in-session, so nothing is ever
   "unread". Revisit only if proactive messages ship.
+- **The one badge is the bell** (`BellRow`, community slice 6b): unread inbox
+  count, capped at `9+`, absent at zero, collapsing to a corner dot on the rail
+  exactly like Discord's online dot. It is a **prop**, not a poll —
+  `unreadNotifications`, derived server-side by `countUnread()` at each of the
+  THREE mounts (`(app)/layout.tsx`, `PublicShell`, `chat/layout.tsx`). Adding it
+  to only one mount is the classic divergence this doc exists to prevent.
+  Its link sets `prefetch={false}`: opening `/inbox` marks everything read, so a
+  hover-prefetch that rendered the page would silently clear the badge.
+  Consequence to know, MEASURED: the badge is only as fresh as the last render of
+  the layout, so a soft navigation *within one layout* leaves it stale (crossing
+  between `PublicShell` and `(app)`, or a hard load, renders it fresh). `/inbox`
+  therefore ships a `RefreshBadge` island that calls `router.refresh()` after it
+  marks rows read — otherwise the bell keeps claiming unread items the user just
+  read. A notification ARRIVING mid-session still won't light the bell until the
+  next full render; that is polling/push (architecture §11.5, post-program).
 - **No Create item.** "Create character" is a page action in the Discover
   header, not navigation.
 - **Connection is not in the nav.** It is reached from Settings, which already
@@ -127,8 +142,9 @@ server HTML; `setState` in an effect trips the React Compiler lint.
 
 ## Mobile (< lg)
 
-No hamburger. A minimal top header (brand left, avatar right — the avatar opens
-the same account menu) plus a **fixed bottom tab bar**: Discover, Chats,
+No hamburger. A minimal top header (brand left; bell + avatar right — the avatar
+opens the same account menu, the bell goes to `/inbox` with the same badge) plus
+a **fixed bottom tab bar**: Discover, Chats,
 Characters, More. 20px icons over 10.5px labels, `min-h-11` (44px) touch
 targets, `pb-[env(safe-area-inset-bottom)]`.
 

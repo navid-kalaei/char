@@ -34,5 +34,6 @@
   "0032_community_character_publishing.sql": "fe600757352491576d8561a833465a6fa44a209d47de3b22c1c7ffd7c909beea",
   "0033_community_character_remix.sql": "0ca10e9322c5b0827c5b6a79cd604d5b901eadc087472cdb4e942a8b31dfec27",
   "0034_community_published_images.sql": "6a736f7290b32c8827cdb7899f9f048b0eda86e74095aeb1bdc34d61d1bdedc2",
-  "0035_community_favorites_views.sql": "02be68532fe6748c49fd963a14c835bd9fa12ce8ca75c97abfa920f6e1e5cfe8"
+  "0035_community_favorites_views.sql": "02be68532fe6748c49fd963a14c835bd9fa12ce8ca75c97abfa920f6e1e5cfe8",
+  "0036_community_notifications.sql": "cc943ab35b1451d5713d28ba90199d57172c2fd85e2a340682cc70e506d5b666"
 }

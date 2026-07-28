@@ -43,6 +43,7 @@ import {
   toPublishedCards,
   type PublishedCharacterCard,
 } from "@/lib/characters/published-cards";
+import { notifyTargetOwner } from "@/lib/community/notifications";
 import { characterUrl, slugify } from "@/lib/community/urls";
 // The refusal payload's shape is declared ONCE, in the client-safe validators
 // module the publish modal imports (rule 11) — never re-typed here.
@@ -111,6 +112,17 @@ export async function remixCharacter(userId: string, publicId: string): Promise<
     sourcePublicId: publicId,
     sourceVersionSeq: seq,
     at: now,
+  });
+
+  // Slice 6b: the original's creator hears that someone took a copy — the
+  // private half of the loop (the public half, `remix_published`, fires from the
+  // publish core). The entry points at THEIR character, which is the only page
+  // that exists at this moment: the remix is a private draft.
+  await notifyTargetOwner({
+    kind: "remixed",
+    targetKind: "character",
+    targetId: publicId,
+    actorUserId: userId,
   });
 
   return {

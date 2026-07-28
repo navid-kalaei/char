@@ -83,6 +83,23 @@ export const NOTIFICATION_KINDS = [
 export type NotificationKind = (typeof NOTIFICATION_KINDS)[number];
 
 /**
+ * The meta line under each inbox entry ("reacted · 12m" — retention wireframe
+ * §3b). A `Record` over the union, so a new kind is a compile error here rather
+ * than an unlabelled row (fragility rule 3: the label list is never a second
+ * copy of the kind list).
+ */
+export const NOTIFICATION_KIND_LABELS: Record<NotificationKind, string> = {
+  reacted: "reacted",
+  commented: "commented",
+  forked: "forked chat",
+  fork_published: "published fork",
+  remixed: "remixed character",
+  remix_published: "published remix",
+  content_removed: "moderation",
+  character_updated: "new version",
+};
+
+/**
  * Verdict of the at-generation image screen (§10.1). `allow` ships normally,
  * `flag` ships but lands in the moderation queue (slice 7 reads these rows),
  * `refuse` is never delivered: the bytes are purged, the user is refunded, and

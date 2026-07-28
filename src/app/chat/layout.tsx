@@ -3,6 +3,7 @@ import { AGE_RESTRICTED_PATH } from "@/lib/auth/auth-paths";
 import { getSession } from "@/lib/auth/current-user";
 import { genderThemeClass, isMinor, needsOnboarding } from "@/lib/auth/demographics";
 import { getDiscordOnlineCount } from "@/lib/discord/discord-widget";
+import { countUnread } from "@/lib/community/notifications";
 import { AppThemeShell } from "@/components/app-theme-shell";
 import { AppNav } from "@/components/app-nav";
 
@@ -32,6 +33,10 @@ export default async function ChatLayout({
   const themeClass = genderThemeClass(session?.user?.gender);
   const isAdmin = session?.user?.role === "admin";
   const discordOnline = await getDiscordOnlineCount();
+  // The rail carries the bell too (slice 6b) — a shell change made in only one
+  // of the three mounts is how they silently diverge.
+  const userId = session?.user?.id;
+  const unreadNotifications = userId ? await countUnread(userId) : 0;
 
   return (
     <AppThemeShell initialThemeClass={themeClass} isAdmin={isAdmin}>
@@ -41,6 +46,7 @@ export default async function ChatLayout({
         userName={session?.user?.name ?? ""}
         userEmail={session?.user?.email ?? ""}
         discordOnline={discordOnline}
+        unreadNotifications={unreadNotifications}
       >
         {children}
       </AppNav>
