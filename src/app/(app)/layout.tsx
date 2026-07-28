@@ -3,6 +3,7 @@ import { AGE_RESTRICTED_PATH } from "@/lib/auth/auth-paths";
 import { getSession } from "@/lib/auth/current-user";
 import { genderThemeClass, isMinor, needsOnboarding } from "@/lib/auth/demographics";
 import { getDiscordOnlineCount } from "@/lib/discord/discord-widget";
+import { countUnread } from "@/lib/community/notifications";
 import { AppNav } from "@/components/app-nav";
 import { AppThemeShell } from "@/components/app-theme-shell";
 import { DiscordInviteModal } from "@/components/discord-invite-modal";
@@ -39,7 +40,12 @@ export default async function AppLayout({
   const isAdmin = session.user.role === "admin";
   // Discord count rides the fetch Data Cache (5 min) and is bounded by its own
   // timeout, so it never stalls the shell.
-  const discordOnline = await getDiscordOnlineCount();
+  // Both are per-request shell data; the unread badge is one index-only count
+  // (slice 6b). Parallel so neither waits on the other.
+  const [discordOnline, unreadNotifications] = await Promise.all([
+    getDiscordOnlineCount(),
+    countUnread(session.user.id),
+  ]);
 
   // Accent theme derived from the user's gender. AppThemeShell carries the
   // CSS-variable scope (display:contents — no layout box) and, for admins only,
@@ -54,6 +60,7 @@ export default async function AppLayout({
         userName={session.user.name ?? ""}
         userEmail={session.user.email ?? ""}
         discordOnline={discordOnline}
+        unreadNotifications={unreadNotifications}
       >
         {children}
       </AppNav>

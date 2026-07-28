@@ -4,6 +4,7 @@ import { useEffect, useState, useSyncExternalStore } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import {
+  Bell,
   BookOpen,
   ChevronsUpDown,
   Compass,
@@ -110,6 +111,74 @@ function SidebarLink({
   );
 }
 
+/**
+ * The inbox bell (community slice 6b, retention wireframe §3a) — a labelled row
+ * in the sidebar's bottom cluster on desktop, an icon in the mobile header.
+ * Because AppNav is the shell, defining it here covers all THREE mounts at once
+ * (app layout, PublicShell, chat's rail) — see
+ * docs/architecture/app-shell-and-navigation.md.
+ *
+ * The badge shows the unread COUNT, caps at 9+, and disappears at zero. It is
+ * server-derived (a prop, not a poll), so it refreshes with the page.
+ *
+ * `prefetch={false}` is load-bearing: opening `/inbox` marks everything read, so
+ * a hover-prefetch that rendered the page would silently clear the badge.
+ */
+const BADGE_CAP = 9;
+
+function unreadLabel(unread: number): string {
+  return unread > BADGE_CAP ? `${BADGE_CAP}+` : String(unread);
+}
+
+function BellRow({
+  active,
+  collapsed,
+  unread,
+}: {
+  active: boolean;
+  collapsed: boolean;
+  unread: number;
+}) {
+  const label = unread > 0 ? `Notifications, ${unread} unread` : "Notifications";
+  return (
+    <Link
+      href="/inbox"
+      prefetch={false}
+      aria-current={active ? "page" : undefined}
+      aria-label={label}
+      title={collapsed ? label : undefined}
+      className={cn(
+        collapsed ? `${RAIL_ROW} relative` : ROW,
+        active ? ROW_ACTIVE : ROW_IDLE
+      )}
+    >
+      <Bell className={collapsed ? "h-[17px] w-[17px]" : "h-4 w-4"} strokeWidth={2} />
+      {collapsed ? (
+        unread > 0 ? (
+          // The rail has no room for the row's right-aligned count — the dot
+          // still says "there is something in there".
+          <span
+            aria-hidden
+            className="absolute right-1 top-1 h-1.5 w-1.5 rounded-full bg-primary ring-[1.5px] ring-sidebar"
+          />
+        ) : null
+      ) : (
+        <>
+          <span className="truncate">Notifications</span>
+          {unread > 0 ? (
+            <span
+              aria-hidden
+              className="ml-auto rounded-full bg-primary px-1.5 py-px text-[10.5px] font-semibold tabular-nums text-primary-foreground"
+            >
+              {unreadLabel(unread)}
+            </span>
+          ) : null}
+        </>
+      )}
+    </Link>
+  );
+}
+
 /** The blue "C" tile — the brand mark in the sidebar, mobile header, and rail. */
 function BrandMark({ className }: { className?: string }) {
   return (
@@ -187,6 +256,7 @@ export function AppNav({
   userName,
   userEmail,
   discordOnline = null,
+  unreadNotifications = 0,
   variant = "full",
   children,
 }: {
@@ -195,6 +265,8 @@ export function AppNav({
   userEmail: string;
   /** Live member count from getDiscordOnlineCount — null hides the count. */
   discordOnline?: number | null;
+  /** Unread inbox rows (slice 6b), server-derived per mount — 0 hides the badge. */
+  unreadNotifications?: number;
   /** "rail" = forced icon rail for chat routes: no mobile chrome, no expand
    *  toggle, the stored collapse preference is not consulted. Default "full". */
   variant?: "full" | "rail";
@@ -385,6 +457,12 @@ export function AppNav({
           {/* Pins the community + account cluster to the bottom. */}
           <div className="flex-1" />
 
+          <BellRow
+            active={isActive("/inbox")}
+            collapsed={collapsed}
+            unread={unreadNotifications}
+          />
+
           <SocialIconLink
             platform="discord"
             location="nav"
@@ -493,6 +571,29 @@ export function AppNav({
             <BrandMark className="h-6 w-6 text-[12.5px]" />
             <span className="text-[15px] font-semibold tracking-tight">Char</span>
           </Link>
+          <div className="flex items-center gap-1.5">
+          {/* Wireframe §3a: the bell sits top-right of the mobile header, since
+              the bottom bar's four slots are destinations and this is chrome. */}
+          <Link
+            href="/inbox"
+            prefetch={false}
+            aria-label={
+              unreadNotifications > 0
+                ? `Notifications, ${unreadNotifications} unread`
+                : "Notifications"
+            }
+            className="relative flex h-9 w-9 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground"
+          >
+            <Bell className="h-[18px] w-[18px]" strokeWidth={2} />
+            {unreadNotifications > 0 ? (
+              <span
+                aria-hidden
+                className="absolute right-0.5 top-0.5 min-w-[15px] rounded-full bg-primary px-1 text-[9.5px] font-semibold leading-[15px] tabular-nums text-primary-foreground"
+              >
+                {unreadLabel(unreadNotifications)}
+              </span>
+            ) : null}
+          </Link>
           <div data-account-menu className="relative">
             <button
               type="button"
@@ -517,6 +618,7 @@ export function AppNav({
                 className="right-0 top-full mt-2 w-60 max-w-[calc(100vw-1rem)]"
               />
             ) : null}
+          </div>
           </div>
         </header>
         ) : null}
