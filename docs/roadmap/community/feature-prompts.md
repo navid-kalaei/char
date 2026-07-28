@@ -921,7 +921,7 @@ in plan.md + `docs/features/community-browse.md`):
 
 ## Slice 7 — Moderation (Epic J) · 2 stages
 
-### 7a · The removal/cascade engine (headless) — Fable 5 · xhigh
+### 7a · The removal/cascade engine (headless) — Fable 5 · xhigh — ✅ landed 2026-07-28 (delivery record: plan.md §Slice 7 "Stage 7a")
 
 /feature Community layer, slice 7a — removal cascades. Read
 `docs/roadmap/community/plan.md` and `docs/roadmap/community/architecture.md`
@@ -952,6 +952,42 @@ attribution, purge called with the right URLs, audit completeness,
 notification fired.
 
 Done: verification green, ledger marks 7a, commit via git-committer.
+
+**Delivered — what 7b can rely on** (deltas all deliberate; full record in
+plan.md §Slice 7 "Stage 7a" + architecture §4/§5 *Built 7a* notes):
+
+- **Next migration number: 0039.** 0038 added `moderation_action` +
+  `notification.reason` (the §5 reason category became a COLUMN — the queue
+  never needs a jsonb join to say why something was removed).
+- **The engine's whole surface** (`src/lib/community/removal.ts`):
+  `moderationRemove({ adminUserId, targetKind, targetId, reason, depth? })`
+  (depth only for `persona`: `"scrub" | "cascade"` —
+  `PERSONA_REMOVAL_DEPTHS` in types.ts is the picker's list), `banUser({
+  adminUserId, userId, reason })`, and the result codes 7b's confirms need:
+  `not_found` vs **`already_removed`** (J2's auto-resolve-with-note state) and
+  `already_banned`. Both return the full `CascadeAudit` — the confirm dialog's
+  "blast radius" list is `cascade.removed`/`flagged`/`purgedUrls`, no extra
+  query.
+- **`dismiss` is NOT built** — the `moderation_action.action` union has it
+  (write a row, touch nothing), the queue owns writing it.
+- **Reason is the closed `REPORT_REASONS` union**, CHECK-pinned on both new
+  columns. The admin email/queue labels are `REPORT_REASON_LABELS`.
+- **Auto-flags are ordinary `content_report` rows**: reporter = the acting
+  admin, reason `other`, note EXACTLY `parent removed` (the exported
+  `AUTO_FLAG_NOTE`) — the queue can badge them distinctly by matching it.
+- **`moderationRemove` covers image/chat/character/persona.** A report against
+  `comment`/`bio`/`chat_message` needs a 7b decision (comment tombstone +
+  bio clear are one-line actions; a message report probably resolves to its
+  story) — nothing in 7a blocks either shape.
+- **Ban's cookie-cache caveat**: an open tab stays signed in for ≤5 min after
+  a ban (Better Auth's signed session-data cookie; DB sessions are dead
+  immediately). Don't present ban as instant sign-out in the confirm copy.
+- Test harness: `scripts/community-removal-tests.mjs` (`npm run
+  test:community-removal`, port **3184** + squat guard, in
+  `ci-http-suites.mjs`) — runs under `ts-register` (`--import`), so it calls
+  the engine directly; 7b should EXTEND it (or add its own harness on the next
+  free port, **3183**) with the queue's HTTP layer: admin-only access, queue
+  grouping, priority sort, auto-resolve, dismiss.
 
 ### 7b · Admin queue UI — Opus 5 · high
 

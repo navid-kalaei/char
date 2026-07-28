@@ -296,8 +296,8 @@ character/chat/image; favorites: character/chat/image; reports: all seven.
 | `comment` | `id, target_kind, target_id, user_id (nullable), body, parent_id (nullable, one level max — server-enforced), created_at, removed_at, removed_kind` | shared component mounts on character page, published chat, lightbox (decision 11). No reactions on comments v1. *Built 4b: the component is a SERVER component (comment text is the §8.1 indexable long tail; a client-fetched thread is invisible to crawlers), so the Top/New tab is a `?c=` link and only composer/reply/delete are client islands. "Top" = reply count, since v1 has no reactions to rank by. The one-level rule is enforced in `comments.ts` — a CHECK cannot express "my parent's parent is null", and a third level would live in the table while never rendering. A tombstoned comment keeps its slot (its replies need an anchor, and a moderation removal must stay visible) with `body` projected out of the read entirely.* |
 | `favorite` | `(user_id, target_kind, target_id, at)` PK first three | fully private (Epic G): no counts exposed anywhere, no notifications. Reads are `user_id`-scoped like any private table. |
 | `content_report` | `id, target_kind, target_id, reporter_user_id, reason, note, created_at, resolved_at, resolved_by, resolution` | `reason` = closed union (`underage`, `nonconsensual`, `harassment`, `spam`, `other`). Queue groups by `(target_kind, target_id)` (J2: one row per item). |
-| `moderation_action` | `id, admin_user_id, action, target_kind, target_id, reason, cascade jsonb, at` | the J audit log. `cascade` lists every id removed/flagged by the one action (J3). `action` union: `dismiss`, `remove`, `ban`. |
-| `notification` | `id, user_id, kind, target_kind, target_id, count, last_actor_user_id, last_actor_at, created_at, read_at` | aggregated (Epic E): unique `(user_id, kind, target_kind, target_id, read_at IS NULL)` — a repeat event bumps `count`/`last_actor_at` on the open row. `kind` union: `reacted`, `commented`, `forked`, `fork_published`, `remixed`, `remix_published`, `content_removed`, `character_updated` (§10 — new version published, sent to holders). No actor ids stored for `reacted` (decision 17). *Built 6b. One additive delta: **`last_actor_user_id`** (nullable) — "no actor ids for `reacted`" only means something if the other kinds DO name theirs ("@rin commented…"), and the wireframe's rows do. It is NULL for exactly two cases, both decided centrally in `notify()` rather than at any call site: `reacted`, and an ANONYMOUS publisher (a fork published anonymously must not out its author in the source author's inbox — §11 / ToS §5). The aggregation rule is the PARTIAL unique index itself, so no write path has to remember it; **reading is `/inbox`'s own render** (`markAllRead` after the list is read — 6a's view-counter posture), which is why there is no read endpoint and no new public path. `count` counts EVENTS, not people: with no actor id on a reaction there is nobody to de-duplicate by, so the copy says "3 new reactions", never "3 people".* |
+| `moderation_action` | `id, admin_user_id, action, target_kind, target_id, reason, cascade jsonb, at` | the J audit log. `cascade` lists every id removed/flagged by the one action (J3). `action` union: `dismiss`, `remove`, `ban`. *Built 7a (migration 0038), two recorded readings: (1) `target_kind` is `MODERATION_TARGET_KINDS` = the master union **plus `account`** — a ban's target is a USER, and none of the seven content kinds can honestly name one; (2) `reason` is the closed `REPORT_REASONS` category (CHECK-pinned), not free text — free text stays on the reports the action resolves. `cascade` is zod `CascadeAuditSchema` (validators.ts): `{removed, scrubbed, flagged, purgedUrls}`, safeParsed on read (rule 4). Rows are written ONLY for admin actions — an author delete or account deletion runs the same cascade executors but is not an admin act (its trail is `deleted_account_audit`).* |
+| `notification` | `id, user_id, kind, target_kind, target_id, count, last_actor_user_id, last_actor_at, created_at, read_at` | aggregated (Epic E): unique `(user_id, kind, target_kind, target_id, read_at IS NULL)` — a repeat event bumps `count`/`last_actor_at` on the open row. `kind` union: `reacted`, `commented`, `forked`, `fork_published`, `remixed`, `remix_published`, `content_removed`, `character_updated` (§10 — new version published, sent to holders). No actor ids stored for `reacted` (decision 17). *Built 6b. One additive delta: **`last_actor_user_id`** (nullable) — "no actor ids for `reacted`" only means something if the other kinds DO name theirs ("@rin commented…"), and the wireframe's rows do. It is NULL for exactly two cases, both decided centrally in `notify()` rather than at any call site: `reacted`, and an ANONYMOUS publisher (a fork published anonymously must not out its author in the source author's inbox — §11 / ToS §5). The aggregation rule is the PARTIAL unique index itself, so no write path has to remember it; **reading is `/inbox`'s own render** (`markAllRead` after the list is read — 6a's view-counter posture), which is why there is no read endpoint and no new public path. `count` counts EVENTS, not people: with no actor id on a reaction there is nobody to de-duplicate by, so the copy says "3 new reactions", never "3 people". Slice 7a added a second delta: **`reason`** (nullable, CHECK over `REPORT_REASONS`) — §5's "reason category" on `content_removed`, chosen over a read-time join through `moderation_action.cascade` because the removed item is often a cascaded CHILD whose id lives inside some other target's jsonb (resolving that per inbox render means a GIN index and a containment probe to reconstruct one word). NULL for every other kind; `content_removed` also stores NO actor — naming the acting moderator in a user's inbox would disclose who moderates, decided centrally in `notify()` like the other two cases.* |
 
 **View counting** (decision 6 assumes it; **decided 2026-07-25**): a view =
 one `(viewer_hash, target)` per 24h, where `viewer_hash` = userId or salted IP
@@ -334,6 +334,38 @@ in exactly one place:
   in the action's `cascade` audit field.
 - Account deletion hooks the existing account-cleanup path (precedent: the
   prompt-lifecycle `deleteUserTaskRuns` hook).
+
+*Built 7a (`src/lib/community/removal.ts` — the headless engine; the queue UI
+is 7b). The recorded readings, each a deliberate decision:*
+
+- *Auto-flagging, the audit row and the author notification fire on
+  **moderation removals only** (the J3 principle is a moderation concept): an
+  author deleting their own story says nothing about its forks, account
+  deletion has no admin actor and nobody left to notify, and either would spam
+  the queue. Author deletes and the account sweep run the SAME cascade
+  executors, so the matrix itself can never fork.*
+- *Cascaded rows inherit the ROOT's removal kind (the union has no fourth
+  "collateral" variant — 5c's `tombstoneImagesForCharacter(kind)` set the
+  precedent). Ban stays the 3c decision: the sweep is `account`; a violating
+  ITEM is its own `moderation` removal, composed by 7b.*
+- *The author-delete character path now cascades **featuring published chats**
+  too (5c had only images); `deleteCharacterCard` calls the shared
+  `cascadeRemovedCharacter` via a dynamic import (a static one closes the
+  characters → removal → notifications → published-cards → characters cycle).*
+- *Auto-flags go through `createReport` (the ONE report write path), reporter =
+  the acting admin, reason `other`, note exactly `parent removed`.*
+- *One notification per cascade, to the ROOT target's owner — cascaded
+  children's owners are deliberately not notified (a character removal would
+  otherwise fan out to every image publisher with a sentence about someone
+  else's violation).*
+- *Ban = `user.banned` + `banReason` + session-row deletion. An open tab keeps
+  Better Auth's signed session-data cookie for ≤5 min (the cookie cache — the
+  same platform tradeoff the 1a handle claim documents); the DB rows are dead
+  immediately, sign-in is refused, and the profile 404s.*
+- *Per-table `liveOnly()` helpers are now exported by `published-catalog`,
+  `published-chats`, `published-images` and `published-personas`; every list
+  read and tombstone write filters through them, never an ad-hoc
+  `removed_at IS NULL`.*
 
 ## 6. Shared UI components (built by their first consuming slice)
 
