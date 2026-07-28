@@ -65,6 +65,10 @@ export type RateBucket =
   // platform cost — hence a budget of its own, generous but not shared with the
   // publish actions that DO pay for a screen.
   | "image_publish"
+  // Slice 6a. A favorite is exempt from the §9 emailVerified gate (it feeds no
+  // ranking currency and notifies nobody), so this bucket is the ONLY brake on
+  // it — generous, and its own, so bookmarking can't eat the reaction budget.
+  | "favorite"
   | "comment";
 
 export type RateScope = "minute" | "day";
