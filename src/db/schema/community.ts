@@ -9,6 +9,7 @@ import {
   integer,
   bigint,
   boolean,
+  jsonb,
 } from "drizzle-orm/pg-core";
 import { sql } from "drizzle-orm";
 import { bytea } from "./avatar";
@@ -17,6 +18,8 @@ import {
   COMMENT_TARGET_KINDS,
   COMMUNITY_TARGET_KINDS,
   FAVORITE_TARGET_KINDS,
+  MODERATION_ACTIONS,
+  MODERATION_TARGET_KINDS,
   NOTIFICATION_KINDS,
   REACTION_EMOJI,
   REACTION_TARGET_KINDS,
@@ -474,6 +477,14 @@ export const notification = pgTable(
      *  row (attribution flattens to "Someone" at read time, like every other
      *  attribution join). NULL for `reacted` + anonymous actors (see header). */
     lastActorUserId: text("last_actor_user_id"),
+    /** §5's "reason category" on `content_removed` (slice 7a — an additive delta
+     *  vs. §4's column list, recorded there). A COLUMN rather than a read-time
+     *  join through `moderation_action.cascade`: the removed item is often a
+     *  cascaded CHILD, whose id lives inside the jsonb of some other target's
+     *  action row — resolving that per inbox render means a GIN index and a
+     *  containment probe to reconstruct what one word can just say. NULL for
+     *  every other kind. */
+    reason: text(),
     lastActorAt: bigint("last_actor_at", { mode: "number" }).notNull(),
     createdAt: bigint("created_at", { mode: "number" }).notNull(),
     readAt: bigint("read_at", { mode: "number" }),
@@ -489,5 +500,45 @@ export const notification = pgTable(
     index("notification_user_recent_idx").on(table.userId, table.lastActorAt),
     check("notification_kind", sql.raw(`kind IN (${sqlList(NOTIFICATION_KINDS)})`)),
     check("notification_target_kind", sql.raw(`target_kind IN (${sqlList(COMMUNITY_TARGET_KINDS)})`)),
+    check("notification_reason", sql.raw(`reason IS NULL OR reason IN (${sqlList(REPORT_REASONS)})`)),
+  ],
+);
+
+// ── Community slice 7a — the moderation audit log (architecture §4, Epic J). ──
+//
+// One row per admin action (J3): what was done, to what, why, and — for a
+// removal or ban — the FULL blast radius in `cascade` (every id tombstoned or
+// auto-flagged by the one action, plus the CDN URLs purged). Written only by
+// `src/lib/community/removal.ts`; author deletes and account deletions execute
+// the same cascade matrix but write no row here — this is the ADMIN audit trail
+// (an account deletion's trail is `deleted_account_audit`).
+export const moderationAction = pgTable(
+  "moderation_action",
+  {
+    id: text().primaryKey().notNull(),
+    /** No FK: the log must survive the admin's own account deletion (§5 never
+     *  erases moderation history). */
+    adminUserId: text("admin_user_id").notNull(),
+    action: text().notNull(),
+    /** `account` (a ban's target is a user) or any content target kind. */
+    targetKind: text("target_kind").notNull(),
+    targetId: text("target_id").notNull(),
+    /** The closed report-reason category — also what the author's
+     *  `content_removed` notification carries (§5). */
+    reason: text().notNull(),
+    /** zod `CascadeAuditSchema` (validators.ts) — safeParsed on read (rule 4). */
+    cascade: jsonb().notNull(),
+    at: bigint({ mode: "number" }).notNull(),
+  },
+  (table) => [
+    // The queue detail's "what has been done to this item" + the dismiss/remove
+    // dedupe read (7b groups actions by target, like content_report).
+    index("moderation_action_target_idx").on(table.targetKind, table.targetId),
+    check("moderation_action_action", sql.raw(`action IN (${sqlList(MODERATION_ACTIONS)})`)),
+    check(
+      "moderation_action_target_kind",
+      sql.raw(`target_kind IN (${sqlList(MODERATION_TARGET_KINDS)})`),
+    ),
+    check("moderation_action_reason", sql.raw(`reason IN (${sqlList(REPORT_REASONS)})`)),
   ],
 );
