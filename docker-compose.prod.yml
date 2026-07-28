@@ -192,6 +192,9 @@ services:
       # Remix (community slice 5b) — no screen to pay for, so a looser budget.
       CHAR_REMIX_RATE_PER_MIN: ${CHAR_REMIX_RATE_PER_MIN:-10}
       CHAR_REMIX_RATE_PER_DAY: ${CHAR_REMIX_RATE_PER_DAY:-100}
+      # Image publishing (community slice 5c) — no screen; bounds gallery spam.
+      CHAR_IMAGE_PUBLISH_RATE_PER_MIN: ${CHAR_IMAGE_PUBLISH_RATE_PER_MIN:-6}
+      CHAR_IMAGE_PUBLISH_RATE_PER_DAY: ${CHAR_IMAGE_PUBLISH_RATE_PER_DAY:-60}
       # Forks & comments (community slice 4b) — per-user brakes.
       CHAR_FORK_RATE_PER_MIN: ${CHAR_FORK_RATE_PER_MIN:-10}
       CHAR_FORK_RATE_PER_DAY: ${CHAR_FORK_RATE_PER_DAY:-100}
