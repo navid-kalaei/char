@@ -7,6 +7,7 @@ import type { ProfileCounts } from "@/lib/community/profiles";
 // `import type` is erased at build — the server module never enters the bundle.
 import type { PublishedPersonaCard } from "@/lib/community/published-personas";
 import type { PublishedChatCard } from "@/lib/community/published-chats";
+import type { PublishedCharacterCard } from "@/lib/characters/published-cards";
 import { personaUrl, publishedChatUrl } from "@/lib/community/urls";
 
 /**
@@ -47,10 +48,13 @@ export function ProfileTabs({
   counts,
   personas,
   chats,
+  characters,
 }: {
   displayName: string;
   isOwn: boolean;
   counts: ProfileCounts;
+  /** LIVE published characters (slice 5b) — archived and tombstoned excluded. */
+  characters: PublishedCharacterCard[];
   personas: PublishedPersonaCard[];
   /** LIVE, non-anonymous published chats (the query excludes anonymous — an
    *  anonymous story must never join a profile, decision 1). */
@@ -122,7 +126,31 @@ export function ProfileTabs({
           aria-labelledby={`profile-tab-${tab.key}`}
           hidden={active !== tab.key}
         >
-          {tab.key === "chats" && chats.length > 0 ? (
+          {tab.key === "characters" && characters.length > 0 ? (
+            <ul className="grid grid-cols-2 gap-4 py-6 sm:grid-cols-3 lg:grid-cols-4">
+              {characters.map((c) => (
+                <li key={c.publicId}>
+                  <Link
+                    href={c.url}
+                    className="flex flex-col gap-2 rounded-xl border border-border bg-card p-3 transition-colors hover:bg-secondary/50 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
+                  >
+                    {/* Content-addressed card bytes — immutable, no cache-buster.
+                        eslint-disable-next-line @next/next/no-img-element */}
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img
+                      src={`/api/public-avatar/${encodeURIComponent(c.cardId)}`}
+                      alt=""
+                      width={150}
+                      height={200}
+                      loading="lazy"
+                      className="aspect-3/4 w-full rounded-lg border border-border object-cover"
+                    />
+                    <span className="w-full truncate text-sm font-medium">{c.name}</span>
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          ) : tab.key === "chats" && chats.length > 0 ? (
             <ul className="flex flex-col gap-2.5 py-6">
               {chats.map((c) => (
                 <li key={c.publicId}>

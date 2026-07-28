@@ -5,6 +5,8 @@ import { checkHandle } from "@/lib/community/validators";
 import { getPublicProfile, profileCounts, type PublicProfile } from "@/lib/community/profiles";
 import { listPublishedForUser } from "@/lib/community/published-personas";
 import { listPublishedChatsForUser } from "@/lib/community/published-chats";
+import { listPublishedCharactersForUser } from "@/lib/characters/published-cards";
+import { familyStats } from "@/lib/community/remix";
 import { countReactionsForTargets } from "@/lib/community/reactions";
 import { profileUrl } from "@/lib/community/urls";
 import { imagePath } from "@/lib/images/urls";
@@ -91,9 +93,12 @@ export default async function ProfilePage(props: PageProps) {
   // Slices 3a/4a replaced the personas/chats zeros with the real published
   // lists (the seam each content slice fills — see profileCounts). The chats
   // query EXCLUDES anonymous publications (decision 1).
-  const [publishedPersonas, publishedChats] = await Promise.all([
+  const [publishedPersonas, publishedChats, publishedCharacters] = await Promise.all([
     listPublishedForUser(profile.id),
     listPublishedChatsForUser(profile.id),
+    // Slice 5b fills the characters zero (the tab and its count go live
+    // together — a real count over an empty tab reads as broken).
+    listPublishedCharactersForUser(profile.id),
   ]);
   // Slice 3b fills the reactions zero: totals across the content types that
   // have a reaction bar AND a cheap per-user key (personas). Bounded by the ids
@@ -102,15 +107,21 @@ export default async function ProfilePage(props: PageProps) {
   // per-message composites (publicId:seq), so a per-user total needs either a
   // prefix scan (collation-fragile) or a denormalized counter; add with the
   // slice-6 counting infrastructure if the stat matters.
-  const reactionsReceived = await countReactionsForTargets(
-    "persona",
-    publishedPersonas.map((p) => p.publicId),
-  );
+  const [reactionsReceived, family] = await Promise.all([
+    countReactionsForTargets("persona", publishedPersonas.map((p) => p.publicId)),
+    // H5: ONE recursive walk seeded with every character they published, so the
+    // headline includes what their work grew into downstream — "look what I
+    // started" instead of "I got robbed". Character reactions join the
+    // reactions stat with slice 6's counting infrastructure.
+    familyStats(publishedCharacters.map((c) => c.publicId)),
+  ]);
   const counts = {
     ...profileCounts(),
+    characters: publishedCharacters.length,
     personas: publishedPersonas.length,
     chats: publishedChats.length,
     reactions: reactionsReceived,
+    remixes: family.remixes,
   };
   const joined = JOINED_FORMAT.format(new Date(profile.createdAt));
 
@@ -202,8 +213,8 @@ export default async function ProfilePage(props: PageProps) {
               </div>
             ) : null}
 
-            {/* Counts of PUBLISHED content only — all zeros until the content
-                slices ship their tables (see profileCounts). */}
+            {/* Counts of PUBLISHED content only (see profileCounts — images
+                stay zero until slice 5c ships their table). */}
             <div className="flex flex-wrap items-stretch justify-center gap-x-7 gap-y-3 sm:justify-start">
               <Stat value={counts.characters} label="Characters" />
               <Stat value={counts.chats} label="Chats" />
@@ -211,6 +222,12 @@ export default async function ProfilePage(props: PageProps) {
               <Stat value={counts.personas} label="Personas" />
               <span aria-hidden className="w-px self-stretch bg-border" />
               <Stat value={counts.reactions} label="♥ reactions received" />
+              {/* H5 — the downstream aggregate joins the headline, and ONLY when
+                  there is one: this number exists to make "someone remixed my
+                  character" read as reach, not theft. */}
+              {counts.remixes > 0 ? (
+                <Stat value={counts.remixes} label="↗ remixes by others" />
+              ) : null}
             </div>
 
             {isOwn ? (
@@ -230,6 +247,7 @@ export default async function ProfilePage(props: PageProps) {
           counts={counts}
           personas={publishedPersonas}
           chats={publishedChats}
+          characters={publishedCharacters}
         />
       </main>
     </PublicShell>

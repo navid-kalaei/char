@@ -157,11 +157,9 @@ export async function isPublicProfileAvatar(hash: string): Promise<boolean> {
 /**
  * The profile page's headline counts.
  *
- * ponytail: all zeros, deliberately — no publishable content type exists yet
- * (published chats/images/personas are slices 3–5; the Characters tab activates
- * with the character page in slice 5). Owner call 2026-07-26: tabs render
- * intentional empty states, no catalog-derived counts. Each later slice replaces
- * its zero with the real query; the page never hand-writes a count.
+ * ponytail: the zeros left here are the content types with no table to count yet
+ * (images — slice 5c). Slices 3a/4a/5b replaced theirs with the real query; each
+ * later slice does the same, and the page never hand-writes a count.
  */
 export interface ProfileCounts {
   characters: number;
@@ -169,10 +167,17 @@ export interface ProfileCounts {
   images: number;
   personas: number;
   reactions: number;
+  /**
+   * H5, the "look what I started" number: LIVE published remixes of this
+   * creator's characters, at any depth. Rendered only when non-zero — a "0
+   * remixes" on every profile is the fake-stat problem, and this one is a
+   * celebration or nothing.
+   */
+  remixes: number;
 }
 
 export function profileCounts(): ProfileCounts {
-  return { characters: 0, chats: 0, images: 0, personas: 0, reactions: 0 };
+  return { characters: 0, chats: 0, images: 0, personas: 0, reactions: 0, remixes: 0 };
 }
 
 /** What creator attribution needs to know about a user — nothing more. */

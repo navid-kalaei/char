@@ -13,6 +13,12 @@ import { publicCardToCharacter, type Character } from "@/lib/characters/characte
 import { attributionUsers } from "@/lib/community/profiles";
 import { readReactions } from "@/lib/community/reactions";
 import { listPublishedChatsForCharacter } from "@/lib/community/published-chats";
+import {
+  familyStats,
+  lineageAncestors,
+  listRemixes,
+  LINEAGE_VISIBLE,
+} from "@/lib/community/remix";
 import { characterUrl, publishedChatUrl, slugify, startChatUrl } from "@/lib/community/urls";
 import { PUBLISHED_CHAT_SORTS, PUBLISHED_CHAT_SORT_LABELS } from "@/lib/community/types";
 import { parseCommentSort, parsePublishedChatSort } from "@/lib/community/validators";
@@ -22,6 +28,8 @@ import { TrackEntityView } from "@/components/community/track-entity-view";
 import { AttributionChip, type Attribution } from "@/components/community/attribution-chip";
 import { Tombstone } from "@/components/community/tombstone";
 import { ReactionBar } from "@/components/community/reaction-bar";
+import { RemixBadge } from "@/components/community/remix-badge";
+import { RemixCta } from "@/components/community/remix-character";
 import { ReportMenu } from "@/components/community/report-modal";
 import { Comments } from "@/components/community/comments";
 
@@ -137,16 +145,36 @@ export default async function CharacterPage(props: PageProps) {
   ]);
   const viewerId = session?.user?.id ?? null;
 
-  const [reactions, chats] = await Promise.all([
+  const [reactions, chats, ancestors, remixes, family] = await Promise.all([
     // Keyed to the CHARACTER, not the version being viewed — same rule as the
     // persona page: a version is a lens on one published thing, and splitting
     // the ranking currency across a timeline nobody browses would fragment it.
     readReactions({ kind: "character", id: row.publicId }, viewerId),
     listPublishedChatsForCharacter(row.publicId, chatSort),
+    // Slice 5b (H4): the cross-user tree, distinct from the version history
+    // below it (which is this creator's own edits over time).
+    lineageAncestors(row.publicId),
+    listRemixes(row.publicId),
+    familyStats([row.publicId]),
   ]);
-  const chatPublishers = await attributionUsers(
-    chats.map((c) => c.publisherUserId).filter((cid): cid is string => cid !== null),
-  );
+  // ONE batch lookup for every identity this page renders: story publishers, the
+  // remix creators in the shelf, and the original's creator for the badge.
+  const others = await attributionUsers([
+    ...chats.map((c) => c.publisherUserId).filter((cid): cid is string => cid !== null),
+    ...remixes.map((r) => r.sourceUserId),
+    ...ancestors.map((a) => a.sourceUserId).filter((uid): uid is string => uid !== null),
+  ]);
+  const chatPublishers = others;
+  /** A handle to credit, or null (missing/banned/handle-less → the name-only or
+   *  bare form, never a live link to a 404 profile). */
+  const handleOf = (userId: string | null): string | null => {
+    if (!userId) return null;
+    const u = others.get(userId);
+    return u && !u.banned ? u.handle : null;
+  };
+  // The direct parent — the badge's subject. Deeper ancestors only exist to
+  // render the chain.
+  const remixOf = ancestors[0] ?? null;
 
   // Same variant mapping as Discover (§3.1/§5): missing or banned → deleted;
   // no handle yet → legacy, name only.
@@ -210,6 +238,19 @@ export default async function CharacterPage(props: PageProps) {
           />
           <div className="flex min-w-0 flex-1 flex-col gap-3.5">
             <div className="flex flex-col gap-1.5">
+              {/* H3: the remix badge sits ABOVE the name (wireframe §01) and is
+                  non-optional — it is the credit the original creator was
+                  promised, and the funnel back up the chain. */}
+              {remixOf ? (
+                <RemixBadge
+                  className="self-start"
+                  source={{
+                    name: remixOf.name,
+                    url: remixOf.url,
+                    handle: handleOf(remixOf.sourceUserId),
+                  }}
+                />
+              ) : null}
               <div className="flex flex-wrap items-start gap-x-3 gap-y-1.5">
                 <h1 className="min-w-0 flex-1 text-2xl font-semibold -tracking-[0.02em]">
                   {character.name}
@@ -287,6 +328,16 @@ export default async function CharacterPage(props: PageProps) {
               >
                 Start chat →
               </Link>
+              {/* Secondary, quiet, never competing with Start chat (wireframe
+                  §01 annotation) — but always present: any public character is
+                  remixable (decision 7 / H1). */}
+              <RemixCta
+                publicId={row.publicId}
+                characterName={character.name}
+                currentSeq={row.currentSeq}
+                signedIn={!!viewerId}
+                returnTo={canonicalPath}
+              />
               <ReactionBar
                 targetKind="character"
                 targetId={row.publicId}
@@ -490,6 +541,127 @@ export default async function CharacterPage(props: PageProps) {
           </p>
         </section>
 
+        {/* ── Lineage & remixes (wireframe §01, H4/H5) — the CROSS-USER tree,
+            deliberately distinct from the version history above it (one
+            creator's own edits). Absent entirely when this character is neither
+            a remix nor remixed: an empty family tree teaches nothing. ── */}
+        {remixOf || remixes.length > 0 ? (
+          <section className="mt-10 border-t pt-6">
+            <div className="mb-4 flex flex-wrap items-baseline gap-2.5">
+              <h2 className="text-sm font-semibold">Lineage &amp; remixes</h2>
+              <span className="text-xs text-muted-foreground">
+                the cross-user tree — separate from this character&rsquo;s own versions
+              </span>
+            </div>
+
+            {remixOf ? (
+              <ol className="mb-6 flex flex-wrap items-center gap-x-2 gap-y-1.5 text-xs">
+                {/* Origin and parent ALWAYS show; a deep chain collapses in the
+                    middle (H4). `ancestors` is nearest-parent-first, so the
+                    origin is its last entry. */}
+                {(() => {
+                  const origin = ancestors[ancestors.length - 1];
+                  const hidden = Math.max(0, ancestors.length - LINEAGE_VISIBLE);
+                  const showOrigin = origin && origin !== remixOf;
+                  return (
+                    <>
+                      {showOrigin ? (
+                        <>
+                          <ChainNode label="origin" name={origin.name} href={origin.url} />
+                          <Arrow />
+                          {hidden > 0 ? (
+                            <>
+                              <span className="rounded-full border border-dashed border-border px-2 py-0.5 text-[11px] text-muted-foreground">
+                                via {hidden} {hidden === 1 ? "remix" : "remixes"}
+                              </span>
+                              <Arrow />
+                            </>
+                          ) : null}
+                        </>
+                      ) : null}
+                      <ChainNode
+                        label="remix of"
+                        name={`${remixOf.name} · v${remixOf.seq}`}
+                        href={remixOf.url}
+                      />
+                      <Arrow />
+                      <ChainNode label="this" name={character.name} />
+                    </>
+                  );
+                })()}
+              </ol>
+            ) : null}
+
+            {remixes.length > 0 ? (
+              <>
+                <div className="mb-3 flex flex-wrap items-baseline gap-x-3 gap-y-1">
+                  <h3 className="text-sm font-semibold">Remixes of {character.name}</h3>
+                  {/* Template strings, not `{expr}` between text: adjacent JSX
+                      text nodes SSR with a <!-- --> separator, so "remixed 3×"
+                      reaches the HTML in three pieces (the same trap the
+                      `@{handle}` chips hit). */}
+                  <span className="text-xs text-muted-foreground">
+                    {`remixed ${family.remixes}×`}
+                  </span>
+                  {/* H5: the original creator's number. Chats across the WHOLE
+                      family, this character included — "look what I started". */}
+                  {family.chats > 0 ? (
+                    <span className="text-xs text-muted-foreground/70">
+                      {`· ${NUMBER_FORMAT.format(family.chats)} chats across the family`}
+                    </span>
+                  ) : null}
+                </div>
+                <ul className="flex flex-col gap-2.5">
+                  {remixes.map((r) => {
+                    const handle = handleOf(r.sourceUserId);
+                    return (
+                      <li key={r.publicId}>
+                        <Link
+                          href={r.url}
+                          className="flex items-center gap-3 rounded-xl border border-border px-4 py-3 transition-colors hover:bg-secondary/40"
+                        >
+                          {/* eslint-disable-next-line @next/next/no-img-element */}
+                          <img
+                            src={`/api/public-avatar/${encodeURIComponent(r.cardId)}`}
+                            alt=""
+                            width={36}
+                            height={48}
+                            className="h-12 w-9 shrink-0 rounded-md border border-border object-cover"
+                          />
+                          <div className="min-w-0 flex-1">
+                            <p className="truncate text-sm font-semibold">
+                              <span aria-hidden className="mr-1 text-muted-foreground">
+                                ↗
+                              </span>
+                              {r.name}
+                            </p>
+                            <p className="mt-0.5 truncate text-xs text-muted-foreground">
+                              {handle ? `@${handle}` : "a Char creator"}
+                              {r.chatStartedCount > 0
+                                ? ` · ${NUMBER_FORMAT.format(r.chatStartedCount)} ${
+                                    r.chatStartedCount === 1 ? "chat" : "chats"
+                                  }`
+                                : ""}
+                            </p>
+                          </div>
+                          <span aria-hidden className="text-muted-foreground/50">
+                            ›
+                          </span>
+                        </Link>
+                      </li>
+                    );
+                  })}
+                </ul>
+                {family.remixes > remixes.length ? (
+                  <p className="mt-2.5 text-[11px] text-muted-foreground/70">
+                    {`Showing the ${remixes.length} most-chatted of ${family.remixes}.`}
+                  </p>
+                ) : null}
+              </>
+            ) : null}
+          </section>
+        ) : null}
+
         {/* ── Comments: the shared component's third mount, `character` kind. ── */}
         <Comments
           targetKind="character"
@@ -512,6 +684,40 @@ function Stat({ n, label }: { n: number; label: string }) {
         {label}
       </span>
     </div>
+  );
+}
+
+/** One node of the H4 lineage chain: a labelled name, linked when it has a page. */
+function ChainNode({ label, name, href }: { label: string; name: string; href?: string }) {
+  const body = (
+    <>
+      <span className="text-[10px] uppercase tracking-wide text-muted-foreground/70">{label}</span>
+      <span className="truncate font-medium">{name}</span>
+    </>
+  );
+  return (
+    <li className="min-w-0">
+      {href ? (
+        <Link
+          href={href}
+          className="flex min-w-0 items-baseline gap-1.5 rounded-full border border-border px-2.5 py-1 transition-colors hover:bg-secondary"
+        >
+          {body}
+        </Link>
+      ) : (
+        <span className="flex min-w-0 items-baseline gap-1.5 rounded-full border border-primary/40 bg-primary/10 px-2.5 py-1">
+          {body}
+        </span>
+      )}
+    </li>
+  );
+}
+
+function Arrow() {
+  return (
+    <li aria-hidden className="text-muted-foreground/50">
+      →
+    </li>
   );
 }
 
