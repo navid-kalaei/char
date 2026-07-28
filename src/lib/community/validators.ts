@@ -12,14 +12,18 @@ import {
   COMMENT_SORTS,
   COMMENT_TARGET_KINDS,
   FAVORITE_TARGET_KINDS,
+  GALLERY_SORTS,
   PUBLISHED_CHAT_SORTS,
   REACTION_EMOJI,
   REACTION_TARGET_KINDS,
   REPORT_REASONS,
   REPORT_TARGET_KINDS,
+  TAG_SEGMENTS,
   type CommentSort,
   type FavoriteTargetKind,
+  type GallerySort,
   type PublishedChatSort,
+  type TagSegment,
 } from "@/lib/community/types";
 
 /** Handle syntax: lowercase letters, digits and underscore, 3–20 chars. */
@@ -506,4 +510,17 @@ export function parseFavoriteTab(raw: string | undefined): FavoriteTargetKind {
   return (FAVORITE_TARGET_KINDS as readonly string[]).includes(raw ?? "")
     ? (raw as FavoriteTargetKind)
     : "character";
+}
+
+// ── Browse surfaces (slice 6c) ──────────────────────────────────────────────
+
+/** `/gallery?sort=` — same forgiving posture as every other chip: junk is the
+ *  default (Top, per wireframe §1a), never a 404 on a public browse page. */
+export function parseGallerySort(raw: string | undefined): GallerySort {
+  return (GALLERY_SORTS as readonly string[]).includes(raw ?? "") ? (raw as GallerySort) : "top";
+}
+
+/** `/t/[tag]?show=` — the All | Characters | Images segment. */
+export function parseTagSegment(raw: string | undefined): TagSegment {
+  return (TAG_SEGMENTS as readonly string[]).includes(raw ?? "") ? (raw as TagSegment) : "all";
 }

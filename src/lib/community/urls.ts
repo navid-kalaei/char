@@ -9,6 +9,8 @@
  * canonical metadata all import the same builder.
  */
 
+import { tagKey } from "@/lib/community/types";
+
 /** Canonical profile path for a (normalized, lowercase) handle. */
 export function profileUrl(handle: string): string {
   // Handles are [a-z0-9_] so encoding is a no-op today — belt-and-braces for the
@@ -75,4 +77,20 @@ export function startChatUrl(publicId: string, seq?: number): string {
 export function publishedChatUrl(publicId: string, title?: string): string {
   const slug = title ? slugify(title) : "";
   return slug ? `/s/${publicId}/${slug}` : `/s/${publicId}`;
+}
+
+/** The global image gallery (§7, slice 6c). A constant, but spelled once here
+ *  so the nav entry, the page's own links and the tests share one string. */
+export const GALLERY_PATH = "/gallery";
+
+/**
+ * Tag browse (§7, slice 6c). The path segment is the NORMALIZED key
+ * (`tagKey()`: lowercase, alphanumerics only), never the display spelling —
+ * "Sci-Fi", "sci fi" and "SciFi" are one tag and must be one URL. Callers pass
+ * whatever spelling they are rendering; normalizing HERE is what stops six call
+ * sites from each deciding differently. The display label is resolved from the
+ * matched content at read time, so nothing is stored and a tag needs no table.
+ */
+export function tagUrl(rawTag: string): string {
+  return `/t/${encodeURIComponent(tagKey(rawTag))}`;
 }
