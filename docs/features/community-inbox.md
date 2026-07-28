@@ -112,11 +112,27 @@ new. That is 6a's view-counting posture applied again, and it buys:
 The bell links with `prefetch={false}`, because a hover-prefetch that rendered
 the page would clear the badge without anyone looking at it.
 
-**Known consequence (accepted):** the badge is a server-derived prop on a
-layout, so after reading the inbox a *soft* navigation can still show the old
-count until the next full render of the shell. A `router.refresh()` island would
-fix it at the cost of the unread dots flickering away half a second after the
-page paints; the wrong trade for v1.
+**Badge freshness, measured** (the `/browse` pass, not inferred). The badge is a
+server prop on a layout, and Next reuses a layout across a soft navigation that
+doesn't change it:
+
+| navigation | badge |
+| --- | --- |
+| soft nav within one layout (`/library` → `/personas`) | **stale** |
+| soft nav across route groups (Discover's `PublicShell` ↔ `(app)`) | fresh |
+| hard load | fresh |
+
+The direction that read as broken — reading the inbox and walking away while the
+bell still said "2 unread" — is **fixed**: `RefreshBadge` (a null-rendering
+client island on this page) calls `router.refresh()` once, but only when the
+visit actually cleared something, so the refreshed render finds nothing unread
+and it cannot re-arm. Accepted cost: the rows you just read lose their unread dot
+a beat after paint, which reads as "marked read" feedback.
+
+**Still open (deliberate):** a notification ARRIVING while you sit in the app
+won't light the bell until a hard load or a route-group crossing. That is polling
+or push, and architecture §11.5 parks push post-program with "inbox engagement
+data after slice 6" as the trigger.
 
 ---
 
@@ -141,10 +157,12 @@ never one per row, and deliberately without a liveness filter — a
 
 ## 5. What is deliberately not built
 
-- **No "replied" notification.** A reply notifies the content's owner like any
-  comment; the parent commenter isn't told. That is an event the §4 union
-  doesn't have, and it would need a `comment` target that resolves to no page.
-  Revisit when threads are busy enough for people to miss replies.
+- **No "replied" notification** — the one genuine product hole here, and it is
+  tracked as an OPEN owner decision in architecture **§11 item 6**: a reply
+  notifies the content's owner like any comment, so the person being replied to
+  never hears about it. Closing it amends the §4 union (a `replied` kind, or a
+  `comment` target that resolves to a page); the write is one call beside the
+  existing one in `createComment`. Trigger: comments getting real traffic.
 - **No un-notify.** Un-reacting writes nothing and never decrements; `count` is
   "how much happened since you last looked". A user toggling a reaction in a loop
   can inflate one row's count — the reaction rate bucket is the brake.

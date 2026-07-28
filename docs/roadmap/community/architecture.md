@@ -640,6 +640,22 @@ This asymmetry is intentional; don't "fix" it.
    nothing gets harder by waiting. Trigger to revisit: inbox engagement data
    after slice 6.
 
+6. **A "replied" notification — OPEN, needs a §4 union decision** (raised
+   2026-07-28 at the end of slice 6b). Today a reply notifies the COMMENT
+   THREAD'S CONTENT owner (`commented`, like any comment) and **not the person
+   being replied to** — so if you comment on someone's character and they answer
+   you, you never hear about it. That is the discussion loop's whole point, and
+   it is the one product hole 6b knowingly left. It is listed here rather than
+   in a slice because closing it amends a DECIDED contract: either a new
+   `replied` kind in the §4 `notification` union (migration + CHECK + the
+   exhaustive `sentence()` switch), or a `comment` target that resolves to a
+   page (`comment` and `bio` targets deliberately resolve to no href today —
+   they exist for slice 7's `content_removed`). The write site is one call in
+   `createComment`, beside the existing one; the cost is the contract, not the
+   code. **Trigger to decide: comments getting any real traffic** — cheaper to
+   pick before there are rows to backfill than after. See
+   `docs/features/community-inbox.md` §5.
+
 Decided: URL scheme (§7, 2026-07-25 — short `/c/` `/s/` `/p/` `/u/` `/t/`
 prefixes, root `/[id]` rejected); human-readable URLs via decorative
 id-canonical slugs on all three content share targets (§7.1, 2026-07-25 —

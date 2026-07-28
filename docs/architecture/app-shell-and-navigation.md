@@ -104,8 +104,13 @@ cluster: **Notifications**, **Discord**, **Admin** (only when `isAdmin`),
   to only one mount is the classic divergence this doc exists to prevent.
   Its link sets `prefetch={false}`: opening `/inbox` marks everything read, so a
   hover-prefetch that rendered the page would silently clear the badge.
-  Consequence to know: the badge is only as fresh as the last render of the
-  layout, so a soft navigation can leave it stale until the next full load.
+  Consequence to know, MEASURED: the badge is only as fresh as the last render of
+  the layout, so a soft navigation *within one layout* leaves it stale (crossing
+  between `PublicShell` and `(app)`, or a hard load, renders it fresh). `/inbox`
+  therefore ships a `RefreshBadge` island that calls `router.refresh()` after it
+  marks rows read — otherwise the bell keeps claiming unread items the user just
+  read. A notification ARRIVING mid-session still won't light the bell until the
+  next full render; that is polling/push (architecture §11.5, post-program).
 - **No Create item.** "Create character" is a page action in the Discover
   header, not navigation.
 - **Connection is not in the nav.** It is reached from Settings, which already

@@ -816,10 +816,15 @@ env-flag-gated + the gallery-sidebar volume threshold.
   3186, in `ci-http-suites.mjs`) driving the REAL flows end to end + a `/browse`
   pass. auth.md §13 and the app-shell doc updated. **No new env, no new API
   route, no new public path.**
-- Residuals (deliberate, detailed in the feature doc): the badge is a layout prop
-  and can read stale until the next full render; no "replied" notification; no
-  decrement on un-react; 50 entries with the cap disclosed; push stays
-  post-program (§11.5).
+- Residuals (deliberate, detailed in the feature doc): a notification ARRIVING
+  mid-session doesn't light the bell until the next full render of the shell
+  (measured; the reverse direction — the badge still claiming unread items you
+  just read — is fixed by the `RefreshBadge` island); **no "replied"
+  notification, now tracked as an open owner decision in architecture §11
+  item 6** — it is the one genuine product hole this slice left; no decrement on
+  un-react (decision 17's cost: with no actor ids there is nothing to
+  de-duplicate by); 50 entries with the cap disclosed; push stays post-program
+  (§11.5).
 
 **Stage 6c — ⬜ not started:**
 
