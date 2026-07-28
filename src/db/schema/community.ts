@@ -12,10 +12,9 @@ import {
 } from "drizzle-orm/pg-core";
 import { sql } from "drizzle-orm";
 import { bytea } from "./avatar";
+import { REMOVAL_KIND_LIST, STORED_VERDICT_LIST, sqlList } from "./check-lists";
 import {
   COMMENT_TARGET_KINDS,
-  IMAGE_SCREEN_VERDICTS,
-  REMOVAL_KINDS,
   REACTION_EMOJI,
   REACTION_TARGET_KINDS,
   REPORT_REASONS,
@@ -33,15 +32,11 @@ import { STORED_ROLES } from "../../lib/inference/message-roles";
 // is a tombstone (`removed_at`/`removed_kind`) so pinned snapshots in published
 // chats (slice 4) and attribution chains keep rendering.
 
-const sqlList = (values: readonly string[]) => values.map((v) => `'${v}'`).join(", ");
-
-const KINDS = sqlList(REMOVAL_KINDS);
-// A version row only exists for content that passed the publish screen — refuse
-// blocks the publish entirely, so the stored verdict is allow|flag ("flag" is
-// the §10.1 allow-and-flag trail the slice-7 queue will read).
-const STORED_VERDICTS = IMAGE_SCREEN_VERDICTS.filter((v) => v !== "refuse")
-  .map((v) => `'${v}'`)
-  .join(", ");
+// `sqlList` / `REMOVAL_KIND_LIST` / `STORED_VERDICT_LIST` live in ./check-lists
+// — slice 5a gave `character.ts` the same two CHECKs, and two hand-written
+// copies of a union's SQL spelling always drift (fragility rule 3).
+const KINDS = REMOVAL_KIND_LIST;
+const STORED_VERDICTS = STORED_VERDICT_LIST;
 
 export const publishedPersona = pgTable(
   "published_persona",
@@ -162,6 +157,13 @@ export const publishedChat = pgTable(
     // The persona page's "published chats using this persona" shelf.
     index("published_chat_persona_idx")
       .on(table.personaPublicId)
+      .where(sql`removed_at IS NULL`),
+    // The character page's public-chats shelf (slice 5a) — the same shape, and
+    // it will be the hot one: `/c/[id]` is the anchor surface every link points
+    // at. Partial on the predicate the read always carries (EXPLAIN'd at 200k
+    // rows: seq scan 21 ms → index scan 0.06 ms).
+    index("published_chat_character_idx")
+      .on(table.characterPublicId)
       .where(sql`removed_at IS NULL`),
     // The Continuations shelf (slice 4b): "which published stories forked from
     // THIS one". Partial on both predicates the read always carries, so the

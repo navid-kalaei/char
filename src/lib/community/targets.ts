@@ -16,6 +16,7 @@
 import { and, eq, isNull, or, sql } from "drizzle-orm";
 import { db, comment, publishedPersona, publishedChat, publishedChatMessage } from "@/db/index";
 import { user } from "@/db/schema/auth";
+import { getPublishedCharacterRow } from "@/lib/characters/published-catalog";
 import { isPublicId } from "@/lib/community/public-id";
 import { parseChatMessageTargetId, type CommunityTargetKind } from "@/lib/community/types";
 import { assertNever } from "@/lib/utils";
@@ -112,9 +113,16 @@ export async function publicTargetExists(
       if (kind === "comment") return false; // unrepresentable by the union; belt-and-braces
       return publicTargetExists(kind, row.targetId);
     }
-    // Not published-able yet: characters (as a user-facing public page) and
-    // images are slice 5.
-    case "character":
+    case "character": {
+      // Slice 5a. The target id is the CATALOG public id, and "live" carries
+      // both halves of §3.1's predicate — an admin-archived row is as
+      // unreactable as a tombstoned one. Note this is deliberately NOT keyed to
+      // a version: reactions/comments belong to the character, so an old-version
+      // view is a lens on the same target (the persona page's rule, §3.4).
+      const row = await getPublishedCharacterRow(id);
+      return row !== null && row.removedKind === null && !row.archived;
+    }
+    // Not published-able yet: images are slice 5c.
     case "image":
       return false;
     default:

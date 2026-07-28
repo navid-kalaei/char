@@ -1,8 +1,10 @@
-import { and, eq, isNull, sql } from "drizzle-orm";
+import { and, desc, eq, isNull, ne, sql } from "drizzle-orm";
 import { z } from "zod";
 // Relative-safe alias: this module is also loaded by the strip-only script loader
 // (scripts/ts-register.mjs), which honours the "@/" alias but not a bare dir import.
-import { db, publishedCharacter } from "@/db/index";
+import { db, publishedCharacter, publishedCharacterVersion } from "@/db/index";
+import type { ImageScreenVerdict, RemovalKind } from "@/lib/community/types";
+import { nowMs } from "@/lib/now";
 
 /**
  * The Discover catalog data layer — the single source of truth for what is public.
@@ -40,6 +42,19 @@ function parseTags(raw: unknown): string[] | null {
   return r.success ? r.data : null;
 }
 
+/**
+ * "Live" = visible anywhere public. TWO independent ways a row stops being live,
+ * and every read must honour both (§3.1):
+ *   • `archived_at` — the RETIRED admin-unpublish action. Rows archived before it
+ *     was retired stay hidden forever.
+ *   • `removed_at`  — the §5 tombstone (author / moderation / account). The row
+ *     survives so `/c/[id]` can render a stub and chains keep their trail; it is
+ *     simply gone from every LIST.
+ * One helper, imported by every query here, so a new read can't quietly ship with
+ * only half the predicate.
+ */
+const liveOnly = () => and(isNull(publishedCharacter.archivedAt), isNull(publishedCharacter.removedAt));
+
 /** One live catalog entry, as Discover / clone consume it. */
 export interface CatalogEntry {
   publicId: string;
@@ -71,10 +86,7 @@ function toEntry(row: {
 /** Every LIVE catalog entry (unpublished/archived rows excluded). The Discover
  *  catalog scan — account-independent, identical for every visitor. */
 export async function listCatalog(): Promise<CatalogEntry[]> {
-  const rows = await db
-    .select()
-    .from(publishedCharacter)
-    .where(isNull(publishedCharacter.archivedAt));
+  const rows = await db.select().from(publishedCharacter).where(liveOnly());
   return rows.map(toEntry);
 }
 
@@ -85,28 +97,94 @@ export async function getCatalogEntry(publicId: string): Promise<CatalogEntry | 
   const rows = await db
     .select()
     .from(publishedCharacter)
-    .where(and(eq(publishedCharacter.publicId, publicId), isNull(publishedCharacter.archivedAt)))
+    .where(and(eq(publishedCharacter.publicId, publicId), liveOnly()))
     .limit(1);
   return rows[0] ? toEntry(rows[0]) : null;
 }
 
-/** Whether a content-addressed card is live on Discover (the public-avatar gate:
- *  a card's bytes are publicly reachable only while a live entry references them). */
-export async function isCardPublished(cardId: string): Promise<boolean> {
-  if (!isSafeId(cardId)) return false;
+/**
+ * **The one B1 predicate** (§3.1 / architecture §3.2 "Publish gate"): is this
+ * content-addressed card ANY published version of a live character?
+ *
+ * It was `published_character.card_id = $1` — the CURRENT snapshot only —
+ * everywhere, which was survivable while characters had no versions. Slice 5a
+ * makes that card advance on every republish, so equality would turn a rare
+ * failure into a routine one: a fork pins the card its STORY was written against
+ * (decision 4), and any chat one version behind pins an older card too. Both
+ * would become unpublishable with a misleading "this character isn't public",
+ * and their avatars would 404 — while decision 18 says every published version
+ * is publicly chattable, which is the honest reading of the gate.
+ *
+ * Returns the catalog public id (the caller pins it), or null. Every call site —
+ * the chat-publish gate, its UX twin, and the public-avatar gate — goes through
+ * HERE; the three used to spell the WHERE separately (fragility rule 3).
+ */
+export async function publishedCharacterForCard(
+  cardId: string,
+): Promise<{ publicId: string } | null> {
+  if (!isSafeId(cardId)) return null;
   const rows = await db
-    .select({ one: sql`1` })
-    .from(publishedCharacter)
-    .where(and(eq(publishedCharacter.cardId, cardId), isNull(publishedCharacter.archivedAt)))
+    .select({ publicId: publishedCharacter.publicId })
+    .from(publishedCharacterVersion)
+    .innerJoin(
+      publishedCharacter,
+      eq(publishedCharacter.publicId, publishedCharacterVersion.publicId),
+    )
+    .where(and(eq(publishedCharacterVersion.cardId, cardId), liveOnly()))
+    // Deterministic when one card is a version of two characters (a remix that
+    // never diverged, a revert): oldest publication wins, as the pre-5a gate did.
+    .orderBy(publishedCharacter.publishedAt)
     .limit(1);
-  return rows.length > 0;
+  return rows[0] ?? null;
+}
+
+/** Whether a content-addressed card is publicly reachable — the public-avatar
+ *  gate. Any published VERSION counts: the version timeline renders old avatars
+ *  and old versions stay chattable, so gating on the current card would break
+ *  both. */
+export async function isCardPublished(cardId: string): Promise<boolean> {
+  return (await publishedCharacterForCard(cardId)) !== null;
+}
+
+/** allow|flag — what a version row may store (`refuse` blocks the publish, so it
+ *  never reaches a row); NULL only on the grandfathered seq-1 backfill. */
+export type StoredScreenVerdict = Exclude<ImageScreenVerdict, "refuse">;
+
+export interface UpsertPublishedResult {
+  /** The stable catalog id — minted on first publish, never changed after. */
+  publicId: string;
+  /** The version this publish IS (unchanged when nothing was appended). */
+  seq: number;
+  /** False when the card was already the published snapshot — republishing
+   *  identical bytes is a no-op, not a phantom v2 in the timeline. */
+  appended: boolean;
+}
+
+/** The publication already exists but can never be republished (§1.3). */
+export class PublicationRemovedError extends Error {
+  constructor() {
+    super("This character's public page was removed and can't be republished.");
+    this.name = "PublicationRemovedError";
+  }
 }
 
 /**
- * Publish (or republish) a source lineage's current snapshot. Idempotent per
- * `(sourceUserId, sourceLineageId)`: a first publish mints a new `public_id`; a
- * republish UPDATES the same row's `card_id` and un-archives it (so the Discover
- * id + existing /start links + clones stay stable). Returns the effective `public_id`.
+ * Publish (or republish) a source lineage's snapshot, appending a version row.
+ * Idempotent per `(sourceUserId, sourceLineageId)`: a first publish mints a new
+ * `public_id` at seq 1; a republish UPDATES the same row's `card_id`, un-archives
+ * it, and APPENDS the next version (so the Discover id + existing /start links +
+ * clones stay stable while the timeline grows).
+ *
+ * Three behaviours worth knowing:
+ *   • **Same bytes = no version.** Republishing the card that is already current
+ *     returns `appended: false` and touches nothing — the timeline must not fill
+ *     with identical entries because someone tapped Update twice.
+ *   • **A tombstoned publication throws** `PublicationRemovedError`. Removal is
+ *     forever: moderation removals must not be republish-around-able, and an
+ *     author tombstone is the permanence they agreed to.
+ *   • **The whole thing is one transaction**, and the parent UPDATE's row lock is
+ *     what serializes concurrent republishes — the same `current_seq + 1` pattern
+ *     personas use, so seq can never double-assign.
  */
 export async function upsertPublished(args: {
   sourceUserId: string;
@@ -115,33 +193,336 @@ export async function upsertPublished(args: {
   tagsOverride?: string[] | null;
   publicId?: string; // caller-supplied id (backfill preserves old library-lineage ids)
   publishedAt?: number; // caller-supplied timestamp (backfill preserves the original)
-}): Promise<string> {
+  /** §10.1 trail. Omitted only by callers that legitimately never screened. */
+  screenVerdict?: StoredScreenVerdict | null;
+}): Promise<UpsertPublishedResult> {
   const { sourceUserId, sourceLineageId, cardId } = args;
   assertIds(sourceUserId, sourceLineageId, cardId);
-  const publicId = args.publicId ?? uuid();
-  if (!isSafeId(publicId)) throw new Error("Invalid public id");
-  const now = args.publishedAt ?? Date.now();
-  const rows = await db
-    .insert(publishedCharacter)
-    .values({
-      publicId,
+  const newId = args.publicId ?? uuid();
+  if (!isSafeId(newId)) throw new Error("Invalid public id");
+  const now = args.publishedAt ?? nowMs();
+  const verdict = args.screenVerdict ?? null;
+  const tagsOverride = args.tagsOverride ?? null;
+
+  return db.transaction(async (tx) => {
+    const existing = await tx
+      .select({
+        publicId: publishedCharacter.publicId,
+        cardId: publishedCharacter.cardId,
+        currentSeq: publishedCharacter.currentSeq,
+        archivedAt: publishedCharacter.archivedAt,
+        removedAt: publishedCharacter.removedAt,
+      })
+      .from(publishedCharacter)
+      .where(
+        and(
+          eq(publishedCharacter.sourceUserId, sourceUserId),
+          eq(publishedCharacter.sourceLineageId, sourceLineageId),
+        ),
+      )
+      .limit(1);
+
+    const row = existing[0];
+    if (!row) {
+      await tx.insert(publishedCharacter).values({
+        publicId: newId,
+        cardId,
+        sourceUserId,
+        sourceLineageId,
+        tagsOverride,
+        currentSeq: 1,
+        archivedAt: null,
+        publishedAt: now,
+      });
+      await tx.insert(publishedCharacterVersion).values({
+        publicId: newId,
+        seq: 1,
+        cardId,
+        screenVerdict: verdict,
+        publishedAt: now,
+      });
+      return { publicId: newId, seq: 1, appended: true };
+    }
+
+    if (row.removedAt !== null) throw new PublicationRemovedError();
+
+    // Same snapshot → no new version. Two cases collapse here on purpose:
+    //   • already live: nothing to publish (the timeline must not fill with
+    //     identical entries because someone tapped Update twice);
+    //   • archived: un-archiving restores a publication, it does not create a
+    //     version — the bytes the public saw before are the bytes they see now.
+    // Tags still sync either way; that is the admin tag path's whole job and was
+    // never version-worthy.
+    if (row.cardId === cardId) {
+      await tx
+        .update(publishedCharacter)
+        .set({ tagsOverride, archivedAt: null })
+        .where(eq(publishedCharacter.publicId, row.publicId));
+      return { publicId: row.publicId, seq: row.currentSeq, appended: false };
+    }
+
+    const bumped = await tx
+      .update(publishedCharacter)
+      .set({
+        cardId,
+        tagsOverride,
+        archivedAt: null,
+        publishedAt: now,
+        currentSeq: sql`${publishedCharacter.currentSeq} + 1`,
+      })
+      .where(and(eq(publishedCharacter.publicId, row.publicId), isNull(publishedCharacter.removedAt)))
+      .returning({ seq: publishedCharacter.currentSeq });
+    const seq = bumped[0]?.seq;
+    if (seq === undefined) throw new PublicationRemovedError(); // tombstoned mid-flight
+    await tx.insert(publishedCharacterVersion).values({
+      publicId: row.publicId,
+      seq,
       cardId,
-      sourceUserId,
-      sourceLineageId,
-      tagsOverride: args.tagsOverride ?? null,
-      archivedAt: null,
+      screenVerdict: verdict,
       publishedAt: now,
+    });
+    return { publicId: row.publicId, seq, appended: true };
+  });
+}
+
+// ── Version history (§3.1) ───────────────────────────────────────────────────
+
+export interface CharacterVersionMeta {
+  seq: number;
+  cardId: string;
+  publishedAt: number;
+}
+
+/** The timeline, newest first. Every entry is chattable (decision 18). */
+export async function listCharacterVersions(publicId: string): Promise<CharacterVersionMeta[]> {
+  if (!isSafeId(publicId)) return [];
+  return db
+    .select({
+      seq: publishedCharacterVersion.seq,
+      cardId: publishedCharacterVersion.cardId,
+      publishedAt: publishedCharacterVersion.publishedAt,
     })
-    // Conflict on the (source_user_id, source_lineage_id) unique index → republish:
-    // move the snapshot + clear archive, but KEEP the original public_id (the PK,
-    // never updated) so Discover links survive.
-    .onConflictDoUpdate({
-      target: [publishedCharacter.sourceUserId, publishedCharacter.sourceLineageId],
-      set: { cardId, tagsOverride: args.tagsOverride ?? null, archivedAt: null, publishedAt: now },
+    .from(publishedCharacterVersion)
+    .where(eq(publishedCharacterVersion.publicId, publicId))
+    .orderBy(desc(publishedCharacterVersion.seq));
+}
+
+/** The card a specific published version pins — the `/start/[id]?v=N` target.
+ *  Live characters only: an old version of a tombstoned character is as gone as
+ *  the character. */
+export async function getVersionCardId(publicId: string, seq: number): Promise<string | null> {
+  if (!isSafeId(publicId) || !Number.isInteger(seq) || seq < 1) return null;
+  const rows = await db
+    .select({ cardId: publishedCharacterVersion.cardId })
+    .from(publishedCharacterVersion)
+    .innerJoin(
+      publishedCharacter,
+      eq(publishedCharacter.publicId, publishedCharacterVersion.publicId),
+    )
+    .where(
+      and(
+        eq(publishedCharacterVersion.publicId, publicId),
+        eq(publishedCharacterVersion.seq, seq),
+        liveOnly(),
+      ),
+    )
+    .limit(1);
+  return rows[0]?.cardId ?? null;
+}
+
+// ── The publication row itself (tombstones, stats, owner state) ──────────────
+
+export interface PublishedCharacterRow {
+  publicId: string;
+  cardId: string;
+  sourceUserId: string;
+  sourceLineageId: string;
+  tagsOverride: string[] | null;
+  currentSeq: number;
+  featuredAt: number | null;
+  chatStartedCount: number;
+  viewCount: number;
+  publishedAt: number;
+  /** Non-null = the page renders a stub instead of the character. `archived_at`
+   *  folds in here as a 404, not a stub: an admin unpublish predates the
+   *  tombstone contract and was never announced to anyone. */
+  removedKind: RemovalKind | null;
+  archived: boolean;
+}
+
+/** By public id, INCLUDING tombstoned rows (the page renders their stub). */
+export async function getPublishedCharacterRow(
+  publicId: string,
+): Promise<PublishedCharacterRow | null> {
+  if (!isSafeId(publicId)) return null;
+  const rows = await db
+    .select()
+    .from(publishedCharacter)
+    .where(eq(publishedCharacter.publicId, publicId))
+    .limit(1);
+  const r = rows[0];
+  if (!r) return null;
+  return {
+    publicId: r.publicId,
+    cardId: r.cardId,
+    sourceUserId: r.sourceUserId,
+    sourceLineageId: r.sourceLineageId,
+    tagsOverride: parseTags(r.tagsOverride),
+    currentSeq: r.currentSeq,
+    featuredAt: r.featuredAt,
+    chatStartedCount: r.chatStartedCount,
+    viewCount: r.viewCount,
+    publishedAt: r.publishedAt,
+    // The CHECK pins the column to the union; narrow, don't cast wide.
+    removedKind: (r.removedKind as RemovalKind | null) ?? null,
+    archived: r.archivedAt !== null,
+  };
+}
+
+/** The owner's publish state for one lineage — drives the ⋯ menu (null = never
+ *  published). Scoped by `sourceUserId`, so another account's lineage id
+ *  resolves to nothing. */
+export async function publishedStateForLineage(
+  sourceUserId: string,
+  sourceLineageId: string,
+): Promise<{
+  publicId: string;
+  currentSeq: number;
+  cardId: string;
+  removed: boolean;
+  /** Admin-unpublished. Distinct from `removed`: an archived publication CAN be
+   *  restored (republishing un-archives it), a removed one never can. A caller
+   *  that treats "same card_id" as "nothing to do" must check this, or a
+   *  republish-to-restore silently no-ops. */
+  archived: boolean;
+} | null> {
+  if (!isSafeId(sourceUserId) || !isSafeId(sourceLineageId)) return null;
+  const rows = await db
+    .select({
+      publicId: publishedCharacter.publicId,
+      currentSeq: publishedCharacter.currentSeq,
+      cardId: publishedCharacter.cardId,
+      removedAt: publishedCharacter.removedAt,
+      archivedAt: publishedCharacter.archivedAt,
     })
+    .from(publishedCharacter)
+    .where(
+      and(
+        eq(publishedCharacter.sourceUserId, sourceUserId),
+        eq(publishedCharacter.sourceLineageId, sourceLineageId),
+      ),
+    )
+    .limit(1);
+  const r = rows[0];
+  return r
+    ? {
+        publicId: r.publicId,
+        currentSeq: r.currentSeq,
+        cardId: r.cardId,
+        removed: r.removedAt !== null,
+        archived: r.archivedAt !== null,
+      }
+    : null;
+}
+
+/** The owner's LIVE publications keyed by source lineage id — drives the library
+ *  ⋯ menu's Publish / Publish update split and its "View public page" link. */
+export async function livePublishedByLineage(
+  sourceUserId: string,
+): Promise<Map<string, { publicId: string; currentSeq: number; url: string }>> {
+  if (!isSafeId(sourceUserId)) return new Map();
+  const rows = await db
+    .select({
+      sourceLineageId: publishedCharacter.sourceLineageId,
+      publicId: publishedCharacter.publicId,
+      currentSeq: publishedCharacter.currentSeq,
+      cardId: publishedCharacter.cardId,
+    })
+    .from(publishedCharacter)
+    .where(and(eq(publishedCharacter.sourceUserId, sourceUserId), liveOnly()));
+  // The name for the slug comes from the card the menu already renders, so the
+  // bare id URL is enough here — /c/[id] 308s to the slugged canonical anyway.
+  return new Map(
+    rows.map((r) => [
+      r.sourceLineageId,
+      { publicId: r.publicId, currentSeq: r.currentSeq, url: `/c/${r.publicId}` },
+    ]),
+  );
+}
+
+/** Is this exact card already live under a DIFFERENT publication? The "you saved
+ *  this from Discover and never changed it" refusal (owner call 2026-07-27): the
+ *  path for that is a remix (slice 5b + its H2 distinctness gate), not a
+ *  byte-identical second catalog entry. */
+export async function cardPublishedElsewhere(
+  cardId: string,
+  sourceUserId: string,
+  sourceLineageId: string,
+): Promise<{ publicId: string } | null> {
+  if (!isSafeId(cardId)) return null;
+  const rows = await db
+    .select({ publicId: publishedCharacter.publicId })
+    .from(publishedCharacterVersion)
+    .innerJoin(
+      publishedCharacter,
+      eq(publishedCharacter.publicId, publishedCharacterVersion.publicId),
+    )
+    .where(
+      and(
+        eq(publishedCharacterVersion.cardId, cardId),
+        liveOnly(),
+        // "Elsewhere" = not this user's own publication of this lineage, which is
+        // the ordinary republish path and must never trip this.
+        sql`NOT (${publishedCharacter.sourceUserId} = ${sourceUserId} AND ${publishedCharacter.sourceLineageId} = ${sourceLineageId})`,
+      ),
+    )
+    .limit(1);
+  return rows[0] ?? null;
+}
+
+/** §1.3 tombstone by source lineage (the private character was deleted). */
+export async function tombstonePublishedCharacter(
+  sourceUserId: string,
+  sourceLineageId: string,
+  kind: RemovalKind,
+): Promise<string | null> {
+  if (!isSafeId(sourceUserId) || !isSafeId(sourceLineageId)) return null;
+  const rows = await db
+    .update(publishedCharacter)
+    .set({ removedAt: nowMs(), removedKind: kind })
+    .where(
+      and(
+        eq(publishedCharacter.sourceUserId, sourceUserId),
+        eq(publishedCharacter.sourceLineageId, sourceLineageId),
+        isNull(publishedCharacter.removedAt),
+      ),
+    )
     .returning({ publicId: publishedCharacter.publicId });
-  // On conflict-update the returned row is the EXISTING one, so this is the stable id.
-  return rows[0]?.publicId ?? publicId;
+  return rows[0]?.publicId ?? null;
+}
+
+/** §5 account deletion: tombstone every character this user published. */
+export async function tombstoneUserCharacters(sourceUserId: string): Promise<number> {
+  if (!isSafeId(sourceUserId)) return 0;
+  const rows = await db
+    .update(publishedCharacter)
+    .set({ removedAt: nowMs(), removedKind: "account" satisfies RemovalKind })
+    .where(
+      and(eq(publishedCharacter.sourceUserId, sourceUserId), isNull(publishedCharacter.removedAt)),
+    )
+    .returning({ publicId: publishedCharacter.publicId });
+  return rows.length;
+}
+
+/** The hero's "N chats" stat. Fire-and-forget from /start — a counter, not a
+ *  ledger. <!-- ponytail: no per-visitor dedupe; slice 6 owns the counting
+ *  contract for views and can apply the same rule here --> */
+export async function bumpChatStarted(publicId: string): Promise<void> {
+  if (!isSafeId(publicId)) return;
+  await db
+    .update(publishedCharacter)
+    .set({ chatStartedCount: sql`${publishedCharacter.chatStartedCount} + 1` })
+    .where(and(eq(publishedCharacter.publicId, publicId), liveOnly()));
 }
 
 /** Unpublish: mark the entry archived (kept, so a later republish reuses its id).
@@ -153,12 +534,12 @@ export async function archivePublished(
   assertIds(sourceUserId, sourceLineageId);
   const rows = await db
     .update(publishedCharacter)
-    .set({ archivedAt: Date.now() })
+    .set({ archivedAt: nowMs() })
     .where(
       and(
         eq(publishedCharacter.sourceUserId, sourceUserId),
         eq(publishedCharacter.sourceLineageId, sourceLineageId),
-        isNull(publishedCharacter.archivedAt),
+        liveOnly(),
       ),
     )
     .returning({ publicId: publishedCharacter.publicId });
@@ -180,7 +561,7 @@ export async function setCatalogTags(
       and(
         eq(publishedCharacter.sourceUserId, sourceUserId),
         eq(publishedCharacter.sourceLineageId, sourceLineageId),
-        isNull(publishedCharacter.archivedAt),
+        liveOnly(),
       ),
     );
 }
@@ -193,7 +574,7 @@ export async function listPublishedSourceLineageIds(sourceUserId: string): Promi
     .select({ sourceLineageId: publishedCharacter.sourceLineageId })
     .from(publishedCharacter)
     .where(
-      and(eq(publishedCharacter.sourceUserId, sourceUserId), isNull(publishedCharacter.archivedAt)),
+      and(eq(publishedCharacter.sourceUserId, sourceUserId), liveOnly()),
     );
   return new Set(rows.map((r) => r.sourceLineageId));
 }

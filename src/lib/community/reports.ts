@@ -26,7 +26,7 @@ import { resolveAppUrl } from "@/lib/billing/app-url";
 import { sendEmailBestEffort } from "@/lib/email/send";
 import { priorityReportEmail } from "@/lib/email/templates";
 import { publicTargetExists } from "@/lib/community/targets";
-import { personaUrl, profileUrl, publishedChatUrl } from "@/lib/community/urls";
+import { characterUrl, personaUrl, profileUrl, publishedChatUrl } from "@/lib/community/urls";
 import {
   isPriorityReason,
   parseChatMessageTargetId,
@@ -177,6 +177,8 @@ async function publicTargetPath(
       return parentPath ? `${parentPath}#comment-${id}` : null;
     }
     case "character":
+      return characterUrl(id);
+    // No public surface yet: published images are slice 5c.
     case "image":
       return null;
     default:

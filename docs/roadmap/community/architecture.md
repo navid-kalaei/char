@@ -87,6 +87,30 @@ becomes the user-facing publish target too:
   `(public_id, seq, card_id, published_at)`, PK `(public_id, seq)`.
   `published_character.card_id` stays = the latest version's `card_id`.
   Every version is chattable (decision 18); stats aggregate at character level.
+  *Built 5a — three additive deltas, recorded here because they are contract:*
+  `published_character.current_seq` (the atomic `current_seq + 1` UPDATE is what
+  serializes concurrent republishes — the `published_persona` pattern; MAX(seq)
+  races, and `card_id` can't stand in because a revert republishes bytes the
+  character already had); `published_character_version.screen_verdict` allow|flag,
+  NULLABLE only for the backfilled seq-1 rows (curated, never machine-screened —
+  §10.2 grandfathering, said honestly instead of claiming an "allow" nobody
+  produced); and an index on `card_id`, because the gate below asks its question
+  by card, not by public id.
+- **The B1 predicate lives here** (§3.2's "character must be public"): "is this
+  card ANY published version of a live character", i.e. join
+  `published_character_version` → `published_character` on
+  `archived_at IS NULL AND removed_at IS NULL`. 5a single-sourced it as
+  `publishedCharacterForCard()`; THREE call sites share it (the chat-publish
+  gate, its UX twin, and the public-avatar gate — old versions stay chattable and
+  the timeline renders their avatars, so that one widened too). Matching the
+  CURRENT `card_id` instead is wrong the moment versions exist: a fork pins the
+  card its story was written against (decision 4), and any chat one version
+  behind pins an older card. The refusal that must survive: a card that was NEVER
+  published still fails.
+- **A parent row with no version row is an invalid state** the app never
+  produces — every publish appends one, and the 5a migration backfilled the
+  legacy catalog. Anything seeding a `published_character` row (fixtures, manual
+  SQL) must write its version row too, or the gate above cannot see it.
   Version bytes are the existing immutable `character_card` rows — publishing a
   version copies nothing, it pins a `card_id`.
 - **Migration story for existing rows** (brief engineering note): each existing

@@ -1,0 +1,280 @@
+// Character publishing (community slice 5a — architecture §3.1). The one write
+// path that puts a character on the public catalog, shared by BOTH publish
+// entry points: the user-facing flow (`POST /api/community/characters/[id]/publish`)
+// and the admin's curation action (`POST /api/admin/publish/[id]`). They differ
+// in exactly one gate — see `avatarGate` below — and in nothing else, so a
+// screen or a version row can never be skipped by taking the other door.
+//
+// Unlike personas, publishing a version COPIES NOTHING: the bytes are the
+// immutable `character_card` row, so a version is a pinned `card_id`
+// (published-catalog.ts owns the tables and the append). Rows are never deleted
+// — deletion tombstones, so `/c/[id]` keeps rendering a stub and every chat,
+// fork and story pinned to an old version keeps working.
+//
+// Gate order (cheap → expensive):
+//   1. ownership       — lineage scoped by userId (foreign/absent = same miss)
+//   2. republish state — a tombstoned publication 409s forever; identical bytes
+//                        are a no-op, not a phantom new version
+//   3. already public  — this exact card is live under someone else's
+//                        publication → remix it (5b), don't clone-publish it
+//   4. §10.2 avatar    — the provenance gate: the card's avatar must hash-match
+//                        an owned, non-refused generated image
+//   5. §10.1 screen    — MULTIMODAL: the card text AND the avatar bytes in one
+//                        call, fail-closed
+//   6. versioned upsert
+
+import { revalidateTag } from "next/cache";
+import {
+  PublicationRemovedError,
+  cardPublishedElsewhere,
+  publishedStateForLineage,
+  tombstonePublishedCharacter,
+  upsertPublished,
+} from "@/lib/characters/published-catalog";
+import { getCharacter, type Character } from "@/lib/characters/characters";
+import { getAvatar, getCard } from "@/lib/characters/character-store";
+import { PUBLIC_LIBRARY_TAG } from "@/lib/characters/public-library-tag";
+import { isUniqueViolation } from "@/lib/db/errors";
+import { ownsGeneratedHash } from "@/lib/images/provenance";
+import { screenPublishText } from "@/lib/community/publish-screen";
+import { newPublicId } from "@/lib/community/public-id";
+import { characterUrl } from "@/lib/community/urls";
+import type { RemovalKind } from "@/lib/community/types";
+
+export type PublishCharacterCode =
+  | "not_found"
+  | "removed"
+  | "already_public"
+  | "avatar_not_generated"
+  | "screen_refused"
+  | "screen_unavailable";
+
+export type PublishCharacterResult =
+  | {
+      ok: true;
+      publicId: string;
+      seq: number;
+      name: string;
+      url: string;
+      /**
+       * FALSE only when this call did NOTHING: the card was already the live
+       * published snapshot. Restoring an archived publication counts as a
+       * change even though it appends no version — the page went from gone to
+       * live, which is the whole point of the call.
+       *
+       * A no-op is a success, not an error: the post-condition the caller asked
+       * for holds. The two doors then differ, deliberately — the admin's
+       * "Update on Discover" is an idempotent sync and reports success, while
+       * the user's "Publish update…" turns it into an actionable 409, since they
+       * were promised "this becomes version N" and deserve to hear that nothing
+       * changed rather than watch the modal close on a no-op.
+       */
+      changed: boolean;
+    }
+  | { ok: false; code: PublishCharacterCode; message: string };
+
+export interface PublishCharacterOptions {
+  /**
+   * Run the §10.2 provenance gate (public imagery must be platform-generated).
+   *
+   * TRUE for the user-facing flow — §10.2 is explicit that an imported character
+   * MUST get a generated avatar before publishing, and unlike a persona there is
+   * no "publish avatar-less" escape: a character page without a portrait is not
+   * a product, it's a broken one.
+   *
+   * FALSE for the admin curation action, which is the same grandfathering the
+   * pre-5a catalog got: those avatars are human-reviewed AT curation time, which
+   * is what the gate exists to approximate. The screen (step 5) still runs —
+   * §10.1 admits no exceptions — so the only thing an admin skips is "were these
+   * bytes generated here", never "is this content allowed".
+   */
+  avatarGate: boolean;
+}
+
+/** Everything about the card that becomes public, as one screenable document.
+ *  Server-assembled from the card the user is publishing; the screen treats it
+ *  as untrusted content (fenced by the task template). */
+function screenableCardText(character: Character): string {
+  const parts: Array<[string, string | undefined]> = [
+    ["Name", character.name],
+    ["Tagline", character.shortDescription],
+    ["Description", character.description],
+    ["Personality", character.personality],
+    ["Scenario", character.scenario],
+    ["Opening message", character.firstMessage],
+    ["Alternate greetings", character.alternateGreetings.join("\n\n") || undefined],
+    ["Example dialogue", character.messageExample],
+    ["Creator notes", character.creatorNotes],
+    ["Tags", character.tags.join(", ") || undefined],
+  ];
+  return parts
+    .filter((p): p is [string, string] => Boolean(p[1]))
+    .map(([label, value]) => `${label}: ${value}`)
+    .join("\n\n");
+}
+
+export async function publishCharacter(
+  userId: string,
+  lineageId: string,
+  opts: PublishCharacterOptions,
+): Promise<PublishCharacterResult> {
+  // 1. Ownership. getCharacter is userId-scoped, so a foreign or unknown lineage
+  // is the SAME miss — no probing another account's library for existence.
+  const character = await getCharacter(userId, lineageId);
+  if (!character) return { ok: false, code: "not_found", message: "Character not found." };
+  const cardId = character.cardId;
+
+  // 2. Republish state. Read before the expensive gates so the two cheap answers
+  // — "that publication is gone forever" and "nothing changed" — cost nothing.
+  const state = await publishedStateForLineage(userId, lineageId);
+  if (state?.removed) {
+    return {
+      ok: false,
+      code: "removed",
+      message: "This character's public page was removed and can't be republished.",
+    };
+  }
+  // `!state.archived` is load-bearing: republishing an ARCHIVED publication at
+  // the same card is how an admin RESTORES it, so short-circuiting on the card
+  // alone would make "publish again" a silent no-op that never un-archives.
+  if (state && state.cardId === cardId && !state.archived) {
+    // Already public at exactly these bytes. Short-circuit BEFORE the screen:
+    // re-screening content that is already public buys nothing and costs a
+    // vision call every time an idempotent sync runs.
+    return {
+      ok: true,
+      publicId: state.publicId,
+      seq: state.currentSeq,
+      name: character.name,
+      url: characterUrl(state.publicId, character.name),
+      changed: false,
+    };
+  }
+
+  // 3. An unmodified copy of someone else's public character (owner call
+  // 2026-07-27). Content-addressing makes this exact: identical bytes ⇒
+  // identical card_id. The product answer is a remix (slice 5b), which keeps the
+  // provenance chain and has to pass the H2 distinctness gate.
+  const elsewhere = await cardPublishedElsewhere(cardId, userId, lineageId);
+  if (elsewhere) {
+    return {
+      ok: false,
+      code: "already_public",
+      message:
+        "This character is already public, unchanged, from someone else. Edit it to make it your own version before publishing.",
+    };
+  }
+
+  // 4. §10.2 provenance gate — before the screen, so a gate miss costs no LLM
+  // call. The avatar bytes are also what the multimodal screen classifies, so
+  // this read serves both steps. The hash lives on the CARD record (the
+  // Character view carries a serving path, not the content hash).
+  const avatarHash = (await getCard(cardId))?.avatarHash ?? null;
+  let avatarBytes: Buffer | null = null;
+  if (avatarHash) avatarBytes = await getAvatar(avatarHash);
+  if (opts.avatarGate) {
+    if (!avatarHash || !avatarBytes) {
+      return {
+        ok: false,
+        code: "avatar_not_generated",
+        message: "Give this character a generated avatar before publishing it.",
+      };
+    }
+    if (!(await ownsGeneratedHash(userId, avatarHash))) {
+      return {
+        ok: false,
+        code: "avatar_not_generated",
+        message:
+          "Public avatars must be generated on Char — uploaded or imported images can't be published. Generate one for this character first.",
+      };
+    }
+  }
+
+  // 5. §10.1 screen. MULTIMODAL for characters: the card text and the avatar that
+  // goes public with it are one publication, so they are judged in one call —
+  // text that is fine beside one image is not automatically fine beside another.
+  // Fail-closed: an unavailable screen blocks the publish.
+  let screen;
+  try {
+    screen = await screenPublishText({
+      kind: "character",
+      content: screenableCardText(character),
+      image: avatarBytes ? { bytes: avatarBytes, mediaType: "image/png" } : undefined,
+    });
+  } catch {
+    return {
+      ok: false,
+      code: "screen_unavailable",
+      message: "Publishing is temporarily unavailable — please try again shortly.",
+    };
+  }
+  if (screen.verdict === "refuse") {
+    return {
+      ok: false,
+      code: "screen_refused",
+      message: screen.reason ?? "This character can't be published under the content rules.",
+    };
+  }
+
+  // 6. Append the version (mints the public id on a first publish). The retry
+  // absorbs the one losable race — a §7.1 public-id PK collision, arbitrated by
+  // the database and answered with a fresh id.
+  let result;
+  for (let attempt = 0; ; attempt++) {
+    try {
+      result = await upsertPublished({
+        sourceUserId: userId,
+        sourceLineageId: lineageId,
+        cardId,
+        // Capture the publisher's current tags so the catalog shows what they
+        // see (card tags or a lineage override); editCharacterTags syncs later.
+        tagsOverride: character.tags,
+        screenVerdict: screen.verdict,
+        // New publications get the §7.1 humane id (~12 unambiguous chars). The
+        // pre-5a catalog's UUIDs stay valid — `/c/[id]` resolves by id, never by
+        // shape — so nothing has to be rewritten.
+        publicId: newPublicId(),
+      });
+      break;
+    } catch (err) {
+      if (err instanceof PublicationRemovedError) {
+        return { ok: false, code: "removed", message: err.message };
+      }
+      if (isUniqueViolation(err) && attempt < 2) continue;
+      throw err;
+    }
+  }
+  // Discover reads the catalog through a cached tag (owner call 2026-07-27:
+  // user publishes are visible on Discover immediately), so a publish that
+  // didn't bust it would look like it silently failed.
+  revalidateTag(PUBLIC_LIBRARY_TAG, "max");
+  return {
+    ok: true,
+    publicId: result.publicId,
+    seq: result.seq,
+    name: character.name,
+    url: characterUrl(result.publicId, character.name),
+    // Anything that reached upsertPublished changed something: a new version, or
+    // an un-archive. The only no-op is the short-circuit above.
+    changed: true,
+  };
+}
+
+/**
+ * Deleting the private character tombstones its publication (same posture as
+ * deletePersona → tombstoneOwnPersona, deleteChat → tombstonePublishedChatBySource):
+ * a public page whose only management surface is gone must not stay live and
+ * unmanageable. Every chat, story and fork pinned to one of its versions keeps
+ * working — the version rows and the immutable cards are untouched.
+ */
+export async function tombstoneOwnPublishedCharacter(
+  userId: string,
+  lineageId: string,
+): Promise<void> {
+  const publicId = await tombstonePublishedCharacter(
+    userId,
+    lineageId,
+    "author" satisfies RemovalKind,
+  );
+  if (publicId) revalidateTag(PUBLIC_LIBRARY_TAG, "max");
+}

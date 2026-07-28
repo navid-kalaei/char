@@ -9,6 +9,10 @@ import { IconButton } from "@/components/ui/icon-button";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { DiscordNudge } from "@/components/discord-nudge";
 import { EditTagsDialog } from "@/components/edit-tags-dialog";
+import {
+  CharacterPublishFlow,
+  type CharacterPublishTarget,
+} from "@/components/community/character-publish-flow";
 import { cn } from "@/lib/utils";
 
 interface CharacterActionsProps {
@@ -21,8 +25,26 @@ interface CharacterActionsProps {
    * Admin-only publish-to-Discover state. Server-gated: the library page only
    * passes this for admin sessions, so non-admins never receive it (and the
    * /api/admin/publish endpoints reject them anyway).
+   *
+   * The admin door and the user door (`communityPublish`) publish the SAME way
+   * since slice 5a — same version rows, same §10.1 screen. The admin one waives
+   * only the §10.2 avatar-provenance gate (grandfathered curation), which is
+   * what keeps the manual cold-start runbook workable.
    */
   publish?: { published: boolean };
+  /**
+   * The user-facing community publish (slice 5a, §3.1). Present for every
+   * signed-in owner; carries the state the flow's copy needs (is this a first
+   * publish or version N, and the identity it will be attributed to).
+   */
+  communityPublish?: {
+    published: boolean;
+    /** Non-null once published: the public page to link to. */
+    url: string | null;
+    nextSeq: number;
+    publisher: { name: string; handle: string | null };
+    target: Omit<CharacterPublishTarget, "id">;
+  };
   /**
    * Admin-only tag/NSFW editing. Server-gated like `publish`: the library page
    * only passes this for admin sessions (and the metadata endpoint rejects
@@ -38,11 +60,14 @@ export function CharacterActions({
   archived,
   layout = "menu",
   publish,
+  communityPublish,
   editTags,
   className,
 }: CharacterActionsProps) {
   const router = useRouter();
   const [open, setOpen] = React.useState(false);
+  const [publishFlow, setPublishFlow] = React.useState(false);
+  const [publishedUrl, setPublishedUrl] = React.useState<string | null>(null);
   const [confirmDelete, setConfirmDelete] = React.useState(false);
   const [editOpen, setEditOpen] = React.useState(false);
   const [alsoDeleteChats, setAlsoDeleteChats] = React.useState(true);
@@ -287,6 +312,44 @@ export function CharacterActions({
               </MenuItem>
             )
           ) : null}
+          {communityPublish && !archived ? (
+            communityPublish.published ? (
+              <>
+                {communityPublish.url ? (
+                  <MenuItem
+                    icon={<Globe className="h-4 w-4" />}
+                    onClick={() => router.push(communityPublish.url ?? "/")}
+                    disabled={busy}
+                  >
+                    View public page
+                  </MenuItem>
+                ) : null}
+                <MenuItem
+                  icon={<RefreshCw className="h-4 w-4" />}
+                  onClick={() => {
+                    setOpen(false);
+                    setError(null);
+                    setPublishFlow(true);
+                  }}
+                  disabled={busy}
+                >
+                  Publish update…
+                </MenuItem>
+              </>
+            ) : (
+              <MenuItem
+                icon={<Globe className="h-4 w-4" />}
+                onClick={() => {
+                  setOpen(false);
+                  setError(null);
+                  setPublishFlow(true);
+                }}
+                disabled={busy}
+              >
+                Publish…
+              </MenuItem>
+            )
+          ) : null}
           {editTags ? (
             <MenuItem
               icon={<Tag className="h-4 w-4" />}
@@ -329,6 +392,32 @@ export function CharacterActions({
             className="shadow-xl animate-in fade-in zoom-in-95 duration-100"
           />
         </div>
+      ) : null}
+
+      {publishedUrl && !open && !confirmDelete ? (
+        <div className="absolute right-0 top-10 w-56 max-w-[calc(100vw-1rem)] rounded-lg border bg-card p-3 text-xs shadow-xl">
+          <p className="font-semibold">Published ✓</p>
+          <a
+            href={publishedUrl}
+            className="mt-1 block truncate text-primary underline underline-offset-4"
+          >
+            View {name}&rsquo;s public page →
+          </a>
+        </div>
+      ) : null}
+
+      {communityPublish ? (
+        <CharacterPublishFlow
+          active={publishFlow}
+          character={{ id: characterId, ...communityPublish.target }}
+          publisher={communityPublish.publisher}
+          nextSeq={communityPublish.nextSeq}
+          onClose={() => setPublishFlow(false)}
+          onPublished={(res) => {
+            setPublishFlow(false);
+            setPublishedUrl(res.url);
+          }}
+        />
       ) : null}
 
       {deleteDialog}

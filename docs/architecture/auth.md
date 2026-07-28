@@ -497,7 +497,7 @@ probe), it still goes through `PUBLIC_PATHS` and must do its own verification
 | --- | --- | --- | --- |
 | Edge | `src/proxy.ts` | session-cookie **presence**; CSRF (same-origin on mutations) | Cookie presence only — NOT validity, NOT onboarding. `PUBLIC_PATHS` bypass it entirely. |
 | Group layout | `(app)/layout.tsx` | auth (redirect /login) + 18+ lockout + onboarding + gender theme | Covers all `(app)/*` routes. |
-| Group layout | `(public)/layout.tsx` | 18+ lockout + onboarding (logged-in only) | `/` (Discover), `/u/[handle]` (public profile, slice 1b), `/p/[id]` (persona page, slice 3a) AND `/s/[id]` (published chat, slice 4a) are public for logged-out, gated for un-onboarded logged-in. New public community pages join this group — never a fifth gate mount. |
+| Group layout | `(public)/layout.tsx` | 18+ lockout + onboarding (logged-in only) | `/` (Discover), `/u/[handle]` (public profile, slice 1b), `/p/[id]` (persona page, slice 3a), `/s/[id]` (published chat, slice 4a) AND `/c/[id]` (character page, slice 5a) are public for logged-out, gated for un-onboarded logged-in. New public community pages join this group — never a fifth gate mount. |
 | Group layout | `chat/layout.tsx` | 18+ lockout + onboarding | Auth itself is enforced downstream by `ChatRoom` (`requireUserId`) + proxy. |
 | Page (self-gate) | `start/[id]/page.tsx` | auth + 18+ lockout + onboarding | `/start` is in `PUBLIC_PATHS`, so it MUST self-gate. |
 | Route handler (self-gate) | `img/[hash]/route.ts` | per-image ownership + 18+ lockout; public branch per hash | `/img/*` is in `PUBLIC_PATHS` (it must serve logged-out visitors + OG scrapers), so authorization is PER IMAGE: owner of a non-refused `generated_image` row → private bytes; a hash that is some non-banned user's CURRENT profile avatar (slice 3a, provenance re-verified per request) → public bytes; **everything else is the same 404**. NOT `withUser` — a wrapper would 401 the logged-out reader the route exists for. Slice 5 extends the public branch to `published_image`. |
@@ -593,7 +593,7 @@ choke point** for pages, so:
 
 ### Verified gate matrix (runtime, not code reading)
 
-| State | `/` | `/u/[handle]`, `/p/[id]`, `/s/[id]` | `/library`, `/chats`, `/settings` | `/chat/*`, `/start/*` | `/admin` | `/api/*` (user) | `/api/admin/*` |
+| State | `/` | `/u/[handle]`, `/p/[id]`, `/s/[id]`, `/c/[id]` | `/library`, `/chats`, `/settings` | `/chat/*`, `/start/*` | `/admin` | `/api/*` (user) | `/api/admin/*` |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | Logged out | 200 (Discover) | 200 (public page) | 307 → /login | 307 → /login | 307 → /login | 401 | 401 |
 | Authed, not onboarded | 307 → /onboarding | 307 → /onboarding | 307 → /onboarding | 307 → /onboarding | 307 → /onboarding | 200 (own data) | 403 |
@@ -631,6 +631,38 @@ mutations live at `POST /api/community/chats` (publish; `withUser` +
 chunked screen) and `PATCH|DELETE /api/community/chats/[id]` (meta edit —
 re-screened; author tombstone). Per-message reactions/reports use target ids
 `publicId:seq` resolved by `community/targets.ts` (tombstoned parent → 404).
+
+`/c/[id]` (character page, slice 5a) shares the same column, probed by
+`npm run test:character-publish`. It is the ANCHOR surface — every share link,
+search result and internal link about a public character lands here — so the
+whole page is server-rendered under the consent overlay (§8.1). Its specifics:
+the same decorative-slug 308s (a RENAME moves the canonical, and the `?t=`/`?c=`
+sort params ride through the redirect), a tombstoned character renders its stub
+at 200 + `noindex`, and — unlike the other three — an **admin-ARCHIVED** row
+404s rather than rendering a stub: `archived_at` is the retired unpublish action
+(community §3.1), which predates the tombstone contract and was never announced
+to anyone, so there is no chain to keep a link in. Reads honour BOTH halves of
+`live = archived_at IS NULL AND removed_at IS NULL`.
+
+Its mutation is `POST /api/community/characters/[id]/publish` (`withUser` + zod +
+`emailVerifiedGate` + the `character_publish` rate bucket), where `[id]` is the
+LINEAGE id and everything that becomes public is re-derived server-side — the
+body is empty by design, so there is nothing a client could assert. Gate order:
+ownership (a foreign lineage is the same 404 as an unknown one) → tombstoned-
+forever 409 → already-public-elsewhere 422 → the §10.2 avatar-provenance gate
+422 → the §10.1 MULTIMODAL screen (card text + the avatar in one call,
+fail-closed 503). **The admin door (`POST /api/admin/publish/[id]`, `withAdmin`)
+runs the same core**, waiving only the §10.2 provenance gate (grandfathered
+curation, §10.2) — never the screen.
+
+Two page-adjacent gates worth re-probing when touching this area:
+`/start/[id]?v=N` clones a specific published VERSION (decision 18), and an
+out-of-range or tombstoned version is a 404, never a silent fall back to the
+latest; and `/api/public-avatar/[cardId]` now serves ANY published version's card
+(the timeline renders old avatars and old versions stay chattable), so its gate
+is the same widened predicate the chat-publish B1 gate uses —
+`publishedCharacterForCard()` in `characters/published-catalog.ts`, the single
+source both call.
 
 Slice 4b added two more mutations reachable from that same page, both
 `withUser` + zod + `emailVerifiedGate` + their own rate bucket:
@@ -677,6 +709,13 @@ gates, and the `/img` public profile-avatar branch),
 `npm run test:chat-publish` (the `/s/[id]` column across all seven states, the
 chat publish gates, transcript freeze/no-leak, anonymity incl. the unlinked
 persona chip, chunked-screen coverage, and the tombstone family),
+`npm run test:character-publish` (the `/c/[id]` column across all seven states,
+the publish route's gates — 401/403-unverified/404-foreign/422-avatar-gate/
+422-already-public/422-screen-refused/409-no-changes/409-removed/503 — the §10.2
+provenance matrix incl. a refused or foreign generated image, version
+chattability via `/start?v=`, the widened B1 chat-publish gate, archived-vs-
+tombstoned reads, the migration backfill's idempotency, and character reactions
++ comments),
 `npm run test:chat-fork` (the fork + comment mutations' gates —
 401/403-unverified/400-bad-branch/404-tombstoned-source/422-character-gone —
 fork version pinning, branch-point truncation, the comment one-level rule, the

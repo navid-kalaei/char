@@ -4,6 +4,9 @@ import { deleteUserTaskRuns } from "@/lib/prompts/run-lifecycle";
 import { tombstoneUserPersonas } from "@/lib/community/published-personas";
 import { tombstoneUserChats } from "@/lib/community/published-chats";
 import { tombstoneUserComments } from "@/lib/community/comments";
+import { tombstoneUserCharacters } from "@/lib/characters/published-catalog";
+import { PUBLIC_LIBRARY_TAG } from "@/lib/characters/public-library-tag";
+import { revalidateTag } from "next/cache";
 import { reportError } from "@/lib/report-error";
 
 /**
@@ -108,6 +111,24 @@ export async function retireDeletedUser(user: {
   } catch (err) {
     console.error("[account] failed to tombstone published chats for", user.id, err);
     reportError("account.tombstone-chats", err, { userId: user.id });
+  }
+
+  // Community §5, same treatment for published characters (slice 5a). Note this
+  // is the one content type that was public BEFORE the tombstone contract
+  // existed — admin-curated catalog rows are owned by an admin account, so a
+  // deleted admin's curated characters tombstone here too. That is §5's rule as
+  // written ("account deletion → tombstone ALL the user's published content");
+  // the catalog's account-independence (published-catalog.ts) is about a row
+  // surviving deletion, not about staying LIVE after it.
+  try {
+    const n = await tombstoneUserCharacters(user.id);
+    if (n > 0) {
+      console.warn(`[account] tombstoned ${n} published character(s) for`, user.id);
+      revalidateTag(PUBLIC_LIBRARY_TAG, "max");
+    }
+  } catch (err) {
+    console.error("[account] failed to tombstone published characters for", user.id, err);
+    reportError("account.tombstone-characters", err, { userId: user.id });
   }
 
   // Community §5, same treatment for comments (slice 4b): a comment is public

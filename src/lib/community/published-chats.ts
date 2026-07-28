@@ -26,9 +26,10 @@ import {
   chatMessage,
   publishedChat,
   publishedChatMessage,
-  publishedCharacter,
 } from "@/db/index";
+import { publishedCharacterForCard } from "@/lib/characters/published-catalog";
 import { isUniqueViolation } from "@/lib/db/errors";
+import { assertNever } from "@/lib/utils";
 import { applyTemplating } from "@/lib/prompts/templating";
 import { PUBLISH_SCREEN_CONTENT_CAP } from "@/lib/prompts/tasks";
 import { reportError } from "@/lib/report-error";
@@ -38,7 +39,11 @@ import { getActivePersona } from "@/lib/personas/personas";
 import { publishedStateForPersona } from "@/lib/community/published-personas";
 import { screenPublishText } from "@/lib/community/publish-screen";
 import { newPublicId, isPublicId } from "@/lib/community/public-id";
-import type { RemovalKind, ImageScreenVerdict } from "@/lib/community/types";
+import type {
+  RemovalKind,
+  ImageScreenVerdict,
+  PublishedChatSort,
+} from "@/lib/community/types";
 import type { StoredRole } from "@/lib/inference/message-roles";
 import { nowMs } from "@/lib/now";
 
@@ -173,16 +178,14 @@ export async function publishChat(
       : { ok: false, code: "already_published", message: "This chat is already published." };
   }
 
-  // 3. B1 character gate: the pinned snapshot must be live in the public
-  // catalog. Content-addressed equality is the whole check — a visitor can
-  // resolve exactly this card from the catalog, so nothing private leaks.
-  const catalogRows = await db
-    .select({ publicId: publishedCharacter.publicId })
-    .from(publishedCharacter)
-    .where(and(eq(publishedCharacter.cardId, chat.characterId), isNull(publishedCharacter.archivedAt)))
-    .orderBy(publishedCharacter.publishedAt)
-    .limit(1);
-  const catalog = catalogRows[0];
+  // 3. B1 character gate: the pinned snapshot must be a published VERSION of a
+  // live character (`publishedCharacterForCard` — the one predicate, widened in
+  // slice 5a; see its doc comment for why equality against the CURRENT card was
+  // wrong the moment characters gained versions). The refusal it keeps is the
+  // deliberate one: a card that was never published — a private edit, an
+  // unpublished remix — still fails, because a visitor could not resolve those
+  // bytes from anywhere public.
+  const catalog = await publishedCharacterForCard(chat.characterId);
   if (!catalog) {
     return {
       ok: false,
@@ -446,14 +449,12 @@ export async function tombstoneUserChats(userId: string): Promise<number> {
 // ── Reads ────────────────────────────────────────────────────────────────────
 
 /** The B1 character gate's question, for the client's gate display (the server
- *  re-derives it inside publishChat — this is UX state, never authority). */
+ *  re-derives it inside publishChat — this is UX state, never authority). The
+ *  SAME predicate the gate uses: the two used to spell the WHERE separately, so
+ *  widening one and not the other would have shown a green gate that then 422'd
+ *  (fragility rule 3). */
 export async function isCharacterCardPublic(cardId: string): Promise<boolean> {
-  const rows = await db
-    .select({ one: sql`1` })
-    .from(publishedCharacter)
-    .where(and(eq(publishedCharacter.cardId, cardId), isNull(publishedCharacter.archivedAt)))
-    .limit(1);
-  return rows.length > 0;
+  return (await publishedCharacterForCard(cardId)) !== null;
 }
 
 export interface PublishedChatRow {
@@ -581,6 +582,38 @@ export interface PublishedChatCard {
   messageCount: number;
   publishedAt: number;
   publisherUserId: string | null;
+  /** 0 until slice 6 ships view counting (§3.2) — rendered, never faked. */
+  viewCount: number;
+  forkCount: number;
+}
+
+/**
+ * The wireframe's Top | Most viewed | New chips, as ORDER BY clauses.
+ *
+ * "Top" is deliberately **forks, then length** rather than reactions: a story
+ * has no reactions of its own (§4 — `chat` isn't a reaction target; only its
+ * individual MESSAGES are, under composite `publicId:seq` ids that can't be
+ * aggregated without slice 6's counting infrastructure). Forks are the honest
+ * denormalized signal of "someone cared enough to take this somewhere", and
+ * `fork_count` is already maintained by 4b.
+ * <!-- ponytail: forks-as-Top; switch to the reaction aggregate when slice 6
+ *      lands per-target counters -->
+ *
+ * "Most viewed" reads 0 for everything until slice 6 too, which is why
+ * `published_at` breaks its ties — the chip is present and honest rather than
+ * hidden and then bolted on.
+ */
+function chatShelfOrder(sort: PublishedChatSort) {
+  switch (sort) {
+    case "top":
+      return [desc(publishedChat.forkCount), desc(publishedChat.messageCount), desc(publishedChat.publishedAt)];
+    case "viewed":
+      return [desc(publishedChat.viewCount), desc(publishedChat.publishedAt)];
+    case "new":
+      return [desc(publishedChat.publishedAt)];
+    default:
+      return assertNever(sort);
+  }
 }
 
 /**
@@ -636,4 +669,32 @@ const publishedChatCardCols = {
   messageCount: publishedChat.messageCount,
   publishedAt: publishedChat.publishedAt,
   publisherUserId: publishedChat.publisherUserId,
+  viewCount: publishedChat.viewCount,
+  forkCount: publishedChat.forkCount,
 };
+
+/**
+ * The character page's public-chats shelf (slice 5a, wireframe §01). ANONYMOUS
+ * STORIES ARE INCLUDED here, unlike the profile and persona shelves: those are
+ * identity joins (listing an anonymous story there would out its publisher),
+ * while this is a content shelf about the CHARACTER — the row renders
+ * "Anonymous", exactly as the wireframe draws it, and the publisher stays hidden.
+ */
+export async function listPublishedChatsForCharacter(
+  characterPublicId: string,
+  sort: PublishedChatSort,
+  limit = 12,
+): Promise<PublishedChatCard[]> {
+  if (!isPublicId(characterPublicId)) return [];
+  return db
+    .select(publishedChatCardCols)
+    .from(publishedChat)
+    .where(
+      and(
+        eq(publishedChat.characterPublicId, characterPublicId),
+        isNull(publishedChat.removedAt),
+      ),
+    )
+    .orderBy(...chatShelfOrder(sort))
+    .limit(limit);
+}

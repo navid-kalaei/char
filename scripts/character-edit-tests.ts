@@ -9,6 +9,12 @@
 import { ensureDatabaseUrl, wipeUsers } from "./test-support.ts";
 import { emptyCharacterCard } from "../src/lib/characters/character-card.ts";
 ensureDatabaseUrl();
+// Slice 5a routed the admin publish through the one publish core, so it now runs
+// the §10.1 screen like every other publish path. This suite is about lineage
+// editing, not moderation, so it takes the fake seam (NODE_ENV stays
+// non-production, which is what keeps `isFakeInferenceEnabled` honest) — the
+// screen's own behaviour is covered by test:character-publish.
+process.env.CHAR_FAKE_INFERENCE ??= "prompt=1;completion=1;cost=0;reply=test";
 
 let pass = 0;
 let fail = 0;

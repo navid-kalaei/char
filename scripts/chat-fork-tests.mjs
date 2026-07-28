@@ -228,6 +228,13 @@ async function cleanup() {
       }
     }
     await pool
+      .query(
+        `DELETE FROM published_character_version WHERE public_id IN
+           (SELECT public_id FROM published_character WHERE source_lineage_id LIKE $1)`,
+        [`chatfork-${RUN}%`],
+      )
+      .catch(() => {});
+    await pool
       .query(`DELETE FROM published_character WHERE source_lineage_id LIKE $1`, [`chatfork-${RUN}%`])
       .catch(() => {});
     await pool.query(`DELETE FROM character_card WHERE card_id LIKE $1`, [`chatfork${RUN}%`]).catch(() => {});
@@ -276,9 +283,19 @@ async function seedCharacter(pool, { name, inCatalog = true, tag }) {
     catalogId = `cfc${RUN}${tag}`;
     await pool.query(
       `INSERT INTO published_character
-         (public_id, card_id, source_user_id, source_lineage_id, tags_override, archived_at, published_at)
-       VALUES ($1, $2, 'chatfork-admin', $3, NULL, NULL, $4)`,
+         (public_id, card_id, source_user_id, source_lineage_id, tags_override, archived_at, published_at, current_seq)
+       VALUES ($1, $2, 'chatfork-admin', $3, NULL, NULL, $4, 1)`,
       [catalogId, cardId, `chatfork-${RUN}-lin-${tag}`, Date.now()],
+    );
+    // Slice 5a: a published character IS its version rows — `published_character`
+    // alone is an incomplete state the app never produces (every publish appends a
+    // version, and migration 0032 backfilled seq 1 onto the whole legacy catalog).
+    // The B1 gate joins the version table, so seeding without this row would test
+    // a shape that cannot exist.
+    await pool.query(
+      `INSERT INTO published_character_version (public_id, seq, card_id, screen_verdict, published_at)
+       VALUES ($1, 1, $2, NULL, $3)`,
+      [catalogId, cardId, Date.now()],
     );
   }
   return { cardId, catalogId };

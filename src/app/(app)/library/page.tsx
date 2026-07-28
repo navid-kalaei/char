@@ -4,6 +4,7 @@ import { Archive } from "lucide-react";
 import { getSession } from "@/lib/auth/current-user";
 import { listCharacters, type Character } from "@/lib/characters/characters";
 import { listPublishedSourceIds } from "@/lib/characters/public-library";
+import { livePublishedByLineage } from "@/lib/characters/published-catalog";
 import { listPersonas } from "@/lib/personas/personas";
 import { getResumeChatMap, lastActivityAt, listChats } from "@/lib/chat/chats";
 import { previewFor } from "@/lib/chat/chat-preview";
@@ -31,13 +32,21 @@ export default async function LibraryPage() {
   // never receive publish state, so the buttons can't render for them (and the
   // /api/admin/publish endpoints would reject them regardless).
   const isAdmin = session.user.role === "admin";
-  const [characters, personaStore, resumeChatMap, allChats, publishedIds] = await Promise.all([
-    listCharacters(userId),
-    listPersonas(userId),
-    getResumeChatMap(userId),
-    listChats(userId),
-    isAdmin ? listPublishedSourceIds(userId) : Promise.resolve(new Set<string>()),
-  ]);
+  const [characters, personaStore, resumeChatMap, allChats, publishedIds, communityPublished] =
+    await Promise.all([
+      listCharacters(userId),
+      listPersonas(userId),
+      getResumeChatMap(userId),
+      listChats(userId),
+      isAdmin ? listPublishedSourceIds(userId) : Promise.resolve(new Set<string>()),
+      // Community publish state (slice 5a) — for EVERY user, not just admins:
+      // publishing a character is a user-facing action now. Keyed by lineage id.
+      livePublishedByLineage(userId),
+    ]);
+  const publisher = {
+    name: session.user.name || "You",
+    handle: session.user.handle ?? null,
+  };
 
   const activePersona =
     personaStore.personas.find((p) => p.id === personaStore.activeId) ?? null;
@@ -142,6 +151,19 @@ export default async function LibraryPage() {
                   name={c.name}
                   archived={false}
                   publish={isAdmin ? { published: publishedIds.has(c.id) } : undefined}
+                  communityPublish={{
+                    published: !!communityPublished.get(c.id),
+                    url: communityPublished.get(c.id)?.url ?? null,
+                    nextSeq: (communityPublished.get(c.id)?.currentSeq ?? 0) + 1,
+                    publisher,
+                    target: {
+                      name: c.name,
+                      description: c.description,
+                      personality: c.personality ?? "",
+                      tags: c.tags,
+                      avatarPath: c.avatarPath,
+                    },
+                  }}
                   editTags={isAdmin ? { tags: c.tags } : undefined}
                 />
                 {/* Full-profile peek, top-left (⋯ menu owns top-right) — the

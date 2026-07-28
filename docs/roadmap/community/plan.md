@@ -53,7 +53,7 @@ the verified file map and retrieval instructions.
 | 2 | Image generation pipeline + provenance + screen | C2 (partial) | Image Generation Studio Wireframes (**Prompt 8**); build spec via architecture §11.1 | ✅ done (2a storage/provenance + 2b generation/metering/screen 2026-07-26; 2c studio UI 2026-07-27 — see `docs/features/image-studio.md`) |
 | 3 | Persona publishing | I | Persona Publishing Wireframes | ✅ done 2026-07-27 (3a publish flow + versions + `/p/[id]` + tombstones + profile avatar — `docs/features/persona-publishing.md`; 3b reactions + reports + priority email + bio UI + use-this-persona + account tombstone — `docs/features/community-social.md`; 3c ToS anonymity disclosure + runbook review) |
 | 4 | Chat publish + read page + fork | B, C1 | Chat Publishing Wireframes | ✅ done 2026-07-27 (4a publish flow + `/s/[id]` read page; 4b fork + Continuations + Comments — see `docs/features/community-forks-comments.md`) |
-| 5 | Character page + publish + remix + image publish | A, H, C2 | Character Page Wireframes | ⬜ not started |
+| 5 | Character page + publish + remix + image publish | A, H, C2 | Character Page Wireframes | 🟡 5a done 2026-07-27 (publish + versions + `/c/[id]` + the widened B1 gate — `docs/features/character-publishing.md`); 5b remix + 5c gallery/image-publish open |
 | 6 | Browse loops: gallery, favorites, inbox, tags | F, G, E | Retention Surfaces Wireframes | ⬜ not started |
 | 7 | Moderation queue + cascades | J | Moderation Queue Wireframes | ⬜ not started |
 | 8 | Nav integration + OG/share polish + sitemap | cross-cutting 6 | Nav Wireframes | ⬜ not started |
@@ -136,8 +136,8 @@ downstream):
 | 2 | inline avatar-generation modal | 3 (persona publish + profile-avatar pick), 5 (import/remix publish) |
 | 3 | `IrreversibilityModal`, `ReactionBar`, `Tombstone`, `ReportModal` | re-mounted 4, 5, 6 |
 | 3 | `content_report` writes | ✅ priority email live since 3b; queue UI — 7 |
-| 4 | `Comments` component | ✅ built + mounted on `/s/[id]` in 4b; re-mounted 5 (character page + lightbox) by passing a different `targetKind` |
-| 4–5 | `view_count` columns + "Most viewed" chips | counting logic ships in 6 (read 0 until then) |
+| 4 | `Comments` component | ✅ built + mounted on `/s/[id]` in 4b; re-mounted on `/c/[id]` in 5a; the image lightbox is 5c |
+| 4–5 | `view_count` columns + "Most viewed" chips | counting logic ships in 6 (read 0 until then — 5a renders the chip, never a fake "0 views" stat) |
 | 3–5 | publish/react/fork/remix actions | notification writes retro-wired in 6 (loop silent until then) — 4b's forks and comments emit none |
 
 ## Per-slice scope
@@ -579,39 +579,77 @@ Comments are 4b):
 
 ### Slice 5 — Character page, publish & remix (Epics A + H + C2)
 
-- Migration: `published_character` new columns + `published_character_version`
-  + `character_remix` + `published_image`; backfill seq-1 versions for
-  existing catalog rows (avatars grandfathered, §10.2).
-- **Carried over from 4b — widen the B1 chat-publish gate in 5a, not later.**
-  `publishChat` / `isCharacterCardPublic` match the chat's pinned `card_id`
-  against `published_character.card_id` (the CURRENT snapshot). 5a is what makes
-  that card advance on every version, so the gate must become "is this card ANY
-  published version of a live character" (join `published_character_version`,
-  single-sourced predicate — the two call sites spell it separately today). Until
-  then a fork — whose pinned card is the story's, by decision 4 — cannot be
-  published, and neither can any chat a version behind. A card that was never
-  published must still fail. Details + the exact predicate:
-  [`../../features/community-forks-comments.md`](../../features/community-forks-comments.md)
-  §Residuals.
-- User-facing character publish (remixable notice, decision 7; multimodal
-  `publish_screen`; provenance gate on the avatar — import-publish mounts the
-  slice-2 picker); `/c/[id]`:
-  hero, about, version timeline (all versions chattable), public
-  chats shelf, message highlights (Branch from here), comments, the
-  character ReactionBar (C1 — absent from the wireframe; follow the
-  persona-page pattern), page + lightbox report affordances, lineage +
-  remixes shelf; remix action + H2 distinctness gate; family stats (+ the
-  origin creator's profile headline aggregate, H5) + "+N variants" grid
-  stacking (H3).
-- Image publish flow (C2) + character-page gallery + creator hide (decision
-  19); image delete → tombstone, bytes purged if unreferenced (§10.3).
-- "Update available" offer on chats, computed from pinned vs latest version
-  (offer-never-push, §10.4); the `character_updated` notification write is
-  retro-wired in slice 6 with the rest — slice 5 writes no notification rows.
-- Tests: version chattability, remix provenance permanence, distinctness gate,
-  highlight ranking, existing-catalog backfill idempotent, provenance gate on
-  publish, gallery-image delete keeps referenced blobs, update offer never
-  mutates a pinned chat.
+**Stage 5a — ✅ landed 2026-07-27** (feature doc:
+[`../../features/character-publishing.md`](../../features/character-publishing.md)):
+
+- Migration **0032**: `published_character` gains `current_seq` (an additive
+  delta vs. §3.1 — the atomic `current_seq + 1` UPDATE is what makes concurrent
+  republishes race-safe, exactly as on `published_persona`; MAX(seq) races and
+  `card_id` can't stand in because a revert republishes bytes the character
+  already had), `featured_at`, `chat_started_count`, `view_count` and
+  `removed_*`; plus `published_character_version` (append-only, indexed on
+  `card_id` for the widened gate) and the **idempotent seq-1 backfill** of the
+  whole legacy catalog. Backfilled rows carry a NULL `screen_verdict` — honest
+  about being curated, never machine-screened (§10.2 grandfathering).
+- **One publish core** (`community/published-characters.ts`) behind TWO doors:
+  the user-facing `POST /api/community/characters/[id]/publish` and the admin's
+  existing `POST /api/admin/publish/[id]`. They differ in exactly one gate —
+  the admin waives §10.2 provenance (grandfathered curation; without it the
+  §11.3 manual cold-start runbook couldn't import a character) and in nothing
+  else, so the §10.1 screen and the version rows can't be skipped by taking the
+  other door. Gate order: ownership → tombstoned-forever → already-public-
+  unchanged (owner call 2026-07-27: an unmodified clone of someone else's public
+  character is refused and pointed at remix) → §10.2 avatar (no avatar-less
+  escape, unlike personas) → the **MULTIMODAL** screen (card text + avatar in one
+  call; the rider text lives in `prompts/tasks.ts`, NOT the stored template,
+  because the seed is absent-only).
+- **`/c/[id]/[[...slug]]`** on the 1b public-page template: hero + Start chat +
+  ReactionBar + report ⋯, curated About behind a native `<details>` (zero JS,
+  still crawlable), the public-chats shelf with Top / Most viewed / New (Top
+  ranks by FORKS — a story has no reactions of its own, §4 — and views read 0
+  until slice 6), the version timeline with every version chattable via
+  `/start/[id]?v=N`, and the Comments component's third mount. Zero stats are
+  dropped and an all-zero row disappears (wireframe §03: a new page must read
+  intentional, not broken).
+- **Archived ≠ tombstoned at the page**: an admin-archived row 404s (the retired
+  unpublish action predates the tombstone contract and was never announced),
+  while a removed one renders a 200 stub + noindex. One `liveOnly()` helper
+  carries both halves of the predicate.
+- **The 4b carry-over is done**: the B1 chat-publish gate now asks "is this card
+  ANY published version of a live character", single-sourced as
+  `publishedCharacterForCard()` and shared by THREE call sites that each spelled
+  their own WHERE (the gate, its UX twin, and the public-avatar gate — old
+  versions stay chattable, so that one had to widen too). The deliberate refusal
+  survives: a never-published card still 422s. A `published_character` row with
+  no version row is now an invalid state, so the 4a/4b fixtures were fixed.
+- Tests: `npm run test:character-publish` (97 booted-server checks, port 3190, in
+  `ci-http-suites.mjs`) + `/browse` (publish incl. the §10.2 error path, the page
+  logged-out and as owner). Both new queries EXPLAIN'd at 200k rows. auth.md §13
+  gained the `/c/[id]` column. New env: the two `CHAR_CHARACTER_PUBLISH_RATE_*`
+  knobs.
+- **Residuals (deliberate)**: "Top" ranks by forks until slice 6's counting infra;
+  `view_count`/`featured_at` land dormant; `chat_started_count` has no
+  per-visitor dedupe; no notification rows and no "update available" offer yet;
+  the publish entry point is the library ⋯ menu only. One tension recorded in the
+  feature doc §6: account deletion now tombstones an admin's curated catalog rows
+  too (§5 privacy consistency wins; the row survives, so an operator can clear
+  `removed_at`).
+
+**Stages 5b + 5c — ⬜ open:**
+
+- 5b: `character_remix` migration; remix action + the H2 distinctness gate; the
+  lineage + remixes shelf; family stats (+ the origin creator's profile headline
+  aggregate, H5); "+N variants" grid stacking (H3); the remix badge everywhere.
+- 5c: `published_image`; image publish flow (C2) + character-page gallery +
+  creator hide (decision 19); image delete → tombstone, bytes purged if
+  unreferenced (§10.3); the lightbox (reactions + comments + report); message
+  highlights ("Branch from here").
+- Also still open: the "update available" offer on chats, computed from pinned
+  vs latest version (offer-never-push, §10.4) — the `character_updated`
+  notification write is retro-wired in slice 6 with the rest.
+- Tests: remix provenance permanence, distinctness gate, highlight ranking,
+  gallery-image delete keeps referenced blobs, update offer never mutates a
+  pinned chat.
 
 ### Slice 6 — Browse & retention (Epics F, G, E + tags)
 

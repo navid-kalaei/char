@@ -245,9 +245,14 @@ that COPIES a picked image's bytes into the avatar store — never a pointer) ·
 handles, profiles + the §10.2 profile avatar + bios, persona publishing + the
 fail-closed `publish_screen`, the shared social tables (reactions, content
 reports + the 24 h-SLA admin email), `targets.ts` (the ONE "is this a live
-public thing?" resolver every polymorphic social write goes through), public
-ids/urls, and the shared unions + zod schemas every later community slice
-extends; see `docs/roadmap/community/architecture.md`).
+public thing?" resolver every polymorphic social write goes through), character
+publishing (the ONE publish core both the user and admin doors run through —
+and note the ONE "is this card any published version of a live character"
+predicate, `publishedCharacterForCard()`, lives beside the catalog in
+`characters/published-catalog.ts` and is shared by the chat-publish gate, its UX
+twin, and the public-avatar gate), public ids/urls, and the shared unions + zod
+schemas every later community slice extends; see
+`docs/roadmap/community/architecture.md`).
 
 **The root is reserved for genuinely cross-cutting, domain-agnostic primitives** —
 `utils`, `validation`, `validators`, `env-flags`, `now`, `relative-time`, `user-paths`,

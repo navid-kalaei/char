@@ -16,17 +16,17 @@ import {
 import {
   archivePublished,
   getCatalogEntry,
+  getVersionCardId,
   isCardPublished,
   listCatalog,
   listPublishedSourceLineageIds,
   setCatalogTags,
-  upsertPublished,
 } from "@/lib/characters/published-catalog";
+import { publishCharacter as publishCharacterVersion } from "@/lib/community/published-characters";
 import { reportError } from "@/lib/report-error";
+import { assertNever } from "@/lib/utils";
 import { DISCOVER_REVALIDATE_SEC } from "@/lib/discover/discover-constants";
-
-/** Cache tag for the public library; revalidate with revalidateTag(PUBLIC_LIBRARY_TAG). */
-const PUBLIC_LIBRARY_TAG = "public-library";
+import { PUBLIC_LIBRARY_TAG } from "@/lib/characters/public-library-tag";
 
 /**
  * The PUBLIC library = the Discover catalog.
@@ -96,19 +96,35 @@ export async function fetchPublicAvatar(cardId: string): Promise<Response | null
  * it independently. Returns the user's new lineageId, or null if it isn't a live
  * public character. Idempotent: an existing un-edited public clone is reused.
  */
-export async function clonePublicCharacter(userId: string, id: string): Promise<string | null> {
+export async function clonePublicCharacter(
+  userId: string,
+  id: string,
+  /** A published version seq (§3.1, decision 18: every version is chattable).
+   *  Omitted = the current one, which is what the hero CTA always uses. */
+  seq?: number,
+): Promise<string | null> {
   const entry = await getCatalogEntry(id);
   if (!entry) return null; // unknown or unpublished → not a live public character
+  // An explicit version pins THAT snapshot's bytes instead of the current ones.
+  // Unknown/out-of-range seq is the same miss as an unknown character — never a
+  // silent fall back to the latest, which would quietly hand the visitor a
+  // different character than the timeline link promised.
+  let cardId = entry.cardId;
+  if (seq !== undefined) {
+    const versionCard = await getVersionCardId(id, seq);
+    if (!versionCard) return null;
+    cardId = versionCard;
+  }
   // cardId is not unique across a user's lineages (the store dedups), so filter to
   // a `public`-sourced one and take the most-recent (findLineagesByCurrentCard
   // orders by addedAt desc) — a deterministic, good-enough idempotency key.
-  const existing = (await findLineagesByCurrentCard(userId, entry.cardId)).find(
+  const existing = (await findLineagesByCurrentCard(userId, cardId)).find(
     (l) => l.source === "public",
   );
   if (existing) return existing.id;
   const now = Date.now();
-  await addPointer(userId, entry.cardId, "public", now);
-  return createLineage(userId, entry.cardId, "public", now);
+  await addPointer(userId, cardId, "public", now);
+  return createLineage(userId, cardId, "public", now);
 }
 
 export type PublishOutcome =
@@ -116,30 +132,44 @@ export type PublishOutcome =
   | { ok: false; status: number; error: string };
 
 /**
- * Publish (or republish) a card from an admin's own library to Discover. Inserts
- * (or updates) a catalog row referencing the CURRENT content-addressed snapshot —
- * no user account involved. Idempotent per source lineage: republish updates the
- * same catalog row (same `public_id`), a card the admin edited moves it to the new
- * snapshot, and a previously-unpublished (archived) entry is un-archived.
+ * Publish (or republish) a card from an admin's own library to Discover.
+ *
+ * Since slice 5a this is a THIN WRAPPER over the one publish core
+ * (`community/published-characters.ts`), so the admin door and the user door
+ * append the same version rows and run the same §10.1 screen. The only
+ * difference is `avatarGate: false` — the §10.2 provenance gate is waived for
+ * admin curation, which is the same grandfathering the pre-5a catalog got
+ * (human review at curation time is what the gate approximates), and without it
+ * the manual cold-start runbook (§11.3) could not import a single character.
  */
 export async function publishCharacter(
   adminUserId: string,
   lineageId: string,
 ): Promise<PublishOutcome> {
-  const source = await getCharacter(adminUserId, lineageId);
-  if (!source) {
-    return { ok: false, status: 404, error: "Character not found in your library." };
+  const result = await publishCharacterVersion(adminUserId, lineageId, { avatarGate: false });
+  // `changed: false` (unchanged card) is deliberately reported as success here:
+  // "Update on Discover" is an idempotent sync, and it has always returned the
+  // stable public id. Only the user-facing door turns a no-op into a 409.
+  if (result.ok) return { ok: true, publicId: result.publicId };
+  switch (result.code) {
+    case "not_found":
+      return { ok: false, status: 404, error: "Character not found in your library." };
+    case "removed":
+      return { ok: false, status: 409, error: result.message };
+    case "already_public":
+      return { ok: false, status: 422, error: result.message };
+    case "screen_refused":
+      return { ok: false, status: 422, error: result.message };
+    case "screen_unavailable":
+      return { ok: false, status: 503, error: result.message };
+    // The admin path passes avatarGate:false, so this is unreachable — but the
+    // exhaustive switch is what makes a new refusal code a compile error here
+    // instead of a silent 502.
+    case "avatar_not_generated":
+      return { ok: false, status: 422, error: result.message };
+    default:
+      return assertNever(result.code);
   }
-  const publicId = await upsertPublished({
-    sourceUserId: adminUserId,
-    sourceLineageId: lineageId,
-    cardId: source.cardId,
-    // Capture the admin's current tags so Discover shows what they see (card tags
-    // or a lineage override); editCharacterTags keeps it in sync afterwards.
-    tagsOverride: source.tags ?? null,
-  });
-  revalidateTag(PUBLIC_LIBRARY_TAG, "max");
-  return { ok: true, publicId };
 }
 
 /**

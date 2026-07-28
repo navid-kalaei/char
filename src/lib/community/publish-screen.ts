@@ -15,6 +15,7 @@
 import { getActivePrompt } from "@/lib/prompts/prompt-store";
 import { renderTemplate } from "@/lib/prompts/task-executor";
 import {
+  PUBLISH_SCREEN_IMAGE_NOTE,
   TASK_DEFS,
   publishScreenResultSchema,
   type PublishScreenResult,
@@ -40,6 +41,18 @@ export interface PublishScreenArgs {
   kind: "persona" | "character" | "chat";
   /** The full text becoming public (server-assembled, e.g. name + description). */
   content: string;
+  /**
+   * §10.1 multimodal: an image going public in the SAME publication (slice 5a —
+   * the character's avatar). Text and imagery are one publication and are judged
+   * in one call; text that reads fine beside one picture is not automatically
+   * fine beside another.
+   *
+   * Provenance (§10.2) already proves the bytes were generated here — and a
+   * generated image was screened at generation — but that verdict answered a
+   * different question ("may we deliver this privately?"). Publishing is the
+   * question this call asks.
+   */
+  image?: { bytes: Uint8Array; mediaType: `image/${string}` };
 }
 
 /**
@@ -81,7 +94,21 @@ export async function screenPublishText(args: PublishScreenArgs): Promise<Publis
   const rendered = renderTemplate(active.template, vars.data as Record<string, unknown>, def, model);
   const messages: ModelMessage[] = [
     { role: "system", content: rendered.system },
-    { role: "user", content: rendered.user },
+    args.image
+      ? {
+          role: "user",
+          content: [
+            { type: "image", image: args.image.bytes, mediaType: args.image.mediaType },
+            // The note is a TRUSTED, server-supplied instruction and lives in the
+            // prompts module beside the task (rule 3). It is NOT folded into the
+            // stored template on purpose: the seed is absent-only, so a template
+            // change would silently miss every database that already seeded — and
+            // the note must be present exactly when an image actually rides along.
+            { type: "text", text: PUBLISH_SCREEN_IMAGE_NOTE },
+            { type: "text", text: rendered.user },
+          ],
+        }
+      : { role: "user", content: rendered.user },
   ];
 
   const languageModel = buildModel(cred.provider, primary.model, cred.apiKey, {
