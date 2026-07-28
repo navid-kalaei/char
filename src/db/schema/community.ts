@@ -372,6 +372,13 @@ export const publishedImage = pgTable(
       .where(sql`removed_at IS NULL`),
     // /img/[hash]'s public branch + the unreferenced-blob check before a purge.
     index("published_image_hash_idx").on(table.hash),
+    // The GLOBAL gallery (slice 6c): every other index here leads with a
+    // scoping column, so "the newest live images, platform-wide" could use none
+    // of them and seq-scanned + sorted the whole table. Partial on the same
+    // liveness predicate the feed always carries, so it stays small.
+    index("published_image_live_recent_idx")
+      .on(table.publishedAt)
+      .where(sql`removed_at IS NULL`),
     check("published_image_removed_kind", sql.raw(`removed_kind IS NULL OR removed_kind IN (${KINDS})`)),
     check("published_image_removed_pair", sql`(removed_at IS NULL) = (removed_kind IS NULL)`),
     check("published_image_verdict", sql.raw(`screen_verdict IN (${STORED_VERDICTS})`)),
