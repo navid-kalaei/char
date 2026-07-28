@@ -916,14 +916,19 @@ plan's graduation rule, commit via git-committer.
 
 ## Stage dependency map & tracking
 
-Status lives in ONE place: the **plan.md §Slice ledger** — every prompt's
-Done step already marks it ("🟡 3a landed" mid-slice, ✅ when the slice
-completes). This table is deliberately static (dependencies don't change);
-read it against the ledger:
+Per-stage status lives in the **plan.md §Slice ledger** and, in prose, on each
+stage heading above. This table is deliberately static — dependencies don't
+change, so it carries no marks of its own; a third copy of "what's done" is a
+third thing to forget to update. Read it against the ledger:
 
 - **Done** = stages whose mark is in the ledger.
 - **Left** = every stage below without a mark.
 - **Unlocked** = every unmarked stage whose *needs* column is fully landed.
+
+**Where we are (2026-07-27):** slices 1–4 ✅ complete and merged; **5a** landed
+and merged. That is 12 of 20 stages. **Next unlocked: 5b** — and only 5b, since
+everything after it chains single-file (5c → 6a → 6b → 6c → 7a → 7b → 8). Update
+this one line when a stage lands; leave the table alone.
 
 | stage | needs (must be landed first) | unlocks | model · effort |
 | --- | --- | --- | --- |
@@ -959,13 +964,23 @@ moderation cascade matrix (7a), and the two no-test-net writing sessions
 subtle-but-testable invariants — fast mode is fine on these. **Sonnet 5 at
 medium** for UI assembly where the prompt enumerates every state and the
 verification bar (tsc, lint, route-guard, `/browse`) catches the rest.
-Judgment call: bump 5a to Fable if the live-catalog backfill migration
-makes you nervous.
 
-Parallelism: the **slice-1 track (1a→1b)** and **slice-2 track
-(2.0→2a→2b→2c)** are the only concurrent CODE tracks; from 3a onward it is
-strictly one stage at a time. Non-code sessions (the 2.0 design-doc
-interview, Prompt 8 wireframes, 3c) overlap freely with any code stage.
-⚠ Concurrent tracks both generate Drizzle migrations and both edit the
-plan.md ledger: merge whichever track finishes first, then rebase the other
-and regenerate its migration number; the ledger conflict is trivial.
+*Retrospective on the one judgment call that was flagged here:* 5a carried a
+"bump to Fable if the live-catalog backfill makes you nervous" note. It ran on
+**Opus 5 · high** and the backfill was the easy part — it is idempotent by
+primary key and was verified by re-executing the migration's own statement. The
+expensive parts were elsewhere, and neither was visible in the prompt: the
+`published_character` row that now REQUIRES a version row (it invalidated the
+4a/4b fixtures immediately), and an archived-publication restore path that
+silently no-oped. Both were caught by tests, which is the bar Opus is chosen
+against — so the tier held. Read the same way for 5b/5c: the risk is in the
+invariants a stage changes underneath existing code, not in its migration.
+
+Parallelism (now historical): the **slice-1 track (1a→1b)** and **slice-2 track
+(2.0→2a→2b→2c)** were the only concurrent CODE tracks, and both are complete —
+from 3a onward it has been, and remains, strictly one stage at a time. Non-code
+sessions (the 2.0 design-doc interview, Prompt 8 wireframes, 3c) overlapped
+freely with any code stage. ⚠ Kept for the day a track is forked again:
+concurrent tracks both generate Drizzle migrations and both edit the plan.md
+ledger — merge whichever finishes first, then rebase the other and regenerate
+its migration number; the ledger conflict is trivial.
