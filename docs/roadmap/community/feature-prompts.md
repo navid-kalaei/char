@@ -986,7 +986,23 @@ plan.md §Slice 7 "Stage 7a" + architecture §4/§5 *Built 7a* notes):
 - **Ban is immediate**: `getSession()` re-reads `user.banned` per identity
   resolution, so the ≤5-min cookie cache no longer keeps a banned account
   signed in. The confirm copy may honestly say the account is locked and
-  signed out.
+  signed out. On a later sign-in attempt Better Auth shows its own refusal —
+  "You have been banned from this application. Please contact support if you
+  believe this is an error." — so the queue's ban confirm shouldn't promise
+  different wording.
+- **A full browser pass verified every §5 surface end-to-end** (2026-07-28,
+  screenshots in the session record): stubs at direct URLs for all three
+  removal kinds, gallery/shelf/profile vanish, the persona chip flattening to
+  "AS User" (desktop + mobile), the comment placeholder, the inbox reason
+  label + Content-rules link, the warm-cookie ban bounce on the very next
+  click, and account deletion driven through the real Settings
+  type-to-confirm flow. 7b's `/browse` pass can therefore focus on the QUEUE
+  (list, detail, confirms, blast radius), not re-proving the cascades. One
+  fix fell out: **inbox thumbnails now use the RELATIVE `imagePath()`** — the
+  absolute `imageUrl()` builds on the CONFIGURED app origin and 404s whenever
+  it differs from the serving origin. Any queue preview that renders
+  `/img/<hash>` must use `imagePath()` too; `imageUrl()` is for CDN purge and
+  OG tags only.
 - Test harness: `scripts/community-removal-tests.mjs` (`npm run
   test:community-removal`, port **3184** + squat guard, in
   `ci-http-suites.mjs`) — runs under `ts-register` (`--import`), so it calls
