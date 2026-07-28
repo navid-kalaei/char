@@ -95,6 +95,19 @@ const SUITES = [
       "CHAR_TRUST_PROXY_HOPS",
     ],
   ],
+  [
+    "test:community-notifications",
+    "the inbox: cross-user isolation on `notification`, /inbox's session gate, the anonymity rule on `fork_published`, and that favorites/self-actions notify nobody",
+    [
+      "CHAR_REACT_RATE_PER_MIN",
+      "CHAR_COMMENT_RATE_PER_MIN",
+      "CHAR_FORK_RATE_PER_MIN",
+      "CHAR_CHAT_PUBLISH_RATE_PER_MIN",
+      "CHAR_CHARACTER_PUBLISH_RATE_PER_MIN",
+      "CHAR_CHARACTER_REMIX_RATE_PER_MIN",
+      "CHAR_IMAGE_PUBLISH_RATE_PER_MIN",
+    ],
+  ],
 ];
 
 if (!process.env.CHAR_BASE) {
