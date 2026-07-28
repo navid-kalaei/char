@@ -950,9 +950,10 @@ third thing to forget to update. Read it against the ledger:
 - **Left** = every stage below without a mark.
 - **Unlocked** = every unmarked stage whose *needs* column is fully landed.
 
-**Where we are (2026-07-27):** slices 1–4 ✅ complete and merged; **5a** and
-**5b** landed. That is 13 of 20 stages. **Next unlocked: 5c** — and only 5c,
-since everything after it chains single-file (6a → 6b → 6c → 7a → 7b → 8).
+**Where we are (2026-07-28):** slices 1–5 ✅ complete and merged to `main`
+(5a + 5b + 5c landed together in `feat/community-character-remix-5b`). That is
+14 of 20 stages. **Next unlocked: 6a** — and only 6a, since everything after it
+chains single-file (6b → 6c → 7a → 7b → 8).
 Update this one line when a stage lands; leave the table alone.
 
 | stage | needs (must be landed first) | unlocks | model · effort |
