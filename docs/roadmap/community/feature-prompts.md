@@ -921,7 +921,7 @@ in plan.md + `docs/features/community-browse.md`):
 
 ## Slice 7 — Moderation (Epic J) · 2 stages
 
-### 7a · The removal/cascade engine (headless) — Fable 5 · xhigh — ✅ landed 2026-07-28 on `feat/community-removal-7a` (merge to main pending; delivery record: plan.md §Slice 7 "Stage 7a")
+### 7a · The removal/cascade engine (headless) — Fable 5 · xhigh — ✅ landed + merged to main 2026-07-28 (delivery record: plan.md §Slice 7 "Stage 7a")
 
 /feature Community layer, slice 7a — removal cascades. Read
 `docs/roadmap/community/plan.md` and `docs/roadmap/community/architecture.md`
@@ -1100,7 +1100,7 @@ third thing to forget to update. Read it against the ledger:
 (5a + 5b + 5c landed together in `feat/community-character-remix-5b`; 6a
 favorites + view counting, 6b the inbox + the slice 3–5 notification
 retro-wiring, and 6c the gallery + tag browse each landed on their own branch);
-7a ✅ landed on `feat/community-removal-7a` (merge to main pending — the
+7a ✅ landed and merged to `main` (`feat/community-removal-7a`, the
 same-day gap-closure follow-up included). That is 18 of 20 stages.
 **Next unlocked: 7b** — and only 7b, since the chain stays single-file
 (7b → 8).
