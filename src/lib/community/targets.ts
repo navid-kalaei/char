@@ -14,7 +14,14 @@
  */
 
 import { and, eq, isNull, or, sql } from "drizzle-orm";
-import { db, comment, publishedPersona, publishedChat, publishedChatMessage } from "@/db/index";
+import {
+  db,
+  comment,
+  publishedImage,
+  publishedPersona,
+  publishedChat,
+  publishedChatMessage,
+} from "@/db/index";
 import { user } from "@/db/schema/auth";
 import { getPublishedCharacterRow } from "@/lib/characters/published-catalog";
 import { isPublicId } from "@/lib/community/public-id";
@@ -132,6 +139,80 @@ export async function publicTargetExists(
       if (!isPublicId(id)) return false;
       return publishedImageExists(id);
     }
+    default:
+      return assertNever(kind);
+  }
+}
+
+/**
+ * "Whose thing is this?" — the ONE owner resolver, and the second half of this
+ * module's job (slice 6b). Every notification needs a RECIPIENT, and resolving
+ * that per call site would mean six hand-written joins that each get to be
+ * subtly wrong about anonymity or deleted accounts.
+ *
+ * Exhaustive over the same union, ending in `assertNever`, for the same reason
+ * `publicTargetExists` is: a new kind must be a compile error here, never a
+ * silently un-notified surface.
+ *
+ * Returns null when the target is gone, or its owner's account is (attribution
+ * columns are nullable by design — §1.3). Liveness is NOT re-checked: callers
+ * reach this after `publicTargetExists`, and a `content_removed` notification
+ * has to address the owner of something that just stopped being live.
+ *
+ * Note anonymity does not apply here: the recipient is the person who published
+ * the thing, and telling them about their own story is not a disclosure. What
+ * anonymity governs is the ACTOR half — see `notify()`.
+ */
+export async function targetOwner(
+  kind: CommunityTargetKind,
+  id: string,
+): Promise<string | null> {
+  switch (kind) {
+    case "character": {
+      const row = await getPublishedCharacterRow(id);
+      return row?.sourceUserId ?? null;
+    }
+    case "persona": {
+      const rows = await db
+        .select({ userId: publishedPersona.sourceUserId })
+        .from(publishedPersona)
+        .where(eq(publishedPersona.publicId, id))
+        .limit(1);
+      return rows[0]?.userId ?? null;
+    }
+    case "chat": {
+      const rows = await db
+        .select({ userId: publishedChat.publisherUserId })
+        .from(publishedChat)
+        .where(eq(publishedChat.publicId, id))
+        .limit(1);
+      return rows[0]?.userId ?? null;
+    }
+    case "chat_message": {
+      // A message has no owner of its own — the STORY's publisher owns it.
+      const parsed = parseChatMessageTargetId(id);
+      if (!parsed) return null;
+      return targetOwner("chat", parsed.publishedChatId);
+    }
+    case "image": {
+      const rows = await db
+        .select({ userId: publishedImage.publisherUserId })
+        .from(publishedImage)
+        .where(eq(publishedImage.publicId, id))
+        .limit(1);
+      return rows[0]?.userId ?? null;
+    }
+    case "comment": {
+      const rows = await db
+        .select({ userId: comment.userId })
+        .from(comment)
+        .where(eq(comment.id, id))
+        .limit(1);
+      return rows[0]?.userId ?? null;
+    }
+    case "bio":
+      // §4: a bio's target id IS the user id, so the owner is the id itself.
+      return id;
     default:
       return assertNever(kind);
   }
