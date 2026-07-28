@@ -4,6 +4,7 @@ import { getSession } from "@/lib/auth/current-user";
 import { genderThemeClass, isMinor, needsOnboarding } from "@/lib/auth/demographics";
 import { getDiscordOnlineCount } from "@/lib/discord/discord-widget";
 import { countUnread } from "@/lib/community/notifications";
+import { galleryNavVisible } from "@/lib/community/gallery";
 import { AppThemeShell } from "@/components/app-theme-shell";
 import { AppNav } from "@/components/app-nav";
 
@@ -37,6 +38,7 @@ export default async function ChatLayout({
   // of the three mounts is how they silently diverge.
   const userId = session?.user?.id;
   const unreadNotifications = userId ? await countUnread(userId) : 0;
+  const showGallery = await galleryNavVisible();
 
   return (
     <AppThemeShell initialThemeClass={themeClass} isAdmin={isAdmin}>
@@ -47,6 +49,7 @@ export default async function ChatLayout({
         userEmail={session?.user?.email ?? ""}
         discordOnline={discordOnline}
         unreadNotifications={unreadNotifications}
+        showGallery={showGallery}
       >
         {children}
       </AppNav>

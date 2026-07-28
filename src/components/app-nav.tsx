@@ -9,6 +9,7 @@ import {
   ChevronsUpDown,
   Compass,
   Download,
+  Images,
   LogOut,
   MessagesSquare,
   MoreHorizontal,
@@ -34,6 +35,15 @@ const PRIMARY: NavItem[] = [
   { href: "/chats", label: "Chats", icon: MessagesSquare },
   { href: "/library", label: "My characters", icon: User },
 ];
+
+/**
+ * The global image gallery (slice 6c). NOT in PRIMARY: it is the one nav entry
+ * that is conditional — `galleryNavVisible()` requires both the CHAR_GALLERY
+ * launch flag and 24 live published images, so an empty surface never takes a
+ * permanent slot. Each of the THREE AppNav mounts resolves that server-side and
+ * passes it, the same way the bell's unread count arrives.
+ */
+const GALLERY_ITEM: NavItem = { href: "/gallery", label: "Gallery", icon: Images };
 
 /** Authoring tools, grouped under the WORKSHOP header. */
 const WORKSHOP: NavItem[] = [
@@ -257,6 +267,7 @@ export function AppNav({
   userEmail,
   discordOnline = null,
   unreadNotifications = 0,
+  showGallery = false,
   variant = "full",
   children,
 }: {
@@ -267,6 +278,9 @@ export function AppNav({
   discordOnline?: number | null;
   /** Unread inbox rows (slice 6b), server-derived per mount — 0 hides the badge. */
   unreadNotifications?: number;
+  /** Whether the Gallery entry is offered (slice 6c) — `galleryNavVisible()`,
+   *  resolved per mount. False hides it from the sidebar AND the More sheet. */
+  showGallery?: boolean;
   /** "rail" = forced icon rail for chat routes: no mobile chrome, no expand
    *  toggle, the stored collapse preference is not consulted. Default "full". */
   variant?: "full" | "rail";
@@ -350,6 +364,13 @@ export function AppNav({
 
   const tailItems = isAdmin ? [ADMIN_ITEM, SETTINGS_ITEM] : [SETTINGS_ITEM];
 
+  // Gallery sits directly after Discover — both are "browse what exists", and
+  // the wireframe's sidebar puts them adjacent. Built with slice(), not an
+  // index, so noUncheckedIndexedAccess has nothing to complain about.
+  const primaryItems: NavItem[] = showGallery
+    ? [...PRIMARY.slice(0, 1), GALLERY_ITEM, ...PRIMARY.slice(1)]
+    : [...PRIMARY];
+
   // Everything reachable only through the "More" sheet. The tab reads active
   // while you're on one of those routes, so the bar never shows a state where
   // no tab is current (which reads as "you are nowhere").
@@ -428,7 +449,7 @@ export function AppNav({
           aria-label="Primary"
           className={cn("flex min-h-0 flex-1 flex-col", collapsed ? "items-center" : "w-full")}
         >
-          {PRIMARY.map((item) => (
+          {primaryItems.map((item) => (
             <SidebarLink
               key={item.href}
               item={item}
@@ -681,6 +702,23 @@ export function AppNav({
           />
           <div className="absolute inset-x-0 bottom-0 rounded-t-2xl border border-b-0 border-sidebar-border bg-card px-3.5 pb-[calc(26px+env(safe-area-inset-bottom))] pt-2.5">
             <div className="mx-auto mb-3.5 h-1 w-9 rounded-full bg-accent" aria-hidden />
+            {/* Mobile has no sidebar, so the sheet is where the conditional
+                Gallery entry lives — without this the whole surface would be
+                unreachable from the phone chrome. */}
+            {showGallery ? (
+              <Link
+                href={GALLERY_ITEM.href}
+                onClick={() => setMoreOpen(false)}
+                aria-current={isActive(GALLERY_ITEM.href) ? "page" : undefined}
+                className={cn(
+                  "flex items-center gap-2.5 rounded-sm px-2.5 py-[11px] text-sm font-medium transition-colors",
+                  isActive(GALLERY_ITEM.href) ? ROW_ACTIVE : ROW_IDLE
+                )}
+              >
+                <Images className="h-4 w-4" strokeWidth={2} />
+                {GALLERY_ITEM.label}
+              </Link>
+            ) : null}
             <p className="px-2.5 pb-2 text-[11px] font-semibold tracking-[0.08em] text-muted-foreground/80">
               WORKSHOP
             </p>
