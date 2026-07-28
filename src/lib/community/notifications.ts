@@ -38,7 +38,7 @@ import {
   publishedCharacter,
 } from "@/db/index";
 import { publishedCardColumns, toPublishedCards } from "@/lib/characters/published-cards";
-import { imageUrl } from "@/lib/images/urls";
+import { imagePath } from "@/lib/images/urls";
 import { attributionUsers } from "@/lib/community/profiles";
 import { targetOwner } from "@/lib/community/targets";
 import {
@@ -393,7 +393,11 @@ async function resolveTargets(
         label: null,
         // The lightbox is a VIEW of the character page (§3.3), not a route.
         href: characterImageUrl(i.characterPublicId, i.publicId),
-        imageUrl: imageUrl(i.hash),
+        // RELATIVE path (like every other <img> surface) — the absolute
+        // `imageUrl()` builds on the configured app origin, which breaks the
+        // thumbnail on any host/port that differs from it (found by the 7a
+        // browser pass on an odd-port dev server).
+        imageUrl: imagePath(i.hash),
       });
     }
   }
