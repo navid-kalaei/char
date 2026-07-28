@@ -550,6 +550,9 @@ export const CascadeAuditSchema = z.object({
   flagged: z.array(CascadeItemSchema).default([]),
   /** The `/img/[hash]` URLs the CDN purge was issued for (§5). */
   purgedUrls: z.array(z.string()).default([]),
+  /** `content_report` ids this action closed (J2's "which reports it
+   *  resolved") — every open report on a removed/dismissed target. */
+  resolvedReports: z.array(z.string()).default([]),
 });
 
 export type CascadeAudit = z.infer<typeof CascadeAuditSchema>;

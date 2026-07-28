@@ -30,10 +30,12 @@
  */
 
 import { randomUUID } from "node:crypto";
-import { and, eq, isNull, sql } from "drizzle-orm";
+import { and, eq, isNull, or, sql } from "drizzle-orm";
 import { revalidateTag } from "next/cache";
 import {
   characterRemix,
+  comment,
+  contentReport,
   db,
   moderationAction,
   publishedCharacter,
@@ -65,11 +67,12 @@ import {
 } from "@/lib/community/published-personas";
 import { createReport } from "@/lib/community/reports";
 import type { CascadeAudit } from "@/lib/community/validators";
-import type {
-  CommunityTargetKind,
-  PersonaRemovalDepth,
-  RemovalKind,
-  ReportReason,
+import {
+  parseChatMessageTargetId,
+  type CommunityTargetKind,
+  type PersonaRemovalDepth,
+  type RemovalKind,
+  type ReportReason,
 } from "@/lib/community/types";
 import { nowMs } from "@/lib/now";
 import { reportError } from "@/lib/report-error";
@@ -86,6 +89,7 @@ const emptyCascade = (): CascadeAudit => ({
   scrubbed: [],
   flagged: [],
   purgedUrls: [],
+  resolvedReports: [],
 });
 
 function merge(into: CascadeAudit, from: CascadeAudit): CascadeAudit {
@@ -93,7 +97,61 @@ function merge(into: CascadeAudit, from: CascadeAudit): CascadeAudit {
   into.scrubbed.push(...from.scrubbed);
   into.flagged.push(...from.flagged);
   into.purgedUrls.push(...from.purgedUrls);
+  into.resolvedReports.push(...from.resolvedReports);
   return into;
+}
+
+/**
+ * Close every OPEN report on the given targets (J2: an action records "which
+ * reports it resolved"). One UPDATE per kind present. A removed CHAT also
+ * closes its per-message reports (`chat_message` ids are `chatId:seq`) — the
+ * `split_part` match can't use the target index, which is fine: content_report
+ * is human-scale by construction (every report is a rate-limited human action),
+ * and this runs on a rare admin action, not a read path.
+ */
+async function resolveOpenReports(
+  adminUserId: string,
+  resolution: "removed" | "dismissed",
+  targets: readonly { kind: CommunityTargetKind; id: string }[],
+): Promise<string[]> {
+  const byKind = new Map<CommunityTargetKind, Set<string>>();
+  for (const t of targets) {
+    let ids = byKind.get(t.kind);
+    if (!ids) byKind.set(t.kind, (ids = new Set()));
+    ids.add(t.id);
+  }
+  const set = { resolvedAt: nowMs(), resolvedBy: adminUserId, resolution };
+  const resolved: string[] = [];
+  for (const [kind, ids] of byKind) {
+    const rows = await db
+      .update(contentReport)
+      .set(set)
+      .where(
+        and(
+          eq(contentReport.targetKind, kind),
+          isNull(contentReport.resolvedAt),
+          sql`${contentReport.targetId} = ANY(${sql.param([...ids])}::text[])`,
+        ),
+      )
+      .returning({ id: contentReport.id });
+    resolved.push(...rows.map((r) => r.id));
+  }
+  const chatIds = [...(byKind.get("chat") ?? [])];
+  if (chatIds.length > 0) {
+    const rows = await db
+      .update(contentReport)
+      .set(set)
+      .where(
+        and(
+          eq(contentReport.targetKind, "chat_message"),
+          isNull(contentReport.resolvedAt),
+          sql`split_part(${contentReport.targetId}, ':', 1) = ANY(${sql.param(chatIds)}::text[])`,
+        ),
+      )
+      .returning({ id: contentReport.id });
+    resolved.push(...rows.map((r) => r.id));
+  }
+  return resolved;
 }
 
 /**
@@ -267,7 +325,16 @@ export type ModerationRemoveInput = {
    *  author's `content_removed` notification (§5). */
   reason: ReportReason;
 } & (
-  | { targetKind: "image" | "chat" | "character"; targetId: string }
+  | {
+      /** `chat_message` resolves to its STORY: a single frozen message can't be
+       *  tombstoned (the transcript is immutable, message rows carry no
+       *  removed_at), so removing one means removing the publication that
+       *  serves it — the audit row keeps the message-level target. `bio` is a
+       *  SCRUB (the columns are cleared — a bio has no tombstone shape and the
+       *  violating text must not be retained on the live profile row). */
+      targetKind: "image" | "chat" | "character" | "comment" | "bio" | "chat_message";
+      targetId: string;
+    }
   | { targetKind: "persona"; targetId: string; depth: PersonaRemovalDepth }
 );
 
@@ -332,9 +399,73 @@ export async function moderationRemove(
       ({ cascade, ownerUserId } = r);
       break;
     }
+    case "comment": {
+      // No matrix cascade: a comment contains only itself. The tombstone keeps
+      // its slot (replies stay anchored, the removal stays visible) and the
+      // read layer already projects the body out.
+      const rows = await db
+        .update(comment)
+        .set({ removedAt: nowMs(), removedKind: "moderation" satisfies RemovalKind })
+        .where(and(eq(comment.id, input.targetId), isNull(comment.removedAt)))
+        .returning({ ownerUserId: comment.userId });
+      const row = rows[0];
+      if (!row) return removedOrMissing("comment", input.targetId);
+      ownerUserId = row.ownerUserId;
+      cascade = emptyCascade();
+      cascade.removed.push({ kind: "comment", id: input.targetId });
+      break;
+    }
+    case "bio": {
+      // §4: a bio's target id IS the user id. There is no tombstone shape —
+      // the profile row stays live, so a "removal" clears the columns (keeping
+      // violating text on a served row would be retention, not moderation).
+      const rows = await db
+        .update(user)
+        .set({ bio: null, bioLink: null })
+        .where(
+          and(
+            eq(user.id, input.targetId),
+            // drizzle's or(), never a raw `sql\`a OR b\`` inside and() — an
+            // unparenthesized OR re-associates the whole WHERE (targets.ts).
+            or(sql`coalesce(${user.bio}, '') <> ''`, sql`coalesce(${user.bioLink}, '') <> ''`),
+          ),
+        )
+        .returning({ id: user.id });
+      if (rows.length === 0) return removedOrMissing("bio", input.targetId);
+      ownerUserId = input.targetId;
+      cascade = emptyCascade();
+      cascade.scrubbed.push({ kind: "bio", id: input.targetId });
+      break;
+    }
+    case "chat_message": {
+      // Resolves to the STORY (see the input type). The message-level target
+      // survives on the audit row and the notification, so the author is told
+      // which message did it.
+      const parsed = parseChatMessageTargetId(input.targetId);
+      if (!parsed) return { ok: false, code: "not_found" };
+      const r = await cascadeChat(parsed.publishedChatId, "moderation");
+      if (!r) return removedOrMissing("chat", parsed.publishedChatId);
+      ({ cascade, ownerUserId } = r);
+      for (const forkId of r.forkIds) {
+        await autoFlag(input.adminUserId, "chat", forkId, cascade);
+      }
+      break;
+    }
     default:
       return assertNever(input);
   }
+
+  // J2: the action records which reports it closed. Scrubbed targets included
+  // (a moderation-removed persona's or bio's reports are as answered as a
+  // tombstoned image's); resolution runs over the WHOLE cascade, so a report
+  // against a cascaded child doesn't sit in the queue pointing at a stub.
+  cascade.resolvedReports = await resolveOpenReports(input.adminUserId, "removed", [
+    ...cascade.removed,
+    ...cascade.scrubbed,
+    ...(input.targetKind === "chat_message"
+      ? [{ kind: "chat_message" as const, id: input.targetId }]
+      : []),
+  ]);
 
   await db.insert(moderationAction).values({
     id: randomUUID(),
@@ -360,23 +491,54 @@ export async function moderationRemove(
   return { ok: true, cascade };
 }
 
+/**
+ * Dismiss (J2): the admin looked and decided the content stands. Touches no
+ * content — it closes every OPEN report on the target and writes the audit row
+ * (an empty cascade, plus the resolved report ids). Deliberately no liveness
+ * check: dismissing reports against an already-author-deleted target is J2's
+ * auto-resolve state, and it must work exactly like any other dismiss.
+ */
+export async function moderationDismiss(input: {
+  adminUserId: string;
+  targetKind: CommunityTargetKind;
+  targetId: string;
+  /** The queue passes the grouped item's top reason — audit context only. */
+  reason: ReportReason;
+}): Promise<{ ok: true; resolvedReports: string[] }> {
+  const cascade = emptyCascade();
+  cascade.resolvedReports = await resolveOpenReports(input.adminUserId, "dismissed", [
+    { kind: input.targetKind, id: input.targetId },
+  ]);
+  await db.insert(moderationAction).values({
+    id: randomUUID(),
+    adminUserId: input.adminUserId,
+    action: "dismiss",
+    targetKind: input.targetKind,
+    targetId: input.targetId,
+    reason: input.reason,
+    cascade,
+    at: nowMs(),
+  });
+  return { ok: true, resolvedReports: cascade.resolvedReports };
+}
+
 /** Distinguish "never existed" from "already tombstoned" — 7b auto-resolves the
- *  latter with a note (§J2's already-deleted-by-author state). */
+ *  latter with a note (§J2's already-deleted-by-author state). For `bio`,
+ *  "already_removed" means the user exists but has nothing left to scrub. */
 async function removedOrMissing(
-  kind: Extract<CommunityTargetKind, "image" | "chat" | "character" | "persona">,
+  kind: Extract<CommunityTargetKind, "image" | "chat" | "character" | "persona" | "comment" | "bio">,
   id: string,
 ): Promise<ModerationRemoveResult> {
-  const table = {
-    image: publishedImage,
-    chat: publishedChat,
-    character: publishedCharacter,
-    persona: publishedPersona,
-  }[kind];
-  const rows = await db
-    .select({ publicId: table.publicId })
-    .from(table)
-    .where(eq(table.publicId, id))
-    .limit(1);
+  const probe = {
+    image: [publishedImage, publishedImage.publicId],
+    chat: [publishedChat, publishedChat.publicId],
+    character: [publishedCharacter, publishedCharacter.publicId],
+    persona: [publishedPersona, publishedPersona.publicId],
+    comment: [comment, comment.id],
+    bio: [user, user.id],
+  } as const;
+  const [table, idCol] = probe[kind];
+  const rows = await db.select({ one: sql`1` }).from(table).where(eq(idCol, id)).limit(1);
   return { ok: false, code: rows.length > 0 ? "already_removed" : "not_found" };
 }
 
@@ -474,6 +636,12 @@ export async function banUser(input: {
   await db.delete(session).where(eq(session.userId, input.userId));
 
   const cascade = await tombstoneAllUserContent(input.userId);
+  // A ban answers every open report on the account's content — including its
+  // bio (the profile 404s now, so a bio report has nothing left to act on).
+  cascade.resolvedReports = await resolveOpenReports(input.adminUserId, "removed", [
+    ...cascade.removed,
+    { kind: "bio", id: input.userId },
+  ]);
 
   await db.insert(moderationAction).values({
     id: randomUUID(),
