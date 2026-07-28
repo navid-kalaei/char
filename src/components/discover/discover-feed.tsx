@@ -4,6 +4,7 @@ import * as React from "react";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { useSessionStorage } from "usehooks-ts";
+import { stackFamilies } from "@/lib/discover/discover-rank";
 import { DiscoverCard } from "./discover-card";
 import type { DiscoverBrowserItem } from "./discover-browser";
 
@@ -155,7 +156,11 @@ function Feed({
 
 /** The grid: 3-up on phones, up to 6-up on a wide desktop, with the spotlight
  *  (when present) taking a 2×2 block of it. Every auto row is one card tall, so
- *  the spanned cell lines up with two rows of ordinary tiles exactly. */
+ *  the spanned cell lines up with two rows of ordinary tiles exactly.
+ *
+ *  A remix family that co-ranks here collapses to ONE cell (H3): the best-ranked
+ *  member holds the slot and the rest are a "+N variants" tap away, so a popular
+ *  character and its lookalikes can't flood a row and bury everything else. */
 function CardGrid({
   items,
   spotlightId = null,
@@ -163,25 +168,55 @@ function CardGrid({
   items: DiscoverBrowserItem[];
   spotlightId?: string | null;
 }) {
+  // Which family faces are expanded. Keyed by the face's id, so a re-sort or a
+  // filter simply drops the ones that are no longer on screen.
+  const [expanded, setExpanded] = React.useState<ReadonlySet<string>>(new Set());
+  const stacks = React.useMemo(
+    () =>
+      stackFamilies(
+        items.map((it) => ({ id: it.card.id, remixOfId: it.remixOfId, item: it })),
+      ),
+    [items],
+  );
+
+  let index = 0;
   return (
     // ≤md keeps fixed dense steps (small screens, small cards by design);
     // lg+ switches to auto-fill so card size stays ~200px at every width.
     <ul className="grid grid-cols-3 gap-3 sm:grid-cols-4 sm:gap-4 md:grid-cols-5 lg:grid-cols-cards">
-      {items.map((it, i) => {
-        const spotlight = it.card.id === spotlightId;
-        return (
-          <li
-            key={it.card.id}
-            // Stagger within a sweep, capped so deep cards don't lag the page.
-            style={{ animationDelay: `${Math.min(i * 35, 350)}ms` }}
-            className={cn(
-              "animate-in fade-in slide-in-from-bottom-2 fill-mode-both duration-500 motion-reduce:animate-none",
-              spotlight && "col-span-2 row-span-2"
-            )}
-          >
-            <DiscoverCard {...it.card} spotlight={spotlight} />
-          </li>
-        );
+      {stacks.flatMap((stack) => {
+        const face = stack.face.item;
+        const open = expanded.has(face.card.id);
+        const cells = [face, ...(open ? stack.variants.map((v) => v.item) : [])];
+        return cells.map((it, within) => {
+          const spotlight = it.card.id === spotlightId;
+          const i = index++;
+          return (
+            <li
+              key={it.card.id}
+              // Stagger within a sweep, capped so deep cards don't lag the page.
+              style={{ animationDelay: `${Math.min(i * 35, 350)}ms` }}
+              className={cn(
+                "animate-in fade-in slide-in-from-bottom-2 fill-mode-both duration-500 motion-reduce:animate-none",
+                spotlight && "col-span-2 row-span-2"
+              )}
+            >
+              <DiscoverCard
+                {...it.card}
+                spotlight={spotlight}
+                variants={within === 0 ? stack.variants.length : 0}
+                variantsExpanded={open}
+                onToggleVariants={() =>
+                  setExpanded((prev) => {
+                    const next = new Set(prev);
+                    if (!next.delete(face.card.id)) next.add(face.card.id);
+                    return next;
+                  })
+                }
+              />
+            </li>
+          );
+        });
       })}
     </ul>
   );

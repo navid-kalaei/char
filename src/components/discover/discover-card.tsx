@@ -9,6 +9,7 @@ import {
   AttributionChip,
   type Attribution,
 } from "@/components/community/attribution-chip";
+import { RemixGlyph, type RemixBadgeSource } from "@/components/community/remix-badge";
 import { useDiscoverFilter } from "./discover-filter-context";
 import {
   CharacterPeekButton,
@@ -41,6 +42,9 @@ export interface DiscoverCardData {
   /** Community reactions on the character. ABSENT when zero — a "♥ 0" on every
    *  un-reacted card is noise, and it makes a young catalog look dead. */
   reactions?: number;
+  /** Remix provenance (H3). Present ⇒ the corner glyph is NOT optional — the
+   *  badge shrinks on a dense grid, it never disappears. */
+  remixOf?: RemixBadgeSource;
 }
 
 /**
@@ -66,11 +70,20 @@ export function DiscoverCard({
   peek,
   attribution,
   reactions,
+  remixOf,
   spotlight = false,
+  variants = 0,
+  variantsExpanded = false,
+  onToggleVariants,
 }: DiscoverCardData & {
   /** Today's spotlight — the 2×2 lead cell of the grid. Fills its cell (the
    *  span sets the shape) and scales the copy up to match the extra canvas. */
   spotlight?: boolean;
+  /** How many family members this card is standing in for (H3 stacking). 0 =
+   *  an ordinary card. */
+  variants?: number;
+  variantsExpanded?: boolean;
+  onToggleVariants?: () => void;
 }) {
   const [errored, setErrored] = React.useState(false);
   // Two chips max so the art keeps the stage: tags lead (category doorways
@@ -138,6 +151,14 @@ export function DiscoverCard({
         >
           <Heart className="h-3 w-3 fill-current" />
           {reactions}
+        </span>
+      ) : null}
+
+      {/* H3 corner glyph, top-left — expands to "remix of …" on hover/tap. Sits
+          under the spotlight badge when this card is also today's spotlight. */}
+      {remixOf ? (
+        <span className={cn("absolute left-2 z-20 max-w-[85%]", spotlight ? "top-11" : "top-2")}>
+          <RemixGlyph source={remixOf} />
         </span>
       ) : null}
 
@@ -218,6 +239,26 @@ export function DiscoverCard({
               <TagAnchor key={t} label={t} />
             ))}
           </div>
+        ) : null}
+        {/* H3 stacking: this card stands in for its whole family, so the family
+            is one tap away instead of flooding the row with lookalikes. A real
+            button, so it re-enables its own pointer events (the copy stack is
+            click-transparent) and never nests inside the stretched link. */}
+        {variants > 0 ? (
+          <button
+            type="button"
+            aria-expanded={variantsExpanded}
+            onClick={(e) => {
+              e.preventDefault();
+              e.stopPropagation();
+              onToggleVariants?.();
+            }}
+            className="pointer-events-auto mt-1.5 inline-flex w-fit items-center gap-1 rounded-full border border-white/25 bg-black/60 px-2 py-[3px] text-[10px] font-semibold text-white backdrop-blur-xs transition-colors hover:bg-black/80"
+          >
+            {variantsExpanded
+              ? "− hide variants"
+              : `+${variants} variant${variants === 1 ? "" : "s"}`}
+          </button>
         ) : null}
         <span
           className={cn(

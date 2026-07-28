@@ -8,6 +8,7 @@ import { listCharacters, NO_DESCRIPTION, type Character } from "@/lib/characters
 import { listPublicCharacters } from "@/lib/characters/public-library";
 import { listCatalog } from "@/lib/characters/published-catalog";
 import { attributionUsers } from "@/lib/community/profiles";
+import { remixSourcesFor } from "@/lib/community/remix";
 import { type Attribution } from "@/components/community/attribution-chip";
 import {
   DISCOVER_SEGMENTS,
@@ -180,7 +181,20 @@ export default async function Home(
   // link would dead-end — §5 ban = tombstone treatment); no handle yet →
   // legacy display-name-only.
   const sourceUserByPublicId = new Map(catalogEntries.map((e) => [e.publicId, e.sourceUserId]));
-  const creators = await attributionUsers(catalogEntries.map((e) => e.sourceUserId));
+  // Remix provenance for the whole live catalog (slice 5b): ONE indexed batch,
+  // resolved against the pinned SOURCE VERSION — so a badge names what the remix
+  // was actually taken from, and keeps naming it after the original is renamed
+  // or tombstoned.
+  const remixSources = await remixSourcesFor(catalogEntries.map((e) => e.publicId));
+  const creators = await attributionUsers([
+    ...catalogEntries.map((e) => e.sourceUserId),
+    // An original that has since left the live catalog isn't in the entries
+    // above, but its badge still credits its creator (H3: the badge shrinks, it
+    // never disappears).
+    ...[...remixSources.values()]
+      .map((s) => s.sourceUserId)
+      .filter((id): id is string => id !== null),
+  ]);
   const attributionFor = (publicId: string): Attribution | null => {
     const sourceUserId = sourceUserByPublicId.get(publicId);
     // Not in the live catalog (stale cache entry right after an unpublish) —
@@ -190,6 +204,21 @@ export default async function Home(
     if (!creator || creator.banned) return { kind: "deleted" };
     if (!creator.handle) return { kind: "legacy", name: creator.name };
     return { kind: "user", name: creator.name, handle: creator.handle };
+  };
+
+  /** The H3 badge payload for a card, or `{}` when it isn't a remix (spread, so
+   *  an original carries no key at all rather than an explicit undefined). */
+  const remixBadgeFor = (publicId: string) => {
+    const source = remixSources.get(publicId);
+    if (!source) return {};
+    const creator = source.sourceUserId ? creators.get(source.sourceUserId) : undefined;
+    return {
+      remixOf: {
+        name: source.name,
+        url: source.url,
+        handle: creator && !creator.banned ? creator.handle : null,
+      },
+    };
   };
 
   const activePersona =
@@ -234,6 +263,7 @@ export default async function Home(
         // Only passed when non-zero: the card renders nothing rather than a
         // "♥ 0" on every character nobody has reacted to yet.
         reactions: reactionMap[c.id] || undefined,
+        ...remixBadgeFor(c.id),
       },
     };
   });
@@ -383,6 +413,10 @@ export default async function Home(
       reactions: reactionMap[publicId] ?? 0,
       chatStarted: chatStartedById.get(publicId) ?? 0,
       ...(trendingRank === undefined ? {} : { trendingRank }),
+      // H3 stacking key — the grid groups a co-ranking family by walking these.
+      ...(remixSources.has(publicId)
+        ? { remixOfId: remixSources.get(publicId)?.sourcePublicId }
+        : {}),
       nsfw: isNsfw(item.character),
     };
   });

@@ -28,6 +28,67 @@ export const DISCOVER_VIEWS = [
  *  "New characters" shelf used to render, so the chip shows the same set. */
 export const NEW_VIEW_SIZE = 16;
 
+// ── H3 family stacking ───────────────────────────────────────────────────────
+
+/** The two fields stacking needs: who this card is, and who it remixed. */
+export interface StackableCard {
+  id: string;
+  /** The catalog public id this card is a remix OF; absent for originals. */
+  remixOfId?: string;
+}
+
+/** One grid cell: the best-ranked member of a family, plus the rest of the
+ *  family that would otherwise have flooded the row beside it. */
+export interface CardStack<T> {
+  face: T;
+  variants: T[];
+}
+
+/**
+ * Collapse each remix family that CO-RANKS in one grid into a single cell
+ * (H3/wireframe §07): the best performer shows, the rest ride a "+N variants"
+ * affordance.
+ *
+ * The walk stops at the edge of the LIST, which is what makes this about
+ * co-ranking rather than about lineage: the root is the highest ancestor present
+ * here. When that ancestor is absent (filtered out, tombstoned, not loaded), its
+ * id is still the grouping key — two siblings of a missing original are exactly
+ * the near-identical pair the affordance exists for.
+ *
+ * Order is preserved: a family takes the position of its best-ranked member, so
+ * stacking never promotes anything (H5 — a remix that outranks its original
+ * keeps the slot it earned, with the original as one of its variants).
+ */
+export function stackFamilies<T extends StackableCard>(items: T[]): Array<CardStack<T>> {
+  const byId = new Map(items.map((i) => [i.id, i]));
+  const rootOf = (item: T): string => {
+    let current = item;
+    // Bounded: chains are short and acyclic, but a payload is untrusted enough
+    // that an unbounded walk is a hung render waiting to happen.
+    for (let hops = 0; hops < 12; hops++) {
+      const parent = current.remixOfId ? byId.get(current.remixOfId) : undefined;
+      if (!parent || parent.id === current.id) break;
+      current = parent;
+    }
+    return current.remixOfId ?? current.id;
+  };
+
+  const stacks: Array<CardStack<T>> = [];
+  const byRoot = new Map<string, CardStack<T>>();
+  for (const item of items) {
+    const root = rootOf(item);
+    const existing = byRoot.get(root);
+    if (existing) {
+      existing.variants.push(item);
+      continue;
+    }
+    const stack: CardStack<T> = { face: item, variants: [] };
+    byRoot.set(root, stack);
+    stacks.push(stack);
+  }
+  return stacks;
+}
+
 /** What the sort comparators need to know about one catalog entry. */
 export interface RankableCard {
   name: string;

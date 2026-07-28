@@ -5,6 +5,7 @@ import {
   DISCOVER_VIEWS,
   sortComparator,
   sortLabel,
+  stackFamilies,
   type RankableCard,
 } from "./discover-rank";
 import { messageSnippet, SNIPPET_MAX_CHARS } from "@/lib/chat/chat-snippet";
@@ -137,5 +138,58 @@ describe("messageSnippet", () => {
   it("truncates mid-token when there is no usable word boundary", () => {
     const out = messageSnippet("x".repeat(400));
     expect(out).toBe(`${"x".repeat(SNIPPET_MAX_CHARS)}…`);
+  });
+});
+
+describe("stackFamilies (H3 — co-ranked remix families collapse to one card)", () => {
+  const c = (id: string, remixOfId?: string) => ({ id, ...(remixOfId ? { remixOfId } : {}) });
+
+  it("collapses an original and its remixes into one stack, best-ranked first", () => {
+    // Ranked order: the original leads, two of its remixes follow.
+    const stacks = stackFamilies([c("orig"), c("a", "orig"), c("b", "orig")]);
+    expect(stacks).toHaveLength(1);
+    expect(stacks[0]?.face.id).toBe("orig");
+    expect(stacks[0]?.variants.map((v) => v.id)).toEqual(["a", "b"]);
+  });
+
+  it("gives the stack the position of its BEST-ranked member, whoever that is", () => {
+    // The remix outranks its original (H5: rank on merit) — so the remix holds
+    // the slot, at the position it earned, and the original becomes a variant.
+    const stacks = stackFamilies([c("x"), c("remix", "orig"), c("orig"), c("y")]);
+    expect(stacks.map((s) => s.face.id)).toEqual(["x", "remix", "y"]);
+    expect(stacks[1]?.variants.map((v) => v.id)).toEqual(["orig"]);
+  });
+
+  it("stacks a whole chain (a remix of a remix) under one root", () => {
+    const stacks = stackFamilies([c("orig"), c("kid", "orig"), c("grandkid", "kid")]);
+    expect(stacks).toHaveLength(1);
+    expect(stacks[0]?.variants.map((v) => v.id)).toEqual(["kid", "grandkid"]);
+  });
+
+  it("still groups siblings whose original is NOT in this grid", () => {
+    // The original may be filtered out, tombstoned or simply not loaded — its
+    // remixes are still the near-identical pair the affordance exists for.
+    const stacks = stackFamilies([c("a", "missing"), c("b", "missing")]);
+    expect(stacks.map((s) => s.face.id)).toEqual(["a"]);
+    expect(stacks[0]?.variants.map((v) => v.id)).toEqual(["b"]);
+  });
+
+  it("leaves a lone remix as an ordinary card (no phantom '+0 variants')", () => {
+    const stacks = stackFamilies([c("solo", "missing"), c("other")]);
+    expect(stacks.map((s) => s.face.id)).toEqual(["solo", "other"]);
+    expect(stacks.every((s) => s.variants.length === 0)).toBe(true);
+  });
+
+  it("never stacks unrelated cards, and leaves an all-originals grid untouched", () => {
+    const stacks = stackFamilies([c("a"), c("b"), c("c")]);
+    expect(stacks.map((s) => s.face.id)).toEqual(["a", "b", "c"]);
+    expect(stacks.every((s) => s.variants.length === 0)).toBe(true);
+  });
+
+  it("terminates on a self-referencing or cyclic payload", () => {
+    // Can't happen (the graph is acyclic by construction) — but an unbounded
+    // walk over an untrusted payload would be a hung render, not a wrong count.
+    const stacks = stackFamilies([c("self", "self"), c("p", "q"), c("q", "p")]);
+    expect(stacks.length).toBeGreaterThan(0);
   });
 });
