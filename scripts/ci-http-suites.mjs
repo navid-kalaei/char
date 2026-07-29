@@ -124,6 +124,17 @@ const SUITES = [
     ["CHAR_PERSONA_PUBLISH_RATE_PER_MIN", "CHAR_REPORT_RATE_PER_MIN", "CHAR_FAKE_EMAIL_LOG"],
   ],
   [
+    "test:community-share",
+    "the OG card route's PUBLIC reachability (a cookie-less scraper) and its decision-16 blur, plus that removed subjects have NO card and the sitemap lists only live public pages",
+    [
+      "CHAR_GALLERY",
+      "CHAR_CHARACTER_PUBLISH_RATE_PER_MIN",
+      "CHAR_CHAT_PUBLISH_RATE_PER_MIN",
+      "CHAR_PERSONA_PUBLISH_RATE_PER_MIN",
+      "CHAR_IMAGE_PUBLISH_RATE_PER_MIN",
+    ],
+  ],
+  [
     "test:community-removal",
     "the §5 cascade matrix (one test per row), tombstones unreachable-not-deleted, the ban lock, audit completeness, and that account deletion sweeps transitively",
     [
