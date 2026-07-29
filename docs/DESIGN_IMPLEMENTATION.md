@@ -72,18 +72,12 @@ record beside the renderer, exhaustive over the union.
 
 ### Deviations
 
-1. **No photographic avatars in the chip or in comment rows** (`attribution-chip.tsx`,
-   `comments.tsx`). `Attribution`/`CommentView` carry no avatar hash, and the one
-   place that could supply one — `attributionUsers()` in `lib/community/profiles.ts`
-   — would need a provenance-verified read (plus an EXPLAIN at scale, rule 14) and a
-   field threaded through eight call sites. That is a data-layer change, and step 1
-   is a restyle; the app's initials avatar renders instead. **This is the single
-   biggest visual gap to the doc** and is cheap to close as its own change.
-2. **The mobile irreversibility/report modal is a full-height sheet, not a
-   bottom-rising one.** That shape belongs to the shared `ui/modal.tsx` shell, which
-   every modal in the app uses; changing it there is a shell decision (step 2), not
-   a primitive one. The doc's *content* rules (stacked full-width buttons, muted CTA,
-   grab-handle-style header) are implemented.
+*(Deviations 1 and 2 were resolved in step 1.5 below — kept here for the record.)*
+
+1. ~~**No photographic avatars in the chip or in comment rows.**~~ **Closed in
+   step 1.5.**
+2. ~~**The mobile modal is a full-height sheet, not a bottom-rising one.**~~
+   **Closed in step 1.5** (in `ui/modal.tsx`, for all 18 of its consumers).
 3. **No poster-shaped "list row" tombstone density** (forks / lineage / gallery rows
    in §04). Those lists live on surfaces owned by steps 4–5; a variant with no mount
    would be a guess about what they need. `page` + `line` ship now.
@@ -97,9 +91,9 @@ record beside the renderer, exhaustive over the union.
 
 ### Open questions for the designer
 
-1. Chip avatars: confirm the intent is the **profile avatar** (§10.2 picked image)
-   with initials as fallback — and that a legacy (handle-less) creator shows initials
-   too. That answer is what unblocks deviation 1.
+1. ~~Chip avatars~~ — answered by the owner: yes, the §10.2 profile avatar with
+   initials as fallback. Built in step 1.5; a legacy (handle-less) creator keeps
+   initials.
 2. "Hidden by creator" (§04's fourth label): today only a *character creator* can
    hide a *published image* from one gallery. Should the hidden image's slot show a
    tombstone to the creator in the management view, or vanish for everyone but them?
@@ -139,3 +133,127 @@ record beside the renderer, exhaustive over the union.
   `pointer-coarse:` 44px targets — headless Chromium can't be put into
   `(pointer: coarse)` (the CDP touch-emulation method is not on browse's allowlist).
   Both are code-reviewed and typechecked only.
+
+---
+
+## Step 1.5 — Closing step 1's deviations (2026-07-29)
+
+Follow-up to step 1, decided by the owner after reading its report. Four items.
+
+### 1. Real avatars in every attribution chip and comment row
+
+`AttributionUser` (lib/community/profiles.ts) now carries `avatarUrl` — a ready
+`/img/[hash]` path, provenance-verified at read by the SAME `verifiedAvatarHash`
+fragment `getPublicProfile` uses. It is a URL rather than a raw hash so this file
+stays the only place that knows how a profile avatar is addressed.
+
+`Attribution["user"]` and `CommentView["author"]` gained a **required**
+`avatarUrl: string | null`, which turned all eight construction sites into compile
+errors until they passed it (discover, `/c` ×3, `/p` ×2, `/s` ×2 — comments come
+free, they already read through `attributionUsers()`). Required, not optional: a
+future mount that forgets it fails the build instead of silently rendering initials.
+
+In the chip and the comment row the `AvatarFallback` stays **mounted underneath**
+the `<AvatarImage>` — `/img/[hash]` can 404 if the object is purged between render
+and paint, and a broken `<img>` leaves a hole while an underlying initials layer
+just shows through. `legacy` (handle-less) creators keep initials; anonymous and
+deleted keep their own marks.
+
+**Rule 14 (EXPLAIN at scale)** — two runs against 200k-row clones, since the read
+grew a correlated subquery:
+- outer lookup: `Index Scan using user_pkey`, one index search per requested id
+  (the plan's inner `Seq Scan` line is the tiny real `generated_image` in dev, and
+  `db:explain`'s one-word verdict is a substring match on the whole plan — read the
+  scan nodes, not the verdict);
+- the EXISTS at 200k `generated_image` rows: `Index Scan using
+  generated_image_user_created_idx`, 1 search, filtering hash + verdict.
+So the cost is one index probe per rendered chip author, not per user row.
+
+### 2. `ui/modal.tsx` is a bottom sheet on mobile
+
+Seven of the nine design docs draw every mobile dialog as a sheet rising from the
+bottom (`border-radius:20px 20px 0 0`), so the shape moved into the shared shell
+rather than into one modal: `items-end`, `max-h-[92dvh]`, `rounded-t-[20px]`,
+`slide-in-from-bottom` below `sm`, plus the grab handle every frame shows
+(`aria-hidden` — the sheet is dismissed by ✕/Escape/backdrop, so it must not read
+as a control that does nothing). From `sm` up nothing changed.
+
+Dropped with it: the header's `paddingTop: max(1rem, env(safe-area-inset-top))`.
+That existed because the sheet was forced `h-dvh` and its header sat under the
+status bar; `env(safe-area-inset-top)` is a viewport constant, so on a notched
+phone it would now add ~47px of dead space to a sheet that no longer touches the
+top of the screen. The bottom inset padding stays — that one is real for a bottom
+sheet.
+
+All 18 `ui/modal` consumers inherit this. Verified live at 390×844 (report modal
+and the persona publish modal: bottom-anchored, 20px top radius, content height
+603px instead of a forced 844) and at 390×520 to force the cap — clamps to exactly
+92dvh, header stays visible, the body scrolls internally, footer stays reachable.
+
+### 3. Token sweep of the files no later step owns
+
+24 files converted from Tailwind palette classes to the new semantics —
+`amber-*` → `warning`, `emerald-*`/`green-*` → `success` — dropping the shade
+number (the token *is* the shade) and collapsing every `text-x-600
+dark:text-x-400` pair into one class, since the token already has light and dark
+values. Notably `components/ui/status-badge.tsx`, the shared status pill, so its
+`active`/`warning` variants are now semantic everywhere they render.
+
+Three **presence** dots went to `--online` instead (`OnlineDot`, the admin user
+page's "Online now", the Discord showcase's "N online") — that is the token's
+stated job, and it keeps "someone is here" distinct from "this succeeded". The
+`StatusBadge` `dot` stays on its variant colour, because callers use it for both
+presence and liveness.
+
+Deliberately NOT swept:
+- `admin/analytics/page.tsx` — its amber/emerald/violet are a **categorical chart
+  series palette**, not semantics, and there is no analytics design doc. Mapping a
+  series colour onto "warning"/"success" would make the token lie.
+- **all violet/purple outside remix + the AI wand** (lorebook chips, the personas
+  page's lorebook chip, char-models' "reasoning" tag). The README reserves violet
+  for remix and the wand; these are decorative categories, so `--remix` would be
+  overloaded. Left as palette classes — see the open question below.
+- `lorebooks/page.tsx`'s `TONES` map, for the same reason: it is keyed by HUE
+  (`tone="emerald"`, `"sky"`, `"violet"`), so a semantic token in one slot would
+  make the map lie. Left whole, with a comment saying why.
+- `src/app/chat/*`, `components/memory-*`, `components/images/*`,
+  `characters/[id]/images/*`, `admin/moderation/*`, `personas/upstream-offer.tsx`
+  — owned by prompts 3, 6, 9 and 10, which will restyle those files wholesale.
+
+### 4. Two process fixes
+
+- The common preamble in `docs/design-implementation-prompts.md` now tells every
+  session to read THIS log first (previously only the final sweep did, so step 1's
+  deviations and open questions never reached prompts 2–10).
+- `scripts/community-social-tests.mjs` forged a "foreign" persona id as
+  `copyId.replace(/.$/, "0")`, which equals `copyId` whenever the id already ends
+  in `0` — a 1-in-36 false failure on an isolation assertion. Now it maps the last
+  character to something it demonstrably isn't.
+
+### Open questions added
+
+6. **Violet outside remix/wand.** Lorebook chips and the char-models "reasoning"
+   tag use violet decoratively. Either they get a *different* token (a neutral
+   "category" accent), or they should stop being violet so the remix semantic stays
+   unambiguous. Left untouched pending that call.
+7. **Chart series colours.** `/admin/analytics` has no design doc and currently
+   picks amber/emerald/violet as arbitrary series colours. If admin analytics is in
+   scope for the redesign it needs a small categorical palette of its own.
+
+### Verification (step 1.5)
+
+- `npx tsc --noEmit`, `npm run lint`, `npm run test:guards`, `npm test`
+  (37 files / 354 tests) — all green. `admin-user-cells.test.tsx` was updated to
+  assert `bg-online` for the presence dot.
+- `test:community-social` now **77/77** (was 76/77 — the flake above was the
+  failure), `test:chat-fork` 71/71 — the two suites that exercise attribution and
+  comment reads hardest, i.e. the ones the `avatarUrl` change could have broken.
+- Browser (own server on :3111, isolated dist dir), signed-in and signed-out:
+  chip avatar renders from `/img/[hash]` (200, `image/png`) on the character page
+  hero, the Discover cards and a comment row; the **provenance gate** was proven
+  negatively first — pointing a user at an image they don't own falls back to
+  initials, and only reassigning the image made the art appear. Mobile sheet checks
+  as described in §2 above.
+- The temporary dev-DB rows used for those checks (a seeded comment, a borrowed
+  avatar hash, a reassigned image owner) were all reverted; `comment` is empty
+  again and no user has an avatar hash.
