@@ -70,14 +70,17 @@ export function ReportMenu({
         aria-expanded={open}
         aria-haspopup="menu"
         aria-label={`More options for this ${targetLabel}`}
-        className="flex h-8 w-8 items-center justify-center rounded-lg border border-border bg-secondary/40 text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
+        // Quiet by design: a borderless ⋯ that sits on every piece of UGC without
+        // competing with the surface's real actions. Still a ≥44px target on
+        // touch, where there is no hover to reveal it.
+        className="-m-1.5 flex size-8 items-center justify-center rounded-lg p-1.5 text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:size-11"
       >
         <MoreHorizontal className="h-4 w-4" aria-hidden />
       </button>
       {open ? (
         <div
           role="menu"
-          className="absolute right-0 z-20 mt-1.5 min-w-44 rounded-xl border border-border bg-card text-card-foreground p-1 shadow-lg"
+          className="absolute right-0 z-20 mt-1.5 w-max min-w-36 rounded-xl border border-accent bg-card p-1.5 text-card-foreground shadow-lg"
         >
           <button
             type="button"
@@ -91,9 +94,12 @@ export function ReportMenu({
               triggerRef.current?.focus();
               setReporting(true);
             }}
-            className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-sm text-foreground transition-colors hover:bg-secondary focus-visible:outline-hidden focus-visible:bg-secondary"
+            // Muted red in the menu (design §04): red enough to read as "this is
+            // the serious one", not the full destructive red — nothing is
+            // destroyed by opening the dialog.
+            className="flex min-h-11 w-full items-center gap-2 whitespace-nowrap rounded-lg px-2.5 py-2 text-left text-[13px] text-destructive/90 transition-colors hover:bg-destructive/10 hover:text-destructive focus-visible:outline-hidden focus-visible:bg-destructive/10"
           >
-            <Flag className="h-3.5 w-3.5 text-muted-foreground" aria-hidden />
+            <Flag className="h-3.5 w-3.5" aria-hidden />
             Report {targetLabel}
           </button>
         </div>
@@ -211,9 +217,15 @@ function ReportModalOpen({
           </Button>
         }
       >
-        <p className="text-sm text-muted-foreground">
-          ✓ Thanks — our team will review this. You won&apos;t hear back on individual
-          reports, but every one is read.
+        <p className="flex items-start gap-2 text-sm text-muted-foreground">
+          {/* Green ✓ = it landed (design §04's quiet confirmation). */}
+          <span aria-hidden className="text-success">
+            ✓
+          </span>
+          <span>
+            Thanks — our team will review this. You won&apos;t hear back on individual
+            reports, but every one is read.
+          </span>
         </p>
       </Modal>
     );
@@ -226,14 +238,25 @@ function ReportModalOpen({
       onClose={onClose}
       className="sm:max-w-md"
       footer={
-        <>
-          <Button type="button" variant="ghost" onClick={onClose} disabled={busy}>
+        <div className="flex w-full flex-col-reverse gap-2 sm:flex-row sm:justify-end sm:gap-3">
+          <Button
+            type="button"
+            variant="outline"
+            onClick={onClose}
+            disabled={busy}
+            className="w-full sm:w-auto"
+          >
             Cancel
           </Button>
-          <Button type="button" onClick={() => void submit()} disabled={!reason || busy}>
+          <Button
+            type="button"
+            onClick={() => void submit()}
+            disabled={!reason || busy}
+            className="w-full disabled:bg-muted disabled:text-muted-foreground disabled:opacity-100 sm:w-auto"
+          >
             {busy ? "Sending…" : "Submit report"}
           </Button>
-        </>
+        </div>
       }
     >
       <div className="flex flex-col gap-3">
@@ -243,8 +266,12 @@ function ReportModalOpen({
             <label
               key={r}
               className={cn(
-                "flex cursor-pointer items-center gap-3 rounded-lg border px-3.5 py-2.5 text-sm transition-colors",
-                reason === r ? "border-primary/60 bg-primary/10" : "border-border hover:bg-secondary/50",
+                // ≥44px rows: this list is the design's mobile action sheet as
+                // much as it is the desktop dialog.
+                "flex min-h-11 cursor-pointer items-center gap-3 rounded-lg border px-3.5 py-2.5 text-[13px] transition-colors",
+                reason === r
+                  ? "border-primary/55 bg-primary/10 font-semibold text-foreground"
+                  : "border-border text-foreground/85 hover:bg-secondary/50",
               )}
             >
               <input

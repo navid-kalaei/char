@@ -10,11 +10,19 @@
 import * as React from "react";
 import { Button } from "@/components/ui/button";
 import { Modal } from "@/components/ui/modal";
+import { cn } from "@/lib/utils";
 
 export interface Consequence {
   /** A small glyph, e.g. "✕" for a permanence line, "⎘" for versioning. */
   icon: string;
   text: React.ReactNode;
+  /**
+   * `danger` paints the glyph red — this line is something the user LOSES and
+   * can't get back. Everything else is informational and stays neutral, which is
+   * what keeps red meaning "severe" rather than "list bullet" (design README
+   * §Color semantics: red only at the destructive moment). Default: neutral.
+   */
+  tone?: "danger";
 }
 
 export interface IrreversibilityModalProps {
@@ -79,9 +87,13 @@ function IrreversibilityModalOpen({
       onClose={onClose}
       title={
         <span className="flex items-center gap-2.5">
+          {/* The amber "!" is the family mark: every modal in this template wears
+              it, so "this one is permanent" is recognisable before a word is
+              read. Amber = irreversibility (--warning), never red — nothing is
+              being destroyed yet. */}
           <span
             aria-hidden
-            className="flex h-6 w-6 shrink-0 items-center justify-center rounded-md border-[1.5px] border-foreground/60 text-sm font-semibold text-foreground/70"
+            className="flex size-5.5 shrink-0 items-center justify-center rounded-md border border-warning/40 bg-warning/15 text-xs font-semibold text-warning"
           >
             !
           </span>
@@ -90,15 +102,31 @@ function IrreversibilityModalOpen({
       }
       className="sm:max-w-md"
       footer={
-        <>
-          {options ? <div className="mr-auto">{options}</div> : null}
-          <Button type="button" variant="ghost" onClick={onClose} disabled={busy}>
+        // Mobile stacks full-width with the CTA on top (thumb-side); from sm it
+        // is the desktop row. One child of the Modal's footer flex, so the shell
+        // needs no variant.
+        <div className="flex w-full flex-col-reverse gap-2 sm:flex-row sm:items-center sm:gap-3">
+          {options ? <div className="sm:mr-auto">{options}</div> : null}
+          <Button
+            type="button"
+            variant="outline"
+            onClick={onClose}
+            disabled={busy}
+            className="w-full sm:w-auto"
+          >
             Cancel
           </Button>
-          <Button type="button" onClick={() => void confirm()} disabled={!agreed || busy}>
+          <Button
+            type="button"
+            onClick={() => void confirm()}
+            disabled={!agreed || busy}
+            // Muted, not just translucent, while the agree box is unchecked:
+            // a disabled blue button still reads as "the thing to press".
+            className="w-full disabled:bg-muted disabled:text-muted-foreground disabled:opacity-100 sm:w-auto"
+          >
             {busy ? busyLabel : confirmLabel}
           </Button>
-        </>
+        </div>
       }
     >
       <div className="space-y-5">
@@ -115,8 +143,17 @@ function IrreversibilityModalOpen({
           </p>
           <ul className="flex flex-col gap-2">
             {consequences.map((c, i) => (
-              <li key={i} className="flex items-start gap-2.5 text-[13px] leading-snug text-muted-foreground">
-                <span aria-hidden className="mt-px shrink-0 text-foreground/60">
+              <li
+                key={i}
+                className="flex items-start gap-2.5 text-[13px] leading-snug text-foreground/80"
+              >
+                <span
+                  aria-hidden
+                  className={cn(
+                    "mt-px shrink-0",
+                    c.tone === "danger" ? "text-destructive" : "text-muted-foreground",
+                  )}
+                >
                   {c.icon}
                 </span>
                 <span>{c.text}</span>
@@ -126,14 +163,14 @@ function IrreversibilityModalOpen({
         </section>
 
         {/* Label wraps the control: one hit target, no dead zone. */}
-        <label className="flex cursor-pointer items-center gap-3 rounded-lg border bg-muted/40 px-3.5 py-3">
+        <label className="flex min-h-11 cursor-pointer items-center gap-3 rounded-lg border border-border bg-secondary/60 px-3.5 py-3">
           <input
             type="checkbox"
             checked={agreed}
             onChange={(e) => setAgreed(e.target.checked)}
-            className="h-4 w-4 shrink-0 rounded border-input bg-background accent-primary"
+            className="size-4.5 shrink-0 rounded-sm border-input bg-background accent-primary"
           />
-          <span className="text-sm">{agreeLabel}</span>
+          <span className="text-[13px]">{agreeLabel}</span>
         </label>
 
         {error ? (

@@ -153,7 +153,7 @@ function Flow({ character, publisher, nextSeq, onClose, onPublished }: Character
         }
         preview={preview}
         consequences={[
-          { icon: "✕", text: <>Can <strong>never</strong> be made private again.</> },
+          { icon: "✕", tone: "danger", text: <>Can <strong>never</strong> be made private again.</> },
           {
             icon: "↗",
             text: (
@@ -163,7 +163,7 @@ function Flow({ character, publisher, nextSeq, onClose, onPublished }: Character
               </>
             ),
           },
-          { icon: "✕", text: "Deleting later leaves a permanent, attributed tombstone." },
+          { icon: "✕", tone: "danger", text: "Deleting later leaves a permanent, attributed tombstone." },
           {
             icon: "⎘",
             text: (

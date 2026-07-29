@@ -70,16 +70,25 @@ export function CommentComposer({
   // the page still reads as "comments happen here".
   if (!signedIn) {
     return (
-      <div className={cn("flex flex-col gap-2", className)}>
+      // The doc's signed-out composer: the field still reads as "comments happen
+      // here", with the way forward beside it as the one blue action.
+      <div className={cn("flex items-center gap-2.5", className)}>
         <Textarea
           value=""
           readOnly
-          rows={2}
+          rows={1}
           placeholder={placeholder}
           aria-label={placeholder}
-          className="cursor-not-allowed opacity-70"
+          className="min-h-11 flex-1 cursor-not-allowed resize-none bg-card py-3 opacity-70"
         />
-        <p className="text-xs text-muted-foreground">{signInLink} to comment.</p>
+        <Link
+          href={`/login${returnTo ? `?next=${encodeURIComponent(returnTo)}` : ""}`}
+          className="shrink-0"
+        >
+          <Button type="button" size="sm" className="min-h-11">
+            Sign in
+          </Button>
+        </Link>
       </div>
     );
   }
@@ -119,7 +128,14 @@ export function CommentComposer({
   }
 
   return (
-    <div className={cn("flex flex-col gap-2", className)}>
+    // One bordered card holding field + actions (doc §05): the Post button lives
+    // INSIDE the box, so the composer reads as a single object.
+    <div
+      className={cn(
+        "flex flex-col gap-2.5 rounded-xl border border-border bg-card p-3 focus-within:border-primary/40",
+        className,
+      )}
+    >
       <Textarea
         value={body}
         onChange={(e) => setBody(e.target.value)}
@@ -129,6 +145,9 @@ export function CommentComposer({
         autoFocus={autoFocus}
         placeholder={placeholder}
         aria-label={placeholder}
+        // Borderless inside the card; the card carries the frame and the focus
+        // ring, so there is no box-in-a-box.
+        className="min-h-14 resize-none border-0 bg-transparent p-0 text-[13px] shadow-none focus-visible:ring-0 focus-visible:ring-offset-0"
       />
       {error ? (
         <p role="alert" className="text-xs text-destructive">
@@ -136,17 +155,33 @@ export function CommentComposer({
         </p>
       ) : null}
       <div className="flex items-center gap-2">
-        <Button type="button" size="sm" disabled={busy || !body.trim()} onClick={() => void post()}>
-          {busy ? "Posting…" : parentId ? "Reply" : "Post"}
-        </Button>
+        <span className="font-mono text-[11px] text-muted-foreground/60 tabular-nums">
+          {body.length}/{COMMENT_BODY_MAX}
+        </span>
         {onPosted ? (
-          <Button type="button" size="sm" variant="ghost" disabled={busy} onClick={onPosted}>
+          <Button
+            type="button"
+            size="sm"
+            variant="ghost"
+            disabled={busy}
+            onClick={onPosted}
+            className="ml-auto"
+          >
             Cancel
           </Button>
         ) : null}
-        <span className="ml-auto text-[11px] text-muted-foreground/60 tabular-nums">
-          {body.length}/{COMMENT_BODY_MAX}
-        </span>
+        <Button
+          type="button"
+          size="sm"
+          disabled={busy || !body.trim()}
+          onClick={() => void post()}
+          className={cn(
+            "disabled:bg-muted disabled:text-muted-foreground disabled:opacity-100",
+            onPosted ? "" : "ml-auto",
+          )}
+        >
+          {busy ? "Posting…" : parentId ? "Reply" : "Post"}
+        </Button>
       </div>
     </div>
   );

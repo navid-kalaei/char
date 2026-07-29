@@ -25,10 +25,20 @@ export type Attribution =
 
 type Size = "full" | "compact";
 
-/** Avatar + display name + @handle, per wireframe (Community library §01). */
+/**
+ * Avatar + display name + @handle, per the hi-fi doc (Community Hi-Fi §01):
+ * 42px on desktop `full`, 34px on mobile (same primitive, one step down), 26px
+ * for the one-row `compact` grid form.
+ *
+ * DESIGN-DEVIATION: the doc shows photographic avatars. `Attribution` carries no
+ * avatar hash — `attributionUsers()` (lib/community/profiles.ts) is the single
+ * place that would have to read + provenance-verify one — so every mount renders
+ * the app's initials fallback for now. Threading the hash is a data-layer change,
+ * not a restyle; see docs/DESIGN_IMPLEMENTATION.md.
+ */
 const AVATAR_SIZE: Record<Size, string> = {
-  full: "h-10 w-10 text-sm",
-  compact: "h-5 w-5 text-[9px]",
+  full: "size-9 text-sm sm:size-10",
+  compact: "size-7 text-[10px]",
 };
 
 /**
@@ -50,7 +60,7 @@ export function AttributionChip({
   size?: Size;
   className?: string;
 }) {
-  const base = cn("flex min-w-0 items-center", size === "full" ? "gap-3" : "gap-1.5", className);
+  const base = cn("flex min-w-0 items-center", size === "full" ? "gap-3" : "gap-2", className);
 
   switch (attribution.kind) {
     case "user": {
@@ -71,12 +81,15 @@ export function AttributionChip({
           <span
             className={cn(
               "min-w-0",
-              stacked ? "flex flex-col" : "flex items-baseline gap-1.5 overflow-hidden"
+              stacked ? "flex flex-col gap-1" : "flex items-baseline gap-1.5 overflow-hidden"
             )}
           >
+            {/* Link blue, per the doc — the name IS the link, and the whole chip
+                is its hit area. `text-primary` rather than a fixed blue so the
+                gender-accent themes stay cohesive. */}
             <span
               className={cn(
-                "truncate font-medium text-foreground group-hover/attr:underline",
+                "truncate font-semibold text-primary group-hover/attr:underline",
                 stacked ? "text-sm" : "text-xs"
               )}
             >
@@ -84,7 +97,7 @@ export function AttributionChip({
             </span>
             <span
               className={cn(
-                "whitespace-nowrap text-muted-foreground",
+                "whitespace-nowrap font-mono text-muted-foreground",
                 stacked ? "truncate text-xs" : "text-[11px]"
               )}
             >
@@ -108,7 +121,7 @@ export function AttributionChip({
           </Avatar>
           <span
             className={cn(
-              "truncate font-medium text-foreground",
+              "truncate font-semibold text-foreground",
               size === "full" ? "text-sm" : "text-xs"
             )}
           >
@@ -122,7 +135,7 @@ export function AttributionChip({
           <span
             aria-hidden
             className={cn(
-              "flex shrink-0 items-center justify-center rounded-full border border-dashed border-border bg-muted/50 text-muted-foreground",
+              "flex shrink-0 items-center justify-center rounded-full border border-dashed border-muted-foreground/30 bg-muted/50 text-muted-foreground",
               AVATAR_SIZE[size]
             )}
           >
@@ -130,7 +143,7 @@ export function AttributionChip({
           </span>
           <span
             className={cn(
-              "font-medium text-muted-foreground",
+              "font-semibold text-muted-foreground",
               size === "full" ? "text-sm" : "text-xs"
             )}
           >
@@ -148,12 +161,14 @@ export function AttributionChip({
           <span
             className={cn(
               "flex min-w-0",
-              size === "full" ? "flex-col text-sm" : "items-baseline gap-1.5 text-xs"
+              size === "full" ? "flex-col gap-1 text-sm" : "items-baseline gap-1.5 text-xs"
             )}
           >
             <span className="italic text-muted-foreground">deleted user</span>
             {size === "full" ? (
-              <span className="truncate text-xs text-muted-foreground/60">— no profile —</span>
+              <span className="truncate font-mono text-xs text-muted-foreground/60">
+                — no profile —
+              </span>
             ) : null}
           </span>
         </span>

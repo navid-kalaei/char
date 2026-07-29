@@ -100,8 +100,8 @@ function Flow({ persona, publisher, nextSeq, onClose, onPublished }: PersonaPubl
         title={isRepublish ? "Publish an update — permanently" : "Publish this persona — permanently"}
         preview={preview}
         consequences={[
-          { icon: "✕", text: <>Can <strong>never</strong> be made private again.</> },
-          { icon: "✕", text: "Deleting later leaves a permanent, attributed tombstone." },
+          { icon: "✕", tone: "danger", text: <>Can <strong>never</strong> be made private again.</> },
+          { icon: "✕", tone: "danger", text: "Deleting later leaves a permanent, attributed tombstone." },
           { icon: "◱", text: "Anyone can view it, and future community features let anyone copy it." },
           {
             icon: "⎘",

@@ -291,9 +291,10 @@ function Flows({
       title={anonymous ? "Publish this chat — anonymously" : "Publish this chat — permanently"}
       preview={publishPreview}
       consequences={[
-        { icon: "✕", text: <>Can <strong>never</strong> be made private again.</> },
+        { icon: "✕", tone: "danger", text: <>Can <strong>never</strong> be made private again.</> },
         {
           icon: "✕",
+          tone: "danger",
           text: anonymous
             ? "Deleting later leaves a permanent tombstone (kept anonymous)."
             : "Deleting later leaves a permanent, attributed tombstone.",
@@ -480,7 +481,7 @@ function Flows({
         </div>
       }
       consequences={[
-        { icon: "✕", text: <>The transcript is <strong>gone for good</strong> — readers lose access.</> },
+        { icon: "✕", tone: "danger", text: <>The transcript is <strong>gone for good</strong> — readers lose access.</> },
         { icon: "◱", text: "A permanent record stays at the same link, so nothing that pointed here breaks." },
       ]}
       agreeLabel="I understand the record stays."

@@ -142,7 +142,7 @@ function PublishImageModal({
         </div>
       }
       consequences={[
-        { icon: "✕", text: "Permanent — an image can't be unpublished." },
+        { icon: "✕", tone: "danger", text: "Permanent — an image can't be unpublished." },
         {
           icon: "◱",
           text: "Public and attributed to you; deleting it later leaves an attributed record.",

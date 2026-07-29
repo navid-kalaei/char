@@ -3,9 +3,11 @@ import { listComments, COMMENT_ROOT_LIMIT, type CommentThread, type CommentView 
 import { profileUrl } from "@/lib/community/urls";
 import { COMMENT_SORTS, type CommentSort, type CommentTargetKind, type RemovalKind } from "@/lib/community/types";
 import { formatRelativeTime } from "@/lib/relative-time";
-import { assertNever } from "@/lib/utils";
+import { assertNever, cn, initialsFrom } from "@/lib/utils";
+import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { CommentComposer, CommentDelete, CommentReply } from "@/components/community/comment-forms";
 import { ReportMenu } from "@/components/community/report-modal";
+import { Tombstone } from "@/components/community/tombstone";
 
 /**
  * The shared comments surface (community §6, library wireframe §05). ONE
@@ -49,12 +51,20 @@ export async function Comments({ targetKind, targetId, sort, viewerId, basePath 
 
   return (
     <section id="comments" aria-label="Comments" className="mt-10 border-t pt-6">
-      <div className="flex flex-wrap items-center gap-3">
+      <div className="flex flex-wrap items-center gap-3 border-b pb-3">
         <h2 className="text-sm font-semibold">
           Comments{" "}
-          <span className="ml-0.5 font-normal tabular-nums text-muted-foreground">{total}</span>
+          <span className="ml-0.5 font-mono text-xs font-normal tabular-nums text-muted-foreground">
+            {total}
+          </span>
         </h2>
-        <div className="ml-auto flex items-center gap-1" role="group" aria-label="Sort comments">
+        {/* Segmented control, not two blue pills: the sort is a view switch, and
+            the one blue primary action per surface belongs to Post. */}
+        <div
+          className="ml-auto flex items-center gap-0.5 rounded-lg border border-border/70 bg-card p-0.5"
+          role="group"
+          aria-label="Sort comments"
+        >
           {COMMENT_SORTS.map((s) => (
             <Link
               key={s}
@@ -66,11 +76,12 @@ export async function Comments({ targetKind, targetId, sort, viewerId, basePath 
               href={`${basePath}${s === "top" ? "" : `${basePath.includes("?") ? "&" : "?"}c=${s}`}#comments`}
               scroll={false}
               aria-current={s === sort ? "true" : undefined}
-              className={
+              className={cn(
+                "flex items-center rounded-md px-3 py-1 text-[11.5px] transition-colors pointer-coarse:min-h-11",
                 s === sort
-                  ? "rounded-full border border-primary/50 bg-primary/10 px-2.5 py-1 text-[11px] font-semibold"
-                  : "rounded-full border border-border px-2.5 py-1 text-[11px] text-muted-foreground transition-colors hover:bg-secondary"
-              }
+                  ? "bg-accent font-medium text-foreground"
+                  : "text-muted-foreground hover:text-foreground",
+              )}
             >
               {SORT_LABELS[s]}
             </Link>
@@ -87,16 +98,25 @@ export async function Comments({ targetKind, targetId, sort, viewerId, basePath 
       />
 
       {threads.length === 0 ? (
-        <div className="mt-6 rounded-xl border border-dashed border-border px-4 py-6 text-center">
-          <p className="text-sm font-medium text-muted-foreground">No comments yet.</p>
-          <p className="mt-0.5 text-xs text-muted-foreground/70">
+        // One teaching card with the glyph, never a skeleton run: the composer
+        // above IS the single action, so this only has to say the list is empty.
+        <div className="mt-6 flex flex-col items-center gap-2.5 px-4 py-8 text-center">
+          <span
+            aria-hidden
+            className="flex size-10 items-center justify-center rounded-lg border-[1.5px] border-dashed border-muted-foreground/25 text-lg text-muted-foreground/70"
+          >
+            ✎
+          </span>
+          <p className="text-xs leading-relaxed text-muted-foreground">
+            No comments yet.
+            <br />
             Be the first to say something.
           </p>
         </div>
       ) : (
-        <ol className="mt-6 flex flex-col gap-5">
+        <ol className="mt-2 flex flex-col">
           {threads.map((thread) => (
-            <li key={thread.id} className="flex flex-col gap-3">
+            <li key={thread.id} className="flex flex-col">
               <Row
                 comment={thread}
                 targetKind={targetKind}
@@ -106,7 +126,10 @@ export async function Comments({ targetKind, targetId, sort, viewerId, basePath 
                 canReply
               />
               {thread.replies.length > 0 ? (
-                <ol className="ml-4 flex flex-col gap-3 border-l pl-4 sm:ml-6">
+                // One level, and the indent alone carries it (no rail): the doc's
+                // list is a flat stack of hairline-separated rows, replies simply
+                // sitting further in.
+                <ol className="flex flex-col pl-7 sm:pl-10">
                   {thread.replies.map((reply) => (
                     <li key={reply.id}>
                       <Row
@@ -115,6 +138,7 @@ export async function Comments({ targetKind, targetId, sort, viewerId, basePath 
                         targetId={targetId}
                         viewerId={viewerId}
                         basePath={basePath}
+                        reply
                       />
                     </li>
                   ))}
@@ -143,6 +167,7 @@ function Row({
   viewerId,
   basePath,
   canReply = false,
+  reply = false,
 }: {
   comment: CommentView;
   targetKind: CommentTargetKind;
@@ -150,74 +175,106 @@ function Row({
   viewerId: string | null;
   basePath: string;
   canReply?: boolean;
+  /** A reply sits one step in and one step smaller (doc §05). */
+  reply?: boolean;
 }) {
   // A tombstone renders the placeholder and nothing else — no body, no author,
-  // no actions (there is nothing left to report or reply to).
+  // no actions (there is nothing left to report or reply to). It keeps the slot:
+  // replies keep their anchor, and a moderation removal stays visible.
   if (comment.removedKind !== null) {
     return (
-      <p
-        id={`comment-${comment.id}`}
-        className="flex items-center gap-2 rounded-lg border border-dashed border-border px-3 py-2 text-xs text-muted-foreground/80"
-      >
-        <span aria-hidden>⌀</span>
-        {placeholderText(comment.removedKind)}
-      </p>
+      <Tombstone
+        variant="line"
+        title={placeholderText(comment.removedKind)}
+        className="border-b border-border/50 py-3"
+      />
     );
   }
 
+  const name = comment.author?.name ?? "deleted user";
+
   return (
-    <div id={`comment-${comment.id}`} className="flex flex-col gap-1.5">
-      <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-        {comment.author ? (
-          comment.author.handle ? (
-            <Link
-              href={profileUrl(comment.author.handle)}
-              className="text-xs font-semibold underline-offset-2 hover:underline"
-            >
-              {comment.author.name}{" "}
-              {/* ONE expression, not `@{handle}`: React SSR inserts a `<!-- -->`
-                  separator between a static text node and an adjacent dynamic
-                  one, which splits the handle in the served HTML (the slice-1b
-                  trap — visually identical, but unsearchable and unselectable). */}
-              <span className="font-normal text-muted-foreground">
-                {`@${comment.author.handle}`}
-              </span>
-            </Link>
-          ) : (
-            // No-handle legacy fallback (§3.1) — display name only, no link.
-            <span className="text-xs font-semibold">{comment.author.name}</span>
-          )
-        ) : (
-          <span className="text-xs font-semibold text-muted-foreground">deleted user</span>
+    <div
+      id={`comment-${comment.id}`}
+      className="flex gap-2.5 border-b border-border/50 py-3"
+    >
+      {/* DESIGN-DEVIATION: initials, not the doc's photo avatars — `CommentView`
+          carries no avatar hash (see attribution-chip.tsx for the same gap). */}
+      <Avatar
+        className={cn(
+          "mt-0.5 shrink-0 border border-border",
+          reply ? "size-6.5 text-[9px]" : "size-7.5 text-[10px]",
         )}
-        <span className="text-[11px] text-muted-foreground/70">
-          · {formatRelativeTime(comment.createdAt)}
-        </span>
-        <div className="ml-auto flex items-center gap-2">
-          {comment.isMine ? <CommentDelete commentId={comment.id} /> : null}
-          {!comment.isMine ? (
-            <ReportMenu
-              targetKind="comment"
-              targetId={comment.id}
-              targetLabel="comment"
-              signedIn={!!viewerId}
-              returnTo={basePath}
-            />
-          ) : null}
+      >
+        <AvatarFallback
+          className={
+            comment.author
+              ? "bg-primary/15 font-semibold text-primary"
+              : "bg-muted font-semibold text-muted-foreground"
+          }
+        >
+          {comment.author ? initialsFrom(name) : "—"}
+        </AvatarFallback>
+      </Avatar>
+
+      <div className="flex min-w-0 flex-1 flex-col gap-1.5">
+        <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+          {comment.author ? (
+            comment.author.handle ? (
+              <Link
+                href={profileUrl(comment.author.handle)}
+                className="text-[12.5px] font-semibold underline-offset-2 hover:underline"
+              >
+                {comment.author.name}{" "}
+                {/* ONE expression, not `@{handle}`: React SSR inserts a `<!-- -->`
+                    separator between a static text node and an adjacent dynamic
+                    one, which splits the handle in the served HTML (the slice-1b
+                    trap — visually identical, but unsearchable and unselectable). */}
+                <span className="font-mono text-[10.5px] font-normal text-muted-foreground">
+                  {`@${comment.author.handle}`}
+                </span>
+              </Link>
+            ) : (
+              // No-handle legacy fallback (§3.1) — display name only, no link.
+              <span className="text-[12.5px] font-semibold">{comment.author.name}</span>
+            )
+          ) : (
+            <span className="text-[12.5px] font-semibold text-muted-foreground">deleted user</span>
+          )}
+          <span className="font-mono text-[10.5px] text-muted-foreground/70">
+            · {formatRelativeTime(comment.createdAt)}
+          </span>
+          <div className="ml-auto flex items-center gap-2">
+            {comment.isMine ? <CommentDelete commentId={comment.id} /> : null}
+            {!comment.isMine ? (
+              <ReportMenu
+                targetKind="comment"
+                targetId={comment.id}
+                targetLabel="comment"
+                signedIn={!!viewerId}
+                returnTo={basePath}
+              />
+            ) : null}
+          </div>
         </div>
+        <p
+          className={cn(
+            "whitespace-pre-wrap leading-relaxed text-foreground/85",
+            reply ? "text-xs" : "text-[12.5px]",
+          )}
+        >
+          {comment.body}
+        </p>
+        {canReply ? (
+          <CommentReply
+            targetKind={targetKind}
+            targetId={targetId}
+            parentId={comment.id}
+            signedIn={!!viewerId}
+            returnTo={basePath}
+          />
+        ) : null}
       </div>
-      <p className="whitespace-pre-wrap text-sm leading-relaxed text-foreground/90">
-        {comment.body}
-      </p>
-      {canReply ? (
-        <CommentReply
-          targetKind={targetKind}
-          targetId={targetId}
-          parentId={comment.id}
-          signedIn={!!viewerId}
-          returnTo={basePath}
-        />
-      ) : null}
     </div>
   );
 }
