@@ -582,7 +582,7 @@ async function run(pool) {
   console.log("\n— lightbox social paths —");
   const imageTarget = { targetKind: "image", targetId: imageAPublicId };
   {
-    const res = await third.fetch("/api/community/reactions", json({ ...imageTarget, emoji: "❤️" }));
+    const res = await third.fetch("/api/community/reactions", json({ ...imageTarget, emoji: "♥" }));
     check("a reader can react to a published image", res.status === 200, `got ${res.status}`);
     const n = (
       await pool.query(
@@ -606,7 +606,7 @@ async function run(pool) {
   {
     const res = await third.fetch(
       "/api/community/reactions",
-      json({ targetKind: "image", targetId: `charimg-${RUN}-ghost`, emoji: "❤️" }),
+      json({ targetKind: "image", targetId: `charimg-${RUN}-ghost`, emoji: "♥" }),
     );
     check("🔒 reacting to an unpublished image id is refused", res.status === 404, `got ${res.status}`);
   }
@@ -652,9 +652,9 @@ async function run(pool) {
          VALUES ('chat_message', $1, $2, $3, $4) ON CONFLICT DO NOTHING`,
         [target, emoji, uid, Date.now()],
       );
-    await react(`${chatA}:2`, thirdId, "❤️");
-    await react(`${chatB}:2`, thirdId, "❤️");
-    await react(`${chatB}:2`, holderId, "🔥");
+    await react(`${chatA}:2`, thirdId, "♥");
+    await react(`${chatB}:2`, thirdId, "♥");
+    await react(`${chatB}:2`, holderId, "✦");
 
     const html = await text(await anon.page(`/c/${heroPublicId}`));
     check("the highlights section renders", html.includes("Message highlights"));

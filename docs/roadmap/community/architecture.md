@@ -317,7 +317,7 @@ character/chat/image; favorites: character/chat/image; reports: all seven.
 
 | table | columns | notes |
 | --- | --- | --- |
-| `reaction` | `(target_kind, target_id, emoji, user_id, at)` PK all-but-at | counts-only reads (decision 17): `COUNT(*) GROUP BY emoji` + the viewer's own rows. Emoji = closed union, **pinned 2026-07-25**: `❤️ 🔥 😂 😭 😳 👀`, zod-validated. Index `(target_kind, target_id)`. |
+| `reaction` | `(target_kind, target_id, emoji, user_id, at)` PK all-but-at | counts-only reads (decision 17): `COUNT(*) GROUP BY emoji` + the viewer's own rows. Emoji = closed union, **re-pinned 2026-07-29** to the hi-fi design set: `♥ ✧ ★ ✿ ♪ ☾ ✦` (like · kira · fav · uwu · vibe · comfy · glow — placeholder art, final art TBD), zod-validated. The previous set (`❤️ 🔥 😂 😭 😳 👀`) is mapped 1:1 by migration `0039_community_reaction_glyphs`; that mapping runs BEFORE the CHECK swap, because `ADD CONSTRAINT` validates existing rows. Index `(target_kind, target_id)`. |
 | `comment` | `id, target_kind, target_id, user_id (nullable), body, parent_id (nullable, one level max — server-enforced), created_at, removed_at, removed_kind` | shared component mounts on character page, published chat, lightbox (decision 11). No reactions on comments v1. *Built 4b: the component is a SERVER component (comment text is the §8.1 indexable long tail; a client-fetched thread is invisible to crawlers), so the Top/New tab is a `?c=` link and only composer/reply/delete are client islands. "Top" = reply count, since v1 has no reactions to rank by. The one-level rule is enforced in `comments.ts` — a CHECK cannot express "my parent's parent is null", and a third level would live in the table while never rendering. A tombstoned comment keeps its slot (its replies need an anchor, and a moderation removal must stay visible) with `body` projected out of the read entirely.* |
 | `favorite` | `(user_id, target_kind, target_id, at)` PK first three | fully private (Epic G): no counts exposed anywhere, no notifications. Reads are `user_id`-scoped like any private table. |
 | `content_report` | `id, target_kind, target_id, reporter_user_id, reason, note, created_at, resolved_at, resolved_by, resolution` | `reason` = closed union (`underage`, `nonconsensual`, `harassment`, `spam`, `other`). Queue groups by `(target_kind, target_id)` (J2: one row per item). |
@@ -780,8 +780,8 @@ provenance gate + image deletability + offer-never-push version updates +
 moderation SLA (§10, 2026-07-25 — incl. photoreal allowed publicly, legacy
 catalog avatars grandfathered, generator moved in-program); view-count
 definition (§4, 2026-07-25 — 24h viewer-hash dedupe, self-views excluded);
-one-level comment replies (§4); reaction emoji union pinned (§4 —
-`❤️ 🔥 😂 😭 😳 👀`); `emailVerified` required for ALL community mutations
+one-level comment replies (§4); reaction emoji union pinned (§4 — re-pinned
+2026-07-29 to `♥ ✧ ★ ✿ ♪ ☾ ✦`, was `❤️ 🔥 😂 😭 😳 👀`); `emailVerified` required for ALL community mutations
 incl. reactions (§9, 2026-07-25); admin unpublish retired (§3.1); anonymity
 disclosure copy — the publish modal states "Anonymous hides your identity
 from the public — not from moderation" (slice 4); legal bundle (2026-07-25 —

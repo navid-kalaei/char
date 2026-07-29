@@ -697,12 +697,12 @@ async function run(pool) {
   const targetMsg1 = `${publicIdA}:1`;
   const react = await other.fetch(
     "/api/community/reactions",
-    json({ targetKind: "chat_message", targetId: targetMsg1, emoji: "❤️" }),
+    json({ targetKind: "chat_message", targetId: targetMsg1, emoji: "♥" }),
   );
   const reactBody = await react.json().catch(() => ({}));
   check(
     "reaction on a chat_message target sticks",
-    react.status === 200 && reactBody.counts?.["❤️"] === 1 && reactBody.mine?.includes("❤️"),
+    react.status === 200 && reactBody.counts?.["♥"] === 1 && reactBody.mine?.includes("♥"),
     `status ${react.status} body ${JSON.stringify(reactBody)}`,
   );
   // Logged-out visitors get counts via SSR (the page read below); the API GET
@@ -715,17 +715,17 @@ async function run(pool) {
   const reactReadBody = await reactRead.json().catch(() => ({}));
   check(
     "non-reactor's read sees counts, never who (mine empty)",
-    reactRead.status === 200 && reactReadBody.counts?.["❤️"] === 1 && (reactReadBody.mine ?? []).length === 0,
+    reactRead.status === 200 && reactReadBody.counts?.["♥"] === 1 && (reactReadBody.mine ?? []).length === 0,
     JSON.stringify(reactReadBody),
   );
   const reactGone = await other.fetch(
     "/api/community/reactions",
-    json({ targetKind: "chat_message", targetId: `${publicIdA}:999`, emoji: "❤️" }),
+    json({ targetKind: "chat_message", targetId: `${publicIdA}:999`, emoji: "♥" }),
   );
   check("🔒 reaction on a nonexistent seq → 404", reactGone.status === 404, `status ${reactGone.status}`);
   const reactChatKind = await other.fetch(
     "/api/community/reactions",
-    json({ targetKind: "chat", targetId: publicIdA, emoji: "❤️" }),
+    json({ targetKind: "chat", targetId: publicIdA, emoji: "♥" }),
   );
   check(
     "🔒 kind `chat` is NOT reactable (reactions are per-message) → 400",
@@ -734,7 +734,7 @@ async function run(pool) {
   );
   {
     const afterReact = await fetch(`${BASE}${canonical}`).then((r) => r.text());
-    check("page renders the reacted emoji on the message bar", afterReact.includes("❤️"), "emoji missing");
+    check("page renders the reacted emoji on the message bar", afterReact.includes("♥"), "emoji missing");
   }
 
   // ── Reports: kinds chat + chat_message ─────────────────────────────────────
@@ -941,7 +941,7 @@ async function run(pool) {
   check("tombstone is noindexed (§8.1 thin content)", /noindex/.test(tombHtml));
   const tombReact = await other.fetch(
     "/api/community/reactions",
-    json({ targetKind: "chat_message", targetId: `${anonId}:1`, emoji: "🔥" }),
+    json({ targetKind: "chat_message", targetId: `${anonId}:1`, emoji: "✦" }),
   );
   check("🔒 reactions on a tombstoned chat's messages → 404", tombReact.status === 404, `status ${tombReact.status}`);
   const tombReport = await other.fetch(

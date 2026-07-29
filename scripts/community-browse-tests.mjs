@@ -459,7 +459,7 @@ async function run(pool) {
     // One reaction on the OLDEST image is enough to flip Top.
     const react = await reader.fetch(
       "/api/community/reactions",
-      json({ targetKind: "image", targetId: imgVisible, emoji: "❤️", on: true }),
+      json({ targetKind: "image", targetId: imgVisible, emoji: "♥", on: true }),
     );
     check("reader reacts to the oldest image (setup)", react.status === 200, `got ${react.status}`);
     const top = await html(await anon.fetch("/gallery?sort=top"));

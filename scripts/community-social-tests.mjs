@@ -68,8 +68,8 @@ const LIMITED_HANDLE = `so${RUN}l`;
 const DOOMED_HANDLE = `so${RUN}d`;
 const ADMIN_HANDLE = `so${RUN}a`;
 
-const HEART = "❤️";
-const FIRE = "🔥";
+const HEART = "♥";
+const FIRE = "✦";
 
 let pass = 0;
 let fail = 0;
@@ -371,7 +371,7 @@ async function run(pool) {
     `/api/community/reactions?targetKind=persona&targetId=${encodeURIComponent(publicId)}`,
   );
   const otherBody = await otherState.json().catch(() => ({}));
-  check("`mine` is VIEWER-scoped: viewer2 sees only their own ❤️",
+  check("`mine` is VIEWER-scoped: viewer2 sees only their own ♥",
     otherBody.mine?.includes(HEART) && !otherBody.mine?.includes(FIRE),
     JSON.stringify(otherBody));
 
@@ -384,7 +384,7 @@ async function run(pool) {
   const pageHtml = pageWithReactions.status === 308
     ? await (await fetch(`${BASE}${pageWithReactions.headers.get("location")}`)).text()
     : await pageWithReactions.text();
-  check("logged-out persona page server-renders the counts", pageHtml.includes(HEART), "no ❤️ in HTML");
+  check("logged-out persona page server-renders the counts", pageHtml.includes(HEART), "no ♥ in HTML");
 
   // ═══ Reports + the §10.4 priority email ════════════════════════════════════
   console.log("\n— Reports & the priority email —");

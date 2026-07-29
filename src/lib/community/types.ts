@@ -159,8 +159,18 @@ export type PersonaRemovalDepth = (typeof PERSONA_REMOVAL_DEPTHS)[number];
 export const IMAGE_SCREEN_VERDICTS = ["allow", "flag", "refuse"] as const;
 export type ImageScreenVerdict = (typeof IMAGE_SCREEN_VERDICTS)[number];
 
-/** The reaction palette — pinned 2026-07-25, deliberately small and closed. */
-export const REACTION_EMOJI = ["❤️", "🔥", "😂", "😭", "😳", "👀"] as const;
+/**
+ * The reaction palette — deliberately small and closed. Re-pinned 2026-07-29 to
+ * the hi-fi design pack's 7-glyph set (like · kira · fav · uwu · vibe · comfy ·
+ * glow); the labels and per-glyph hues live with the ONE renderer,
+ * `REACTION_META` in components/community/reaction-bar.tsx.
+ *
+ * These glyphs are PLACEHOLDER art per the design ("final art TBD"). The set is
+ * the source of the DB CHECK, so changing it again means another migration that
+ * maps existing rows — see migrations/0039_community_reaction_glyphs.sql for the
+ * shape of that change (the previous emoji set is mapped there 1:1).
+ */
+export const REACTION_EMOJI = ["♥", "✧", "★", "✿", "♪", "☾", "✦"] as const;
 export type ReactionEmoji = (typeof REACTION_EMOJI)[number];
 
 // ── Per-feature target subsets (§4). DERIVED from the master list, never a
