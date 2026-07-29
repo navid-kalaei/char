@@ -23,10 +23,11 @@ export function CreatorReview({
   banner,
   avatars,
   primaryAvatarId,
-  avatarPrompt,
-  onAddAvatars,
   onPickPrimaryAvatar,
   onUploadAvatar,
+  onGenerateAvatar,
+  generateAvatarBusy,
+  generateAvatarError,
   lore,
   onLoreChange,
   pendingFields,
@@ -42,10 +43,11 @@ export function CreatorReview({
   banner?: React.ReactNode;
   avatars: AvatarCandidate[];
   primaryAvatarId: string | null;
-  avatarPrompt: string;
-  onAddAvatars: (files: File[]) => void;
   onPickPrimaryAvatar: (id: string) => void;
   onUploadAvatar: (file: File | null) => void;
+  onGenerateAvatar: () => void;
+  generateAvatarBusy: boolean;
+  generateAvatarError: string;
   lore: LoreDraft[];
   onLoreChange: (entries: LoreDraft[]) => void;
   /** Fields a running whole-character generation hasn't reached yet. */
@@ -71,10 +73,11 @@ export function CreatorReview({
           <AvatarRail
             candidates={avatars}
             primaryId={primaryAvatarId}
-            suggestedPrompt={avatarPrompt}
-            onAdd={onAddAvatars}
             onPickPrimary={onPickPrimaryAvatar}
             onUpload={onUploadAvatar}
+            onGenerate={onGenerateAvatar}
+            generateBusy={generateAvatarBusy}
+            generateError={generateAvatarError}
           />
         </div>
 

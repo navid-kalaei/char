@@ -3,10 +3,14 @@
 // The creator orchestrator: the four-screen state machine from the design, plus the
 // create submit.
 //
-// What is REAL here: the character create (unchanged multipart contract), the six
-// per-field wands, and the lorebook persistence. What is MOCKED: the whole-character
-// generation, the nominee batch, the avatar images, and the lore proposals — all
-// isolated in `@/lib/characters/creator-mock`.
+// What is REAL here: the character create/update (unchanged multipart contracts),
+// the six per-field wands, the lorebook persistence, and the AVATAR IMAGES — the
+// metered image pipeline via `AvatarGenerationModal`. Generation must root in an
+// owned lineage (§10.2), so the first generation EARLY-CREATES the character from
+// the draft (no avatar) and the final Create becomes a PUT update. Abandoning the
+// creator after that point simply leaves the avatar-less character in the library.
+// What is still MOCKED: the whole-character generation, the nominee batch, and the
+// lore proposals — all isolated in `@/lib/characters/creator-mock`.
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
@@ -31,6 +35,7 @@ import {
   type LoreDraft,
   type Nominee,
 } from "@/lib/characters/creator-mock";
+import { AvatarGenerationModal } from "@/components/images/avatar-generation-modal";
 import { CreatorLanding } from "./creator-landing";
 import { CreatorNominees } from "./creator-nominees";
 import { CreatorReview } from "./creator-review";
@@ -64,6 +69,17 @@ export function CharacterCreator() {
   const [avatars, setAvatars] = useState<AvatarCandidate[]>([]);
   const [primaryAvatarId, setPrimaryAvatarId] = useState<string | null>(null);
   const [lore, setLore] = useState<LoreDraft[]>([]);
+
+  // ── avatar generation (the real, metered pipeline) ──
+  // Image generation must root in an owned lineage (§10.2), so the first
+  // generation creates the character from the current draft; from then on the
+  // final Create is an UPDATE against this pair (cardId = the PUT's baseCardId).
+  const [createdChar, setCreatedChar] = useState<{ lineageId: string; cardId: string } | null>(
+    null,
+  );
+  const [generateOpen, setGenerateOpen] = useState(false);
+  const [generateBusy, setGenerateBusy] = useState(false);
+  const [generateError, setGenerateError] = useState("");
 
   // ── submit / result ──
   const [saveBusy, setSaveBusy] = useState(false);
@@ -214,6 +230,64 @@ export function CharacterCreator() {
     if (file) addAvatars([file], true);
   }
 
+  /** Trim/normalize the draft the way both create and update expect it. */
+  function buildPayload(): CharacterCardInput {
+    return {
+      ...form,
+      name: form.name.trim(),
+      tags: form.tags.map((t) => t.trim()).filter(Boolean),
+      alternateGreetings: form.alternateGreetings.filter((g) => g.trim()),
+    };
+  }
+
+  /** Open the metered generation modal, early-creating the character first so the
+   *  generation has a lineage to root in (§10.2 — no subject-less generation). */
+  async function openGenerate() {
+    if (generateBusy) return;
+    setGenerateError("");
+    if (createdChar) {
+      setGenerateOpen(true);
+      return;
+    }
+    if (!form.name.trim()) {
+      setGenerateError("Name your character first — generated images are saved to it.");
+      return;
+    }
+    setGenerateBusy(true);
+    try {
+      const fd = new FormData();
+      fd.append("payload", JSON.stringify(buildPayload()));
+      const data = await apiSend<{ characterId?: string; cardId?: string; error?: string }>(
+        "POST",
+        "/api/characters/create",
+        fd,
+      );
+      if (!data.characterId || !data.cardId) throw new Error(data.error ?? "Request failed");
+      setCreatedChar({ lineageId: data.characterId, cardId: data.cardId });
+      setDirty(true); // the draft now outlives the tab, but edits since are unsaved
+      setGenerateOpen(true);
+      router.refresh();
+    } catch (err) {
+      setGenerateError(
+        err instanceof Error && err.message
+          ? err.message
+          : "Couldn't prepare the character for image generation. Try again.",
+      );
+    } finally {
+      setGenerateBusy(false);
+    }
+  }
+
+  /** A generated image becomes a candidate by COPYING its bytes into a `File`, so
+   *  it travels the same multipart `avatar` field as an upload (§10.3: the avatar
+   *  store holds bytes, never a pointer). Throwing keeps the modal open. */
+  async function applyGeneratedImage(image: { url: string }) {
+    const res = await fetch(image.url);
+    if (!res.ok) throw new Error("Couldn't load the generated image. Try again.");
+    const blob = await res.blob();
+    addAvatars([new File([blob], "generated-avatar.png", { type: blob.type || "image/png" })]);
+  }
+
   function restart() {
     clearReveal();
     objectUrls.current.forEach((url) => URL.revokeObjectURL(url));
@@ -226,6 +300,11 @@ export function CharacterCreator() {
     setPendingFields(new Set());
     setNominees([]);
     setSaveError(null);
+    // An early-created character is NOT deleted on restart — like abandoning the
+    // tab, it stays in the library (it may already own generated images).
+    setCreatedChar(null);
+    setGenerateOpen(false);
+    setGenerateError("");
     setDirty(false);
     setScreen("landing");
   }
@@ -239,23 +318,26 @@ export function CharacterCreator() {
     }
     setSaveBusy(true);
     try {
-      const payload: CharacterCardInput = {
-        ...form,
-        name: form.name.trim(),
-        tags: form.tags.map((t) => t.trim()).filter(Boolean),
-        alternateGreetings: form.alternateGreetings.filter((g) => g.trim()),
-      };
+      const payload = buildPayload();
       const fd = new FormData();
       fd.append("payload", JSON.stringify(payload));
       const primary = avatars.find((a) => a.id === primaryAvatarId);
       if (primary) fd.append("avatar", primary.file);
 
-      const data = await apiSend<{ characterId?: string; error?: string }>(
-        "POST",
-        "/api/characters/create",
+      // After an early-create (avatar generation needed a lineage) the character
+      // already exists: Create is an UPDATE of it, not a second character.
+      if (createdChar) fd.append("baseCardId", createdChar.cardId);
+      const data = await apiSend<{ characterId?: string; cardId?: string; error?: string }>(
+        createdChar ? "PUT" : "POST",
+        createdChar
+          ? `/api/characters/${encodeURIComponent(createdChar.lineageId)}`
+          : "/api/characters/create",
         fd,
       );
       if (!data.characterId) throw new Error(data.error ?? "Request failed");
+      if (createdChar && data.cardId) {
+        setCreatedChar({ lineageId: createdChar.lineageId, cardId: data.cardId });
+      }
 
       // The lorebook is a SEPARATE, post-create step — the create contract accepts
       // none. Its failure must not read as "nothing was saved" (the character WAS
@@ -273,33 +355,51 @@ export function CharacterCreator() {
     }
   }
 
-  const avatarPrompt = suggestedAvatarPrompt(form);
-
   /** The form surface — shared by the landing screen (blank, below the AI panel)
-   *  and the review screen (AI-filled, under a banner). */
+   *  and the review screen (AI-filled, under a banner) — plus the generation
+   *  modal, which only mounts once the early-create minted a lineage to root in. */
   const reviewBody = (banner?: React.ReactNode) => (
-    <CreatorReview
-      form={form}
-      update={update}
-      banner={banner}
-      avatars={avatars}
-      primaryAvatarId={primaryAvatarId}
-      avatarPrompt={avatarPrompt}
-      onAddAvatars={addAvatars}
-      onPickPrimaryAvatar={setPrimaryAvatarId}
-      onUploadAvatar={uploadAvatar}
-      lore={lore}
-      onLoreChange={(entries) => {
-        setLore(entries);
-        setDirty(true);
-      }}
-      pendingFields={pendingFields}
-      wandBusy={wandBusy}
-      setFieldBusy={setFieldBusy}
-      error={saveError}
-      busy={saveBusy}
-      onSubmit={() => void submit()}
-    />
+    <>
+      <CreatorReview
+        form={form}
+        update={update}
+        banner={banner}
+        avatars={avatars}
+        primaryAvatarId={primaryAvatarId}
+        onPickPrimaryAvatar={setPrimaryAvatarId}
+        onUploadAvatar={uploadAvatar}
+        onGenerateAvatar={() => void openGenerate()}
+        generateAvatarBusy={generateBusy}
+        generateAvatarError={generateError}
+        lore={lore}
+        onLoreChange={(entries) => {
+          setLore(entries);
+          setDirty(true);
+        }}
+        pendingFields={pendingFields}
+        wandBusy={wandBusy}
+        setFieldBusy={setFieldBusy}
+        error={saveError}
+        busy={saveBusy}
+        onSubmit={() => void submit()}
+      />
+      {createdChar ? (
+        <AvatarGenerationModal
+          open={generateOpen}
+          onClose={() => setGenerateOpen(false)}
+          subject={{
+            kind: "character",
+            lineageId: createdChar.lineageId,
+            name: form.name,
+            description: form.description,
+            personality: form.personality,
+            tags: form.tags.join(", "),
+          }}
+          initialPrompt={suggestedAvatarPrompt(form)}
+          onApply={applyGeneratedImage}
+        />
+      ) : null}
+    </>
   );
 
   switch (screen) {

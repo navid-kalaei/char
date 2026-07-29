@@ -1,21 +1,19 @@
 "use client";
 
-// The design's right-hand avatar column plus its "generate" gallery overlay.
+// The design's right-hand avatar column plus its candidate-gallery overlay.
 //
-// The generator is MOCKED (`creator-mock.ts`) — it renders placeholder PNGs rather
-// than calling an image provider, because we have none. It deliberately returns
-// real `File`s, so a generated pick and a hand-uploaded one travel the identical
-// multipart `avatar` field and swapping in a real provider changes nothing here.
+// Generation is REAL: `onGenerate` hands off to the parent, which early-creates
+// the character (generation must root in an owned lineage, §10.2) and opens the
+// metered `AvatarGenerationModal`. Each applied image lands back here as an
+// `AvatarCandidate` `File`, so a generated pick and a hand-uploaded one travel
+// the identical multipart `avatar` field on submit.
 
 import { useRef, useState } from "react";
 import Image from "next/image";
 import { Wand2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Textarea } from "@/components/ui/textarea";
 import { Modal } from "@/components/ui/modal";
 import { cn } from "@/lib/utils";
-import { AVATAR_BATCH, mockGenerateAvatars } from "@/lib/characters/creator-mock";
-import { Stepper } from "./stepper";
 
 /** A generated or uploaded candidate, with the object URL used to preview it. */
 export interface AvatarCandidate {
@@ -27,17 +25,23 @@ export interface AvatarCandidate {
 export function AvatarRail({
   candidates,
   primaryId,
-  suggestedPrompt,
-  onAdd,
   onPickPrimary,
   onUpload,
+  onGenerate,
+  generateBusy,
+  generateError,
 }: {
   candidates: AvatarCandidate[];
   primaryId: string | null;
-  suggestedPrompt: string;
-  onAdd: (files: File[]) => void;
   onPickPrimary: (id: string) => void;
   onUpload: (file: File | null) => void;
+  /** Open the real generation flow (the parent early-creates the character first). */
+  onGenerate: () => void;
+  /** The early-create is in flight — the modal opens when it lands. */
+  generateBusy: boolean;
+  /** Why generation couldn't start (missing name, create failed) — a product
+   *  state, not a toast (rule 13). */
+  generateError: string;
 }) {
   const [galleryOpen, setGalleryOpen] = useState(false);
   const fileRef = useRef<HTMLInputElement | null>(null);
@@ -86,11 +90,23 @@ export function AvatarRail({
         variant="outline"
         size="sm"
         className="gap-1.5 border-primary/30 bg-primary/5 text-primary hover:bg-primary/15 hover:text-primary"
-        onClick={() => setGalleryOpen(true)}
+        disabled={generateBusy}
+        // With candidates the button opens the pick-primary gallery; without any
+        // there is nothing to pick, so it goes straight to generation.
+        onClick={() => (candidates.length ? setGalleryOpen(true) : onGenerate())}
       >
         <Wand2 className="h-3.5 w-3.5" aria-hidden="true" />
-        {candidates.length ? `Avatar gallery (${candidates.length})` : "Generate AI avatar"}
+        {generateBusy
+          ? "Preparing…"
+          : candidates.length
+            ? `Avatar gallery (${candidates.length})`
+            : "Generate AI avatar"}
       </Button>
+      {generateError ? (
+        <p role="alert" className="text-xs text-destructive">
+          {generateError}
+        </p>
+      ) : null}
 
       {primary ? (
         <Button type="button" variant="ghost" size="sm" onClick={() => fileRef.current?.click()}>
@@ -103,105 +119,48 @@ export function AvatarRail({
         onClose={() => setGalleryOpen(false)}
         candidates={candidates}
         primaryId={primaryId}
-        suggestedPrompt={suggestedPrompt}
-        onAdd={onAdd}
         onPickPrimary={onPickPrimary}
+        onGenerate={() => {
+          // The generation modal replaces the gallery on screen; applied images
+          // come back as candidates, so reopening the gallery shows them.
+          setGalleryOpen(false);
+          onGenerate();
+        }}
+        generateBusy={generateBusy}
       />
     </div>
   );
 }
 
+/** The candidate grid: pick the primary among everything generated or uploaded. */
 function AvatarGallery({
   open,
   onClose,
   candidates,
   primaryId,
-  suggestedPrompt,
-  onAdd,
   onPickPrimary,
+  onGenerate,
+  generateBusy,
 }: {
   open: boolean;
   onClose: () => void;
   candidates: AvatarCandidate[];
   primaryId: string | null;
-  suggestedPrompt: string;
-  onAdd: (files: File[]) => void;
   onPickPrimary: (id: string) => void;
+  onGenerate: () => void;
+  generateBusy: boolean;
 }) {
-  // Null until the user types: the prompt then DERIVES from the character, so it
-  // stays in step with edits made before opening without an effect syncing it.
-  // Closing clears the draft (an event, not an effect), so the next open re-seeds.
-  const [promptDraft, setPromptDraft] = useState<string | null>(null);
-  const prompt = promptDraft ?? suggestedPrompt;
-  const [count, setCount] = useState<number>(AVATAR_BATCH.default);
-  const [generating, setGenerating] = useState(0);
-  const [error, setError] = useState("");
-
-  function close() {
-    setPromptDraft(null);
-    setError("");
-    onClose();
-  }
-
-  async function generate() {
-    if (generating) return;
-    setError("");
-    setGenerating(count);
-    try {
-      onAdd(await mockGenerateAvatars(prompt, count));
-    } catch {
-      setError("Couldn't generate images. Try again.");
-    } finally {
-      setGenerating(0);
-    }
-  }
-
   return (
-    <Modal open={open} onClose={close} title="Avatar" className="sm:max-w-2xl">
-      <label htmlFor="avatar-prompt" className="text-sm font-medium">
-        Image prompt{" "}
-        <span className="font-normal text-muted-foreground">
-          · pre-written from the character — edit before generating
-        </span>
-      </label>
-      <Textarea
-        id="avatar-prompt"
-        value={prompt}
-        onChange={(e) => setPromptDraft(e.target.value)}
-        rows={2}
-        className="mt-1.5"
-      />
-
-      <div className="mt-3 flex flex-wrap items-center gap-3">
-        <Button type="button" onClick={() => void generate()} disabled={generating > 0}>
+    <Modal open={open} onClose={onClose} title="Avatar" className="sm:max-w-2xl">
+      <div className="flex flex-wrap items-center gap-3">
+        <Button type="button" onClick={onGenerate} disabled={generateBusy}>
           <Wand2 className="mr-1.5 h-3.5 w-3.5" aria-hidden="true" />
-          {generating
-            ? "Generating…"
-            : `Generate ${count}${candidates.length ? " more" : ""}`}
+          {generateBusy ? "Preparing…" : "Generate more"}
         </Button>
-        <Stepper
-          value={count}
-          min={AVATAR_BATCH.min}
-          max={AVATAR_BATCH.max}
-          onChange={setCount}
-          label="images per batch"
-        />
         <span className="text-xs text-muted-foreground">
-          {AVATAR_BATCH.min}–{AVATAR_BATCH.max} per batch · placeholder images, nothing is charged
+          AI-generated, priced per image — click a candidate to make it the avatar
         </span>
       </div>
-
-      {error ? (
-        <p role="alert" className="mt-3 text-sm text-destructive">
-          {error}
-        </p>
-      ) : null}
-
-      {!candidates.length && !generating ? (
-        <p className="mt-4 rounded-xl border border-dashed px-4 py-6 text-center text-sm italic text-muted-foreground">
-          No images yet — edit the prompt above, pick a batch size, and generate.
-        </p>
-      ) : null}
 
       <div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-4">
         {candidates.map((c) => {
@@ -237,14 +196,6 @@ function AvatarGallery({
             </div>
           );
         })}
-        {Array.from({ length: generating }, (_, i) => (
-          <div
-            key={`pending-${i}`}
-            className="flex aspect-square animate-pulse flex-col items-center justify-center gap-1 rounded-xl border border-dashed bg-muted/30"
-          >
-            <span className="text-xs text-muted-foreground">generating…</span>
-          </div>
-        ))}
       </div>
     </Modal>
   );

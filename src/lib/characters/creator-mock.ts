@@ -1,17 +1,16 @@
-// ponytail: MOCK generators for the character creator's AI affordances.
+// ponytail: MOCK generators for the character creator's remaining AI affordances.
 //
-// THIS IS THE SWAP POINT. Every export here stands in for a call we have not built
-// yet — a managed LLM task for the text ones, an image provider for the avatars.
-// Each returns the shape its real counterpart will return, so wiring the real flow
-// is a one-line change at the call site and nothing in the UI has to move.
+// THIS IS THE SWAP POINT. Every `mock*` export stands in for a managed LLM task we
+// have not built yet, returning the shape its real counterpart will return, so
+// wiring the real flow is a one-line change at the call site and nothing in the UI
+// has to move. Still mocked: whole-character generation, nominees, lore proposals.
+// NOT mocked (real, metered): the six per-field wands (`/api/tasks/generate`) and
+// the avatar images (`/api/images/generate` via `AvatarGenerationModal`).
 //
 // Deliberately NOT here: metering, entitlement, persistence. Nothing in this file
 // touches money or the database, which is why the creator can ship before the
-// backing tasks exist. The six per-field wands are NOT mocked — they already run
-// against the real `/api/tasks/generate`.
-//
-// Client-only: `mockGenerateAvatars` uses a canvas. Everything is called from event
-// handlers, so importing this module on the server is still safe.
+// backing tasks exist. `suggestedAvatarPrompt` is not a mock — it seeds the real
+// generation modal's prompt field for free (no metered derivation on open).
 
 import type { CharacterCardInput } from "@/lib/characters/character-card";
 import type { CharacterFieldKey } from "@/lib/characters/character-fields";
@@ -36,10 +35,9 @@ export interface LoreDraft {
   content: string;
 }
 
-/** Batch-size bounds the steppers clamp to. Named, and shared with the copy that
+/** Batch-size bounds the stepper clamps to. Named, and shared with the copy that
  *  advertises them, so the hint and the control can't disagree (fragility rule 3). */
 export const NOMINEE_BATCH = { min: 2, max: 8, default: 4 } as const;
-export const AVATAR_BATCH = { min: 1, max: 4, default: 2 } as const;
 
 /** Perceptible latency, so the skeleton and streaming states are actually
  *  reachable while developing against the mock. */
@@ -158,55 +156,7 @@ export async function mockProposeLore(
 }
 
 /**
- * Stands in for an image provider. Renders deterministic gradient placeholders to a
- * canvas and returns real PNG `File`s — so a "generated" avatar travels the SAME
- * multipart upload path a hand-picked one does, and swapping in a real provider
- * changes nothing downstream.
- */
-export async function mockGenerateAvatars(prompt: string, count: number): Promise<File[]> {
-  await delay(LATENCY_MS * 1.6);
-  // Seed off the prompt so the same prompt yields the same swatches — a random
-  // palette on every render would read as "it regenerated" when it did not.
-  let seed = 0;
-  for (const ch of prompt) seed = (seed * 31 + ch.charCodeAt(0)) % 360;
-  const files = await Promise.all(
-    Array.from({ length: count }, (_, i) => renderPlaceholder((seed + i * 47) % 360, i)),
-  );
-  return files.filter((f): f is File => f != null);
-}
-
-const AVATAR_PX = 512;
-
-async function renderPlaceholder(hue: number, index: number): Promise<File | null> {
-  const canvas = document.createElement("canvas");
-  canvas.width = AVATAR_PX;
-  canvas.height = AVATAR_PX;
-  const ctx = canvas.getContext("2d");
-  if (!ctx) return null;
-  const grad = ctx.createRadialGradient(
-    AVATAR_PX * 0.4,
-    AVATAR_PX * 0.32,
-    AVATAR_PX * 0.05,
-    AVATAR_PX * 0.5,
-    AVATAR_PX * 0.5,
-    AVATAR_PX * 0.85,
-  );
-  grad.addColorStop(0, `hsl(${hue} 45% 42%)`);
-  grad.addColorStop(0.65, `hsl(${(hue + 24) % 360} 38% 24%)`);
-  grad.addColorStop(1, `hsl(${(hue + 48) % 360} 40% 12%)`);
-  ctx.fillStyle = grad;
-  ctx.fillRect(0, 0, AVATAR_PX, AVATAR_PX);
-  ctx.fillStyle = "rgba(255,255,255,.42)";
-  ctx.font = `500 ${Math.round(AVATAR_PX / 14)}px sans-serif`;
-  ctx.textAlign = "center";
-  ctx.fillText("placeholder", AVATAR_PX / 2, AVATAR_PX - AVATAR_PX / 9);
-  const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, "image/png"));
-  if (!blob) return null;
-  return new File([blob], `generated-avatar-${index + 1}.png`, { type: "image/png" });
-}
-
-/**
- * The image prompt the gallery opens with, pre-written from the character.
+ * The image prompt the generation modal opens with, pre-written from the character.
  *
  * The card's `{{char}}`/`{{user}}` placeholders are substituted out first: they are
  * a CHAT-template convention, and an image model has no idea what to do with a
