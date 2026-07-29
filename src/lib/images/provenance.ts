@@ -54,3 +54,27 @@ export async function findOwnedImage(userId: string, hash: string): Promise<Owne
 export async function ownsGeneratedHash(userId: string, hash: string): Promise<boolean> {
   return (await findOwnedImage(userId, hash)) !== null;
 }
+
+/**
+ * Was the generation these bytes came from classified explicit? Owner-agnostic
+ * on purpose — the caller is the OG card renderer (slice 8, decision 16), which
+ * asks about art it is already allowed to show publicly and only needs to know
+ * whether to blur it.
+ *
+ * The §10.3 crossover COPIES a generated image's bytes into the avatar store, so
+ * an avatar's sha256 IS its generation's hash — that is what lets one lookup
+ * answer "is this character/persona/profile portrait explicit" without a column
+ * on any of the three. Art with no matching row (a curated import, a
+ * pre-provenance legacy avatar) answers `false`: §10.2 already grandfathers that
+ * content, and blurring every legacy card would say "explicit" about art nobody
+ * classified.
+ */
+export async function isExplicitGeneratedHash(hash: string): Promise<boolean> {
+  if (!isImageHash(hash)) return false;
+  const rows = await db
+    .select({ explicit: generatedImage.explicit })
+    .from(generatedImage)
+    .where(and(eq(generatedImage.hash, hash), ne(generatedImage.screenVerdict, "refuse")))
+    .limit(1);
+  return rows[0]?.explicit === true;
+}

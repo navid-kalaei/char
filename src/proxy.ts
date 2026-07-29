@@ -97,6 +97,19 @@ function isPublic(pathname: string): boolean {
   // else 404s. Prefix literal kept inline to keep this file a dependency-free
   // leaf; the shared definition is IMAGE_PATH_PREFIX in src/lib/images/urls.ts.
   if (pathname.startsWith("/img/")) return true;
+  // OG link-preview cards (community §8, slice 8). Public for the same reason
+  // /img is: an OG scraper carries NO cookie, and a 307-to-/login here would
+  // unfurl every shared link as a broken image. The route is the authorization
+  // point — it renders only LIVE public subjects (removed/archived resolve to
+  // null → 404) and never emits explicit imagery (decision 16: a flagged subject
+  // gets the blurred variant, decided from stored classification, not the
+  // request). Prefix literal kept inline to keep this file a dependency-free
+  // leaf, as /img does; the shared definition is OG_PATH_PREFIX in
+  // src/lib/community/urls.ts.
+  if (pathname.startsWith("/og/")) return true;
+  // Crawler plumbing (§8.1). Both list PUBLIC pages only; the sitemap's queries
+  // exclude tombstones and archived rows, and robots.txt just points at it.
+  if (pathname === "/sitemap.xml" || pathname === "/robots.txt") return true;
   // Stripe webhook: server-to-server with no session cookie. Unauthenticated by
   // design — gated by Stripe signature verification in the route handler, not
   // by the session. Without this it 401s here and no top-up ever credits.

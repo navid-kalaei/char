@@ -13,7 +13,9 @@ import { attributionUsers } from "@/lib/community/profiles";
 import { readReactions } from "@/lib/community/reactions";
 import { existingCopyOf } from "@/lib/community/persona-copies";
 import { listPublishedChatsForPersona } from "@/lib/community/published-chats";
-import { personaUrl, publishedChatUrl, slugify } from "@/lib/community/urls";
+import { ogImageUrl, personaUrl, publishedChatUrl, slugify } from "@/lib/community/urls";
+import { ogMetadata } from "@/lib/community/og";
+import { ShareSheet } from "@/components/community/share-sheet";
 import { assertNever } from "@/lib/utils";
 import { PublicShell } from "@/components/public-shell";
 import { TrackEntityView } from "@/components/community/track-entity-view";
@@ -81,6 +83,7 @@ export async function generateMetadata(props: PageProps): Promise<Metadata> {
     title: `${current.name} — Persona · Char`,
     description: blurb || `${current.name}, a roleplay persona on Char.`,
     alternates: { canonical: personaUrl(persona.publicId, current.name) },
+    ...ogMetadata("p", persona.publicId),
   };
 }
 
@@ -224,10 +227,18 @@ export default async function PersonaPage(props: PageProps) {
                 <span className="rounded-md border border-border bg-secondary px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
                   Persona
                 </span>
+                {/* Share (slice 8) sits beside the ⋯ rather than inside it —
+                    it is offered to the author too. */}
+                <ShareSheet
+                  path={canonicalPath}
+                  ogPath={ogImageUrl("p", persona.publicId)}
+                  title={viewing.name}
+                  label="persona"
+                  className={isOwn ? "sm:ml-auto" : undefined}
+                />
                 {/* The quiet ⋯ (wireframe §02): its only item today is "Report
                     persona" — the description is UGC. Own content isn't
-                    reportable by its author; slice 8's Share joins the menu for
-                    everyone. */}
+                    reportable by its author. */}
                 {!isOwn ? (
                   <ReportMenu
                     targetKind="persona"
@@ -235,7 +246,6 @@ export default async function PersonaPage(props: PageProps) {
                     targetLabel="persona"
                     signedIn={!!viewerId}
                     returnTo={canonicalPath}
-                    className="sm:ml-auto"
                   />
                 ) : null}
               </div>

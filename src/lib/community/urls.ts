@@ -83,6 +83,12 @@ export function publishedChatUrl(publicId: string, title?: string): string {
  *  so the nav entry, the page's own links and the tests share one string. */
 export const GALLERY_PATH = "/gallery";
 
+/** The private saved-content page (§7, slice 6a; nav entry slice 8). */
+export const FAVORITES_PATH = "/favorites";
+
+/** The notifications inbox (§7, slice 6b). */
+export const INBOX_PATH = "/inbox";
+
 /**
  * Tag browse (§7, slice 6c). The path segment is the NORMALIZED key
  * (`tagKey()`: lowercase, alphanumerics only), never the display spelling —
@@ -93,4 +99,34 @@ export const GALLERY_PATH = "/gallery";
  */
 export function tagUrl(rawTag: string): string {
   return `/t/${encodeURIComponent(tagKey(rawTag))}`;
+}
+
+/* ── OG link-preview cards (§8, slice 8) ─────────────────────────────────── */
+
+/**
+ * The five OG card kinds, spelled as the SAME one-letter namespaces the pages
+ * use (§7) so `/c/<id>` ↔ `/og/c/<id>` is obvious at a glance — plus `i` for the
+ * image lightbox, which is a VIEW of `/c/[id]` (`?img=`) and therefore has no
+ * page namespace of its own but still needs its own card.
+ */
+export const OG_KINDS = ["c", "s", "p", "u", "i"] as const;
+export type OgKind = (typeof OG_KINDS)[number];
+
+/** Prefix kept beside the builders so `proxy.ts`'s allowlist, the route, the
+ *  pages' metadata and the tests all mean the same path. */
+export const OG_PATH_PREFIX = "/og/";
+
+export function isOgKind(value: string): value is OgKind {
+  return (OG_KINDS as readonly string[]).includes(value);
+}
+
+/**
+ * The card image for one public surface. Public alongside its page (§8): an OG
+ * scraper carries no cookie, so this must be reachable logged-out — and it never
+ * emits explicit imagery (decision 16: a flagged subject gets the blurred
+ * variant, which the route decides from the stored classification, never from
+ * the caller).
+ */
+export function ogImageUrl(kind: OgKind, id: string): string {
+  return `${OG_PATH_PREFIX}${kind}/${encodeURIComponent(id)}`;
 }

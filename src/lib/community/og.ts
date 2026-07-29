@@ -1,0 +1,282 @@
+/**
+ * OG link-preview card DATA (community architecture §8, cross-cutting 6, slice 8;
+ * retention wireframe §5a–5d). This module answers one question per public
+ * surface — "what goes on the card?" — and the route
+ * (`src/app/og/[kind]/[id]/route.tsx`) turns the answer into pixels.
+ *
+ * Two rules are load-bearing and live HERE, not at the five call sites:
+ *
+ *  1. **Explicit imagery never leaves the platform in a card** (decision 16).
+ *     `explicit` is resolved from the STORED classification — `published_image`
+ *     for an image, and for every avatar-fronted surface a sha256 lookup back
+ *     into `generated_image` (§10.3 copies bytes, so the avatar's hash IS the
+ *     generation's hash — `isExplicitGeneratedHash`). The caller cannot pass it
+ *     in, so no page can accidentally opt out.
+ *  2. **Removed/tombstoned/archived subjects have no card.** They resolve to
+ *     null and the route 404s, so the page's own `noindex` stub (§8.1) is what
+ *     unfurls — never a preview of content that was taken down.
+ *
+ * Art is inlined as a data URI rather than an absolute URL. Satori would
+ * otherwise have to fetch our own routes over HTTP to render, which turns one
+ * scraper request into two and needs an origin this module has no business
+ * knowing.
+ */
+
+import { createHash } from "node:crypto";
+import { resolveAppUrl } from "@/lib/billing/app-url";
+import { getCard } from "@/lib/characters/character-store";
+import { publicCardToCharacter } from "@/lib/characters/characters";
+import { fetchPublicAvatar } from "@/lib/characters/public-library";
+import { getPublishedCharacterRow } from "@/lib/characters/published-catalog";
+import { listPublishedCharactersForUser } from "@/lib/characters/published-cards";
+import { getBlob } from "@/lib/images/blobs";
+import { isExplicitGeneratedHash } from "@/lib/images/provenance";
+import { attributionUsers, getPublicProfile } from "@/lib/community/profiles";
+import { getPublishedChat, listPublishedChatsForUser } from "@/lib/community/published-chats";
+import { getPublishedImage } from "@/lib/community/published-images";
+import {
+  getPublishedPersona,
+  getVersionContent,
+  readPublishedPersonaAvatar,
+} from "@/lib/community/published-personas";
+import { readReactions } from "@/lib/community/reactions";
+import { assertNever, compactCount } from "@/lib/utils";
+import { ogImageUrl, type OgKind } from "@/lib/community/urls";
+
+/** Absolute URL for a site-relative path — OG `images` and the sitemap both need
+ *  one, and `resolveAppUrl()` is the single source (never `window`: this is
+ *  server-only, which is also why it does not live in the client-safe
+ *  `urls.ts`). */
+export function absoluteUrl(path: string): string {
+  return `${resolveAppUrl()}${path}`;
+}
+
+/**
+ * The `openGraph`/`twitter` half of a public page's metadata. One helper rather
+ * than four hand-written copies: og and twitter must name the SAME card, and a
+ * page that set only one of them would unfurl the site-default card on half the
+ * platforms. Absolute by requirement — the OG spec has no relative `og:image`.
+ */
+export function ogMetadata(kind: OgKind, id: string) {
+  const url = absoluteUrl(ogImageUrl(kind, id));
+  return {
+    openGraph: { images: [{ url, width: 1200, height: 630 }] },
+    twitter: { card: "summary_large_image" as const, images: [url] },
+  };
+}
+
+/** What the card template renders. One shape for all five kinds — the layout
+ *  differs only in `round` (a profile avatar is a circle) and in whether the art
+ *  is the subject (an image) or a portrait beside text. */
+export interface OgCard {
+  /** Small caps line above the title ("CHAR", "CHAR · STORY"). */
+  eyebrow: string;
+  title: string;
+  /** The attribution line under the title ("strict · teacher · by @mira"). */
+  subtitle: string;
+  /** One headline stat ("44k chats"), or "" for none — never a fake zero. */
+  stat: string;
+  /** PNG/JPEG data URI, or null → the wordmark-only fallback card. */
+  art: string | null;
+  /** Circle-crop the art (profiles) instead of the rounded rectangle. */
+  round: boolean;
+  /** The art IS the card (images) — full-bleed left panel rather than a portrait. */
+  full: boolean;
+  /** decision 16: render the blurred variant, no legible detail, 18+ overlay. */
+  explicit: boolean;
+}
+
+const MAX_TITLE = 60;
+const MAX_SUBTITLE = 80;
+
+function clamp(text: string, max: number): string {
+  const flat = text.replace(/\s+/g, " ").trim();
+  return flat.length > max ? `${flat.slice(0, max - 1)}…` : flat;
+}
+
+/** "44k chats" — the wireframe's compact stat. Zero renders as no stat at all
+ *  (§03's rule: a new page must read intentional, not broken). The arithmetic is
+ *  `compactCount`, shared with the two admin formatters (utils.ts). */
+function stat(n: number, singular: string, plural = `${singular}s`): string {
+  if (n <= 0) return "";
+  return `${compactCount(n)} ${n === 1 ? singular : plural}`;
+}
+
+function handleOf(users: Map<string, { handle: string | null; banned: boolean }>, id: string | null) {
+  if (!id) return null;
+  const u = users.get(id);
+  // A banned author flattens exactly as AttributionChip flattens it (§5).
+  return u && !u.banned && u.handle ? `@${u.handle}` : null;
+}
+
+/** Bytes → data URI + the §10.3 explicit lookup, in one step so no caller can
+ *  render art without asking the classification question. */
+async function artFrom(bytes: Uint8Array | null): Promise<{ art: string | null; explicit: boolean }> {
+  if (!bytes || bytes.length === 0) return { art: null, explicit: false };
+  const hash = createHash("sha256").update(bytes).digest("hex");
+  const explicit = await isExplicitGeneratedHash(hash);
+  return { art: `data:image/png;base64,${Buffer.from(bytes).toString("base64")}`, explicit };
+}
+
+/** A live catalog row's card as a display Character (the same read `/c/[id]`
+ *  does), or null when the card is missing or unparseable. */
+async function displayCharacter(row: {
+  publicId: string;
+  cardId: string;
+  tagsOverride: string[] | null;
+  publishedAt: number;
+}) {
+  const record = await getCard(row.cardId);
+  if (!record) return null;
+  return publicCardToCharacter(record, {
+    publicId: row.publicId,
+    tagsOverride: row.tagsOverride,
+    publishedAt: row.publishedAt,
+  });
+}
+
+/** The character's current published avatar, as bytes. */
+async function characterArt(cardId: string): Promise<Uint8Array | null> {
+  const res = await fetchPublicAvatar(cardId);
+  if (!res) return null;
+  return new Uint8Array(await res.arrayBuffer());
+}
+
+async function characterCard(publicId: string): Promise<OgCard | null> {
+  const row = await getPublishedCharacterRow(publicId);
+  if (!row || row.archived || row.removedKind !== null) return null;
+  const character = await displayCharacter(row);
+  if (!character) return null;
+  const users = await attributionUsers([row.sourceUserId]);
+  const by = handleOf(users, row.sourceUserId);
+  const tags = character.tags.slice(0, 2).join(" · ");
+  const { art, explicit } = await artFrom(await characterArt(row.cardId));
+  return {
+    eyebrow: "CHAR",
+    title: clamp(character.name, MAX_TITLE),
+    subtitle: clamp([tags, by ? `by ${by}` : ""].filter(Boolean).join(" · "), MAX_SUBTITLE),
+    stat: stat(row.chatStartedCount, "chat"),
+    art,
+    round: false,
+    full: false,
+    explicit,
+  };
+}
+
+async function chatCard(publicId: string): Promise<OgCard | null> {
+  const chat = await getPublishedChat(publicId);
+  if (!chat || chat.removedKind !== null) return null;
+  // An anonymous publication is anonymous in its link preview too — the same
+  // query-level rule the page and the shelves apply (§4a).
+  const users = chat.anonymous
+    ? new Map<string, { handle: string | null; banned: boolean }>()
+    : await attributionUsers([chat.publisherUserId ?? ""]);
+  const by = chat.anonymous ? null : handleOf(users, chat.publisherUserId);
+  const { art, explicit } = await artFrom(await characterArt(chat.characterCardId));
+  return {
+    eyebrow: "CHAR · STORY",
+    title: clamp(`“${chat.title}”`, MAX_TITLE),
+    subtitle: clamp(
+      [`with ${chat.characterName}`, by ? `shared by ${by}` : ""].filter(Boolean).join(" · "),
+      MAX_SUBTITLE,
+    ),
+    stat: stat(chat.viewCount, "read"),
+    art,
+    round: false,
+    full: false,
+    explicit,
+  };
+}
+
+async function personaCard(publicId: string): Promise<OgCard | null> {
+  const persona = await getPublishedPersona(publicId);
+  if (!persona || persona.removedKind !== null) return null;
+  const current = await getVersionContent(persona.publicId, persona.currentSeq);
+  if (!current) return null;
+  const users = await attributionUsers([persona.sourceUserId ?? ""]);
+  const by = handleOf(users, persona.sourceUserId);
+  const bytes = current.hasAvatar
+    ? await readPublishedPersonaAvatar(persona.publicId, persona.currentSeq)
+    : null;
+  const { art, explicit } = await artFrom(bytes ? new Uint8Array(bytes) : null);
+  return {
+    eyebrow: "CHAR · PERSONA",
+    title: clamp(current.name, MAX_TITLE),
+    subtitle: clamp([current.description, by ? `by ${by}` : ""].filter(Boolean).join(" · "), MAX_SUBTITLE),
+    stat: "",
+    art,
+    round: false,
+    full: false,
+    explicit,
+  };
+}
+
+async function profileCard(handle: string): Promise<OgCard | null> {
+  const profile = await getPublicProfile(handle.toLowerCase());
+  if (!profile) return null;
+  const [characters, chats] = await Promise.all([
+    listPublishedCharactersForUser(profile.id),
+    listPublishedChatsForUser(profile.id),
+  ]);
+  const bytes = profile.avatarHash ? await getBlob(profile.avatarHash) : null;
+  const { art, explicit } = await artFrom(bytes);
+  return {
+    eyebrow: "CHAR",
+    title: `@${profile.handle}`,
+    subtitle: clamp(profile.name, MAX_SUBTITLE),
+    stat: [stat(characters.length, "character"), stat(chats.length, "story")]
+      .filter(Boolean)
+      .join(" · "),
+    art,
+    round: true,
+    full: false,
+    explicit,
+  };
+}
+
+async function imageCard(publicId: string): Promise<OgCard | null> {
+  const image = await getPublishedImage(publicId);
+  if (!image || image.removedKind !== null) return null;
+  const [users, reactions, characterRow] = await Promise.all([
+    attributionUsers([image.publisherUserId]),
+    readReactions({ kind: "image", id: image.publicId }, null),
+    getPublishedCharacterRow(image.characterPublicId),
+  ]);
+  const by = handleOf(users, image.publisherUserId);
+  const character =
+    characterRow && !characterRow.archived ? await displayCharacter(characterRow) : null;
+  const name = character?.name ?? "";
+  const hearts = Object.values(reactions.counts).reduce((sum, n) => sum + n, 0);
+  const bytes = await getBlob(image.hash);
+  return {
+    eyebrow: "CHAR",
+    title: clamp(name || "Image", MAX_TITLE),
+    subtitle: clamp(by ? `image by ${by}` : "image", MAX_SUBTITLE),
+    stat: stat(hearts, "reaction"),
+    art: bytes ? `data:image/png;base64,${Buffer.from(bytes).toString("base64")}` : null,
+    round: false,
+    full: true,
+    // The image's OWN classification — the one surface where it is a stored
+    // column and no hash lookup is needed (§3.3).
+    explicit: image.explicit,
+  };
+}
+
+/** The one entry point. `null` = no card (unknown, tombstoned, archived) and the
+ *  route answers 404, so the site-default card unfurls instead. */
+export async function resolveOgCard(kind: OgKind, id: string): Promise<OgCard | null> {
+  switch (kind) {
+    case "c":
+      return characterCard(id);
+    case "s":
+      return chatCard(id);
+    case "p":
+      return personaCard(id);
+    case "u":
+      return profileCard(id);
+    case "i":
+      return imageCard(id);
+    default:
+      return assertNever(kind);
+  }
+}

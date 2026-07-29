@@ -9,7 +9,9 @@ import { listPublishedCharactersForUser } from "@/lib/characters/published-cards
 import { listPublishedImagesForUser } from "@/lib/community/published-images";
 import { familyStats } from "@/lib/community/remix";
 import { countReactionsForTargets } from "@/lib/community/reactions";
-import { profileUrl } from "@/lib/community/urls";
+import { ogImageUrl, profileUrl } from "@/lib/community/urls";
+import { ogMetadata } from "@/lib/community/og";
+import { ShareSheet } from "@/components/community/share-sheet";
 import { imagePath } from "@/lib/images/urls";
 import { PublicShell } from "@/components/public-shell";
 import { TrackEntityView } from "@/components/community/track-entity-view";
@@ -69,6 +71,7 @@ export async function generateMetadata(props: PageProps): Promise<Metadata> {
     // Id-canonical (§7.1/§8.1): mixed-case URLs resolve but canonicalize here.
     // Indexed on purpose — no robots key (§8.1: index every legal public page).
     alternates: { canonical: profileUrl(profile.handle) },
+    ...ogMetadata("u", profile.handle),
   };
 }
 
@@ -165,6 +168,15 @@ export default async function ProfilePage(props: PageProps) {
                     This is you
                   </span>
                 ) : null}
+                {/* A profile is a share target too (retention wireframe §5d) —
+                    and the one surface where the OWNER is the likeliest sharer. */}
+                <ShareSheet
+                  path={profileUrl(profile.handle)}
+                  ogPath={ogImageUrl("u", profile.handle)}
+                  title={`${profile.name} (@${profile.handle})`}
+                  label="profile"
+                  className="sm:ml-auto"
+                />
               </div>
               <div className="flex flex-wrap items-center justify-center gap-2 sm:justify-start">
                 {/* Template string on purpose — "@"+{expr} SSRs as two text

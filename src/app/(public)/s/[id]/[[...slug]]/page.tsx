@@ -16,7 +16,9 @@ import { attributionUsers } from "@/lib/community/profiles";
 import { readReactionsForTargets, EMPTY_REACTIONS } from "@/lib/community/reactions";
 import { isFavorited } from "@/lib/community/favorites";
 import { recordView, viewContext } from "@/lib/community/views";
-import { publishedChatUrl, personaUrl, slugify } from "@/lib/community/urls";
+import { ogImageUrl, publishedChatUrl, personaUrl, slugify } from "@/lib/community/urls";
+import { ogMetadata } from "@/lib/community/og";
+import { ShareSheet } from "@/components/community/share-sheet";
 import { chatMessageTargetId } from "@/lib/community/types";
 import { parseCommentSort } from "@/lib/community/validators";
 import { getActivePersona } from "@/lib/personas/personas";
@@ -81,6 +83,7 @@ export async function generateMetadata(props: PageProps): Promise<Metadata> {
     title: `${chat.title} — Story · Char`,
     description: blurb || `A published chat with ${chat.characterName} on Char.`,
     alternates: { canonical: publishedChatUrl(chat.publicId, chat.title) },
+    ...ogMetadata("s", chat.publicId),
   };
 }
 
@@ -223,6 +226,12 @@ export default async function PublishedChatPage(props: PageProps) {
               favorited={saved}
               signedIn={!!viewerId}
               returnTo={canonicalPath}
+            />
+            <ShareSheet
+              path={canonicalPath}
+              ogPath={ogImageUrl("s", chat.publicId)}
+              title={chat.title}
+              label="story"
             />
             {!isOwn ? (
               <ReportMenu

@@ -39,10 +39,13 @@ import { readReactionsForTargets, EMPTY_REACTIONS } from "@/lib/community/reacti
 import {
   characterImageUrl,
   characterUrl,
+  ogImageUrl,
   publishedChatUrl,
   slugify,
   startChatUrl,
 } from "@/lib/community/urls";
+import { ogMetadata } from "@/lib/community/og";
+import { ShareSheet } from "@/components/community/share-sheet";
 import {
   PUBLISHED_CHAT_SORTS,
   PUBLISHED_CHAT_SORT_LABELS,
@@ -150,8 +153,12 @@ export async function generateMetadata(props: PageProps): Promise<Metadata> {
       title: `Image of ${character.name} · Char`,
       description: blurb.length > 160 ? `${blurb.slice(0, 157)}…` : blurb,
       alternates: { canonical: characterImageUrl(row.publicId, image.publicId, character.name) },
-      // §8.1: a tombstone is the thin-content noindex case, here as everywhere.
-      ...(image.removedKind !== null ? { robots: { index: false } } : {}),
+      // §8.1: a tombstone is the thin-content noindex case, here as everywhere —
+      // and it gets NO card either, so a removed image unfurls the site default
+      // rather than a preview of what was taken down.
+      ...(image.removedKind !== null
+        ? { robots: { index: false } }
+        : ogMetadata("i", image.publicId)),
     };
   }
 
@@ -159,6 +166,7 @@ export async function generateMetadata(props: PageProps): Promise<Metadata> {
     title: `${character.name} — Character · Char`,
     description: blurb.length > 160 ? `${blurb.slice(0, 157)}…` : blurb,
     alternates: { canonical: characterUrl(row.publicId, character.name) },
+    ...ogMetadata("c", row.publicId),
   };
 }
 
@@ -392,6 +400,15 @@ export default async function CharacterPage(props: PageProps) {
                   favorited={saved}
                   signedIn={!!viewerId}
                   returnTo={canonicalPath}
+                />
+                {/* Share is offered to EVERYONE including the creator (unlike the
+                    ⋯ below) — sharing your own character is the whole growth
+                    loop. Retention wireframe §5e. */}
+                <ShareSheet
+                  path={canonicalPath}
+                  ogPath={ogImageUrl("c", row.publicId)}
+                  title={character.name}
+                  label="character"
                 />
                 {/* The quiet ⋯ (wireframe §01): "everything public carries a ⋯ →
                     Report". Own content isn't reportable by its author. */}
@@ -1261,6 +1278,15 @@ async function ImageLightbox({
                 mine={reactions.mine}
                 signedIn={!!viewerId}
                 returnTo={imagePath}
+              />
+              {/* The lightbox IS the image's share target (§3.3: one URL per
+                  image, no route of its own), so the sheet points at `?img=`. */}
+              <ShareSheet
+                path={imagePath}
+                ogPath={ogImageUrl("i", image.publicId)}
+                title={`Image of ${character.name}`}
+                label="image"
+                explicit={image.explicit}
               />
               {!isPublisher ? (
                 <ReportMenu
