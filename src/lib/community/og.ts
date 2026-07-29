@@ -26,14 +26,18 @@ import { createHash } from "node:crypto";
 import { resolveAppUrl } from "@/lib/billing/app-url";
 import { getCard } from "@/lib/characters/character-store";
 import { publicCardToCharacter } from "@/lib/characters/characters";
-import { fetchPublicAvatar } from "@/lib/characters/public-library";
 import { getPublishedCharacterRow } from "@/lib/characters/published-catalog";
 import { listPublishedCharactersForUser } from "@/lib/characters/published-cards";
+import { fetchPublicAvatar, listPublicCharacters } from "@/lib/characters/public-library";
 import { getBlob } from "@/lib/images/blobs";
 import { isExplicitGeneratedHash } from "@/lib/images/provenance";
 import { attributionUsers, getPublicProfile } from "@/lib/community/profiles";
 import { getPublishedChat, listPublishedChatsForUser } from "@/lib/community/published-chats";
 import { getPublishedImage } from "@/lib/community/published-images";
+import { galleryEnabled, listGallery, listGalleryForCharacters } from "@/lib/community/gallery";
+import { hasTagKey, tagLabel } from "@/lib/community/tags";
+import { tagKey } from "@/lib/community/types";
+import { parseGallerySort } from "@/lib/community/validators";
 import {
   getPublishedPersona,
   getVersionContent,
@@ -88,6 +92,11 @@ export interface OgCard {
 
 const MAX_TITLE = 60;
 const MAX_SUBTITLE = 80;
+/** Mirrors `/t/[tag]`'s own IMAGE_CAP so the card's count matches the page's. */
+const TAG_IMAGE_CAP = 60;
+/** How many characters a browse card will try before accepting a flagged lead
+ *  portrait. Bounded because each probe is an avatar read + a hash lookup. */
+const LEAD_PROBE = 4;
 
 function clamp(text: string, max: number): string {
   const flat = text.replace(/\s+/g, " ").trim();
@@ -262,6 +271,86 @@ async function imageCard(publicId: string): Promise<OgCard | null> {
   };
 }
 
+/** A lead character's portrait + its §10.3 explicit answer, for the two BROWSE
+ *  cards (which have no subject of their own and borrow one). */
+async function leadCharacterArt(publicId: string) {
+  const row = await getPublishedCharacterRow(publicId);
+  if (!row || row.archived || row.removedKind !== null) return { art: null, explicit: false };
+  return artFrom(await characterArt(row.cardId));
+}
+
+/**
+ * The global gallery (`/gallery`). `id` is the SORT, so the card can name the
+ * shelf it links to. Two things make it return null instead of a card: the
+ * `CHAR_GALLERY` launch flag being off (the page 404s, so its card must too —
+ * the same rule the sitemap follows) and an empty feed.
+ */
+async function galleryCard(sort: string): Promise<OgCard | null> {
+  if (!galleryEnabled()) return null;
+  const parsed = parseGallerySort(sort);
+  const tiles = await listGallery(parsed);
+  // Prefer a SAFE lead so the browse card isn't gratuitously blurred; if every
+  // live image is flagged, the blur is the honest answer.
+  const lead = tiles.find((t) => !t.explicit) ?? tiles[0];
+  if (!lead) return null;
+  const image = await getPublishedImage(lead.publicId);
+  const bytes = image ? await getBlob(image.hash) : null;
+  return {
+    eyebrow: "CHAR · GALLERY",
+    title: "Gallery",
+    subtitle: parsed === "top" ? "The most-loved images" : "The newest images",
+    stat: stat(tiles.length, "image"),
+    art: bytes ? `data:image/png;base64,${Buffer.from(bytes).toString("base64")}` : null,
+    round: false,
+    full: true,
+    explicit: lead.explicit,
+  };
+}
+
+/**
+ * A tag page (`/t/[tag]`). `id` is the normalized `tagKey()`, exactly as the
+ * page resolves it — so one tag is one card as well as one URL (§7.1). A tag
+ * that matches nothing has nothing to preview and gets no card.
+ */
+async function tagCard(rawKey: string): Promise<OgCard | null> {
+  const key = tagKey(rawKey);
+  if (!key) return null;
+  const all = await listPublicCharacters();
+  const matched = all.filter((c) => hasTagKey(c, key));
+  if (matched.length === 0) return null;
+  // The same capped read the page makes, so the card's numbers and the page's
+  // numbers cannot disagree.
+  const images = await listGalleryForCharacters(
+    matched.map((c) => c.id),
+    "top",
+    TAG_IMAGE_CAP,
+  );
+  // Prefer a SAFE lead portrait, exactly as the gallery card does: a tag that
+  // happens to contain one flagged character must not blur the whole tag's card
+  // while a safe portrait is sitting right there. Bounded probe — a tag whose
+  // first few characters are all flagged blurs, which is the honest answer.
+  let art: string | null = null;
+  let explicit = false;
+  for (const candidate of matched.slice(0, LEAD_PROBE)) {
+    const resolved = await leadCharacterArt(candidate.id);
+    art = resolved.art;
+    explicit = resolved.explicit;
+    if (resolved.art && !resolved.explicit) break;
+  }
+  return {
+    eyebrow: "CHAR · TAG",
+    title: clamp(`#${tagLabel(key, matched)}`, MAX_TITLE),
+    subtitle: "Characters and images on Char",
+    stat: [stat(matched.length, "character"), stat(images.length, "image")]
+      .filter(Boolean)
+      .join(" · "),
+    art,
+    round: false,
+    full: false,
+    explicit,
+  };
+}
+
 /** The one entry point. `null` = no card (unknown, tombstoned, archived) and the
  *  route answers 404, so the site-default card unfurls instead. */
 export async function resolveOgCard(kind: OgKind, id: string): Promise<OgCard | null> {
@@ -276,6 +365,10 @@ export async function resolveOgCard(kind: OgKind, id: string): Promise<OgCard | 
       return profileCard(id);
     case "i":
       return imageCard(id);
+    case "g":
+      return galleryCard(id);
+    case "t":
+      return tagCard(id);
     default:
       return assertNever(kind);
   }

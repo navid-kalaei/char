@@ -7,6 +7,7 @@ import { GALLERY_FEED_CAP, galleryEnabled, listGallery } from "@/lib/community/g
 import { GALLERY_SORTS, GALLERY_SORT_LABELS, type GallerySort } from "@/lib/community/types";
 import { parseGallerySort } from "@/lib/community/validators";
 import { GALLERY_PATH } from "@/lib/community/urls";
+import { ogMetadata } from "@/lib/community/og";
 import { PublicShell } from "@/components/public-shell";
 import { ImageMasonry } from "@/components/community/image-masonry";
 import { TrackEntityView } from "@/components/community/track-entity-view";
@@ -31,11 +32,21 @@ export const dynamic = "force-dynamic";
 
 type PageProps = { searchParams: Promise<{ [key: string]: string | string[] | undefined }> };
 
-export const metadata: Metadata = {
-  title: "Gallery · Char",
-  description: "Every image the community has published, newest and most loved.",
-  alternates: { canonical: GALLERY_PATH },
-};
+/** `generateMetadata`, not a static `metadata`, so the OG card can name the
+ *  shelf being linked to (slice 8). The CANONICAL stays sort-less on purpose:
+ *  Top and New are two views of one page, not two pages. */
+export async function generateMetadata(props: PageProps): Promise<Metadata> {
+  const raw = (await props.searchParams).sort;
+  const sort = parseGallerySort(typeof raw === "string" ? raw : undefined);
+  return {
+    title: "Gallery · Char",
+    description: "Every image the community has published, newest and most loved.",
+    alternates: { canonical: GALLERY_PATH },
+    // Flag off → the page 404s, and so does its card; emitting the override
+    // would advertise a route that does not exist.
+    ...(galleryEnabled() ? ogMetadata("g", sort) : {}),
+  };
+}
 
 /** Live catalog names, keyed by public id — the tiles' alt text and canonical
  *  lightbox links, and the filter below. Shared with `generateMetadata` via

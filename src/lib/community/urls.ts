@@ -104,12 +104,19 @@ export function tagUrl(rawTag: string): string {
 /* ── OG link-preview cards (§8, slice 8) ─────────────────────────────────── */
 
 /**
- * The five OG card kinds, spelled as the SAME one-letter namespaces the pages
- * use (§7) so `/c/<id>` ↔ `/og/c/<id>` is obvious at a glance — plus `i` for the
- * image lightbox, which is a VIEW of `/c/[id]` (`?img=`) and therefore has no
- * page namespace of its own but still needs its own card.
+ * The OG card kinds, spelled as the SAME one-letter namespaces the pages use
+ * (§7) so `/c/<id>` ↔ `/og/c/<id>` is obvious at a glance. Two do not map to a
+ * page prefix and are called out here rather than guessed at a call site:
+ *
+ *  - `i` — the image lightbox, a VIEW of `/c/[id]` (`?img=`), so it has no page
+ *    namespace of its own but still needs its own card;
+ *  - `g` — the global gallery. Its id is the SORT (`top`/`new`), matching the
+ *    `entity_id` convention `analytics.ts` already set for the same surface.
+ *
+ * (`t` is a real page prefix; its id is the normalized `tagKey()`, exactly as
+ * `/t/[tag]` resolves.)
  */
-export const OG_KINDS = ["c", "s", "p", "u", "i"] as const;
+export const OG_KINDS = ["c", "s", "p", "u", "i", "g", "t"] as const;
 export type OgKind = (typeof OG_KINDS)[number];
 
 /** Prefix kept beside the builders so `proxy.ts`'s allowlist, the route, the
