@@ -56,8 +56,11 @@ export interface CommentView {
   id: string;
   body: string | null;
   createdAt: number;
-  /** Null for a deleted account (attribution flattens — §1.3) or a tombstone. */
-  author: { userId: string; name: string; handle: string | null } | null;
+  /** Null for a deleted account (attribution flattens — §1.3) or a tombstone.
+   *  `avatarUrl` comes from `attributionUsers()` like every other chip on the
+   *  platform — same provenance-verified read, so a comment row and the author's
+   *  profile can never disagree about their avatar. */
+  author: { userId: string; name: string; handle: string | null; avatarUrl: string | null } | null;
   removedKind: RemovalKind | null;
   /** True when the VIEWER wrote it — drives the Delete affordance. */
   isMine: boolean;
@@ -169,7 +172,12 @@ export async function listComments(
         // keeps it, and a banned/deleted account flattens to no chip.
         removedKind === "moderation" || !r.userId || !author || author.banned
           ? null
-          : { userId: r.userId, name: author.name, handle: author.handle },
+          : {
+              userId: r.userId,
+              name: author.name,
+              handle: author.handle,
+              avatarUrl: author.avatarUrl,
+            },
       removedKind,
       isMine: !!viewerId && r.userId === viewerId,
     };

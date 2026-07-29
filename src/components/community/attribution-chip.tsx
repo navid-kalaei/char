@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { assertNever, cn, initialsFrom } from "@/lib/utils";
 import { profileUrl } from "@/lib/community/urls";
-import { Avatar, AvatarFallback } from "@/components/ui/avatar";
+import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 
 /**
  * Who made a piece of public content — the data the attribution chip branches
@@ -18,7 +18,19 @@ import { Avatar, AvatarFallback } from "@/components/ui/avatar";
  *                  neutralised, no link.
  */
 export type Attribution =
-  | { kind: "user"; name: string; handle: string }
+  | {
+      kind: "user";
+      name: string;
+      handle: string;
+      /**
+       * The creator's profile avatar as an `/img/[hash]` path, or null for the
+       * initials fallback — `attributionUsers()` (lib/community/profiles.ts) is
+       * the ONE place that reads it, provenance-verified, for every surface.
+       * Required, not optional: a mount that forgets it is a compile error rather
+       * than a chip that silently falls back to initials.
+       */
+      avatarUrl: string | null;
+    }
   | { kind: "legacy"; name: string }
   | { kind: "anonymous" }
   | { kind: "deleted" };
@@ -29,12 +41,6 @@ type Size = "full" | "compact";
  * Avatar + display name + @handle, per the hi-fi doc (Community Hi-Fi §01):
  * 42px on desktop `full`, 34px on mobile (same primitive, one step down), 26px
  * for the one-row `compact` grid form.
- *
- * DESIGN-DEVIATION: the doc shows photographic avatars. `Attribution` carries no
- * avatar hash — `attributionUsers()` (lib/community/profiles.ts) is the single
- * place that would have to read + provenance-verify one — so every mount renders
- * the app's initials fallback for now. Threading the hash is a data-layer change,
- * not a restyle; see docs/DESIGN_IMPLEMENTATION.md.
  */
 const AVATAR_SIZE: Record<Size, string> = {
   full: "size-9 text-sm sm:size-10",
@@ -74,9 +80,22 @@ export function AttributionChip({
           )}
         >
           <Avatar className={cn("shrink-0 border border-border", AVATAR_SIZE[size])}>
+            {/* The fallback stays MOUNTED under the image: /img/[hash] can 404
+                (the object was purged between render and paint) and an <img> with
+                a broken src leaves a hole, whereas an underlying initials layer
+                just shows through. */}
             <AvatarFallback className="bg-primary/15 font-semibold text-primary">
               {initialsFrom(attribution.name || attribution.handle)}
             </AvatarFallback>
+            {attribution.avatarUrl ? (
+              <AvatarImage
+                src={attribution.avatarUrl}
+                alt=""
+                loading="lazy"
+                decoding="async"
+                className="absolute inset-0"
+              />
+            ) : null}
           </Avatar>
           <span
             className={cn(

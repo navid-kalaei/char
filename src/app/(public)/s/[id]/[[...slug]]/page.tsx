@@ -162,7 +162,7 @@ export default async function PublishedChatPage(props: PageProps) {
         ? { kind: "deleted" }
         : !creator.handle
           ? { kind: "legacy", name: creator.name }
-          : { kind: "user", name: creator.name, handle: creator.handle };
+          : { kind: "user", name: creator.name, handle: creator.handle, avatarUrl: creator.avatarUrl };
   }
 
   // Persona chip (§3.4): the pinned version row survives persona tombstoning,
@@ -533,7 +533,7 @@ async function TombstonedChat({
           ? { kind: "deleted" }
           : !creator.handle
             ? { kind: "legacy", name: creator.name }
-            : { kind: "user", name: creator.name, handle: creator.handle };
+            : { kind: "user", name: creator.name, handle: creator.handle, avatarUrl: creator.avatarUrl };
     }
   }
 

@@ -149,7 +149,7 @@ export default async function PersonaPage(props: PageProps) {
       ? { kind: "deleted" }
       : !creator.handle
         ? { kind: "legacy", name: creator.name }
-        : { kind: "user", name: creator.name, handle: creator.handle };
+        : { kind: "user", name: creator.name, handle: creator.handle, avatarUrl: creator.avatarUrl };
 
   const isOwn = !!persona.sourceUserId && session?.user?.id === persona.sourceUserId;
   const firstPublished = versions.at(-1)?.publishedAt ?? persona.publishedAt;
@@ -486,7 +486,7 @@ async function TombstonedPersona({
         ? { kind: "deleted" }
         : !creator.handle
           ? { kind: "legacy", name: creator.name }
-          : { kind: "user", name: creator.name, handle: creator.handle };
+          : { kind: "user", name: creator.name, handle: creator.handle, avatarUrl: creator.avatarUrl };
   }
 
   return (

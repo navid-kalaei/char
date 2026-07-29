@@ -185,6 +185,17 @@ export interface AttributionUser {
   name: string;
   handle: string | null;
   banned: boolean;
+  /**
+   * The chip's avatar as a ready `/img/[hash]` PATH, or null for the initials
+   * fallback. A URL rather than the raw hash so the ONE place that knows how a
+   * profile avatar is addressed stays here — a caller can't accidentally build a
+   * different URL shape, and none of them has to import the image helpers.
+   *
+   * Provenance is re-verified AT READ (same `verifiedAvatarHash` fragment as
+   * `getPublicProfile`): a deleted or refused image cleanly reverts every chip
+   * that person appears in to initials.
+   */
+  avatarUrl: string | null;
 }
 
 /**
@@ -206,11 +217,25 @@ export async function attributionUsers(ids: string[]): Promise<Map<string, Attri
   const unique = [...new Set(ids)].filter(Boolean);
   if (unique.length === 0) return new Map();
   const rows = await db
-    .select({ id: user.id, name: user.name, handle: user.handle, banned: user.banned })
+    .select({
+      id: user.id,
+      name: user.name,
+      handle: user.handle,
+      banned: user.banned,
+      avatarHash: verifiedAvatarHash,
+    })
     .from(user)
     .where(sql`${user.id} = ANY(${sql.param(unique)}::text[])`);
   return new Map(
-    rows.map((r) => [r.id, { name: r.name, handle: r.handle, banned: r.banned === true }])
+    rows.map((r) => [
+      r.id,
+      {
+        name: r.name,
+        handle: r.handle,
+        banned: r.banned === true,
+        avatarUrl: r.avatarHash ? imagePath(r.avatarHash) : null,
+      },
+    ])
   );
 }
 

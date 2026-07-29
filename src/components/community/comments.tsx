@@ -4,7 +4,7 @@ import { profileUrl } from "@/lib/community/urls";
 import { COMMENT_SORTS, type CommentSort, type CommentTargetKind, type RemovalKind } from "@/lib/community/types";
 import { formatRelativeTime } from "@/lib/relative-time";
 import { assertNever, cn, initialsFrom } from "@/lib/utils";
-import { Avatar, AvatarFallback } from "@/components/ui/avatar";
+import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { CommentComposer, CommentDelete, CommentReply } from "@/components/community/comment-forms";
 import { ReportMenu } from "@/components/community/report-modal";
 import { Tombstone } from "@/components/community/tombstone";
@@ -198,14 +198,13 @@ function Row({
       id={`comment-${comment.id}`}
       className="flex gap-2.5 border-b border-border/50 py-3"
     >
-      {/* DESIGN-DEVIATION: initials, not the doc's photo avatars — `CommentView`
-          carries no avatar hash (see attribution-chip.tsx for the same gap). */}
       <Avatar
         className={cn(
           "mt-0.5 shrink-0 border border-border",
           reply ? "size-6.5 text-[9px]" : "size-7.5 text-[10px]",
         )}
       >
+        {/* Fallback stays mounted under the image — see attribution-chip.tsx. */}
         <AvatarFallback
           className={
             comment.author
@@ -215,6 +214,15 @@ function Row({
         >
           {comment.author ? initialsFrom(name) : "—"}
         </AvatarFallback>
+        {comment.author?.avatarUrl ? (
+          <AvatarImage
+            src={comment.author.avatarUrl}
+            alt=""
+            loading="lazy"
+            decoding="async"
+            className="absolute inset-0"
+          />
+        ) : null}
       </Avatar>
 
       <div className="flex min-w-0 flex-1 flex-col gap-1.5">

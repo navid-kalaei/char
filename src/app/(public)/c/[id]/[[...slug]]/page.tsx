@@ -318,7 +318,7 @@ export default async function CharacterPage(props: PageProps) {
       ? { kind: "deleted" }
       : !creator.handle
         ? { kind: "legacy", name: creator.name }
-        : { kind: "user", name: creator.name, handle: creator.handle };
+        : { kind: "user", name: creator.name, handle: creator.handle, avatarUrl: creator.avatarUrl };
 
   const reactionTotal = Object.values(reactions.counts).reduce((a, b) => a + b, 0);
   const stats = (
@@ -1163,7 +1163,7 @@ async function ImageLightbox({
       ? { kind: "deleted" }
       : !publisher.handle
         ? { kind: "legacy", name: publisher.name }
-        : { kind: "user", name: publisher.name, handle: publisher.handle };
+        : { kind: "user", name: publisher.name, handle: publisher.handle, avatarUrl: publisher.avatarUrl };
   const isPublisher = viewerId === image.publisherUserId;
 
   // The lightbox's own §9 entity — the IMAGE, not the character page it renders
@@ -1379,7 +1379,7 @@ async function TombstonedCharacter({
         ? { kind: "deleted" }
         : !creator.handle
           ? { kind: "legacy", name: creator.name }
-          : { kind: "user", name: creator.name, handle: creator.handle };
+          : { kind: "user", name: creator.name, handle: creator.handle, avatarUrl: creator.avatarUrl };
   }
 
   return (

@@ -165,7 +165,7 @@ export default async function Home(
     const creator = creators.get(sourceUserId);
     if (!creator || creator.banned) return { kind: "deleted" };
     if (!creator.handle) return { kind: "legacy", name: creator.name };
-    return { kind: "user", name: creator.name, handle: creator.handle };
+    return { kind: "user", name: creator.name, handle: creator.handle, avatarUrl: creator.avatarUrl };
   };
 
   /** The H3 badge payload for a card, or `{}` when it isn't a remix (spread, so
