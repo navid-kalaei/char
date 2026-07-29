@@ -18,7 +18,7 @@ slugged one, and a sitemap a crawler can walk.
 | --- | --- |
 | `ShareSheet` — the one share affordance, five mounts | `src/components/community/share-sheet.tsx` |
 | OG card DATA (what goes on a card, and whether it blurs) | `src/lib/community/og.ts` |
-| OG card PIXELS — one route, five kinds | `src/app/og/[kind]/[id]/route.tsx` |
+| OG card PIXELS — one route, seven kinds | `src/app/og/[kind]/[id]/route.tsx` |
 | `/sitemap.xml` + `/robots.txt` | `src/app/sitemap.ts`, `src/app/robots.ts`, `src/lib/community/sitemap.ts` |
 | The `Favorites` nav entry, in all three `AppNav` mounts | `src/components/app-nav.tsx` |
 | The slug-emission guard | `scripts/community-url-guard.mjs` (`npm run test:community-urls`) |
@@ -37,10 +37,21 @@ vary a card by search param. A hand-built route was needed for images no matter
 what — and five copies of the template would have been five places for the blur
 rule to rot.
 
-So there is ONE route, `/og/[kind]/[id]`, over five kinds spelled as the same
-one-letter namespaces the pages use (§7): `c` · `s` · `p` · `u`, plus `i` for the
-image (which has no page namespace of its own). `ogImageUrl()` in
+So there is ONE route, `/og/[kind]/[id]`, over seven kinds spelled as the same
+one-letter namespaces the pages use (§7): `c` · `s` · `p` · `u` · `t`, plus `i`
+for the image (a `?img=` VIEW of `/c/[id]`, no page namespace of its own) and `g`
+for the gallery (whose id is the SORT, matching the `entity_id` convention
+`analytics.ts` already set for that surface). `ogImageUrl()` in
 `lib/community/urls.ts` is the only place that path is written.
+
+The two BROWSE cards (`g`, `t`) have no subject of their own, so they borrow one
+— and both **prefer a SAFE lead**: the gallery takes the first non-flagged tile,
+a tag probes up to four characters for a non-flagged portrait. One flagged member
+must not blur a whole shelf while safe art is sitting right there. (The tag card
+shipped without that preference and the `/browse` pass caught it: a tag whose
+first character happened to be explicit blurred the entire tag.) `/og/g/*` is
+additionally gated on `CHAR_GALLERY` — a card must not advertise a page that
+404s, the same rule the sitemap follows.
 
 Each page's `generateMetadata` pulls in `ogMetadata(kind, id)` — one helper
 returning `openGraph.images` AND `twitter.images` together, because a page that
@@ -91,7 +102,7 @@ scraper request into two and would make this module need to know its own origin.
 
 Mounted on the character hero, the story header, the persona hero, the profile
 header, and the image lightbox. Props are `path` (always from `urls.ts`),
-`ogPath`, `title`, `label`, and `explicit`.
+`ogPath`, `title`, `label`, `explicit`, and `entity` (the §9 contract — see §3.2).
 
 Three decisions worth keeping:
 
@@ -120,7 +131,25 @@ Three decisions worth keeping:
    is the path. A button that opened Discord's app with nothing prefilled would
    be worse than no button.
 
-### 3.2 The copy failure is its own state
+### 3.2 `entity_shared` — the other half of the §9 funnel
+
+Every share fires `entity_shared` with the **same** entity contract
+`entity_viewed` uses, plus a `share_channel` (`copy` · `x` · `reddit` ·
+`native`), so "views → shares, per surface" is one dashboard question rather than
+a join across two shapes. Each page hoists the object it already builds for
+`TrackEntityView` into a `const entity` and hands it to both — never a second
+hand-built copy (rule 11).
+
+Two details that decide whether the numbers mean anything:
+
+- **`copy` is counted, and it is the one that matters.** Links leave the platform
+  through the clipboard far more often than through a named destination, and
+  nothing downstream can attribute those.
+- **Only SUCCESS counts.** A blocked clipboard fires nothing; `navigator.share`
+  fires only after the promise resolves, which it does not do when the user
+  dismisses the OS sheet. So the event counts shares, not intents.
+
+### 3.3 The copy failure is its own state
 
 A denied Clipboard API (Safari without a user gesture, a locked-down enterprise
 profile, any non-secure origin) must not read as "nothing happened" — the client
@@ -212,13 +241,20 @@ Full shell contract: [`../architecture/app-shell-and-navigation.md`](../architec
 
 ## 7. Tests
 
-`npm run test:community-share` — **63 checks**, port 3182, in
+`npm run test:community-share` — **82 checks**, port 3182, in
 `ci-http-suites.mjs`. Runs under `ts-register` so the blur decision is asserted
 at the seam that owns it (`resolveOgCard`) — a PNG's bytes cannot be read back
 into "which variant is this" — while the ROUTE is asserted over HTTP for
 reachability, status family and PNG magic number. It covers:
 
 - a card per surface renders real PNG bytes, including the **blurred** one;
+- the two browse cards: `/og/g/*` 404s while `CHAR_GALLERY` is off and resolves
+  with art + a count when on (the flag is environment, and the resolver runs
+  in-process, so flipping it there is the honest way to assert the ON side
+  without a second server boot); a tag card titles its `#tag`, counts its
+  characters, prefers a safe lead, and 404s for a tag matching nothing;
+- **long names**: a 60+ char character name and story title each render a card
+  and are clamped with an ellipsis rather than overflowing;
 - the `PUBLIC_PATHS` proof: a **cookie-less** request reaches `/og/…` (200, not a
   307 to `/login`) — the failure that would render every shared link broken;
 - unknown kind / unknown id / tombstoned character / tombstoned image → 404, and
@@ -233,15 +269,21 @@ reachability, status family and PNG magic number. It covers:
 
 `npm run test:community-urls` is the static emission guard (§4), in `test:guards`.
 
-Fixtures are content-addressed exactly as production is (`hash = sha256(bytes)`,
-real 1×1 PNGs generated per fixture) — identical bytes would collapse the
-explicit and safe characters onto one `generated_image` row and the blur
-assertion would prove nothing.
+Fixtures are content-addressed exactly as production is (`hash = sha256(bytes)`)
+— identical bytes would collapse the explicit and safe characters onto one
+`generated_image` row and the blur assertion would prove nothing. They are also
+generated at **real sizes** (400×600 portraits, 800×800 gallery art): satori lays
+art out from its intrinsic dimensions, so a 1×1 fixture stretches to fill any box
+and can never overflow one — it proves the pipeline decodes and blurs, and
+nothing about layout.
 
 `/browse` pass (desktop 1440×900 + mobile 390×844): the share sheet on all five
 surfaces, the blurred card on an explicit image, the **copy-failure** error path,
 Favorites + bell in all three shells, the mobile bottom sheet, and Favorites in
-the More sheet.
+the More sheet. Plus a direct visual read of four rendered cards at 1200×630 with
+realistic art — character, long-name (3 wrapped lines, ellipsised, in frame),
+tag, and gallery. That last pass is what caught the tag card's missing safe-lead
+preference; no assertion in the suite would have.
 
 Regressions green: `test:community-social` 77, `test:persona-publish` 83,
 `test:community-browse` 59, `test:character-publish` 97, `test:community-images`
@@ -253,8 +295,11 @@ Regressions green: `test:community-social` 77, `test:persona-publish` 83,
 
 ## 8. Residuals (deliberate)
 
-- **No OG card for `/gallery` or `/t/[tag]`.** Both are browse surfaces whose
-  content changes constantly; the site-default card is the honest preview.
+- **A tag card can lag its page by the catalog cache TTL.** Both read the same
+  cached public catalog (6c), so they are always CONSISTENT with each other — a
+  just-published character is simply absent from both for a few minutes. The
+  suite asserts that consistency (server-to-server) rather than presence, which
+  is what made an earlier version of the check flaky.
 - **The card is rendered per request** with a 1 h `Cache-Control`. No ISR, no
   pre-render: a character's name, avatar and chat count all change, and an hour
   is the same backstop `/api/public-avatar` takes.
@@ -264,9 +309,15 @@ Regressions green: `test:community-social` 77, `test:persona-publish` 83,
 - **Sitemap caps at 5000 per type, flat, with no index file.** The upgrade path
   (Next's `generateSitemaps`) is named in the source.
 - **`APP_URL`/`BETTER_AUTH_URL` is load-bearing for OG and the sitemap** — both
-  emit absolute URLs from `resolveAppUrl()`. A wrong value points every card and
-  every sitemap entry at the wrong host. It is already `check:env`-required in
-  production; deployment §8 now says why it matters here.
-- **No share analytics.** A `shared` event on the §9 contract would answer "which
-  surface drives the loop"; it needs a mutation endpoint or a client sink and was
-  out of scope.
+  emit absolute URLs from `resolveAppUrl()`, and a wrong value is invisible from
+  inside the app: the pages render fine and only the previews and the sitemap
+  point elsewhere. `check:env` now validates the *resolved* public origin
+  (localhost is an error once `CHAR_ENV` names a real environment, https +
+  no-trailing-slash are warnings) and calls out that **`APP_URL` silently WINS
+  over `BETTER_AUTH_URL`** when the two disagree — the previous checks only ever
+  looked at `BETTER_AUTH_URL`, so an APP_URL typo passed clean.
+- **The `entity_shared` event is PostHog-only**, like `entity_viewed` and for the
+  same reason: `/api/analytics/event` is `withUser`, so a dual-fire would 401 on
+  exactly the logged-out visitors whose shares matter most. There is therefore no
+  server-side share count to rank on — deliberate, since a share is not the §9
+  ranking currency.

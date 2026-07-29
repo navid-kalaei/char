@@ -525,7 +525,12 @@ copies of the template would have been five places for the blur rule to rot. The
 cannot be passed in by a caller — for the four avatar-fronted surfaces it comes
 from the §10.3 crossover (the avatar's bytes were COPIED from a generation, so
 its sha256 IS that generation's hash), which is why none of them needed a column.
-`/og/`, `/sitemap.xml` and `/robots.txt` are the three `PUBLIC_PATHS` additions.*
+`/og/`, `/sitemap.xml` and `/robots.txt` are the three `PUBLIC_PATHS` additions.
+The kind list also covers the two BROWSE surfaces (`g` = gallery, id is the sort;
+`t` = tag, id is the `tagKey()`), which have no subject of their own and so
+borrow a lead — both preferring a SAFE one, since a single flagged member must
+not blur a whole shelf. `/og/g/*` is gated on `CHAR_GALLERY`: a card must never
+advertise a page that 404s.*
 
 ### 8.1 SEO & adult-content posture (decided 2026-07-25)
 

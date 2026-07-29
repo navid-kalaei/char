@@ -1085,7 +1085,21 @@ queue UI and its feature doc are 7b):
   (desktop + mobile) that found the copy-clipboard failure state and the mobile
   presentation key. No migration, no new env var; three new `PUBLIC_PATHS`
   prefixes (`/og/`, `/sitemap.xml`, `/robots.txt`).
-- Residuals (deliberate, detailed in the feature doc): no OG card for `/gallery`
-  or `/t/[tag]`; cards render per request behind a 1 h cache; the profile stat
-  reads capped lists; the sitemap is a flat 5000-per-type file with no index; and
-  there is no `shared` analytics event.
+- **Same-session follow-up (owner ask): the four named residuals closed.**
+  `/gallery` and `/t/[tag]` gained cards (7 kinds now; both BROWSE cards prefer a
+  SAFE lead, and `/og/g/*` is gated on `CHAR_GALLERY` so a card never advertises a
+  404 page); `entity_shared` fires on every share with the SAME §9 entity contract
+  `entity_viewed` uses plus a `share_channel`, counting successes only; `check:env`
+  now validates the RESOLVED public origin and says out loud that `APP_URL`
+  silently wins over `BETTER_AUTH_URL` (the previous checks only looked at the
+  latter, so an `APP_URL` typo passed clean); and the fixtures became real
+  400×600/800×800 art plus 60+ char name/title cases — satori lays art out from
+  its INTRINSIC size, so a 1×1 fixture can never overflow a box and proved nothing
+  about layout. Suite 63 → **82** checks. The visual pass that realistic art made
+  possible immediately found one: the tag card had no safe-lead preference, so a
+  tag containing a single flagged character blurred the whole tag.
+- Residuals still open (deliberate, detailed in the feature doc): cards render per
+  request behind a 1 h cache; the profile stat reads capped lists; the sitemap is
+  a flat 5000-per-type file with no index; a tag card can lag its page by the
+  catalog cache TTL (they are always consistent with each other); and
+  `entity_shared` is PostHog-only, so there is no server-side share count.
