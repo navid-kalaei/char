@@ -257,3 +257,32 @@ Deliberately NOT swept:
 - The temporary dev-DB rows used for those checks (a seeded comment, a borrowed
   avatar hash, a reassigned image owner) were all reverted; `comment` is empty
   again and no user has an avatar hash.
+
+**Token sweep, browser pass (done second, after the first report admitted it was
+missing).** The sweep is a class rename across 24 files, so it has exactly one
+failure mode: a class that doesn't resolve renders transparent/inherited. Covered
+two ways:
+- **Every one of the 16 distinct class strings** the sweep emits (`text-success`,
+  `text-warning`, `text-online`, `text-warning/70`, `bg-success[/10,/15,/70]`,
+  `bg-warning[/10,/15,/30]`, `bg-online`, `border-success[/30,/40]`,
+  `border-warning[/30,/40]`) was rendered in a live page and its computed value
+  read back: `success` → `rgb(89,207,138)` = `hsl(145 55% 58%)`, `warning` →
+  `rgb(247,170,69)` = `hsl(34 92% 62%)`, `online` → `rgb(51,204,107)` =
+  `hsl(142 60% 50%)`, every alpha variant a real `oklab(… / α)`. No transparent
+  or black fallback anywhere.
+- **In context** on six pages, signed in as an admin (role granted + TOTP enrolled
+  in the dev DB for the pass, then **reverted** — the account is a plain user
+  again with 2FA off): `/admin` (the `active` StatusBadge + its dot + "Active"
+  status), `/admin/char-models` (green catalog line, amber structured-output
+  warning), `/admin/prompts` (live-version badge), `/settings` ("Admin · all
+  users" amber pills), `/settings/account` (green 2FA "On" badge),
+  `/personas` (green "active" badge) — plus screenshots of the last two.
+- **Still not seen rendered** (their swept elements are conditional on data this
+  dev DB doesn't have): the connection page's saved-key box, `/settings/billing`
+  and `/admin/billing` positive-ledger rows, the import panel's failure notices,
+  the archived-chat pill, the lorebook "constant" badge, char-models' missing-key
+  rows, risk-review's "reviewed ✓", and the admin chat viewer's model-switch
+  separator. Each uses one of the 16 strings proven above, so what is unverified
+  is their composition, not whether the colour appears.
+- `OnlineDot`'s `bg-online` never rendered in the pass (no row was online at the
+  time); it is asserted instead by `admin-user-cells.test.tsx`.
