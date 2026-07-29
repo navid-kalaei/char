@@ -68,8 +68,10 @@ export const POST = withUser(async (req, _ctx, userId) => {
   }
 
   try {
-    const { characterId, avatarFile } = await createCharacterCard(userId, input, avatar);
-    return NextResponse.json({ characterId, avatarFile });
+    const { characterId, cardId, avatarFile } = await createCharacterCard(userId, input, avatar);
+    // `cardId` is the snapshot a follow-up PUT needs as `baseCardId` — the creator
+    // early-creates (no avatar) to root image generation, then saves via update.
+    return NextResponse.json({ characterId, cardId, avatarFile });
   } catch (err) {
     const message = publicErrorMessage(err, "Failed to create the character. Try again.");
     return NextResponse.json({ error: message }, { status: 502 });

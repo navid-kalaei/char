@@ -53,6 +53,9 @@ export interface AvatarGenerationModalProps {
   /** Why the modal opened, e.g. "Publishing needs a generated avatar". */
   reason?: string;
   title?: string;
+  /** Seed the studio's prompt field. When set, the wand does NOT auto-run its
+   *  metered derivation on open — the caller already has a free suggestion. */
+  initialPrompt?: string;
   /** Apply the chosen image and return to the interrupted flow. Throwing shows
    *  the message in place; the modal stays open so nothing is lost. */
   onApply: (image: { id: string; hash: string; url: string }) => void | Promise<void>;
@@ -66,6 +69,7 @@ export function AvatarGenerationModal({
   mode = "generate",
   reason,
   title,
+  initialPrompt,
   onApply,
 }: AvatarGenerationModalProps) {
   // No subject → nothing to root a generation in: pick-only over everything.
@@ -169,6 +173,7 @@ export function AvatarGenerationModal({
             models={roster?.models ?? []}
             rosterError={rosterError != null}
             compact
+            initialPrompt={initialPrompt}
             onGenerated={() => void refreshList()}
             // In-modal result: ONE action, which applies and returns.
             onUse={(image) => apply(image)}

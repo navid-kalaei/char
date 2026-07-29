@@ -122,7 +122,7 @@ export async function generateImage(
     return {
       ok: false,
       code: "rate_limited",
-      message: `Too many generations — try again in a moment (${rate.scope} limit).`,
+      message: `Too many generations — try again in ${rate.retryAfterSec}s (${rate.scope} limit).`,
       retryAfterSec: rate.retryAfterSec,
     };
   }
