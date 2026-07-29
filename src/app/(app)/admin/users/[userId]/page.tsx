@@ -195,8 +195,8 @@ export default async function AdminUserPage(props: { params: Promise<{ userId: s
           <dl className="grid grid-cols-2 gap-4 sm:grid-cols-3">
             <Field label="Last active">
               {online ? (
-                <span className="inline-flex items-center gap-1.5 text-emerald-600 dark:text-emerald-400">
-                  <span className="h-2 w-2 animate-pulse rounded-full bg-emerald-500" />
+                <span className="inline-flex items-center gap-1.5 text-online">
+                  <span className="h-2 w-2 animate-pulse rounded-full bg-online" />
                   Online now
                 </span>
               ) : (

@@ -68,7 +68,7 @@ export function OnlineDot({ online }: { online: boolean }) {
     <span
       className={
         online
-          ? "h-2 w-2 shrink-0 animate-pulse rounded-full bg-emerald-500"
+          ? "h-2 w-2 shrink-0 animate-pulse rounded-full bg-online"
           : "h-2 w-2 shrink-0 rounded-full bg-transparent"
       }
       title={online ? "Online now" : undefined}
@@ -85,8 +85,8 @@ export function BannedStatus({ banned }: { banned: boolean | null }) {
       Banned
     </span>
   ) : (
-    <span className="inline-flex items-center gap-1.5 text-emerald-600 dark:text-emerald-400">
-      <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
+    <span className="inline-flex items-center gap-1.5 text-success">
+      <span className="h-1.5 w-1.5 rounded-full bg-success" />
       Active
     </span>
   );

@@ -184,7 +184,7 @@ export function EnrollCard({
       </header>
 
       {promptEnroll ? (
-        <div className="rounded-lg border border-amber-500/40 bg-amber-500/10 px-3 py-2.5 text-sm">
+        <div className="rounded-lg border border-warning/40 bg-warning/10 px-3 py-2.5 text-sm">
           Two-factor authentication is required for admin accounts. Set it up below
           to unlock admin actions like publishing characters, editing tags, and the
           admin dashboard.
@@ -264,7 +264,7 @@ export function EnrolledCard({
       <header className="space-y-1">
         <h2 className="text-lg font-semibold">
           Two-factor authentication
-          <span className="ml-2 rounded-full bg-emerald-500/15 px-2 py-0.5 text-xs font-semibold text-emerald-500">
+          <span className="ml-2 rounded-full bg-success/15 px-2 py-0.5 text-xs font-semibold text-success">
             On
           </span>
         </h2>

@@ -60,7 +60,7 @@ export function DiscordShowcase({ onlineCount }: { onlineCount: number | null })
         </span>
         {onlineCount != null && (
           <span className="mt-0.5 flex items-center gap-1.5 text-xs text-muted-foreground">
-            <span aria-hidden="true" className="h-2 w-2 rounded-full bg-emerald-500" />
+            <span aria-hidden="true" className="h-2 w-2 rounded-full bg-online" />
             {onlineCount.toLocaleString()} online on Discord
           </span>
         )}

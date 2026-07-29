@@ -193,7 +193,7 @@ export function EditCharacterForm({
       {conflict ? (
         <div
           role="alert"
-          className="flex flex-wrap items-center gap-x-2 gap-y-1 rounded-lg border border-amber-500/40 bg-amber-500/10 px-4 py-3 text-sm text-amber-800 dark:text-amber-300"
+          className="flex flex-wrap items-center gap-x-2 gap-y-1 rounded-lg border border-warning/40 bg-warning/10 px-4 py-3 text-sm text-warning"
         >
           <AlertTriangle className="h-4 w-4 shrink-0" aria-hidden="true" />
           <span>This character changed since you opened it.</span>
@@ -289,7 +289,7 @@ export function EditCharacterForm({
       {success ? (
         <div
           role="status"
-          className="rounded-md border border-emerald-500/40 bg-emerald-500/10 px-4 py-3 text-sm text-emerald-700 dark:text-emerald-400"
+          className="rounded-md border border-success/40 bg-success/10 px-4 py-3 text-sm text-success"
         >
           {success}
         </div>

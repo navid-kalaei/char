@@ -183,7 +183,7 @@ function StatusBanner({ status }: { status: Status }) {
   if (status.kind === "success") {
     return (
       <>
-        <div className="flex items-center justify-between rounded-xl border border-emerald-500/40 bg-emerald-500/10 px-4 py-3 text-sm text-emerald-200">
+        <div className="flex items-center justify-between rounded-xl border border-success/40 bg-success/10 px-4 py-3 text-sm text-success">
           <span>Imported {status.fileName} successfully.</span>
           <a
             href={`/chat/${encodeURIComponent(status.characterId)}`}

@@ -98,7 +98,7 @@ export function CharModelsView({
               No managed catalog yet — seed one from <code>data/char-models.yaml</code> (<code>npm run catalog:seed</code>).
             </span>
           ) : view.ok ? (
-            <span className="text-green-600 dark:text-green-500">
+            <span className="text-success">
               ✓ Catalog loaded — {view.catalog.length} model{view.catalog.length === 1 ? "" : "s"},{" "}
               {view.credentials.length} credential{view.credentials.length === 1 ? "" : "s"}.
             </span>
@@ -146,7 +146,7 @@ export function CharModelsView({
                       <div className="flex flex-wrap items-center gap-2">
                         <code className="rounded bg-muted px-1.5 py-0.5 text-xs">{c.name}</code>
                         <span className="text-muted-foreground">→ {c.provider}</span>
-                        <span className={c.hasKey ? "text-green-600 dark:text-green-500" : "text-red-600 dark:text-red-500"}>
+                        <span className={c.hasKey ? "text-success" : "text-red-600 dark:text-red-500"}>
                           {c.hasKey ? "key set" : "NO KEY"}
                         </span>
                         {c.hasReverseProxy && <span className="text-muted-foreground">· proxy</span>}

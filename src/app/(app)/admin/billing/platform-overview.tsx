@@ -41,7 +41,7 @@ function StatCard({
       <div className="text-xs uppercase tracking-wide text-muted-foreground">{label}</div>
       <div
         className={`mt-1 text-2xl font-semibold tabular-nums ${
-          tone === "pos" ? "text-emerald-500" : tone === "muted" ? "text-muted-foreground" : ""
+          tone === "pos" ? "text-success" : tone === "muted" ? "text-muted-foreground" : ""
         }`}
       >
         {value}
@@ -72,7 +72,7 @@ function Chart({ daily }: { daily: DailyPoint[] }) {
             title={`${d.day}\nAdded ${usd(d.addedUsd)}\nSpent ${usd(d.spentUsd)}\nMargin ${usd(d.marginUsd)}`}
           >
             <div
-              className="w-1/2 rounded-t-sm bg-emerald-500/70"
+              className="w-1/2 rounded-t-sm bg-success/70"
               style={{ height: `${(d.addedUsd / max) * 100}%` }}
             />
             <div
@@ -86,7 +86,7 @@ function Chart({ daily }: { daily: DailyPoint[] }) {
         <span>{daily[0]?.day}</span>
         <div className="flex items-center gap-4">
           <span className="flex items-center gap-1.5">
-            <span className="inline-block h-2 w-2 rounded-sm bg-emerald-500/70" /> Added
+            <span className="inline-block h-2 w-2 rounded-sm bg-success/70" /> Added
           </span>
           <span className="flex items-center gap-1.5">
             <span className="inline-block h-2 w-2 rounded-sm bg-sky-500/70" /> Spent
@@ -135,7 +135,7 @@ function BreakdownTable({
                   <td className="py-2 pr-3 text-right tabular-nums">{usd(r.revenueUsd)}</td>
                   <td
                     className={`py-2 text-right tabular-nums ${
-                      r.marginUsd > 0 ? "text-emerald-500" : ""
+                      r.marginUsd > 0 ? "text-success" : ""
                     }`}
                   >
                     {usd(r.marginUsd)}
@@ -219,12 +219,12 @@ function UsersTable({
               <td className="max-w-[16rem] truncate py-2 pr-3" title={u.userId}>
                 {emailFor(u.userId)}
               </td>
-              <td className="py-2 pl-3 text-right tabular-nums text-emerald-500">
+              <td className="py-2 pl-3 text-right tabular-nums text-success">
                 {u.topupsUsd > 0 ? usd(u.topupsUsd) : "—"}
               </td>
               <td className="py-2 pl-3 text-right tabular-nums">{usd(u.spentUsd)}</td>
               <td
-                className={`py-2 pl-3 text-right tabular-nums ${u.marginUsd > 0 ? "text-emerald-500" : ""}`}
+                className={`py-2 pl-3 text-right tabular-nums ${u.marginUsd > 0 ? "text-success" : ""}`}
               >
                 {usd(u.marginUsd)}
               </td>

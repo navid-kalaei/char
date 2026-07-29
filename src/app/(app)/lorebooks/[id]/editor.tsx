@@ -273,7 +273,7 @@ function EntryRow({ bookId, entry }: { bookId: string; entry: LorebookEntry }) {
               </span>
             ) : null}
             {draft.constant ? (
-              <span className="ml-2 rounded bg-emerald-500/15 px-1.5 py-0.5 text-xs text-emerald-300">
+              <span className="ml-2 rounded bg-success/15 px-1.5 py-0.5 text-xs text-success">
                 constant
               </span>
             ) : null}

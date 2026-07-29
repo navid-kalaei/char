@@ -95,7 +95,7 @@ export function ModelCard({
           )}
           {health &&
             (health.available ? (
-              <span className="text-xs text-green-600 dark:text-green-500">● available</span>
+              <span className="text-xs text-success">● available</span>
             ) : (
               <span className="text-xs text-red-600 dark:text-red-500">● unavailable</span>
             ))}
@@ -199,7 +199,7 @@ export function ModelCard({
           turn. The flag isn't verified on save — link the admin to the
           pre-deploy capability guard. */}
       {model.structuredOutput && (
-        <p className="mt-2 text-xs text-amber-600 dark:text-amber-500">
+        <p className="mt-2 text-xs text-warning">
           ⚠ Structured output forces the strict-JSON extraction path. Verify the backend
           actually supports it with <code className="rounded bg-muted px-1 py-0.5">npm run check:catalog</code>{" "}
           (also runs pre-deploy) — a mis-flagged model silently stops writing memory.
@@ -241,7 +241,7 @@ export function ModelCard({
               )}
               {bh &&
                 (bh.ok ? (
-                  <span className="text-green-600 dark:text-green-500">✓ {bh.latencyMs}ms</span>
+                  <span className="text-success">✓ {bh.latencyMs}ms</span>
                 ) : (
                   <span className="text-red-600 dark:text-red-500">
                     ✗ {bh.status ?? "—"} {bh.code ?? bh.error ?? "failed"}

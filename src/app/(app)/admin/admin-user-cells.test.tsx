@@ -55,7 +55,9 @@ describe("OnlineDot", () => {
     const dot = render(<OnlineDot online />).container.firstElementChild;
     expect(dot?.getAttribute("aria-label")).toBe("Online now");
     expect(dot?.className).toContain("animate-pulse");
-    expect(dot?.className).toContain("bg-emerald-500");
+    // --online, not --success: this is human presence (the "members online"
+    // token), not a success state.
+    expect(dot?.className).toContain("bg-online");
   });
 
   it("is a transparent, unlabelled spacer when offline", () => {
@@ -77,7 +79,7 @@ describe("BannedStatus", () => {
     for (const banned of [false, null] as const) {
       const { container } = render(<BannedStatus banned={banned} />);
       expect(container.textContent).toBe("Active");
-      expect(container.firstElementChild?.className).toContain("text-emerald-600");
+      expect(container.firstElementChild?.className).toContain("text-success");
       cleanup();
     }
   });

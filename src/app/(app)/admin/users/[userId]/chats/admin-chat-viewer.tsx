@@ -72,14 +72,14 @@ function computeSwitches(
 function SwitchSeparator({ from, to, durationMs, messages }: Omit<Segment, "beforeIndex">) {
   return (
     <div className="my-2 flex items-center gap-2" role="separator">
-      <div className="h-px flex-1 bg-amber-500/30" />
-      <span className="rounded-full border border-amber-500/30 bg-amber-500/10 px-2.5 py-0.5 text-[11px] font-medium text-amber-600 dark:text-amber-400">
+      <div className="h-px flex-1 bg-warning/30" />
+      <span className="rounded-full border border-warning/30 bg-warning/10 px-2.5 py-0.5 text-[11px] font-medium text-warning">
         model: {from} → {to}
-        <span className="font-normal text-amber-600/70 dark:text-amber-400/70">
+        <span className="font-normal text-warning/70">
           {" "}· {from} ran {fmtDur(durationMs)}, {messages} msg{messages === 1 ? "" : "s"}
         </span>
       </span>
-      <div className="h-px flex-1 bg-amber-500/30" />
+      <div className="h-px flex-1 bg-warning/30" />
     </div>
   );
 }

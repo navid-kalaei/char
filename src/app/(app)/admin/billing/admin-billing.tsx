@@ -191,7 +191,7 @@ function Stat({
   return (
     <div>
       <div className="text-xs uppercase tracking-wide text-muted-foreground">{label}</div>
-      <div className={`text-xl font-semibold tabular-nums ${tone === "pos" ? "text-emerald-500" : ""}`}>
+      <div className={`text-xl font-semibold tabular-nums ${tone === "pos" ? "text-success" : ""}`}>
         {value}
       </div>
       {sub ? <div className="text-xs text-muted-foreground">{sub}</div> : null}
@@ -274,7 +274,7 @@ function LedgerIntegrity({ users }: { users: AdminUserOption[] }) {
               <div className="text-xs uppercase tracking-wide text-muted-foreground">Drifted</div>
               <div
                 className={`text-xl font-semibold tabular-nums ${
-                  data.driftedCount > 0 ? "text-destructive" : "text-emerald-500"
+                  data.driftedCount > 0 ? "text-destructive" : "text-success"
                 }`}
               >
                 {data.driftedCount}
@@ -484,7 +484,7 @@ export function AdminBilling({ users }: { users: AdminUserOption[] }) {
           </Button>
         </div>
         {msg ? (
-          <p className={`text-sm ${msg.kind === "err" ? "text-destructive" : "text-emerald-500"}`}>
+          <p className={`text-sm ${msg.kind === "err" ? "text-destructive" : "text-success"}`}>
             {msg.text}
           </p>
         ) : null}
@@ -545,7 +545,7 @@ export function AdminBilling({ users }: { users: AdminUserOption[] }) {
                     <div className="flex shrink-0 items-center gap-2">
                       <span
                         className={`tabular-nums ${
-                          e.amountUsd >= 0 ? "text-emerald-500" : "text-foreground"
+                          e.amountUsd >= 0 ? "text-success" : "text-foreground"
                         }`}
                       >
                         {e.amountUsd >= 0 ? "+" : ""}

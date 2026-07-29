@@ -69,7 +69,7 @@ export default async function PersonasPage() {
                       <CardTitle className="flex flex-wrap items-center gap-2">
                         <span className="truncate">{p.name}</span>
                         {isActive ? (
-                          <span className="rounded-full bg-emerald-500/15 px-2 py-0.5 text-xs font-medium text-emerald-300">
+                          <span className="rounded-full bg-success/15 px-2 py-0.5 text-xs font-medium text-success">
                             active
                           </span>
                         ) : null}

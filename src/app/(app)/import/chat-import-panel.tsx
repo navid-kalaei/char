@@ -264,7 +264,7 @@ function ReviewTable({
     return (
       <div className="space-y-4">
         <p
-          className="rounded-xl border border-amber-500/40 bg-amber-500/10 px-4 py-3 text-sm"
+          className="rounded-xl border border-warning/40 bg-warning/10 px-4 py-3 text-sm"
           role="alert"
         >
           <span className="font-medium">You need the character first.</span> A chat has to belong to one of your
@@ -409,7 +409,7 @@ function CharacterPicker({
         ))}
       </Select>
       {!value ? (
-        <p className="text-xs text-amber-600 dark:text-amber-500" role="alert">
+        <p className="text-xs text-warning" role="alert">
           {file.characterName
             ? `No character named “${file.characterName}” — pick one.`
             : "Couldn’t tell who this chat is with — pick one."}
@@ -436,7 +436,7 @@ function DoneSummary({ results, onReset }: { results: CommitOutcome[]; onReset: 
         className={cn(
           "rounded-xl border px-4 py-3 text-sm",
           ok.length > 0
-            ? "border-emerald-500/40 bg-emerald-500/10"
+            ? "border-success/40 bg-success/10"
             : "border-destructive/40 bg-destructive/10 text-destructive"
         )}
         role={ok.length > 0 ? "status" : "alert"}

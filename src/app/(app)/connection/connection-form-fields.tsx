@@ -12,7 +12,7 @@ export function StatusPill({ test }: { test: TestState }) {
   }
   if (test.kind === "ok") {
     return (
-      <span className="inline-flex items-center gap-2 rounded-full border border-emerald-500/40 bg-emerald-500/10 px-3 py-1 text-sm text-emerald-300">
+      <span className="inline-flex items-center gap-2 rounded-full border border-success/40 bg-success/10 px-3 py-1 text-sm text-success">
         ✓ Connected{test.listed ? ` — ${test.count} models` : " — credentials valid"}
       </span>
     );

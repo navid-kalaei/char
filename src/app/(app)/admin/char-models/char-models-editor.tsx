@@ -125,7 +125,7 @@ export function ModelFieldsForm({
         <Input className="w-40" type="number" min="1" placeholder="(sniffed)" value={ctx} onChange={(e) => setCtx(e.target.value)} />
       </FieldRow>
       {ctxNum != null && backendLimit != null && ctxNum > backendLimit && (
-        <p className="text-xs text-amber-600 dark:text-amber-500">
+        <p className="text-xs text-warning">
           ⚠ {ctxNum.toLocaleString()} exceeds the smallest backend&apos;s real limit ({backendLimit.toLocaleString()}
           ). The window is trusted as-is, so a turn that fills it is rejected by the provider — and still costs a
           wallet hold. Lower it (or clear it to use the sniffed limit).{" "}
@@ -175,7 +175,7 @@ export function ModelFieldsForm({
       </FieldRow>
 
       {reasoning && mult.trim() === "" && (
-        <p className="text-xs text-amber-600 dark:text-amber-500">
+        <p className="text-xs text-warning">
           ⚠ A reasoning model needs a reserve multiplier &gt; 1 (e.g. 3) — the boot gate refuses to start without it.
         </p>
       )}

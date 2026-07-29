@@ -240,7 +240,7 @@ export function BillingForm() {
                   <span className="capitalize">{e.kind}</span>
                 </span>
                 <span
-                  className={`tabular-nums ${e.amountUsd >= 0 ? "text-emerald-600" : "text-foreground"}`}
+                  className={`tabular-nums ${e.amountUsd >= 0 ? "text-success" : "text-foreground"}`}
                 >
                   {e.amountUsd >= 0 ? "+" : "−"}
                   {usd(Math.abs(e.amountUsd))}

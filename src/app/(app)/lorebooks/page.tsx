@@ -117,6 +117,10 @@ export default async function LorebooksPage() {
   );
 }
 
+// ponytail: a hue-keyed DECORATIVE palette, deliberately left on Tailwind colours
+// by the token sweep — `tone="emerald"` names a colour, not a meaning, so wiring
+// one entry to --success would make the map lie (same call as the /admin/analytics
+// chart series). Becomes tokens the day these chips get semantic names.
 const TONES: Record<string, string> = {
   emerald: "bg-emerald-500/15 text-emerald-300",
   sky: "bg-sky-500/15 text-sky-300",

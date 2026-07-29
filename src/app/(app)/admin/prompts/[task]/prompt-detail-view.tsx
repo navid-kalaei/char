@@ -313,7 +313,7 @@ function VersionHistory({
               <StatusBadge variant={v.active ? "active" : "info"} size="xs">
                 v{v.version}
               </StatusBadge>
-              {v.active && <span className="text-xs text-emerald-600 dark:text-emerald-400">live</span>}
+              {v.active && <span className="text-xs text-success">live</span>}
               <span className="text-muted-foreground">{v.model}</span>
               <span className="text-xs text-muted-foreground">
                 {v.runCount} run{v.runCount === 1 ? "" : "s"} · mean {formatCost(v.meanCostMicro)} · accept{" "}
@@ -396,7 +396,7 @@ function VersionDiff({ versions }: { versions: PromptVersion[] }) {
             key={i}
             className={
               r.op === "add"
-                ? "bg-emerald-500/10 text-emerald-700 dark:text-emerald-300"
+                ? "bg-success/10 text-success"
                 : r.op === "del"
                   ? "bg-destructive/10 text-destructive"
                   : ""
@@ -479,7 +479,7 @@ function RecentRuns({ task }: { task: string }) {
                   <pre className="whitespace-pre-wrap rounded bg-muted/40 p-2">{r.input}</pre>
                   <pre className="whitespace-pre-wrap rounded bg-muted/40 p-2">{r.output ?? "(no output — failed)"}</pre>
                   {r.outcome === "edited" && r.finalText != null && (
-                    <pre className="whitespace-pre-wrap rounded bg-emerald-500/10 p-2">kept: {r.finalText}</pre>
+                    <pre className="whitespace-pre-wrap rounded bg-success/10 p-2">kept: {r.finalText}</pre>
                   )}
                 </div>
               </details>

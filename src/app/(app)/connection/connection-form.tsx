@@ -397,9 +397,9 @@ export function ConnectionForm({
 
       <div className="flex items-center justify-end gap-3 rounded-xl border bg-card p-4">
         {saved === "live" ? (
-          <span className="text-sm text-emerald-300">Saved — this connection is now live.</span>
+          <span className="text-sm text-success">Saved — this connection is now live.</span>
         ) : saved === "no-key" ? (
-          <span className="text-sm text-amber-300">
+          <span className="text-sm text-warning">
             Saved — but {provider.label} has no API key, so chats won’t work until you add one
             above.
           </span>

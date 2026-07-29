@@ -188,7 +188,7 @@ export function ChatsView({ rows }: Props) {
                       {row.title}
                     </span>
                     {row.isActive ? (
-                      <span className="rounded-full bg-emerald-500/15 px-1.5 py-0.5 text-[10px] font-medium uppercase tracking-wide text-emerald-300">
+                      <span className="rounded-full bg-success/15 px-1.5 py-0.5 text-[10px] font-medium uppercase tracking-wide text-success">
                         active
                       </span>
                     ) : null}
@@ -198,7 +198,7 @@ export function ChatsView({ rows }: Props) {
                       </span>
                     ) : null}
                     {row.archived ? (
-                      <span className="rounded-full bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-medium uppercase tracking-wide text-amber-300">
+                      <span className="rounded-full bg-warning/15 px-1.5 py-0.5 text-[10px] font-medium uppercase tracking-wide text-warning">
                         archived
                       </span>
                     ) : null}

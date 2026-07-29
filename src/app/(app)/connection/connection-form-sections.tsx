@@ -71,7 +71,7 @@ export function ApiKeyField({
                   : `Authorize with ${provider.label}`}
           </Button>
           {oauth.kind === "ok" ? (
-            <p className="text-xs text-emerald-300">
+            <p className="text-xs text-success">
               ✓ Authorized — a key was minted and saved automatically.
             </p>
           ) : oauth.kind === "error" ? (
@@ -90,11 +90,11 @@ export function ApiKeyField({
         </div>
       ) : null}
       {activeSecret && !apiKey ? (
-        <div className="flex items-center justify-between gap-3 rounded-md border border-emerald-500/30 bg-emerald-500/10 px-3 py-2 text-sm">
-          <span className="flex min-w-0 flex-1 items-center gap-2 text-emerald-300">
+        <div className="flex items-center justify-between gap-3 rounded-md border border-success/30 bg-success/10 px-3 py-2 text-sm">
+          <span className="flex min-w-0 flex-1 items-center gap-2 text-success">
             <span aria-hidden>🔑</span>
             <span className="block min-w-0 truncate">
-              Saved key <code className="text-emerald-200">{activeSecret.value}</code>
+              Saved key <code className="text-success">{activeSecret.value}</code>
               <span className="ml-1 text-muted-foreground">({activeSecret.label})</span>
             </span>
           </span>
@@ -213,7 +213,7 @@ export function CharModelPicker({
       ) : loading ? (
         <p className="text-sm text-muted-foreground">Loading models…</p>
       ) : models.length === 0 ? (
-        <p className="text-sm text-amber-300">
+        <p className="text-sm text-warning">
           No Char models are available right now. Ask an administrator to configure the catalog.
         </p>
       ) : (

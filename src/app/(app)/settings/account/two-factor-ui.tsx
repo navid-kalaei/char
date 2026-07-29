@@ -39,7 +39,7 @@ export function BackupCodesPanel({ codes }: { codes: string[] }) {
   const [copied, setCopied] = React.useState(false);
   if (codes.length === 0) return null;
   return (
-    <div className="space-y-2 rounded-lg border border-amber-500/40 bg-amber-500/10 p-4">
+    <div className="space-y-2 rounded-lg border border-warning/40 bg-warning/10 p-4">
       <p className="text-sm font-medium">Save your backup codes</p>
       <p className="text-xs text-muted-foreground">
         Each code works once if you lose access to your authenticator and email.

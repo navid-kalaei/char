@@ -288,7 +288,7 @@ export function RiskReview({ users, currentAdminId }: { users: AdminUserOption[]
                       <div className="text-xs text-muted-foreground">{fmtDate(c.createdAt)}</div>
                       <div className="break-all font-mono text-xs text-muted-foreground">{chargeId}</div>
                       {reviewed ? (
-                        <div className="mt-3 text-xs text-emerald-500">reviewed ✓</div>
+                        <div className="mt-3 text-xs text-success">reviewed ✓</div>
                       ) : (
                         <Button
                           variant="outline"
@@ -341,7 +341,7 @@ export function RiskReview({ users, currentAdminId }: { users: AdminUserOption[]
                           <td className="px-4 py-2 font-mono text-xs text-muted-foreground break-all">{chargeId}</td>
                           <td className="px-4 py-2 text-right">
                             {reviewed ? (
-                              <span className="text-xs text-emerald-500">reviewed ✓</span>
+                              <span className="text-xs text-success">reviewed ✓</span>
                             ) : (
                               <Button
                                 variant="outline"

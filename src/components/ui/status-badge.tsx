@@ -9,8 +9,8 @@ type Variant = "active" | "warning" | "error" | "info";
 type Size = "xs" | "sm" | "md";
 
 const VARIANT: Record<Variant, string> = {
-  active: "border-emerald-500/30 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400",
-  warning: "border-amber-500/30 bg-amber-500/10 text-amber-600 dark:text-amber-400",
+  active: "border-success/30 bg-success/10 text-success",
+  warning: "border-warning/30 bg-warning/10 text-warning",
   error: "border-destructive/30 bg-destructive/10 text-destructive",
   info: "border-primary/20 bg-primary/10 text-primary",
 };
@@ -44,7 +44,7 @@ export function StatusBadge({
         className,
       )}
     >
-      {dot ? <span className="h-2 w-2 animate-pulse rounded-full bg-emerald-500" /> : null}
+      {dot ? <span className="h-2 w-2 animate-pulse rounded-full bg-success" /> : null}
       {children}
     </span>
   );

@@ -236,7 +236,7 @@ export function AccountForm({
           </div>
           {pwError ? <p className="text-sm text-destructive">{pwError}</p> : null}
           {pwSuccess ? (
-            <p className="text-sm text-emerald-500">Password changed.</p>
+            <p className="text-sm text-success">Password changed.</p>
           ) : null}
           <Button type="submit" disabled={pwBusy}>
             {pwBusy ? "Changing…" : "Change password"}
