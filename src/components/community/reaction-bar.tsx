@@ -153,7 +153,7 @@ export function ReactionBar({
           {picking ? (
             <div
               role="menu"
-              className="absolute bottom-full left-0 z-20 mb-2 flex gap-1 rounded-xl border border-border bg-popover p-1.5 shadow-lg"
+              className="absolute bottom-full left-0 z-20 mb-2 flex gap-1 rounded-xl border border-border bg-card text-card-foreground p-1.5 shadow-lg"
             >
               {REACTION_EMOJI.map((emoji) => (
                 <button
