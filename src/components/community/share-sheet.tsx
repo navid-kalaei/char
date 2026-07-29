@@ -29,7 +29,9 @@
 
 import * as React from "react";
 import { useMediaQuery } from "usehooks-ts";
+import { usePostHog } from "posthog-js/react";
 import { Check, Copy, Link2, Share2 } from "lucide-react";
+import type { EntityViewProps, ShareChannel } from "@/lib/community/analytics";
 import { Modal } from "@/components/ui/modal";
 import { usePopoverDismiss } from "@/lib/hooks/use-popover-dismiss";
 import { useCoarsePointer } from "@/lib/hooks/use-coarse-pointer";
@@ -48,6 +50,10 @@ export interface ShareSheetProps {
    *  "links stay SFW-safe to paste anywhere" reassurance instead of leaving the
    *  blur looking like a bug. */
   explicit?: boolean;
+  /** The SAME §9 entity contract this surface hands `TrackEntityView`, so
+   *  `entity_shared` and `entity_viewed` aggregate on one key (rule 11). Pass
+   *  the page's existing object — never a second hand-built one. */
+  entity: EntityViewProps;
   className?: string;
 }
 
@@ -78,14 +84,25 @@ function ShareBody({
   ogPath,
   title,
   explicit,
+  entity,
   canNativeShare,
 }: {
   path: string;
   ogPath: string;
   title: string;
   explicit: boolean;
+  entity: EntityViewProps;
   canNativeShare: boolean;
 }) {
+  // PostHog ONLY, for the same reason TrackEntityView is: this mounts on
+  // logged-out-reachable pages and `/api/analytics/event` is `withUser`, so a
+  // dual-fire would 401 on exactly the visitors whose shares we most want to
+  // count.
+  const posthog = usePostHog();
+  const shared = React.useCallback(
+    (share_channel: ShareChannel) => posthog?.capture("entity_shared", { ...entity, share_channel }),
+    [posthog, entity],
+  );
   // Three states, not a boolean: a DENIED clipboard permission (Safari without a
   // user gesture, a locked-down enterprise profile, any non-secure origin) must
   // not read as "nothing happened" — that is the client half of fragility rule 7
@@ -98,6 +115,8 @@ function ShareBody({
     try {
       await navigator.clipboard.writeText(url);
       setCopyState("done");
+      // Only on SUCCESS — a blocked clipboard is not a share.
+      shared("copy");
       // Bare one-shot timer: it fires once and React ignores a setState on an
       // unmounted tree (see scripts/client-cleanup-guard.mjs's scope note).
       setTimeout(() => setCopyState("idle"), COPIED_MS);
@@ -111,6 +130,9 @@ function ShareBody({
   async function nativeShare() {
     try {
       await navigator.share({ title, url });
+      // Resolves only when the OS sheet actually handed off; a dismissal
+      // rejects, so this counts real shares, not opens.
+      shared("native");
     } catch {
       // Includes the user dismissing the OS sheet — not a failure.
     }
@@ -162,13 +184,20 @@ function ShareBody({
       </div>
 
       <div className="flex items-center gap-2">
-        <a href={xIntent(url, title)} target="_blank" rel="noreferrer noopener" className={DESTINATION}>
+        <a
+          href={xIntent(url, title)}
+          target="_blank"
+          rel="noreferrer noopener"
+          onClick={() => shared("x")}
+          className={DESTINATION}
+        >
           X
         </a>
         <a
           href={redditIntent(url, title)}
           target="_blank"
           rel="noreferrer noopener"
+          onClick={() => shared("reddit")}
           className={DESTINATION}
         >
           Reddit
@@ -201,6 +230,7 @@ export function ShareSheet({
   title,
   label,
   explicit = false,
+  entity,
   className,
 }: ShareSheetProps) {
   const [open, setOpen] = React.useState(false);
@@ -238,6 +268,7 @@ export function ShareSheet({
       ogPath={ogPath}
       title={title}
       explicit={explicit}
+      entity={entity}
       canNativeShare={canNativeShare}
     />
   );

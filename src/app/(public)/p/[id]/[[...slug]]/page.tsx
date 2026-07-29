@@ -15,6 +15,7 @@ import { existingCopyOf } from "@/lib/community/persona-copies";
 import { listPublishedChatsForPersona } from "@/lib/community/published-chats";
 import { ogImageUrl, personaUrl, publishedChatUrl, slugify } from "@/lib/community/urls";
 import { ogMetadata } from "@/lib/community/og";
+import type { EntityViewProps } from "@/lib/community/analytics";
 import { ShareSheet } from "@/components/community/share-sheet";
 import { assertNever } from "@/lib/utils";
 import { PublicShell } from "@/components/public-shell";
@@ -169,16 +170,18 @@ export default async function PersonaPage(props: PageProps) {
   );
   const canonicalPath = personaUrl(persona.publicId, current.name);
 
+  // The §9 entity contract, hoisted so TrackEntityView and ShareSheet aggregate
+  // on ONE key rather than two hand-built objects (rule 11).
+  const entity: EntityViewProps = {
+    entity_kind: "persona",
+    entity_id: persona.publicId,
+    entity_name: current.name,
+    creator_handle: creator && !creator.banned ? creator.handle : null,
+  };
+
   return (
     <PublicShell>
-      <TrackEntityView
-        entity={{
-          entity_kind: "persona",
-          entity_id: persona.publicId,
-          entity_name: current.name,
-          creator_handle: creator && !creator.banned ? creator.handle : null,
-        }}
-      />
+      <TrackEntityView entity={entity} />
       <main className="mx-auto w-full max-w-3xl px-4 pb-12 pt-8 lg:px-8">
         {isOldVersion ? (
           <div className="mb-6 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border bg-secondary/50 px-4 py-2.5 text-sm">
@@ -234,6 +237,7 @@ export default async function PersonaPage(props: PageProps) {
                   ogPath={ogImageUrl("p", persona.publicId)}
                   title={viewing.name}
                   label="persona"
+                  entity={entity}
                   className={isOwn ? "sm:ml-auto" : undefined}
                 />
                 {/* The quiet ⋯ (wireframe §02): its only item today is "Report

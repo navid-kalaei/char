@@ -45,6 +45,7 @@ import {
   startChatUrl,
 } from "@/lib/community/urls";
 import { ogMetadata } from "@/lib/community/og";
+import type { EntityViewProps } from "@/lib/community/analytics";
 import { ShareSheet } from "@/components/community/share-sheet";
 import {
   PUBLISHED_CHAT_SORTS,
@@ -347,16 +348,18 @@ export default async function CharacterPage(props: PageProps) {
   ).filter((s): s is [string, string] => Boolean(s[1]?.trim()));
   const [firstAbout, ...restAbout] = aboutSections;
 
+  // The §9 entity contract, hoisted so TrackEntityView and ShareSheet aggregate
+  // on ONE key rather than two hand-built objects (rule 11).
+  const entity: EntityViewProps = {
+    entity_kind: "character",
+    entity_id: row.publicId,
+    entity_name: character.name,
+    creator_handle: creator && !creator.banned ? creator.handle : null,
+  };
+
   return (
     <PublicShell>
-      <TrackEntityView
-        entity={{
-          entity_kind: "character",
-          entity_id: row.publicId,
-          entity_name: character.name,
-          creator_handle: creator && !creator.banned ? creator.handle : null,
-        }}
-      />
+      <TrackEntityView entity={entity} />
       <main className="mx-auto w-full max-w-3xl px-4 pb-12 pt-8 lg:px-8">
         {/* ── Hero (wireframe §01): portrait · name · tagline · attribution ·
             tags · stats · Start chat. Everything above the fold. ── */}
@@ -409,6 +412,7 @@ export default async function CharacterPage(props: PageProps) {
                   ogPath={ogImageUrl("c", row.publicId)}
                   title={character.name}
                   label="character"
+                  entity={entity}
                 />
                 {/* The quiet ⋯ (wireframe §01): "everything public carries a ⋯ →
                     Report". Own content isn't reportable by its author. */}
@@ -1162,16 +1166,18 @@ async function ImageLightbox({
         : { kind: "user", name: publisher.name, handle: publisher.handle };
   const isPublisher = viewerId === image.publisherUserId;
 
+  // The lightbox's own §9 entity — the IMAGE, not the character page it renders
+  // inside (slice 5c's `?img=` view is its own share target and its own funnel).
+  const entity: EntityViewProps = {
+    entity_kind: "image",
+    entity_id: image.publicId,
+    entity_name: character.name,
+    creator_handle: publisher && !publisher.banned ? publisher.handle : null,
+  };
+
   return (
     <PublicShell>
-      <TrackEntityView
-        entity={{
-          entity_kind: "image",
-          entity_id: image.publicId,
-          entity_name: character.name,
-          creator_handle: publisher && !publisher.banned ? publisher.handle : null,
-        }}
-      />
+      <TrackEntityView entity={entity} />
       <main className="mx-auto w-full max-w-4xl px-4 pb-12 pt-6 lg:px-8">
         <div className="mb-3 flex items-center gap-3 text-xs">
           <Link
@@ -1287,6 +1293,7 @@ async function ImageLightbox({
                 title={`Image of ${character.name}`}
                 label="image"
                 explicit={image.explicit}
+                entity={entity}
               />
               {!isPublisher ? (
                 <ReportMenu

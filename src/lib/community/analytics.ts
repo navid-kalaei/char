@@ -36,3 +36,22 @@ export interface EntityViewProps {
   /** The creator's @handle, or null when attribution has no handle to show. */
   creator_handle: string | null;
 }
+
+/**
+ * Where a share went (slice 8). `copy` is the one that matters most and the one
+ * a naive implementation misses: the link leaves the platform through the
+ * clipboard far more often than through a named destination, and nothing
+ * downstream can attribute it.
+ */
+export const SHARE_CHANNELS = ["copy", "x", "reddit", "native"] as const;
+export type ShareChannel = (typeof SHARE_CHANNELS)[number];
+
+/**
+ * `entity_shared` — the §9 funnel's other half. It spreads the SAME entity
+ * contract as `entity_viewed` (rule 11: one declaration, nothing hand-retyped),
+ * so "views → shares, per surface" is a single dashboard question rather than a
+ * join across two shapes.
+ */
+export interface EntitySharedProps extends EntityViewProps {
+  share_channel: ShareChannel;
+}

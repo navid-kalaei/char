@@ -11,6 +11,7 @@ import { familyStats } from "@/lib/community/remix";
 import { countReactionsForTargets } from "@/lib/community/reactions";
 import { ogImageUrl, profileUrl } from "@/lib/community/urls";
 import { ogMetadata } from "@/lib/community/og";
+import type { EntityViewProps } from "@/lib/community/analytics";
 import { ShareSheet } from "@/components/community/share-sheet";
 import { imagePath } from "@/lib/images/urls";
 import { PublicShell } from "@/components/public-shell";
@@ -134,18 +135,20 @@ export default async function ProfilePage(props: PageProps) {
   };
   const joined = JOINED_FORMAT.format(new Date(profile.createdAt));
 
+  // The §9 entity contract, hoisted so TrackEntityView and ShareSheet aggregate
+  // on ONE key rather than two hand-built objects (rule 11).
+  const entity: EntityViewProps = {
+    entity_kind: "profile",
+    // The stable aggregation key — §4's `bio` convention (target id =
+    // userId). Analytics-only; the chip payloads elsewhere carry no id.
+    entity_id: profile.id,
+    entity_name: profile.name,
+    creator_handle: profile.handle,
+  };
+
   return (
     <PublicShell>
-      <TrackEntityView
-        entity={{
-          entity_kind: "profile",
-          // The stable aggregation key — §4's `bio` convention (target id =
-          // userId). Analytics-only; the chip payloads elsewhere carry no id.
-          entity_id: profile.id,
-          entity_name: profile.name,
-          creator_handle: profile.handle,
-        }}
-      />
+      <TrackEntityView entity={entity} />
       <main className="mx-auto w-full max-w-5xl px-4 pb-12 pt-8 lg:px-8">
         {/* ── Header: avatar · name @handle · joined · counts (wireframe §02) ── */}
         <section className="flex flex-col items-center gap-5 text-center sm:flex-row sm:items-start sm:gap-7 sm:text-left">
@@ -175,6 +178,7 @@ export default async function ProfilePage(props: PageProps) {
                   ogPath={ogImageUrl("u", profile.handle)}
                   title={`${profile.name} (@${profile.handle})`}
                   label="profile"
+                  entity={entity}
                   className="sm:ml-auto"
                 />
               </div>
