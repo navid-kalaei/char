@@ -1,8 +1,15 @@
 "use client";
 
-// The portal-modal SHELL: header row · scrollable body · footer, as a full-height
-// sheet on mobile and a centered card from `sm` up (shape follows
-// `model-picker-dialog`). Use it for anything that wants that standard chrome.
+// The portal-modal SHELL: header row · scrollable body · footer, as a bottom sheet
+// on mobile and a centered card from `sm` up. Use it for anything that wants that
+// standard chrome.
+//
+// The mobile shape is a BOTTOM SHEET — rising from the bottom edge, capped at 92%
+// of the viewport, rounded top corners, grab handle — because seven of the nine
+// hi-fi design docs draw every mobile dialog that way (`border-radius:20px 20px 0
+// 0` + "rises from bottom"). It used to be a forced full-height `h-dvh` sheet;
+// that made a three-line confirm cover the entire phone screen and hid how much
+// content there actually was.
 //
 // The BEHAVIOUR — Escape, scroll lock, focus in/trapped/restored — is not here;
 // it lives in `useDialogChrome` and is shared with the dialogs whose markup
@@ -50,8 +57,14 @@ export function Modal({
       role="dialog"
       aria-modal="true"
       aria-label={typeof title === "string" ? title : undefined}
-      onClick={onClose}
-      className="fixed inset-0 z-50 flex items-stretch justify-center bg-black/70 backdrop-blur-xs animate-in fade-in duration-150 sm:items-start sm:p-4 sm:pt-[8vh]"
+      // stopPropagation: a portal escapes the DOM tree but not the React tree, so
+      // a backdrop click still bubbles to the component that rendered this. Any
+      // mount inside a <Link> or clickable card would navigate on dismiss.
+      onClick={(e) => {
+        e.stopPropagation();
+        onClose();
+      }}
+      className="fixed inset-0 z-50 flex items-end justify-center bg-black/70 backdrop-blur-xs animate-in fade-in duration-150 sm:items-start sm:p-4 sm:pt-[8vh]"
     >
       <div
         ref={cardRef}
@@ -66,17 +79,19 @@ export function Modal({
         style={{ paddingBottom: "max(0.5rem, env(safe-area-inset-bottom))" }}
         className={cn(
           "flex w-full flex-col border bg-card shadow-2xl animate-in duration-150",
-          // Mobile: a full-height sheet whose body scrolls. From sm: a centered,
-          // height-capped card.
-          "h-dvh zoom-in-95",
-          "sm:h-auto sm:max-h-[82vh] sm:rounded-xl",
+          // Mobile: a bottom sheet, content-height up to 92dvh, whose body scrolls.
+          // From sm: a centered, height-capped card.
+          "max-h-[92dvh] rounded-t-[20px] border-b-0 max-sm:slide-in-from-bottom",
+          "sm:max-h-[82vh] sm:rounded-xl sm:border-b sm:zoom-in-95",
           className ?? "sm:max-w-xl",
         )}
       >
-        <div
-          style={{ paddingTop: "max(1rem, env(safe-area-inset-top))" }}
-          className="flex items-center gap-3 border-b px-5 py-4"
-        >
+        {/* Grab handle — the affordance every mobile frame in the design pack
+            shows. Decorative: the sheet is dismissed by the ✕, Escape or a
+            backdrop tap, so it is hidden from assistive tech rather than being a
+            control that does nothing. */}
+        <div aria-hidden className="mx-auto mt-2.5 h-1 w-9 shrink-0 rounded-full bg-accent sm:hidden" />
+        <div className="flex items-center gap-3 border-b px-5 py-4">
           <h2 className="min-w-0 flex-1 text-base font-semibold">{title}</h2>
           {headerExtra}
           <IconButton variant="muted" aria-label="Close" onClick={onClose}>
