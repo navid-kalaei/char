@@ -114,7 +114,9 @@ export function FavoriteStar({
           variant === "overlay"
             ? "border-transparent bg-background/80 backdrop-blur-sm hover:bg-background"
             : "border-border bg-secondary/40 hover:bg-secondary",
-          favorited ? "text-amber-500" : "text-muted-foreground",
+          // GOLD (--favorite), the private-favorite semantic — deliberately not
+          // the amber that means "irreversible" nor the blue of a public ♥.
+          favorited ? "text-favorite" : "text-muted-foreground",
           busy && "opacity-60",
         )}
       >

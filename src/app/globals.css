@@ -59,6 +59,33 @@
   --color-discord: hsl(var(--discord));
   --color-online: hsl(var(--online));
 
+  /* The community colour SEMANTICS (design handoff README §Color semantics).
+     Each is a meaning, not a shade — so a surface never has to pick a hue:
+       warning  — irreversibility / permanence / pending (the amber "!" family)
+       success  — succeeded · valid · "you were not charged" · money
+       remix    — everything remix (badge, button, lineage) + the AI wand
+       favorite — the PRIVATE favorite ☆ (gold square; never the public ♥)
+     Deliberately NOT derived from --primary: the gender themes re-tint the
+     accent, and "this is permanent" must not turn teal for some users. */
+  --color-warning: hsl(var(--warning));
+  --color-success: hsl(var(--success));
+  --color-remix: hsl(var(--remix));
+  --color-favorite: hsl(var(--favorite));
+
+  /* Reaction palette — one fixed hue per glyph in the closed 7-set
+     (`REACTION_META`, reaction-bar.tsx). Placeholder art per the design
+     ("each glyph keeps one hue · final art TBD"), so it lives in its own
+     family: swapping the set later is one block, and it can't drag a semantic
+     colour with it. Fixed hues, unthemed — a reaction means the same thing to
+     everyone. */
+  --color-rx-like: hsl(var(--rx-like));
+  --color-rx-kira: hsl(var(--rx-kira));
+  --color-rx-fav: hsl(var(--rx-fav));
+  --color-rx-uwu: hsl(var(--rx-uwu));
+  --color-rx-vibe: hsl(var(--rx-vibe));
+  --color-rx-comfy: hsl(var(--rx-comfy));
+  --color-rx-glow: hsl(var(--rx-glow));
+
   --color-destructive: hsl(var(--destructive));
   --color-destructive-foreground: hsl(var(--destructive-foreground));
 
@@ -235,6 +262,22 @@
     --discord: 227 58% 55%;
     --online: 142 60% 38%;
 
+    /* Community semantics (see @theme above). The light variants are darkened
+       for contrast on a white card — the dark values are the design's. */
+    --warning: 32 90% 38%;
+    --success: 145 60% 30%;
+    --remix: 265 62% 48%;
+    --favorite: 42 88% 38%;
+
+    /* Reaction glyph hues, light variant. */
+    --rx-like: 350 70% 48%;
+    --rx-kira: 45 85% 36%;
+    --rx-fav: 34 88% 38%;
+    --rx-uwu: 300 55% 46%;
+    --rx-vibe: 176 60% 32%;
+    --rx-comfy: 265 58% 52%;
+    --rx-glow: 217 85% 48%;
+
     /* Chat surface colours (match ST's mes_text convention). */
     --chat-user-bg: 220 14% 96%;
     --chat-user-fg: 222 47% 11%;
@@ -282,6 +325,23 @@
     --sidebar-border: 222 18% 14%;
     --discord: 227 58% 65%;
     --online: 142 60% 50%;
+
+    /* Community semantics, dark variant — lifted straight from the hi-fi pack
+       (Community Hi-Fi.dc.html: amber "!" 34 92% 62%, report toast ✓ 145 55%
+       58%, remix/☾ 265 7x%, gold ☆ 45 90% 60%). */
+    --warning: 34 92% 62%;
+    --success: 145 55% 58%;
+    --remix: 265 72% 72%;
+    --favorite: 45 90% 60%;
+
+    /* Reaction glyph hues, dark variant (the doc's per-glyph colours). */
+    --rx-like: 350 80% 68%;
+    --rx-kira: 45 90% 64%;
+    --rx-fav: 34 92% 64%;
+    --rx-uwu: 300 70% 70%;
+    --rx-vibe: 176 70% 55%;
+    --rx-comfy: 265 75% 74%;
+    --rx-glow: 217 91% 70%;
 
     /* Chat surface colours, dark variant — same intent as light. */
     --chat-user-bg: 222 18% 16%;        /* lifted neutral, no hue cast */
