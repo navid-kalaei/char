@@ -1010,7 +1010,7 @@ plan.md §Slice 7 "Stage 7a" + architecture §4/§5 *Built 7a* notes):
   free port, **3183**) with the queue's HTTP layer: admin-only access, queue
   grouping, priority sort, auto-resolve, dismiss.
 
-### 7b · Admin queue UI — Opus 5 · high
+### 7b · Admin queue UI — Opus 5 · high — ✅ landed + merged to main 2026-07-28 (slice 7 ✅ complete; delivery record: plan.md §Slice 7 "Stage 7b"; feature doc: `docs/features/community-moderation.md`)
 
 /feature Community layer, slice 7b — the moderation queue. Read
 `docs/roadmap/community/plan.md`, `docs/roadmap/community/architecture.md`
@@ -1053,6 +1053,58 @@ admin-no-2FA session is blocked.
 
 Done: verification green, ledger marks slice 7 ✅, feature doc, commit
 via git-committer.
+
+**Delivered — what slice 8 can rely on** (full record in plan.md §Slice 7
+"Stage 7b" + `docs/features/community-moderation.md`):
+
+- **Next migration number is still 0039** — 7b added no migration, no env var
+  and no `PUBLIC_PATHS` edit. `/admin/moderation` lives inside the already
+  admin+2FA-gated `/admin` subtree.
+- **`TARGET_KIND_LABELS` (types.ts) is now the ONE noun list** for the seven
+  target kinds ("character / story / image / persona / message / comment /
+  bio"). Slice 8's ShareSheet copy, OG titles and any sitemap grouping must
+  import it, not re-type nouns. The inbox keeps exactly one documented override
+  (`chat_message` → "story", because its sentence names the page it links to).
+- **`resolveTargets` + `targetDisplayKey` are exported from
+  `notifications.ts`** — the batched polymorphic resolver returning
+  `{label, href, imageUrl}` for a mixed set of targets, ONE query per kind
+  present. That is exactly the shape an OG route or a ShareSheet needs; the
+  inbox and the queue already share it, and a third hand-rolled copy is the
+  drift this prevents. It deliberately does NOT filter liveness (a removed
+  story still has a title) — an OG route must apply its own tombstone rule.
+- **`publicTargetPath` is exported from `reports.ts`** — per-item and
+  DEEP-ANCHORED (`#msg-`, `#comment-`). ⚠ It is not the share-URL builder:
+  the five share surfaces are `urls.ts`'s canonical builders (slug-carrying,
+  308-free). Use `publicTargetPath` only when you need the anchor.
+- **`imagePath()` vs `imageUrl()`, restated because slice 8 is where the second
+  one is finally CORRECT**: in-page `<img>` stays relative (`imagePath`, the 7a
+  fix), but an **OG `og:image` must be ABSOLUTE** — `imageUrl()` builds on the
+  configured app origin, which is what a crawler needs and what the CDN purge
+  already uses.
+- **⚠ `/admin` has a `loading.tsx`, so `notFound()` anywhere under it resolves
+  with HTTP 200** (the Suspense shell flushes before the status can change —
+  the same trap as a public page with a boundary above its lookup, auth.md
+  §13). The convention adopted here: an admin page whose lookup can miss
+  renders its OWN empty state instead of throwing
+  (`/admin/moderation/item` → "Not in the queue"). Slice 8 adds public routes
+  (sitemap, OG) where the PUBLIC half of this rule is what matters — those must
+  keep their real 404s, so keep every boundary below the data lookup.
+- **Report affordances are complete** — all seven kinds mount `ReportMenu`
+  (`/c/[id]` header + lightbox, `/s/[id]` header + per-message, `/p/[id]`,
+  `/u/[handle]`, `comments.tsx`). The wireframe puts **Share above Report in
+  the same ⋯ menu**, which is why `ReportMenu` is a menu rather than a bare
+  flag button: slice 8 adds the ShareSheet item INTO that component, it does
+  not mount a second affordance beside it.
+- Test harness: `scripts/moderation-queue-tests.mjs`
+  (`npm run test:moderation-queue`, port **3183** + squat guard, in
+  `ci-http-suites.mjs`, under `ts-register`). **Next free port for slice 8 is
+  3182.** It also carries a `CHARMQ_KEEP=1` mode that leaves the server and its
+  seeded rows up and prints the admin credentials + TOTP secret — the cheapest
+  way to get a signed-in admin session for a `/browse` pass. ⚠ Two gotchas it
+  paid for: `CHAR_FAKE_EMAIL_LOG` is a FILE PATH, not a flag (setting it to
+  `"1"` writes a file called `1` into the repo root), and booting a server with
+  `NEXT_DIST_DIR` makes Next append that dist dir's globs to `tsconfig.json` —
+  check `git status` after a suite run and revert it.
 
 ---
 
@@ -1112,14 +1164,14 @@ third thing to forget to update. Read it against the ledger:
 - **Left** = every stage below without a mark.
 - **Unlocked** = every unmarked stage whose *needs* column is fully landed.
 
-**Where we are (2026-07-28):** slices 1–6 ✅ complete and merged to `main`
+**Where we are (2026-07-28):** slices 1–7 ✅ complete and merged to `main`
 (5a + 5b + 5c landed together in `feat/community-character-remix-5b`; 6a
 favorites + view counting, 6b the inbox + the slice 3–5 notification
-retro-wiring, and 6c the gallery + tag browse each landed on their own branch);
-7a ✅ landed and merged to `main` (`feat/community-removal-7a`, the
-same-day gap-closure follow-up included). That is 18 of 20 stages.
-**Next unlocked: 7b** — and only 7b, since the chain stays single-file
-(7b → 8).
+retro-wiring, and 6c the gallery + tag browse each landed on their own branch;
+7a the cascade engine in `feat/community-removal-7a` with its same-day
+gap-closure follow-up, then 7b the queue UI in
+`feat/community-moderation-queue-7b`). That is 19 of 20 stages.
+**Next unlocked: 8** — the last stage, and the program's graduation step.
 Update this one line when a stage lands; leave the table alone.
 
 | stage | needs (must be landed first) | unlocks | model · effort |
