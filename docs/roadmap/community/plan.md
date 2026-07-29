@@ -55,7 +55,7 @@ the verified file map and retrieval instructions.
 | 4 | Chat publish + read page + fork | B, C1 | Chat Publishing Wireframes | ✅ done 2026-07-27 (4a publish flow + `/s/[id]` read page; 4b fork + Continuations + Comments — see `docs/features/community-forks-comments.md`) |
 | 5 | Character page + publish + remix + image publish | A, H, C2 | Character Page Wireframes | ✅ done 2026-07-28 (5a publish + versions + `/c/[id]` — `docs/features/character-publishing.md`; 5b remix + H2 gate + lineage/family — `docs/features/character-remix.md`; 5c gallery + lightbox + creator hide + highlights + the §10.4 update offer — `docs/features/character-gallery.md`) |
 | 6 | Browse loops: gallery, favorites, inbox, tags | F, G, E | Retention Surfaces Wireframes | ✅ done 2026-07-28 (6a favorites + view counting — `docs/features/community-favorites-and-views.md`; 6b inbox + notification retro-wiring — `docs/features/community-inbox.md`; 6c `/gallery` + `/t/[tag]` + clickable tag chips — `docs/features/community-browse.md`) |
-| 7 | Moderation queue + cascades | J | Moderation Queue Wireframes | 🟨 7a done 2026-07-28 (the §5 cascade engine, headless — see Stage 7a below); 7b queue UI not started |
+| 7 | Moderation queue + cascades | J | Moderation Queue Wireframes | ✅ done 2026-07-28 (7a the §5 cascade engine, headless — see Stage 7a below; 7b `/admin/moderation` + actions + the report-affordance audit — `docs/features/community-moderation.md`) |
 | 8 | Nav integration + OG/share polish + sitemap | cross-cutting 6 | Nav Wireframes | ⬜ not started |
 
 ## Wireframes — where they are and how to pull them
@@ -967,6 +967,61 @@ queue UI and its feature doc are 7b):
   UNRESOLVED (no admin acted — the queue's J2 auto-resolve state handles them);
   the per-request ban read is a deliberate +1 PK lookup on every authenticated
   request (measured against handlers that already run many queries).
+
+**Stage 7b — ✅ landed 2026-07-28** (the queue UI over 7a's engine — full detail:
+`docs/features/community-moderation.md`):
+
+- **`/admin/moderation`** (queue) + **`/admin/moderation/item?kind=&id=`**
+  (detail) + **`POST /api/admin/moderation`** (the one action door). No
+  migration, no env var, no `PUBLIC_PATHS` edit — it lives inside the already
+  admin+2FA-gated `/admin` subtree, `requireAdmin` on both pages and `withAdmin`
+  on the route.
+- **`src/lib/community/moderation-queue.ts` is READ-ONLY** — it contains no
+  `update`. J2's "one row per reported item" is a SQL group by
+  `(target_kind, target_id, reason)` folded in JS into count / worst reason
+  (`+N`) / oldest-open / status; resolution state comes from
+  `content_report.resolved_*`, which 7a writes across an action's whole cascade.
+  Two answers to "is this handled" is exactly the drift this avoids.
+- **The §10.4 priority sort is the default**: `underage`/`nonconsensual` first,
+  then oldest-waiting. The wireframe's "Most reported" chip swaps only the
+  SECOND key — one priority report still outranks nine spam ones.
+- **Blast radius, stated twice from two sources**: the confirm shows per-kind
+  copy read off the §5 matrix (`REMOVAL_BLAST`, a `Record` over the union), the
+  result panel shows the real `CascadeAudit` the engine returned. No dry-run
+  exists, and an honest pre-count would mean executing the cascade.
+- **`already_removed` IS J2's auto-resolve**: the route answers a remove against
+  an author-deleted target with `moderationDismiss` and
+  `outcome: "auto_resolved"` ("already deleted by its author, reports
+  dismissed") — the author's own tombstone kind is never rewritten. The persona
+  depth picker is REQUIRED (400 without it): defaulting it would silently decide
+  whether other people's stories survive.
+- **Report-affordance audit: nothing was missing** — all seven kinds already
+  mount `ReportMenu` (`/c/[id]` header + lightbox, `/s/[id]` header +
+  per-message, `/p/[id]`, `/u/[handle]`, `comments.tsx`). One fix fell out:
+  `publicTargetPath("image", …)` still returned `null` from before 5c, so the
+  §10.4 priority email for a reported image linked nowhere.
+- Two small shared-code moves rather than copies: the inbox's `resolveTargets`
+  (batched polymorphic preview) is now exported and reused, and the target-kind
+  noun list moved into `types.ts` as `TARGET_KIND_LABELS` (the inbox keeps one
+  documented override).
+- Tests: `npm run test:moderation-queue` (**82** checks, port 3183, in
+  `ci-http-suites.mjs`, under `ts-register`) — access across four user states,
+  grouping, priority order, filters, each action reaching its 7a door (asserted
+  through the audit row + closed reports; cascade *semantics* stay
+  `test:community-removal`'s 119 checks), the auto-resolve path, the auto-flag
+  badge, the detail bundle, and route validation. Regressions green:
+  `test:2fa` 44, `test:route-guard` 113, `test:community-removal` 119,
+  `test:community-notifications` 54, `test:community-social` 77. Queries
+  EXPLAIN'd at 200k rows. `/browse` pass as admin: report → queue → remove →
+  public tombstone → Resolved, the ban confirm, and the admin-without-2FA bounce.
+- Residuals (deliberate, detailed in the feature doc): no global audit-log
+  browser (the trail is surfaced scoped, per item and per author); no "Reopen on
+  author" escalation; flat 100-item cap, disclosed; the grouping is a full scan
+  of a human-scale table; `comment.user_id` unindexed; a stale detail URL
+  renders its own non-actionable "Not in the queue" state instead of throwing
+  `notFound()` (the `/admin` `loading.tsx` Suspense shell flushes first, so a
+  404 would arrive as a 200 anyway — auth.md §13); desktop-only, per the
+  wireframe.
 
 ### Slice 8 — Nav, share & growth surface
 
