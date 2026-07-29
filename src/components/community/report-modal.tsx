@@ -77,7 +77,7 @@ export function ReportMenu({
       {open ? (
         <div
           role="menu"
-          className="absolute right-0 z-20 mt-1.5 min-w-44 rounded-xl border border-border bg-popover p-1 shadow-lg"
+          className="absolute right-0 z-20 mt-1.5 min-w-44 rounded-xl border border-border bg-card text-card-foreground p-1 shadow-lg"
         >
           <button
             type="button"

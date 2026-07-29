@@ -16,7 +16,10 @@ import { attributionUsers } from "@/lib/community/profiles";
 import { readReactionsForTargets, EMPTY_REACTIONS } from "@/lib/community/reactions";
 import { isFavorited } from "@/lib/community/favorites";
 import { recordView, viewContext } from "@/lib/community/views";
-import { publishedChatUrl, personaUrl, slugify } from "@/lib/community/urls";
+import { ogImageUrl, publishedChatUrl, personaUrl, slugify } from "@/lib/community/urls";
+import { ogMetadata } from "@/lib/community/og";
+import type { EntityViewProps } from "@/lib/community/analytics";
+import { ShareSheet } from "@/components/community/share-sheet";
 import { chatMessageTargetId } from "@/lib/community/types";
 import { parseCommentSort } from "@/lib/community/validators";
 import { getActivePersona } from "@/lib/personas/personas";
@@ -81,6 +84,7 @@ export async function generateMetadata(props: PageProps): Promise<Metadata> {
     title: `${chat.title} — Story · Char`,
     description: blurb || `A published chat with ${chat.characterName} on Char.`,
     alternates: { canonical: publishedChatUrl(chat.publicId, chat.title) },
+    ...ogMetadata("s", chat.publicId),
   };
 }
 
@@ -188,16 +192,18 @@ export default async function PublishedChatPage(props: PageProps) {
     0,
   );
 
+  // The §9 entity contract, hoisted so TrackEntityView and ShareSheet aggregate
+  // on ONE key rather than two hand-built objects (rule 11).
+  const entity: EntityViewProps = {
+    entity_kind: "chat",
+    entity_id: chat.publicId,
+    entity_name: chat.title,
+    creator_handle: attribution.kind === "user" ? attribution.handle : null,
+  };
+
   return (
     <PublicShell>
-      <TrackEntityView
-        entity={{
-          entity_kind: "chat",
-          entity_id: chat.publicId,
-          entity_name: chat.title,
-          creator_handle: attribution.kind === "user" ? attribution.handle : null,
-        }}
-      />
+      <TrackEntityView entity={entity} />
 
       {/* The read-only ribbon — the thing that makes this unmistakably not the
           live room (wireframe §02). */}
@@ -223,6 +229,13 @@ export default async function PublishedChatPage(props: PageProps) {
               favorited={saved}
               signedIn={!!viewerId}
               returnTo={canonicalPath}
+            />
+            <ShareSheet
+              path={canonicalPath}
+              ogPath={ogImageUrl("s", chat.publicId)}
+              title={chat.title}
+              label="story"
+              entity={entity}
             />
             {!isOwn ? (
               <ReportMenu

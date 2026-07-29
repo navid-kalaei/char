@@ -5,6 +5,7 @@ import { isMinor, needsOnboarding } from "@/lib/auth/demographics";
 import { getCharacter } from "@/lib/characters/characters";
 import { clonePublicCharacter } from "@/lib/characters/public-library";
 import { bumpChatStarted } from "@/lib/characters/published-catalog";
+import { startChatUrl } from "@/lib/community/urls";
 
 export const dynamic = "force-dynamic";
 
@@ -31,9 +32,7 @@ export default async function StartPage(props: {
   // latest), which is the same thing the bare URL means; a version that doesn't
   // exist is a 404 further down, never a silent swap to a different snapshot.
   const version = parseVersion(await props.searchParams);
-  const here = version === undefined
-    ? `/start/${encodeURIComponent(id)}`
-    : `/start/${encodeURIComponent(id)}?v=${version}`;
+  const here = startChatUrl(id, version);
   const session = await getSession();
   const user = session?.user ?? null;
   if (!user) {

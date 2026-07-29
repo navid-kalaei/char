@@ -86,7 +86,7 @@ container.
 ## Desktop sidebar
 
 224px, `bg-sidebar` with a `border-sidebar-border` right edge. Order is by daily
-use: **Discover / (Gallery, when gated on) / Chats / My characters**, then a `WORKSHOP` header over
+use: **Discover / (Gallery, when gated on) / Chats / My characters / Favorites**, then a `WORKSHOP` header over
 **Personas / Lorebooks / Import**, then a `flex-1` spacer that pins the bottom
 cluster: **Notifications**, **Discord**, **Admin** (only when `isAdmin`),
 **Settings**, and the account card.
@@ -120,9 +120,19 @@ cluster: **Notifications**, **Discord**, **Admin** (only when `isAdmin`),
   not a `count(*)`, precisely because it runs in the shell on nearly every page —
   which is also why it needs no cache and flips the moment the 24th image lands.
   On MOBILE it lives in the **More sheet**, not the bottom tab bar: the bar's
-  three destination tabs are fixed and reshuffling them is slice 8's nav work.
-  Without the sheet entry the whole surface would be unreachable from the phone
-  chrome.
+  three destination tabs are fixed and reshuffling them is a product call slice 8
+  deliberately did not make. Without the sheet entry the whole surface would be
+  unreachable from the phone chrome.
+- **Favorites** (community slice 6a's page, nav entry slice 8) closes the primary
+  list. Unconditional, unlike Gallery: `/favorites` teaches the ☆ in its own
+  empty state, so the entry is the feature's introduction rather than a dead end.
+  It needs no prop, so all three mounts get it for free.
+- **Gallery and Favorites are ONE array, `browseItems`** — read by the sidebar,
+  by the More sheet, and by `moreActive`. That last one is why the array exists:
+  6c inlined Gallery into the sheet but never added it to `moreActive`, so
+  standing on `/gallery` on a phone lit **no tab at all** — the "you are nowhere"
+  state the derivation below was introduced to prevent. A hand-inlined sheet row
+  is how that regression happens; an array is how it can't.
 - **No Create item.** "Create character" is a page action in the Discover
   header, not navigation.
 - **Connection is not in the nav.** It is reached from Settings, which already
@@ -195,6 +205,14 @@ The nav introduced four tokens in `globals.css` (defined for both `:root` and
 | `--sidebar-border` | `border-sidebar-border` | `222 18% 14%` | the quiet seam, lighter than `--border` |
 | `--discord` | `text-discord` | `227 58% 65%` | Discord blurple |
 | `--online` | `bg-online` | `142 60% 50%` | members-online dot |
+
+> **`bg-popover` is NOT a token this app defines.** `--popover` has never existed
+> in `globals.css`, so the utility resolves to *transparent* — three community
+> popovers (the reaction picker, the report ⋯, the share sheet) rendered
+> see-through for two slices before anyone looked. Elevated surfaces use
+> **`bg-card text-card-foreground`**, which is what `AccountMenu` and `Modal`
+> already use. Same failure mode as the Turbopack stale-CSS gotcha below, and the
+> same lesson: a missing colour token fails silently in every automated check.
 
 > **Gotcha:** a new custom property added to `globals.css` can be served **stale**
 > by Turbopack dev — the utility then resolves to *transparent* and fails

@@ -1,8 +1,11 @@
 # Community layer — technical architecture (the contract)
 
-Status: **approved contract (owner review + cross-validation pass 2026-07-26); nothing built yet.**
-This is the cross-cutting technical contract every implementation slice conforms
-to. The execution order and per-slice checklists live in [`plan.md`](plan.md).
+Status: **BUILT — the whole program shipped (slices 0–8, 2026-07-25 → 2026-07-28).**
+This file stays as the cross-cutting *contract* and the decision record behind
+it; **for how any shipped piece actually works, read its graduated doc**
+(§0 below is the map). Keep it accurate when a later change amends a decision —
+it is where the "why" lives — but do not treat it as the description of the
+running system. The execution order and per-slice checklists live in [`plan.md`](plan.md).
 Product scope and UX truth: [`../../DESIGN-BRIEF-COMMUNITY.md`](../../DESIGN-BRIEF-COMMUNITY.md)
 (epics A–J + resolved product decisions 1–20). Wireframes: Claude Design project
 `c180029b-17a7-4723-8a29-1c993d599cef` (eight `* Wireframes.dc.html` files at
@@ -11,7 +14,29 @@ the project root — verified file map + retrieval instructions in
 use `get_file` with the id).
 
 When a slice ships, its portion of this doc graduates into `docs/architecture/`
-and `docs/features/`; this file tracks the *target* design until then.
+and `docs/features/`. Every section has now graduated:
+
+## 0. Where each section lives now (graduation map)
+
+| This doc's § | Shipped in | Current-truth doc |
+| --- | --- | --- |
+| §2 identity, handles | 1a | [`../../features/community-profile.md`](../../features/community-profile.md) |
+| §7 public-page template, `/u/[handle]` | 1b | [`../../features/community-profile.md`](../../features/community-profile.md) |
+| §3.3 image storage, §10.2 provenance, §11.1 generator | 2a–2c | [`../../features/image-studio.md`](../../features/image-studio.md) · [`image-generator.md`](image-generator.md) |
+| §3.4 personas, §10.1 screen, §10.2 avatar gate | 3a | [`../../features/persona-publishing.md`](../../features/persona-publishing.md) · [`../../architecture/publish-screen.md`](../../architecture/publish-screen.md) |
+| §4 shared social tables, §9 anti-abuse | 3b | [`../../features/community-social.md`](../../features/community-social.md) |
+| §3.2 chats, §10.1 chunked screen | 4a | [`../../architecture/publish-screen.md`](../../architecture/publish-screen.md) |
+| forks + `Comments` | 4b | [`../../features/community-forks-comments.md`](../../features/community-forks-comments.md) |
+| §3.1 characters, versions | 5a | [`../../features/character-publishing.md`](../../features/character-publishing.md) |
+| §3.1 remix + the H2 gate | 5b | [`../../features/character-remix.md`](../../features/character-remix.md) |
+| §3.3 image publishing, §10.3, §10.4 offer | 5c | [`../../features/character-gallery.md`](../../features/character-gallery.md) |
+| §4 favorites + `entity_view` | 6a | [`../../features/community-favorites-and-views.md`](../../features/community-favorites-and-views.md) |
+| §4 notifications | 6b | [`../../features/community-inbox.md`](../../features/community-inbox.md) |
+| browse surfaces, tags | 6c | [`../../features/community-browse.md`](../../features/community-browse.md) |
+| §5 removal & cascade matrix, §10.4 SLA | 7a–7b | [`../../features/community-moderation.md`](../../features/community-moderation.md) · [`../../operations/moderation-runbook.md`](../../operations/moderation-runbook.md) |
+| §6 `ShareSheet`, §7.1 slug emission, §8 OG + sitemap | 8 | [`../../features/community-share-and-og.md`](../../features/community-share-and-og.md) |
+| §8 gate matrix (runtime-verified rows) | all | [`../../architecture/auth.md`](../../architecture/auth.md) §13 |
+| the shell / nav mounts | 6b–8 | [`../../architecture/app-shell-and-navigation.md`](../../architecture/app-shell-and-navigation.md) |
 
 ---
 
@@ -399,6 +424,10 @@ anonymous variants + the no-handle legacy fallback — display name only, §3.1)
 `Comments` (composer, top/new sort, report, removed placeholder), `ReportModal`
 (closed reason list), `FavoriteStar`, `ShareSheet` (Copy link / X / Reddit /
 Web Share API). One component, N mounts — never re-implemented per surface.
+*All built. `ShareSheet` shipped in slice 8 with two recorded deviations —
+it is its own button beside the ⋯ rather than an item inside it, and it offers no
+Discord destination (there is no web share-intent URL for it); see
+[`../../features/community-share-and-og.md`](../../features/community-share-and-og.md).*
 
 ## 7. New routes & pages
 
@@ -440,7 +469,10 @@ neither unique (H2 allows same-name remixes) nor immutable (decision 20):
   `characterUrl()`/`publishedChatUrl()`/`personaUrl()`; every internal link, OG
   card, share sheet, and sitemap entry goes through it, never a hand-built
   path (fragility rule 3). Routes accept slugs from slice 1 of their page;
-  emitting them everywhere is slice 8 polish.
+  emitting them everywhere was slice 8. **Built: `npm run test:community-urls`
+  (a static guard in `test:guards`) now enforces this — it found four bypasses
+  that had accumulated across slices 3a–6c, each emitting a bare id where the
+  builder emits the slugged canonical.**
 - **Public ids are the uniqueness story, and they stay humane**: ~12 chars from
   an unambiguous alphabet (no `0/O/1/l`), generated randomly per replica with
   no coordination (32¹² ≈ 10¹⁸ space), arbitrated by the Postgres PK — a
@@ -483,6 +515,22 @@ OG cards (cross-cutting 6): `next/og` `ImageResponse` per surface — no new
 service. The OG route for a page is public alongside it. Explicit-flagged
 content renders the blurred-card variant (decision 16); OG routes never emit
 explicit imagery. Sitemap for public pages ships with slice 8 (nav/share/OG).
+
+*Built 8, with one delta recorded here: it is **ONE route** — `/og/[kind]/[id]`
+over `c`·`s`·`p`·`u`·`i` — not one file per surface. The image lightbox is a VIEW
+of `/c/[id]` (`?img=`), and Next's `opengraph-image.tsx` file convention cannot
+vary a card by search param, so a hand-built route was needed regardless; five
+copies of the template would have been five places for the blur rule to rot. The
+`explicit` flag is resolved from stored classification inside `resolveOgCard` and
+cannot be passed in by a caller — for the four avatar-fronted surfaces it comes
+from the §10.3 crossover (the avatar's bytes were COPIED from a generation, so
+its sha256 IS that generation's hash), which is why none of them needed a column.
+`/og/`, `/sitemap.xml` and `/robots.txt` are the three `PUBLIC_PATHS` additions.
+The kind list also covers the two BROWSE surfaces (`g` = gallery, id is the sort;
+`t` = tag, id is the `tagKey()`), which have no subject of their own and so
+borrow a lead — both preferring a SAFE one, since a single flagged member must
+not blur a whole shelf. `/og/g/*` is gated on `CHAR_GALLERY`: a card must never
+advertise a page that 404s.*
 
 ### 8.1 SEO & adult-content posture (decided 2026-07-25)
 

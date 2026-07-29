@@ -56,7 +56,7 @@ the verified file map and retrieval instructions.
 | 5 | Character page + publish + remix + image publish | A, H, C2 | Character Page Wireframes | ✅ done 2026-07-28 (5a publish + versions + `/c/[id]` — `docs/features/character-publishing.md`; 5b remix + H2 gate + lineage/family — `docs/features/character-remix.md`; 5c gallery + lightbox + creator hide + highlights + the §10.4 update offer — `docs/features/character-gallery.md`) |
 | 6 | Browse loops: gallery, favorites, inbox, tags | F, G, E | Retention Surfaces Wireframes | ✅ done 2026-07-28 (6a favorites + view counting — `docs/features/community-favorites-and-views.md`; 6b inbox + notification retro-wiring — `docs/features/community-inbox.md`; 6c `/gallery` + `/t/[tag]` + clickable tag chips — `docs/features/community-browse.md`) |
 | 7 | Moderation queue + cascades | J | Moderation Queue Wireframes | ✅ done 2026-07-28 (7a the §5 cascade engine, headless — see Stage 7a below; 7b `/admin/moderation` + actions + the report-affordance audit — `docs/features/community-moderation.md`) |
-| 8 | Nav integration + OG/share polish + sitemap | cross-cutting 6 | Nav Wireframes | ⬜ not started |
+| 8 | Nav integration + OG/share polish + sitemap | cross-cutting 6 | Nav + Retention Surfaces (§5) Wireframes | ✅ done 2026-07-28 (`ShareSheet` on all five public surfaces, the one `/og/[kind]/[id]` card route incl. the blurred-explicit variant, sitemap + robots, slug emission closed with a static guard, `Favorites` in all three `AppNav` mounts — `docs/features/community-share-and-og.md`) |
 
 ## Wireframes — where they are and how to pull them
 
@@ -1025,10 +1025,81 @@ queue UI and its feature doc are 7b):
 
 ### Slice 8 — Nav, share & growth surface
 
-- Nav wireframe integration (sidebar entries: gallery when gated-on,
-  favorites, inbox bell) across all three `AppNav` mounts; `ShareSheet` on the five public
-  surfaces (character page, published chat, image lightbox, persona page,
-  profile); OG `ImageResponse` routes per surface incl. blurred-explicit
-  variant; sitemap for public pages + slug emission through
-  `src/lib/community/urls.ts` on all three share targets (architecture §7.1).
-- Tests: OG explicit-blur, share URLs, nav parity across mounts.
+**✅ landed 2026-07-28** (feature doc:
+[`../../features/community-share-and-og.md`](../../features/community-share-and-og.md))
+— **slice 8 is complete, and with it the community program**:
+
+- **ONE OG route, not five files.** `/og/[kind]/[id]` over `c`·`s`·`p`·`u`·`i`,
+  because the image lightbox is a VIEW of `/c/[id]` (`?img=`) and Next's
+  `opengraph-image.tsx` convention cannot vary a card by search param — a
+  hand-built route was needed anyway, and five copies of the template would be
+  five places for the blur rule to rot. Pages pull in `ogMetadata(kind, id)`,
+  which emits `openGraph` AND `twitter` together (setting one alone unfurls the
+  site default on half the platforms).
+- **The decision-16 blur is decided from STORED classification, never the
+  request**, and the caller cannot pass it in. An image has its own `explicit`
+  column; every avatar-fronted surface reuses the §10.3 crossover — the avatar's
+  bytes were COPIED from a generation, so `sha256(avatar) IS` the generation's
+  hash, and one indexed lookup answers for character/story/persona/profile with
+  no new column anywhere. Unclassified legacy art answers `false` (§10.2 already
+  grandfathers it; blurring it would assert "explicit" about art nobody judged).
+  Satori supports `filter: blur()`, so no image library was needed.
+- **A removed subject has NO card**: `resolveOgCard` → `null` → 404, so a
+  tombstone unfurls the site default rather than a preview of what was taken
+  down. The pages' tombstone branches emit no `og:image` override at all.
+- **`ShareSheet`, five mounts.** It previews the exact card that will unfurl
+  (the wireframe's reason for the blur: see it before you paste it), builds its
+  URL from `window.location.origin` + a canonical path (no env var on the
+  client), and keys PRESENTATION to the viewport (`sm`, where `Modal` already
+  stops being a sheet) while keying the OS handoff to the POINTER. Two recorded
+  deviations from §5e: Share is its own button beside the ⋯ (the ⋯ is hidden on
+  your own content, and sharing your own work is the likeliest share), and there
+  is no Discord destination (no web share-intent URL exists).
+- **Slug emission closed, with teeth.** §7.1's "one builder module" rule had no
+  check and had accumulated **four bypasses** across 3a–6c (a persona link, the
+  catalog's `url` field, and two `/start/` paths) — every one emitting a BARE id
+  where the builder emits the slugged canonical, i.e. a needless 308 on a hot
+  link. All four fixed; `npm run test:community-urls` (in `test:guards`) fails
+  the build if a fifth appears.
+- **Sitemap + robots**: live public pages only (tombstones/archived excluded at
+  the query via `liveOnly()`, banned profiles excluded, `/gallery` only while
+  `CHAR_GALLERY` is on — a 404 in a sitemap is a crawl-budget bug), slugged from
+  the subject's current name, `revalidate = 3600`. Two of four queries are honest
+  seq scans at 200k rows, recorded with the index that fixes each.
+- **Nav**: `Favorites` joins the primary list, unconditional, in all three
+  mounts. Two structural fixes fell out — Gallery+Favorites became ONE
+  `browseItems` array (6c's sheet entry was missing from `moreActive`, so
+  `/gallery` on a phone lit no tab at all), and `bg-popover` was found to resolve
+  to TRANSPARENT (`--popover` is undefined in `globals.css`), which had been
+  making the reaction picker and the report ⋯ see-through since 3b.
+- Also folded, rather than triplicated: the compact-count formatter. `fmtNum`
+  and `fmtTokens` were character-identical and the OG stat line would have been
+  the third copy — all three now share `compactCount` in `lib/utils.ts`, and the
+  µUSD drift guard's allowlist shrank from three entries to one.
+- Tests: `npm run test:community-share` (**63** checks, port 3182, in
+  `ci-http-suites.mjs`, under `ts-register`) — the blur decision asserted at the
+  seam that owns it (a PNG's bytes can't be read back into "which variant"), the
+  route asserted over HTTP incl. the cookie-less reachability proof, the 404
+  family, canonical/`og:image`/`twitter:card` on all five surfaces, nav parity
+  across all three mounts, and the sitemap's in/out rules — plus a `/browse` pass
+  (desktop + mobile) that found the copy-clipboard failure state and the mobile
+  presentation key. No migration, no new env var; three new `PUBLIC_PATHS`
+  prefixes (`/og/`, `/sitemap.xml`, `/robots.txt`).
+- **Same-session follow-up (owner ask): the four named residuals closed.**
+  `/gallery` and `/t/[tag]` gained cards (7 kinds now; both BROWSE cards prefer a
+  SAFE lead, and `/og/g/*` is gated on `CHAR_GALLERY` so a card never advertises a
+  404 page); `entity_shared` fires on every share with the SAME §9 entity contract
+  `entity_viewed` uses plus a `share_channel`, counting successes only; `check:env`
+  now validates the RESOLVED public origin and says out loud that `APP_URL`
+  silently wins over `BETTER_AUTH_URL` (the previous checks only looked at the
+  latter, so an `APP_URL` typo passed clean); and the fixtures became real
+  400×600/800×800 art plus 60+ char name/title cases — satori lays art out from
+  its INTRINSIC size, so a 1×1 fixture can never overflow a box and proved nothing
+  about layout. Suite 63 → **82** checks. The visual pass that realistic art made
+  possible immediately found one: the tag card had no safe-lead preference, so a
+  tag containing a single flagged character blurred the whole tag.
+- Residuals still open (deliberate, detailed in the feature doc): cards render per
+  request behind a 1 h cache; the profile stat reads capped lists; the sitemap is
+  a flat 5000-per-type file with no index; a tag card can lag its page by the
+  catalog cache TTL (they are always consistent with each other); and
+  `entity_shared` is PostHog-only, so there is no server-side share count.

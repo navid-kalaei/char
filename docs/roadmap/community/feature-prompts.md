@@ -1,9 +1,16 @@
 # Community layer — `/feature` implementation prompts
 
+Status: **the program is complete (20/20 stages, 2026-07-25 → 2026-07-28) — this
+file is now a RECORD, not a queue.** Every prompt below has run. What is still
+worth reading is the **"Delivered" block** under each one: those are the durable
+hand-off notes (what the prompt got wrong, what the stage found, which port and
+harness it left behind). New community work starts from `docs/features/` and
+plan.md's ledger, not from a prompt here.
+
 One copy-pastable prompt per implementation stage. Each is **self-contained**:
-run it in a **fresh session**, in order (stages within a slice are sequential;
-slice 1 and slice 2 tracks are independent of each other). Big slices are
-pre-broken into stages sized for one session each.
+it was run in a **fresh session**, in order (stages within a slice are
+sequential; the slice 1 and slice 2 tracks were independent of each other). Big
+slices were pre-broken into stages sized for one session each.
 
 Conventions every prompt assumes (stated here once, but each prompt is safe
 alone because it re-points the session at the canonical docs):
@@ -651,7 +658,7 @@ plan.md §Slice 5 "Stage 5a" + `docs/features/character-publishing.md`):
 - Residual 5b may want to close: the daily spotlight is still pinned first in
   the Discover grid even under an explicit sort.
 
-### 5b · Remix + lineage — Opus 5 · high
+### 5b · Remix + lineage — Opus 5 · high — ✅ landed + merged to main 2026-07-27 (delivery record: plan.md §Slice 5 "Stage 5b"; feature doc: `docs/features/character-remix.md`)
 
 /feature Community layer, slice 5b — remix. Read
 `docs/roadmap/community/plan.md` and `docs/roadmap/community/architecture.md`
@@ -708,7 +715,7 @@ Done: verification green, ledger marks 5b, commit via git-committer.
 - Test harness: `scripts/character-remix-tests.mjs` (`npm run
   test:character-remix`, port **3189** + the squat guard), in `ci-http-suites.mjs`.
 
-### 5c · Image publish + gallery + highlights + version updates — Opus 5 · high
+### 5c · Image publish + gallery + highlights + version updates — Opus 5 · high — ✅ landed + merged to main 2026-07-28 (slice 5 ✅ complete; delivery record: plan.md §Slice 5 "Stage 5c"; feature doc: `docs/features/character-gallery.md`)
 
 /feature Community layer, slice 5c — images on the character page +
 version-update offers. Read `docs/roadmap/community/plan.md` and
@@ -1110,7 +1117,7 @@ via git-committer.
 
 ## Slice 8 — Nav, share & growth surface · 1 stage
 
-### 8 · Nav + ShareSheet + OG + sitemap + slugs — Sonnet 5 · medium
+### 8 · Nav + ShareSheet + OG + sitemap + slugs — Sonnet 5 · medium (ran on Opus 5 · high) — ✅ landed 2026-07-28 (slice 8 ✅ complete — **the community program is feature-complete**; delivery record: plan.md §Slice 8; feature doc: `docs/features/community-share-and-og.md`)
 
 /feature Community layer, slice 8 — nav integration + share/OG polish.
 Read `docs/roadmap/community/plan.md` (ledger + §Wireframes) and
@@ -1151,6 +1158,62 @@ feature-complete: update `docs/README.md`, graduate shipped sections of
 architecture.md into `docs/architecture/` + `docs/features/` per the
 plan's graduation rule, commit via git-committer.
 
+**Delivered (8):** the full scope above, plus the four residuals it first
+shipped with — closed in the same session on the owner's ask. Full detail:
+`docs/features/community-share-and-og.md`. What a future session should know:
+
+- **ONE OG route, `/og/[kind]/[id]`, not one `opengraph-image.tsx` per surface.**
+  The prompt said "route per surface"; the image lightbox is a `?img=` VIEW of
+  `/c/[id]` and Next's file convention **cannot vary a card by search param**, so
+  a hand-built route was required regardless — and N copies of the template would
+  be N places for the blur rule to rot. Seven kinds: `c s p u i g t` (`g` = the
+  gallery, id is the SORT; `t` = a tag, id is the `tagKey()`).
+- **The decision-16 blur needed no new column on four of the five surfaces.** The
+  §10.3 crossover COPIES a generated image's bytes into the avatar store, so an
+  avatar's sha256 **IS** its generation's hash — one indexed
+  `isExplicitGeneratedHash()` answers "is this portrait explicit" for
+  character/story/persona/profile. Unclassified legacy art answers `false` (§10.2
+  already grandfathers it). Satori supports `filter: blur()`, so no image library.
+  Both BROWSE cards additionally prefer a SAFE lead: one flagged member must not
+  blur a whole shelf.
+- ⚠ **DEVIATION from 7b's hand-off note.** 7b said slice 8 would add Share as an
+  item INSIDE `ReportMenu`'s ⋯. It did not: `ReportMenu` is hidden on your OWN
+  content (you cannot report yourself), and sharing your own work is the single
+  most likely share on the platform — so Share is its own button beside the ⋯.
+  Recorded in the component header and the feature doc.
+- **The §7.1 "one URL builder" rule had four live bypasses** accumulated across
+  3a–6c, each emitting a BARE id where the builder emits the slugged canonical —
+  a needless 308 on a hot link every time. `npm run test:community-urls`
+  (`scripts/community-url-guard.mjs`, now in `test:guards`) is the check that
+  keeps it true.
+- **Two bugs the slice inherited, fixed at the root**: `bg-popover` resolves to
+  **transparent** (`--popover` is undefined in `globals.css`), so the reaction
+  picker and the report ⋯ had rendered see-through since 3b — elevated surfaces
+  use `bg-card text-card-foreground`; and 6c's Gallery entry was in the mobile
+  More sheet but missing from `moreActive`, so standing on `/gallery` on a phone
+  lit no tab at all. Gallery + Favorites are now ONE `browseItems` array that the
+  sidebar, the sheet and `moreActive` all read.
+- **OG fixtures must be REAL SIZES.** Satori lays art out from its INTRINSIC
+  dimensions, so a 1×1 PNG stretches to fill any box and can never overflow one —
+  it proves decode + blur and *nothing* about layout. Fixtures are 400×600
+  portraits / 800×800 gallery art plus 60+ char name and title cases. The visual
+  pass that made possible immediately found a real bug no assertion had: the tag
+  card blurred an entire tag because its lead character happened to be flagged.
+- **`APP_URL` silently WINS over `BETTER_AUTH_URL`** in `resolveAppUrl()` and
+  stamps every OG card + sitemap URL. `check:env` had only ever validated
+  `BETTER_AUTH_URL`, so an `APP_URL` typo passed clean while pointing every shared
+  preview at the wrong host; it now validates the RESOLVED origin.
+- Test harness: `scripts/community-share-tests.mjs`
+  (`npm run test:community-share`, **82** checks, port **3182** + squat guard, in
+  `ci-http-suites.mjs`, under `ts-register` so the blur DECISION is asserted at
+  the seam that owns it — a PNG's bytes cannot be read back into "which variant
+  is this"). It carries the same `CHARSHARE_KEEP=1` mode 7b introduced. ⚠ Two
+  things it paid for: an env-owned assertion (a launch flag, the server's own
+  environment) must be skipped under `CHAR_BASE`, not failed; and a tag card vs.
+  tag page comparison must be **server-to-server** — the in-process resolver has
+  its own uncached view of the catalog, so asking it compares two different
+  caches and fails for a reason that is not a bug.
+
 ---
 
 ## Stage dependency map & tracking
@@ -1164,15 +1227,22 @@ third thing to forget to update. Read it against the ledger:
 - **Left** = every stage below without a mark.
 - **Unlocked** = every unmarked stage whose *needs* column is fully landed.
 
-**Where we are (2026-07-28):** slices 1–7 ✅ complete and merged to `main`
-(5a + 5b + 5c landed together in `feat/community-character-remix-5b`; 6a
-favorites + view counting, 6b the inbox + the slice 3–5 notification
-retro-wiring, and 6c the gallery + tag browse each landed on their own branch;
-7a the cascade engine in `feat/community-removal-7a` with its same-day
-gap-closure follow-up, then 7b the queue UI in
-`feat/community-moderation-queue-7b`). That is 19 of 20 stages.
-**Next unlocked: 8** — the last stage, and the program's graduation step.
-Update this one line when a stage lands; leave the table alone.
+**Where we are (2026-07-28): the program is FEATURE-COMPLETE — 20 of 20 stages.**
+Slices 1–7 landed and merged to `main` (5a + 5b + 5c together in
+`feat/community-character-remix-5b`; 6a favorites + view counting, 6b the inbox +
+the slice 3–5 notification retro-wiring, and 6c the gallery + tag browse each on
+their own branch; 7a the cascade engine in `feat/community-removal-7a` with its
+same-day gap-closure follow-up, then 7b the queue UI in
+`feat/community-moderation-queue-7b`). Stage 8 landed on
+`feat/community-share-og-8` — nav, `ShareSheet`, the OG card route, the sitemap
+and the slug-emission guard — and carried the graduation: `docs/README.md`
+updated, and `architecture.md` marked **BUILT** with a §0 map from every section
+to the current-truth doc it graduated into.
+
+**Nothing here is unlocked; there is no next stage.** This file is now a
+RECORD, not a queue — the per-stage "Delivered" blocks are the durable hand-off
+notes. New community work starts from the feature docs and `plan.md`'s ledger,
+not from a prompt below.
 
 | stage | needs (must be landed first) | unlocks | model · effort |
 | --- | --- | --- | --- |
@@ -1208,6 +1278,20 @@ moderation cascade matrix (7a), and the two no-test-net writing sessions
 subtle-but-testable invariants — fast mode is fine on these. **Sonnet 5 at
 medium** for UI assembly where the prompt enumerates every state and the
 verification bar (tsc, lint, route-guard, `/browse`) catches the rest.
+
+*Retrospective, stage 8 (the one tier that was wrong):* the table says
+**Sonnet 5 · medium** — "UI assembly where the prompt enumerates every state".
+It ran on **Opus 5 · high**, and the reasoning above turned out not to fit. The
+prompt did enumerate the surfaces, but the stage's real work was in four things
+it could not name: the OG file convention being unable to express the image
+lightbox (forcing a different route shape than the prompt described), an existing
+rule with four accumulated violations, two inherited bugs in code the stage merely
+touched (a transparent colour token, a missing `moreActive` entry), and a testing
+blind spot where the fixtures were structurally incapable of proving what they
+appeared to prove. None was a state to assemble; each was a "the premise here is
+wrong" call. Read the tier heuristic as *how much of the work is outside the
+prompt*, not *how much UI is in it* — a "polish" stage that touches every surface
+built so far is where the accumulated drift surfaces.
 
 *Retrospective on the one judgment call that was flagged here:* 5a carried a
 "bump to Fable if the live-catalog backfill makes you nervous" note. It ran on

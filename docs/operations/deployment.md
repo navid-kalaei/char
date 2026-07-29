@@ -355,6 +355,14 @@ Strongly recommended for a public instance: Turnstile keys (bot protection),
 `RESEND_API_KEY` + `EMAIL_FROM` (password reset), and
 `REQUIRE_EMAIL_VERIFICATION=1` (both flags).
 
+> ⚠️ **`BETTER_AUTH_URL` (or `APP_URL`) is the public origin every OUTBOUND link
+> is built from** — not just auth callbacks. Since community slice 8 it also
+> stamps every OG link-preview card (`og:image`, `twitter:image`) and every
+> `/sitemap.xml` entry, both of which must be absolute. A stale or wrong value
+> points every shared link's preview and the whole sitemap at the wrong host,
+> and neither failure is visible from inside the app. Verify it after any
+> domain change: `curl -s https://<host>/sitemap.xml | head -3`.
+
 > Email: to send password-reset / verification mail to real users, set
 > `RESEND_API_KEY` and an `EMAIL_FROM` on a domain you've **verified in Resend**.
 > Leave `RESEND_API_KEY` blank to disable email (admins can still reset at /admin).

@@ -17,11 +17,13 @@ import {
   PanelLeftOpen,
   Settings,
   Shield,
+  Star,
   User,
   UserCog,
   type LucideIcon,
 } from "lucide-react";
 import { signOut } from "@/lib/auth/client";
+import { FAVORITES_PATH, GALLERY_PATH, INBOX_PATH } from "@/lib/community/urls";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { DiscordIcon } from "@/components/brand-icons";
 import { SocialIconLink } from "@/components/social-links";
@@ -43,7 +45,14 @@ const PRIMARY: NavItem[] = [
  * permanent slot. Each of the THREE AppNav mounts resolves that server-side and
  * passes it, the same way the bell's unread count arrives.
  */
-const GALLERY_ITEM: NavItem = { href: "/gallery", label: "Gallery", icon: Images };
+const GALLERY_ITEM: NavItem = { href: GALLERY_PATH, label: "Gallery", icon: Images };
+
+/**
+ * Saved content (community slice 6a, nav entry slice 8). Unconditional, unlike
+ * Gallery: the page teaches the ☆ in its own empty state, so an entry leading to
+ * "nothing saved yet" is the feature's introduction rather than a dead end.
+ */
+const FAVORITES_ITEM: NavItem = { href: FAVORITES_PATH, label: "Favorites", icon: Star };
 
 /** Authoring tools, grouped under the WORKSHOP header. */
 const WORKSHOP: NavItem[] = [
@@ -152,7 +161,7 @@ function BellRow({
   const label = unread > 0 ? `Notifications, ${unread} unread` : "Notifications";
   return (
     <Link
-      href="/inbox"
+      href={INBOX_PATH}
       prefetch={false}
       aria-current={active ? "page" : undefined}
       aria-label={label}
@@ -367,15 +376,18 @@ export function AppNav({
   // Gallery sits directly after Discover — both are "browse what exists", and
   // the wireframe's sidebar puts them adjacent. Built with slice(), not an
   // index, so noUncheckedIndexedAccess has nothing to complain about.
+  const browseItems: NavItem[] = showGallery ? [GALLERY_ITEM, FAVORITES_ITEM] : [FAVORITES_ITEM];
   const primaryItems: NavItem[] = showGallery
-    ? [...PRIMARY.slice(0, 1), GALLERY_ITEM, ...PRIMARY.slice(1)]
-    : [...PRIMARY];
+    ? [...PRIMARY.slice(0, 1), GALLERY_ITEM, ...PRIMARY.slice(1), FAVORITES_ITEM]
+    : [...PRIMARY, FAVORITES_ITEM];
 
   // Everything reachable only through the "More" sheet. The tab reads active
   // while you're on one of those routes, so the bar never shows a state where
-  // no tab is current (which reads as "you are nowhere").
+  // no tab is current (which reads as "you are nowhere"). `browseItems` is in
+  // here for that reason: 6c put Gallery in the sheet but not in this list, so
+  // standing on /gallery lit no tab at all.
   const moreActive =
-    moreOpen || [...WORKSHOP, ...tailItems].some((item) => isActive(item.href));
+    moreOpen || [...browseItems, ...WORKSHOP, ...tailItems].some((item) => isActive(item.href));
 
   return (
     // Rail mode is h-dvh, not min-h-screen: chat owns the viewport, and
@@ -479,7 +491,7 @@ export function AppNav({
           <div className="flex-1" />
 
           <BellRow
-            active={isActive("/inbox")}
+            active={isActive(INBOX_PATH)}
             collapsed={collapsed}
             unread={unreadNotifications}
           />
@@ -596,7 +608,7 @@ export function AppNav({
           {/* Wireframe §3a: the bell sits top-right of the mobile header, since
               the bottom bar's four slots are destinations and this is chrome. */}
           <Link
-            href="/inbox"
+            href={INBOX_PATH}
             prefetch={false}
             aria-label={
               unreadNotifications > 0
@@ -702,23 +714,30 @@ export function AppNav({
           />
           <div className="absolute inset-x-0 bottom-0 rounded-t-2xl border border-b-0 border-sidebar-border bg-card px-3.5 pb-[calc(26px+env(safe-area-inset-bottom))] pt-2.5">
             <div className="mx-auto mb-3.5 h-1 w-9 rounded-full bg-accent" aria-hidden />
-            {/* Mobile has no sidebar, so the sheet is where the conditional
-                Gallery entry lives — without this the whole surface would be
-                unreachable from the phone chrome. */}
-            {showGallery ? (
-              <Link
-                href={GALLERY_ITEM.href}
-                onClick={() => setMoreOpen(false)}
-                aria-current={isActive(GALLERY_ITEM.href) ? "page" : undefined}
-                className={cn(
-                  "flex items-center gap-2.5 rounded-sm px-2.5 py-[11px] text-sm font-medium transition-colors",
-                  isActive(GALLERY_ITEM.href) ? ROW_ACTIVE : ROW_IDLE
-                )}
-              >
-                <Images className="h-4 w-4" strokeWidth={2} />
-                {GALLERY_ITEM.label}
-              </Link>
-            ) : null}
+            {/* Mobile has no sidebar and the bottom bar's three destination tabs
+                are fixed, so the sheet is where the browse entries live —
+                without this Gallery and Favorites would be unreachable from the
+                phone chrome. Same array the sidebar and `moreActive` read. */}
+            {browseItems.map((item) => {
+              const Icon = item.icon;
+              const active = isActive(item.href);
+              return (
+                <Link
+                  key={item.href}
+                  href={item.href}
+                  onClick={() => setMoreOpen(false)}
+                  aria-current={active ? "page" : undefined}
+                  className={cn(
+                    "flex items-center gap-2.5 rounded-sm px-2.5 py-[11px] text-sm font-medium transition-colors",
+                    active ? ROW_ACTIVE : ROW_IDLE
+                  )}
+                >
+                  <Icon className="h-4 w-4" strokeWidth={2} />
+                  {item.label}
+                </Link>
+              );
+            })}
+            <div className="mx-2.5 my-2 h-px bg-sidebar-border" aria-hidden />
             <p className="px-2.5 pb-2 text-[11px] font-semibold tracking-[0.08em] text-muted-foreground/80">
               WORKSHOP
             </p>

@@ -70,6 +70,32 @@ if (set("BETTER_AUTH_URL")) {
   if (!/^https:\/\//.test(env.BETTER_AUTH_URL)) W(`BETTER_AUTH_URL is not https:// — prod cookies are Secure and will break`);
   if (/\/$/.test(env.BETTER_AUTH_URL)) W(`BETTER_AUTH_URL has a trailing slash — drop it`);
 }
+// ── The PUBLIC ORIGIN every outbound absolute URL is built from ──────────────
+// `resolveAppUrl()` = APP_URL, else BETTER_AUTH_URL. Since community slice 8 it
+// stamps every OG link-preview card (og:image / twitter:image) and every
+// /sitemap.xml entry as well as Stripe return URLs and mail links — and a wrong
+// value is INVISIBLE from inside the app: the pages render fine, the previews
+// and the whole sitemap just point at another host. APP_URL is the dangerous one
+// because it silently overrides the BETTER_AUTH_URL everything else checks.
+const publicOrigin = (env.APP_URL || env.BETTER_AUTH_URL || "").trim();
+if (/localhost|127\.0\.0\.1|\[::1\]/.test(publicOrigin)) {
+  // Hard error only once CHAR_ENV says this file configures a REAL environment
+  // (same gating as the Stripe live-key check) — an unlabelled local scratch
+  // file pointing at localhost is not an incident.
+  const msg = `the public origin (${publicOrigin}) is localhost — every OG card and sitemap URL would point at the deploy host's own loopback`;
+  if (charEnv === "staging" || charEnv === "production") E(msg);
+  else W(msg);
+}
+if (set("APP_URL")) {
+  if (!/^https:\/\//.test(env.APP_URL)) W(`APP_URL is not https:// — shared link previews and sitemap URLs will be http`);
+  if (/\/$/.test(env.APP_URL)) W(`APP_URL has a trailing slash — drop it (it is concatenated with paths)`);
+  if (set("BETTER_AUTH_URL") && env.APP_URL.replace(/\/$/, "") !== env.BETTER_AUTH_URL.replace(/\/$/, ""))
+    W(`APP_URL (${env.APP_URL}) != BETTER_AUTH_URL (${env.BETTER_AUTH_URL}) — APP_URL WINS for OG cards, the sitemap and mail links, so this is only correct if you meant it`);
+  else OK(`APP_URL matches BETTER_AUTH_URL`);
+} else if (publicOrigin) {
+  OK(`public origin = BETTER_AUTH_URL (APP_URL unset)`);
+}
+
 // Trusted origins must include the auth URL origin.
 if (set("BETTER_AUTH_URL") && set("BETTER_AUTH_TRUSTED_ORIGINS")) {
   const origin = env.BETTER_AUTH_URL.replace(/\/$/, "");

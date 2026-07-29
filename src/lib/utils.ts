@@ -53,3 +53,19 @@ export function sweepMap<K, V>(map: Map<K, V>, maxSize: number, isStale: (v: V) 
     if (isStale(v)) map.delete(k);
   }
 }
+
+/**
+ * Compact count: `1234 → "1.2k"`, `1_200_000 → "1.2M"`. Display only — never a
+ * currency conversion (the µUSD drift guard in `discover-constants.test.ts`
+ * allowlists THIS file for that reason, and only this one).
+ *
+ * It lives here because it had already been written twice — `fmtNum`
+ * (admin/analytics/charts) and `fmtTokens` (admin-user-cells) were
+ * character-identical — and slice 8's OG stat line would have been the third
+ * copy. Both keep their own names and units; only the arithmetic is shared.
+ */
+export function compactCount(n: number): string {
+  if (n < 1000) return String(Math.round(n));
+  if (n < 1_000_000) return `${(n / 1000).toFixed(n < 10_000 ? 1 : 0)}k`;
+  return `${(n / 1_000_000).toFixed(1)}M`;
+}

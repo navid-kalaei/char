@@ -9,6 +9,7 @@ import { displayTags, hasTagKey, relatedTags, tagLabel } from "@/lib/community/t
 import { TAG_SEGMENTS, TAG_SEGMENT_LABELS, tagKey, type TagSegment } from "@/lib/community/types";
 import { parseTagSegment } from "@/lib/community/validators";
 import { characterUrl, tagUrl } from "@/lib/community/urls";
+import { ogMetadata } from "@/lib/community/og";
 import { PublicShell } from "@/components/public-shell";
 import { TrackEntityView } from "@/components/community/track-entity-view";
 import { TagChip } from "@/components/community/tag-chip";
@@ -107,6 +108,10 @@ export async function generateMetadata(props: PageProps): Promise<Metadata> {
     alternates: { canonical: tagUrl(view.key) },
     // §8.1: noindex is a THIN-CONTENT tool here, never a content-rating one.
     ...(items < INDEXABLE_MIN_ITEMS ? { robots: { index: false } } : {}),
+    // A sparse tag still gets a card: `noindex` is about SEARCH, a card is about
+    // the link someone just pasted. A tag matching nothing resolves to no card
+    // at all inside the route (slice 8).
+    ...ogMetadata("t", view.key),
   };
 }
 
