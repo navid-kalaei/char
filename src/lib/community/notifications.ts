@@ -45,6 +45,7 @@ import {
   NOTIFICATION_KIND_LABELS,
   REPORT_REASON_LABELS,
   REPORT_REASONS,
+  TARGET_KIND_LABELS,
   parseChatMessageTargetId,
   type CommunityTargetKind,
   type NotificationKind,
@@ -297,25 +298,26 @@ export async function markAllRead(userId: string): Promise<number> {
 }
 
 /** One resolved target: what to call it, where it goes, what it looks like. */
-interface TargetDisplay {
+export interface TargetDisplay {
   label: string | null;
   href: string | null;
   imageUrl: string | null;
 }
 
+// The ONE noun list (types.ts) with a single documented override: an inbox
+// sentence names the thing it can LINK to, and a message's page is its story
+// ("on a message in your story “X”"), whose title is the label we resolved.
 const NOUNS: Record<CommunityTargetKind, string> = {
-  character: "character",
-  chat: "story",
-  image: "image",
-  persona: "persona",
+  ...TARGET_KIND_LABELS,
   chat_message: "story",
-  comment: "comment",
-  bio: "bio",
 };
 
-function key(kind: CommunityTargetKind, id: string): string {
+/** The map key `resolveTargets` returns — exported with it (7b's queue looks
+ *  targets up by the same pair, and two spellings of one key is rule 3). */
+export function targetDisplayKey(kind: CommunityTargetKind, id: string): string {
   return `${kind}:${id}`;
 }
+const key = targetDisplayKey;
 
 /**
  * Resolve every target on the page in ONE query per kind present (never one per
@@ -323,8 +325,13 @@ function key(kind: CommunityTargetKind, id: string): string {
  * *about* something that stopped being live, and a tombstoned story still has a
  * title to name. The page's own gates handle what happens when the link is
  * followed.
+ *
+ * Shared with slice 7b's moderation queue — a queue row and an inbox row want
+ * exactly the same three things (label, href, thumb) about an arbitrary
+ * polymorphic target, and resolving that twice is how the two surfaces start
+ * disagreeing about what a removed story is called.
  */
-async function resolveTargets(
+export async function resolveTargets(
   rows: { targetKind: CommunityTargetKind; targetId: string }[],
 ): Promise<Map<string, TargetDisplay>> {
   const byKind = new Map<CommunityTargetKind, Set<string>>();

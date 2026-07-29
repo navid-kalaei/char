@@ -610,6 +610,18 @@ choke point** for pages, so:
 | Admin, no 2FA | 200 | 200 | 200 | 200 | 307 → /settings/account?enroll=2fa | 200 | 403 TwoFactorRequired |
 | Admin, 2FA enrolled | 200 | 200 | 200 | 200 | 200 | 200 | 200 |
 
+The `/admin` column covers the whole subtree, `/admin/moderation` (slice 7b)
+included — it adds no new gate, and its action route sits under `/api/admin/*`.
+Re-probed for that slice across all four relevant states (`npm run
+test:moderation-queue` §A). ⚠ One consequence of `(app)/admin/loading.tsx`: every
+page under `/admin` renders inside a Suspense boundary, so a `notFound()` there
+resolves with HTTP **200** and the not-found body — the same streaming-flush trap
+as a public page with a boundary above its lookup, noted below. Admin pages must
+therefore not rely on the 404 *status* as a gate (the gate is `requireAdmin`),
+and an admin page whose lookup can miss should render its own empty state rather
+than throw — `/admin/moderation/item`'s "Not in the queue" is the pattern: it
+says the true thing at 200 instead of a generic 404 that arrives as one anyway.
+
 `/terms` and `/eighteen-plus` are proxy-public and consent-exempt in every state.
 `/u/[handle]` 404s for unknown/invalid/reserved handles and **banned** users (§5
 tombstone treatment), resolves case-insensitively with a lowercase canonical, and

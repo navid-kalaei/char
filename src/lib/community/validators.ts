@@ -14,6 +14,7 @@ import {
   COMMUNITY_TARGET_KINDS,
   FAVORITE_TARGET_KINDS,
   GALLERY_SORTS,
+  PERSONA_REMOVAL_DEPTHS,
   PUBLISHED_CHAT_SORTS,
   REACTION_EMOJI,
   REACTION_TARGET_KINDS,
@@ -556,3 +557,60 @@ export const CascadeAuditSchema = z.object({
 });
 
 export type CascadeAudit = z.infer<typeof CascadeAuditSchema>;
+
+// ── The moderation queue's one mutation door (slice 7b — §4/§5, Epic J2) ─────
+
+/**
+ * `POST /api/admin/moderation` — the queue's ONE body, a discriminated union
+ * over the three §4 actions. It is spelled here (the client-safe seam) because
+ * the confirm dialogs are a client island and the route is a server module:
+ * two hand-maintained copies of one payload always drift (rule 11).
+ *
+ * The route dispatches straight into 7a's engine doors — this schema gates
+ * *what*, `withAdmin` gates *who*; neither re-implements removal semantics.
+ */
+export const ModerationCommandSchema = z.discriminatedUnion("action", [
+  z.object({
+    action: z.literal("dismiss"),
+    targetKind: z.enum(COMMUNITY_TARGET_KINDS),
+    targetId: z.string().min(1).max(128),
+    reason: z.enum(REPORT_REASONS),
+  }),
+  z.object({
+    action: z.literal("remove"),
+    targetKind: z.enum(COMMUNITY_TARGET_KINDS),
+    targetId: z.string().min(1).max(128),
+    reason: z.enum(REPORT_REASONS),
+    /** Persona only — §5's two J3 depths. Rejected for every other kind by the
+     *  route, because "how deep" is meaningless where the matrix has one row. */
+    depth: z.enum(PERSONA_REMOVAL_DEPTHS).optional(),
+  }),
+  z.object({
+    action: z.literal("ban"),
+    /** A ban's target is a USER, not content (§4's `account` target kind). */
+    userId: z.string().min(1).max(128),
+    reason: z.enum(REPORT_REASONS),
+  }),
+]);
+
+export type ModerationCommand = z.infer<typeof ModerationCommandSchema>;
+
+/**
+ * What the queue's confirm dialog renders after firing. `auto_resolved` is
+ * J2's already-deleted-by-the-author state: the remove found a tombstone, so
+ * the reports were closed with a dismiss instead (7a's `moderationDismiss`,
+ * which deliberately has no liveness check).
+ */
+export const MODERATION_OUTCOMES = ["removed", "dismissed", "banned", "auto_resolved"] as const;
+
+export const ModerationResultSchema = z.object({
+  ok: z.literal(true),
+  outcome: z.enum(MODERATION_OUTCOMES),
+  /** The blast radius the action actually had (§5). Absent for a plain dismiss,
+   *  which touches no content. */
+  cascade: CascadeAuditSchema.nullable().default(null),
+  /** How many `content_report` rows the action closed. */
+  resolvedReports: z.number().int().nonnegative(),
+});
+
+export type ModerationResult = z.infer<typeof ModerationResultSchema>;

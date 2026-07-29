@@ -25,8 +25,15 @@ import { user } from "@/db/schema/auth";
 import { resolveAppUrl } from "@/lib/billing/app-url";
 import { sendEmailBestEffort } from "@/lib/email/send";
 import { priorityReportEmail } from "@/lib/email/templates";
+import { getPublishedImage } from "@/lib/community/published-images";
 import { publicTargetExists } from "@/lib/community/targets";
-import { characterUrl, personaUrl, profileUrl, publishedChatUrl } from "@/lib/community/urls";
+import {
+  characterImageUrl,
+  characterUrl,
+  personaUrl,
+  profileUrl,
+  publishedChatUrl,
+} from "@/lib/community/urls";
 import {
   isPriorityReason,
   parseChatMessageTargetId,
@@ -135,9 +142,14 @@ async function notifyPriorityReport(
   }
 }
 
-/** Where a moderator goes to see the reported thing. Null for kinds whose public
- *  surface doesn't exist yet (the email still names kind + id). */
-async function publicTargetPath(
+/**
+ * Where a moderator goes to see the reported thing — the priority email's link
+ * and (7b) the queue detail's "View live page ↗". Deep-anchored for the kinds
+ * that live inside a page (`#msg-`, `#comment-`), which is why the queue uses
+ * THIS rather than the batched `resolveTargets` href it renders rows with.
+ * Null for a target with no reachable surface.
+ */
+export async function publicTargetPath(
   kind: CommunityTargetKind,
   id: string,
 ): Promise<string | null> {
@@ -178,9 +190,13 @@ async function publicTargetPath(
     }
     case "character":
       return characterUrl(id);
-    // No public surface yet: published images are slice 5c.
-    case "image":
-      return null;
+    case "image": {
+      // The lightbox is a VIEW of the character page (§3.3), not a route of its
+      // own — so the link needs the publication's character. (This returned null
+      // while images had no public surface; 5c shipped one.)
+      const row = await getPublishedImage(id);
+      return row ? characterImageUrl(row.characterPublicId, row.publicId) : null;
+    }
     default:
       return assertNever(kind);
   }

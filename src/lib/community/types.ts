@@ -36,6 +36,23 @@ export const COMMUNITY_TARGET_KINDS = [
 export type CommunityTargetKind = (typeof COMMUNITY_TARGET_KINDS)[number];
 
 /**
+ * What to CALL each target kind in prose — the inbox's sentences ("your story
+ * was removed") and the moderation queue's type column render these. A `Record`
+ * over the union, so a new kind is a compile error here rather than a row that
+ * reads "chat_message". Note `chat` is a **story** in every user-facing string
+ * (§3.2) — the word the public surfaces use.
+ */
+export const TARGET_KIND_LABELS: Record<CommunityTargetKind, string> = {
+  character: "character",
+  chat: "story",
+  image: "image",
+  persona: "persona",
+  chat_message: "message",
+  comment: "comment",
+  bio: "bio",
+};
+
+/**
  * Why a `published_*` row was tombstoned. Rows are never physically deleted —
  * forks, remixes, continuations and lineage all have to keep their trail (§1.3).
  */

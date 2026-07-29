@@ -119,6 +119,11 @@ const SUITES = [
     ],
   ],
   [
+    "test:moderation-queue",
+    "/admin/moderation's admin-only + 2FA gates (page AND API) and that the queue only RENDERS resolution state the 7a engine writes",
+    ["CHAR_PERSONA_PUBLISH_RATE_PER_MIN", "CHAR_REPORT_RATE_PER_MIN", "CHAR_FAKE_EMAIL_LOG"],
+  ],
+  [
     "test:community-removal",
     "the §5 cascade matrix (one test per row), tombstones unreachable-not-deleted, the ban lock, audit completeness, and that account deletion sweeps transitively",
     [

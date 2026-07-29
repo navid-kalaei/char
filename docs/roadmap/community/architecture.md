@@ -379,6 +379,12 @@ is 7b). The recorded readings, each a deliberate decision:*
   target IS J2's auto-resolve state. Every remove/ban likewise closes the open
   reports across its whole cascade (`resolution = 'removed'`), so no report
   sits in the queue pointing at a stub.*
+- *Slice **7b** is the queue UI over this engine and adds no removal semantics:
+  `src/lib/community/moderation-queue.ts` is a READ-ONLY projection of
+  `content_report` + `moderation_action`, and `POST /api/admin/moderation`
+  dispatches straight into `moderationDismiss` / `moderationRemove` / `banUser`.
+  The queue RENDERS `resolved_*`; only this engine writes it. See
+  `docs/features/community-moderation.md`.*
 - *Per-table `liveOnly()` helpers are now exported by `published-catalog`,
   `published-chats`, `published-images` and `published-personas`; every list
   read and tombstone write filters through them, never an ad-hoc

@@ -9,6 +9,7 @@ import { cn } from "@/lib/utils";
 // otherwise "Char models" looks like it lives under "Users".
 const TABS = [
   { href: "/admin", label: "Users", group: "people" },
+  { href: "/admin/moderation", label: "Moderation", group: "people" },
   { href: "/admin/analytics", label: "Analytics", group: "platform" },
   { href: "/admin/char-models", label: "Char models", group: "platform" },
   { href: "/admin/prompts", label: "Prompts", group: "platform" },
