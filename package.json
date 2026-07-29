@@ -101,6 +101,7 @@
     "test:community-images": "node scripts/community-images-tests.mjs",
     "test:community-browse": "node scripts/community-browse-tests.mjs",
     "test:community-removal": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import ./scripts/ts-register.mjs scripts/community-removal-tests.mjs",
+    "test:moderation-queue": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import ./scripts/ts-register.mjs scripts/moderation-queue-tests.mjs",
     "test:community-favorites": "node scripts/community-favorites-tests.mjs",
     "test:community-notifications": "node scripts/community-notifications-tests.mjs",
     "test:images": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import ./scripts/ts-register.mjs scripts/image-tests.ts",
