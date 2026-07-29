@@ -577,7 +577,11 @@ async function run(pool) {
   check("no newer version → 409 no_update", noOffer.status === 409 && noOffer.body.code === "no_update",
     `status ${noOffer.status} code ${noOffer.body.code}`);
 
-  const foreign = await upstream(viewer, copyId.replace(/.$/, "0"), "update");
+  // Mutate the last character to something it ISN'T — `replace(/.$/, "0")` was a
+  // 1-in-36 flake: when copyId already ended in "0" the "foreign" id WAS copyId,
+  // and the route correctly answered 409 no_update instead of 404.
+  const foreignId = copyId.replace(/.$/, (c) => (c === "0" ? "1" : "0"));
+  const foreign = await upstream(viewer, foreignId, "update");
   check("🔒 unknown/foreign persona id → 404 (isolation: same miss)",
     foreign.status === 404, `status ${foreign.status}`);
 
