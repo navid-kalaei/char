@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import { compactCount } from "@/lib/utils";
 import Link from "next/link";
 import type { UserSlice } from "@/lib/analytics/admin-analytics";
 
@@ -6,9 +7,7 @@ import type { UserSlice } from "@/lib/analytics/admin-analytics";
 // No chart library — just CSS bars and inline SVG. Themed via Tailwind tokens.
 
 export function fmtNum(n: number): string {
-  if (n < 1000) return String(Math.round(n));
-  if (n < 1_000_000) return `${(n / 1000).toFixed(n < 10_000 ? 1 : 0)}k`;
-  return `${(n / 1_000_000).toFixed(1)}M`;
+  return compactCount(n);
 }
 
 export function fmtUsd(n: number): string {

@@ -94,8 +94,10 @@ describe("usage_event kind = 'chat' single-sourcing (#6)", () => {
 // two display paths drifted unnoticed.
 const MICRO_DIVISION_ALLOWLIST: Record<string, string> = {
   "lib/billing/usage-pricing.ts": "per-MILLION-TOKEN pricing math, not a currency conversion",
-  "app/(app)/admin/analytics/charts.tsx": "count formatting — renders 1_200_000 as '1.2M'",
-  "app/(app)/admin/admin-user-cells.tsx": "count formatting — renders 1_200_000 as '1.2M'",
+  // The two admin formatters used to be listed here as well — they were
+  // character-identical, so slice 8 folded both (and its own OG stat line) into
+  // ONE `compactCount` in lib/utils.ts rather than adding a third copy.
+  "lib/utils.ts": "compactCount: count formatting — renders 1_200_000 as '1.2M'",
 };
 
 describe("µUSD→USD conversions single-source MICRO_PER_USD (#21)", () => {

@@ -1,5 +1,7 @@
 "use client";
 
+import { compactCount } from "@/lib/utils";
+
 /**
  * The per-user derived values + the small presentational pieces the admin users
  * list renders TWICE — once in the mobile card list, once in the desktop table.
@@ -23,9 +25,7 @@ export function tokensTotal(u: UserTokens): number {
 
 /** Compact token count: 1234 → "1.2k", 1_200_000 → "1.2M". */
 export function fmtTokens(n: number): string {
-  if (n < 1000) return String(n);
-  if (n < 1_000_000) return `${(n / 1000).toFixed(n < 10_000 ? 1 : 0)}k`;
-  return `${(n / 1_000_000).toFixed(1)}M`;
+  return compactCount(n);
 }
 
 /**
