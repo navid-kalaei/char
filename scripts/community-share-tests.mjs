@@ -48,6 +48,13 @@ const BLOB_DIR = path.join(process.cwd(), "data", "blobs");
 const CREATOR_EMAIL = `charshare-${RUN}-creator@local.dev`;
 const READER_EMAIL = `charshare-${RUN}-reader@local.dev`;
 const CREATOR_HANDLE = `cs${RUN % 1_000_000}c`;
+/** A RUN-unique tag, so the /t/[tag] card can be asserted against fixtures only. */
+const TAG = `Sharetag${RUN}`;
+const TAG_KEY = TAG.toLowerCase();
+/** Deliberately over the card's 60-char title clamp — a real character name can
+ *  be this long, and a 1×1-fixture suite would never have found out. */
+const LONG_NAME =
+  `Archduchess Seraphina Wilhelmina of the Thousand Lanterns and the Quiet Cellar ${RUN}`;
 const READER_HANDLE = `cs${RUN % 1_000_000}r`;
 
 let pass = 0;
@@ -197,26 +204,45 @@ function pngChunk(type, data) {
   crc.writeUInt32BE(crc32(body));
   return Buffer.concat([len, body, crc]);
 }
-/** A valid 1×1 truecolour PNG of the given RGB. */
-function makePng(r, g, b) {
+/**
+ * A valid truecolour PNG of the given size and RGB. The SIZE matters: a 1×1
+ * fixture proves the pipeline decodes and blurs, but nothing about whether the
+ * card's layout survives a real portrait — satori lays art out from its intrinsic
+ * dimensions, so a 1×1 stretches to fill any box and can never overflow one.
+ * Fixtures therefore use the real aspect ratios (2:3 portraits, square gallery
+ * art). Solid fills deflate to a few hundred bytes, so this is cheap.
+ */
+function makePng(w, h, r, g, b) {
   const ihdr = Buffer.alloc(13);
-  ihdr.writeUInt32BE(1, 0);
-  ihdr.writeUInt32BE(1, 4);
+  ihdr.writeUInt32BE(w, 0);
+  ihdr.writeUInt32BE(h, 4);
   ihdr[8] = 8; // bit depth
   ihdr[9] = 2; // colour type: truecolour
+  const row = Buffer.concat([Buffer.from([0]), Buffer.alloc(w * 3).fill(0)]);
+  for (let x = 0; x < w; x++) {
+    row[1 + x * 3] = r;
+    row[2 + x * 3] = g;
+    row[3 + x * 3] = b;
+  }
+  const raw = Buffer.concat(Array.from({ length: h }, () => row));
   return Buffer.concat([
     Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
     pngChunk("IHDR", ihdr),
-    pngChunk("IDAT", zlib.deflateSync(Buffer.from([0, r, g, b]))),
+    pngChunk("IDAT", zlib.deflateSync(raw)),
     pngChunk("IEND", Buffer.alloc(0)),
   ]);
 }
+
+/** Real-world fixture sizes: a 2:3 character portrait, a square gallery image. */
+const PORTRAIT = { w: 400, h: 600 };
+const SQUARE = { w: 800, h: 800 };
 let ART_SEED = 0;
 const ART_HASHES = [];
-/** One piece of fixture art: distinct bytes + their content address. */
-function art() {
+/** One piece of fixture art: distinct bytes at a realistic size + its content
+ *  address (production is content-addressed the same way). */
+function art(size = PORTRAIT) {
   ART_SEED += 17;
-  const bytes = makePng(ART_SEED % 251, (ART_SEED * 7) % 251, (ART_SEED * 13) % 251);
+  const bytes = makePng(size.w, size.h, ART_SEED % 251, (ART_SEED * 7) % 251, (ART_SEED * 13) % 251);
   const hash = crypto.createHash("sha256").update(bytes).digest("hex");
   ART_HASHES.push(hash);
   return { bytes, hash };
@@ -323,8 +349,8 @@ async function seedCharacter(pool, uid, { tag, name, avatar }) {
         name,
         spec: "chara_card_v3",
         description: `${name} description`,
-        tags: ["strict", "teacher"],
-        data: { description: `${name} description`, tags: ["strict", "teacher"] },
+        tags: ["strict", "teacher", TAG],
+        data: { description: `${name} description`, tags: ["strict", "teacher", TAG] },
       }),
       avatar.hash,
       now,
@@ -350,8 +376,8 @@ async function seedCharacter(pool, uid, { tag, name, avatar }) {
 
 /** A generated_image row whose bytes are the given hash. `explicit` is what the
  *  §10.1 classifier would have stamped — the ONE input to the blur decision. */
-async function seedImage(pool, uid, lineageId, tag, { explicit = false, art: a } = {}) {
-  const piece = a ?? art();
+async function seedImage(pool, uid, lineageId, tag, { explicit = false, art: a, size } = {}) {
+  const piece = a ?? art(size ?? SQUARE);
   const h = piece.hash;
   const id = `charshare-${RUN}-img-${tag}`;
   writeBlob(piece);
@@ -436,6 +462,12 @@ async function run(pool) {
     name: DOOMED_NAME,
     avatar: doomedAvatar,
   });
+  const longAvatar = art();
+  const heroLong = await seedCharacter(pool, creatorId, {
+    tag: "long",
+    name: LONG_NAME,
+    avatar: longAvatar,
+  });
 
   // The §10.2 provenance rows the publish gate needs — and, since §10.3 copies
   // bytes, the SAME hash is what the OG blur lookup resolves against.
@@ -445,6 +477,7 @@ async function run(pool) {
     art: explicitAvatar,
   });
   await seedImage(pool, creatorId, heroDoomed.lineageId, "avatar-doomed", { art: doomedAvatar });
+  await seedImage(pool, creatorId, heroLong.lineageId, "avatar-long", { art: longAvatar });
 
   const publishCharacter = async (lineageId) => {
     const res = await creator.fetch(
@@ -459,7 +492,11 @@ async function run(pool) {
   const charSafe = await publishCharacter(heroSafe.lineageId);
   const charExplicit = await publishCharacter(heroExplicit.lineageId);
   const charDoomed = await publishCharacter(heroDoomed.lineageId);
-  check("three characters published (setup)", !!charSafe && !!charExplicit && !!charDoomed);
+  const charLong = await publishCharacter(heroLong.lineageId);
+  check(
+    "four characters published (setup)",
+    !!charSafe && !!charExplicit && !!charDoomed && !!charLong,
+  );
 
   // Gallery images: one safe, one explicit, one that gets tombstoned.
   const gSafe = await seedImage(pool, creatorId, heroSafe.lineageId, "g-safe");
@@ -501,6 +538,7 @@ async function run(pool) {
 
   // A published story on the safe character, with the persona attributed.
   const CHAT_TITLE = `Detention, again ${RUN}`;
+  const LONG_TITLE = `The Very Long Afternoon In Which Absolutely Everything Went Sideways ${RUN}`;
   const chatId = await seedChat(pool, creatorId, heroSafe.cardId, CHAT_TITLE);
   const chatPub = await creator.fetch(
     "/api/community/chats",
@@ -510,6 +548,15 @@ async function run(pool) {
   const storyId = chatPubBody.publicId;
   check("story published (setup)", !!storyId, `got ${chatPub.status} ${JSON.stringify(chatPubBody)}`);
   if (storyId) SEEDED_PUBLIC_IDS.push(storyId);
+
+  const longChatId = await seedChat(pool, creatorId, heroSafe.cardId, LONG_TITLE);
+  const longChatPub = await creator.fetch(
+    "/api/community/chats",
+    json({ chatId: longChatId, title: LONG_TITLE }),
+  );
+  const longStoryId = (await longChatPub.json().catch(() => ({}))).publicId;
+  check("long-titled story published (setup)", !!longStoryId, `got ${longChatPub.status}`);
+  if (longStoryId) SEEDED_PUBLIC_IDS.push(longStoryId);
 
   // The doomed character gets tombstoned — a removed subject must have no card.
   await pool.query(
@@ -597,6 +644,87 @@ async function run(pool) {
   check("profile card titles the @handle", cardProfile?.title === `@${CREATOR_HANDLE}`);
   check("profile card is the round-avatar layout", cardProfile?.round === true);
 
+  // ── B2. Realistic art + the title/subtitle clamps ─────────────────────────
+  console.log("\n— long names, real art —");
+  check(
+    "a 60+ char character name renders a card at all",
+    await isPng(await ogGet(urls.ogImageUrl("c", charLong))),
+  );
+  const cardLong = await og.resolveOgCard("c", charLong);
+  check("…and its title is CLAMPED, not overflowed",
+    !!cardLong && cardLong.title.length <= 60 && cardLong.title.endsWith("…"),
+    `${cardLong?.title.length} chars: ${cardLong?.title}`);
+  check(
+    "a 60+ char story title renders a card",
+    await isPng(await ogGet(urls.ogImageUrl("s", longStoryId))),
+  );
+  const cardLongStory = await og.resolveOgCard("s", longStoryId);
+  check("…and its title is clamped too",
+    !!cardLongStory && cardLongStory.title.length <= 60 && cardLongStory.title.endsWith("…"),
+    cardLongStory?.title);
+  // The fixtures are 400×600 / 800×800, not 1×1: satori lays art out from its
+  // INTRINSIC size, so only a real aspect ratio proves the panel doesn't blow up.
+  check("character art is a real 2:3 portrait, not a stretched pixel",
+    (cardSafeChar?.art ?? "").length > 500, `data-uri ${(cardSafeChar?.art ?? "").length} chars`);
+  check("image art is a real square", (cardSafeImg?.art ?? "").length > 500);
+
+  // ── B3. The two BROWSE cards (gallery + tag) ──────────────────────────────
+  console.log("\n— browse cards —");
+  // The flag-OFF assertions are about the SERVER's environment, which only this
+  // suite's own boot controls — skipped against an external CHAR_BASE rather
+  // than failed, the same posture test:community-browse takes.
+  if (!EXTERNAL) {
+    const galleryOff = await ogGet(urls.ogImageUrl("g", "new"));
+    check("gallery card 404s while CHAR_GALLERY is off (it must not advertise a 404 page)",
+      galleryOff.status === 404, `got ${galleryOff.status}`);
+    check("…and resolveOgCard agrees", (await og.resolveOgCard("g", "new")) === null);
+  }
+  // The flag is ENVIRONMENT, and this suite runs the resolver in-process — so
+  // flipping it here is the honest way to assert the ON side without a second
+  // server boot (the server's own copy stays off, as the 404 above proves).
+  process.env.CHAR_GALLERY = "on";
+  const cardGallery = await og.resolveOgCard("g", "new");
+  check("with the flag on, the gallery card resolves with art + a count",
+    !!cardGallery && !!cardGallery.art && cardGallery.stat !== "", JSON.stringify(cardGallery?.stat));
+  check("the gallery card prefers a SAFE lead image over a flagged one",
+    cardGallery?.explicit === false);
+  process.env.CHAR_GALLERY = "";
+
+  // A tag page and its card BOTH read the cached public catalog (6c), so a
+  // just-published character can be missing from both for up to the cache TTL.
+  // The invariant that must always hold is therefore CONSISTENCY, not presence:
+  // assert the card exists exactly when the page has something on it. Asserting
+  // presence outright is what made this check flaky against a warm cache.
+  const tagPageForCard = await anon.page(urls.tagUrl(TAG_KEY));
+  const tagPageHtml = tagPageForCard.status === 200 ? await tagPageForCard.text() : "";
+  const tagPageHasContent = tagPageHtml.includes(SAFE_NAME);
+  // Compared SERVER-to-SERVER: the in-process resolver has its own (uncached)
+  // view of the catalog, so asking it would compare two different caches and
+  // fail for a reason that is not a bug.
+  const tagCardStatus = (await ogGet(urls.ogImageUrl("t", TAG_KEY))).status;
+  check(
+    `tag card and tag page agree (page ${tagPageHasContent ? "populated" : "empty/stale"})`,
+    tagPageHasContent ? tagCardStatus === 200 : tagCardStatus === 404,
+    `page ${tagPageForCard.status}, card ${tagCardStatus}`,
+  );
+  if (tagCardStatus === 200) {
+    check("tag card renders a PNG", await isPng(await ogGet(urls.ogImageUrl("t", TAG_KEY))));
+  }
+  // Shape assertions go through the resolver directly — the catalog read there
+  // is fresh, so this is about WHAT a tag card says, not when it appears.
+  const cardTag = await og.resolveOgCard("t", TAG_KEY);
+  check("tag card titles the #tag", !!cardTag && cardTag.title.startsWith("#"), cardTag?.title);
+  check("tag card counts the tagged characters",
+    (cardTag?.stat ?? "").includes("character"), cardTag?.stat);
+  // The fixture tag carries BOTH a safe and a flagged character. One flagged
+  // member must not blur the whole tag's card while a safe portrait exists —
+  // the same preference the gallery card applies (this shipped wrong once).
+  check("the tag card prefers a SAFE lead portrait over a flagged one",
+    cardTag?.explicit === false);
+  check("an unknown tag has NO card", (await og.resolveOgCard("t", `nope${RUN}`)) === null);
+  const unknownTag = await ogGet(urls.ogImageUrl("t", `nope${RUN}`));
+  check("…and the route 404s for it", unknownTag.status === 404, `got ${unknownTag.status}`);
+
   // ── C. Share URLs are the canonical slugged URLs ──────────────────────────
   console.log("\n— share URLs + affordance —");
   // metadataBase / resolveAppUrl come from BETTER_AUTH_URL, which is the app's
@@ -645,6 +773,12 @@ async function run(pool) {
     (meta(lightboxHtml, "og:image") ?? "").endsWith(urls.ogImageUrl("i", imgSafe)),
     meta(lightboxHtml, "og:image"));
   check("image lightbox mounts the share affordance", lightboxHtml.includes("Share this image"));
+
+  const tagPage = await anon.page(urls.tagUrl(TAG_KEY));
+  const tagHtml = tagPage.status === 200 ? await tagPage.text() : "";
+  check("tag page og:image points at its own card",
+    (meta(tagHtml, "og:image") ?? "").endsWith(urls.ogImageUrl("t", TAG_KEY)),
+    meta(tagHtml, "og:image"));
 
   const deadPage = await anon.page(urls.characterUrl(charDoomed));
   const deadHtml = deadPage.status === 200 ? await deadPage.text() : "";
@@ -698,8 +832,10 @@ async function run(pool) {
   check("live persona listed", smXml.includes(abs(urls.personaUrl(personaPublicId, `Lio ${RUN}`))));
   check("profile listed", smXml.includes(abs(urls.profileUrl(CREATOR_HANDLE))));
   check("a TOMBSTONED character is NOT listed", !smXml.includes(charDoomed));
-  check("the flag-gated /gallery is NOT listed while CHAR_GALLERY is off",
-    !smXml.includes(abs(urls.GALLERY_PATH)));
+  // Environment-owned, like the OG assertion above — only meaningful on our boot.
+  if (!EXTERNAL)
+    check("the flag-gated /gallery is NOT listed while CHAR_GALLERY is off",
+      !smXml.includes(abs(urls.GALLERY_PATH)));
   check("signed-in surfaces are NOT listed",
     !smXml.includes(abs(urls.FAVORITES_PATH)) && !smXml.includes(abs(urls.INBOX_PATH)));
 
