@@ -4,6 +4,7 @@ import { z } from "zod";
 // (scripts/ts-register.mjs), which honours the "@/" alias but not a bare dir import.
 import { db, publishedCharacter, publishedCharacterVersion } from "@/db/index";
 import type { ImageScreenVerdict, RemovalKind } from "@/lib/community/types";
+import { characterUrl } from "@/lib/community/urls";
 import { nowMs } from "@/lib/now";
 
 /**
@@ -465,15 +466,17 @@ export async function livePublishedByLineage(
     })
     .from(publishedCharacter)
     .where(and(eq(publishedCharacter.sourceUserId, sourceUserId), liveOnly()));
-  // The name for the slug comes from the card the menu already renders, so the
-  // bare id URL is enough here — /c/[id] 308s to the slugged canonical anyway.
+  // No name is in scope here (this reads catalog rows, not cards), so the URL is
+  // the bare-id canonical form the builder emits when it has nothing to slugify
+  // — /c/[id] resolves by id and 308s to the slugged form. It still goes through
+  // `characterUrl` (§7.1: no hand-built community path, anywhere).
   return new Map(
     rows.map((r) => [
       r.sourceLineageId,
       {
         publicId: r.publicId,
         currentSeq: r.currentSeq,
-        url: `/c/${r.publicId}`,
+        url: characterUrl(r.publicId),
         featured: r.featuredAt !== null,
       },
     ]),

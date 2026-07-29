@@ -9,6 +9,7 @@
 import * as React from "react";
 import Link from "next/link";
 import { type PersonaPublished } from "@/lib/community/validators";
+import { personaUrl } from "@/lib/community/urls";
 import type { Persona } from "@/lib/personas/persona-types";
 import { Button } from "@/components/ui/button";
 import { Modal } from "@/components/ui/modal";
@@ -60,7 +61,7 @@ export function PublishPersonaSection({
         <p className="text-sm text-muted-foreground">
           Published as{" "}
           <Link
-            href={`/p/${encodeURIComponent(published.publicId)}`}
+            href={personaUrl(published.publicId, persona.name)}
             className="font-medium underline underline-offset-4 hover:text-foreground"
           >
             v{published.currentSeq} — view the public page

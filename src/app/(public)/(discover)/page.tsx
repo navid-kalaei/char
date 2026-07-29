@@ -11,6 +11,7 @@ import { attributionUsers } from "@/lib/community/profiles";
 import { remixSourcesFor } from "@/lib/community/remix";
 import { displayTags, popularTags } from "@/lib/community/tags";
 import { tagKey } from "@/lib/community/types";
+import { startChatUrl } from "@/lib/community/urls";
 import { type Attribution } from "@/components/community/attribution-chip";
 import {
   DISCOVER_SEGMENTS,
@@ -206,7 +207,7 @@ export default async function Home(
     } else {
       // /start clones the public character (by its lineage id) into the viewer's
       // library (or bounces to /login).
-      href = `/start/${encodeURIComponent(c.id)}`;
+      href = startChatUrl(c.id);
     }
     return {
       character: c,
