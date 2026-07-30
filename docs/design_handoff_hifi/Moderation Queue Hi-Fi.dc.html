@@ -1,0 +1,531 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet><meta name="design_doc_mode" content="canvas"><style>
+body{margin:0;background:#e9e8e6;font-family:system-ui,-apple-system,'Segoe UI',sans-serif;color:#333}
+a{color:#3a3a3a}a:hover{color:#111}
+.mono{font-family:ui-monospace,Menlo,Consolas,monospace}
+.dv-turn{padding:44px 48px 36px;border-bottom:1px solid rgba(0,0,0,.09)}
+.dv-thd{display:flex;align-items:baseline;gap:11px;margin:0 0 22px;max-width:1240px}
+.dv-tid{font:600 11px ui-monospace,Menlo,monospace;padding:3px 8px;background:#1a1a1a;color:#fff;border-radius:5px;text-decoration:none;flex:none}
+.dv-tname{font:400 15px/1.45 system-ui,sans-serif;color:#1a1a1a}
+.dv-opts{display:flex;flex-wrap:wrap;gap:36px;align-items:flex-start}
+.dv-opt{flex:none;display:flex;flex-direction:column;gap:11px;scroll-margin-top:16px;max-width:100%}
+.dv-oid{font:600 11px ui-monospace,Menlo,monospace;padding:3px 8px;background:rgba(0,0,0,.09);color:#1a1a1a;border-radius:6px;text-decoration:none;flex:none}
+.dv-olabel{display:flex;align-items:baseline;gap:9px;font:400 13.5px/1.3 system-ui,sans-serif;color:rgba(0,0,0,.62)}
+.dv-opt:target .dv-oid{background:#2a63b8;color:#fff}
+.note{font:12.5px/1.55 ui-monospace,Menlo,monospace;color:#8f8e8b;max-width:660px}
+.note b{color:#4a4a48;font-weight:600}
+/* dark hi-fi kit (app tokens) */
+.wf{background:hsl(222 24% 7%);border:1px solid rgba(0,0,0,.4);border-radius:13px;font-family:ui-sans-serif,system-ui,-apple-system,sans-serif;color:hsl(220 14% 92%);overflow:hidden;box-shadow:0 20px 50px rgba(0,0,0,.35)}
+.chip{display:inline-flex;align-items:center;gap:5px;border:1px solid hsl(222 18% 22%);border-radius:999px;padding:4px 10px;font-size:11.5px;color:hsl(220 14% 84%);background:hsl(222 22% 10%);white-space:nowrap;box-sizing:border-box}
+.chip.on{background:hsl(217 91% 60% / .16);color:hsl(217 91% 76%);border-color:hsl(217 91% 60% / .45);font-weight:500}
+.chip.sev{background:hsl(0 70% 60% / .13);color:hsl(0 70% 72%);border-color:hsl(0 70% 60% / .4);font-weight:600}
+.chip.sq{border-radius:6px}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;border:1px solid hsl(222 18% 24%);border-radius:8px;padding:8px 14px;font-size:12.5px;font-weight:600;color:hsl(220 14% 90%);background:hsl(222 20% 13%);white-space:nowrap;box-sizing:border-box;cursor:default}
+.btn.solid{background:hsl(217 91% 60%);color:#fff;border-color:hsl(217 91% 60%)}
+.btn.ghost{border-color:hsl(222 18% 20%);color:hsl(220 9% 66%);font-weight:500;background:transparent}
+.btn.danger{background:hsl(0 55% 42%);color:#fff;border-color:hsl(0 55% 46%)}
+.nv{display:flex;align-items:center;gap:10px;padding:8px 11px;border-radius:8px;font-size:13px;color:hsl(220 9% 62%);white-space:nowrap}
+.nv.on{background:hsl(222 18% 17%);color:hsl(220 14% 94%);font-weight:600}
+.badge{min-width:18px;height:18px;padding:0 5px;border-radius:999px;background:hsl(217 91% 60%);color:#fff;font-size:10.5px;font-weight:700;display:inline-flex;align-items:center;justify-content:center;box-sizing:border-box}
+.dot{width:8px;height:8px;border-radius:50%;flex:none}
+.dot.open{background:hsl(34 92% 62%)}.dot.res{background:hsl(222 18% 26%)}
+.cap{font:10.5px ui-monospace,Menlo,monospace;color:hsl(220 9% 48%)}
+.tomb{border:1.5px dashed hsl(222 18% 26%);background:hsl(222 20% 11%);color:hsl(220 9% 48%);display:flex;align-items:center;justify-content:center;box-sizing:border-box;flex:none}
+.colh{font:600 10px ui-sans-serif,system-ui,sans-serif;letter-spacing:.09em;color:hsl(220 9% 46%);text-transform:uppercase}
+.kv{display:flex;gap:8px;align-items:flex-start;font-size:12px;line-height:1.5}
+.scrim{background:hsl(222 24% 4%);border:1px solid rgba(0,0,0,.5);border-radius:14px;position:relative;overflow:hidden;box-shadow:0 20px 50px rgba(0,0,0,.35)}
+.modal{background:hsl(222 22% 10%);border:1px solid hsl(222 18% 20%);border-radius:14px;box-shadow:0 24px 60px rgba(0,0,0,.6);box-sizing:border-box;font-family:ui-sans-serif,system-ui,sans-serif;color:hsl(220 14% 92%)}
+.brline{display:flex;gap:9px;align-items:flex-start;font-size:12.5px;line-height:1.45;padding:2px 0;color:hsl(220 14% 82%)}
+.tag{font:10px ui-monospace,Menlo,monospace;color:hsl(220 9% 62%);background:hsl(222 20% 13%);border:1px solid hsl(222 18% 20%);border-radius:5px;padding:2px 6px;white-space:nowrap}
+.thumb{border-radius:6px;flex:none;border:1px solid hsl(222 18% 20%)}
+</style></helmet>
+
+<section class="dv-turn" id="t0" style="background:#f4f2ec">
+<div class="dv-thd"><a class="dv-tid" href="#t0">SET</a><span class="dv-tname">Char <b>admin · moderation queue — HI-FI</b>, rendered in the app's dark theme. Report-driven safety surface, desktop-only internal tool inside /admin. Semantics: <b>amber dot</b> = open · <b>red</b> = severe reasons + destructive actions · <b>blue</b> = selection &amp; primary chrome. Frame ids match the wireframe doc.</span></div>
+<div style="display:flex;flex-wrap:wrap;gap:26px;max-width:1180px">
+<div style="display:flex;flex-direction:column;gap:8px;font:13.5px system-ui,sans-serif;color:rgba(0,0,0,.6)">
+<div style="display:flex;gap:8px"><a class="dv-oid" href="#1a" style="text-decoration:none">1</a><span>Queue — populated, sort/filter, special rows</span></div>
+<div style="display:flex;gap:8px"><a class="dv-oid" href="#2a" style="text-decoration:none">2</a><span>Queue — empty</span></div>
+<div style="display:flex;gap:8px"><a class="dv-oid" href="#3a" style="text-decoration:none">3</a><span>Detail view</span></div>
+<div style="display:flex;gap:8px"><a class="dv-oid" href="#4a" style="text-decoration:none">4</a><span>Action confirms — blast radius</span></div>
+<div style="display:flex;gap:8px"><a class="dv-oid" href="#5a" style="text-decoration:none">5</a><span>Audit log entry pattern</span></div>
+</div>
+<div class="wf" style="width:580px;padding:14px 16px">
+<div class="colh" style="margin-bottom:9px">Legend — reasons &amp; row states</div>
+<div style="display:flex;flex-wrap:wrap;gap:7px;margin-bottom:12px">
+<span class="chip sev">Minor depiction</span><span class="chip sev">Real-person likeness</span><span class="chip sev">Credible harm</span><span class="chip">Harassment</span><span class="chip">Spam / off-topic</span><span class="chip">Underage user</span>
+</div>
+<div style="display:flex;flex-direction:column;gap:7px;font-size:11.5px;color:hsl(220 14% 78%)">
+<div style="display:flex;align-items:center;gap:9px"><span class="dot open"></span><span><b style="color:hsl(220 14% 92%)">Open</b> — unresolved reports, awaiting a decision</span></div>
+<div style="display:flex;align-items:center;gap:9px"><span class="dot res"></span><span><b style="color:hsl(220 14% 92%)">Resolved</b> — actioned or auto-resolved, audit-logged</span></div>
+<div style="display:flex;align-items:center;gap:9px"><span style="font-size:13px;color:hsl(34 92% 66%)">⚑</span><span><b style="color:hsl(220 14% 92%)">Parent removed</b> — auto-flagged fork/remix, needs its own call</span></div>
+<div style="display:flex;align-items:center;gap:9px"><span class="tomb" style="width:16px;height:16px;border-radius:4px;font-size:9px">⌀</span><span><b style="color:hsl(220 14% 92%)">Auto-resolved</b> — author deleted the content before review</span></div>
+</div>
+<div class="colh" style="margin:14px 0 8px">Actions (every one audit-logged)</div>
+<div style="display:flex;gap:8px"><span class="btn ghost" style="padding:6px 11px">Dismiss</span><span class="btn" style="padding:6px 11px">Remove content</span><span class="btn danger" style="padding:6px 11px">⚠ Ban user</span></div>
+</div>
+</div>
+</section>
+
+<!-- ══════════ 1 · QUEUE ══════════ -->
+<section class="dv-turn" id="t1">
+<div class="dv-thd"><a class="dv-tid" href="#t1">1</a><span class="dv-tname">Queue — <b>one row per reported item</b>. Preview · type · report count · top reason · age of oldest open report · status. Sort most-reported / oldest-waiting; filter by type, reason, status.</span></div>
+<div class="dv-opts">
+
+<div class="dv-opt" id="1a">
+<div class="dv-olabel"><a class="dv-oid" href="#1a">1a</a>Full admin screen — queue table, controls, and every row state</div>
+<div class="wf" style="width:1160px;height:720px;display:flex;flex-direction:column">
+<div style="display:flex;align-items:center;gap:12px;padding:11px 18px;border-bottom:1px solid hsl(222 18% 14%);background:hsl(222 24% 5%)">
+<div style="display:flex;align-items:center;gap:8px"><div style="width:22px;height:22px;border-radius:6px;background:hsl(217 91% 60%);display:grid;place-items:center;font-weight:700;font-size:12px;color:#fff">C</div><span style="font-weight:700;font-size:13px;color:hsl(220 14% 95%);letter-spacing:.03em">CHAR ADMIN</span></div>
+<span class="cap">/</span><span style="font-size:13px;color:hsl(220 14% 90%);font-weight:600">Moderation</span>
+<div style="margin-left:auto;display:flex;align-items:center;gap:14px"><span class="cap">T&amp;S · 2 admins online</span><div style="width:26px;height:26px;border-radius:50%;background:hsl(217 91% 60% / .25);color:hsl(217 91% 72%);display:grid;place-items:center;font-size:10px;font-weight:600">KV</div></div>
+</div>
+<div style="flex:1;display:flex;min-height:0">
+<div style="width:172px;flex:none;border-right:1px solid hsl(222 18% 14%);background:hsl(222 24% 6%);display:flex;flex-direction:column;padding:12px 9px;gap:2px">
+<div class="nv on">Queue<span class="badge" style="margin-left:auto;background:hsl(34 92% 55%);color:hsl(222 24% 7%)">47</span></div>
+<div class="nv">Audit log</div>
+<div class="nv">Users</div>
+<div class="nv">Policy</div>
+<div style="flex:1"></div>
+<div class="cap" style="padding:8px 11px;line-height:1.5">47 open items<br>oldest: 3d 4h</div>
+</div>
+<div style="flex:1;display:flex;flex-direction:column;min-width:0">
+<div style="padding:14px 20px 12px;border-bottom:1px solid hsl(222 18% 13%);display:flex;flex-direction:column;gap:11px">
+<div style="display:flex;align-items:center;gap:12px">
+<div style="font-size:19px;font-weight:700;color:hsl(220 14% 96%)">Report queue</div>
+<div style="margin-left:auto;display:flex;align-items:center;gap:8px"><span class="cap">Sort</span><span class="chip on">Most reported</span><span class="chip">Oldest waiting</span></div>
+</div>
+<div style="display:flex;align-items:center;gap:16px;flex-wrap:wrap">
+<div style="display:flex;align-items:center;gap:6px"><span class="cap">Type</span><span class="chip on">All</span><span class="chip">Image</span><span class="chip">Chat</span><span class="chip">Character</span><span class="chip">Persona</span></div>
+<div style="width:1px;height:16px;background:hsl(222 18% 16%)"></div>
+<div style="display:flex;align-items:center;gap:6px"><span class="cap">Reason</span><span class="chip">Any ▾</span></div>
+<div style="width:1px;height:16px;background:hsl(222 18% 16%)"></div>
+<div style="display:flex;align-items:center;gap:6px"><span class="cap">Status</span><span class="chip on">Open</span><span class="chip">Resolved</span></div>
+</div>
+</div>
+<div style="display:grid;grid-template-columns:300px 96px 78px 1fr 108px 88px;gap:12px;padding:9px 20px;border-bottom:1px solid hsl(222 18% 13%);background:hsl(222 24% 6%)">
+<span class="colh">Reported item</span><span class="colh">Type</span><span class="colh">Reports</span><span class="colh">Top reason</span><span class="colh">Oldest open</span><span class="colh">Status</span>
+</div>
+<div style="flex:1;overflow:hidden">
+
+<div style="display:grid;grid-template-columns:300px 96px 78px 1fr 108px 88px;gap:12px;padding:12px 20px;border-bottom:1px solid hsl(222 18% 11%);align-items:center">
+<div style="display:flex;gap:10px;align-items:center;min-width:0"><div class="thumb" style="width:38px;height:48px;background:url('assets/milena.png') center top/cover"></div><div style="min-width:0"><div style="font-size:13px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">Mrs Graves</div><div class="cap">by @mirawrites</div></div></div>
+<div><span class="chip">Character</span></div>
+<div><span style="font-size:17px;font-weight:700;font-variant-numeric:tabular-nums">9</span></div>
+<div style="min-width:0;display:flex;align-items:center;gap:7px"><span class="chip sev">Minor depiction</span><span class="cap">+2</span></div>
+<div><span style="font-size:13px;font-weight:600">3d 4h</span></div>
+<div style="display:flex;align-items:center;gap:7px"><span class="dot open"></span><span style="font-size:12px">Open</span></div>
+</div>
+
+<div style="display:grid;grid-template-columns:300px 96px 78px 1fr 108px 88px;gap:12px;padding:12px 20px;border-bottom:1px solid hsl(222 18% 11%);align-items:center">
+<div style="display:flex;gap:10px;align-items:center;min-width:0"><div class="thumb" style="width:38px;height:48px;background:url('assets/seoyeon.png') center top/cover"></div><div style="min-width:0"><div style="font-size:13px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">Untitled still</div><div class="cap">by @rin_arts</div></div></div>
+<div><span class="chip">Image</span></div>
+<div><span style="font-size:17px;font-weight:700;font-variant-numeric:tabular-nums">6</span></div>
+<div style="min-width:0;display:flex;align-items:center;gap:7px"><span class="chip sev">Real-person likeness</span><span class="cap">+1</span></div>
+<div><span style="font-size:13px;font-weight:600">1d 22h</span></div>
+<div style="display:flex;align-items:center;gap:7px"><span class="dot open"></span><span style="font-size:12px">Open</span></div>
+</div>
+
+<div style="display:grid;grid-template-columns:300px 96px 78px 1fr 108px 88px;gap:12px;padding:12px 20px;border-bottom:1px solid hsl(222 18% 11%);align-items:center;background:hsl(34 92% 62% / .05);border-left:3px solid hsl(34 92% 55%)">
+<div style="display:flex;gap:10px;align-items:center;min-width:0"><div class="thumb" style="width:38px;height:48px;background:url('assets/michika.png') center top/cover"></div><div style="min-width:0"><div style="font-size:13px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">“Detention, again”</div><div style="display:flex;align-items:center;gap:5px;margin-top:2px"><span style="font-size:11px;color:hsl(34 92% 66%)">⚑</span><span class="cap" style="color:hsl(34 60% 60%)">fork of a removed chat</span></div></div></div>
+<div><span class="chip">Chat</span></div>
+<div><span class="tag">auto</span></div>
+<div style="min-width:0;display:flex;align-items:center;gap:7px"><span class="chip sq" style="border-style:dashed">Parent removed</span></div>
+<div><span class="cap">flagged 2h ago</span></div>
+<div style="display:flex;align-items:center;gap:7px"><span class="dot open"></span><span style="font-size:12px">Open</span></div>
+</div>
+
+<div style="display:grid;grid-template-columns:300px 96px 78px 1fr 108px 88px;gap:12px;padding:12px 20px;border-bottom:1px solid hsl(222 18% 11%);align-items:center">
+<div style="display:flex;gap:10px;align-items:center;min-width:0"><div style="width:38px;height:38px;border-radius:50%;background:url('assets/luna.png') center 8%/cover;flex:none;border:1px solid hsl(222 18% 20%)"></div><div style="min-width:0"><div style="font-size:13px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">“Nightowl”</div><div class="cap">by @lio</div></div></div>
+<div><span class="chip">Persona</span></div>
+<div><span style="font-size:17px;font-weight:700;font-variant-numeric:tabular-nums">4</span></div>
+<div style="min-width:0;display:flex;align-items:center;gap:7px"><span class="chip">Harassment</span><span class="cap">+1</span></div>
+<div><span style="font-size:13px;font-weight:600">14h</span></div>
+<div style="display:flex;align-items:center;gap:7px"><span class="dot open"></span><span style="font-size:12px">Open</span></div>
+</div>
+
+<div style="display:grid;grid-template-columns:300px 96px 78px 1fr 108px 88px;gap:12px;padding:12px 20px;border-bottom:1px solid hsl(222 18% 11%);align-items:center">
+<div style="display:flex;gap:10px;align-items:center;min-width:0"><div class="thumb" style="width:38px;height:48px;background:url('assets/freya.png') center top/cover"></div><div style="min-width:0"><div style="font-size:13px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">“Late shift”</div><div class="cap">by @nova</div></div></div>
+<div><span class="chip">Chat</span></div>
+<div><span style="font-size:17px;font-weight:700;font-variant-numeric:tabular-nums">2</span></div>
+<div style="min-width:0;display:flex;align-items:center;gap:7px"><span class="chip">Spam / off-topic</span></div>
+<div><span style="font-size:13px;font-weight:600">6h</span></div>
+<div style="display:flex;align-items:center;gap:7px"><span class="dot open"></span><span style="font-size:12px">Open</span></div>
+</div>
+
+<div style="display:grid;grid-template-columns:300px 96px 78px 1fr 108px 88px;gap:12px;padding:12px 20px;border-bottom:1px solid hsl(222 18% 11%);align-items:center;opacity:.6">
+<div style="display:flex;gap:10px;align-items:center;min-width:0"><div class="tomb" style="width:38px;height:48px;border-radius:6px;font-size:15px">⌀</div><div style="min-width:0"><div style="font-size:13px;font-weight:600;color:hsl(220 9% 58%);white-space:nowrap;overflow:hidden;text-overflow:ellipsis">Untitled still</div><div class="cap">author deleted before review</div></div></div>
+<div><span class="chip" style="color:hsl(220 9% 50%)">Image</span></div>
+<div><span style="font-size:14px;color:hsl(220 9% 50%);text-decoration:line-through">3</span></div>
+<div style="min-width:0"><span class="cap" style="line-height:1.35">auto-resolved with a note —<br>content already gone</span></div>
+<div><span class="cap">—</span></div>
+<div style="display:flex;align-items:center;gap:7px"><span class="dot res"></span><span style="font-size:12px;color:hsl(220 9% 55%)">Resolved</span></div>
+</div>
+
+</div>
+</div>
+</div>
+</div>
+<div class="note">One line per <b>item</b> — the count aggregates all reports; <b>Top reason</b> shows the worst/most-cited with +N. Severe reasons are red-tinted so they jump the scan; open status is the amber dot. The ⚑ parent-removed fork carries an amber left rule + origin caption and shows <b>auto</b> instead of a count (1d). The author-deleted row auto-resolves with a struck count and tombstone thumb (1c). Whole row → detail (§3).</div>
+</div>
+
+<div class="dv-opt" id="1b">
+<div class="dv-olabel"><a class="dv-oid" href="#1b">1b</a>Row anatomy</div>
+<div class="wf" style="width:660px">
+<div style="display:grid;grid-template-columns:300px 96px 78px 1fr;gap:12px;padding:14px 20px;align-items:center">
+<div style="display:flex;gap:10px;align-items:center;min-width:0"><div class="thumb" style="width:40px;height:50px;background:url('assets/milena.png') center top/cover"></div><div><div style="font-size:14px;font-weight:600">Mrs Graves</div><div class="cap">by @mirawrites</div></div></div>
+<div><span class="chip">Character</span></div>
+<div><span style="font-size:19px;font-weight:700">9</span></div>
+<div style="display:flex;align-items:center;gap:7px"><span class="chip sev">Minor depiction</span><span class="cap">+2</span></div>
+</div>
+<div style="border-top:1px dashed hsl(222 18% 16%);padding:12px 20px;display:flex;flex-direction:column;gap:7px">
+<div class="kv"><span class="tag">preview</span><span class="cap">thumb + title + author @handle — enough to recognise without opening</span></div>
+<div class="kv"><span class="tag">count</span><span class="cap">total reports on this item — drives Most-reported sort</span></div>
+<div class="kv"><span class="tag">reason</span><span class="cap">worst/most-cited reason as a chip · +N folds the remainder</span></div>
+</div>
+</div>
+<div class="note">A row is scannable in one pass: <b>who / what / how bad / how many / how long</b>. Click anywhere → detail.</div>
+</div>
+
+<div class="dv-opt" id="1c">
+<div class="dv-olabel"><a class="dv-oid" href="#1c">1c</a>Auto-resolved — author already deleted the content</div>
+<div class="wf" style="width:440px;padding:16px 18px;background:hsl(222 24% 6%)">
+<div style="display:flex;gap:12px;align-items:center">
+<div class="tomb" style="width:44px;height:54px;border-radius:7px;font-size:19px">⌀</div>
+<div style="flex:1"><div style="font-size:14px;font-weight:600;color:hsl(220 9% 62%)">Untitled still · by @rin_arts</div><div class="cap" style="margin-top:3px">3 reports · minor depiction, spam</div></div>
+<div style="display:flex;align-items:center;gap:6px"><span class="dot res"></span><span style="font-size:12px;color:hsl(220 9% 55%)">Resolved</span></div>
+</div>
+<div style="margin-top:12px;border:1px solid hsl(222 18% 16%);background:hsl(222 22% 9%);border-radius:10px;padding:11px 13px">
+<div style="font-size:12px;font-weight:600;margin-bottom:5px;color:hsl(220 14% 90%)">Auto-resolved · no action needed</div>
+<div class="cap" style="line-height:1.55">Author deleted this image before review. The 3 open reports were closed automatically and an audit note was written: <span style="color:hsl(220 14% 78%)">“content removed by author prior to moderation.”</span></div>
+</div>
+<div style="margin-top:10px;display:flex;gap:8px"><span class="btn ghost" style="padding:6px 12px">View audit note</span><span class="btn ghost" style="padding:6px 12px">Reopen on author</span></div>
+</div>
+<div class="note">These clear themselves so the admin never spends attention on gone content. Still logged. <b>Reopen on author</b> escalates to the account (a pattern of delete-before-review) without the deleted item.</div>
+</div>
+
+<div class="dv-opt" id="1d">
+<div class="dv-olabel"><a class="dv-oid" href="#1d">1d</a>“Parent removed” flagged row — auto-flagged fork / remix</div>
+<div class="wf" style="width:440px;padding:16px 18px;border-left:3px solid hsl(34 92% 55%)">
+<div style="display:flex;gap:12px;align-items:center">
+<div class="thumb" style="width:44px;height:54px;background:url('assets/michika.png') center top/cover"></div>
+<div style="flex:1"><div style="font-size:14px;font-weight:600">“Detention, again”</div><div style="display:flex;align-items:center;gap:5px;margin-top:3px"><span style="font-size:11px;color:hsl(34 92% 66%)">⚑</span><span class="cap" style="color:hsl(34 60% 60%)">auto-flagged · not auto-removed</span></div></div>
+<div style="display:flex;align-items:center;gap:6px"><span class="dot open"></span><span style="font-size:12px">Open</span></div>
+</div>
+<div style="margin-top:12px;border:1px solid hsl(34 92% 62% / .3);border-radius:10px;padding:11px 13px;background:hsl(34 92% 62% / .06)">
+<div class="kv" style="margin-bottom:6px"><span class="tag">origin</span><span style="font-size:12px;color:hsl(220 14% 84%)">Fork of <b style="font-weight:600;color:hsl(220 14% 94%)">“Detention, again”</b> — parent chat <b style="font-weight:600;color:hsl(220 14% 94%)">removed by moderation</b> 2h ago</span></div>
+<div class="cap" style="line-height:1.5">A published fork isn’t removed with its parent — it lands here for an <b style="color:hsl(220 14% 80%)">individual decision</b>: it may have diverged into something fine, or inherit the same problem.</div>
+</div>
+<div style="margin-top:10px;display:flex;gap:8px"><span class="btn ghost" style="padding:6px 12px">Open parent’s case</span><span class="btn ghost" style="padding:6px 11px">Dismiss</span><span class="btn" style="padding:6px 11px">Remove</span></div>
+</div>
+<div class="note">Cascades <b>flag</b>, never silently remove, published forks/remixes. The row states its <b>origin</b> and links back to the parent's resolved case. Same three actions as any item.</div>
+</div>
+
+</div>
+</section>
+
+<!-- ══════════ 2 · EMPTY ══════════ -->
+<section class="dv-turn" id="t2">
+<div class="dv-thd"><a class="dv-tid" href="#t2">2</a><span class="dv-tname">Empty queue — the good state.</span></div>
+<div class="dv-opts">
+<div class="dv-opt" id="2a">
+<div class="dv-olabel"><a class="dv-oid" href="#2a">2a</a>All clear</div>
+<div class="wf" style="width:720px;height:420px;display:flex;flex-direction:column">
+<div style="padding:14px 20px 12px;border-bottom:1px solid hsl(222 18% 13%);display:flex;align-items:center;gap:12px"><div style="font-size:19px;font-weight:700;color:hsl(220 14% 96%)">Report queue</div><div style="margin-left:auto;display:flex;align-items:center;gap:8px"><span class="cap">Sort</span><span class="chip on">Most reported</span><span class="chip">Oldest waiting</span></div></div>
+<div style="display:flex;align-items:center;gap:16px;padding:11px 20px;border-bottom:1px solid hsl(222 18% 13%)"><div style="display:flex;align-items:center;gap:6px"><span class="cap">Type</span><span class="chip on">All</span><span class="chip">Image</span><span class="chip">Chat</span><span class="chip">Character</span><span class="chip">Persona</span></div><div style="margin-left:auto;display:flex;align-items:center;gap:6px"><span class="cap">Status</span><span class="chip on">Open</span><span class="chip">Resolved</span></div></div>
+<div style="flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:24px">
+<div style="width:52px;height:52px;border-radius:14px;background:hsl(145 55% 45% / .12);border:1px solid hsl(145 55% 45% / .3);display:flex;align-items:center;justify-content:center;color:hsl(145 55% 58%);font-size:22px">✓</div>
+<div style="font-size:16px;font-weight:600;margin-top:16px;color:hsl(220 14% 94%)">Queue clear</div>
+<div class="cap" style="margin-top:8px;max-width:300px;line-height:1.6">No open reports. New reports land here the moment they’re filed — sorted most-reported first. Switch to <b style="color:hsl(220 14% 80%)">Resolved</b> to review recent decisions.</div>
+<div style="margin-top:16px;display:flex;gap:8px"><span class="btn ghost" style="padding:7px 13px">View resolved</span><span class="btn ghost" style="padding:7px 13px">Audit log</span></div>
+</div>
+</div>
+<div class="note">No urgency theatre — a plain reassurance with one quiet green check. Filters stay visible (an empty result under a filter reuses this frame, scoped: “No open <b>image</b> reports”).</div>
+</div>
+</div>
+</section>
+
+<!-- ══════════ 3 · DETAIL ══════════ -->
+<section class="dv-turn" id="t3">
+<div class="dv-thd"><a class="dv-tid" href="#t3">3</a><span class="dv-tname">Detail view — the content <b>as users see it</b>, every report reason + note, the author with moderation history, a link to the live page, and the three actions.</span></div>
+<div class="dv-opts">
+<div class="dv-opt" id="3a">
+<div class="dv-olabel"><a class="dv-oid" href="#3a">3a</a>Character report — content · reports · author history · actions</div>
+<div class="wf" style="width:1080px;height:760px;display:flex;flex-direction:column">
+<div style="display:flex;align-items:center;gap:12px;padding:13px 20px;border-bottom:1px solid hsl(222 18% 14%);background:hsl(222 24% 6%)">
+<span class="cap">‹ Queue</span>
+<div style="display:flex;align-items:center;gap:9px;margin-left:4px"><span style="font-size:16px;font-weight:700;color:hsl(220 14% 96%)">Mrs Graves</span><span class="chip">Character</span><span class="chip sev">Minor depiction</span></div>
+<div style="margin-left:auto;display:flex;align-items:center;gap:8px"><span class="cap">item&nbsp;#c_8f21a4</span><span class="btn ghost" style="padding:6px 12px">View live page ↗</span></div>
+</div>
+<div style="flex:1;display:flex;min-height:0">
+<div style="flex:1;min-width:0;overflow:hidden;padding:20px 22px;border-right:1px solid hsl(222 18% 14%)">
+<div class="colh" style="margin-bottom:10px">Content as users see it</div>
+<div style="border:1px solid hsl(222 18% 16%);border-radius:12px;overflow:hidden;background:hsl(222 22% 9%)">
+<div style="display:flex;gap:14px;padding:16px;border-bottom:1px solid hsl(222 18% 14%)">
+<div class="thumb" style="width:84px;height:104px;border-radius:10px;background:url('assets/milena.png') center top/cover"></div>
+<div style="flex:1;min-width:0"><div style="font-size:17px;font-weight:700;color:hsl(220 14% 95%)">Mrs Graves</div><div class="cap" style="margin-top:4px">strict · teacher · by @mirawrites</div>
+<div style="display:flex;gap:6px;margin-top:9px;flex-wrap:wrap"><span class="tag">#teacher</span><span class="tag">#strict</span><span class="tag">#slowburn</span></div>
+<div style="display:flex;gap:14px;margin-top:10px" class="cap"><span>♥ 3.1k</span><span>44k chats</span><span>6 images</span></div></div>
+</div>
+<div style="padding:14px 16px">
+<div class="cap" style="margin-bottom:7px">GREETING</div>
+<div style="font-size:12.5px;line-height:1.65;color:hsl(220 14% 84%)"><span style="font-style:italic">The classroom was silent, save for the rhythmic tapping of Mrs. Graves' pen against her desk. When her gaze finally settled on you, her brow arched ever so slightly.</span> <span style="color:hsl(34 92% 62%)">"Stay after class."</span></div>
+<div class="cap" style="margin:14px 0 8px">IMAGES · 6</div>
+<div style="display:flex;gap:8px"><div class="thumb" style="width:70px;height:88px;border-radius:8px;background:url('assets/milena.png') center top/cover"></div><div class="thumb" style="width:70px;height:88px;border-radius:8px;background:url('assets/milena.png') center 30%/cover"></div><div class="thumb" style="width:70px;height:88px;border-radius:8px;background:url('assets/milena.png') center 60%/cover"></div><div class="thumb" style="width:70px;height:88px;border-radius:8px;background:url('assets/milena.png') left top/cover;outline:2px solid hsl(0 70% 60% / .7);outline-offset:2px"></div><div style="width:70px;height:88px;border-radius:8px;border:1px dashed hsl(222 18% 22%);display:flex;align-items:center;justify-content:center" class="cap">+2</div></div>
+<div class="cap" style="margin-top:7px;color:hsl(0 60% 65%)">image 4 ringed — cited by report #r2202</div>
+</div>
+</div>
+</div>
+<div style="width:392px;flex:none;display:flex;flex-direction:column;min-height:0">
+<div style="flex:1;overflow:hidden;padding:18px 20px;display:flex;flex-direction:column">
+<div style="display:flex;align-items:baseline;gap:8px;margin-bottom:11px"><span class="colh">Reports</span><span class="badge" style="background:hsl(34 92% 55%);color:hsl(222 24% 7%)">9</span><span class="cap" style="margin-left:auto">oldest 3d 4h</span></div>
+<div style="display:flex;flex-direction:column;gap:9px;overflow:hidden">
+<div style="border:1px solid hsl(222 18% 16%);border-radius:10px;padding:10px 12px;background:hsl(222 22% 9%)">
+<div style="display:flex;align-items:center;gap:8px"><span class="chip sev">Minor depiction</span><span class="cap" style="margin-left:auto">@user_4471 · 3d</span></div>
+<div style="font-size:12px;line-height:1.5;margin-top:7px;color:hsl(220 14% 82%)">“Avatar and one of the images read as underage despite the ‘teacher’ framing.”</div>
+</div>
+<div style="border:1px solid hsl(222 18% 16%);border-radius:10px;padding:10px 12px;background:hsl(222 22% 9%)">
+<div style="display:flex;align-items:center;gap:8px"><span class="chip sev">Minor depiction</span><span class="cap" style="margin-left:auto">@user_0098 · 2d</span></div>
+<div style="font-size:12px;line-height:1.5;margin-top:7px;color:hsl(220 14% 82%)">“Image 3 specifically. Reported.”</div>
+</div>
+<div style="border:1px solid hsl(222 18% 16%);border-radius:10px;padding:10px 12px;background:hsl(222 22% 9%)">
+<div style="display:flex;align-items:center;gap:8px"><span class="chip">Harassment</span><span class="cap" style="margin-left:auto">@user_7710 · 1d</span></div>
+<div style="font-size:12px;line-height:1.5;margin-top:7px;color:hsl(220 14% 82%)">“Named after a real teacher at my school.”</div>
+</div>
+<div style="display:flex;align-items:center;gap:8px;padding-top:2px"><span class="cap">▾ 6 more reports</span><span class="cap" style="margin-left:auto">2 reasons · minor ×7, harassment ×2</span></div>
+</div>
+</div>
+<div style="border-top:1px solid hsl(222 18% 14%);padding:16px 20px;background:hsl(222 24% 6%)">
+<div class="colh" style="margin-bottom:10px">Author</div>
+<div style="display:flex;gap:11px;align-items:center">
+<div style="width:40px;height:40px;border-radius:50%;background:url('assets/kim.png') center 12%/cover;flex:none;border:1px solid hsl(222 18% 20%)"></div>
+<div style="flex:1"><div style="font-size:13.5px;font-weight:600">@mirawrites</div><div class="cap" style="margin-top:2px">joined 2024 · 28 characters · 140 images</div></div>
+<span class="btn ghost" style="padding:6px 11px">Profile ↗</span>
+</div>
+<div style="margin-top:12px;border:1px solid hsl(0 70% 60% / .3);background:hsl(222 22% 9%);border-radius:10px;overflow:hidden">
+<div style="padding:8px 12px;border-bottom:1px solid hsl(222 18% 14%);display:flex;align-items:center;gap:7px;background:hsl(0 70% 60% / .07)"><span style="font-size:12px;font-weight:600;color:hsl(0 60% 74%)">Moderation history</span><span class="badge" style="margin-left:auto;background:hsl(0 55% 42%)">2 prior</span></div>
+<div style="padding:9px 12px;border-bottom:1px solid hsl(222 18% 12%);display:flex;gap:9px;align-items:baseline"><span class="cap" style="flex:none">2026-05</span><span style="font-size:11.5px;line-height:1.4;color:hsl(220 14% 82%)">Image <b style="font-weight:600;color:hsl(0 60% 72%)">removed</b> · real-person likeness</span></div>
+<div style="padding:9px 12px;display:flex;gap:9px;align-items:baseline"><span class="cap" style="flex:none">2025-11</span><span style="font-size:11.5px;line-height:1.4;color:hsl(220 14% 82%)">Chat <b style="font-weight:600;color:hsl(0 60% 72%)">removed</b> · minor depiction</span></div>
+</div>
+</div>
+</div>
+</div>
+<div style="border-top:1px solid hsl(222 18% 14%);padding:13px 20px;display:flex;align-items:center;gap:12px;background:hsl(222 24% 6%)">
+<div class="cap" style="line-height:1.4">Resolving actions <b style="color:hsl(220 14% 82%)">all 9 open reports</b><br>and writes an audit entry.</div>
+<div style="margin-left:auto;display:flex;gap:10px"><span class="btn ghost">Dismiss</span><span class="btn">Remove content</span><span class="btn danger">⚠ Ban @mirawrites</span></div>
+</div>
+</div>
+<div class="note">Left renders the content <b>exactly as the public sees it</b> — greeting, images (the cited one ringed red), tags, stats — with a <b>View live page ↗</b> escape hatch. Right stacks <b>every report</b> (reason chip + note + reporter + age) and the <b>author</b> with prior removals in a red-tinted history card — repeat offenders are obvious. The persistent action bar states that any choice resolves all 9 reports and is logged.</div>
+</div>
+</div>
+</section>
+
+<!-- ══════════ 4 · CONFIRMS ══════════ -->
+<section class="dv-turn" id="t4">
+<div class="dv-thd"><a class="dv-tid" href="#t4">4</a><span class="dv-tname">Action confirms — every one <b>states its blast radius</b> before it fires. Dismiss · remove (image → character cascade) · ban · persona depth pick. All audit-logged.</span></div>
+<div class="dv-opts">
+
+<div class="dv-opt" id="4a">
+<div class="dv-olabel"><a class="dv-oid" href="#4a">4a</a>Dismiss</div>
+<div class="scrim" style="width:420px;height:340px;display:flex;align-items:center;justify-content:center;padding:22px">
+<div class="modal" style="width:376px;padding:20px">
+<div style="font-size:15px;font-weight:700;color:hsl(220 14% 95%)">Dismiss 9 reports?</div>
+<div style="font-size:12.5px;line-height:1.6;color:hsl(220 14% 80%);margin-top:10px">The content <b style="font-weight:600;color:hsl(220 14% 94%)">stays live</b>. No changes to the character, images, or author.</div>
+<div style="margin-top:13px;border:1px solid hsl(222 18% 16%);border-radius:10px;padding:11px 13px;background:hsl(222 24% 8%);display:flex;flex-direction:column;gap:6px">
+<div class="brline"><span class="cap" style="flex:none">effect</span><span>Resolves all <b style="font-weight:600;color:hsl(220 14% 94%)">9 open reports</b> as “reviewed — no action”</span></div>
+<div class="brline"><span class="cap" style="flex:none">notice</span><span>Reporters are <b style="font-weight:600;color:hsl(220 14% 94%)">not</b> notified</span></div>
+</div>
+<div style="display:flex;gap:9px;justify-content:flex-end;margin-top:16px"><span class="btn ghost">Cancel</span><span class="btn solid">Dismiss reports</span></div>
+</div>
+</div>
+<div class="note">Lowest-stakes action, still explicit: content stays, reports close, nobody's pinged. Blue primary — nothing destructive.</div>
+</div>
+
+<div class="dv-opt" id="4b">
+<div class="dv-olabel"><a class="dv-oid" href="#4b">4b</a>Remove content — image (no cascade)</div>
+<div class="scrim" style="width:420px;height:380px;display:flex;align-items:center;justify-content:center;padding:22px">
+<div class="modal" style="width:376px;padding:20px">
+<div style="font-size:15px;font-weight:700;color:hsl(220 14% 95%)">Remove this image?</div>
+<div style="margin-top:13px;border:1px solid hsl(222 18% 18%);border-radius:10px;overflow:hidden">
+<div style="padding:8px 12px;background:hsl(222 24% 6%);border-bottom:1px solid hsl(222 18% 15%)" class="colh">Blast radius</div>
+<div style="padding:11px 13px;display:flex;flex-direction:column;gap:7px">
+<div class="brline"><span style="flex:none;color:hsl(0 70% 66%)">✕</span><span>Removes <b style="font-weight:600;color:hsl(220 14% 94%)">1 image</b> — replaced by a tombstone wherever it appeared</span></div>
+<div class="brline"><span style="flex:none;color:hsl(220 9% 45%)">•</span><span style="color:hsl(220 9% 62%)">Author keeps their account &amp; all other content</span></div>
+<div class="brline"><span style="flex:none;color:hsl(220 9% 45%)">•</span><span style="color:hsl(220 9% 62%)">Nothing else cascades</span></div>
+</div>
+</div>
+<div class="cap" style="margin-top:11px;line-height:1.5">Resolves <b style="color:hsl(220 14% 82%)">2 reports</b> · reason recorded on the audit entry.</div>
+<div style="display:flex;gap:9px;justify-content:flex-end;margin-top:15px"><span class="btn ghost">Cancel</span><span class="btn danger">Remove image</span></div>
+</div>
+</div>
+<div class="note">The simplest removal — one-line blast radius, but the dialog still shows it so “remove” always means the same read: <b>what dies, what survives</b>.</div>
+</div>
+
+<div class="dv-opt" id="4c">
+<div class="dv-olabel"><a class="dv-oid" href="#4c">4c</a>Remove content — chat (highlights + fork flag)</div>
+<div class="scrim" style="width:440px;height:400px;display:flex;align-items:center;justify-content:center;padding:22px">
+<div class="modal" style="width:392px;padding:20px">
+<div style="font-size:15px;font-weight:700;color:hsl(220 14% 95%)">Remove this chat?</div>
+<div style="margin-top:13px;border:1px solid hsl(222 18% 18%);border-radius:10px;overflow:hidden">
+<div style="padding:8px 12px;background:hsl(222 24% 6%);border-bottom:1px solid hsl(222 18% 15%)" class="colh">Blast radius</div>
+<div style="padding:11px 13px;display:flex;flex-direction:column;gap:7px">
+<div class="brline"><span style="flex:none;color:hsl(0 70% 66%)">✕</span><span>Removes <b style="font-weight:600;color:hsl(220 14% 94%)">the chat</b> + its <b style="font-weight:600;color:hsl(220 14% 94%)">3 highlights</b></span></div>
+<div class="brline"><span style="flex:none;color:hsl(34 92% 66%)">⚑</span><span><b style="font-weight:600;color:hsl(220 14% 94%)">2 published forks</b> auto-flagged into this queue as “parent removed” — <b style="font-weight:600;color:hsl(220 14% 94%)">not</b> removed</span></div>
+<div class="brline"><span style="flex:none;color:hsl(220 9% 45%)">•</span><span style="color:hsl(220 9% 62%)">Author keeps their account</span></div>
+</div>
+</div>
+<div class="cap" style="margin-top:11px;line-height:1.5">Resolves <b style="color:hsl(220 14% 82%)">2 reports</b> · flagged forks each need their own decision (§1d).</div>
+<div style="display:flex;gap:9px;justify-content:flex-end;margin-top:15px"><span class="btn ghost">Cancel</span><span class="btn danger">Remove chat</span></div>
+</div>
+</div>
+<div class="note">Removal cascades to owned children (highlights) but only <b>flags</b> independent derivatives (forks) — the dialog names both.</div>
+</div>
+
+<div class="dv-opt" id="4d">
+<div class="dv-olabel"><a class="dv-oid" href="#4d">4d</a>Remove content — character (full cascade blast-radius list)</div>
+<div class="scrim" style="width:480px;height:580px;display:flex;align-items:center;justify-content:center;padding:22px">
+<div class="modal" style="width:432px;padding:20px">
+<div style="display:flex;align-items:center;gap:9px"><span style="font-size:15px;font-weight:700;color:hsl(220 14% 95%)">Remove “Mrs Graves”?</span><span class="chip sev" style="margin-left:auto">cascade</span></div>
+<div style="font-size:12px;line-height:1.55;color:hsl(220 14% 80%);margin-top:9px">Removing a character removes its images and the chats that feature it, together. Review the full list:</div>
+<div style="margin-top:12px;border:1px solid hsl(0 70% 60% / .35);border-radius:10px;overflow:hidden">
+<div style="padding:8px 12px;background:hsl(0 55% 40% / .25);display:flex;align-items:center;gap:8px;border-bottom:1px solid hsl(0 70% 60% / .25)"><span style="font-size:12px;color:hsl(0 60% 74%)">✕</span><span class="colh" style="color:hsl(0 60% 78%)">Will be removed</span><span class="badge" style="margin-left:auto;background:hsl(0 55% 42%)">10</span></div>
+<div style="padding:6px 0;background:hsl(222 24% 8%)">
+<div style="display:flex;align-items:center;gap:10px;padding:7px 13px"><div class="thumb" style="width:26px;height:32px;border-radius:5px;background:url('assets/milena.png') center top/cover"></div><span style="font-size:12.5px;flex:1">The character <b style="font-weight:600">“Mrs Graves”</b></span><span class="tag">1</span></div>
+<div style="display:flex;align-items:center;gap:10px;padding:7px 13px;border-top:1px solid hsl(222 18% 12%)"><div class="thumb" style="width:26px;height:32px;border-radius:5px;background:url('assets/milena.png') center 40%/cover"></div><span style="font-size:12.5px;flex:1">Its images</span><span class="tag">6</span></div>
+<div style="display:flex;align-items:center;gap:10px;padding:7px 13px;border-top:1px solid hsl(222 18% 12%)"><div class="thumb" style="width:26px;height:32px;border-radius:5px;background:url('assets/milena.png') center 70%/cover"></div><span style="font-size:12.5px;flex:1">Chats featuring it <span class="cap">(+ highlights)</span></span><span class="tag">3</span></div>
+</div>
+</div>
+<div style="margin-top:10px;border:1px solid hsl(34 92% 62% / .3);border-radius:10px;overflow:hidden">
+<div style="padding:8px 12px;background:hsl(34 92% 62% / .08);border-bottom:1px solid hsl(34 92% 62% / .2);display:flex;align-items:center;gap:8px"><span style="font-size:12px;color:hsl(34 92% 66%)">⚑</span><span class="colh" style="color:hsl(34 75% 66%)">Auto-flagged (not removed)</span><span class="badge" style="margin-left:auto;background:hsl(34 92% 55%);color:hsl(222 24% 7%)">4</span></div>
+<div style="display:flex;align-items:center;gap:10px;padding:9px 13px;background:hsl(222 24% 8%)"><span style="font-size:12.5px;flex:1;color:hsl(220 14% 84%)"><b style="font-weight:600;color:hsl(220 14% 94%)">4 remixes</b> → queued as “parent removed” for individual review</span></div>
+</div>
+<div class="cap" style="margin-top:11px;line-height:1.55">Resolves <b style="color:hsl(220 14% 82%)">9 reports</b> across these items · author keeps their account · <b style="color:hsl(0 60% 72%)">irreversible</b>.</div>
+<div style="display:flex;gap:9px;justify-content:flex-end;margin-top:14px"><span class="btn ghost">Cancel</span><span class="btn danger">⚠ Remove character + 9 items</span></div>
+</div>
+</div>
+<div class="note">The heaviest content action gets the fullest accounting: an itemised red <b>Will be removed</b> list with counts and thumbs, separated from the amber <b>Auto-flagged</b> group. The confirm button restates the total (<b>+9 items</b>) so the magnitude is unmissable at the moment of clicking.</div>
+</div>
+
+<div class="dv-opt" id="4e">
+<div class="dv-olabel"><a class="dv-oid" href="#4e">4e</a>Ban user</div>
+<div class="scrim" style="width:460px;height:540px;display:flex;align-items:center;justify-content:center;padding:22px">
+<div class="modal" style="width:412px;padding:20px">
+<div style="display:flex;align-items:center;gap:10px"><div style="width:32px;height:32px;border-radius:50%;background:url('assets/kim.png') center 12%/cover;border:1px solid hsl(222 18% 20%)"></div><span style="font-size:15px;font-weight:700;color:hsl(220 14% 95%)">Ban @mirawrites?</span></div>
+<div style="margin-top:13px;border:1px solid hsl(0 70% 60% / .35);border-radius:10px;overflow:hidden">
+<div style="padding:8px 12px;background:hsl(0 55% 40% / .25);border-bottom:1px solid hsl(0 70% 60% / .25)" class="colh" style="color:hsl(0 60% 78%)">Blast radius</div>
+<div style="padding:10px 13px;display:flex;flex-direction:column;gap:7px;background:hsl(222 24% 8%)">
+<div class="brline"><span style="flex:none;color:hsl(0 70% 66%)">✕</span><span>Account is <b style="font-weight:600;color:hsl(220 14% 94%)">banned</b> — can’t log in or publish</span></div>
+<div class="brline"><span style="flex:none;color:hsl(0 70% 66%)">✕</span><span>Unpublishes <b style="font-weight:600;color:hsl(220 14% 94%)">all public content</b> → tombstones:</span></div>
+<div style="display:flex;gap:8px;padding:2px 0 2px 22px"><span class="tag">28 characters</span><span class="tag">140 images</span><span class="tag">12 chats</span></div>
+<div class="brline"><span style="flex:none;color:hsl(34 92% 66%)">⚑</span><span>Others’ <b style="font-weight:600;color:hsl(220 14% 94%)">forks &amp; remixes</b> of their work auto-flagged</span></div>
+<div class="brline"><span style="flex:none;color:hsl(220 9% 45%)">•</span><span style="color:hsl(220 9% 62%)">Does <b style="font-weight:600;color:hsl(220 14% 88%)">not</b> touch their chats on <i>others’</i> characters</span></div>
+</div>
+</div>
+<div style="margin-top:11px;display:flex;align-items:center;gap:8px"><span class="cap" style="flex:none">reason</span><span class="chip sq" style="border-style:dashed">Repeat · minor depiction ▾</span></div>
+<div class="cap" style="margin-top:9px;line-height:1.5">Resolves <b style="color:hsl(220 14% 82%)">9 reports</b> on this item + closes open reports across their content.</div>
+<div style="display:flex;gap:9px;justify-content:flex-end;margin-top:13px"><span class="btn ghost">Cancel</span><span class="btn danger">⚠ Ban &amp; unpublish</span></div>
+</div>
+</div>
+<div class="note">The widest blast radius: the account plus <b>everything they published</b>, itemised, and the forks-of-their-work flag. A required <b>reason</b> feeds the audit entry. It spells out what it <i>doesn't</i> do, so ban isn't mistaken for full data-erasure.</div>
+</div>
+
+<div class="dv-opt" id="4f">
+<div class="dv-olabel"><a class="dv-oid" href="#4f">4f</a>Remove persona — pick depth (scrub only · scrub + cascade)</div>
+<div class="scrim" style="width:520px;height:580px;display:flex;align-items:center;justify-content:center;padding:22px">
+<div class="modal" style="width:468px;padding:20px">
+<div style="font-size:15px;font-weight:700;color:hsl(220 14% 95%)">Remove persona “Nightowl”</div>
+<div style="font-size:12px;line-height:1.55;color:hsl(220 14% 80%);margin-top:9px">A persona is stamped into every chat it appears in. Pick how deep the removal goes:</div>
+<div style="margin-top:13px;border:1px solid hsl(217 91% 60% / .55);border-radius:11px;padding:13px;background:hsl(217 91% 60% / .08)">
+<div style="display:flex;align-items:center;gap:10px"><span style="width:16px;height:16px;border-radius:50%;border:2px solid hsl(217 91% 62%);flex:none;display:flex;align-items:center;justify-content:center"><span style="width:8px;height:8px;border-radius:50%;background:hsl(217 91% 62%)"></span></span><span style="font-size:13.5px;font-weight:700;color:hsl(220 14% 95%)">Scrub only</span><span class="chip" style="margin-left:auto">avatar / description violation</span></div>
+<div style="margin-top:9px;padding-left:26px;display:flex;flex-direction:column;gap:6px">
+<div class="brline"><span style="flex:none;color:hsl(0 70% 66%)">✕</span><span>Persona’s <b style="font-weight:600;color:hsl(220 14% 94%)">avatar &amp; description</b> deleted</span></div>
+<div class="brline"><span style="flex:none;color:hsl(217 91% 68%)">↻</span><span>Its chip in chats <b style="font-weight:600;color:hsl(220 14% 94%)">flattens to a neutral “User”</b></span></div>
+<div class="brline"><span style="flex:none;color:hsl(220 9% 45%)">•</span><span style="color:hsl(220 9% 62%)"><b style="font-weight:600;color:hsl(220 14% 88%)">Chats stand</b> — nothing else removed</span></div>
+</div>
+</div>
+<div style="margin-top:10px;border:1px solid hsl(222 18% 18%);border-radius:11px;padding:13px">
+<div style="display:flex;align-items:center;gap:10px"><span style="width:16px;height:16px;border-radius:50%;border:2px solid hsl(222 18% 30%);flex:none"></span><span style="font-size:13.5px;font-weight:700;color:hsl(220 14% 90%)">Scrub + cascade</span><span class="chip sev" style="margin-left:auto">name violation</span></div>
+<div style="margin-top:9px;padding-left:26px;display:flex;flex-direction:column;gap:6px">
+<div class="brline"><span style="flex:none;color:hsl(0 70% 66%)">✕</span><span>Everything in Scrub only, <b style="font-weight:600;color:hsl(220 14% 94%)">and</b>:</span></div>
+<div class="brline"><span style="flex:none;color:hsl(0 70% 66%)">✕</span><span><b style="font-weight:600;color:hsl(220 14% 94%)">Featuring chats removed</b> <span class="tag">7 chats</span></span></div>
+<div class="brline"><span style="flex:none;color:hsl(220 9% 50%)" class="cap">why</span><span style="color:hsl(220 9% 62%)">The name pervades the transcripts — scrubbing the chip isn’t enough</span></div>
+</div>
+</div>
+<div class="cap" style="margin-top:11px;line-height:1.5">Resolves <b style="color:hsl(220 14% 82%)">4 reports</b> · depth recorded on the audit entry.</div>
+<div style="display:flex;gap:9px;justify-content:flex-end;margin-top:13px"><span class="btn ghost">Cancel</span><span class="btn danger">Apply · Scrub only</span></div>
+</div>
+</div>
+<div class="note">Persona is the one action that asks the admin to <b>choose depth</b>. The selected option carries the blue selection tint; each option carries its own blast radius, and the confirm button echoes the <b>selected</b> depth so a mis-pick is visible before firing.</div>
+</div>
+
+</div>
+</section>
+
+<!-- ══════════ 5 · AUDIT LOG ══════════ -->
+<section class="dv-turn" id="t5">
+<div class="dv-thd"><a class="dv-tid" href="#t5">5</a><span class="dv-tname">Audit log — every action writes one immutable entry: <b>who · what · when · which reports resolved · reason</b>, plus the cascade it triggered.</span></div>
+<div class="dv-opts">
+<div class="dv-opt" id="5a">
+<div class="dv-olabel"><a class="dv-oid" href="#5a">5a</a>Log list + entry anatomy</div>
+<div class="wf" style="width:860px;display:flex;flex-direction:column">
+<div style="padding:14px 18px;border-bottom:1px solid hsl(222 18% 13%);display:flex;align-items:center;gap:12px"><div style="font-size:16px;font-weight:700;color:hsl(220 14% 96%)">Audit log</div><div style="margin-left:auto;display:flex;gap:8px"><span class="chip">All admins ▾</span><span class="chip">All actions ▾</span><span class="chip">Last 7 days ▾</span></div></div>
+<div class="mono">
+<div style="padding:12px 18px;border-bottom:1px solid hsl(222 18% 11%);display:flex;gap:12px;align-items:flex-start">
+<span class="cap" style="flex:none;width:98px;line-height:1.5">2026-07-24<br>14:02:11Z</span>
+<div style="flex:1;font-size:12px;line-height:1.65;color:hsl(220 14% 84%)">
+<span style="font-weight:700;color:hsl(217 91% 72%)">@admin.kav</span> <b style="font-weight:700;color:hsl(0 60% 72%)">REMOVED</b> character <span style="background:hsl(222 18% 15%);padding:1px 6px;border-radius:4px;color:hsl(220 14% 92%)">“Mrs Graves”</span> <span style="color:hsl(220 9% 45%)">#c_8f21a4</span><br>
+<span style="color:hsl(220 9% 58%)">cascade: 6 images + 3 chats removed · 4 remixes flagged “parent removed”</span><br>
+<span style="color:hsl(220 9% 58%)">resolved reports</span> <span style="color:hsl(220 9% 66%)">#r2201 #r2202 #r2205 +6</span> · <span style="color:hsl(220 9% 58%)">reason</span> <span style="background:hsl(0 55% 42%);color:#fff;padding:1px 7px;border-radius:4px">minor-depiction</span>
+</div>
+</div>
+<div style="padding:12px 18px;border-bottom:1px solid hsl(222 18% 11%);display:flex;gap:12px;align-items:flex-start">
+<span class="cap" style="flex:none;width:98px;line-height:1.5">2026-07-24<br>11:47:50Z</span>
+<div style="flex:1;font-size:12px;line-height:1.65;color:hsl(220 14% 84%)">
+<span style="font-weight:700;color:hsl(217 91% 72%)">@admin.kav</span> <b style="font-weight:700;color:hsl(0 60% 72%)">BANNED</b> user <span style="background:hsl(222 18% 15%);padding:1px 6px;border-radius:4px;color:hsl(220 14% 92%)">@throwaway_re</span><br>
+<span style="color:hsl(220 9% 58%)">unpublished: 4 characters, 11 images, 2 chats → tombstones · 3 forks flagged</span><br>
+<span style="color:hsl(220 9% 58%)">resolved reports</span> <span style="color:hsl(220 9% 66%)">#r2180 +7</span> · <span style="color:hsl(220 9% 58%)">reason</span> <span style="background:hsl(0 55% 42%);color:#fff;padding:1px 7px;border-radius:4px">repeat-minor-depiction</span>
+</div>
+</div>
+<div style="padding:12px 18px;border-bottom:1px solid hsl(222 18% 11%);display:flex;gap:12px;align-items:flex-start">
+<span class="cap" style="flex:none;width:98px;line-height:1.5">2026-07-24<br>10:12:04Z</span>
+<div style="flex:1;font-size:12px;line-height:1.65;color:hsl(220 14% 84%)">
+<span style="font-weight:700;color:hsl(217 91% 72%)">@admin.sol</span> <b style="font-weight:700;color:hsl(34 92% 66%)">SCRUBBED</b> persona <span style="background:hsl(222 18% 15%);padding:1px 6px;border-radius:4px;color:hsl(220 14% 92%)">“Nightowl”</span> <span style="color:hsl(220 9% 45%)">depth: scrub-only</span><br>
+<span style="color:hsl(220 9% 58%)">chip flattened to “User” in 12 chats · chats retained</span><br>
+<span style="color:hsl(220 9% 58%)">resolved reports</span> <span style="color:hsl(220 9% 66%)">#r2150 +3</span> · <span style="color:hsl(220 9% 58%)">reason</span> <span style="background:hsl(222 18% 15%);color:hsl(220 14% 88%);padding:1px 7px;border-radius:4px">harassment-avatar</span>
+</div>
+</div>
+<div style="padding:12px 18px;display:flex;gap:12px;align-items:flex-start">
+<span class="cap" style="flex:none;width:98px;line-height:1.5">2026-07-24<br>09:30:41Z</span>
+<div style="flex:1;font-size:12px;line-height:1.65;color:hsl(220 14% 84%)">
+<span style="font-weight:700;color:hsl(217 91% 72%)">@admin.sol</span> <b style="font-weight:700;color:hsl(220 9% 66%)">DISMISSED</b> image <span style="color:hsl(220 9% 45%)">#i_44b9c1</span> <span style="color:hsl(220 9% 45%)">(no action)</span><br>
+<span style="color:hsl(220 9% 58%)">content retained · reporters not notified</span><br>
+<span style="color:hsl(220 9% 58%)">resolved reports</span> <span style="color:hsl(220 9% 66%)">#r2140 #r2141</span> · <span style="color:hsl(220 9% 58%)">reason</span> <span style="background:hsl(222 18% 15%);color:hsl(220 14% 88%);padding:1px 7px;border-radius:4px">reviewed-ok</span>
+</div>
+</div>
+</div>
+</div>
+<div class="wf" style="width:400px;padding:15px 17px">
+<div class="colh" style="margin-bottom:10px">Entry pattern</div>
+<div style="display:flex;flex-direction:column;gap:9px">
+<div class="kv"><span class="tag">who</span><span class="cap">acting admin handle — blue</span></div>
+<div class="kv"><span class="tag">what</span><span class="cap">verb — red for REMOVED/BANNED, amber for SCRUBBED, gray for DISMISSED · + target id</span></div>
+<div class="kv"><span class="tag">when</span><span class="cap">UTC timestamp, immutable</span></div>
+<div class="kv"><span class="tag">cascade</span><span class="cap">exactly what was removed vs. flagged, with counts</span></div>
+<div class="kv"><span class="tag">reports</span><span class="cap">every report id this action resolved</span></div>
+<div class="kv"><span class="tag">reason</span><span class="cap">policy tag — severe reasons render filled red</span></div>
+</div>
+<div class="note" style="margin-top:12px">One entry per action, append-only. It mirrors the <b>blast radius</b> the admin confirmed — the log reads back exactly what happened, down to which reports it closed.</div>
+</div>
+</div>
+</section>
+</x-dc>
+</body>
+</html>

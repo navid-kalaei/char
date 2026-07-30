@@ -1,0 +1,467 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet><meta name="design_doc_mode" content="canvas"><style>
+  body{margin:0;background:#e9e8e6;font-family:system-ui,-apple-system,'Segoe UI',sans-serif;color:#333}
+  a{color:#3a3a3a}a:hover{color:#111}
+  .mono{font-family:ui-monospace,Menlo,Consolas,monospace}
+  .hifi{font-family:ui-sans-serif,system-ui,-apple-system,'Segoe UI',sans-serif;color:hsl(220 14% 92%);background:hsl(222 24% 7%);border-radius:13px;overflow:hidden;box-shadow:0 20px 50px rgba(0,0,0,.35);border:1px solid rgba(0,0,0,.4)}
+  .badge{font-family:ui-monospace,Menlo,monospace;font-size:9.5px;font-weight:600;letter-spacing:.04em;text-transform:uppercase;color:#fff;background:#2c2c2c;padding:4px 7px;border-radius:4px;align-self:flex-start}
+  .badge.alt{background:#5a5a5a}
+  .note{font-family:ui-monospace,Menlo,monospace;font-size:10.5px;color:#8f8e8b;line-height:1.5}
+  .note b{color:#4a4a48;font-weight:600}
+  .lbl{font-size:10px;letter-spacing:.08em;text-transform:uppercase;color:hsl(220 9% 48%);font-weight:600}
+  .btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;border-radius:9px;padding:9px 16px;font-size:12.5px;font-weight:600;white-space:nowrap}
+  .btn.pri{background:hsl(217 91% 60%);color:#fff}
+  .btn.sec{border:1px solid hsl(222 18% 20%);color:hsl(220 14% 88%);background:hsl(222 22% 11%);font-weight:500}
+  .btn.dis{background:hsl(222 18% 15%);color:hsl(220 9% 45%)}
+  .adult{font-family:ui-monospace,Menlo,monospace;font-size:9px;font-weight:600;letter-spacing:.05em;text-transform:uppercase;color:#fff;background:linear-gradient(to right,hsl(350 85% 62%),hsl(300 80% 62%));padding:3px 7px;border-radius:4px}
+  .price{color:hsl(145 55% 60%)}
+</style></helmet>
+
+<div style="padding:34px 40px 26px;max-width:1760px">
+  <div style="margin-bottom:6px;display:flex;align-items:baseline;gap:12px;flex-wrap:wrap">
+    <span style="font-weight:700;font-size:26px;color:#1c1c1c">Image Generation Studio — Hi-Fi</span>
+    <span class="mono" style="font-size:12px;color:#2c2c2c;background:#d5d4d1;border:1px solid #c2c1be;padding:3px 8px;border-radius:5px">HI-FI · app dark tokens</span>
+    <span class="mono" style="font-size:12px;color:#2c2c2c;background:#d5d4d1;border:1px solid #c2c1be;padding:3px 8px;border-radius:5px">Prompt 8 · Slice 2</span>
+  </div>
+  <div class="mono" style="font-size:12.5px;color:#7f7e7b;max-width:900px;line-height:1.5">Hi-fi render of <b>Image Generation Studio Wireframes</b> in the shipped dark theme. Generation is always rooted in a <b>subject</b> — never a blank canvas. Money semantics: prices &amp; wallet in <b>green</b>, "not charged" reassurance in green, insufficient balance in <b>amber</b>, failure in <b>red</b>, the 18+ flag as the After-Dark gradient pill (informational, never a warning). Wand = violet ✨, matching the character editor's Improve pills.</div>
+</div>
+
+<!-- ══════ 01 STUDIO ══════ -->
+<section style="padding:0 40px 44px;border-top:1px solid #d6d5d2">
+  <div style="display:flex;align-items:baseline;gap:12px;flex-wrap:wrap;margin:30px 0 6px">
+    <span class="mono" style="font-weight:600;font-size:12px;color:#fff;background:#1e1e1e;padding:4px 8px;border-radius:5px">01</span>
+    <span style="font-weight:600;font-size:19px;color:#1f1f1f">The studio screen</span>
+    <span class="mono" style="font-size:12px;color:#8a8a8a">reached from a character · subject always visible · model picker · wand prompt · priced generate action</span>
+  </div>
+  <div class="mono" style="font-size:10px;letter-spacing:.1em;color:#a5a5a2;text-transform:uppercase;margin:22px 0 12px">Desktop</div>
+  <div style="display:flex;flex-wrap:wrap;gap:32px;align-items:flex-start">
+
+    <div style="display:flex;flex-direction:column;gap:9px">
+      <span class="badge">Studio · default — funded, prompt suggested</span>
+      <div class="hifi" style="width:920px">
+        <div style="padding:14px 24px 12px;border-bottom:1px solid hsl(222 18% 14%);display:flex;align-items:center;gap:12px">
+          <span style="font-size:11.5px;color:hsl(220 9% 58%)">← Back</span>
+          <span style="width:34px;height:34px;border-radius:50%;background:url('assets/grimya.png') center 8%/cover;flex:none;border:1px solid hsl(222 18% 22%)"></span>
+          <div>
+            <div style="font-weight:700;font-size:15px;color:hsl(220 14% 95%)">Mirelle</div>
+            <div class="mono" style="font-size:10px;color:hsl(220 9% 50%)">generating images of this character</div>
+          </div>
+          <span class="mono" style="margin-left:auto;font-size:11px;color:hsl(220 9% 58%)">Wallet · <b class="price">$4.20</b></span>
+        </div>
+        <div style="display:flex">
+          <div style="flex:0 0 300px;border-right:1px solid hsl(222 18% 14%);padding:18px 20px 20px;display:flex;flex-direction:column;gap:10px">
+            <span class="lbl">Model</span>
+            <div style="border:1px solid hsl(217 91% 60% / .55);border-radius:10px;padding:11px 13px;background:hsl(217 91% 60% / .08);display:flex;flex-direction:column;gap:3px">
+              <div style="display:flex;align-items:center;gap:8px"><span style="width:14px;height:14px;border-radius:50%;border:4.5px solid hsl(217 91% 62%);flex:none;box-sizing:border-box"></span><span style="font-weight:600;font-size:13.5px;color:hsl(220 14% 95%)">Realistic</span><span class="mono price" style="margin-left:auto;font-size:11px">$0.02</span></div>
+              <span class="mono" style="font-size:10.5px;color:hsl(220 9% 58%);padding-left:22px">photorealistic</span>
+            </div>
+            <div style="border:1px solid hsl(222 18% 18%);border-radius:10px;padding:11px 13px;background:hsl(222 22% 9%);display:flex;flex-direction:column;gap:3px">
+              <div style="display:flex;align-items:center;gap:8px"><span style="width:14px;height:14px;border-radius:50%;border:1.5px solid hsl(222 18% 30%);flex:none;box-sizing:border-box"></span><span style="font-weight:600;font-size:13.5px;color:hsl(220 14% 84%)">Anime</span><span class="mono" style="margin-left:auto;font-size:11px;color:hsl(220 9% 50%)">$0.02</span></div>
+              <span class="mono" style="font-size:10.5px;color:hsl(220 9% 48%);padding-left:22px">best for anime</span>
+            </div>
+            <div style="border:1px solid hsl(222 18% 18%);border-radius:10px;padding:11px 13px;background:hsl(222 22% 9%);display:flex;flex-direction:column;gap:3px">
+              <div style="display:flex;align-items:center;gap:8px"><span style="width:14px;height:14px;border-radius:50%;border:1.5px solid hsl(222 18% 30%);flex:none;box-sizing:border-box"></span><span style="font-weight:600;font-size:13.5px;color:hsl(220 14% 84%)">Soft illustration</span><span class="mono" style="margin-left:auto;font-size:11px;color:hsl(220 9% 50%)">$0.03</span></div>
+              <span class="mono" style="font-size:10.5px;color:hsl(220 9% 48%);padding-left:22px">soft illustration</span>
+            </div>
+            <span class="mono" style="font-size:10px;color:hsl(220 9% 48%);line-height:1.45">display name + hint + price only · no provider names · no technical params · placeholder roster</span>
+          </div>
+          <div style="flex:1;padding:18px 22px 20px;display:flex;flex-direction:column;gap:14px">
+            <div style="display:flex;flex-direction:column;gap:7px">
+              <div style="display:flex;align-items:center;gap:8px">
+                <span class="lbl">Prompt</span>
+                <span style="display:inline-flex;align-items:center;gap:5px;border:1px solid hsl(222 18% 20%);background:hsl(222 22% 11%);border-radius:999px;padding:2px 9px;font-size:10.5px;color:hsl(258 70% 78%)">✨ wand</span>
+                <span style="margin-left:auto;font-size:10.5px;color:hsl(217 91% 72%)">↻ Regenerate suggestion</span>
+              </div>
+              <div style="border:1px solid hsl(217 91% 60% / .55);border-radius:10px;background:hsl(222 24% 8%);box-shadow:0 0 0 3px hsl(217 91% 60% / .1);padding:12px 13px;min-height:120px;font-size:12.5px;line-height:1.65;color:hsl(220 14% 86%)">Mirelle, a knight in weathered silver plate, auburn braid over one shoulder, standing in a torchlit great hall after the feast. Warm candlelight, loyal steady gaze, hand resting on the pommel of her sword. Painterly realism, soft rim light.</div>
+              <span class="mono" style="font-size:10px;color:hsl(220 9% 48%)">suggested from the character's appearance &amp; personality · plain text, freely editable — no tag-builder</span>
+            </div>
+            <div style="margin-top:auto;display:flex;align-items:center;gap:12px">
+              <span class="mono" style="font-size:10.5px;color:hsl(220 9% 50%)">1 image · saved privately to this character</span>
+              <span class="btn pri" style="margin-left:auto;padding:11px 22px;font-size:13.5px;box-shadow:0 8px 24px hsl(217 91% 60% / .25)">Generate — $0.02</span>
+            </div>
+          </div>
+        </div>
+      </div>
+      <span class="note" style="max-width:920px">entry points: character page · character editor · library empty state — subject context never leaves the header · single-select model, <b>last choice remembered</b> · price lives ON the generate button · wallet balance visible before committing</span>
+    </div>
+
+    <div style="display:flex;flex-direction:column;gap:9px">
+      <span class="badge alt">Prompt field · wand states</span>
+      <div style="width:370px;display:flex;flex-direction:column;gap:13px">
+        <div class="hifi" style="border-radius:12px;padding:12px 13px;display:flex;flex-direction:column;gap:7px">
+          <span class="mono" style="font-size:9px;letter-spacing:.06em;text-transform:uppercase;color:hsl(220 9% 45%)">Deriving · on entry</span>
+          <div style="border:1px solid hsl(222 18% 18%);border-radius:9px;background:hsl(222 22% 9%);padding:10px 12px;display:flex;align-items:center;gap:8px"><span style="width:14px;height:14px;border-radius:50%;border:2px solid hsl(222 18% 22%);border-top-color:hsl(258 65% 70%);flex:none;display:inline-block"></span><span style="font-size:11.5px;color:hsl(220 9% 55%)">writing a prompt from the character…</span></div>
+          <span class="mono" style="font-size:10.5px;color:hsl(220 9% 50%)">generate disabled while deriving · field arrives pre-filled, never empty</span>
+        </div>
+        <div class="hifi" style="border-radius:12px;padding:12px 13px;display:flex;flex-direction:column;gap:7px">
+          <span class="mono" style="font-size:9px;letter-spacing:.06em;text-transform:uppercase;color:hsl(258 70% 76%)">Suggested · accepted as-is</span>
+          <div style="border:1px solid hsl(258 60% 60% / .35);border-radius:9px;background:hsl(258 60% 60% / .05);padding:10px 12px;font-size:11.5px;line-height:1.6;color:hsl(220 14% 82%)">Mirelle, a knight in weathered silver plate, auburn braid over one shoulder…</div>
+          <span class="mono" style="font-size:10.5px;color:hsl(220 14% 78%)">↻ regenerate replaces the suggestion · typing switches it to edited</span>
+        </div>
+        <div class="hifi" style="border-radius:12px;padding:12px 13px;display:flex;flex-direction:column;gap:7px">
+          <span class="mono" style="font-size:9px;letter-spacing:.06em;text-transform:uppercase;color:hsl(220 14% 80%)">Edited · user-owned text</span>
+          <div style="border:1px solid hsl(217 91% 60% / .55);border-radius:9px;background:hsl(222 24% 8%);padding:10px 12px;font-size:11.5px;line-height:1.6;color:hsl(220 14% 90%)">Mirelle off-duty at the harvest fair, hair loose, laughing, holding a caramel apple<span style="display:inline-block;width:1.5px;height:12px;background:hsl(217 91% 65%);vertical-align:-2px;margin-left:1px"></span></div>
+          <span class="mono" style="font-size:10.5px;color:hsl(220 9% 50%)">regenerate still available — replaces edits after an inline confirm</span>
+        </div>
+      </div>
+    </div>
+
+    <div style="display:flex;flex-direction:column;gap:9px">
+      <span class="badge">Studio · insufficient balance</span>
+      <div class="hifi" style="width:450px">
+        <div style="padding:14px 20px 12px;border-bottom:1px solid hsl(222 18% 14%);display:flex;align-items:center;gap:10px">
+          <span style="width:28px;height:28px;border-radius:50%;background:url('assets/grimya.png') center 8%/cover;flex:none"></span>
+          <span style="font-weight:700;font-size:14px;color:hsl(220 14% 95%)">Mirelle</span>
+          <span class="mono" style="margin-left:auto;font-size:11px;color:hsl(220 9% 58%)">Wallet · <b style="color:hsl(34 92% 64%)">$0.01</b></span>
+        </div>
+        <div style="padding:18px 20px 20px;display:flex;flex-direction:column;gap:14px">
+          <div style="border:1px solid hsl(222 18% 18%);border-radius:10px;background:hsl(222 22% 9%);padding:11px 13px;font-size:11.5px;line-height:1.6;color:hsl(220 14% 80%)">Mirelle, a knight in weathered silver plate, auburn braid over one shoulder…</div>
+          <div style="border:1px solid hsl(34 92% 62% / .35);border-radius:10px;padding:12px 13px;background:hsl(34 92% 62% / .07);display:flex;gap:10px;align-items:flex-start">
+            <span style="width:22px;height:22px;border-radius:6px;background:hsl(34 92% 62% / .14);border:1px solid hsl(34 92% 62% / .4);display:flex;align-items:center;justify-content:center;color:hsl(34 92% 66%);font-size:12px;flex:none">$</span>
+            <span style="font-size:12px;color:hsl(220 14% 85%);line-height:1.5">This image costs <b class="price">$0.02</b> — your balance is $0.01. <b style="color:hsl(220 14% 95%)">Top up</b> to generate.</span>
+          </div>
+        </div>
+        <div style="padding:14px 20px 18px;border-top:1px solid hsl(222 18% 14%);display:flex;align-items:center;gap:10px">
+          <span class="btn pri" style="padding:10px 18px;font-size:13px">Top up</span>
+          <span class="btn dis" style="margin-left:auto;padding:10px 18px;font-size:13px">Generate — $0.02</span>
+        </div>
+      </div>
+      <span class="note" style="max-width:450px">generate disabled, never hidden — the price stays legible · top-up nudge is inline amber, not a blocking modal · prompt &amp; model preserved through the top-up round-trip</span>
+    </div>
+  </div>
+
+  <div class="mono" style="font-size:10px;letter-spacing:.1em;color:#a5a5a2;text-transform:uppercase;margin:28px 0 12px">Mobile</div>
+  <div style="display:flex;flex-wrap:wrap;gap:26px;align-items:flex-start">
+    <div style="display:flex;flex-direction:column;gap:9px">
+      <span class="badge">Studio · full screen</span>
+      <div class="hifi" style="width:270px;border-radius:18px">
+        <div style="padding:13px 16px 10px;border-bottom:1px solid hsl(222 18% 14%);display:flex;align-items:center;gap:8px">
+          <span style="font-size:12px;color:hsl(220 9% 58%)">←</span>
+          <span style="width:24px;height:24px;border-radius:50%;background:url('assets/grimya.png') center 8%/cover;flex:none"></span>
+          <span style="font-weight:700;font-size:13px;color:hsl(220 14% 95%)">Mirelle</span>
+          <span class="mono price" style="margin-left:auto;font-size:9.5px">$4.20</span>
+        </div>
+        <div style="padding:14px 16px 12px;display:flex;flex-direction:column;gap:12px">
+          <div style="display:flex;flex-direction:column;gap:6px">
+            <span class="lbl" style="font-size:9px">Model</span>
+            <div style="border:1px solid hsl(222 18% 20%);border-radius:10px;padding:10px 12px;display:flex;align-items:center;gap:8px;background:hsl(222 22% 10%)">
+              <div style="display:flex;flex-direction:column;gap:2px"><span style="font-weight:600;font-size:12.5px;color:hsl(220 14% 92%)">Realistic</span><span class="mono" style="font-size:9.5px;color:hsl(220 9% 55%)">photorealistic · <b class="price">$0.02</b></span></div>
+              <span style="margin-left:auto;font-size:11px;color:hsl(220 9% 50%)">▾</span>
+            </div>
+          </div>
+          <div style="display:flex;flex-direction:column;gap:6px">
+            <div style="display:flex;align-items:center;gap:6px"><span class="lbl" style="font-size:9px">Prompt</span><span style="margin-left:auto;font-size:9.5px;color:hsl(217 91% 72%)">↻ Regenerate</span></div>
+            <div style="border:1px solid hsl(217 91% 60% / .5);border-radius:10px;padding:10px 11px;min-height:76px;background:hsl(222 24% 8%);font-size:11px;line-height:1.6;color:hsl(220 14% 84%)">Mirelle, a knight in weathered silver plate, auburn braid, torchlit hall…</div>
+          </div>
+        </div>
+        <div style="padding:2px 16px 16px"><span class="btn pri" style="display:flex;padding:11px;font-size:12.5px">Generate — $0.02</span></div>
+      </div>
+      <span class="note" style="max-width:270px">model row opens the picker sheet · generate is sticky above the keyboard while editing the prompt</span>
+    </div>
+
+    <div style="display:flex;flex-direction:column;gap:9px">
+      <span class="badge alt">Model picker · bottom sheet</span>
+      <div class="hifi" style="width:270px;border-radius:20px 20px 0 0;background:hsl(222 22% 10%);border:1px solid hsl(222 18% 18%);border-bottom:none">
+        <div style="height:4px;width:36px;border-radius:2px;background:hsl(222 18% 22%);margin:10px auto 2px"></div>
+        <div style="padding:10px 16px 12px;border-bottom:1px solid hsl(222 18% 15%)"><div class="lbl" style="font-size:9px;margin-bottom:4px">Model</div><div style="font-weight:700;font-size:15px;color:hsl(220 14% 96%)">Choose a style</div></div>
+        <div style="padding:12px 16px 18px;display:flex;flex-direction:column;gap:8px">
+          <div style="border:1px solid hsl(217 91% 60% / .55);border-radius:10px;padding:10px 12px;display:flex;align-items:center;gap:8px;background:hsl(217 91% 60% / .08)"><span style="width:12px;height:12px;border-radius:50%;border:4px solid hsl(217 91% 62%);flex:none;box-sizing:border-box"></span><div style="display:flex;flex-direction:column;gap:2px"><span style="font-weight:600;font-size:12.5px;color:hsl(220 14% 95%)">Realistic</span><span class="mono" style="font-size:9.5px;color:hsl(220 9% 55%)">photorealistic</span></div><span class="mono price" style="margin-left:auto;font-size:10.5px">$0.02</span></div>
+          <div style="border:1px solid hsl(222 18% 18%);border-radius:10px;padding:10px 12px;display:flex;align-items:center;gap:8px;background:hsl(222 22% 9%)"><span style="width:12px;height:12px;border-radius:50%;border:1.5px solid hsl(222 18% 30%);flex:none;box-sizing:border-box"></span><div style="display:flex;flex-direction:column;gap:2px"><span style="font-weight:600;font-size:12.5px;color:hsl(220 14% 84%)">Anime</span><span class="mono" style="font-size:9.5px;color:hsl(220 9% 48%)">best for anime</span></div><span class="mono" style="margin-left:auto;font-size:10.5px;color:hsl(220 9% 50%)">$0.02</span></div>
+          <div style="border:1px solid hsl(222 18% 18%);border-radius:10px;padding:10px 12px;display:flex;align-items:center;gap:8px;background:hsl(222 22% 9%)"><span style="width:12px;height:12px;border-radius:50%;border:1.5px solid hsl(222 18% 30%);flex:none;box-sizing:border-box"></span><div style="display:flex;flex-direction:column;gap:2px"><span style="font-weight:600;font-size:12.5px;color:hsl(220 14% 84%)">Soft illustration</span><span class="mono" style="font-size:9.5px;color:hsl(220 9% 48%)">soft illustration</span></div><span class="mono" style="margin-left:auto;font-size:10.5px;color:hsl(220 9% 50%)">$0.03</span></div>
+        </div>
+      </div>
+      <span class="note" style="max-width:270px">tap selects &amp; dismisses · selection persists to the next visit</span>
+    </div>
+  </div>
+</section>
+
+<!-- ══════ 02 PROGRESS & RESULT ══════ -->
+<section style="padding:0 40px 44px;border-top:1px solid #d6d5d2">
+  <div style="display:flex;align-items:baseline;gap:12px;flex-wrap:wrap;margin:30px 0 6px">
+    <span class="mono" style="font-weight:600;font-size:12px;color:#fff;background:#1e1e1e;padding:4px 8px;border-radius:5px">02</span>
+    <span style="font-weight:600;font-size:19px;color:#1f1f1f">Progress &amp; result</span>
+    <span class="mono" style="font-size:12px;color:#8a8a8a">in-place progress · result large with actions · failed &amp; refused are refunded and SAY so · 18+ badge is informational</span>
+  </div>
+  <div class="mono" style="font-size:10px;letter-spacing:.1em;color:#a5a5a2;text-transform:uppercase;margin:22px 0 12px">Desktop</div>
+  <div style="display:flex;flex-wrap:wrap;gap:32px;align-items:flex-start">
+
+    <div style="display:flex;flex-direction:column;gap:9px">
+      <span class="badge">Generating · in place</span>
+      <div class="hifi" style="width:450px">
+        <div style="padding:18px 20px 20px;display:flex;flex-direction:column;gap:14px">
+          <div style="height:300px;border-radius:11px;border:1px solid hsl(222 18% 16%);background:hsl(222 22% 9%);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px">
+            <span style="width:26px;height:26px;border-radius:50%;border:3px solid hsl(222 18% 20%);border-top-color:hsl(217 91% 62%);display:inline-block"></span>
+            <span class="mono" style="font-size:11.5px;color:hsl(220 9% 58%)">Generating… usually 10–30 s</span>
+            <div style="width:180px;height:6px;border-radius:3px;background:hsl(222 18% 14%);overflow:hidden"><span style="display:block;width:45%;height:100%;background:hsl(217 91% 60%)"></span></div>
+          </div>
+          <div style="border:1px solid hsl(222 18% 15%);border-radius:10px;background:hsl(222 22% 9%);padding:10px 12px;display:flex;flex-direction:column;gap:6px"><span class="mono" style="font-size:9px;letter-spacing:.06em;text-transform:uppercase;color:hsl(220 9% 45%)">Prompt</span><span style="font-size:11px;line-height:1.55;color:hsl(220 9% 62%)">Mirelle, a knight in weathered silver plate, auburn braid over one shoulder…</span></div>
+        </div>
+      </div>
+      <span class="note" style="max-width:450px">replaces the generate button area <b>in place</b> — no navigation, studio inputs stay visible but locked · prompt remains readable · no cancel (the charge settles only on success)</span>
+    </div>
+
+    <div style="display:flex;flex-direction:column;gap:9px">
+      <span class="badge">Result · character is public</span>
+      <div class="hifi" style="width:450px">
+        <div style="padding:18px 20px 20px;display:flex;flex-direction:column;gap:14px">
+          <div style="position:relative;height:340px;border-radius:11px;background:url('assets/grimya.png') center top/cover;box-shadow:0 16px 40px rgba(0,0,0,.45)">
+            <span class="adult" style="position:absolute;top:10px;left:10px">18+</span>
+          </div>
+          <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center">
+            <span class="btn pri">Save</span>
+            <span class="btn sec" style="padding:9px 14px">Set as avatar</span>
+            <span class="btn sec" style="padding:9px 14px">Publish</span>
+            <span class="btn sec" style="padding:9px 14px">Generate another</span>
+            <span class="mono" style="margin-left:auto;font-size:11px;color:hsl(220 9% 55%)">Discard</span>
+          </div>
+        </div>
+      </div>
+      <span class="note" style="max-width:450px">result shown large · <b>Publish only when the character is public</b> — opens the existing publish flow · Generate another keeps prompt + model · the 18+ badge appears only on explicit-flagged results — small, informational · Discard is quiet</span>
+    </div>
+
+    <div style="display:flex;flex-direction:column;gap:9px">
+      <span class="badge alt">Failure &amp; refusal · always refunded</span>
+      <div style="width:370px;display:flex;flex-direction:column;gap:13px">
+        <div class="hifi" style="border-radius:12px;padding:12px 13px;display:flex;flex-direction:column;gap:8px">
+          <span class="mono" style="font-size:9px;letter-spacing:.06em;text-transform:uppercase;color:hsl(0 70% 66%)">Generation failed</span>
+          <div style="border:1px solid hsl(0 70% 60% / .35);border-radius:9px;padding:11px 12px;background:hsl(0 70% 60% / .06);display:flex;gap:9px;align-items:flex-start">
+            <span style="width:20px;height:20px;border-radius:6px;background:hsl(0 70% 60% / .12);border:1px solid hsl(0 70% 60% / .4);display:flex;align-items:center;justify-content:center;color:hsl(0 70% 66%);font-size:11px;flex:none">!</span>
+            <span style="font-size:11.5px;color:hsl(220 14% 85%);line-height:1.5">Something went wrong on our side. <b style="color:hsl(145 55% 62%)">You were not charged.</b></span>
+          </div>
+          <div style="display:flex;gap:8px"><span class="btn pri" style="padding:8px 14px;font-size:11.5px">Try again</span></div>
+          <span class="mono" style="font-size:10.5px;color:hsl(220 9% 50%)">prompt, model &amp; inputs untouched · retry is one tap</span>
+        </div>
+        <div class="hifi" style="border-radius:12px;padding:12px 13px;display:flex;flex-direction:column;gap:8px">
+          <span class="mono" style="font-size:9px;letter-spacing:.06em;text-transform:uppercase;color:hsl(34 92% 66%)">Refused by safety check</span>
+          <div style="border:1px solid hsl(34 92% 62% / .35);border-radius:9px;padding:11px 12px;background:hsl(34 92% 62% / .07);display:flex;gap:9px;align-items:flex-start">
+            <span style="width:20px;height:20px;border-radius:6px;background:hsl(34 92% 62% / .14);border:1px solid hsl(34 92% 62% / .4);display:flex;align-items:center;justify-content:center;color:hsl(34 92% 66%);font-size:11px;flex:none">◒</span>
+            <span style="font-size:11.5px;color:hsl(220 14% 85%);line-height:1.5">This image couldn't be created. <b style="color:hsl(145 55% 62%)">You were not charged.</b> Adjust the prompt and try again.</span>
+          </div>
+          <div style="border:1px solid hsl(222 18% 18%);border-radius:9px;background:hsl(222 22% 9%);padding:9px 11px;display:flex;flex-direction:column;gap:5px"><span class="mono" style="font-size:9px;letter-spacing:.06em;text-transform:uppercase;color:hsl(220 9% 45%)">Prompt · kept</span><span style="font-size:11px;line-height:1.5;color:hsl(220 14% 80%)">Mirelle, a knight in weathered silver plate…</span></div>
+          <span class="mono" style="font-size:10.5px;color:hsl(220 9% 50%)">calm, non-accusatory · no policy lecture · prompt kept editable in place</span>
+        </div>
+        <div class="hifi" style="border-radius:12px;padding:12px 13px;display:flex;flex-direction:column;gap:8px">
+          <span class="mono" style="font-size:9px;letter-spacing:.06em;text-transform:uppercase;color:hsl(220 9% 55%)">Explicit-flagged result</span>
+          <div style="position:relative;height:110px;border-radius:9px;background:url('assets/grimya.png') center 20%/cover;overflow:hidden">
+            <span class="adult" style="position:absolute;top:8px;left:8px">18+</span>
+          </div>
+          <span class="mono" style="font-size:10.5px;color:hsl(220 9% 50%)">badge only — same actions, nothing gated · informational, <b style="color:hsl(220 14% 78%)">not a warning</b> · the flag matters later, at publish time</span>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="mono" style="font-size:10px;letter-spacing:.1em;color:#a5a5a2;text-transform:uppercase;margin:28px 0 12px">Mobile</div>
+  <div style="display:flex;flex-wrap:wrap;gap:26px;align-items:flex-start">
+    <div style="display:flex;flex-direction:column;gap:9px">
+      <span class="badge">Result · full screen</span>
+      <div class="hifi" style="width:270px;border-radius:18px">
+        <div style="padding:13px 16px 10px;border-bottom:1px solid hsl(222 18% 14%);display:flex;align-items:center;gap:8px"><span style="font-size:12px;color:hsl(220 9% 58%)">←</span><span style="font-weight:700;font-size:13px;color:hsl(220 14% 95%)">Result</span></div>
+        <div style="padding:14px 16px 8px">
+          <div style="position:relative;height:280px;border-radius:11px;background:url('assets/grimya.png') center top/cover">
+            <span class="adult" style="position:absolute;top:8px;left:8px">18+</span>
+          </div>
+        </div>
+        <div style="padding:8px 16px 16px;display:flex;flex-direction:column;gap:8px">
+          <span class="btn pri" style="display:flex;padding:11px;font-size:12.5px">Save</span>
+          <div style="display:flex;gap:8px">
+            <span class="btn sec" style="flex:1;padding:10px 0;font-size:11.5px">Set as avatar</span>
+            <span class="btn sec" style="flex:1;padding:10px 0;font-size:11.5px">Publish</span>
+          </div>
+          <div style="display:flex;align-items:center"><span class="mono" style="font-size:10.5px;color:hsl(220 9% 55%)">Generate another</span><span class="mono" style="margin-left:auto;font-size:10.5px;color:hsl(220 9% 55%)">Discard</span></div>
+        </div>
+      </div>
+      <span class="note" style="max-width:270px">actions stack under the image · publish row hidden for private characters</span>
+    </div>
+  </div>
+</section>
+
+<!-- ══════ 03 PRIVATE IMAGE LIBRARY ══════ -->
+<section style="padding:0 40px 44px;border-top:1px solid #d6d5d2">
+  <div style="display:flex;align-items:baseline;gap:12px;flex-wrap:wrap;margin:30px 0 6px">
+    <span class="mono" style="font-weight:600;font-size:12px;color:#fff;background:#1e1e1e;padding:4px 8px;border-radius:5px">03</span>
+    <span style="font-weight:600;font-size:19px;color:#1f1f1f">The character's private image library</span>
+    <span class="mono" style="font-size:12px;color:#8a8a8a">grid on the character, newest first · viewer with source prompt + reuse · empty state teaches the studio</span>
+  </div>
+  <div class="mono" style="font-size:10px;letter-spacing:.1em;color:#a5a5a2;text-transform:uppercase;margin:22px 0 12px">Desktop</div>
+  <div style="display:flex;flex-wrap:wrap;gap:32px;align-items:flex-start">
+
+    <div style="display:flex;flex-direction:column;gap:9px">
+      <span class="badge">Library strip · on the character</span>
+      <div class="hifi" style="width:620px">
+        <div style="padding:14px 20px 12px;border-bottom:1px solid hsl(222 18% 14%);display:flex;align-items:center;gap:10px">
+          <span style="font-weight:700;font-size:14px;color:hsl(220 14% 95%)">Images</span>
+          <span class="mono" style="font-size:10.5px;color:hsl(220 9% 50%)">private · only you</span>
+          <span class="btn sec" style="margin-left:auto;padding:8px 14px;font-size:12px">Open studio</span>
+        </div>
+        <div style="padding:16px 20px 20px;display:grid;grid-template-columns:repeat(4,1fr);gap:10px">
+          <div style="position:relative;aspect-ratio:3/4;border-radius:9px;background:url('assets/grimya.png') center top/cover;overflow:hidden"><span class="adult" style="position:absolute;top:6px;left:6px;font-size:8px;padding:2px 5px">18+</span></div>
+          <div style="aspect-ratio:3/4;border-radius:9px;background:url('assets/grimya.png') center 35%/cover"></div>
+          <div style="aspect-ratio:3/4;border-radius:9px;background:url('assets/grimya.png') center 65%/cover"></div>
+          <div style="aspect-ratio:3/4;border-radius:9px;background:url('assets/grimya.png') left top/cover"></div>
+        </div>
+      </div>
+      <span class="note" style="max-width:620px">lives on the character editor + character page (own view) · newest first · a tile opens the viewer · publishing an image later never moves it — the library is the private source</span>
+    </div>
+
+    <div style="display:flex;flex-direction:column;gap:9px">
+      <span class="badge">Viewer · one image</span>
+      <div class="hifi" style="width:450px">
+        <div style="padding:16px 20px 0"><div style="height:280px;border-radius:11px;background:url('assets/grimya.png') center top/cover"></div></div>
+        <div style="padding:14px 20px 18px;display:flex;flex-direction:column;gap:12px">
+          <div style="border:1px solid hsl(222 18% 15%);border-radius:10px;background:hsl(222 22% 9%);padding:10px 12px;display:flex;flex-direction:column;gap:6px">
+            <span class="mono" style="font-size:9px;letter-spacing:.06em;text-transform:uppercase;color:hsl(220 9% 45%)">Made with</span>
+            <span style="font-size:11.5px;line-height:1.6;color:hsl(220 14% 82%)">Mirelle, a knight in weathered silver plate, auburn braid, torchlit great hall, painterly realism…</span>
+            <span class="mono" style="font-size:9.5px;color:hsl(220 9% 48%)">Realistic · <b class="price">$0.02</b> · Jul 26</span>
+          </div>
+          <div style="display:flex;gap:8px;align-items:center">
+            <span class="btn pri" style="padding:9px 14px;font-size:12px">Reuse this prompt</span>
+            <span class="btn sec" style="padding:9px 14px;font-size:12px">Set as avatar</span>
+            <span class="mono" style="margin-left:auto;font-size:11px;color:hsl(0 60% 68%)">Delete</span>
+          </div>
+        </div>
+      </div>
+      <span class="note" style="max-width:450px">reuse = opens the studio with this prompt + model pre-loaded · delete is immediate for private images with a one-line confirm</span>
+    </div>
+
+    <div style="display:flex;flex-direction:column;gap:9px">
+      <span class="badge alt">Library · empty state</span>
+      <div class="hifi" style="width:370px;border-radius:12px;padding:22px 18px;display:flex;flex-direction:column;align-items:center;gap:10px;text-align:center">
+        <span style="width:44px;height:44px;border-radius:10px;border:1.5px dashed hsl(222 18% 24%);display:flex;align-items:center;justify-content:center;color:hsl(258 65% 72%);font-size:18px">✦</span>
+        <div style="font-weight:700;font-size:14.5px;color:hsl(220 14% 94%)">No images of Mirelle yet</div>
+        <span class="mono" style="font-size:11px;color:hsl(220 9% 55%);line-height:1.55;max-width:260px">Generate portraits in her style — from <b class="price">$0.02</b> an image. Prompts are written for you from her card.</span>
+        <span class="btn pri" style="padding:10px 18px">Open the studio</span>
+      </div>
+      <span class="note" style="max-width:370px">teaches the studio, names the price floor · same card doubles as the strip's zero state</span>
+    </div>
+  </div>
+
+  <div class="mono" style="font-size:10px;letter-spacing:.1em;color:#a5a5a2;text-transform:uppercase;margin:28px 0 12px">Mobile</div>
+  <div style="display:flex;flex-wrap:wrap;gap:26px;align-items:flex-start">
+    <div style="display:flex;flex-direction:column;gap:9px">
+      <span class="badge">Library · horizontal strip</span>
+      <div class="hifi" style="width:270px;border-radius:18px">
+        <div style="padding:13px 16px 10px;border-bottom:1px solid hsl(222 18% 14%);display:flex;align-items:center;gap:8px"><span style="font-weight:700;font-size:13px;color:hsl(220 14% 95%)">Images</span><span class="mono" style="margin-left:auto;font-size:9.5px;color:hsl(217 91% 72%)">Studio →</span></div>
+        <div style="padding:12px 0 16px 16px;display:flex;gap:8px;overflow:hidden">
+          <div style="flex:none;width:92px;aspect-ratio:3/4;border-radius:9px;background:url('assets/grimya.png') center top/cover"></div>
+          <div style="flex:none;width:92px;aspect-ratio:3/4;border-radius:9px;background:url('assets/grimya.png') center 40%/cover"></div>
+          <div style="flex:none;width:92px;aspect-ratio:3/4;border-radius:9px;background:url('assets/grimya.png') left top/cover"></div>
+        </div>
+      </div>
+      <span class="note" style="max-width:270px">horizontal scroll, newest first · tile opens the viewer full-screen</span>
+    </div>
+  </div>
+</section>
+
+<!-- ══════ 04 INLINE AVATAR MODAL ══════ -->
+<section style="padding:0 40px 64px;border-top:1px solid #d6d5d2">
+  <div style="display:flex;align-items:baseline;gap:12px;flex-wrap:wrap;margin:30px 0 6px">
+    <span class="mono" style="font-weight:600;font-size:12px;color:#fff;background:#1e1e1e;padding:4px 8px;border-radius:5px">04</span>
+    <span style="font-weight:600;font-size:19px;color:#1f1f1f">The inline avatar-generation modal</span>
+    <span class="mono" style="font-size:12px;color:#8a8a8a">the studio at modal scale · import-publish, remix &amp; persona flows · profile avatars are pick-only</span>
+  </div>
+  <div class="mono" style="font-size:10px;letter-spacing:.1em;color:#a5a5a2;text-transform:uppercase;margin:22px 0 12px">Desktop</div>
+  <div style="display:flex;flex-wrap:wrap;gap:32px;align-items:flex-start">
+
+    <div style="display:flex;flex-direction:column;gap:9px">
+      <span class="badge">Modal · generate mode</span>
+      <div class="hifi" style="width:450px;background:hsl(222 22% 10%);border:1px solid hsl(222 18% 20%);box-shadow:0 24px 60px rgba(0,0,0,.5)">
+        <div style="padding:14px 20px 12px;border-bottom:1px solid hsl(222 18% 15%)">
+          <div class="lbl" style="font-size:9px;margin-bottom:4px">Publishing needs a generated avatar</div>
+          <div style="font-weight:700;font-size:16px;color:hsl(220 14% 96%)">Create an avatar for Mirelle</div>
+        </div>
+        <div style="padding:12px 20px 0;display:flex;border-bottom:1px solid hsl(222 18% 15%)">
+          <span style="padding:8px 4px;margin-right:18px;font-size:12.5px;font-weight:600;color:hsl(220 14% 95%);border-bottom:2px solid hsl(217 91% 60%)">Generate</span>
+          <span style="padding:8px 4px;font-size:12.5px;font-weight:600;color:hsl(220 9% 55%)">Pick from existing</span>
+        </div>
+        <div style="padding:14px 20px 18px;display:flex;flex-direction:column;gap:12px">
+          <div style="border:1px solid hsl(222 18% 18%);border-radius:10px;padding:9px 12px;display:flex;align-items:center;gap:8px;background:hsl(222 24% 8%)">
+            <span class="mono" style="font-size:9px;letter-spacing:.06em;text-transform:uppercase;color:hsl(220 9% 45%)">Model</span>
+            <span style="font-weight:600;font-size:12px;color:hsl(220 14% 90%)">Realistic</span><span class="mono" style="font-size:10px;color:hsl(220 9% 50%)">· <b class="price">$0.02</b></span>
+            <span style="margin-left:auto;font-size:10.5px;color:hsl(217 91% 72%)">Change</span>
+          </div>
+          <div style="display:flex;flex-direction:column;gap:6px">
+            <div style="display:flex;align-items:center;gap:6px"><span class="lbl" style="font-size:9px">Prompt</span><span style="margin-left:auto;font-size:10px;color:hsl(217 91% 72%)">↻ Regenerate</span></div>
+            <div style="border:1px solid hsl(222 18% 18%);border-radius:10px;background:hsl(222 24% 8%);padding:10px 12px;font-size:11.5px;line-height:1.6;color:hsl(220 14% 84%)">Close portrait of Mirelle, warm torchlight, loyal steady gaze, silver plate at the shoulder…</div>
+          </div>
+        </div>
+        <div style="padding:14px 20px 18px;border-top:1px solid hsl(222 18% 15%);display:flex;align-items:center;gap:10px">
+          <span class="mono" style="margin-right:auto;font-size:11px;color:hsl(220 9% 58%)">Cancel</span>
+          <span class="btn pri" style="padding:10px 18px;font-size:13px">Generate — $0.02</span>
+        </div>
+      </div>
+      <span class="note" style="max-width:450px">the studio's components at modal scale — <b>not a separate design</b> · model collapsed to the default (Change re-opens the picker) · prompt pre-filled from the subject · progress runs <b>in-modal</b>; result gets one action: <b>Use as avatar</b> → applies &amp; returns to the interrupted flow</span>
+    </div>
+
+    <div style="display:flex;flex-direction:column;gap:9px">
+      <span class="badge">Modal · pick-from-existing</span>
+      <div class="hifi" style="width:450px;background:hsl(222 22% 10%);border:1px solid hsl(222 18% 20%);box-shadow:0 24px 60px rgba(0,0,0,.5)">
+        <div style="padding:14px 20px 12px;border-bottom:1px solid hsl(222 18% 15%)"><div style="font-weight:700;font-size:16px;color:hsl(220 14% 96%)">Create an avatar for Mirelle</div></div>
+        <div style="padding:12px 20px 0;display:flex;border-bottom:1px solid hsl(222 18% 15%)">
+          <span style="padding:8px 4px;margin-right:18px;font-size:12.5px;font-weight:600;color:hsl(220 9% 55%)">Generate</span>
+          <span style="padding:8px 4px;font-size:12.5px;font-weight:600;color:hsl(220 14% 95%);border-bottom:2px solid hsl(217 91% 60%)">Pick from existing</span>
+        </div>
+        <div style="padding:14px 20px 6px;display:grid;grid-template-columns:repeat(3,1fr);gap:8px">
+          <div style="aspect-ratio:1;border-radius:9px;background:url('assets/grimya.png') center 8%/cover;outline:2.5px solid hsl(217 91% 60%);outline-offset:2px"></div>
+          <div style="aspect-ratio:1;border-radius:9px;background:url('assets/grimya.png') center 40%/cover;opacity:.85"></div>
+          <div style="aspect-ratio:1;border-radius:9px;background:url('assets/grimya.png') left top/cover;opacity:.85"></div>
+        </div>
+        <div class="mono" style="padding:6px 20px 10px;font-size:10px;color:hsl(220 9% 48%)">existing generated images of this character only</div>
+        <div style="padding:14px 20px 18px;border-top:1px solid hsl(222 18% 15%);display:flex;align-items:center;gap:10px">
+          <span class="mono" style="margin-right:auto;font-size:11px;color:hsl(220 9% 58%)">Cancel</span>
+          <span class="btn pri" style="padding:10px 18px;font-size:13px">Use as avatar</span>
+        </div>
+      </div>
+      <span class="note" style="max-width:450px">single-select blue ring · apply is one tap, returns to the interrupted flow (import-publish · remix · persona publish) · empty grid falls back to the Generate tab</span>
+    </div>
+
+    <div style="display:flex;flex-direction:column;gap:9px">
+      <span class="badge alt">Variant · profile avatar — pick only</span>
+      <div class="hifi" style="width:370px;background:hsl(222 22% 10%);border:1px solid hsl(222 18% 20%);box-shadow:0 24px 60px rgba(0,0,0,.5)">
+        <div style="padding:14px 18px 12px;border-bottom:1px solid hsl(222 18% 15%)"><div style="font-weight:700;font-size:15px;color:hsl(220 14% 96%)">Choose a profile picture</div><div class="mono" style="font-size:10px;color:hsl(220 9% 50%);margin-top:3px">from images you've generated</div></div>
+        <div style="padding:12px 18px 6px;display:grid;grid-template-columns:repeat(3,1fr);gap:8px">
+          <div style="aspect-ratio:1;border-radius:50%;background:url('assets/grimya.png') center 8%/cover;outline:2.5px solid hsl(217 91% 60%);outline-offset:2px"></div>
+          <div style="aspect-ratio:1;border-radius:50%;background:url('assets/luna.png') center 8%/cover;opacity:.85"></div>
+          <div style="aspect-ratio:1;border-radius:50%;background:url('assets/seoyeon.png') center 8%/cover;opacity:.85"></div>
+        </div>
+        <div style="padding:12px 18px 16px;border-top:1px solid hsl(222 18% 15%);margin-top:8px;display:flex;align-items:center;gap:10px">
+          <span class="mono" style="margin-right:auto;font-size:11px;color:hsl(220 9% 58%)">Cancel</span>
+          <span class="btn pri" style="padding:9px 16px;font-size:12.5px">Use</span>
+        </div>
+      </div>
+      <span class="note" style="max-width:370px"><b>no Generate tab</b> — profile avatars are picked from existing generated images, never generated fresh · pulls from ALL the user's generated images, any subject · empty state points at the studio</span>
+    </div>
+  </div>
+
+  <div class="mono" style="font-size:10px;letter-spacing:.1em;color:#a5a5a2;text-transform:uppercase;margin:28px 0 12px">Mobile</div>
+  <div style="display:flex;flex-wrap:wrap;gap:26px;align-items:flex-start">
+    <div style="display:flex;flex-direction:column;gap:9px">
+      <span class="badge">Modal · bottom sheet, generate mode</span>
+      <div class="hifi" style="width:270px;border-radius:20px 20px 0 0;background:hsl(222 22% 10%);border:1px solid hsl(222 18% 18%);border-bottom:none">
+        <div style="height:4px;width:36px;border-radius:2px;background:hsl(222 18% 22%);margin:10px auto 2px"></div>
+        <div style="padding:10px 16px 12px;border-bottom:1px solid hsl(222 18% 15%)"><div class="lbl" style="font-size:9px;margin-bottom:4px">Publishing needs a generated avatar</div><div style="font-weight:700;font-size:15px;color:hsl(220 14% 96%)">Create an avatar</div></div>
+        <div style="padding:10px 16px 0;display:flex;border-bottom:1px solid hsl(222 18% 15%)">
+          <span style="padding:7px 4px;margin-right:14px;font-size:11.5px;font-weight:600;color:hsl(220 14% 95%);border-bottom:2px solid hsl(217 91% 60%)">Generate</span>
+          <span style="padding:7px 4px;font-size:11.5px;font-weight:600;color:hsl(220 9% 55%)">Pick existing</span>
+        </div>
+        <div style="padding:12px 16px 8px;display:flex;flex-direction:column;gap:10px">
+          <div style="border:1px solid hsl(222 18% 18%);border-radius:9px;padding:8px 11px;display:flex;align-items:center;gap:6px;background:hsl(222 24% 8%)"><span style="font-weight:600;font-size:11.5px;color:hsl(220 14% 90%)">Realistic</span><span class="mono" style="font-size:9.5px;color:hsl(220 9% 50%)">· <b class="price">$0.02</b></span><span style="margin-left:auto;font-size:9.5px;color:hsl(217 91% 72%)">Change</span></div>
+          <div style="border:1px solid hsl(222 18% 18%);border-radius:9px;padding:9px 11px;background:hsl(222 24% 8%);font-size:10.5px;line-height:1.55;color:hsl(220 14% 82%)">Close portrait of Mirelle, warm torchlight, loyal steady gaze…</div>
+        </div>
+        <div style="padding:4px 16px 18px"><span class="btn pri" style="display:flex;padding:11px;font-size:12.5px">Generate — $0.02</span></div>
+      </div>
+      <span class="note" style="max-width:270px">rises over the interrupted flow · progress in-sheet · apply dismisses back to where the user was</span>
+    </div>
+  </div>
+</section>
+</x-dc>
+</body>
+</html>

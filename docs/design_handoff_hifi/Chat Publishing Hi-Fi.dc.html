@@ -1,0 +1,515 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet><meta name="design_doc_mode" content="canvas"><style>
+  body{margin:0;background:#e9e8e6;font-family:system-ui,-apple-system,'Segoe UI',sans-serif;color:#333}
+  a{color:#3a3a3a}a:hover{color:#111}
+  .mono{font-family:ui-monospace,Menlo,Consolas,monospace}
+  .hifi{font-family:ui-sans-serif,system-ui,-apple-system,'Segoe UI',sans-serif;color:hsl(220 14% 92%);background:hsl(222 24% 7%);border-radius:14px;overflow:hidden;box-shadow:0 20px 50px rgba(0,0,0,.35);border:1px solid rgba(0,0,0,.4)}
+  .badge{font-family:ui-monospace,Menlo,monospace;font-size:9.5px;font-weight:600;letter-spacing:.04em;text-transform:uppercase;color:#fff;background:#2c2c2c;padding:4px 7px;border-radius:4px;align-self:flex-start}
+  .badge.alt{background:#5a5a5a}
+  .note{font-family:ui-monospace,Menlo,monospace;font-size:10.5px;color:#8f8e8b;line-height:1.45}
+</style></helmet>
+
+<div style="padding:34px 40px 26px;max-width:1760px">
+  <div style="margin-bottom:6px;display:flex;align-items:baseline;gap:12px;flex-wrap:wrap">
+    <span style="font-weight:700;font-size:26px;color:#1c1c1c">Chat Publishing — Hi-Fi</span>
+    <span class="mono" style="font-size:12px;color:#2c2c2c;background:#d5d4d1;border:1px solid #c2c1be;padding:3px 8px;border-radius:5px">HI-FI · app dark tokens</span>
+    <span class="mono" style="font-size:12px;color:#2c2c2c;background:#d5d4d1;border:1px solid #c2c1be;padding:3px 8px;border-radius:5px">Epic C</span>
+  </div>
+  <div class="mono" style="font-size:12.5px;color:#7f7e7b;max-width:940px;line-height:1.5">Hi-fi render of <b>Chat Publishing Wireframes</b> (Publish · Read · Fork · Owner states) in the shipped dark theme — bg <b>222 24% 7%</b> · card <b>222 22% 10%</b> · primary <b>217 91% 60%</b> · dialogue amber <b>34 92% 62%</b>. The read page uses the chosen hybrid message treatment (open prose for the character, quiet pill for you) so published stories read exactly like the live room. Real art in place of placeholders.</div>
+</div>
+
+<!-- ══════ 01 PUBLISH FLOW ══════ -->
+<section style="padding:0 40px 44px;border-top:1px solid #d6d5d2">
+  <div style="display:flex;align-items:baseline;gap:12px;flex-wrap:wrap;margin:30px 0 6px">
+    <span class="mono" style="font-weight:600;font-size:12px;color:#fff;background:#1e1e1e;padding:4px 8px;border-radius:5px">01</span>
+    <span style="font-weight:600;font-size:19px;color:#1f1f1f">Publish flow</span>
+    <span class="mono" style="font-size:12px;color:#8a8a8a">entry: chat header ⋯ · irreversibility modal · attributed · anonymous · persona gate</span>
+  </div>
+  <div class="mono" style="font-size:10px;letter-spacing:.1em;color:#a5a5a2;text-transform:uppercase;margin:22px 0 12px">Desktop</div>
+  <div style="display:flex;flex-wrap:wrap;gap:32px;align-items:flex-start">
+
+    <div style="display:flex;flex-direction:column;gap:9px">
+      <span class="badge">Entry · chat header ⋯</span>
+      <div style="width:340px;position:relative;padding-bottom:170px">
+        <div class="hifi" style="border-radius:12px;padding:10px 13px;display:flex;align-items:center;gap:10px">
+          <span style="color:hsl(220 9% 55%);font-size:15px">‹</span>
+          <span style="width:32px;height:32px;border-radius:50%;background:url('assets/seoyeon.png') center 8%/cover;flex:none"></span>
+          <span style="display:flex;flex-direction:column;gap:2px;flex:1;min-width:0"><span style="font-weight:600;font-size:13px;color:hsl(220 14% 95%)">Aoi, the rooftop ghost</span><span style="font-size:10.5px;color:hsl(220 9% 55%)">as Night Owl · 18 messages</span></span>
+          <span style="color:hsl(220 9% 64%);font-size:16px;letter-spacing:1px;border:1px solid hsl(222 18% 18%);border-radius:7px;padding:2px 7px">⋯</span>
+        </div>
+        <div style="position:absolute;top:58px;right:0;width:200px;background:hsl(222 22% 10%);border:1px solid hsl(222 18% 20%);border-radius:11px;box-shadow:0 14px 34px rgba(0,0,0,.55);padding:5px;font-size:12.5px;color:hsl(220 14% 82%)">
+          <div style="padding:8px 10px;border-radius:7px">Rename</div>
+          <div style="padding:8px 10px;border-radius:7px">Memory / notes</div>
+          <div style="border-top:1px solid hsl(222 18% 16%);margin:3px 0"></div>
+          <div style="padding:8px 10px;border-radius:7px;background:hsl(222 18% 16%);color:hsl(220 14% 94%);font-weight:500;display:flex;align-items:center;gap:8px"><span style="color:hsl(217 91% 66%)">↗</span>Publish chat…</div>
+          <div style="padding:8px 10px;border-radius:7px;color:hsl(0 70% 64%)">Delete chat</div>
+        </div>
+      </div>
+      <span class="note" style="max-width:340px">single entry from the live room's ⋯ · same menu that carries rename &amp; delete</span>
+    </div>
+
+    <div style="display:flex;flex-direction:column;gap:9px">
+      <span class="badge">Modal · attributed (default)</span>
+      <div class="hifi" style="width:440px;background:hsl(222 22% 10%);border:1px solid hsl(222 18% 20%);box-shadow:0 24px 60px rgba(0,0,0,.5)">
+        <div style="padding:16px 18px 13px;border-bottom:1px solid hsl(222 18% 15%);display:flex;align-items:center;gap:10px">
+          <span style="width:24px;height:24px;border-radius:7px;background:hsl(34 92% 62% / .14);border:1px solid hsl(34 92% 62% / .4);display:flex;align-items:center;justify-content:center;color:hsl(34 92% 66%);font-size:13px">!</span>
+          <span style="font-weight:600;font-size:15px;color:hsl(220 14% 95%)">Publish this chat — permanently</span>
+        </div>
+        <div style="padding:16px 18px;display:flex;flex-direction:column;gap:14px">
+          <div style="display:flex;flex-direction:column;gap:9px">
+            <div style="display:flex;flex-direction:column;gap:5px"><span style="font-size:10px;letter-spacing:.08em;text-transform:uppercase;color:hsl(220 9% 48%);font-weight:600">Title</span><div style="border:1px solid hsl(217 91% 60% / .6);border-radius:9px;padding:9px 12px;background:hsl(222 24% 8%);box-shadow:0 0 0 3px hsl(217 91% 60% / .12)"><span style="font-size:13px;color:hsl(220 14% 93%)">Rooftop at 3am</span></div></div>
+            <div style="display:flex;flex-direction:column;gap:5px"><div style="display:flex;align-items:center;gap:7px"><span style="font-size:10px;letter-spacing:.08em;text-transform:uppercase;color:hsl(220 9% 48%);font-weight:600">Description</span><span style="font-size:9.5px;color:hsl(220 9% 45%);border:1px solid hsl(222 18% 20%);border-radius:4px;padding:1px 6px">optional</span></div><div style="border:1px solid hsl(222 18% 18%);border-radius:9px;padding:9px 12px;background:hsl(222 22% 9%);min-height:34px"><span style="font-size:12px;color:hsl(220 9% 45%)">A quiet late-night talk that went somewhere…</span></div></div>
+            <span style="font-size:10.5px;color:hsl(220 9% 50%)">✎ title &amp; description stay editable after publishing — the transcript does not</span>
+          </div>
+          <div>
+            <div style="font-size:10px;letter-spacing:.08em;text-transform:uppercase;color:hsl(220 9% 48%);font-weight:600;margin-bottom:7px">What becomes visible</div>
+            <div style="border:1px solid hsl(222 18% 16%);border-radius:10px;padding:11px 12px;background:hsl(222 24% 8%);display:flex;flex-direction:column;gap:9px">
+              <div style="display:flex;flex-direction:column;gap:6px">
+                <div style="display:flex;gap:7px;align-items:flex-start"><span style="width:22px;height:22px;border-radius:50%;background:url('assets/seoyeon.png') center 8%/cover;flex:none"></span><span style="flex:1;font-size:11px;color:hsl(220 14% 80%);font-style:italic;line-height:1.5">The rooftop door creaks open. Aoi is perched on the railing, translucent in the moonlight…</span></div>
+                <div style="display:flex;gap:7px;align-items:flex-start;flex-direction:row-reverse"><span style="width:22px;height:22px;border-radius:50%;background:url('assets/luna.png') center 8%/cover;flex:none"></span><span style="max-width:70%;background:hsl(222 18% 15%);border-radius:10px 10px 3px 10px;padding:5px 9px;font-size:11px;color:hsl(220 14% 90%)">couldn't sleep. mind if i sit?</span></div>
+              </div>
+              <div style="border-top:1px solid hsl(222 18% 15%);padding-top:9px;font-size:10.5px;color:hsl(220 9% 55%)">full transcript (18 msgs, incl. your messages)</div>
+              <div style="display:flex;align-items:center;gap:8px">
+                <span style="font-size:10.5px;color:hsl(220 9% 55%)">persona:</span>
+                <span style="display:inline-flex;align-items:center;gap:5px;border:1px solid hsl(222 18% 22%);border-radius:999px;padding:3px 9px 3px 4px"><span style="width:16px;height:16px;border-radius:50%;background:url('assets/luna.png') center 8%/cover"></span><span style="font-size:10.5px;color:hsl(217 91% 70%);text-decoration:underline;text-decoration-color:hsl(217 91% 60% / .4);text-underline-offset:2px">Night Owl</span></span>
+                <span style="font-size:9.5px;color:hsl(220 9% 45%)">↳ linked</span>
+              </div>
+            </div>
+          </div>
+          <div style="display:flex;flex-direction:column;gap:7px">
+            <div style="display:flex;gap:9px;align-items:flex-start"><span style="color:hsl(0 70% 64%);font-size:12px;line-height:1.4">✕</span><span style="font-size:11.5px;color:hsl(220 14% 78%);line-height:1.45">Can <b style="color:hsl(220 14% 92%)">never</b> be made private again.</span></div>
+            <div style="display:flex;gap:9px;align-items:flex-start"><span style="color:hsl(0 70% 64%);font-size:12px;line-height:1.4">✕</span><span style="font-size:11.5px;color:hsl(220 14% 78%);line-height:1.45">Deleting later leaves a permanent, attributed tombstone.</span></div>
+            <div style="display:flex;gap:9px;align-items:flex-start"><span style="color:hsl(220 9% 55%);font-size:12px;line-height:1.4">◱</span><span style="font-size:11.5px;color:hsl(220 14% 78%);line-height:1.45">Anyone can read, react to, and fork your story.</span></div>
+          </div>
+          <label style="border:1px solid hsl(222 18% 22%);border-radius:9px;padding:11px 12px;display:flex;align-items:center;gap:10px;background:hsl(222 20% 12%)">
+            <span style="width:18px;height:18px;border-radius:5px;background:hsl(217 91% 60%);flex:none;display:flex;align-items:center;justify-content:center;color:#fff;font-size:11px;font-weight:700">✓</span>
+            <span style="font-size:12.5px;color:hsl(220 14% 90%)">I understand publishing is permanent.</span>
+          </label>
+        </div>
+        <div style="padding:12px 18px 16px;border-top:1px solid hsl(222 18% 15%);display:flex;align-items:center;gap:10px">
+          <label style="margin-right:auto;display:flex;align-items:center;gap:8px"><span style="width:32px;height:18px;border-radius:999px;background:hsl(222 18% 18%);position:relative;flex:none"><span style="position:absolute;top:2px;left:2px;width:14px;height:14px;border-radius:50%;background:hsl(220 9% 60%)"></span></span><span style="font-size:11.5px;color:hsl(220 9% 60%)">publish anonymously</span></label>
+          <span style="border:1px solid hsl(222 18% 20%);border-radius:9px;padding:9px 15px;font-size:12.5px;font-weight:500;color:hsl(220 14% 82%);background:hsl(222 22% 12%)">Cancel</span>
+          <span style="border-radius:9px;padding:9px 17px;font-size:12.5px;font-weight:600;color:#fff;background:hsl(217 91% 60%)">Publish</span>
+        </div>
+      </div>
+      <span class="note" style="max-width:440px">preview shows the exact transcript + the persona as a <b>linked</b> chip · Publish disabled until agree is checked · amber ! header = irreversibility modal primitive</span>
+    </div>
+
+    <div style="display:flex;flex-direction:column;gap:9px">
+      <span class="badge alt">Variant · anonymous ON</span>
+      <div class="hifi" style="width:370px;background:hsl(222 22% 10%);border:1px solid hsl(222 18% 20%);box-shadow:0 24px 60px rgba(0,0,0,.5)">
+        <div style="padding:14px 16px 11px;border-bottom:1px solid hsl(222 18% 15%);display:flex;align-items:center;gap:9px"><span style="width:22px;height:22px;border-radius:6px;background:hsl(34 92% 62% / .14);border:1px solid hsl(34 92% 62% / .4);display:flex;align-items:center;justify-content:center;color:hsl(34 92% 66%);font-size:12px">!</span><span style="font-weight:600;font-size:14px;color:hsl(220 14% 95%)">Publish — anonymously</span></div>
+        <div style="padding:13px 16px;display:flex;flex-direction:column;gap:12px">
+          <div style="border:1px solid hsl(222 18% 16%);border-radius:10px;padding:11px 12px;background:hsl(222 24% 8%);display:flex;flex-direction:column;gap:10px">
+            <div style="display:flex;align-items:center;gap:9px">
+              <span style="font-size:10.5px;color:hsl(220 9% 55%)">shown as</span>
+              <span style="display:inline-flex;align-items:center;gap:8px;background:hsl(222 20% 12%);border:1px solid hsl(222 18% 20%);border-radius:9px;padding:5px 11px 5px 6px"><span style="width:24px;height:24px;border-radius:50%;background:hsl(222 18% 16%);border:1px dashed hsl(222 18% 30%);display:flex;align-items:center;justify-content:center;color:hsl(220 9% 55%);font-size:13px">?</span><span style="font-weight:600;font-size:12px;color:hsl(220 9% 68%)">Anonymous</span></span>
+            </div>
+            <div style="display:flex;align-items:center;gap:8px">
+              <span style="font-size:10.5px;color:hsl(220 9% 55%)">persona:</span>
+              <span style="display:inline-flex;align-items:center;gap:5px;border:1px dashed hsl(222 18% 26%);border-radius:999px;padding:3px 9px 3px 4px;background:hsl(222 20% 11%)"><span style="width:16px;height:16px;border-radius:50%;background:url('assets/luna.png') center 8%/cover;filter:grayscale(.5)"></span><span style="font-size:10.5px;color:hsl(220 9% 62%)">Night Owl</span></span>
+              <span style="font-size:9.5px;color:hsl(220 9% 45%)">↳ snapshot · not linked</span>
+            </div>
+          </div>
+          <div style="border:1px solid hsl(222 18% 18%);border-radius:9px;padding:10px 11px;background:hsl(222 20% 11%);display:flex;gap:9px;align-items:flex-start">
+            <span style="width:18px;height:18px;border-radius:5px;border:1px solid hsl(222 18% 26%);display:flex;align-items:center;justify-content:center;color:hsl(220 9% 60%);font-size:11px;flex:none">i</span>
+            <span style="font-size:11px;color:hsl(220 9% 62%);line-height:1.5">The persona shows as an <b style="color:hsl(220 14% 82%)">unlinked snapshot</b> — its name &amp; avatar appear, but it doesn't link back to your persona page. A live link would reveal who you are.</span>
+          </div>
+        </div>
+        <div style="padding:11px 16px 15px;border-top:1px solid hsl(222 18% 15%);display:flex;align-items:center;gap:9px">
+          <label style="margin-right:auto;display:flex;align-items:center;gap:8px"><span style="width:32px;height:18px;border-radius:999px;background:hsl(217 91% 60%);position:relative;flex:none"><span style="position:absolute;top:2px;left:16px;width:14px;height:14px;border-radius:50%;background:#fff"></span></span><span style="font-size:11.5px;color:hsl(220 14% 90%);font-weight:500">anonymous</span></label>
+          <span style="border-radius:9px;padding:9px 17px;font-size:12.5px;font-weight:600;color:#fff;background:hsl(217 91% 60%)">Publish</span>
+        </div>
+      </div>
+      <span class="note" style="max-width:370px">toggling anonymous swaps the publisher chip → “Anonymous” and the persona → a grayed, unlinked snapshot · everything else identical</span>
+    </div>
+
+    <div style="display:flex;flex-direction:column;gap:9px">
+      <span class="badge alt">Gate · persona not published yet (inline step, not an error)</span>
+      <div class="hifi" style="width:410px;background:hsl(222 22% 10%);border:1px solid hsl(222 18% 20%);box-shadow:0 24px 60px rgba(0,0,0,.5)">
+        <div style="padding:14px 16px 11px;border-bottom:1px solid hsl(222 18% 15%);display:flex;align-items:center;gap:9px"><span style="width:22px;height:22px;border-radius:6px;background:hsl(34 92% 62% / .14);border:1px solid hsl(34 92% 62% / .4);display:flex;align-items:center;justify-content:center;color:hsl(34 92% 66%);font-size:12px">!</span><span style="font-weight:600;font-size:14px;color:hsl(220 14% 95%)">Publish this chat</span><span style="margin-left:auto;font-size:9.5px;color:hsl(220 9% 50%);border:1px solid hsl(222 18% 20%);border-radius:5px;padding:2px 7px">step 1 of 2</span></div>
+        <div style="padding:14px 16px;display:flex;flex-direction:column;gap:11px">
+          <div style="font-size:11.5px;color:hsl(220 9% 60%);line-height:1.5">A chat can only be published once its pieces are public. Two quick checks:</div>
+          <div style="display:flex;align-items:center;gap:11px;border:1px solid hsl(145 50% 35% / .4);border-radius:10px;padding:10px 12px;background:hsl(145 55% 45% / .07)">
+            <span style="width:24px;height:24px;border-radius:7px;background:hsl(145 55% 45% / .18);display:flex;align-items:center;justify-content:center;color:hsl(145 55% 58%);font-size:13px;flex:none">✓</span>
+            <div style="flex:1;display:flex;flex-direction:column;gap:2px"><span style="font-size:12.5px;font-weight:600;color:hsl(220 14% 92%)">Character is public</span><span style="font-size:10.5px;color:hsl(220 9% 55%)">Aoi, the rooftop ghost · already published</span></div>
+          </div>
+          <div style="display:flex;align-items:center;gap:11px;border:1px solid hsl(34 92% 62% / .35);border-radius:10px;padding:10px 12px;background:hsl(34 92% 62% / .07)">
+            <span style="width:24px;height:24px;border-radius:50%;border:1.5px solid hsl(34 92% 62% / .6);display:flex;align-items:center;justify-content:center;color:hsl(34 92% 66%);font-size:14px;flex:none">!</span>
+            <div style="flex:1;display:flex;flex-direction:column;gap:2px"><span style="font-size:12.5px;font-weight:600;color:hsl(220 14% 92%)">Persona isn't published</span><span style="font-size:10.5px;color:hsl(220 9% 55%)">Night Owl is still private</span></div>
+            <span style="border-radius:8px;padding:7px 13px;font-size:11.5px;font-weight:600;color:#fff;background:hsl(217 91% 60%);flex:none">Publish it</span>
+          </div>
+          <div style="border:1px dashed hsl(222 18% 24%);border-radius:9px;padding:10px 11px;display:flex;gap:9px;align-items:flex-start;background:hsl(222 24% 8%)">
+            <span class="mono" style="font-size:9px;letter-spacing:.06em;text-transform:uppercase;color:hsl(220 9% 42%);flex:none;margin-top:2px">inline</span>
+            <span style="font-size:10.5px;color:hsl(220 9% 58%);line-height:1.5">“Publish it” opens the <b style="color:hsl(220 14% 80%)">persona publish modal</b> layered over this one. On success it returns here with the check flipped ✓ — then step 2 is the normal publish modal. Never a dead-end error.</span>
+          </div>
+        </div>
+        <div style="padding:11px 16px 15px;border-top:1px solid hsl(222 18% 15%);display:flex;justify-content:flex-end;gap:10px">
+          <span style="border:1px solid hsl(222 18% 20%);border-radius:9px;padding:9px 15px;font-size:12.5px;font-weight:500;color:hsl(220 14% 82%);background:hsl(222 22% 12%)">Cancel</span>
+          <span style="border-radius:9px;padding:9px 15px;font-size:12.5px;font-weight:600;color:hsl(220 9% 45%);background:hsl(222 18% 15%)">Continue →</span>
+        </div>
+      </div>
+      <span class="note" style="max-width:410px">gate appears only when something's private · Continue disabled until both rows are ✓ · resolves the blocker in place instead of bouncing the user out</span>
+    </div>
+  </div>
+
+  <div class="mono" style="font-size:10px;letter-spacing:.1em;color:#a5a5a2;text-transform:uppercase;margin:28px 0 12px">Mobile</div>
+  <div style="display:flex;flex-wrap:wrap;gap:26px;align-items:flex-start">
+    <div style="display:flex;flex-direction:column;gap:9px">
+      <span class="badge">Publish · bottom sheet</span>
+      <div class="hifi" style="width:280px;border-radius:20px 20px 0 0;background:hsl(222 22% 10%);border:1px solid hsl(222 18% 18%);border-bottom:none">
+        <div style="height:4px;width:36px;border-radius:2px;background:hsl(222 18% 22%);margin:10px auto 0"></div>
+        <div style="padding:13px 16px 10px;display:flex;align-items:center;gap:8px;border-bottom:1px solid hsl(222 18% 15%)"><span style="width:20px;height:20px;border-radius:6px;background:hsl(34 92% 62% / .14);border:1px solid hsl(34 92% 62% / .4);display:flex;align-items:center;justify-content:center;color:hsl(34 92% 66%);font-size:11px">!</span><span style="font-weight:600;font-size:13.5px;color:hsl(220 14% 95%)">Publish chat — permanently</span></div>
+        <div style="padding:13px 16px;display:flex;flex-direction:column;gap:11px">
+          <div style="border:1px solid hsl(217 91% 60% / .55);border-radius:9px;padding:9px 11px;background:hsl(222 24% 8%)"><span style="font-size:12.5px;color:hsl(220 14% 93%)">Rooftop at 3am</span></div>
+          <div style="border:1px solid hsl(222 18% 18%);border-radius:9px;padding:9px 11px;background:hsl(222 22% 9%)"><span style="font-size:11px;color:hsl(220 9% 45%)">Description (optional)…</span></div>
+          <div style="border:1px solid hsl(222 18% 16%);border-radius:9px;padding:9px 10px;background:hsl(222 24% 8%);display:flex;flex-direction:column;gap:7px">
+            <span style="font-size:10px;color:hsl(220 9% 55%)">full transcript · 18 msgs</span>
+            <div style="display:flex;align-items:center;gap:7px"><span style="font-size:10px;color:hsl(220 9% 55%)">persona:</span><span style="display:inline-flex;align-items:center;gap:4px;border:1px solid hsl(222 18% 22%);border-radius:999px;padding:2px 8px 2px 3px"><span style="width:14px;height:14px;border-radius:50%;background:url('assets/luna.png') center 8%/cover"></span><span style="font-size:10px;color:hsl(217 91% 70%)">Night Owl</span></span></div>
+          </div>
+          <label style="display:flex;align-items:center;gap:8px"><span style="width:30px;height:17px;border-radius:999px;background:hsl(222 18% 18%);position:relative;flex:none"><span style="position:absolute;top:2px;left:2px;width:13px;height:13px;border-radius:50%;background:hsl(220 9% 60%)"></span></span><span style="font-size:11px;color:hsl(220 9% 60%)">publish anonymously</span></label>
+          <label style="border:1px solid hsl(222 18% 22%);border-radius:9px;padding:10px 11px;display:flex;align-items:center;gap:9px;background:hsl(222 20% 12%)"><span style="width:17px;height:17px;border:1.5px solid hsl(222 18% 30%);border-radius:4px;flex:none"></span><span style="font-size:11.5px;color:hsl(220 14% 88%)">I understand this is permanent.</span></label>
+        </div>
+        <div style="padding:2px 16px 18px;display:flex;flex-direction:column;gap:8px"><span style="border-radius:10px;padding:12px;font-size:12.5px;font-weight:600;color:hsl(220 9% 45%);background:hsl(222 18% 15%);text-align:center">Publish</span><span style="padding:8px;font-size:12px;font-weight:500;color:hsl(220 9% 60%);text-align:center">Cancel</span></div>
+      </div>
+      <span class="note" style="max-width:280px">fields + preview + anonymous + agree, stacked · CTA disabled until agree · 44px targets</span>
+    </div>
+
+    <div style="display:flex;flex-direction:column;gap:9px">
+      <span class="badge alt">Persona gate · sheet</span>
+      <div class="hifi" style="width:280px;border-radius:20px 20px 0 0;background:hsl(222 22% 10%);border:1px solid hsl(222 18% 18%);border-bottom:none">
+        <div style="height:4px;width:36px;border-radius:2px;background:hsl(222 18% 22%);margin:10px auto 4px"></div>
+        <div style="padding:6px 16px 10px;border-bottom:1px solid hsl(222 18% 15%)"><span style="font-weight:600;font-size:13px;color:hsl(220 14% 95%)">Before publishing</span><div style="font-size:10px;color:hsl(220 9% 55%);margin-top:3px">both need to be public</div></div>
+        <div style="padding:12px 16px;display:flex;flex-direction:column;gap:9px">
+          <div style="display:flex;align-items:center;gap:9px;border:1px solid hsl(145 50% 35% / .4);border-radius:9px;padding:9px 10px;background:hsl(145 55% 45% / .07)"><span style="width:20px;height:20px;border-radius:6px;background:hsl(145 55% 45% / .18);display:flex;align-items:center;justify-content:center;color:hsl(145 55% 58%);font-size:11px;flex:none">✓</span><span style="font-size:11.5px;font-weight:600;color:hsl(220 14% 92%)">Character is public</span></div>
+          <div style="display:flex;align-items:center;gap:9px;border:1px solid hsl(34 92% 62% / .35);border-radius:9px;padding:9px 10px;background:hsl(34 92% 62% / .07)"><span style="width:20px;height:20px;border-radius:50%;border:1.5px solid hsl(34 92% 62% / .6);display:flex;align-items:center;justify-content:center;color:hsl(34 92% 66%);font-size:12px;flex:none">!</span><span style="flex:1;font-size:11.5px;font-weight:600;color:hsl(220 14% 92%)">Persona is private</span><span style="border-radius:7px;padding:6px 11px;font-size:10.5px;font-weight:600;color:#fff;background:hsl(217 91% 60%)">Publish</span></div>
+        </div>
+        <div style="padding:2px 16px 18px"><span style="display:block;border-radius:10px;padding:12px;font-size:12.5px;font-weight:600;color:hsl(220 9% 45%);background:hsl(222 18% 15%);text-align:center">Continue</span></div>
+      </div>
+      <span class="note" style="max-width:280px">inline persona publish layers over · returns here ✓ · then the publish sheet</span>
+    </div>
+  </div>
+</section>
+
+<!-- ══════ 02 READ PAGE ══════ -->
+<section style="padding:0 40px 44px;border-top:1px solid #d6d5d2">
+  <div style="display:flex;align-items:baseline;gap:12px;flex-wrap:wrap;margin:30px 0 6px">
+    <span class="mono" style="font-weight:600;font-size:12px;color:#fff;background:#1e1e1e;padding:4px 8px;border-radius:5px">02</span>
+    <span style="font-weight:600;font-size:19px;color:#1f1f1f">Read-only published chat page</span>
+    <span class="mono" style="font-size:12px;color:#8a8a8a">read-only ribbon · no composer · reactions · branch-from-here · fork CTA · continuations · comments</span>
+  </div>
+
+  <div class="mono" style="font-size:10px;letter-spacing:.1em;color:#a5a5a2;text-transform:uppercase;margin:22px 0 14px">Desktop</div>
+  <div style="display:flex;flex-direction:column;gap:9px">
+    <span class="badge">Full page · reading layout</span>
+    <div class="hifi" style="width:780px">
+      <div style="padding:7px 20px;background:hsl(222 24% 5%);border-bottom:1px solid hsl(222 18% 14%);display:flex;align-items:center;gap:9px"><span class="mono" style="font-size:9.5px;letter-spacing:.08em;text-transform:uppercase;color:hsl(34 75% 66%)">◱ Read-only · published story</span><span class="mono" style="font-size:10px;color:hsl(220 9% 45%);margin-left:auto">char.app/s/rooftop-at-3am</span><span style="color:hsl(220 9% 55%);font-size:15px;letter-spacing:1px">⋯</span></div>
+
+      <div style="padding:20px 24px 16px;border-bottom:1px solid hsl(222 18% 14%);display:flex;flex-direction:column;gap:13px">
+        <div style="display:flex;align-items:flex-start;gap:12px"><span style="flex:1;font-weight:700;font-size:21px;color:hsl(220 14% 96%);letter-spacing:-.01em">Rooftop at 3am</span><span style="display:inline-flex;align-items:center;gap:6px;border:1px solid hsl(222 18% 20%);border-radius:9px;padding:7px 14px;font-size:12.5px;font-weight:500;color:hsl(220 14% 88%);background:hsl(222 22% 11%);flex:none">Share</span></div>
+        <div style="font-size:12.5px;color:hsl(220 9% 64%);line-height:1.5;max-width:560px">A quiet late-night talk that went somewhere neither of us expected.</div>
+        <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap">
+          <span style="display:inline-flex;align-items:center;gap:9px;border:1px solid hsl(222 18% 18%);border-radius:10px;padding:6px 12px 6px 7px;background:hsl(222 22% 10%)"><span style="width:32px;height:42px;border-radius:7px;background:url('assets/seoyeon.png') center top/cover;flex:none"></span><span style="display:flex;flex-direction:column;gap:2px"><span style="font-size:9px;color:hsl(220 9% 48%);text-transform:uppercase;letter-spacing:.05em;font-weight:600">character</span><span style="font-weight:600;font-size:12.5px;color:hsl(217 91% 72%)">Aoi, the rooftop ghost</span></span></span>
+          <span style="display:inline-flex;align-items:center;gap:9px;border:1px solid hsl(222 18% 18%);border-radius:10px;padding:6px 12px 6px 7px"><span style="width:30px;height:30px;border-radius:50%;background:url('assets/kim.png') center 12%/cover;flex:none"></span><span style="display:flex;flex-direction:column;gap:2px"><span style="font-size:9px;color:hsl(220 9% 48%);text-transform:uppercase;letter-spacing:.05em;font-weight:600">published by</span><span style="display:flex;align-items:baseline;gap:5px"><span style="font-weight:600;font-size:12.5px;color:hsl(217 91% 72%)">Yuki Nakamura</span><span style="font-size:10.5px;color:hsl(220 9% 50%)">@yukidraws</span></span></span></span>
+          <span style="display:inline-flex;align-items:center;gap:6px;border:1px solid hsl(222 18% 22%);border-radius:999px;padding:4px 12px 4px 5px"><span style="width:22px;height:22px;border-radius:50%;background:url('assets/luna.png') center 8%/cover;flex:none"></span><span style="font-size:9px;color:hsl(220 9% 48%);text-transform:uppercase;font-weight:600">as</span><span style="font-weight:600;font-size:11.5px;color:hsl(217 91% 72%)">Night Owl</span></span>
+        </div>
+        <div style="display:flex;gap:18px;color:hsl(220 9% 50%);font-size:11.5px"><span>◔ 4.1k views</span><span>♥ 512 reactions</span><span>⑂ 12 forks</span></div>
+      </div>
+
+      <div style="padding:20px 26px;display:flex;flex-direction:column;gap:18px">
+        <div style="display:flex;gap:12px;max-width:92%">
+          <span style="width:32px;height:32px;flex:none;border-radius:50%;background:url('assets/seoyeon.png') center 8%/cover"></span>
+          <div style="min-width:0;border-left:2px solid hsl(222 18% 16%);padding-left:14px">
+            <div style="display:flex;align-items:baseline;gap:8px;margin-bottom:4px"><span style="font-size:13px;font-weight:650;color:hsl(220 14% 96%)">Aoi</span><span style="font-size:10.5px;color:hsl(220 9% 42%)">msg 1</span></div>
+            <div style="font-size:13.5px;line-height:1.7"><span style="font-style:italic;color:hsl(220 14% 86%)">The rooftop door creaks open on its own. Aoi is perched on the railing, translucent in the moonlight, bare feet swinging over twelve stories of nothing.</span><br><span style="color:hsl(34 92% 62%)">"You're not supposed to be up here,"</span> <span style="font-style:italic;color:hsl(220 9% 58%)">she says, without turning around.</span> <span style="color:hsl(34 92% 62%)">"…Neither am I, I suppose."</span></div>
+            <div style="display:flex;align-items:center;gap:6px;margin-top:8px">
+              <span style="display:inline-flex;align-items:center;gap:5px;border:1px solid hsl(222 18% 20%);border-radius:999px;padding:3px 10px;font-size:11px;color:hsl(220 14% 82%);background:hsl(222 22% 10%)">♥ <span style="font-size:10.5px;font-variant-numeric:tabular-nums">31</span></span>
+              <span style="width:26px;height:24px;border:1px dashed hsl(222 18% 26%);border-radius:999px;display:flex;align-items:center;justify-content:center;color:hsl(220 9% 50%);font-size:13px">+</span>
+              <span style="font-size:10.5px;color:hsl(220 9% 40%);margin-left:2px">⑂ Branch from here</span>
+            </div>
+          </div>
+        </div>
+
+        <div style="align-self:flex-end;display:flex;flex-direction:column;gap:6px;align-items:flex-end;max-width:78%">
+          <div style="background:hsl(222 18% 15%);border-radius:16px 16px 4px 16px;padding:9px 14px;font-size:13.5px;color:hsl(220 14% 95%)">couldn't sleep. mind if i sit?</div>
+          <div style="display:flex;align-items:center;gap:6px"><span style="font-size:10.5px;color:hsl(220 9% 40%)">⑂ Branch from here</span><span style="width:26px;height:24px;border:1px dashed hsl(222 18% 26%);border-radius:999px;display:flex;align-items:center;justify-content:center;color:hsl(220 9% 50%);font-size:13px">+</span></div>
+        </div>
+
+        <div style="display:flex;gap:12px;max-width:92%">
+          <span style="width:32px;height:32px;flex:none;border-radius:50%;background:url('assets/seoyeon.png') center 8%/cover"></span>
+          <div style="min-width:0;border-left:2px solid hsl(222 18% 16%);padding-left:14px">
+            <div style="display:flex;align-items:baseline;gap:8px;margin-bottom:4px"><span style="font-size:13px;font-weight:650;color:hsl(220 14% 96%)">Aoi</span><span style="font-size:10.5px;color:hsl(220 9% 42%)">msg 3</span></div>
+            <div style="position:relative;font-size:13.5px;line-height:1.7;background:hsl(222 22% 9%);border:1px solid hsl(222 18% 18%);border-radius:12px;padding:11px 13px;box-shadow:0 4px 16px rgba(0,0,0,.3)">
+              <span style="font-style:italic;color:hsl(220 14% 86%)">She pats the concrete beside her — a gesture, nothing more; her hand passes straight through it.</span> <span style="color:hsl(34 92% 62%)">"The city looks kinder from up here. Stay till sunrise and I'll tell you how I learned that."</span>
+              <span style="position:absolute;top:8px;right:8px;display:inline-flex;align-items:center;gap:6px;border:1px solid hsl(217 91% 60% / .5);border-radius:8px;padding:5px 11px;background:hsl(222 22% 12%);box-shadow:0 6px 16px rgba(0,0,0,.45)"><span style="font-size:11px;color:hsl(217 91% 70%)">⑂</span><span style="font-size:10.5px;color:hsl(220 14% 92%);font-weight:600">Branch from here</span></span>
+            </div>
+            <div style="display:flex;align-items:center;gap:6px;margin-top:8px">
+              <span style="display:inline-flex;align-items:center;gap:5px;border:1px solid hsl(217 91% 60% / .5);border-radius:999px;padding:3px 10px;font-size:11px;color:hsl(217 91% 74%);background:hsl(217 91% 60% / .12);font-weight:600">♥ <span style="font-size:10.5px;font-variant-numeric:tabular-nums">54</span></span>
+              <span style="display:inline-flex;align-items:center;gap:5px;border:1px solid hsl(222 18% 20%);border-radius:999px;padding:3px 10px;font-size:11px;color:hsl(220 14% 82%);background:hsl(222 22% 10%)">✧ <span style="font-size:10.5px;font-variant-numeric:tabular-nums">9</span></span>
+              <span style="width:26px;height:24px;border:1px dashed hsl(222 18% 26%);border-radius:999px;display:flex;align-items:center;justify-content:center;color:hsl(220 9% 50%);font-size:13px">+</span>
+            </div>
+          </div>
+        </div>
+        <span style="font-size:10.5px;color:hsl(220 9% 42%);text-align:center">· 15 more messages ·</span>
+      </div>
+
+      <div style="padding:14px 24px;border-top:1px solid hsl(222 18% 14%);background:hsl(222 24% 6%);display:flex;align-items:center;gap:12px">
+        <div style="flex:1;display:flex;flex-direction:column;gap:2px"><span style="font-weight:600;font-size:13.5px;color:hsl(220 14% 94%)">Want to see where it goes?</span><span style="font-size:11px;color:hsl(220 9% 55%)">Continue this story privately, as yourself.</span></div>
+        <span style="border-radius:10px;padding:11px 22px;font-size:13.5px;font-weight:600;color:#fff;background:hsl(217 91% 60%);flex:none;box-shadow:0 8px 24px hsl(217 91% 60% / .3)">⑂ Fork &amp; continue</span>
+      </div>
+
+      <div style="padding:18px 24px;border-top:1px solid hsl(222 18% 14%)">
+        <div style="display:flex;align-items:center;gap:9px;margin-bottom:13px"><span style="font-weight:600;font-size:14px;color:hsl(220 14% 94%)">Continuations</span><span style="font-size:11px;color:hsl(220 9% 50%)">12 published forks</span><span style="margin-left:auto;display:flex;gap:3px;background:hsl(222 20% 11%);border:1px solid hsl(222 18% 16%);border-radius:8px;padding:3px"><span style="font-size:11px;font-weight:500;color:hsl(220 14% 90%);background:hsl(222 18% 17%);border-radius:6px;padding:3px 11px">Top</span><span style="font-size:11px;color:hsl(220 9% 55%);padding:3px 11px">New</span></span></div>
+        <div style="display:flex;flex-direction:column;gap:9px">
+          <div style="display:flex;align-items:center;gap:12px;border:1px solid hsl(222 18% 16%);border-radius:10px;padding:10px 13px;background:hsl(222 22% 9%)">
+            <span style="width:32px;height:32px;border-radius:50%;background:url('assets/rosalia.png') center 8%/cover;flex:none"></span>
+            <div style="flex:1;min-width:0;display:flex;flex-direction:column;gap:3px"><span style="font-weight:600;font-size:12.5px;color:hsl(220 14% 90%)">…and then the sun came up</span><span style="font-size:10.5px;color:hsl(220 9% 50%)">@rin_writes · branched at msg 14 · +22 msgs</span></div>
+            <span style="font-size:11px;color:hsl(220 9% 55%)">♥ 44</span><span style="font-size:12px;color:hsl(220 9% 42%)">›</span>
+          </div>
+          <div style="display:flex;align-items:center;gap:12px;border:1px solid hsl(222 18% 16%);border-radius:10px;padding:10px 13px;background:hsl(222 22% 9%)">
+            <span style="width:32px;height:32px;border-radius:50%;background:url('assets/freya.png') center 8%/cover;flex:none"></span>
+            <div style="flex:1;min-width:0;display:flex;flex-direction:column;gap:3px"><span style="font-weight:600;font-size:12.5px;color:hsl(220 14% 90%)">a colder ending</span><span style="font-size:10.5px;color:hsl(220 9% 50%)">@mika · branched at msg 6 · +8 msgs</span></div>
+            <span style="font-size:11px;color:hsl(220 9% 55%)">♥ 12</span><span style="font-size:12px;color:hsl(220 9% 42%)">›</span>
+          </div>
+        </div>
+        <div style="margin-top:11px;text-align:center"><span style="font-size:11.5px;color:hsl(220 14% 85%);border:1px solid hsl(222 18% 18%);border-radius:8px;padding:7px 16px;background:hsl(222 22% 11%)">See all 12 →</span></div>
+      </div>
+
+      <div style="padding:18px 24px 22px;border-top:1px solid hsl(222 18% 14%)">
+        <div style="display:flex;align-items:center;gap:10px;margin-bottom:12px"><span style="font-weight:600;font-size:14px;color:hsl(220 14% 94%)">Comments</span><span style="font-size:12px;color:hsl(220 9% 50%)">48</span><span style="margin-left:auto;display:flex;gap:3px;background:hsl(222 20% 11%);border:1px solid hsl(222 18% 16%);border-radius:8px;padding:3px"><span style="font-size:11px;font-weight:500;color:hsl(220 14% 90%);background:hsl(222 18% 17%);border-radius:6px;padding:3px 11px">Top</span><span style="font-size:11px;color:hsl(220 9% 55%);padding:3px 11px">New</span></span></div>
+        <div style="display:flex;gap:10px;align-items:center;margin-bottom:12px"><span style="width:30px;height:30px;border-radius:50%;background:url('assets/luna.png') center 8%/cover;flex:none"></span><div style="flex:1;border:1px solid hsl(222 18% 18%);border-radius:10px;padding:9px 12px;background:hsl(222 22% 10%);display:flex;align-items:center;justify-content:space-between"><span style="font-size:12px;color:hsl(220 9% 45%)">Add a comment…</span><span style="border-radius:7px;padding:5px 13px;font-size:11px;font-weight:600;color:#fff;background:hsl(217 91% 60%)">Post</span></div></div>
+        <div style="padding:11px 0;border-top:1px solid hsl(222 18% 13%);display:flex;gap:10px"><span style="width:28px;height:28px;border-radius:50%;background:url('assets/rosalia.png') center 8%/cover;flex:none"></span><div style="flex:1;display:flex;flex-direction:column;gap:4px"><div style="display:flex;align-items:center;gap:7px"><span style="font-weight:600;font-size:12px;color:hsl(220 14% 90%)">Rin</span><span style="font-size:10px;color:hsl(220 9% 48%)">@rin_writes · 2h</span><span style="margin-left:auto;color:hsl(220 9% 42%);font-size:14px">⋯</span></div><span style="font-size:12px;color:hsl(220 14% 80%);line-height:1.5">the pause before "neither am I" absolutely wrecked me. instant fork.</span><span style="font-size:10.5px;color:hsl(220 9% 50%)">Reply</span></div></div>
+      </div>
+    </div>
+    <span class="note" style="max-width:780px">amber <b>read-only ribbon</b> + no composer = unmistakably not the live room · transcript reuses the chosen hybrid treatment (prose + thread line for Aoi, pill for the persona) · <b>Branch from here</b> quiet, revealed on hover (3rd message shown revealed, card lifted) · Fork &amp; continue is the one primary-blue action on the page</span>
+  </div>
+
+  <div class="mono" style="font-size:10px;letter-spacing:.1em;color:#a5a5a2;text-transform:uppercase;margin:28px 0 12px">Mobile</div>
+  <div style="display:flex;flex-wrap:wrap;gap:26px;align-items:flex-start">
+    <div style="display:flex;flex-direction:column;gap:9px">
+      <span class="badge">Read page · stacked</span>
+      <div class="hifi" style="width:300px;border-radius:26px">
+        <div style="padding:7px 15px;background:hsl(222 24% 5%);border-bottom:1px solid hsl(222 18% 14%);display:flex;align-items:center;gap:6px"><span class="mono" style="font-size:8.5px;letter-spacing:.06em;text-transform:uppercase;color:hsl(34 75% 66%)">◱ Read-only story</span><span style="margin-left:auto;color:hsl(220 9% 55%);font-size:13px">⋯</span></div>
+        <div style="padding:14px 15px 12px;border-bottom:1px solid hsl(222 18% 14%);display:flex;flex-direction:column;gap:9px">
+          <div style="display:flex;align-items:center;gap:8px"><span style="flex:1;font-weight:700;font-size:16px;color:hsl(220 14% 96%)">Rooftop at 3am</span><span style="display:inline-flex;align-items:center;border:1px solid hsl(222 18% 20%);border-radius:8px;padding:6px 11px;font-size:11px;font-weight:500;color:hsl(220 14% 88%);background:hsl(222 22% 11%);flex:none">Share</span></div>
+          <div style="display:flex;flex-direction:column;gap:7px">
+            <span style="display:inline-flex;align-self:flex-start;align-items:center;gap:7px;border:1px solid hsl(222 18% 18%);border-radius:8px;padding:5px 10px 5px 5px;background:hsl(222 22% 10%)"><span style="width:22px;height:28px;border-radius:5px;background:url('assets/seoyeon.png') center top/cover;flex:none"></span><span style="font-weight:600;font-size:11px;color:hsl(217 91% 72%)">Aoi, the rooftop ghost</span></span>
+            <div style="display:flex;align-items:center;gap:6px"><span style="display:inline-flex;align-items:center;gap:5px;border:1px solid hsl(222 18% 18%);border-radius:8px;padding:4px 9px 4px 4px"><span style="width:18px;height:18px;border-radius:50%;background:url('assets/kim.png') center 12%/cover;flex:none"></span><span style="font-weight:600;font-size:10.5px;color:hsl(217 91% 72%)">Yuki</span></span><span style="display:inline-flex;align-items:center;gap:4px;border:1px solid hsl(222 18% 22%);border-radius:999px;padding:3px 8px 3px 3px"><span style="width:15px;height:15px;border-radius:50%;background:url('assets/luna.png') center 8%/cover"></span><span style="font-size:8px;color:hsl(220 9% 48%);text-transform:uppercase;font-weight:600">as</span><span style="font-weight:600;font-size:10px;color:hsl(217 91% 72%)">Night Owl</span></span></div>
+          </div>
+          <div style="display:flex;gap:12px;color:hsl(220 9% 50%);font-size:10px"><span>◔ 4.1k</span><span>♥ 512</span><span>⑂ 12</span></div>
+        </div>
+        <div style="padding:13px 15px;display:flex;flex-direction:column;gap:12px">
+          <div style="display:flex;gap:9px">
+            <span style="width:24px;height:24px;flex:none;border-radius:50%;background:url('assets/seoyeon.png') center 8%/cover"></span>
+            <div style="min-width:0;border-left:2px solid hsl(222 18% 16%);padding-left:11px">
+              <div style="font-size:11.5px;font-weight:650;color:hsl(220 14% 96%);margin-bottom:3px">Aoi</div>
+              <div style="font-size:12px;line-height:1.6"><span style="font-style:italic;color:hsl(220 14% 86%)">The rooftop door creaks open on its own…</span> <span style="color:hsl(34 92% 62%)">"You're not supposed to be up here."</span></div>
+              <div style="display:flex;align-items:center;gap:5px;margin-top:6px"><span style="display:inline-flex;align-items:center;gap:4px;border:1px solid hsl(222 18% 20%);border-radius:999px;padding:2px 8px;font-size:10px;color:hsl(220 14% 82%);background:hsl(222 22% 10%)">♥ 31</span><span style="font-size:9.5px;color:hsl(220 9% 42%)">⑂ branch</span></div>
+            </div>
+          </div>
+          <div style="align-self:flex-end;max-width:75%;background:hsl(222 18% 15%);border-radius:13px 13px 4px 13px;padding:8px 12px;font-size:12px;color:hsl(220 14% 95%)">couldn't sleep. mind if i sit?</div>
+          <span style="font-size:9.5px;color:hsl(220 9% 42%);text-align:center">· 15 more ·</span>
+        </div>
+        <div style="padding:11px 15px;border-top:1px solid hsl(222 18% 14%);background:hsl(222 24% 6%)"><span style="display:block;border-radius:10px;padding:12px;font-size:13px;font-weight:600;color:#fff;background:hsl(217 91% 60%);text-align:center">⑂ Fork &amp; continue</span></div>
+        <div style="padding:12px 15px 16px;border-top:1px solid hsl(222 18% 14%)"><div style="display:flex;align-items:center;gap:7px"><span style="font-weight:600;font-size:12.5px;color:hsl(220 14% 92%)">Continuations</span><span style="font-size:10px;color:hsl(220 9% 50%)">12</span><span style="margin-left:auto;font-size:11px;color:hsl(220 9% 45%)">›</span></div></div>
+      </div>
+      <span class="note" style="max-width:300px">ribbon + no keyboard bar · branch tap-target per bubble · Fork &amp; continue pinned · continuations + comments below</span>
+    </div>
+  </div>
+</section>
+
+<!-- ══════ 03 FORK FLOW ══════ -->
+<section style="padding:0 40px 44px;border-top:1px solid #d6d5d2">
+  <div style="display:flex;align-items:baseline;gap:12px;flex-wrap:wrap;margin:30px 0 6px">
+    <span class="mono" style="font-weight:600;font-size:12px;color:#fff;background:#1e1e1e;padding:4px 8px;border-radius:5px">03</span>
+    <span style="font-weight:600;font-size:19px;color:#1f1f1f">Fork flow</span>
+    <span class="mono" style="font-size:12px;color:#8a8a8a">one confirm for both cases · fork from end = branch at last message · straight into your live chat · provenance link</span>
+  </div>
+  <div class="mono" style="font-size:10px;letter-spacing:.1em;color:#a5a5a2;text-transform:uppercase;margin:22px 0 14px">Desktop</div>
+  <div style="display:flex;flex-wrap:wrap;gap:32px;align-items:flex-start">
+
+    <div style="display:flex;flex-direction:column;gap:9px">
+      <span class="badge">Confirm · fork from end (Fork &amp; continue)</span>
+      <div class="hifi" style="width:400px;background:hsl(222 22% 10%);border:1px solid hsl(222 18% 20%);box-shadow:0 24px 60px rgba(0,0,0,.5)">
+        <div style="padding:15px 17px 12px;border-bottom:1px solid hsl(222 18% 15%);display:flex;align-items:center;gap:9px"><span style="width:24px;height:24px;border-radius:7px;background:hsl(217 91% 60% / .15);border:1px solid hsl(217 91% 60% / .4);display:flex;align-items:center;justify-content:center;color:hsl(217 91% 70%);font-size:12px">⑂</span><span style="font-weight:600;font-size:15px;color:hsl(220 14% 95%)">Continue this story</span></div>
+        <div style="padding:15px 17px;display:flex;flex-direction:column;gap:13px">
+          <div style="font-size:12px;color:hsl(220 9% 62%);line-height:1.55">You'll continue this story <b style="color:hsl(220 14% 90%)">privately, as yourself</b>. A copy of the transcript opens in a new chat — the <b style="color:hsl(220 14% 90%)">persona and model are yours</b>, not the original author's.</div>
+          <div style="border:1px solid hsl(222 18% 16%);border-radius:10px;padding:11px 12px;background:hsl(222 24% 8%);display:flex;flex-direction:column;gap:9px">
+            <div style="display:flex;align-items:center;gap:9px"><span style="width:28px;height:36px;border-radius:7px;background:url('assets/seoyeon.png') center top/cover;flex:none"></span><span style="display:flex;flex-direction:column;gap:2px"><span style="font-weight:600;font-size:12px;color:hsl(220 14% 92%)">Aoi, the rooftop ghost</span><span style="font-size:10px;color:hsl(220 9% 50%)">character · public</span></span></div>
+            <div style="display:flex;align-items:center;gap:10px;border-top:1px solid hsl(222 18% 15%);padding-top:9px">
+              <span style="font-size:10.5px;color:hsl(220 9% 55%)">you'll speak as</span>
+              <span style="display:inline-flex;align-items:center;gap:5px;border:1px solid hsl(222 18% 22%);border-radius:999px;padding:3px 9px 3px 4px"><span style="width:16px;height:16px;border-radius:50%;background:url('assets/grimya.png') center 8%/cover"></span><span style="font-size:10.5px;color:hsl(220 14% 85%)">Moonlark</span></span>
+              <span style="font-size:10px;color:hsl(217 91% 70%);border:1px solid hsl(222 18% 20%);border-radius:6px;padding:2px 8px;margin-left:auto">Change</span>
+            </div>
+          </div>
+          <div style="display:flex;align-items:center;gap:8px"><span style="font-size:10.5px;color:hsl(220 9% 50%)">branch point:</span><span style="font-size:10.5px;color:hsl(220 14% 85%);background:hsl(222 20% 12%);border:1px solid hsl(222 18% 18%);border-radius:6px;padding:3px 8px">the end · all 18 messages</span></div>
+        </div>
+        <div style="padding:11px 17px 15px;border-top:1px solid hsl(222 18% 15%);display:flex;justify-content:flex-end;gap:10px"><span style="border:1px solid hsl(222 18% 20%);border-radius:9px;padding:9px 15px;font-size:12.5px;font-weight:500;color:hsl(220 14% 82%);background:hsl(222 22% 12%)">Cancel</span><span style="border-radius:9px;padding:9px 17px;font-size:12.5px;font-weight:600;color:#fff;background:hsl(217 91% 60%)">Start writing →</span></div>
+      </div>
+      <span class="note" style="max-width:400px">brief, non-permanent (a fork is private) — blue header icon, no amber warning · defaults to your active persona &amp; model · Start writing drops you into the live room</span>
+    </div>
+
+    <div style="display:flex;flex-direction:column;gap:9px">
+      <span class="badge alt">Confirm · branch from a mid-chat message</span>
+      <div class="hifi" style="width:400px;background:hsl(222 22% 10%);border:1px solid hsl(222 18% 20%);box-shadow:0 24px 60px rgba(0,0,0,.5)">
+        <div style="padding:15px 17px 12px;border-bottom:1px solid hsl(222 18% 15%);display:flex;align-items:center;gap:9px"><span style="width:24px;height:24px;border-radius:7px;background:hsl(217 91% 60% / .15);border:1px solid hsl(217 91% 60% / .4);display:flex;align-items:center;justify-content:center;color:hsl(217 91% 70%);font-size:12px">⑂</span><span style="font-weight:600;font-size:15px;color:hsl(220 14% 95%)">Branch from here</span></div>
+        <div style="padding:15px 17px;display:flex;flex-direction:column;gap:13px">
+          <div style="font-size:12px;color:hsl(220 9% 62%);line-height:1.55">Continue privately from this point, as yourself. Everything <b style="color:hsl(220 14% 90%)">after</b> the branch point is left behind — you write the rest.</div>
+          <div style="border:1px solid hsl(217 91% 60% / .4);border-radius:10px;padding:11px 12px;background:hsl(217 91% 60% / .06);display:flex;flex-direction:column;gap:8px">
+            <span style="font-size:9.5px;letter-spacing:.06em;text-transform:uppercase;color:hsl(217 91% 72%);font-weight:600">branch point · message 6</span>
+            <div style="display:flex;gap:8px;align-items:flex-start"><span style="width:24px;height:24px;border-radius:50%;background:url('assets/seoyeon.png') center 8%/cover;flex:none"></span><div style="flex:1;font-size:11.5px;line-height:1.55"><span style="font-style:italic;color:hsl(220 14% 84%)">She finally turns to look at you, moonlight passing through her outline.</span> <span style="color:hsl(34 92% 62%)">"Ask me how I died. Everyone wants to."</span></div></div>
+            <span style="font-size:10px;color:hsl(220 9% 50%)">↓ messages 7–18 won't be carried over</span>
+          </div>
+          <div style="display:flex;align-items:center;gap:10px"><span style="font-size:10.5px;color:hsl(220 9% 55%)">you'll speak as</span><span style="display:inline-flex;align-items:center;gap:5px;border:1px solid hsl(222 18% 22%);border-radius:999px;padding:3px 9px 3px 4px"><span style="width:16px;height:16px;border-radius:50%;background:url('assets/grimya.png') center 8%/cover"></span><span style="font-size:10.5px;color:hsl(220 14% 85%)">Moonlark</span></span></div>
+        </div>
+        <div style="padding:11px 17px 15px;border-top:1px solid hsl(222 18% 15%);display:flex;justify-content:flex-end;gap:10px"><span style="border:1px solid hsl(222 18% 20%);border-radius:9px;padding:9px 15px;font-size:12.5px;font-weight:500;color:hsl(220 14% 82%);background:hsl(222 22% 12%)">Cancel</span><span style="border-radius:9px;padding:9px 17px;font-size:12.5px;font-weight:600;color:#fff;background:hsl(217 91% 60%)">Start writing →</span></div>
+      </div>
+      <span class="note" style="max-width:400px">same modal · the only addition is the <b>branch-point preview</b> (blue-tinted card) + which messages are dropped</span>
+    </div>
+
+    <div style="display:flex;flex-direction:column;gap:9px">
+      <span class="badge">Landed · your live chat · provenance</span>
+      <div class="hifi" style="width:350px">
+        <div style="padding:10px 14px;border-bottom:1px solid hsl(222 18% 14%);display:flex;align-items:center;gap:9px"><span style="color:hsl(220 9% 55%);font-size:15px">‹</span><span style="width:28px;height:28px;border-radius:50%;background:url('assets/seoyeon.png') center 8%/cover;flex:none"></span><span style="display:flex;flex-direction:column;gap:2px;flex:1"><span style="font-weight:600;font-size:12.5px;color:hsl(220 14% 95%)">Aoi, the rooftop ghost</span><span style="font-size:10px;color:hsl(220 9% 55%)">as Moonlark · live</span></span><span style="color:hsl(220 9% 64%);font-size:15px">⋯</span></div>
+        <div style="padding:9px 14px;background:hsl(217 91% 60% / .07);border-bottom:1px solid hsl(217 91% 60% / .25);display:flex;align-items:center;gap:8px"><span style="font-size:12px;color:hsl(217 91% 70%)">⑂</span><span style="font-size:10.5px;color:hsl(220 9% 64%);line-height:1.4">Forked from <b style="color:hsl(217 91% 72%)">Rooftop at 3am</b> · @yukidraws</span></div>
+        <div style="padding:14px;display:flex;flex-direction:column;gap:11px">
+          <div style="display:flex;gap:9px"><span style="width:24px;height:24px;flex:none;border-radius:50%;background:url('assets/seoyeon.png') center 8%/cover"></span><div style="min-width:0;border-left:2px solid hsl(222 18% 16%);padding-left:11px"><div style="font-size:11.5px;font-weight:650;color:hsl(220 14% 96%);margin-bottom:3px">Aoi</div><div style="font-size:12px;line-height:1.6"><span style="font-style:italic;color:hsl(220 14% 86%)">She pats the concrete beside her…</span> <span style="color:hsl(34 92% 62%)">"Stay till sunrise."</span></div></div></div>
+          <span style="font-size:9.5px;color:hsl(220 9% 42%);text-align:center">— carried-over transcript ends · keep writing —</span>
+        </div>
+        <div style="padding:10px 14px 14px;border-top:1px solid hsl(222 18% 14%);display:flex;align-items:center;gap:9px"><div style="flex:1;border:1px solid hsl(222 18% 18%);border-radius:999px;padding:9px 13px;background:hsl(222 22% 10%)"><span style="font-size:11.5px;color:hsl(220 9% 45%)">Message Aoi…</span></div><span style="width:36px;height:36px;border-radius:50%;background:hsl(217 91% 60%);display:flex;align-items:center;justify-content:center;color:#fff;font-size:14px;flex:none">➤</span></div>
+      </div>
+      <span class="note" style="max-width:350px">now a normal private chat (composer is back) · a persistent <b>“Forked from”</b> banner in primary tint links to the source story</span>
+    </div>
+  </div>
+
+  <div class="mono" style="font-size:10px;letter-spacing:.1em;color:#a5a5a2;text-transform:uppercase;margin:28px 0 12px">Mobile</div>
+  <div style="display:flex;flex-wrap:wrap;gap:26px;align-items:flex-start">
+    <div style="display:flex;flex-direction:column;gap:9px">
+      <span class="badge">Fork confirm · sheet</span>
+      <div class="hifi" style="width:280px;border-radius:20px 20px 0 0;background:hsl(222 22% 10%);border:1px solid hsl(222 18% 18%);border-bottom:none">
+        <div style="height:4px;width:36px;border-radius:2px;background:hsl(222 18% 22%);margin:10px auto 4px"></div>
+        <div style="padding:6px 16px 10px;border-bottom:1px solid hsl(222 18% 15%);display:flex;align-items:center;gap:8px"><span style="width:20px;height:20px;border-radius:6px;background:hsl(217 91% 60% / .15);border:1px solid hsl(217 91% 60% / .4);display:flex;align-items:center;justify-content:center;color:hsl(217 91% 70%);font-size:11px">⑂</span><span style="font-weight:600;font-size:13px;color:hsl(220 14% 95%)">Continue this story</span></div>
+        <div style="padding:12px 16px;display:flex;flex-direction:column;gap:10px">
+          <span style="font-size:11px;color:hsl(220 9% 62%);line-height:1.5">Continue privately, as yourself. Persona &amp; model are yours.</span>
+          <div style="border:1px solid hsl(222 18% 16%);border-radius:9px;padding:9px 10px;background:hsl(222 24% 8%);display:flex;align-items:center;gap:8px"><span style="width:22px;height:28px;border-radius:5px;background:url('assets/seoyeon.png') center top/cover;flex:none"></span><span style="font-size:11px;font-weight:600;color:hsl(220 14% 92%);flex:1">Aoi, the rooftop ghost</span></div>
+          <div style="display:flex;align-items:center;gap:7px"><span style="font-size:10px;color:hsl(220 9% 55%)">as</span><span style="display:inline-flex;align-items:center;gap:4px;border:1px solid hsl(222 18% 22%);border-radius:999px;padding:2px 8px 2px 3px"><span style="width:14px;height:14px;border-radius:50%;background:url('assets/grimya.png') center 8%/cover"></span><span style="font-size:10px;color:hsl(220 14% 85%)">Moonlark</span></span><span style="margin-left:auto;font-size:9.5px;color:hsl(217 91% 70%);border:1px solid hsl(222 18% 20%);border-radius:5px;padding:2px 7px">Change</span></div>
+        </div>
+        <div style="padding:2px 16px 18px;display:flex;flex-direction:column;gap:8px"><span style="border-radius:10px;padding:12px;font-size:12.5px;font-weight:600;color:#fff;background:hsl(217 91% 60%);text-align:center">Start writing →</span><span style="padding:8px;font-size:12px;font-weight:500;color:hsl(220 9% 60%);text-align:center">Cancel</span></div>
+      </div>
+      <span class="note" style="max-width:280px">mid-chat adds the branch-point preview row · then into the live room</span>
+    </div>
+  </div>
+</section>
+
+<!-- ══════ 04 OWNER-SIDE STATES ══════ -->
+<section style="padding:0 40px 64px;border-top:1px solid #d6d5d2">
+  <div style="display:flex;align-items:baseline;gap:12px;flex-wrap:wrap;margin:30px 0 6px">
+    <span class="mono" style="font-weight:600;font-size:12px;color:#fff;background:#1e1e1e;padding:4px 8px;border-radius:5px">04</span>
+    <span style="font-weight:600;font-size:19px;color:#1f1f1f">Owner-side states</span>
+    <span class="mono" style="font-size:12px;color:#8a8a8a">Published badge + public link in your chat list · edit title/description · Delete → tombstone confirm</span>
+  </div>
+  <div class="mono" style="font-size:10px;letter-spacing:.1em;color:#a5a5a2;text-transform:uppercase;margin:22px 0 14px">Desktop</div>
+  <div style="display:flex;flex-wrap:wrap;gap:32px;align-items:flex-start">
+
+    <div style="display:flex;flex-direction:column;gap:9px">
+      <span class="badge">Your chats list · published badge</span>
+      <div class="hifi" style="width:420px;border-radius:12px">
+        <div style="display:flex;align-items:center;gap:12px;padding:12px 14px;border-bottom:1px solid hsl(222 18% 14%)">
+          <span style="width:38px;height:48px;border-radius:8px;background:url('assets/seoyeon.png') center top/cover;flex:none"></span>
+          <div style="flex:1;min-width:0;display:flex;flex-direction:column;gap:4px"><div style="display:flex;align-items:center;gap:7px"><span style="font-weight:600;font-size:13px;color:hsl(220 14% 93%)">Rooftop at 3am</span><span style="font-size:8.5px;font-weight:600;color:hsl(217 91% 74%);background:hsl(217 91% 60% / .15);border:1px solid hsl(217 91% 60% / .35);border-radius:4px;padding:2px 6px;letter-spacing:.04em;text-transform:uppercase">Published</span></div><span style="font-size:10.5px;color:hsl(220 9% 50%)">Aoi · 18 msgs · 4.1k views · 12 forks</span></div>
+          <span style="font-size:10.5px;color:hsl(220 14% 85%);border:1px solid hsl(222 18% 20%);border-radius:7px;padding:5px 10px;flex:none;background:hsl(222 22% 11%)">View public ↗</span>
+          <span style="color:hsl(220 9% 55%);font-size:15px;flex:none">⋯</span>
+        </div>
+        <div style="display:flex;align-items:center;gap:12px;padding:12px 14px;border-bottom:1px solid hsl(222 18% 14%)">
+          <span style="width:38px;height:48px;border-radius:8px;background:url('assets/freya.png') center top/cover;flex:none"></span>
+          <div style="flex:1;min-width:0;display:flex;flex-direction:column;gap:4px"><div style="display:flex;align-items:center;gap:7px"><span style="font-weight:600;font-size:13px;color:hsl(220 14% 93%)">a colder ending</span><span style="font-size:8.5px;font-weight:600;color:hsl(217 91% 74%);background:hsl(217 91% 60% / .15);border:1px solid hsl(217 91% 60% / .35);border-radius:4px;padding:2px 6px;letter-spacing:.04em;text-transform:uppercase">Published</span><span style="font-size:8.5px;font-weight:600;color:hsl(220 9% 60%);border:1px solid hsl(222 18% 22%);border-radius:4px;padding:2px 6px;text-transform:uppercase">anon</span></div><span style="font-size:10.5px;color:hsl(220 9% 50%)">Rin · 9 msgs · 840 views</span></div>
+          <span style="font-size:10.5px;color:hsl(220 14% 85%);border:1px solid hsl(222 18% 20%);border-radius:7px;padding:5px 10px;flex:none;background:hsl(222 22% 11%)">View public ↗</span>
+          <span style="color:hsl(220 9% 55%);font-size:15px;flex:none">⋯</span>
+        </div>
+        <div style="display:flex;align-items:center;gap:12px;padding:12px 14px">
+          <span style="width:38px;height:48px;border-radius:8px;background:url('assets/rosalia.png') center top/cover;flex:none"></span>
+          <div style="flex:1;min-width:0;display:flex;flex-direction:column;gap:4px"><div style="display:flex;align-items:center;gap:7px"><span style="font-weight:600;font-size:13px;color:hsl(220 14% 93%)">untitled draft</span><span style="font-size:8.5px;font-weight:600;color:hsl(220 9% 55%);border:1px solid hsl(222 18% 20%);border-radius:4px;padding:2px 6px;text-transform:uppercase">Private</span></div><span style="font-size:10.5px;color:hsl(220 9% 50%)">Rin · 4 msgs</span></div>
+          <span style="font-size:10.5px;color:hsl(220 9% 50%);flex:none">only you</span>
+          <span style="color:hsl(220 9% 55%);font-size:15px;flex:none">⋯</span>
+        </div>
+      </div>
+      <span class="note" style="max-width:420px"><b>Published</b> badge in primary tint + direct <b>View public ↗</b> link · anonymous ones also flagged <b>anon</b> (only you see that) · frozen stats ride along</span>
+    </div>
+
+    <div style="display:flex;flex-direction:column;gap:9px">
+      <span class="badge">Manage published · edit title/description</span>
+      <div class="hifi" style="width:370px;background:hsl(222 22% 10%);border:1px solid hsl(222 18% 20%)">
+        <div style="padding:13px 16px 11px;border-bottom:1px solid hsl(222 18% 15%);display:flex;align-items:center;gap:8px"><span style="font-weight:600;font-size:14px;color:hsl(220 14% 95%)">Manage published story</span><span style="font-size:8.5px;font-weight:600;color:hsl(217 91% 74%);background:hsl(217 91% 60% / .15);border:1px solid hsl(217 91% 60% / .35);border-radius:4px;padding:2px 6px;text-transform:uppercase">Published</span></div>
+        <div style="padding:13px 16px;display:flex;flex-direction:column;gap:12px">
+          <div style="display:flex;flex-direction:column;gap:5px"><span style="font-size:10px;letter-spacing:.08em;text-transform:uppercase;color:hsl(220 9% 48%);font-weight:600">Title · editable</span><div style="border:1px solid hsl(217 91% 60% / .6);border-radius:9px;padding:9px 11px;background:hsl(222 24% 8%);box-shadow:0 0 0 3px hsl(217 91% 60% / .12);display:flex;align-items:center"><span style="font-size:13px;color:hsl(220 14% 93%)">Rooftop at 3am</span><span style="width:1.5px;height:14px;background:hsl(217 91% 65%);margin-left:2px"></span></div></div>
+          <div style="display:flex;flex-direction:column;gap:5px"><span style="font-size:10px;letter-spacing:.08em;text-transform:uppercase;color:hsl(220 9% 48%);font-weight:600">Description · editable</span><div style="border:1px solid hsl(222 18% 18%);border-radius:9px;padding:9px 11px;background:hsl(222 22% 9%);min-height:40px"><span style="font-size:11.5px;color:hsl(220 14% 78%);line-height:1.5">A quiet late-night talk that went somewhere neither of us expected.</span></div></div>
+          <div style="border:1px solid hsl(222 18% 18%);border-radius:9px;padding:10px 11px;background:hsl(222 20% 11%);display:flex;gap:9px;align-items:flex-start"><span style="font-size:12px;flex:none;color:hsl(220 9% 55%)">🔒</span><span style="font-size:10.5px;color:hsl(220 9% 62%);line-height:1.5">The <b style="color:hsl(220 14% 82%)">transcript is frozen</b> — it can't be edited or added to. Only the title &amp; description above change.</span></div>
+        </div>
+        <div style="padding:11px 16px 15px;border-top:1px solid hsl(222 18% 15%);display:flex;align-items:center;gap:10px">
+          <span style="margin-right:auto;font-size:12px;font-weight:500;color:hsl(0 70% 64%);border:1px solid hsl(0 60% 40% / .4);border-radius:8px;padding:8px 13px">Delete story…</span>
+          <span style="border:1px solid hsl(222 18% 20%);border-radius:9px;padding:9px 14px;font-size:12px;font-weight:500;color:hsl(220 14% 82%);background:hsl(222 22% 12%)">Cancel</span>
+          <span style="border-radius:9px;padding:9px 15px;font-size:12px;font-weight:600;color:#fff;background:hsl(217 91% 60%)">Save</span>
+        </div>
+      </div>
+      <span class="note" style="max-width:370px">title/description freely editable post-publish · transcript locked · <b>Delete story</b> opens the tombstone confirm →</span>
+    </div>
+
+    <div style="display:flex;flex-direction:column;gap:9px">
+      <span class="badge alt">Delete · tombstone confirm</span>
+      <div class="hifi" style="width:370px;background:hsl(222 22% 10%);border:1px solid hsl(222 18% 20%);box-shadow:0 24px 60px rgba(0,0,0,.5)">
+        <div style="padding:14px 16px 11px;border-bottom:1px solid hsl(222 18% 15%);display:flex;align-items:center;gap:9px"><span style="width:22px;height:22px;border-radius:6px;background:hsl(0 70% 60% / .12);border:1px solid hsl(0 70% 60% / .4);display:flex;align-items:center;justify-content:center;color:hsl(0 70% 66%);font-size:12px">!</span><span style="font-weight:600;font-size:14.5px;color:hsl(220 14% 95%)">Delete this published story?</span></div>
+        <div style="padding:14px 16px;display:flex;flex-direction:column;gap:13px">
+          <div style="font-size:11.5px;color:hsl(220 9% 62%);line-height:1.55">This <b style="color:hsl(220 14% 88%)">removes the content</b> — the transcript is gone for good. Because it was published, an <b style="color:hsl(220 14% 88%)">attributed record remains</b> in its place:</div>
+          <div style="border:1px solid hsl(222 18% 18%);border-radius:10px;background:hsl(222 24% 8%);padding:14px;display:flex;flex-direction:column;align-items:center;gap:9px;text-align:center">
+            <span style="width:40px;height:40px;border-radius:10px;border:1.5px dashed hsl(222 18% 26%);background:hsl(222 20% 11%);display:flex;align-items:center;justify-content:center;color:hsl(220 9% 50%);font-size:18px">⌀</span>
+            <span style="font-weight:600;font-size:12.5px;color:hsl(220 9% 68%)">This chat was deleted by its author</span>
+            <div style="background:hsl(222 22% 12%);border:1px solid hsl(222 18% 20%);border-radius:8px;padding:5px 11px 5px 6px;display:flex;align-items:center;gap:7px"><span style="width:20px;height:20px;border-radius:50%;background:url('assets/kim.png') center 12%/cover;flex:none"></span><span style="font-size:10.5px;color:hsl(220 14% 85%)">Yuki Nakamura · @yukidraws</span></div>
+            <span style="font-size:9.5px;color:hsl(220 9% 45%)">forks &amp; lineage keep their trail</span>
+          </div>
+          <label style="border:1px solid hsl(222 18% 22%);border-radius:9px;padding:10px 11px;display:flex;align-items:center;gap:9px;background:hsl(222 20% 12%)"><span style="width:17px;height:17px;border:1.5px solid hsl(222 18% 30%);border-radius:4px;flex:none"></span><span style="font-size:11.5px;color:hsl(220 14% 88%)">I understand the record stays.</span></label>
+        </div>
+        <div style="padding:11px 16px 15px;border-top:1px solid hsl(222 18% 15%);display:flex;justify-content:flex-end;gap:10px"><span style="border:1px solid hsl(222 18% 20%);border-radius:9px;padding:9px 15px;font-size:12px;font-weight:500;color:hsl(220 14% 82%);background:hsl(222 22% 12%)">Keep it</span><span style="border-radius:9px;padding:9px 15px;font-size:12px;font-weight:600;color:hsl(0 30% 60%);background:hsl(0 40% 22% / .5)">Delete story</span></div>
+      </div>
+      <span class="note" style="max-width:370px">shows the exact tombstone that replaces it · Delete stays disabled (muted red) until agree is checked · red appears only here, on the destructive confirm</span>
+    </div>
+  </div>
+
+  <div class="mono" style="font-size:10px;letter-spacing:.1em;color:#a5a5a2;text-transform:uppercase;margin:28px 0 12px">Mobile</div>
+  <div style="display:flex;flex-wrap:wrap;gap:26px;align-items:flex-start">
+    <div style="display:flex;flex-direction:column;gap:9px">
+      <span class="badge">List row · published</span>
+      <div class="hifi" style="width:280px;border-radius:12px;padding:11px 12px;display:flex;align-items:center;gap:10px">
+        <span style="width:34px;height:42px;border-radius:8px;background:url('assets/seoyeon.png') center top/cover;flex:none"></span>
+        <div style="flex:1;min-width:0;display:flex;flex-direction:column;gap:3px"><div style="display:flex;align-items:center;gap:6px"><span style="font-weight:600;font-size:12px;color:hsl(220 14% 93%);white-space:nowrap;overflow:hidden;text-overflow:ellipsis">Rooftop at 3am</span><span style="font-size:8px;font-weight:600;color:hsl(217 91% 74%);background:hsl(217 91% 60% / .15);border:1px solid hsl(217 91% 60% / .35);border-radius:3px;padding:1px 5px;text-transform:uppercase;flex:none">Pub</span></div><span style="font-size:9.5px;color:hsl(220 9% 50%)">4.1k views · 12 forks</span></div>
+        <span style="color:hsl(220 9% 55%);font-size:14px;flex:none">⋯</span>
+      </div>
+      <span class="note" style="max-width:280px">badge inline · ⋯ carries View public / Manage / Delete</span>
+    </div>
+    <div style="display:flex;flex-direction:column;gap:9px">
+      <span class="badge alt">Delete · tombstone sheet</span>
+      <div class="hifi" style="width:280px;border-radius:20px 20px 0 0;background:hsl(222 22% 10%);border:1px solid hsl(222 18% 18%);border-bottom:none">
+        <div style="height:4px;width:36px;border-radius:2px;background:hsl(222 18% 22%);margin:10px auto 4px"></div>
+        <div style="padding:6px 16px 10px;border-bottom:1px solid hsl(222 18% 15%);display:flex;align-items:center;gap:8px"><span style="width:18px;height:18px;border-radius:5px;background:hsl(0 70% 60% / .12);border:1px solid hsl(0 70% 60% / .4);display:flex;align-items:center;justify-content:center;color:hsl(0 70% 66%);font-size:11px">!</span><span style="font-weight:600;font-size:12.5px;color:hsl(220 14% 95%)">Delete published story?</span></div>
+        <div style="padding:12px 16px;display:flex;flex-direction:column;gap:11px">
+          <span style="font-size:10.5px;color:hsl(220 9% 62%);line-height:1.5">Removes the content · an attributed record stays in its place.</span>
+          <div style="border:1px solid hsl(222 18% 18%);border-radius:9px;background:hsl(222 24% 8%);padding:11px;display:flex;flex-direction:column;align-items:center;gap:7px;text-align:center"><span style="width:32px;height:32px;border-radius:8px;border:1.5px dashed hsl(222 18% 26%);background:hsl(222 20% 11%);display:flex;align-items:center;justify-content:center;color:hsl(220 9% 50%);font-size:15px">⌀</span><span style="font-weight:600;font-size:11px;color:hsl(220 9% 68%)">Deleted by its author</span><span style="font-size:9.5px;color:hsl(220 9% 50%)">Yuki · @yukidraws</span></div>
+          <label style="border:1px solid hsl(222 18% 22%);border-radius:9px;padding:9px 10px;display:flex;align-items:center;gap:8px;background:hsl(222 20% 12%)"><span style="width:16px;height:16px;border:1.5px solid hsl(222 18% 30%);border-radius:4px;flex:none"></span><span style="font-size:11px;color:hsl(220 14% 88%)">I understand the record stays.</span></label>
+        </div>
+        <div style="padding:2px 16px 18px;display:flex;flex-direction:column;gap:8px"><span style="border-radius:10px;padding:11px;font-size:12px;font-weight:600;color:hsl(0 30% 60%);background:hsl(0 40% 22% / .5);text-align:center">Delete story</span><span style="padding:8px;font-size:12px;font-weight:500;color:hsl(220 9% 60%);text-align:center">Keep it</span></div>
+      </div>
+      <span class="note" style="max-width:280px">same tombstone preview · agree-gated CTA</span>
+    </div>
+  </div>
+</section>
+          
+</x-dc>
+</body>
+</html>

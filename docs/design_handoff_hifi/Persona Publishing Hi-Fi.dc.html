@@ -1,0 +1,505 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet><meta name="design_doc_mode" content="canvas"><style>
+  body{margin:0;background:#e9e8e6;font-family:system-ui,-apple-system,'Segoe UI',sans-serif;color:#333}
+  a{color:#3a3a3a}a:hover{color:#111}
+  .mono{font-family:ui-monospace,Menlo,Consolas,monospace}
+  .hifi{font-family:ui-sans-serif,system-ui,-apple-system,'Segoe UI',sans-serif;color:hsl(220 14% 92%);background:hsl(222 24% 7%);border-radius:14px;overflow:hidden;box-shadow:0 20px 50px rgba(0,0,0,.35);border:1px solid rgba(0,0,0,.4)}
+  .badge{font-family:ui-monospace,Menlo,monospace;font-size:9.5px;font-weight:600;letter-spacing:.04em;text-transform:uppercase;color:#fff;background:#2c2c2c;padding:4px 7px;border-radius:4px;align-self:flex-start}
+  .badge.alt{background:#5a5a5a}
+  .note{font-family:ui-monospace,Menlo,monospace;font-size:10.5px;color:#8f8e8b;line-height:1.45}
+</style></helmet>
+
+<div style="padding:34px 40px 26px;max-width:1760px">
+  <div style="margin-bottom:6px;display:flex;align-items:baseline;gap:12px;flex-wrap:wrap">
+    <span style="font-weight:700;font-size:26px;color:#1c1c1c">Personas — Publishing, Page &amp; Copy · Hi-Fi</span>
+    <span class="mono" style="font-size:12px;color:#2c2c2c;background:#d5d4d1;border:1px solid #c2c1be;padding:3px 8px;border-radius:5px">HI-FI · app dark tokens</span>
+    <span class="mono" style="font-size:12px;color:#2c2c2c;background:#d5d4d1;border:1px solid #c2c1be;padding:3px 8px;border-radius:5px">Epic P</span>
+  </div>
+  <div class="mono" style="font-size:12.5px;color:#7f7e7b;max-width:920px;line-height:1.5">Hi-fi render of <b>Persona Publishing Wireframes</b> in the shipped dark theme. Publishing is <b>permanent</b> (delete → attributed tombstone), published personas are <b>versioned</b>, no comments. Persona: <b>Night Owl</b> · publisher: <b>Yuki Nakamura</b>. Amber = irreversibility, primary blue = the one main action per surface, red only on destructive confirms.</div>
+</div>
+
+<!-- ══════ 01 PUBLISH FLOW ══════ -->
+<section style="padding:0 40px 44px;border-top:1px solid #d6d5d2">
+  <div style="display:flex;align-items:baseline;gap:12px;flex-wrap:wrap;margin:30px 0 6px">
+    <span class="mono" style="font-weight:600;font-size:12px;color:#fff;background:#1e1e1e;padding:4px 8px;border-radius:5px">01</span>
+    <span style="font-weight:600;font-size:19px;color:#1f1f1f">Persona publish flow</span>
+    <span class="mono" style="font-size:12px;color:#8a8a8a">irreversibility modal, instantiated for personas · preview · consequences · explicit agree</span>
+  </div>
+  <div class="mono" style="font-size:10px;letter-spacing:.1em;color:#a5a5a2;text-transform:uppercase;margin:22px 0 12px">Desktop</div>
+  <div style="display:flex;flex-wrap:wrap;gap:32px;align-items:flex-start">
+
+    <div style="display:flex;flex-direction:column;gap:9px">
+      <span class="badge">Entry · your persona editor</span>
+      <div class="hifi" style="width:350px;border-radius:12px">
+        <div style="padding:11px 15px;border-bottom:1px solid hsl(222 18% 14%);background:hsl(222 24% 6%);display:flex;align-items:center;gap:8px"><span style="font-size:11.5px;color:hsl(220 9% 50%)">Edit persona ·</span><span style="font-size:11.5px;color:hsl(220 14% 92%);font-weight:600">Night Owl</span><span style="margin-left:auto;font-size:9.5px;color:hsl(220 9% 58%);border:1px solid hsl(222 18% 20%);border-radius:4px;padding:2px 7px;text-transform:uppercase;font-weight:600">private</span></div>
+        <div style="padding:16px 15px;display:flex;flex-direction:column;gap:12px">
+          <div style="display:flex;align-items:center;gap:12px">
+            <span style="width:52px;height:52px;border-radius:50%;background:url('assets/luna.png') center 8%/cover;flex:none;border:1px solid hsl(222 18% 20%)"></span>
+            <div style="flex:1;min-width:0;display:flex;flex-direction:column;gap:4px"><span style="font-weight:600;font-size:14px;color:hsl(220 14% 94%)">Night Owl</span><span style="font-size:11.5px;color:hsl(220 9% 60%);line-height:1.5">A quiet insomniac who talks best after midnight. Dry humor, soft edges…</span></div>
+          </div>
+          <div style="border-top:1px solid hsl(222 18% 13%);padding-top:12px;display:flex;align-items:center;gap:9px">
+            <span style="border:1px solid hsl(222 18% 20%);border-radius:9px;padding:9px 14px;font-size:12.5px;font-weight:500;color:hsl(220 14% 85%);background:hsl(222 22% 11%)">Save</span>
+            <span style="margin-left:auto;border-radius:9px;padding:9px 16px;font-size:12.5px;font-weight:600;color:#fff;background:hsl(217 91% 60%)">Publish persona →</span>
+          </div>
+        </div>
+      </div>
+      <span class="note" style="max-width:350px">private until published · <b>Publish persona</b> opens the modal below · a persona must be published before any chat that uses it can be</span>
+    </div>
+
+    <div style="display:flex;flex-direction:column;gap:9px">
+      <span class="badge">Irreversibility modal · filled for persona</span>
+      <div class="hifi" style="width:440px;background:hsl(222 22% 10%);border:1px solid hsl(222 18% 20%);box-shadow:0 24px 60px rgba(0,0,0,.5)">
+        <div style="padding:16px 18px 12px;border-bottom:1px solid hsl(222 18% 15%);display:flex;align-items:center;gap:10px">
+          <span style="width:24px;height:24px;border-radius:7px;background:hsl(34 92% 62% / .14);border:1px solid hsl(34 92% 62% / .4);display:flex;align-items:center;justify-content:center;color:hsl(34 92% 66%);font-size:13px">!</span>
+          <span style="font-weight:600;font-size:15px;color:hsl(220 14% 95%)">Publish this persona — permanently</span>
+        </div>
+        <div style="padding:16px 18px;display:flex;flex-direction:column;gap:14px">
+          <div>
+            <div style="font-size:10px;letter-spacing:.08em;text-transform:uppercase;color:hsl(220 9% 48%);font-weight:600;margin-bottom:7px">What becomes visible</div>
+            <div style="border:1px solid hsl(222 18% 16%);border-radius:10px;padding:12px 13px;background:hsl(222 24% 8%);display:flex;gap:12px;align-items:flex-start">
+              <span style="width:46px;height:46px;border-radius:50%;background:url('assets/luna.png') center 8%/cover;flex:none"></span>
+              <div style="flex:1;min-width:0;display:flex;flex-direction:column;gap:5px">
+                <span style="font-weight:700;font-size:14px;color:hsl(220 14% 95%)">Night Owl</span>
+                <span style="font-size:11.5px;color:hsl(220 9% 64%);line-height:1.5">A quiet insomniac who talks best after midnight. Dry humor, soft edges, always up for a 3am tangent.</span>
+              </div>
+            </div>
+            <div style="display:flex;align-items:center;gap:7px;margin-top:7px"><span style="font-size:10.5px;color:hsl(220 9% 50%)">published as</span><span style="display:inline-flex;align-items:center;gap:6px;border:1px solid hsl(222 18% 22%);border-radius:999px;padding:3px 10px 3px 4px"><span style="width:16px;height:16px;border-radius:50%;background:url('assets/kim.png') center 12%/cover"></span><span style="font-size:10.5px;color:hsl(220 14% 85%)">Yuki Nakamura · @yukidraws</span></span></div>
+          </div>
+          <div>
+            <div style="font-size:10px;letter-spacing:.08em;text-transform:uppercase;color:hsl(220 9% 48%);font-weight:600;margin-bottom:7px">Consequences</div>
+            <div style="display:flex;flex-direction:column;gap:7px">
+              <div style="display:flex;gap:9px;align-items:flex-start"><span style="color:hsl(0 70% 64%);font-size:12px;line-height:1.4">✕</span><span style="font-size:11.5px;color:hsl(220 14% 78%);line-height:1.45">Can <b style="color:hsl(220 14% 92%)">never</b> be made private again.</span></div>
+              <div style="display:flex;gap:9px;align-items:flex-start"><span style="color:hsl(0 70% 64%);font-size:12px;line-height:1.4">✕</span><span style="font-size:11.5px;color:hsl(220 14% 78%);line-height:1.45">Deleting later leaves a permanent, attributed tombstone.</span></div>
+              <div style="display:flex;gap:9px;align-items:flex-start"><span style="color:hsl(220 9% 55%);font-size:12px;line-height:1.4">◱</span><span style="font-size:11.5px;color:hsl(220 14% 78%);line-height:1.45">Anyone can view it and copy it into their own personas.</span></div>
+              <div style="display:flex;gap:9px;align-items:flex-start"><span style="color:hsl(220 9% 55%);font-size:12px;line-height:1.4">⎘</span><span style="font-size:11.5px;color:hsl(220 14% 78%);line-height:1.45">This becomes <b style="color:hsl(220 14% 92%)">version 1</b> — future edits publish as new versions; every version stays frozen &amp; public.</span></div>
+            </div>
+          </div>
+          <label style="border:1px solid hsl(222 18% 22%);border-radius:9px;padding:11px 12px;display:flex;align-items:center;gap:10px;background:hsl(222 20% 12%)">
+            <span style="width:18px;height:18px;border-radius:5px;background:hsl(217 91% 60%);flex:none;display:flex;align-items:center;justify-content:center;color:#fff;font-size:11px;font-weight:700">✓</span>
+            <span style="font-size:12.5px;color:hsl(220 14% 90%)">I understand publishing is permanent.</span>
+          </label>
+        </div>
+        <div style="padding:12px 18px 16px;border-top:1px solid hsl(222 18% 15%);display:flex;align-items:center;gap:10px">
+          <label style="margin-right:auto;display:flex;align-items:center;gap:8px"><span style="width:32px;height:18px;border-radius:999px;background:hsl(222 18% 18%);position:relative;flex:none"><span style="position:absolute;top:2px;left:2px;width:14px;height:14px;border-radius:50%;background:hsl(220 9% 60%)"></span></span><span style="font-size:11.5px;color:hsl(220 9% 60%)">publish anonymously</span></label>
+          <span style="border:1px solid hsl(222 18% 20%);border-radius:9px;padding:9px 15px;font-size:12.5px;font-weight:500;color:hsl(220 14% 82%);background:hsl(222 22% 12%)">Cancel</span>
+          <span style="border-radius:9px;padding:9px 17px;font-size:12.5px;font-weight:600;color:#fff;background:hsl(217 91% 60%)">Publish persona</span>
+        </div>
+      </div>
+      <span class="note" style="max-width:440px">same 4-slot template as the chat publish modal · preview shows the exact avatar + name + description that go public · Publish disabled until agree is checked · anonymous toggle rides the options slot</span>
+    </div>
+
+    <div style="display:flex;flex-direction:column;gap:9px">
+      <span class="badge">After publish · confirmation</span>
+      <div style="width:330px;display:flex;flex-direction:column;gap:14px">
+        <div class="hifi" style="border-radius:12px;padding:15px 16px;display:flex;flex-direction:column;gap:11px;background:hsl(222 22% 10%);border:1px solid hsl(222 18% 20%)">
+          <div style="display:flex;align-items:center;gap:9px"><span style="width:26px;height:26px;border-radius:7px;background:hsl(145 55% 45% / .18);display:flex;align-items:center;justify-content:center;color:hsl(145 55% 58%);font-size:13px;flex:none">✓</span><span style="font-weight:600;font-size:14px;color:hsl(220 14% 95%)">Night Owl is live</span></div>
+          <div style="display:flex;align-items:center;gap:7px"><span style="font-size:10.5px;color:hsl(220 9% 50%)">now at</span><span class="mono" style="font-size:11px;color:hsl(217 91% 72%);background:hsl(217 91% 60% / .1);border:1px solid hsl(217 91% 60% / .3);border-radius:6px;padding:3px 8px">char.app/p/night-owl</span></div>
+          <div style="display:flex;gap:8px"><span style="flex:1;border-radius:9px;padding:9px;font-size:12.5px;font-weight:600;color:#fff;background:hsl(217 91% 60%);text-align:center">View persona page</span><span style="border:1px solid hsl(222 18% 20%);border-radius:9px;padding:9px 13px;font-size:12.5px;font-weight:500;color:hsl(220 14% 85%);background:hsl(222 22% 12%)">Share</span></div>
+        </div>
+        <span class="note">quiet success card · lands the user on the new public page (§02) · a copy stays editable in their roster — editing later re-opens this modal as a re-publish (v2)</span>
+      </div>
+    </div>
+  </div>
+
+  <div class="mono" style="font-size:10px;letter-spacing:.1em;color:#a5a5a2;text-transform:uppercase;margin:28px 0 12px">Mobile</div>
+  <div style="display:flex;flex-wrap:wrap;gap:26px;align-items:flex-start">
+    <div style="display:flex;flex-direction:column;gap:9px">
+      <span class="badge">Publish · bottom sheet</span>
+      <div class="hifi" style="width:270px;border-radius:20px 20px 0 0;background:hsl(222 22% 10%);border:1px solid hsl(222 18% 18%);border-bottom:none">
+        <div style="height:4px;width:36px;border-radius:2px;background:hsl(222 18% 22%);margin:10px auto 0"></div>
+        <div style="padding:13px 16px 10px;display:flex;align-items:center;gap:8px;border-bottom:1px solid hsl(222 18% 15%)">
+          <span style="width:20px;height:20px;border-radius:6px;background:hsl(34 92% 62% / .14);border:1px solid hsl(34 92% 62% / .4);display:flex;align-items:center;justify-content:center;color:hsl(34 92% 66%);font-size:11px">!</span>
+          <span style="font-weight:600;font-size:13.5px;color:hsl(220 14% 95%)">Publish persona — permanently</span>
+        </div>
+        <div style="padding:13px 16px;display:flex;flex-direction:column;gap:12px">
+          <div style="border:1px solid hsl(222 18% 16%);border-radius:9px;padding:10px 11px;background:hsl(222 24% 8%);display:flex;gap:10px;align-items:flex-start">
+            <span style="width:38px;height:38px;border-radius:50%;background:url('assets/luna.png') center 8%/cover;flex:none"></span>
+            <div style="flex:1;display:flex;flex-direction:column;gap:4px"><span style="font-weight:700;font-size:12.5px;color:hsl(220 14% 95%)">Night Owl</span><span style="font-size:10.5px;color:hsl(220 9% 62%);line-height:1.45">A quiet insomniac who talks best after midnight…</span></div>
+          </div>
+          <div style="display:flex;flex-direction:column;gap:6px">
+            <div style="display:flex;gap:8px"><span style="color:hsl(0 70% 64%);font-size:11px">✕</span><span style="font-size:10.5px;color:hsl(220 14% 78%);line-height:1.4">Never private again.</span></div>
+            <div style="display:flex;gap:8px"><span style="color:hsl(0 70% 64%);font-size:11px">✕</span><span style="font-size:10.5px;color:hsl(220 14% 78%);line-height:1.4">Delete leaves an attributed tombstone.</span></div>
+            <div style="display:flex;gap:8px"><span style="color:hsl(220 9% 55%);font-size:11px">⎘</span><span style="font-size:10.5px;color:hsl(220 14% 78%);line-height:1.4">Becomes version 1 · edits publish new versions.</span></div>
+          </div>
+          <label style="border:1px solid hsl(222 18% 22%);border-radius:9px;padding:10px 11px;display:flex;align-items:center;gap:9px;background:hsl(222 20% 12%)"><span style="width:17px;height:17px;border:1.5px solid hsl(222 18% 30%);border-radius:4px;flex:none"></span><span style="font-size:11.5px;color:hsl(220 14% 88%)">I understand this is permanent.</span></label>
+        </div>
+        <div style="padding:2px 16px 18px;display:flex;flex-direction:column;gap:8px">
+          <span style="border-radius:10px;padding:12px;font-size:12.5px;font-weight:600;color:hsl(220 9% 45%);background:hsl(222 18% 15%);text-align:center">Publish persona</span>
+          <span style="padding:8px;font-size:12px;font-weight:500;color:hsl(220 9% 60%);text-align:center">Cancel</span>
+        </div>
+      </div>
+      <span class="note" style="max-width:270px">rises from bottom · agree pinned above the CTA · CTA stays muted until checked</span>
+    </div>
+  </div>
+</section>
+
+<!-- ══════ 02 PERSONA PAGE ══════ -->
+<section style="padding:0 40px 44px;border-top:1px solid #d6d5d2">
+  <div style="display:flex;align-items:baseline;gap:12px;flex-wrap:wrap;margin:30px 0 6px">
+    <span class="mono" style="font-weight:600;font-size:12px;color:#fff;background:#1e1e1e;padding:4px 8px;border-radius:5px">02</span>
+    <span style="font-weight:600;font-size:19px;color:#1f1f1f">Persona page · normal</span>
+    <span class="mono" style="font-size:12px;color:#8a8a8a">/p/[persona] · lighter than a character page · reactions · version history · chats shelf · no comments</span>
+  </div>
+
+  <div class="mono" style="font-size:10px;letter-spacing:.1em;color:#a5a5a2;text-transform:uppercase;margin:22px 0 14px">Desktop · visitor</div>
+  <div style="display:flex;flex-direction:column;gap:9px">
+    <span class="badge">Full page · single column · CTA led</span>
+    <div class="hifi" style="width:740px">
+      <div style="padding:8px 18px;border-bottom:1px solid hsl(222 18% 14%);background:hsl(222 24% 6%);display:flex;align-items:center;gap:8px"><span class="mono" style="font-size:11px;color:hsl(220 9% 48%)">char.app/p/</span><span class="mono" style="font-size:11px;color:hsl(220 14% 90%);font-weight:600">night-owl</span><span style="margin-left:auto;color:hsl(220 9% 55%);font-size:16px;letter-spacing:1px">⋯</span></div>
+
+      <div style="padding:26px 26px 18px;display:flex;gap:20px;align-items:flex-start">
+        <span style="width:96px;height:96px;border-radius:50%;background:url('assets/luna.png') center 8%/cover;flex:none;border:2px solid hsl(222 18% 18%);box-shadow:0 10px 30px rgba(0,0,0,.4)"></span>
+        <div style="flex:1;min-width:0;display:flex;flex-direction:column;gap:11px">
+          <div style="display:flex;align-items:flex-start;gap:12px">
+            <div style="flex:1;min-width:0">
+              <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap"><span style="font-weight:700;font-size:24px;color:hsl(220 14% 96%);letter-spacing:-.01em">Night Owl</span><span style="font-size:10px;font-weight:600;color:hsl(217 91% 74%);border:1px solid hsl(217 91% 60% / .35);background:hsl(217 91% 60% / .12);border-radius:5px;padding:3px 8px;letter-spacing:.05em">PERSONA</span></div>
+              <div style="font-size:11.5px;color:hsl(220 9% 50%);margin-top:6px">Published Jan 2026 · updated Mar 2026 · <b style="color:hsl(220 14% 80%)">v3</b></div>
+            </div>
+            <span style="display:inline-flex;align-items:center;border:1px solid hsl(222 18% 20%);border-radius:9px;padding:8px 14px;font-size:12.5px;font-weight:500;color:hsl(220 14% 88%);background:hsl(222 22% 11%);flex:none">Share</span>
+            <span style="color:hsl(220 9% 55%);font-size:16px;letter-spacing:1px;padding:4px 8px;border:1px solid hsl(222 18% 18%);border-radius:8px">⋯</span>
+          </div>
+          <div style="display:flex;align-items:center;gap:9px">
+            <span style="font-size:10.5px;color:hsl(220 9% 48%)">by</span>
+            <span style="display:inline-flex;align-items:center;gap:8px;border:1px solid hsl(222 18% 18%);border-radius:9px;padding:6px 12px 6px 7px;background:hsl(222 22% 10%)">
+              <span style="width:26px;height:26px;border-radius:50%;background:url('assets/kim.png') center 12%/cover;flex:none"></span>
+              <span style="display:flex;align-items:baseline;gap:6px"><span style="font-weight:600;font-size:12.5px;color:hsl(217 91% 72%)">Yuki Nakamura</span><span style="font-size:11px;color:hsl(220 9% 50%)">@yukidraws</span></span>
+            </span>
+          </div>
+        </div>
+      </div>
+
+      <div style="padding:0 26px 16px">
+        <span style="font-size:14px;color:hsl(220 14% 84%);line-height:1.65">A quiet insomniac who talks best after midnight. Dry humor, soft edges, always up for a 3am tangent about nothing in particular. Prefers listening; answers in short, warm sentences.</span>
+      </div>
+
+      <div style="padding:0 26px 20px;display:flex;align-items:center;gap:14px;flex-wrap:wrap">
+        <span style="border-radius:10px;padding:12px 24px;font-size:14px;font-weight:600;color:#fff;background:hsl(217 91% 60%);box-shadow:0 8px 24px hsl(217 91% 60% / .3)">Use this persona</span>
+        <div style="display:flex;align-items:center;gap:6px">
+          <span style="display:inline-flex;align-items:center;gap:5px;border:1px solid hsl(217 91% 60% / .5);border-radius:999px;padding:6px 12px;font-size:12.5px;color:hsl(217 91% 74%);background:hsl(217 91% 60% / .12);font-weight:500">♥ <span style="font-size:12px;font-variant-numeric:tabular-nums">318</span></span>
+          <span style="display:inline-flex;align-items:center;gap:5px;border:1px solid hsl(222 18% 20%);border-radius:999px;padding:6px 12px;font-size:12.5px;color:hsl(220 14% 82%);background:hsl(222 22% 10%)">✧ <span style="font-size:12px;font-variant-numeric:tabular-nums">54</span></span>
+          <span style="display:inline-flex;align-items:center;gap:5px;border:1px solid hsl(222 18% 20%);border-radius:999px;padding:6px 12px;font-size:12.5px;color:hsl(220 14% 82%);background:hsl(222 22% 10%)">☾ <span style="font-size:12px;font-variant-numeric:tabular-nums">41</span></span>
+          <span style="width:34px;height:32px;border:1px dashed hsl(222 18% 26%);border-radius:999px;display:flex;align-items:center;justify-content:center;color:hsl(220 9% 50%);font-size:16px">+</span>
+        </div>
+      </div>
+
+      <div style="padding:18px 26px;border-top:1px solid hsl(222 18% 14%)">
+        <div style="display:flex;align-items:center;gap:9px;margin-bottom:14px"><span style="font-weight:600;font-size:14px;color:hsl(220 14% 94%)">Version history</span><span style="font-size:11px;color:hsl(220 9% 50%)">3 versions · each frozen</span></div>
+        <div style="display:flex;flex-direction:column">
+          <div style="display:flex;gap:13px">
+            <div style="display:flex;flex-direction:column;align-items:center;flex:none;width:16px"><span style="width:12px;height:12px;border-radius:50%;background:hsl(217 91% 60%);box-shadow:0 0 0 3px hsl(217 91% 60% / .2)"></span><span style="width:2px;flex:1;background:hsl(222 18% 17%);min-height:26px"></span></div>
+            <div style="flex:1;padding-bottom:16px">
+              <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap"><span style="font-weight:600;font-size:13px;color:hsl(220 14% 93%)">v3</span><span style="font-size:9px;font-weight:600;color:hsl(217 91% 74%);background:hsl(217 91% 60% / .15);border:1px solid hsl(217 91% 60% / .35);border-radius:4px;padding:2px 7px;letter-spacing:.04em;text-transform:uppercase">Current · shown above</span><span style="font-size:10.5px;color:hsl(220 9% 45%)">Mar 12, 2026</span></div>
+              <div style="font-size:11px;color:hsl(220 9% 58%);margin-top:5px;line-height:1.5">Softened the description, added the 3am tangent line.</div>
+            </div>
+          </div>
+          <div style="display:flex;gap:13px">
+            <div style="display:flex;flex-direction:column;align-items:center;flex:none;width:16px"><span style="width:12px;height:12px;border-radius:50%;background:hsl(222 24% 7%);border:2px solid hsl(222 18% 26%)"></span><span style="width:2px;flex:1;background:hsl(222 18% 17%);min-height:26px"></span></div>
+            <div style="flex:1;padding-bottom:16px">
+              <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap"><span style="font-weight:600;font-size:13px;color:hsl(220 9% 62%)">v2</span><span style="font-size:10.5px;color:hsl(220 9% 45%)">Feb 3, 2026</span><span style="font-size:10px;color:hsl(220 14% 85%);border:1px solid hsl(222 18% 20%);border-radius:5px;padding:2px 8px;background:hsl(222 22% 11%)">View this version</span></div>
+              <div style="font-size:11px;color:hsl(220 9% 50%);margin-top:5px;line-height:1.5">Fixed a typo, swapped the avatar.</div>
+            </div>
+          </div>
+          <div style="display:flex;gap:13px">
+            <div style="display:flex;flex-direction:column;align-items:center;flex:none;width:16px"><span style="width:12px;height:12px;border-radius:50%;background:hsl(222 24% 7%);border:2px solid hsl(222 18% 26%)"></span></div>
+            <div style="flex:1">
+              <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap"><span style="font-weight:600;font-size:13px;color:hsl(220 9% 62%)">v1</span><span style="font-size:9px;color:hsl(220 9% 55%);border:1px solid hsl(222 18% 20%);border-radius:4px;padding:2px 6px;text-transform:uppercase;font-weight:600">First publish</span><span style="font-size:10.5px;color:hsl(220 9% 45%)">Jan 20, 2026</span><span style="font-size:10px;color:hsl(220 14% 85%);border:1px solid hsl(222 18% 20%);border-radius:5px;padding:2px 8px;background:hsl(222 22% 11%)">View this version</span></div>
+            </div>
+          </div>
+        </div>
+        <div style="font-size:10px;color:hsl(220 9% 45%);margin-top:6px;padding-left:29px;line-height:1.5">viewing an old version is read-only · a copy someone took from v2 stays v2 until they choose to update (§04)</div>
+      </div>
+
+      <div style="padding:18px 26px 24px;border-top:1px solid hsl(222 18% 14%)">
+        <div style="display:flex;align-items:center;gap:9px;margin-bottom:14px"><span style="font-weight:600;font-size:14px;color:hsl(220 14% 94%)">Published chats using this persona</span><span style="font-size:11px;color:hsl(220 9% 50%)">6</span><span style="margin-left:auto;display:flex;gap:3px;background:hsl(222 20% 11%);border:1px solid hsl(222 18% 16%);border-radius:8px;padding:3px"><span style="font-size:11px;font-weight:500;color:hsl(220 14% 90%);background:hsl(222 18% 17%);border-radius:6px;padding:3px 11px">Top</span><span style="font-size:11px;color:hsl(220 9% 55%);padding:3px 11px">New</span></span></div>
+        <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:14px">
+          <div style="border:1px solid hsl(222 18% 16%);border-radius:11px;overflow:hidden;background:hsl(222 22% 9%)"><div style="height:120px;background:url('assets/seoyeon.png') center 20%/cover"></div><div style="padding:9px 11px;display:flex;flex-direction:column;gap:6px"><span style="font-weight:600;font-size:12px;color:hsl(220 14% 92%);white-space:nowrap;overflow:hidden;text-overflow:ellipsis">Rooftop at 3am</span><div style="display:flex;align-items:center;gap:6px"><span style="width:15px;height:15px;border-radius:50%;background:url('assets/seoyeon.png') center 8%/cover;flex:none"></span><span style="font-size:10px;color:hsl(220 9% 55%);white-space:nowrap;overflow:hidden;text-overflow:ellipsis">w/ Aoi</span><span style="margin-left:auto;font-size:10px;color:hsl(220 9% 55%)">♥ 88</span></div></div></div>
+          <div style="border:1px solid hsl(222 18% 16%);border-radius:11px;overflow:hidden;background:hsl(222 22% 9%)"><div style="height:120px;background:url('assets/michika.png') center 20%/cover"></div><div style="padding:9px 11px;display:flex;flex-direction:column;gap:6px"><span style="font-weight:600;font-size:12px;color:hsl(220 14% 92%);white-space:nowrap;overflow:hidden;text-overflow:ellipsis">Late shift confessions</span><div style="display:flex;align-items:center;gap:6px"><span style="width:15px;height:15px;border-radius:50%;background:url('assets/michika.png') center 8%/cover;flex:none"></span><span style="font-size:10px;color:hsl(220 9% 55%);white-space:nowrap;overflow:hidden;text-overflow:ellipsis">w/ Rin</span><span style="margin-left:auto;font-size:10px;color:hsl(220 9% 55%)">♥ 61</span></div></div></div>
+          <div style="border:1px solid hsl(222 18% 16%);border-radius:11px;overflow:hidden;background:hsl(222 22% 9%)"><div style="height:120px;background:url('assets/azalea.png') center 15%/cover"></div><div style="padding:9px 11px;display:flex;flex-direction:column;gap:6px"><span style="font-weight:600;font-size:12px;color:hsl(220 14% 92%);white-space:nowrap;overflow:hidden;text-overflow:ellipsis">Nocturne</span><div style="display:flex;align-items:center;gap:6px"><span style="width:15px;height:15px;border-radius:50%;background:url('assets/azalea.png') center 8%/cover;flex:none"></span><span style="font-size:10px;color:hsl(220 9% 55%);white-space:nowrap;overflow:hidden;text-overflow:ellipsis">w/ Mothgirl Nao</span><span style="margin-left:auto;font-size:10px;color:hsl(220 9% 55%)">♥ 37</span></div></div></div>
+        </div>
+        <div style="margin-top:12px;text-align:center"><span style="font-size:11.5px;color:hsl(220 14% 85%);border:1px solid hsl(222 18% 18%);border-radius:8px;padding:7px 16px;background:hsl(222 22% 11%)">See all 6 →</span></div>
+      </div>
+    </div>
+    <span class="note" style="max-width:740px">order = identity → description → <b>Use this persona</b> (the one primary) → reactions → version history → chats shelf · no follow, no comments · ⋯ carries <b>Report persona</b> · counts only, never who reacted</span>
+  </div>
+
+  <div class="mono" style="font-size:10px;letter-spacing:.1em;color:#a5a5a2;text-transform:uppercase;margin:28px 0 12px">Mobile · visitor</div>
+  <div style="display:flex;flex-wrap:wrap;gap:26px;align-items:flex-start">
+    <div style="display:flex;flex-direction:column;gap:9px">
+      <span class="badge">Stacked · sticky CTA</span>
+      <div class="hifi" style="width:290px;border-radius:26px">
+        <div style="padding:7px 14px;border-bottom:1px solid hsl(222 18% 14%);background:hsl(222 24% 6%);display:flex;align-items:center;gap:6px"><span class="mono" style="font-size:10px;color:hsl(220 9% 48%)">/p/</span><span class="mono" style="font-size:10px;color:hsl(220 14% 90%);font-weight:600">night-owl</span><span style="margin-left:auto;color:hsl(220 9% 55%);font-size:15px">⋯</span></div>
+        <div style="padding:20px 16px 14px;display:flex;flex-direction:column;align-items:center;gap:11px;text-align:center">
+          <span style="width:78px;height:78px;border-radius:50%;background:url('assets/luna.png') center 8%/cover;border:2px solid hsl(222 18% 18%);box-shadow:0 10px 26px rgba(0,0,0,.4)"></span>
+          <div><div style="display:flex;align-items:center;gap:7px;justify-content:center"><span style="font-weight:700;font-size:18px;color:hsl(220 14% 96%)">Night Owl</span><span style="font-size:8.5px;font-weight:600;color:hsl(217 91% 74%);border:1px solid hsl(217 91% 60% / .35);background:hsl(217 91% 60% / .12);border-radius:4px;padding:2px 6px;letter-spacing:.05em">PERSONA</span></div><div style="font-size:10px;color:hsl(220 9% 50%);margin-top:5px">Updated Mar 2026 · v3</div></div>
+          <span style="display:inline-flex;align-items:center;gap:7px;border:1px solid hsl(222 18% 18%);border-radius:9px;padding:5px 11px 5px 6px;background:hsl(222 22% 10%)"><span style="width:22px;height:22px;border-radius:50%;background:url('assets/kim.png') center 12%/cover;flex:none"></span><span style="font-weight:600;font-size:11.5px;color:hsl(217 91% 72%)">Yuki</span><span style="font-size:10px;color:hsl(220 9% 50%)">@yukidraws</span></span>
+          <span style="font-size:12px;color:hsl(220 14% 82%);line-height:1.55">A quiet insomniac who talks best after midnight. Dry humor, soft edges.</span>
+          <div style="display:flex;align-items:center;gap:5px;flex-wrap:wrap;justify-content:center"><span style="display:inline-flex;align-items:center;gap:4px;border:1px solid hsl(217 91% 60% / .5);border-radius:999px;padding:4px 10px;font-size:11.5px;color:hsl(217 91% 74%);background:hsl(217 91% 60% / .12)">♥ <span style="font-size:11px">318</span></span><span style="display:inline-flex;align-items:center;gap:4px;border:1px solid hsl(222 18% 20%);border-radius:999px;padding:4px 10px;font-size:11.5px;color:hsl(220 14% 82%);background:hsl(222 22% 10%)">☾ <span style="font-size:11px">41</span></span><span style="width:28px;height:28px;border:1px dashed hsl(222 18% 26%);border-radius:999px;display:flex;align-items:center;justify-content:center;color:hsl(220 9% 50%);font-size:14px">+</span></div>
+        </div>
+        <div style="padding:12px 16px;border-top:1px solid hsl(222 18% 14%)"><div style="display:flex;align-items:center;gap:7px;margin-bottom:9px"><span style="font-weight:600;font-size:12.5px;color:hsl(220 14% 92%)">Version history</span><span style="font-size:10px;color:hsl(220 9% 50%)">3</span></div>
+          <div style="display:flex;flex-direction:column;gap:8px">
+            <div style="display:flex;align-items:center;gap:9px"><span style="width:10px;height:10px;border-radius:50%;background:hsl(217 91% 60%);flex:none"></span><span style="font-weight:600;font-size:11.5px;color:hsl(220 14% 92%)">v3</span><span style="font-size:8.5px;font-weight:600;color:hsl(217 91% 74%);background:hsl(217 91% 60% / .15);border-radius:3px;padding:1px 5px;text-transform:uppercase">current</span><span style="margin-left:auto;font-size:9.5px;color:hsl(220 9% 45%)">Mar 2026</span></div>
+            <div style="display:flex;align-items:center;gap:9px"><span style="width:10px;height:10px;border-radius:50%;background:hsl(222 24% 7%);border:2px solid hsl(222 18% 26%);flex:none"></span><span style="font-weight:600;font-size:11.5px;color:hsl(220 9% 62%)">v2</span><span style="margin-left:auto;font-size:9.5px;color:hsl(220 9% 45%)">Feb 2026</span></div>
+            <div style="display:flex;align-items:center;gap:9px"><span style="width:10px;height:10px;border-radius:50%;background:hsl(222 24% 7%);border:2px solid hsl(222 18% 26%);flex:none"></span><span style="font-weight:600;font-size:11.5px;color:hsl(220 9% 62%)">v1</span><span style="margin-left:auto;font-size:9.5px;color:hsl(220 9% 45%)">Jan 2026</span></div>
+          </div>
+        </div>
+        <div style="padding:12px 16px 14px;border-top:1px solid hsl(222 18% 14%)"><div style="display:flex;align-items:center;gap:7px;margin-bottom:9px"><span style="font-weight:600;font-size:12.5px;color:hsl(220 14% 92%)">Chats using this</span><span style="font-size:10px;color:hsl(220 9% 50%)">6</span></div>
+          <div style="display:flex;gap:9px;overflow:hidden">
+            <div style="width:110px;flex:none;border:1px solid hsl(222 18% 16%);border-radius:10px;overflow:hidden;background:hsl(222 22% 9%)"><div style="height:70px;background:url('assets/seoyeon.png') center 20%/cover"></div><div style="padding:6px 8px"><span style="font-weight:600;font-size:10.5px;color:hsl(220 14% 90%);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;display:block">Rooftop at 3am</span></div></div>
+            <div style="width:110px;flex:none;border:1px solid hsl(222 18% 16%);border-radius:10px;overflow:hidden;background:hsl(222 22% 9%)"><div style="height:70px;background:url('assets/michika.png') center 20%/cover"></div><div style="padding:6px 8px"><span style="font-weight:600;font-size:10.5px;color:hsl(220 14% 90%);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;display:block">Late shift…</span></div></div>
+            <span style="align-self:center;font-size:11px;color:hsl(220 9% 45%);flex:none">›</span>
+          </div>
+        </div>
+        <div style="padding:11px 16px;border-top:1px solid hsl(222 18% 14%);background:hsl(222 24% 6%);display:flex"><span style="flex:1;border-radius:10px;padding:12px;font-size:13.5px;font-weight:600;color:#fff;background:hsl(217 91% 60%);text-align:center">Use this persona</span></div>
+      </div>
+      <span class="note" style="max-width:290px">everything stacks · chats shelf scrolls sideways · <b>Use this persona</b> pinned to the bottom so it's always reachable</span>
+    </div>
+  </div>
+</section>
+
+<!-- ══════ 03 USE THIS PERSONA STATES ══════ -->
+<section style="padding:0 40px 44px;border-top:1px solid #d6d5d2">
+  <div style="display:flex;align-items:baseline;gap:12px;flex-wrap:wrap;margin:30px 0 6px">
+    <span class="mono" style="font-weight:600;font-size:12px;color:#fff;background:#1e1e1e;padding:4px 8px;border-radius:5px">03</span>
+    <span style="font-weight:600;font-size:19px;color:#1f1f1f">“Use this persona” · stateful CTA</span>
+    <span class="mono" style="font-size:12px;color:#8a8a8a">never copied → copies into your personas · already copied → points to your copy · never silently duplicates</span>
+  </div>
+  <div class="mono" style="font-size:10px;letter-spacing:.1em;color:#a5a5a2;text-transform:uppercase;margin:22px 0 12px">Desktop</div>
+  <div style="display:flex;flex-wrap:wrap;gap:32px;align-items:flex-start">
+
+    <div style="display:flex;flex-direction:column;gap:9px">
+      <span class="badge">A · never copied</span>
+      <div class="hifi" style="width:310px;border-radius:12px;padding:16px;display:flex;flex-direction:column;gap:12px">
+        <span style="border-radius:10px;padding:12px;font-size:14px;font-weight:600;color:#fff;background:hsl(217 91% 60%);text-align:center;box-shadow:0 8px 24px hsl(217 91% 60% / .25)">Use this persona</span>
+        <span class="note">default state · copies the current version (v3) into <b>your</b> personas &amp; makes it active · confirms with a toast, then flips to state B</span>
+      </div>
+    </div>
+
+    <div style="display:flex;flex-direction:column;gap:9px">
+      <span class="badge alt">On tap · confirmation toast</span>
+      <div style="width:310px;display:flex;flex-direction:column;gap:14px;padding-top:6px">
+        <div style="background:hsl(222 20% 13%);border:1px solid hsl(222 18% 22%);border-radius:10px;padding:12px 14px;display:flex;align-items:center;gap:10px;box-shadow:0 12px 30px rgba(0,0,0,.5);font-family:ui-sans-serif,system-ui,sans-serif"><span style="color:hsl(145 55% 58%);font-size:13px">✓</span><span style="font-size:12px;color:hsl(220 14% 90%)">Added to your personas · now active</span><span style="margin-left:auto;font-size:11px;color:hsl(217 91% 72%);text-decoration:underline;text-underline-offset:2px">Open</span></div>
+        <span class="note">one copy is made · the source stays untouched · your copy starts life at v3</span>
+      </div>
+    </div>
+
+    <div style="display:flex;flex-direction:column;gap:9px">
+      <span class="badge">B · already in your personas</span>
+      <div class="hifi" style="width:310px;border-radius:12px;padding:16px;display:flex;flex-direction:column;gap:12px">
+        <span style="border:1px solid hsl(145 50% 35% / .4);border-radius:10px;padding:11px 12px;background:hsl(145 55% 45% / .07);display:flex;align-items:center;gap:9px">
+          <span style="width:20px;height:20px;border-radius:6px;background:hsl(145 55% 45% / .18);display:flex;align-items:center;justify-content:center;color:hsl(145 55% 58%);font-size:11px;flex:none">✓</span>
+          <span style="font-size:13px;font-weight:600;color:hsl(220 14% 92%)">In your personas</span>
+          <span style="margin-left:auto;font-size:11.5px;color:hsl(217 91% 72%);font-weight:600">Open →</span>
+        </span>
+        <span class="note">no second copy · button becomes a pointer to the copy you already have · <b>Open</b> jumps to it in your roster</span>
+      </div>
+    </div>
+
+    <div style="display:flex;flex-direction:column;gap:9px">
+      <span class="badge alt">C · it's yours (own the source)</span>
+      <div class="hifi" style="width:310px;border-radius:12px;padding:16px;display:flex;flex-direction:column;gap:12px">
+        <span style="border:1px solid hsl(222 18% 20%);border-radius:10px;padding:11px 12px;background:hsl(222 22% 11%);display:flex;align-items:center;gap:9px">
+          <span style="font-size:13px;font-weight:600;color:hsl(220 14% 92%)">Edit persona</span>
+          <span style="margin-left:auto;font-size:9.5px;font-weight:600;color:hsl(217 91% 74%);border:1px solid hsl(217 91% 60% / .35);background:hsl(217 91% 60% / .12);border-radius:5px;padding:3px 8px;text-transform:uppercase;letter-spacing:.04em">This is yours</span>
+        </span>
+        <span class="note">viewing your own published persona · no copy action — you manage the source directly (editing re-publishes as a new version)</span>
+      </div>
+    </div>
+  </div>
+
+  <div class="mono" style="font-size:10px;letter-spacing:.1em;color:#a5a5a2;text-transform:uppercase;margin:26px 0 12px">Mobile · sticky bar swaps in place</div>
+  <div style="display:flex;flex-wrap:wrap;gap:26px;align-items:flex-start">
+    <div style="display:flex;flex-direction:column;gap:9px">
+      <span class="badge">A · never copied</span>
+      <div class="hifi" style="width:270px;border-radius:12px;background:hsl(222 24% 6%);padding:11px 12px;display:flex"><span style="flex:1;border-radius:10px;padding:12px;font-size:13px;font-weight:600;color:#fff;background:hsl(217 91% 60%);text-align:center">Use this persona</span></div>
+    </div>
+    <div style="display:flex;flex-direction:column;gap:9px">
+      <span class="badge">B · already copied</span>
+      <div class="hifi" style="width:270px;border-radius:12px;background:hsl(222 24% 6%);padding:11px 12px;display:flex"><span style="flex:1;border:1px solid hsl(145 50% 35% / .4);border-radius:10px;padding:11px;background:hsl(145 55% 45% / .07);display:flex;align-items:center;gap:8px;justify-content:center"><span style="width:17px;height:17px;border-radius:5px;background:hsl(145 55% 45% / .18);display:flex;align-items:center;justify-content:center;color:hsl(145 55% 58%);font-size:10px">✓</span><span style="font-size:12.5px;font-weight:600;color:hsl(220 14% 92%)">In your personas</span><span style="font-size:11px;color:hsl(217 91% 72%);font-weight:600">· Open</span></span></div>
+      <span class="note" style="max-width:270px">same sticky slot, contents swap · never two taps → two copies</span>
+    </div>
+  </div>
+</section>
+
+<!-- ══════ 04 UPDATE OFFER ══════ -->
+<section style="padding:0 40px 44px;border-top:1px solid #d6d5d2">
+  <div style="display:flex;align-items:baseline;gap:12px;flex-wrap:wrap;margin:30px 0 6px">
+    <span class="mono" style="font-weight:600;font-size:12px;color:#fff;background:#1e1e1e;padding:4px 8px;border-radius:5px">04</span>
+    <span style="font-weight:600;font-size:19px;color:#1f1f1f">Update offer · source published a newer version</span>
+    <span class="mono" style="font-size:12px;color:#8a8a8a">your copy is on v2, source is now v3 · unedited updates in one tap · edited asks first</span>
+  </div>
+  <div class="mono" style="font-size:10px;letter-spacing:.1em;color:#a5a5a2;text-transform:uppercase;margin:22px 0 14px">Desktop · where it surfaces (your personas roster)</div>
+  <div style="display:flex;flex-wrap:wrap;gap:32px;align-items:flex-start">
+
+    <div style="display:flex;flex-direction:column;gap:9px">
+      <span class="badge">Roster row · update badge</span>
+      <div class="hifi" style="width:390px;border-radius:12px;padding:13px 15px;display:flex;align-items:center;gap:12px">
+        <span style="width:44px;height:44px;border-radius:50%;background:url('assets/luna.png') center 8%/cover;flex:none"></span>
+        <div style="flex:1;min-width:0;display:flex;flex-direction:column;gap:5px">
+          <div style="display:flex;align-items:center;gap:8px"><span style="font-weight:600;font-size:13.5px;color:hsl(220 14% 93%)">Night Owl</span><span style="font-size:9.5px;color:hsl(220 9% 55%);border:1px solid hsl(222 18% 20%);border-radius:4px;padding:2px 6px">copy · v2</span></div>
+          <span style="display:inline-flex;align-self:flex-start;align-items:center;gap:6px;border:1px solid hsl(217 91% 60% / .4);border-radius:999px;padding:3px 10px;background:hsl(217 91% 60% / .1)"><span style="width:6px;height:6px;border-radius:50%;background:hsl(217 91% 62%)"></span><span style="font-size:10px;color:hsl(217 91% 74%);font-weight:600">Update available · v3</span></span>
+        </div>
+        <span style="font-size:11.5px;color:hsl(220 14% 88%);border:1px solid hsl(222 18% 20%);background:hsl(222 22% 11%);border-radius:8px;padding:7px 13px;flex:none">Review</span>
+      </div>
+      <span class="note" style="max-width:390px">quiet dot-badge on the copy that has a newer source · <b>Review</b> opens the right offer for its edit state</span>
+    </div>
+
+    <div style="display:flex;flex-direction:column;gap:9px">
+      <span class="badge">Unedited copy · one-tap update</span>
+      <div class="hifi" style="width:370px;background:hsl(222 22% 10%);border:1px solid hsl(222 18% 20%);box-shadow:0 24px 60px rgba(0,0,0,.5)">
+        <div style="padding:14px 16px 11px;border-bottom:1px solid hsl(222 18% 15%);display:flex;align-items:center;gap:8px"><span style="font-weight:600;font-size:14px;color:hsl(220 14% 95%)">Update available</span><span class="mono" style="font-size:10px;color:hsl(217 91% 74%);border:1px solid hsl(217 91% 60% / .35);background:hsl(217 91% 60% / .12);border-radius:4px;padding:2px 7px">v2 → v3</span></div>
+        <div style="padding:13px 16px;display:flex;flex-direction:column;gap:12px">
+          <div style="font-size:11.5px;color:hsl(220 9% 60%);line-height:1.5">The creator published <b style="color:hsl(220 14% 88%)">v3</b>. You haven't changed your copy, so it can update cleanly.</div>
+          <div style="border:1px solid hsl(222 18% 16%);border-radius:9px;overflow:hidden">
+            <div style="padding:8px 11px;background:hsl(222 24% 8%);border-bottom:1px solid hsl(222 18% 15%)"><span style="font-size:9.5px;letter-spacing:.06em;text-transform:uppercase;color:hsl(220 9% 48%);font-weight:600">what changes</span></div>
+            <div style="padding:10px 11px;font-size:11.5px;line-height:1.6;color:hsl(220 14% 78%)">Description: <span style="color:hsl(0 60% 68%);text-decoration:line-through">“Prefers silence.”</span> → <span style="color:hsl(145 55% 62%)">“Prefers listening; answers in short, warm sentences.”</span></div>
+          </div>
+        </div>
+        <div style="padding:11px 16px 15px;border-top:1px solid hsl(222 18% 15%);display:flex;align-items:center;gap:10px">
+          <span style="margin-right:auto;font-size:12px;font-weight:500;color:hsl(220 9% 60%)">Keep v2</span>
+          <span style="border-radius:9px;padding:9px 16px;font-size:12px;font-weight:600;color:#fff;background:hsl(217 91% 60%)">Update to v3</span>
+        </div>
+      </div>
+      <span class="note" style="max-width:370px">no conflict → single decision · updates the copy in place, keeps its slot in every chat that uses it</span>
+    </div>
+
+    <div style="display:flex;flex-direction:column;gap:9px">
+      <span class="badge alt">Edited copy · asks · 3 choices</span>
+      <div class="hifi" style="width:390px;background:hsl(222 22% 10%);border:1px solid hsl(222 18% 20%);box-shadow:0 24px 60px rgba(0,0,0,.5)">
+        <div style="padding:14px 16px 11px;border-bottom:1px solid hsl(222 18% 15%);display:flex;align-items:center;gap:8px"><span style="font-weight:600;font-size:14px;color:hsl(220 14% 95%)">Update available</span><span class="mono" style="font-size:10px;color:hsl(217 91% 74%);border:1px solid hsl(217 91% 60% / .35);background:hsl(217 91% 60% / .12);border-radius:4px;padding:2px 7px">v3</span><span style="margin-left:auto;font-size:9px;color:hsl(34 92% 66%);border:1px solid hsl(34 92% 62% / .35);background:hsl(34 92% 62% / .08);border-radius:4px;padding:2px 7px">you've edited this copy</span></div>
+        <div style="padding:13px 16px;display:flex;flex-direction:column;gap:9px">
+          <div style="font-size:11.5px;color:hsl(220 9% 60%);line-height:1.5">You've changed your copy since v2. Choose how to bring in the creator's v3 — nothing happens without your pick.</div>
+          <label style="border:1px solid hsl(217 91% 60% / .55);border-radius:10px;padding:11px 12px;background:hsl(217 91% 60% / .08);display:flex;gap:10px;align-items:flex-start">
+            <span style="width:16px;height:16px;border-radius:50%;border:1.5px solid hsl(217 91% 62%);flex:none;margin-top:1px;display:flex;align-items:center;justify-content:center"><span style="width:8px;height:8px;border-radius:50%;background:hsl(217 91% 62%)"></span></span>
+            <span style="display:flex;flex-direction:column;gap:3px"><span style="font-size:12.5px;font-weight:600;color:hsl(220 14% 94%)">Apply v3 as a new version</span><span style="font-size:10.5px;color:hsl(220 9% 58%);line-height:1.4">takes the creator's v3, keeps your history · your edits are overwritten</span></span>
+          </label>
+          <label style="border:1px solid hsl(222 18% 18%);border-radius:10px;padding:11px 12px;display:flex;gap:10px;align-items:flex-start">
+            <span style="width:16px;height:16px;border-radius:50%;border:1.5px solid hsl(222 18% 30%);flex:none;margin-top:1px"></span>
+            <span style="display:flex;flex-direction:column;gap:3px"><span style="font-size:12.5px;font-weight:600;color:hsl(220 14% 88%)">Keep mine</span><span style="font-size:10.5px;color:hsl(220 9% 58%);line-height:1.4">ignore v3 · dismisses the badge until the next version</span></span>
+          </label>
+          <label style="border:1px solid hsl(222 18% 18%);border-radius:10px;padding:11px 12px;display:flex;gap:10px;align-items:flex-start">
+            <span style="width:16px;height:16px;border-radius:50%;border:1.5px solid hsl(222 18% 30%);flex:none;margin-top:1px"></span>
+            <span style="display:flex;flex-direction:column;gap:3px"><span style="font-size:12.5px;font-weight:600;color:hsl(220 14% 88%)">Save v3 as a separate copy</span><span style="font-size:10.5px;color:hsl(220 9% 58%);line-height:1.4">keeps yours untouched · adds a second persona for v3</span></span>
+          </label>
+        </div>
+        <div style="padding:11px 16px 15px;border-top:1px solid hsl(222 18% 15%);display:flex;justify-content:flex-end;gap:10px">
+          <span style="border:1px solid hsl(222 18% 20%);border-radius:9px;padding:9px 15px;font-size:12px;font-weight:500;color:hsl(220 14% 82%);background:hsl(222 22% 12%)">Cancel</span>
+          <span style="border-radius:9px;padding:9px 15px;font-size:12px;font-weight:600;color:#fff;background:hsl(217 91% 60%)">Continue</span>
+        </div>
+      </div>
+      <span class="note" style="max-width:390px">edits present → never auto-apply · default selection = <b>new version</b> (safest, reversible via history) · “separate copy” never destroys your work</span>
+    </div>
+  </div>
+
+  <div class="mono" style="font-size:10px;letter-spacing:.1em;color:#a5a5a2;text-transform:uppercase;margin:28px 0 12px">Mobile</div>
+  <div style="display:flex;flex-wrap:wrap;gap:26px;align-items:flex-start">
+    <div style="display:flex;flex-direction:column;gap:9px">
+      <span class="badge">Unedited · inline banner</span>
+      <div class="hifi" style="width:270px;border-radius:12px;padding:12px 13px;display:flex;flex-direction:column;gap:10px">
+        <div style="display:flex;align-items:center;gap:7px"><span style="width:6px;height:6px;border-radius:50%;background:hsl(217 91% 62%)"></span><span style="font-weight:600;font-size:12.5px;color:hsl(220 14% 93%)">Update available</span><span class="mono" style="margin-left:auto;font-size:9px;color:hsl(217 91% 74%);border:1px solid hsl(217 91% 60% / .35);background:hsl(217 91% 60% / .12);border-radius:4px;padding:2px 6px">v3</span></div>
+        <span style="border-radius:9px;padding:10px;font-size:12px;font-weight:600;color:#fff;background:hsl(217 91% 60%);text-align:center">Update to v3</span>
+        <span style="font-size:11px;font-weight:500;color:hsl(220 9% 60%);text-align:center">Keep v2</span>
+      </div>
+    </div>
+    <div style="display:flex;flex-direction:column;gap:9px">
+      <span class="badge alt">Edited · choice sheet</span>
+      <div class="hifi" style="width:270px;border-radius:20px 20px 0 0;background:hsl(222 22% 10%);border:1px solid hsl(222 18% 18%);border-bottom:none">
+        <div style="height:4px;width:36px;border-radius:2px;background:hsl(222 18% 22%);margin:10px auto 4px"></div>
+        <div style="padding:6px 16px 10px;border-bottom:1px solid hsl(222 18% 15%)"><span style="font-weight:600;font-size:13px;color:hsl(220 14% 95%)">Update to v3</span><div style="font-size:10px;color:hsl(220 9% 55%);margin-top:3px;line-height:1.4">you've edited your copy — pick one</div></div>
+        <div style="display:flex;flex-direction:column">
+          <div style="padding:12px 16px;border-bottom:1px solid hsl(222 18% 13%);display:flex;flex-direction:column;gap:2px;background:hsl(217 91% 60% / .08)"><span style="font-size:12px;font-weight:600;color:hsl(220 14% 94%)">Apply as new version</span><span style="font-size:10px;color:hsl(220 9% 58%)">overwrites your edits · default</span></div>
+          <div style="padding:12px 16px;border-bottom:1px solid hsl(222 18% 13%);display:flex;flex-direction:column;gap:2px"><span style="font-size:12px;font-weight:600;color:hsl(220 14% 88%)">Keep mine</span><span style="font-size:10px;color:hsl(220 9% 58%)">ignore v3</span></div>
+          <div style="padding:12px 16px 16px;display:flex;flex-direction:column;gap:2px"><span style="font-size:12px;font-weight:600;color:hsl(220 14% 88%)">Save as separate copy</span><span style="font-size:10px;color:hsl(220 9% 58%)">keeps both</span></div>
+        </div>
+      </div>
+      <span class="note" style="max-width:270px">three tappable 44px rows · same three choices, no radios needed</span>
+    </div>
+  </div>
+</section>
+
+<!-- ══════ 05 STATES ══════ -->
+<section style="padding:0 40px 64px;border-top:1px solid #d6d5d2">
+  <div style="display:flex;align-items:baseline;gap:12px;flex-wrap:wrap;margin:30px 0 6px">
+    <span class="mono" style="font-weight:600;font-size:12px;color:#fff;background:#1e1e1e;padding:4px 8px;border-radius:5px">05</span>
+    <span style="font-weight:600;font-size:19px;color:#1f1f1f">States · tombstone &amp; empty shelf</span>
+    <span class="mono" style="font-size:12px;color:#8a8a8a">deleted persona page (attributed tombstone) · empty published-chats shelf · moderation-removed</span>
+  </div>
+  <div class="mono" style="font-size:10px;letter-spacing:.1em;color:#a5a5a2;text-transform:uppercase;margin:22px 0 14px">Desktop</div>
+  <div style="display:flex;flex-wrap:wrap;gap:32px;align-items:flex-start">
+
+    <div style="display:flex;flex-direction:column;gap:9px">
+      <span class="badge">Tombstoned persona page · at /p/[persona]</span>
+      <div class="hifi" style="width:450px;border-radius:12px">
+        <div style="padding:8px 18px;border-bottom:1px solid hsl(222 18% 14%);background:hsl(222 24% 6%);display:flex;align-items:center;gap:8px"><span class="mono" style="font-size:11px;color:hsl(220 9% 48%)">char.app/p/</span><span class="mono" style="font-size:11px;color:hsl(220 14% 90%);font-weight:600">night-owl</span></div>
+        <div style="padding:34px 26px;display:flex;flex-direction:column;align-items:center;gap:16px;text-align:center;background:hsl(222 24% 6%)">
+          <span style="width:60px;height:60px;border-radius:14px;border:1.5px dashed hsl(222 18% 26%);background:hsl(222 20% 11%);display:flex;align-items:center;justify-content:center;color:hsl(220 9% 48%);font-size:26px">⌀</span>
+          <div style="display:flex;flex-direction:column;gap:6px;align-items:center">
+            <span style="font-weight:600;font-size:16px;color:hsl(220 9% 70%)">This persona was deleted by its author</span>
+            <span style="font-size:11.5px;color:hsl(220 9% 50%);max-width:320px;line-height:1.5">The persona is gone. This record stays so published chats that used it keep their attribution.</span>
+          </div>
+          <div style="background:hsl(222 22% 11%);border:1px solid hsl(222 18% 20%);border-radius:9px;padding:8px 13px 8px 8px;display:flex;align-items:center;gap:9px">
+            <span style="width:28px;height:28px;border-radius:50%;background:url('assets/kim.png') center 12%/cover;flex:none"></span>
+            <span style="display:flex;flex-direction:column;gap:2px;text-align:left"><span style="font-weight:600;font-size:12.5px;color:hsl(217 91% 72%)">Yuki Nakamura</span><span style="font-size:10.5px;color:hsl(220 9% 50%)">@yukidraws</span></span>
+          </div>
+          <div style="display:flex;gap:18px;color:hsl(220 9% 45%)"><span style="font-size:11px">♥ 318</span><span style="font-size:11px">☾ 41</span><span style="font-size:11px">⎘ 24 copies</span></div>
+        </div>
+      </div>
+      <span class="note" style="max-width:450px">full-page tombstone primitive · attribution chip stays linked · reaction &amp; copy counts frozen · no <b>Use this persona</b>, no version history · copies people already took keep working</span>
+    </div>
+
+    <div style="display:flex;flex-direction:column;gap:22px">
+      <div style="display:flex;flex-direction:column;gap:9px">
+        <span class="badge alt">Empty · published-chats shelf</span>
+        <div class="hifi" style="width:410px;border-radius:12px">
+          <div style="padding:14px 18px;border-bottom:1px solid hsl(222 18% 14%);display:flex;align-items:center;gap:9px"><span style="font-weight:600;font-size:14px;color:hsl(220 14% 94%)">Published chats using this persona</span><span style="font-size:11px;color:hsl(220 9% 50%)">0</span></div>
+          <div style="padding:40px 26px;display:flex;flex-direction:column;align-items:center;gap:12px;text-align:center">
+            <span style="width:52px;height:52px;border-radius:12px;border:1.5px dashed hsl(222 18% 22%);display:flex;align-items:center;justify-content:center;color:hsl(220 9% 40%);font-size:22px">◇</span>
+            <div style="display:flex;flex-direction:column;gap:5px;align-items:center"><span style="font-weight:600;font-size:14px;color:hsl(220 9% 68%)">No published chats yet</span><span style="font-size:11px;color:hsl(220 9% 50%);max-width:280px;line-height:1.5">When someone publishes a chat that features this persona, it'll show up here.</span></div>
+          </div>
+        </div>
+        <span class="note" style="max-width:410px">calm, intentional empty · the rest of the persona page still renders above it</span>
+      </div>
+
+      <div style="display:flex;flex-direction:column;gap:9px">
+        <span class="badge alt">Same frame · removed by moderation</span>
+        <div class="hifi" style="width:410px;border-radius:12px;background:hsl(222 24% 6%);padding:22px 26px;display:flex;align-items:center;gap:14px">
+          <span style="width:40px;height:40px;border-radius:10px;border:1.5px dashed hsl(222 18% 26%);background:hsl(222 20% 11%);flex:none;display:flex;align-items:center;justify-content:center;color:hsl(220 9% 48%);font-size:17px">⌀</span>
+          <div style="display:flex;flex-direction:column;gap:3px"><span style="font-weight:600;font-size:13.5px;color:hsl(220 9% 70%)">Removed by moderation</span><span style="font-size:10.5px;color:hsl(220 9% 48%)">no chip · violates guidelines · position preserved in any chat lineage</span></div>
+        </div>
+        <span class="note" style="max-width:410px">same tombstone family, moderation label · swaps in for the author-deleted page when removed by staff</span>
+      </div>
+    </div>
+  </div>
+
+  <div class="mono" style="font-size:10px;letter-spacing:.1em;color:#a5a5a2;text-transform:uppercase;margin:28px 0 12px">Mobile</div>
+  <div style="display:flex;flex-wrap:wrap;gap:26px;align-items:flex-start">
+    <div style="display:flex;flex-direction:column;gap:9px">
+      <span class="badge">Tombstone · full-page</span>
+      <div class="hifi" style="width:260px;border-radius:12px;background:hsl(222 24% 6%);padding:26px 18px;display:flex;flex-direction:column;align-items:center;gap:13px;text-align:center">
+        <span style="width:48px;height:48px;border-radius:12px;border:1.5px dashed hsl(222 18% 26%);background:hsl(222 20% 11%);display:flex;align-items:center;justify-content:center;color:hsl(220 9% 48%);font-size:21px">⌀</span>
+        <span style="font-weight:600;font-size:14px;color:hsl(220 9% 70%);line-height:1.35">Persona deleted by its author</span>
+        <div style="background:hsl(222 22% 11%);border:1px solid hsl(222 18% 20%);border-radius:9px;padding:7px 11px 7px 7px;display:flex;align-items:center;gap:8px"><span style="width:24px;height:24px;border-radius:50%;background:url('assets/kim.png') center 12%/cover;flex:none"></span><span style="display:flex;flex-direction:column;gap:2px;text-align:left"><span style="font-weight:600;font-size:11.5px;color:hsl(217 91% 72%)">Yuki Nakamura</span><span style="font-size:10px;color:hsl(220 9% 50%)">@yukidraws</span></span></div>
+        <div style="display:flex;gap:14px;color:hsl(220 9% 45%)"><span style="font-size:10px">♥ 318</span><span style="font-size:10px">⎘ 24</span></div>
+      </div>
+      <span class="note" style="max-width:260px">same pattern, centred, tighter</span>
+    </div>
+    <div style="display:flex;flex-direction:column;gap:9px">
+      <span class="badge alt">Empty shelf</span>
+      <div class="hifi" style="width:260px;border-radius:12px">
+        <div style="padding:12px 14px;border-bottom:1px solid hsl(222 18% 14%);display:flex;align-items:center;gap:7px"><span style="font-weight:600;font-size:12.5px;color:hsl(220 14% 92%)">Chats using this</span><span style="font-size:10px;color:hsl(220 9% 50%)">0</span></div>
+        <div style="padding:32px 20px;display:flex;flex-direction:column;align-items:center;gap:10px;text-align:center"><span style="width:44px;height:44px;border-radius:11px;border:1.5px dashed hsl(222 18% 22%);display:flex;align-items:center;justify-content:center;color:hsl(220 9% 40%);font-size:19px">◇</span><div style="display:flex;flex-direction:column;gap:4px;align-items:center"><span style="font-weight:600;font-size:12.5px;color:hsl(220 9% 68%)">No published chats yet</span><span style="font-size:10px;color:hsl(220 9% 50%);line-height:1.5;max-width:190px">Chats featuring this persona will show here.</span></div></div>
+      </div>
+      <span class="note" style="max-width:260px">tightened, same calm copy</span>
+    </div>
+  </div>
+</section>
+</x-dc>
+</body>
+</html>

@@ -1,0 +1,1152 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet><meta name="design_doc_mode" content="canvas"><link rel="preconnect" href="https://fonts.googleapis.com"><link href="https://fonts.googleapis.com/css2?family=Patrick+Hand&family=Baloo+2:wght@500;600;700;800&family=Chakra+Petch:wght@500;600;700&family=Kanit:ital,wght@0,500;0,600;0,700;1,700&family=Bangers&family=Nunito:ital,wght@0,500;0,600;0,700;0,800;1,600&family=Cormorant+Garamond:ital,wght@0,500;0,600;0,700;1,500;1,600;1,700&family=Outfit:wght@400;500;600;700&family=Crimson+Pro:ital,wght@0,500;0,600;1,500&display=swap" rel="stylesheet"><script src="image-slot.js"></script><style>body{margin:0;background:#f0eee9;font-family:system-ui,sans-serif}a{color:#2a78d6}a:hover{color:#1b5aa8}.dv-turn{padding:40px 44px 32px;border-bottom:1px solid rgba(0,0,0,.08)}.dv-thd{display:flex;align-items:baseline;gap:10px;margin:0 0 20px}.dv-tid{font:600 10px ui-monospace,Menlo,monospace;padding:3px 7px;background:#1a1a1a;color:#fff;border-radius:4px;text-decoration:none}.dv-tname{font:600 15px/1.2 system-ui,sans-serif;color:#1a1a1a}.dv-opts{display:flex;flex-wrap:wrap;gap:32px;align-items:flex-start}.dv-opt{flex:none;display:flex;flex-direction:column;gap:9px;scroll-margin-top:16px}.dv-oid{font:600 10.5px ui-monospace,Menlo,monospace;padding:3px 7px;background:rgba(0,0,0,.08);color:#1a1a1a;border-radius:5px;text-decoration:none}.dv-olabel{display:flex;align-items:baseline;gap:8px;font:400 14px/1.3 system-ui,sans-serif;color:rgba(0,0,0,.6)}.dv-opt:target .dv-oid{background:#2a78d6;color:#fff}.hifi{font-family:ui-sans-serif,system-ui,-apple-system,'Segoe UI',sans-serif;color:hsl(220 14% 92%);background:hsl(222 24% 7%);border-radius:14px;overflow:hidden;box-shadow:0 20px 50px rgba(0,0,0,.35);border:1px solid rgba(0,0,0,.4)}.si{display:flex;align-items:center;gap:10px;padding:8px 12px;border-radius:8px;font-size:13.5px;font-weight:500;color:hsl(220 9% 64%);cursor:default}.si:hover{background:hsl(222 18% 14%);color:hsl(220 14% 92%)}.si.on{background:hsl(222 18% 18%);color:hsl(220 14% 92%)}.shdr{font-size:10.5px;font-weight:600;letter-spacing:.09em;color:hsl(220 9% 42%);padding:14px 12px 5px}.ccard{background:hsl(222 22% 10%);border:1px solid hsl(222 18% 18%);border-radius:12px;padding:16px}.ph-av{border-radius:50%;background:repeating-linear-gradient(45deg,hsl(222 18% 16%),hsl(222 18% 16%) 4px,hsl(222 18% 13%) 4px,hsl(222 18% 13%) 8px);flex:none}.ph-ln{height:9px;border-radius:4px;background:hsl(222 18% 15%)}.tab{flex:1;display:flex;flex-direction:column;align-items:center;gap:3px;padding:8px 0 4px;font-size:10.5px;font-weight:500;color:hsl(220 9% 58%)}.tab.on{color:hsl(217 91% 65%)}</style></helmet>
+<div style="padding:30px 44px 24px;border-bottom:1px solid rgba(0,0,0,.08)">
+<div style="display:flex;align-items:baseline;gap:12px;flex-wrap:wrap">
+<span style="font-weight:700;font-size:24px;color:#1c1c1c">Nav &amp; Chat — Hi-Fi</span>
+<span style="font-family:ui-monospace,Menlo,monospace;font-size:11.5px;color:#2c2c2c;background:#d5d4d1;border:1px solid #c2c1be;padding:3px 8px;border-radius:5px">HI-FI · app dark theme tokens</span>
+</div>
+<div style="font-size:12.5px;color:#7f7e7b;max-width:900px;line-height:1.55;margin-top:8px;font-family:ui-monospace,Menlo,monospace">Hi-fi render of <b>Nav Wireframes</b> with real character art. Frames use the shipped tokens from globals.css (.dark): bg <b>222 24% 7%</b> · card <b>222 22% 10%</b> · primary <b>217 91% 60%</b> · dialogue amber <b>34 92% 62%</b>. Frame ids match the wireframe doc (2a, 4a, …).</div>
+</div>
+<section class="dv-turn" id="t11">
+<div class="dv-thd"><a class="dv-tid" href="#t11">11</a><span class="dv-tname">Gallery provenance — the character's own images vs. the user's generations. Two segments, because the available actions differ; refines <a class="dv-oid" href="#10a">10a</a>.</span></div>
+<div class="dv-opts">
+
+<div class="dv-opt" id="11a">
+<div class="dv-olabel"><a class="dv-oid" href="#11a">11a</a>Desktop panel — segmented, not mixed</div>
+<div style="display:flex;gap:14px;align-items:flex-start">
+<div style="width:320px;background:hsl(222 24% 8%);border:1px solid hsl(222 18% 18%);border-radius:12px;display:flex;flex-direction:column;overflow:hidden">
+<div style="flex:none;display:flex;align-items:center;gap:8px;padding:11px 15px;border-bottom:1px solid hsl(222 18% 15%)">
+<span style="font-size:13px;font-weight:600;color:hsl(220 14% 92%);white-space:nowrap">Gallery</span>
+<span style="font-size:10.5px;color:hsl(220 9% 48%);white-space:nowrap">20 images</span>
+<span style="margin-left:auto;color:hsl(220 9% 48%);flex:none">✕</span>
+</div>
+<div style="padding:12px 15px 15px">
+<div style="display:flex;gap:3px;background:hsl(222 20% 11%);border:1px solid hsl(222 18% 16%);border-radius:9px;padding:3px">
+<span style="flex:1;text-align:center;border-radius:7px;padding:5px 0;font-size:11.5px;font-weight:500;white-space:nowrap;background:hsl(222 18% 17%);color:hsl(220 14% 90%)">Character 14</span>
+<span style="flex:1;text-align:center;border-radius:7px;padding:5px 0;font-size:11.5px;font-weight:500;white-space:nowrap;color:hsl(220 9% 55%)">Yours 6</span>
+</div>
+
+<div style="font-size:10.5px;color:hsl(220 9% 45%);margin:10px 0 9px;line-height:1.45">Shipped with the character by <span style="color:hsl(220 14% 78%)">@mirawrites</span> · everyone who chats with her sees these.</div>
+<div style="display:grid;grid-template-columns:repeat(3,1fr);gap:8px">
+<div style="position:relative"><div style="aspect-ratio:3/4;border-radius:11px;background:url('assets/milena.png') center top/cover;border:2px solid hsl(217 91% 62%)"></div><span style="position:absolute;bottom:5px;left:5px;right:5px;text-align:center;font-size:9px;color:hsl(217 91% 72%);background:hsl(222 24% 7% / .8);border-radius:5px;padding:1px 0">in chat</span></div>
+<div style="aspect-ratio:3/4;border-radius:11px;background:url('assets/milena.png') center top/cover;border:1px solid hsl(222 18% 17%);display:flex;align-items:center;justify-content:center;font-size:10px;color:transparent"></div><div style="aspect-ratio:3/4;border-radius:11px;background:url('assets/milena.png') center 30%/cover;border:1px solid hsl(222 18% 17%);display:flex;align-items:center;justify-content:center;font-size:10px;color:transparent"></div><div style="aspect-ratio:3/4;border-radius:11px;background:url('assets/milena.png') center 65%/cover;border:1px solid hsl(222 18% 17%);display:flex;align-items:center;justify-content:center;font-size:10px;color:transparent"></div><div style="aspect-ratio:3/4;border-radius:11px;background:url('assets/milena.png') left top/cover;border:1px solid hsl(222 18% 17%);display:flex;align-items:center;justify-content:center;font-size:10px;color:transparent"></div><div style="aspect-ratio:3/4;border-radius:11px;background:url('assets/milena.png') right 15%/cover;border:1px solid hsl(222 18% 17%);display:flex;align-items:center;justify-content:center;font-size:10px;color:transparent"></div>
+</div>
+<div style="font-size:11px;color:hsl(220 9% 42%);text-align:center;margin-top:10px">scroll for 8 more</div>
+<div style="border-top:1px solid hsl(222 18% 14%);margin-top:12px;padding-top:10px;font-size:11px;color:hsl(220 9% 45%);line-height:1.5">hover → <span style="color:hsl(220 14% 78%)">Use as chat portrait</span> · no delete here: these belong to the character</div>
+</div>
+</div>
+<div style="width:320px;background:hsl(222 24% 8%);border:1px solid hsl(222 18% 18%);border-radius:12px;display:flex;flex-direction:column;overflow:hidden">
+<div style="flex:none;display:flex;align-items:center;gap:8px;padding:11px 15px;border-bottom:1px solid hsl(222 18% 15%)">
+<span style="font-size:13px;font-weight:600;color:hsl(220 14% 92%);white-space:nowrap">Gallery</span>
+<span style="font-size:10.5px;color:hsl(220 9% 48%);white-space:nowrap">20 images</span>
+<span style="margin-left:auto;color:hsl(220 9% 48%);flex:none">✕</span>
+</div>
+<div style="padding:12px 15px 15px">
+<div style="display:flex;gap:3px;background:hsl(222 20% 11%);border:1px solid hsl(222 18% 16%);border-radius:9px;padding:3px">
+<span style="flex:1;text-align:center;border-radius:7px;padding:5px 0;font-size:11.5px;font-weight:500;white-space:nowrap;color:hsl(220 9% 55%)">Character 14</span>
+<span style="flex:1;text-align:center;border-radius:7px;padding:5px 0;font-size:11.5px;font-weight:500;white-space:nowrap;background:hsl(222 18% 17%);color:hsl(220 14% 90%)">Yours 6</span>
+</div>
+
+<div style="font-size:10.5px;color:hsl(220 9% 45%);margin:10px 0 9px;line-height:1.45">Made by you in this chat · <span style="color:hsl(220 14% 78%)">private</span> — nobody else sees them, and they follow the character across your chats.</div>
+<div style="display:grid;grid-template-columns:repeat(3,1fr);gap:8px">
+<div style="aspect-ratio:3/4;border-radius:11px;border:1px dashed hsl(222 18% 24%);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;font-size:10px;color:hsl(220 9% 55%);text-align:center;line-height:1.3"><span style="font-size:13px;color:hsl(258 65% 72%)">✨</span>Generate</div>
+<div style="aspect-ratio:3/4;border-radius:11px;background:url('assets/milena.png') center top/190% auto;border:1px solid hsl(222 18% 17%);display:flex;align-items:center;justify-content:center;font-size:10px;color:transparent"></div><div style="aspect-ratio:3/4;border-radius:11px;background:url('assets/milena.png') center 45%/170% auto;border:1px solid hsl(222 18% 17%);display:flex;align-items:center;justify-content:center;font-size:10px;color:transparent"></div><div style="aspect-ratio:3/4;border-radius:11px;background:url('assets/milena.png') right 55%/cover;border:1px solid hsl(222 18% 17%);display:flex;align-items:center;justify-content:center;font-size:10px;color:transparent"></div><div style="aspect-ratio:3/4;border-radius:11px;background:url('assets/milena.png') left 40%/cover;border:1px solid hsl(222 18% 17%);display:flex;align-items:center;justify-content:center;font-size:10px;color:transparent"></div><div style="aspect-ratio:3/4;border-radius:11px;background:url('assets/milena.png') center 85%/cover;border:1px solid hsl(222 18% 17%);display:flex;align-items:center;justify-content:center;font-size:10px;color:transparent"></div>
+</div>
+<div style="border-top:1px solid hsl(222 18% 14%);margin-top:12px;padding-top:10px;font-size:11px;color:hsl(220 9% 45%);line-height:1.5">hover → <span style="color:hsl(220 14% 78%)">Use as chat portrait</span> · these count against your image credits<br /><span style="color:hsl(220 9% 38%)">Delete lives in the lightbox ⋯ menu, red only on the confirm step</span></div>
+</div>
+</div>
+</div>
+<div style="font:12px system-ui,sans-serif;color:rgba(0,0,0,.55);max-width:670px">Two segments beat one mixed grid with corner badges: the actions genuinely differ (the character's images can't be deleted by you; yours can, and only yours cost credits), and a per-tile badge would have to carry that rule silently. Counts live in the segment labels, so you can see at a glance that a character has 14 and you've made 6. Defaults to <b>Character</b>; remembers your last segment per character. Generate is the first cell of <b>Yours</b> — it's an action in the same shape as its results, so no separate button competes with the grid. Delete is deliberately <b>not</b> a peer of "Use as chat portrait": the hover action is the one you'll want 20× more often, so delete drops to the lightbox ⋯ menu (long-press on mobile) and only turns red on the confirm.</div>
+</div>
+
+<div class="dv-opt" id="11b">
+<div class="dv-olabel"><a class="dv-oid" href="#11b">11b</a>Lightbox attribution + mobile segments</div>
+<div style="display:flex;gap:14px;align-items:flex-start">
+<div class="hifi" style="width:330px;height:300px;position:relative;overflow:hidden;background:hsl(222 24% 5%)">
+<div style="position:absolute;inset:0;display:flex;align-items:center;justify-content:center;padding:30px 46px"><div style="height:100%;aspect-ratio:3/4;position:relative;border-radius:8px;overflow:hidden;background:hsl(258 22% 16%)"><img src="assets/milena.png" alt="" style="position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:center top"><span style="position:absolute;top:8px;left:8px;border-radius:999px;background:hsl(222 24% 6% / .72);backdrop-filter:blur(4px);border:1px solid hsl(222 18% 30% / .6);padding:3px 9px;font-size:10px;color:hsl(220 14% 82%);white-space:nowrap">by @mirawrites</span></div></div>
+<div style="position:absolute;top:11px;left:14px;right:14px;display:flex;align-items:center;gap:8px"><span style="font-size:11px;color:hsl(220 9% 62%);white-space:nowrap">3 / 14</span><span style="margin-left:auto;color:hsl(220 14% 85%);flex:none">✕</span></div>
+<div style="position:absolute;bottom:12px;left:14px;right:14px;display:flex;justify-content:center"><span style="border:1px solid hsl(222 18% 26%);background:hsl(222 24% 9% / .85);border-radius:999px;padding:6px 14px;font-size:11.5px;color:hsl(220 14% 88%);white-space:nowrap">Use as chat portrait</span></div>
+</div>
+<div class="hifi" style="width:330px;height:300px;position:relative;overflow:hidden;background:hsl(222 24% 5%)">
+<div style="position:absolute;inset:0;display:flex;align-items:center;justify-content:center;padding:30px 46px"><div style="height:100%;aspect-ratio:3/4;position:relative;border-radius:8px;overflow:hidden;background:hsl(258 22% 16%)"><img src="assets/milena.png" alt="" style="position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:center 28%"><span style="position:absolute;top:8px;left:8px;border-radius:999px;background:hsl(258 60% 30% / .5);backdrop-filter:blur(4px);border:1px solid hsl(258 60% 62% / .5);padding:3px 9px;font-size:10px;color:hsl(258 78% 86%);white-space:nowrap">✨ yours · private</span></div></div>
+<div style="position:absolute;top:11px;left:14px;right:14px;display:flex;align-items:center;gap:8px"><span style="font-size:11px;color:hsl(220 9% 62%);white-space:nowrap">2 / 6</span><span style="margin-left:auto;display:flex;align-items:center;gap:12px;flex:none"><span style="color:hsl(220 9% 62%)">⋯</span><span style="color:hsl(220 14% 85%)">✕</span></span></div>
+<div style="position:absolute;bottom:12px;left:14px;right:14px;display:flex;justify-content:center"><span style="border:1px solid hsl(222 18% 26%);background:hsl(222 24% 9% / .85);border-radius:999px;padding:6px 14px;font-size:11.5px;color:hsl(220 14% 88%);white-space:nowrap">Use as chat portrait</span></div>
+<div style="position:absolute;top:34px;right:14px;width:150px;background:hsl(222 22% 11%);border:1px solid hsl(222 18% 20%);border-radius:10px;padding:4px;box-shadow:0 12px 30px rgba(0,0,0,.55);font-size:11.5px;color:hsl(220 14% 85%)"><div style="padding:7px 9px;border-radius:7px;white-space:nowrap">Download</div><div style="padding:7px 9px;border-radius:7px;white-space:nowrap">Regenerate like this</div><div style="border-top:1px solid hsl(222 18% 17%);margin:3px 0"></div><div style="padding:7px 9px;border-radius:7px;color:hsl(220 9% 58%);white-space:nowrap">Delete image</div></div>
+</div>
+<div class="hifi" style="width:250px;height:470px;border-radius:24px;display:flex;flex-direction:column;overflow:hidden">
+<div style="flex:none;display:flex;align-items:center;gap:9px;padding:14px 14px 11px"><span style="color:hsl(220 9% 62%);font-size:15px;flex:none">✕</span><span style="font-size:15px;font-weight:600;color:hsl(220 14% 93%);white-space:nowrap">Gallery</span></div>
+<div style="flex:none;padding:0 14px 11px"><div style="display:flex;gap:3px;background:hsl(222 20% 11%);border:1px solid hsl(222 18% 16%);border-radius:9px;padding:3px">
+<span style="flex:1;text-align:center;border-radius:7px;padding:5px 0;font-size:11.5px;font-weight:500;white-space:nowrap;color:hsl(220 9% 55%)">Character 14</span>
+<span style="flex:1;text-align:center;border-radius:7px;padding:5px 0;font-size:11.5px;font-weight:500;white-space:nowrap;background:hsl(222 18% 17%);color:hsl(220 14% 90%)">Yours 6</span>
+</div></div>
+<div style="flex:1;padding:0 14px;overflow:hidden">
+<div style="font-size:10.5px;color:hsl(220 9% 45%);margin-bottom:9px;line-height:1.45">Private to you · long-press for delete</div>
+<div style="display:grid;grid-template-columns:repeat(3,1fr);gap:7px">
+<div style="aspect-ratio:3/4;border-radius:10px;border:1px dashed hsl(222 18% 24%);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;font-size:9.5px;color:hsl(220 9% 55%)"><span style="font-size:13px;color:hsl(258 65% 72%)">✨</span>Generate</div>
+<div style="aspect-ratio:3/4;border-radius:10px;background:url('assets/milena.png') center top/cover;border:1px solid hsl(222 18% 17%);display:flex;align-items:center;justify-content:center;font-size:10px;color:transparent"></div><div style="aspect-ratio:3/4;border-radius:10px;background:url('assets/milena.png') center 30%/cover;border:1px solid hsl(222 18% 17%);display:flex;align-items:center;justify-content:center;font-size:10px;color:transparent"></div><div style="aspect-ratio:3/4;border-radius:10px;background:url('assets/milena.png') center 65%/cover;border:1px solid hsl(222 18% 17%);display:flex;align-items:center;justify-content:center;font-size:10px;color:transparent"></div><div style="aspect-ratio:3/4;border-radius:10px;background:url('assets/milena.png') left top/cover;border:1px solid hsl(222 18% 17%);display:flex;align-items:center;justify-content:center;font-size:10px;color:transparent"></div><div style="aspect-ratio:3/4;border-radius:10px;background:url('assets/milena.png') right 15%/cover;border:1px solid hsl(222 18% 17%);display:flex;align-items:center;justify-content:center;font-size:10px;color:transparent"></div>
+</div>
+</div>
+</div>
+</div>
+<div style="font:12px system-ui,sans-serif;color:rgba(0,0,0,.55);max-width:670px">Provenance is stated once, on a chip in the lightbox's bottom bar — beside the image, not competing with the counter and controls up top: creator handle for the character's images, a violet "✨ yours · private" for your generations — which is also where Delete lives, and only there. Delete is <b>not</b> a peer of "Use as chat portrait": the portrait swap is the action you'll take 20× more often, so it keeps the single visible pill, and destructive actions sit behind ⋯ (Download · Regenerate like this · Delete image), grey in the menu and red only on the confirm. Mobile keeps the same segmented control; delete moves to long-press, consistent with <a class="dv-oid" href="#4f">4f</a>.</div>
+</div>
+
+</div>
+<p class="dv-next" style="margin:22px 0 0;font:14px/1.5 system-ui,sans-serif;color:rgba(0,0,0,.55)">Data delta on top of frame <a class="dv-tid" href="#t10">10</a>: <code>character_image</code> needs an <code>owner_user_id</code> (null = the character's own, shipped by its creator) and the list endpoint takes a <code>scope=character|mine</code> param — so "yours" is a filter, not a second table. Two rules worth confirming: your generations follow the <b>character</b> (visible in every chat you have with her), not one chat; and a public character's images stay with the original when you clone it, while your generations do not travel to other users. Sequencing: frame 10's plumbing ships first with the Character segment only; the Yours segment lands with image generation.</p>
+</section>
+<section class="dv-turn" id="t10">
+<div class="dv-thd"><a class="dv-tid" href="#t10">10</a><span class="dv-tname">Character gallery from chat — tens of images, reachable without leaving the conversation. Net-new: characters have one avatar today, so this needs an images table + ordering.</span></div>
+<div class="dv-opts">
+
+<div class="dv-opt" id="10a">
+<div class="dv-olabel"><a class="dv-oid" href="#10a">10a</a>Desktop — count chip on the portrait opens a gallery panel in the same right-hand slot as memory</div>
+<div class="hifi" style="width:760px;height:640px;display:flex;overflow:hidden;position:relative">
+<div style="width:52px;flex:none;border-right:1px solid hsl(222 18% 14%);background:hsl(222 24% 6%);display:flex;flex-direction:column;align-items:center;gap:14px;padding:14px 0">
+<span style="width:26px;height:26px;border-radius:8px;background:hsl(217 91% 60% / .18);border:1px solid hsl(217 91% 60% / .4)"></span>
+<span style="width:22px;height:22px;border-radius:7px;background:hsl(222 18% 13%)"></span>
+</div>
+<div style="width:180px;flex:none;position:relative;background:hsl(258 22% 15%)">
+<img src="assets/milena.png" alt="" style="position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:center top">
+<div style="position:absolute;inset:auto 0 0 0;height:42%;background:linear-gradient(transparent,hsl(222 24% 7% / .92))"></div>
+<div style="position:absolute;left:13px;right:13px;bottom:11px"><div style="font-size:14px;font-weight:600;color:hsl(220 14% 95%)">Mrs Graves</div><div style="font-size:11px;color:hsl(220 9% 62%);margin-top:2px">strict · teacher</div></div>
+<div style="position:absolute;top:11px;right:11px;display:flex;align-items:center;gap:5px;background:hsl(222 24% 7% / .82);border:1px solid hsl(222 18% 26%);border-radius:999px;padding:4px 10px;font-size:11px;font-weight:500;color:hsl(220 14% 90%);white-space:nowrap"><span style="font-size:10px">▤</span>14</div>
+</div>
+<div style="flex:1;display:flex;flex-direction:column;min-width:0">
+<div style="flex:none;display:flex;align-items:center;gap:10px;padding:11px 14px;border-bottom:1px solid hsl(222 18% 14%)">
+<div style="font-size:13px;font-weight:600;color:hsl(220 14% 92%);white-space:nowrap">Detention, again <span style="color:hsl(220 9% 48%);font-weight:400">▾</span></div>
+<div style="margin-left:auto;display:flex;align-items:center;gap:9px">
+<span style="display:flex;align-items:center;gap:5px;border:1px solid hsl(222 18% 18%);border-radius:999px;padding:2px 9px;font-size:11px;color:hsl(220 14% 82%);white-space:nowrap;flex:none"><span style="width:12px;height:12px;border-radius:50%;background:hsl(258 50% 45%)"></span>Mira</span>
+<span style="width:19px;height:19px;flex:none;border-radius:5px;background:hsl(222 18% 14%);border:1px solid hsl(222 18% 20%)"></span>
+<span style="color:hsl(220 9% 55%);font-size:13px">⋯</span>
+</div>
+</div>
+<div style="flex:1;padding:14px 16px;display:flex;flex-direction:column;gap:12px;overflow:hidden">
+<div style="display:flex;gap:10px;max-width:90%"><div style="width:2px;flex:none;background:hsl(222 18% 20%);border-radius:2px"></div><div style="font-size:12.5px;line-height:1.65;font-style:italic;color:hsl(220 14% 84%)">The classroom was silent, save for the rhythmic tapping of her pen.</div></div>
+<div style="align-self:flex-end;background:hsl(222 22% 12%);border:1px solid hsl(222 18% 18%);border-radius:13px;padding:8px 12px;font-size:12.5px;color:hsl(220 14% 88%);max-width:70%">I'm sorry I'm late.</div>
+</div>
+<div style="flex:none;padding:11px 16px 14px;border-top:1px solid hsl(222 18% 14%)"><div style="border:1px solid hsl(222 18% 18%);background:hsl(222 22% 10%);border-radius:12px;padding:9px 12px;font-size:12px;color:hsl(220 9% 45%)">Say something…</div></div>
+</div>
+<div style="position:absolute;top:43px;right:0;bottom:0;width:320px;background:hsl(222 24% 8%);border-left:1px solid hsl(222 18% 18%);box-shadow:-20px 0 50px rgba(0,0,0,.5);display:flex;flex-direction:column;overflow:hidden">
+<div style="flex:none;display:flex;align-items:center;gap:8px;padding:11px 15px;border-bottom:1px solid hsl(222 18% 15%)">
+<span style="font-size:13px;font-weight:600;color:hsl(220 14% 92%);white-space:nowrap">Gallery</span>
+<span style="font-size:10.5px;color:hsl(220 9% 48%);white-space:nowrap">14 images</span>
+<span style="margin-left:auto;color:hsl(220 9% 48%);flex:none">✕</span>
+</div>
+<div style="flex:1;padding:13px 15px;overflow:hidden">
+<div style="display:grid;grid-template-columns:repeat(3,1fr);gap:8px">
+<div style="position:relative"><div style="aspect-ratio:3/4;border-radius:11px;background:url('assets/milena.png') center top/cover;border:2px solid hsl(217 91% 62%)"></div><span style="position:absolute;bottom:5px;left:5px;right:5px;text-align:center;font-size:9px;color:hsl(217 91% 72%);background:hsl(222 24% 7% / .8);border-radius:5px;padding:1px 0">in chat</span></div>
+<div style="aspect-ratio:3/4;border-radius:11px;background:url('assets/milena.png') center top/190% auto;border:1px solid hsl(222 18% 17%);display:flex;align-items:center;justify-content:center;font-size:10px;color:transparent"></div><div style="aspect-ratio:3/4;border-radius:11px;background:url('assets/milena.png') center 45%/170% auto;border:1px solid hsl(222 18% 17%);display:flex;align-items:center;justify-content:center;font-size:10px;color:transparent"></div><div style="aspect-ratio:3/4;border-radius:11px;background:url('assets/milena.png') right 55%/cover;border:1px solid hsl(222 18% 17%);display:flex;align-items:center;justify-content:center;font-size:10px;color:transparent"></div><div style="aspect-ratio:3/4;border-radius:11px;background:url('assets/milena.png') left 40%/cover;border:1px solid hsl(222 18% 17%);display:flex;align-items:center;justify-content:center;font-size:10px;color:transparent"></div><div style="aspect-ratio:3/4;border-radius:11px;background:url('assets/milena.png') center 85%/cover;border:1px solid hsl(222 18% 17%);display:flex;align-items:center;justify-content:center;font-size:10px;color:transparent"></div><div style="aspect-ratio:3/4;border-radius:11px;background:url('assets/milena.png') center top/cover;border:1px solid hsl(222 18% 17%);display:flex;align-items:center;justify-content:center;font-size:10px;color:transparent"></div><div style="aspect-ratio:3/4;border-radius:11px;background:url('assets/milena.png') center 30%/cover;border:1px solid hsl(222 18% 17%);display:flex;align-items:center;justify-content:center;font-size:10px;color:transparent"></div><div style="aspect-ratio:3/4;border-radius:11px;background:url('assets/milena.png') center 65%/cover;border:1px solid hsl(222 18% 17%);display:flex;align-items:center;justify-content:center;font-size:10px;color:transparent"></div>
+</div>
+<div style="font-size:11px;color:hsl(220 9% 42%);text-align:center;margin-top:11px">scroll for 5 more</div>
+<div style="border-top:1px solid hsl(222 18% 14%);margin-top:12px;padding-top:11px;font-size:11px;color:hsl(220 9% 45%);line-height:1.5">Click any image to view it large · hover → <span style="color:hsl(220 14% 78%)">Use as chat portrait</span></div>
+</div>
+</div>
+</div>
+<div style="font:12px system-ui,sans-serif;color:rgba(0,0,0,.55);max-width:760px">Entry is the count chip on the portrait (▤ 14) — the portrait itself still opens the character sheet, so no affordance is stolen. The panel reuses the memory slot: same width band, starts below the header, no scrim, and only one of the two can be open. 3-up thumbs, lazily loaded, active one ringed. "Use as chat portrait" swaps the panel art for this session only.</div>
+</div>
+
+<div class="dv-opt" id="10b">
+<div class="dv-olabel"><a class="dv-oid" href="#10b">10b</a>Desktop lightbox — from a thumb, full art with counter and arrows</div>
+<div class="hifi" style="width:520px;height:400px;position:relative;overflow:hidden;background:hsl(222 24% 5%)">
+<div style="position:absolute;inset:0;display:flex;align-items:center;justify-content:center;padding:34px 52px">
+<div style="height:100%;aspect-ratio:3/4;position:relative;border-radius:8px;overflow:hidden;background:hsl(258 22% 16%)"><img src="assets/milena.png" alt="" style="position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:center top"></div>
+</div>
+<div style="position:absolute;top:12px;left:16px;font-size:11.5px;color:hsl(220 9% 62%);white-space:nowrap">3 / 14</div>
+<div style="position:absolute;top:10px;right:14px;display:flex;gap:12px;align-items:center;color:hsl(220 14% 85%);font-size:13px"><span style="white-space:nowrap;font-size:11.5px;color:hsl(220 9% 70%)">Use as chat portrait</span><span>✕</span></div>
+<div style="position:absolute;top:50%;left:12px;transform:translateY(-50%);width:28px;height:28px;border-radius:50%;background:hsl(222 24% 10% / .8);border:1px solid hsl(222 18% 22%);display:flex;align-items:center;justify-content:center;font-size:12px;color:hsl(220 14% 85%)">‹</div>
+<div style="position:absolute;top:50%;right:12px;transform:translateY(-50%);width:28px;height:28px;border-radius:50%;background:hsl(222 24% 10% / .8);border:1px solid hsl(222 18% 22%);display:flex;align-items:center;justify-content:center;font-size:12px;color:hsl(220 14% 85%)">›</div>
+</div>
+<div style="font:12px system-ui,sans-serif;color:rgba(0,0,0,.55);max-width:520px">← → arrows and Esc work · no filmstrip: the panel behind is the index, so the lightbox stays quiet</div>
+</div>
+
+<div class="dv-opt" id="10c">
+<div class="dv-olabel"><a class="dv-oid" href="#10c">10c</a>Mobile — count pill on the art header → full-screen grid sheet → swipeable lightbox</div>
+<div style="display:flex;gap:14px;align-items:flex-start">
+<div class="hifi" style="width:270px;height:560px;border-radius:26px;display:flex;flex-direction:column;overflow:hidden">
+<div style="position:relative;height:190px;flex:none;background:hsl(258 22% 15%)">
+<img src="assets/milena.png" alt="" style="position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:center 12%">
+<div style="position:absolute;inset:auto 0 0 0;height:55%;background:linear-gradient(transparent,hsl(222 24% 7% / .95))"></div>
+<div style="position:absolute;top:11px;left:12px;right:12px;display:flex;align-items:center;gap:8px">
+<span style="color:hsl(220 14% 92%);font-size:15px;flex:none">‹</span>
+<span style="margin-left:auto;display:flex;align-items:center;gap:5px;background:hsl(222 24% 7% / .82);border:1px solid hsl(222 18% 26%);border-radius:999px;padding:5px 11px;font-size:11.5px;color:hsl(220 14% 90%);white-space:nowrap;flex:none"><span style="font-size:10px">▤</span>14</span>
+<span style="width:20px;height:20px;flex:none;border-radius:6px;background:hsl(222 24% 7% / .82);border:1px solid hsl(222 18% 26%)"></span>
+<span style="color:hsl(220 14% 92%);font-size:14px;flex:none">⋯</span>
+</div>
+<div style="position:absolute;left:14px;right:14px;bottom:11px"><div style="font-size:15px;font-weight:600;color:hsl(220 14% 95%)">Mrs Graves</div></div>
+</div>
+<div style="flex:1;padding:13px 14px;display:flex;flex-direction:column;gap:11px;overflow:hidden">
+<div style="display:flex;gap:9px"><div style="width:2px;flex:none;background:hsl(222 18% 20%);border-radius:2px"></div><div style="font-size:12.5px;line-height:1.6;font-style:italic;color:hsl(220 14% 84%)">The classroom was silent, save for the tapping of her pen.</div></div>
+<div style="align-self:flex-end;background:hsl(222 22% 12%);border:1px solid hsl(222 18% 18%);border-radius:13px;padding:8px 12px;font-size:12.5px;color:hsl(220 14% 88%);max-width:75%">I'm sorry I'm late.</div>
+</div>
+<div style="flex:none;padding:10px 14px 14px;border-top:1px solid hsl(222 18% 14%)"><div style="border:1px solid hsl(222 18% 18%);background:hsl(222 22% 10%);border-radius:12px;padding:9px 12px;font-size:12px;color:hsl(220 9% 45%)">Say something…</div></div>
+</div>
+<div class="hifi" style="width:270px;height:560px;border-radius:26px;display:flex;flex-direction:column;overflow:hidden">
+<div style="flex:none;display:flex;align-items:center;gap:9px;padding:15px 15px 12px;border-bottom:1px solid hsl(222 18% 14%)">
+<span style="color:hsl(220 9% 62%);font-size:15px;flex:none">✕</span>
+<span style="font-size:15px;font-weight:600;color:hsl(220 14% 93%);white-space:nowrap">Gallery</span>
+<span style="font-size:11.5px;color:hsl(220 9% 48%);white-space:nowrap">14</span>
+</div>
+<div style="flex:1;padding:13px 15px;overflow:hidden">
+<div style="display:grid;grid-template-columns:repeat(3,1fr);gap:7px">
+<div style="position:relative"><div style="aspect-ratio:3/4;border-radius:10px;background:url('assets/milena.png') center top/cover;border:2px solid hsl(217 91% 62%)"></div><span style="position:absolute;bottom:4px;left:4px;right:4px;text-align:center;font-size:8.5px;color:hsl(217 91% 72%);background:hsl(222 24% 7% / .8);border-radius:5px;padding:1px 0">in chat</span></div>
+<div style="aspect-ratio:3/4;border-radius:10px;background:url('assets/milena.png') left top/cover;border:1px solid hsl(222 18% 17%);display:flex;align-items:center;justify-content:center;font-size:10px;color:transparent"></div><div style="aspect-ratio:3/4;border-radius:10px;background:url('assets/milena.png') right 15%/cover;border:1px solid hsl(222 18% 17%);display:flex;align-items:center;justify-content:center;font-size:10px;color:transparent"></div><div style="aspect-ratio:3/4;border-radius:10px;background:url('assets/milena.png') center top/190% auto;border:1px solid hsl(222 18% 17%);display:flex;align-items:center;justify-content:center;font-size:10px;color:transparent"></div><div style="aspect-ratio:3/4;border-radius:10px;background:url('assets/milena.png') center 45%/170% auto;border:1px solid hsl(222 18% 17%);display:flex;align-items:center;justify-content:center;font-size:10px;color:transparent"></div><div style="aspect-ratio:3/4;border-radius:10px;background:url('assets/milena.png') right 55%/cover;border:1px solid hsl(222 18% 17%);display:flex;align-items:center;justify-content:center;font-size:10px;color:transparent"></div><div style="aspect-ratio:3/4;border-radius:10px;background:url('assets/milena.png') left 40%/cover;border:1px solid hsl(222 18% 17%);display:flex;align-items:center;justify-content:center;font-size:10px;color:transparent"></div><div style="aspect-ratio:3/4;border-radius:10px;background:url('assets/milena.png') center 85%/cover;border:1px solid hsl(222 18% 17%);display:flex;align-items:center;justify-content:center;font-size:10px;color:transparent"></div><div style="aspect-ratio:3/4;border-radius:10px;background:url('assets/milena.png') center top/cover;border:1px solid hsl(222 18% 17%);display:flex;align-items:center;justify-content:center;font-size:10px;color:transparent"></div><div style="aspect-ratio:3/4;border-radius:10px;background:url('assets/milena.png') center 30%/cover;border:1px solid hsl(222 18% 17%);display:flex;align-items:center;justify-content:center;font-size:10px;color:transparent"></div><div style="aspect-ratio:3/4;border-radius:10px;background:url('assets/milena.png') center 65%/cover;border:1px solid hsl(222 18% 17%);display:flex;align-items:center;justify-content:center;font-size:10px;color:transparent"></div><div style="aspect-ratio:3/4;border-radius:10px;background:url('assets/milena.png') left top/cover;border:1px solid hsl(222 18% 17%);display:flex;align-items:center;justify-content:center;font-size:10px;color:transparent"></div>
+</div>
+</div>
+</div>
+<div class="hifi" style="width:270px;height:560px;border-radius:26px;position:relative;overflow:hidden;background:hsl(222 24% 5%)">
+<div style="position:absolute;inset:0;display:flex;align-items:center;justify-content:center;padding:52px 16px"><div style="width:100%;aspect-ratio:3/4;position:relative;border-radius:8px;overflow:hidden;background:hsl(258 22% 16%)"><img src="assets/milena.png" alt="" style="position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:center top"></div></div>
+<div style="position:absolute;top:14px;left:15px;right:15px;display:flex;align-items:center"><span style="color:hsl(220 14% 92%);font-size:15px;flex:none">✕</span><span style="margin-left:auto;font-size:11.5px;color:hsl(220 9% 66%);white-space:nowrap;flex:none">3 / 14</span></div>
+<div style="position:absolute;bottom:18px;left:15px;right:15px;display:flex;justify-content:center"><span style="border:1px solid hsl(222 18% 26%);background:hsl(222 24% 9% / .85);border-radius:999px;padding:8px 16px;font-size:12px;color:hsl(220 14% 88%);white-space:nowrap">Use as chat portrait</span></div>
+</div>
+</div>
+<div style="font:12px system-ui,sans-serif;color:rgba(0,0,0,.55);max-width:600px">Left → the count pill sits on the art scrim next to memory and ⋯ (44px targets, art tap still opens the character sheet). Middle → full-screen 3-up grid, ✕ closes, scrolls for tens of images. Right → lightbox: swipe left/right between images, swipe down or ✕ to dismiss, pinch to zoom, single 44px action at the bottom.</div>
+</div>
+
+</div>
+<p class="dv-next" style="margin:22px 0 0;font:14px/1.5 system-ui,sans-serif;color:rgba(0,0,0,.55)">Data this needs (net-new — today a character has exactly one avatar blob): a <code>character_image</code> table (character_id, blob, sort order, created_at) with the existing avatar as sort 0, a paged list endpoint for the grid, and a per-chat pointer for "use as chat portrait" so a swap is scoped to the session rather than editing the character. Everything else reuses the memory drawer's panel/sheet mechanics — only one right-hand panel open at a time.</p>
+</section>
+<section class="dv-turn" id="t7">
+<div class="dv-thd"><a class="dv-tid" href="#t7">7</a><span class="dv-tname">Edit character — aligned with the creator's review screen: same two-column layout, wand pills, chip tags, disclosures. Edit-only extras: History · revert, version note, conflict handling. No landing/nominees/avatar-generation.</span></div>
+<div class="dv-opts">
+
+<div class="dv-opt" id="7a">
+<div class="dv-olabel"><a class="dv-oid" href="#7a">7a</a>Desktop — creator-review layout reused; Save replaces Create</div>
+<div class="hifi" style="width:880px;padding:28px 36px 32px">
+<div style="font-size:12.5px;color:hsl(220 9% 55%);margin-bottom:14px">← My characters</div>
+<div style="font-size:23px;font-weight:650;letter-spacing:-.02em">Edit Mrs Graves</div>
+<div style="font-size:13px;color:hsl(220 9% 60%);margin-top:4px">Saving stores a new version. Your existing chats keep the version they started with.</div>
+<div style="display:grid;grid-template-columns:1fr 220px;gap:28px;align-items:start;margin-top:24px">
+<div style="display:flex;flex-direction:column;gap:18px;min-width:0">
+<div>
+<div style="font-size:12.5px;font-weight:600;margin-bottom:6px">Name <span style="font-weight:400;color:hsl(220 9% 50%)">· required</span></div>
+<div style="border:1px solid hsl(222 18% 18%);background:hsl(222 22% 10%);border-radius:9px;padding:9px 12px;font-size:13px">Mrs Graves</div>
+</div>
+<div>
+<div style="display:flex;align-items:center;margin-bottom:6px"><span style="font-size:12.5px;font-weight:600">Description</span><span style="margin-left:auto;display:flex;align-items:center;gap:8px"><span style="font-size:10.5px;color:hsl(220 9% 48%);font-variant-numeric:tabular-nums">412 tokens</span><span style="display:inline-flex;align-items:center;gap:5px;border:1px solid hsl(222 18% 20%);background:hsl(222 22% 11%);border-radius:999px;padding:3px 10px;font-size:11px;color:hsl(258 70% 78%);white-space:nowrap;flex:none">✨ Improve</span></span></div>
+<div style="border:1px solid hsl(222 18% 18%);background:hsl(222 22% 10%);border-radius:9px;padding:10px 12px;font-size:12.5px;line-height:1.6;color:hsl(220 14% 82%)">Mrs. Graves is a strict, impeccably composed literature teacher in her late thirties. Sharp-tongued but never cruel, she holds her students to impossible standards because she once…</div>
+</div>
+<div>
+<div style="display:flex;align-items:center;margin-bottom:6px"><span style="font-size:12.5px;font-weight:600">Personality</span><span style="margin-left:auto;display:flex;align-items:center;gap:8px"><span style="font-size:10.5px;color:hsl(220 9% 48%);font-variant-numeric:tabular-nums">96 tokens</span><span style="display:inline-flex;align-items:center;gap:5px;border:1px solid hsl(222 18% 20%);background:hsl(222 22% 11%);border-radius:999px;padding:3px 10px;font-size:11px;color:hsl(258 70% 78%);white-space:nowrap;flex:none">✨ Improve</span></span></div>
+<div style="border:1px solid hsl(222 18% 18%);background:hsl(222 22% 10%);border-radius:9px;padding:10px 12px;font-size:12.5px;line-height:1.6;color:hsl(220 14% 82%)">Formal, precise, dry wit. Softens only when a student shows genuine effort.</div>
+</div>
+<div>
+<div style="display:flex;align-items:center;margin-bottom:6px"><span style="font-size:12.5px;font-weight:600">First message</span><span style="margin-left:auto;display:flex;align-items:center;gap:8px"><span style="font-size:10.5px;color:hsl(220 9% 48%);font-variant-numeric:tabular-nums">188 tokens</span><span style="display:inline-flex;align-items:center;gap:5px;border:1px solid hsl(222 18% 20%);background:hsl(222 22% 11%);border-radius:999px;padding:3px 10px;font-size:11px;color:hsl(258 70% 78%);white-space:nowrap;flex:none">✨ Improve</span></span></div>
+<div style="border:1px solid hsl(222 18% 18%);background:hsl(222 22% 10%);border-radius:9px;padding:10px 12px;font-size:12.5px;line-height:1.6;color:hsl(220 14% 82%)"><i>The classroom was silent, save for the rhythmic tapping of Mrs. Graves' pen against her desk…</i></div>
+</div>
+<div>
+<div style="font-size:12.5px;font-weight:600;margin-bottom:6px">Tags <span style="font-weight:400;color:hsl(220 9% 50%)">· optional</span></div>
+<div style="display:flex;flex-wrap:wrap;gap:6px;border:1px solid hsl(222 18% 18%);background:hsl(222 22% 10%);border-radius:9px;padding:8px 10px">
+<span style="display:inline-flex;align-items:center;gap:6px;border:1px solid hsl(222 18% 24%);background:hsl(222 18% 14%);border-radius:999px;padding:3px 10px;font-size:11.5px">strict <span style="color:hsl(220 9% 48%)">×</span></span>
+<span style="display:inline-flex;align-items:center;gap:6px;border:1px solid hsl(222 18% 24%);background:hsl(222 18% 14%);border-radius:999px;padding:3px 10px;font-size:11.5px">teacher <span style="color:hsl(220 9% 48%)">×</span></span>
+<span style="font-size:11.5px;color:hsl(220 9% 45%);padding:3px 4px">add a tag…</span>
+</div>
+</div>
+<div style="border:1px solid hsl(222 18% 16%);background:hsl(222 22% 9%);border-radius:11px;padding:11px 14px;font-size:12.5px;color:hsl(220 14% 85%)"><span style="color:hsl(220 9% 48%);margin-right:7px">▸</span><b style="font-weight:600">Alternate greetings</b> <span style="color:hsl(220 9% 50%);font-size:11.5px">(2) · optional swipe-able openings</span></div>
+<div style="border:1px solid hsl(222 18% 16%);background:hsl(222 22% 9%);border-radius:11px;padding:11px 14px;font-size:12.5px;color:hsl(220 14% 85%)"><span style="color:hsl(220 9% 48%);margin-right:7px">▸</span><b style="font-weight:600">Advanced</b> <span style="color:hsl(220 9% 50%);font-size:11.5px">system prompt · post-history · creativity · metadata</span></div>
+<div style="border:1px solid hsl(222 18% 16%);background:hsl(222 22% 9%);border-radius:11px;padding:11px 14px;font-size:12.5px;color:hsl(220 14% 85%)"><span style="color:hsl(220 9% 48%);margin-right:7px">▸</span><b style="font-weight:600">History &amp; versions</b> <span style="color:hsl(220 9% 50%);font-size:11.5px">name, restore, or chat with any version</span> <span style="float:right;font-size:10.5px;color:hsl(220 9% 42%);font-style:italic">edit-only · same disclosure style · loads lazily on open</span></div>
+<div style="border:1px solid hsl(222 18% 16%);background:hsl(222 22% 9%);border-radius:11px;padding:12px 14px;display:flex;align-items:center;gap:10px">
+<div style="min-width:0"><div style="font-size:12.5px;font-weight:600">Lore — what this character knows</div><div style="font-size:11.5px;color:hsl(220 9% 55%);margin-top:2px">1 book attached · 1 global book also applies</div></div>
+<span style="margin-left:auto;border:1px solid hsl(222 18% 20%);border-radius:8px;padding:5px 12px;font-size:11.5px;color:hsl(220 14% 82%);white-space:nowrap">Manage lore →</span>
+</div>
+<div style="display:flex;align-items:center;gap:12px;margin-top:4px">
+<div style="flex:1;background:hsl(217 91% 60%);border-radius:10px;padding:12px;text-align:center;font-size:13.5px;font-weight:600;color:#fff">Save changes</div>
+<span style="font-size:12.5px;color:hsl(220 9% 55%)">Cancel</span>
+</div>
+<div style="font-size:11px;color:hsl(220 9% 45%);text-align:center">Saves as version 7 · your existing chats are unaffected</div>
+</div>
+<div style="display:flex;flex-direction:column;gap:10px">
+<div style="border:1px solid hsl(222 18% 16%);border-radius:12px;overflow:hidden">
+<div style="aspect-ratio:3/4;background:url('assets/milena.png') center top/cover;display:flex;align-items:center;justify-content:center;font-size:10.5px;color:transparent"></div>
+</div>
+<div style="border:1px solid hsl(222 18% 20%);border-radius:9px;padding:7px;text-align:center;font-size:12px;color:hsl(220 14% 82%)">Replace image…</div>
+<div style="font-size:10.5px;color:hsl(220 9% 42%);line-height:1.5;font-style:italic">single portrait + replace only — no candidate rail, no AI avatar generation on edit (deliberate)</div>
+</div>
+</div>
+</div>
+</div>
+
+<div class="dv-opt" id="7c">
+<div class="dv-olabel"><a class="dv-oid" href="#7c">7c</a>Mobile — one column, portrait first (creator's order-first rule), sticky Save</div>
+<div class="hifi" style="width:300px;border-radius:26px;display:flex;flex-direction:column;height:790px;overflow:hidden">
+<div style="padding:14px 16px 0">
+<div style="font-size:12px;color:hsl(220 9% 55%)">← My characters</div>
+<div style="font-size:19px;font-weight:650;letter-spacing:-.02em;margin-top:8px">Edit Mrs Graves</div>
+<div style="font-size:11.5px;color:hsl(220 9% 58%);margin-top:3px;line-height:1.45">Saving stores a new version. Existing chats keep theirs.</div>
+</div>
+<div style="flex:1;overflow:hidden;padding:14px 16px 0;display:flex;flex-direction:column;gap:13px">
+<div style="display:flex;gap:12px;align-items:flex-start">
+<div style="width:92px;flex:none;border:1px solid hsl(222 18% 16%);border-radius:11px;overflow:hidden"><div style="aspect-ratio:3/4;background:url('assets/milena.png') center top/cover"></div></div>
+<div style="display:flex;flex-direction:column;gap:8px;min-width:0;flex:1">
+<div>
+<div style="font-size:11.5px;font-weight:600;margin-bottom:4px">Name</div>
+<div style="border:1px solid hsl(222 18% 18%);background:hsl(222 22% 10%);border-radius:8px;padding:8px 10px;font-size:12.5px">Mrs Graves</div>
+</div>
+<div style="border:1px solid hsl(222 18% 20%);border-radius:8px;padding:6px;text-align:center;font-size:11.5px;color:hsl(220 14% 82%)">Replace image…</div>
+</div>
+</div>
+<div>
+<div style="display:flex;align-items:center;margin-bottom:5px"><span style="font-size:11.5px;font-weight:600">Description</span><span style="margin-left:auto;display:flex;align-items:center;gap:6px"><span style="font-size:10px;color:hsl(220 9% 48%)">412 tok</span><span style="display:inline-flex;align-items:center;gap:4px;border:1px solid hsl(222 18% 20%);background:hsl(222 22% 11%);border-radius:999px;padding:3px 9px;font-size:10.5px;color:hsl(258 70% 78%);white-space:nowrap;flex:none">✨ Improve</span></span></div>
+<div style="border:1px solid hsl(222 18% 18%);background:hsl(222 22% 10%);border-radius:8px;padding:9px 11px;font-size:11.5px;line-height:1.55;color:hsl(220 14% 82%)">Mrs. Graves is a strict, impeccably composed literature teacher in her late thirties…</div>
+</div>
+<div>
+<div style="display:flex;align-items:center;margin-bottom:5px"><span style="font-size:11.5px;font-weight:600">First message</span><span style="margin-left:auto;display:flex;align-items:center;gap:6px"><span style="font-size:10px;color:hsl(220 9% 48%)">188 tok</span><span style="display:inline-flex;align-items:center;gap:4px;border:1px solid hsl(222 18% 20%);background:hsl(222 22% 11%);border-radius:999px;padding:3px 9px;font-size:10.5px;color:hsl(258 70% 78%);white-space:nowrap;flex:none">✨ Improve</span></span></div>
+<div style="border:1px solid hsl(222 18% 18%);background:hsl(222 22% 10%);border-radius:8px;padding:9px 11px;font-size:11.5px;line-height:1.55;color:hsl(220 14% 82%)"><i>The classroom was silent, save for the rhythmic tapping of…</i></div>
+</div>
+<div style="display:flex;flex-wrap:wrap;gap:5px">
+<span style="border:1px solid hsl(222 18% 24%);background:hsl(222 18% 14%);border-radius:999px;padding:3px 10px;font-size:11px">strict ×</span>
+<span style="border:1px solid hsl(222 18% 24%);background:hsl(222 18% 14%);border-radius:999px;padding:3px 10px;font-size:11px">teacher ×</span>
+<span style="font-size:11px;color:hsl(220 9% 45%);padding:3px 2px">add a tag…</span>
+</div>
+<div style="border:1px solid hsl(222 18% 16%);background:hsl(222 22% 9%);border-radius:10px;padding:10px 12px;font-size:11.5px;color:hsl(220 14% 85%)"><span style="color:hsl(220 9% 48%);margin-right:6px">▸</span><b style="font-weight:600">Alternate greetings</b> <span style="color:hsl(220 9% 50%);font-size:10.5px">(2)</span></div>
+<div style="border:1px solid hsl(222 18% 16%);background:hsl(222 22% 9%);border-radius:10px;padding:10px 12px;font-size:11.5px;color:hsl(220 14% 85%)"><span style="color:hsl(220 9% 48%);margin-right:6px">▸</span><b style="font-weight:600">Advanced</b></div>
+<div style="border:1px solid hsl(222 18% 16%);background:hsl(222 22% 9%);border-radius:10px;padding:10px 12px;font-size:11.5px;color:hsl(220 14% 85%)"><span style="color:hsl(220 9% 48%);margin-right:6px">▸</span><b style="font-weight:600">History &amp; versions</b></div>
+<div style="border:1px solid hsl(222 18% 16%);background:hsl(222 22% 9%);border-radius:10px;padding:10px 12px;display:flex;align-items:center;font-size:11.5px"><span style="font-weight:600;color:hsl(220 14% 85%)">Lore</span><span style="margin-left:6px;color:hsl(220 9% 50%);font-size:10.5px">1 book</span><span style="margin-left:auto;color:hsl(220 14% 82%)">Manage →</span></div>
+</div>
+<div style="flex:none;padding:12px 16px calc(14px + 8px);background:linear-gradient(transparent,hsl(222 24% 7%) 30%)">
+<div style="background:hsl(217 91% 60%);border-radius:10px;padding:12px;text-align:center;font-size:13px;font-weight:600;color:#fff">Save changes</div>
+<div style="font-size:10px;color:hsl(220 9% 45%);text-align:center;margin-top:6px">Saves as version 7 · existing chats unaffected</div>
+</div>
+</div>
+<div style="font:12px system-ui,sans-serif;color:rgba(0,0,0,.55);max-width:300px">Save bar is sticky at the bottom (dirty-gated, 44px target); portrait + name share the first row so the image isn't stranded above a long field stack; no tab bar — edit is a focused flow, ← returns to the library.</div>
+</div>
+
+<div class="dv-opt" id="7b">
+<div class="dv-olabel"><a class="dv-oid" href="#7b">7b</a>Edit-only states</div>
+<div style="display:flex;flex-direction:column;gap:14px;width:420px">
+<div>
+<div style="font:13px system-ui,sans-serif;color:rgba(0,0,0,.55);margin-bottom:6px">clone banner (?copied=1) — above the form, dismissable</div>
+<div class="hifi" style="padding:12px 16px;display:flex;gap:10px;align-items:flex-start">
+<span style="color:hsl(217 91% 65%);font-size:14px">ⓘ</span>
+<div style="font-size:12.5px;line-height:1.5;color:hsl(220 14% 85%)">This is <b>your private copy</b> of a public character. Edits here never change the original.</div>
+<span style="margin-left:auto;color:hsl(220 9% 45%)">×</span>
+</div>
+</div>
+<div>
+<div style="font:13px system-ui,sans-serif;color:rgba(0,0,0,.55);margin-bottom:6px">History &amp; versions open — distinct versions, rename inline, Use / Chat → per row</div>
+<div class="hifi" style="padding:14px 16px;width:400px">
+<div style="font-size:12.5px;color:hsl(220 14% 85%);margin-bottom:10px"><span style="color:hsl(220 9% 48%);margin-right:7px">▾</span><b style="font-weight:600">History &amp; versions</b> <span style="color:hsl(220 9% 50%);font-size:11.5px">name, restore, or chat with any version</span></div>
+<div style="display:flex;flex-direction:column;gap:2px;font-size:12px">
+<div style="display:flex;flex-direction:column;gap:2px;padding:8px 10px;border-radius:8px;background:hsl(222 18% 12%)">
+<div style="display:flex;align-items:center;gap:8px"><span style="font-variant-numeric:tabular-nums;font-weight:600;color:hsl(220 14% 90%)">v6</span><span style="color:hsl(220 14% 85%)">Softer opening ✎</span><span style="border-radius:999px;background:hsl(217 91% 60% / .15);color:hsl(217 91% 70%);padding:1px 8px;font-size:10px">Current</span></div>
+<div style="font-size:10.5px;color:hsl(220 9% 50%)">today, 14:02</div>
+</div>
+<div style="display:flex;flex-direction:column;gap:2px;padding:8px 10px;border-radius:8px">
+<div style="display:flex;align-items:center;gap:8px"><span style="font-variant-numeric:tabular-nums;font-weight:600;color:hsl(220 14% 90%)">v5</span><span style="font-style:italic;color:hsl(220 9% 52%)">Unnamed ✎</span><span style="margin-left:auto;display:flex;gap:6px"><span style="font-size:11px;color:hsl(220 14% 80%);border:1px solid hsl(222 18% 20%);border-radius:7px;padding:3px 10px">Use</span><span style="font-size:11px;color:hsl(220 14% 80%);border:1px solid hsl(222 18% 20%);border-radius:7px;padding:3px 10px">Chat →</span></span></div>
+<div style="font-size:10.5px;color:hsl(220 9% 50%)">Jul 19, 21:34</div>
+</div>
+<div style="display:flex;flex-direction:column;gap:2px;padding:8px 10px;border-radius:8px">
+<div style="display:flex;align-items:center;gap:8px"><span style="font-variant-numeric:tabular-nums;font-weight:600;color:hsl(220 14% 90%)">v4</span><span style="color:hsl(220 14% 85%)">Original scenario ✎</span><span style="margin-left:auto;display:flex;gap:6px"><span style="font-size:11px;color:hsl(220 14% 80%);border:1px solid hsl(222 18% 20%);border-radius:7px;padding:3px 10px">Use</span><span style="font-size:11px;color:hsl(220 14% 80%);border:1px solid hsl(222 18% 20%);border-radius:7px;padding:3px 10px">Chat →</span></span></div>
+<div style="font-size:10.5px;color:hsl(220 9% 50%)">Jul 12, 09:15</div>
+</div>
+</div>
+<div style="font-size:10.5px;color:hsl(220 9% 42%);font-style:italic;margin-top:8px">distinct-version view: "Use" moves the Current badge (append-only underneath, no duplicate rows) · rename inline (pencil on hover) · "Chat →" starts a fresh chat pinned to that exact version · list loads on first open · a save doesn't pop the panel open</div>
+</div>
+</div>
+<div>
+<div style="font:13px system-ui,sans-serif;color:rgba(0,0,0,.55);margin-bottom:6px">save conflict (409) — someone saved from another tab; never silently overwrite</div>
+<div class="hifi" style="padding:12px 16px;display:flex;gap:10px;align-items:flex-start;border-color:hsl(0 60% 40% / .5)">
+<span style="color:hsl(0 72% 62%);font-size:14px">⚠</span>
+<div style="font-size:12.5px;line-height:1.5;color:hsl(220 14% 85%)">This character changed since you opened it. <span style="text-decoration:underline;color:hsl(220 14% 92%)">Review the newest version</span> — your edits stay in the form.</div>
+</div>
+</div>
+<div>
+<div style="font:13px system-ui,sans-serif;color:rgba(0,0,0,.55);margin-bottom:6px">saved — in-place strip, clears on next edit (no navigation away)</div>
+<div class="hifi" style="padding:12px 16px;display:flex;gap:10px;align-items:center;border-color:hsl(145 50% 35% / .5)">
+<span style="color:hsl(145 55% 55%)">✓</span>
+<div style="font-size:12.5px;color:hsl(220 14% 85%)">Saved as version 7. Existing chats keep their version — new chats use this one.</div>
+</div>
+</div>
+</div>
+</div>
+
+</div>
+<p class="dv-next" style="margin:22px 0 0;font:14px/1.5 system-ui,sans-serif;color:rgba(0,0,0,.55)">Consistency rule: edit = the creator's <b>review screen</b> minus generation-of-the-whole (no landing, no nominees, no avatar candidate rail) plus edit-only affordances (History &amp; versions disclosure — rename / Use / Chat-with-version, all shipped behavior; version note under Save; clone banner; 409 strip). Field wands stay — they already exist in both. Tags become the chip editor (replacing the comma-text input). Save is dirty-gated; the big full-width primary button matches the creator's.</p>
+</section>
+<section class="dv-turn" id="t6">
+<div class="dv-thd"><a class="dv-tid" href="#t6">6</a><span class="dv-tname">Discover footer — full sitemap footer only when signed out; signed-in gets a one-line legal strip</span></div>
+<div class="dv-opts">
+
+<div class="dv-opt" id="6a">
+<div class="dv-olabel"><a class="dv-oid" href="#6a">6a</a>Signed out — full footer stays (landing page: trust, SEO, legal)</div>
+<div class="hifi" style="width:640px">
+<div style="padding:18px 24px 0">
+<div style="display:grid;grid-template-columns:repeat(4,1fr);gap:10px">
+<div style="aspect-ratio:3/4;border-radius:10px;background:url('assets/rosalia.png') center top/cover"></div>
+<div style="aspect-ratio:3/4;border-radius:10px;background:url('assets/serena.png') center top/cover"></div>
+<div style="aspect-ratio:3/4;border-radius:10px;background:url('assets/kim.png') center top/cover"></div>
+<div style="aspect-ratio:3/4;border-radius:10px;background:url('assets/xyris.png') center top/cover"></div>
+</div>
+<div style="display:flex;justify-content:center;margin:16px 0 14px"><span style="border:1px solid hsl(222 18% 18%);background:hsl(222 22% 10%);border-radius:9px;padding:7px 18px;font-size:12.5px;color:hsl(220 14% 82%)">Show 24 more (22 left)</span></div>
+<div style="display:flex;justify-content:center;padding-bottom:20px">
+<div style="display:flex;align-items:center;gap:11px;border:1px solid hsl(222 18% 17%);background:hsl(222 22% 9%);border-radius:12px;padding:10px 16px 10px 12px">
+<span style="width:30px;height:30px;border-radius:9px;background:hsl(235 86% 65% / .16);display:inline-flex;align-items:center;justify-content:center"><svg width="16" height="16" viewBox="0 0 24 24" fill="hsl(235 86% 72%)"><path d="M19.3 5.3A16.9 16.9 0 0 0 15.1 4l-.2.4c1.5.4 2.9 1 4.2 1.9A13.7 13.7 0 0 0 7 6.3c1.3-.9 2.7-1.5 4.2-1.9L11 4a16.9 16.9 0 0 0-4.2 1.3C4.3 9 3.6 12.5 4 16c1.5 1.1 3 1.8 4.5 2.2l.9-1.5c-.8-.3-1.5-.7-2.2-1.2l.5-.4a12 12 0 0 0 10.6 0l.5.4c-.7.5-1.4.9-2.2 1.2l.9 1.5c1.5-.4 3-1.1 4.5-2.2.4-4-.6-7.4-2.7-10.7zM9.7 13.9c-.9 0-1.6-.8-1.6-1.8s.7-1.8 1.6-1.8 1.6.8 1.6 1.8-.7 1.8-1.6 1.8zm4.6 0c-.9 0-1.6-.8-1.6-1.8s.7-1.8 1.6-1.8 1.6.8 1.6 1.8-.7 1.8-1.6 1.8z"/></svg></span>
+<div><div style="font-size:12.5px;font-weight:600;color:hsl(220 14% 90%)">Join the Char community</div><div style="font-size:11px;color:hsl(220 9% 55%);margin-top:1px"><span style="display:inline-block;width:6px;height:6px;border-radius:50%;background:hsl(145 60% 50%);margin-right:5px;vertical-align:1px"></span>4,120 online on Discord</div></div>
+<span style="color:hsl(220 9% 45%);font-size:13px;margin-left:4px">›</span>
+</div>
+</div>
+</div>
+<div style="border-top:1px solid hsl(222 18% 14%);background:hsl(222 22% 8%);padding:22px 24px 16px">
+<div style="display:flex;gap:36px">
+<div style="max-width:200px">
+<div style="display:flex;align-items:center;gap:7px"><span style="width:20px;height:20px;border-radius:6px;background:hsl(217 91% 60%)"></span><span style="font-size:14px;font-weight:650;color:hsl(220 14% 96%)">Char</span></div>
+<div style="font-size:11px;line-height:1.5;color:hsl(220 9% 55%);margin-top:7px">Chat with characters you love — or create your own and share them with the community.</div>
+<div style="display:flex;gap:6px;margin-top:10px"><span style="width:22px;height:22px;border-radius:6px;background:hsl(222 18% 15%)"></span><span style="width:22px;height:22px;border-radius:6px;background:hsl(222 18% 15%)"></span><span style="width:22px;height:22px;border-radius:6px;background:hsl(222 18% 15%)"></span></div>
+</div>
+<div style="display:flex;gap:32px;margin-left:auto;font-size:11.5px">
+<div><div style="font-weight:600;color:hsl(220 14% 88%);margin-bottom:7px">Explore</div><div style="display:flex;flex-direction:column;gap:5px;color:hsl(220 9% 55%)"><span>Discover characters</span><span>My characters</span><span>Chats</span></div></div>
+<div><div style="font-weight:600;color:hsl(220 14% 88%);margin-bottom:7px">Create</div><div style="display:flex;flex-direction:column;gap:5px;color:hsl(220 9% 55%)"><span>Create a character</span><span>Import a card</span><span>Personas</span><span>Lorebooks</span></div></div>
+<div><div style="font-weight:600;color:hsl(220 14% 88%);margin-bottom:7px">Community</div><div style="display:flex;flex-direction:column;gap:5px;color:hsl(220 9% 55%)"><span style="color:hsl(235 86% 72%)">Join our Discord</span><span>Contact us</span><span>Get help</span></div></div>
+</div>
+</div>
+<div style="border-top:1px solid hsl(222 18% 14%);margin-top:16px;padding-top:10px;font-size:10.5px;line-height:1.5;color:hsl(220 9% 50%)"><span style="font-weight:600;color:hsl(220 14% 85%)">18+ only.</span> All characters and conversations on Char are AI-generated fiction. Need support? <span style="text-decoration:underline">Find a helpline</span>.</div>
+<div style="display:flex;justify-content:space-between;margin-top:8px;font-size:10.5px;color:hsl(220 9% 50%)"><span>© 2026 Char · <span style="text-decoration:underline">Terms</span></span><span style="color:hsl(235 86% 72%)">Contact us on Discord</span></div>
+</div>
+<div style="font:12px system-ui,sans-serif;color:rgba(255,255,255,.35);padding:10px 24px 14px">Unchanged. Logged-out `/` is the landing page — brand blurb, socials, Terms &amp; 18+ strip earn their place for first-time trust + crawlers.</div>
+</div>
+</div>
+
+<div class="dv-opt" id="6b">
+<div class="dv-olabel"><a class="dv-oid" href="#6b">6b</a>Signed in — micro-footer: one legal line, nothing the sidebar already owns (recommended)</div>
+<div class="hifi" style="width:640px;outline:2px solid hsl(217 91% 60%);outline-offset:3px">
+<div style="padding:18px 24px 0">
+<div style="display:grid;grid-template-columns:repeat(4,1fr);gap:10px">
+<div style="aspect-ratio:3/4;border-radius:10px;background:url('assets/grimya.png') center top/cover"></div>
+<div style="aspect-ratio:3/4;border-radius:10px;background:url('assets/freya.png') center top/cover"></div>
+<div style="aspect-ratio:3/4;border-radius:10px;background:url('assets/luna.png') center top/cover"></div>
+<div style="aspect-ratio:3/4;border-radius:10px;background:url('assets/survivor.png') center top/cover"></div>
+</div>
+<div style="display:flex;justify-content:center;margin:16px 0 14px"><span style="border:1px solid hsl(222 18% 18%);background:hsl(222 22% 10%);border-radius:9px;padding:7px 18px;font-size:12.5px;color:hsl(220 14% 82%)">Show 24 more (22 left)</span></div>
+<div style="display:flex;justify-content:center;padding-bottom:18px">
+<div style="display:flex;align-items:center;gap:11px;border:1px solid hsl(222 18% 17%);background:hsl(222 22% 9%);border-radius:12px;padding:10px 16px 10px 12px">
+<span style="width:30px;height:30px;border-radius:9px;background:hsl(235 86% 65% / .16);display:inline-flex;align-items:center;justify-content:center"><svg width="16" height="16" viewBox="0 0 24 24" fill="hsl(235 86% 72%)"><path d="M19.3 5.3A16.9 16.9 0 0 0 15.1 4l-.2.4c1.5.4 2.9 1 4.2 1.9A13.7 13.7 0 0 0 7 6.3c1.3-.9 2.7-1.5 4.2-1.9L11 4a16.9 16.9 0 0 0-4.2 1.3C4.3 9 3.6 12.5 4 16c1.5 1.1 3 1.8 4.5 2.2l.9-1.5c-.8-.3-1.5-.7-2.2-1.2l.5-.4a12 12 0 0 0 10.6 0l.5.4c-.7.5-1.4.9-2.2 1.2l.9 1.5c1.5-.4 3-1.1 4.5-2.2.4-4-.6-7.4-2.7-10.7zM9.7 13.9c-.9 0-1.6-.8-1.6-1.8s.7-1.8 1.6-1.8 1.6.8 1.6 1.8-.7 1.8-1.6 1.8zm4.6 0c-.9 0-1.6-.8-1.6-1.8s.7-1.8 1.6-1.8 1.6.8 1.6 1.8-.7 1.8-1.6 1.8z"/></svg></span>
+<div><div style="font-size:12.5px;font-weight:600;color:hsl(220 14% 90%)">Join the Char community</div><div style="font-size:11px;color:hsl(220 9% 55%);margin-top:1px"><span style="display:inline-block;width:6px;height:6px;border-radius:50%;background:hsl(145 60% 50%);margin-right:5px;vertical-align:1px"></span>4,120 online on Discord</div></div>
+<span style="color:hsl(220 9% 45%);font-size:13px;margin-left:4px">›</span>
+</div>
+</div>
+</div>
+<div style="padding:6px 24px 18px;display:flex;justify-content:center;gap:16px;font-size:10.5px;color:hsl(220 9% 48%)">
+<span><span style="font-weight:600;color:hsl(220 9% 60%)">18+</span> · AI-generated fiction</span>
+<span style="color:hsl(220 9% 58%)">Terms</span>
+<span style="color:hsl(220 9% 58%)">Find a helpline</span>
+<span>© 2026 Char</span>
+</div>
+<div style="font:12px system-ui,sans-serif;color:rgba(255,255,255,.35);padding:10px 24px 14px">+ Explore/Create columns duplicate the sidebar; Discord already has the strip above · keeps legal/safety always present · same slot in root layout, branch on auth. On mobile the strip sits above the tab-bar clearance.</div>
+</div>
+</div>
+
+<div class="dv-opt" id="6c">
+<div class="dv-olabel"><a class="dv-oid" href="#6c">6c</a>Mobile, signed in — micro-footer above the fixed tab bar</div>
+<div class="hifi" style="width:300px;border-radius:26px;display:flex;flex-direction:column;overflow:hidden">
+<div style="padding:14px 14px 0">
+<div style="display:grid;grid-template-columns:repeat(3,1fr);gap:8px">
+<div style="aspect-ratio:3/4;border-radius:9px;background:url('assets/subaru.png') center top/cover"></div>
+<div style="aspect-ratio:3/4;border-radius:9px;background:url('assets/olivia.png') center top/cover"></div>
+<div style="aspect-ratio:3/4;border-radius:9px;background:url('assets/seoyeon.png') center top/cover"></div>
+</div>
+<div style="display:flex;justify-content:center;margin:13px 0 11px"><span style="border:1px solid hsl(222 18% 18%);background:hsl(222 22% 10%);border-radius:9px;padding:6px 15px;font-size:11.5px;color:hsl(220 14% 82%)">Show 24 more (22 left)</span></div>
+<div style="display:flex;justify-content:center;padding-bottom:16px">
+<div style="display:flex;align-items:center;gap:10px;width:100%;border:1px solid hsl(222 18% 17%);background:hsl(222 22% 9%);border-radius:12px;padding:10px 12px">
+<span style="width:28px;height:28px;flex:none;border-radius:9px;background:hsl(235 86% 65% / .16);display:inline-flex;align-items:center;justify-content:center"><svg width="15" height="15" viewBox="0 0 24 24" fill="hsl(235 86% 72%)"><path d="M19.3 5.3A16.9 16.9 0 0 0 15.1 4l-.2.4c1.5.4 2.9 1 4.2 1.9A13.7 13.7 0 0 0 7 6.3c1.3-.9 2.7-1.5 4.2-1.9L11 4a16.9 16.9 0 0 0-4.2 1.3C4.3 9 3.6 12.5 4 16c1.5 1.1 3 1.8 4.5 2.2l.9-1.5c-.8-.3-1.5-.7-2.2-1.2l.5-.4a12 12 0 0 0 10.6 0l.5.4c-.7.5-1.4.9-2.2 1.2l.9 1.5c1.5-.4 3-1.1 4.5-2.2.4-4-.6-7.4-2.7-10.7zM9.7 13.9c-.9 0-1.6-.8-1.6-1.8s.7-1.8 1.6-1.8 1.6.8 1.6 1.8-.7 1.8-1.6 1.8zm4.6 0c-.9 0-1.6-.8-1.6-1.8s.7-1.8 1.6-1.8 1.6.8 1.6 1.8-.7 1.8-1.6 1.8z"/></svg></span>
+<div style="min-width:0"><div style="font-size:11.5px;font-weight:600;color:hsl(220 14% 90%)">Join the Char community</div><div style="font-size:10px;color:hsl(220 9% 55%);margin-top:1px"><span style="display:inline-block;width:5px;height:5px;border-radius:50%;background:hsl(145 60% 50%);margin-right:4px;vertical-align:1px"></span>4,120 online on Discord</div></div>
+<span style="margin-left:auto;color:hsl(220 9% 45%);font-size:12px">›</span>
+</div>
+</div>
+</div>
+<div style="padding:14px 16px 16px;text-align:center">
+<div style="font-size:10px;color:hsl(220 9% 45%)"><span style="font-weight:600;color:hsl(220 9% 58%)">18+</span> · AI-generated fiction · © 2026 Char</div>
+<div style="display:flex;justify-content:center;gap:16px;margin-top:6px;font-size:10.5px;color:hsl(220 9% 58%)"><span>Terms</span><span>Find a helpline</span></div>
+</div>
+<div style="flex:none;display:flex;border-top:1px solid hsl(222 18% 14%);background:hsl(222 24% 6%);padding:6px 8px 14px">
+<div style="flex:1;display:flex;flex-direction:column;align-items:center;gap:3px;font-size:9.5px;color:hsl(220 14% 92%)"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"></circle><polygon points="16.24 7.76 14.12 14.12 7.76 16.24 9.88 9.88 16.24 7.76"></polygon></svg>Discover</div>
+<div style="flex:1;display:flex;flex-direction:column;align-items:center;gap:3px;font-size:9.5px;color:hsl(220 9% 48%)"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"></path></svg>Chats</div>
+<div style="flex:1;display:flex;flex-direction:column;align-items:center;gap:3px;font-size:9.5px;color:hsl(220 9% 48%)"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"></path><circle cx="12" cy="7" r="4"></circle></svg>Characters</div>
+<div style="flex:1;display:flex;flex-direction:column;align-items:center;gap:3px;font-size:9.5px;color:hsl(220 9% 48%)"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="1"></circle><circle cx="19" cy="12" r="1"></circle><circle cx="5" cy="12" r="1"></circle></svg>More</div>
+</div>
+<div style="font:11.5px system-ui,sans-serif;color:rgba(255,255,255,.35);padding:9px 16px 13px">Strip is the last thing in the scroll, sitting above the fixed tab bar via the existing <code>max-lg:pb-[calc(64px+safe-area)]</code> clearance — one line, wraps to two on narrow phones.</div>
+</div>
+</div>
+
+</div>
+<p class="dv-next" style="margin:22px 0 0;font:14px/1.5 system-ui,sans-serif;color:rgba(0,0,0,.55)">Decision: keep <code>AppFooter</code> mounted once in the root layout (it already nulls on <code>/chat</code>); pass auth state and render <a class="dv-oid" href="#6b">6b</a>'s micro variant when signed in, <a class="dv-oid" href="#6a">6a</a>'s full footer when signed out. Caveat: this only works while the grid keeps the explicit "Show 24 more" button — true infinite scroll makes any footer unreachable.</p>
+</section>
+<section class="dv-turn" id="t5">
+<div class="dv-thd"><a class="dv-tid" href="#t5">5</a><span class="dv-tname">Message treatment — hybrid: open prose for the character, quiet pill for you (chosen)</span></div>
+<div class="dv-opts">
+
+<div class="dv-opt" id="5b">
+<div class="dv-olabel"><a class="dv-oid" href="#5b">5b</a>Hybrid — open prose for the character, quiet pill for you (recommended)</div>
+<div class="hifi" style="width:460px;padding:22px 24px;display:flex;flex-direction:column;gap:18px;outline:2px solid hsl(217 91% 60%);outline-offset:3px">
+<div style="display:flex;gap:12px">
+<div style="width:34px;height:34px;flex:none;border-radius:50%;background:url('assets/milena.png') center 8%/cover"></div>
+<div style="min-width:0;border-left:2px solid hsl(222 18% 16%);padding-left:14px">
+<div style="display:flex;align-items:baseline;gap:8px;margin-bottom:4px"><span style="font-size:13px;font-weight:650;color:hsl(220 14% 96%)">Mrs Graves</span><span style="font-size:10.5px;color:hsl(220 9% 42%)">1h</span></div>
+<div style="font-size:13.5px;line-height:1.7">
+<span style="font-style:italic;color:hsl(220 14% 86%)">The classroom was silent, save for the rhythmic tapping of Mrs. Graves' pen against her desk. When her gaze finally settled on Mira, her brow arched ever so slightly.</span><br>
+<span style="color:hsl(34 92% 62%)">"Mira,"</span> <span style="font-style:italic;color:hsl(220 9% 58%)">she said, her tone crisp and deliberate,</span> <span style="color:hsl(34 92% 62%)">"stay after class."</span>
+</div>
+<div style="display:flex;align-items:center;gap:13px;margin-top:8px;font-size:11px;color:hsl(220 9% 44%)"><span style="display:flex;gap:6px;color:hsl(220 14% 80%)"><span>‹</span>2 / 3<span>›</span></span><span>↻</span><span>✎</span><span>→</span><span>◉</span></div>
+</div>
+</div>
+<div style="align-self:flex-end;max-width:78%;background:hsl(222 18% 15%);border-radius:16px 16px 4px 16px;padding:9px 14px;font-size:13.5px;color:hsl(220 14% 95%)">"miss i'm sorry"</div>
+<div style="display:flex;gap:12px">
+<div style="width:34px;height:34px;flex:none;border-radius:50%;background:url('assets/milena.png') center 8%/cover"></div>
+<div style="min-width:0;border-left:2px solid hsl(222 18% 16%);padding-left:14px">
+<div style="display:flex;align-items:baseline;gap:8px;margin-bottom:4px"><span style="font-size:13px;font-weight:650;color:hsl(220 14% 96%)">Mrs Graves</span></div>
+<div style="font-size:13.5px;line-height:1.7"><span style="font-style:italic;color:hsl(220 14% 86%)">As the last of the students filtered out, the classroom felt charged…</span> <span style="color:hsl(34 92% 62%)">"Apologies are insufficient, Mira."</span></div>
+</div>
+</div>
+<div style="font:12px system-ui,sans-serif;color:rgba(255,255,255,.35)">+ prose breathes, turns stay scannable (thread line + tailed pill), your short lines read as replies not chapters · − two visual systems to keep consistent</div>
+</div>
+</div>
+
+</div>
+<p class="dv-next" style="margin:22px 0 0;font:14px/1.5 system-ui,sans-serif;color:rgba(0,0,0,.55)">Chosen treatment — applied across frame <a class="dv-oid" href="#t4">4</a> (desktop + mobile).</p>
+</section>
+<section class="dv-turn" id="t4">
+<div class="dv-thd"><a class="dv-tid" href="#t4">4</a><span class="dv-tname">Chat page hi-fi — frame 3 direction rendered in the app's real dark theme, code-accurate states</span></div>
+<div class="dv-opts">
+
+<div class="dv-opt" id="4a">
+<div class="dv-olabel"><a class="dv-oid" href="#4a">4a</a>Desktop — icon rail · portrait panel · clean chat column</div>
+<div class="hifi" style="width:1180px;height:780px;display:flex">
+<div style="width:52px;flex:none;background:hsl(222 24% 6%);border-right:1px solid hsl(222 18% 14%);display:flex;flex-direction:column;align-items:center;gap:6px;padding:12px 0">
+<div style="width:26px;height:26px;border-radius:8px;background:hsl(217 91% 60%);margin-bottom:10px"></div>
+<div style="padding:9px;border-radius:9px;color:hsl(220 9% 48%)"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"></path></svg></div>
+<div style="padding:9px;border-radius:9px;background:hsl(222 18% 18%);color:hsl(220 14% 92%)"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8z"></path></svg></div>
+<div style="padding:9px;border-radius:9px;color:hsl(220 9% 48%)"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"></path><circle cx="9" cy="7" r="4"></circle><path d="M23 21v-2a4 4 0 0 0-3-3.87"></path><path d="M16 3.13a4 4 0 0 1 0 7.75"></path></svg></div>
+<div style="flex:1"></div>
+<div style="width:28px;height:28px;border-radius:50%;background:hsl(222 18% 18%);display:flex;align-items:center;justify-content:center;font-size:10px;font-weight:600;color:hsl(220 14% 82%)">K</div>
+</div>
+<div style="width:300px;flex:none;position:relative;border-right:1px solid hsl(222 18% 14%);background:hsl(222 22% 9%)">
+<div style="position:absolute;inset:0;background:url('assets/milena.png') center top/cover;display:flex;align-items:center;justify-content:center"></div>
+<div style="position:absolute;left:0;right:0;bottom:0;padding:72px 18px 18px;background:linear-gradient(transparent,hsl(222 24% 7% / .55) 30%,hsl(222 24% 7% / .96) 78%);pointer-events:none">
+<div style="display:flex;align-items:center;gap:6px;font-size:20px;font-weight:650;color:hsl(220 14% 96%)">Mrs Graves <span style="font-size:13px;color:hsl(220 9% 55%)">›</span></div>
+<div style="font-size:12.5px;color:hsl(220 9% 64%);margin-top:2px">Strict, formal · classroom scenario</div>
+<div style="display:flex;gap:6px;margin-top:9px">
+<span style="border:1px solid hsl(222 18% 24%);background:hsl(222 18% 14% / .8);border-radius:999px;padding:2px 10px;font-size:11px;color:hsl(220 14% 82%)">strict</span>
+<span style="border:1px solid hsl(222 18% 24%);background:hsl(222 18% 14% / .8);border-radius:999px;padding:2px 10px;font-size:11px;color:hsl(220 14% 82%)">teacher</span>
+</div>
+<div style="font-size:12.5px;font-weight:500;color:hsl(220 9% 46%);margin-top:10px;pointer-events:auto">whole portrait + name = one tap target → opens profile &amp; scenario sheet</div>
+</div>
+</div>
+<div style="flex:1;display:flex;flex-direction:column;min-width:0;background:hsl(222 24% 7%)">
+<div style="display:flex;align-items:center;gap:10px;padding:10px 16px;border-bottom:1px solid hsl(222 18% 14%);flex:none">
+<div style="display:flex;align-items:center;gap:7px;border:1px solid hsl(222 18% 18%);background:hsl(222 22% 10%);border-radius:9px;padding:5px 12px;font-size:13px;font-weight:500;color:hsl(220 14% 92%)">"miss i'm sorry" <span style="color:hsl(220 9% 48%);font-size:11px">⌄</span></div>
+<div style="flex:1"></div>
+<div style="display:flex;align-items:center;gap:6px;border:1px solid hsl(222 18% 18%);background:hsl(222 22% 10%);border-radius:999px;padding:3px 11px 3px 4px;font-size:12px;color:hsl(220 14% 82%)"><span style="width:20px;height:20px;border-radius:50%;background:hsl(217 91% 60% / .22);display:inline-flex;align-items:center;justify-content:center;font-size:8.5px;font-weight:600;color:hsl(217 91% 70%)">MI</span>as Mira <span style="color:hsl(220 9% 48%);font-size:10px">⌄</span></div>
+<div style="position:relative;padding:7px;border-radius:9px;color:hsl(220 9% 64%)"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9.5 2A5.5 5.5 0 0 0 4 7.5c0 1.6.7 3 1.8 4A5.5 5.5 0 0 0 4 15.5 5.5 5.5 0 0 0 9.5 21c.9 0 1.8-.2 2.5-.6.7.4 1.6.6 2.5.6a5.5 5.5 0 0 0 5.5-5.5c0-1.6-.7-3-1.8-4a5.5 5.5 0 0 0 1.8-4A5.5 5.5 0 0 0 14.5 2c-.9 0-1.8.2-2.5.6A5.4 5.4 0 0 0 9.5 2z"></path></svg><span style="position:absolute;top:5px;right:5px;width:7px;height:7px;border-radius:50%;background:hsl(220 9% 46%);border:1.5px solid hsl(222 24% 7%)"></span></div>
+<div style="padding:7px 10px;border-radius:9px;color:hsl(220 9% 64%);font-size:15px;letter-spacing:1px">⋯</div>
+</div>
+<div style="flex:1;overflow:hidden;padding:20px 22px;display:flex;flex-direction:column;gap:16px">
+<div style="display:flex;gap:12px;max-width:88%">
+<div style="width:30px;height:30px;flex:none;border-radius:50%;background:url('assets/milena.png') center 8%/cover"></div>
+<div style="min-width:0;border-left:2px solid hsl(222 18% 16%);padding-left:14px">
+<div style="display:flex;align-items:baseline;gap:8px;margin-bottom:4px"><span style="font-size:13px;font-weight:650;color:hsl(220 14% 96%)">Mrs Graves</span><span style="font-size:10.5px;color:hsl(220 9% 42%)">1h</span></div>
+<div style="font-size:13.5px;line-height:1.7">
+<span style="font-style:italic;color:hsl(220 14% 88%)">The classroom was silent, save for the rhythmic tapping of Mrs. Graves' pen against her desk. When her gaze finally settled on Mira, her brow arched ever so slightly.</span><br>
+<span style="color:hsl(34 92% 62%)">"Mira,"</span> <span style="font-style:italic;color:hsl(220 9% 60%)">she said, her tone crisp and deliberate,</span> <span style="color:hsl(34 92% 62%)">"stay after class."</span>
+</div>
+</div>
+</div>
+<div style="align-self:flex-end;max-width:78%;background:hsl(222 18% 15%);border-radius:16px 16px 4px 16px;padding:9px 14px;font-size:13.5px;color:hsl(220 14% 95%)">"miss i'm sorry"</div>
+<div style="display:flex;gap:12px;max-width:88%">
+<div style="width:30px;height:30px;flex:none;border-radius:50%;background:url('assets/milena.png') center 8%/cover"></div>
+<div style="min-width:0;border-left:2px solid hsl(222 18% 16%);padding-left:14px">
+<div style="display:flex;align-items:baseline;gap:8px;margin-bottom:4px"><span style="font-size:13px;font-weight:650;color:hsl(220 14% 96%)">Mrs Graves</span></div>
+<div style="font-size:13.5px;line-height:1.7">
+<span style="font-style:italic;color:hsl(220 14% 88%)">As the last of the students filtered out, the classroom felt charged. Mrs. Graves leaned forward, resting her elbows on the desk.</span><br>
+<span style="color:hsl(34 92% 62%)">"Apologies are insufficient, Mira,"</span> <span style="font-style:italic;color:hsl(220 9% 60%)">she stated, her voice smooth yet unyielding.</span> <span style="color:hsl(34 92% 62%)">"What do you think I should do about your behavior?"</span>
+</div>
+<div style="display:flex;align-items:center;gap:8px;margin-top:8px;font-size:11.5px;color:hsl(220 9% 48%)">
+<span style="display:flex;align-items:center;gap:7px;color:hsl(220 14% 82%);border:1px solid hsl(222 18% 18%);border-radius:999px;padding:3px 10px"><span>‹</span><span style="font-variant-numeric:tabular-nums">2 / 3</span><span>›</span></span>
+<span style="display:flex;gap:2px;background:hsl(222 22% 11%);border:1px solid hsl(222 18% 18%);border-radius:9px;padding:3px 6px"><span style="padding:3px 8px">↻ regenerate</span><span style="padding:3px 8px">✎ edit</span><span style="padding:3px 8px">→ continue</span><span style="padding:3px 8px">◉ remember</span></span>
+<span style="font-size:10.5px;color:hsl(220 9% 40%);font-style:italic">← counter persists (last reply only) · hover reveals labeled bar · › past the newest alternate starts a NEW generation in place: counter becomes 3 / 3 and the reply streams in, no second click</span>
+</div>
+</div>
+</div>
+<div style="display:flex;gap:12px;align-items:center;padding-left:42px;font-size:12px;color:hsl(220 9% 48%);font-style:italic"><span style="letter-spacing:2.5px">●●●</span> Mrs Graves is writing…</div>
+</div>
+<div style="flex:none;padding:14px 22px 12px;border-top:1px solid hsl(222 18% 14%)">
+<div style="display:flex;gap:10px;align-items:flex-end">
+<div style="flex:1;background:hsl(222 22% 10%);border:1px solid hsl(222 18% 18%);border-radius:12px;padding:12px 14px;font-size:13.5px;color:hsl(220 9% 48%);min-height:44px">Message Mrs Graves…</div>
+<div style="background:hsl(217 91% 60%);color:#fff;border-radius:11px;padding:11px 20px;font-size:13.5px;font-weight:600">Send</div>
+</div>
+<div style="font-size:11px;color:hsl(220 9% 42%);margin-top:7px">Enter to send, Shift+Enter for newline · Speaking as <span style="color:hsl(220 9% 60%)">Mira</span></div>
+</div>
+</div>
+</div>
+</div>
+
+<div class="dv-opt" id="4b">
+<div class="dv-olabel"><a class="dv-oid" href="#4b">4b</a>Key states — code-accurate</div>
+<div style="display:flex;flex-direction:column;gap:16px;width:440px">
+<div>
+<div style="font:13px system-ui,sans-serif;color:rgba(0,0,0,.55);margin-bottom:6px">character sheet — tap portrait/name; curated fields only. tapping the image inside opens the full art (pinch-zoom lightbox, swipe down to close)</div>
+<div class="hifi" style="width:310px;padding:0">
+<div style="height:110px;background:url('assets/milena.png') center top/cover;position:relative"><div style="position:absolute;left:0;right:0;bottom:0;padding:34px 16px 10px;background:linear-gradient(transparent,hsl(222 24% 7%))"><span style="font-size:17px;font-weight:650;color:hsl(220 14% 96%)">Mrs Graves</span><span style="float:right;color:hsl(220 9% 48%)">✕</span></div></div>
+<div style="padding:12px 16px 16px;font-size:12.5px;line-height:1.6;color:hsl(220 14% 82%)">
+<div style="display:flex;gap:6px;margin-bottom:12px">
+<span style="border:1px solid hsl(222 18% 24%);border-radius:999px;padding:2px 10px;font-size:11px">strict</span>
+<span style="border:1px solid hsl(222 18% 24%);border-radius:999px;padding:2px 10px;font-size:11px">teacher</span>
+</div>
+<div style="font-size:10px;font-weight:600;letter-spacing:.09em;color:hsl(220 9% 42%);margin-bottom:4px">WHO SHE IS</div>
+<div style="margin-bottom:12px">Strict, formal English teacher in her late thirties. Composed authority; a flicker of amusement she never admits to.</div>
+<div style="font-size:10px;font-weight:600;letter-spacing:.09em;color:hsl(220 9% 42%);margin-bottom:4px">SCENARIO</div>
+<div style="margin-bottom:12px">After-class detention. Mira has been kept behind for passing notes; the empty classroom is charged with unspoken tension.</div>
+<div style="font-size:10px;font-weight:600;letter-spacing:.09em;color:hsl(220 9% 42%);margin-bottom:4px">WORLD</div>
+<div style="margin-bottom:12px;color:hsl(220 9% 64%)">The Academy · 3 lore entries active</div>
+<div style="display:flex;align-items:center;gap:8px;padding-top:10px;border-top:1px solid hsl(222 18% 16%);font-size:12px;color:hsl(220 9% 48%)">Full details &amp; prompt fields<span style="margin-left:auto;color:hsl(217 91% 66%)">Open in editor →</span></div>
+</div>
+</div>
+</div>
+<div>
+<div style="font:13px system-ui,sans-serif;color:rgba(0,0,0,.55);margin-bottom:6px">mobile long-press → bottom sheet (replaces the icon strip; every target 44px, labeled)</div>
+<div class="hifi" style="width:280px;padding:0;border-radius:20px 20px 14px 14px">
+<div style="padding:10px 16px 4px;display:flex;justify-content:center"><div style="width:36px;height:4px;border-radius:2px;background:hsl(222 18% 22%)"></div></div>
+<div style="padding:6px 8px 10px;font-size:13.5px;color:hsl(220 14% 82%)">
+<div style="display:flex;align-items:center;gap:11px;padding:11px 12px;border-radius:10px">↻ Regenerate reply</div>
+<div style="display:flex;align-items:center;gap:11px;padding:11px 12px;border-radius:10px">✎ Edit message</div>
+<div style="display:flex;align-items:center;gap:11px;padding:11px 12px;border-radius:10px">→ Continue reply</div>
+<div style="display:flex;align-items:center;gap:11px;padding:11px 12px;border-radius:10px">◉ Remember this</div>
+<div style="display:flex;align-items:center;gap:11px;padding:11px 12px;border-radius:10px">◌ Hide from story</div>
+<div style="border-top:1px solid hsl(222 18% 16%);margin:4px 0"></div>
+<div style="display:flex;align-items:center;gap:11px;padding:11px 12px;border-radius:10px;color:hsl(0 70% 60%)">✕ Delete from here</div>
+</div>
+</div>
+</div>
+<div>
+<div style="font:13px system-ui,sans-serif;color:rgba(0,0,0,.55);margin-bottom:6px">persona popover (header chip) + mid-chat switch divider</div>
+<div class="hifi" style="padding:16px;display:flex;flex-direction:column;gap:14px">
+<div style="background:hsl(222 22% 10%);border:1px solid hsl(222 18% 18%);border-radius:12px;padding:6px;width:220px;box-shadow:0 12px 30px rgba(0,0,0,.5)">
+<div style="display:flex;align-items:center;gap:9px;padding:7px 10px;border-radius:8px;background:hsl(222 18% 18%);font-size:13px;color:hsl(220 14% 92%)"><span style="width:22px;height:22px;border-radius:50%;background:hsl(217 91% 60% / .22);display:inline-flex;align-items:center;justify-content:center;font-size:9px;font-weight:600;color:hsl(217 91% 70%)">MI</span>Mira <span style="margin-left:auto;color:hsl(217 91% 66%)">✓</span></div>
+<div style="display:flex;align-items:center;gap:9px;padding:7px 10px;border-radius:8px;font-size:13px;color:hsl(220 14% 82%)"><span style="width:22px;height:22px;border-radius:50%;background:hsl(222 18% 18%);display:inline-flex;align-items:center;justify-content:center;font-size:9px;font-weight:600;color:hsl(220 9% 64%)">R</span>Ren</div>
+<div style="display:flex;align-items:center;gap:9px;padding:7px 10px;border-radius:8px;font-size:13px;color:hsl(217 91% 66%)">+ New persona</div>
+</div>
+<div style="display:flex;align-items:center;gap:10px;font-size:11.5px;color:hsl(220 9% 48%)"><div style="flex:1;border-top:1px dashed hsl(222 18% 22%)"></div>now speaking as Ren<div style="flex:1;border-top:1px dashed hsl(222 18% 22%)"></div></div>
+</div>
+</div>
+<div>
+<div style="font:13px system-ui,sans-serif;color:rgba(0,0,0,.55);margin-bottom:6px">history dropdown (chat title) — siblingChats</div>
+<div class="hifi" style="padding:16px">
+<div style="background:hsl(222 22% 10%);border:1px solid hsl(222 18% 18%);border-radius:12px;padding:6px;width:270px;box-shadow:0 12px 30px rgba(0,0,0,.5)">
+<div style="display:flex;align-items:baseline;padding:7px 10px;border-radius:8px;background:hsl(222 18% 18%);font-size:13px;color:hsl(220 14% 92%)">"miss i'm sorry"<span style="margin-left:auto;font-size:11px;color:hsl(220 9% 48%)">7 msgs · 1h</span></div>
+<div style="display:flex;align-items:baseline;padding:7px 10px;border-radius:8px;font-size:13px;color:hsl(220 14% 82%)">"i'm really really sorry miss"<span style="margin-left:auto;font-size:11px;color:hsl(220 9% 48%)">4 msgs · 1h</span></div>
+<div style="padding:7px 10px;border-radius:8px;font-size:13px;color:hsl(217 91% 66%)">+ New chat</div>
+<div style="padding:7px 10px;font-size:12px;color:hsl(220 9% 48%);border-top:1px solid hsl(222 18% 16%);margin-top:4px">Manage all chats →</div>
+</div>
+</div>
+</div>
+<div>
+<div style="font:13px system-ui,sans-serif;color:rgba(0,0,0,.55);margin-bottom:6px">connection switcher (from ⋯) — connectionProfiles · favorites · recents</div>
+<div class="hifi" style="padding:16px">
+<div style="background:hsl(222 22% 10%);border:1px solid hsl(222 18% 18%);border-radius:12px;padding:8px;width:290px;box-shadow:0 12px 30px rgba(0,0,0,.5);font-size:12.5px">
+<div style="font-size:10px;font-weight:600;letter-spacing:.09em;color:hsl(220 9% 42%);padding:4px 8px">SAVED CONNECTIONS</div>
+<div style="display:flex;align-items:center;padding:6px 8px;border-radius:8px;background:hsl(222 18% 18%);color:hsl(220 14% 92%)">Main <span style="color:hsl(220 9% 48%);margin-left:7px">OpenRouter · GPT-4o</span><span style="margin-left:auto;color:hsl(217 91% 66%)">✓</span></div>
+<div style="display:flex;align-items:center;padding:6px 8px;border-radius:8px;color:hsl(220 14% 82%)">Local <span style="color:hsl(220 9% 48%);margin-left:7px">Ollama · llama3</span></div>
+<div style="font-size:10px;font-weight:600;letter-spacing:.09em;color:hsl(220 9% 42%);padding:8px 8px 4px">FAVORITES</div>
+<div style="display:flex;align-items:center;padding:6px 8px;border-radius:8px;color:hsl(220 14% 82%)">Claude Sonnet<span style="margin-left:auto;color:hsl(217 91% 66%)">★</span></div>
+<div style="font-size:10px;font-weight:600;letter-spacing:.09em;color:hsl(220 9% 42%);padding:8px 8px 4px">RECENT</div>
+<div style="display:flex;align-items:center;padding:6px 8px;border-radius:8px;color:hsl(220 14% 82%)">DeepSeek <span style="color:hsl(220 9% 48%);margin-left:7px">BYOK</span><span style="margin-left:auto;color:hsl(220 9% 42%)">☆</span></div>
+<div style="padding:8px 8px 4px;font-size:12px;color:hsl(217 91% 66%);border-top:1px solid hsl(222 18% 16%);margin-top:6px">Connection settings →</div>
+</div>
+</div>
+</div>
+<div>
+<div style="font:13px system-ui,sans-serif;color:rgba(0,0,0,.55);margin-bottom:6px">⋯ menu — chat-menu.tsx items + switcher entry (clear messages removed)</div>
+<div class="hifi" style="padding:16px">
+<div style="background:hsl(222 22% 10%);border:1px solid hsl(222 18% 18%);border-radius:12px;padding:6px;width:240px;box-shadow:0 12px 30px rgba(0,0,0,.5);font-size:13px;color:hsl(220 14% 82%)">
+<div style="display:flex;padding:7px 10px;border-radius:8px">Connection &amp; model<span style="margin-left:auto;font-size:11px;color:hsl(220 9% 48%)">GPT-4o</span></div>
+<div style="border-top:1px solid hsl(222 18% 16%);margin:4px 0"></div>
+<div style="padding:7px 10px;border-radius:8px">Edit character</div>
+<div style="padding:7px 10px;border-radius:8px">Rename chat</div>
+<div style="padding:7px 10px;border-radius:8px">Download chat<span style="display:block;font-size:11px;color:hsl(220 9% 48%)">SillyTavern-compatible .jsonl</span></div>
+<div style="border-top:1px solid hsl(222 18% 16%);margin:4px 0"></div>
+<div style="padding:7px 10px;border-radius:8px;color:hsl(0 70% 60%)">Delete chat</div>
+</div>
+</div>
+</div>
+<div>
+<div style="font:13px system-ui,sans-serif;color:rgba(0,0,0,.55);margin-bottom:6px">credit (fresh chat) · error banner (mid-chat) · truncation advisory</div>
+<div class="hifi" style="padding:16px;display:flex;flex-direction:column;gap:10px">
+<div style="border:1px solid hsl(34 60% 30%);background:hsl(34 92% 62% / .08);border-radius:11px;padding:11px 14px;font-size:12.5px;color:hsl(34 60% 78%);line-height:1.5">Mrs Graves is waiting for you — add credit or connect your own API key to continue the story. <span style="color:hsl(217 91% 66%);font-weight:500">Add API key</span> · <span style="color:hsl(217 91% 66%);font-weight:500">Top up</span></div>
+<div style="border:1px solid hsl(0 50% 32%);background:hsl(0 70% 60% / .08);border-radius:11px;padding:11px 14px;font-size:12.5px;color:hsl(0 60% 80%)">That reply didn't make it through. <span style="color:hsl(217 91% 66%);font-weight:500">Try again</span> — your message isn't lost.</div>
+<div style="border:1px dashed hsl(34 60% 30%);background:hsl(34 92% 62% / .05);border-radius:11px;padding:10px 14px;font-size:12px;color:hsl(34 40% 70%)">Older messages were trimmed to fit <b style="color:hsl(34 60% 80%)">GPT-4o</b>'s context window. <span style="color:hsl(217 91% 66%)">Use a larger model →</span><span style="float:right;color:hsl(220 9% 48%)">✕</span></div>
+<div style="display:flex;gap:9px;align-items:center">
+<div style="flex:1;background:hsl(222 22% 10%);border:1px solid hsl(222 18% 18%);border-radius:11px;padding:10px 13px;font-size:12.5px;color:hsl(220 9% 48%)">Message Mrs Graves… (you can still type)</div>
+<div style="background:hsl(222 18% 16%);color:hsl(220 9% 48%);border-radius:10px;padding:10px 16px;font-size:12.5px;font-weight:600">Send</div>
+</div>
+</div>
+</div>
+<div>
+<div style="font:13px system-ui,sans-serif;color:rgba(0,0,0,.55);margin-bottom:6px">memory: "Remember this" on selection · drawer (scene / cast·places·facts / lore)</div>
+<div class="hifi" style="padding:16px;display:flex;flex-direction:column;gap:14px">
+<div style="position:relative;background:hsl(222 22% 10%);border:1px solid hsl(222 18% 18%);border-radius:14px;padding:12px 15px;font-size:13px;line-height:1.6;max-width:340px;margin-top:14px">
+<span style="font-style:italic;color:hsl(220 14% 88%)">The classroom was silent, save for </span><span style="font-style:italic;background:hsl(217 91% 60% / .25);color:hsl(220 14% 95%)">the rhythmic tapping of Mrs. Graves' pen</span><span style="font-style:italic;color:hsl(220 14% 88%)">…</span>
+<div style="position:absolute;top:-15px;left:120px;display:flex;align-items:center;gap:6px;background:hsl(222 22% 12%);border:1px solid hsl(222 18% 22%);border-radius:999px;padding:5px 12px;font-size:11.5px;font-weight:500;color:hsl(220 14% 92%);box-shadow:0 8px 20px rgba(0,0,0,.5)">◉ Remember this</div>
+</div>
+<div style="background:hsl(222 22% 10%);border:1px solid hsl(222 18% 18%);border-radius:12px;padding:12px;width:300px;font-size:12.5px;box-shadow:0 12px 30px rgba(0,0,0,.5)">
+<div style="display:flex;align-items:center;font-size:13.5px;font-weight:600;color:hsl(220 14% 92%)">Memory<span style="margin-left:auto;color:hsl(220 9% 48%)">✕</span></div>
+<div style="font-size:10px;font-weight:600;letter-spacing:.09em;color:hsl(220 9% 42%);margin:11px 0 5px">SCENE</div>
+<div style="border:1px solid hsl(222 18% 16%);border-radius:9px;padding:8px 10px;color:hsl(220 14% 82%)">Detention room · dusk<span style="float:right;color:hsl(220 9% 48%)">✎</span><div style="font-size:11px;color:hsl(220 9% 48%);margin-top:2px">present: Mrs Graves · Mira</div></div>
+<div style="font-size:10px;font-weight:600;letter-spacing:.09em;color:hsl(220 9% 42%);margin:11px 0 5px">FACTS</div>
+<div style="border:1px solid hsl(222 18% 16%);border-radius:9px;padding:8px 10px;color:hsl(220 14% 82%)">Keeps a red notebook of conduct notes<span style="display:block;font-size:11px;color:hsl(220 9% 48%);margin-top:3px">pin · edit · forget</span></div>
+<div style="font-size:10px;font-weight:600;letter-spacing:.09em;color:hsl(220 9% 42%);margin:11px 0 5px">AUTHORED LORE (3)</div>
+<div style="border:1px solid hsl(222 18% 16%);border-radius:9px;padding:8px 10px;color:hsl(220 9% 64%)">The Academy · read-only <span style="color:hsl(217 91% 66%)">· Manage in editor →</span></div>
+<div style="font-size:11px;color:hsl(220 9% 42%);font-style:italic;margin-top:10px">add by hand: select text → "Remember this", or type "(remember: …)" / "(scene: …)" in chat</div>
+</div>
+</div>
+</div>
+</div>
+</div>
+
+<div class="dv-opt" id="4d">
+<div class="dv-olabel"><a class="dv-oid" href="#4d">4d</a>Memory drawer — as shipped today (record, not proposal): full-height slide-over + blurred scrim over the whole chat, authored lore first</div>
+<div class="hifi" style="width:720px;height:560px;display:flex;overflow:hidden;position:relative">
+<div style="width:52px;flex:none;border-right:1px solid hsl(222 18% 14%);background:hsl(222 24% 6%);display:flex;flex-direction:column;align-items:center;gap:14px;padding:14px 0">
+<span style="width:26px;height:26px;border-radius:8px;background:hsl(217 91% 60% / .18);border:1px solid hsl(217 91% 60% / .4)"></span>
+<span style="width:22px;height:22px;border-radius:7px;background:hsl(222 18% 13%)"></span>
+<span style="width:22px;height:22px;border-radius:7px;background:hsl(222 18% 13%)"></span>
+</div>
+<div style="width:190px;flex:none;position:relative;background:hsl(258 25% 16%)">
+<img src="assets/milena.png" alt="" style="position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:center top">
+<div style="position:absolute;inset:auto 0 0 0;height:45%;background:linear-gradient(transparent,hsl(222 24% 7% / .92))"></div>
+<div style="position:absolute;left:14px;right:14px;bottom:12px"><div style="font-size:15px;font-weight:600;color:hsl(220 14% 95%)">Mrs Graves</div><div style="font-size:11px;color:hsl(220 9% 62%);margin-top:2px">strict · teacher</div></div>
+</div>
+<div style="flex:1;display:flex;flex-direction:column;min-width:0">
+<div style="flex:none;display:flex;align-items:center;gap:10px;padding:11px 14px;border-bottom:1px solid hsl(222 18% 14%)">
+<div style="font-size:13px;font-weight:600;color:hsl(220 14% 92%);white-space:nowrap">Detention, again <span style="color:hsl(220 9% 48%);font-weight:400">▾</span></div>
+<div style="margin-left:auto;display:flex;align-items:center;gap:9px">
+<span style="display:flex;align-items:center;gap:5px;border:1px solid hsl(222 18% 18%);border-radius:999px;padding:2px 9px;font-size:11px;color:hsl(220 14% 82%);white-space:nowrap;flex:none"><span style="width:12px;height:12px;border-radius:50%;background:hsl(258 50% 45%)"></span>Mira</span>
+<span style="position:relative;width:19px;height:19px;flex:none;border-radius:5px;background:hsl(217 91% 60% / .2);border:1px solid hsl(217 91% 60% / .5)"><span style="position:absolute;top:-3px;right:-3px;width:7px;height:7px;border-radius:50%;background:hsl(217 91% 62%);border:1.5px solid hsl(222 24% 7%)"></span></span>
+<span style="color:hsl(220 9% 55%);font-size:13px">⋯</span>
+</div>
+</div>
+<div style="flex:1;padding:14px 16px;display:flex;flex-direction:column;gap:12px;overflow:hidden">
+<div style="display:flex;gap:10px;max-width:88%"><div style="width:2px;flex:none;background:hsl(222 18% 20%);border-radius:2px"></div><div style="font-size:12.5px;line-height:1.65;font-style:italic;color:hsl(220 14% 84%)">The classroom was silent, save for the rhythmic tapping of her pen against the desk.</div></div>
+<div style="align-self:flex-end;background:hsl(222 22% 12%);border:1px solid hsl(222 18% 18%);border-radius:13px;padding:8px 12px;font-size:12.5px;color:hsl(220 14% 88%);max-width:70%">I'm sorry I'm late.</div>
+</div>
+<div style="flex:none;padding:11px 16px 14px;border-top:1px solid hsl(222 18% 14%)"><div style="border:1px solid hsl(222 18% 18%);background:hsl(222 22% 10%);border-radius:12px;padding:9px 12px;font-size:12px;color:hsl(220 9% 45%)">Say something…</div></div>
+</div>
+<div style="position:absolute;inset:0;background:rgba(0,0,0,.7)"></div>
+<div style="position:absolute;top:0;right:0;bottom:0;width:340px;background:hsl(222 24% 8%);border-left:1px solid hsl(222 18% 18%);box-shadow:-18px 0 44px rgba(0,0,0,.55);display:flex;flex-direction:column;overflow:hidden">
+<div style="flex:none;display:flex;align-items:center;gap:8px;padding:11px 15px;border-bottom:1px solid hsl(222 18% 15%)">
+<span style="color:hsl(217 91% 66%);font-size:13px">◉</span>
+<span style="font-size:13px;font-weight:600;color:hsl(220 14% 92%);white-space:nowrap">Memory</span>
+<span style="font-size:10.5px;color:hsl(220 9% 50%);white-space:nowrap;overflow:hidden;text-overflow:ellipsis">3 cast · 1 place · 5 facts</span>
+<span style="margin-left:auto;color:hsl(220 9% 48%);flex:none">✕</span>
+</div>
+<div style="flex:1;padding:13px 15px 16px;overflow:hidden">
+<div style="font-size:10px;font-weight:600;letter-spacing:.09em;color:hsl(220 9% 42%);margin:14px 0 6px">AUTHORED LORE</div>
+<div style="border:1px solid hsl(222 18% 16%);border-radius:9px;padding:9px 11px;font-size:12px;color:hsl(220 14% 82%)">
+<div style="display:flex;align-items:baseline;gap:6px"><span style="color:hsl(258 60% 72%)">▤</span><span style="font-weight:500;white-space:nowrap">The Academy</span><span style="color:hsl(220 9% 48%);font-size:11px;white-space:nowrap">· 12 entries</span><span style="margin-left:auto;color:hsl(217 91% 66%);font-size:11px;white-space:nowrap">Edit →</span></div>
+<div style="font-size:11px;color:hsl(220 9% 50%);margin-top:3px">From the character — written by its creator, read-only here.</div>
+</div>
+<div style="border:1px solid hsl(38 70% 45% / .4);background:hsl(38 80% 50% / .1);border-radius:9px;padding:9px 11px;font-size:11.5px;line-height:1.5;color:hsl(38 75% 72%);margin-top:9px;display:flex;gap:8px"><span style="flex:none">⏸</span><span>Automatic memory updates are paused — recent attempts to read this chat kept failing. Editing an earlier message resumes them.</span></div>
+<div style="border:1px solid hsl(222 18% 20%);border-radius:9px;padding:8px;text-align:center;font-size:12px;color:hsl(220 14% 85%);margin-top:11px">↻ Update memory now</div>
+<div style="font-size:10.5px;color:hsl(220 9% 46%);margin-top:5px;line-height:1.45">Reads the latest messages and updates Cast · Places · Facts. Runs automatically as you chat.</div>
+<div style="font-size:10px;font-weight:600;letter-spacing:.09em;color:hsl(220 9% 42%);margin:14px 0 6px">SCENE</div>
+<div style="border:1px solid hsl(222 18% 16%);border-radius:9px;padding:8px 10px;font-size:12.5px;color:hsl(220 14% 82%)">Detention room · dusk<span style="float:right;color:hsl(220 9% 48%)">✎</span><div style="font-size:11px;color:hsl(220 9% 48%);margin-top:2px">present: Mrs Graves · Mira</div></div>
+<div style="font-size:10px;font-weight:600;letter-spacing:.09em;color:hsl(220 9% 42%);margin:14px 0 6px">CAST</div>
+<div style="display:flex;flex-direction:column;gap:5px;font-size:12.5px">
+<div style="border:1px solid hsl(222 18% 16%);border-radius:9px;padding:8px 10px;color:hsl(220 14% 82%)"><div style="display:flex;align-items:baseline;gap:6px"><span style="font-weight:500;white-space:nowrap">Mira</span><span style="border-radius:999px;background:hsl(145 50% 40% / .18);color:hsl(145 55% 65%);padding:1px 7px;font-size:9.5px;white-space:nowrap;flex:none">here</span><span style="margin-left:auto;color:hsl(220 9% 45%);font-size:10.5px;white-space:nowrap">📌 ✎ ⤴ ✕</span></div><div style="font-size:11px;color:hsl(220 9% 52%);margin-top:2px">student · plays cello after class</div></div>
+</div>
+<div style="font-size:10px;font-weight:600;letter-spacing:.09em;color:hsl(220 9% 42%);margin:14px 0 6px">FACTS</div>
+<div style="border:1px solid hsl(222 18% 16%);border-radius:9px;padding:8px 10px;font-size:12.5px;color:hsl(220 14% 82%)"><div style="display:flex;align-items:baseline;gap:6px"><span style="white-space:nowrap">Red notebook of conduct notes</span><span style="margin-left:auto;color:hsl(220 9% 45%);font-size:10.5px;white-space:nowrap">📌 ✎ ✕</span></div></div>
+</div>
+</div>
+</div>
+<div style="font:12px system-ui,sans-serif;color:rgba(0,0,0,.55);max-width:720px">Shipped behaviour recorded: <code>fixed inset-y-0 right-0 max-w-sm</code> slide-over + <code>black/70</code> blurred scrim across the WHOLE viewport (it does cover the chat header) · header shows a live summary next to "Memory" · order is authored lore → backfill panel (imported chats only, not shown) → paused notice → "Update memory now" → Scene → Cast → Places → Facts · row actions pin · edit · promote (cast only) · forget · present/away chips appear only once a present list exists · <code>memoryEnabled: false</code> hides Scene + update button.</div>
+</div>
+
+<div class="dv-opt" id="4e">
+<div class="dv-olabel"><a class="dv-oid" href="#4e">4e</a>Revised drawer — live memory first, lore collapsed last, maintenance demoted, actions on hover. Markup-only change vs <a class="dv-oid" href="#4d">4d</a>.</div>
+<div class="hifi" style="width:720px;height:560px;display:flex;overflow:hidden;position:relative">
+<div style="width:52px;flex:none;border-right:1px solid hsl(222 18% 14%);background:hsl(222 24% 6%);display:flex;flex-direction:column;align-items:center;gap:14px;padding:14px 0">
+<span style="width:26px;height:26px;border-radius:8px;background:hsl(217 91% 60% / .18);border:1px solid hsl(217 91% 60% / .4)"></span>
+<span style="width:22px;height:22px;border-radius:7px;background:hsl(222 18% 13%)"></span>
+<span style="width:22px;height:22px;border-radius:7px;background:hsl(222 18% 13%)"></span>
+</div>
+<div style="width:150px;flex:none;position:relative;background:hsl(258 25% 16%)">
+<img src="assets/milena.png" alt="" style="position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:center top">
+<div style="position:absolute;inset:auto 0 0 0;height:45%;background:linear-gradient(transparent,hsl(222 24% 7% / .92))"></div>
+<div style="position:absolute;left:12px;right:12px;bottom:11px"><div style="font-size:13.5px;font-weight:600;color:hsl(220 14% 95%)">Mrs Graves</div></div>
+</div>
+<div style="flex:1;display:flex;flex-direction:column;min-width:0">
+<div style="flex:none;display:flex;align-items:center;gap:10px;padding:11px 14px;border-bottom:1px solid hsl(222 18% 14%)">
+<div style="font-size:13px;font-weight:600;color:hsl(220 14% 92%);white-space:nowrap">Detention, again <span style="color:hsl(220 9% 48%);font-weight:400">▾</span></div>
+<div style="margin-left:auto;display:flex;align-items:center;gap:9px">
+<span style="display:flex;align-items:center;gap:5px;border:1px solid hsl(222 18% 18%);border-radius:999px;padding:2px 9px;font-size:11px;color:hsl(220 14% 82%);white-space:nowrap;flex:none"><span style="width:12px;height:12px;border-radius:50%;background:hsl(258 50% 45%)"></span>Mira</span>
+<span style="position:relative;width:19px;height:19px;flex:none;border-radius:5px;background:hsl(217 91% 60% / .28);border:1px solid hsl(217 91% 62% / .7)"><span style="position:absolute;top:-3px;right:-3px;width:7px;height:7px;border-radius:50%;background:hsl(217 91% 62%);border:1.5px solid hsl(222 24% 7%)"></span></span>
+<span style="color:hsl(220 9% 55%);font-size:13px">⋯</span>
+</div>
+</div>
+<div style="flex:1;padding:14px 16px;display:flex;flex-direction:column;gap:12px;overflow:hidden">
+<div style="display:flex;gap:10px;max-width:92%"><div style="width:2px;flex:none;background:hsl(222 18% 20%);border-radius:2px"></div><div style="font-size:12.5px;line-height:1.65;font-style:italic;color:hsl(220 14% 84%)">The classroom was silent, save for the rhythmic tapping of her pen against the desk.</div></div>
+<div style="align-self:flex-end;background:hsl(222 22% 12%);border:1px solid hsl(222 18% 18%);border-radius:13px;padding:8px 12px;font-size:12.5px;color:hsl(220 14% 88%);max-width:70%">I'm sorry I'm late.</div>
+<div style="display:flex;gap:10px;max-width:92%"><div style="width:2px;flex:none;background:hsl(222 18% 20%);border-radius:2px"></div><div style="font-size:12.5px;line-height:1.65;font-style:italic;color:hsl(220 14% 84%)">"Sit." She did not look up from the red notebook.</div></div>
+</div>
+<div style="flex:none;padding:11px 16px 14px;border-top:1px solid hsl(222 18% 14%)"><div style="border:1px solid hsl(222 18% 18%);background:hsl(222 22% 10%);border-radius:12px;padding:9px 12px;font-size:12px;color:hsl(220 9% 45%)">Say something…</div></div>
+</div>
+<div style="position:absolute;top:43px;right:0;bottom:0;width:330px;background:hsl(222 24% 8%);border-left:1px solid hsl(222 18% 18%);box-shadow:-20px 0 50px rgba(0,0,0,.5);display:flex;flex-direction:column;overflow:hidden">
+<div style="flex:none;display:flex;align-items:center;gap:8px;padding:11px 15px;border-bottom:1px solid hsl(222 18% 15%)">
+<span style="color:hsl(217 91% 66%);font-size:13px">◉</span>
+<span style="font-size:13px;font-weight:600;color:hsl(220 14% 92%);white-space:nowrap">Memory</span>
+<span style="margin-left:auto;display:flex;align-items:center;gap:10px;flex:none;color:hsl(220 9% 48%);font-size:12px"><span>⌕</span><span>⋯</span><span>✕</span></span>
+</div>
+<div style="flex:1;padding:12px 15px 14px;overflow:hidden">
+<div style="border:1px solid hsl(217 91% 60% / .28);background:hsl(217 91% 60% / .07);border-radius:10px;padding:9px 11px">
+<div style="display:flex;align-items:baseline;gap:7px"><span style="font-size:10px;font-weight:600;letter-spacing:.09em;color:hsl(217 91% 70%);white-space:nowrap">SCENE</span><span style="margin-left:auto;color:hsl(220 9% 45%);font-size:10.5px">✎</span></div>
+<div style="font-size:12.5px;color:hsl(220 14% 88%);margin-top:4px">Detention room · dusk</div>
+<div style="display:flex;flex-wrap:wrap;gap:5px;margin-top:6px"><span style="border-radius:999px;background:hsl(145 50% 40% / .16);color:hsl(145 55% 68%);padding:2px 9px;font-size:10px;white-space:nowrap;flex:none">Mrs Graves</span><span style="border-radius:999px;background:hsl(145 50% 40% / .16);color:hsl(145 55% 68%);padding:2px 9px;font-size:10px;white-space:nowrap;flex:none">Mira</span></div>
+</div>
+<div style="display:flex;align-items:baseline;gap:7px;margin:15px 0 6px"><span style="font-size:10px;font-weight:600;letter-spacing:.09em;color:hsl(220 9% 42%);white-space:nowrap">PINNED</span><span style="color:hsl(220 9% 40%);font-size:10px;white-space:nowrap">always sent</span></div>
+<div style="border:1px solid hsl(222 18% 16%);border-radius:9px;padding:8px 10px;font-size:12.5px;color:hsl(220 14% 82%)"><div style="display:flex;align-items:baseline;gap:6px"><span style="color:hsl(38 85% 65%);flex:none;font-size:10px">📌</span><span style="white-space:nowrap">Red notebook of conduct notes</span></div></div>
+<div style="display:flex;align-items:baseline;gap:7px;margin:15px 0 6px"><span style="font-size:10px;font-weight:600;letter-spacing:.09em;color:hsl(220 9% 42%);white-space:nowrap">CAST</span><span style="color:hsl(220 9% 40%);font-size:10px;white-space:nowrap">3</span><span style="margin-left:auto;color:hsl(220 9% 42%);font-size:10.5px">▾</span></div>
+<div style="display:flex;flex-direction:column;gap:4px;font-size:12.5px">
+<div style="border:1px solid hsl(222 18% 16%);border-radius:9px;padding:8px 10px;color:hsl(220 14% 82%);background:hsl(222 20% 11%)"><div style="display:flex;align-items:baseline;gap:6px"><span style="font-weight:500;white-space:nowrap">Mira</span><span style="border-radius:999px;background:hsl(145 50% 40% / .16);color:hsl(145 55% 65%);padding:1px 7px;font-size:9.5px;white-space:nowrap;flex:none">here</span><span style="margin-left:auto;color:hsl(220 9% 40%);font-size:10.5px;white-space:nowrap;flex:none">📌 ✎ ⋯</span></div><div style="font-size:11px;color:hsl(220 9% 52%);margin-top:2px">student · plays cello after class</div></div>
+<div style="border:1px solid hsl(222 18% 16%);border-radius:9px;padding:8px 10px;color:hsl(220 14% 82%)"><div style="display:flex;align-items:baseline;gap:6px"><span style="font-weight:500;white-space:nowrap">Headmaster Vale</span><span style="border-radius:999px;background:hsl(222 18% 18%);color:hsl(220 9% 55%);padding:1px 7px;font-size:9.5px;white-space:nowrap;flex:none">away</span></div><div style="font-size:11px;color:hsl(220 9% 52%);margin-top:2px">rarely leaves his office</div></div>
+</div>
+<div style="display:flex;align-items:baseline;gap:7px;margin:15px 0 6px"><span style="font-size:10px;font-weight:600;letter-spacing:.09em;color:hsl(220 9% 42%);white-space:nowrap">PLACES</span><span style="color:hsl(220 9% 40%);font-size:10px;white-space:nowrap">1</span><span style="margin-left:auto;color:hsl(220 9% 42%);font-size:10.5px">▸</span></div>
+<div style="display:flex;align-items:baseline;gap:7px;margin:15px 0 6px"><span style="font-size:10px;font-weight:600;letter-spacing:.09em;color:hsl(220 9% 42%);white-space:nowrap">FACTS</span><span style="color:hsl(220 9% 40%);font-size:10px;white-space:nowrap">5</span><span style="margin-left:auto;color:hsl(220 9% 42%);font-size:10.5px">▸</span></div>
+<div style="border-top:1px solid hsl(222 18% 14%);margin-top:15px;padding-top:11px">
+<div style="border:1px solid hsl(222 18% 15%);border-radius:9px;padding:8px 10px;font-size:12px;color:hsl(220 9% 62%);display:flex;align-items:baseline;gap:6px"><span style="color:hsl(258 55% 65%);flex:none">▤</span><span style="white-space:nowrap">The Academy</span><span style="color:hsl(220 9% 42%);font-size:10.5px;white-space:nowrap">· 12, from the character</span><span style="margin-left:auto;color:hsl(220 9% 42%);font-size:10.5px;flex:none">▸</span></div>
+<div style="font-size:10.5px;color:hsl(220 9% 40%);margin-top:8px;text-align:center">Updates as you chat · <span style="color:hsl(220 9% 55%)">update now</span></div>
+</div>
+</div>
+</div>
+</div>
+<div style="font:12px system-ui,sans-serif;color:rgba(0,0,0,.55);max-width:720px">Five changes, all markup: <b>1)</b> Scene promoted to a tinted card at the top with present-chips inline — it's the answer to "where are we". <b>2)</b> New <b>Pinned</b> group directly under it: pinned entries are the ones always sent, so they deserve to be seen first regardless of type. <b>3)</b> Cast open by default, Places/Facts collapsed with counts (▸) — long roleplays stop being a wall; ⌕ in the header searches once it's big. <b>4)</b> Row actions collapse to <code>📌 ✎ ⋯</code> on hover only (⋯ holds forget, plus promote on cast rows only — unchanged from shipped — so destructive isn't one mis-tap away); pin stays visible because it's a state, not an action. <b>5)</b> Authored lore drops to the bottom as one collapsed row, and "update memory now" becomes a quiet text link in the footer — its own copy says it's automatic. No scrim on desktop: the chat stays readable, which is usually why you opened this — and the panel starts below the header so the memory icon (dot lit), persona chip and title ▾ stay visible and tappable; tapping the icon again closes it. Paused/backfill notices still appear, but inline under the footer instead of above the content.</div>
+</div>
+
+<div class="dv-opt" id="4f">
+<div class="dv-olabel"><a class="dv-oid" href="#4f">4f</a>Revised drawer on mobile — full-height sheet, same order as <a class="dv-oid" href="#4e">4e</a>; row actions move to long-press</div>
+<div style="display:flex;gap:16px;align-items:flex-start">
+<div class="hifi" style="width:320px;height:680px;border-radius:28px;display:flex;flex-direction:column;overflow:hidden">
+<div style="flex:none;display:flex;align-items:center;gap:10px;padding:16px 16px 12px;border-bottom:1px solid hsl(222 18% 14%)">
+<span style="color:hsl(220 9% 60%);font-size:15px;flex:none">✕</span>
+<span style="color:hsl(217 91% 66%);font-size:14px;flex:none">◉</span>
+<span style="font-size:15px;font-weight:600;color:hsl(220 14% 93%);white-space:nowrap">Memory</span>
+<span style="margin-left:auto;display:flex;align-items:center;gap:14px;flex:none;color:hsl(220 9% 55%);font-size:14px"><span>⌕</span><span>⋯</span></span>
+</div>
+<div style="flex:1;padding:14px 16px 0;overflow:hidden">
+<div style="border:1px solid hsl(217 91% 60% / .28);background:hsl(217 91% 60% / .07);border-radius:12px;padding:11px 13px">
+<div style="display:flex;align-items:baseline;gap:7px"><span style="font-size:10px;font-weight:600;letter-spacing:.09em;color:hsl(217 91% 70%);white-space:nowrap">SCENE</span><span style="margin-left:auto;color:hsl(220 9% 50%);font-size:12px">✎</span></div>
+<div style="font-size:14px;color:hsl(220 14% 90%);margin-top:5px">Detention room · dusk</div>
+<div style="display:flex;flex-wrap:wrap;gap:6px;margin-top:8px"><span style="border-radius:999px;background:hsl(145 50% 40% / .16);color:hsl(145 55% 68%);padding:3px 10px;font-size:11px;white-space:nowrap;flex:none">Mrs Graves</span><span style="border-radius:999px;background:hsl(145 50% 40% / .16);color:hsl(145 55% 68%);padding:3px 10px;font-size:11px;white-space:nowrap;flex:none">Mira</span></div>
+</div>
+<div style="display:flex;align-items:baseline;gap:7px;margin:16px 0 7px"><span style="font-size:10px;font-weight:600;letter-spacing:.09em;color:hsl(220 9% 42%);white-space:nowrap">PINNED</span><span style="color:hsl(220 9% 40%);font-size:10.5px;white-space:nowrap">always sent</span></div>
+<div style="border:1px solid hsl(222 18% 16%);border-radius:11px;padding:11px 13px;font-size:13.5px;color:hsl(220 14% 84%);display:flex;align-items:baseline;gap:7px"><span style="color:hsl(38 85% 65%);flex:none;font-size:11px">📌</span><span>Red notebook of conduct notes</span></div>
+<div style="display:flex;align-items:baseline;gap:7px;margin:16px 0 7px"><span style="font-size:10px;font-weight:600;letter-spacing:.09em;color:hsl(220 9% 42%);white-space:nowrap">CAST</span><span style="color:hsl(220 9% 40%);font-size:10.5px;white-space:nowrap">3</span><span style="margin-left:auto;color:hsl(220 9% 45%);font-size:12px">▾</span></div>
+<div style="display:flex;flex-direction:column;gap:7px">
+<div style="border:1px solid hsl(222 18% 16%);border-radius:11px;padding:11px 13px;color:hsl(220 14% 84%)"><div style="display:flex;align-items:baseline;gap:7px"><span style="font-size:13.5px;font-weight:500;white-space:nowrap">Mira</span><span style="border-radius:999px;background:hsl(145 50% 40% / .16);color:hsl(145 55% 65%);padding:2px 8px;font-size:10.5px;white-space:nowrap;flex:none">here</span><span style="margin-left:auto;color:hsl(38 85% 65%);font-size:11px;flex:none">📌</span></div><div style="font-size:12px;color:hsl(220 9% 55%);margin-top:3px">student · plays cello after class</div></div>
+<div style="border:1px solid hsl(222 18% 16%);border-radius:11px;padding:11px 13px;color:hsl(220 14% 84%)"><div style="display:flex;align-items:baseline;gap:7px"><span style="font-size:13.5px;font-weight:500;white-space:nowrap">Headmaster Vale</span><span style="border-radius:999px;background:hsl(222 18% 18%);color:hsl(220 9% 55%);padding:2px 8px;font-size:10.5px;white-space:nowrap;flex:none">away</span></div><div style="font-size:12px;color:hsl(220 9% 55%);margin-top:3px">rarely leaves his office</div></div>
+</div>
+<div style="display:flex;align-items:baseline;gap:7px;margin:16px 0 7px"><span style="font-size:10px;font-weight:600;letter-spacing:.09em;color:hsl(220 9% 42%);white-space:nowrap">PLACES</span><span style="color:hsl(220 9% 40%);font-size:10.5px;white-space:nowrap">1</span><span style="margin-left:auto;color:hsl(220 9% 45%);font-size:12px">▸</span></div>
+<div style="display:flex;align-items:baseline;gap:7px;margin:16px 0 7px"><span style="font-size:10px;font-weight:600;letter-spacing:.09em;color:hsl(220 9% 42%);white-space:nowrap">FACTS</span><span style="color:hsl(220 9% 40%);font-size:10.5px;white-space:nowrap">5</span><span style="margin-left:auto;color:hsl(220 9% 45%);font-size:12px">▸</span></div>
+<div style="border-top:1px solid hsl(222 18% 14%);margin-top:16px;padding-top:12px">
+<div style="border:1px solid hsl(222 18% 15%);border-radius:11px;padding:11px 13px;font-size:12.5px;color:hsl(220 9% 64%);display:flex;align-items:baseline;gap:7px"><span style="color:hsl(258 55% 65%);flex:none">▤</span><span style="white-space:nowrap">The Academy</span><span style="color:hsl(220 9% 42%);font-size:11px;white-space:nowrap">· 12</span><span style="margin-left:auto;color:hsl(220 9% 42%);font-size:11px;flex:none">▸</span></div>
+<div style="font-size:11px;color:hsl(220 9% 42%);margin-top:10px;text-align:center;padding-bottom:14px">Updates as you chat · <span style="color:hsl(220 9% 58%)">update now</span></div>
+</div>
+</div>
+</div>
+<div class="hifi" style="width:250px;padding:14px 16px 16px;align-self:flex-start">
+<div style="font-size:11px;font-weight:600;letter-spacing:.08em;color:hsl(220 9% 45%);margin-bottom:10px">LONG-PRESS A CAST ENTRY</div>
+<div style="display:flex;flex-direction:column;gap:2px;font-size:13.5px;color:hsl(220 14% 86%)">
+<div style="padding:10px 12px;border-radius:9px;background:hsl(222 20% 12%);display:flex;align-items:center;gap:10px"><span style="color:hsl(38 85% 65%);flex:none">📌</span>Pin — always send</div>
+<div style="padding:10px 12px;border-radius:9px;display:flex;align-items:center;gap:10px"><span style="color:hsl(220 9% 50%);flex:none">✎</span>Edit</div>
+<div style="padding:10px 12px;border-radius:9px;display:flex;align-items:center;gap:10px"><span style="color:hsl(220 9% 50%);flex:none">⤴</span>Save to a lorebook<span style="margin-left:auto;font-size:10.5px;color:hsl(220 9% 42%);white-space:nowrap;flex:none">cast only</span></div>
+<div style="padding:10px 12px;border-radius:9px;display:flex;align-items:center;gap:10px;color:hsl(0 72% 68%)"><span style="flex:none">✕</span>Forget this</div>
+</div>
+<div style="font-size:11px;color:hsl(220 9% 42%);font-style:italic;margin-top:10px;line-height:1.5">44px rows · pin also stays inline on the card (it's a state) · destructive last, tinted · Places and Facts get the same sheet <b>minus</b> "Save to a lorebook" — promote is cast-only today (memory-drawer.tsx passes onPromote to the Cast section only) and this design does not change that</div>
+</div>
+</div>
+<div style="font:12px system-ui,sans-serif;color:rgba(0,0,0,.55);max-width:600px">Mobile takes the whole screen (nothing to keep readable behind it, unlike desktop) so ✕ leads the sheet header — the chat header is gone, not covered. Same order as <a class="dv-oid" href="#4e">4e</a>: Scene → Pinned → Cast open → Places/Facts collapsed → lore → quiet "update now". Body text steps up to 13.5–14px and rows to 44px; hover actions become the long-press sheet, matching the message long-press pattern from <a class="dv-oid" href="#4c">4c</a>.</div>
+</div>
+
+<div class="dv-opt" id="4c">
+<div class="dv-olabel"><a class="dv-oid" href="#4c">4c</a>Mobile — art-led, no tab bar in a chat</div>
+<div class="hifi" style="width:320px;height:680px;border-radius:28px;display:flex;flex-direction:column">
+<div style="position:relative;height:210px;flex:none">
+<div style="position:absolute;inset:0;background:url('assets/milena.png') center top/cover"></div>
+<div style="position:absolute;top:0;left:0;right:0;display:flex;align-items:center;padding:12px 14px;gap:8px;background:linear-gradient(hsl(222 24% 7% / .7),transparent);pointer-events:none">
+<span style="color:hsl(220 14% 92%);font-size:16px">←</span>
+<div style="flex:1"></div>
+<div style="display:flex;align-items:center;gap:5px;border:1px solid hsl(222 18% 26% / .8);background:hsl(222 24% 8% / .75);border-radius:999px;padding:2px 9px 2px 3px;font-size:11px;color:hsl(220 14% 88%)"><span style="width:16px;height:16px;border-radius:50%;background:hsl(217 91% 60% / .3);display:inline-flex;align-items:center;justify-content:center;font-size:7px;font-weight:600;color:hsl(217 91% 74%)">MI</span>as Mira</div>
+<span style="color:hsl(220 14% 92%);font-size:14px;letter-spacing:1px">⋯</span>
+</div>
+<div style="position:absolute;left:0;right:0;bottom:0;padding:44px 16px 12px;background:linear-gradient(transparent,hsl(222 24% 7% / .6) 35%,hsl(222 24% 7%) 92%);pointer-events:none">
+<div style="font-size:17px;font-weight:650;color:hsl(220 14% 96%)">Mrs Graves <span style="font-size:11px;color:hsl(220 9% 55%)">›</span></div>
+<div style="display:flex;align-items:center;gap:5px;font-size:11.5px;color:hsl(220 9% 64%)">"miss i'm sorry" <span style="font-size:9px">⌄</span></div>
+<div style="font-size:9.5px;color:hsl(220 9% 40%);font-style:italic;margin-top:2px">art/name tap = character sheet · title tap = chat history</div>
+</div>
+</div>
+<div style="flex:1;overflow:hidden;padding:14px;display:flex;flex-direction:column;gap:11px;background:hsl(222 24% 7%)">
+<div style="max-width:92%;display:flex;gap:9px">
+<div style="width:24px;height:24px;flex:none;border-radius:50%;background:url('assets/milena.png') center 8%/cover"></div>
+<div style="min-width:0;border-left:2px solid hsl(222 18% 16%);padding-left:11px">
+<div style="font-size:11.5px;font-weight:650;color:hsl(220 14% 96%);margin-bottom:3px">Mrs Graves</div>
+<div style="font-size:12.5px;line-height:1.6">
+<span style="font-style:italic;color:hsl(220 14% 88%)">The classroom was silent, save for the rhythmic tapping of Mrs. Graves' pen…</span><br>
+<span style="color:hsl(34 92% 62%)">"Mira, stay after class."</span>
+</div>
+</div>
+</div>
+<div style="max-width:72%;align-self:flex-end;background:hsl(222 18% 15%);border-radius:14px 14px 4px 14px;padding:8px 12px;font-size:12.5px;color:hsl(220 14% 95%)">"miss i'm sorry"</div>
+<div style="max-width:92%;display:flex;gap:9px">
+<div style="width:24px;height:24px;flex:none;border-radius:50%;background:url('assets/milena.png') center 8%/cover"></div>
+<div style="min-width:0;border-left:2px solid hsl(222 18% 16%);padding-left:11px">
+<div style="font-size:11.5px;font-weight:650;color:hsl(220 14% 96%);margin-bottom:3px">Mrs Graves</div>
+<div style="font-size:12.5px;line-height:1.6">
+<span style="font-style:italic;color:hsl(220 14% 88%)">As the last of the students filtered out, the classroom felt charged…</span><br>
+<span style="color:hsl(34 92% 62%)">"Apologies are insufficient, Mira."</span>
+</div>
+<div style="display:flex;align-items:center;gap:8px;margin-top:8px"><span style="display:flex;align-items:center;gap:10px;color:hsl(220 14% 82%);border:1px solid hsl(222 18% 18%);border-radius:999px;padding:7px 14px;font-size:12px"><span>‹</span>2 / 3<span>›</span></span><span style="display:flex;align-items:center;justify-content:center;width:34px;height:34px;border:1px solid hsl(222 18% 18%);border-radius:50%;color:hsl(220 9% 64%);font-size:13px">↻</span></div>
+<div style="font-size:10px;color:hsl(220 9% 42%);font-style:italic;margin-top:5px">44px targets · swipe gesture on the reply itself also cycles ‹ › · swiping right past the newest alternate starts a new generation and streams it in immediately (no double swipe) · long-press for the rest → <a href="#4b" style="color:hsl(217 91% 66%)">4b</a> sheet</div>
+</div>
+</div>
+</div>
+<div style="flex:none;padding:10px 14px 16px;border-top:1px solid hsl(222 18% 14%);background:hsl(222 24% 7%)">
+<div style="display:flex;gap:8px;align-items:center">
+<div style="flex:1;background:hsl(222 22% 10%);border:1px solid hsl(222 18% 18%);border-radius:999px;padding:11px 15px;font-size:12.5px;color:hsl(220 9% 48%)">Message Mrs Graves…</div>
+<div style="width:44px;height:44px;flex:none;border-radius:50%;background:hsl(217 91% 60%);color:#fff;display:flex;align-items:center;justify-content:center;font-size:15px">➤</div>
+</div>
+</div>
+</div>
+</div>
+
+</div>
+<p class="dv-next" style="margin:22px 0 0;font:14px/1.5 system-ui,sans-serif;color:rgba(0,0,0,.55)">Hi-fi of frame <a class="dv-oid" href="#t3">3</a> in the app's real tokens (globals.css dark theme: bg 222 24% 7%, card 222 22% 10%, primary 217 91% 60%, amber dialogue 34 92% 62%).</p>
+<div style="margin:14px 0 0;max-width:860px;background:#fff;border:1.5px solid #2b2b2b;border-radius:10px;padding:16px 20px;font:13.5px/1.65 system-ui,sans-serif;color:#2b2b2b">
+<b>IMPLEMENTATION SPEC — behavioral contracts (for the implementing agent; these override any inference from the mockups)</b>
+<ol style="margin:8px 0 0;padding-left:22px">
+<li><b>Character art is display-only.</b> Render the character's existing card image (always present, never empty). Do NOT build upload, replace, drop-target, file-picker, or empty-state UI anywhere in the chat. Art changes happen only in the existing character editor.</li>
+<li><b>Character sheet:</b> tapping the portrait/name (desktop) or art header (mobile) opens a sheet with ONLY: name, card image, tags, description+personality condensed, scenario, active lorebooks count, "Open in editor →". Never show: first message, alternate greetings, example dialogs, system prompt, post-history instructions, creator notes, author's note.</li>
+<li><b>Full image view (mobile):</b> tapping the image inside the character sheet opens a full-screen lightbox — dimmed backdrop, pinch-zoom, tap or swipe-down to dismiss. No other way to view full art; no download button.</li>
+<li><b>Swipes:</b> counter ‹ n/m › renders on the LAST character reply only. Advancing past the newest alternate immediately starts a new generation and streams it in place (counter becomes m+1/m+1); no second action needed. Mobile also supports horizontal swipe on the reply block (guard against vertical-scroll conflict via touch-action).</li>
+<li><b>Message actions:</b> desktop — hover reveals the labeled action bar; only the swipe counter is persistent. Mobile — inline: swipe counter + regenerate (44px targets); all other actions in a long-press bottom sheet (suppress native text-selection/context menu on long-press).</li>
+<li><b>"Hide from story"</b> is the user-facing label for exclude-from-prompt (existing toggleHidden). Static string, no character name interpolation.</li>
+<li><b>No back button on desktop</b> (icon rail + title dropdown cover navigation). Mobile keeps ←.</li>
+<li><b>No message counts or "auto-saves" text</b> in chat headers (desktop or mobile).</li>
+<li><b>⋯ menu contents exactly:</b> Connection &amp; model…, Edit character, Rename chat, Download chat (.jsonl), Delete chat. "Clear messages" is REMOVED — also delete clearCurrent() and its confirm from chat-menu.tsx.</li>
+<li><b>Credit/errors:</b> warm credit notice on fresh chats only; mid-chat insufficient-credit arrives via the error banner; truncation advisory is per-turn and dismissible. Composer never locks — typing always allowed.</li>
+</ol>
+</div>
+</section>
+<section class="dv-turn" id="t2">
+<div class="dv-thd"><a class="dv-tid" href="#t2">2</a><span class="dv-tname">Recommended nav, hi-fi — desktop sidebar + mobile bottom tabs (Char dark theme)</span></div>
+<div class="dv-opts">
+
+<div class="dv-opt" id="2a">
+<div class="dv-olabel"><a class="dv-oid" href="#2a">2a</a>Desktop — left sidebar, grouped by daily use / workshop / account</div>
+<div class="hifi" style="width:1180px;display:flex;height:995px">
+<sc-if value="{{ sbCollapsed }}" hint-placeholder-val="{{ false }}">
+<div style="width:64px;flex:none;display:flex;flex-direction:column;align-items:center;border-right:1px solid hsl(222 18% 14%);background:hsl(222 24% 6%);padding:14px 0 12px;gap:4px">
+<div style="position:relative;width:32px;height:32px;margin-bottom:12px">
+<div style="position:absolute;inset:3px;border-radius:8px;background:hsl(217 91% 60%);display:grid;place-items:center;font-weight:700;font-size:14px;color:#fff">C</div>
+<div onClick="{{ toggleSb }}" title="Expand sidebar" style="position:absolute;inset:0;border-radius:8px;display:grid;place-items:center;opacity:0;cursor:pointer;background:hsl(222 18% 16%);color:hsl(220 14% 88%)" style-hover="opacity:1"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"></rect><line x1="9" y1="3" x2="9" y2="21"></line><polyline points="13 9 16 12 13 15"></polyline></svg></div>
+</div>
+<div class="si on" style="padding:8px" title="Discover"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"></circle><polygon points="16.2 7.8 14.1 14.1 7.8 16.2 9.9 9.9 16.2 7.8"></polygon></svg></div>
+<div class="si" style="padding:8px" title="Chats"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"></path></svg></div>
+<div class="si" style="padding:8px" title="My characters"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"></path><circle cx="12" cy="7" r="4"></circle></svg></div>
+<div style="width:28px;height:1px;background:hsl(222 18% 16%);margin:8px 0"></div>
+<div class="si" style="padding:8px" title="Personas"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="4"></circle><path d="M4 21c0-3.5 3.6-6 8-6s8 2.5 8 6"></path><path d="M17 3l2 2-2 2"></path></svg></div>
+<div class="si" style="padding:8px" title="Lorebooks"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"></path><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"></path></svg></div>
+<div class="si" style="padding:8px" title="Import"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="7 10 12 15 17 10"></polyline><line x1="12" y1="15" x2="12" y2="3"></line></svg></div>
+<div style="flex:1"></div>
+<div class="si" style="padding:8px;color:hsl(227 58% 65%);position:relative" title="Discord — 214 online"><svg width="17" height="17" viewBox="0 0 24 24" fill="currentColor"><path d="M20.3 4.4A19.8 19.8 0 0 0 15.9 3l-.2.4c1.6.5 2.4 1.1 3.2 1.9a13.4 13.4 0 0 0-11.8 0c.8-.8 1.7-1.5 3.2-1.9L10.1 3a19.8 19.8 0 0 0-4.4 1.4C2.9 8.6 2.1 12.7 2.5 16.7c1.8 1.4 3.6 2.2 5.3 2.7l.9-1.5c-.9-.3-1.8-.8-2.6-1.4l.6-.5a14 14 0 0 0 10.6 0l.6.5c-.8.6-1.7 1.1-2.6 1.4l.9 1.5c1.7-.5 3.5-1.3 5.3-2.7.5-4.6-.7-8.6-3.2-12.3zM9.3 14.3c-.9 0-1.6-.8-1.6-1.8s.7-1.8 1.6-1.8 1.6.8 1.6 1.8-.7 1.8-1.6 1.8zm5.4 0c-.9 0-1.6-.8-1.6-1.8s.7-1.8 1.6-1.8 1.6.8 1.6 1.8-.7 1.8-1.6 1.8z"></path></svg><span style="position:absolute;top:5px;right:5px;width:6px;height:6px;border-radius:50%;background:hsl(142 60% 50%);border:1.5px solid hsl(222 24% 6%)"></span></div>
+<div class="si" style="padding:8px" title="Settings"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"></circle><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.9l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.9-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1-1.6 1.7 1.7 0 0 0-1.9.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.9 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.6-1 1.7 1.7 0 0 0-.3-1.9l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.9.3h0a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5h0a1.7 1.7 0 0 0 1.9-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.9v0a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"></path></svg></div>
+<div style="width:28px;height:28px;border-radius:50%;background:hsl(217 91% 60% / .25);color:hsl(217 91% 72%);display:grid;place-items:center;font-size:10.5px;font-weight:600;margin-top:6px">RK</div>
+</div>
+</sc-if>
+<sc-if value="{{ sbExpanded }}" hint-placeholder-val="{{ true }}">
+<div style="width:224px;flex:none;display:flex;flex-direction:column;border-right:1px solid hsl(222 18% 14%);background:hsl(222 24% 6%);padding:14px 10px 12px">
+<div style="display:flex;align-items:center;gap:9px;padding:2px 4px 16px 12px">
+<div style="width:26px;height:26px;border-radius:8px;background:hsl(217 91% 60%);display:grid;place-items:center;font-weight:700;font-size:14px;color:#fff">C</div>
+<span style="font-weight:650;font-size:15.5px;letter-spacing:-.01em">Char</span>
+<div class="si" onClick="{{ toggleSb }}" style="margin-left:auto;padding:6px;cursor:pointer" title="Collapse sidebar"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"></rect><line x1="9" y1="3" x2="9" y2="21"></line><polyline points="16 9 13 12 16 15"></polyline></svg></div>
+</div>
+<div class="si on"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"></circle><polygon points="16.2 7.8 14.1 14.1 7.8 16.2 9.9 9.9 16.2 7.8"></polygon></svg>Discover</div>
+<div class="si"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"></path></svg>Chats</div>
+<div class="si"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"></path><circle cx="12" cy="7" r="4"></circle></svg>My characters</div>
+<div class="shdr">WORKSHOP</div>
+<div class="si"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="4"></circle><path d="M4 21c0-3.5 3.6-6 8-6s8 2.5 8 6"></path><path d="M17 3l2 2-2 2"></path></svg>Personas</div>
+<div class="si"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"></path><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"></path></svg>Lorebooks</div>
+<div class="si"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="7 10 12 15 17 10"></polyline><line x1="12" y1="15" x2="12" y2="3"></line></svg>Import</div>
+<div style="flex:1"></div>
+<div class="si" style="color:hsl(227 58% 65%)"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="M20.3 4.4A19.8 19.8 0 0 0 15.9 3l-.2.4c1.6.5 2.4 1.1 3.2 1.9a13.4 13.4 0 0 0-11.8 0c.8-.8 1.7-1.5 3.2-1.9L10.1 3a19.8 19.8 0 0 0-4.4 1.4C2.9 8.6 2.1 12.7 2.5 16.7c1.8 1.4 3.6 2.2 5.3 2.7l.9-1.5c-.9-.3-1.8-.8-2.6-1.4l.6-.5a14 14 0 0 0 10.6 0l.6.5c-.8.6-1.7 1.1-2.6 1.4l.9 1.5c1.7-.5 3.5-1.3 5.3-2.7.5-4.6-.7-8.6-3.2-12.3zM9.3 14.3c-.9 0-1.6-.8-1.6-1.8s.7-1.8 1.6-1.8 1.6.8 1.6 1.8-.7 1.8-1.6 1.8zm5.4 0c-.9 0-1.6-.8-1.6-1.8s.7-1.8 1.6-1.8 1.6.8 1.6 1.8-.7 1.8-1.6 1.8z"></path></svg>Discord<span style="margin-left:auto;display:flex;align-items:center;gap:5px;font-size:11px;color:hsl(220 9% 55%)"><span style="width:6px;height:6px;border-radius:50%;background:hsl(142 60% 50%)"></span>214</span></div>
+<div class="si"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"></circle><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.9l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.9-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1-1.6 1.7 1.7 0 0 0-1.9.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.9 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.6-1 1.7 1.7 0 0 0-.3-1.9l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.9.3h0a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5h0a1.7 1.7 0 0 0 1.9-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.9v0a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"></path></svg>Settings</div>
+<div style="display:flex;align-items:center;gap:9px;margin-top:8px;padding:9px 10px;border-radius:9px;background:hsl(222 22% 10%);border:1px solid hsl(222 18% 15%)">
+<div style="width:26px;height:26px;border-radius:50%;background:hsl(217 91% 60% / .25);color:hsl(217 91% 72%);display:grid;place-items:center;font-size:10.5px;font-weight:600">RK</div>
+<div style="min-width:0"><div style="font-size:12.5px;font-weight:550;line-height:1.2">rin</div><div style="font-size:10.5px;color:hsl(220 9% 50%);white-space:nowrap;overflow:hidden;text-overflow:ellipsis">rin@gmail.com</div></div>
+<svg style="margin-left:auto;flex:none;color:hsl(220 9% 50%)" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M8 9l4-4 4 4"></path><path d="M8 15l4 4 4-4"></path></svg>
+</div>
+</div>
+</sc-if>
+<div style="flex:1;display:flex;flex-direction:column;overflow:hidden;min-width:0">
+<div style="display:flex;align-items:flex-start;justify-content:space-between;padding:24px 32px 0">
+<div><div style="font-size:24px;font-weight:650;letter-spacing:-.02em">Discover</div><div style="font-size:13.5px;color:hsl(220 9% 64%);margin-top:3px">Pick a character to start chatting.</div></div>
+<div style="display:flex;align-items:center;gap:7px;padding:8px 14px;border-radius:9px;background:hsl(217 91% 60%);color:#fff;font-size:13.5px;font-weight:550"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><line x1="12" y1="5" x2="12" y2="19"></line><line x1="5" y1="12" x2="19" y2="12"></line></svg>Create character</div>
+</div>
+<div style="padding:18px 32px 0">
+<div style="display:flex;align-items:baseline;margin-bottom:8px"><span style="font-size:13px;font-weight:550;color:hsl(220 9% 64%)">Jump back in</span><span style="margin-left:auto;font-size:11.5px;color:hsl(220 9% 55%)">See all →</span></div>
+<div style="display:grid;grid-template-columns:repeat(4,1fr);gap:10px">
+<sc-for list="{{ recents }}" as="r" hint-placeholder-count="3">
+<div style="display:flex;align-items:center;gap:10px;padding:7px;border-radius:11px;border:1px solid hsl(222 18% 16%);background:hsl(222 22% 10% / .6)">
+<div style="width:38px;height:48px;border-radius:7px;flex:none;background:{{ r.art }}"></div>
+<div style="min-width:0"><div style="font-size:12.5px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">{{ r.name }}</div><div style="font-size:11px;color:hsl(220 9% 58%);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-top:1px">{{ r.last }}</div></div>
+</div>
+</sc-for>
+<div style="display:flex;align-items:center;gap:10px;padding:7px;border-radius:11px;border:1px dashed hsl(222 18% 20%);color:hsl(220 9% 55%);font-size:12px;justify-content:center">+ 4 more chats</div>
+</div>
+</div>
+<div style="margin-top:16px;padding:12px 32px;border-top:1px solid hsl(222 18% 14% / .7);border-bottom:1px solid hsl(222 18% 14% / .7);background:hsl(222 24% 7% / .85)">
+<div style="display:flex;align-items:center;gap:10px">
+<div style="flex:1;display:flex;align-items:center;gap:8px;padding:8px 12px;border-radius:9px;border:1px solid hsl(222 18% 18%);background:hsl(222 22% 10%);color:hsl(220 9% 55%);font-size:13px"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="8"></circle><line x1="21" y1="21" x2="16.65" y2="16.65"></line></svg>Search 128 characters — try “detective”, “space”, “cozy”…</div>
+<div style="display:flex;align-items:center;gap:6px;padding:8px 12px;border-radius:9px;border:1px solid hsl(222 18% 18%);background:hsl(222 22% 10%);font-size:13px;color:hsl(220 14% 88%)">Recommended<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><polyline points="6 9 12 15 18 9"></polyline></svg></div>
+<div style="display:flex;align-items:center;gap:7px;padding:8px 12px;border-radius:9px;border:1px solid hsl(222 18% 18%);font-size:13px;font-weight:500;color:hsl(220 14% 88%)"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="16 3 21 3 21 8"></polyline><line x1="4" y1="20" x2="21" y2="3"></line><polyline points="21 16 21 21 16 21"></polyline><line x1="15" y1="15" x2="21" y2="21"></line><line x1="4" y1="4" x2="9" y2="9"></line></svg>Surprise me</div>
+<div style="display:flex;align-items:center;gap:7px;padding:8px 12px;border-radius:9px;font-size:13px;font-weight:600;color:#fff;background:linear-gradient(to right,hsl(350 85% 62%),hsl(300 80% 62%))"><svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"></path></svg>After Dark</div>
+</div>
+<div style="display:flex;gap:7px;margin-top:10px;flex-wrap:wrap">
+<sc-for list="{{ chips }}" as="ch" hint-placeholder-count="6">
+<div style="display:flex;align-items:center;gap:5px;padding:4px 11px;border-radius:999px;border:1px solid hsl(222 18% 20%);font-size:12px;font-weight:500;color:hsl(220 14% 82%);background:hsl(222 18% 14% / .5)">{{ ch.icon }}{{ ch.label }}</div>
+</sc-for>
+</div>
+</div>
+<div style="flex:1;padding:18px 32px;overflow:hidden">
+<div style="display:grid;grid-template-columns:repeat(5,1fr);grid-auto-rows:min-content;gap:12px">
+<div style="position:relative;grid-column:span 2;grid-row:span 2;border-radius:14px;overflow:hidden;background:{{ spotlight.art }}">
+<div style="position:absolute;inset:0;background:linear-gradient(to top,rgba(0,0,0,.78) 0%,rgba(0,0,0,.2) 45%,transparent 70%)"></div>
+<div style="position:absolute;left:10px;top:10px;display:flex;align-items:center;gap:5px;padding:4px 11px;border-radius:999px;background:hsl(217 91% 60%);color:#fff;font-size:11px;font-weight:600;box-shadow:0 6px 18px hsl(217 91% 60% / .4)"><svg width="11" height="11" viewBox="0 0 24 24" fill="currentColor"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"></polygon></svg>Today’s spotlight</div>
+<div style="position:absolute;left:0;right:0;bottom:0;padding:14px;display:flex;flex-direction:column;gap:5px">
+<div style="font-size:24px;font-weight:700;color:#fff;line-height:1.1">{{ spotlight.name }}</div>
+<div style="font-size:12.5px;color:rgba(255,255,255,.75);line-height:1.4">{{ spotlight.blurb }}</div>
+<div style="display:flex;gap:5px;margin-top:2px"><span style="padding:2px 8px;border-radius:999px;border:1px solid rgba(255,255,255,.2);background:rgba(0,0,0,.5);font-size:10px;font-weight:600;color:rgba(255,255,255,.9)">gothic</span><span style="padding:2px 8px;border-radius:999px;border:1px solid rgba(255,255,255,.2);background:rgba(0,0,0,.5);font-size:10px;font-weight:600;color:rgba(255,255,255,.9)">mystery</span></div>
+<div style="display:flex;align-items:center;gap:5px;margin-top:5px;width:fit-content;padding:5px 11px;border-radius:999px;background:hsl(217 91% 60%);color:#fff;font-size:12px;font-weight:600">Start chatting <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><line x1="5" y1="12" x2="19" y2="12"></line><polyline points="12 5 19 12 12 19"></polyline></svg></div>
+</div>
+</div>
+<sc-for list="{{ posters }}" as="p" hint-placeholder-count="8">
+<div style="position:relative;aspect-ratio:3/4;border-radius:12px;overflow:hidden;background:{{ p.art }}">
+<div style="position:absolute;inset:0;background:linear-gradient(to top,rgba(0,0,0,.75) 0%,transparent 55%)"></div>
+<div style="position:absolute;left:0;right:0;bottom:0;padding:10px">
+<div style="font-size:14px;font-weight:700;color:#fff;line-height:1.15">{{ p.name }}</div>
+<div style="display:flex;gap:4px;margin-top:5px"><span style="padding:1px 7px;border-radius:999px;border:1px solid rgba(255,255,255,.2);background:rgba(0,0,0,.5);font-size:9.5px;font-weight:600;color:rgba(255,255,255,.85)">{{ p.tag }}</span></div>
+</div>
+</div>
+</sc-for>
+</div>
+</div>
+</div>
+</div>
+</div>
+
+<div class="dv-opt" id="2b">
+<div class="dv-olabel"><a class="dv-oid" href="#2b">2b</a>Mobile — bottom tab bar (4 tabs + More sheet), no hamburger</div>
+<div style="display:flex;gap:28px;align-items:flex-start">
+<div class="hifi" style="width:340px;height:700px;border-radius:28px;display:flex;flex-direction:column">
+<div style="display:flex;align-items:center;justify-content:space-between;padding:16px 18px 12px">
+<div style="display:flex;align-items:center;gap:8px"><div style="width:24px;height:24px;border-radius:7px;background:hsl(217 91% 60%);display:grid;place-items:center;font-weight:700;font-size:12.5px;color:#fff">C</div><span style="font-weight:650;font-size:15px">Char</span></div>
+<div style="width:28px;height:28px;border-radius:50%;background:hsl(217 91% 60% / .25);color:hsl(217 91% 72%);display:grid;place-items:center;font-size:10.5px;font-weight:600">RK</div>
+</div>
+<div style="flex:1;padding:6px 16px;overflow:hidden">
+<div style="font-size:21px;font-weight:650;letter-spacing:-.02em;margin-bottom:10px">Discover</div>
+<div style="display:flex;align-items:center;gap:8px;padding:8px 12px;border-radius:9px;border:1px solid hsl(222 18% 18%);background:hsl(222 22% 10%);color:hsl(220 9% 55%);font-size:12.5px;margin-bottom:14px"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="8"></circle><line x1="21" y1="21" x2="16.65" y2="16.65"></line></svg>Search characters…</div>
+<div style="display:flex;align-items:baseline;margin-bottom:7px"><span style="font-size:12px;font-weight:550;color:hsl(220 9% 64%)">Jump back in</span><span style="margin-left:auto;font-size:11px;color:hsl(220 9% 55%)">See all →</span></div>
+<div style="display:flex;gap:9px;overflow:hidden;margin:0 -16px 14px;padding:0 16px">
+<sc-for list="{{ recents }}" as="r" hint-placeholder-count="3">
+<div style="flex:none;width:200px;display:flex;align-items:center;gap:9px;padding:6px;border-radius:11px;border:1px solid hsl(222 18% 16%);background:hsl(222 22% 10% / .6)">
+<div style="width:32px;height:42px;border-radius:6px;flex:none;background:{{ r.art }}"></div>
+<div style="min-width:0"><div style="font-size:12px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">{{ r.name }}</div><div style="font-size:10.5px;color:hsl(220 9% 58%);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-top:1px">{{ r.last }}</div></div>
+</div>
+</sc-for>
+</div>
+<div style="display:grid;grid-template-columns:repeat(3,1fr);gap:8px">
+<sc-for list="{{ postersMobile }}" as="p" hint-placeholder-count="6">
+<div style="position:relative;aspect-ratio:3/4;border-radius:10px;overflow:hidden;background:{{ p.art }}">
+<div style="position:absolute;inset:0;background:linear-gradient(to top,rgba(0,0,0,.72) 0%,transparent 55%)"></div>
+<div style="position:absolute;left:0;right:0;bottom:0;padding:8px"><div style="font-size:11.5px;font-weight:700;color:#fff;line-height:1.15">{{ p.name }}</div></div>
+</div>
+</sc-for>
+</div>
+</div>
+<div style="flex:none;display:flex;border-top:1px solid hsl(222 18% 14%);background:hsl(222 24% 6%);padding:2px 6px 14px">
+<div class="tab on"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"></circle><polygon points="16.2 7.8 14.1 14.1 7.8 16.2 9.9 9.9 16.2 7.8"></polygon></svg>Discover</div>
+<div class="tab"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"></path></svg>Chats</div>
+<div class="tab"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"></path><circle cx="12" cy="7" r="4"></circle></svg>Characters</div>
+<div class="tab"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="5" cy="12" r="1.6" fill="currentColor" stroke="none"></circle><circle cx="12" cy="12" r="1.6" fill="currentColor" stroke="none"></circle><circle cx="19" cy="12" r="1.6" fill="currentColor" stroke="none"></circle></svg>More</div>
+</div>
+</div>
+<div class="hifi" style="width:340px;height:700px;border-radius:28px;display:flex;flex-direction:column;justify-content:flex-end;background:hsl(222 24% 7% / 1)">
+<div style="flex:1;background:linear-gradient(hsl(222 24% 7%),hsl(222 24% 5%));opacity:.45"></div>
+<div style="border-radius:20px 20px 0 0;background:hsl(222 22% 10%);border:1px solid hsl(222 18% 16%);border-bottom:none;padding:10px 14px 26px">
+<div style="width:36px;height:4px;border-radius:2px;background:hsl(222 18% 22%);margin:0 auto 14px"></div>
+<div style="font-size:11px;font-weight:600;letter-spacing:.08em;color:hsl(220 9% 48%);padding:0 10px 8px">WORKSHOP</div>
+<div class="si" style="padding:11px 10px;font-size:14px">Personas</div>
+<div class="si" style="padding:11px 10px;font-size:14px">Lorebooks</div>
+<div class="si" style="padding:11px 10px;font-size:14px">Import</div>
+<div style="height:1px;background:hsl(222 18% 15%);margin:8px 10px"></div>
+<div class="si" style="padding:11px 10px;font-size:14px;color:hsl(227 58% 65%)">Discord<span style="margin-left:auto;display:flex;align-items:center;gap:5px;font-size:11px;color:hsl(220 9% 55%)"><span style="width:6px;height:6px;border-radius:50%;background:hsl(142 60% 50%)"></span>214 online</span></div>
+<div class="si" style="padding:11px 10px;font-size:14px">Settings</div>
+<div class="si" style="padding:11px 10px;font-size:14px">Sign out</div>
+</div>
+</div>
+</div>
+</div>
+
+</div>
+<p style="margin:22px 0 0;font:14px/1.5 system-ui,sans-serif;color:rgba(0,0,0,.55)">Order = daily use: Discover → Chats → My characters. Workshop tools grouped; Connection folded into Settings; Create lives on the page. Mobile: 4 tabs + a "More" sheet (right) replaces the hamburger.</p>
+</section>
+</x-dc>
+<script type="text/x-dc" data-dc-script>
+class Component extends DCLogic {
+  state = { sbCollapsed: false };
+  renderVals() {
+    const sbCollapsed = this.state.sbCollapsed;
+    const vals = {
+      sbCollapsed,
+      sbExpanded: !sbCollapsed,
+      toggleSb: () => this.setState((s) => ({ sbCollapsed: !s.sbCollapsed })),
+    };
+    const art = (h1, h2) => `linear-gradient(160deg, hsl(${h1} 32% 32%), hsl(${h2} 40% 14%))`;
+    const recents = [
+      { name: "Mrs Graves", last: "\u201cOf course, dear\u2026 come in.\u201d", unread: true, art: "url('assets/milena.png') center 8%/cover" },
+      { name: "Seraphina", last: "*hands you the vial* Careful\u2026", unread: false, art: "url('assets/freya.png') center top/cover" },
+      { name: "Kael", last: "You: what happened at the gate?", unread: false, art: "url('assets/dragon-prince.png') center top/cover" },
+    ];
+    const cards = recents;
+    const spotlight = { name: "Mrs Graves", blurb: "A widowed landlady with a locked cellar and a kettle always on. Everyone in town owes her something.", art: "url('assets/milena.png') center 18%/cover" };
+    const posters = [
+      { name: "Seraphina", tag: "healer", art: "url('assets/freya.png') center top/cover", nsfw: false },
+      { name: "Kael", tag: "knight", art: "url('assets/dragon-prince.png') center top/cover", nsfw: false },
+      { name: "Nyx", tag: "rogue", art: "url('assets/seoyeon.png') center top/cover", nsfw: true },
+      { name: "Evelyn", tag: "detective", art: "url('assets/luna.png') center top/cover", nsfw: false },
+      { name: "Xyris", tag: "android", art: "url('assets/xyris.png') center top/cover", nsfw: false },
+      { name: "Wren", tag: "cozy", art: "url('assets/kim.png') center top/cover", nsfw: false },
+      { name: "Ilsa", tag: "vampire", art: "url('assets/azalea.png') center top/cover", nsfw: true },
+      { name: "Rosalia", tag: "adventurer", art: "url('assets/rosalia.png') center top/cover", nsfw: false },
+      { name: "Serena", tag: "pirate", art: "url('assets/serena.png') center top/cover", nsfw: false },
+      { name: "Olivia", tag: "princess", art: "url('assets/olivia.png') center top/cover", nsfw: false },
+      { name: "Sable", tag: "assassin", art: "url('assets/hunter.png') center top/cover", nsfw: false },
+    ];
+    const chips = [
+      { icon: "\ud83d\udd25 ", label: "Trending" },
+      { icon: "\u2728 ", label: "New" },
+      { icon: "\u2b50 ", label: "Staff picks" },
+      { icon: "", label: "detective" },
+      { icon: "", label: "space" },
+      { icon: "", label: "cozy" },
+      { icon: "", label: "vampire" },
+    ];
+    return { ...vals, cards, recents, spotlight, posters, postersMobile: posters.slice(0, 6), chips };
+  }
+}
+</script>
+</body>
+</html>
