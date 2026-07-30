@@ -449,9 +449,24 @@ export default async function CharacterPage(props: PageProps) {
                     <TagChip tag={t} />
                   </li>
                 ))}
+                {/* The overflow REVEALS the rest rather than just counting them —
+                    "+7 more" with no way to see the 7 is a dead end. A native
+                    <details> keeps this a server component: no client JS, and it
+                    works with JS off like the rest of this page. */}
                 {browsableTags.length > 12 ? (
-                  <li className="px-1 text-[11px] leading-5 text-muted-foreground">
-                    +{browsableTags.length - 12} more
+                  <li>
+                    <details className="inline">
+                      <summary className="cursor-pointer list-none px-1 text-[11px] leading-5 text-muted-foreground transition-colors hover:text-foreground [&::-webkit-details-marker]:hidden">
+                        +{browsableTags.length - 12} more
+                      </summary>
+                      <ul className="mt-1.5 flex flex-wrap gap-1.5">
+                        {browsableTags.slice(12).map((t) => (
+                          <li key={t}>
+                            <TagChip tag={t} />
+                          </li>
+                        ))}
+                      </ul>
+                    </details>
                   </li>
                 ) : null}
               </ul>
