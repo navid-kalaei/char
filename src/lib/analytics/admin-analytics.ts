@@ -7,8 +7,12 @@
 
 import { and, asc, eq, isNotNull, sql, type SQL } from "drizzle-orm";
 import { db, usageEvent } from "@/db/index";
-import { asNumOr0 as num, asStrArray } from "@/db/coerce";
+import { asNumOr0 as num, asStrArray, reqNum } from "@/db/coerce";
 import { USAGE_KIND_CHAT } from "@/lib/billing/usage-log";
+import {
+  IMAGE_LEDGER_META_KIND,
+  IMAGE_RESERVE_MODEL_PREFIX,
+} from "@/lib/images/image-catalog";
 
 export interface Range {
   from: Date | null;
@@ -808,4 +812,174 @@ export async function userTopCharacters(userId: string, r: Range, limit = 8): Pr
     users: 1,
     tokens: num(x.tokens),
   }));
+}
+
+// ── Image generation (community slice 2) ─────────────────────────────────────
+// Three tables, each answering the ONE thing it can answer honestly:
+//
+//  • generated_image — demand. One row per SCREENED generation; a refused row is
+//    KEPT (generate.ts §7, the abuse trail), so the refusal rate is exact here
+//    and free. A provider failure never produces a row.
+//  • wallet_ledger  — real money. settleTurn only runs on delivery; a refusal or
+//    a failure releases the reserve and writes NOTHING. So the debits ARE what
+//    was charged — never list-price × count.
+//  • wallet_reserve — the failure signal. It's the only trace of a generation
+//    that died before screening: `released` = refunded (refusal OR failure), so
+//    failures ≈ released − refused. Only counts attempts that passed the wallet
+//    gate; a rate-limit or insufficient-balance rejection never reserves.
+//
+// generated_image.created_at is bigint EPOCH MS, not a timestamptz, so the
+// shared rangeSql (which binds Dates) can't be used on it. Compare the BARE
+// column against ms integers rather than wrapping it in to_timestamp(): the
+// wrapper would work, but it makes the predicate non-sargable, so the day
+// someone adds an index on created_at it would be silently ignored — exactly
+// the functional-index trap db:explain exists to catch (fragility rule 14).
+// to_timestamp survives only in the daily bucket below, where it's a projection.
+function rangeMsSql(r: Range, col: SQL = sql`created_at`): SQL {
+  const parts: SQL[] = [];
+  if (r.from) parts.push(sql`${col} >= ${r.from.getTime()}`);
+  if (r.to) parts.push(sql`${col} < ${r.to.getTime()}`);
+  return parts.length ? sql.join(parts, sql` AND `) : sql`true`;
+}
+
+export interface ImageStats {
+  /** Every screened generation in range (delivered + refused). */
+  total: number;
+  /** Per screen verdict — the DB CHECK constrains these to IMAGE_SCREEN_VERDICTS. */
+  byVerdict: { verdict: string; images: number }[];
+  refused: number;
+  /** total − refused: what a user actually received (and paid for). */
+  delivered: number;
+  /** Rooted in a persona rather than a character (avatar work — bucketed, not ranked). */
+  personaImages: number;
+  users: number;
+}
+
+export async function imageGenerationStats(r: Range): Promise<ImageStats> {
+  // ROLLUP gives the per-verdict rows AND a grand-total row (verdict IS NULL) in
+  // one pass — count(DISTINCT user_id) can't be summed from the groups.
+  const { rows } = await db.execute<{
+    verdict: string | null;
+    images: string;
+    persona: string;
+    users: string;
+  }>(
+    sql`SELECT screen_verdict AS verdict,
+               count(*) AS images,
+               count(*) FILTER (WHERE persona_id IS NOT NULL) AS persona,
+               count(DISTINCT user_id) AS users
+          FROM generated_image WHERE ${rangeMsSql(r)}
+         GROUP BY ROLLUP(screen_verdict)`
+  );
+  const totalRow = rows.find((x) => x.verdict == null);
+  const byVerdict = rows
+    .filter((x) => x.verdict != null)
+    .map((x) => ({ verdict: String(x.verdict), images: num(x.images) }));
+  const total = num(totalRow?.images);
+  const refused = byVerdict.find((v) => v.verdict === "refuse")?.images ?? 0;
+  return {
+    total,
+    byVerdict,
+    refused,
+    delivered: total - refused,
+    personaImages: num(totalRow?.persona),
+    users: num(totalRow?.users),
+  };
+}
+
+/** Generations per day (all verdicts — this is demand, not delivery). */
+export async function imageDailySeries(r: Range): Promise<{ day: string; images: number }[]> {
+  const { rows } = await db.execute(
+    sql`SELECT to_char(date_trunc('day', to_timestamp(created_at / 1000.0)), 'YYYY-MM-DD') AS day,
+               count(*) AS images
+          FROM generated_image WHERE ${rangeMsSql(r)}
+         GROUP BY 1 ORDER BY 1`
+  );
+  return rows.map((x) => ({ day: String(x.day), images: num(x.images) }));
+}
+
+/** Requests per image model (every generation, refusals included). */
+export async function imageModelCounts(r: Range): Promise<{ modelId: string; images: number }[]> {
+  const { rows } = await db.execute(
+    sql`SELECT model_id, count(*) AS images
+          FROM generated_image WHERE ${rangeMsSql(r)}
+         GROUP BY 1 ORDER BY images DESC`
+  );
+  return rows.map((x) => ({ modelId: String(x.model_id), images: num(x.images) }));
+}
+
+export interface ImageCharacterRow {
+  character: string;
+  images: number;
+  users: number;
+}
+
+/**
+ * Which characters draw the most image generation. The row roots in a lineage,
+ * whose CURRENT card carries the name; grouped BY NAME so one character cloned
+ * across users is one row — the same convention CHAR_KEY uses on the Characters
+ * tab. Persona-rooted rows are excluded (they're the personaImages bucket).
+ */
+export async function topImageCharacters(r: Range, limit = 8): Promise<ImageCharacterRow[]> {
+  const { rows } = await db.execute(
+    sql`SELECT coalesce(nullif(cc.card->>'name', ''), gi.character_lineage_id) AS character,
+               count(*) AS images,
+               count(DISTINCT gi.user_id) AS users
+          FROM generated_image gi
+          LEFT JOIN character_lineage cl ON cl.id = gi.character_lineage_id
+          LEFT JOIN character_card cc ON cc.card_id = cl.current_card_id
+         WHERE ${rangeMsSql(r, sql`gi.created_at`)} AND gi.character_lineage_id IS NOT NULL
+         GROUP BY 1 ORDER BY images DESC LIMIT ${limit}`
+  );
+  return rows.map((x) => ({
+    character: String(x.character),
+    images: num(x.images),
+    users: num(x.users),
+  }));
+}
+
+export interface ImageSpend {
+  /** Total actually debited, µUSD. */
+  totalMicro: number;
+  debits: number;
+  perModel: { modelId: string; micro: number; debits: number }[];
+}
+
+/** REAL spend — the settled ledger debits, not price × count. */
+export async function imageSpend(r: Range): Promise<ImageSpend> {
+  // ROLLUP again for the exact total. coalesce keeps a meta-less debit out of
+  // the rollup's NULL total row (the writer always sets modelId; belt and braces).
+  const { rows } = await db.execute<{ model_id: string | null; micro: string; debits: string }>(
+    sql`SELECT coalesce(meta->>'modelId', '(unknown)') AS model_id,
+               coalesce(sum(-amount_micro), 0) AS micro,
+               count(*) AS debits
+          FROM wallet_ledger
+         WHERE kind = 'debit'
+           AND meta->>'kind' = ${IMAGE_LEDGER_META_KIND}
+           AND ${rangeSql(r)}
+         GROUP BY ROLLUP(1)`
+  );
+  const totalRow = rows.find((x) => x.model_id == null);
+  return {
+    totalMicro: reqNum(totalRow?.micro ?? 0, "image spend micro"),
+    debits: num(totalRow?.debits),
+    perModel: rows
+      .filter((x) => x.model_id != null)
+      .map((x) => ({
+        modelId: String(x.model_id),
+        micro: reqNum(x.micro, "image spend micro"),
+        debits: num(x.debits),
+      })),
+  };
+}
+
+/** Reserve outcomes for image generations — settled = charged, released = refunded. */
+export async function imageReserveOutcomes(r: Range): Promise<{ status: string; count: number }[]> {
+  const { rows } = await db.execute(
+    sql`SELECT status, count(*) AS n
+          FROM wallet_reserve
+         WHERE model LIKE ${`${IMAGE_RESERVE_MODEL_PREFIX}%`} AND ${rangeSql(r)}
+         GROUP BY 1`
+  );
+  return rows.map((x) => ({ status: String(x.status), count: num(x.n) }));
 }

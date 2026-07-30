@@ -89,15 +89,19 @@ function valueExpr(col) {
   const t = col.data_type.toLowerCase();
   const g = "g";
   let expr;
-  if (/char|text|uuid|citext|name/.test(t)) expr = `('${col.column_name}'||${g})`;
+  // uuid FIRST: a uuid column can't take the text expression below (billing's
+  // wallet_ledger / wallet_reserve are uuid-keyed and used to fail the clone).
+  if (/uuid/.test(t)) expr = "gen_random_uuid()";
+  else if (/char|text|citext|name/.test(t)) expr = `('${col.column_name}'||${g})`;
   else if (/bool/.test(t)) expr = `(${g} % 2 = 0)`;
   else if (/timestamp|date|time/.test(t)) expr = "now()";
   else if (/json/.test(t)) expr = `'{}'::${t}`;
   else if (/bytea/.test(t)) expr = `'\\x00'::bytea`;
   else if (/int|numeric|double|real|decimal|serial/.test(t)) expr = g;
   else expr = "NULL";
-  // The primary key must stay unique; never null it, never randomize it.
-  if (col.is_pk) return `('${col.column_name}'||${g})`;
+  // The primary key must stay unique; never null it, never randomize it
+  // (gen_random_uuid() for a uuid PK is unique by construction).
+  if (col.is_pk) return /uuid/.test(t) ? "gen_random_uuid()" : `('${col.column_name}'||${g})`;
   if (col.is_nullable === "YES" && nullFrac > 0) {
     const every = Math.max(2, Math.round(1 / Math.min(nullFrac, 0.99)));
     return `CASE WHEN ${g} % ${every} = 0 THEN NULL ELSE ${expr} END`;

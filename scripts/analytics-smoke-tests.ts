@@ -149,6 +149,23 @@ async function main() {
   await run("modelDetail (unknown → null)", () => A.modelDetail(range, MODEL), (r) => r === null || isObj(r));
   await run("chatModelTimelines", () => A.chatModelTimelines(UID), isObj);
   await run("userTopCharacters", () => A.userTopCharacters(UID, range), isArr);
+  // Images tab — the three-table read (generated_image / wallet_ledger /
+  // wallet_reserve). The ROLLUP totals and the lineage→card name join are exactly
+  // the kind of raw SQL `tsc` cannot check (rule 15), and imageSpend runs money
+  // through reqNum, so a renamed column throws here rather than reading as $0.
+  await run("imageGenerationStats", () => A.imageGenerationStats(range), isObj);
+  await run("imageDailySeries", () => A.imageDailySeries(range), isArr);
+  await run("imageModelCounts", () => A.imageModelCounts(range), isArr);
+  await run("topImageCharacters", () => A.topImageCharacters(range), isArr);
+  await run("imageSpend", () => A.imageSpend(range), (r) => isObj(r) && isNum((r as { totalMicro: number }).totalMicro));
+  await run("imageReserveOutcomes", () => A.imageReserveOutcomes(range), isArr);
+  // A bounded range exercises the epoch-ms → timestamptz conversion in the
+  // predicate (generated_image.created_at is a bigint, not a timestamp).
+  await run(
+    "imageGenerationStats (bounded range)",
+    () => A.imageGenerationStats({ from: new Date(Date.now() - 7 * 86_400_000), to: new Date() }),
+    isObj,
+  );
 
   console.log("\nanalytics-events (behavioral reads)");
   await run("behavioralOverview", () => E.behavioralOverview(range), isObj);
