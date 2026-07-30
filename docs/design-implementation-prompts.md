@@ -37,8 +37,8 @@ There is no `/goal` or `/plan` slash command in this setup. What exists and what
 | 6 | Persona publishing + `/p/[id]` | Opus 5 | high | no | ✅ done |
 | 7 | Identity: handle + `/u/[handle]` | Sonnet 5 | high | no | ✅ done |
 | 8 | Retention: gallery, favorites, inbox, tags, OG | Sonnet 5 | high | no | ✅ done |
-| 9 | Image studio + money states | Opus 5 | high | no | |
-| 10 | Admin moderation queue | Sonnet 5 | high | no | |
+| 9 | Image studio + money states | Opus 5 | high | no | ✅ done |
+| 10 | Admin moderation queue | Sonnet 5 | high | no | ✅ done |
 | 11 | Final verification sweep | Opus 5 | high | no | |
 
 Status source: `docs/DESIGN_IMPLEMENTATION.md` — mark a step done here only once its
@@ -408,7 +408,7 @@ docs/ or the env example) on your own dev server — capture insufficient / fail
 success, the wand states, the private library, and the inline avatar modal.
 ```
 
-## Prompt 10 — Admin moderation queue
+## Prompt 10 — Admin moderation queue ✅ DONE (2026-07-30)
 
 **Model:** Sonnet 5 · **Effort:** high · plain prompt
 
@@ -466,5 +466,15 @@ anything that remains unverified or deliberately deviates.
 - **Browser state prerequisites**: prompts 4–10 need signed-in/owner/admin sessions in the
   /browse browser. Have test accounts ready (regular, owner-of-content, 2FA-enrolled admin);
   /setup-browser-cookies can import a real session if the dev-login path is awkward.
+  - The reusable dev account (`nav-qa-step2@local.dev`) **cannot reach `/admin`**: granting
+    `role='admin'` also demands 2FA, and an enrolled account's email sign-in returns a
+    `twoFactorRedirect` instead of a session. Step 10's way through, reusable by prompt 11: seed
+    a throwaway admin over HTTP and forge its TOTP the way `scripts/moderation-queue-tests.mjs`
+    does (`/api/auth/two-factor/enable` → parse the `totpURI` → HMAC the code →
+    `/api/auth/two-factor/verify-totp`), then read `char.session_token` off the jar. Delete the
+    account afterwards.
+  - Admin surfaces render under the **user's theme accent**, so `--primary` selection states are
+    not literally blue (a female-themed admin gets pink). That is the app's convention, not
+    drift — don't "fix" it in the sweep.
 - **If a session stalls or a prompt proves too big**, split at the scope bullets — each bullet
   is independently shippable against the same design doc.
