@@ -8,9 +8,9 @@
 
 import * as React from "react";
 import { useRouter } from "next/navigation";
+import { Pencil } from "lucide-react";
 import { apiSend } from "@/lib/api-client";
 import { initialsFrom } from "@/lib/utils";
-import { Button } from "@/components/ui/button";
 import { AvatarGenerationModal } from "@/components/images/avatar-generation-modal";
 
 export function ProfileAvatar({
@@ -29,54 +29,65 @@ export function ProfileAvatar({
   const [clearing, setClearing] = React.useState(false);
 
   return (
-    <div className="flex shrink-0 flex-col items-center gap-2">
-      {/* Plain <img>, not Radix AvatarImage: Radix waits for a client-side load
-          and renders NOTHING during SSR — on a public, crawlable page the avatar
-          must be in the no-JS HTML. */}
-      {avatarUrl ? (
-        // eslint-disable-next-line @next/next/no-img-element
-        <img
-          src={avatarUrl}
-          alt={`${name} avatar`}
-          width={104}
-          height={104}
-          className="h-20 w-20 rounded-full border border-border object-cover sm:h-[104px] sm:w-[104px]"
-        />
-      ) : (
-        <span
-          aria-hidden
-          className="flex h-20 w-20 items-center justify-center rounded-full border border-border bg-primary/15 text-2xl font-semibold text-primary sm:h-[104px] sm:w-[104px] sm:text-3xl"
-        >
-          {initialsFrom(name)}
-        </span>
-      )}
+    <div className="flex shrink-0 flex-col items-center gap-1.5">
+      <div className="relative h-20 w-20 sm:h-[104px] sm:w-[104px]">
+        {/* Plain <img>, not Radix AvatarImage: Radix waits for a client-side load
+            and renders NOTHING during SSR — on a public, crawlable page the avatar
+            must be in the no-JS HTML. */}
+        {avatarUrl ? (
+          // eslint-disable-next-line @next/next/no-img-element
+          <img
+            src={avatarUrl}
+            alt={`${name} avatar`}
+            width={104}
+            height={104}
+            className="h-full w-full rounded-full border-2 border-border object-cover shadow-[0_12px_34px_rgba(0,0,0,0.45)]"
+          />
+        ) : (
+          <span
+            aria-hidden
+            className="flex h-full w-full items-center justify-center rounded-full border-2 border-border bg-primary/15 text-2xl font-semibold text-primary shadow-[0_12px_34px_rgba(0,0,0,0.45)] sm:text-3xl"
+          >
+            {initialsFrom(name)}
+          </span>
+        )}
 
-      {isOwn ? (
-        <div className="flex flex-col items-center gap-1">
-          <Button type="button" variant="outline" size="sm" onClick={() => setOpen(true)}>
-            {avatarUrl ? "Change avatar" : "Pick an avatar"}
-          </Button>
-          {avatarUrl ? (
-            <button
-              type="button"
-              disabled={clearing}
-              onClick={async () => {
-                setClearing(true);
-                try {
-                  await apiSend("POST", "/api/community/profile/avatar", { imageId: null });
-                  router.refresh();
-                } catch {
-                  // Non-destructive miss — the button stays; the user retries.
-                } finally {
-                  setClearing(false);
-                }
-              }}
-              className="text-[11px] text-muted-foreground underline-offset-4 hover:underline focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
-            >
-              {clearing ? "Removing…" : "Remove"}
-            </button>
-          ) : null}
-        </div>
+        {/* §02: the own-view avatar edit is a ✎ badge ON the avatar, not a
+            button under it — the affordance sits on the thing it changes. */}
+        {isOwn ? (
+          <button
+            type="button"
+            onClick={() => setOpen(true)}
+            aria-label={avatarUrl ? "Change your avatar" : "Pick an avatar"}
+            className="absolute bottom-0 right-0 flex h-8 w-8 items-center justify-center rounded-full border border-border bg-secondary text-foreground shadow-[0_4px_12px_rgba(0,0,0,0.5)] transition-colors hover:bg-accent focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:h-11 pointer-coarse:w-11"
+          >
+            <Pencil className="h-3.5 w-3.5" aria-hidden />
+          </button>
+        ) : null}
+      </div>
+
+      {/* DESIGN-DEVIATION: §02 draws no "Remove" — but clearing an avatar is
+          existing behaviour and the ✎ picker has no empty option, so the only
+          way back to initials lives here, as a quiet link under the badge. */}
+      {isOwn && avatarUrl ? (
+        <button
+          type="button"
+          disabled={clearing}
+          onClick={async () => {
+            setClearing(true);
+            try {
+              await apiSend("POST", "/api/community/profile/avatar", { imageId: null });
+              router.refresh();
+            } catch {
+              // Non-destructive miss — the button stays; the user retries.
+            } finally {
+              setClearing(false);
+            }
+          }}
+          className="text-[10px] text-muted-foreground underline-offset-4 hover:underline focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
+        >
+          {clearing ? "Removing…" : "Remove"}
+        </button>
       ) : null}
 
       <AvatarGenerationModal

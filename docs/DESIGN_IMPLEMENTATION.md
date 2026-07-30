@@ -1586,3 +1586,179 @@ Driven through the product unless marked **seeded**; every row is gone.
 QA server stopped, `.next-qa6` deleted, `tsconfig.json` reverted (the QA dist dir
 adds itself to `include`). `nav-qa-step2@local.dev` / `NavQaStep2!2026` remains
 the reusable browser-pass account.
+
+---
+
+## Step 7 — Identity surfaces (2026-07-30)
+
+Design doc: `Profile and Handle Hi-Fi.dc.html` §01–§04 — the onboarding handle
+step with every inline state, `/u/[handle]` in visitor and own modes, the profile
+tabs, and the shared share sheet. Surfaces: `app/onboarding/handle-form.tsx` +
+`onboarding/page.tsx`, `(public)/u/[handle]/{page,profile-tabs,profile-avatar,
+edit-name,edit-bio}.tsx`, `components/community/share-sheet.tsx` (shared — the
+restyle lands on all five mounts), `components/community/sort-switch.tsx`.
+
+### Delta list (written before coding; ✓ = already conformant)
+
+- **§01 field**: one bordered container holding the `@` prefix, a **mono** value
+  and the status glyph, with the BORDER carrying the state colour (green
+  available / red taken-or-invalid / blue checking); the ✓ and ✕ become filled
+  circles; "available" moves from `text-primary` to **`text-success`** (a colour-
+  semantics fix — blue is the surface's one primary action, green is "valid").
+- **§01 status line**: ✓/✕ glyph prefixes; the `3–20 · a–z 0–9 _` rules move to a
+  right-aligned mono hint that stays on screen once a verdict replaces the idle
+  line; suggestion chips become mono + blue on `bg-card`.
+- **§01 chrome**: blue "ONE-TIME SETUP" eyebrow; uppercase micro-labels; the
+  display-name block gains the design's top rule and its bordered
+  "kept from your account" chip; the CTA to 44px.
+- **§01 warning**: from a neutral grey box with a lucide triangle to the **amber**
+  box with the `!` rounded-square mark every permanence surface wears.
+- **§02 header**: avatar to `border-2` + drop shadow, own view's picker becoming
+  the **✎ badge on the avatar**; name to `font-bold`; `@handle` to mono; the
+  "This is you" chip from neutral to **blue**; Share + ⋯ become ONE action row at
+  the top right (the ⋯ was hanging off the bio); counts to 17px/10.5px with the
+  ♥ total in blue and the remix total in **violet**; the divider is desktop-only.
+- **§02 own view**: "Edit name" and "Edit bio" become the design's small uppercase
+  chips that sit INSIDE what they edit — the name row and a dashed bio frame —
+  instead of a button row under the counts; an empty bio still renders the frame
+  with a muted prompt.
+- **§03 tabs**: the Top/New switch above every populated tab with a ranking
+  signal; character cards to full-bleed art + a padded name/meta foot; the images
+  tab becomes the **gallery's own masonry tile** (♥ count + 18+ badge) instead of
+  a second square grid; chat rows adopt the mono meta line `/c/[id]` uses; the
+  empty-state mark to 52px.
+- **§04 share**: the trigger becomes the bordered **↗ Share** button in the action
+  row (`variant="icon"` stays for the two mounts sitting ON art); the body becomes
+  the design's hairline-separated destination rows — Copy link (title + mono URL,
+  swapping in place to a green ✓ "Link copied"), **Share to Discord** (new row —
+  §04 draws it on every frame), Reddit, X, More… — with the mobile sheet gaining
+  the design's Cancel footer.
+
+### Done
+
+**One new read, no new queries invented.** `readReactionsForTargets("image", …)`
+— the same grouped read `/c/[id]` uses — fills the ♥ count the design draws on
+the image tiles, bounded by the ids the page already loaded. Missing = 0, never
+faked.
+
+**`SortSwitch` grew a BUTTON mode** (a `hrefFor | onSelect` union, so "neither"
+can't compile). The profile's four panels are all in the SSR HTML already, so
+sorting one is an array reorder, not a request — the Link mode stays the default
+for the server-sorted shelves. `ranked()` leaves "New" as the query's own order
+rather than re-sorting it into a possibly different one.
+
+**`ImageTile` is the images tab's cell**, mapped from `GalleryImage` — the
+design says "reuses the gallery grid + reaction count", and the rule is reuse.
+
+**`share_channel` gained `discord`**, in the single `SHARE_CHANNELS` list the
+event type derives from (rule 5), so the new row is counted like the others.
+
+**Two mobile bugs fixed on the way past**: the counts divider trailed the end of
+a wrapped row on a phone (now `sm:` only), and the page's `pb-12` let the mobile
+tab bar cover an empty tab's only action (now `pb-24` below `lg`).
+
+### Deviations
+
+1. **No 3-dot step indicator on the handle card** (§01 Context A's "3 / 3"). The
+   app's onboarding is two conditional steps and BOTH contexts render through the
+   same page, so at the handle step the denominator is unknowable — a progress
+   indicator that changes its total between two loads is worse than none. The
+   blue "One-time setup" eyebrow (§01 Context B) carries the same message and is
+   true either way. `// DESIGN-DEVIATION:` at the mount.
+2. **No separate Context B interstitial.** A legacy handle-less user gets the
+   SAME page, which is what the design's own caption asks for ("exact same field
+   + warning primitive"); the wrapper differs only in chrome we don't render.
+3. **No "Defaults to @handle" placeholder** on the display name. Our sign-up
+   always carries a name, the field is prefilled from it, and `DisplayNameSchema`
+   rejects an empty string — the placeholder would describe a behaviour the
+   server doesn't have.
+4. **No "Back" under the handle CTA.** Demographics are already saved and the
+   birthdate is immutable, so there is nothing to go back to.
+5. **The share panel keeps its OG preview**, which §04 doesn't draw. It is the
+   reason the blurred-explicit card exists (decision 16): someone pasting an
+   explicit link has to see the preview is safe BEFORE they paste.
+   `// DESIGN-DEVIATION:` at the `<img>`.
+6. **"Remove" survives under the avatar ✎.** §02 draws only the ✎, but clearing
+   an avatar is existing behaviour and the picker has no empty option.
+7. **No "Edit profile" button** in the own-view header. Its two constituent edits
+   are the "Edit name" / "Edit bio" chips the SAME frame draws; a third button
+   would need a third combined modal — a new feature, not a restyle.
+8. **Character cards show `◔ N chats`, not `♥ N ◔ N`.** A published character has
+   no reaction count (§4 — characters aren't a reaction target yet); chats-started
+   is the one honest number on the catalog row. A never-chatted card reads `new`.
+9. **No Top/New switch on the Personas tab.** A published persona has no
+   popularity signal at all (no view count, and its reactions aren't read here),
+   so "Top" would order by nothing. Newest-first, no switch.
+10. **Still no `char.app/u/…` URL bar** above the page (step 6's deviation 3, same
+    call, same open question 20). The "This is you" chip §02 puts in that bar
+    lives beside the name instead.
+
+### Open questions for the designer
+
+23. §02's counts row is "published content only", so a profile with 5 characters
+    and nothing else shows four counts, three of them 0. Should a zero count
+    drop out of the row (and its tab)?
+24. The Top/New switch is client-side here (all four panels are already in the
+    HTML), so it does NOT survive a reload or a shared link the way the shelf
+    switches on `/c` and `/p` do. Is a shareable `?t=` on a profile worth a
+    server round trip per tab switch?
+25. §03's character card draws `♥ 512 ◔ 4.1k`. Characters have no reactions yet
+    (open question 18's family). Confirm `◔ N chats` is the right stand-in until
+    they do.
+
+### Verification
+
+- `npx tsc --noEmit`, `npm run lint`, `npm run test:guards` (113 route-guard + 38
+  client-cleanup + community-urls + 40 migration checksums + `drizzle-kit check`),
+  `npm test` (39 files / 361 tests) — all green.
+- DB suites over real HTTP: **`npm run test:profile` 45/45**,
+  `test:community-browse` 59/59, `test:community-social` 77/77,
+  `test:community-images` 77/77. `test:community-share` is **79 passed / 3
+  failed** — the same three fail on a STASHED clean tree (verified), so they are
+  pre-existing, not this step: `…and resolveOgCard agrees` (gallery-flag card)
+  and the two `chat rail: …` nav assertions.
+- **Browser pass** (own server on **:3017**, `NEXT_DIST_DIR=.next-qa7`; no other
+  dev server was running), at 1440×900 and 390×844:
+  - **Handle step, every inline state, driven through the real form**: idle,
+    checking, **available** (measured border `oklab(… -0.13 …)/0.6` = `--success`
+    at 60%, green ✓ circle, green line, URL preview), **taken** (`✕ @navid is
+    taken.` + three blue mono suggestion chips + Confirm muted), **invalid** in
+    all three flavours (`yuki draws!` → the chars sentence, `ab` → the length
+    sentence, `settings` → the reserved sentence), and the **network failure**
+    (fetch stubbed to reject): neutral copy, and Confirm measured
+    `disabled=false` — fragility rule 13 intact. Mobile 390px: warning directly
+    above the CTA, 44px targets.
+  - **/u/[handle] as a signed-in visitor, as the owner, and signed out.** Visitor:
+    the header row, the blue ♥ total, populated Characters grid + Top/New,
+    Share + ⋯ → **"Report this profile"** modal (muted Submit until a reason is
+    picked). Owner: blue THIS IS YOU, EDIT NAME chip, PERMANENT · LOCKED, the ✎
+    avatar badge, the dashed bio frame with ADD A BIO, and the empty tab's single
+    teaching card + "Go to your characters →". Signed out: the public header and
+    footer, same content (no cloaking).
+  - **All four tabs populated** (see the seed table): the character grid, the
+    chat row, the **persona card**, and the **image masonry** rendering the
+    gallery tile with `♥ 2` on the reacted image and the `18+` badge on the
+    explicit one.
+  - **Share sheet**: desktop popover with the OG preview + the four rows; the
+    copy row swapping in place to the **green ✓ "Link copied"**; the real
+    **clipboard-denied** path (headless blocks it) rendering the alert + the
+    selectable link; the mobile bottom sheet with the grab handle, 48–58px rows
+    and the Cancel footer (More… correctly absent on a fine pointer).
+- **Not verified in the browser**: the native "More…" hand-off and the
+  `pointer-coarse` 44px minimums (headless can't emulate a coarse pointer — the
+  step 1/2.5 finding); the Discord row's hand-off (it opens `discord.com/app` in
+  a new tab — the copy half was exercised, the navigation was not).
+
+### Dev-DB and machine residue
+
+| created | cleanup |
+|---|---|
+| **seeded** 2 `published_image` rows (`s7qaimg…`) + 2 reactions on one, to populate the Images tab | deleted (**0** rows matching `s7qa%`) |
+| **seeded** 1 `published_persona` + 2 version rows (`s7qapersona01`) | deleted (**0**) |
+| **seeded** 1 `published_chat` (`s7qachat00001`) | deleted (**0**) |
+| account `step7-handle-qa@local.dev` (signed up through the product, birthdate/gender set in SQL to reach the handle step, then claimed `@step7qa` through the real form) | user, account and sessions deleted (**0**) |
+
+`generated_image` is untouched (13 rows, as before — the seeded publications
+pointed at an existing dev image). QA server stopped, `.next-qa7` deleted,
+`tsconfig.json` reverted. `nav-qa-step2@local.dev` / `NavQaStep2!2026` remains
+the reusable browser-pass account.

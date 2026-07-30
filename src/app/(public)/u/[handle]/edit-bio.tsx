@@ -9,6 +9,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { BIO_MAX, BIO_LINK_MAX, BioSchema, BioLinkSchema } from "@/lib/community/validators";
+import { EDIT_CHIP } from "./edit-name";
 
 /**
  * The own-profile bio editor (slice 3b; the columns landed dormant in 1a and
@@ -90,9 +91,9 @@ export function EditBioButton({
 
   return (
     <>
-      <Button type="button" variant="outline" size="sm" onClick={openDialog}>
+      <button type="button" onClick={openDialog} className={EDIT_CHIP}>
         {currentBio || currentLink ? "Edit bio" : "Add a bio"}
-      </Button>
+      </button>
       <Modal
         open={open}
         title="Edit bio"

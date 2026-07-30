@@ -8,7 +8,7 @@ import { listPublishedChatsForUser } from "@/lib/community/published-chats";
 import { listPublishedCharactersForUser } from "@/lib/characters/published-cards";
 import { listPublishedImagesForUser } from "@/lib/community/published-images";
 import { familyStats } from "@/lib/community/remix";
-import { countReactionsForTargets } from "@/lib/community/reactions";
+import { countReactionsForTargets, readReactionsForTargets } from "@/lib/community/reactions";
 import { ogImageUrl, profileUrl } from "@/lib/community/urls";
 import { ogMetadata } from "@/lib/community/og";
 import type { EntityViewProps } from "@/lib/community/analytics";
@@ -78,12 +78,34 @@ export async function generateMetadata(props: PageProps): Promise<Metadata> {
 
 const JOINED_FORMAT = new Intl.DateTimeFormat("en-US", { month: "long", year: "numeric" });
 
-/** One headline stat — number over label, per the wireframe counts row. */
-function Stat({ value, label }: { value: number; label: string }) {
+/**
+ * One headline stat — number over label, per §02's counts row. `tone` paints the
+ * two aggregate stats their semantic colour (blue = the ♥ reactions total the
+ * design highlights; violet = everything remix); the content counts stay neutral.
+ */
+function Stat({
+  value,
+  label,
+  tone = "neutral",
+}: {
+  value: number;
+  label: string;
+  tone?: "neutral" | "primary" | "remix";
+}) {
   return (
     <div className="flex flex-col items-center gap-0.5 sm:items-start">
-      <span className="text-lg font-semibold leading-none tabular-nums">{value}</span>
-      <span className="text-[11px] text-muted-foreground">{label}</span>
+      <span
+        className={
+          tone === "primary"
+            ? "text-[17px] font-bold leading-none tabular-nums text-primary"
+            : tone === "remix"
+              ? "text-[17px] font-bold leading-none tabular-nums text-remix"
+              : "text-[17px] font-bold leading-none tabular-nums"
+        }
+      >
+        {value}
+      </span>
+      <span className="text-[10.5px] text-muted-foreground">{label}</span>
     </div>
   );
 }
@@ -116,14 +138,26 @@ export default async function ProfilePage(props: PageProps) {
   // per-message composites (publicId:seq), so a per-user total needs either a
   // prefix scan (collation-fragile) or a denormalized counter; add with the
   // slice-6 counting infrastructure if the stat matters.
-  const [reactionsReceived, family] = await Promise.all([
+  const [reactionsReceived, family, imageReactionStates] = await Promise.all([
     countReactionsForTargets("persona", publishedPersonas.map((p) => p.publicId)),
     // H5: ONE recursive walk seeded with every character they published, so the
     // headline includes what their work grew into downstream — "look what I
     // started" instead of "I got robbed". Character reactions join the
     // reactions stat with slice 6's counting infrastructure.
     familyStats(publishedCharacters.map((c) => c.publicId)),
+    // §03's image tiles carry the public ♥ count. One grouped query over the ids
+    // already in hand — the same read the gallery does, not a per-tile fan-out.
+    readReactionsForTargets("image", publishedImages.map((i) => i.publicId), null),
   ]);
+  const imageReactions = Object.fromEntries(
+    [...imageReactionStates].map(([id, state]) => [
+      id,
+      Object.values(state.counts).reduce<number>(
+        (n, c) => n + (typeof c === "number" ? c : 0),
+        0,
+      ),
+    ]),
+  );
   const counts = {
     ...profileCounts(),
     characters: publishedCharacters.length,
@@ -149,7 +183,9 @@ export default async function ProfilePage(props: PageProps) {
   return (
     <PublicShell>
       <TrackEntityView entity={entity} />
-      <main className="mx-auto w-full max-w-5xl px-4 pb-12 pt-8 lg:px-8">
+      {/* pb-24 below lg: the mobile tab bar is fixed over the page, and an empty
+          tab's single action would sit under it on a short profile. */}
+      <main className="mx-auto w-full max-w-5xl px-4 pb-24 pt-8 lg:px-8 lg:pb-12">
         {/* ── Header: avatar · name @handle · joined · counts (wireframe §02) ── */}
         <section className="flex flex-col items-center gap-5 text-center sm:flex-row sm:items-start sm:gap-7 sm:text-left">
           {/* §10.2 pick-only avatar (slice 3a): a provenance-verified generated
@@ -161,101 +197,129 @@ export default async function ProfilePage(props: PageProps) {
           />
 
           <div className="flex min-w-0 flex-1 flex-col gap-4">
-            <div className="flex flex-col gap-1.5">
-              <div className="flex flex-wrap items-center justify-center gap-x-3 gap-y-1.5 sm:justify-start">
-                <h1 className="min-w-0 truncate text-2xl font-semibold -tracking-[0.02em]">
-                  {profile.name}
-                </h1>
-                {isOwn ? (
-                  <span className="rounded-md border border-border bg-secondary px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
-                    This is you
-                  </span>
-                ) : null}
-                {/* A profile is a share target too (retention wireframe §5d) —
-                    and the one surface where the OWNER is the likeliest sharer. */}
+            <div className="flex flex-col items-center gap-3 sm:flex-row sm:items-start sm:gap-3">
+              <div className="flex min-w-0 flex-1 flex-col gap-1.5">
+                <div className="flex flex-wrap items-center justify-center gap-x-3 gap-y-1.5 sm:justify-start">
+                  <h1 className="min-w-0 truncate text-2xl font-bold -tracking-[0.01em]">
+                    {profile.name}
+                  </h1>
+                  {isOwn ? (
+                    // §02's own-mode marker, in the design's blue.
+                    <span className="rounded-md border border-primary/35 bg-primary/12 px-2 py-0.5 text-[9px] font-semibold uppercase tracking-[0.04em] text-primary">
+                      This is you
+                    </span>
+                  ) : null}
+                  {/* The name is one of the three own-view edit affordances
+                      (§02: avatar · display name · bio, nothing else).
+                      DESIGN-DEVIATION: no separate "Edit profile" button beside
+                      them — its two constituent edits ARE these chips, and a
+                      combined modal would be a new feature, not a restyle. */}
+                  {isOwn ? <EditNameButton currentName={profile.name} /> : null}
+                </div>
+                <div className="flex flex-wrap items-center justify-center gap-2 sm:justify-start">
+                  {/* Template string on purpose — "@"+{expr} SSRs as two text
+                      nodes split by a <!-- --> comment. */}
+                  <span className="font-mono text-sm text-muted-foreground">{`@${profile.handle}`}</span>
+                  {isOwn ? (
+                    // The handle is the one identity piece with NO edit path,
+                    // anywhere (§2) — say so instead of leaving a gap.
+                    <span className="rounded-md border border-dashed border-border px-1.5 py-0.5 text-[10px] uppercase tracking-wide text-muted-foreground/70">
+                      permanent · locked
+                    </span>
+                  ) : null}
+                </div>
+                <p className="text-[11.5px] text-muted-foreground/80">Joined {joined}</p>
+              </div>
+
+              {/* §02's action row: the one Share button, then the quiet ⋯ that
+                  carries "Report profile" (the bio is UGC). No report on your
+                  own profile — you cannot report yourself. */}
+              <div className="flex shrink-0 items-center gap-2">
                 <ShareSheet
                   path={profileUrl(profile.handle)}
                   ogPath={ogImageUrl("u", profile.handle)}
                   title={`${profile.name} (@${profile.handle})`}
                   label="profile"
                   entity={entity}
-                  className="sm:ml-auto"
                 />
-              </div>
-              <div className="flex flex-wrap items-center justify-center gap-2 sm:justify-start">
-                {/* Template string on purpose — "@"+{expr} SSRs as two text
-                    nodes split by a <!-- --> comment. */}
-                <span className="text-[15px] text-muted-foreground">{`@${profile.handle}`}</span>
-                {isOwn ? (
-                  // The handle is the one identity piece with NO edit path,
-                  // anywhere (§2) — say so instead of leaving a gap.
-                  <span className="rounded-md border border-dashed border-border px-1.5 py-0.5 text-[10px] uppercase tracking-wide text-muted-foreground/70">
-                    permanent · locked
-                  </span>
+                {!isOwn ? (
+                  <ReportMenu
+                    targetKind="bio"
+                    // §4: a bio's target id is the USER id — it's UGC hanging
+                    // off the profile, not a row with a public id of its own.
+                    targetId={profile.id}
+                    targetLabel="profile"
+                    signedIn={!!session?.user}
+                    returnTo={profileUrl(profile.handle)}
+                  />
                 ) : null}
               </div>
-              <p className="text-xs text-muted-foreground/80">Joined {joined}</p>
             </div>
-
-            {/* ── Bio (slice 3b) — public UGC, so it ships WITH its report
-                affordance (§2). Rendered server-side like everything else on
-                this page; the link is rel-hardened because it points wherever a
-                stranger typed. ── */}
-            {profile.bio || profile.bioLink ? (
-              <div className="flex flex-col items-center gap-1.5 sm:items-start">
-                <div className="flex max-w-prose items-start gap-2">
-                  {profile.bio ? (
-                    <p className="whitespace-pre-wrap text-sm leading-relaxed text-foreground/90">
-                      {profile.bio}
-                    </p>
-                  ) : null}
-                  {!isOwn ? (
-                    <ReportMenu
-                      targetKind="bio"
-                      // §4: a bio's target id is the USER id — it's UGC hanging
-                      // off the profile, not a row with a public id of its own.
-                      targetId={profile.id}
-                      targetLabel="bio"
-                      signedIn={!!session?.user}
-                      returnTo={profileUrl(profile.handle)}
-                      className="shrink-0"
-                    />
-                  ) : null}
-                </div>
-                {profile.bioLink ? (
-                  <a
-                    href={profile.bioLink}
-                    target="_blank"
-                    rel="noopener noreferrer nofollow ugc"
-                    className="max-w-full truncate text-sm text-primary underline underline-offset-4 hover:text-primary/80"
-                  >
-                    {profile.bioLink.replace(/^https?:\/\//, "")}
-                  </a>
-                ) : null}
-              </div>
-            ) : null}
 
             {/* Counts of PUBLISHED content only (see profileCounts). Every one
                 is real since 5c filled the last zero. */}
-            <div className="flex flex-wrap items-stretch justify-center gap-x-7 gap-y-3 sm:justify-start">
+            <div className="flex flex-wrap items-stretch justify-center gap-x-6 gap-y-3 sm:justify-start">
               <Stat value={counts.characters} label="Characters" />
               <Stat value={counts.chats} label="Chats" />
               <Stat value={counts.images} label="Images" />
               <Stat value={counts.personas} label="Personas" />
-              <span aria-hidden className="w-px self-stretch bg-border" />
-              <Stat value={counts.reactions} label="♥ reactions received" />
+              {/* The rule that fences the content counts off from the aggregate
+                  — desktop only: on the wrapped mobile row it would trail the
+                  end of a line instead of separating anything (§02 mobile draws
+                  a single uninterrupted count row). */}
+              <span aria-hidden className="hidden w-px self-stretch bg-border sm:block" />
+              <Stat value={counts.reactions} label="♥ reactions received" tone="primary" />
               {/* H5 — the downstream aggregate joins the headline, and ONLY when
                   there is one: this number exists to make "someone remixed my
                   character" read as reach, not theft. */}
               {counts.remixes > 0 ? (
-                <Stat value={counts.remixes} label="↗ remixes by others" />
+                <Stat value={counts.remixes} label="↗ remixes by others" tone="remix" />
               ) : null}
             </div>
 
-            {isOwn ? (
-              <div className="flex flex-wrap justify-center gap-2 sm:justify-start">
-                <EditNameButton currentName={profile.name} />
-                <EditBioButton currentBio={profile.bio} currentLink={profile.bioLink} />
+            {/* ── Bio (slice 3b) — public UGC, so it ships WITH its report
+                affordance (the ⋯ in the action row above, §2). Rendered
+                server-side like everything else on this page; the link is
+                rel-hardened because it points wherever a stranger typed.
+                Own view wears §02's dashed edit frame; a visitor sees the plain
+                statement. ── */}
+            {isOwn || profile.bio || profile.bioLink ? (
+              <div
+                className={
+                  isOwn
+                    ? "flex max-w-[640px] flex-col items-center gap-2.5 rounded-[10px] border border-dashed border-border bg-card/40 px-3.5 py-3 sm:flex-row sm:items-center sm:gap-3"
+                    : "flex max-w-[640px] flex-col items-center gap-2 sm:flex-row sm:flex-wrap sm:items-center"
+                }
+              >
+                <div className="flex min-w-0 flex-1 flex-col items-center gap-2 sm:flex-row sm:flex-wrap sm:items-center">
+                  {profile.bio ? (
+                    <p className="whitespace-pre-wrap text-[13px] leading-relaxed text-foreground/85">
+                      {profile.bio}
+                    </p>
+                  ) : isOwn ? (
+                    <p className="text-[13px] italic leading-relaxed text-muted-foreground/70">
+                      No bio yet — one line about what you make.
+                    </p>
+                  ) : null}
+                  {profile.bioLink ? (
+                    <a
+                      href={profile.bioLink}
+                      target="_blank"
+                      rel="noopener noreferrer nofollow ugc"
+                      className="inline-flex max-w-full items-center gap-1.5 rounded-full border border-border px-2.5 py-0.5 hover:bg-secondary/50"
+                    >
+                      <span aria-hidden className="text-[10px] text-muted-foreground">
+                        ↗
+                      </span>
+                      <span className="truncate font-mono text-[11px] text-primary">
+                        {profile.bioLink.replace(/^https?:\/\//, "")}
+                      </span>
+                    </a>
+                  ) : null}
+                </div>
+                {isOwn ? (
+                  <EditBioButton currentBio={profile.bio} currentLink={profile.bioLink} />
+                ) : null}
               </div>
             ) : null}
           </div>
@@ -271,6 +335,7 @@ export default async function ProfilePage(props: PageProps) {
           chats={publishedChats}
           characters={publishedCharacters}
           images={publishedImages}
+          imageReactions={imageReactions}
         />
       </main>
     </PublicShell>

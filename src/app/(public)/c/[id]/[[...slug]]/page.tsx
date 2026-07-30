@@ -430,6 +430,9 @@ export default async function CharacterPage(props: PageProps) {
                   title={character.name}
                   label="character"
                   entity={entity}
+                  // Chrome sitting ON the art — the labelled §04 button belongs
+                  // in the action row below, where the desktop mount is.
+                  variant="icon"
                   className="rounded-lg bg-background/80 backdrop-blur-sm"
                 />
                 {!isOwn ? (
@@ -1483,6 +1486,8 @@ async function ImageLightbox({
                 label="image"
                 explicit={image.explicit}
                 entity={entity}
+                // Lightbox chrome: icon-only, so the art keeps the frame.
+                variant="icon"
                 className="rounded-lg bg-background/80 backdrop-blur-sm"
               />
               {!isPublisher ? (

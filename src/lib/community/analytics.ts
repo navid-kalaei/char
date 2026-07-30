@@ -43,7 +43,7 @@ export interface EntityViewProps {
  * clipboard far more often than through a named destination, and nothing
  * downstream can attribute it.
  */
-export const SHARE_CHANNELS = ["copy", "x", "reddit", "native"] as const;
+export const SHARE_CHANNELS = ["copy", "x", "reddit", "discord", "native"] as const;
 export type ShareChannel = (typeof SHARE_CHANNELS)[number];
 
 /**

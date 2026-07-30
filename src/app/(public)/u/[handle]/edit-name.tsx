@@ -21,6 +21,15 @@ const ErrorBody = z.object({ error: z.string() });
 
 const GENERIC_ERROR = "Couldn't save your name. Try again.";
 
+/**
+ * §02's own-view edit affordance: a quiet uppercase chip that sits INSIDE the
+ * thing it edits (beside the name, inside the bio frame), not a button row under
+ * the header. Exported so the bio chip is the same object rather than a second
+ * hand-kept copy of the same nine values (rule 3).
+ */
+export const EDIT_CHIP =
+  "shrink-0 rounded border border-border bg-secondary px-2 py-[3px] text-[9px] font-semibold uppercase tracking-[0.04em] text-foreground/85 transition-colors hover:bg-accent focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:min-h-11";
+
 export function EditNameButton({ currentName }: { currentName: string }) {
   const router = useRouter();
   const [open, setOpen] = React.useState(false);
@@ -75,9 +84,9 @@ export function EditNameButton({ currentName }: { currentName: string }) {
 
   return (
     <>
-      <Button type="button" variant="outline" size="sm" onClick={openDialog}>
+      <button type="button" onClick={openDialog} className={EDIT_CHIP}>
         Edit name
-      </Button>
+      </button>
       <Modal
         open={open}
         title="Edit display name"

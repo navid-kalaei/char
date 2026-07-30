@@ -2,13 +2,13 @@
 
 import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { AlertTriangle, Check, Loader2, X } from "lucide-react";
+import { Check, Loader2, X } from "lucide-react";
 import { ApiError, apiGet, apiSend } from "@/lib/api-client";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { ButtonSpinner, ErrorBanner } from "@/components/auth/auth-ui";
-import { assertNever } from "@/lib/utils";
+import { assertNever, cn } from "@/lib/utils";
 import {
   DISPLAY_NAME_MAX,
   HANDLE_MAX,
@@ -41,6 +41,21 @@ type Status =
   | { kind: "uncheckable"; error: string };
 
 /**
+ * The field's own colour per state (§01 "every inline state"): green = valid and
+ * available, red = taken or malformed, blue = the check in flight. A Record over
+ * `Status["kind"]` rather than a ternary chain, so a new state is a compile error
+ * here too — the same reason StatusLine switches exhaustively.
+ */
+const FIELD_TONE: Record<Status["kind"], string> = {
+  idle: "border-input",
+  checking: "border-primary/50",
+  available: "border-success/60 shadow-[0_0_0_3px_hsl(var(--success)/0.1)]",
+  unavailable: "border-destructive/50",
+  // Nothing is known to be wrong with the handle — we just couldn't ask.
+  uncheckable: "border-input",
+};
+
+/**
  * The inline status under the handle field. Declared at module scope (never inside
  * `HandleForm` — an inline component remounts its whole subtree on every parent
  * render) and switched exhaustively, so adding a `Status` variant is a compile
@@ -65,9 +80,11 @@ function StatusLine({
     case "checking":
       return <p className="text-muted-foreground">Checking availability…</p>;
     case "available":
+      // GREEN, never the primary blue: §Color semantics reserves green for
+      // valid/available and blue for the one primary action on the surface.
       return (
         <>
-          <p className="font-medium text-primary">@{handle} is available</p>
+          <p className="font-medium text-success">{`✓ @${handle} is available`}</p>
           <p className="text-muted-foreground">
             → your profile will live at <span className="text-foreground">/u/{handle}</span>
           </p>
@@ -76,7 +93,7 @@ function StatusLine({
     case "unavailable":
       return (
         <>
-          <p className="font-medium text-destructive">{status.error}</p>
+          <p className="font-medium text-destructive">{`✕ ${status.error}`}</p>
           {status.suggestions.length > 0 ? (
             <p className="flex flex-wrap items-center gap-1.5 text-muted-foreground">
               try
@@ -85,9 +102,9 @@ function StatusLine({
                   key={s}
                   type="button"
                   onClick={() => onPick(s)}
-                  className="rounded-full border border-input px-2 py-0.5 text-foreground transition-colors hover:bg-accent focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
+                  className="rounded-full border border-border bg-card px-2.5 py-0.5 font-mono text-primary transition-colors hover:bg-accent focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background pointer-coarse:min-h-11"
                 >
-                  @{s}
+                  {`@${s}`}
                 </button>
               ))}
             </p>
@@ -241,12 +258,18 @@ export function HandleForm({ next, currentName }: { next: string; currentName: s
       {error ? <ErrorBanner>{error}</ErrorBanner> : null}
 
       <div className="space-y-1.5">
-        <Label htmlFor="handle">Handle</Label>
-        <div className="relative">
-          <span
-            aria-hidden
-            className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-base text-muted-foreground sm:text-sm"
-          >
+        <Label htmlFor="handle" className="text-[10px] uppercase tracking-[0.08em]">
+          Handle
+        </Label>
+        {/* §01: ONE bordered field holding the @ prefix, the mono value and the
+            status glyph — the border itself carries the state colour. */}
+        <div
+          className={cn(
+            "flex items-center rounded-[9px] border bg-background transition-colors focus-within:ring-2 focus-within:ring-ring focus-within:ring-offset-2 focus-within:ring-offset-background",
+            FIELD_TONE[status.kind]
+          )}
+        >
+          <span aria-hidden className="pl-3 pr-1 font-mono text-base text-muted-foreground sm:text-sm">
             @
           </span>
           <Input
@@ -256,7 +279,7 @@ export function HandleForm({ next, currentName }: { next: string; currentName: s
             value={handle}
             onChange={(e) => onHandleChange(e.target.value)}
             placeholder="your_handle…"
-            className="pl-7 pr-9"
+            className="h-11 flex-1 rounded-none border-0 bg-transparent px-0 font-mono focus-visible:ring-0 focus-visible:ring-offset-0"
             autoComplete="off"
             autoCapitalize="none"
             autoCorrect="off"
@@ -266,15 +289,25 @@ export function HandleForm({ next, currentName }: { next: string; currentName: s
             aria-describedby="handle-status"
             aria-invalid={status.kind === "unavailable"}
           />
-          <span className="absolute right-3 top-1/2 -translate-y-1/2">
+          <span className="flex w-10 shrink-0 items-center justify-center">
             {status.kind === "checking" ? (
-              <Loader2 aria-hidden className="h-4 w-4 animate-spin text-muted-foreground" />
+              <Loader2 aria-hidden className="h-4 w-4 animate-spin text-primary" />
             ) : null}
             {status.kind === "available" ? (
-              <Check aria-hidden className="h-4 w-4 text-primary" />
+              <span
+                aria-hidden
+                className="flex h-[18px] w-[18px] items-center justify-center rounded-full bg-success/20"
+              >
+                <Check className="h-3 w-3 text-success" />
+              </span>
             ) : null}
             {status.kind === "unavailable" ? (
-              <X aria-hidden className="h-4 w-4 text-destructive" />
+              <span
+                aria-hidden
+                className="flex h-[18px] w-[18px] items-center justify-center rounded-full bg-destructive/15"
+              >
+                <X className="h-3 w-3 text-destructive" />
+              </span>
             ) : null}
           </span>
         </div>
@@ -282,16 +315,29 @@ export function HandleForm({ next, currentName }: { next: string; currentName: s
         {/* One live region for every state, so a disabled Confirm button always has
             a spoken/visible reason next to the field. Rendered by an EXHAUSTIVE
             switch ending in assertNever (fragility rule 1): a chain of `kind ===`
-            ternaries would render nothing at all for a state someone adds later. */}
-        <div id="handle-status" aria-live="polite" className="space-y-1.5 text-xs">
-          <StatusLine status={status} handle={handle} onPick={onHandleChange} />
+            ternaries would render nothing at all for a state someone adds later.
+            The rules sit alongside it (§01's right-aligned hint) so they stay on
+            screen once the idle line has been replaced by a verdict. */}
+        <div className="flex items-start justify-between gap-3">
+          <div id="handle-status" aria-live="polite" className="min-w-0 flex-1 space-y-1.5 text-xs">
+            <StatusLine status={status} handle={handle} onPick={onHandleChange} />
+          </div>
+          {status.kind === "idle" ? null : (
+            <span className="shrink-0 pt-px font-mono text-[10px] text-muted-foreground/70">
+              {`${HANDLE_MIN}–${HANDLE_MAX} · a–z 0–9 _`}
+            </span>
+          )}
         </div>
       </div>
 
-      <div className="space-y-1.5">
-        <div className="flex items-baseline justify-between gap-2">
-          <Label htmlFor="display-name">Display name</Label>
-          <span className="text-xs text-muted-foreground">kept from your account</span>
+      <div className="space-y-1.5 border-t pt-4">
+        <div className="flex items-center gap-2">
+          <Label htmlFor="display-name" className="text-[10px] uppercase tracking-[0.08em]">
+            Display name
+          </Label>
+          <span className="rounded border border-border px-1.5 py-px text-[9.5px] text-muted-foreground">
+            kept from your account
+          </span>
         </div>
         <Input
           id="display-name"
@@ -300,6 +346,7 @@ export function HandleForm({ next, currentName }: { next: string; currentName: s
           onChange={(e) => setDisplayName(e.target.value)}
           maxLength={DISPLAY_NAME_MAX}
           autoComplete="off"
+          className="h-11 rounded-[9px]"
         />
         <p className="text-xs text-muted-foreground">
           Spaces &amp; emoji allowed · change it any time in settings
@@ -307,17 +354,24 @@ export function HandleForm({ next, currentName }: { next: string; currentName: s
       </div>
 
       {/* Last, immediately above the CTA, so it can't scroll out of view before
-          the tap (wireframe: "warning sits last so it's read before the tap"). */}
-      <div className="flex items-start gap-2 rounded-lg border border-input bg-muted/40 px-3 py-2.5 text-xs text-muted-foreground">
-        <AlertTriangle aria-hidden className="mt-0.5 h-4 w-4 shrink-0 text-foreground" />
+          the tap (wireframe: "warning sits last so it's read before the tap").
+          Amber, and wearing the same "!" mark as every other permanence surface
+          (README §Color semantics: amber = irreversibility). */}
+      <div className="flex items-start gap-2.5 rounded-[10px] border border-warning/35 bg-warning/[0.07] px-3 py-3 text-xs leading-relaxed text-foreground/85">
+        <span
+          aria-hidden
+          className="flex size-5.5 shrink-0 items-center justify-center rounded-md border border-warning/40 bg-warning/15 text-xs font-semibold text-warning"
+        >
+          !
+        </span>
         <span>
           Choose carefully. Your{" "}
-          <span className="font-medium text-foreground">@handle can never be changed</span>{" "}
+          <span className="font-semibold text-foreground">@handle can never be changed</span>{" "}
           once set. Your display name isn&apos;t permanent — you can edit that whenever you like.
         </span>
       </div>
 
-      <Button type="submit" className="w-full" disabled={!canSubmit}>
+      <Button type="submit" className="h-11 w-full rounded-[9px] text-[13px]" disabled={!canSubmit}>
         {busy ? <ButtonSpinner label="Claiming…" /> : "Confirm handle"}
       </Button>
     </form>

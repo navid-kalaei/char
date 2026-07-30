@@ -60,6 +60,16 @@ export default async function OnboardingPage(
       <AuthShell>
         <Card>
           <CardHeader>
+            {/* §01 Context B's eyebrow — true of BOTH contexts: a handle is
+                claimed exactly once, ever.
+                DESIGN-DEVIATION: no "3 / 3" step dots (§01 Context A). Both
+                contexts render through THIS page and onboarding's two steps are
+                each conditional, so at the handle step the total is unknowable —
+                a progress indicator whose denominator changes between two loads
+                is worse than none. */}
+            <p className="text-[10px] font-semibold uppercase tracking-[0.08em] text-primary">
+              One-time setup
+            </p>
             <CardTitle className="text-2xl">Choose your handle</CardTitle>
             <CardDescription>
               Your permanent identity on Char — it becomes your profile URL and how
