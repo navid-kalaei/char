@@ -9,6 +9,7 @@
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { Info } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { cn } from "@/lib/utils";
 import { useLocalStorage } from "usehooks-ts";
 
 interface TokenCountsState {
@@ -119,6 +120,7 @@ export function ContextInfoButton({
   draft,
   messageCount,
   paused,
+  className,
 }: {
   characterId: string;
   chatId: string;
@@ -126,8 +128,16 @@ export function ContextInfoButton({
   /** Bump on new turns so the condensed state refreshes after a reply lands. */
   messageCount: number;
   paused: boolean;
+  /** Trigger styling — the mobile art header passes the scrim treatment its
+   *  sibling controls use. */
+  className?: string;
 }) {
   const [data, setData] = useState<ContextTokens | null>(null);
+  // "The last fetch failed" — distinct from "no reading yet" (rule 13). Without
+  // it a first-load failure leaves `data` null forever and the popover pulses
+  // "Counting…" with nothing ever arriving. Only surfaced when there is no
+  // reading at all; once a count has landed a later hiccup keeps showing it.
+  const [failed, setFailed] = useState(false);
   const [open, setOpen] = useState(false);
   // Per-chat "the condensed note was acknowledged" flag, backed by localStorage.
   // Server + first client render see "1" (dismissed → no dot), then the real
@@ -162,12 +172,18 @@ export function ContextInfoButton({
             draft: withDraft ? draftRef.current : "",
           }),
         });
-        if (!res.ok) return;
+        if (!res.ok) {
+          if (seq.current === mySeq) setFailed(true);
+          return;
+        }
         const d = (await res.json()) as ContextTokens;
         if (seq.current !== mySeq) return;
         setData(d);
+        setFailed(false);
       } catch {
-        // Keep the last good reading.
+        // Keep the last good reading, but remember the miss so a first-load
+        // failure renders as a failure instead of an endless "Counting…".
+        if (seq.current === mySeq) setFailed(true);
       }
     })();
   });
@@ -201,7 +217,7 @@ export function ContextInfoButton({
           if (!open && showDot) dismissPill();
           setOpen((o) => !o);
         }}
-        className="relative text-muted-foreground hover:text-foreground"
+        className={cn("relative text-muted-foreground hover:text-foreground", className)}
       >
         <Info className="size-4" aria-hidden />
         {showDot ? (
@@ -232,6 +248,10 @@ export function ContextInfoButton({
                 <dt>Reply reserve</dt>
                 <dd className="text-right">{data.reservedReply.toLocaleString()}</dd>
               </dl>
+            ) : failed ? (
+              <p role="alert" className="text-muted-foreground">
+                Couldn&apos;t load the context breakdown.
+              </p>
             ) : (
               <p className="text-muted-foreground">Counting…</p>
             )}
