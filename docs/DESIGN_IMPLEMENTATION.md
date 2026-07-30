@@ -2391,3 +2391,156 @@ was **created for this pass and deleted after it** — the reusable
 `nav-qa-step2@local.dev` account cannot reach `/admin` (granting `role='admin'`
 forces the 2FA gate, which makes email sign-in return a `twoFactorRedirect`), so an
 admin pass needs a TOTP-forging seed like this one.
+
+---
+
+## Final sweep — whole-redesign verification (2026-07-30)
+
+The closing pass over all ten steps: static checks, cross-surface consistency of
+the shared primitives, a browser sweep at desktop + 390 px including error/empty/
+gated states, and a designer's-eye read for spacing/hierarchy drift. Only what the
+sweep actually found was changed — three fixes, listed below.
+
+### What the sweep found and fixed
+
+1. **`/library` empty state overflowed the viewport by 33 px at 390 px.**
+   Its three CTAs (`+ Create a character` · `Import a card` · `Browse Discover`)
+   sat in a non-wrapping `flex` row, so the third ran off-screen and the page
+   scrolled sideways — the one horizontal-overflow defect in the whole app.
+   Fixed with `flex-wrap` (`src/app/(app)/library/page.tsx:120`). The same empty
+   state on `/favorites` already fit and was untouched. Re-measured after the fix:
+   `scrollWidth - innerWidth` = **0**.
+
+2. **The AI wand's insufficient-balance banner was neutral, not amber.**
+   `generate-wand.tsx`'s `topup` phase used `bg-muted/40` while the studio's own
+   gate (`images/image-states.tsx` `InsufficientBalance`) renders the *same fact*
+   in amber. The pack's colour semantics assign insufficient balance to amber, so
+   one condition was reading as two different things on one screen. Recolored to
+   `border-warning/35 bg-warning/[0.07]`. This is visual only — the wand's
+   behaviour is unchanged.
+
+3. **`/og/[kind]/[id]/route.tsx` exported `size` and `contentType`.**
+   That export convention belongs to `opengraph-image.tsx`, not to a Route
+   Handler: Next's generated route types reject any export outside the handler
+   contract, so the file carried a latent `TS2344` that only surfaced once a dev
+   server's generated types were on the `tsconfig` include path. `size` is used
+   internally (it feeds `ImageResponse`), so it became a module-local const;
+   `contentType` was dead and was deleted. The route still serves a
+   **1200×630 PNG, HTTP 200** — re-verified after the change.
+
+### Recorded deviations and open questions — re-checked
+
+- **Open question 6 (violet outside remix/wand) is closed.** Every decorative
+  violet the earlier steps flagged is gone: `lorebooks`, `personas`,
+  `char-models-card` and `memory-drawer` each now carry an explicit
+  "not violet — reserved for remix + the wand" comment. The only violet left is
+  remix (`remix-badge`, the `/c` Remix CTA, v1 provenance), the wand
+  (`generate-wand`, `image-studio`), and the gallery's own-generation `Sparkles`
+  chip — all sanctioned by the pack.
+- **Open questions 8, 9, 10, and 1 (chip avatars)** were already closed in steps
+  2/2.5 and remain closed.
+- The remaining open questions (2, 3, 4, 5, 7, 11–28, studio 12–14, moderation
+  1–5) are genuine **designer decisions**, not drift — they need a call from the
+  designer, not a code change, and are carried forward unchanged.
+- **One new open question** is added below (studio double-notice).
+
+### Cross-surface consistency
+
+- **Shared primitives are single-source.** One file each for attribution chip,
+  reaction bar, irreversibility modal, tombstone, share sheet, lightbox,
+  favorite star, remix badge — no forked copies. Mount sites verified by grep:
+  `ShareSheet` on `/c`, `/p`, `/s`, `/u`; `ReactionBar` + `Tombstone` on
+  `/c`, `/p`, `/s` (+ comments); `IrreversibilityModal` across all four publish
+  doors. The step-7 share-sheet restyle landed *after* steps 5/6 verified `/s`
+  and `/p`, so it was re-checked on the two surfaces reachable in this dev DB
+  and renders identically.
+- **The app shell matches across its three mounts.** `(app)/layout.tsx`,
+  `PublicShell` and `chat/layout.tsx` all wrap `AppThemeShell` + `AppNav` and all
+  three derive admin from `isActiveAdmin`. Chat passes no `discordOnline` /
+  `unreadNotifications` / `showGallery` — correct, not drift: `variant="rail"`
+  gates that whole cluster off (frame 4a: "no browse extras, no WORKSHOP, no
+  chrome cluster").
+- **☆ and ♥ are never adjacent.** On `/c` the private ☆ rides the top-right
+  overlay chrome while the public ♥ bar sits in the info rail below; the code
+  says so and the rendered geometry confirms it.
+- **One blue primary per surface.** Verified per page: Discover → `Create
+  character`; `/c` → `Start chat` (violet Remix beside it, never a second blue);
+  studio → `Generate` (and when the wallet is empty, `Top up` takes the blue and
+  `Generate` goes muted); `/library` → `+ Create a character`. Blue elsewhere is
+  only links, `@handles`, selection, and tag chips — all sanctioned.
+- **Keyboard.** Escape · scroll-lock · focus trap/restore are not per-modal code;
+  they live once in `useDialogChrome`, shared by `ui/modal.tsx` and
+  `ui/image-lightbox.tsx`. Verified live: the share sheet, the chat-publish modal
+  and the character-publish modal each closed on Escape. The `/c` lightbox drives
+  `←`/`→`/Esc through `lightbox-keys.tsx` against real URLs (it is a page, not a
+  portal) and deliberately ignores keys while a field is focused.
+
+### Static
+
+`npx tsc --noEmit` · `npm run lint` · `npm run test:guards` (113 route-guard + 38
+client-cleanup + 40 migration-checksum + `drizzle-kit check`) · `npm test`
+(39 files / **362** tests) · `npm run test:route-guard` — all green, re-run after
+the three fixes. `test:moderation-queue` 84/84 and `test:community-removal`
+119/119 also re-run green.
+
+*Honest note on one flake:* the first `test:moderation-queue` run of this session
+reported 83/1. It passed 84/84 on the next four runs, and the dev server's log
+showed a `Connection terminated unexpectedly` from the reconcile loop at that
+moment — the dev server and the suite share the dev database. Recorded as a
+suspected DB-contention flake, **not** diagnosed to a specific assertion.
+
+**Colour tokens.** Grepped `src/` for raw hex/hsl. Every hit is legitimate and
+none is a design-pack colour: Discord brand (`#5865F2`, a third-party brand
+constant), the OG/`ImageResponse` routes (satori resolves no CSS variables — each
+constant is commented with the token it mirrors), HTML e-mail templates (no CSS
+vars in mail clients), and `manifest.ts` / icon routes (static metadata). No
+`design_handoff_hifi` path and no `assets/` reference appears anywhere in `src/`.
+
+### Final status table
+
+| Surface | Matches design | Deviations | Unverified |
+|---|---|---|---|
+| Nav shell (3 mounts) | yes | rail omits chrome cluster (frame 4a, intended) | collapsed-rail hover tooltips |
+| Discover `/` | yes | — | — |
+| Chat room `/chat/[id]` | yes | step 3's logged deviations stand | streaming/typing states (no credit) |
+| Character page `/c/[id]` | yes | step 4's stand; OQ 14–16 open | live remix-stacking (no remix data) |
+| Chat publishing `/s/[id]` | gated + tombstone verified | step 5's stand; OQ 17–19 open | **live** story page — dev DB has no un-removed chat |
+| Persona publishing `/p/[id]` | tombstone verified | step 6's stand; OQ 20–22 open | **live** persona page — all rows tombstoned |
+| Profile `/u/[handle]` | yes | step 7's stand; OQ 23–25 open | populated tabs (account owns no published work) |
+| Stills `/gallery` | yes (empty state) | titled "Stills" (OQ 26, owner-confirmed) | populated grid |
+| Favorites | yes (empty state) | OQ 27 open | populated grid |
+| Inbox | yes (aggregated row) | OQ 28 open | unread/blue-dot state (page marks itself read) |
+| Tag browse `/t/[tag]` | yes | OQ 19 (raw counts) open | image results (0 published images) |
+| Image studio | yes | step 9's stand; **new OQ below** | a real generation (wallet at $0.00) |
+| Admin moderation | yes — verified in step 10 | step 10's stand; OQ 1–5 open | re-verified by suite only this pass (needs a TOTP admin seed) |
+| `/library` | yes | **fixed this pass** (wrap) | populated grid |
+
+### Open question added by this sweep
+
+29. **The studio shows two "out of credit" notices at once.** On a zero-balance
+    wallet the studio auto-derives a prompt on mount; that wand call fails with
+    `insufficient_balance` and renders its own banner, directly above the
+    studio's `InsufficientBalance` gate. Two notices, one fact. Both are now
+    amber (fix 2), which makes the duplication more visible, not less. Should the
+    wand suppress its banner when the surface already gates on balance, or should
+    the studio skip the auto-derive when it knows the wallet can't cover a
+    generation? Left as-is: either answer removes a notice the user currently
+    sees, which is a behaviour change, not a restyle.
+
+*Also observed, not changed:* the share sheet's OG preview is an empty bordered
+box while `/og/...` generates (~4 s cold in dev, cached after). It fills in
+correctly. Giving it a loading treatment would be new behaviour, so it is flagged
+rather than invented.
+
+### Dev-DB and machine residue
+
+| created | cleanup |
+|---|---|
+| 1 character `Sweep QA Probe` (lineage `ff866f91…`, via `POST /api/characters/create` as `nav-qa-step2@local.dev`) | deleted via `DELETE /api/characters/[id]` — lineage row **0** |
+| 1 chat on that character (`f7956cff…`, via `POST /api/chats/[characterId]`) | deleted via `DELETE /api/chat-sessions/[chatId]` — chat row **0**; the QA account is back to **0** chats |
+| nothing published | `published_character` for that lineage **0** — the publish modal was opened and its agree-checkbox toggled to prove the gate, then **cancelled with Escape** |
+
+Dev server on :3005 stopped and `.next-sweep` deleted; `tsconfig.json` reverted
+(the dev server appends its dist-dir type globs). The two throwaway audit scripts
+(`audit-sweep.js`, `overflow-sweep.js`) were deleted and are not committed. No
+seeded rows remain.
