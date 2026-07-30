@@ -19,8 +19,12 @@ import { isOgKind } from "@/lib/community/urls";
  * classification inside `resolveOgCard`, never from the request.
  */
 
-export const size = { width: 1200, height: 630 };
-export const contentType = "image/png";
+// Module-local, NOT exported: this is a Route Handler, and Next's generated
+// route types reject any export outside the handler contract (GET/runtime/…).
+// The `size`/`contentType` export convention belongs to `opengraph-image.tsx`,
+// not to `route.tsx` — here the dimensions are just constants ImageResponse is
+// handed explicitly at the bottom of this file.
+const size = { width: 1200, height: 630 };
 
 /**
  * The tokens, spelled out. This file renders through satori, which resolves no
