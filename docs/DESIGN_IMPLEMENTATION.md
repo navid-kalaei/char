@@ -94,19 +94,20 @@ record beside the renderer, exhaustive over the union.
 1. ~~Chip avatars~~ — answered by the owner: yes, the §10.2 profile avatar with
    initials as fallback. Built in step 1.5; a legacy (handle-less) creator keeps
    initials.
-2. "Hidden by creator" (§04's fourth label): today only a *character creator* can
-   hide a *published image* from one gallery. Should the hidden image's slot show a
-   tombstone to the creator in the management view, or vanish for everyone but them?
-   The label exists; nothing renders it yet.
-3. The doc's §02 pill glyph colour: inside a pill the glyph inherits the pill's
-   colour (grey at rest, blue when yours) while the picker shows the per-glyph hue.
-   Implemented that way — confirm it is deliberate and not an artifact of the mock.
-4. Reaction glyph semantics: the six old reactions were mapped
-   ❤️→♥, 🔥→✦, 😂→✧, 😭→☾, 😳→✿, 👀→♪. `★` (fav) is new. Confirm the mapping is
-   acceptable, since it silently re-labels existing reactions.
-5. Sort/segmented controls get ≥44px only on coarse pointers (a 44px-tall Top/New
-   toggle on desktop would dwarf the header). Confirm that reading of the mobile
-   target rule.
+2. ~~"Hidden by creator" (§04's fourth label)~~ — **closed (2026-07-30 triage):
+   already built** by slice 5c under decision 19 (later than this step's
+   snapshot): the creator's `/c` gallery keeps the hidden tile visible as a
+   dashed tombstone (⊘ ghost, "hidden" pill, "N hidden — only you see these");
+   everyone else's query excludes it (`includeHidden: isOwn`). Auth + both views
+   covered in `test:community-images` ("creator hide" block).
+3. ~~The doc's §02 pill glyph colour~~ — **closed (2026-07-30 triage):**
+   as-shipped stands — inside a pill the glyph inherits the pill's colour, the
+   picker shows the per-glyph hue.
+4. ~~Reaction glyph semantics~~ — **closed (2026-07-30 triage):** the
+   ❤️→♥, 🔥→✦, 😂→✧, 😭→☾, 😳→✿, 👀→♪ mapping is accepted; it is already live
+   via migration 0039 and rolling it back buys nothing.
+5. ~~Sort/segmented ≥44px on coarse pointers only~~ — **closed (2026-07-30
+   triage):** correct reading of the mobile target rule.
 
 ### Verification
 
@@ -237,9 +238,9 @@ Deliberately NOT swept:
    tag use violet decoratively. Either they get a *different* token (a neutral
    "category" accent), or they should stop being violet so the remix semantic stays
    unambiguous. Left untouched pending that call.
-7. **Chart series colours.** `/admin/analytics` has no design doc and currently
-   picks amber/emerald/violet as arbitrary series colours. If admin analytics is in
-   scope for the redesign it needs a small categorical palette of its own.
+7. ~~**Chart series colours.**~~ — **closed (2026-07-30 triage):**
+   `/admin/analytics` has no design doc, so it is out of the redesign's scope;
+   it gets a small categorical palette whenever it is next touched.
 
 ### Verification (step 1.5)
 
@@ -898,10 +899,11 @@ smaller; the README's ≥44px rule wins (step 2's precedent).
 11. 4f's long-press sheet says "⤴ Save to a lorebook (cast only)" but the
     shipped promote saves the cast member as a **library character**
     (`/promote`). Which is intended? (Deviation 7 keeps the honest label.)
-12. The drawer header's ⋯ in 4e/4f has no defined contents (⌕ is specified,
-    ⋯ isn't). Skipped — what should it hold?
-13. The panel mocks show "scroll for N more" as a mid-grid hint; the shipped
-    panels genuinely scroll, so the hint was dropped. Confirm that's fine.
+12. ~~The drawer header's ⋯ in 4e/4f~~ — **closed (2026-07-30 triage):** it
+    stays unbuilt until the design defines its contents; a menu with nothing in
+    it earns nothing.
+13. ~~The "scroll for N more" mid-grid hint~~ — **closed (2026-07-30 triage):**
+    dropped stands — the panels genuinely scroll.
 
 ### Verification
 
@@ -1101,13 +1103,11 @@ Discover's "+N variants" chip took the doc's ▤ + `bg-background/90` form.
 
 ### Open questions for the designer
 
-14. Should the character publish flow LEAD with the §06 side-by-side (green
-    "good to go") when publishing a remix that is already distinct? Today the
-    comparison only appears after a server refusal; showing it proactively
-    means the flow needs the origin's name/avatar at mount.
-15. §01 draws "Expand full description" revealing "personality & example
-    dialogue in a scroll region" — shipped as the native `<details>` expansion
-    (crawlable, zero JS), not an inner scroll region. Confirm that's fine.
+14. ~~Lead with the §06 side-by-side on an already-distinct remix?~~ — **closed
+    (2026-07-30 triage):** comparison-on-refusal stands; a proactive comparison
+    costs an origin fetch at mount for a rare case.
+15. ~~`<details>` vs inner scroll region~~ — **closed (2026-07-30 triage):**
+    the native `<details>` expansion stands (crawlable, zero JS).
 16. The guest banner ("browsing as a guest") + the logged-out `PublicHeader`
     both carry a blue Sign in above the fold; §03 draws both. Two blue sign-in
     doors plus the blue Start chat is a lot of primary on one screen — keep?
@@ -1286,16 +1286,19 @@ being selected) for §04's "frozen stats ride along".
 
 ### Open questions for the designer
 
-17. §02 mobile: does "Fork & continue pinned" mean a viewport-sticky bar (like the
-    character page's sticky Start chat) or just the full-width band the frame
-    draws? Shipped as the band.
-18. §02 draws a per-continuation ♥ count. `chat` is not a reaction target
-    (`REACTION_TARGET_KINDS` — only its messages are), so the rows show title ·
-    handle · branch point · added messages instead. Same gap step 4 logged for the
-    public-chats rows; confirm the rows are complete without it.
-19. §04's list row draws the stats as "4.1k views". Nothing else in the app
-    abbreviates counts, so these render as "1 view · 1 fork". Want a compact
-    formatter across all surfaces, or leave the raw numbers?
+17. ~~"Fork & continue pinned" — sticky bar or in-flow band?~~ — **closed
+    (2026-07-30 triage): FIXED** — "pinned" plus consistency with `/c`'s sticky
+    Start chat reads as viewport-sticky. The band is now `max-sm:sticky` (CSS
+    only, no observer): it rides the viewport bottom while the transcript
+    scrolls and releases into flow once passed; the signed-in offset clears the
+    tab bar via the AppFooter clearance formula, inline-styled (the Turbopack
+    env() trap).
+18. ~~Per-continuation ♥ count~~ — **closed (2026-07-30 triage):** the rows are
+    complete without it — `chat` is not a reaction target; the mock drew a stat
+    that doesn't exist.
+19. ~~"4.1k views" compact counts~~ — **closed (2026-07-30 triage):** raw
+    numbers stand at current scale; when counts cross four digits, add ONE
+    shared compact formatter — never per-surface copies.
 
 ### Verification
 
@@ -1504,17 +1507,19 @@ explicit `{" — "}`.
 
 ### Open questions for the designer
 
-20. Is the `char.app/p/…` bar at the top of §02/§05 (and §02 of *Profile and
-    Handle*) meant to be **page chrome we render**, or a browser mock? Shipped
-    without it — the browser already shows the URL, and the two ⋯ menus in the
-    same frame suggest one of them is the browser's.
+20. ~~`char.app/p/…` bar — chrome or browser mock?~~ — **closed (2026-07-30
+    triage):** a browser mock; shipped-without stands.
 21. §05's tombstone draws "⎘ 24 copies". Copy counts live in the private persona
     table; do you want that number surfaced publicly (it leaks how many people
     took a persona), and if so should it be a denormalized counter on
     `published_persona`?
-22. §02's shelf header count is the number of chats the shelf actually shows (12
-    max). If a persona has 40, the header will read 12. Want a true total, or is
-    "what's on screen" right?
+22. ~~Shelf header count: shown vs true total~~ — **closed (2026-07-30 triage):
+    FIXED** — a header that reads 12 when there are 40 is lying. `/p`'s shelf
+    header, `/c`'s shelf header AND `/c`'s hero "published stories" stat now use
+    `countPublishedChatsForPersona` / `countPublishedChatsForCharacter`
+    (`lib/community/published-chats.ts`), which share each list's WHERE so the
+    total can never drift from what the shelf pages over. Both EXPLAIN as index
+    scans at 200k rows (`published_chat_persona_idx` / `_character_idx`).
 
 ### Verification
 
@@ -1695,16 +1700,15 @@ tab bar cover an empty tab's only action (now `pb-24` below `lg`).
 
 ### Open questions for the designer
 
-23. §02's counts row is "published content only", so a profile with 5 characters
-    and nothing else shows four counts, three of them 0. Should a zero count
-    drop out of the row (and its tab)?
-24. The Top/New switch is client-side here (all four panels are already in the
-    HTML), so it does NOT survive a reload or a shared link the way the shelf
-    switches on `/c` and `/p` do. Is a shareable `?t=` on a profile worth a
-    server round trip per tab switch?
-25. §03's character card draws `♥ 512 ◔ 4.1k`. Characters have no reactions yet
-    (open question 18's family). Confirm `◔ N chats` is the right stand-in until
-    they do.
+23. ~~Zero counts on the profile row~~ — **closed (2026-07-30 triage):** all
+    four counts/tabs stay — the wireframe spec asked for empty states that look
+    intentional, which implies the tabs are always present.
+24. ~~Shareable `?t=` on profile tabs~~ — **closed (2026-07-30 triage):**
+    client-side stands; a shareable tab param waits for evidence anyone shares a
+    profile tab.
+25. ~~`♥ 512 ◔ 4.1k` on the profile's character card~~ — **closed (2026-07-30
+    triage):** `◔ N chats` is the right stand-in until character reactions reach
+    these cards.
 
 ### Verification
 
@@ -1876,14 +1880,15 @@ the trait chips, never as a fake "0 chats".
     "Stills"; `Nav Hi-Fi` writes "Gallery" six times. Shipped as Stills (the
     surface's own doc wins) — confirm, since `/gallery` stays the URL and
     `/c/[id]`'s section is still headed "Gallery".
-27. §2b's un-star leaves the card dimmed "until you navigate away". A tab switch
-    is a navigation here, so the undo window is exactly this render. Is a real
-    undo affordance (a toast, or re-starring in place) wanted, or is re-tapping
-    the star enough?
-28. §3b's rows carry a per-event thumbnail on the right AND (now) the actor's
-    avatar on the left. On a `reacted` row there is no actor, so the row leads
-    with a grey glyph. Should an actorless row instead lead with the TARGET's art
-    and drop the right-hand thumb?
+27. ~~Un-star undo affordance~~ — **closed (2026-07-30 triage):** re-tapping
+    the star IS the undo; a toast adds machinery for a reversal that is already
+    one tap away.
+28. ~~Actorless inbox rows lead with a grey glyph~~ — **closed (2026-07-30
+    triage): FIXED** — an actorless row (aggregated reactions name no single
+    actor) now leads with the TARGET's art (26px, `rounded-md` — square says
+    "art", round says "face") and drops the right-hand thumb. Rows with an
+    actor keep face-left / art-right; the takedown row keeps its red glyph —
+    severity outranks art.
 
 ### Verification
 
@@ -2124,13 +2129,12 @@ with the doc's mono subtitle.
 
 ### Open questions for the designer
 
-12. §01 shows the wallet in the header of the studio ONLY. The character creator
-    has the same chip; should every metered surface carry it (the chat composer,
-    the lorebook generator), or is it deliberately limited to the two screens
-    where a single priced action is the point?
-13. §02's failure/refusal frames give the user no way to clear the notice except
-    generating again (deviation 2). Confirm the quiet Dismiss is acceptable, or
-    say the notice should only ever be cleared by the next Generate.
+12. ~~Wallet chip on every metered surface?~~ — **closed (2026-07-30 triage):**
+    deliberately limited to the two screens where a single priced action is the
+    point; the chat composer and lorebook generator stay chip-less.
+13. ~~Quiet Dismiss on failure/refusal notices~~ — **closed (2026-07-30
+    triage):** the Dismiss stays — a notice the user can only clear by paying
+    again is a trap, not a design.
 14. The 18+ gradient pill is drawn at 9px mono. On a 92px phone library tile it is
     shipped at 8px to fit. Confirm, or specify a smaller/iconic variant for tiles.
 
@@ -2326,10 +2330,9 @@ mobile work, and the grids deliberately do not reflow. Admin gating
 
 ### Open questions for the designer
 
-1. §1a's header ("CHAR ADMIN" bar, "T&S · 2 admins online", the acting admin's
-   avatar chip) is a **separate admin chrome** from the app shell we actually
-   mount. Should `/admin` grow its own top bar, or keep riding `AppNav` as it does
-   now (and as every other admin page does)?
+1. ~~Separate admin chrome vs `AppNav`~~ — **closed (2026-07-30 triage):**
+   `/admin` keeps riding `AppNav` — a bespoke admin bar re-opens the
+   three-mount shell-divergence trap for an internal page that doesn't need it.
 2. §1c's **"Reopen on author"** — escalating a delete-before-review pattern to the
    account without the deleted item — is a new action with no engine behind it. Is
    it wanted, and what should it write (a report against `bio`/`account`)?
@@ -2338,12 +2341,12 @@ mobile work, and the grids deliberately do not reflow. Admin gating
    (`underage`, `nonconsensual`, `harassment`, `spam`, `other`). Placeholder copy,
    or a request to split the categories? Splitting them is a migration + a change
    to the report modal, not a restyle.
-4. §5's audit filters include **"All admins ▾"** as a dropdown; ours renders as
-   chips and hides entirely while only one admin has ever acted. Fine, or should it
-   always show?
-5. Should a **priority (24 h SLA) row** carry a visual marker of its own in the
-   queue? Today the red reason chip is the only tell, and it is also what the
-   default sort keys on.
+4. ~~"All admins ▾" dropdown vs chips~~ — **closed (2026-07-30 triage):** chips
+   that hide while only one admin has ever acted are fine; a filter with one
+   value filters nothing.
+5. ~~Priority (24 h SLA) visual marker~~ — **closed (2026-07-30 triage):** no
+   extra marker — the red reason chip plus the default sort already carry it;
+   revisit only if admins demonstrably miss SLAs.
 
 ### Verification
 
@@ -2442,6 +2445,9 @@ sweep actually found was changed — three fixes, listed below.
 - The remaining open questions (2, 3, 4, 5, 7, 11–28, studio 12–14, moderation
   1–5) are genuine **designer decisions**, not drift — they need a call from the
   designer, not a code change, and are carried forward unchanged.
+  *(Superseded 2026-07-30: the owner triaged them — see "Open-question triage"
+  below. 25 closed, of which 4 were code fixes; 7 remain genuinely open:
+  11, 16, 21, 26, studio 14, moderation 2, moderation 3.)*
 - **One new open question** is added below (studio double-notice).
 
 ### Cross-surface consistency
@@ -2517,15 +2523,15 @@ vars in mail clients), and `manifest.ts` / icon routes (static metadata). No
 
 ### Open question added by this sweep
 
-29. **The studio shows two "out of credit" notices at once.** On a zero-balance
-    wallet the studio auto-derives a prompt on mount; that wand call fails with
-    `insufficient_balance` and renders its own banner, directly above the
-    studio's `InsufficientBalance` gate. Two notices, one fact. Both are now
-    amber (fix 2), which makes the duplication more visible, not less. Should the
-    wand suppress its banner when the surface already gates on balance, or should
-    the studio skip the auto-derive when it knows the wallet can't cover a
-    generation? Left as-is: either answer removes a notice the user currently
-    sees, which is a behaviour change, not a restyle.
+29. ~~**The studio shows two "out of credit" notices at once.**~~ — **closed
+    (2026-07-30 triage): FIXED** via the first option — the wand suppresses,
+    the studio renders. `useGenerateWand` grew an `onInsufficient` callback: on
+    a 402 it stays idle and hands the fact to the host instead of showing its
+    own top-up banner; the studio passes `setPhase("insufficient")`, so ONE
+    amber gate renders immediately (no race against the async balance query,
+    which "skip the auto-derive" would have had). Callers without the prop —
+    every ordinary form wand — keep their own banner, correctly: they have no
+    balance gate.
 
 *Also observed, not changed:* the share sheet's OG preview is an empty bordered
 box while `/og/...` generates (~4 s cold in dev, cached after). It fills in
@@ -2544,3 +2550,103 @@ Dev server on :3005 stopped and `.next-sweep` deleted; `tsconfig.json` reverted
 (the dev server appends its dist-dir type globs). The two throwaway audit scripts
 (`audit-sweep.js`, `overflow-sweep.js`) were deleted and are not committed. No
 seeded rows remain.
+
+---
+
+## Open-question triage (2026-07-30)
+
+The owner triaged every question still open after the final sweep. **25 closed,
+7 remain.** Each closed question is annotated in place in its step's section
+(`~~strikethrough~~ — closed (2026-07-30 triage)`); this section is the roll-up
+and the record of the four code fixes the triage produced.
+
+### Closed by ratifying the shipped default (19)
+
+3, 4, 5, 7, 13, 14, 15, 18, 19, 20, 23, 24, 25, 27 · studio 12, 13 ·
+moderation 1, 4, 5 — no code change; the shipped behaviour is the decision.
+Rationale inline at each question.
+
+### Closed because already satisfied (2)
+
+- **2 (hidden-by-creator tombstone)** — built by slice 5c under decision 19,
+  after step 1 recorded the question. Creator sees the dashed tombstone tile;
+  everyone else's query excludes it; covered by `test:community-images`.
+- **12 (drawer ⋯)** — was never built ("Skipped" in the question itself);
+  stays unbuilt until the design defines its contents. Nothing to remove.
+
+### Closed with a code fix (4)
+
+1. **17 — the `/s` fork band pins on mobile.** `max-sm:sticky max-sm:z-30` on
+   the band (`s/[id]/[[...slug]]/page.tsx`): rides the viewport bottom during
+   the transcript, releases into flow once passed — CSS only, no observer.
+   Signed-in offset `calc(68px + env(safe-area-inset-bottom))` (the AppFooter
+   clearance formula), inline style per the Turbopack env() trap; logged-out
+   offset is the safe-area inset alone. Desktop stays `static`.
+2. **22 — shelf headers show TRUE totals.** New
+   `countPublishedChatsForPersona` / `countPublishedChatsForCharacter`
+   (`lib/community/published-chats.ts`) share each list's WHERE via extracted
+   `personaShelfWhere` / `characterShelfWhere`, so header and shelf can never
+   drift. Wired into `/p`'s shelf header and `/c`'s shelf header + hero
+   "published stories" stat. Both EXPLAIN as index scans at 200k rows
+   (`db:explain`, `published_chat_persona_idx` / `_character_idx`).
+3. **28 — actorless inbox rows lead with the target's art.** `inbox/page.tsx`
+   derives `leadArt` (actor avatar, else target art unless it's a takedown) and
+   `trailArt` (only when an actor holds the lead): one image per actorless row,
+   in the slot the eye scans first, `rounded-md` (square = art, round = face).
+   Takedown rows keep the red glyph — severity outranks art.
+4. **29 — one insufficient-balance notice in the studio.** `useGenerateWand`
+   grew `onInsufficient`: on a 402 the wand stays idle and hands the fact to
+   the host; the studio passes `setPhase("insufficient")` so its own gate
+   renders immediately (no race against the async balance query). All other
+   wand callers keep their own top-up banner — they have no balance gate. New
+   jsdom case: "routes the wand's 402 into the studio's own gate — one notice,
+   not two".
+
+### Still open — genuinely the designer/owner's (7)
+
+**11** (lorebook-save vs promote — the mock names a different feature),
+**16** (three blue primaries on the logged-out character page),
+**21** (public copy counts leak adoption + need a denormalized column),
+**26** ("Stills" vs "Gallery" — the two hi-fi docs contradict each other),
+**studio 14** (a tile-scale 18+ badge is a design asset),
+**moderation 2** ("Reopen on author" is a new engine),
+**moderation 3** (splitting the report-reason vocabulary is a migration +
+user-facing taxonomy change).
+
+### Verification
+
+- `npx tsc --noEmit`, `npm run lint`, `npm run test:guards` (113 route-guard +
+  38 client-cleanup + community-urls + 40 migration checksums + `drizzle-kit
+  check`), `npm test` (**39 files / 363 tests** — includes the new OQ-29 case) —
+  all green.
+- DB suites over real HTTP: `test:community-images` 77/77,
+  `test:persona-publish` 83/83, `test:chat-publish` 99/99,
+  `test:community-notifications` 54/54, `test:chat-fork` 71/71,
+  `test:images` 164/164, `test:character-publish` 97/97.
+- **Browser pass** (own server on **:3022**, `NEXT_DIST_DIR=.next-oq`, webpack
+  dev; no running dev server touched), signed in as the reusable
+  `nav-qa-step2@local.dev`:
+  - **17**: at 390×844 mid-transcript the band computes
+    `position:sticky; bottom:68px; z-index:30` and its rect bottom sits exactly
+    at `844 − 68` (pinned above the tab bar); scrolled past, it releases into
+    flow (rect bottom 101). At 1440×900 it computes `static`.
+  - **22**: `/p` header "Published chats using this persona 1" and `/c` header
+    "Public chats 1" + hero "1 published story" against a seeded story.
+  - **28**: a seeded actorless `reacted` notification renders ONE image — the
+    target's `/api/public-avatar/…` at 26px `rounded-md` on the left, no right
+    thumb.
+  - **29**: with the wallet at **$0.00** the auto-derive `POST
+    /api/tasks/generate` answered **402** and the page shows exactly one
+    "This image costs …" gate and zero "out of credit" banners.
+
+### Dev-DB and machine residue
+
+Seeded for the pass and deleted after (rows re-queried to 0): one
+`published_persona` + version (`qaqaqaqaqa77`), one `published_chat`
+(`qaqachat7777`) + 20 messages, one `notification` (`qa-notif-oq28`), and one
+QA-owned character created through the real
+`POST /api/characters/create` and removed via `DELETE /api/characters/[id]`.
+Dev server on :3022 stopped, `.next-oq` deleted, `tsconfig.json` reverted.
+`.next-charimg` (a suite's dist dir) was deleted — its server left a truncated
+`routes.d.ts` that broke `tsc` via the `.next-*` include globs; it regenerates
+on the suite's next run.
