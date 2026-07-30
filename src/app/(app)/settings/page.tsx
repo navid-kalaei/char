@@ -1,5 +1,5 @@
 import { redirect } from "next/navigation";
-import { getSession } from "@/lib/auth/current-user";
+import { getSession, isActiveAdmin } from "@/lib/auth/current-user";
 import {
   readAdminSettings,
   readSettings,
@@ -14,7 +14,10 @@ export default async function SettingsPage() {
   const session = await getSession();
   if (!session?.user) redirect("/login");
   const userId = session.user.id;
-  const isAdmin = session.user.role === "admin";
+  // isActiveAdmin, not a raw role check (auth.md §12 rule 4). Load-bearing here:
+  // this value decides whether instance settings are REDACTED, so a raw check
+  // would show an un-enrolled admin the admin-only fields.
+  const isAdmin = isActiveAdmin(session.user);
 
   // Effective view: per-user values with the instance-wide admin keys applied.
   // Secrets are always redacted; for non-admins the operator's prompt texts and

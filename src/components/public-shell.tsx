@@ -1,4 +1,4 @@
-import { getSession } from "@/lib/auth/current-user";
+import { getSession, isActiveAdmin } from "@/lib/auth/current-user";
 import { genderThemeClass } from "@/lib/auth/demographics";
 import { getDiscordOnlineCount } from "@/lib/discord/discord-widget";
 import { countUnread } from "@/lib/community/notifications";
@@ -41,13 +41,15 @@ export async function PublicShell({ children }: { children: React.ReactNode }) {
     );
   }
 
+  // One evaluation, both mounts: isActiveAdmin (admin AND 2FA-satisfied), not a
+  // raw role check — auth.md §12 rule 4. This is the THIRD AppNav mount, so a
+  // raw check here would have diverged from the two layouts that were fixed.
+  const admin = isActiveAdmin(user);
+
   return (
-    <AppThemeShell
-      initialThemeClass={genderThemeClass(user.gender)}
-      isAdmin={user.role === "admin"}
-    >
+    <AppThemeShell initialThemeClass={genderThemeClass(user.gender)} isAdmin={admin}>
       <AppNav
-        isAdmin={user.role === "admin"}
+        isAdmin={admin}
         userName={user.name ?? ""}
         userEmail={user.email ?? ""}
         discordOnline={discordOnline}

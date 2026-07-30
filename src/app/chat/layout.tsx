@@ -1,6 +1,6 @@
 import { redirect } from "next/navigation";
 import { AGE_RESTRICTED_PATH } from "@/lib/auth/auth-paths";
-import { getSession } from "@/lib/auth/current-user";
+import { getSession, isActiveAdmin } from "@/lib/auth/current-user";
 import { genderThemeClass, isMinor, needsOnboarding } from "@/lib/auth/demographics";
 import { getDiscordOnlineCount } from "@/lib/discord/discord-widget";
 import { countUnread } from "@/lib/community/notifications";
@@ -32,7 +32,9 @@ export default async function ChatLayout({
   if (isMinor(session?.user)) redirect(AGE_RESTRICTED_PATH);
   if (needsOnboarding(session?.user)) redirect("/onboarding");
   const themeClass = genderThemeClass(session?.user?.gender);
-  const isAdmin = session?.user?.role === "admin";
+  // isActiveAdmin, not a raw role check (auth.md §12 rule 4). Accepts
+  // null/undefined, so the optional session needs no extra guard.
+  const isAdmin = isActiveAdmin(session?.user);
   const discordOnline = await getDiscordOnlineCount();
   // The rail carries the bell too (slice 6b) — a shell change made in only one
   // of the three mounts is how they silently diverge.

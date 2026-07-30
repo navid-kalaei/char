@@ -1,6 +1,6 @@
 import { redirect } from "next/navigation";
 import { AGE_RESTRICTED_PATH } from "@/lib/auth/auth-paths";
-import { getSession } from "@/lib/auth/current-user";
+import { getSession, isActiveAdmin } from "@/lib/auth/current-user";
 import { genderThemeClass, isMinor, needsOnboarding } from "@/lib/auth/demographics";
 import { getDiscordOnlineCount } from "@/lib/discord/discord-widget";
 import { countUnread } from "@/lib/community/notifications";
@@ -38,7 +38,10 @@ export default async function AppLayout({
   // /onboarding sits outside this route group, so the redirect can't loop.
   if (needsOnboarding(session.user)) redirect("/onboarding");
 
-  const isAdmin = session.user.role === "admin";
+  // isActiveAdmin (admin AND 2FA-satisfied), never a raw role check — auth.md
+  // §12 rule 4. A raw check would light up the admin nav for an admin who has
+  // not enrolled, i.e. exactly the cohort the 2FA requirement exists to stop.
+  const isAdmin = isActiveAdmin(session.user);
   // Discord count rides the fetch Data Cache (5 min) and is bounded by its own
   // timeout, so it never stalls the shell.
   // Both are per-request shell data; the unread badge is one index-only count

@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { Archive } from "lucide-react";
-import { getSession } from "@/lib/auth/current-user";
+import { getSession, isActiveAdmin } from "@/lib/auth/current-user";
 import { listCharacters, type Character } from "@/lib/characters/characters";
 import { listPublishedSourceIds } from "@/lib/characters/public-library";
 import { livePublishedByLineage } from "@/lib/characters/published-catalog";
@@ -28,10 +28,14 @@ export default async function LibraryPage() {
   const session = await getSession();
   if (!session?.user) redirect("/login");
   const userId = session.user.id;
-  // Publish-to-Discover is admin-only and gated HERE, server-side: non-admins
-  // never receive publish state, so the buttons can't render for them (and the
-  // /api/admin/publish endpoints would reject them regardless).
-  const isAdmin = session.user.role === "admin";
+  // Admin curation (feature/unpublish, and the §10.2 publish waiver) is gated
+  // HERE, server-side: non-admins never receive the state, so the controls can't
+  // render for them (and /api/admin/publish rejects them regardless).
+  //
+  // isActiveAdmin, NOT `role === "admin"` (auth.md §12 rule 4): the raw check
+  // would offer admin powers to an admin who has not satisfied 2FA, which is the
+  // exact hole the helper exists to close.
+  const isAdmin = isActiveAdmin(session.user);
   const [characters, personaStore, resumeChatMap, allChats, publishedIds, communityPublished] =
     await Promise.all([
       listCharacters(userId),
@@ -219,8 +223,20 @@ export default async function LibraryPage() {
                               {t}
                             </span>
                           ))}
+                          {/* Not a disclosure like the public character page's:
+                              this whole card is wrapped in a <Link>, so an
+                              interactive control here would be swallowed by the
+                              navigation (and a <button> inside an <a> is invalid
+                              markup — the same constraint discover-card works
+                              around with a stretched sibling link). The full list
+                              lives behind the ⓘ peek, which sits OUTSIDE the link
+                              at top-left; `title` at least makes the rest
+                              readable on hover until the card is restructured. */}
                           {tags.length > 12 ? (
-                            <span className="rounded-full px-2.5 py-0.5 text-[11px] font-medium leading-5 text-muted-foreground">
+                            <span
+                              title={tags.slice(12).join(", ")}
+                              className="rounded-full px-2.5 py-0.5 text-[11px] font-medium leading-5 text-muted-foreground"
+                            >
                               +{tags.length - 12} more
                             </span>
                           ) : null}

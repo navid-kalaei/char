@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { Button } from "@/components/ui/button";
-import { getSession } from "@/lib/auth/current-user";
+import { getSession, isActiveAdmin } from "@/lib/auth/current-user";
 import { redirect } from "next/navigation";
 import { ImportTabs } from "./import-tabs";
 
@@ -11,7 +11,10 @@ export default async function ImportPage() {
   // ever write into a character the session user already owns.
   const session = await getSession();
   if (!session?.user) redirect("/login");
-  const isAdmin = session.user.role === "admin";
+  // isActiveAdmin, not a raw role check (auth.md §12 rule 4). Load-bearing here:
+  // it unlocks the UNSAFE import formats, which is not a capability to hand to
+  // an admin who has not satisfied 2FA.
+  const isAdmin = isActiveAdmin(session.user);
   return (
     <main className="container mx-auto max-w-form py-10">
       <div className="mb-6">
