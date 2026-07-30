@@ -108,7 +108,13 @@ export function CharacterPeekButton({ peek, label, className }: Props) {
               role="dialog"
               aria-modal="true"
               aria-label={`${peek.name} — profile`}
-              onClick={() => setOpen(false)}
+              // stopPropagation: a portal escapes the DOM tree but not the React
+              // tree. Cards render this next to a stretched <Link> into chat, so
+              // a backdrop click that bubbled would start a chat on dismiss.
+              onClick={(e) => {
+                e.stopPropagation();
+                setOpen(false);
+              }}
               className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-xs animate-in fade-in duration-150"
             >
               <div
