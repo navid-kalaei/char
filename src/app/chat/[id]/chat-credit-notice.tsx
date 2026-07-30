@@ -9,7 +9,7 @@ import Link from "next/link";
  */
 export function ChatCreditNotice({ characterName }: { characterName: string }) {
   return (
-    <div className="mx-4 mb-2 flex flex-wrap items-center gap-x-3 gap-y-1 rounded-xl border border-amber-500/30 bg-amber-500/10 px-3.5 py-2.5 text-xs text-amber-200">
+    <div className="mx-4 mb-2 flex flex-wrap items-center gap-x-3 gap-y-1 rounded-xl border border-warning/30 bg-warning/10 px-3.5 py-2.5 text-xs text-warning">
       <span>
         {characterName} is waiting for you — add credit or connect your own API
         key to continue the story.

@@ -59,17 +59,18 @@ export function ChatTruncationNotice({
   return (
     <div
       role="status"
-      className="mx-4 mb-2 flex flex-wrap items-center gap-x-3 gap-y-1 rounded-xl border border-dashed border-amber-500/30 bg-amber-500/5 px-3.5 py-2.5 text-xs text-amber-200"
+      className="mx-4 mb-2 flex flex-wrap items-center gap-x-3 gap-y-1 rounded-xl border border-dashed border-warning/30 bg-warning/5 px-3.5 py-2.5 text-xs text-warning"
     >
       <span>
         {sentence} {verb} shortened to fit{" "}
         <span className="font-medium">{notice.model}</span>&rsquo;s context window.
         {messageTrimmed ? " Your full message is saved in the chat." : ""}
       </span>
+      {/* Blue, not amber: the one next-step action reads as a link (Nav Hi-Fi 4b). */}
       <button
         type="button"
         onClick={onUseLargerModel}
-        className="font-medium underline underline-offset-2 hover:opacity-80"
+        className="font-medium text-primary underline-offset-2 hover:underline"
       >
         Use a larger model →
       </button>
@@ -77,7 +78,7 @@ export function ChatTruncationNotice({
         type="button"
         onClick={onDismiss}
         aria-label="Dismiss"
-        className="ml-auto rounded p-0.5 text-amber-200/70 transition-colors hover:text-amber-200"
+        className="ml-auto rounded p-0.5 text-warning/70 transition-colors hover:text-warning"
       >
         <X className="h-3.5 w-3.5" />
       </button>

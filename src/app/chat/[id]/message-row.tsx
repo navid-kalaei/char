@@ -20,6 +20,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { MessageContent } from "@/components/message-content";
 import { IconButton } from "@/components/ui/icon-button";
 import { useCoarsePointer } from "@/lib/hooks/use-coarse-pointer";
+import { useLongPress } from "@/lib/hooks/use-long-press";
 import { formatRelativeTime } from "@/lib/relative-time";
 import type { Message } from "@/lib/chat/chat-message";
 import { cn } from "@/lib/utils";
@@ -33,44 +34,8 @@ export interface SwipeControl {
   onNext: () => void;
 }
 
-const LONG_PRESS_MS = 450;
-/** Finger travel (px) that cancels a long-press / commits a horizontal swipe. */
-const MOVE_CANCEL_PX = 10;
+/** Finger travel (px) that commits a horizontal swipe. */
 const SWIPE_COMMIT_PX = 48;
-
-/** Long-press → bottom action sheet, touch screens only. Movement cancels. */
-function useLongPress(onLongPress: () => void, enabled: boolean) {
-  const timer = React.useRef<number | null>(null);
-  const start = React.useRef<{ x: number; y: number } | null>(null);
-  const clear = () => {
-    if (timer.current !== null) window.clearTimeout(timer.current);
-    timer.current = null;
-    start.current = null;
-  };
-  if (!enabled) return {};
-  return {
-    onTouchStart: (e: React.TouchEvent) => {
-      const t = e.touches[0];
-      if (!t) return;
-      start.current = { x: t.clientX, y: t.clientY };
-      timer.current = window.setTimeout(onLongPress, LONG_PRESS_MS);
-    },
-    onTouchMove: (e: React.TouchEvent) => {
-      const t = e.touches[0];
-      const s = start.current;
-      if (!t || !s) return;
-      if (
-        Math.abs(t.clientX - s.x) > MOVE_CANCEL_PX ||
-        Math.abs(t.clientY - s.y) > MOVE_CANCEL_PX
-      ) {
-        clear();
-      }
-    },
-    onTouchEnd: clear,
-    onTouchCancel: clear,
-    onContextMenu: (e: React.MouseEvent) => e.preventDefault(),
-  };
-}
 
 /** Horizontal swipe on the reply block cycles alternatives (touch only).
  * `touch-pan-y` on the block keeps vertical scrolling native; a mostly-
@@ -373,14 +338,14 @@ export function MessageRow({
         ) : (
           <div
             className={cn(
-              "max-w-[78%] rounded-2xl rounded-br-[4px] bg-chat-user-bg px-3.5 py-2 text-chat-user-fg",
+              "max-w-[72%] rounded-2xl rounded-br-[4px] bg-chat-user-bg px-3.5 py-2 text-chat-user-fg lg:max-w-[78%]",
               message.hidden && "opacity-50"
             )}
           >
             <MessageContent
               text={message.content}
               variant="user"
-              className="text-[13.5px] leading-[1.7]"
+              className="text-[12.5px] leading-[1.6] lg:text-[13.5px] lg:leading-[1.7]"
             />
           </div>
         )}
@@ -420,22 +385,22 @@ export function MessageRow({
 
   return (
     <div
-      className="group flex max-w-[88%] items-start gap-3 pointer-coarse:select-none pointer-coarse:[-webkit-touch-callout:none]"
+      className="group flex max-w-[92%] items-start gap-2.5 pointer-coarse:select-none pointer-coarse:[-webkit-touch-callout:none] lg:max-w-[88%] lg:gap-3"
       {...longPress}
     >
-      <Avatar className="mt-0.5 h-[30px] w-[30px]">
+      <Avatar className="mt-0.5 h-6 w-6 lg:h-[30px] lg:w-[30px]">
         <AvatarImage src={avatarPath} alt={characterName} />
         <AvatarFallback>{characterName.slice(0, 2).toUpperCase()}</AvatarFallback>
       </Avatar>
       <div
         className={cn(
-          "min-w-0 flex-1 touch-pan-y border-l-2 border-border/60 pl-3.5",
+          "min-w-0 flex-1 touch-pan-y border-l-2 border-border/60 pl-3 lg:pl-3.5",
           message.hidden && !editing && "opacity-50"
         )}
         {...swipeGesture}
       >
         <div className="flex items-baseline gap-2">
-          <span className="text-[13px] font-semibold text-foreground">
+          <span className="text-[11.5px] font-semibold text-foreground lg:text-[13px]">
             {characterName}
           </span>
           {message.at ? (
@@ -450,7 +415,7 @@ export function MessageRow({
           <MessageContent
             text={message.content}
             variant="character"
-            className="text-[13.5px] leading-[1.7]"
+            className="text-[12.5px] leading-[1.6] lg:text-[13.5px] lg:leading-[1.7]"
           />
         )}
         {!editing ? (
