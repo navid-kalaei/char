@@ -455,8 +455,22 @@ export default async function PublishedChatPage(props: PageProps) {
         </section>
 
         {/* ── The one primary action (§02): a full-width band on the chrome
-            plane, not a card — it's the page's floor. ── */}
-        <section className="-mx-4 flex flex-col items-start gap-3 border-y bg-sidebar px-4 py-4 sm:flex-row sm:items-center sm:gap-4 lg:-mx-8 lg:px-6">
+            plane, not a card — it's the page's floor. On a phone it PINS
+            (§02 mobile "Fork & continue pinned" — open question 17, closed):
+            sticky, not fixed, so it rides the viewport bottom while the
+            transcript scrolls and releases into flow once the reader passes
+            it. The signed-in offset clears the tab bar with the AppFooter
+            clearance formula (68px + inset); both offsets are inline styles,
+            never Tailwind arbitrary values (the Turbopack env() trap,
+            app-nav.tsx). ── */}
+        <section
+          className="-mx-4 flex flex-col items-start gap-3 border-y bg-sidebar px-4 py-4 max-sm:sticky max-sm:z-30 sm:flex-row sm:items-center sm:gap-4 lg:-mx-8 lg:px-6"
+          style={{
+            bottom: viewerId
+              ? "calc(68px + env(safe-area-inset-bottom, 0px))"
+              : "env(safe-area-inset-bottom, 0px)",
+          }}
+        >
           <div className="min-w-0 flex-1">
             <p className="text-[13.5px] font-semibold">Want to see where it goes?</p>
             <p className="mt-0.5 text-[11px] text-muted-foreground">
