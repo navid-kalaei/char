@@ -629,6 +629,9 @@ export interface PublishedChatCard {
   title: string;
   description: string;
   characterName: string;
+  /** The pinned character, so a shelf spanning MANY characters (the persona
+   *  page's) can resolve each row's art. Frozen on the row already. */
+  characterPublicId: string;
   messageCount: number;
   publishedAt: number;
   publisherUserId: string | null;
@@ -694,7 +697,8 @@ export async function listPublishedChatsForUser(userId: string): Promise<Publish
  */
 export async function listPublishedChatsForPersona(
   personaPublicId: string,
-  limit = 20,
+  sort: PublishedChatSort,
+  limit = 12,
 ): Promise<PublishedChatCard[]> {
   if (!isPublicId(personaPublicId)) return [];
   return db
@@ -707,7 +711,7 @@ export async function listPublishedChatsForPersona(
         liveOnly(),
       ),
     )
-    .orderBy(desc(publishedChat.publishedAt))
+    .orderBy(...chatShelfOrder(sort))
     .limit(limit);
 }
 
@@ -716,6 +720,7 @@ const publishedChatCardCols = {
   title: publishedChat.title,
   description: publishedChat.description,
   characterName: publishedChat.characterName,
+  characterPublicId: publishedChat.characterPublicId,
   messageCount: publishedChat.messageCount,
   publishedAt: publishedChat.publishedAt,
   publisherUserId: publishedChat.publisherUserId,

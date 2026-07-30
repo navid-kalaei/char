@@ -1,4 +1,4 @@
-import { and, desc, eq, isNull, ne, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, isNull, ne, sql } from "drizzle-orm";
 import { z } from "zod";
 // Relative-safe alias: this module is also loaded by the strip-only script loader
 // (scripts/ts-register.mjs), which honours the "@/" alias but not a bare dir import.
@@ -447,6 +447,24 @@ export async function publishedStateForLineage(
         archived: r.archivedAt !== null,
       }
     : null;
+}
+
+/**
+ * Card art for a SHELF that spans many characters — the persona page's published
+ * chats (persona hi-fi §02 draws every card with its character's art). One query
+ * for the whole shelf, and it goes through `liveOnly()` like every other catalog
+ * read: an archived or removed character simply drops its art, exactly as the
+ * story page's single-row lookup already does. Absent from the map = render the
+ * frozen name alone, never a 404ing <img>.
+ */
+export async function liveCardIdsFor(publicIds: string[]): Promise<Map<string, string>> {
+  const ids = [...new Set(publicIds)].filter(isSafeId);
+  if (ids.length === 0) return new Map();
+  const rows = await db
+    .select({ publicId: publishedCharacter.publicId, cardId: publishedCharacter.cardId })
+    .from(publishedCharacter)
+    .where(and(inArray(publishedCharacter.publicId, ids), liveOnly()));
+  return new Map(rows.map((r) => [r.publicId, r.cardId]));
 }
 
 /** The owner's LIVE publications keyed by source lineage id — drives the library

@@ -23,6 +23,7 @@
 
 import { randomUUID } from "crypto";
 import { and, eq, isNull, sql } from "drizzle-orm";
+import { alias } from "drizzle-orm/pg-core";
 import { db, persona as personaTable, publishedPersona, publishedPersonaVersion } from "@/db/index";
 import { setActivePersona } from "@/lib/personas/personas";
 import { isPublicId } from "@/lib/community/public-id";
@@ -150,6 +151,17 @@ export interface UpstreamOffer {
   /** True when the copy's name/description no longer match the version it came
    *  from — the difference between a one-tap update and a three-way choice. */
   edited: boolean;
+  /** Hi-fi §04's "what changes" panel: the fields that actually differ between
+   *  the version this copy sits on and the one being offered. Empty when the
+   *  creator republished without touching name or description (possible — a new
+   *  avatar alone is a new version). */
+  changes: UpstreamChange[];
+}
+
+export interface UpstreamChange {
+  field: "Name" | "Description";
+  from: string;
+  to: string;
 }
 
 /**
@@ -167,11 +179,17 @@ export async function upstreamOffersFor(userId: string): Promise<Map<string, Ups
  * or a single copy (`personaId`), because the "have you edited it?" baseline is
  * a second join — not a lookup per row.
  *
- * The baseline join is LEFT, and it selects only `name`/`description`: the
+ * Both version joins are LEFT, and each selects only `name`/`description`: the
  * comparison needs two strings, and `published_persona_version` also carries the
  * avatar BYTE COPY (megabytes). Selecting the row wholesale to compare two
  * columns would drag every offer's avatar across the wire on every roster paint.
+ *
+ * The SECOND join is the offered version — the same table aliased, because §04's
+ * "what changes" panel is baseline-vs-offered, and asking for it separately would
+ * be one round trip per offer.
  */
+const offeredVersion = alias(publishedPersonaVersion, "offered_version");
+
 async function loadOffers(userId: string, personaId?: string): Promise<UpstreamOffer[]> {
   const rows = await db
     .select({
@@ -183,6 +201,8 @@ async function loadOffers(userId: string, personaId?: string): Promise<UpstreamO
       description: personaTable.description,
       baselineName: publishedPersonaVersion.name,
       baselineDescription: publishedPersonaVersion.description,
+      offeredName: offeredVersion.name,
+      offeredDescription: offeredVersion.description,
     })
     .from(personaTable)
     .innerJoin(publishedPersona, eq(publishedPersona.publicId, personaTable.basedOnPublicId))
@@ -191,6 +211,13 @@ async function loadOffers(userId: string, personaId?: string): Promise<UpstreamO
       and(
         eq(publishedPersonaVersion.publicId, personaTable.basedOnPublicId),
         eq(publishedPersonaVersion.seq, personaTable.basedOnSeq),
+      ),
+    )
+    .leftJoin(
+      offeredVersion,
+      and(
+        eq(offeredVersion.publicId, publishedPersona.publicId),
+        eq(offeredVersion.seq, publishedPersona.currentSeq),
       ),
     )
     .where(
@@ -205,11 +232,30 @@ async function loadOffers(userId: string, personaId?: string): Promise<UpstreamO
   const offers: UpstreamOffer[] = [];
   for (const row of rows) {
     if (row.basedOnSeq === null) continue; // both based_on columns are written together
+    const changes: UpstreamChange[] = [];
+    // Baseline-vs-offered, NOT copy-vs-offered: the panel answers "what did the
+    // creator change", which is the question the one-tap update turns on. An
+    // edited copy's own drift is the OTHER modal's subject.
+    if (row.baselineName !== null && row.offeredName !== null && row.baselineName !== row.offeredName) {
+      changes.push({ field: "Name", from: row.baselineName, to: row.offeredName });
+    }
+    if (
+      row.baselineDescription !== null &&
+      row.offeredDescription !== null &&
+      row.baselineDescription !== row.offeredDescription
+    ) {
+      changes.push({
+        field: "Description",
+        from: row.baselineDescription,
+        to: row.offeredDescription,
+      });
+    }
     offers.push({
       personaId: row.personaId,
       publicId: row.publicId,
       basedOnSeq: row.basedOnSeq,
       currentSeq: row.currentSeq,
+      changes,
       // A missing baseline (impossible today — version rows are append-only and
       // never deleted) reads as EDITED: the safe side of a data surprise is the
       // one that refuses to overwrite the user's copy.
