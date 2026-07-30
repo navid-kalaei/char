@@ -389,17 +389,21 @@ export function useGenerateWand({
               }}
               className={cn(
                 inline
-                  ? // The design's label-row pill: rounded-full, accent-tinted, and
+                  ? // The design's label-row pill: rounded-full, violet-tinted, and
                     // dimmed rather than hidden when it can't act yet.
                     "h-6 gap-1 rounded-full border px-2.5 text-[11px] font-semibold pointer-coarse:h-8"
                   : "h-7 gap-1.5 px-2 text-xs font-medium",
+                // VIOLET is the wand's identity (README §Color semantics: violet =
+                // remix + the AI wand). It is deliberately NOT primary blue: blue is
+                // the ONE primary action per surface, which on the image studio is
+                // the priced Generate button sitting inches away.
                 disabled
                   ? inline
-                    ? "border-primary/20 bg-primary/5 text-primary/60"
+                    ? "border-remix/20 bg-remix/5 text-remix/60"
                     : "text-muted-foreground/70"
                   : inline
-                    ? "border-primary/40 bg-primary/10 text-primary hover:bg-primary/20 hover:text-primary"
-                    : "text-primary hover:bg-primary/10 hover:text-primary",
+                    ? "border-remix/40 bg-remix/10 text-remix hover:bg-remix/20 hover:text-remix"
+                    : "text-remix hover:bg-remix/10 hover:text-remix",
               )}
             >
               {phase === "loading" ? (
@@ -468,10 +472,10 @@ export function useGenerateWand({
         <div
           role="group"
           aria-label="Generated suggestion"
-          className="rounded-md border border-primary/25 bg-primary/[0.04] p-3 text-sm"
+          className="rounded-md border border-remix/25 bg-remix/[0.04] p-3 text-sm"
         >
           <div className="mb-2 flex items-center justify-between gap-2">
-            <span className="flex items-center gap-1.5 text-xs font-medium text-primary">
+            <span className="flex items-center gap-1.5 text-xs font-medium text-remix">
               <Wand2 className="h-3.5 w-3.5" aria-hidden="true" />
               Suggestion
             </span>
