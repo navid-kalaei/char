@@ -955,3 +955,232 @@ smaller; the README's ≥44px rule wins (step 2's precedent).
   The QA chat legitimately gained two turns and a title from the streaming
   test — left in place as fixture data. QA server stopped, `.next-qa3`
   removed, `tsconfig.json` reverted.
+
+---
+
+## Step 4 — The character page `/c/[id]` (2026-07-30)
+
+Design doc: `Character Page Hi-Fi.dc.html` §01–§07 — the anchor surface. The
+full 57-item mock-vs-current delta list was written before any edit (working
+method rule 1); what follows is what it produced.
+
+### Done
+
+**Page frame.** `max-w-3xl` → `max-w-4xl` (the mock's 900px column), section
+headers unified with step 1's comments shape (semibold + mono count), and both
+sort groups (Public chats, Highlights) restyled from blue pills to the SAME
+neutral segmented control comments ship — extracted as one local `SortSwitch`
+used by both. §03's guest strip renders above the hero for logged-out visitors
+(primary tint, blue Sign in returning to the page).
+
+**Hero, desktop (§01).** Portrait `w-56` 3/4 with the deep shadow; name 27px;
+the ☆ / Share / ⋯ cluster trails the name (step-1 primitives consumed as-is);
+the created-by chip is now ONE bordered container holding the label + the
+attribution chip; tag chips restyled via the SHARED `TagChip` (mono, blue on
+card plane, neutral border, ＃ prefix — the retention pack's tag pages lead
+with # so all three mounts agree); stats became §01's number-over-mono-label
+columns between hairlines (zero-drop rule unchanged).
+
+**Sticky Start-chat bar (§01/§02) — net-new client component**
+(`character-hero-ctas.tsx`). One component renders the in-flow CTA row
+(Start chat, blue glow + violet-outline Remix) AND the fixed bar; an
+IntersectionObserver (torn down on unmount, rule 12) pins the bar whenever the
+row is out of the viewport. Below `sm` the row is `display:none`, so the
+observer never reports it visible and the bar is simply always there — and CSS
+(`hidden max-sm:flex`) keeps the mobile bar present pre-hydration, so the
+primary action never depends on JS. Docked full-width below `sm` (safe-area
+padding inline — the Turbopack `env()` trap), floating centered pill from `sm`;
+signed-in mobile docks it 68px up, above the app tab bar. `RemixCta` gained a
+`square` variant (the bar's 44px ↗-only form) — extended, not forked — and went
+violet (`--remix`) in both forms.
+
+**Hero, mobile (§02).** The portrait IS the hero: full-bleed art header
+(gradient scrim, overlaid ‹ back → Discover, ☆ overlay variant, Share, ⋯) with
+the SHORT-form remix chip on the art; the desktop portrait and action cluster
+hide below `sm`. ‹ is a plain link to `/` (zero JS; nothing in the doc says
+history-back).
+
+**About (§01).** First TWO sections open in a 2-col grid; net-new
+"Opening line · preview" card renders `character.firstMessage` through the
+SHARED chat `MessageContent` (variant `character` — amber dialogue, italic
+narration), macros resolved with `applyTemplating(…, name, "you")`, clamped to
+4 lines; the expander became §01's bordered chip and reveals everything else.
+
+**Gallery (§01/§04).** 3-col mobile / 5-col desktop, 3/4 tiles; ＋ Publish an
+image goes `text-primary`; the ✦ generate-&-publish tile (violet, dashed) holds
+the last slot for anyone with a studio path; empty state = violet ✦ teaching
+card with a SOLID primary CTA (§03 draws the empty-state CTAs blue). The
+creator's hidden slots now render the §04 tombstone language — dashed frame,
+ghosted desaturated art, centered ⊘, `tombstoneLabel("hidden")` — which closes
+step 2's open question 2 for this surface (tombstone visible to the creator
+only; everyone else simply doesn't get the row).
+
+**Public chats (§01).** Rows lead with 40×50 character art, mono meta line,
+right-aligned ◔ views; empty state funnels to a solid-primary Start chat.
+The mock's per-row ♥ count is NOT bound — reactions don't accept the `chat`
+kind (`REACTION_TARGET_KINDS`), so the row shows the numbers that exist
+(views · messages · forks) rather than a faked one.
+
+**Highlights (§01).** 2-col quote cards: primary/40 " mark, the quote itself
+through `MessageContent` (the mock draws the chat treatment verbatim), mono
+"from ‹title›" in blue, ♥ pill + blue Read in context › + the Branch chip on a
+hairline. `BranchFromHere` here passes `lg:opacity-100` — the story page's
+hover-reveal keys off a message `group` these cards don't have, and §01 draws
+the chip statically.
+
+**Versions (§01/§03).** Current dot gets the primary halo; meta is
+"creator · relative time" (mono); non-current versions get the blue-tinted
+"Chat with this version →" pill; the current one (multi-version) the dashed
+"Chatting this version — it's the latest"; v1 of a remix carries the violet
+"Remixed from X vN" chip; single-version renders §03's dashed teaching note
+(no rail, no fake v0).
+
+**Lineage & remixes (§01).** The chain lives in a bordered card, nodes carry
+22×28 art thumbs + uppercase labels — the middle label renamed "remix of" →
+"parent" per the mock — and "this" stays the primary-tinted node. The remix
+list became the doc's 160px card shelf (art with the deep-violet corner
+"↗ remix" chip, name, mono handle · chats) on a horizontal scroller, with the
+family stats as the right-aligned mono chip.
+
+**Lightbox (§04) — still the server-rendered `?img=` view.** Chrome went
+near-black (`bg-sidebar`), with the counter + views chips ON the panel, circular
+‹ › overlay arrows, and the top-right ☆ / Share / ⋯ / ✕ cluster. The rail
+(right on `lg`, below on mobile) carries the §04 funnel: character chip + blue
+Start chat, published-by, tag chips, the reaction bar, the management row, and
+the shared Comments component INSIDE the rail (its root spacing became a
+`className` override — extend, not fork). Net-new `lightbox-keys.tsx`: ← →
+page the gallery, Esc closes — routing the SAME hrefs the rendered links carry
+(listener removed on unmount; step 3's ponytail note about arrow keys is paid).
+
+**Image publish modal (§05)** (`publish-image.tsx`). Preview took the doc's
+shape: 3/4 thumb, appears-in mini chips, and the classifier flag as a chip —
+GREEN for safe, neutral for 18+ (a fact, not a warning).
+
+**Remix distinctness gate (§06)** (`character-publish-flow.tsx`). The refusal
+banner went red → AMBER (unresolved is pending; red is reserved for the
+destructive moment), with the amber ! header mark on the modal title; the
+side-by-side "yours" card is amber-tinted while unresolved; Name/Avatar labels
+carry per-fix marks (amber ! → green ✓); the one-tap rename is a blue pill; the
+avatar button is violet ✦; and per the §06 caption the Publish CTA is MUTED
+until name or avatar actually changed (client-observed change only enables the
+button — the server still re-runs the real gate). Resolving flips the banner to
+the green "good to go" state from the doc's clean frame.
+
+**Remix badge (§07)** (`remix-badge.tsx`). `RemixBadge` violet
+(border/tint/text on `--remix`, underlined links); `RemixGlyph` and the on-art
+mini chips use the new `--remix-deep` token (265 60% 30%, both theme blocks —
+the deep backdrop violet text reads on when the badge sits on artwork).
+Discover's "+N variants" chip took the doc's ▤ + `bg-background/90` form.
+
+### Deviations (each marked in code where it lives)
+
+1. **The hero keeps the character ReactionBar** below the CTA row — §01 doesn't
+   draw it, but it is the only place to react to a character and its total is
+   the ♥ stat. `// DESIGN-DEVIATION` at the mount.
+2. **Versions have no "View card" button** — no card-view feature exists;
+   inventing one is behavior, not visuals.
+3. **No "See all N →" doors** on public chats / remixes — no destination routes
+   exist; the honest "showing N of M" text stays.
+4. **The remix-publish confirm doesn't show the §06 clean-state side-by-side**
+   (green check + violet keeps-credit line INSIDE the first confirm): the flow
+   doesn't know it is publishing a remix until the server refuses — surfacing
+   the comparison proactively needs origin data at mount (open question 14).
+5. **Mobile lightbox is stacked, not a drag-up sheet** over the image — a
+   draggable sheet is real interaction machinery, out of a visual step's scope.
+6. **The lightbox keeps the ☆ favorite** (mock omits it; live feature) and the
+   panel is `--sidebar` (6%) not the mock's 4% — no token exists for a 2% step
+   and a one-off would be a second near-black.
+7. **Stats show views · chats · reactions · stories** (real data, zero-dropped)
+   rather than the mock's chats · ♥ · ⑂ triplet; chat rows show no ♥ (no such
+   reaction kind).
+8. **ShareSheet / ReportMenu / hide-toggle keep their step-1 trigger styling**
+   (8×8 quiet squares, labeled hide pill) rather than the mock's 38px bordered
+   squares and ◌/● glyphs — shared primitives are consumed, not re-forked;
+   the hide pill's label is also the more discoverable form of the same quiet
+   affordance.
+
+### Open questions for the designer
+
+14. Should the character publish flow LEAD with the §06 side-by-side (green
+    "good to go") when publishing a remix that is already distinct? Today the
+    comparison only appears after a server refusal; showing it proactively
+    means the flow needs the origin's name/avatar at mount.
+15. §01 draws "Expand full description" revealing "personality & example
+    dialogue in a scroll region" — shipped as the native `<details>` expansion
+    (crawlable, zero JS), not an inner scroll region. Confirm that's fine.
+16. The guest banner ("browsing as a guest") + the logged-out `PublicHeader`
+    both carry a blue Sign in above the fold; §03 draws both. Two blue sign-in
+    doors plus the blue Start chat is a lot of primary on one screen — keep?
+
+### Verification
+
+- `npx tsc --noEmit`, `npm run lint`, `npm run test:guards` (113 route-guard +
+  **38** client-cleanup — the two new client components' teardown effects are
+  tracked + community-urls + 40 checksums), `npm test` (39 files / 361) — green.
+- DB suites over real HTTP: `test:character-publish` **97/97**,
+  `test:character-remix` **53/53**, `test:community-images` **77/77**,
+  `test:community-social` **77/77**.
+- **Browser pass** (own server :3014, `NEXT_DIST_DIR=.next-qa4`; no other dev
+  server was running), signed in as the reusable `nav-qa-step2@local.dev` and
+  logged out, at 1440×900 + 390×844. Seeded for the pass (ALL reverted, see
+  below): a remix edge between two existing published characters, a v2 version
+  row, three `published_image` rows on the one real dev blob (one hidden, one
+  18+), two `published_chat`s with messages + `chat_message` reactions, and a
+  temporary ownership swap of `xb9yx4295yis` to the QA account for owner-view
+  states. Screenshots taken of every state; verified live:
+  - **Hero** both breakpoints and all three auth states (guest banner + both
+    blue doors; owner "This is yours" link; visitor ⋯ report). Mobile art
+    header with overlaid controls + short remix chip; desktop violet full badge.
+  - **Sticky bar**: absent at top on desktop, pins as the floating pill on
+    scroll; docked full-width on logged-out mobile at bottom-0; docked 68px
+    ABOVE the app tab bar on signed-in mobile.
+  - **Gallery**: owner sees the hidden-slot tombstone (dashed ⊘ ghost +
+    "Hidden by creator") + hide/show toggles + "1 hidden — only you see these";
+    the visitor sees neither the hidden slot nor the ✦ tile; 18+ badge; empty
+    state (violet ✦ card, solid-blue funnel CTA) on a bare character.
+  - **Lightbox**: §04 layout with comments in the rail; ‹ › arrows; counter
+    "3 / 3"; ArrowLeft paged to the previous image and Esc returned to
+    `#gallery` (URL-asserted — dev-mode RSC navigation is slow, so the check
+    polls); creator management row present.
+  - **Publish modal (§05)**: real modal off a temporarily-borrowed generated
+    image — green "flagged safe at generation" chip, appears-in chips, Publish
+    MUTED until the agree checkbox, enabled after, then CANCELLED (nothing
+    published). A duplicate "what becomes visible" label (mine vs the
+    IrreversibilityModal's own section heading) was caught here and removed.
+  - **Distinctness gate (§06)**: reached through the REAL library publish flow
+    with `window.fetch` stubbed to return the `remix_not_distinct` refusal (and
+    a stubbed rename), so no real publish/rename could fire: amber banner +
+    amber-tinted "yours" + per-fix ! marks + muted CTA, then the one-tap
+    suggestion → green "good to go", NAME ✓, CTA enabled. Escaped without
+    publishing.
+  - **Sections with data**: chat rows (art thumb, mono meta, ◔ views,
+    anonymous row), 2-col highlights with amber-dialogue quotes — this pass
+    caught that `BranchFromHere` was invisible outside a `group` parent
+    (hover-reveal) and pinned it visible here; re-verified, and the chip opens
+    the fork confirm pinned to message 2.
+  - **Versions/lineage**: v2 halo + v1 blue pill + dashed current note; violet
+    "REMIXED FROM … V1" chip; parent→this chain with thumbs; remix shelf card
+    with the deep-violet corner chip; single-version teaching note on the
+    remix's own page.
+  - **Tombstone**: a temporarily-tombstoned character renders the step-1 ⌀
+    primitive with the attributed chip (author removal), then reverted.
+- **Not verified in the browser**: touch gestures (headless can't emulate
+  coarse pointers — step 1/2.5 finding; the new coarse-pointer classes are the
+  same `pointer-coarse:` utilities proven by the existing jsdom tests);
+  the signed-in EMPTY-comments composer card and comment rows (step 1 verified
+  the shared component on this very page); `RemixGlyph`'s hover-expansion on
+  Discover cards (class-only change to a step-1-verified component).
+
+### Dev-DB and machine residue
+
+- Every seeded row deleted and proven by count: `character_remix` 0,
+  xb9 versions back to 1 + `current_seq` 1 + original owner restored (a typo'd
+  owner id in the first restore UPDATE was caught and fixed in the same
+  minute — re-SELECTed to confirm the true id), `published_image` 0,
+  `step4qa` chats/messages/reactions 0, the borrowed `generated_image` back on
+  its original owner/lineage, the tombstoned character un-tombstoned.
+- The 1×1 dev blob (18de63c6…) was temporarily swapped for real art so tiles
+  rendered meaningfully, and restored byte-for-byte (116 bytes) from backup.
+- View counters on the two characters gained a handful of REAL views from the
+  pass (left, as in prior steps). No comments or reactions were posted.
+- QA server stopped, `.next-qa4` deleted, `tsconfig.json` reverted.

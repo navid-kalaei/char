@@ -60,14 +60,18 @@ import { PublicShell } from "@/components/public-shell";
 import { TrackEntityView } from "@/components/community/track-entity-view";
 import { FavoriteStar } from "@/components/community/favorite-star";
 import { AttributionChip, type Attribution } from "@/components/community/attribution-chip";
-import { Tombstone } from "@/components/community/tombstone";
+import { Tombstone, tombstoneLabel } from "@/components/community/tombstone";
 import { ReactionBar } from "@/components/community/reaction-bar";
 import { RemixBadge } from "@/components/community/remix-badge";
-import { RemixCta } from "@/components/community/remix-character";
+import { CharacterHeroCtas } from "@/components/community/character-hero-ctas";
+import { LightboxKeys } from "@/components/community/lightbox-keys";
 import { ReportMenu } from "@/components/community/report-modal";
 import { Comments } from "@/components/community/comments";
 import { TagChip } from "@/components/community/tag-chip";
+import { MessageContent } from "@/components/message-content";
 import { displayTags } from "@/lib/community/tags";
+import { formatRelativeTime } from "@/lib/relative-time";
+import { applyTemplating } from "@/lib/prompts/templating";
 
 /**
  * The public character page — `/c/[id]` (community §3.1/§7, character wireframe
@@ -233,7 +237,12 @@ export default async function CharacterPage(props: PageProps) {
     return (
       <ImageLightbox
         image={image}
-        character={{ name: character.name, publicId: row.publicId, cardId: row.cardId }}
+        character={{
+          name: character.name,
+          publicId: row.publicId,
+          cardId: row.cardId,
+          tags: displayTags(character.tags),
+        }}
         canonicalPath={canonicalPath}
         viewerId={viewerId}
         isCharacterCreator={isOwn}
@@ -347,6 +356,9 @@ export default async function CharacterPage(props: PageProps) {
     ] as Array<[string, string | undefined]>
   ).filter((s): s is [string, string] => Boolean(s[1]?.trim()));
   const [firstAbout, ...restAbout] = aboutSections;
+  // §01's "Opening line · preview": the greeting in chat typography. Macros
+  // resolved the same way the chat does ({{user}} reads as "you" to a visitor).
+  const openingLine = applyTemplating(character.firstMessage, character.name, "you").trim();
 
   // The §9 entity contract, hoisted so TrackEntityView and ShareSheet aggregate
   // on ONE key rather than two hand-built objects (rule 11).
@@ -360,10 +372,87 @@ export default async function CharacterPage(props: PageProps) {
   return (
     <PublicShell>
       <TrackEntityView entity={entity} />
-      <main className="mx-auto w-full max-w-3xl px-4 pb-12 pt-8 lg:px-8">
-        {/* ── Hero (wireframe §01): portrait · name · tagline · attribution ·
+      <main className="mx-auto w-full max-w-4xl px-4 pb-28 pt-4 sm:pt-8 lg:px-8">
+        {/* §03: the guest strip — the page is fully readable logged out, and
+            the way in never costs the page. */}
+        {!viewerId ? (
+          <div className="-mx-4 -mt-4 mb-4 flex items-center gap-3 border-b border-primary/25 bg-primary/10 px-4 py-2.5 sm:mx-0 sm:mt-0 sm:mb-6 sm:rounded-xl sm:border lg:mx-0">
+            <p className="flex-1 text-xs text-foreground/85">
+              You&rsquo;re browsing as a guest — the page is fully readable.
+            </p>
+            <Link
+              href={`/login?next=${encodeURIComponent(canonicalPath)}`}
+              className="rounded-lg bg-primary px-3 py-1.5 text-xs font-semibold text-primary-foreground transition-colors hover:bg-primary/90"
+            >
+              Sign in
+            </Link>
+          </div>
+        ) : null}
+
+        {/* ── Hero (hi-fi §01/§02): portrait · name · tagline · attribution ·
             tags · stats · Start chat. Everything above the fold. ── */}
-        <section className="flex flex-col gap-6 sm:flex-row sm:items-start">
+        <section className="flex flex-col sm:flex-row sm:items-start sm:gap-7">
+          {/* §02: on mobile the portrait IS the hero — full-bleed art with the
+              overlaid back / ☆ / share / ⋯ controls and the remix badge, the
+              same shape as the chat art header. */}
+          <div className="relative -mx-4 h-[21rem] overflow-hidden sm:hidden">
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img
+              src={`/api/public-avatar/${encodeURIComponent(row.cardId)}`}
+              alt={`${character.name} portrait`}
+              className="absolute inset-0 h-full w-full object-cover object-top"
+            />
+            <div
+              aria-hidden
+              className="absolute inset-0 bg-linear-to-b from-background/55 via-transparent to-background"
+            />
+            <div className="absolute inset-x-2.5 top-2.5 flex items-start justify-between">
+              <Link
+                href="/"
+                aria-label="Back to Discover"
+                className="flex h-9 w-9 items-center justify-center rounded-lg border border-border/70 bg-background/70 text-lg text-foreground backdrop-blur pointer-coarse:h-11 pointer-coarse:w-11"
+              >
+                ‹
+              </Link>
+              <div className="flex items-start gap-1.5">
+                <FavoriteStar
+                  targetKind="character"
+                  targetId={row.publicId}
+                  favorited={saved}
+                  signedIn={!!viewerId}
+                  returnTo={canonicalPath}
+                  variant="overlay"
+                />
+                <ShareSheet
+                  path={canonicalPath}
+                  ogPath={ogImageUrl("c", row.publicId)}
+                  title={character.name}
+                  label="character"
+                  entity={entity}
+                  className="rounded-lg bg-background/80 backdrop-blur-sm"
+                />
+                {!isOwn ? (
+                  <ReportMenu
+                    targetKind="character"
+                    targetId={row.publicId}
+                    targetLabel="character"
+                    signedIn={!!viewerId}
+                    returnTo={canonicalPath}
+                    className="rounded-lg bg-background/80 backdrop-blur-sm"
+                  />
+                ) : null}
+              </div>
+            </div>
+            {remixOf ? (
+              // The mobile art chip is the SHORT form ("remix of Astrid") — the
+              // full sentence lives in the desktop hero.
+              <RemixBadge
+                className="absolute bottom-2.5 left-2.5 border-remix/50 bg-remix-deep/80 backdrop-blur-sm"
+                source={{ name: remixOf.name, url: remixOf.url, handle: null }}
+              />
+            ) : null}
+          </div>
+
           {/* Plain <img>, not Radix AvatarImage (which renders nothing in SSR):
               a public page's hero must be in the crawlable HTML. Served by the
               public-avatar route, whose gate now accepts any published version. */}
@@ -371,18 +460,18 @@ export default async function CharacterPage(props: PageProps) {
           <img
             src={`/api/public-avatar/${encodeURIComponent(row.cardId)}`}
             alt={`${character.name} portrait`}
-            width={192}
-            height={256}
-            className="mx-auto aspect-3/4 w-40 shrink-0 rounded-xl border border-border object-cover sm:mx-0 sm:w-44"
+            width={224}
+            height={288}
+            className="hidden aspect-3/4 w-56 shrink-0 rounded-xl border border-border object-cover object-top shadow-xl shadow-black/40 sm:block"
           />
-          <div className="flex min-w-0 flex-1 flex-col gap-3.5">
-            <div className="flex flex-col gap-1.5">
-              {/* H3: the remix badge sits ABOVE the name (wireframe §01) and is
+          <div className="flex min-w-0 flex-1 flex-col gap-3.5 pt-4 sm:pt-0">
+            <div className="flex flex-col gap-2">
+              {/* H3: the remix badge sits ABOVE the name (hi-fi §01) and is
                   non-optional — it is the credit the original creator was
                   promised, and the funnel back up the chain. */}
               {remixOf ? (
                 <RemixBadge
-                  className="self-start"
+                  className="self-start max-sm:hidden"
                   source={{
                     name: remixOf.name,
                     url: remixOf.url,
@@ -391,51 +480,58 @@ export default async function CharacterPage(props: PageProps) {
                 />
               ) : null}
               <div className="flex flex-wrap items-start gap-x-3 gap-y-1.5">
-                <h1 className="min-w-0 flex-1 text-2xl font-semibold -tracking-[0.02em]">
+                <h1 className="min-w-0 flex-1 text-2xl font-bold leading-tight -tracking-[0.01em] sm:text-[27px]">
                   {character.name}
                 </h1>
-                {/* The private ☆ sits HERE, trailing the title — deliberately at
-                    the opposite end of the hero from the ♥ reaction bar below
-                    (retention wireframe §2a: never adjacent, never confusable). */}
-                <FavoriteStar
-                  targetKind="character"
-                  targetId={row.publicId}
-                  favorited={saved}
-                  signedIn={!!viewerId}
-                  returnTo={canonicalPath}
-                />
-                {/* Share is offered to EVERYONE including the creator (unlike the
-                    ⋯ below) — sharing your own character is the whole growth
-                    loop. Retention wireframe §5e. */}
-                <ShareSheet
-                  path={canonicalPath}
-                  ogPath={ogImageUrl("c", row.publicId)}
-                  title={character.name}
-                  label="character"
-                  entity={entity}
-                />
-                {/* The quiet ⋯ (wireframe §01): "everything public carries a ⋯ →
-                    Report". Own content isn't reportable by its author. */}
-                {!isOwn ? (
-                  <ReportMenu
+                {/* Desktop action cluster (§01): ☆ · Share · ⋯ trailing the
+                    name. On mobile these ride the art header above. The private
+                    ☆ stays at the opposite end of the hero from the public ♥
+                    below (retention §2a: never adjacent, never confusable).
+                    Share is offered to EVERYONE including the creator — sharing
+                    your own character is the whole growth loop (§5e). Own
+                    content isn't reportable by its author. */}
+                <div className="hidden items-center gap-1.5 sm:flex">
+                  <FavoriteStar
                     targetKind="character"
                     targetId={row.publicId}
-                    targetLabel="character"
+                    favorited={saved}
                     signedIn={!!viewerId}
                     returnTo={canonicalPath}
                   />
-                ) : null}
+                  <ShareSheet
+                    path={canonicalPath}
+                    ogPath={ogImageUrl("c", row.publicId)}
+                    title={character.name}
+                    label="character"
+                    entity={entity}
+                  />
+                  {!isOwn ? (
+                    <ReportMenu
+                      targetKind="character"
+                      targetId={row.publicId}
+                      targetLabel="character"
+                      signedIn={!!viewerId}
+                      returnTo={canonicalPath}
+                    />
+                  ) : null}
+                </div>
               </div>
               {tagline ? (
-                <p className="text-[15px] leading-relaxed text-muted-foreground">{tagline}</p>
+                <p className="max-w-xl text-[15px] leading-relaxed text-muted-foreground">
+                  {tagline}
+                </p>
               ) : null}
             </div>
 
-            <div className="flex items-center gap-2">
-              <span className="text-[11px] uppercase tracking-wide text-muted-foreground/70">
-                created by
+            {/* The created-by chip (§01): label + identity in ONE bordered
+                container, so the credit reads as a unit. */}
+            <div className="flex items-center">
+              <span className="flex items-center gap-2.5 rounded-lg border border-border bg-card py-1.5 pl-2 pr-3.5">
+                <span className="text-[9px] font-semibold uppercase tracking-wider text-muted-foreground/70">
+                  created by
+                </span>
+                <AttributionChip attribution={attribution} size="compact" />
               </span>
-              <AttributionChip attribution={attribution} size="compact" />
             </div>
 
             {browsableTags.length ? (
@@ -477,8 +573,11 @@ export default async function CharacterPage(props: PageProps) {
                   freshly published character would otherwise lead with three
                   zeros, which §03 calls out as reading broken rather than new;
                   the empty sections below already teach the next action. */}
+            {/* Stats strip (§01): number-over-label columns between hairlines.
+                The zero-drop rule is unchanged: a freshly published character
+                must read as new, not broken. */}
             {stats.length > 0 ? (
-              <dl className="flex flex-wrap items-baseline gap-x-5 gap-y-1 text-sm">
+              <dl className="flex flex-wrap items-center gap-x-6 gap-y-2 border-y border-border/70 py-2.5">
                 {stats.map(([n, label]) => (
                   <Stat key={label} n={n} label={label} />
                 ))}
@@ -490,32 +589,32 @@ export default async function CharacterPage(props: PageProps) {
               </dl>
             ) : null}
 
-            <div className="flex flex-col gap-3 pt-0.5 sm:flex-row sm:items-center">
-              <Link
-                href={startChatUrl(row.publicId)}
-                className="inline-flex h-11 items-center justify-center rounded-lg bg-primary px-5 text-sm font-semibold text-primary-foreground transition-colors hover:bg-primary/90 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
-              >
-                Start chat →
-              </Link>
-              {/* Secondary, quiet, never competing with Start chat (wireframe
-                  §01 annotation) — but always present: any public character is
-                  remixable (decision 7 / H1). */}
-              <RemixCta
-                publicId={row.publicId}
-                characterName={character.name}
-                currentSeq={row.currentSeq}
-                signedIn={!!viewerId}
-                returnTo={canonicalPath}
-              />
-              <ReactionBar
-                targetKind="character"
-                targetId={row.publicId}
-                counts={reactions.counts}
-                mine={reactions.mine}
-                signedIn={!!viewerId}
-                returnTo={canonicalPath}
-              />
-            </div>
+            {/* Start chat (the page's one primary blue) + the violet Remix,
+                re-pinning to the sticky bottom bar on scroll (§01/§02). Any
+                public character is remixable (decision 7 / H1). */}
+            <CharacterHeroCtas
+              startHref={startChatUrl(row.publicId)}
+              remix={{
+                publicId: row.publicId,
+                characterName: character.name,
+                currentSeq: row.currentSeq,
+                signedIn: !!viewerId,
+                returnTo: canonicalPath,
+              }}
+            />
+            {/* DESIGN-DEVIATION: §01's hero draws no reaction pills, but the
+                character reaction bar is a live feature (its ♥ total is the
+                stat above) — removing it would remove the only place to react
+                to a character. It sits below the CTA row so Start chat keeps
+                the stage, ♥ lead-side and far from the ☆ (retention §2a). */}
+            <ReactionBar
+              targetKind="character"
+              targetId={row.publicId}
+              counts={reactions.counts}
+              mine={reactions.mine}
+              signedIn={!!viewerId}
+              returnTo={canonicalPath}
+            />
             {isOwn ? (
               <Link
                 href={`/characters/${encodeURIComponent(row.sourceLineageId)}/edit`}
@@ -527,24 +626,51 @@ export default async function CharacterPage(props: PageProps) {
           </div>
         </section>
 
-        {/* ── About (wireframe §01: curated, expandable) ── */}
-        {firstAbout ? (
+        {/* ── About (hi-fi §01: curated, expandable — the headline pair rides
+            two columns, the opening line previews in chat typography, and
+            everything prompt-shaped stays behind the expander) ── */}
+        {firstAbout || openingLine ? (
           <section className="mt-10 border-t pt-6">
-            <h2 className="mb-3 text-sm font-semibold">About</h2>
-            <AboutBlock heading={firstAbout[0]} body={firstAbout[1]} />
-            {restAbout.length ? (
-              <details className="group mt-3">
-                <summary className="cursor-pointer list-none text-xs font-medium text-muted-foreground underline underline-offset-4 hover:text-foreground">
+            <div className="mb-3 flex flex-wrap items-baseline gap-x-2.5 gap-y-1">
+              <h2 className="text-sm font-semibold">About</h2>
+              <span className="text-[11px] text-muted-foreground/60">
+                curated view — not the raw prompt card
+              </span>
+            </div>
+            {firstAbout ? (
+              <div className="grid gap-x-6 gap-y-5 sm:grid-cols-2">
+                {aboutSections.slice(0, 2).map(([heading, body]) => (
+                  <AboutBlock key={heading} heading={heading} body={body} />
+                ))}
+              </div>
+            ) : null}
+            {openingLine ? (
+              <div className="mt-4 flex flex-col gap-1.5 rounded-xl border border-border bg-card/60 px-4 py-3">
+                <span className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground/70">
+                  Opening line · preview
+                </span>
+                {/* The chat page's own typography (amber dialogue, italic
+                    narration) — the preview must read like the product. */}
+                <MessageContent
+                  text={openingLine}
+                  variant="character"
+                  className="line-clamp-4 text-[13px] leading-relaxed"
+                />
+              </div>
+            ) : null}
+            {restAbout.length > 1 ? (
+              <details className="group mt-4">
+                <summary className="inline-flex cursor-pointer list-none items-center gap-1.5 rounded-lg border border-border bg-card px-3.5 py-2 text-xs font-medium text-foreground/90 transition-colors hover:bg-secondary [&::-webkit-details-marker]:hidden">
                   Expand full description
-                  <span aria-hidden className="ml-1 inline-block group-open:hidden">
+                  <span aria-hidden className="inline-block group-open:hidden">
                     ⌄
                   </span>
-                  <span aria-hidden className="ml-1 hidden group-open:inline-block">
+                  <span aria-hidden className="hidden group-open:inline-block">
                     ⌃
                   </span>
                 </summary>
                 <div className="mt-4 flex flex-col gap-5">
-                  {restAbout.map(([heading, body]) => (
+                  {aboutSections.slice(2).map(([heading, body]) => (
                     <AboutBlock key={heading} heading={heading} body={body} />
                   ))}
                 </div>
@@ -560,7 +686,7 @@ export default async function CharacterPage(props: PageProps) {
           <div className="mb-4 flex flex-wrap items-center gap-3">
             <h2 className="text-sm font-semibold">
               Gallery{" "}
-              <span className="ml-0.5 font-normal tabular-nums text-muted-foreground">
+              <span className="ml-0.5 font-mono text-xs font-normal tabular-nums text-muted-foreground">
                 {galleryTotal}
               </span>
             </h2>
@@ -572,7 +698,7 @@ export default async function CharacterPage(props: PageProps) {
             {studioPath ? (
               <Link
                 href={studioPath}
-                className="ml-auto rounded-lg border border-border px-3 py-1.5 text-xs font-medium transition-colors hover:bg-secondary"
+                className="ml-auto rounded-lg border border-border bg-card px-3 py-1.5 text-xs font-medium text-primary transition-colors hover:bg-secondary"
               >
                 ＋ Publish an image
               </Link>
@@ -584,9 +710,9 @@ export default async function CharacterPage(props: PageProps) {
             <div className="flex flex-col items-center gap-3 rounded-xl border border-dashed border-border px-6 py-10 text-center">
               <span
                 aria-hidden
-                className="flex h-11 w-11 items-center justify-center rounded-xl border-[1.5px] border-dashed border-border text-lg text-muted-foreground/50"
+                className="flex h-11 w-11 items-center justify-center rounded-xl border-[1.5px] border-dashed border-border text-lg text-remix"
               >
-                ＋
+                ✦
               </span>
               <div className="flex flex-col items-center gap-1">
                 <p className="text-sm font-semibold text-muted-foreground">No images yet</p>
@@ -596,14 +722,14 @@ export default async function CharacterPage(props: PageProps) {
               </div>
               <Link
                 href={studioPath ?? startChatUrl(row.publicId)}
-                className="rounded-lg border border-border px-3.5 py-2 text-xs font-medium transition-colors hover:bg-secondary"
+                className="rounded-lg bg-primary px-3.5 py-2 text-xs font-semibold text-primary-foreground transition-colors hover:bg-primary/90"
               >
                 {studioPath ? "Generate an image →" : "Start chat to generate images →"}
               </Link>
             </div>
           ) : (
             <>
-              <ul className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
+              <ul className="grid grid-cols-3 gap-2 sm:gap-2.5 lg:grid-cols-5">
                 {gallery.map((img) => {
                   const state = imageReactions.get(img.publicId) ?? EMPTY_REACTIONS;
                   const total = Object.values(state.counts).reduce((a, b) => a + b, 0);
@@ -611,27 +737,40 @@ export default async function CharacterPage(props: PageProps) {
                     <li key={img.publicId} className="relative">
                       <Link
                         href={characterImageUrl(row.publicId, img.publicId, character.name)}
-                        className="group block overflow-hidden rounded-xl border border-border focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
+                        className={
+                          img.hidden
+                            ? // §04's tombstone language for the creator's hidden
+                              // slots: dashed frame, desaturated ghost of the art.
+                              "group block overflow-hidden rounded-[10px] border-[1.5px] border-dashed border-border focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
+                            : "group block overflow-hidden rounded-[10px] border border-border focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
+                        }
                       >
-                        {/* Content-addressed bytes — immutable, no cache-buster.
-                            eslint-disable-next-line @next/next/no-img-element */}
+                        {/* Content-addressed bytes — immutable, no cache-buster. */}
                         {/* eslint-disable-next-line @next/next/no-img-element */}
                         <img
                           src={img.url}
                           alt={`${character.name} — published image`}
                           width={300}
-                          height={300}
+                          height={400}
                           loading="lazy"
                           className={
                             img.hidden
-                              ? "aspect-square w-full object-cover opacity-40 grayscale"
-                              : "aspect-square w-full object-cover transition-transform group-hover:scale-[1.02]"
+                              ? "aspect-3/4 w-full object-cover opacity-25 grayscale"
+                              : "aspect-3/4 w-full object-cover transition-transform group-hover:scale-[1.02]"
                           }
                         />
+                        {img.hidden ? (
+                          <span
+                            aria-hidden
+                            className="absolute inset-0 flex items-center justify-center text-lg text-muted-foreground"
+                          >
+                            ⊘
+                          </span>
+                        ) : null}
                       </Link>
                       <div className="pointer-events-none absolute inset-x-1.5 bottom-1.5 flex items-end justify-between gap-1">
-                        {total > 0 ? (
-                          <span className="rounded-full bg-background/85 px-1.5 py-0.5 text-[11px] font-medium tabular-nums backdrop-blur">
+                        {total > 0 && !img.hidden ? (
+                          <span className="rounded-full border border-border/60 bg-background/85 px-1.5 py-0.5 text-[11px] font-medium tabular-nums backdrop-blur">
                             ♥ {total}
                           </span>
                         ) : (
@@ -639,7 +778,7 @@ export default async function CharacterPage(props: PageProps) {
                         )}
                         {img.hidden ? (
                           <span className="rounded-full border border-dashed border-border bg-background/85 px-1.5 py-0.5 text-[10px] uppercase tracking-wide text-muted-foreground backdrop-blur">
-                            Hidden
+                            {tombstoneLabel("hidden")}
                           </span>
                         ) : img.explicit ? (
                           <span className="rounded-full bg-background/85 px-1.5 py-0.5 text-[10px] font-semibold backdrop-blur">
@@ -657,6 +796,25 @@ export default async function CharacterPage(props: PageProps) {
                     </li>
                   );
                 })}
+                {/* §01/§04's ✦ tile — the generate-and-publish doorway holds the
+                    last grid slot for anyone who can walk through it. */}
+                {studioPath ? (
+                  <li>
+                    <Link
+                      href={studioPath}
+                      className="flex aspect-3/4 flex-col items-center justify-center gap-1.5 rounded-[10px] border-[1.5px] border-dashed border-border bg-card/50 text-center transition-colors hover:bg-secondary/40 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
+                    >
+                      <span aria-hidden className="text-xl text-remix">
+                        ✦
+                      </span>
+                      <span className="font-mono text-[10px] leading-tight text-muted-foreground">
+                        generate
+                        <br />
+                        &amp; publish
+                      </span>
+                    </Link>
+                  </li>
+                ) : null}
               </ul>
               {galleryTotal > gallery.length ? (
                 <p className="mt-2.5 text-[11px] text-muted-foreground/70">
@@ -673,27 +831,17 @@ export default async function CharacterPage(props: PageProps) {
           <div className="mb-4 flex flex-wrap items-center gap-3">
             <h2 className="text-sm font-semibold">
               Public chats{" "}
-              <span className="ml-0.5 font-normal tabular-nums text-muted-foreground">
+              <span className="ml-0.5 font-mono text-xs font-normal tabular-nums text-muted-foreground">
                 {chats.length}
               </span>
             </h2>
-            <div className="ml-auto flex items-center gap-1" role="group" aria-label="Sort stories">
-              {PUBLISHED_CHAT_SORTS.map((s) => (
-                <Link
-                  key={s}
-                  href={`${canonicalPath}${s === "top" ? "" : `?t=${s}`}#stories`}
-                  scroll={false}
-                  aria-current={s === chatSort ? "true" : undefined}
-                  className={
-                    s === chatSort
-                      ? "rounded-full border border-primary/50 bg-primary/10 px-2.5 py-1 text-[11px] font-semibold"
-                      : "rounded-full border border-border px-2.5 py-1 text-[11px] text-muted-foreground transition-colors hover:bg-secondary"
-                  }
-                >
-                  {PUBLISHED_CHAT_SORT_LABELS[s]}
-                </Link>
-              ))}
-            </div>
+            <SortSwitch
+              ariaLabel="Sort stories"
+              options={PUBLISHED_CHAT_SORTS}
+              labels={PUBLISHED_CHAT_SORT_LABELS}
+              current={chatSort}
+              hrefFor={(s) => `${canonicalPath}${s === "top" ? "" : `?t=${s}`}#stories`}
+            />
           </div>
           {chats.length === 0 ? (
             // Wireframe §03: the empty state doubles as a funnel back to the
@@ -715,7 +863,7 @@ export default async function CharacterPage(props: PageProps) {
               </div>
               <Link
                 href={startChatUrl(row.publicId)}
-                className="rounded-lg border border-border px-3.5 py-2 text-xs font-medium transition-colors hover:bg-secondary"
+                className="rounded-lg bg-primary px-3.5 py-2 text-xs font-semibold text-primary-foreground transition-colors hover:bg-primary/90"
               >
                 Start chat →
               </Link>
@@ -734,11 +882,20 @@ export default async function CharacterPage(props: PageProps) {
                   <li key={c.publicId}>
                     <Link
                       href={publishedChatUrl(c.publicId, c.title)}
-                      className="flex items-center gap-3 rounded-xl border border-border px-4 py-3 transition-colors hover:bg-secondary/40"
+                      className="flex items-center gap-3.5 rounded-xl border border-border bg-card/60 px-3.5 py-3 transition-colors hover:bg-secondary/40"
                     >
+                      {/* §01: every story row leads with the character art. */}
+                      {/* eslint-disable-next-line @next/next/no-img-element */}
+                      <img
+                        src={`/api/public-avatar/${encodeURIComponent(row.cardId)}`}
+                        alt=""
+                        width={40}
+                        height={50}
+                        className="h-[50px] w-10 shrink-0 rounded-lg border border-border/60 object-cover object-top"
+                      />
                       <div className="min-w-0 flex-1">
                         <p className="truncate text-sm font-semibold">{c.title}</p>
-                        <p className="mt-0.5 truncate text-xs text-muted-foreground">
+                        <p className="mt-0.5 truncate font-mono text-[11px] text-muted-foreground">
                           {by}
                           {` · ${c.messageCount} ${c.messageCount === 1 ? "message" : "messages"}`}
                           {c.forkCount > 0
@@ -746,8 +903,11 @@ export default async function CharacterPage(props: PageProps) {
                             : ""}
                         </p>
                       </div>
-                      <span aria-hidden className="text-muted-foreground/50">
-                        ›
+                      <span className="flex shrink-0 items-center gap-3.5 text-[11px] tabular-nums text-muted-foreground">
+                        {c.viewCount > 0 ? <span>◔ {NUMBER_FORMAT.format(c.viewCount)}</span> : null}
+                        <span aria-hidden className="text-muted-foreground/50">
+                          ›
+                        </span>
                       </span>
                     </Link>
                   </li>
@@ -765,54 +925,54 @@ export default async function CharacterPage(props: PageProps) {
           <section id="highlights" className="mt-10 border-t pt-6">
             <div className="mb-4 flex flex-wrap items-baseline gap-x-3 gap-y-1.5">
               <h2 className="text-sm font-semibold">Message highlights</h2>
-              <span className="text-xs text-muted-foreground">
+              <span className="text-[11px] text-muted-foreground/60">
                 most-reacted moments across public chats
               </span>
-              <div
-                className="ml-auto flex items-center gap-1"
-                role="group"
-                aria-label="Sort highlights"
-              >
-                {HIGHLIGHT_SORTS.map((s) => (
-                  <Link
-                    key={s}
-                    href={`${canonicalPath}${s === "reacted" ? "" : `?h=${s}`}#highlights`}
-                    scroll={false}
-                    aria-current={s === highlightSort ? "true" : undefined}
-                    className={
-                      s === highlightSort
-                        ? "rounded-full border border-primary/50 bg-primary/10 px-2.5 py-1 text-[11px] font-semibold"
-                        : "rounded-full border border-border px-2.5 py-1 text-[11px] text-muted-foreground transition-colors hover:bg-secondary"
-                    }
-                  >
-                    {HIGHLIGHT_SORT_LABELS[s]}
-                  </Link>
-                ))}
-              </div>
+              <SortSwitch
+                ariaLabel="Sort highlights"
+                options={HIGHLIGHT_SORTS}
+                labels={HIGHLIGHT_SORT_LABELS}
+                current={highlightSort}
+                hrefFor={(s) => `${canonicalPath}${s === "reacted" ? "" : `?h=${s}`}#highlights`}
+              />
             </div>
-            <ul className="flex flex-col gap-3">
+            <ul className="grid gap-3 sm:grid-cols-2">
               {highlights.map((h) => (
                 <li
                   key={h.targetId}
-                  className="rounded-xl border border-border px-4 py-3.5"
+                  className="flex flex-col rounded-xl border border-border bg-card/60 px-4 py-3.5"
                 >
-                  <blockquote className="line-clamp-4 whitespace-pre-wrap text-[15px] leading-relaxed text-foreground/90">
-                    <span aria-hidden className="mr-1 text-muted-foreground/50">
-                      “
-                    </span>
-                    {h.content}
+                  <span aria-hidden className="h-3 text-[26px] leading-[0.4] text-primary/40">
+                    “
+                  </span>
+                  {/* The quote in the chat page's own typography — amber
+                      dialogue, italic narration (§01 draws the message
+                      treatment verbatim). */}
+                  <blockquote className="flex-1">
+                    <MessageContent
+                      text={h.content}
+                      variant="character"
+                      className="line-clamp-4 whitespace-pre-wrap text-[13px] leading-relaxed"
+                    />
                   </blockquote>
-                  <div className="mt-2.5 flex flex-wrap items-center gap-x-3 gap-y-1.5 text-xs text-muted-foreground">
-                    <span className="truncate">{`from ${h.chatTitle}`}</span>
-                    <span className="tabular-nums">{`♥ ${h.reactionCount}`}</span>
+                  <p className="mt-2 truncate font-mono text-[11px] text-muted-foreground">
+                    from <span className="text-primary">{h.chatTitle}</span>
+                  </p>
+                  <div className="mt-2.5 flex flex-wrap items-center gap-x-3 gap-y-1.5 border-t border-border/60 pt-2.5 text-xs text-muted-foreground">
+                    <span className="rounded-full border border-border bg-background/85 px-2 py-0.5 tabular-nums">
+                      {`♥ ${h.reactionCount}`}
+                    </span>
                     <Link
                       href={h.url}
-                      className="font-medium underline underline-offset-4 hover:text-foreground"
+                      className="ml-auto font-medium text-primary hover:underline"
                     >
                       Read in context ›
                     </Link>
                     {/* Highlights are PLAYABLE (wireframe annotation): the same
-                        fork flow as the story page, pinned to this message. */}
+                        fork flow as the story page, pinned to this message.
+                        Always visible here (§01 draws it): the story page's
+                        hover-reveal keys off a message `group` this card
+                        doesn't have. */}
                     <BranchFromHere
                       publicId={h.publishedChatId}
                       seq={h.seq}
@@ -821,6 +981,7 @@ export default async function CharacterPage(props: PageProps) {
                       personaName={viewerPersona?.name ?? null}
                       signedIn={!!viewerId}
                       returnTo={canonicalPath}
+                      className="lg:opacity-100"
                     />
                   </div>
                 </li>
@@ -834,10 +995,10 @@ export default async function CharacterPage(props: PageProps) {
         <section className="mt-10 border-t pt-6">
           <div className="mb-4 flex items-baseline gap-2.5">
             <h2 className="text-sm font-semibold">Version history</h2>
-            <span className="text-xs text-muted-foreground">
+            <span className="text-[11px] text-muted-foreground/60">
               {versions.length === 1
                 ? "one version so far"
-                : `${versions.length} versions · every one chattable`}
+                : "every version is chattable · Start chat always uses the latest"}
             </span>
           </div>
           <ol className="flex flex-col">
@@ -850,8 +1011,9 @@ export default async function CharacterPage(props: PageProps) {
                       <span
                         className={
                           isCurrent
-                            ? "mt-1 h-3 w-3 rounded-full bg-primary"
-                            : "mt-1 h-3 w-3 rounded-full border-2 border-border bg-background"
+                            ? // §01: the current dot carries a soft primary halo.
+                              "mt-1 h-3 w-3 rounded-full bg-primary shadow-[0_0_0_3px] shadow-primary/20"
+                            : "mt-1.5 h-2.5 w-2.5 rounded-full border-2 border-muted-foreground/40 bg-background"
                         }
                       />
                       {i < versions.length - 1 ? <span className="w-px flex-1 bg-border" /> : null}
@@ -859,29 +1021,36 @@ export default async function CharacterPage(props: PageProps) {
                   ) : null}
                   <div className="flex-1 pb-4">
                     <div className="flex flex-wrap items-center gap-2 text-sm">
-                      <span className={isCurrent ? "font-semibold" : "font-medium text-muted-foreground"}>
+                      <span className={isCurrent ? "font-bold" : "font-semibold text-muted-foreground"}>
                         v{v.seq}
                       </span>
                       {isCurrent ? (
-                        <span className="rounded bg-primary/10 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-primary">
+                        <span className="rounded border border-primary/35 bg-primary/15 px-1.5 py-0.5 text-[9px] font-semibold uppercase tracking-wide text-primary">
                           Current
                         </span>
                       ) : null}
-                      <span className="text-xs text-muted-foreground/70">
-                        {DATE_FORMAT_FULL.format(new Date(v.publishedAt))}
+                      {/* §01: v1 of a remix carries the violet provenance mark. */}
+                      {remixOf && v.seq === 1 ? (
+                        <span className="rounded border border-remix/40 bg-remix/10 px-1.5 py-0.5 font-mono text-[9px] uppercase tracking-wide text-remix">
+                          {`Remixed from ${remixOf.name} v${remixOf.seq}`}
+                        </span>
+                      ) : null}
+                      <span className="font-mono text-[11px] text-muted-foreground/70">
+                        {creator && !creator.banned ? `${creator.name} · ` : ""}
+                        {formatRelativeTime(v.publishedAt)}
                       </span>
                       {/* §03: with one version "Chat with this version" is
                           redundant — Start chat already covers it. */}
                       {!isCurrent ? (
                         <Link
                           href={startChatUrl(row.publicId, v.seq)}
-                          className="text-xs font-medium underline underline-offset-4 hover:text-foreground"
+                          className="rounded-lg border border-primary/35 bg-primary/8 px-2.5 py-1 text-[11px] font-medium text-primary transition-colors hover:bg-primary/15"
                         >
                           Chat with this version →
                         </Link>
                       ) : versions.length > 1 ? (
-                        <span className="text-[11px] text-muted-foreground/70">
-                          Start chat uses this one
+                        <span className="rounded-lg border border-dashed border-border px-2.5 py-1 text-[11px] text-muted-foreground/70">
+                          Chatting this version — it&rsquo;s the latest
                         </span>
                       ) : null}
                     </div>
@@ -890,6 +1059,15 @@ export default async function CharacterPage(props: PageProps) {
               );
             })}
           </ol>
+          {versions.length === 1 ? (
+            // §03: no empty rail, no fake "v0" — a dashed note teaches why the
+            // timeline is absent.
+            <div className="mb-3 rounded-lg border border-dashed border-border bg-card/50 px-3.5 py-2.5">
+              <p className="font-mono text-[11px] leading-relaxed text-muted-foreground">
+                Only one version so far. The timeline appears once there&rsquo;s a second.
+              </p>
+            </div>
+          ) : null}
           <p className="text-[11px] leading-relaxed text-muted-foreground/60">
             Published {DATE_FORMAT.format(new Date(row.publishedAt))}. Every published version stays
             frozen and chattable — updating a character never changes anyone&apos;s existing chats.
@@ -904,13 +1082,13 @@ export default async function CharacterPage(props: PageProps) {
           <section className="mt-10 border-t pt-6">
             <div className="mb-4 flex flex-wrap items-baseline gap-2.5">
               <h2 className="text-sm font-semibold">Lineage &amp; remixes</h2>
-              <span className="text-xs text-muted-foreground">
-                the cross-user tree — separate from this character&rsquo;s own versions
+              <span className="text-[11px] text-muted-foreground/60">
+                the cross-user tree — distinct from the version history above
               </span>
             </div>
 
             {remixOf ? (
-              <ol className="mb-6 flex flex-wrap items-center gap-x-2 gap-y-1.5 text-xs">
+              <ol className="mb-6 flex flex-wrap items-center gap-x-2 gap-y-1.5 rounded-[10px] border border-border bg-card/60 px-3 py-2.5 text-xs">
                 {/* Origin and parent ALWAYS show; a deep chain collapses in the
                     middle (H4). `ancestors` is nearest-parent-first, so the
                     origin is its last entry. */}
@@ -922,11 +1100,16 @@ export default async function CharacterPage(props: PageProps) {
                     <>
                       {showOrigin ? (
                         <>
-                          <ChainNode label="origin" name={origin.name} href={origin.url} />
+                          <ChainNode
+                            label="origin"
+                            name={origin.name}
+                            href={origin.url}
+                            cardId={origin.cardId}
+                          />
                           <Arrow />
                           {hidden > 0 ? (
                             <>
-                              <span className="rounded-full border border-dashed border-border px-2 py-0.5 text-[11px] text-muted-foreground">
+                              <span className="rounded-full border border-dashed border-border px-2 py-0.5 font-mono text-[10px] text-muted-foreground">
                                 via {hidden} {hidden === 1 ? "remix" : "remixes"}
                               </span>
                               <Arrow />
@@ -935,12 +1118,13 @@ export default async function CharacterPage(props: PageProps) {
                         </>
                       ) : null}
                       <ChainNode
-                        label="remix of"
+                        label="parent"
                         name={`${remixOf.name} · v${remixOf.seq}`}
                         href={remixOf.url}
+                        cardId={remixOf.cardId}
                       />
                       <Arrow />
-                      <ChainNode label="this" name={character.name} />
+                      <ChainNode label="this" name={character.name} cardId={row.cardId} />
                     </>
                   );
                 })()}
@@ -949,58 +1133,57 @@ export default async function CharacterPage(props: PageProps) {
 
             {remixes.length > 0 ? (
               <>
-                <div className="mb-3 flex flex-wrap items-baseline gap-x-3 gap-y-1">
+                <div className="mb-3 flex flex-wrap items-baseline gap-x-3 gap-y-1.5">
                   <h3 className="text-sm font-semibold">Remixes of {character.name}</h3>
                   {/* Template strings, not `{expr}` between text: adjacent JSX
                       text nodes SSR with a <!-- --> separator, so "remixed 3×"
                       reaches the HTML in three pieces (the same trap the
                       `@{handle}` chips hit). */}
-                  <span className="text-xs text-muted-foreground">
+                  <span className="font-mono text-[11px] text-muted-foreground">
                     {`remixed ${family.remixes}×`}
                   </span>
                   {/* H5: the original creator's number. Chats across the WHOLE
                       family, this character included — "look what I started". */}
                   {family.chats > 0 ? (
-                    <span className="text-xs text-muted-foreground/70">
-                      {`· ${NUMBER_FORMAT.format(family.chats)} chats across the family`}
+                    <span className="ml-auto rounded-md border border-border bg-card px-2.5 py-1 font-mono text-[10px] text-muted-foreground">
+                      {`family: ${family.remixes} ${family.remixes === 1 ? "remix" : "remixes"} · ${NUMBER_FORMAT.format(family.chats)} chats across the family`}
                     </span>
                   ) : null}
                 </div>
-                <ul className="flex flex-col gap-2.5">
+                {/* §01: the same shelf pattern as chat Continuations — cards on
+                    one horizontally scrolling row, never a flood. */}
+                <ul className="flex gap-2.5 overflow-x-auto pb-1">
                   {remixes.map((r) => {
                     const handle = handleOf(r.sourceUserId);
                     return (
-                      <li key={r.publicId}>
+                      <li key={r.publicId} className="w-40 shrink-0">
                         <Link
                           href={r.url}
-                          className="flex items-center gap-3 rounded-xl border border-border px-4 py-3 transition-colors hover:bg-secondary/40"
+                          className="flex flex-col gap-2 rounded-xl border border-border bg-card/60 p-2 transition-colors hover:bg-secondary/40"
                         >
-                          {/* eslint-disable-next-line @next/next/no-img-element */}
-                          <img
-                            src={`/api/public-avatar/${encodeURIComponent(r.cardId)}`}
-                            alt=""
-                            width={36}
-                            height={48}
-                            className="h-12 w-9 shrink-0 rounded-md border border-border object-cover"
-                          />
-                          <div className="min-w-0 flex-1">
-                            <p className="truncate text-sm font-semibold">
-                              <span aria-hidden className="mr-1 text-muted-foreground">
-                                ↗
-                              </span>
-                              {r.name}
-                            </p>
-                            <p className="mt-0.5 truncate text-xs text-muted-foreground">
+                          <span className="relative block overflow-hidden rounded-lg">
+                            {/* eslint-disable-next-line @next/next/no-img-element */}
+                            <img
+                              src={`/api/public-avatar/${encodeURIComponent(r.cardId)}`}
+                              alt=""
+                              width={144}
+                              height={96}
+                              className="h-24 w-full object-cover object-top"
+                            />
+                            <span className="absolute left-1.5 top-1.5 inline-flex items-center gap-1 rounded-full border border-remix/50 bg-remix-deep/80 px-1.5 py-0.5 font-mono text-[9px] text-remix">
+                              <span aria-hidden>↗</span> remix
+                            </span>
+                          </span>
+                          <span className="flex min-w-0 flex-col gap-0.5 px-0.5 pb-0.5">
+                            <span className="truncate text-xs font-semibold">{r.name}</span>
+                            <span className="truncate font-mono text-[10px] text-muted-foreground">
                               {handle ? `@${handle}` : "a Char creator"}
                               {r.chatStartedCount > 0
                                 ? ` · ${NUMBER_FORMAT.format(r.chatStartedCount)} ${
                                     r.chatStartedCount === 1 ? "chat" : "chats"
                                   }`
                                 : ""}
-                            </p>
-                          </div>
-                          <span aria-hidden className="text-muted-foreground/50">
-                            ›
+                            </span>
                           </span>
                         </Link>
                       </li>
@@ -1030,24 +1213,53 @@ export default async function CharacterPage(props: PageProps) {
   );
 }
 
+/** §01's stat column: the number over its mono uppercase label. */
 function Stat({ n, label }: { n: number; label: string }) {
   return (
-    <div className="flex items-baseline gap-1.5">
+    <div className="flex flex-col gap-0.5">
       <dt className="sr-only">{label}</dt>
-      <dd className="text-base font-semibold tabular-nums">{NUMBER_FORMAT.format(n)}</dd>
-      <span aria-hidden className="text-xs text-muted-foreground">
+      <dd className="text-lg font-bold leading-none tabular-nums">{NUMBER_FORMAT.format(n)}</dd>
+      <span
+        aria-hidden
+        className="font-mono text-[10px] uppercase tracking-wide text-muted-foreground/70"
+      >
         {label}
       </span>
     </div>
   );
 }
 
-/** One node of the H4 lineage chain: a labelled name, linked when it has a page. */
-function ChainNode({ label, name, href }: { label: string; name: string; href?: string }) {
+/** One node of the H4 lineage chain (§01): art thumb + labelled name, linked
+ *  when it has a page. The "this" node (no href) is the primary-tinted one. */
+function ChainNode({
+  label,
+  name,
+  href,
+  cardId,
+}: {
+  label: string;
+  name: string;
+  href?: string;
+  cardId?: string;
+}) {
   const body = (
     <>
-      <span className="text-[10px] uppercase tracking-wide text-muted-foreground/70">{label}</span>
-      <span className="truncate font-medium">{name}</span>
+      {cardId ? (
+        // eslint-disable-next-line @next/next/no-img-element
+        <img
+          src={`/api/public-avatar/${encodeURIComponent(cardId)}`}
+          alt=""
+          width={22}
+          height={28}
+          className="h-7 w-[22px] shrink-0 rounded object-cover object-top"
+        />
+      ) : null}
+      <span className="flex min-w-0 flex-col">
+        <span className="text-[9px] font-semibold uppercase tracking-wide text-muted-foreground/70">
+          {label}
+        </span>
+        <span className="truncate text-[11.5px] font-semibold">{name}</span>
+      </span>
     </>
   );
   return (
@@ -1055,16 +1267,59 @@ function ChainNode({ label, name, href }: { label: string; name: string; href?: 
       {href ? (
         <Link
           href={href}
-          className="flex min-w-0 items-baseline gap-1.5 rounded-full border border-border px-2.5 py-1 transition-colors hover:bg-secondary"
+          className="flex min-w-0 items-center gap-1.5 rounded-lg border border-border bg-card px-2 py-1 transition-colors hover:bg-secondary"
         >
           {body}
         </Link>
       ) : (
-        <span className="flex min-w-0 items-baseline gap-1.5 rounded-full border border-primary/40 bg-primary/10 px-2.5 py-1">
+        <span className="flex min-w-0 items-center gap-1.5 rounded-lg border border-primary/50 bg-primary/10 px-2 py-1">
           {body}
         </span>
       )}
     </li>
+  );
+}
+
+/**
+ * The neutral segmented sort control — the same shape the Comments header ships
+ * (step 1): a view switch, never two blue pills, so the surface keeps one
+ * primary action.
+ */
+function SortSwitch<S extends string>({
+  ariaLabel,
+  options,
+  labels,
+  current,
+  hrefFor,
+}: {
+  ariaLabel: string;
+  options: readonly S[];
+  labels: Record<S, string>;
+  current: S;
+  hrefFor: (s: S) => string;
+}) {
+  return (
+    <div
+      className="ml-auto flex items-center gap-0.5 rounded-lg border border-border/70 bg-card p-0.5"
+      role="group"
+      aria-label={ariaLabel}
+    >
+      {options.map((s) => (
+        <Link
+          key={s}
+          href={hrefFor(s)}
+          scroll={false}
+          aria-current={s === current ? "true" : undefined}
+          className={
+            s === current
+              ? "flex items-center rounded-md bg-accent px-3 py-1 text-[11.5px] font-medium text-foreground transition-colors pointer-coarse:min-h-11"
+              : "flex items-center rounded-md px-3 py-1 text-[11.5px] text-muted-foreground transition-colors hover:text-foreground pointer-coarse:min-h-11"
+          }
+        >
+          {labels[s]}
+        </Link>
+      ))}
+    </div>
   );
 }
 
@@ -1121,7 +1376,7 @@ async function ImageLightbox({
   commentSort,
 }: {
   image: PublishedImageRow;
-  character: { name: string; publicId: string; cardId: string };
+  character: { name: string; publicId: string; cardId: string; tags: string[] };
   canonicalPath: string;
   viewerId: string | null;
   isCharacterCreator: boolean;
@@ -1190,118 +1445,74 @@ async function ImageLightbox({
     creator_handle: publisher && !publisher.banned ? publisher.handle : null,
   };
 
+  const closeHref = `${canonicalPath}#gallery`;
+  const prevHref = prev
+    ? characterImageUrl(character.publicId, prev.publicId, character.name)
+    : null;
+  const nextHref = next
+    ? characterImageUrl(character.publicId, next.publicId, character.name)
+    : null;
+
   return (
     <PublicShell>
       <TrackEntityView entity={entity} />
-      <main className="mx-auto w-full max-w-4xl px-4 pb-12 pt-6 lg:px-8">
-        <div className="mb-3 flex items-center gap-3 text-xs">
-          <Link
-            href={`${canonicalPath}#gallery`}
-            className="font-medium text-muted-foreground underline underline-offset-4 hover:text-foreground"
-          >
-            ‹ Back to gallery
-          </Link>
-          {index >= 0 ? (
-            <span className="tabular-nums text-muted-foreground/70">
-              {`${index + 1} / ${siblings.length}`}
-            </span>
-          ) : null}
-          {image.viewCount > 0 ? (
-            <span className="tabular-nums text-muted-foreground/70">
-              {NUMBER_FORMAT.format(image.viewCount)} {image.viewCount === 1 ? "view" : "views"}
-            </span>
-          ) : null}
-          <div className="ml-auto flex items-center gap-2">
-            {/* The private ☆ rides the top bar; the public ♥ lives in the info
-                rail below (retention wireframe §2a: never adjacent). */}
-            <FavoriteStar
-              targetKind="image"
-              targetId={image.publicId}
-              favorited={saved}
-              signedIn={!!viewerId}
-              returnTo={imagePath}
-            />
-            {prev ? (
-              <Link
-                href={characterImageUrl(character.publicId, prev.publicId, character.name)}
-                aria-label="Previous image"
-                className="rounded-full border border-border px-2.5 py-1 transition-colors hover:bg-secondary"
-              >
-                ‹
-              </Link>
-            ) : null}
-            {next ? (
-              <Link
-                href={characterImageUrl(character.publicId, next.publicId, character.name)}
-                aria-label="Next image"
-                className="rounded-full border border-border px-2.5 py-1 transition-colors hover:bg-secondary"
-              >
-                ›
-              </Link>
-            ) : null}
-          </div>
-        </div>
-
-        <div className="flex flex-col gap-6 lg:flex-row lg:items-start">
-          {/* Dark panel so the image reads (wireframe §04). */}
-          <div className="flex items-center justify-center rounded-xl bg-neutral-950 p-2 lg:flex-1">
+      {/* §04: ‹ › / arrow keys page the gallery, Esc dismisses. */}
+      <LightboxKeys prevHref={prevHref} nextHref={nextHref} closeHref={closeHref} />
+      <main className="mx-auto w-full max-w-5xl px-4 pb-12 pt-6 lg:px-8">
+        <div className="flex flex-col overflow-hidden rounded-xl border border-border lg:flex-row">
+          {/* Near-black chrome so the image reads (§04). --sidebar is the
+              sunken plane; the mock's 4% has no token and 6% reads the same. */}
+          <div className="relative flex min-h-[420px] flex-1 items-center justify-center bg-sidebar p-8 lg:min-h-[520px]">
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img
               src={image.url}
               alt={`Published image of ${character.name}`}
               width={768}
               height={768}
-              className="max-h-[70vh] w-auto max-w-full rounded-lg object-contain"
+              className="max-h-[70vh] w-auto max-w-full rounded-[10px] object-contain shadow-2xl shadow-black/60"
             />
-          </div>
-
-          {/* Info rail: every image is a funnel back into the character. */}
-          <aside className="flex w-full shrink-0 flex-col gap-4 lg:w-72">
-            <div className="flex items-center gap-3 rounded-xl border border-border p-3">
-              {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img
-                src={`/api/public-avatar/${encodeURIComponent(character.cardId)}`}
-                alt=""
-                width={44}
-                height={58}
-                className="h-14 w-11 shrink-0 rounded-md border border-border object-cover"
-              />
-              <div className="flex min-w-0 flex-1 flex-col gap-1">
-                <Link href={canonicalPath} className="truncate text-sm font-semibold hover:underline">
-                  {character.name}
-                </Link>
-                <Link
-                  href={startChatUrl(character.publicId)}
-                  className="w-fit rounded-md bg-primary px-2.5 py-1 text-xs font-semibold text-primary-foreground transition-colors hover:bg-primary/90"
-                >
-                  Start chat →
-                </Link>
-              </div>
-            </div>
-
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="text-[11px] uppercase tracking-wide text-muted-foreground/70">
-                published by
-              </span>
-              <AttributionChip attribution={publisherAttribution} size="compact" />
-              {image.explicit ? (
-                <span className="rounded-full border border-border px-1.5 py-0.5 text-[10px] font-semibold">
-                  18+
+            <div className="absolute left-3 top-3 flex items-center gap-1.5 font-mono text-[10px] text-muted-foreground">
+              {index >= 0 ? (
+                <span className="rounded-md bg-background/80 px-2 py-1 tabular-nums backdrop-blur">
+                  {`${index + 1} / ${siblings.length}`}
+                </span>
+              ) : null}
+              {image.viewCount > 0 ? (
+                <span className="rounded-md bg-background/80 px-2 py-1 tabular-nums backdrop-blur">
+                  {`${NUMBER_FORMAT.format(image.viewCount)} ${image.viewCount === 1 ? "view" : "views"}`}
                 </span>
               ) : null}
             </div>
-
-            <div className="flex flex-wrap items-center gap-2">
-              <ReactionBar
+            {prevHref ? (
+              <Link
+                href={prevHref}
+                aria-label="Previous image"
+                className="absolute left-3 top-1/2 flex h-9 w-9 -translate-y-1/2 items-center justify-center rounded-full border border-border bg-background/85 text-foreground backdrop-blur transition-colors hover:bg-secondary pointer-coarse:h-11 pointer-coarse:w-11"
+              >
+                ‹
+              </Link>
+            ) : null}
+            {nextHref ? (
+              <Link
+                href={nextHref}
+                aria-label="Next image"
+                className="absolute right-3 top-1/2 flex h-9 w-9 -translate-y-1/2 items-center justify-center rounded-full border border-border bg-background/85 text-foreground backdrop-blur transition-colors hover:bg-secondary pointer-coarse:h-11 pointer-coarse:w-11"
+              >
+                ›
+              </Link>
+            ) : null}
+            <div className="absolute right-3 top-3 flex items-center gap-1.5">
+              {/* The private ☆ rides the chrome; the public ♥ lives in the rail
+                  (retention §2a: never adjacent). The lightbox IS the image's
+                  share target (§3.3: one URL per image, no route of its own). */}
+              <FavoriteStar
                 targetKind="image"
                 targetId={image.publicId}
-                counts={reactions.counts}
-                mine={reactions.mine}
+                favorited={saved}
                 signedIn={!!viewerId}
                 returnTo={imagePath}
+                variant="overlay"
               />
-              {/* The lightbox IS the image's share target (§3.3: one URL per
-                  image, no route of its own), so the sheet points at `?img=`. */}
               <ShareSheet
                 path={imagePath}
                 ogPath={ogImageUrl("i", image.publicId)}
@@ -1309,6 +1520,7 @@ async function ImageLightbox({
                 label="image"
                 explicit={image.explicit}
                 entity={entity}
+                className="rounded-lg bg-background/80 backdrop-blur-sm"
               />
               {!isPublisher ? (
                 <ReportMenu
@@ -1317,35 +1529,107 @@ async function ImageLightbox({
                   targetLabel="image"
                   signedIn={!!viewerId}
                   returnTo={imagePath}
+                  className="rounded-lg bg-background/80 backdrop-blur-sm"
                 />
               ) : null}
+              <Link
+                href={closeHref}
+                aria-label="Close — back to the gallery"
+                className="flex h-8 w-8 items-center justify-center rounded-lg border border-border bg-background/85 text-sm text-foreground backdrop-blur transition-colors hover:bg-secondary pointer-coarse:h-11 pointer-coarse:w-11"
+              >
+                ✕
+              </Link>
             </div>
+          </div>
 
-            {/* Management, each to whoever owns that decision (§04). */}
-            {isPublisher || isCharacterCreator ? (
-              <div className="flex flex-wrap items-center gap-2 border-t pt-3">
-                {isCharacterCreator ? (
-                  <ImageHideToggle publicId={image.publicId} hidden={image.hidden} />
-                ) : null}
-                {isPublisher ? <DeletePublishedImage publicId={image.publicId} /> : null}
-                {image.hidden ? (
-                  <span className="text-[11px] text-muted-foreground/70">
-                    Hidden from this character&rsquo;s page — still on the publisher&rsquo;s profile.
+          {/* The info rail (§04): every image is a funnel back into the
+              character — chip + Start chat pinned, publisher credit, reactions,
+              and the shared comments component's fourth mount. Below the image
+              on mobile, beside it from lg. */}
+          <aside className="flex w-full shrink-0 flex-col border-t border-border lg:w-80 lg:border-l lg:border-t-0">
+            <div className="flex flex-col gap-3 border-b border-border p-3.5">
+              <div className="flex items-center gap-2.5">
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img
+                  src={`/api/public-avatar/${encodeURIComponent(character.cardId)}`}
+                  alt=""
+                  width={36}
+                  height={44}
+                  className="h-11 w-9 shrink-0 rounded-lg border border-border object-cover object-top"
+                />
+                <Link
+                  href={canonicalPath}
+                  className="min-w-0 flex-1 truncate text-sm font-semibold hover:underline"
+                >
+                  {character.name}
+                </Link>
+                <Link
+                  href={startChatUrl(character.publicId)}
+                  className="shrink-0 rounded-lg bg-primary px-3 py-1.5 text-xs font-semibold text-primary-foreground transition-colors hover:bg-primary/90"
+                >
+                  Start chat
+                </Link>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="font-mono text-[10px] text-muted-foreground/70">published by</span>
+                <AttributionChip attribution={publisherAttribution} size="compact" />
+                {image.explicit ? (
+                  <span className="rounded-full border border-border px-1.5 py-0.5 text-[10px] font-semibold">
+                    18+
                   </span>
                 ) : null}
               </div>
-            ) : null}
+
+              {character.tags.length ? (
+                <ul className="flex flex-wrap gap-1.5">
+                  {character.tags.slice(0, 3).map((t) => (
+                    <li key={t}>
+                      <TagChip tag={t} />
+                    </li>
+                  ))}
+                </ul>
+              ) : null}
+
+              <ReactionBar
+                targetKind="image"
+                targetId={image.publicId}
+                counts={reactions.counts}
+                mine={reactions.mine}
+                signedIn={!!viewerId}
+                returnTo={imagePath}
+              />
+
+              {/* Management, each to whoever owns that decision (§04). */}
+              {isPublisher || isCharacterCreator ? (
+                <div className="flex flex-wrap items-center gap-2 border-t border-border/60 pt-3">
+                  {isCharacterCreator ? (
+                    <ImageHideToggle publicId={image.publicId} hidden={image.hidden} />
+                  ) : null}
+                  {isPublisher ? <DeletePublishedImage publicId={image.publicId} /> : null}
+                  {image.hidden ? (
+                    <span className="text-[11px] text-muted-foreground/70">
+                      Hidden from this character&rsquo;s page — still on the publisher&rsquo;s
+                      profile.
+                    </span>
+                  ) : null}
+                </div>
+              ) : null}
+            </div>
+
+            {/* The shared component's fourth mount (§4: comments accept image). */}
+            <div className="p-3.5">
+              <Comments
+                targetKind="image"
+                targetId={image.publicId}
+                sort={commentSort}
+                viewerId={viewerId}
+                basePath={imagePath}
+                className=""
+              />
+            </div>
           </aside>
         </div>
-
-        {/* The shared component's fourth mount (§4: comments accept image). */}
-        <Comments
-          targetKind="image"
-          targetId={image.publicId}
-          sort={commentSort}
-          viewerId={viewerId}
-          basePath={imagePath}
-        />
       </main>
     </PublicShell>
   );

@@ -19,11 +19,15 @@ export function TagChip({ tag, className }: { tag: string; className?: string })
   return (
     <Link
       href={tagUrl(tag)}
+      // The hi-fi pack's quiet tag chip (character §01, retention §4): mono
+      // blue text on the card plane with a neutral border — a doorway, not a
+      // highlight — and the ＃ mark the tag pages lead with.
       className={cn(
-        "inline-block rounded-full border border-primary/20 bg-primary/10 px-2.5 py-0.5 text-[11px] font-medium leading-5 text-primary transition-colors hover:bg-primary/20",
+        "inline-block rounded-full border border-border bg-card px-2.5 py-0.5 font-mono text-[11px] leading-5 text-primary transition-colors hover:bg-secondary",
         className,
       )}
     >
+      <span aria-hidden>＃</span>
       {tag}
     </Link>
   );

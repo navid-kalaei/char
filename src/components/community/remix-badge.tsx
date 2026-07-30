@@ -40,20 +40,28 @@ export function RemixBadge({
   return (
     <span
       className={cn(
-        "inline-flex max-w-full items-center gap-1.5 rounded-full border border-border bg-secondary/60 px-2.5 py-1 text-[11px] leading-4 text-muted-foreground",
+        // Violet owns the remix concept (hi-fi §07): --remix text on a faint
+        // remix tint, never the neutral grey it shipped with.
+        "inline-flex max-w-full items-center gap-1.5 rounded-full border border-remix/40 bg-remix/10 px-2.5 py-1 text-[11px] leading-4 text-remix",
         className,
       )}
     >
       <CornerUpRight className="h-3 w-3 shrink-0" aria-hidden />
       <span className="min-w-0 truncate">
         remix of{" "}
-        <Link href={source.url} className="font-semibold text-foreground hover:underline">
+        <Link
+          href={source.url}
+          className="font-semibold underline decoration-remix/50 underline-offset-2 hover:decoration-remix"
+        >
           {source.name}
         </Link>
         {source.handle ? (
           <>
             {" by "}
-            <Link href={profileUrl(source.handle)} className="font-medium hover:underline">
+            <Link
+              href={profileUrl(source.handle)}
+              className="font-medium underline decoration-remix/50 underline-offset-2 hover:decoration-remix"
+            >
               {`@${source.handle}`}
             </Link>
           </>
@@ -82,7 +90,9 @@ export function RemixGlyph({
         // Collapsed to the glyph at rest; the label expands on card hover/focus.
         // grid-cols-[0fr]→[1fr] animates a width the content defines, so no
         // magic pixel width has to be kept in sync with the name.
-        "pointer-events-none inline-flex max-w-full items-center gap-1 rounded-full bg-black/55 px-1.5 py-0.5 text-[10px] font-medium leading-4 text-white shadow-xs backdrop-blur-sm",
+        // Deep-violet backdrop on art (§07 corner glyph) — violet owns remix
+        // even at glyph size.
+        "pointer-events-none inline-flex max-w-full items-center gap-1 rounded-full border border-remix/50 bg-remix-deep/80 px-1.5 py-0.5 text-[10px] font-medium leading-4 text-remix shadow-xs backdrop-blur-sm",
         className,
       )}
       title={`Remix of ${source.name}`}

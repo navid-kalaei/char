@@ -29,14 +29,26 @@ export interface RemixButtonProps {
 }
 
 /** The hero's secondary CTA — quiet by design: it must never compete with
- *  Start chat (wireframe annotation, §01). */
-export function RemixCta(props: RemixButtonProps) {
+ *  Start chat (wireframe annotation, §01). Violet outline: one hue owns the
+ *  remix concept (hi-fi README §Color semantics).
+ *  `square` is the sticky bar's 44px ↗-only form (hi-fi §02). */
+export function RemixCta({ square = false, ...props }: RemixButtonProps & { square?: boolean }) {
   const [open, setOpen] = React.useState(false);
   return (
     <>
-      <Button type="button" variant="outline" onClick={() => setOpen(true)} className="h-11">
-        <CornerUpRight className="mr-1.5 h-4 w-4" aria-hidden />
-        Remix
+      <Button
+        type="button"
+        variant="outline"
+        onClick={() => setOpen(true)}
+        aria-label={square ? `Remix ${props.characterName}` : undefined}
+        className={
+          square
+            ? "h-11 w-11 shrink-0 border-remix/45 bg-remix/10 px-0 text-remix hover:bg-remix/15 hover:text-remix"
+            : "h-11 border-remix/45 bg-remix/10 text-remix hover:bg-remix/15 hover:text-remix"
+        }
+      >
+        <CornerUpRight className={square ? "h-4 w-4" : "mr-1.5 h-4 w-4"} aria-hidden />
+        {square ? null : "Remix"}
       </Button>
       {/* Mount-per-open: a retry after a failure starts clean. */}
       {open ? <RemixModal {...props} onClose={() => setOpen(false)} /> : null}

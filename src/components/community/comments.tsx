@@ -42,15 +42,26 @@ export interface CommentsProps {
    * page's slug 308.
    */
   basePath: string;
+  /** Root spacing override — the default is the page-section rhythm; the image
+   *  lightbox mounts this inside its rail (hi-fi §04) where that would double
+   *  the chrome. */
+  className?: string;
 }
 
 const SORT_LABELS: Record<CommentSort, string> = { top: "Top", new: "New" };
 
-export async function Comments({ targetKind, targetId, sort, viewerId, basePath }: CommentsProps) {
+export async function Comments({
+  targetKind,
+  targetId,
+  sort,
+  viewerId,
+  basePath,
+  className,
+}: CommentsProps) {
   const { threads, total, truncated } = await listComments(targetKind, targetId, sort, viewerId);
 
   return (
-    <section id="comments" aria-label="Comments" className="mt-10 border-t pt-6">
+    <section id="comments" aria-label="Comments" className={className ?? "mt-10 border-t pt-6"}>
       <div className="flex flex-wrap items-center gap-3 border-b pb-3">
         <h2 className="text-sm font-semibold">
           Comments{" "}

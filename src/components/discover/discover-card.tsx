@@ -260,8 +260,9 @@ export function DiscoverCard({
               e.stopPropagation();
               onToggleVariants?.();
             }}
-            className="pointer-events-auto mt-1.5 inline-flex w-fit items-center gap-1 rounded-full border border-white/25 bg-black/60 px-2 py-[3px] text-[10px] font-semibold text-white backdrop-blur-xs transition-colors hover:bg-black/80"
+            className="pointer-events-auto mt-1.5 inline-flex w-fit items-center gap-1 rounded-full border border-border bg-background/90 px-2 py-[3px] text-[10px] font-semibold text-foreground backdrop-blur-xs transition-colors hover:bg-background"
           >
+            <span aria-hidden>▤</span>
             {variantsExpanded
               ? "− hide variants"
               : `+${variants} variant${variants === 1 ? "" : "s"}`}
