@@ -9,6 +9,7 @@
 import * as React from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import type { StoredRole } from "@/lib/inference/message-roles";
 import { ApiError, apiSend } from "@/lib/api-client";
 import { ChatPublishedSchema, CHAT_TITLE_MAX, CHAT_DESCRIPTION_MAX, type ChatPublished } from "@/lib/community/validators";
 import { Button } from "@/components/ui/button";
@@ -23,6 +24,10 @@ import { PersonaPublishFlow } from "@/components/community/persona-publish-flow"
 export interface ChatPublishInfo {
   chatId: string;
   characterName: string;
+  /** Card art — the mini transcript preview (§01) shows who is speaking. */
+  characterAvatar: string;
+  /** The first visible turns, exactly as they'd freeze (§01's preview card). */
+  previewMessages: Array<{ role: StoredRole; content: string }>;
   /** Messages that would freeze (visible only — hidden excluded). */
   visibleMessageCount: number;
   /** B1: the chat's pinned card is live in the public catalog. */
@@ -110,80 +115,79 @@ function Flows({
 
   const personaName = info.persona?.name ?? "your persona";
 
-  // ── Persona gate (wireframe §01 "step 1 of 2") ──────────────────────────────
+  // ── Persona gate (§01 "step 1 of 2") ───────────────────────────────────────
+  // Not an error screen: each unmet row carries the action that resolves it in
+  // place, and Continue only lights when both are ✓.
   const gate = (
     <Modal
       open={step === "gate"}
       onClose={onClose}
-      title="Publish this chat"
+      title={
+        <span className="flex flex-1 items-center gap-2.5">
+          <span
+            aria-hidden
+            className="flex size-5.5 shrink-0 items-center justify-center rounded-md border border-warning/40 bg-warning/15 text-xs font-semibold text-warning"
+          >
+            !
+          </span>
+          <span className="min-w-0 flex-1">Publish this chat</span>
+          <span className="shrink-0 rounded-md border border-border px-1.5 py-0.5 text-[10px] font-normal text-muted-foreground">
+            step 1 of 2
+          </span>
+        </span>
+      }
       className="sm:max-w-md"
-    >
-      <div className="space-y-4">
-        <p className="text-sm text-muted-foreground">
-          A chat can only be published once its pieces are public. Two quick checks:
-        </p>
-
-        <div
-          className={
-            info.characterPublic
-              ? "flex items-center gap-3 rounded-lg border bg-muted/30 px-3 py-2.5"
-              : "flex items-center gap-3 rounded-lg border border-foreground/30 bg-muted/50 px-3 py-2.5"
-          }
-        >
-          <span aria-hidden className="text-sm">{info.characterPublic ? "✓" : "!"}</span>
-          <div className="min-w-0 flex-1">
-            <p className="text-sm font-semibold">
-              {info.characterPublic ? "Character is public" : "Character isn't public"}
-            </p>
-            <p className="text-xs text-muted-foreground">
-              {info.characterPublic
-                ? `${info.characterName} · in the public catalog`
-                : `${info.characterName} isn't in the public catalog, so this chat can't be published yet.`}
-            </p>
-          </div>
-        </div>
-
-        <div
-          className={
-            personaPublished
-              ? "flex items-center gap-3 rounded-lg border bg-muted/30 px-3 py-2.5"
-              : "flex items-center gap-3 rounded-lg border border-foreground/30 bg-muted/50 px-3 py-2.5"
-          }
-        >
-          <span aria-hidden className="text-sm">{personaPublished ? "✓" : "!"}</span>
-          <div className="min-w-0 flex-1">
-            <p className="text-sm font-semibold">
-              {personaPublished ? "Persona is published" : "Persona isn't published"}
-            </p>
-            <p className="text-xs text-muted-foreground">
-              {info.persona === null
-                ? "Pick a persona in the chat header first — the story shows who you spoke as."
-                : info.persona.publishedRemoved
-                  ? `${personaName}'s public page was removed — switch to another persona to publish.`
-                  : personaPublished
-                    ? `${personaName} has a public page`
-                    : `${personaName} is still private`}
-            </p>
-          </div>
-          {info.persona !== null && !personaPublished && !info.persona.publishedRemoved ? (
-            <Button type="button" size="sm" onClick={() => setStep("personaFlow")}>
-              Publish it
-            </Button>
-          ) : null}
-        </div>
-
-        <div className="flex justify-end gap-2">
-          <Button type="button" variant="ghost" onClick={onClose}>
+      footer={
+        <div className="flex w-full flex-col-reverse gap-2 sm:flex-row sm:justify-end sm:gap-3">
+          <Button type="button" variant="outline" onClick={onClose} className="w-full sm:w-auto">
             Cancel
           </Button>
           <Button
             type="button"
             disabled={!info.characterPublic || !personaPublished}
             onClick={() => setStep("confirm")}
+            className="w-full disabled:bg-muted disabled:text-muted-foreground disabled:opacity-100 sm:w-auto"
           >
             Continue →
           </Button>
         </div>
+      }
+    >
+      <div className="space-y-3">
+        <p className="text-[13px] leading-relaxed text-muted-foreground">
+          A chat can only be published once its pieces are public. Two quick checks:
+        </p>
+
+        <GateRow
+          ok={info.characterPublic}
+          title={info.characterPublic ? "Character is public" : "Character isn't public"}
+          detail={
+            info.characterPublic
+              ? `${info.characterName} · already published`
+              : `${info.characterName} isn't in the public catalog, so this chat can't be published yet.`
+          }
+        />
+
+        <GateRow
+          ok={personaPublished}
+          title={personaPublished ? "Persona is published" : "Persona isn't published"}
+          detail={
+            info.persona === null
+              ? "Pick a persona in the chat header first — the story shows who you spoke as."
+              : info.persona.publishedRemoved
+                ? `${personaName}'s public page was removed — switch to another persona to publish.`
+                : personaPublished
+                  ? `${personaName} has a public page`
+                  : `${personaName} is still private`
+          }
+          action={
+            info.persona !== null && !personaPublished && !info.persona.publishedRemoved ? (
+              <Button type="button" size="sm" onClick={() => setStep("personaFlow")}>
+                Publish it
+              </Button>
+            ) : null
+          }
+        />
       </div>
     </Modal>
   );
@@ -211,10 +215,38 @@ function Flows({
     ) : null;
 
   // ── Confirm (the IrreversibilityModal instance) ─────────────────────────────
+  // §01: the editable fields, then a "What becomes visible" card showing the
+  // REAL first turns, the frozen length, and the persona as it will appear —
+  // linked when attributed, a grayed unlinked snapshot when anonymous.
+  const personaChip = (
+    <span
+      className={
+        anonymous
+          ? "inline-flex items-center gap-1.5 rounded-full border border-dashed border-border bg-secondary/40 py-[3px] pl-1 pr-2.5"
+          : "inline-flex items-center gap-1.5 rounded-full border border-border py-[3px] pl-1 pr-2.5"
+      }
+    >
+      <PreviewAvatar
+        src={info.persona?.avatarPath ?? null}
+        name={personaName}
+        className={anonymous ? "size-4 grayscale-[0.5]" : "size-4"}
+      />
+      <span
+        className={
+          anonymous
+            ? "text-[10.5px] text-muted-foreground"
+            : "text-[10.5px] text-primary underline decoration-primary/40 underline-offset-2"
+        }
+      >
+        {personaName}
+      </span>
+    </span>
+  );
+
   const publishPreview = (
-    <div className="space-y-3">
+    <div className="space-y-3.5">
       <div className="space-y-1.5">
-        <label htmlFor="publish-title" className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
+        <label htmlFor="publish-title" className="text-[10px] font-semibold uppercase tracking-[0.08em] text-muted-foreground/70">
           Title
         </label>
         <Input
@@ -226,8 +258,11 @@ function Flows({
         />
       </div>
       <div className="space-y-1.5">
-        <label htmlFor="publish-description" className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
-          Description <span className="normal-case text-muted-foreground/60">(optional)</span>
+        <label htmlFor="publish-description" className="flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-[0.08em] text-muted-foreground/70">
+          Description
+          <span className="rounded border border-border px-1.5 py-px text-[9.5px] font-normal normal-case tracking-normal">
+            optional
+          </span>
         </label>
         <Textarea
           id="publish-description"
@@ -237,48 +272,107 @@ function Flows({
           rows={2}
           placeholder="A line about where this one goes…"
         />
-        <p className="text-[11px] text-muted-foreground/70">
+        <p className="text-[10.5px] text-muted-foreground/70">
           ✎ Title &amp; description stay editable after publishing — the transcript does not.
         </p>
       </div>
 
-      <div className="space-y-2 rounded-lg border bg-muted/30 p-3">
-        <p className="text-xs text-muted-foreground">
-          Full visible transcript · {info.visibleMessageCount}{" "}
-          {info.visibleMessageCount === 1 ? "message" : "messages"}, including yours. Hidden
-          messages and unpicked swipes stay private.
+      <div className="space-y-2">
+        <p className="text-[10px] font-semibold uppercase tracking-[0.08em] text-muted-foreground/70">
+          What becomes visible
         </p>
-        <p className="text-xs text-muted-foreground">
-          {anonymous ? (
-            <>
-              Shown as <span className="font-semibold text-foreground">Anonymous</span> · persona{" "}
-              <span className="font-medium">{personaName}</span> appears as an{" "}
-              <span className="font-medium">unlinked snapshot</span> — its name and avatar show, but
-              nothing links back to you.
-            </>
-          ) : (
-            <>
-              Published by{" "}
-              <span className="font-medium text-foreground">
-                {info.publisher.name}
-                {info.publisher.handle ? ` · @${info.publisher.handle}` : ""}
-              </span>{" "}
-              as <span className="font-medium">{personaName}</span> (linked persona chip).
-            </>
-          )}
-        </p>
-        {anonymous ? (
-          // The §11-decided disclosure. Its promise must match /terms §5
-          // ("Anonymous means anonymous to the public, not to Char") — 3c wrote
-          // that paragraph, this copy is its inline echo.
-          <p className="rounded-md border border-border bg-background px-2.5 py-2 text-[11px] leading-relaxed text-muted-foreground">
-            <span className="font-semibold text-foreground">
-              Anonymous hides your identity from the public — not from moderation.
-            </span>{" "}
-            The story stays linked to your account on our side, is screened and moderated like any
-            attributed post, and we can identify the publisher when moderating or when the law
-            requires it.
+        <div className="space-y-2.5 rounded-[10px] border bg-background p-3">
+          {info.previewMessages.length > 0 ? (
+            <div className="space-y-1.5">
+              {info.previewMessages.map((m, i) =>
+                m.role === "user" ? (
+                  <div key={i} className="flex flex-row-reverse items-start gap-1.5">
+                    <PreviewAvatar
+                      src={info.persona?.avatarPath ?? null}
+                      name={personaName}
+                      className="size-[22px]"
+                    />
+                    <span className="max-w-[70%] rounded-[10px] rounded-br-[3px] bg-chat-user-bg px-2.5 py-1.5 text-[11px] leading-snug text-chat-user-fg">
+                      {m.content}
+                    </span>
+                  </div>
+                ) : (
+                  <div key={i} className="flex items-start gap-1.5">
+                    <PreviewAvatar
+                      src={info.characterAvatar}
+                      name={info.characterName}
+                      className="size-[22px]"
+                    />
+                    <span className="min-w-0 flex-1 text-[11px] italic leading-relaxed text-chat-body">
+                      {m.content}
+                    </span>
+                  </div>
+                ),
+              )}
+            </div>
+          ) : null}
+          <p className="border-t pt-2 text-[10.5px] text-muted-foreground">
+            {`Full transcript (${info.visibleMessageCount} ${
+              info.visibleMessageCount === 1 ? "msg" : "msgs"
+            }, incl. your messages) — hidden messages and unpicked swipes stay private.`}
           </p>
+          {anonymous ? (
+            <div className="flex items-center gap-2">
+              <span className="text-[10.5px] text-muted-foreground">shown as</span>
+              <span className="inline-flex items-center gap-2 rounded-[9px] border border-border bg-secondary/40 py-1 pl-1.5 pr-2.5">
+                <span
+                  aria-hidden
+                  className="flex size-6 items-center justify-center rounded-full border border-dashed border-border bg-secondary text-[13px] text-muted-foreground"
+                >
+                  ?
+                </span>
+                <span className="text-xs font-semibold text-muted-foreground">Anonymous</span>
+              </span>
+            </div>
+          ) : (
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="text-[10.5px] text-muted-foreground">published by</span>
+              <span className="text-[11px] font-medium text-foreground">
+                {`${info.publisher.name}${info.publisher.handle ? ` · @${info.publisher.handle}` : ""}`}
+              </span>
+            </div>
+          )}
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="text-[10.5px] text-muted-foreground">persona:</span>
+            {personaChip}
+            <span className="text-[9.5px] text-muted-foreground/70">
+              {anonymous ? "↳ snapshot · not linked" : "↳ linked"}
+            </span>
+          </div>
+        </div>
+        {anonymous ? (
+          <>
+            <p className="flex items-start gap-2.5 rounded-[9px] border border-border bg-secondary/40 px-3 py-2.5 text-[11px] leading-relaxed text-muted-foreground">
+              <span
+                aria-hidden
+                className="flex size-[18px] shrink-0 items-center justify-center rounded-[5px] border border-border text-[11px]"
+              >
+                i
+              </span>
+              <span>
+                The persona shows as an{" "}
+                <strong className="font-medium text-foreground">unlinked snapshot</strong> — its name
+                and avatar appear, but it doesn&rsquo;t link back to your persona page. A live link
+                would reveal who you are.
+              </span>
+            </p>
+            {/* The §11-decided disclosure. Its promise must match /terms §5
+                ("Anonymous means anonymous to the public, not to Char") — 3c wrote
+                that paragraph, this copy is its inline echo. */}
+            <p className="rounded-md border border-border bg-background px-2.5 py-2 text-[11px] leading-relaxed text-muted-foreground">
+              <span className="font-semibold text-foreground">
+                Anonymous hides your identity from the public — not from moderation.
+              </span>{" "}
+              The story stays linked to your account on our side, is screened and moderated like any
+              attributed post, and we can identify the publisher when moderating or when the law
+              requires it.
+            </p>
+          </>
         ) : null}
       </div>
     </div>
@@ -290,6 +384,7 @@ function Flows({
       onClose={onClose}
       title={anonymous ? "Publish this chat — anonymously" : "Publish this chat — permanently"}
       preview={publishPreview}
+      previewLabel={null}
       consequences={[
         { icon: "✕", tone: "danger", text: <>Can <strong>never</strong> be made private again.</> },
         {
@@ -304,14 +399,21 @@ function Flows({
       agreeLabel="I understand publishing is permanent."
       confirmLabel="Publish"
       options={
-        <label className="flex cursor-pointer items-center gap-2 text-xs text-muted-foreground">
+        // §01 draws the anonymous option as a switch, and its label goes from
+        // muted to foreground when it's on — the state has to read at a glance
+        // from the footer, since it retitles the whole modal.
+        <label className="flex min-h-11 cursor-pointer items-center gap-2.5 text-[11.5px] text-muted-foreground has-checked:font-medium has-checked:text-foreground">
           <input
             type="checkbox"
             checked={anonymous}
             onChange={(e) => setAnonymous(e.target.checked)}
-            className="h-4 w-4 accent-primary"
+            className="peer sr-only"
           />
-          Publish anonymously
+          <span
+            aria-hidden
+            className="relative h-[18px] w-8 shrink-0 rounded-full bg-secondary transition-colors before:absolute before:left-0.5 before:top-0.5 before:size-3.5 before:rounded-full before:bg-muted-foreground before:transition-all before:content-[''] peer-checked:bg-primary peer-checked:before:left-4 peer-checked:before:bg-primary-foreground peer-focus-visible:ring-2 peer-focus-visible:ring-ring"
+          />
+          {anonymous ? "anonymous" : "publish anonymously"}
         </label>
       }
       onConfirm={async () => {
@@ -374,65 +476,31 @@ function Flows({
   // Captured into a const so the async closures below keep the narrowing
   // (no non-null assertions past `noUncheckedIndexedAccess`'s spirit).
   const published = info.published;
-  const manage = published ? (
-    <Modal
-      open={step === "manage"}
-      onClose={onClose}
-      title="Manage published story"
-      className="sm:max-w-md"
-    >
-      <div className="space-y-4">
-        <div className="space-y-1.5">
-          <label htmlFor="manage-title" className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
-            Title · editable
-          </label>
-          <Input
-            id="manage-title"
-            value={editTitle}
-            onChange={(e) => setEditTitle(e.target.value)}
-            maxLength={CHAT_TITLE_MAX}
-            disabled={manageBusy}
-          />
-        </div>
-        <div className="space-y-1.5">
-          <label htmlFor="manage-description" className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
-            Description · editable
-          </label>
-          <Textarea
-            id="manage-description"
-            value={editDescription}
-            onChange={(e) => setEditDescription(e.target.value)}
-            maxLength={CHAT_DESCRIPTION_MAX}
-            rows={3}
-            disabled={manageBusy}
-          />
-        </div>
-        <p className="rounded-lg border bg-muted/40 px-3 py-2 text-xs leading-relaxed text-muted-foreground">
-          🔒 The <strong>transcript is frozen</strong> — it can&rsquo;t be edited or added to. Only
-          the title &amp; description above change.
-        </p>
-        {manageError ? (
-          <p role="alert" className="text-sm text-destructive">
-            {manageError}
-          </p>
-        ) : null}
-        <div className="flex flex-wrap items-center gap-2">
-          <Button
-            type="button"
-            variant="outline"
-            className="mr-auto text-destructive"
-            disabled={manageBusy}
-            onClick={() => setStep("deleteConfirm")}
-          >
-            Delete story…
-          </Button>
-          <Button type="button" variant="ghost" onClick={onClose} disabled={manageBusy}>
-            Cancel
-          </Button>
-          <Button
-            type="button"
-            disabled={manageBusy || !editTitle.trim()}
-            onClick={async () => {
+  const manageFooter = published ? (
+    <div className="flex w-full flex-col-reverse gap-2 sm:flex-row sm:items-center sm:gap-3">
+      <Button
+        type="button"
+        variant="outline"
+        className="w-full border-destructive/40 text-destructive hover:bg-destructive/10 hover:text-destructive sm:mr-auto sm:w-auto"
+        disabled={manageBusy}
+        onClick={() => setStep("deleteConfirm")}
+      >
+        Delete story…
+      </Button>
+      <Button
+        type="button"
+        variant="outline"
+        onClick={onClose}
+        disabled={manageBusy}
+        className="w-full sm:w-auto"
+      >
+        Cancel
+      </Button>
+      <Button
+        type="button"
+        className="w-full sm:w-auto"
+        disabled={manageBusy || !editTitle.trim()}
+        onClick={async () => {
               setManageBusy(true);
               setManageError(null);
               try {
@@ -447,11 +515,66 @@ function Flows({
               } finally {
                 setManageBusy(false);
               }
-            }}
-          >
-            {manageBusy ? "Saving…" : manageSaved ? "Saved ✓" : "Save"}
-          </Button>
+        }}
+      >
+        {manageBusy ? "Saving…" : manageSaved ? "Saved ✓" : "Save"}
+      </Button>
+    </div>
+  ) : null;
+
+  const manage = published ? (
+    <Modal
+      open={step === "manage"}
+      onClose={onClose}
+      title={
+        <span className="flex items-center gap-2">
+          Manage published story
+          <span className="rounded border border-primary/35 bg-primary/15 px-1.5 py-0.5 text-[8.5px] font-semibold uppercase tracking-[0.04em] text-primary">
+            Published
+          </span>
+        </span>
+      }
+      className="sm:max-w-md"
+      footer={manageFooter}
+    >
+      <div className="space-y-4">
+        <div className="space-y-1.5">
+          <label htmlFor="manage-title" className="text-[10px] font-semibold uppercase tracking-[0.08em] text-muted-foreground/70">
+            Title · editable
+          </label>
+          <Input
+            id="manage-title"
+            value={editTitle}
+            onChange={(e) => setEditTitle(e.target.value)}
+            maxLength={CHAT_TITLE_MAX}
+            disabled={manageBusy}
+          />
         </div>
+        <div className="space-y-1.5">
+          <label htmlFor="manage-description" className="text-[10px] font-semibold uppercase tracking-[0.08em] text-muted-foreground/70">
+            Description · editable
+          </label>
+          <Textarea
+            id="manage-description"
+            value={editDescription}
+            onChange={(e) => setEditDescription(e.target.value)}
+            maxLength={CHAT_DESCRIPTION_MAX}
+            rows={3}
+            disabled={manageBusy}
+          />
+        </div>
+        <p className="flex items-start gap-2.5 rounded-[9px] border border-border bg-secondary/40 px-3 py-2.5 text-[10.5px] leading-relaxed text-muted-foreground">
+          <span aria-hidden className="shrink-0">🔒</span>
+          <span>
+            The <strong className="font-medium text-foreground">transcript is frozen</strong> — it
+            can&rsquo;t be edited or added to. Only the title &amp; description above change.
+          </span>
+        </p>
+        {manageError ? (
+          <p role="alert" className="text-sm text-destructive">
+            {manageError}
+          </p>
+        ) : null}
       </div>
     </Modal>
   ) : null;
@@ -461,23 +584,25 @@ function Flows({
       open={step === "deleteConfirm"}
       onClose={() => setStep("manage")}
       title="Delete this published story?"
+      tone="destructive"
       previewLabel="What remains"
       preview={
-        <div className="flex flex-col items-center gap-2.5 rounded-lg border bg-muted/30 p-4 text-center">
+        <div className="flex flex-col items-center gap-2.5 rounded-[10px] border bg-background p-3.5 text-center">
           <span
             aria-hidden
-            className="flex h-10 w-10 items-center justify-center rounded-lg border-[1.5px] border-dashed border-border text-lg text-muted-foreground/60"
+            className="flex size-10 items-center justify-center rounded-[10px] border-[1.5px] border-dashed border-border bg-secondary/40 text-lg text-muted-foreground/60"
           >
             ⌀
           </span>
-          <p className="text-sm font-semibold text-muted-foreground">
+          <p className="text-[12.5px] font-semibold text-muted-foreground">
             This story was deleted by its author
           </p>
-          <p className="text-xs text-muted-foreground/70">
+          <p className="rounded-lg border border-border bg-secondary/60 px-2.5 py-1.5 text-[10.5px] text-foreground/85">
             {published.anonymous
               ? "The record stays anonymous — you're still not named."
-              : `Attributed to ${info.publisher.name}${info.publisher.handle ? ` · @${info.publisher.handle}` : ""}.`}
+              : `${info.publisher.name}${info.publisher.handle ? ` · @${info.publisher.handle}` : ""}`}
           </p>
+          <p className="text-[9.5px] text-muted-foreground/70">forks &amp; lineage keep their trail</p>
         </div>
       }
       consequences={[
@@ -486,6 +611,7 @@ function Flows({
       ]}
       agreeLabel="I understand the record stays."
       confirmLabel="Delete story"
+      cancelLabel="Keep it"
       busyLabel="Deleting…"
       onConfirm={async () => {
         await apiSend("DELETE", `/api/community/chats/${encodeURIComponent(published.publicId)}`);
@@ -504,5 +630,71 @@ function Flows({
       {manage}
       {deleteConfirm}
     </>
+  );
+}
+
+/** One check in the §01 gate: green ✓ when it's already public, amber ! (plus
+ *  the action that fixes it) when it isn't. Amber, not red — nothing is wrong,
+ *  a step is simply outstanding. */
+function GateRow({
+  ok,
+  title,
+  detail,
+  action,
+}: {
+  ok: boolean;
+  title: string;
+  detail: string;
+  action?: React.ReactNode;
+}) {
+  return (
+    <div
+      className={
+        ok
+          ? "flex items-center gap-3 rounded-[10px] border border-success/40 bg-success/8 px-3 py-2.5"
+          : "flex items-center gap-3 rounded-[10px] border border-warning/35 bg-warning/8 px-3 py-2.5"
+      }
+    >
+      <span
+        aria-hidden
+        className={
+          ok
+            ? "flex size-6 shrink-0 items-center justify-center rounded-[7px] bg-success/20 text-[13px] text-success"
+            : "flex size-6 shrink-0 items-center justify-center rounded-full border-[1.5px] border-warning/60 text-sm text-warning"
+        }
+      >
+        {ok ? "✓" : "!"}
+      </span>
+      <div className="min-w-0 flex-1">
+        <p className="text-[12.5px] font-semibold">{title}</p>
+        <p className="text-[10.5px] text-muted-foreground">{detail}</p>
+      </div>
+      {action}
+    </div>
+  );
+}
+
+/** A round avatar for the preview card. Plain <img> over an initials layer that
+ *  stays mounted underneath, so a 404 shows initials rather than a hole
+ *  (the step-1.5 rule for every avatar in this pack). */
+function PreviewAvatar({
+  src,
+  name,
+  className,
+}: {
+  src: string | null;
+  name: string;
+  className: string;
+}) {
+  return (
+    <span
+      className={`relative flex shrink-0 items-center justify-center overflow-hidden rounded-full border border-border bg-secondary text-[9px] font-semibold text-muted-foreground ${className}`}
+    >
+      {name.slice(0, 1).toUpperCase()}
+      {src ? (
+        // eslint-disable-next-line @next/next/no-img-element
+        <img src={src} alt="" className="absolute inset-0 h-full w-full object-cover" />
+      ) : null}
+    </span>
   );
 }

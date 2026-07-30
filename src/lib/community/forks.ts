@@ -286,6 +286,9 @@ export interface Continuation {
   publishedAt: number;
   /** Anonymous forks appear WITHOUT a handle — the chain stays intact either way. */
   handle: string | null;
+  /** The forker's profile avatar (`/img/[hash]`), from the SAME provenance-
+   *  verified read every attribution chip uses. Null for anonymous/deleted. */
+  avatarUrl: string | null;
   anonymous: boolean;
 }
 
@@ -340,6 +343,7 @@ export async function listContinuations(publicId: string, limit = 20): Promise<C
       addedMessages: Math.max(0, r.messageCount - branchSeq),
       publishedAt: r.publishedAt,
       handle: u && !u.banned ? u.handle : null,
+      avatarUrl: u && !u.banned ? u.avatarUrl : null,
       anonymous: r.anonymous,
     };
   });
