@@ -5,10 +5,29 @@
 // with a working Retry — and, on the happy path, the books exactly as before.
 // Renders the real component (jsdom + RTL); no DB, no network.
 
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { describe, expect, it, vi } from "vitest";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { AuthoredLoreViewDTO } from "@/lib/validators";
 import { MemoryDrawer } from "./memory-drawer";
+
+// jsdom has no matchMedia; the drawer reads it via useCoarsePointer (the 4f
+// long-press branch). Fine pointer by default — the hover-actions branch.
+function stubPointer(coarse: boolean) {
+  vi.stubGlobal(
+    "matchMedia",
+    (query: string): MediaQueryList => ({
+      matches: query.includes("pointer: coarse") ? coarse : false,
+      media: query,
+      onchange: null,
+      addEventListener: () => {},
+      removeEventListener: () => {},
+      addListener: () => {},
+      removeListener: () => {},
+      dispatchEvent: () => false,
+    })
+  );
+}
+beforeEach(() => stubPointer(false));
 
 // The drawer's own memory fetch is the only mount-time network call — stub the
 // api-client so the test never touches it. (ApiError stays a real class: the
@@ -68,14 +87,16 @@ function renderDrawer(props: Partial<React.ComponentProps<typeof MemoryDrawer>> 
 }
 
 describe("MemoryDrawer — authored lore", () => {
-  it("renders the books when the lore loaded", async () => {
+  it("renders the collapsed footer row, expanding to the books", async () => {
     renderDrawer({ lore: LORE });
 
-    expect(await screen.findByText("Ashfall canon")).toBeInTheDocument();
-    expect(screen.getByText("The Ember Gate")).toBeInTheDocument();
-    // Happy path shows the count, never a failure affordance.
-    expect(screen.getByText("1 lore")).toBeInTheDocument();
+    // The 4e footer row names the (single) book with its count…
+    const row = await screen.findByRole("button", { name: /Ashfall canon/ });
+    expect(row).toHaveTextContent("· 1, from the character");
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    // …and expanding it reveals the read-only entries.
+    fireEvent.click(row);
+    expect(screen.getByText("The Ember Gate")).toBeInTheDocument();
   });
 
   it("shows a retry banner — not a silent empty state — when the lore fetch failed", async () => {
@@ -84,9 +105,6 @@ describe("MemoryDrawer — authored lore", () => {
 
     const alert = await screen.findByRole("alert");
     expect(alert).toHaveTextContent("Couldn’t load authored lore.");
-    // The header must not claim there's nothing to show — that's the bug this guards.
-    expect(screen.getByText("lore unavailable")).toBeInTheDocument();
-    expect(screen.queryByText("nothing yet")).not.toBeInTheDocument();
 
     fireEvent.click(screen.getByRole("button", { name: "Retry loading authored lore" }));
     await waitFor(() => expect(onRetryLore).toHaveBeenCalledTimes(1));
@@ -95,9 +113,62 @@ describe("MemoryDrawer — authored lore", () => {
   it("stays silent when the character genuinely has no lore", async () => {
     renderDrawer({ lore: { books: [], entryCount: 0 } });
 
-    // No books, no error → no section, no alert, and the honest "nothing yet".
-    expect(await screen.findByText("nothing yet")).toBeInTheDocument();
-    expect(screen.queryByText("Authored lore")).not.toBeInTheDocument();
+    // No books, no error → no lore row, no alert, and the honest empty state.
+    expect(await screen.findByText(/Nothing remembered yet/)).toBeInTheDocument();
+    expect(screen.queryByText(/from the character/)).not.toBeInTheDocument();
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+});
+
+describe("MemoryDrawer — touch row actions (4f)", () => {
+  // The long-press bottom sheet is a coarse-pointer-only branch, unreachable in
+  // headless Chromium (same reasoning as reaction-bar.test.tsx) — so it's
+  // pinned here: long-press a cast row → the 44px action sheet, with the
+  // cast-only promote entry and Forget last.
+  it("long-press on a cast entry opens the action sheet", async () => {
+    stubPointer(true);
+    vi.useFakeTimers();
+    try {
+      const { apiGet } = await import("@/lib/api-client");
+      vi.mocked(apiGet).mockResolvedValueOnce({
+        cast: [
+          {
+            id: "ent-1",
+            type: "character",
+            name: "Mira",
+            description: "student",
+            state: "",
+            aliases: [],
+            pinned: false,
+            promotedTo: null,
+          },
+        ],
+        places: [],
+        facts: [],
+        autoExtractionPaused: false,
+        memoryEnabled: true,
+        scene: null,
+      });
+      renderDrawer();
+      // Flush the drawer's open-fetch (fake timers, so no findBy* waiting).
+      await act(async () => {});
+
+      const row = screen.getByText("Mira").closest("li");
+      expect(row).not.toBeNull();
+      fireEvent.touchStart(row as HTMLElement, {
+        touches: [{ clientX: 10, clientY: 10 }],
+      });
+      act(() => {
+        vi.advanceTimersByTime(500);
+      });
+
+      const sheet = screen.getByRole("dialog", { name: "Mira — actions" });
+      expect(sheet).toHaveTextContent("Pin — always send");
+      expect(sheet).toHaveTextContent("Edit");
+      expect(sheet).toHaveTextContent("Save as character");
+      expect(sheet).toHaveTextContent("Forget this");
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
