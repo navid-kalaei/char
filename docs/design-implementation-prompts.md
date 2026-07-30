@@ -385,7 +385,7 @@ tag browse; for OG cards fetch the /og/[kind]/[id] image URLs directly and view 
 and blurred-18+ renders.
 ```
 
-## Prompt 9 — Image Generation Studio + money states
+## Prompt 9 — Image Generation Studio + money states ✅ DONE (2026-07-30)
 
 **Model:** Opus 5 · **Effort:** high · plain prompt
 
