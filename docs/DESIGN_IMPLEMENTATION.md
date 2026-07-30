@@ -896,9 +896,9 @@ smaller; the README's ≥44px rule wins (step 2's precedent).
 
 ### Open questions for the designer
 
-11. 4f's long-press sheet says "⤴ Save to a lorebook (cast only)" but the
-    shipped promote saves the cast member as a **library character**
-    (`/promote`). Which is intended? (Deviation 7 keeps the honest label.)
+11. ~~4f's long-press sheet: lorebook-save vs promote~~ — **closed (2026-07-30
+    owner ruling):** promote-to-library is the intended action; the mock's
+    lorebook wording was a drafting slip. No lorebook-save feature.
 12. ~~The drawer header's ⋯ in 4e/4f~~ — **closed (2026-07-30 triage):** it
     stays unbuilt until the design defines its contents; a menu with nothing in
     it earns nothing.
@@ -1108,9 +1108,10 @@ Discover's "+N variants" chip took the doc's ▤ + `bg-background/90` form.
     costs an origin fetch at mount for a rare case.
 15. ~~`<details>` vs inner scroll region~~ — **closed (2026-07-30 triage):**
     the native `<details>` expansion stands (crawlable, zero JS).
-16. The guest banner ("browsing as a guest") + the logged-out `PublicHeader`
-    both carry a blue Sign in above the fold; §03 draws both. Two blue sign-in
-    doors plus the blue Start chat is a lot of primary on one screen — keep?
+16. ~~Three blue primaries on the logged-out page~~ — **closed (2026-07-30
+    owner ruling): FIXED** — the guest strip's Sign in demoted from a filled
+    button to a quiet underlined link; the `PublicHeader` keeps its door and
+    Start chat stays the screen's one blue primary.
 
 ### Verification
 
@@ -1509,10 +1510,9 @@ explicit `{" — "}`.
 
 20. ~~`char.app/p/…` bar — chrome or browser mock?~~ — **closed (2026-07-30
     triage):** a browser mock; shipped-without stands.
-21. §05's tombstone draws "⎘ 24 copies". Copy counts live in the private persona
-    table; do you want that number surfaced publicly (it leaks how many people
-    took a persona), and if so should it be a denormalized counter on
-    `published_persona`?
+21. ~~§05's tombstone "⎘ 24 copies"~~ — **closed (2026-07-30 owner ruling):**
+    copy counts are NOT surfaced publicly — privacy-conservative, no
+    denormalized counter; the mock's number reads as decoration.
 22. ~~Shelf header count: shown vs true total~~ — **closed (2026-07-30 triage):
     FIXED** — a header that reads 12 when there are 40 is lying. `/p`'s shelf
     header, `/c`'s shelf header AND `/c`'s hero "published stories" stat now use
@@ -1876,10 +1876,10 @@ the trait chips, never as a fake "0 chats".
 
 ### Open questions for the designer
 
-26. **"Stills" vs "Gallery".** The retention doc titles the page AND the nav row
-    "Stills"; `Nav Hi-Fi` writes "Gallery" six times. Shipped as Stills (the
-    surface's own doc wins) — confirm, since `/gallery` stays the URL and
-    `/c/[id]`'s section is still headed "Gallery".
+26. ~~**"Stills" vs "Gallery".**~~ — **closed (2026-07-30 owner ruling):
+    FIXED** — "Gallery" wins (Nav Hi-Fi over the retention doc). Renamed in
+    the nav row, the page `<h1>`, the `<title>` and the analytics
+    `entity_name`; `/gallery` was the URL all along.
 27. ~~Un-star undo affordance~~ — **closed (2026-07-30 triage):** re-tapping
     the star IS the undo; a toast adds machinery for a reversal that is already
     one tap away.
@@ -2135,8 +2135,10 @@ with the doc's mono subtitle.
 13. ~~Quiet Dismiss on failure/refusal notices~~ — **closed (2026-07-30
     triage):** the Dismiss stays — a notice the user can only clear by paying
     again is a trap, not a design.
-14. The 18+ gradient pill is drawn at 9px mono. On a 92px phone library tile it is
-    shipped at 8px to fit. Confirm, or specify a smaller/iconic variant for tiles.
+14. ~~The 18+ pill at 8px on library tiles~~ — **closed (2026-07-30 owner
+    ruling): FIXED** — the badge is DROPPED on library tiles: the library is
+    the owner's private view, and 8px sat below the legibility floor. The
+    image viewer and the studio result keep the full-size pill.
 
 ### Verification
 
@@ -2333,14 +2335,14 @@ mobile work, and the grids deliberately do not reflow. Admin gating
 1. ~~Separate admin chrome vs `AppNav`~~ — **closed (2026-07-30 triage):**
    `/admin` keeps riding `AppNav` — a bespoke admin bar re-opens the
    three-mount shell-divergence trap for an internal page that doesn't need it.
-2. §1c's **"Reopen on author"** — escalating a delete-before-review pattern to the
-   account without the deleted item — is a new action with no engine behind it. Is
-   it wanted, and what should it write (a report against `bio`/`account`)?
-3. The doc's reason vocabulary ("Minor depiction", "Real-person likeness",
-   "Credible harm", "Underage user") is richer than the shipped closed set
-   (`underage`, `nonconsensual`, `harassment`, `spam`, `other`). Placeholder copy,
-   or a request to split the categories? Splitting them is a migration + a change
-   to the report modal, not a restyle.
+2. ~~§1c's **"Reopen on author"**~~ — **closed (2026-07-30 owner ruling):**
+   not built. Delete-before-review already auto-resolves with a note and the
+   author's history shows prior removals; no new machinery until abuse
+   patterns demand it.
+3. ~~The doc's richer reason vocabulary~~ — **closed (2026-07-30 owner
+   ruling):** the shipped 5-reason closed set stands; the mock's labels are
+   placeholder copy. Revisit only if real report volume shows `other`
+   overloading — splitting is a migration + report-modal change.
 4. ~~"All admins ▾" dropdown vs chips~~ — **closed (2026-07-30 triage):** chips
    that hide while only one admin has ever acted are fine; a filter with one
    value filters nothing.
@@ -2446,8 +2448,9 @@ sweep actually found was changed — three fixes, listed below.
   1–5) are genuine **designer decisions**, not drift — they need a call from the
   designer, not a code change, and are carried forward unchanged.
   *(Superseded 2026-07-30: the owner triaged them — see "Open-question triage"
-  below. 25 closed, of which 4 were code fixes; 7 remain genuinely open:
-  11, 16, 21, 26, studio 14, moderation 2, moderation 3.)*
+  below. 25 closed in the first round (4 code fixes), and the remaining 7 were
+  closed by owner rulings the same day (3 more code fixes). **Zero design
+  questions remain open.**)*
 - **One new open question** is added below (studio double-notice).
 
 ### Cross-surface consistency
@@ -2602,7 +2605,7 @@ Rationale inline at each question.
    jsdom case: "routes the wand's 402 into the studio's own gate — one notice,
    not two".
 
-### Still open — genuinely the designer/owner's (7)
+### ~~Still open — genuinely the designer/owner's (7)~~ → all closed same day
 
 **11** (lorebook-save vs promote — the mock names a different feature),
 **16** (three blue primaries on the logged-out character page),
@@ -2612,6 +2615,53 @@ Rationale inline at each question.
 **moderation 2** ("Reopen on author" is a new engine),
 **moderation 3** (splitting the report-reason vocabulary is a migration +
 user-facing taxonomy change).
+
+*(Closed later the same day — see "Owner rulings close the final 7" below.
+**Zero design questions remain open.**)*
+
+### Owner rulings close the final 7 (2026-07-30, second round)
+
+The owner answered all seven as multiple-choice. Four ratified the shipped
+state (11 promote-to-library stands · 21 no public copy counts · moderation 2
+not built · moderation 3 the 5-reason set stands — rulings inline at each
+question). Three changed code:
+
+1. **26 — "Gallery", not "Stills".** Nav Hi-Fi's name wins. Renamed in
+   `app-nav.tsx` (nav row), `gallery/page.tsx` (`<h1>`, `<title>`, analytics
+   `entity_name`). The URL was `/gallery` all along; `/c/[id]`'s per-character
+   section keeps its own "Gallery" heading.
+2. **16 — the guest strip's Sign in is a quiet link.** Demoted from a filled
+   `bg-primary` button to an underlined `text-primary` link on
+   `c/[id]/[[...slug]]/page.tsx`; the `PublicHeader` keeps its Sign in and
+   Start chat is the screen's one blue primary.
+3. **studio 14 — no 18+ badge on library tiles.** The 8px tile variant is
+   removed from `image-library.tsx` (the tile is the owner's private view);
+   the image viewer's `headerExtra` and the studio result keep the full-size
+   `ExplicitBadge`.
+
+Verification for this round: `npx tsc --noEmit` + `npm run lint` +
+`npm run test:guards` + `npm test` (39 files / 363) green; grep confirms the
+only remaining "Stills" in `src/` are the two explanatory comments, and
+`ExplicitBadge` keeps its viewer + studio mounts. Browser-checked (own server
+on :3023, `NEXT_DIST_DIR=.next-oq2`, `CHAR_GALLERY=on` + `CHAR_FAKE_IMAGE=1`):
+
+- **26**: `/gallery` renders "Gallery" as `<h1>` and `<title>`, zero "Stills"
+  in the DOM. The sidebar row itself is volume-gated off in dev (needs
+  `GALLERY_NAV_MIN_IMAGES` live images) — its label is the single-sourced
+  `GALLERY_ITEM`, which grep covers.
+- **16**: the guest strip's Sign in computes as an underlined `text-primary`
+  link with a transparent background. The fold's remaining filled blues are
+  the header's Create account and Start chat, as intended. (The signed-out
+  comments composer far below keeps its own blue Sign in — that is
+  `comment-forms.tsx`'s documented "one blue action", out of this question's
+  scope.)
+- **studio 14**: a generated image flipped `explicit=true` renders its library
+  tile with NO badge, and clicking into the viewer shows the full-size
+  `bg-after-dark` 18+ pill (measured `text-[9px]` classes intact).
+
+Machine residue: probe character + its image deleted through the real API
+(rows re-queried to 0), the temporarily seeded wallet row deleted, server on
+:3023 stopped, `.next-oq2` removed, `tsconfig.json` reverted.
 
 ### Verification
 
