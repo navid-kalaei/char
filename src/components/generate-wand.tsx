@@ -92,6 +92,13 @@ export interface GenerateWandProps {
   /** Return false to cancel a Regenerate (the studio confirms before replacing
    *  prompt text the user hand-wrote). Not consulted for the first generation. */
   confirmRegenerate?: () => boolean;
+  /**
+   * The host surface already renders the insufficient-balance fact (the image
+   * studio's `InsufficientBalance` gate). On a 402 the wand calls this and stays
+   * idle instead of showing its own top-up banner — otherwise a zero-balance
+   * auto-derive puts two notices for one fact on screen (open question 29).
+   */
+  onInsufficient?: () => void;
 }
 
 /**
@@ -115,6 +122,7 @@ export function useGenerateWand({
   autoStart = false,
   fillOnResult = false,
   confirmRegenerate,
+  onInsufficient,
 }: GenerateWandProps): {
   trigger: React.ReactNode;
   panel: React.ReactNode;
@@ -229,7 +237,12 @@ export function useGenerateWand({
       } catch (err) {
         if (controller.signal.aborted) return; // user canceled → stay idle
         if (err instanceof ApiError && err.status === 402) {
-          setPhase("topup"); // $0 balance — recoverable, not an error (U4)
+          if (onInsufficient) {
+            setPhase("idle"); // the host's balance gate renders the fact — no second banner
+            onInsufficient();
+          } else {
+            setPhase("topup"); // $0 balance — recoverable, not an error (U4)
+          }
           return;
         }
         setErrorMsg(err instanceof Error ? err.message : "Generation failed.");
@@ -238,7 +251,7 @@ export function useGenerateWand({
         inFlightRef.current = false; // runs on success, error, AND the abort-return
       }
     },
-    [task, variables, funnel, fillOnResult, onAccept],
+    [task, variables, funnel, fillOnResult, onAccept, onInsufficient],
   );
 
   // Auto-derive (fill-in-place mode): ONE generation per mount, fired only once

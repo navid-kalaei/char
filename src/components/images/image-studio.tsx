@@ -200,6 +200,7 @@ export function ImageStudio({
   // and Generate stays disabled while the prompt is still being written.
   const [deriving, setDeriving] = useState(false);
   const onDerivingChange = useCallback((v: boolean) => setDeriving(v), []);
+  const onWandInsufficient = useCallback(() => setPhase("insufficient"), []);
 
   const {
     trigger: wandTrigger,
@@ -219,6 +220,10 @@ export function ImageStudio({
     fillOnResult: true,
     confirmRegenerate,
     disabledHint: model ? undefined : "Choose a model first",
+    // Open question 29: on a zero-balance mount the auto-derive 402s. The
+    // studio's own gate already renders that fact — route the wand's 402 into
+    // it so ONE amber notice shows, not two stacked ones.
+    onInsufficient: onWandInsufficient,
   });
   // ── generation ────────────────────────────────────────────────────────────
   // Rule 12: the request must not outlive the component. Aborting on unmount is
