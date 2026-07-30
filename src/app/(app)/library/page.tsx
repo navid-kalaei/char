@@ -117,7 +117,7 @@ export default async function LibraryPage() {
             No characters yet — create one from scratch, import a card, or save one
             from Discover.
           </p>
-          <div className="flex items-center justify-center gap-3">
+          <div className="flex flex-wrap items-center justify-center gap-3">
             <Link href="/characters/new">
               <Button>+ Create a character</Button>
             </Link>
