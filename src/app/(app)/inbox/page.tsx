@@ -106,19 +106,30 @@ export default async function InboxPage() {
             {entries.map((entry) => {
               const Icon = ICONS[entry.kind];
               const removed = entry.kind === "content_removed";
+              // Open question 28 (closed): an actorless row (aggregated
+              // reactions name no single actor) leads with the TARGET's art
+              // instead of a grey glyph, and the right-hand thumb drops — one
+              // image, in the slot the eye scans first. Rows with an actor keep
+              // face-left / art-right; the takedown row keeps its red glyph
+              // (severity outranks art) and so keeps the right-hand thumb too.
+              const leadArt = entry.actorAvatarUrl ?? (removed ? null : entry.imageUrl);
+              const trailArt = leadArt === entry.imageUrl ? null : entry.imageUrl;
               const body = (
                 <>
-                  {entry.actorAvatarUrl ? (
-                    // The actor's face is the row's affordance wherever we have
-                    // one. Content-addressed bytes — no cache-buster.
+                  {leadArt ? (
+                    // The actor's face — or, actorless, the target's art — is
+                    // the row's affordance. Content-addressed bytes — no
+                    // cache-buster.
                     // eslint-disable-next-line @next/next/no-img-element
                     <img
-                      src={entry.actorAvatarUrl}
+                      src={leadArt}
                       alt=""
                       width={26}
                       height={26}
                       loading="lazy"
-                      className="size-[26px] shrink-0 rounded-full border border-border object-cover"
+                      className={`size-[26px] shrink-0 border border-border object-cover ${
+                        entry.actorAvatarUrl ? "rounded-full" : "rounded-md"
+                      }`}
                     />
                   ) : (
                     <span
@@ -145,11 +156,11 @@ export default async function InboxPage() {
                       {`${entry.label} · ${formatRelativeTime(entry.at, { suffix: false })}`}
                     </span>
                   </span>
-                  {entry.imageUrl ? (
+                  {trailArt ? (
                     // Content-addressed / card-keyed bytes — no cache-buster.
                     // eslint-disable-next-line @next/next/no-img-element
                     <img
-                      src={entry.imageUrl}
+                      src={trailArt}
                       alt=""
                       width={34}
                       height={44}
