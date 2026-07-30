@@ -20,14 +20,15 @@ import {
   type CommunityTargetKind,
   type ReportReason,
 } from "@/lib/community/types";
-import { ItemPreview, ItemStatus, OldestOpen, ReasonChip } from "./ui";
+import { Chip, ColHead, ItemPreview, ItemStatus, OldestOpen, ReasonChip, itemHref } from "./ui";
+import { ModerationNav } from "./moderation-nav";
 import { cn } from "@/lib/utils";
 
 export const dynamic = "force-dynamic";
 
 /**
  * `/admin/moderation` — the report-driven safety surface (community
- * architecture §4/§10.4, Epic J2; wireframe "Moderation Queue" §1–2).
+ * architecture §4/§10.4, Epic J2; hi-fi "Moderation Queue" §1–2).
  *
  * ONE ROW PER REPORTED ITEM, not per report: the count aggregates every report
  * filed against it, the chip shows the worst reason with a `+N` for the rest,
@@ -41,7 +42,13 @@ export const dynamic = "force-dynamic";
  *
  * Admin-only twice over: the `/admin` layout's `requireAdmin()` and this page's
  * own (both enforce the 2FA gate), plus `withAdmin` on the action route.
+ *
+ * Desktop-only by design (an internal tool): the row grid does not reflow.
  */
+
+/** The doc's row grid: preview · type · count · reason · clock · status. */
+const ROW_GRID =
+  "grid grid-cols-[minmax(220px,300px)_96px_78px_minmax(0,1fr)_108px_96px] items-center gap-3 px-5";
 
 interface SearchParams {
   status?: string;
@@ -64,6 +71,7 @@ function filterHref(current: SearchParams, key: keyof SearchParams, value: strin
   return qs ? `/admin/moderation?${qs}` : "/admin/moderation";
 }
 
+/** A labelled run of filter chips (§1a's "Sort / Type / Reason / Status"). */
 function FilterRow({
   label,
   current,
@@ -79,7 +87,7 @@ function FilterRow({
 }) {
   return (
     <div className="flex flex-wrap items-center gap-1.5">
-      <span className="w-14 shrink-0 text-xs text-muted-foreground">{label}</span>
+      <ColHead className="mr-0.5">{label}</ColHead>
       {options.map((o) => {
         const active = (o.value ?? undefined) === selected;
         return (
@@ -87,19 +95,20 @@ function FilterRow({
             key={o.label}
             href={filterHref(current, paramKey, o.value)}
             aria-current={active ? "true" : undefined}
-            className={cn(
-              "rounded-full border px-2.5 py-0.5 text-xs transition-colors",
-              active
-                ? "border-primary bg-primary/10 text-foreground"
-                : "border-transparent text-muted-foreground hover:border-border hover:text-foreground",
-            )}
+            className="rounded-full transition-colors focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
           >
-            {o.label}
+            <Chip tone={active ? "active" : "neutral"} className={active ? "" : "hover:bg-secondary"}>
+              {o.label}
+            </Chip>
           </Link>
         );
       })}
     </div>
   );
+}
+
+function Divider() {
+  return <span aria-hidden className="h-4 w-px shrink-0 bg-border" />;
 }
 
 export default async function AdminModerationPage({
@@ -123,141 +132,189 @@ export default async function AdminModerationPage({
 
   return (
     <main className="container mx-auto max-w-list py-10">
-      <div className="mb-6">
-        <Link href="/">
-          <Button variant="ghost" size="sm">
-            ← Discover
+      <AdminTabs />
+      <ModerationNav current="queue" />
+
+      <div className="overflow-hidden rounded-xl border">
+        <div className="flex flex-col gap-3 border-b px-5 py-3.5">
+          <div className="flex flex-wrap items-center gap-3">
+            <h1 className="text-[19px] font-bold tracking-tight">Report queue</h1>
+            <div className="ml-auto">
+              <FilterRow
+                label="Sort"
+                current={current}
+                paramKey="sort"
+                selected={sort}
+                options={QUEUE_SORTS.map((s) => ({ value: s, label: QUEUE_SORT_LABELS[s] }))}
+              />
+            </div>
+          </div>
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+            <FilterRow
+              label="Type"
+              current={current}
+              paramKey="type"
+              selected={targetKind}
+              options={[
+                { value: null, label: "All" },
+                ...COMMUNITY_TARGET_KINDS.map((k) => ({
+                  value: k,
+                  label: TARGET_KIND_LABELS[k],
+                })),
+              ]}
+            />
+            <Divider />
+            <FilterRow
+              label="Reason"
+              current={current}
+              paramKey="reason"
+              selected={reason}
+              options={[
+                { value: null, label: "Any" },
+                ...REPORT_REASONS.map((r) => ({ value: r, label: REPORT_REASON_LABELS[r] })),
+              ]}
+            />
+            <Divider />
+            <FilterRow
+              label="Status"
+              current={current}
+              paramKey="status"
+              selected={status}
+              options={QUEUE_STATUSES.map((s) => ({
+                value: s,
+                label: s === "open" ? "Open" : "Resolved",
+              }))}
+            />
+          </div>
+        </div>
+
+        {items.length === 0 ? (
+          <QueueEmpty status={status} targetKind={targetKind} />
+        ) : (
+          <>
+            <div className={cn(ROW_GRID, "border-b bg-sidebar py-2")}>
+              <ColHead>Reported item</ColHead>
+              <ColHead>Type</ColHead>
+              <ColHead>Reports</ColHead>
+              <ColHead>Top reason</ColHead>
+              <ColHead>Oldest open</ColHead>
+              <ColHead>Status</ColHead>
+            </div>
+            <div>
+              {items.map((item) => (
+                <Link
+                  key={`${item.targetKind}:${item.targetId}`}
+                  href={itemHref(item.targetKind, item.targetId)}
+                  // §1a: the WHOLE row is the target, not just the title.
+                  className={cn(
+                    ROW_GRID,
+                    "border-b py-3 transition-colors last:border-0 hover:bg-secondary/40",
+                    // The auto-flagged fork/remix carries an amber left rule —
+                    // it is a cascade asking for its own decision (§1d).
+                    item.autoFlagged && "border-l-[3px] border-l-warning bg-warning/5",
+                    item.status === "resolved" && "opacity-60",
+                  )}
+                >
+                  <ItemPreview item={item} linked={false} />
+                  <span>
+                    <Chip>{TARGET_KIND_LABELS[item.targetKind]}</Chip>
+                  </span>
+                  <span>
+                    {/* An auto-flag is not a community report — it is the
+                        cascade asking for its own decision (§5), so it reads
+                        "auto" rather than a count. */}
+                    {item.autoFlagged && item.reportCount === 1 ? (
+                      <span className="rounded border border-border bg-card px-1.5 py-px font-mono text-[10px] text-muted-foreground">
+                        auto
+                      </span>
+                    ) : (
+                      <span
+                        className={cn(
+                          "text-[17px] font-bold tabular-nums",
+                          item.status === "resolved" && "text-[14px] text-muted-foreground line-through",
+                        )}
+                      >
+                        {item.reportCount}
+                      </span>
+                    )}
+                  </span>
+                  <span className="min-w-0">
+                    {item.autoFlagged && item.reportCount === 1 ? (
+                      <Chip dashed>Parent removed</Chip>
+                    ) : (
+                      <ReasonChip reason={item.topReason} plus={item.otherReasons} />
+                    )}
+                  </span>
+                  <OldestOpen item={item} />
+                  <ItemStatus item={item} />
+                </Link>
+              ))}
+            </div>
+          </>
+        )}
+      </div>
+
+      <div className="mt-3 flex flex-wrap items-baseline justify-between gap-2 font-mono text-[10.5px] text-muted-foreground">
+        <p>
+          {items.length} {status} item{items.length === 1 ? "" : "s"}
+          {items.length === QUEUE_LIMIT ? ` · first ${QUEUE_LIMIT} shown` : ""}
+          {oldest !== null ? ` · oldest: ${formatRelativeTime(oldest, { suffix: false })}` : ""}
+        </p>
+        <p>
+          reports group by item — one row can resolve many · every action is audit-logged with its
+          full cascade
+        </p>
+      </div>
+    </main>
+  );
+}
+
+/**
+ * §2a — "the good state". One quiet green check, no urgency theatre, and the
+ * filters stay visible above it: an empty result under a filter reuses this
+ * frame, scoped ("No open image reports").
+ */
+function QueueEmpty({
+  status,
+  targetKind,
+}: {
+  status: QueueStatus;
+  targetKind: CommunityTargetKind | undefined;
+}) {
+  const scope = targetKind ? ` ${TARGET_KIND_LABELS[targetKind]}` : "";
+  return (
+    <div className="flex flex-col items-center justify-center px-6 py-16 text-center">
+      {/* The green ✓ is the §2a "good state" mark — it belongs to an EMPTY
+          OPEN queue (nothing owed), not to an empty Resolved tab, where green
+          would congratulate the admin for having decided nothing. */}
+      {status === "open" ? (
+        <span
+          aria-hidden
+          className="mb-4 flex size-13 items-center justify-center rounded-2xl border border-success/30 bg-success/10 text-2xl text-success"
+        >
+          ✓
+        </span>
+      ) : null}
+      <p className="text-base font-semibold">
+        {status === "open" ? "Queue clear" : "Nothing resolved yet"}
+      </p>
+      <p className="mt-2 max-w-xs text-xs leading-relaxed text-muted-foreground">
+        {status === "open"
+          ? `No open${scope} reports. New reports land here the moment they’re filed — priority reasons (underage, non-consensual) first.`
+          : `No resolved${scope} items. Decisions appear here once a report has been dismissed, removed or answered by a ban.`}
+      </p>
+      <div className="mt-4 flex flex-wrap justify-center gap-2">
+        <Link href={`/admin/moderation?status=${status === "open" ? "resolved" : "open"}`}>
+          <Button variant="outline" size="sm">
+            {status === "open" ? "View resolved" : "View open"}
+          </Button>
+        </Link>
+        <Link href="/admin/moderation/audit">
+          <Button variant="outline" size="sm">
+            Audit log
           </Button>
         </Link>
       </div>
-      <header className="mb-8 space-y-1">
-        <h1 className="text-3xl font-semibold tracking-tight">Moderation</h1>
-        <p className="text-sm text-muted-foreground">
-          One row per reported item. Priority reasons (underage, non-consensual) carry a 24 h
-          review SLA and sort first; everything else is oldest-waiting.
-        </p>
-      </header>
-      <AdminTabs />
-
-      <div className="mb-4 flex flex-wrap items-baseline justify-between gap-2">
-        <p className="text-sm font-medium">
-          {items.length} {status} item{items.length === 1 ? "" : "s"}
-          {items.length === QUEUE_LIMIT ? ` (first ${QUEUE_LIMIT})` : ""}
-        </p>
-        {oldest !== null ? (
-          <p className="text-xs text-muted-foreground">
-            oldest open: {formatRelativeTime(oldest, { suffix: false })}
-          </p>
-        ) : null}
-      </div>
-
-      <div className="mb-6 space-y-2 rounded-lg border p-3">
-        <FilterRow
-          label="Status"
-          current={current}
-          paramKey="status"
-          selected={status}
-          options={QUEUE_STATUSES.map((s) => ({
-            value: s,
-            label: s === "open" ? "Open" : "Resolved",
-          }))}
-        />
-        <FilterRow
-          label="Sort"
-          current={current}
-          paramKey="sort"
-          selected={sort}
-          options={QUEUE_SORTS.map((s) => ({ value: s, label: QUEUE_SORT_LABELS[s] }))}
-        />
-        <FilterRow
-          label="Type"
-          current={current}
-          paramKey="type"
-          selected={targetKind}
-          options={[
-            { value: null, label: "All" },
-            ...COMMUNITY_TARGET_KINDS.map((k) => ({ value: k, label: TARGET_KIND_LABELS[k] })),
-          ]}
-        />
-        <FilterRow
-          label="Reason"
-          current={current}
-          paramKey="reason"
-          selected={reason}
-          options={[
-            { value: null, label: "Any" },
-            ...REPORT_REASONS.map((r) => ({ value: r, label: REPORT_REASON_LABELS[r] })),
-          ]}
-        />
-      </div>
-
-      {items.length === 0 ? (
-        <div className="rounded-lg border p-10 text-center">
-          <p className="text-sm font-medium">
-            {status === "open" ? "Queue clear" : "Nothing resolved yet"}
-          </p>
-          <p className="mx-auto mt-1 max-w-md text-sm text-muted-foreground">
-            {status === "open"
-              ? "No open reports match this filter. New reports land here the moment they’re filed — priority reasons first."
-              : "Resolved items appear here once a report has been dismissed, removed or answered by a ban."}
-          </p>
-        </div>
-      ) : (
-        <div className="overflow-x-auto rounded-lg border">
-          <table className="w-full text-sm">
-            <thead>
-              <tr className="border-b bg-muted/40 text-left text-xs text-muted-foreground">
-                <th className="px-4 py-2 font-medium">Reported item</th>
-                <th className="px-4 py-2 font-medium">Type</th>
-                <th className="px-4 py-2 font-medium">Reports</th>
-                <th className="px-4 py-2 font-medium">Top reason</th>
-                <th className="px-4 py-2 font-medium">Oldest open</th>
-                <th className="px-4 py-2 font-medium">Status</th>
-              </tr>
-            </thead>
-            <tbody>
-              {items.map((item) => (
-                <tr
-                  key={`${item.targetKind}:${item.targetId}`}
-                  className={cn(
-                    "border-b last:border-0 hover:bg-muted/30",
-                    item.autoFlagged && "border-l-2 border-l-amber-500/60",
-                  )}
-                >
-                  <td className="max-w-xs px-4 py-3">
-                    <ItemPreview item={item} />
-                  </td>
-                  <td className="px-4 py-3 capitalize text-muted-foreground">
-                    {TARGET_KIND_LABELS[item.targetKind]}
-                  </td>
-                  <td className="px-4 py-3 tabular-nums">
-                    {/* An auto-flag is not a community report — it is the cascade
-                        asking for its own decision (§5), so it reads "auto". */}
-                    {item.autoFlagged && item.reportCount === 1 ? (
-                      <span className="text-muted-foreground">auto</span>
-                    ) : (
-                      item.reportCount
-                    )}
-                  </td>
-                  <td className="px-4 py-3">
-                    <ReasonChip reason={item.topReason} plus={item.otherReasons} />
-                  </td>
-                  <td className="px-4 py-3 tabular-nums">
-                    <OldestOpen item={item} />
-                  </td>
-                  <td className="px-4 py-3">
-                    <ItemStatus item={item} />
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      )}
-      <p className="mt-4 text-xs text-muted-foreground">
-        Reports group by item, so one row can resolve many at once. Every action — dismiss,
-        remove, ban — writes an immutable audit entry with its full cascade.
-      </p>
-    </main>
+    </div>
   );
 }
