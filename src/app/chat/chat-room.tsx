@@ -153,10 +153,19 @@ export async function ChatRoom({ characterId, requestedChatId }: ChatRoomProps) 
       // chat that isn't a fork (which is almost all of them).
       forkProvenanceForChat(userId, chat.id),
     ]);
+  const visibleMessages = chat.messages.filter((m) => !m.hidden);
   const publishInfo = {
     chatId: chat.id,
     characterName: character.name,
-    visibleMessageCount: chat.messages.filter((m) => !m.hidden).length,
+    characterAvatar: character.avatarPath,
+    // The publish modal's "what becomes visible" card shows the real opening
+    // turns (§01), macros already resolved — clipped, because the card is a
+    // taste of the transcript, not the transcript.
+    previewMessages: visibleMessages.slice(0, 2).map((m) => ({
+      role: m.role,
+      content: clipPreview(tmpl(m.content)),
+    })),
+    visibleMessageCount: visibleMessages.length,
     characterPublic,
     persona: activePersona
       ? {
@@ -288,4 +297,10 @@ export async function ChatRoom({ characterId, requestedChatId }: ChatRoomProps) 
       />
     </main>
   );
+}
+
+/** One line's worth of a message for the publish preview card. */
+function clipPreview(text: string): string {
+  const flat = text.replace(/\s+/g, " ").trim();
+  return flat.length > 160 ? `${flat.slice(0, 159)}…` : flat;
 }

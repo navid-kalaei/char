@@ -591,18 +591,36 @@ export async function publishedStateForChat(
  *  flagged so the owner sees they're unattributed). */
 export async function livePublishedChatsBySource(
   userId: string,
-): Promise<Map<string, { publicId: string; title: string; anonymous: boolean }>> {
+): Promise<
+  Map<
+    string,
+    { publicId: string; title: string; anonymous: boolean; viewCount: number; forkCount: number }
+  >
+> {
   const rows = await db
     .select({
       sourceChatId: publishedChat.sourceChatId,
       publicId: publishedChat.publicId,
       title: publishedChat.title,
       anonymous: publishedChat.anonymous,
+      // The frozen stats ride along to the owner's chat list (§04) — same row,
+      // no extra query.
+      viewCount: publishedChat.viewCount,
+      forkCount: publishedChat.forkCount,
     })
     .from(publishedChat)
     .where(and(eq(publishedChat.publisherUserId, userId), liveOnly()));
   return new Map(
-    rows.map((r) => [r.sourceChatId, { publicId: r.publicId, title: r.title, anonymous: r.anonymous }]),
+    rows.map((r) => [
+      r.sourceChatId,
+      {
+        publicId: r.publicId,
+        title: r.title,
+        anonymous: r.anonymous,
+        viewCount: r.viewCount,
+        forkCount: r.forkCount,
+      },
+    ]),
   );
 }
 

@@ -31,7 +31,10 @@ export interface IrreversibilityModalProps {
   title: string;
   /** The exact content going public — avatar + name + description card etc. */
   preview: React.ReactNode;
-  previewLabel?: string;
+  /** `null` when the preview slot carries its own headings (the chat publish
+   *  modal leads with editable Title/Description fields, so one label at the
+   *  very top would describe the wrong thing). */
+  previewLabel?: React.ReactNode | null;
   consequences: Consequence[];
   /** e.g. "I understand publishing is permanent." */
   agreeLabel: string;
@@ -39,6 +42,14 @@ export interface IrreversibilityModalProps {
   options?: React.ReactNode;
   confirmLabel: string;
   busyLabel?: string;
+  /** "Keep it" on a delete confirm (Chat Publishing Hi-Fi §04); default "Cancel". */
+  cancelLabel?: string;
+  /**
+   * `destructive` is the DELETE moment: the header mark and the CTA go red
+   * (design README §Color semantics — red appears only here, never on a publish).
+   * Default `warning` = the amber permanence family.
+   */
+  tone?: "warning" | "destructive";
   /** Perform the irreversible action. Throwing keeps the modal open and shows
    *  the message inline (inputs are never lost); resolving is the caller's cue
    *  to move on (it usually closes this modal for a success step). */
@@ -63,8 +74,11 @@ function IrreversibilityModalOpen({
   options,
   confirmLabel,
   busyLabel = "Publishing…",
+  cancelLabel = "Cancel",
+  tone = "warning",
   onConfirm,
 }: IrreversibilityModalProps) {
+  const destructive = tone === "destructive";
   const [agreed, setAgreed] = React.useState(false);
   const [busy, setBusy] = React.useState(false);
   const [error, setError] = React.useState<string | null>(null);
@@ -90,10 +104,16 @@ function IrreversibilityModalOpen({
           {/* The amber "!" is the family mark: every modal in this template wears
               it, so "this one is permanent" is recognisable before a word is
               read. Amber = irreversibility (--warning), never red — nothing is
-              being destroyed yet. */}
+              being destroyed yet. The ONE exception is `tone="destructive"`,
+              the delete confirm, where something really is being destroyed. */}
           <span
             aria-hidden
-            className="flex size-5.5 shrink-0 items-center justify-center rounded-md border border-warning/40 bg-warning/15 text-xs font-semibold text-warning"
+            className={cn(
+              "flex size-5.5 shrink-0 items-center justify-center rounded-md border text-xs font-semibold",
+              destructive
+                ? "border-destructive/40 bg-destructive/12 text-destructive"
+                : "border-warning/40 bg-warning/15 text-warning",
+            )}
           >
             !
           </span>
@@ -114,7 +134,7 @@ function IrreversibilityModalOpen({
             disabled={busy}
             className="w-full sm:w-auto"
           >
-            Cancel
+            {cancelLabel}
           </Button>
           <Button
             type="button"
@@ -122,7 +142,14 @@ function IrreversibilityModalOpen({
             disabled={!agreed || busy}
             // Muted, not just translucent, while the agree box is unchecked:
             // a disabled blue button still reads as "the thing to press".
-            className="w-full disabled:bg-muted disabled:text-muted-foreground disabled:opacity-100 sm:w-auto"
+            // Destructive stays muted-RED rather than muted-grey (§04): the
+            // button never stops announcing what it does.
+            className={cn(
+              "w-full disabled:opacity-100 sm:w-auto",
+              destructive
+                ? "bg-destructive text-destructive-foreground hover:bg-destructive/90 disabled:bg-destructive/15 disabled:text-destructive/60"
+                : "disabled:bg-muted disabled:text-muted-foreground",
+            )}
           >
             {busy ? busyLabel : confirmLabel}
           </Button>
@@ -131,9 +158,11 @@ function IrreversibilityModalOpen({
     >
       <div className="space-y-5">
         <section>
-          <p className="mb-2 text-[10px] font-semibold uppercase tracking-[0.08em] text-muted-foreground/70">
-            {previewLabel}
-          </p>
+          {previewLabel === null ? null : (
+            <p className="mb-2 text-[10px] font-semibold uppercase tracking-[0.08em] text-muted-foreground/70">
+              {previewLabel}
+            </p>
+          )}
           {preview}
         </section>
 

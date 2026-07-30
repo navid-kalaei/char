@@ -16,7 +16,7 @@ import { attributionUsers } from "@/lib/community/profiles";
 import { readReactionsForTargets, EMPTY_REACTIONS } from "@/lib/community/reactions";
 import { isFavorited } from "@/lib/community/favorites";
 import { recordView, viewContext } from "@/lib/community/views";
-import { ogImageUrl, publishedChatUrl, personaUrl, slugify } from "@/lib/community/urls";
+import { ogImageUrl, publishedChatUrl, personaUrl, characterUrl, slugify } from "@/lib/community/urls";
 import { ogMetadata } from "@/lib/community/og";
 import type { EntityViewProps } from "@/lib/community/analytics";
 import { ShareSheet } from "@/components/community/share-sheet";
@@ -33,6 +33,7 @@ import { FavoriteStar } from "@/components/community/favorite-star";
 import { ReportMenu } from "@/components/community/report-modal";
 import { BranchFromHere, ForkCta } from "@/components/community/fork-chat";
 import { Comments } from "@/components/community/comments";
+import { MessageContent } from "@/components/message-content";
 
 /**
  * The read-only published-chat ("story") page — `/s/[id]` (community §3.2/§7,
@@ -145,8 +146,13 @@ export default async function PublishedChatPage(props: PageProps) {
   // Whose voice a fork would speak in — the VIEWER's active persona, not the
   // author's (the confirm says so out loud). Null when logged out or persona-less.
   const viewerPersona = viewerId ? await getActivePersona(viewerId) : null;
+  // Both the art and the link ride the LIVE catalog entry: an archived/removed
+  // character drops to a plain, unlinked chip rather than a dead blue link.
   const characterAvatarUrl = catalogRows[0]
     ? `/api/public-avatar/${encodeURIComponent(catalogRows[0].cardId)}`
+    : null;
+  const characterHref = catalogRows[0]
+    ? characterUrl(chat.characterPublicId, chat.characterName)
     : null;
 
   // Publisher attribution: the anonymous flag wins BEFORE any user lookup —
@@ -206,21 +212,34 @@ export default async function PublishedChatPage(props: PageProps) {
       <TrackEntityView entity={entity} />
 
       {/* The read-only ribbon — the thing that makes this unmistakably not the
-          live room (wireframe §02). */}
-      <div className="sticky top-0 z-30 flex items-center gap-2 bg-foreground px-4 py-1.5 text-background">
-        <span className="text-[10px] font-semibold uppercase tracking-[0.08em]">
-          ◱ Read-only · published story
+          live room (§02). Amber on the near-black chrome plane: the story is
+          frozen, and that is a permanence statement, not an error. */}
+      <div className="sticky top-0 z-30 flex items-center gap-2 border-b bg-sidebar px-4 py-1.5 lg:px-5">
+        <span className="font-mono text-[9.5px] font-medium uppercase tracking-[0.08em] text-warning/90">
+          <span className="sm:hidden">◱ Read-only story</span>
+          <span className="hidden sm:inline">◱ Read-only · published story</span>
         </span>
-        <span className="ml-auto hidden truncate font-mono text-[11px] opacity-60 sm:block">
+        <span className="ml-auto hidden truncate font-mono text-[10px] text-muted-foreground/70 sm:block">
           char.chat{canonicalPath}
         </span>
+        {!isOwn ? (
+          <ReportMenu
+            targetKind="chat"
+            targetId={chat.publicId}
+            targetLabel="story"
+            signedIn={!!viewerId}
+            returnTo={canonicalPath}
+          />
+        ) : null}
       </div>
 
-      <main className="mx-auto w-full max-w-3xl px-4 pb-12 pt-8 lg:px-8">
+      <main className="mx-auto w-full max-w-3xl px-4 pb-12 pt-6 lg:px-8">
         {/* ── Story header ── */}
-        <section className="border-b pb-6">
-          <div className="flex flex-wrap items-start justify-between gap-3">
-            <h1 className="min-w-0 text-2xl font-semibold -tracking-[0.02em]">{chat.title}</h1>
+        <section className="border-b pb-5">
+          <div className="flex flex-wrap items-start gap-3">
+            <h1 className="min-w-0 flex-1 text-[21px] font-bold -tracking-[0.01em] sm:text-2xl">
+              {chat.title}
+            </h1>
             {/* The private ☆ — trailing the title, far from the per-message ♥
                 bars in the transcript (retention wireframe §2a). */}
             <FavoriteStar
@@ -237,203 +256,234 @@ export default async function PublishedChatPage(props: PageProps) {
               label="story"
               entity={entity}
             />
-            {!isOwn ? (
-              <ReportMenu
-                targetKind="chat"
-                targetId={chat.publicId}
-                targetLabel="story"
-                signedIn={!!viewerId}
-                returnTo={canonicalPath}
-              />
-            ) : null}
           </div>
           {chat.description ? (
-            <p className="mt-2 max-w-2xl text-sm leading-relaxed text-muted-foreground">
+            <p className="mt-2.5 max-w-[560px] text-[12.5px] leading-relaxed text-muted-foreground">
               {chat.description}
             </p>
           ) : null}
 
-          <div className="mt-4 flex flex-wrap items-center gap-x-4 gap-y-2.5">
-            {/* Character — unlinked until the public character page ships (slice 5). */}
-            <span className="inline-flex items-center gap-2 rounded-lg border border-border bg-secondary/40 px-2.5 py-1.5">
-              {characterAvatarUrl ? (
-                // Plain <img> (not Radix AvatarImage — SSR renders nothing): the
-                // crawlable HTML must carry the hero imagery.
-                // eslint-disable-next-line @next/next/no-img-element
-                <img
-                  src={characterAvatarUrl}
-                  alt=""
-                  width={28}
-                  height={28}
-                  className="h-7 w-7 shrink-0 rounded-md border border-border object-cover"
-                />
-              ) : (
-                <span
-                  aria-hidden
-                  className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md border border-border bg-primary/15 text-[11px] font-semibold text-primary"
-                >
-                  {chat.characterName.slice(0, 2).toUpperCase()}
-                </span>
-              )}
-              <span className="flex flex-col leading-tight">
-                <span className="text-[9px] uppercase tracking-wide text-muted-foreground/70">
-                  character
-                </span>
-                <span className="text-xs font-semibold">{chat.characterName}</span>
-              </span>
-            </span>
+          <div className="mt-3.5 flex flex-wrap items-center gap-2.5">
+            {/* Character — the story's anchor. Linked to the public character
+                page whenever its catalog entry is still live (which is exactly
+                when the art resolves). */}
+            <CharacterChip
+              name={chat.characterName}
+              avatarUrl={characterAvatarUrl}
+              href={characterHref}
+            />
 
-            {/* Publisher */}
-            <span className="inline-flex items-center gap-2">
-              <span className="text-[11px] uppercase tracking-wide text-muted-foreground/70">by</span>
+            {/* Publisher — label + identity in ONE bordered container, the same
+                unit the character page's "created by" chip uses (§01). */}
+            <span className="inline-flex items-center gap-2.5 rounded-[10px] border border-border py-1.5 pl-2 pr-3.5">
+              <span className="text-[9px] font-semibold uppercase tracking-wider text-muted-foreground/70">
+                published by
+              </span>
               <AttributionChip attribution={attribution} size="compact" />
             </span>
 
             {/* Persona chip — linked when attributed, unlinked snapshot when
                 anonymous (§3.4's B1 anonymity rule). */}
-            <span className="inline-flex items-center gap-1.5 rounded-full border border-border px-2.5 py-1">
+            <span
+              className={
+                personaLinked
+                  ? "inline-flex items-center gap-1.5 rounded-full border border-border py-1 pl-1 pr-3"
+                  : "inline-flex items-center gap-1.5 rounded-full border border-dashed border-border py-1 pl-1 pr-3"
+              }
+            >
               {personaAvatarUrl ? (
                 // eslint-disable-next-line @next/next/no-img-element
                 <img
                   src={personaAvatarUrl}
                   alt=""
-                  width={20}
-                  height={20}
-                  className="h-5 w-5 shrink-0 rounded-full border border-border object-cover"
+                  width={22}
+                  height={22}
+                  className={
+                    personaLinked
+                      ? "size-[22px] shrink-0 rounded-full border border-border object-cover"
+                      : "size-[22px] shrink-0 rounded-full border border-border object-cover grayscale-[0.5]"
+                  }
                 />
               ) : (
                 <span
                   aria-hidden
-                  className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full border border-dashed border-border text-[9px] text-muted-foreground"
+                  className="flex size-[22px] shrink-0 items-center justify-center rounded-full border border-dashed border-border text-[9px] text-muted-foreground"
                 >
                   {personaName.slice(0, 1).toUpperCase()}
                 </span>
               )}
-              <span className="text-[9px] uppercase tracking-wide text-muted-foreground/70">as</span>
+              <span className="text-[9px] font-semibold uppercase tracking-wide text-muted-foreground/70">
+                as
+              </span>
               {personaLinked ? (
                 <Link
                   href={personaUrl(chat.personaPublicId)}
-                  className="text-xs font-semibold underline-offset-2 hover:underline"
+                  className="text-[11.5px] font-semibold text-primary underline-offset-2 hover:underline"
                 >
                   {personaName}
                 </Link>
               ) : (
-                <span className="text-xs font-semibold text-muted-foreground">{personaName}</span>
+                <span className="text-[11.5px] font-semibold text-muted-foreground">
+                  {personaName}
+                </span>
               )}
             </span>
           </div>
 
-          <p className="mt-3 text-xs text-muted-foreground/80">
-            {chat.messageCount} {chat.messageCount === 1 ? "message" : "messages"}
+          {/* §02's stat row — glyph + number, zero-dropped like everywhere else. */}
+          <div className="mt-3.5 flex flex-wrap items-center gap-x-4.5 gap-y-1 text-[11.5px] text-muted-foreground">
+            <span>{`◇ ${chat.messageCount} ${chat.messageCount === 1 ? "message" : "messages"}`}</span>
             {/* Real since slice 6a — dropped at zero, like every other stat. */}
-            {chat.viewCount > 0 ? ` · ${chat.viewCount} ${chat.viewCount === 1 ? "view" : "views"}` : ""}
-            {reactionTotal > 0 ? ` · ${reactionTotal} ${reactionTotal === 1 ? "reaction" : "reactions"}` : ""}
+            {chat.viewCount > 0 ? (
+              <span>{`◔ ${chat.viewCount} ${chat.viewCount === 1 ? "view" : "views"}`}</span>
+            ) : null}
+            {reactionTotal > 0 ? (
+              <span>{`♥ ${reactionTotal} ${reactionTotal === 1 ? "reaction" : "reactions"}`}</span>
+            ) : null}
             {/* Forks counts BOTH public and private continuations (4b) — no fake
                 "0 forks" before anyone has taken it anywhere. */}
-            {chat.forkCount > 0 ? ` · ${chat.forkCount} ${chat.forkCount === 1 ? "fork" : "forks"}` : ""}
-            {" · published "}
-            {DATE_FORMAT.format(new Date(chat.publishedAt))}
-          </p>
+            {chat.forkCount > 0 ? (
+              <span>{`⑂ ${chat.forkCount} ${chat.forkCount === 1 ? "fork" : "forks"}`}</span>
+            ) : null}
+            <span>{`published ${DATE_FORMAT.format(new Date(chat.publishedAt))}`}</span>
+          </div>
         </section>
 
-        {/* ── Frozen transcript ── */}
-        <section aria-label="Transcript" className="flex flex-col gap-6 pt-6">
+        {/* ── Frozen transcript ──
+            §02's hybrid treatment, deliberately the SAME shape the live room
+            renders (`MessageRow`): the character speaks as open prose behind a
+            thread line, you answer in a quiet pill. A published story has to
+            read exactly like the chat it came from. */}
+        <section aria-label="Transcript" className="flex flex-col gap-4.5 py-6 lg:gap-[18px]">
           {messages.map((m) => {
             const targetId = chatMessageTargetId(chat.publicId, m.seq);
             const reactions = reactionsByTarget.get(targetId) ?? EMPTY_REACTIONS;
             const isUser = m.role === "user";
+            const footer = (
+              <>
+                <ReactionBar
+                  targetKind="chat_message"
+                  targetId={targetId}
+                  counts={reactions.counts}
+                  mine={reactions.mine}
+                  signedIn={!!viewerId}
+                  returnTo={canonicalPath}
+                />
+                {/* Branch from this exact point — the mid-chat half of the ONE
+                    fork flow (§03). Available on your own story too: a fork is
+                    a private continuation, not a republish. */}
+                <BranchFromHere
+                  publicId={chat.publicId}
+                  seq={m.seq}
+                  messageCount={chat.messageCount}
+                  characterName={chat.characterName}
+                  characterAvatarUrl={characterAvatarUrl}
+                  branchPreview={m.content}
+                  personaName={viewerPersona?.name ?? null}
+                  signedIn={!!viewerId}
+                  returnTo={canonicalPath}
+                />
+                {!isOwn ? (
+                  <ReportMenu
+                    targetKind="chat_message"
+                    targetId={targetId}
+                    targetLabel="message"
+                    signedIn={!!viewerId}
+                    returnTo={canonicalPath}
+                  />
+                ) : null}
+              </>
+            );
+
+            if (isUser) {
+              return (
+                <article
+                  key={m.seq}
+                  id={`msg-${m.seq}`}
+                  // `group` so the quiet "Branch from here" reveals on hover of
+                  // the whole message (§02), not just of itself.
+                  className="group flex max-w-[72%] flex-col items-end gap-1 self-end lg:max-w-[78%]"
+                >
+                  <div className="rounded-2xl rounded-br-[4px] bg-chat-user-bg px-3.5 py-2 text-chat-user-fg">
+                    <MessageContent
+                      text={m.content}
+                      variant="user"
+                      className="text-[12.5px] leading-[1.6] lg:text-[13.5px] lg:leading-[1.7]"
+                    />
+                  </div>
+                  <div className="flex flex-row-reverse items-center gap-1">{footer}</div>
+                </article>
+              );
+            }
+
             return (
               <article
                 key={m.seq}
                 id={`msg-${m.seq}`}
-                // `group` so a message's quiet "Branch from here" can reveal on
-                // hover of the whole bubble (wireframe §02), not just of itself.
-                className={
-                  isUser ? "group flex flex-col items-end" : "group flex flex-col items-start"
-                }
+                className="group flex max-w-[92%] items-start gap-2.5 lg:max-w-[88%] lg:gap-3"
               >
-                <div
-                  className={
-                    isUser
-                      ? "max-w-[85%] rounded-2xl rounded-tr-sm border border-border bg-secondary px-4 py-3 sm:max-w-[75%]"
-                      : "max-w-[85%] rounded-2xl rounded-tl-sm border border-border bg-card px-4 py-3 sm:max-w-[75%]"
-                  }
-                >
-                  <p className="mb-1 text-[10px] font-semibold uppercase tracking-wide text-muted-foreground/70">
-                    {isUser ? personaName : chat.characterName}
-                  </p>
-                  <div className="whitespace-pre-wrap text-[15px] leading-relaxed text-foreground/90">
-                    {m.content}
-                  </div>
-                </div>
-                <div
-                  className={
-                    isUser
-                      ? "mt-1.5 flex flex-row-reverse items-center gap-1"
-                      : "mt-1.5 flex items-center gap-1"
-                  }
-                >
-                  <ReactionBar
-                    targetKind="chat_message"
-                    targetId={targetId}
-                    counts={reactions.counts}
-                    mine={reactions.mine}
-                    signedIn={!!viewerId}
-                    returnTo={canonicalPath}
-                  />
-                  {/* Branch from this exact point — the mid-chat half of the ONE
-                      fork flow (wireframe §03). Available on your own story too:
-                      a fork is a private continuation, not a republish. */}
-                  <BranchFromHere
-                    publicId={chat.publicId}
-                    seq={m.seq}
-                    messageCount={chat.messageCount}
-                    characterName={chat.characterName}
-                    personaName={viewerPersona?.name ?? null}
-                    signedIn={!!viewerId}
-                    returnTo={canonicalPath}
-                  />
-                  {!isOwn ? (
-                    <ReportMenu
-                      targetKind="chat_message"
-                      targetId={targetId}
-                      targetLabel="message"
-                      signedIn={!!viewerId}
-                      returnTo={canonicalPath}
+                <span className="relative mt-0.5 flex size-6 shrink-0 items-center justify-center overflow-hidden rounded-full border border-border bg-secondary text-[10px] font-semibold text-muted-foreground lg:size-[30px]">
+                  {chat.characterName.slice(0, 2).toUpperCase()}
+                  {characterAvatarUrl ? (
+                    // Plain <img> (not Radix AvatarImage — SSR renders nothing):
+                    // the crawlable HTML must carry the imagery.
+                    // eslint-disable-next-line @next/next/no-img-element
+                    <img
+                      src={characterAvatarUrl}
+                      alt=""
+                      className="absolute inset-0 h-full w-full object-cover"
                     />
                   ) : null}
+                </span>
+                <div className="min-w-0 flex-1 border-l-2 border-border/60 pl-3 lg:pl-3.5">
+                  <div className="flex items-baseline gap-2">
+                    <span className="text-[11.5px] font-semibold text-foreground lg:text-[13px]">
+                      {chat.characterName}
+                    </span>
+                    <span className="text-[10.5px] text-muted-foreground/70">{`msg ${m.seq}`}</span>
+                  </div>
+                  <MessageContent
+                    text={m.content}
+                    variant="character"
+                    className="text-[12.5px] leading-[1.6] lg:text-[13.5px] lg:leading-[1.7]"
+                  />
+                  <div className="mt-1.5 flex flex-wrap items-center gap-1">{footer}</div>
                 </div>
               </article>
             );
           })}
         </section>
 
-        {/* ── The one primary action (wireframe §02) ── */}
-        <section className="mt-8 flex flex-col items-center gap-2 rounded-2xl border border-border bg-secondary/30 px-4 py-6 text-center">
-          <p className="text-sm font-semibold">Want to see where it goes?</p>
-          <p className="max-w-md text-xs text-muted-foreground">
-            Continue this story privately, as yourself — you get a copy of the transcript and write
-            the rest. The original stays exactly as it is.
-          </p>
+        {/* ── The one primary action (§02): a full-width band on the chrome
+            plane, not a card — it's the page's floor. ── */}
+        <section className="-mx-4 flex flex-col items-start gap-3 border-y bg-sidebar px-4 py-4 sm:flex-row sm:items-center sm:gap-4 lg:-mx-8 lg:px-6">
+          <div className="min-w-0 flex-1">
+            <p className="text-[13.5px] font-semibold">Want to see where it goes?</p>
+            <p className="mt-0.5 text-[11px] text-muted-foreground">
+              Continue this story privately, as yourself — you get a copy of the transcript and
+              write the rest. The original stays exactly as it is.
+            </p>
+          </div>
           <ForkCta
             publicId={chat.publicId}
             messageCount={chat.messageCount}
             characterName={chat.characterName}
+            characterAvatarUrl={characterAvatarUrl}
             personaName={viewerPersona?.name ?? null}
             signedIn={!!viewerId}
             returnTo={canonicalPath}
-            className="mt-1.5"
+            className="w-full shrink-0 sm:w-auto"
           />
         </section>
 
-        {/* ── Continuations: the PUBLISHED forks (wireframe §02) ── */}
+        {/* ── Continuations: the PUBLISHED forks (§02) ── */}
         {continuations.length > 0 ? (
-          <section aria-label="Continuations" className="mt-10 border-t pt-6">
-            <h2 className="text-sm font-semibold">
-              Continuations{" "}
+          <section aria-label="Continuations" className="mt-8 border-t pt-5">
+            <h2 className="flex items-center gap-2.5 text-sm font-semibold">
+              Continuations
               {/* Built as ONE string: React's SSR text separator would split
                   "2 published forks" across `<!-- -->` boundaries (slice-1b trap). */}
-              <span className="ml-0.5 font-normal tabular-nums text-muted-foreground">
+              <span className="font-mono text-[11px] font-normal tabular-nums text-muted-foreground">
                 {`${continuations.length} published ${continuations.length === 1 ? "fork" : "forks"}`}
               </span>
             </h2>
@@ -442,16 +492,27 @@ export default async function PublishedChatPage(props: PageProps) {
                 <li key={c.publicId}>
                   <Link
                     href={c.url}
-                    className="flex items-center gap-3 rounded-xl border border-border px-3.5 py-2.5 transition-colors hover:bg-secondary/50"
+                    className="flex items-center gap-3 rounded-[10px] border border-border bg-card px-3.5 py-2.5 transition-colors hover:bg-secondary/50"
                   >
+                    <span className="relative flex size-8 shrink-0 items-center justify-center overflow-hidden rounded-full border border-border bg-secondary text-[10px] font-semibold text-muted-foreground">
+                      {(c.handle ?? (c.anonymous ? "?" : "—")).slice(0, 2).toUpperCase()}
+                      {c.avatarUrl ? (
+                        // eslint-disable-next-line @next/next/no-img-element
+                        <img
+                          src={c.avatarUrl}
+                          alt=""
+                          className="absolute inset-0 h-full w-full object-cover"
+                        />
+                      ) : null}
+                    </span>
                     <span className="min-w-0 flex-1">
-                      <span className="block truncate text-sm font-medium">{c.title}</span>
+                      <span className="block truncate text-[12.5px] font-semibold">{c.title}</span>
                       {/* ONE interpolated string, not adjacent text + expression
                           nodes: React's SSR separator would split "branched at
                           msg 5" in the served HTML (slice-1b trap). Anonymous
                           forks stay in the chain, without a handle — §1.3: a
                           chain never loses a link. */}
-                      <span className="block truncate text-[11px] text-muted-foreground">
+                      <span className="block truncate font-mono text-[10.5px] text-muted-foreground">
                         {`${
                           c.handle ? `@${c.handle}` : c.anonymous ? "Anonymous" : "deleted user"
                         } · branched at msg ${c.branchSeq}${
@@ -485,6 +546,52 @@ export default async function PublishedChatPage(props: PageProps) {
         </p>
       </main>
     </PublicShell>
+  );
+}
+
+/** §02's character chip: 3/4 art + the "CHARACTER" label + the name in link
+ *  blue, linking to the public character page while its catalog entry is live. */
+function CharacterChip({
+  name,
+  avatarUrl,
+  href,
+}: {
+  name: string;
+  avatarUrl: string | null;
+  href: string | null;
+}) {
+  const body = (
+    <>
+      <span className="relative flex h-[42px] w-8 shrink-0 items-center justify-center overflow-hidden rounded-[7px] border border-border bg-secondary text-[11px] font-semibold text-muted-foreground">
+        {name.slice(0, 2).toUpperCase()}
+        {avatarUrl ? (
+          // Plain <img> (not Radix AvatarImage — SSR renders nothing): the
+          // crawlable HTML must carry the hero imagery.
+          // eslint-disable-next-line @next/next/no-img-element
+          <img
+            src={avatarUrl}
+            alt=""
+            className="absolute inset-0 h-full w-full object-cover object-top"
+          />
+        ) : null}
+      </span>
+      <span className="flex min-w-0 flex-col leading-tight">
+        <span className="text-[9px] font-semibold uppercase tracking-wide text-muted-foreground/70">
+          character
+        </span>
+        <span className={href ? "truncate text-[12.5px] font-semibold text-primary" : "truncate text-[12.5px] font-semibold"}>
+          {name}
+        </span>
+      </span>
+    </>
+  );
+  const shell = "inline-flex items-center gap-2.5 rounded-[10px] border border-border bg-card py-1.5 pl-1.5 pr-3";
+  return href ? (
+    <Link href={href} className={`${shell} transition-colors hover:bg-secondary/60`}>
+      {body}
+    </Link>
+  ) : (
+    <span className={shell}>{body}</span>
   );
 }
 

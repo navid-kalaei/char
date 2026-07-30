@@ -604,12 +604,15 @@ export function ChatPanel({
             dismissable: it is this chat's provenance, and the one way back to the
             story it continues. */}
         {forkedFrom ? (
-          <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 border-b bg-secondary/40 px-4 py-1.5 text-[11px]">
-            <GitBranch className="h-3 w-3 shrink-0 text-muted-foreground" aria-hidden />
+          // §03 "Landed": a primary TINT, not a neutral strip — this chat came
+          // from somewhere public, and the tint is what makes the link read as
+          // provenance rather than chrome.
+          <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 border-b border-primary/25 bg-primary/6 px-4 py-2 text-[10.5px]">
+            <GitBranch className="h-3 w-3 shrink-0 text-primary" aria-hidden />
             <span className="text-muted-foreground">Forked from</span>
             <Link
               href={forkedFrom.url}
-              className="min-w-0 truncate font-medium underline-offset-2 hover:underline"
+              className="min-w-0 truncate font-semibold text-primary underline-offset-2 hover:underline"
             >
               {forkedFrom.title}
             </Link>

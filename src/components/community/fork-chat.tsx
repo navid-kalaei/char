@@ -31,6 +31,11 @@ export interface ForkButtonProps {
   messageCount: number;
   /** Frozen character name (the fork pins the story's card version, decision 4). */
   characterName: string;
+  /** Card art for the confirm's character card (§03); null falls back to initials. */
+  characterAvatarUrl?: string | null;
+  /** The branch-point message itself — §03's blue-tinted preview card. Only the
+   *  mid-chat entry has one; "fork from the end" shows the chip row instead. */
+  branchPreview?: string;
   /** The VIEWER's active persona, or null — they'll speak as this, not the author. */
   personaName: string | null;
   signedIn: boolean;
@@ -45,7 +50,16 @@ export function ForkCta(props: ForkButtonProps) {
     <ForkTrigger
       {...props}
       render={(onClick) => (
-        <Button type="button" onClick={onClick} className={props.className}>
+        <Button
+          type="button"
+          onClick={onClick}
+          // §02: the ONE primary-blue action on the story page, carrying the
+          // doc's glow so it reads as the destination.
+          className={cn(
+            "h-11 rounded-xl px-5.5 text-[13.5px] font-semibold shadow-lg shadow-primary/30",
+            props.className,
+          )}
+        >
           <GitBranch className="mr-1.5 h-4 w-4" aria-hidden />
           Fork &amp; continue
         </Button>
@@ -65,9 +79,10 @@ export function BranchFromHere(props: ForkButtonProps) {
           onClick={onClick}
           aria-label={`Branch from message ${props.seq}`}
           className={cn(
-            // Quiet by default; revealed on hover of the message group, on focus,
-            // and always on a touch device (where there is no hover to reveal it).
-            "flex items-center gap-1 rounded-full border border-border bg-secondary/40 px-2 py-1 text-[11px] text-muted-foreground transition-all hover:bg-secondary hover:text-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring",
+            // §02: it stays QUIET — borderless muted text at rest, taking a
+            // primary-tinted chip only under the pointer, so it never competes
+            // with the reaction pills beside it or the one blue CTA below.
+            "flex items-center gap-1 rounded-full border border-transparent px-2 py-1 text-[10.5px] text-muted-foreground/70 transition-all hover:border-primary/50 hover:bg-primary/10 hover:text-primary focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring",
             "opacity-100 lg:opacity-0 lg:group-hover:opacity-100 lg:focus-visible:opacity-100",
             props.className,
           )}
@@ -99,6 +114,8 @@ function ForkModal({
   seq,
   messageCount,
   characterName,
+  characterAvatarUrl,
+  branchPreview,
   personaName,
   signedIn,
   returnTo,
@@ -113,13 +130,26 @@ function ForkModal({
 
   const carried = seq ?? messageCount;
   const dropped = messageCount - carried;
-  const title = seq === undefined ? "Continue this story" : "Branch from here";
+  const titleText = seq === undefined ? "Continue this story" : "Branch from here";
+  // §03: a BLUE ⑂ mark, not the amber "!" of the publish family — a fork is
+  // private and reversible, so it must not wear the permanence badge.
+  const title = (
+    <span className="flex items-center gap-2.5">
+      <span
+        aria-hidden
+        className="flex size-6 shrink-0 items-center justify-center rounded-[7px] border border-primary/40 bg-primary/15 text-primary"
+      >
+        <GitBranch className="h-3.5 w-3.5" />
+      </span>
+      {titleText}
+    </span>
+  );
 
   // Signed-out: the fork route is withUser, so the way forward is signing in, in
   // place (§8) — never a form that 401s after the user commits to it.
   if (!signedIn) {
     return (
-      <Modal open title={title} onClose={onClose} className="sm:max-w-md">
+      <Modal open title={titleText} onClose={onClose} className="sm:max-w-md">
         <p className="text-sm text-muted-foreground">
           <Link
             href={`/login${returnTo ? `?next=${encodeURIComponent(returnTo)}` : ""}`}
@@ -171,14 +201,26 @@ function ForkModal({
       onClose={onClose}
       className="sm:max-w-md"
       footer={
-        <>
-          <Button type="button" variant="ghost" onClick={onClose} disabled={busy}>
+        // Mobile stacks with the CTA thumb-side, as everywhere else in the pack.
+        <div className="flex w-full flex-col-reverse gap-2 sm:flex-row sm:justify-end sm:gap-3">
+          <Button
+            type="button"
+            variant="outline"
+            onClick={onClose}
+            disabled={busy}
+            className="w-full sm:w-auto"
+          >
             Cancel
           </Button>
-          <Button type="button" onClick={() => void start()} disabled={busy}>
+          <Button
+            type="button"
+            onClick={() => void start()}
+            disabled={busy}
+            className="w-full sm:w-auto"
+          >
             {busy ? "Starting…" : "Start writing →"}
           </Button>
-        </>
+        </div>
       }
     >
       <div className="space-y-3.5">
@@ -200,53 +242,70 @@ function ForkModal({
           )}
         </p>
 
-        <dl className="space-y-2 rounded-lg border bg-muted/30 p-3 text-xs">
-          <div className="flex items-baseline gap-2">
-            <dt className="w-24 shrink-0 uppercase tracking-wide text-muted-foreground/70">
-              character
-            </dt>
-            <dd className="min-w-0 font-medium">
-              {characterName}{" "}
-              <span className="font-normal text-muted-foreground/70">
-                · the version this story was written with
+        {/* What you're taking with you (§03): the character card the story was
+            written with, and the persona YOU will speak as. */}
+        <div className="rounded-[10px] border bg-background p-3">
+          <div className="flex items-center gap-2.5">
+            <span className="relative flex h-9 w-7 shrink-0 items-center justify-center overflow-hidden rounded-[7px] border border-border bg-secondary text-[10px] font-semibold text-muted-foreground">
+              {characterName.slice(0, 2).toUpperCase()}
+              {characterAvatarUrl ? (
+                // eslint-disable-next-line @next/next/no-img-element
+                <img
+                  src={characterAvatarUrl}
+                  alt=""
+                  className="absolute inset-0 h-full w-full object-cover object-top"
+                />
+              ) : null}
+            </span>
+            <span className="flex min-w-0 flex-col">
+              <span className="truncate text-xs font-semibold">{characterName}</span>
+              <span className="text-[10px] text-muted-foreground">
+                character · the version this story was written with
               </span>
-            </dd>
+            </span>
           </div>
-          <div className="flex items-baseline gap-2">
-            <dt className="w-24 shrink-0 uppercase tracking-wide text-muted-foreground/70">
-              you speak as
-            </dt>
-            <dd className="min-w-0 font-medium">
-              {personaName ?? "yourself"}{" "}
-              <span className="font-normal text-muted-foreground/70">
-                · change it any time in the chat header
-              </span>
-            </dd>
+          <div className="mt-2.5 flex flex-wrap items-center gap-2 border-t pt-2.5">
+            <span className="text-[10.5px] text-muted-foreground">you&rsquo;ll speak as</span>
+            <span className="inline-flex items-center gap-1.5 rounded-full border border-border px-2.5 py-[3px] text-[10.5px] font-medium">
+              {personaName ?? "yourself"}
+            </span>
+            {/* DESIGN-DEVIATION (§03 draws a "Change" pill): there is no persona
+                switcher outside the chat header, and a link away from this modal
+                would drop the fork. The header is one tap after landing. */}
+            <span className="text-[10px] text-muted-foreground/70">
+              · change it any time in the chat header
+            </span>
           </div>
-          <div className="flex items-baseline gap-2">
-            <dt className="w-24 shrink-0 uppercase tracking-wide text-muted-foreground/70">
-              branch point
-            </dt>
-            <dd className="min-w-0 font-medium">
-              {seq === undefined ? (
-                <>
-                  the end{" "}
-                  <span className="font-normal text-muted-foreground/70">
-                    · all {messageCount} {messageCount === 1 ? "message" : "messages"} carried over
-                  </span>
-                </>
-              ) : (
-                <>
-                  message {seq}
-                  <span className="block font-normal text-muted-foreground/70">
-                    ↓ {carried} {carried === 1 ? "message" : "messages"} carried over
-                    {dropped > 0 ? ` · ${dropped} after it won't be` : ""}
-                  </span>
-                </>
-              )}
-            </dd>
+        </div>
+
+        {seq === undefined ? (
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="text-[10.5px] text-muted-foreground">branch point:</span>
+            <span className="rounded-md border border-border bg-secondary/60 px-2 py-1 text-[10.5px]">
+              {`the end · all ${messageCount} ${messageCount === 1 ? "message" : "messages"}`}
+            </span>
           </div>
-        </dl>
+        ) : (
+          // §03's one addition for the mid-chat entry: the exact message you
+          // branch at, and what gets left behind.
+          <div className="space-y-2 rounded-[10px] border border-primary/40 bg-primary/6 p-3">
+            <p className="text-[9.5px] font-semibold uppercase tracking-[0.06em] text-primary">
+              {`branch point · message ${seq}`}
+            </p>
+            {branchPreview ? (
+              <p className="line-clamp-3 text-[11.5px] leading-relaxed text-foreground/85">
+                {branchPreview}
+              </p>
+            ) : null}
+            <p className="text-[10px] text-muted-foreground">
+              {`↓ ${carried} ${carried === 1 ? "message" : "messages"} carried over${
+                dropped > 0
+                  ? ` · messages ${carried + 1}–${messageCount} won't be`
+                  : ""
+              }`}
+            </p>
+          </div>
+        )}
 
         {error ? (
           <p role="alert" className="text-sm text-destructive">
