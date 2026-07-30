@@ -31,6 +31,9 @@ export default defineConfig([
     // neither be fixed nor reproduced from here. They're already excluded from git
     // (.git/info/exclude); exclude them from lint too.
     ".claude/worktrees/**/*",
+    // Designer-authored hi-fi mock runtime (support.js etc.) — visual reference
+    // artifacts, not app code; never linted.
+    "docs/design_handoff_hifi/**/*",
   ]),
   {
     extends: [...nextCoreWebVitals],
